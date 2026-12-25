@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { CHANNELS, composer, log, openChannel, pageAs, ready, send, sidebar } from "./messages-support";
+import { CHANNELS, composer, log, openChannel, openDirect, pageAs, send, sidebar } from "./messages-support";
 
 /*
  * Live delivery between browsers: each test opens two or three signed-in contexts. Priya isn't in the Bellhaven
@@ -175,16 +175,9 @@ test.describe("live delivery", () => {
     const priya = await pageAs(browser, "priya");
     // Dana and Sam's direct message: Priya isn't in it.
     await dana.goto("/messages", { waitUntil: "commit" });
-    // The two-person conversation, not the group one that also starts with the name (Priya is in that one).
-    await ready(dana);
-    await sidebar(dana).getByRole("link", { name: /^Sam Reyes\s*, (active|away)/ }).click();
-    await expect(dana.getByRole("heading", { level: 1, name: "Sam Reyes" })).toBeVisible();
-    await ready(dana);
+    await openDirect(dana, "Sam Reyes");
     await sam.goto("/messages", { waitUntil: "commit" });
-    await ready(sam);
-    await sidebar(sam).getByRole("link", { name: /^Dana Okafor\s*, (active|away)/ }).click();
-    await expect(sam.getByRole("heading", { level: 1, name: "Dana Okafor" })).toBeVisible();
-    await ready(sam);
+    await openDirect(sam, "Dana Okafor");
     await priya.goto("/messages", { waitUntil: "commit" });
     const streamed: string[] = [];
     priya.on("response", async (r) => {

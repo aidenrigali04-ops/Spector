@@ -1,0 +1,268 @@
+import { bodyText, listStart } from "./body";
+import { linkLength } from "./links";
+import type { MentionPick, MessageBody, Typed } from "./types";
+
+/*
+ * Slack-style markup, typed in the composer, becomes a message body (and a body becomes markup again for editing).
+ *
+ * Blocks, one per line as Slack keeps them: a paragraph; `> ` a quote; `- `, `* ` or `• ` a bulleted item; `1. ` a
+ * numbered item, which keeps the number typed; a fenced block between lines of three backticks is code, kept exactly.
+ * Inline: `*bold*`, `_italic_`, `~strike~` and `` `code` ``, which open only after a space or punctuation and close
+ * only before one, with no space just inside, so `2*3*4`, `snake_case_name` and `a ~ b` stay plain. Two in a row are
+ * no mark either: `____` is a blank to sign on. Inside code or a link nothing else is read. A mention is `@Label` for a person picked from autocomplete (passed in `mentions`), or
+ * `@here` / `@channel`; it takes the marks around it.
+ */
+
+export type Mark = "bold" | "italic" | "strike" | "code";
+export const MARKS: readonly Mark[] = ["bold", "italic", "strike", "code"];
+
+/** The message for what was typed, and its plain text. */
+export function composeMessage(typed: Typed): { body: MessageBody; bodyText: string } {
+  const body = parseMarkup(typed.text, typed.mentions);
+  return { body, bodyText: bodyText(body) };
+}
+
+type Inline =
+  | { type: "text"; text: string; marks?: { type: Mark }[] }
+  | { type: "hardBreak" }
+  | { type: "mention"; attrs: { id: string; label: string }; marks?: { type: Mark }[] };
+type Para = { type: "paragraph"; content?: Inline[] };
+type Block =
+  | Para
+  | { type: "blockquote"; content: Para[] }
+  | { type: "bulletList"; content: { type: "listItem"; content: Para[] }[] }
+  | { type: "orderedList"; attrs?: { start: number }; content: { type: "listItem"; content: Para[] }[] }
+  | { type: "codeBlock"; content?: { type: "text"; text: string }[] };
+
+const DELIMS: Record<string, Mark> = { "*": "bold", _: "italic", "~": "strike", "`": "code" };
+const OPEN_BEFORE = /[\s([{"'“‘\-–—…/:;,.!?*_~]/u;
+const CLOSE_AFTER = /[\s)\]}"'”’\-–—…/:;,.!?*_~]/u;
+
+/** The body for what was typed. */
+export function parseMarkup(text: string, mentions: readonly MentionPick[] = []): MessageBody {
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  const blocks: Block[] = [];
+  // The longest name first, so "Sam Reyes" isn't read as "Sam"; of two people by one name, the last one picked.
+  const picks = mentions.filter((m) => m.label).reverse().sort((a, b) => b.label.length - a.label.length);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    const oneLine = /^```(.*?)```(.*)$/.exec(line);
+    if (oneLine?.[1]!.trim()) {
+      blocks.push({ type: "codeBlock", content: [{ type: "text", text: oneLine[1]! }] });
+      // What follows the fence on its line is read as a line of its own.
+      const rest = oneLine[2]!.trim();
+      if (rest) lines[i--] = rest;
+      continue;
+    }
+    if (line.startsWith("```") && !oneLine) {
+      // A fenced block runs to the next line ending in a fence, or to the end.
+      const held: string[] = line.slice(3) ? [line.slice(3)] : [];
+      for (i++; i < lines.length; i++) {
+        const l = lines[i]!;
+        const before = beforeFence(l);
+        if (before !== null) {
+          if (before) held.push(before);
+          break;
+        }
+        held.push(l);
+      }
+      const code = held.join("\n");
+      blocks.push(code ? { type: "codeBlock", content: [{ type: "text", text: code }] } : { type: "codeBlock" });
+      continue;
+    }
+    const quote = /^>(?: (.*))?$/.exec(line);
+    if (quote) {
+      const p = para(quote[1] ?? "", picks);
+      const last = blocks[blocks.length - 1];
+      if (last?.type === "blockquote") last.content.push(p);
+      else blocks.push({ type: "blockquote", content: [p] });
+      continue;
+    }
+    const bullet = /^\s*[-*•] (.*)$/.exec(line);
+    if (bullet) {
+      const item = { type: "listItem" as const, content: [para(bullet[1]!, picks)] };
+      const last = blocks[blocks.length - 1];
+      if (last?.type === "bulletList") last.content.push(item);
+      else blocks.push({ type: "bulletList", content: [item] });
+      continue;
+    }
+    const numbered = /^\s*(0|[1-9]\d{0,3})\. (.*)$/.exec(line);
+    if (numbered) {
+      const item = { type: "listItem" as const, content: [para(numbered[2]!, picks)] };
+      const start = Number(numbered[1]);
+      const last = blocks[blocks.length - 1];
+      // Only the next number goes on the list: 3 then 7 are clauses, not items 3 and 4.
+      if (last?.type === "orderedList" && start === listStart(last.attrs) + last.content.length) last.content.push(item);
+      else blocks.push(start === 1 ? { type: "orderedList", content: [item] } : { type: "orderedList", attrs: { start }, content: [item] });
+      continue;
+    }
+    blocks.push(para(line, picks));
+  }
+  return { type: "doc", content: blocks };
+}
+
+/** The text before the fence a line ends in, or null when it ends in none. */
+function beforeFence(line: string): string | null {
+  let text = line.trimEnd();
+  if (!text.endsWith("```")) return null;
+  while (text.endsWith("```")) {
+    let end = text.length;
+    while (text[end - 1] === "`") end--;
+    text = text.slice(0, end).trimEnd();
+  }
+  return text;
+}
+
+function para(line: string, picks: readonly MentionPick[]): Para {
+  const content = inlines(line, picks);
+  return content.length ? { type: "paragraph", content } : { type: "paragraph" };
+}
+
+/** Reads a line's marks, links and mentions into `out`. Neighbours with the same marks are one run. */
+function inlines(s: string, picks: readonly MentionPick[], marks: Mark[] = [], out: Inline[] = []): Inline[] {
+  const write = (text: string, given: Mark[] = marks) => {
+    const last = out[out.length - 1];
+    if (last?.type === "text" && String(last.marks?.map((m) => m.type) ?? "") === String(given)) last.text += text;
+    else out.push({ type: "text", text, ...marked(given) });
+  };
+  // Characters found to open nothing from here on, so a long paste of them is read once and not once each.
+  const unclosed = new Set<string>();
+  for (let i = 0; i < s.length; ) {
+    const link = linkLength(s, i);
+    if (link) {
+      write(s.slice(i, i + link));
+      i += link;
+      continue;
+    }
+    const ch = s[i]!;
+    const prev = i === 0 ? " " : s[i - 1]!;
+    const mark = DELIMS[ch];
+    if (mark && !marks.includes(mark) && !unclosed.has(ch) && alone(s, i) && OPEN_BEFORE.test(prev) && s[i + 1] && !/\s/.test(s[i + 1]!)) {
+      const end = closing(s, i + 1, ch);
+      if (end === -1) unclosed.add(ch);
+      else {
+        const inner = s.slice(i + 1, end);
+        if (mark === "code") write(inner, [...marks, mark]);
+        else inlines(inner, picks, [...marks, mark], out);
+        i = end + 1;
+        continue;
+      }
+    }
+    if (ch === "@" && OPEN_BEFORE.test(prev)) {
+      const rest = s.slice(i + 1, i + 1 + LABEL_AT_MOST);
+      const special = /^(here|channel)\b/.exec(rest);
+      const pick = special ? null : picks.find((p) => rest.startsWith(p.label) && !/[\p{L}\p{N}]/u.test(rest[p.label.length] ?? " "));
+      if (special || pick) {
+        const attrs = special ? { id: special[1]!, label: special[1]! } : { id: pick!.id, label: pick!.name || pick!.label };
+        out.push({ type: "mention", attrs, ...marked(marks) });
+        i += 1 + (special ? special[1]! : pick!.label).length;
+        continue;
+      }
+    }
+    write(ch);
+    i++;
+  }
+  return out;
+}
+
+const LABEL_AT_MOST = 400;
+const marked = (marks: Mark[]) => (marks.length ? { marks: marks.map((type) => ({ type })) } : {});
+
+/** Whether a mark's character stands by itself, with none of its own beside it. */
+const alone = (s: string, i: number) => s[i - 1] !== s[i] && s[i + 1] !== s[i];
+
+/** Where a mark opened just before `from` closes; -1 when it doesn't. One of its characters inside a link isn't it. */
+function closing(s: string, from: number, ch: string): number {
+  for (let j = from; j < s.length; j++) {
+    if (ch !== "`") j += linkLength(s, j);
+    if (s[j] !== ch || !alone(s, j) || /\s/.test(s[j - 1]!)) continue;
+    const after = s[j + 1];
+    if (after === undefined || CLOSE_AFTER.test(after)) return j;
+  }
+  return -1;
+}
+
+type AnyNode = { type?: string; text?: string; attrs?: Record<string, unknown>; content?: AnyNode[]; marks?: { type: string }[] };
+
+const MARK_CHAR: Record<string, string> = { bold: "*", italic: "_", strike: "~", code: "`" };
+
+/** The mention in a body that reaches a whole conversation, or null. @channel goes before @here: it reaches more people. */
+export function wideMention(body: MessageBody): "channel" | "here" | null {
+  const ids = new Set<unknown>();
+  const visit = (n: AnyNode) => {
+    if (n.type === "mention") ids.add(n.attrs?.id);
+    n.content?.forEach(visit);
+  };
+  visit(body as AnyNode);
+  return ids.has("channel") ? "channel" : ids.has("here") ? "here" : null;
+}
+
+/** What to type for a body again, to edit it: its markup, and the people it mentions. Typed as it is, it's the same body. */
+export function toMarkup(body: MessageBody): Typed {
+  const mentions: MentionPick[] = [];
+  const lines: string[] = [];
+  const line = (p: AnyNode | undefined) => inlineMarkup(p?.content ?? [], mentions);
+  for (const b of body.content as AnyNode[]) {
+    const kids = b.content ?? [];
+    if (b.type === "paragraph") lines.push(line(b));
+    else if (b.type === "blockquote") for (const p of kids) lines.push(`> ${line(p)}`);
+    else if (b.type === "bulletList") for (const li of kids) lines.push(`- ${line(li.content?.[0])}`);
+    else if (b.type === "orderedList") kids.forEach((li, k) => lines.push(`${listStart(b.attrs) + k}. ${line(li.content?.[0])}`));
+    else if (b.type === "codeBlock") lines.push("```", kids[0]?.text ?? "", "```");
+  }
+  return { text: lines.join("\n"), mentions };
+}
+
+/** A line's runs as markup, a mark that neighbours share written once around them all. Adds whom it mentions. */
+function inlineMarkup(nodes: AnyNode[], mentions: MentionPick[]): string {
+  let out = "";
+  let open: string[] = [];
+  for (const n of nodes) {
+    let text = n.type === "hardBreak" ? "\n" : (n.text ?? "");
+    if (n.type === "mention") {
+      const id = String(n.attrs?.id ?? "");
+      const label = String(n.attrs?.label || id);
+      if (id !== "here" && id !== "channel" && !mentions.some((m) => m.id === id)) mentions.push({ id, label });
+      text = `@${label}`;
+    }
+    const marks = (n.marks ?? []).map((m) => MARK_CHAR[m.type] ?? "");
+    let same = 0;
+    while (same < open.length && open[same] === marks[same]) same++;
+    // Inside a mark that goes on, another opens after a space or punctuation and closes before one. Elsewhere, all start again.
+    const opens = same === marks.length || OPEN_BEFORE.test(out.slice(-1));
+    const closes = same === open.length || CLOSE_AFTER.test(text[0] ?? "");
+    if (!opens || !closes) same = 0;
+    out += open.slice(same).reverse().join("") + marks.slice(same).join("") + text;
+    open = marks;
+  }
+  return out + open.reverse().join("");
+}
+
+/** Wraps the selection in a mark's characters (the toolbar and ⌘B, ⌘I, ⌘⇧X, ⌘⇧C). Returns the new text and selection. */
+export function wrapSelection(text: string, start: number, end: number, mark: Mark): { text: string; start: number; end: number } {
+  const c = MARK_CHAR[mark]!;
+  const sel = text.slice(start, end);
+  // Already wrapped: unwrap.
+  if (text.slice(start - 1, start) === c && text.slice(end, end + 1) === c) {
+    return { text: text.slice(0, start - 1) + sel + text.slice(end + 1), start: start - 1, end: end - 1 };
+  }
+  return { text: text.slice(0, start) + c + sel + c + text.slice(end), start: start + 1, end: end + 1 };
+}
+
+/** Starts each selected line with a block's prefix (quote, bulleted or numbered list); a second press removes it. */
+export function prefixLines(text: string, start: number, end: number, kind: "quote" | "bullet" | "number" | "codeBlock") {
+  if (kind === "codeBlock") {
+    const sel = text.slice(start, end);
+    const inserted = "```\n" + sel + "\n```";
+    return { text: text.slice(0, start) + inserted + text.slice(end), start: start + 4, end: start + 4 + sel.length };
+  }
+  const from = text.lastIndexOf("\n", start - 1) + 1;
+  const toNl = text.indexOf("\n", end);
+  const to = toNl === -1 ? text.length : toNl;
+  const lines = text.slice(from, to).split("\n");
+  const re = kind === "quote" ? /^> / : kind === "bullet" ? /^- / : /^\d+\. /;
+  const all = lines.every((l) => re.test(l));
+  const next = lines.map((l, k) => (all ? l.replace(re, "") : (kind === "quote" ? "> " : kind === "bullet" ? "- " : `${k + 1}. `) + l)).join("\n");
+  const out = text.slice(0, from) + next + text.slice(to);
+  return { text: out, start: from, end: from + next.length };
+}

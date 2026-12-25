@@ -10,9 +10,9 @@ describe("isValidBody", () => {
     expect(isValidBody({ type: "doc", content: [{ type: "paragraph" }] })).toBe(true);
   });
 
-  it("refuses unknown nodes, marks, empty text and a mention without an id", () => {
+  it("refuses unknown nodes, unknown marks, empty text and a mention without an id", () => {
     expect(isValidBody(para({ type: "image", attrs: { src: "x" } }))).toBe(false);
-    expect(isValidBody(para({ type: "text", text: "a", marks: [{ type: "bold" }] }))).toBe(false);
+    expect(isValidBody(para({ type: "text", text: "a", marks: [{ type: "link" }] }))).toBe(false);
     expect(isValidBody(para({ type: "text", text: "" }))).toBe(false);
     expect(isValidBody(para({ type: "mention", attrs: {} }))).toBe(false);
     expect(isValidBody({ type: "doc", content: [{ type: "heading", content: [] }] })).toBe(false);

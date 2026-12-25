@@ -18,7 +18,8 @@ import { reportPresence } from "@/server/messages/actions";
 
 export interface LiveMessage {
   message: MessageRow;
-  authorName: string | null;
+  /** Everyone the message names: its author and who reacted. */
+  people: { id: string; name: string }[];
 }
 
 export type Presence = Record<string, "active" | "away">;

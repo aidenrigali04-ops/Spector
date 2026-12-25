@@ -46,6 +46,21 @@ describe("scrollWithin", () => {
     expect(thread.scrollTo).toHaveBeenLastCalledWith({ top: 400 - 50 - (600 - 300) / 2, behavior: "auto" });
   });
 
+  it("goes up in a list laid out from its foot, where the bottom is 0 and up is negative", () => {
+    const thread = box("auto", 1500, 600);
+    thread.style.display = "flex";
+    thread.style.flexDirection = "column-reverse";
+    const message = document.createElement("div");
+    message.getBoundingClientRect = () => ({ top: -650, bottom: -610, height: 40 }) as DOMRect;
+    thread.getBoundingClientRect = () => ({ top: 50, bottom: 650, height: 600 }) as DOMRect;
+    thread.append(message);
+    document.body.append(thread);
+    scrollWithin(message, { block: "center" });
+    expect(thread.scrollTo).toHaveBeenLastCalledWith({ top: -700 - (600 - 40) / 2 + 80, behavior: "auto" });
+    scrollWithin(message, { block: "nearest" });
+    expect(thread.scrollTo).toHaveBeenLastCalledWith({ top: -700, behavior: "auto" });
+  });
+
   it("does nothing when no ancestor scrolls, or the element has left the page", () => {
     const frame = box("hidden", 2000, 800);
     const turn = document.createElement("div");

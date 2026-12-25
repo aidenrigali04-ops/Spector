@@ -1,7 +1,22 @@
-import { expect, test } from "@playwright/test";
-import { CHANNELS, composer, expectAccessible, MESSAGES_AUTH, openChannel, ready, sidebar } from "./messages-support";
+import { expect, test, type Browser } from "@playwright/test";
+import { CHANNELS, composer, expectAccessible, log, MESSAGES_AUTH, openChannel, openDirect, pageAs, ready, send, sidebar } from "./messages-support";
 
 test.use({ storageState: MESSAGES_AUTH.dana });
+
+/** Priya mentions Dana in their direct message, which makes it the latest one. */
+async function priyaMentionsDana(browser: Browser) {
+  const priya = await pageAs(browser, "priya");
+  await priya.goto("/messages", { waitUntil: "commit" });
+  await openDirect(priya, "Dana Okafor");
+  await composer(priya).pressSequentially("@dana");
+  await expect(priya.getByRole("option", { name: "Dana Okafor" })).toBeVisible();
+  await composer(priya).press("Enter");
+  const stamp = `${Date.now()}`;
+  await composer(priya).pressSequentially(`the letter is back ${stamp}`);
+  await composer(priya).press("Enter");
+  await expect(log(priya).locator('[role="article"]:not([data-message-id^="pending-"])').filter({ hasText: stamp })).toBeVisible();
+  await priya.context().close();
+}
 
 test.describe("the Messages frame", () => {
   test("Messages opens on #firm-general with the composer focused", async ({ page }) => {
@@ -13,7 +28,15 @@ test.describe("the Messages frame", () => {
     await expect(page.getByRole("navigation", { name: "Messages" }).getByRole("link", { name: "Home" })).toBeVisible();
   });
 
-  test("the sidebar lists channels A to Z and direct messages by latest, with unread channels bold and mentions counted", async ({ page }) => {
+  test("the sidebar lists channels A to Z and direct messages by latest, with unread channels bold and mentions counted", async ({ page, browser }) => {
+    const sam = await pageAs(browser, "sam");
+    await sam.goto("/messages", { waitUntil: "commit" });
+    await openChannel(sam, CHANNELS.dispute);
+    await send(sam, `Any word on 5.1? ${Date.now()}`);
+    await openDirect(sam, "Dana Okafor");
+    await send(sam, `Ten minutes late ${Date.now()}`);
+    await sam.context().close();
+    await priyaMentionsDana(browser);
     await page.goto("/messages", { waitUntil: "commit" });
     const section = (title: string) => sidebar(page).locator("section").filter({ has: page.getByRole("button", { name: title }) });
     // Dana is in each channel of a record she leads or is responsible for.
@@ -21,11 +44,11 @@ test.describe("the Messages frame", () => {
       // A link's text is its name and, for screen readers, what it is and its state ("… channel, unread").
       [CHANNELS.dispute, "bellhaven-lease-renewal", CHANNELS.client, CHANNELS.general, CHANNELS.ridgeway, "ridgeway-holdings-llc"].map((name) => new RegExp(`^${name}\\s*channel`)),
     );
-    // Dana: two unread in the contract dispute (bold, no mention), one mention from Priya.
+    // Dana: Sam's message in the contract dispute (bold, no mention), and Priya's mention.
     await expect(sidebar(page).getByRole("link", { name: `${CHANNELS.dispute} channel, unread` })).toHaveAttribute("data-unread", "true");
-    await expect(sidebar(page).getByRole("link", { name: /^Priya Natarajan\s*, (active|away), 1 mention$/ })).toBeVisible();
-    // Direct messages by latest: Priya's (25 minutes ago), Sam's (5 hours ago), then the group (6 days ago).
-    await expect(section("Direct messages").getByRole("link")).toHaveText([/^Priya Natarajan\s*, (active|away), 1 mention$/, /^Sam Reyes\s*, (active|away)/, /^Priya Natarajan, Sam Reyes/]);
+    await expect(sidebar(page).getByRole("link", { name: /^Priya Natarajan\s*, (active|away), \d+ mentions?$/ })).toBeVisible();
+    // Direct messages by latest: Priya's just now, Sam's just before, then the group's from days ago.
+    await expect(section("Direct messages").getByRole("link")).toHaveText([/^Priya Natarajan\s*, (active|away), \d+ mentions?$/, /^Sam Reyes\s*, (active|away)/, /^Priya Natarajan, Sam Reyes/]);
   });
 
   test("a matter's Open channel lands on its channel, and the header chip opens the matter in the preview", async ({ page }) => {
@@ -41,7 +64,8 @@ test.describe("the Messages frame", () => {
     await expect(page.getByRole("heading", { level: 1, name: CHANNELS.dispute })).toBeVisible();
   });
 
-  test("Alt+Down and Alt+Shift+Down move between channels and between unread channels", async ({ page }) => {
+  test("Alt+Down and Alt+Shift+Down move between channels and between unread channels", async ({ page, browser }) => {
+    await priyaMentionsDana(browser);
     await page.goto("/messages", { waitUntil: "commit" });
     await expect(page.getByRole("heading", { level: 1, name: CHANNELS.general })).toBeVisible();
     await ready(page);

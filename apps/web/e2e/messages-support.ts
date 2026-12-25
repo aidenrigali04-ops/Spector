@@ -7,7 +7,8 @@ export { expectAccessible, signInAs } from "./docs-support";
 /*
  * Messages' end-to-end tests run on local mode (PGlite, Marrow & Lisle LLP), like Docs': Dana owns the firm, Sam is
  * an attorney, Priya a paralegal walled off from the Ridgeway acquisition. seed-messages.ts leaves Dana two unread
- * messages in #bellhaven-contract-dispute and an unread mention from Priya.
+ * messages in #bellhaven-contract-dispute and an unread mention from Priya. The specs run one after another on one
+ * firm, so a test that needs something unread writes it first: an earlier spec may have read what the seed left.
  */
 
 export const MESSAGES_AUTH = {
@@ -48,6 +49,14 @@ export async function openChannel(page: Page, name: string): Promise<void> {
   await ready(page);
   await sidebar(page).getByRole("link", { name: new RegExp(`^${name} channel`) }).click();
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+  await ready(page);
+}
+
+/** Opens the direct message with one person from the sidebar. A group's name can start with theirs, but says no status. */
+export async function openDirect(page: Page, name: string): Promise<void> {
+  await ready(page);
+  await sidebar(page).getByRole("link", { name: new RegExp(`^${name}\\s*, (active|away)`) }).click();
+  await expect(page.getByRole("heading", { level: 1, name, exact: true })).toBeVisible();
   await ready(page);
 }
 
