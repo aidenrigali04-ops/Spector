@@ -159,6 +159,37 @@ describe("findCitations", () => {
     expect(found.map((c) => c.proposition)).toEqual([expected, expected]);
   });
 
+  it("reads a claim written after its citation, so a numbered list tests each case against its own point", async () => {
+    const celotex = "Celotex Corp. v. Catrett, 477 U.S. 317 (1986)";
+    const kenford = "Kenford Co. v. County of Erie, 67 N.Y.2d 257 (1986)";
+    const holy = "Holy Properties Ltd. v. Kenneth Cole Productions, 87 N.Y.2d 130 (1995)";
+    const doc =
+      `Check these citations before I put them in a brief. (1) ${celotex}: a party moving for summary judgment may meet its burden by pointing to an absence of evidence. ` +
+      `(2) ${kenford}: lost profits must be proven with reasonable certainty. ` +
+      `(3) ${holy} - a commercial landlord has a duty to mitigate damages when a tenant abandons.`;
+    const found = await findCitations(doc, stubClient([raw(doc, "c0", celotex), raw(doc, "c1", kenford), raw(doc, "c2", holy)]));
+    expect(found.map((c) => c.proposition)).toEqual([
+      "a party moving for summary judgment may meet its burden by pointing to an absence of evidence.",
+      "lost profits must be proven with reasonable certainty.",
+      "a commercial landlord has a duty to mitigate damages when a tenant abandons.",
+    ]);
+  });
+
+  it("keeps the claim before a citation when nothing follows it after a colon or a dash", async () => {
+    const doc = "Schools must desegregate promptly now. Alpha, 1 U.S. 1. The next point is separate and stands alone.";
+    const found = await findCitations(doc, stubClient([raw(doc, "c0", "Alpha, 1 U.S. 1")]));
+    expect(found[0]?.proposition).toBe("Schools must desegregate promptly now.");
+  });
+
+  it("keeps the claim before a citation when a bullet or an aside follows it", async () => {
+    const bullets = "- A moving party may point to an absence of evidence: Alpha, 1 U.S. 1\n- Lost profits need reasonable certainty: Beta, 2 U.S. 2";
+    const listed = await findCitations(bullets, stubClient([raw(bullets, "c0", "Alpha, 1 U.S. 1"), raw(bullets, "c1", "Beta, 2 U.S. 2")]));
+    expect(listed[0]?.proposition).toContain("absence of evidence");
+    const aside = "Schools must desegregate promptly now. Alpha, 1 U.S. 1 — but see the later cases that narrowed it considerably.";
+    const found = await findCitations(aside, stubClient([raw(aside, "c0", "Alpha, 1 U.S. 1")]));
+    expect(found[0]?.proposition).toBe("Schools must desegregate promptly now.");
+  });
+
   it("does not let an earlier citation's text become the proposition", async () => {
     const doc = "Schools must desegregate promptly now. Alpha, 1 U.S. 1; Beta, 2 U.S. 2.";
     const found = await findCitations(

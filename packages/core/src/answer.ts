@@ -314,6 +314,20 @@ export const NOT_IN_RECORD_COPY = "Not from the record";
 export const OUT_OF_SCOPE_COPY = "Spector can't help with this request.";
 /** Shown with every general answer that no document went into. */
 export const GENERAL_ANSWER_LABEL = "General answer, not checked against sources";
+/**
+ * A general answer that opens a paragraph by reciting its own label ("Label: General answer, not checked against
+ * sources. This assumes ...") says it twice, since Spector shows the label above it. The recital is dropped; the
+ * rest of the paragraph stays.
+ */
+export function dropEchoedLabel(text: string): string {
+  const label = GENERAL_ANSWER_LABEL.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/,?\s+/g, ",?\\s+");
+  // Bold, italic or quoted, with or without "Label:". It has to end there: with its full stop or colon, or alone on
+  // its line. "General answer, not checked against sources, because ..." is a sentence of the answer's own.
+  const mark = "(?:\\*{1,2}|_{1,2})?";
+  const end = `(?:[.:]${mark}(?=\\s|$)|${mark}(?=[ \\t]*(?:\\n|$)))`;
+  const echoed = new RegExp(`(^|\\n)[ \\t]*(?:>[ \\t]*)?${mark}(?:Label:${mark}\\s*)?${mark}${label}${end}[ \\t]*\\n*`, "gi");
+  return text.replace(echoed, "$1").trim();
+}
 /** The most documents a written text's label names; the rest are counted. */
 const LABEL_NAMES = 2;
 /** Shown with a text written from documents: which ones, and that what it says wasn't checked against them. */

@@ -221,6 +221,22 @@ describe("a stored general answer", () => {
     ]);
   });
 
+  it("keeps the chat's first message in view once it falls out of the last six turns", async () => {
+    const chat = idOf(await createConversation(db, samM, { matterId: null }));
+    await addMessage(db, samM, chat, "user", { text: "I act for Harbor Point Bakery against its landlord.", slash: null, mode: "quick", document: null });
+    await addMessage(db, samM, chat, "assistant", { kind: "answer", answer: { kind: "general", text: "Understood.", general: true, citations: [], quotes: [] }, sources: [], final: true });
+    const early = await buildChatContext(db, samM, chat, []);
+    expect(early!.history.opening).toBeUndefined();
+    for (let i = 1; i <= 3; i++) {
+      await addMessage(db, samM, chat, "user", { text: `Question ${i}`, slash: null, mode: "quick", document: null });
+      await addMessage(db, samM, chat, "assistant", { kind: "answer", answer: { kind: "general", text: `Reply ${i}`, general: true, citations: [], quotes: [] }, sources: [], final: true });
+    }
+    const later = await buildChatContext(db, samM, chat, []);
+    expect(later!.history.turns).toHaveLength(6);
+    expect(later!.history.turns[0]).toMatchObject({ role: "user", text: "Question 1" });
+    expect(later!.history.opening).toBe("I act for Harbor Point Bakery against its landlord.");
+  });
+
   it("is marked general from its stored kind; a fixed-order reply (it may quote a document) never is", async () => {
     const chat = idOf(await createConversation(db, samM, { matterId: null }));
     await addMessage(db, samM, chat, "user", { text: "When does the lease end?", slash: null, mode: "quick", document: { name: "lease.txt", sha256: "0".repeat(64) } });
