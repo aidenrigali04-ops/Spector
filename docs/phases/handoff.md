@@ -215,6 +215,7 @@ The public site: the landing page, sign-up, lawyer and intern profiles, the dire
   - Passed: its unit tests, and three of its four browser tests (`local-early.spec.ts`).
   - Left: the fourth. A question sent early on `/help` opens the wrong answer, because the press is made again before the list has caught up with the words (`useDeferredValue` in `help/lookup.tsx`). Let the press wait until it has. The citation checker's part of that test hasn't run yet.
   - Then: its row in the plan, the full checks, and a try on the intake, signing and payment pages, which clients open on their phones.
+- ✅ **A consultation request sent before the page's scripts load is answered** (`fix/consultation-form`, no migration). `form-without-scripts.test.ts` keeps every form in the app to the same rule: a component that keeps an action's answer binds nothing as it's drawn. What the action needs goes in the form.
 - ⬜ **About**: waits for the owner's story and names.
 - ✅ **Advertising rules** (S7, `site/ad-rules`, migration `20261224012090_advertising_rules.sql`): notes under a lawyer's words, and a firm's, while they write, a look before publishing, the sentences some states ask for, and every published version of a lawyer's page kept to print.
 
