@@ -419,20 +419,20 @@ The app and its e2e tests run on the built-in local database (PGlite, Marrow & L
 - **They go out from any page of Spector,** not only from Messages (`waiting-messages.tsx`, in the shell). A band over Messages says why nothing goes out (offline, Spector doesn't answer, signed out), and a conversation with a message that wasn't sent is marked in the sidebar. Offline, a link says it opens once you're back and the page stays, where the browser would have put its own error page.
 - **Sending has a route of its own** (`/api/messages/post`). A page runs its server actions one after another, and a page left open over a deploy can no longer find them, so a send could wait behind something else or never arrive. The route answers for one message, can be given up on, and outlives a closing tab.
 - **On a phone, Messages is one thing at a time:** the list, or a conversation with a way back to it. Home, DMs, Activity and You are tabs at the bottom of the lists; Later is a row in Home. Home is the sidebar with a page of its own, `/messages/home`. `/messages` goes there when the browser says it's a phone's, and to your last conversation otherwise.
-- **Back on a phone goes to the list you came from, as you left it,** and to Home from a link. A thread, the search box and what a held message can do cover the page there, so each is a step the phone's own Back closes (`useStep` in `phone.tsx`). A page opened from one of them takes its step.
+- **Back on a phone goes to the list you came from, as you left it,** and to Home from a link. A thread, the search box and what a held message can do cover the page there, so each is a step the phone's own Back closes (`useStep` in `phone.tsx`). A page opened from one of them takes its step. On any screen, a list you come back to has its tab, its filter and its place as you left them (`left.ts`).
 - **With a finger, Enter starts a line and Send sends,** because a phone's keyboard has no Shift+Enter. Holding a message opens what can be done with it. A conversation doesn't take the keyboard as it opens, and the formatting buttons show while you write.
 - **Before the migration has run,** search says it isn't ready yet, no limit or hold shows, and everything else works as in Slice 3 (`recordsReady` in `server/messages/rows.ts`).
 
 ### Tasks
 
 - [x] **Task 1, the words (pure).** `packages/core/src/messages/search.ts`: `parseSearch`, `searchText` (back to text), `searchQuery` (for Postgres), `searchTimes`, `matchRanges` and `excerpt`, `suggestSearch`; `retention.ts`: the kinds, and their limits in words.
-- [x] **Task 2, the database.** `20261224012630_messages_search_holds.sql`: `message_search`, for messages and files; `retention_rules`, `message_set_retention`, `message_retention_preview` and `message_sweep`; `matter_holds`, `matter_place_hold` and `matter_release_hold`, with what they block; `message_file_removals`; `message_export_files`. Tests: `packages/db/test/messages-search.test.ts` and `messages-retention.test.ts`.
+- [x] **Task 2, the database.** `20261224012830_messages_search_holds.sql`: `message_search`, for messages and files; `retention_rules`, `message_set_retention`, `message_retention_preview` and `message_sweep`; `matter_holds`, `matter_place_hold` and `matter_release_hold`, with what they block; `message_file_removals`; `message_export_files`. Tests: `packages/db/test/messages-search.test.ts` and `messages-retention.test.ts`.
 - [x] **Task 3, the server.** `server/messages/`: `search.ts`, `versions.ts`, `retention.ts`, `holds.ts`, `export.ts`, `transcript.ts` and `upkeep.ts`; the export's route and the one that sends. Tests: `server/messages/search.test.ts` and `records.test.ts`.
 - [x] **Task 4, search on screen.** `search-box.tsx`, `search-screen.tsx` and `/messages/search`.
 - [x] **Task 5, earlier versions, limits, holds and exports on screen.** `versions-dialog.tsx`, `legal-hold.tsx`, `export-dialog.tsx`, `records-settings.tsx` (Settings, Messages), and the matter record's Actions (with M1).
 - [x] **Task 6, offline.** `outbox.ts` as one queue for the whole of Messages, `connection.tsx` for the band and the links, and `waiting-messages.tsx` for the rest of Spector.
 - [x] **Task 7, on a phone.** `phone.tsx` and `/messages/home`: the bottom tabs, Home and the way back; and the sheet a held message opens, in `message-actions.tsx`.
-- [ ] **Task 8, in the browser.** `e2e/messages-search.spec.ts`, `messages-records.spec.ts` and `messages-phone.spec.ts`; the offline tests join `messages-post.spec.ts`.
+- [x] **Task 8, in the browser.** `e2e/messages-search.spec.ts`, `messages-records.spec.ts` and `messages-phone.spec.ts`; the offline tests join `messages-post.spec.ts`.
 
 ## Slices 4, 6 and 7 (outlined; each gets its tasks when it starts)
 

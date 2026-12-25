@@ -157,7 +157,7 @@ test.describe("on a phone", () => {
     await expect(said(log(page), `changed ${s}`)).toHaveCount(0);
 
     // The phone's own Back closes what covers the conversation, and then leaves it.
-    sheet = await hold(page, log(page).getByRole("article").last());
+    sheet = await hold(page, said(log(page), "Redlines by Thursday"));
     await page.goBack();
     await expect(sheet).toHaveCount(0);
     await expect(heading(page, CHANNELS.dispute)).toBeVisible();

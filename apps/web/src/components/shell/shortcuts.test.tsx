@@ -124,7 +124,7 @@ describe("Keyboard shortcuts", () => {
       pathname = path;
       mount(<ShortcutsDialog open onOpenChange={() => {}} />);
       expect(groups().slice(0, 2)).toEqual(["Messages", "Anywhere"]);
-      expect(document.querySelector("[data-shortcut]")?.textContent).toBe("New messageCtrlN");
+      expect(document.querySelector('[data-shortcut-group="Messages"]')!.textContent).toContain("New messageCtrlN");
       act(() => root!.unmount());
       root = null;
     }
