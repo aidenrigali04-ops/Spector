@@ -15,13 +15,22 @@ const MINUTE = 60_000;
 const addDays = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 24 * 60 * MINUTE).toISOString().slice(0, 10);
 const weekend = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay() % 6 === 0;
 
+/** What someone has set for their notifications. */
+export interface Quiet {
+  /** Paused until then. */
+  until: string | null;
+  /** They said they're here in quiet hours, so those don't count until then. */
+  awake: string | null;
+  hours: QuietHours | null;
+}
+
 /**
  * When notifications that are paused now come back: a pause for a time, hours that are quiet, or one running on into
- * the other. Null while they're on.
+ * the other. Null while they're on. For someone turning theirs on in quiet hours, `awake` is this without a pause.
  */
-export function pausedUntil({ until, hours }: { until: string | null; hours: QuietHours | null }, now: Date, timeZone: string): string | null {
+export function pausedUntil({ until, awake, hours }: Quiet, now: Date, timeZone: string): string | null {
   const from = Math.max(now.getTime(), until ? Date.parse(until) : 0);
-  const back = hours ? nextOn(from, hours, timeZone) : from;
+  const back = hours && !(awake && Date.parse(awake) > from) ? nextOn(from, hours, timeZone) : from;
   return back > now.getTime() ? new Date(back).toISOString() : null;
 }
 

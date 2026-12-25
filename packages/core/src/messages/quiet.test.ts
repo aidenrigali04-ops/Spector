@@ -5,7 +5,7 @@ const NY = "America/New_York";
 // Tuesday, December 22, 2026, 4:10 PM in New York.
 const now = new Date("2026-12-22T21:10:00Z");
 const office: QuietHours = { days: "weekdays", from: "08:00", to: "18:00" };
-const paused = (at: string, until: string | null, hours: QuietHours | null = null) => pausedUntil({ until, hours }, new Date(at), NY);
+const paused = (at: string, until: string | null, hours: QuietHours | null = null, awake: string | null = null) => pausedUntil({ until, awake, hours }, new Date(at), NY);
 
 describe("pausedUntil", () => {
   it("is a pause for a time, until it's over", () => {
@@ -44,6 +44,16 @@ describe("pausedUntil", () => {
   it("runs on into quiet hours when a pause ends in them", () => {
     // Paused until 7:00 PM, and quiet from 6:00 PM: back at 8:00 AM.
     expect(paused("2026-12-22T21:10:00Z", "2026-12-23T00:00:00.000Z", office)).toBe("2026-12-23T13:00:00.000Z");
+  });
+
+  it("leaves out quiet hours for someone who said they're here, until the time they said", () => {
+    // Tuesday 9:00 PM, here until Wednesday's hours start at 8:00 AM.
+    const awake = "2026-12-23T13:00:00.000Z";
+    expect(paused("2026-12-23T02:00:00Z", null, office, awake)).toBeNull();
+    // The next evening is quiet again.
+    expect(paused("2026-12-23T23:00:00Z", null, office, awake)).toBe("2026-12-24T13:00:00.000Z");
+    // A pause for a time still counts, and ends in the hours they're here for.
+    expect(paused("2026-12-23T02:00:00Z", "2026-12-23T03:00:00.000Z", office, awake)).toBe("2026-12-23T03:00:00.000Z");
   });
 
   it("keeps its hours when the clocks change", () => {
