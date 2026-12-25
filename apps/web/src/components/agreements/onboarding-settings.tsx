@@ -128,7 +128,7 @@ function Rules({ settings }: { settings: OnboardingSettings }) {
 
   return (
     <div className="mt-6 flex flex-col gap-5">
-      <Field label="Intake owner" hint="Confirms who works on the matter, then opens it. Owners and admins can too." className="max-w-[320px]">
+      <Field label="Intake owner" hint="Confirms who works on the matter, then opens it. Where they can't see the matter, its lead does. Owners and admins can too." className="max-w-[320px]">
         {({ id, describedBy }) => (
           <Select
             id={id}

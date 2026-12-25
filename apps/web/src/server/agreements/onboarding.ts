@@ -1,5 +1,5 @@
 import "server-only";
-import { yearDate } from "@spector/core";
+import { yearDate, type RequirableProperty } from "@spector/core";
 import type { ChecklistItem, TemplateCategory } from "@spector/core/agreements";
 import type { Queryable } from "@spector/db";
 import { unstable_rethrow } from "next/navigation";
@@ -20,11 +20,12 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export type OnboardingStepKind = "conflicts" | "staff" | "task" | "stage";
 
 export interface OnboardingStep {
+  /** For staff, the member's own. */
   id: string;
   key: string;
   kind: OnboardingStepKind;
   title: string;
-  /** Staff: who. Task: whose it is. */
+  /** Staff: who leads the matter or is on its team now, or who did when it opened. Task: whose it is. */
   person: string | null;
   /** A task's due date in the firm's time ("Dec 27"), when it has one. */
   due: string | null;
@@ -38,8 +39,10 @@ export interface MatterOnboarding {
   id: string;
   status: "open" | "active";
   agreement: { id: string; title: string };
+  matter: { id: string; name: string };
   /** The matter is still in intake, so confirming opens it; otherwise it only closes the checklist. */
   opens: boolean;
+  /** Who confirms it as things stand: the firm's intake owner, or the matter's lead where they can't see it. */
   intakeOwner: string;
   /** The checklist's version (0: Spector's default, the firm has none that fits). */
   checklistVersion: number;
@@ -64,6 +67,15 @@ export interface FollowUp {
 /** What a change comes back with: done, or why not, in words for the person who asked. */
 export type OnboardingResult = { ok: true } | { ok: false; message: string };
 
+/** What the matter's Open stage needs filled in before it moves there, and from where it moves. */
+export interface OpeningNeeds {
+  missing: RequirableProperty[];
+  stage: { id: string; name: string };
+  expected: string | null;
+}
+/** Opening the matter: done, refused, or asking for what its stage needs. */
+export type OpeningResult = OnboardingResult | { ok: false; needs: OpeningNeeds };
+
 export interface MatterOnboardings {
   onboardings: MatterOnboarding[];
   followUps: FollowUp[];
@@ -80,26 +92,47 @@ export async function matterOnboardingsOn(q: Queryable, reader: AgreementReader,
     outcome: "completed" | "declined" | "expired" | "voided";
     agreement_id: string;
     agreement_title: string;
-    intake_owner_id: string;
-    intake_owner: string | null;
+    matter_name: string;
+    owner_id: string | null;
+    owner: string | null;
     checklist_version: number;
     conflicts_cleared: boolean;
     conflicts_on_hold: boolean;
     in_intake: boolean;
   }>(
     q,
-    `select o.id, o.path, o.status, o.outcome, o.agreement_id, a.title as agreement_title, o.intake_owner_id,
-       p.display_name as intake_owner, o.checklist_version, m.conflicts_status = 'cleared' and not m.conflicts_on_hold as conflicts_cleared,
-       m.conflicts_on_hold, m.status = 'intake' as in_intake
+    `select o.id, o.path, o.status, o.outcome, o.agreement_id, a.title as agreement_title, m.name as matter_name,
+       w.id as owner_id, p.display_name as owner, o.checklist_version,
+       m.conflicts_status = 'cleared' and not m.conflicts_on_hold as conflicts_cleared, m.conflicts_on_hold,
+       m.status = 'intake' as in_intake
      from public.matter_onboardings o
      join public.agreements a on a.id = o.agreement_id
      join public.matters m on m.id = o.matter_id
-     left join public.profiles p on p.id = o.intake_owner_id
+     cross join lateral private.onboarding_owner(o.id) as w (id)
+     left join public.profiles p on p.id = w.id
      where o.workspace_id = $1 and o.matter_id = $2 and a.deleted_at is null
      order by o.created_at desc`,
     [reader.firm.id, matterId],
   );
   if (!list.length) return EMPTY;
+  const ids = list.map((o) => o.id);
+  // Who's on the matter now, until it opens; who it opened with, after.
+  const staff = await rows<{ onboarding_id: string; user_id: string; person: string | null; lead: boolean; on_team: boolean; confirmed: boolean }>(
+    q,
+    `select x.*, p.display_name as person
+     from (
+       select o.id as onboarding_id, s.user_id, s.lead, s.on_team, s.confirmed
+       from public.matter_onboardings o cross join lateral private.onboarding_staff(o.id) s
+       where o.id = any ($1::uuid[]) and o.status = 'open'
+       union all
+       select s.onboarding_id, s.user_id, s.key like 'staff-lead-%', true, true
+       from public.matter_onboarding_steps s join public.matter_onboardings o on o.id = s.onboarding_id and o.status = 'active'
+       where s.onboarding_id = any ($1::uuid[]) and s.kind = 'staff'
+     ) x
+     left join public.profiles p on p.id = x.user_id
+     order by x.lead desc, person`,
+    [ids],
+  );
   const steps = await rows<{
     onboarding_id: string;
     id: string;
@@ -112,8 +145,7 @@ export async function matterOnboardingsOn(q: Queryable, reader: AgreementReader,
     linked: boolean;
   }>(
     q,
-    `select s.onboarding_id, s.id, s.key, s.kind, coalesce(t.title, s.title) as title,
-       coalesce(sp.display_name, tp.display_name) as person, t.due_at,
+    `select s.onboarding_id, s.id, s.key, s.kind, coalesce(t.title, s.title) as title, tp.display_name as person, t.due_at,
        case s.kind
          when 'conflicts' then m.conflicts_status = 'cleared' and not m.conflicts_on_hold
          when 'task' then t.completed_at is not null
@@ -123,16 +155,33 @@ export async function matterOnboardingsOn(q: Queryable, reader: AgreementReader,
      join public.matter_onboardings o on o.id = s.onboarding_id
      join public.matters m on m.id = o.matter_id
      left join public.tasks t on t.id = s.task_id and t.deleted_at is null
-     left join public.profiles sp on sp.id = s.user_id
      left join public.profiles tp on tp.id = t.assignee_id
      -- A step whose task was deleted is nobody's to do any more.
-     where s.onboarding_id = any ($1::uuid[]) and (s.kind <> 'task' or t.id is not null)
+     where s.onboarding_id = any ($1::uuid[]) and s.kind <> 'staff' and (s.kind <> 'task' or t.id is not null)
      order by s.position`,
-    [list.map((o) => o.id)],
+    [ids],
   );
   const now = new Date();
   const dueOf = (at: string | null) => (at ? yearDate(new Date(at), now, reader.firm.timezone) : null);
   const admin = administers(reader.role);
+  const stepsOf = (onboarding: string): OnboardingStep[] => {
+    const own = steps
+      .filter((s) => s.onboarding_id === onboarding)
+      .map((s): OnboardingStep => ({ id: s.id, key: s.key, kind: s.kind, title: s.title, person: s.person, due: dueOf(s.due_at), done: s.done, linked: s.linked }));
+    const people = staff
+      .filter((s) => s.onboarding_id === onboarding)
+      .map((s): OnboardingStep => ({
+        id: s.user_id,
+        key: `staff-${s.user_id}`,
+        kind: "staff",
+        title: s.lead ? (s.on_team ? "Lead on the matter" : "Lead on the matter, not on its team") : "On the matter's team",
+        person: s.person,
+        due: null,
+        done: s.confirmed,
+        linked: false,
+      }));
+    return [...own.filter((s) => s.kind === "conflicts"), ...people, ...own.filter((s) => s.kind !== "conflicts")];
+  };
   return {
     onboardings: list
       .filter((o) => o.path === "onboarding" && o.status !== "follow_up")
@@ -140,24 +189,14 @@ export async function matterOnboardingsOn(q: Queryable, reader: AgreementReader,
         id: o.id,
         status: o.status as "open" | "active",
         agreement: { id: o.agreement_id, title: o.agreement_title },
+        matter: { id: matterId, name: o.matter_name },
         opens: o.in_intake,
-        intakeOwner: o.intake_owner ?? "Someone at the firm",
+        intakeOwner: o.owner ?? "Someone at the firm",
         checklistVersion: o.checklist_version,
         conflictsCleared: o.conflicts_cleared,
         conflictsOnHold: o.conflicts_on_hold,
-        canConfirm: admin || o.intake_owner_id === reader.id,
-        steps: steps
-          .filter((s) => s.onboarding_id === o.id)
-          .map((s) => ({
-            id: s.id,
-            key: s.key,
-            kind: s.kind,
-            title: s.title,
-            person: s.person,
-            due: dueOf(s.due_at),
-            done: s.done,
-            linked: s.linked,
-          })),
+        canConfirm: admin || o.owner_id === reader.id,
+        steps: stepsOf(o.id),
       })),
     followUps: list
       .filter((o) => o.path === "follow_up")
@@ -214,7 +253,7 @@ export async function intakeQueueOn(q: Queryable, reader: AgreementReader): Prom
      from public.matter_onboardings o
      join public.agreements a on a.id = o.agreement_id and a.deleted_at is null
      join public.clients c on c.id = o.client_id and c.deleted_at is null
-     where o.workspace_id = $1 and o.status = 'waiting' and ($2 or o.intake_owner_id = $3)
+     where o.workspace_id = $1 and o.status = 'waiting' and ($2 or private.onboarding_owner(o.id) = $3)
      order by o.ended_at
      limit 50`,
     [reader.firm.id, administers(reader.role), reader.id],
@@ -273,7 +312,11 @@ export async function onboardingSettingsOn(q: Queryable, reader: AgreementReader
   const [settings, members, templates, checklists, defaultItems] = await Promise.all([
     row<{ intake_owner_id: string | null; engagement_categories: TemplateCategory[] }>(
       q,
-      "select intake_owner_id, engagement_categories from public.onboarding_settings where workspace_id = $1",
+      // Named, and still at the firm.
+      `select wm.user_id as intake_owner_id, s.engagement_categories
+       from public.onboarding_settings s
+       left join public.workspace_members wm on wm.workspace_id = s.workspace_id and wm.user_id = s.intake_owner_id
+       where s.workspace_id = $1`,
       [firm],
     ),
     rows<{ id: string; name: string }>(
@@ -315,8 +358,11 @@ export async function onboardingSettingsOn(q: Queryable, reader: AgreementReader
   };
 }
 
-export const confirmStaffOn = (q: Queryable, stepId: string) => q.query("select public.onboarding_confirm_staff($1)", [stepId]);
-export const activateOnboardingOn = (q: Queryable, onboardingId: string) => q.query("select public.onboarding_activate($1)", [onboardingId]);
+export const confirmStaffOn = (q: Queryable, onboardingId: string, memberId: string) =>
+  q.query("select public.onboarding_confirm_staff($1, $2)", [onboardingId, memberId]);
+/** `fillable`: the reader may set what's missing. */
+export const activateOnboardingOn = (q: Queryable, onboardingId: string) =>
+  call<{ opened: true } | ({ opened: false; fillable: boolean } & OpeningNeeds)>(q, "public.onboarding_activate($1)", [onboardingId]);
 export const setOnboardingMatterOn = (q: Queryable, onboardingId: string, matterId: string) =>
   q.query("select public.onboarding_set_matter($1, $2)", [onboardingId, matterId]);
 

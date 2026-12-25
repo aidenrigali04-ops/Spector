@@ -154,6 +154,7 @@ export function MatterRecordView({
             client={client}
             parties={record.parties}
             changes={parties}
+            choices={readOnly ? undefined : known}
             onAdd={
               readOnly
                 ? undefined
@@ -492,12 +493,15 @@ function Connected({
   client,
   parties,
   changes,
+  choices,
   onAdd,
 }: {
   matterId: string;
   client: MatterRecord["client"];
   parties: MatterParty[];
   changes: PartyChanges;
+  /** For what the matter still needs before it opens. Absent on a deleted matter's record. */
+  choices?: PropertyChoices;
   /** Absent on a deleted matter's record: nothing is added, and parties have no menu. */
   onAdd?: (button: HTMLButtonElement) => void;
 }) {
@@ -549,7 +553,7 @@ function Connected({
       </Section>
 
       <RecordDocuments kind="matter" id={matterId} />
-      <RecordAgreements kind="matter" id={matterId} />
+      <RecordAgreements kind="matter" id={matterId} choices={choices} />
     </>
   );
 }

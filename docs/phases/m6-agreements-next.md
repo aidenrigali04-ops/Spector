@@ -63,11 +63,15 @@
 
 **Calls made where the plan is silent:**
 - *Where it shows:* "After signing", above Agreements on the matter's record. It stays until the matter is open and every step is done.
+- *What counts as an engagement:* an agreement made from a template in one of the firm's engagement categories (an engagement letter, by default). The category is kept on the agreement, so it still counts after the firm deletes the template.
 - *The intake queue* is "Signed, needs a matter" on Agreements' home. Only the people who can file it see it: the intake owner, owners and admins. They pick one of the client's matters or create one there, and the agreement itself is filed under it: until now an agreement always stayed where it was made. What was signed doesn't change, and the firm's audit log says who filed it.
-- *Who owns intake:* whoever the firm names, else the matter's lead, else the agreement's owner.
+- *Who owns intake* is asked each time, so it follows a new lead and someone leaving. The first of these who can read the matter: whoever the firm names, the matter's lead, the agreement's owner, a lead on the matter's team, an owner of the firm.
+- *Who's confirmed:* whoever leads the matter and is on its team now, not when it was signed. Someone put on the team later has a step, and someone taken off has none. Confirming a lead who isn't on the team adds them, but only when the person confirming could add them there themselves; otherwise it's refused.
+- *Opening the matter* goes through `move_matter`, as the board does, so the stage's own rules hold. When Open still needs something (fee terms, say), the same dialog the stage track uses asks for it. Someone who can't change the matter is told what it needs.
 - *Conflicts on hold* count as not cleared: a party who joins after clearing stops the matter opening until the reviewer decides.
 - *A matter that's already open* has nothing to open, so its checklist is confirmed instead.
-- *A declined, expired or voided engagement* gives its owner one task, due the next day, and says so on the matter until it's done. It's behind the matter's wall, like the agreement.
+- *A deleted matter's engagement* stays with it, behind its wall, and comes back when the matter is restored. It never goes to the intake queue.
+- *A declined, expired or voided engagement* gives its owner one task per sending, due the next day, and says so on the matter until it's done. Sending the engagement again completes it. It's behind the matter's wall, like the agreement.
 - *A step's key* is made from its first title and kept when it's reworded. A second engagement on the same matter links the first one's tasks. Nothing on screen gives an existing task a key.
 - *Failing to open a checklist never undoes a signature:* it's logged, and `private.agreement_onboard` can be run again.
 

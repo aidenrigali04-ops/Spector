@@ -7,8 +7,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 /**
  * After an engagement is signed (Agreements, slice 27), through the reads and actions the screens use, on the seeded
- * firm: the matter's checklist, the intake queue and the firm's settings. The database's own rules (one per revision,
- * tasks linked by key, holds, walls) are in packages/db/test/engagement-onboarding.test.ts.
+ * firm: the matter's checklist, the intake queue and the firm's settings. The database's own rules (one per sending,
+ * tasks linked by key, who's on the matter, holds, walls) are in packages/db/test/engagement-onboarding.test.ts.
  */
 
 let db: LocalDb;
@@ -49,7 +49,7 @@ const act = async <T>(name: Parameters<typeof agreementAction>[0], input: unknow
   return r.data as T;
 };
 
-/** A new matter for Bellhaven in intake, led by Sam. */
+/** A new matter for Bellhaven in intake, led by Sam, without its practice area and fee terms. */
 let made = 0;
 async function newMatter(): Promise<string> {
   made += 1;
@@ -126,21 +126,50 @@ describe("a matter whose engagement is signed", () => {
 
     expect(await actions.openOnboardedMatter(o!.id)).toEqual({ ok: false, message: "Clear the matter's conflicts before it opens." });
     await db.asServer((q) => q.query("update public.matters set conflicts_checked_at = now(), conflicts_status = 'cleared' where id = $1", [matter]));
-    expect(await actions.openOnboardedMatter(o!.id)).toEqual({ ok: false, message: "Confirm each staff assignment before the matter opens." });
+    expect(await actions.openOnboardedMatter(o!.id)).toEqual({ ok: false, message: "Confirm each person on the matter before it opens." });
 
     // Priya reads it on an open matter, and can't confirm it.
     as("priya");
     expect((await onboardingOn(matter)).onboardings[0]!.canConfirm).toBe(false);
     const staff = o!.steps.find((s) => s.kind === "staff")!;
-    expect(await actions.confirmOnboardingStaff(staff.id)).toEqual({ ok: false, message: "Only the intake owner confirms an onboarding." });
+    expect(staff).toMatchObject({ id: SEED.people.sam, title: "Lead on the matter" });
+    expect(await actions.confirmOnboardingStaff(o!.id, staff.id)).toEqual({ ok: false, message: "Only the intake owner confirms an onboarding." });
 
     as("sam");
-    expect(await actions.confirmOnboardingStaff(staff.id)).toEqual({ ok: true });
+    expect(await actions.confirmOnboardingStaff(o!.id, staff.id)).toEqual({ ok: true });
+    // The Open stage asks for what a matter opens with, as the board does. Sam leads the team, so he's asked to fill it in.
+    const { rows: at } = await db.asServer((q) => q.query<{ id: string }>("select intake_stage_id as id from public.matters where id = $1", [matter]));
+    expect(await actions.openOnboardedMatter(o!.id)).toEqual({
+      ok: false,
+      needs: { missing: ["practice_area", "fee_terms"], stage: { id: expect.any(String), name: "Open" }, expected: at[0]!.id },
+    });
+    await db.asServer((q) => q.query("update public.matters set practice_area = 'Commercial', fee_terms = 'hourly' where id = $1", [matter]));
     expect(await actions.openOnboardedMatter(o!.id)).toEqual({ ok: true });
     const after = (await onboardingOn(matter)).onboardings[0]!;
     expect(after).toMatchObject({ status: "active", opens: false, conflictsCleared: true });
+    expect(after.steps.filter((s) => s.kind === "staff").map((s) => [s.person, s.title, s.done])).toEqual([["Sam Reyes", "Lead on the matter", true]]);
     const { rows } = await db.asServer((q) => q.query<{ status: string }>("select status from public.matters where id = $1", [matter]));
     expect(rows[0]!.status).toBe("open");
+  });
+
+  it("tells an intake owner who can't change the matter what it still needs", async () => {
+    const matter = await newMatter();
+    const { token } = await sentLetter(matter);
+    await sign(token, "client", "Marcus Hale");
+    // Sam still leads it, but no longer its team: he confirms it, and couldn't fill it in.
+    await db.asServer(async (q) => {
+      await q.query("insert into public.matter_team (matter_id, workspace_id, user_id, role, added_by) values ($1, $2, $3, 'lead', $3)", [matter, SEED.firmId, SEED.people.dana]);
+      await q.query("update public.matter_team set role = 'member' where matter_id = $1 and user_id = $2", [matter, SEED.people.sam]);
+      await q.query("update public.matters set conflicts_checked_at = now(), conflicts_status = 'cleared' where id = $1", [matter]);
+    });
+    as("sam");
+    const [o] = (await onboardingOn(matter)).onboardings;
+    expect(o!.steps.filter((s) => s.kind === "staff").map((s) => [s.person, s.title])).toEqual([["Sam Reyes", "Lead on the matter"], ["Dana Okafor", "On the matter's team"]]);
+    for (const s of o!.steps.filter((s) => s.kind === "staff")) expect(await actions.confirmOnboardingStaff(o!.id, s.id)).toEqual({ ok: true });
+    expect(await actions.openOnboardedMatter(o!.id)).toEqual({
+      ok: false,
+      message: "The matter needs its practice area and fee terms before it opens. Whoever manages the matter fills that in.",
+    });
   });
 
   it("says who follows up when the client declines, until that's done", async () => {

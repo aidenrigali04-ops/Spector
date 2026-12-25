@@ -1,5 +1,6 @@
 "use server";
 
+import { REQUIRABLE_PROPERTIES } from "@spector/core";
 import { keyedItems, MAX_CHECKLIST_ITEMS, MAX_DUE_DAYS, ONBOARDING_OWNERS, TEMPLATE_CATEGORIES } from "@spector/core/agreements";
 import type { Queryable } from "@spector/db";
 import { revalidatePath } from "next/cache";
@@ -14,6 +15,7 @@ import {
   saveOnboardingSettingsOn,
   setOnboardingMatterOn,
   type OnboardingResult,
+  type OpeningResult,
 } from "@/server/agreements/onboarding";
 import { asViewer } from "@/server/sql";
 import type { Viewer } from "@/server/viewer";
@@ -40,14 +42,26 @@ async function run(fn: (q: Queryable, viewer: Viewer) => Promise<unknown>): Prom
   return { ok: true };
 }
 
-export async function confirmOnboardingStaff(stepId: string): Promise<OnboardingResult> {
-  if (!Id.safeParse(stepId).success) return NOT_THERE;
-  return run((q) => confirmStaffOn(q, stepId));
+export async function confirmOnboardingStaff(onboardingId: string, memberId: string): Promise<OnboardingResult> {
+  if (!Id.safeParse(onboardingId).success || !Id.safeParse(memberId).success) return NOT_THERE;
+  return run((q) => confirmStaffOn(q, onboardingId, memberId));
 }
 
-export async function openOnboardedMatter(onboardingId: string): Promise<OnboardingResult> {
+/** Opens the matter, or says what its stage needs first: asked for when the person may fill it in, else named. */
+export async function openOnboardedMatter(onboardingId: string): Promise<OpeningResult> {
   if (!Id.safeParse(onboardingId).success) return NOT_THERE;
-  return run((q) => activateOnboardingOn(q, onboardingId));
+  let answer: Awaited<ReturnType<typeof activateOnboardingOn>> | undefined;
+  const done = await run(async (q) => {
+    answer = await activateOnboardingOn(q, onboardingId);
+  });
+  if (!done.ok || !answer || answer.opened) return done;
+  const { missing, stage, expected, fillable } = answer;
+  if (fillable) return { ok: false, needs: { missing, stage, expected } };
+  const names = REQUIRABLE_PROPERTIES.filter((p) => missing.includes(p.value)).map((p) => p.label.toLowerCase());
+  return {
+    ok: false,
+    message: `The matter needs its ${new Intl.ListFormat("en").format(names)} before it opens. Whoever manages the matter fills that in.`,
+  };
 }
 
 export async function fileSignedEngagement(onboardingId: string, matterId: string): Promise<OnboardingResult> {

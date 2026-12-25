@@ -37,11 +37,20 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 const confirmStaff = vi.hoisted(() => vi.fn());
 const openMatter = vi.hoisted(() => vi.fn());
 vi.mock("@/app/(paper)/(app)/agreements/onboarding-actions", () => ({ confirmOnboardingStaff: confirmStaff, openOnboardedMatter: openMatter }));
+// M1's own, tested in components/crm: here, what it's asked for and what each ending does.
+const required = vi.hoisted(() => vi.fn());
+vi.mock("../crm/required-dialog", () => ({
+  RequiredDialog: (props: { ask: { stage: { name: string } } | null }) => {
+    required(props);
+    return props.ask ? <div role="dialog">Move to {props.ask.stage.name}</div> : null;
+  },
+}));
 
 const { RecordAgreements, pendingText } = await import("./record-agreements");
 
 const CLIENT = "5eed0000-0000-4000-8000-0000000c11e1";
 const MATTER = "5eed0000-0000-4000-8000-00000000a771";
+const CHOICES = { attorneys: [{ value: "dana", label: "Dana Okafor" }], practices: ["Commercial"] };
 const LOADED: Loaded = {
   client: { id: CLIENT, name: "Bellhaven Marine Supply Inc." },
   signed: [
@@ -86,7 +95,7 @@ async function render(kind: "client" | "matter", id: string) {
   act(() =>
     root!.render(
       <TooltipProvider>
-        <RecordAgreements kind={kind} id={id} />
+        <RecordAgreements kind={kind} id={id} choices={kind === "matter" ? CHOICES : undefined} />
       </TooltipProvider>,
     ),
   );
@@ -158,6 +167,7 @@ describe("after a matter's engagement is signed", () => {
           status: "open",
           opens: true,
           agreement: { id: "a1", title: "Engagement letter" },
+          matter: { id: MATTER, name: "Lease renewal" },
           intakeOwner: "Omar Diaz",
           checklistVersion: 1,
           conflictsCleared: false,
@@ -165,7 +175,7 @@ describe("after a matter's engagement is signed", () => {
           canConfirm: true,
           steps: [
             step({ id: "s1", kind: "conflicts", title: "Conflicts cleared" }),
-            step({ id: "s2", kind: "staff", title: "Lead on the matter", person: "Dana Okafor" }),
+            step({ id: "dana", kind: "staff", title: "Lead on the matter", person: "Dana Okafor" }),
             step({ id: "s3", title: "Kickoff call", person: "Dana Okafor", due: "Dec 27", linked: true }),
             step({ id: "s4", kind: "stage", title: "Open the matter" }),
           ],
@@ -175,7 +185,7 @@ describe("after a matter's engagement is signed", () => {
     },
   });
   beforeEach(() => {
-    for (const f of [confirmStaff, openMatter, refresh]) f.mockReset();
+    for (const f of [confirmStaff, openMatter, refresh, required]) f.mockReset();
   });
 
   it("lists what's left and what opening waits for, and confirms a person", async () => {
@@ -192,7 +202,7 @@ describe("after a matter's engagement is signed", () => {
     const reads = vi.mocked(fetch).mock.calls.length;
     await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Confirm Dana Okafor"]')!.click());
     await settle();
-    expect(confirmStaff).toHaveBeenCalledWith("s2");
+    expect(confirmStaff).toHaveBeenCalledWith("o1", "dana");
     expect(vi.mocked(fetch).mock.calls.length).toBe(reads + 1);
     expect(refresh).toHaveBeenCalled();
   });
@@ -205,6 +215,36 @@ describe("after a matter's engagement is signed", () => {
     await settle();
     expect(notify).toHaveBeenCalledWith("Clear the matter's conflicts before it opens.", { tone: "danger" });
     expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("asks for what opening needs, then opens; and says when it couldn't", async () => {
+    answer = signed();
+    const needs = { missing: ["fee_terms"], stage: { id: "open", name: "Open" }, expected: "engagement" };
+    openMatter.mockResolvedValueOnce({ ok: false, needs }).mockResolvedValueOnce({ ok: true });
+    await render("matter", MATTER);
+    const asked = () => required.mock.lastCall![0] as { ask: unknown; matter: unknown; choices: unknown; onMoved: () => void; onRefused: () => void };
+    const reads = vi.mocked(fetch).mock.calls.length;
+    await act(async () => button("Open the matter").click());
+    await settle();
+    expect(asked()).toMatchObject({ ask: needs, matter: { id: MATTER, name: "Lease renewal" }, choices: CHOICES });
+    expect(host.textContent).toContain("Move to Open");
+    expect(notify).not.toHaveBeenCalled();
+    expect(vi.mocked(fetch).mock.calls.length).toBe(reads);
+
+    // Filled in and moved: the checklist is told, once.
+    await act(async () => asked().onMoved());
+    await settle();
+    expect(openMatter).toHaveBeenCalledTimes(2);
+    expect(notify).toHaveBeenCalledWith("Matter opened", undefined);
+    expect(host.textContent).not.toContain("Move to Open");
+
+    openMatter.mockResolvedValueOnce({ ok: false, needs });
+    await act(async () => button("Open the matter").click());
+    await settle();
+    await act(async () => asked().onRefused());
+    await settle();
+    expect(notify).toHaveBeenLastCalledWith(expect.stringContaining("The matter didn't open"), { tone: "danger" });
+    expect(openMatter).toHaveBeenCalledTimes(3);
   });
 
   it("says when it's on hold, and offers nothing to someone who can't confirm", async () => {

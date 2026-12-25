@@ -5,7 +5,8 @@ import { AUTH_STATE, expectAccessible, expectHydrated } from "./docs-support";
 /*
  * After an engagement is signed (M6 Agreements, Slice 27), on local mode's seeded firm. Dana, the firm's owner, sets
  * the firm's checklist. A copy of the seeded Bellhaven engagement letter is signed by both sides, and the checklist
- * opens on its matter: opening waits for conflicts and for the people on it, then the matter opens.
+ * opens on its matter: opening waits for conflicts and for the people on it, asks for the fee terms the matter never
+ * had, then the matter opens.
  */
 
 const expect = baseExpect.configure({ timeout: 45_000 });
@@ -71,8 +72,8 @@ test("a signed engagement's checklist opens on its matter, and the matter opens 
   await page.goto(`/matters/${LEASE_ID}`);
   const steps = page.getByRole("list", { name: `Steps after ${title}` });
   await expect(steps).toBeVisible();
-  await expect(steps.getByRole("listitem")).toContainText(["Conflicts cleared", "Dana Okafor", "Open the client file", "Kickoff call with the client", "Collect the current lease"]);
-  await expect(page.getByText("Opens once conflicts are cleared and one person is confirmed.").filter({ visible: true })).toBeVisible();
+  await expect(steps.getByRole("listitem")).toContainText(["Conflicts cleared", "Dana Okafor", "Priya Natarajan", "Open the client file", "Kickoff call with the client", "Collect the current lease"]);
+  await expect(page.getByText("Opens once conflicts are cleared and 2 people are confirmed.").filter({ visible: true })).toBeVisible();
   await expectAccessible(page);
 
   // Too early: the database says why.
@@ -84,18 +85,32 @@ test("a signed engagement's checklist opens on its matter, and the matter opens 
   await page.getByRole("button", { name: "Run conflict search" }).click();
   await page.getByRole("button", { name: "Mark cleared" }).click();
   await expect(page.getByText("Cleared", { exact: true }).filter({ visible: true }).first()).toBeVisible();
-  await steps.getByRole("button", { name: "Confirm Dana Okafor" }).click();
-  await expect(steps.getByRole("button")).toHaveCount(0);
+  for (const name of ["Dana Okafor", "Priya Natarajan"]) {
+    const confirm = steps.getByRole("button", { name: `Confirm ${name}` });
+    await confirm.click();
+    await expect(confirm).toHaveCount(0);
+  }
   await expect(page.getByText(/^Opens once/).filter({ visible: true })).toHaveCount(0);
+
+  // What the matter still needs before its stage takes it is asked for, as the stage track asks.
   await open.click();
+  const needs = page.getByRole("dialog", { name: "Move to Open" });
+  await expect(needs).toBeVisible();
+  await expectAccessible(page);
+  await needs.getByLabel("Practice area").fill("Real estate");
+  await needs.getByLabel("Fee terms").click();
+  await page.getByRole("option", { name: "Hourly" }).click();
+  await needs.getByRole("button", { name: "Save and move" }).click();
+  await expect(needs).toBeHidden();
   await expect(open).toHaveCount(0);
   // Its tasks are still to do, so the checklist stays.
   await expect(steps).toBeVisible();
   await page.reload();
   await expect(steps).toBeVisible();
   await expect(open).toHaveCount(0);
-  // Open for good: the record says so, not only the notice.
-  await expect(page.getByText(/^In .+ since today$/).filter({ visible: true })).toHaveCount(0);
+  // Open for good: the record says so, not only the notice, and its practice area's own stages have started.
+  await expect(page.getByText("In Contract since today").filter({ visible: true })).toBeVisible();
+  await expect(page.getByText("In New lead since today").filter({ visible: true })).toHaveCount(0);
   await expect(page.getByText("Open", { exact: true }).filter({ visible: true }).first()).toBeVisible();
   await expectAccessible(page);
 

@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { templatesForNewAgreement } from "@/app/(paper)/(app)/agreements/actions";
 import type { RecordAgreements as Loaded } from "@/server/agreements/record";
 import type { AgreementTemplate } from "@/server/agreements/queries";
+import type { PropertyChoices } from "../crm/properties";
 import { Section } from "../crm/record-frame";
 import { useShell } from "../shell/shell-context";
 import { Button, Skeleton } from "../ui";
@@ -47,7 +48,17 @@ export function pendingText(out: number, drafts: number): string | null {
   return parts.length ? parts.join(" · ") : null;
 }
 
-export function RecordAgreements({ kind, id }: { kind: "client" | "matter"; id: string }) {
+export function RecordAgreements({
+  kind,
+  id,
+  choices,
+}: {
+  kind: "client" | "matter";
+  id: string;
+  /** On a matter's record: what its checklist offers when opening the matter needs something filled in. Without them,
+   * nothing is confirmed or opened from here. */
+  choices?: PropertyChoices;
+}) {
   const { notify } = useShell();
   const key = `${kind}:${id}`;
   const [state, setState] = useState<State | null>(null);
@@ -101,7 +112,9 @@ export function RecordAgreements({ kind, id }: { kind: "client" | "matter"; id: 
 
   return (
     <>
-      {loaded?.onboarding ? <OnboardingChecklist data={loaded.onboarding} onReread={() => setVersion((v) => v + 1)} /> : null}
+      {loaded?.onboarding && choices ? (
+        <OnboardingChecklist data={loaded.onboarding} choices={choices} onReread={() => setVersion((v) => v + 1)} />
+      ) : null}
       <Section
         title="Agreements"
         count={loaded?.signedCount}

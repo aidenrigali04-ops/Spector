@@ -1,33 +1,41 @@
 -- Agreements, slice 27: open the file after an engagement is signed. No AI: every match is by rule.
 --
--- When an engagement first completes, the firm's onboarding for it opens: one checklist for that revision of the
--- engagement (the hash of what was sent) and its matter. The checklist is the firm's, set by practice area and
--- engagement type (the template it was made from), and versioned. Its tasks land on their owners' Calendars (a dated
--- task already shows there); a task the matter already has under the same checklist key is linked, never copied.
--- An engagement with no matter waits in the intake queue until a person picks the matter, and is filed there then.
+-- When an engagement first completes, the firm's onboarding for it opens: one checklist for that sending of the
+-- engagement and its matter. The checklist is the firm's, set by practice area and engagement type (the template it
+-- was made from), and versioned. Its tasks land on their owners' Calendars (a dated task already shows there); a task
+-- the matter already has under the same checklist key is linked, never copied. An engagement with no matter waits in
+-- the intake queue until a person picks the matter, and is filed there then. One whose matter was deleted stays with
+-- it, behind its wall, until the matter is restored.
 --
--- Conflict clearance and the staff are required. The intake owner confirms each staff assignment, and then the move
--- to Open, separately; the move is refused while conflicts aren't cleared or are on hold (as every path to Open
--- already is, private.guard_matter_opening). An engagement that's declined, expires or is voided (superseded) takes a follow-up
--- path instead: one task for whoever owns it. Muting a notification changes none of this: the notices are
+-- Conflict clearance and the staff are required. The staff are whoever leads the matter and is on its team when it's
+-- asked, so someone taken off it has no step, and someone put on it does. The intake owner, asked the same way,
+-- confirms each, then the move to Open, separately. Confirming never lets anyone into a matter that whoever confirms
+-- couldn't let them into on its team. The move is the matter's own (public.move_matter), so the stage's rules hold
+-- here as on the board, and it's refused while conflicts aren't cleared or are on hold.
+--
+-- An engagement that's declined, expires or is voided takes a follow-up path instead: one task for whoever owns it,
+-- done once the engagement is sent again. Muting a notification changes none of this: the notices are
 -- 20261224003500's, and this reads no preference.
 --
--- Replaying the signed event creates nothing new: one onboarding per agreement, revision and path, one step per key.
+-- Replaying the signed event creates nothing new: one onboarding per sending and path, one step per key.
 
 -- ───────────────────────────── the firm's setting ─────────────────────────────
--- Which template categories are engagements (an engagement letter, by default), and who owns intake. Without an
--- intake owner, the matter's lead owns it, else whoever owns the agreement.
+-- Which template categories are engagements (an engagement letter, by default), and who owns intake
+-- (private.onboarding_owner says who does when nobody is named, or whoever is can't read the matter).
 create table public.onboarding_settings (
   workspace_id uuid primary key references public.workspaces (id) on delete cascade,
   engagement_categories text[] not null default '{engagement}'
     check (engagement_categories <@ array['engagement', 'fees', 'confidentiality', 'conflicts', 'other']),
-  intake_owner_id uuid,
+  -- A member of the firm when named; leaving the firm is never refused for it (20261210000000).
+  intake_owner_id uuid references auth.users (id) on delete set null,
   updated_by uuid default auth.uid() references auth.users (id),
-  updated_at timestamptz not null default now(),
-  foreign key (workspace_id, intake_owner_id) references public.workspace_members (workspace_id, user_id)
+  updated_at timestamptz not null default now()
 );
-create index onboarding_settings_intake_owner_idx on public.onboarding_settings (workspace_id, intake_owner_id);
+create index onboarding_settings_intake_owner_idx on public.onboarding_settings (intake_owner_id);
 create index onboarding_settings_updated_by_idx on public.onboarding_settings (updated_by);
+create trigger zz_onboarding_settings_intake_owner_id_fkey before insert or update of intake_owner_id, workspace_id
+  on public.onboarding_settings
+  for each row execute function private.require_firm_member('intake_owner_id', 'onboarding_settings_intake_owner_id_fkey');
 
 alter table public.onboarding_settings enable row level security;
 revoke all on public.onboarding_settings from anon, authenticated;
@@ -148,11 +156,12 @@ create index tasks_checklist_key_idx on public.tasks (matter_id, checklist_key) 
 -- ───────────────────────────── an engagement's onboarding ─────────────────────────────
 -- path onboarding: waiting (no matter yet: the intake queue), open (steps to confirm), active (the matter is open).
 -- path follow_up: the engagement was declined, expired or voided; one task follows it up.
+-- sent_at: which sending of the engagement. One taken back and sent again, changed or not, starts over.
 create table public.matter_onboardings (
   id uuid primary key default gen_random_uuid(),
   workspace_id uuid not null references public.workspaces (id) on delete cascade,
   agreement_id uuid not null references public.agreements (id) on delete cascade,
-  revision text not null check (revision ~ '^[0-9a-f]{64}$'),
+  sent_at timestamptz not null,
   path text not null check (path in ('onboarding', 'follow_up')),
   outcome text not null check (outcome in ('completed', 'declined', 'expired', 'voided')),
   client_id uuid not null,
@@ -163,12 +172,11 @@ create table public.matter_onboardings (
   items jsonb not null default '[]'::jsonb check (jsonb_typeof(items) = 'array'),
   template_id uuid references public.agreement_templates (id) on delete set null,
   template_updated_at timestamptz,
-  intake_owner_id uuid not null,
   ended_at timestamptz not null,
   created_at timestamptz not null default now(),
   activated_at timestamptz,
   activated_by uuid references auth.users (id),
-  unique (agreement_id, revision, path),
+  unique (agreement_id, path, sent_at),
   unique (id, workspace_id),
   check ((path = 'follow_up') = (status = 'follow_up')),
   check ((path = 'onboarding') = (outcome = 'completed')),
@@ -176,28 +184,27 @@ create table public.matter_onboardings (
   check (status not in ('open', 'active') or matter_id is not null),
   check ((status = 'active') = (activated_at is not null)),
   foreign key (client_id, workspace_id) references public.clients (id, workspace_id),
-  foreign key (matter_id, workspace_id) references public.matters (id, workspace_id),
-  foreign key (workspace_id, intake_owner_id) references public.workspace_members (workspace_id, user_id)
+  foreign key (matter_id, workspace_id) references public.matters (id, workspace_id)
 );
 create index matter_onboardings_workspace_status_idx on public.matter_onboardings (workspace_id, status);
 create index matter_onboardings_client_idx on public.matter_onboardings (client_id, workspace_id);
 create index matter_onboardings_matter_idx on public.matter_onboardings (matter_id, workspace_id) where matter_id is not null;
 create index matter_onboardings_checklist_idx on public.matter_onboardings (checklist_id);
 create index matter_onboardings_template_idx on public.matter_onboardings (template_id);
-create index matter_onboardings_intake_owner_idx on public.matter_onboardings (workspace_id, intake_owner_id);
 create index matter_onboardings_activated_by_idx on public.matter_onboardings (activated_by);
 
--- Each step: conflicts (done when the matter's conflicts are cleared), one per staff assignment, each task, and the
--- move to Open. Staff and the move are confirmed by the intake owner; tasks are done when the task is.
+-- Each step: conflicts (done when the matter's conflicts are cleared), each task (done when the task is), and the move
+-- to Open. A staff row is a confirmation, made as it's given: whose place on the matter, as its lead
+-- (staff-lead-<them>) or on its team (staff-<them>). Who has still to be confirmed is private.onboarding_staff's.
 create table public.matter_onboarding_steps (
   id uuid primary key default gen_random_uuid(),
-  workspace_id uuid not null,
+  workspace_id uuid not null references public.workspaces (id) on delete cascade,
   onboarding_id uuid not null,
   key text not null check (key ~ '^[a-z0-9][a-z0-9-]{0,99}$'),
   kind text not null check (kind in ('conflicts', 'staff', 'task', 'stage')),
   title text not null check (length(title) between 1 and 200),
   position integer not null,
-  user_id uuid,
+  user_id uuid references auth.users (id) on delete cascade,
   task_id uuid,
   -- A task that was already on the matter, linked rather than made.
   linked boolean not null default false,
@@ -206,15 +213,15 @@ create table public.matter_onboarding_steps (
   unique (onboarding_id, key),
   check ((kind = 'staff') = (user_id is not null)),
   check (kind = 'task' or task_id is null),
-  check (kind in ('staff', 'stage') or confirmed_at is null),
+  check (case kind when 'staff' then confirmed_at is not null when 'stage' then true else confirmed_at is null end),
   check ((confirmed_at is null) = (confirmed_by is null)),
   foreign key (onboarding_id, workspace_id) references public.matter_onboardings (id, workspace_id) on delete cascade,
-  foreign key (task_id, workspace_id) references public.tasks (id, workspace_id) on delete set null (task_id),
-  foreign key (workspace_id, user_id) references public.workspace_members (workspace_id, user_id)
+  foreign key (task_id, workspace_id) references public.tasks (id, workspace_id) on delete set null (task_id)
 );
+create index matter_onboarding_steps_workspace_idx on public.matter_onboarding_steps (workspace_id);
 create index matter_onboarding_steps_onboarding_idx on public.matter_onboarding_steps (onboarding_id, workspace_id);
 create index matter_onboarding_steps_task_idx on public.matter_onboarding_steps (task_id, workspace_id) where task_id is not null;
-create index matter_onboarding_steps_user_idx on public.matter_onboarding_steps (workspace_id, user_id) where user_id is not null;
+create index matter_onboarding_steps_user_idx on public.matter_onboarding_steps (user_id) where user_id is not null;
 create index matter_onboarding_steps_confirmed_by_idx on public.matter_onboarding_steps (confirmed_by);
 
 -- Read where the agreement could be: its client, or its matter behind any wall. Written only by the functions here.
@@ -231,37 +238,124 @@ create policy matter_onboarding_steps_select on public.matter_onboarding_steps f
   using (exists (select 1 from public.matter_onboardings o where o.id = onboarding_id));
 
 -- ───────────────────────────── is it an engagement ─────────────────────────────
--- Made from a template in one of the firm's engagement categories (an engagement letter, by default).
+-- What kind of agreement it is, from the template it was made from. Kept on the agreement, so it's still known when
+-- the firm has deleted that template by the time it's signed.
+alter table public.agreements add column category text
+  check (category in ('engagement', 'fees', 'confidentiality', 'conflicts', 'other'));
+-- Without the guard, which would date every agreement as changed today.
+alter table public.agreements disable trigger agreements_guard;
+update public.agreements a set category = t.category from public.agreement_templates t where t.id = a.template_id;
+alter table public.agreements enable trigger agreements_guard;
+
+create or replace function private.agreement_category()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  new.category := coalesce(
+    (select t.category from public.agreement_templates t where t.id = new.template_id),
+    case when tg_op = 'UPDATE' then old.category end);
+  return new;
+end;
+$$;
+revoke all on function private.agreement_category() from public, anon, authenticated;
+create trigger agreements_category before insert or update of template_id, category on public.agreements
+  for each row execute function private.agreement_category();
+
+-- In one of the firm's engagement categories (an engagement letter, by default).
 create or replace function private.agreement_is_engagement(ag public.agreements)
 returns boolean language sql stable security definer set search_path = '' as $$
-  select exists (
-    select 1 from public.agreement_templates t
-    where t.id = ag.template_id
-      and t.category = any (coalesce(
-        (select s.engagement_categories from public.onboarding_settings s where s.workspace_id = ag.workspace_id),
-        '{engagement}'))
-  );
+  select coalesce(ag.category = any (coalesce(
+    (select s.engagement_categories from public.onboarding_settings s where s.workspace_id = ag.workspace_id),
+    '{engagement}')), false);
 $$;
 revoke all on function private.agreement_is_engagement(public.agreements) from public, anon;
 grant execute on function private.agreement_is_engagement(public.agreements) to authenticated, service_role;
 
--- The firm's intake owner while they're still at the firm, else the matter's lead, else the agreement's owner, else
--- (they've left too) the firm's longest-standing owner.
-create or replace function private.onboarding_intake_owner(ag public.agreements, matter uuid)
-returns uuid language sql stable security definer set search_path = '' as $$
-  select coalesce(
-    (select s.intake_owner_id from public.onboarding_settings s
-     join public.workspace_members wm on wm.workspace_id = s.workspace_id and wm.user_id = s.intake_owner_id
-     where s.workspace_id = ag.workspace_id),
-    (select m.lead_id from public.matters m
-     join public.workspace_members wm on wm.workspace_id = m.workspace_id and wm.user_id = m.lead_id
-     where m.id = matter and m.deleted_at is null),
-    (select wm.user_id from public.workspace_members wm where wm.workspace_id = ag.workspace_id and wm.user_id = ag.owner_id),
-    (select wm.user_id from public.workspace_members wm where wm.workspace_id = ag.workspace_id and wm.role = 'owner'
-     order by wm.created_at, wm.user_id limit 1));
+-- ───────────────────────────── whose it is ─────────────────────────────
+-- Whether a member can read an onboarding: its matter, or with none its client, as private.can_see_linked draws them,
+-- asked of them rather than of whoever is signed in. Only the database's own functions call it: granted, and refusing
+-- inside, as private.agreement_member_reads_matter does.
+create or replace function private.onboarding_member_reads(p_member uuid, o public.matter_onboardings)
+returns boolean language plpgsql stable security invoker set search_path = '' as $$
+begin
+  if current_user in ('anon', 'authenticated') then
+    raise exception 'Only the database asks what someone else can read.' using errcode = 'insufficient_privilege';
+  end if;
+  if o.matter_id is not null then
+    return private.agreement_member_reads_matter(p_member, o.matter_id);
+  end if;
+  return exists (select 1 from public.workspace_members wm where wm.workspace_id = o.workspace_id and wm.user_id = p_member)
+    and (not exists (select 1 from public.matters x where x.client_id = o.client_id)
+      or exists (select 1 from public.matters x
+                 where x.client_id = o.client_id and private.agreement_member_reads_matter(p_member, x.id)));
+end;
 $$;
-revoke all on function private.onboarding_intake_owner(public.agreements, uuid) from public, anon;
-grant execute on function private.onboarding_intake_owner(public.agreements, uuid) to authenticated, service_role;
+revoke all on function private.onboarding_member_reads(uuid, public.matter_onboardings) from public, anon;
+grant execute on function private.onboarding_member_reads(uuid, public.matter_onboardings) to authenticated, service_role;
+
+-- Who confirms it: the firm's intake owner, else the matter's lead, else whoever owns the agreement, else who leads
+-- the matter's team, else an owner of the firm: the first who can read it. Asked each time, so it follows a new lead
+-- or intake owner, and someone leaving the firm or coming off the matter. When nobody can read it (everyone on a
+-- walled matter has left), the firm's longest-standing owner, to have a name for its tasks. Null to a member who can't
+-- see the onboarding.
+create or replace function private.onboarding_owner(onb uuid)
+returns uuid language plpgsql stable security definer set search_path = '' as $$
+declare
+  o public.matter_onboardings;
+  who uuid;
+begin
+  select * into o from public.matter_onboardings where id = onb;
+  if o.id is null
+     or ((select auth.uid()) is not null and not private.can_see_linked(o.workspace_id, o.client_id, o.matter_id)) then
+    return null;
+  end if;
+  for who in
+    select c.member
+    from (
+      select s.intake_owner_id, 1, s.updated_at from public.onboarding_settings s where s.workspace_id = o.workspace_id
+      union all select m.lead_id, 2, m.created_at from public.matters m where m.id = o.matter_id
+      union all select ag.owner_id, 3, ag.created_at from public.agreements ag where ag.id = o.agreement_id
+      union all select t.user_id, 4, t.added_at from public.matter_team t where t.matter_id = o.matter_id and t.role = 'lead'
+      union all select wm.user_id, 5, wm.created_at from public.workspace_members wm
+        where wm.workspace_id = o.workspace_id and wm.role = 'owner'
+    ) c (member, place, since)
+    where c.member is not null
+    order by c.place, c.since, c.member
+  loop
+    if private.onboarding_member_reads(who, o) then
+      return who;
+    end if;
+  end loop;
+  return (select wm.user_id from public.workspace_members wm
+          where wm.workspace_id = o.workspace_id and wm.role = 'owner' order by wm.created_at, wm.user_id limit 1);
+end;
+$$;
+revoke all on function private.onboarding_owner(uuid) from public, anon;
+grant execute on function private.onboarding_owner(uuid) to authenticated, service_role;
+
+-- The staff to confirm: who leads the matter now and who's on its team now, while they're at the firm. A lead is
+-- confirmed for leading it; anyone else, for being on the team since they were last put there. Invoker, so a member
+-- reads only the staff of a matter they can read.
+create or replace function private.onboarding_staff(onb uuid)
+returns table (user_id uuid, lead boolean, on_team boolean, confirmed boolean)
+language sql stable security invoker set search_path = '' as $$
+  select w.user_id, w.lead, w.added_at is not null,
+    exists (select 1 from public.matter_onboarding_steps s
+            where s.onboarding_id = o.id
+              and s.key = case when w.lead then 'staff-lead-' else 'staff-' end || w.user_id::text
+              and (w.lead or s.confirmed_at >= w.added_at))
+  from public.matter_onboardings o
+  join public.matters m on m.id = o.matter_id
+  cross join lateral (
+    select m.lead_id, true, (select t.added_at from public.matter_team t where t.matter_id = m.id and t.user_id = m.lead_id)
+    where m.lead_id is not null
+    union all
+    select t.user_id, false, t.added_at from public.matter_team t where t.matter_id = m.id and t.user_id is distinct from m.lead_id
+  ) w (user_id, lead, added_at)
+  where o.id = onb
+    and exists (select 1 from public.workspace_members wm where wm.workspace_id = o.workspace_id and wm.user_id = w.user_id);
+$$;
+revoke all on function private.onboarding_staff(uuid) from public, anon;
+grant execute on function private.onboarding_staff(uuid) to authenticated, service_role;
 
 -- The firm's checklist that fits best: practice area and engagement type, then practice area, then type, then the
 -- firm's open one. None: the default items, version 0.
@@ -279,8 +373,9 @@ grant execute on function private.onboarding_checklist_for(uuid, text, uuid) to 
 
 -- ───────────────────────────── the steps, once the matter is known ─────────────────────────────
 -- Invoker, so it runs as the owner of whatever calls it (the trigger, onboarding_set_matter) and refuses a member
--- calling it directly. Run as the database (no member's claims): the engagement is signed on the matter, the checklist chosen and copied,
--- each task linked or made, and the staff and the move to Open put up for the intake owner. Safe to run twice.
+-- calling it directly. Run as the database (no member's claims): the engagement is signed on the matter, the
+-- checklist chosen and copied, each task linked or made, and the move to Open put up for the intake owner. Safe to
+-- run twice.
 create or replace function private.onboarding_build(onb uuid)
 returns void language plpgsql security invoker set search_path = '' as $$
 declare
@@ -293,7 +388,6 @@ declare
   task uuid;
   existing uuid;
   pos integer := 0;
-  staff uuid;
 begin
   if current_user in ('anon', 'authenticated') then
     raise exception 'Only the database builds an onboarding.' using errcode = 'insufficient_privilege';
@@ -315,8 +409,7 @@ begin
   update public.matter_onboardings set
     checklist_id = list.id,
     checklist_version = coalesce(list.version, 0),
-    items = coalesce(list.items, private.onboarding_default_items()),
-    intake_owner_id = private.onboarding_intake_owner(ag, m.id)
+    items = coalesce(list.items, private.onboarding_default_items())
   where id = o.id
   returning * into o;
 
@@ -324,25 +417,15 @@ begin
   insert into public.matter_onboarding_steps (workspace_id, onboarding_id, key, kind, title, position)
   values (o.workspace_id, o.id, 'conflicts', 'conflicts', 'Conflicts cleared', pos);
 
-  -- The staff: the matter's lead and whoever owns the engagement, each confirmed on its own.
-  for staff in
-    select distinct u from unnest(array[m.lead_id, ag.owner_id]) u
-    join public.workspace_members wm on wm.workspace_id = o.workspace_id and wm.user_id = u
-    where u is not null
-  loop
-    pos := pos + 1;
-    insert into public.matter_onboarding_steps (workspace_id, onboarding_id, key, kind, title, position, user_id)
-    values (o.workspace_id, o.id, 'staff-' || staff::text, 'staff',
-            case when staff = m.lead_id then 'Lead on the matter' else 'On the matter''s team' end, pos, staff);
-  end loop;
-
   for item in select * from jsonb_array_elements(o.items) loop
-    owner := case item ->> 'owner'
-      when 'lead' then coalesce((select m.lead_id where exists (
-        select 1 from public.workspace_members wm where wm.workspace_id = o.workspace_id and wm.user_id = m.lead_id)), o.intake_owner_id)
-      when 'sender' then coalesce((select ag.owner_id where exists (
-        select 1 from public.workspace_members wm where wm.workspace_id = o.workspace_id and wm.user_id = ag.owner_id)), o.intake_owner_id)
-      else o.intake_owner_id end;
+    -- The lead's wait for the lead, who's confirmed onto the matter first; whoever owns the agreement may have come
+    -- off the matter since.
+    owner := coalesce(
+      case item ->> 'owner'
+        when 'lead' then (select wm.user_id from public.workspace_members wm where wm.workspace_id = o.workspace_id and wm.user_id = m.lead_id)
+        when 'sender' then case when private.onboarding_member_reads(ag.owner_id, o) then ag.owner_id end
+      end,
+      private.onboarding_owner(o.id));
     select t.id into existing from public.tasks t
     where t.workspace_id = o.workspace_id and t.matter_id = m.id and t.checklist_key = item ->> 'key' and t.deleted_at is null
     order by t.created_at
@@ -374,13 +457,13 @@ grant execute on function private.onboarding_build(uuid) to authenticated, servi
 -- The first move to completed opens the onboarding; declined, expired or voided takes the follow-up path. Run as the
 -- database, whoever's signature or refusal ended it. An agreement that isn't an engagement, or was never sent,
 -- changes nothing. Safe to replay. Invoker, as onboarding_build is: the trigger below runs it as the database.
+-- Either is the agreement's matter's, deleted or not: what's behind its wall stays there, and comes back with it.
 create or replace function private.agreement_onboard(agreement uuid)
 returns uuid language plpgsql security invoker set search_path = '' as $$
 declare
   ag public.agreements;
-  rev text;
   p text;
-  matter uuid;
+  o public.matter_onboardings;
   onb uuid;
   task uuid;
   sub text := current_setting('request.jwt.claim.sub', true);
@@ -395,9 +478,8 @@ begin
      or not private.agreement_is_engagement(ag) then
     return null;
   end if;
-  rev := encode(sha256(convert_to(ag.sent_content::text, 'UTF8')), 'hex');
   p := case when ag.status = 'completed' then 'onboarding' else 'follow_up' end;
-  select o.id into onb from public.matter_onboardings o where o.agreement_id = ag.id and o.revision = rev and o.path = p;
+  select x.id into onb from public.matter_onboardings x where x.agreement_id = ag.id and x.path = p and x.sent_at = ag.sent_at;
   if onb is not null then
     return onb;
   end if;
@@ -406,39 +488,33 @@ begin
   perform set_config('request.jwt.claims',
     case when coalesce(claims, '') = '' then '' else (claims::jsonb - 'sub')::text end, true);
 
-  select m.id into matter from public.matters m
-  where m.id = ag.matter_id and m.deleted_at is null and m.client_id = ag.client_id;
-
   insert into public.matter_onboardings
-    (workspace_id, agreement_id, revision, path, outcome, client_id, matter_id, status, template_id, template_updated_at,
-     intake_owner_id, ended_at)
-  values (ag.workspace_id, ag.id, rev, p, ag.status, ag.client_id, matter, -- a follow-up's too: it's behind that matter's wall
-          case when p = 'follow_up' then 'follow_up' when matter is null then 'waiting' else 'open' end,
+    (workspace_id, agreement_id, sent_at, path, outcome, client_id, matter_id, status, template_id, template_updated_at, ended_at)
+  values (ag.workspace_id, ag.id, ag.sent_at, p, ag.status, ag.client_id, ag.matter_id,
+          case when p = 'follow_up' then 'follow_up' when ag.matter_id is null then 'waiting' else 'open' end,
           ag.template_id, (select t.updated_at from public.agreement_templates t where t.id = ag.template_id),
-          private.onboarding_intake_owner(ag, matter),
           coalesce(case when ag.status = 'completed' then ag.completed_at end, ag.voided_at, now()))
-  on conflict (agreement_id, revision, path) do nothing
-  returning id into onb;
+  on conflict (agreement_id, path, sent_at) do nothing
+  returning * into o;
+  onb := o.id;
 
-  if onb is not null and p = 'onboarding' and matter is not null then
-    perform private.onboarding_build(onb);
-  elsif onb is not null and p = 'follow_up' then
+  if o.status = 'open' then
+    perform private.onboarding_build(o.id);
+  elsif o.status = 'follow_up' then
     insert into public.tasks (workspace_id, title, due_at, assignee_id, client_id, matter_id, checklist_key, created_by)
-    values (ag.workspace_id,
-            left('Follow up: ' || ag.title || ' was ' || case ag.status when 'voided' then 'voided' else ag.status end, 300),
+    values (o.workspace_id, 'Follow up: ' || ag.title || case o.outcome when 'expired' then ' expired' else ' was ' || o.outcome end,
             now() + interval '1 day',
-            case when exists (select 1 from public.workspace_members wm where wm.workspace_id = ag.workspace_id and wm.user_id = ag.owner_id)
-              then ag.owner_id else private.onboarding_intake_owner(ag, matter) end,
-            ag.client_id, matter, 'engagement-follow-up', ag.owner_id)
+            case when private.onboarding_member_reads(ag.owner_id, o) then ag.owner_id else private.onboarding_owner(o.id) end,
+            o.client_id, o.matter_id, 'engagement-follow-up', ag.owner_id)
     returning id into task;
     insert into public.matter_onboarding_steps (workspace_id, onboarding_id, key, kind, title, position, task_id)
-    values (ag.workspace_id, onb, 'engagement-follow-up', 'task', 'Follow up with the client', 1, task);
+    values (o.workspace_id, o.id, 'engagement-follow-up', 'task', 'Follow up with the client', 1, task);
   end if;
 
   perform set_config('request.jwt.claim.sub', coalesce(sub, ''), true);
   perform set_config('request.jwt.claims', coalesce(claims, ''), true);
   if onb is null then
-    select o.id into onb from public.matter_onboardings o where o.agreement_id = ag.id and o.revision = rev and o.path = p;
+    select x.id into onb from public.matter_onboardings x where x.agreement_id = ag.id and x.path = p and x.sent_at = ag.sent_at;
   end if;
   return onb;
 end;
@@ -447,7 +523,8 @@ revoke all on function private.agreement_onboard(uuid) from public, anon;
 grant execute on function private.agreement_onboard(uuid) to authenticated, service_role;
 
 -- Opening the file never undoes a signature: if it fails, the agreement still ends, a warning is logged, and replaying
--- private.agreement_onboard opens it later.
+-- private.agreement_onboard opens it later. An engagement sent again has been followed up: that task is done, by
+-- whoever sent it.
 create or replace function private.agreement_onboard_on_end()
 returns trigger language plpgsql security definer set search_path = '' as $$
 declare
@@ -455,11 +532,18 @@ declare
   claims text := current_setting('request.jwt.claims', true);
 begin
   begin
-    perform private.agreement_onboard(new.id);
+    if new.status = 'sent' then
+      update public.tasks set completed_at = now()
+      where completed_at is null and deleted_at is null and id in (
+        select s.task_id from public.matter_onboarding_steps s join public.matter_onboardings o on o.id = s.onboarding_id
+        where o.agreement_id = new.id and o.path = 'follow_up');
+    else
+      perform private.agreement_onboard(new.id);
+    end if;
   exception when others then
     perform set_config('request.jwt.claim.sub', coalesce(sub, ''), true);
     perform set_config('request.jwt.claims', coalesce(claims, ''), true);
-    raise warning 'Could not open the onboarding for agreement %: % (%)', new.id, sqlerrm, sqlstate;
+    raise warning 'Could not open or close the onboarding for agreement %: % (%)', new.id, sqlerrm, sqlstate;
   end;
   return null;
 end;
@@ -467,7 +551,7 @@ $$;
 revoke all on function private.agreement_onboard_on_end() from public, anon, authenticated;
 create trigger agreements_onboard after update of status on public.agreements
   for each row
-  when (new.status in ('completed', 'declined', 'expired', 'voided') and old.status is distinct from new.status)
+  when (new.status in ('sent', 'completed', 'declined', 'expired', 'voided') and old.status is distinct from new.status)
   execute function private.agreement_onboard_on_end();
 
 -- ───────────────────────────── what the intake owner does ─────────────────────────────
@@ -481,7 +565,7 @@ begin
   if o.id is null or not private.can_see_linked(o.workspace_id, o.client_id, o.matter_id) then
     raise exception 'Onboarding not found.' using errcode = 'P0002', hint = 'onboarding_not_found';
   end if;
-  if (select auth.uid()) is distinct from o.intake_owner_id and not private.is_workspace_admin(o.workspace_id) then
+  if (select auth.uid()) is distinct from private.onboarding_owner(o.id) and not private.is_workspace_admin(o.workspace_id) then
     raise exception 'Only the intake owner confirms an onboarding.' using errcode = '42501', hint = 'onboarding_not_intake_owner';
   end if;
   return o;
@@ -539,46 +623,61 @@ $$;
 revoke all on function public.onboarding_set_matter(uuid, uuid) from public, anon;
 grant execute on function public.onboarding_set_matter(uuid, uuid) to authenticated, service_role;
 
--- Confirm a staff assignment: they join the matter's team (as its lead for the lead's step).
-create or replace function public.onboarding_confirm_staff(p_step uuid)
+-- Confirm one person's place on the matter, as it is now. A lead who isn't on its team joins it when whoever confirms
+-- could add them there (private.can_manage_matter); when they couldn't, and the lead can't open the matter without it,
+-- it's refused, so a confirmation is never a way past the wall.
+create or replace function public.onboarding_confirm_staff(p_onboarding uuid, p_member uuid)
 returns void language plpgsql security definer set search_path = '' as $$
 declare
-  s public.matter_onboarding_steps;
   o public.matter_onboardings;
-  is_lead boolean;
+  person record;
 begin
-  select * into s from public.matter_onboarding_steps where id = p_step;
-  if s.id is null or s.kind <> 'staff' then
-    raise exception 'Step not found.' using errcode = 'P0002', hint = 'onboarding_step_not_found';
+  o := private.onboarding_for_actor(p_onboarding);
+  if o.status <> 'open' then
+    raise exception 'There''s nobody left to confirm here.' using errcode = '23514', hint = 'onboarding_not_open';
   end if;
-  o := private.onboarding_for_actor(s.onboarding_id);
-  if s.confirmed_at is not null then
+  select s.* into person from private.onboarding_staff(o.id) s where s.user_id = p_member;
+  if person.user_id is null then
+    raise exception 'They aren''t on this matter any more.' using errcode = '23514', hint = 'onboarding_staff_left';
+  end if;
+  if person.confirmed then
     return;
   end if;
-  if not exists (select 1 from public.workspace_members wm where wm.workspace_id = o.workspace_id and wm.user_id = s.user_id) then
-    raise exception 'They''ve left the firm.' using errcode = '23514', hint = 'onboarding_staff_left';
+  if not person.on_team then
+    if private.can_manage_matter(o.matter_id) then
+      insert into public.matter_team (matter_id, workspace_id, user_id, role)
+      values (o.matter_id, o.workspace_id, p_member, 'lead')
+      on conflict (matter_id, user_id) do nothing;
+    elsif not private.agreement_member_reads_matter(p_member, o.matter_id) then
+      raise exception 'They can''t open this matter yet. Whoever manages it adds them to its team first.'
+        using errcode = '42501', hint = 'onboarding_team';
+    end if;
   end if;
-  is_lead := exists (select 1 from public.matters m where m.id = o.matter_id and m.lead_id = s.user_id);
-  insert into public.matter_team (matter_id, workspace_id, user_id, role)
-  values (o.matter_id, o.workspace_id, s.user_id, case when is_lead then 'lead' else 'member' end::public.matter_team_role)
-  on conflict (matter_id, user_id) do nothing;
-  update public.matter_onboarding_steps set confirmed_at = now(), confirmed_by = auth.uid() where id = s.id;
+  insert into public.matter_onboarding_steps (workspace_id, onboarding_id, key, kind, title, position, user_id, confirmed_at, confirmed_by)
+  values (o.workspace_id, o.id, case when person.lead then 'staff-lead-' else 'staff-' end || p_member::text, 'staff',
+          case when person.lead then 'Lead on the matter' else 'On the matter''s team' end, 1, p_member, now(), auth.uid())
+  on conflict (onboarding_id, key) do update set confirmed_at = excluded.confirmed_at, confirmed_by = excluded.confirmed_by;
 end;
 $$;
-revoke all on function public.onboarding_confirm_staff(uuid) from public, anon;
-grant execute on function public.onboarding_confirm_staff(uuid) to authenticated, service_role;
+revoke all on function public.onboarding_confirm_staff(uuid, uuid) from public, anon;
+grant execute on function public.onboarding_confirm_staff(uuid, uuid) to authenticated, service_role;
 
--- Confirm the move to Open: only with conflicts cleared and every staff assignment confirmed. The matter moves as the
--- intake owner, so its history says who opened it; the database's own rule on opening still holds.
+-- Confirm the move to Open: only with conflicts cleared and everyone on the matter confirmed. The matter moves as it
+-- does on the board, by public.move_matter, so its history says who opened it and the stage's own rules hold. When
+-- the stage still needs something, nothing changes and the answer says what, and whether they may fill it in:
+--   {"opened": false, "missing": ["fee_terms"], "stage": {"id": …, "name": "Open"}, "expected": <the stage it's in>,
+--    "fillable": true}
 create or replace function public.onboarding_activate(p_onboarding uuid)
-returns void language plpgsql security definer set search_path = '' as $$
+returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   o public.matter_onboardings;
   m public.matters;
+  stage record;
+  answer jsonb;
 begin
   o := private.onboarding_for_actor(p_onboarding);
   if o.status = 'active' then
-    return;
+    return jsonb_build_object('opened', true);
   end if;
   if o.status <> 'open' then
     raise exception 'This engagement has no matter yet.' using errcode = '23514', hint = 'onboarding_no_matter';
@@ -595,16 +694,37 @@ begin
     raise exception 'This matter is on hold for a conflicts review. It opens once the reviewer has decided.'
       using errcode = '23514', hint = 'onboarding_on_hold';
   end if;
-  if exists (select 1 from public.matter_onboarding_steps s where s.onboarding_id = o.id and s.kind = 'staff' and s.confirmed_at is null)
-     or not exists (select 1 from public.matter_onboarding_steps s where s.onboarding_id = o.id and s.kind = 'staff') then
-    raise exception 'Confirm each staff assignment before the matter opens.' using errcode = '23514', hint = 'onboarding_staff';
+  if not exists (select 1 from private.onboarding_staff(o.id)) then
+    raise exception 'Choose who leads the matter before it opens.' using errcode = '23514', hint = 'onboarding_no_staff';
+  end if;
+  if exists (select 1 from private.onboarding_staff(o.id) s where not s.confirmed) then
+    raise exception 'Confirm each person on the matter before it opens.' using errcode = '23514', hint = 'onboarding_staff';
   end if;
   if m.status = 'intake' then
-    update public.matters set status = 'open' where id = m.id;
+    select s.id, s.name into stage
+    from public.pipeline_stages s join public.pipelines p on p.id = s.pipeline_id
+    where p.workspace_id = o.workspace_id and p.kind = 'intake' and s.kind = 'open'
+    order by s.position limit 1;
+    answer := public.move_matter(m.id, stage.id, m.intake_stage_id);
+    if answer ->> 'reason' = 'required' then
+      return jsonb_build_object('opened', false, 'missing', answer -> 'missing',
+        'stage', jsonb_build_object('id', stage.id, 'name', stage.name), 'expected', m.intake_stage_id,
+        'fillable', private.can_manage_matter(m.id));
+    elsif answer ->> 'reason' = 'not_ready' then
+      raise exception 'The matter opens once its conflicts are cleared and its engagement is marked signed.'
+        using errcode = '23514', hint = 'onboarding_not_ready';
+    elsif not (answer ->> 'moved')::boolean then
+      raise exception 'The matter changed as you opened it. Refresh the page and try again.' using errcode = '23514', hint = 'onboarding_changed';
+    end if;
   end if;
+  -- Who it opened with: a confirmation of someone who has come off the matter since goes.
+  delete from public.matter_onboarding_steps s
+  where s.onboarding_id = o.id and s.kind = 'staff' and not exists (
+    select 1 from private.onboarding_staff(o.id) x where x.user_id = s.user_id and x.lead = (s.key like 'staff-lead-%'));
   update public.matter_onboarding_steps set confirmed_at = now(), confirmed_by = auth.uid()
   where onboarding_id = o.id and kind = 'stage';
   update public.matter_onboardings set status = 'active', activated_at = now(), activated_by = auth.uid() where id = o.id;
+  return jsonb_build_object('opened', true);
 end;
 $$;
 revoke all on function public.onboarding_activate(uuid) from public, anon;

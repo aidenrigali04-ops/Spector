@@ -1,19 +1,21 @@
 import { markupToDoc } from "@spector/core/agreements";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Queryable } from "../src/types";
-import { createTestDb, createUser, testSpectorDb, type TestPg } from "./harness";
+import { createTestDb, createTestDbBefore, createUser, testSpectorDb, type TestPg } from "./harness";
 
 /*
  * Open the file after an engagement is signed (Agreements, slice 27). The first move to completed opens one
- * onboarding per engagement revision and matter, from the firm's checklist (by practice area and engagement type),
- * linking a task the matter already has under the same key rather than copying it. Conflict clearance and each staff
- * assignment are required, and the intake owner confirms each, then the move to Open. Declined, expired or voided
- * takes a follow-up path. Replaying the signed event creates nothing new. Hale & Ortiz LLP is synthetic.
+ * onboarding per sending of the engagement and matter, from the firm's checklist (by practice area and engagement
+ * type), linking a task the matter already has under the same key rather than copying it. Conflict clearance and
+ * everyone on the matter are required: the intake owner confirms each, then the move to Open, by the stage's own
+ * rules. Declined, expired or voided takes a follow-up path. Replaying the signed event creates nothing new. Hale &
+ * Ortiz LLP is synthetic.
  */
 const RACHEL = "00000000-0000-4000-8000-0000000000d1"; // owner
 const PRIYA = "00000000-0000-4000-8000-0000000000d2"; // paralegal, off the walled matter
 const SAM = "00000000-0000-4000-8000-0000000000d3"; // attorney
 const OMAR = "00000000-0000-4000-8000-0000000000d4"; // attorney, the intake owner
+const LEA = "00000000-0000-4000-8000-0000000000d5"; // attorney, who leaves the firm
 
 let db: TestPg;
 let firm: string;
@@ -42,19 +44,21 @@ async function refused(p: Promise<unknown>): Promise<Error & { code?: string; hi
 const BODY = "# Engagement\n\nFor {{Client.Name}}.\n\n[[signature:client]] [[date:client]]";
 
 let matterNo = 0;
-async function matter(opts: { client?: string; lead?: string | null; practice?: string; access?: string } = {}) {
+/** A matter ready to open but for its conflicts and engagement. Whoever makes it leads its team: Rachel, unless said. */
+async function matter(opts: { client?: string; lead?: string | null; practice?: string; access?: string; fees?: string | null; by?: string } = {}) {
   matterNo += 1;
   return id(
-    `insert into public.matters (workspace_id, client_id, number, name, access, lead_id, practice_area, created_by)
-     values ($1, $2, $3, $4, $5, $6, $7, $8) returning id`,
+    `insert into public.matters (workspace_id, client_id, number, name, access, lead_id, practice_area, fee_terms, created_by)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id`,
     [firm, opts.client ?? acme, `3001.${String(matterNo).padStart(3, "0")}`, `Matter ${matterNo}`, opts.access ?? "open",
-     opts.lead === undefined ? SAM : opts.lead, opts.practice ?? "Corporate", RACHEL],
+     opts.lead === undefined ? SAM : opts.lead, opts.practice ?? "Corporate", opts.fees === undefined ? "hourly" : opts.fees, opts.by ?? RACHEL],
   );
 }
 
-/** A sent agreement for Ada to sign, as SAM sends it. */
-async function sent(opts: { matter?: string | null; client?: string; template?: string | null; title?: string } = {}) {
-  const ag = await asUser(SAM, async (tx) => {
+/** A sent agreement for Ada to sign, as Sam sends it unless said. */
+async function sent(opts: { matter?: string | null; client?: string; template?: string | null; title?: string; by?: string } = {}) {
+  const by = opts.by ?? SAM;
+  const ag = await asUser(by, async (tx) => {
     const ag = await id(
       `insert into public.agreements (workspace_id, client_id, matter_id, title, content, variables, signing_order, template_id)
        values ($1, $2, $3, $4, $5::jsonb, '{"Client.Name": "Acme Corp"}'::jsonb, false, $6) returning id`,
@@ -69,7 +73,7 @@ async function sent(opts: { matter?: string | null; client?: string; template?: 
     );
     return ag;
   });
-  await asUser(SAM, (tx) => tx.query("select public.send_agreement($1)", [ag]));
+  await asUser(by, (tx) => tx.query("select public.send_agreement($1)", [ag]));
   return ag;
 }
 
@@ -87,11 +91,39 @@ const complete = async (ag: string) =>
     JSON.stringify({ "signature-client-1": { method: "typed", text: "Ada Moss" } }),
   ]);
 
+const decline = async (ag: string) => db.query("select public.agreement_decline($1, 'Not this year', '203.0.113.9', 'Test browser')", [await adaToken(ag)]);
+
+/** An agreement's onboardings, oldest first, each with who confirms it now. */
 const onboardingOf = (ag: string) =>
-  db.query<{ id: string; status: string; path: string; matter_id: string | null; checklist_version: number; intake_owner_id: string }>(
-    "select id, status, path, matter_id, checklist_version, intake_owner_id from public.matter_onboardings where agreement_id = $1",
+  db.query<{ id: string; status: string; path: string; matter_id: string | null; checklist_version: number; owner: string }>(
+    `select id, status, path, matter_id, checklist_version, private.onboarding_owner(id) as owner
+     from public.matter_onboardings where agreement_id = $1 order by created_at`,
     [ag],
   );
+
+/** Who's to be confirmed on an onboarding's matter now, the lead first: "Sam leads" or "Rachel", and whether they are. */
+const NAMES: Record<string, string> = { [RACHEL]: "Rachel", [PRIYA]: "Priya", [SAM]: "Sam", [OMAR]: "Omar", [LEA]: "Lea" };
+async function staffOf(onb: string, confirmed?: boolean): Promise<string[]> {
+  const r = await db.query<{ user_id: string; lead: boolean; confirmed: boolean }>("select user_id, lead, confirmed from private.onboarding_staff($1)", [onb]);
+  return r.rows
+    .filter((s) => confirmed === undefined || s.confirmed === confirmed)
+    .map((s) => `${NAMES[s.user_id]}${s.lead ? " leads" : ""}`)
+    .sort();
+}
+const confirm = (by: string, onb: string, who: string) => asUser(by, (tx) => tx.query("select public.onboarding_confirm_staff($1, $2)", [onb, who]));
+const activate = (by: string, onb: string) =>
+  asUser(by, async (tx) => (await one<{ a: Record<string, unknown> }>("select public.onboarding_activate($1) as a", [onb], tx)).a);
+/** Confirms everyone still to be, as the intake owner. */
+async function confirmAll(onb: string, by = OMAR) {
+  const r = await db.query<{ user_id: string }>("select user_id from private.onboarding_staff($1) where not confirmed", [onb]);
+  for (const s of r.rows) await confirm(by, onb, s.user_id);
+}
+const reads = async (who: string, m: string) => (await asUser(who, (tx) => count("select count(*)::int as n from public.matters where id = $1", [m], tx))) === 1;
+const joinTeam = (m: string, who: string) =>
+  asUser(RACHEL, (tx) => tx.query("insert into public.matter_team (matter_id, workspace_id, user_id, role) values ($1, $2, $3, 'member')", [m, firm, who]));
+const leaveTeam = (m: string, who: string) => asUser(RACHEL, (tx) => tx.query("delete from public.matter_team where matter_id = $1 and user_id = $2", [m, who]));
+const setDeleted = (m: string, deleted: boolean) =>
+  asUser(RACHEL, (tx) => tx.query(`update public.matters set deleted_at = ${deleted ? "now()" : "null"} where id = $1`, [m]));
 
 const stepsOf = (onb: string) =>
   db.query<{ id: string; key: string; kind: string; user_id: string | null; task_id: string | null; linked: boolean; confirmed_at: string | null }>(
@@ -108,10 +140,11 @@ beforeAll(async () => {
   await createUser(db, PRIYA, "priya.shah@haleortiz.example");
   await createUser(db, SAM, "sam.ortiz@haleortiz.example");
   await createUser(db, OMAR, "omar.diaz@haleortiz.example");
+  await createUser(db, LEA, "lea.brandt@haleortiz.example");
   firm = await id("insert into public.workspaces (kind, name, created_by) values ('org', 'Hale & Ortiz LLP', $1) returning id", [RACHEL]);
   await db.query(
-    "insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'paralegal'), ($1, $3, 'attorney'), ($1, $4, 'attorney')",
-    [firm, PRIYA, SAM, OMAR],
+    "insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'paralegal'), ($1, $3, 'attorney'), ($1, $4, 'attorney'), ($1, $5, 'attorney')",
+    [firm, PRIYA, SAM, OMAR, LEA],
   );
   acme = await id("insert into public.clients (workspace_id, kind, name, created_by) values ($1, 'organization', 'Acme Corp', $2) returning id", [firm, RACHEL]);
   bluefin = await id("insert into public.clients (workspace_id, kind, name, created_by) values ($1, 'organization', 'Bluefin Ltd', $2) returning id", [firm, RACHEL]);
@@ -128,9 +161,9 @@ describe("signing an engagement opens the file", () => {
     await complete(ag);
 
     const [onb] = (await onboardingOf(ag)).rows;
-    expect(onb).toMatchObject({ status: "open", path: "onboarding", matter_id: m, checklist_version: 0, intake_owner_id: OMAR });
-    const steps = (await stepsOf(onb!.id)).rows;
-    expect(steps.map((s) => s.key)).toEqual(["conflicts", `staff-${SAM}`, "open-file", "kickoff-call", "stage"]);
+    expect(onb).toMatchObject({ status: "open", path: "onboarding", matter_id: m, checklist_version: 0, owner: OMAR });
+    expect((await stepsOf(onb!.id)).rows.map((s) => s.key)).toEqual(["conflicts", "open-file", "kickoff-call", "stage"]);
+    expect(await staffOf(onb!.id)).toEqual(["Rachel", "Sam leads"]);
     const engagement = await one<{ engagement_status: string; status: string }>("select engagement_status, status from public.matters where id = $1", [m]);
     expect(engagement).toEqual({ engagement_status: "signed", status: "intake" });
 
@@ -191,7 +224,7 @@ describe("signing an engagement opens the file", () => {
     await complete(ag);
     const [onb] = (await onboardingOf(ag)).rows;
     expect(onb!.checklist_version).toBe(2);
-    expect((await stepsOf(onb!.id)).rows.map((s) => s.key)).toEqual(["conflicts", `staff-${SAM}`, "engagement-filed", "litigation-hold", "stage"]);
+    expect((await stepsOf(onb!.id)).rows.map((s) => s.key)).toEqual(["conflicts", "engagement-filed", "litigation-hold", "stage"]);
     const hold = await one<{ due_at: string | null }>("select due_at from public.tasks where matter_id = $1 and checklist_key = 'litigation-hold'", [m]);
     expect(hold.due_at).toBeNull();
 
@@ -202,34 +235,50 @@ describe("signing an engagement opens the file", () => {
     expect(e.message).toMatch(/row-level security/);
   });
 
-  it("needs conflict clearance and each staff assignment confirmed by the intake owner before the matter opens", async () => {
-    const m = await matter({ lead: RACHEL });
+  it("needs conflict clearance and everyone on the matter confirmed by the intake owner before the matter opens", async () => {
+    const m = await matter();
     const ag = await sent({ matter: m });
     await complete(ag);
     const [onb] = (await onboardingOf(ag)).rows;
-    const staff = (await stepsOf(onb!.id)).rows.filter((s) => s.kind === "staff");
-    expect(staff.map((s) => s.user_id).sort()).toEqual([RACHEL, SAM].sort());
 
     // Not the intake owner, and not an admin: refused.
-    const notOwner = await refused(asUser(PRIYA, (tx) => tx.query("select public.onboarding_confirm_staff($1)", [staff[0]!.id])));
-    expect(notOwner.code).toBe("42501");
-
-    let e = await refused(asUser(OMAR, (tx) => tx.query("select public.onboarding_activate($1)", [onb!.id])));
-    expect(e.hint).toBe("onboarding_conflicts");
-
+    expect((await refused(confirm(PRIYA, onb!.id, SAM))).code).toBe("42501");
+    expect((await refused(activate(OMAR, onb!.id))).hint).toBe("onboarding_conflicts");
     await clearConflicts(m);
-    e = await refused(asUser(OMAR, (tx) => tx.query("select public.onboarding_activate($1)", [onb!.id])));
-    expect(e.hint).toBe("onboarding_staff");
+    expect((await refused(activate(OMAR, onb!.id))).hint).toBe("onboarding_staff");
+    await confirm(OMAR, onb!.id, RACHEL);
+    expect((await refused(activate(OMAR, onb!.id))).hint).toBe("onboarding_staff");
+    await confirm(OMAR, onb!.id, SAM);
+    expect(await staffOf(onb!.id, false)).toEqual([]);
 
-    for (const s of staff) await asUser(OMAR, (tx) => tx.query("select public.onboarding_confirm_staff($1)", [s.id]));
-    const team = await db.query<{ user_id: string; role: string }>("select user_id, role from public.matter_team where matter_id = $1 order by role", [m]);
-    expect(team.rows).toEqual(expect.arrayContaining([{ user_id: RACHEL, role: "lead" }, { user_id: SAM, role: "member" }]));
-
-    await asUser(OMAR, (tx) => tx.query("select public.onboarding_activate($1)", [onb!.id]));
+    expect(await activate(OMAR, onb!.id)).toEqual({ opened: true });
     expect(await one("select status from public.matters where id = $1", [m])).toEqual({ status: "open" });
     expect((await onboardingOf(ag)).rows[0]!.status).toBe("active");
-    const stage = (await stepsOf(onb!.id)).rows.find((s) => s.kind === "stage")!;
-    expect(stage.confirmed_at).not.toBeNull();
+    const confirmed = (await stepsOf(onb!.id)).rows.filter((s) => s.confirmed_at !== null).map((s) => s.key);
+    expect(confirmed.sort()).toEqual([`staff-${RACHEL}`, `staff-lead-${SAM}`, "stage"].sort());
+    // The matter's history says who opened it. A second press changes nothing.
+    expect(await one("select changed_by from public.property_changes where record_id = $1 and property = 'intake_stage_id' order by changed_at desc limit 1", [m])).toEqual({ changed_by: OMAR });
+    expect(await activate(OMAR, onb!.id)).toEqual({ opened: true });
+  });
+
+  it("opens by the stage's own rules: what it still needs is asked for, and nothing changes until it's there", async () => {
+    const m = await matter({ fees: null });
+    const ag = await sent({ matter: m });
+    await complete(ag);
+    const [onb] = (await onboardingOf(ag)).rows;
+    await clearConflicts(m);
+    await confirmAll(onb!.id);
+    const at = await one<{ intake_stage_id: string }>("select intake_stage_id from public.matters where id = $1", [m]);
+    const needs = { opened: false, missing: ["fee_terms"], stage: { name: "Open" }, expected: at.intake_stage_id };
+    // Omar confirms it but doesn't manage the matter, so he isn't the one to fill it in; Rachel is.
+    expect(await activate(OMAR, onb!.id)).toMatchObject({ ...needs, fillable: false });
+    expect(await activate(RACHEL, onb!.id)).toMatchObject({ ...needs, fillable: true });
+    expect(await one("select status, intake_stage_id from public.matters where id = $1", [m])).toEqual({ status: "intake", ...at });
+    expect((await onboardingOf(ag)).rows[0]!.status).toBe("open");
+
+    await db.query("update public.matters set fee_terms = 'hourly' where id = $1", [m]);
+    expect(await activate(OMAR, onb!.id)).toEqual({ opened: true });
+    expect(await one("select status from public.matters where id = $1", [m])).toEqual({ status: "open" });
   });
 
   it("keeps a cleared matter that's back on hold for a conflicts review from opening", async () => {
@@ -238,17 +287,72 @@ describe("signing an engagement opens the file", () => {
     await complete(ag);
     const [onb] = (await onboardingOf(ag)).rows;
     await clearConflicts(m);
-    for (const s of (await stepsOf(onb!.id)).rows.filter((s) => s.kind === "staff"))
-      await asUser(OMAR, (tx) => tx.query("select public.onboarding_confirm_staff($1)", [s.id]));
+    await confirmAll(onb!.id);
 
     await db.query("update public.matters set conflicts_on_hold = true where id = $1", [m]);
-    const e = await refused(asUser(OMAR, (tx) => tx.query("select public.onboarding_activate($1)", [onb!.id])));
-    expect(e.hint).toBe("onboarding_on_hold");
+    expect((await refused(activate(OMAR, onb!.id))).hint).toBe("onboarding_on_hold");
     expect(await one("select status from public.matters where id = $1", [m])).toEqual({ status: "intake" });
 
     await db.query("update public.matters set conflicts_on_hold = false where id = $1", [m]);
-    await asUser(OMAR, (tx) => tx.query("select public.onboarding_activate($1)", [onb!.id]));
+    await activate(OMAR, onb!.id);
     expect(await one("select status from public.matters where id = $1", [m])).toEqual({ status: "open" });
+  });
+
+  it("asks about who's on the matter now: not someone taken off a walled one, whom it never lets back in", async () => {
+    const m = await matter({ access: "walled", lead: RACHEL });
+    await joinTeam(m, SAM);
+    await joinTeam(m, OMAR);
+    const ag = await sent({ matter: m });
+    await leaveTeam(m, SAM);
+    await complete(ag);
+    const [onb] = (await onboardingOf(ag)).rows;
+    expect(onb!.owner).toBe(OMAR);
+    expect(await staffOf(onb!.id)).toEqual(["Omar", "Rachel leads"]);
+    expect((await refused(confirm(OMAR, onb!.id, SAM))).hint).toBe("onboarding_staff_left");
+
+    // Sam takes over as lead from outside the wall. Omar, on the team, couldn't add him there, so he can't here.
+    await db.query("update public.matters set lead_id = $2 where id = $1", [m, SAM]);
+    expect(await staffOf(onb!.id)).toEqual(["Omar", "Rachel", "Sam leads"]);
+    const e = await refused(confirm(OMAR, onb!.id, SAM));
+    expect([e.code, e.hint]).toEqual(["42501", "onboarding_team"]);
+    expect(await reads(SAM, m)).toBe(false);
+    // Rachel, who manages the matter, could.
+    await confirm(RACHEL, onb!.id, SAM);
+    expect(await reads(SAM, m)).toBe(true);
+    expect(await one("select role from public.matter_team where matter_id = $1 and user_id = $2", [m, SAM])).toEqual({ role: "lead" });
+  });
+
+  it("asks again about someone taken off the team and put back, and about whoever takes over as lead", async () => {
+    const m = await matter();
+    await joinTeam(m, PRIYA);
+    const ag = await sent({ matter: m });
+    await complete(ag);
+    const [onb] = (await onboardingOf(ag)).rows;
+    await confirmAll(onb!.id);
+    expect(await staffOf(onb!.id, true)).toEqual(["Priya", "Rachel", "Sam leads"]);
+
+    await leaveTeam(m, PRIYA);
+    await joinTeam(m, PRIYA);
+    await db.query("update public.matters set lead_id = $2 where id = $1", [m, RACHEL]);
+    // Omar confirmed a lead who could already open the matter: Sam never joined the team, so he's off it now.
+    expect(await staffOf(onb!.id)).toEqual(["Priya", "Rachel leads"]);
+    expect(await staffOf(onb!.id, false)).toEqual(["Priya", "Rachel leads"]);
+  });
+
+  it("is the lead's to confirm where the firm's intake owner can't see the matter, and its tasks are theirs", async () => {
+    const m = await matter({ access: "walled", by: SAM });
+    const ag = await sent({ matter: m });
+    await complete(ag);
+    const [onb] = (await onboardingOf(ag)).rows;
+    expect(onb!.owner).toBe(SAM);
+    const tasks = await db.query<{ assignee_id: string }>("select distinct assignee_id from public.tasks where matter_id = $1", [m]);
+    expect(tasks.rows).toEqual([{ assignee_id: SAM }]);
+    // The firm's intake owner and its owner are both outside the wall.
+    for (const who of [OMAR, RACHEL]) expect((await refused(confirm(who, onb!.id, SAM))).hint).toBe("onboarding_not_found");
+    await clearConflicts(m);
+    await confirm(SAM, onb!.id, SAM);
+    expect(await activate(SAM, onb!.id)).toEqual({ opened: true });
+    expect(await asUser(OMAR, async (tx) => (await one<{ o: string | null }>("select private.onboarding_owner($1) as o", [onb!.id], tx)).o)).toBeNull();
   });
 
   it("puts an engagement with no matter in the intake queue until a person picks one of the client's matters", async () => {
@@ -265,7 +369,7 @@ describe("signing an engagement opens the file", () => {
     const m = await matter();
     await asUser(OMAR, (tx) => tx.query("select public.onboarding_set_matter($1, $2)", [onb!.id, m]));
     expect((await onboardingOf(ag)).rows[0]).toMatchObject({ status: "open", matter_id: m });
-    expect((await stepsOf(onb!.id)).rows.map((s) => s.kind)).toEqual(["conflicts", "staff", "task", "task", "stage"]);
+    expect((await stepsOf(onb!.id)).rows.map((s) => s.kind)).toEqual(["conflicts", "task", "task", "stage"]);
     expect(await one("select engagement_status from public.matters where id = $1", [m])).toEqual({ engagement_status: "signed" });
   });
 
@@ -306,7 +410,7 @@ describe("signing an engagement opens the file", () => {
     );
     const m = await matter();
     const ag = await sent({ matter: m });
-    await db.query("select public.agreement_decline($1, 'Not this year', '203.0.113.9', 'Test browser')", [await adaToken(ag)]);
+    await decline(ag);
     const [onb] = (await onboardingOf(ag)).rows;
     expect(onb).toMatchObject({ path: "follow_up", status: "follow_up" });
     const task = await one<{ assignee_id: string; title: string }>(
@@ -317,6 +421,75 @@ describe("signing an engagement opens the file", () => {
     expect(await count("select count(*)::int as n from public.tasks where matter_id = $1", [m])).toBe(1);
     await db.query("select private.agreement_onboard($1)", [ag]);
     expect(await count("select count(*)::int as n from public.tasks where matter_id = $1", [m])).toBe(1);
+  });
+
+  it("follows up each time the same letter is declined, and is done with it once it's sent again", async () => {
+    const m = await matter();
+    const ag = await sent({ matter: m });
+    const followUps = async () =>
+      (await db.query<{ done: boolean; completed_by: string | null }>(
+        "select completed_at is not null as done, completed_by from public.tasks where matter_id = $1 and checklist_key = 'engagement-follow-up' order by created_at",
+        [m],
+      )).rows;
+    const again = async () => {
+      await asUser(SAM, (tx) => tx.query("select public.revert_agreement($1)", [ag]));
+      await asUser(SAM, (tx) => tx.query("select public.send_agreement($1)", [ag]));
+    };
+    await decline(ag);
+    expect(await followUps()).toEqual([{ done: false, completed_by: null }]);
+    await again();
+    expect(await followUps()).toEqual([{ done: true, completed_by: SAM }]);
+    await decline(ag);
+    expect(await followUps()).toEqual([{ done: true, completed_by: SAM }, { done: false, completed_by: null }]);
+    // Signed in the end: nothing is left saying it was declined.
+    await again();
+    await complete(ag);
+    expect((await followUps()).map((t) => t.done)).toEqual([true, true]);
+    expect((await onboardingOf(ag)).rows.map((o) => o.path)).toEqual(["follow_up", "follow_up", "onboarding"]);
+  });
+
+  it("stays with a walled matter that was deleted meanwhile, and comes back with it", async () => {
+    // Bluefin has a matter Priya can open, so she reads the client: what's on it alone would be hers to see.
+    const delta = await id("insert into public.clients (workspace_id, kind, name, created_by) values ($1, 'organization', 'Delta Freight', $2) returning id", [firm, RACHEL]);
+    await matter({ client: delta });
+    const walled = await matter({ client: delta, access: "walled", lead: RACHEL });
+    const [declined, signed] = [await sent({ by: RACHEL, client: delta, matter: walled }), await sent({ by: RACHEL, client: delta, matter: walled })];
+    await setDeleted(walled, true);
+    await decline(declined);
+    await complete(signed);
+
+    const seen = (user: string) =>
+      asUser(user, (tx) =>
+        count("select ((select count(*) from public.matter_onboardings where client_id = $1) + (select count(*) from public.tasks where client_id = $1))::int as n", [delta], tx),
+      );
+    expect(await seen(PRIYA)).toBe(0);
+    expect(await count("select count(*)::int as n from public.tasks where client_id = $1 and matter_id is null", [delta])).toBe(0);
+    const [onb] = (await onboardingOf(signed)).rows;
+    expect(onb).toMatchObject({ status: "open", matter_id: walled });
+    expect((await refused(activate(RACHEL, onb!.id))).hint).toBe("onboarding_matter_deleted");
+
+    await setDeleted(walled, false);
+    await clearConflicts(walled);
+    await confirmAll(onb!.id, RACHEL);
+    expect(await activate(RACHEL, onb!.id)).toEqual({ opened: true });
+    expect(await seen(PRIYA)).toBe(0);
+  });
+
+  it("still knows an engagement when the firm has deleted its template by the time it's signed", async () => {
+    const own = await asUser(RACHEL, (tx) =>
+      id(
+        `insert into public.agreement_templates (workspace_id, name, category, description, roles, body, content, source)
+         select $1, 'Our engagement letter', category, '', roles, '', $3::jsonb, 'firm' from public.agreement_templates where id = $2 returning id`,
+        [firm, engagementTemplate, JSON.stringify(markupToDoc(BODY))],
+        tx,
+      ),
+    );
+    const m = await matter();
+    const ag = await sent({ matter: m, template: own });
+    await asUser(RACHEL, (tx) => tx.query("delete from public.agreement_templates where id = $1", [own]));
+    expect(await one("select template_id, category from public.agreements where id = $1", [ag])).toEqual({ template_id: null, category: "engagement" });
+    await complete(ag);
+    expect((await onboardingOf(ag)).rows[0]).toMatchObject({ status: "open", path: "onboarding" });
   });
 
   /** Rachel's engagement on a walled matter of Bluefin's, sent for Ada to sign. */
@@ -381,7 +554,7 @@ describe("signing an engagement opens the file", () => {
 
   it("keeps a declined engagement's follow-up behind the matter's wall too", async () => {
     const ag = await sentBehindWall();
-    await db.query("select public.agreement_decline($1, 'Not this year', '203.0.113.9', 'Test browser')", [await adaToken(ag)]);
+    await decline(ag);
     const mine = await asUser(RACHEL, (tx) => count("select count(*)::int as n from public.matter_onboardings where agreement_id = $1", [ag], tx));
     const seen = await asUser(PRIYA, (tx) => count("select count(*)::int as n from public.matter_onboardings where agreement_id = $1", [ag], tx));
     expect([mine, seen]).toEqual([1, 0]);
@@ -408,4 +581,59 @@ describe("signing an engagement opens the file", () => {
     const write = await refused(asUser(SAM, (tx) => tx.query("update public.matter_onboardings set status = 'active' where id = $1", [onb!.id])));
     expect(write.message).toMatch(/permission denied/);
   });
+
+  it("never keeps anyone at the firm: whoever leaves has no step, and what was theirs to confirm passes on", async () => {
+    await db.query("update public.onboarding_settings set intake_owner_id = $2 where workspace_id = $1", [firm, LEA]);
+    // Lea is named for intake, made this matter, leads it and sent its letter; nobody else is on it.
+    const hers = await matter({ by: LEA, lead: LEA });
+    const ag = await sent({ matter: hers, by: LEA });
+    const other = await sent({ matter: await matter() });
+    await complete(ag);
+    await complete(other);
+    const [onb] = (await onboardingOf(ag)).rows;
+    const [theirs] = (await onboardingOf(other)).rows;
+    expect([onb!.owner, theirs!.owner]).toEqual([LEA, LEA]);
+    await confirm(LEA, theirs!.id, SAM);
+
+    await asUser(RACHEL, (tx) => tx.query("select public.remove_firm_member($1, $2)", [firm, LEA]));
+    expect((await onboardingOf(ag)).rows[0]!.owner).toBe(RACHEL);
+    expect((await onboardingOf(other)).rows[0]!.owner).toBe(SAM);
+    expect(await staffOf(onb!.id)).toEqual([]);
+    expect(await staffOf(theirs!.id, true)).toEqual(["Sam leads"]);
+    await clearConflicts(hers);
+    expect((await refused(activate(RACHEL, onb!.id))).hint).toBe("onboarding_no_staff");
+
+    await db.query("update public.matters set lead_id = $2 where id = $1", [hers, SAM]);
+    await confirm(RACHEL, onb!.id, SAM);
+    expect(await activate(RACHEL, onb!.id)).toEqual({ opened: true });
+    // Nobody who isn't at the firm can be named for intake.
+    const e = await refused(asUser(RACHEL, (tx) => tx.query("update public.onboarding_settings set intake_owner_id = $2 where workspace_id = $1", [firm, SAM]).then(() =>
+      tx.query("update public.onboarding_settings set intake_owner_id = $2 where workspace_id = $1", [firm, LEA]))));
+    expect(e.code).toBe("23503");
+  });
+});
+
+describe("agreements an earlier merge left behind", () => {
+  it("go to the client that was kept, through later merges, and nothing else moves", async () => {
+    const { db: old, applyRest } = await createTestDbBefore("20261224012460_engagement_onboarding.sql");
+    const add = async (sql: string, params: unknown[]) => (await old.query<{ id: string }>(sql, params)).rows[0]!.id;
+    await createUser(old, RACHEL, "rachel.lee@haleortiz.example");
+    const ws = await add("insert into public.workspaces (kind, name, created_by) values ('org', 'Hale & Ortiz LLP', $1) returning id", [RACHEL]);
+    const client = (name: string) => add("insert into public.clients (workspace_id, kind, name, created_by) values ($1, 'organization', $2, $3) returning id", [ws, name, RACHEL]);
+    const agreement = (on: string, m: string | null = null) =>
+      add("insert into public.agreements (workspace_id, client_id, matter_id, title, owner_id, created_by) values ($1, $2, $3, 'Letter', $4, $4) returning id", [ws, on, m, RACHEL]);
+    const merge = (kept: string, merged: string) => testSpectorDb(old).asMember(RACHEL, (tx) => tx.query("select public.merge_records('client', $1, $2, '{}')", [kept, merged]));
+
+    const [first, second, third, apart, gone] = [await client("Carver"), await client("Carver Holdings"), await client("Carver Holdings, Inc."), await client("Orchard"), await client("Kestrel")];
+    const m = await add("insert into public.matters (workspace_id, client_id, number, name, lead_id, created_by) values ($1, $2, '1.1', 'Lease', $3, $3) returning id", [ws, first, RACHEL]);
+    const [twice, onMatter, once, live, deleted] = [await agreement(first), await agreement(first, m), await agreement(second), await agreement(apart), await agreement(gone)];
+    await merge(second, first);
+    await merge(third, second);
+    await old.query("update public.clients set deleted_at = now() where id = $1", [gone]);
+
+    await applyRest();
+    const after = await old.query<{ id: string; client_id: string }>("select id, client_id from public.agreements", []);
+    expect(Object.fromEntries(after.rows.map((a) => [a.id, a.client_id]))).toEqual({ [twice]: third, [onMatter]: third, [once]: third, [live]: apart, [deleted]: gone });
+    await old.close();
+  }, 120_000);
 });
