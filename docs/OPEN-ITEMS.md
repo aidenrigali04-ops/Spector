@@ -497,7 +497,6 @@ The shell's screens (Clients, Matters, the pipeline board, settings, the record 
 - A matter can be stranded by its evidence: when a hit is hidden from every current member (its record or matter is walled from everyone on this matter's side, or the only member who could see it has left), nobody can search again or clear, since both need someone who sees every hit. Anyone with the say can still mark it a conflict. Today the way out is to put a member of this matter's team on the team of the walled matter the hit is on. A better one (say, an audited search run by the server at an owner's request) is the owner's call.
 - Minor findings left:
   - A stage save moves matters into the stage picked without checking what that stage requires (`move_matter` checks). Matters missing a required property should go to the first stage kept, as matters that can't open do.
-  - Renaming a party's person or client doesn't mark the matter's last search stale. A trigger on their name changes could.
   - Constants live in two places: the party roles (`matters/actions.ts` and `record-parts.tsx`), the searched roles (`record-parts.tsx` and `private.searched_role`), the requirable properties (`stage-actions.ts` and core), and `party-sheet.tsx` has its own `fold`.
   - `matter-record.tsx` is reflowed, and the record pages moved to container queries in the same PR. The layout change belongs in its own PR.
 
@@ -609,8 +608,6 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 ### From O Firm operations, slice 6 (conflicts when parties change; 2026-12-20)
 
 - The board's conflicts badge doesn't show a hold: a held matter is still Cleared, and the badge only shows before clearing. Showing it means recreating `matter_index` with `conflicts_on_hold`. The record's Conflicts card shows the hold, and moving a held matter to Open lists conflicts as its blocker.
-- Aliases feed the recheck's comparison only. `conflict_search` still matches names alone; aliases join it with the conflicts engine (Phase 3).
-- Adding an alias to a party already on a cleared matter doesn't ask the reviewer. Only a party joining the search does.
 - Aliases are edited from a party's menu on the matter. The person and client records don't have an alias editor yet.
 - The reviewer's notice goes out whatever the member's notification settings are. It has no switch of its own.
 
@@ -1264,7 +1261,6 @@ Fixed in the same change: a "case: point" list is checked point by point; a Rese
 - **There's no undoing a merge.** Restoring the merged record brings it back with its own values and without what moved, as before.
 - **The sheet counts what the person merging can see.** Someone who can't see billing isn't told that invoices or rates move, though they do.
 - **The inquiries list says a consultation isn't booked** to everyone but the attorney who takes it, when that attorney can't open the client the inquiry was merged into: the event is private to them (`server/intake.ts` reads it as the person looking). It could say one is booked, without the time.
-- **The conflict search doesn't read other names.** Only a matter's conflicts recheck does. A merged client is found by its old name while it's in Recently deleted, and by a recheck after that. The search should read `name_aliases` too, and say which name matched.
 - **Something saved on a matter at the very moment its client is merged can land under the merged client.** The save waits for the merge, then keeps the client it read before it. A trigger that reads the matter's client again after the wait would close it (`portal_invite` does this).
 
 ### From chat reads the firm's records, slice 1 (2026-12-27)
@@ -1338,3 +1334,12 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - **Words in a photo or a scan are found only when a model has transcribed them.** Until then its page says it couldn't be read, and every search counts it.
 - **Old Word files (.doc), .rtf, spreadsheets and emails can't be records.** They have to be saved as PDFs first.
 - **Search knows English endings only** ("sprained" finds "sprain"). In another language a word is found as it's written, or by its start.
+
+### From M1, other names in conflict searches (2026-12-25)
+
+- **A new name for someone on a cleared matter doesn't ask the conflicts reviewer.** The matter stays Cleared and says to search again. Only a new party puts it on hold.
+- **A matter's last search lists all of a hit's other names,** not only the one that matched. What's kept of a search is ids, so nothing leaks past a wall.
+- **A client who's a person has two records,** the client and the contact. A name added to the contact isn't asked about in that client's matters. One added to the client is.
+- **A record that was merged into another is still listed beside it** where a name is searched before there's a matter (a new client, an inquiry), marked as deleted. A matter's own search leaves it out when it went into the matter's client or a party.
+- **Each other name of a client or party is one more search** when a matter is searched.
+- **Two people who add a party to the same matter in the same instant can deadlock,** and one of them has to add it again. `private.reopen_conflicts` takes the matter `for update` when both hold it `for key share` already; `for no key update` wouldn't wait there.

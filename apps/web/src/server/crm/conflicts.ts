@@ -20,6 +20,8 @@ export interface ConflictHit {
   /** The client's, person's or party's id. */
   id: string;
   name: string;
+  /** The other name it was found by, or its other names in a matter's last search; none when its own name fits. */
+  alias?: string | null;
   /** For a client: lead, client or former. */
   status: ClientStatus | null;
   /** The role it plays on a matter, when it's a party to one. */
@@ -38,8 +40,8 @@ export interface ConflictHit {
 const MAX_QUERY = 200;
 
 /**
- * The firm's clients, former clients, people and parties that share a word with `q`, those sharing
- * the most first. Read as the signed-in person, in their current firm only.
+ * The firm's clients, former clients, people and parties that share a word with `q` by any of their names, those
+ * sharing the most first. Read as the signed-in person, in their current firm only.
  */
 export async function searchConflicts(q: string): Promise<ConflictHit[]> {
   const query = q.trim().slice(0, MAX_QUERY);
@@ -61,6 +63,8 @@ export interface ConflictRow {
   deleted?: boolean | null;
   /** Absent from checks saved before removed parties were marked. */
   removed?: boolean | null;
+  /** Absent until 20261228000810_other_names_in_conflicts.sql has run. */
+  alias?: string | null;
 }
 
 export function toConflictHit(h: ConflictRow): ConflictHit {
@@ -68,6 +72,7 @@ export function toConflictHit(h: ConflictRow): ConflictHit {
     kind: h.kind as ConflictHit["kind"],
     id: h.record_id,
     name: h.name,
+    alias: h.alias ?? null,
     status: (h.status as ClientStatus | null) ?? null,
     role: (h.role as PartyRole | null) ?? null,
     matter: h.matter_number ? { number: h.matter_number, name: h.matter_name ?? "" } : null,
