@@ -5,6 +5,25 @@
 -- A wall holds for owners and admins too: they manage only what they can open. What a person sets for themselves (levels,
 -- mute, sections, preferences) only they can read.
 
+-- What this changes is in use all day, so it's locked all at once or not yet. Taken one by one, as each change needs
+-- them, a request holding one table and waiting for another would have this waiting for it, and one of the two would fail.
+do $$
+begin
+  for attempt in 1..1500 loop
+    begin
+      lock table public.channels, public.channel_messages, public.channel_sidebar, public.message_prefs, public.message_drafts, public.member_status
+        in access exclusive mode nowait;
+      lock table public.channel_members, public.record_merges, public.matters, public.matter_team, public.workspace_members, public.workspaces
+        in share row exclusive mode nowait;
+      return;
+    exception when lock_not_available then
+      perform pg_sleep(0.02);
+    end;
+  end loop;
+  raise exception 'Messages is in use. Run this migration again.' using errcode = '55P03';
+end;
+$$;
+
 -- ───────────────────────────── names ─────────────────────────────
 -- Two public channels never share a name. A private channel, or a record's behind a wall, can have the name of one its
 -- maker can't see: saying it's taken would tell them it exists.
