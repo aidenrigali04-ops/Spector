@@ -1,9 +1,10 @@
 "use client";
 
 import { compareMessages, firstUnreadReply, groupMessages, isAfter, repliesLabel, type MessageRow, type Typed } from "@spector/core/messages";
-import { Bell, BellOff, X } from "lucide-react";
+import { Bell, BellOff, ChevronLeft, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type Ref, type RefObject } from "react";
 import { Button, IconButton } from "@/components/ui";
+import { cn } from "@/lib/cn";
 import { scrollWithin } from "@/lib/scroll-within";
 import type { ChannelView } from "@/server/messages/channel";
 import type { ComposerData } from "@/server/messages/panels";
@@ -12,6 +13,7 @@ import { earlierReplies, followThread, markUnread, openThread, readThread } from
 import { Composer, type ComposerHandle, type Outgoing } from "./composer";
 import { useLive } from "./live";
 import { Message, NewLine, useList } from "./message";
+import { BACK } from "./phone";
 import { offline, useMessages } from "./use-messages";
 
 /** A thread as it was read. */
@@ -155,6 +157,7 @@ export function Thread({
   marked,
   again,
   box,
+  autoFocus,
   onFocus,
   onClose,
 }: {
@@ -168,6 +171,7 @@ export function Thread({
   /** Goes up by one to show that reply again. */
   again: number;
   box: RefObject<ComposerHandle | null>;
+  autoFocus: boolean;
   onFocus: () => void;
   onClose: () => void;
 }) {
@@ -220,6 +224,10 @@ export function Thread({
       className="flex min-h-0 w-[min(25rem,45cqw)] shrink-0 flex-col border-l border-line bg-paper @max-[46rem]:w-full @max-[46rem]:border-l-0"
     >
       <header className="flex h-[53px] shrink-0 items-center gap-1 border-b border-line pr-3 pl-5">
+        {/* Over the conversation it has the way back to it, and beside it a way to close. */}
+        <button type="button" aria-label="Back to the conversation" onClick={onClose} className={cn(BACK, "hidden @max-[46rem]:inline-flex")}>
+          <ChevronLeft aria-hidden />
+        </button>
         <h2 className="shrink-0 text-[17px] font-semibold text-ink">Thread</h2>
         <p className="min-w-0 flex-1 truncate pl-1 text-sm text-muted">{channel.title}</p>
         {held ? (
@@ -227,7 +235,7 @@ export function Thread({
             {following ? <Bell /> : <BellOff />}
           </IconButton>
         ) : null}
-        <IconButton label="Close thread" shortcut="⌘." onClick={onClose}>
+        <IconButton label="Close thread" shortcut="⌘." onClick={onClose} className="@max-[46rem]:hidden">
           <X />
         </IconButton>
       </header>
@@ -256,7 +264,7 @@ export function Thread({
         </div>
       </div>
       {channel.canPost ? (
-        <Composer ref={box} channel={channel} thread={rootId} data={{ ...data, draft }} timeZone={timeZone} onSend={send} onEditLast={list.editLast} onFocus={onFocus} />
+        <Composer ref={box} channel={channel} thread={rootId} data={{ ...data, draft }} timeZone={timeZone} autoFocus={autoFocus} onSend={send} onEditLast={list.editLast} onFocus={onFocus} />
       ) : (
         <p className="m-4 mt-0 rounded-md border border-line bg-surface px-4 py-3 text-sm text-muted" role="status">
           {channel.archivedAt ? "This channel is archived, and no one can reply in it." : "You can't reply in this conversation."}

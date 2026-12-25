@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "Threads" };
 /** Every thread the viewer follows, with what is new in each. */
 export default function ThreadsPage() {
   return (
-    <Suspense fallback={<ViewFrame title="Threads" busy />}>
+    <Suspense fallback={<ViewFrame title="Threads" back busy />}>
       <Threads />
     </Suspense>
   );
@@ -20,7 +20,7 @@ export default function ThreadsPage() {
 async function Threads() {
   const [viewer, followed, sidebar] = await Promise.all([getViewer(), followedThreads(), messagesSidebar()]);
   return (
-    <ViewFrame title="Threads">
+    <ViewFrame title="Threads" back>
       <ThreadsScreen
         {...followed}
         channels={sidebar.channels.map((c) => ({ id: c.id, name: c.label }))}

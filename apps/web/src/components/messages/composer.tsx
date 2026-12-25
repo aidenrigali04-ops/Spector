@@ -29,6 +29,7 @@ import { draftArrived, draftWaits, heldDraft, holdDraft, typedAfter, useDraft } 
 import { EmojiPicker } from "./emoji-picker";
 import { usedEmoji, useEmojiPrefs } from "./emoji-prefs";
 import { fileSize } from "./message-files";
+import { useTouch, useWriting } from "./phone";
 import { useAttachments } from "./uploads";
 
 export interface Outgoing {
@@ -131,6 +132,8 @@ export function Composer({
 }) {
   const field = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
+  const touch = useTouch();
+  const { writing, keys } = useWriting();
   const key = thread ?? channel.id;
   const { draft: saved } = data;
   const { text, mentions: picks } = useDraft(key, saved ?? null);
@@ -313,7 +316,8 @@ export function Composer({
         return;
       }
     }
-    if (e.key === "Enter" && !e.shiftKey) {
+    // A phone's keyboard has no Shift+Enter: there Enter starts a line, and Send sends.
+    if (e.key === "Enter" && !e.shiftKey && (!touch || mod)) {
       e.preventDefault();
       void submit();
     } else if (e.key === "ArrowUp" && !text && !e.altKey && !mod) {
@@ -347,8 +351,9 @@ export function Composer({
           ))}
         </ul>
       ) : null}
-      <div className={cn("rounded-md border bg-card shadow-button focus-within:border-cta-line", tooLong ? "border-danger" : "border-line-strong")}>
-        <div role="toolbar" aria-label="Formatting" className="flex flex-wrap items-center gap-0.5 px-1.5 pt-1">
+      <div {...keys} className={cn("group rounded-md border bg-card shadow-button focus-within:border-cta-line", tooLong ? "border-danger" : "border-line-strong")}>
+        {/* On a phone it comes and goes with the keyboard: without it the messages have its room. */}
+        <div role="toolbar" aria-label="Formatting" className={cn("flex flex-wrap items-center gap-0.5 px-1.5 pt-1", !writing && "max-md:not-group-focus-within:hidden")}>
           {MARK_TOOLS.map(({ label, shortcut, mark: m, Icon }) => (
             <IconButton key={label} label={label} shortcut={shortcut} side="top" size="sm" onMouseDown={(e) => e.preventDefault()} onClick={() => mark(m)}>
               <Icon />
@@ -393,7 +398,7 @@ export function Composer({
             void up.add(files);
           }}
           rows={Math.min(10, Math.max(1, text.split("\n").length))}
-          className="block max-h-60 w-full resize-none bg-transparent px-3 py-1.5 text-[15px] text-ink outline-none placeholder:text-faint"
+          className="block max-h-60 w-full resize-none bg-transparent px-3 py-1.5 text-[15px] text-ink outline-none placeholder:text-faint max-md:max-h-40 max-md:text-[16px]"
         />
         {up.files.length ? (
           <ul aria-label="Attached files" className="flex flex-wrap gap-2 px-3 py-1">
@@ -445,7 +450,8 @@ export function Composer({
           <span id={noteId} role={note ? "status" : undefined} className={cn("px-2 text-xs", tooLong || up.problem ? "text-danger" : "text-muted")}>
             {note ?? (text.length >= 39_000 ? `${text.length.toLocaleString("en-US")} / 40,000` : null)}
           </span>
-          <Button variant="primary" size="sm" className={onSchedule && "rounded-r-none"} onClick={() => void submit()} disabled={!ready}>
+          {/* The field keeps the keyboard, for the next one. */}
+          <Button variant="primary" size="sm" className={onSchedule && "rounded-r-none"} onMouseDown={(e) => e.preventDefault()} onClick={() => void submit()} disabled={!ready}>
             Send
           </Button>
           {onSchedule ? (

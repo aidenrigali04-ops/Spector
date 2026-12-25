@@ -20,6 +20,8 @@ export interface MessageFileStore {
   signRead(path: string, seconds: number, file: { name: string; mime: string; inline: boolean }): Promise<string>;
   /** What was uploaded to a path: its size and type, each null when the store doesn't say. Null when nothing was. */
   arrived(path: string): Promise<{ size: number | null; mime: string | null } | null>;
+  /** The whole file, for the server itself. It throws when the file isn't there. */
+  read(path: string): Promise<Uint8Array>;
   remove(paths: string[]): Promise<void>;
 }
 
@@ -61,6 +63,11 @@ export function messageFileStore(env: Env = process.env): MessageFileStore | nul
     async arrived(path) {
       const { data } = await bucket().info(checked(path));
       return data ? { size: data.size ?? null, mime: data.contentType?.split(";")[0]!.trim().toLowerCase() || null } : null;
+    },
+    async read(path) {
+      const { data, error } = await bucket().download(checked(path));
+      if (error || !data) throw new Error("Couldn't read a file.", { cause: error });
+      return new Uint8Array(await data.arrayBuffer());
     },
     async remove(paths) {
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -135,6 +142,7 @@ function localStore(env: Env): MessageFileStore {
     signUpload: (path) => localLink(env, "put", path, 600),
     signRead: (path, seconds, file) => localLink(env, "get", path, seconds, { name: file.name, type: file.mime, inline: file.inline ? "1" : "0" }),
     arrived: (path) => stat(localFile(env, path)).then(({ size }) => ({ size, mime: null }), () => null),
+    read: (path) => readFile(localFile(env, path)),
     remove: async (paths) => void (await Promise.all(paths.map((p) => rm(localFile(env, p), { force: true })))),
   };
 }

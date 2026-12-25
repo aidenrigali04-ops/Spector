@@ -1,23 +1,28 @@
 "use client";
 
-import { Briefcase, Building2, Hash, Lock, MessageCircle, Users } from "lucide-react";
+import { searchPart } from "@spector/core/messages";
+import { Briefcase, Building2, Hash, Lock, MessageCircle, Search, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Avatar, Button, Dialog, Input } from "@/components/ui";
+import { Avatar, Button, Dialog, IconButton, Input } from "@/components/ui";
 import { useShell } from "@/components/shell/shell-context";
 import { setTopic } from "@/server/messages/actions";
 import type { ChannelView } from "@/server/messages/channel";
+import { Back } from "./phone";
+import { useSearch } from "./search-box";
 
-/** The conversation's header: its name and topic, the record as a chip (opens the preview), and member faces. */
+/** The conversation's header: its name and topic, the record as a chip (opens the preview), member faces, and a search of it. */
 export function ChannelHeader({ channel }: { channel: ChannelView }) {
   const { openRecord } = useShell();
+  const { open: openSearch } = useSearch();
   const Icon =
     channel.kind === "dm" ? MessageCircle : channel.kind === "group_dm" ? Users : channel.kind === "private" ? Lock : Hash;
   const faces = channel.members.slice(0, 3);
   return (
     <header className="@container shrink-0 border-b border-line">
       {/* The name is what gives way last. In a narrow window the record and the topic take a line of their own. */}
-      <div className="flex min-h-13 items-center gap-x-3 gap-y-1 px-4 @max-[36rem]:flex-wrap @max-[36rem]:py-2">
+      <div className="flex min-h-13 items-center gap-x-3 gap-y-1 px-4 max-md:gap-x-2 @max-[36rem]:flex-wrap @max-[36rem]:py-2">
+        <Back />
         <h1 className="flex min-w-0 items-center gap-1.5 text-[17px] font-semibold text-ink @max-[36rem]:basis-0 @max-[36rem]:grow">
           <Icon aria-hidden className="size-4 shrink-0 text-muted" />
           <span className="truncate">{channel.title.replace(/^#/, "")}</span>
@@ -46,10 +51,16 @@ export function ChannelHeader({ channel }: { channel: ChannelView }) {
             {channel.memberCount}
           </span>
         </div>
+        <IconButton label="Search in this conversation" onClick={() => openSearch(`${searchPart({ key: "in", value: searchName(channel), quoted: false, not: false })} `)} className="-mr-1.5">
+          <Search />
+        </IconButton>
       </div>
     </header>
   );
 }
+
+/** A conversation as a search names it: "#vendor-nda", "@Rachel Torres", or "me" for your own. */
+const searchName = ({ kind, title }: ChannelView): string => (kind !== "dm" && kind !== "group_dm" ? title : title.endsWith(" (you)") ? "me" : `@${title}`);
 
 /** The topic, set from here by anyone who may post; a line in the channel says who did. */
 function Topic({ channel }: { channel: ChannelView }) {

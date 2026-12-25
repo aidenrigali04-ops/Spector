@@ -9,6 +9,7 @@ import { Avatar, Button, Input } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import type { Person } from "@/server/messages/panels";
 import type { DirectRow } from "@/server/messages/people";
+import { useLeft, useLeftAt } from "./left";
 import { NewMessage } from "./new-message";
 import { PresenceDot, usePersonState } from "./presence";
 import { useClock } from "./use-clock";
@@ -30,7 +31,8 @@ export function DirectScreen(props: DirectScreenProps) {
 
 function Screen({ rows, people, me, timeZone, now: loadedAt }: DirectScreenProps) {
   const now = useClock(loadedAt);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useLeft("direct", "");
+  const scroll = useLeftAt<HTMLUListElement>();
   const [writing, setWriting] = useState(false);
   const words = fold(query.trim());
   const list = rows.filter((r) => fold(r.label).includes(words));
@@ -51,7 +53,7 @@ function Screen({ rows, people, me, timeZone, now: loadedAt }: DirectScreenProps
         </div>
       ) : null}
       {list.length ? (
-        <ul className="min-h-0 flex-1 overflow-y-auto">
+        <ul {...scroll} className="min-h-0 flex-1 overflow-y-auto">
           {list.map((r) => (
             <Row key={r.id} row={r} names={names} me={me} timeZone={timeZone} now={now} />
           ))}

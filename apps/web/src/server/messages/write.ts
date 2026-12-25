@@ -3,7 +3,7 @@ import { composeMessage, MESSAGE_LIMIT, MESSAGE_TOO_LONG, type MentionPick, type
 import type { Queryable } from "@spector/db";
 import { pgCode, row, rows, tryAsViewer, type DbError } from "@/server/sql";
 import type { Viewer } from "@/server/viewer";
-import { messageColumns } from "./rows";
+import { MESSAGE_COLUMNS } from "./rows";
 
 /* What Messages' writes share: their answers, their refusals in words, and a message made from what was typed. */
 
@@ -40,7 +40,7 @@ export async function asLoaded<T>(read: () => Promise<T | null>, error: string):
 
 /** A message as the browser holds it, read as the viewer after a write. */
 export async function readRow(q: Queryable, id: string): Promise<MessageRow> {
-  const found = await row<MessageRow>(q, `select ${await messageColumns(q)} from public.channel_messages m where m.id = $1`, [id]);
+  const found = await row<MessageRow>(q, `select ${MESSAGE_COLUMNS} from public.channel_messages m where m.id = $1`, [id]);
   if (!found) throw Object.assign(new Error(GONE), { code: "42501" });
   return found;
 }
@@ -77,12 +77,38 @@ export async function compose(q: Queryable, firmId: string, typed: Typed) {
   return composeMessage({ text: typed.text, mentions: picks.flatMap((p) => (names.has(p.id) ? [{ ...p, name: names.get(p.id)! }] : [])) });
 }
 
+/** A reply: any message of its thread, and whether the conversation gets it too. */
+export interface ReplyTo {
+  to: string;
+  alsoInChannel: boolean;
+}
+
+/** A message as the browser sends it. */
+export interface PostBody {
+  /** Who wrote it. */
+  from: string;
+  channel: string;
+  typed: Typed;
+  clientMsgId: string;
+  files: string[];
+  reply: ReplyTo | null;
+}
+
+/** What came of a send. `later`: nothing is wrong with the message, so the same one may go through in a while. */
+export type Sent = { ok: true; data: MessageRow } | { ok: false; error: string; later?: true };
+
+/** The database was away, busy or restarting: Postgres's own codes for that, or its driver's for no answer. */
+export const passing = (code?: string) => /^(08|40|53|55|57|58|E|CONN)/.test(code ?? "");
+
 /**
  * Runs a send, and once more if the same send got there first. Two at once don't see each other, and the second is
  * refused when the first is stored; asked again, the database finds the stored message and gives it back.
  */
-export async function postOnce(post: (q: Queryable, viewer: Viewer) => Promise<MessageRow>): Promise<Result<MessageRow>> {
+export async function postOnce(post: (q: Queryable, viewer: Viewer) => Promise<MessageRow>): Promise<Sent> {
   let r = await tryAsViewer(post);
   if (pgCode(r.error) === "23505") r = await tryAsViewer(post);
-  return r.error ? { ok: false, error: refusal(r.error) } : { ok: true, data: r.data };
+  if (!r.error) return { ok: true, data: r.data };
+  // Not the database's word: something broke on the way to it.
+  if (!r.error.code) throw new Error(r.error.message);
+  return { ok: false, error: refusal(r.error), ...(passing(r.error.code) ? { later: true } : {}) };
 }

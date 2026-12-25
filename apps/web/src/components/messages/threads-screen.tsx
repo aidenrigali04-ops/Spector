@@ -12,6 +12,7 @@ import { composerFor, moreThreads } from "@/server/messages/thread-actions";
 import type { FollowedThread, FollowedThreads } from "@/server/messages/threads";
 import { Composer, type ComposerHandle } from "./composer";
 import { heldDraft } from "./drafts";
+import { useLeftAt } from "./left";
 import { Message } from "./message";
 import { MessagesProvider } from "./messages-provider";
 import { Replies, useThread, type ThreadApi } from "./thread";
@@ -33,7 +34,7 @@ export function ThreadsScreen(props: ThreadsScreenProps) {
   return <Screen key={bfcacheId} {...props} />;
 }
 
-const placeOf = (t: FollowedThread): Place => ({ id: t.channelId, kind: t.kind, title: t.where, canPost: t.canPost });
+const placeOf = (t: FollowedThread): Place => ({ id: t.channelId, kind: t.kind, title: t.where, canPost: t.canPost, onHold: t.onHold });
 
 function Screen(props: ThreadsScreenProps) {
   // The order holds while you're here, so nothing moves under you.
@@ -48,7 +49,7 @@ function Screen(props: ThreadsScreenProps) {
 
 function List({ threads, messages, authors, hasMore, asOf, shown, onShow }: ThreadsScreenProps & { shown: FollowedThread[]; onShow: (threads: FollowedThread[]) => void }) {
   const { learn } = useMessages();
-  const scroller = useRef<HTMLDivElement>(null);
+  const { ref: scroller, onScroll } = useLeftAt<HTMLDivElement>();
   const [since] = useState(asOf);
   const [more, setMore] = useState(hasMore);
   const [busy, setBusy] = useState(false);
@@ -71,7 +72,7 @@ function List({ threads, messages, authors, hasMore, asOf, shown, onShow }: Thre
     setMore(r.data.hasMore);
   };
   return (
-    <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
+    <div ref={scroller} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
       {waiting.length ? (
         <div role="status" className="sticky top-0 z-20 flex justify-center py-2">
           <Button size="sm" onClick={showWaiting}>

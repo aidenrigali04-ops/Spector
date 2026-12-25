@@ -47,7 +47,7 @@ Last brought up to date on Dec 23 by E1, after #198 merged, when the newest migr
 | **M0. Chat and Verify** | ✅ D1 to D8 and F1 to F3 merged | Nothing open. AI slices wait for the owner. |
 | **M1. Clients and matters** | Mostly merged. 🌿 Firm setup Slice 4 | Finish Firm setup Slice 4; then O5 and Firm setup Slice 5 |
 | **M2. Calendar** | ✅ Every slice merged | Nothing open |
-| **M3. Messages** | ✅ Slices 1 to 3 (live channels; the composer; threads, direct messages, Activity, Later and tasks) | Slice 5, then 4 and 7 (the owner's order, Dec 25). 6 is AI |
+| **M3. Messages** | ✅ Slices 1 to 3, and 5 (live channels; the composer; threads, direct messages, Activity, Later and tasks; search, history and holds) | Slice 4, then 7. 6 is AI |
 | **M4. Docs** | Slices 1 to 6a and 7 merged | Slice 6b, then Slice 9 |
 | **M5. Invoicing** | ✅ Slices 1 to 3 merged (what the owner asked for first) | Slices 4, 5 and 7 are held; Slice 6 (AI) waits. Email needs a mail provider. |
 | **M6. Agreements and the portal** | ✅ Slices 1 to 27 and the client portal merged | Fee tables and payments |
@@ -133,8 +133,17 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
   - A direct message's people are `channels.dm_key`, not `channel_members`: a member's row goes when they leave the firm.
   - The merged stream sent the newest messages again every 15 seconds, for as long as a conversation stayed open. `lately` (`server/messages/known.ts`) remembers what went out.
   - A group's name was in one order in the sidebar and in another at the top of the conversation. Both now go by name.
-- ⬜ Slice 5: search, history and holds (next: the owner's order is 5, 4, 7)
-- ⬜ Slice 4: channels and the sidebar
+- ✅ Slice 5: search, history and holds (`messages/slice5-search`). Migration `20261224012830_messages_search_holds.sql`. Search (⌘G) with Slack's modifiers over messages, files, channels and people; earlier versions; how long messages are kept, in Settings, Messages; legal holds and exports, from a matter's Actions; what's written offline goes out in order once there's a connection; and Messages on a phone. What was decided on the way is in [m3-messages.md](m3-messages.md), under Slice 5. Worth knowing for the next slices:
+  - A hold blocks deleting a matter in the database (`private.keep_held`), so whatever deletes or closes matters has to expect a refusal. `deleteRecord` answers `on_hold`. O5's closing review should list an active hold as something to settle first.
+  - `message_sweep` deletes a firm's old messages for good, with their files, and skips a matter on hold. Anything new that hangs off a message has to go with it (`on delete cascade`), or the sweep fails on it.
+  - Messages are sent through `/api/messages/post`, not a server action, and only by `outbox.ts`. A send that has no answer yet may have been stored: sending the same `client_msg_id` again gives back the one there is.
+  - Signing out has to go through `SignOutButton` or the shell's menu, which clear what Messages keeps in the browser (`kept.ts`: unsent messages and recent searches). The shell's asks first while something is unsent.
+  - `/api/messages/post` answers 503 only when Spector is away, and 500 when it broke on the message. The outbox waits out the first for as long as it takes, and gives up on the second after six tries.
+  - On a phone each list and each conversation is a page of its own. A new view goes in `VIEWS` in `places.ts`, which decides whether the tabs show under it, and gets `back` on its `ViewFrame` if it's opened from another. Something that covers a page there takes a step with `useStep`, so the phone's Back closes it; `go` leads on from it to another page.
+  - A `router.refresh()` drops the pages Next was holding, so a list you came back to had lost its tab, its filter and its place. `useLeft` and `useLeftAt` (`left.ts`) keep them by step of the browser's history. A new list should use both.
+  - What hides when the keyboard leaves has to wait for the click that took it (`useWriting` in `phone.tsx`): the composer's formatting tools moved the list between the press and the click, which missed.
+  - A word is found from its beginning, without case or accents, and in the plural or the singular (`searchQuery` in core). There's no stemming: "agreed" doesn't find "agreement". `private.search_words` and `wordsIn` split a text into the same words, and have to go on doing so.
+- ⬜ Slice 4: channels and the sidebar (next; then 7). It also moves a merged client's messages into the kept client's channel, agreed with M6: see the plan.
 - ⬜ Slice 7: acceptance
 
 ### M4. Docs

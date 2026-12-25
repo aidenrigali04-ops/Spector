@@ -16,7 +16,9 @@ import { ChannelHeader } from "./channel-header";
 import { FilesPanel, PinsPanel } from "./channel-panels";
 import type { ComposerHandle } from "./composer";
 import { Conversation } from "./conversation";
+import { HoldBanner } from "./legal-hold";
 import { MessagesProvider } from "./messages-provider";
+import { useStep, useTouch } from "./phone";
 import { Thread } from "./thread";
 
 type Tab = "messages" | "files" | "pins";
@@ -63,6 +65,7 @@ function Screen({ channel, initial, composer, opened, me, canModerate, timeZone,
   const lastThread = useRef(thread);
   const box = useRef<ComposerHandle>(null);
   const threadBox = useRef<ComposerHandle>(null);
+  const touch = useTouch();
   /** The composer someone typed in last, of the two: a dropped file is for it. */
   const [writing, setWriting] = useState<"conversation" | "thread">(thread ? "thread" : "conversation");
   const conversation = useRef<HTMLDivElement>(null);
@@ -70,18 +73,23 @@ function Screen({ channel, initial, composer, opened, me, canModerate, timeZone,
   const openThread = (rootId: string) => {
     // One panel at a time beside the conversation.
     closePreview();
+    step.take();
     lastThread.current = rootId;
     setThread(rootId);
     setWriting("thread");
     // The same thread again: its composer is there already.
     if (rootId === thread) threadBox.current?.focus();
   };
-  const closeThread = () => {
+  const showConversation = () => {
     const from = conversation.current?.querySelector<HTMLElement>(`[data-message-id="${thread}"]`);
     setThread(null);
     setWriting("conversation");
     // Back to the message it's from. On a narrow screen that's only there once the thread has gone.
     requestAnimationFrame(() => (from ? from.focus({ preventScroll: true }) : box.current?.focus()));
+  };
+  const step = useStep(showConversation);
+  const closeThread = () => {
+    if (!step.leave()) showConversation();
   };
 
   // ⌘. closes the thread, or opens the one that was open last. With neither it's the shell's, for the preview: its
@@ -117,7 +125,7 @@ function Screen({ channel, initial, composer, opened, me, canModerate, timeZone,
       canModerate={canModerate}
       timeZone={timeZone}
       now={now}
-      places={[channel]}
+      places={[{ ...channel, onHold: channel.hold !== null }]}
       channels={composer.channels}
       messages={messages}
       authors={authors}
@@ -129,6 +137,7 @@ function Screen({ channel, initial, composer, opened, me, canModerate, timeZone,
       <div className="@container flex min-h-0 flex-1">
         <div ref={conversation} className={cn("flex min-w-0 flex-1 flex-col", thread && "@max-[46rem]:hidden")}>
           <ChannelHeader channel={channel} />
+          {channel.hold && channel.record ? <HoldBanner hold={channel.hold} matterId={channel.record.id} manage={canModerate} /> : null}
           <Tabs<Tab>
             aria-label="Conversation views"
             value={tab}
@@ -150,7 +159,7 @@ function Screen({ channel, initial, composer, opened, me, canModerate, timeZone,
                 shown={tab === "messages"}
                 beside={thread !== null}
                 box={box}
-                autoFocus={!opened.thread}
+                autoFocus={!opened.thread && !touch}
                 onFocus={() => setWriting("conversation")}
               />
             </RadixTabs.Content>
@@ -172,6 +181,7 @@ function Screen({ channel, initial, composer, opened, me, canModerate, timeZone,
             marked={opened.message?.id ?? null}
             again={again}
             box={threadBox}
+            autoFocus={!touch}
             onFocus={() => setWriting("thread")}
             onClose={closeThread}
           />

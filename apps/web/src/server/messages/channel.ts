@@ -1,6 +1,9 @@
 import "server-only";
+import { retentionScope } from "@spector/core/messages";
 import { asViewer, row, rows } from "@/server/sql";
+import { holdOn, type Hold } from "./holds";
 import { DM_PEOPLE, NAME } from "./names";
+import { recordsReady } from "./rows";
 import { isDirect, type ChannelKind } from "./sidebar";
 
 /*
@@ -31,12 +34,16 @@ export interface ChannelView {
   canPost: boolean;
   /** The viewer's read marker here, for the New line. */
   lastReadMessageId: string | null;
+  /** The legal hold on the matter this channel belongs to: nothing in it can be deleted. */
+  hold: Hold | null;
+  /** After how many days messages here are deleted, and from when that began. Null keeps them forever. */
+  limit: { days: number; startsAt: string } | null;
 }
 
 export async function channelView(id: string): Promise<ChannelView | null> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
   return asViewer(async (q, viewer) => {
-    const c = await row<Omit<ChannelView, "members" | "memberCount" | "title" | "record"> & {
+    const c = await row<Omit<ChannelView, "members" | "memberCount" | "title" | "record" | "hold" | "limit"> & {
       clientId: string | null;
       matterId: string | null;
       clientName: string | null;
@@ -66,6 +73,15 @@ export async function channelView(id: string): Promise<ChannelView | null> {
            where cm.channel_id = $1 order by cm.joined_at, cm.user_id`,
       [id],
     );
+    const records = await recordsReady(q);
+    const hold = records && c.matterId ? await holdOn(q, c.matterId) : null;
+    const limit = records
+      ? await row<{ days: number; startsAt: string }>(
+          q,
+          `select r.days, r.starts_at as "startsAt" from public.retention_rules r where r.workspace_id = $1 and r.scope = $2 and r.days is not null`,
+          [viewer.firm.id, retentionScope(c.kind)],
+        )
+      : null;
     const others = members.filter((m) => m.id !== viewer.id).map((m) => m.name);
     const { clientId, matterId, clientName, matterName, ...rest } = c;
     return {
@@ -78,6 +94,8 @@ export async function channelView(id: string): Promise<ChannelView | null> {
           : null,
       members,
       memberCount: members.length,
+      hold,
+      limit,
     };
   });
 }

@@ -12,6 +12,7 @@ import type { ComposerData } from "@/server/messages/panels";
 import { markUnread } from "@/server/messages/thread-actions";
 import { ChannelIntro } from "./channel-intro";
 import { Composer, type ComposerHandle, type Outgoing } from "./composer";
+import { useGo } from "./connection";
 import { typingLine, useLive } from "./live";
 import { Message, NewLine, useList } from "./message";
 import { offline, useMessages } from "./use-messages";
@@ -42,6 +43,7 @@ export interface ConversationProps {
  */
 export function Conversation({ channel, initial, composer: data, target, again, shown, beside, box, autoFocus, onFocus }: ConversationProps) {
   const router = useRouter();
+  const go = useGo();
   const { me, rows, timeZone, now, learn, say } = useMessages();
   const { typing } = useLive();
   const scroller = useRef<HTMLDivElement>(null);
@@ -213,7 +215,7 @@ export function Conversation({ channel, initial, composer: data, target, again, 
       {behind ? (
         <div className="flex shrink-0 items-center gap-3 border-b border-line bg-surface px-4 py-1.5 text-sm text-ink-2" role="status">
           You’re looking at older messages.
-          <Button variant="link" size="sm" className="ml-auto" onClick={() => router.push(`/messages/${channel.id}`)}>
+          <Button variant="link" size="sm" className="ml-auto" onClick={() => go(`/messages/${channel.id}`)}>
             Go to the latest
           </Button>
         </div>

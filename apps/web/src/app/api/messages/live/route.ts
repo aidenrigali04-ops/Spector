@@ -5,7 +5,8 @@ import { rows, tryAsMember } from "@/server/sql";
 import { authorsOf } from "@/server/messages/history";
 import { lately } from "@/server/messages/known";
 import { whereOf } from "@/server/messages/names";
-import { messageColumns, threadsReady } from "@/server/messages/rows";
+import { MESSAGE_COLUMNS } from "@/server/messages/rows";
+import { upkeep } from "@/server/messages/upkeep";
 import { isId } from "@/server/messages/write";
 import { getViewerOrNull, type Viewer } from "@/server/viewer";
 
@@ -21,7 +22,8 @@ import { getViewerOrNull, type Viewer } from "@/server/viewer";
  * - `typing`: who is typing in the open channel (the viewer aside), when that changes;
  * - `presence`: who in the firm is active, and their statuses, when that changes.
  *
- * It also sends the viewer's own scheduled messages that are due, every few seconds (hosted, pg_cron does too).
+ * It also sends the viewer's own scheduled messages that are due, every few seconds (hosted, pg_cron does too), and
+ * sees to Messages' upkeep now and then.
  *
  * Each event's `id` is the cursor (the newest change sent), so a reconnect resumes with Last-Event-ID and misses
  * nothing. Reads overlap by a few seconds, because a change stamped before an earlier commit can land after it, and
@@ -42,23 +44,21 @@ const MAX_OPEN = 30;
 
 type Change = Pick<MessageRow, "id" | "channelId" | "authorId" | "createdAt" | "editedAt" | "deletedAt"> & { changedAt: string; reply: boolean; /** The viewer's badges count it. */ counts: boolean };
 
-const changesSince = async (q: Queryable, viewer: Viewer, since: string) => {
-  const ready = await threadsReady(q);
-  return rows<Change>(
+const changesSince = (q: Queryable, viewer: Viewer, since: string) =>
+  rows<Change>(
     q,
     `select m.id, m.channel_id as "channelId", m.author_id as "authorId", m.created_at as "createdAt",
             m.edited_at as "editedAt", m.deleted_at as "deletedAt", m.changed_at as "changedAt",
-            ${ready ? "m.thread_parent_id is not null and not m.also_in_channel" : "false"} as reply,
+            m.thread_parent_id is not null and not m.also_in_channel as reply,
             exists (select 1 from public.channel_members cm where cm.channel_id = m.channel_id and cm.user_id = $3)
               or exists (select 1 from public.message_mentions x where x.message_id = m.id and x.member_id = $3)
-              ${ready ? "or exists (select 1 from public.thread_follows f where f.parent_id = m.thread_parent_id and f.user_id = $3 and f.following)" : ""} as counts
+              or exists (select 1 from public.thread_follows f where f.parent_id = m.thread_parent_id and f.user_id = $3 and f.following) as counts
      from public.channel_messages m
      where m.workspace_id = $1 and m.changed_at > $2::timestamptz
      order by m.changed_at, m.id
      limit ${PAGE}`,
     [viewer.firm.id, since, viewer.id],
   );
-};
 
 /** Which of these messages, the viewer's own, someone else reacted to since. */
 const reactedTo = (q: Queryable, viewer: Viewer, ids: string[], since: string) =>
@@ -100,20 +100,17 @@ const typingIn = (q: Queryable, viewer: Viewer, channel: string) =>
   );
 
 /** Everyone in the firm: active while a tab of theirs is in use, unless they said they're away; and a status until it clears. */
-const presenceIn = async (q: Queryable, viewer: Viewer) =>
+const presenceIn = (q: Queryable, viewer: Viewer) =>
   rows<{ id: string; state: "active" | "away" }>(
     q,
-    `select pr.user_id as id, case when pr.state = 'active' and pr.seen_at > now() - make_interval(secs => $2) then 'active' else 'away' end as state
-     ${
-       (await threadsReady(q))
-         ? `, st.away, case when st.clears_at is null or st.clears_at > now() then st.emoji end as emoji,
+    `select wm.user_id as id, case when mp.state = 'active' and mp.seen_at > now() - make_interval(secs => $2) then 'active' else 'away' end as state,
+            st.away, case when st.clears_at is null or st.clears_at > now() then st.emoji end as emoji,
             case when st.clears_at is null or st.clears_at > now() then st.text end as text, case when st.clears_at > now() then st.clears_at end as "clearsAt"
-            from (select wm.user_id, mp.state, mp.seen_at from public.workspace_members wm
-                  left join public.member_presence mp on mp.workspace_id = wm.workspace_id and mp.user_id = wm.user_id where wm.workspace_id = $1) pr
-            left join public.member_status st on st.workspace_id = $1 and st.user_id = pr.user_id`
-         : "from public.member_presence pr where pr.workspace_id = $1"
-     }
-     order by pr.user_id`,
+     from public.workspace_members wm
+     left join public.member_presence mp on mp.workspace_id = wm.workspace_id and mp.user_id = wm.user_id
+     left join public.member_status st on st.workspace_id = wm.workspace_id and st.user_id = wm.user_id
+     where wm.workspace_id = $1
+     order by wm.user_id`,
     [viewer.firm.id, PRESENCE_FRESH_S],
   );
 
@@ -172,22 +169,22 @@ export async function GET(request: Request) {
         if (due) {
           lastDue = Date.now();
           await tryAsMember(viewer.id, (q) => q.query("select public.message_send_due()"));
+          upkeep();
         }
         const tasks = channels.length > 0 && Date.now() - lastTasks > TASKS_MS;
         if (tasks) lastTasks = Date.now();
         const r = await tryAsMember(viewer.id, async (q) => {
-          const ready = await threadsReady(q);
           const changes = await changesSince(q, viewer, since);
           const own = changes.filter((c) => c.authorId === viewer.id && !c.deletedAt && !sent.has(`${c.id}@${c.changedAt}`)).map((c) => c.id);
           const reactions = own.length ? await reactedTo(q, viewer, own, since) : [];
-          const taskChanges = ready && tasks ? await withChangedTasks(q, channels, new Date(Date.parse(tasksSince) - OVERLAP_MS).toISOString()) : [];
+          const taskChanges = tasks ? await withChangedTasks(q, channels, new Date(Date.parse(tasksSince) - OVERLAP_MS).toISOString()) : [];
           // Only the open conversations' messages carry their words, reactions, pins and files.
           const fresh = new Set(changes.filter((c) => channels.includes(c.channelId) && !sent.has(`${c.id}@${c.changedAt}`)).map((c) => c.id));
           for (const t of taskChanges) if (!sent.has(`task:${t.id}@${t.at}`)) fresh.add(t.id);
-          const shown = fresh.size ? await rows<MessageRow>(q, `select ${await messageColumns(q)} from public.channel_messages m where m.id = any($1::uuid[])`, [[...fresh]]) : [];
+          const shown = fresh.size ? await rows<MessageRow>(q, `select ${MESSAGE_COLUMNS} from public.channel_messages m where m.id = any($1::uuid[])`, [[...fresh]]) : [];
           const people = await authorsOf(q, shown);
           const typing = channels.length === 1 ? await typingIn(q, viewer, channels[0]!) : [];
-          const reminders = ready && due ? await dueReminders(q, viewer) : null;
+          const reminders = due ? await dueReminders(q, viewer) : null;
           return { changes, reactions, taskChanges, messages: new Map(shown.map((m) => [m.id, m])), people, typing, reminders, presence: await presenceIn(q, viewer) };
         });
         if (!open || request.signal.aborted) break;

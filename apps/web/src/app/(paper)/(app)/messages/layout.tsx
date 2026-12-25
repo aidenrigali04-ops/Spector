@@ -1,6 +1,8 @@
 import { Suspense } from "react";
+import { Connection } from "@/components/messages/connection";
 import { LiveProvider } from "@/components/messages/live";
 import { MessagesRail, Rail } from "@/components/messages/messages-rail";
+import { SearchProvider } from "@/components/messages/search-box";
 import { MessagesSidebar } from "@/components/messages/sidebar";
 import { badges } from "@/server/messages/activity";
 import { firmPeople } from "@/server/messages/people";
@@ -9,20 +11,28 @@ import { getViewer } from "@/server/viewer";
 
 /**
  * Messages, modeled on Slack: its own narrow rail, the sidebar of channels and direct messages, and the open
- * conversation. The frame is static; what's yours in the rail and the sidebar streams in beside it.
+ * conversation. The frame is static; what's yours in the rail and the sidebar streams in beside it. On a phone one of
+ * them shows at a time: at /messages/home the sidebar takes the whole width, which leaves the page beside it none.
  */
 export default function MessagesLayout({ children }: LayoutProps<"/messages">) {
   return (
     <LiveProvider>
-      <div className="flex min-h-0 flex-1">
-        <Suspense fallback={<Rail />}>
-          <RailLoader />
+      <SearchProvider>
+        <Suspense fallback={null}>
+          <Connection />
         </Suspense>
-        <Suspense fallback={<SidebarSkeleton />}>
-          <SidebarLoader />
-        </Suspense>
-        <div className="flex min-w-0 flex-1 flex-col">{children}</div>
-      </div>
+        <div className="flex min-h-0 flex-1 max-md:flex-col">
+          <Suspense fallback={<Rail />}>
+            <RailLoader />
+          </Suspense>
+          <div className="flex min-h-0 min-w-0 flex-1 max-md:overflow-clip">
+            <Suspense fallback={<SidebarSkeleton />}>
+              <SidebarLoader />
+            </Suspense>
+            <div className="flex min-w-0 flex-1 flex-col">{children}</div>
+          </div>
+        </div>
+      </SearchProvider>
     </LiveProvider>
   );
 }
@@ -35,7 +45,7 @@ async function RailLoader() {
 
 async function SidebarLoader() {
   const [viewer, data, counts, people] = await Promise.all([getViewer(), messagesSidebar(), badges(), firmPeople()]);
-  return <MessagesSidebar firmName={viewer.firm.name} data={data} unreadThreads={counts.threads} people={people} me={viewer.id} />;
+  return <MessagesSidebar firmName={viewer.firm.name} data={data} unreadThreads={counts.threads} due={counts.due} people={people} me={viewer.id} />;
 }
 
 function SidebarSkeleton() {

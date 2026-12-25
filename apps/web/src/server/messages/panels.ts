@@ -3,7 +3,7 @@ import type { MentionPick, MessageFile, MessageRow, Typed } from "@spector/core/
 import { asViewer, row, rows } from "@/server/sql";
 import { authorsOf, type Author } from "./history";
 import { NAME, whereOf } from "./names";
-import { messageColumns, threadsReady } from "./rows";
+import { MESSAGE_COLUMNS } from "./rows";
 
 /*
  * What the composer, a conversation's Files and Pins tabs, and Drafts & sent read, all as the signed-in member:
@@ -43,8 +43,7 @@ export async function composerData(channelId: string): Promise<ComposerData> {
       [viewer.firm.id],
     );
     // A thread's draft is read with the thread.
-    const own = (await threadsReady(q)) ? "and d.thread_parent_id is null" : "";
-    const draft = await row<Typed>(q, `select d.text, d.mentions from public.message_drafts d where d.channel_id = $1 and d.user_id = $2 ${own}`, [channelId, viewer.id]);
+    const draft = await row<Typed>(q, "select d.text, d.mentions from public.message_drafts d where d.channel_id = $1 and d.user_id = $2 and d.thread_parent_id is null", [channelId, viewer.id]);
     return { people, channels, draft };
   });
 }
@@ -58,7 +57,7 @@ export async function pinnedIn(channelId: string): Promise<PinnedPage> {
   return asViewer(async (q, viewer) => {
     const messages = await rows<MessageRow>(
       q,
-      `select ${await messageColumns(q)} from public.message_pins k join public.channel_messages m on m.id = k.message_id
+      `select ${MESSAGE_COLUMNS} from public.message_pins k join public.channel_messages m on m.id = k.message_id
        where k.channel_id = $1 and k.workspace_id = $2 order by k.pinned_at desc limit 100`,
       [channelId, viewer.firm.id],
     );
@@ -98,14 +97,21 @@ export interface Outgoing {
   failure: string | null;
 }
 
+/** What conversations are called, as the viewer sees them, by id. One that isn't open to them isn't there. */
+export async function placeNames(ids: string[]): Promise<Record<string, string>> {
+  return asViewer(async (q, viewer) => {
+    const found = await rows<{ id: string; where: string }>(q, `select c.id, ${whereOf("$1")} as where from public.channels c where c.workspace_id = $2 and c.id = any($3::uuid[])`, [viewer.id, viewer.firm.id, ids]);
+    return Object.fromEntries(found.map((c) => [c.id, c.where]));
+  });
+}
+
 /** Drafts & sent: what the viewer hasn't sent, what waits for its time, and what they sent, newest first. */
 export async function draftsAndSent(): Promise<{ drafts: Outgoing[]; scheduled: Outgoing[]; sent: Outgoing[] }> {
   return asViewer(async (q, viewer) => {
     const where = whereOf("$1");
-    const ready = await threadsReady(q);
     const drafts = await rows<Outgoing>(
       q,
-      `select ${ready ? "d.id" : "c.id"}, c.id as "channelId", ${ready ? "d.thread_parent_id" : "null"} as "threadId", ${where} as where, d.text, d.updated_at as at, null as failure
+      `select d.id, c.id as "channelId", d.thread_parent_id as "threadId", ${where} as where, d.text, d.updated_at as at, null as failure
        from public.message_drafts d join public.channels c on c.id = d.channel_id
        where d.user_id = $1 and d.workspace_id = $2 order by d.updated_at desc limit 100`,
       [viewer.id, viewer.firm.id],
@@ -121,7 +127,7 @@ export async function draftsAndSent(): Promise<{ drafts: Outgoing[]; scheduled: 
     );
     const sent = await rows<Outgoing>(
       q,
-      `select m.id, c.id as "channelId", ${ready ? "case when not m.also_in_channel then m.thread_parent_id end" : "null"} as "threadId", ${where} as where, m.body_text as text, m.created_at as at, null as failure
+      `select m.id, c.id as "channelId", case when not m.also_in_channel then m.thread_parent_id end as "threadId", ${where} as where, m.body_text as text, m.created_at as at, null as failure
        from public.channel_messages m join public.channels c on c.id = m.channel_id
        where m.author_id = $1 and m.workspace_id = $2 and m.kind = 'message' and m.deleted_at is null
        order by m.created_at desc limit 50`,

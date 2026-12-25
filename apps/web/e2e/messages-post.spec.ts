@@ -1,7 +1,20 @@
-import { expect, test } from "@playwright/test";
-import { CHANNELS, choose, composer, log, MESSAGES_AUTH, openChannel, send } from "./messages-support";
+import { expect, test, type Page } from "@playwright/test";
+import { CHANNELS, choose, composer, expectAccessible, log, MESSAGES_AUTH, openChannel, send, sidebar } from "./messages-support";
 
 test.use({ storageState: MESSAGES_AUTH.dana });
+
+/** Where a message is sent. */
+const POST = "**/api/messages/post";
+/** Presses Enter on it, and waits for nothing. */
+const write = async (page: Page, text: string) => {
+  await composer(page).fill(text);
+  await composer(page).press("Enter");
+};
+const shown = (page: Page, text: string) => log(page).getByRole("article").filter({ hasText: text });
+/** On screen as the database has it. */
+const stored = (page: Page, text: string) => log(page).locator('[role="article"]:not([data-message-id^="pending-"])').filter({ hasText: text });
+/** What this browser still has to send. */
+const waiting = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter((k) => k.includes(":unsent/")));
 
 test.describe("post, edit and delete", () => {
   test.beforeEach(async ({ page }) => {
@@ -60,57 +73,102 @@ test.describe("post, edit and delete", () => {
     await expect(log(page).getByText("This message was deleted.").last()).toBeVisible();
   });
 
-  test("a send that fails offline stays in place with Retry, and Retry sends it once", async ({ page, context }) => {
-    const text = `offline ${Date.now()}`;
+  test("messages written offline wait in order, and go out by themselves once there's a connection", async ({ page, context }) => {
+    const s = Date.now();
+    const texts = ["first", "second", "third"].map((n) => `${n} ${s}`);
     await context.setOffline(true);
-    await composer(page).fill(text);
-    await composer(page).press("Enter");
-    const message = log(page).getByRole("article").filter({ hasText: text });
-    await expect(message.getByRole("alert")).toContainText("Not sent");
+    for (const text of texts) await write(page, text);
+    await expect(page.getByText("You’re offline. 3 messages go out when you’re back.")).toBeVisible();
+    for (const text of texts) await expect(shown(page, text)).toContainText("Waiting to send");
     await context.setOffline(false);
-    await message.getByRole("button", { name: "Retry" }).click();
-    // Stored, not just shown again: a reload would put an unsent copy back on screen too.
-    await expect(log(page).locator('[role="article"]:not([data-message-id^="pending-"])').filter({ hasText: text })).toHaveCount(1);
-    await expect(message.getByRole("alert")).toHaveCount(0);
+    for (const text of texts) await expect(stored(page, text)).toHaveCount(1);
+    await expect(page.getByText(/^You’re offline/)).toHaveCount(0);
+    await expect.poll(() => waiting(page)).toEqual([]);
+    // As everyone else has them: each once, as they were written.
     await page.reload({ waitUntil: "commit" });
-    await expect(log(page).getByText(text, { exact: true })).toHaveCount(1);
+    await expect(shown(page, String(s))).toHaveText(texts.map((t) => new RegExp(t)));
   });
 
-  test("an unsent message outlives the page: a reload keeps it, and Retry still sends it once", async ({ page, context }) => {
-    const text = `kept ${Date.now()}`;
+  test("a waiting message outlives its page, and goes out from any other of Spector", async ({ page, context }) => {
+    const text = `outlives its page ${Date.now()}`;
     await context.setOffline(true);
-    await composer(page).fill(text);
-    await composer(page).press("Enter");
-    const message = log(page).getByRole("article").filter({ hasText: text });
-    await expect(message.getByRole("alert")).toContainText("Not sent");
+    await write(page, text);
+    await expect(shown(page, text)).toContainText("Waiting to send");
+    await page.close();
     await context.setOffline(false);
-    await page.reload({ waitUntil: "commit" });
-    await expect(message.getByRole("alert")).toContainText("Not sent");
-    await message.getByRole("button", { name: "Retry" }).click();
-    await expect(message.getByRole("alert")).toHaveCount(0);
-    await expect(log(page).locator('[role="article"]:not([data-message-id^="pending-"])').filter({ hasText: text })).toHaveCount(1);
-    await page.reload({ waitUntil: "commit" });
-    await expect(log(page).getByText(text, { exact: true })).toHaveCount(1);
+    const other = await context.newPage();
+    await other.goto("/clients", { waitUntil: "commit" });
+    await expect.poll(() => waiting(other)).toEqual([]);
+    await other.goto("/messages", { waitUntil: "commit" });
+    await openChannel(other, CHANNELS.client);
+    await expect(stored(other, text)).toHaveCount(1);
   });
 
-  test("a send whose answer is lost shows once, as sent, with nothing left to retry", async ({ page }) => {
+  test("one that's refused says why and is marked in the sidebar, the rest go on, and Retry sends it", async ({ page }) => {
+    const s = Date.now();
+    await page.route(POST, (route) => (route.request().postData()?.includes(`refused ${s}`) ? route.fulfill({ json: { ok: false, error: "Not this one." } }) : route.fallback()));
+    await write(page, `refused ${s}`);
+    await write(page, `goes on ${s}`);
+    await expect(stored(page, `goes on ${s}`)).toHaveCount(1);
+    const refused = shown(page, `refused ${s}`);
+    await expect(refused.getByRole("alert")).toContainText("Not this one.");
+    // Its conversation, and Drafts & sent, which lists it.
+    const marked = sidebar(page).getByRole("link", { name: /, a message wasn’t sent$/ });
+    await expect(marked).toHaveCount(2);
+    await expect(marked.first()).toHaveAccessibleName(/^Drafts & sent/);
+    await expectAccessible(page);
+    await page.unroute(POST);
+    await refused.getByRole("button", { name: "Retry" }).click();
+    await expect(stored(page, `refused ${s}`)).toHaveCount(1);
+    await expect(refused.getByRole("alert")).toHaveCount(0);
+    await expect(marked).toHaveCount(0);
+  });
+
+  test("one that's waiting can be deleted, and is never sent", async ({ page, context }) => {
+    const s = Date.now();
+    await context.setOffline(true);
+    await write(page, `better not ${s}`);
+    await write(page, `this instead ${s}`);
+    await shown(page, `better not ${s}`).getByRole("button", { name: "Delete" }).click();
+    await page.getByRole("dialog", { name: "Delete message?" }).getByRole("button", { name: "Delete" }).click();
+    await expect(shown(page, `better not ${s}`)).toHaveCount(0);
+    await context.setOffline(false);
+    await expect(stored(page, `this instead ${s}`)).toHaveCount(1);
+    await page.reload({ waitUntil: "commit" });
+    await expect(shown(page, String(s))).toHaveText([/this instead/]);
+  });
+
+  test("offline, what would leave the page says so and stays", async ({ page, context }) => {
+    const at = page.url();
+    await composer(page).fill("half a thought, offline");
+    await context.setOffline(true);
+    await sidebar(page).getByRole("link", { name: new RegExp(`^${CHANNELS.general} channel`) }).click();
+    await expect(page.getByText("You’re offline. That opens once you’re back.")).toBeVisible();
+    await composer(page).press("Alt+ArrowDown");
+    await expect(composer(page)).toHaveValue("half a thought, offline");
+    expect(page.url()).toBe(at);
+    await context.setOffline(false);
+    await openChannel(page, CHANNELS.general);
+    await openChannel(page, CHANNELS.client);
+    await composer(page).fill("");
+  });
+
+  test("a send whose answer is lost shows once, as sent, with nothing left to send", async ({ page }) => {
     const text = `answer lost ${Date.now()}`;
     let lost = 0;
-    await page.route("**/messages/**", async (route) => {
-      const request = route.request();
-      if (request.method() !== "POST" || !request.postData()?.includes(text)) return route.fallback();
-      // The server gets the message and stores it; the page only sees the connection drop.
-      await route.fetch();
+    await page.route(POST, async (route) => {
+      if (lost || !route.request().postData()?.includes(text)) return route.fallback();
       lost += 1;
+      // The server gets the message and stores it; the page only sees the connection drop. It asks again by itself.
+      await route.fetch();
       await route.abort("connectionreset");
     });
-    await composer(page).fill(text);
-    await composer(page).press("Enter");
-    // The live stream brings the stored row, which takes the failed one's place.
-    await expect(log(page).locator('[role="article"]:not([data-message-id^="pending-"])').filter({ hasText: text })).toHaveCount(1);
+    await write(page, text);
+    await expect(stored(page, text)).toHaveCount(1);
     expect(lost).toBe(1);
-    await expect(log(page).getByText(text, { exact: true })).toHaveCount(1);
-    await expect.poll(() => page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith("spector-unsent:")))).toEqual([]);
+    await expect.poll(() => waiting(page)).toEqual([]);
+    await page.reload({ waitUntil: "commit" });
+    await expect(shown(page, text)).toHaveCount(1);
   });
 
   test("a draft survives switching channels", async ({ page }) => {

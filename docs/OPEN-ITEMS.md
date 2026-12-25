@@ -1146,6 +1146,20 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - **Shift+Tab from the composer goes through its eight formatting buttons** before it reaches the messages. Slice 7: make the toolbar one Tab stop, as the message list is.
 - **⌘N and ⌘⇧T are Chrome's in an ordinary tab.** They reach Spector only where the browser lets them (installed as an app, or in some other browsers).
 
+### From M3, Slice 5 (Messages: search, history and holds; 2026-12-25)
+
+- **Closing a matter doesn't ask about a legal hold.** A matter on hold can be closed, and its messages stay: a hold blocks deleting, not closing. O5's closing review (W18) should show an active hold as something to settle first, and nothing that deletes a matter's papers later should pass over it.
+- **A hold covers the matter's channel only.** Direct messages, documents and email aren't in it, and the dialog says so. A firm that has to keep those needs holds in Docs and in Email too.
+- **A limit covers messages only.** `/ai-for-law-firms` still says a firm can't write its own retention rules, twice (`components/site/ai/law-firms.tsx` and `components/site/ai/shell.tsx`). Once this is live, say that it can for messages, and not yet for anything else.
+- **An export holds up to 4 GB of files and has five minutes to finish** (`export.ts`, and `maxDuration` on its route). A bigger channel is refused with the reason. If a firm reaches that, make the ZIP in the background and send a link to it.
+- **`from:` doesn't know people who have left the firm.** Their messages are found by their words, not by their name.
+- **Search's Channels and People show the first 50 that match,** without a "Show more". Messages and Files have one.
+- **On a phone, Back needs the browser's Navigation API to return to the list you came from.** Without it, Back goes to Home.
+- **On a phone, one Back can do nothing.** That's after a reload with a thread open, or after following a link in a thread to the same conversation: the step the thread took is still in the browser's history.
+- **An open page shows messages that a limit has deleted since,** until it's reloaded. Nothing can be done with them, and they're gone from the database.
+- **After a reload, a message that wasn't sent can show beside its own draft.** The draft goes once the message is stored.
+- **Search asks which conversations are open to you up to three times** (`private.can_read_channel`, for each conversation in the firm): 0.4 seconds for a thousand of them on a laptop. Slice 7 looks at this together with `composerData`, which does the same each time a conversation opens.
+
 ### From the chat walkthrough as a lawyer (2026-12-24)
 
 Fixed in the same change: a "case: point" list is checked point by point; a Research answer that runs out of room is written again with less thinking, and a question with no reply after 270 seconds gets one saying so; the chat's first message stays in view past six turns; an answer no longer repeats its label; event titles drop "for 30 minutes".
