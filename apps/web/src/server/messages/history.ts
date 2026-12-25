@@ -1,7 +1,7 @@
 import "server-only";
 import type { MessageRow } from "@spector/core/messages";
 import type { Queryable } from "@spector/db";
-import { asViewer, rows } from "@/server/sql";
+import { asViewer, call, rows } from "@/server/sql";
 
 /*
  * A channel's messages, read as the signed-in member: row-level security (private.can_read_channel) decides. Pages
@@ -18,6 +18,8 @@ export interface Author {
 export interface HistoryPage {
   messages: MessageRow[];
   authors: Author[];
+  /** The database's time just before the page was read. What changes after it is the live stream's to bring. */
+  asOf: string;
   /** True when older messages remain above this page. */
   hasOlder: boolean;
 }
@@ -36,9 +38,12 @@ async function authorsOf(q: Queryable, messages: MessageRow[]): Promise<Author[]
   );
 }
 
+const clock = (q: Queryable) => call<string>(q, "clock_timestamp()");
+
 /** The newest page, or the page before a message. */
 export async function messagesBefore(channelId: string, beforeId: string | null, limit = PAGE): Promise<HistoryPage> {
   return asViewer(async (q, viewer) => {
+    const asOf = await clock(q);
     const found = await rows<MessageRow>(
       q,
       `select ${COLUMNS} from public.channel_messages m
@@ -50,13 +55,14 @@ export async function messagesBefore(channelId: string, beforeId: string | null,
     );
     const hasOlder = found.length > limit;
     const messages = found.slice(0, limit).reverse();
-    return { messages, authors: await authorsOf(q, messages), hasOlder };
+    return { messages, authors: await authorsOf(q, messages), asOf, hasOlder };
   });
 }
 
 /** Everything after a message: what a reconnect missed. At most 500; past that the list reloads. */
 export async function messagesAfter(channelId: string, afterId: string): Promise<HistoryPage> {
   return asViewer(async (q, viewer) => {
+    const asOf = await clock(q);
     const messages = await rows<MessageRow>(
       q,
       `select ${COLUMNS} from public.channel_messages m
@@ -66,6 +72,6 @@ export async function messagesAfter(channelId: string, afterId: string): Promise
        limit 501`,
       [channelId, afterId, viewer.firm.id],
     );
-    return { messages: messages.slice(0, 500), authors: await authorsOf(q, messages), hasOlder: messages.length > 500 };
+    return { messages: messages.slice(0, 500), authors: await authorsOf(q, messages), asOf, hasOlder: messages.length > 500 };
   });
 }

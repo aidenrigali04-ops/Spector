@@ -70,6 +70,8 @@ test.describe("post, edit and delete", () => {
     await expect(message.getByRole("alert")).toContainText("Not sent");
     await context.setOffline(false);
     await message.getByRole("button", { name: "Retry" }).click();
+    // Stored, not just shown again: a reload would put an unsent copy back on screen too.
+    await expect(log(page).locator('[role="article"]:not([data-message-id^="pending-"])').filter({ hasText: text })).toHaveCount(1);
     await expect(message.getByRole("alert")).toHaveCount(0);
     await page.reload({ waitUntil: "commit" });
     await expect(log(page).getByText(text, { exact: true })).toHaveCount(1);
