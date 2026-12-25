@@ -105,6 +105,44 @@ describe("parseMarkup", () => {
     ]);
   });
 
+  const link = (href: string) => ({ type: "link", attrs: { href } });
+
+  it("reads words that lead to an address, their marks too", () => {
+    expect(first("See [the *new* markup](https://x.co/a_b).")).toEqual([
+      { type: "text", text: "See " },
+      { type: "text", text: "the ", marks: [link("https://x.co/a_b")] },
+      { type: "text", text: "new", marks: [link("https://x.co/a_b"), { type: "bold" }] },
+      { type: "text", text: " markup", marks: [link("https://x.co/a_b")] },
+      { type: "text", text: "." },
+    ]);
+    expect(first("*see [it](https://x.co) now*")).toEqual([
+      { type: "text", text: "see ", marks: [{ type: "bold" }] },
+      { type: "text", text: "it", marks: [{ type: "bold" }, link("https://x.co")] },
+      { type: "text", text: " now", marks: [{ type: "bold" }] },
+    ]);
+    // The address by itself says as much.
+    expect(first("[https://x.co/a](https://x.co/a)")).toEqual([{ type: "text", text: "https://x.co/a" }]);
+  });
+
+  it("mentions no one inside a link's words, and links nothing inside code", () => {
+    expect(first("[ask @Sam Reyes or @here](https://x.co)")).toEqual([{ type: "text", text: "ask @Sam Reyes or @here", marks: [link("https://x.co")] }]);
+    expect(first("`[a](https://x.co)`")).toEqual([{ type: "text", text: "[a](https://x.co)", marks: [{ type: "code" }] }]);
+    for (const s of ["[sic] (n. 4)", "[a](javascript:alert(1))", "[a] [b]"]) expect(first(s)).toEqual([{ type: "text", text: s }]);
+  });
+
+  it("makes a chip of a record picked with @, by its kind and id alone", () => {
+    const nda = { id: "5eed3000-0000-4000-8000-000000000001", label: "Vendor NDA (Acme)", kind: "matter" as const };
+    const body = p("*see @Vendor NDA (Acme)*, @Sam Reyes", [SAM, nda]);
+    expect((body.content[0] as { content: unknown[] }).content).toEqual([
+      { type: "text", text: "see ", marks: [{ type: "bold" }] },
+      { type: "record", attrs: { kind: "matter", id: nda.id }, marks: [{ type: "bold" }] },
+      { type: "text", text: ", " },
+      { type: "mention", attrs: { id: SAM.id, label: "Sam Reyes" } },
+    ]);
+    expect(isValidBody(body)).toBe(true);
+    expect(JSON.stringify(body)).not.toContain("Vendor");
+  });
+
   it("quotes only after a space: >50% is a number", () => {
     expect(p(">50% chance they settle").content).toEqual([{ type: "paragraph", content: [{ type: "text", text: ">50% chance they settle" }] }]);
     expect(p("> a\n>\n> b").content).toEqual([
@@ -151,16 +189,41 @@ describe("toMarkup, for editing a message again", () => {
       "*use `x` now*",
       "_~a~ b_ c",
       ">50% and https://example.com/_files_/a.pdf",
+      "see [the *new* markup](https://x.co/a_(b)), please",
+      "*see [it](https://x.co) now*",
+      "*[it](https://x.co)*",
+      "[*it*](https://x.co)[too](https://x.co/b)",
     ])
       expect(toMarkup(p(s)).text).toBe(s);
     expect(toMarkup(p("hi @Sam Reyes and @here")).mentions).toEqual([SAM]);
+  });
+
+  it("names a record as the reader knows it, and by its kind when it isn't open to them", () => {
+    const id = (n: number) => `5eed3000-0000-4000-8000-00000000000${n}`;
+    const picks = [
+      { id: id(1), label: "Vendor NDA", kind: "matter" as const },
+      { id: id(2), label: "Vendor NDA v3", kind: "document" as const },
+    ];
+    const body = p("see @Vendor NDA v3 for @Vendor NDA", picks);
+    const back = toMarkup(body, new Map([[id(2), "Vendor NDA v4"]]));
+    expect(back).toEqual({ text: "see @Vendor NDA v4 for @matter", mentions: [{ id: id(2), label: "Vendor NDA v4", kind: "document" }, { id: id(1), label: "matter", kind: "matter" }] });
+    expect(parseMarkup(back.text, back.mentions)).toEqual(body);
+  });
+
+  it("keeps two by one name apart", () => {
+    const other = { id: "00000000-0000-4000-8000-000000000009", label: "Sam R", name: "Sam Reyes" };
+    const body = p("@Sam Reyes and @Sam R", [SAM, other]);
+    const back = toMarkup(body);
+    expect(back.text).toBe("@Sam Reyes and @Sam Reyes (2)");
+    // Each is still themselves, by the name they have now.
+    expect(parseMarkup(back.text, back.mentions.map((m) => ({ ...m, name: "Sam Reyes" })))).toEqual(body);
   });
 
   it("means the same after any typing", () => {
     // Fixed numbers, so a failure comes back.
     let seed = 7;
     const next = (n: number) => (seed = (seed * 48_271) % 2_147_483_647) % n;
-    const bits = ["*", "_", "~", "`", " ", " ", "a", "b", "Exhibit", ".", ",", "(", ")", "-", "\n", "\n", "\n> ", "\n- ", "\n1. ", "\n3. ", "\n4. ", "\n```", "```", "@Sam Reyes", "@here", "https://x.co/_a_/b_", "<b>", "é", "👍"];
+    const bits = ["*", "_", "~", "`", " ", " ", "a", "b", "Exhibit", ".", ",", "(", ")", "-", "\n", "\n", "\n> ", "\n- ", "\n1. ", "\n3. ", "\n4. ", "\n```", "```", "@Sam Reyes", "@here", "https://x.co/_a_/b_", "<b>", "é", "👍", "[", "](https://x.co)", "[a](https://x.co/(b))", "]"];
     for (let i = 0; i < 3_000; i++) {
       const typed = Array.from({ length: 1 + next(14) }, () => bits[next(bits.length)]).join("");
       const body = p(typed);

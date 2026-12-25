@@ -1,5 +1,10 @@
+import type { RecordKind } from "./links";
+
+/** Someone picked with @, or a record. */
 export interface MentionPick {
   id: string;
+  /** What a record is; left out for a person. */
+  kind?: RecordKind;
   /** What was typed after the @. */
   label: string;
   /** The name they have now, when the server knows it: the mention shows this one. */
@@ -49,6 +54,15 @@ export interface MessageRow {
   saved?: { remindAt: string | null } | null;
   /** The tasks made from it, or linked to it, that the viewer may open. */
   tasks?: MessageTask[];
+  /** The records its chips name, those the viewer may open. */
+  records?: MessageRecord[] | null;
+}
+
+export interface MessageRecord {
+  kind: RecordKind;
+  id: string;
+  /** What it's called now. */
+  title: string;
 }
 
 export interface MessageTask {

@@ -1,3 +1,4 @@
+import { isAddress, isRecord } from "./links";
 import type { MessageBody } from "./types";
 
 /** The longest message, in characters of its plain text. The database refuses longer. */
@@ -10,9 +11,10 @@ const isObject = (v: unknown): v is Node => typeof v === "object" && v !== null 
 
 /**
  * The message schema. Blocks: paragraph, blockquote (of paragraphs), bulletList and orderedList (of listItems, each
- * one paragraph), codeBlock (plain text). Inline: text and mention (with at most the marks bold, italic and strike,
- * each once; text also code) and hardBreak. Anything else is refused, down to a key it doesn't name, so nothing
- * travels in a message unseen. Text is never HTML: a `<script>` in a text node is valid text, drawn as text.
+ * one paragraph), codeBlock (plain text). Inline: text, mention and record (with at most the marks bold, italic and
+ * strike, each once; text also code, and link with its address) and hardBreak. Anything else is refused, down to a key
+ * it doesn't name, so nothing travels in a message unseen. A record is its kind and its id: what it's called is read
+ * by whoever may open it. Text is never HTML: a `<script>` in a text node is valid text, drawn as text.
  */
 export function isValidBody(body: unknown): body is MessageBody {
   return isNode(body, "doc", ["content"]) && Array.isArray(body.content) && body.content.every(isBlock);
@@ -58,41 +60,55 @@ function isStart(attrs: unknown): boolean {
 
 function isInline(n: unknown): boolean {
   if (isNode(n, "hardBreak", [])) return true;
-  if (isNode(n, "text", ["text", "marks"])) return typeof n.text === "string" && n.text.length > 0 && areMarks(n.marks);
+  if (isNode(n, "text", ["text", "marks"])) return typeof n.text === "string" && n.text.length > 0 && areMarks(n.marks, true);
+  if (isNode(n, "record", ["attrs", "marks"])) {
+    const { kind, id } = (isObject(n.attrs) && hasOnly(n.attrs, ["kind", "id"]) ? n.attrs : {}) as { kind?: unknown; id?: unknown };
+    return isRecord(kind, id) && areMarks(n.marks, false);
+  }
   if (!isNode(n, "mention", ["attrs", "marks"]) || !isObject(n.attrs) || !hasOnly(n.attrs, ["id", "label"])) return false;
   const { id, label } = n.attrs as { id?: unknown; label?: unknown };
-  return typeof id === "string" && id.length > 0 && (label === undefined || label === null || typeof label === "string") && areMarks(n.marks, "code");
+  return typeof id === "string" && id.length > 0 && (label === undefined || label === null || typeof label === "string") && areMarks(n.marks, false);
 }
 
-function areMarks(marks: unknown, except?: string): boolean {
+/** Marks, each once. Only text can be code, or lead somewhere. */
+function areMarks(marks: unknown, onText: boolean): boolean {
   if (marks === undefined) return true;
   const seen = new Set<unknown>();
   return some(marks, (m) => {
-    if (!isObject(m) || !hasOnly(m, ["type"]) || !MARK_TYPES.has(m.type as string) || m.type === except || seen.has(m.type)) return false;
+    if (!isObject(m) || seen.has(m.type)) return false;
     seen.add(m.type);
-    return true;
+    if (m.type === "link") return onText && hasOnly(m, ["type", "attrs"]) && isObject(m.attrs) && hasOnly(m.attrs, ["href"]) && isAddress(String((m.attrs as { href?: unknown }).href));
+    return hasOnly(m, ["type"]) && MARK_TYPES.has(m.type as string) && (onText || m.type !== "code");
   });
 }
 
-function inlineText(nodes: Node[] | undefined): string {
-  return (
-    nodes
-      ?.map((n) => {
-        if (n.type === "text") return n.text as string;
-        if (n.type === "hardBreak") return "\n";
-        if (n.type === "mention") {
-          const { id, label } = n.attrs as { id: string; label?: string | null };
-          return `@${label || id}`;
-        }
-        return "";
-      })
-      .join("") ?? ""
-  );
+/** Where a run of text leads, when it's words for an address. */
+export function hrefOf(n: unknown): string | null {
+  const marks = isObject(n) && Array.isArray(n.marks) ? (n.marks as Node[]) : [];
+  const href = (marks.find((m) => m?.type === "link")?.attrs as { href?: unknown } | undefined)?.href;
+  return typeof href === "string" ? href : null;
+}
+
+function inlineText(nodes: Node[] = []): string {
+  return nodes
+    .map((n, i) => {
+      if (n.type === "hardBreak") return "\n";
+      if (n.type === "record") return `[${(n.attrs as { kind: string }).kind}]`;
+      if (n.type === "mention") {
+        const { id, label } = n.attrs as { id: string; label?: string | null };
+        return `@${label || id}`;
+      }
+      if (n.type !== "text") return "";
+      const href = hrefOf(n);
+      return `${n.text as string}${href && hrefOf(nodes[i + 1]) !== href ? ` (${href})` : ""}`;
+    })
+    .join("");
 }
 
 /**
  * The plain text of a body, for search, previews and notifications: blocks on their own lines, list items one per
- * line with their bullet or number, quoted lines one per line, mentions as "@Name".
+ * line with their bullet or number, quoted lines one per line, mentions as "@Name", an address after the words that
+ * lead to it. A record is only its kind, "[matter]": everyone who reads the message reads this.
  */
 export function bodyText(body: MessageBody): string {
   const lines: string[] = [];

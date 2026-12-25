@@ -24,7 +24,63 @@ export function linkLength(text: string, at: number): number {
   return run && isLink(trimLink(run[0])) ? trimLink(run[0]).length : 0;
 }
 
+const ADDRESS = /^https?:\/\/[^\s<>"'`]+/i;
 const isLink = (s: string) => /^https?:\/\/[^/?#]+/i.test(s);
+
+/** An address by itself, whole: http or https, and nothing in it that would end it in a sentence. */
+export const isAddress = (s: string) => /^https?:\/\/[^\s<>"'`/?#][^\s<>"'`]*$/i.test(s);
+
+/** How far a bracket looks for the end of its words, and then of their address. */
+const WORDS_AT_MOST = 1_000;
+const ADDRESS_AT_MOST = 4_000;
+
+/** Whether every bracket in it opens and closes there. */
+function balanced(s: string, open: string, close: string): boolean {
+  let depth = 0;
+  for (const c of s) {
+    if (c === open) depth++;
+    else if (c === close && --depth < 0) return false;
+  }
+  return depth === 0;
+}
+
+/**
+ * Words that lead to an address, `[the markup](https://…)`, starting at `at`, with where they end; null when something
+ * else is there. Each may hold brackets that open and close in it. Words that are an address themselves lead nowhere
+ * else, so what a link says is never one place while it opens another.
+ */
+export function linkedWords(text: string, at: number): { words: string; href: string; end: number } | null {
+  if (text[at] !== "[") return null;
+  const near = text.slice(at + 1, at + 1 + WORDS_AT_MOST);
+  const mid = near.indexOf("](");
+  const words = near.slice(0, mid);
+  if (mid === -1 || !words.trim() || words.includes("\n") || !balanced(words, "[", "]")) return null;
+  const from = at + 1 + mid + 2;
+  const run = ADDRESS.exec(text.slice(from, from + ADDRESS_AT_MOST))?.[0] ?? "";
+  let end = 0;
+  for (let depth = 0; end < run.length; end++) {
+    if (run[end] === "(") depth++;
+    else if (run[end] === ")" && depth-- === 0) break;
+  }
+  const href = run.slice(0, end);
+  if (end === run.length || !isAddress(href) || (words !== href && linkLength(words.trim(), 0) > 0)) return null;
+  return { words, href, end: from + end + 1 };
+}
+
+/**
+ * The markup for words that lead to an address, or the address alone without words of its own. "example.com/a" is
+ * https. Null for what isn't an address, and for words that wouldn't read back: half a pair of brackets, or an address.
+ */
+export function linkMarkup(words: string, address: string): string | null {
+  const typed = address.trim();
+  const said = words.trim().replace(/\s*\n\s*/g, " ");
+  const href = /^[a-z][a-z0-9+.-]*:/i.test(typed) && !/^[^:/]+\.[^:/]+:\d/.test(typed) ? typed : `https://${typed}`;
+  if (!isAddress(href) || (href !== typed && !/^[^/?#]+\.[^/?#.]/.test(typed))) return null;
+  if (!said || said === typed || said === href) return href;
+  const closed = balanced(href, "(", ")") ? href : href.replaceAll("(", "%28").replaceAll(")", "%29");
+  const made = `[${said}](${closed})`;
+  return linkedWords(made, 0)?.end === made.length ? made : null;
+}
 
 /**
  * Splits text into plain runs and http(s) links. A link keeps the parentheses it opens (`…/courses_(ny-nj)`) and
@@ -45,12 +101,26 @@ export function splitLinks(text: string): TextPart[] {
   return parts;
 }
 
+/** What a chip or a card can name. An invoice only comes as a card, from its link. */
+export const RECORD_KINDS = ["client", "matter", "document", "event", "invoice"] as const;
+export type RecordKind = (typeof RECORD_KINDS)[number];
+
+const RECORD_ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+const isRecordId = new RegExp(`^${RECORD_ID}$`, "i");
+export const isRecord = (kind: unknown, id: unknown) => (RECORD_KINDS as readonly unknown[]).includes(kind) && typeof id === "string" && isRecordId.test(id);
+
+const HOST = "^(?:https?:\\/\\/[^/\\s]+)?";
+const RECORD_PATH = new RegExp(`${HOST}\\/(clients|matters|docs|invoices|calendar\\/event)\\/(${RECORD_ID})(?:[/?#][^\\s]*)?$`, "i");
+const EVENT_CARD = new RegExp(`${HOST}\\/calendar\\?(?:[^#\\s]*&)?event=(${RECORD_ID})(?:[&#][^\\s]*)?$`, "i");
+const KIND_OF: Record<string, RecordKind> = { clients: "client", matters: "matter", docs: "document", invoices: "invoice", "calendar/event": "event" };
+
 /**
- * A link to a Spector client or matter (`/clients/<id>` or `/matters/<id>`, on any host, as copied from the address
- * bar), or null. Only these unfold into a preview; outside links stay plain.
+ * A link to a record of Spector's, on any host, as copied from the address bar: a client, a matter, a document, an
+ * event (its page, or its card on the calendar) or an invoice. Null for any other: only these unfold into a card.
  */
-export function recordLink(href: string): { href: string; kind: "client" | "matter"; id: string } | null {
-  const m = /^(?:https?:\/\/[^/\s]+)?\/(clients|matters)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:[/?#][^\s]*)?$/i.exec(href);
-  if (!m) return null;
-  return { href, kind: m[1]!.toLowerCase() === "clients" ? "client" : "matter", id: m[2]!.toLowerCase() };
+export function recordLink(href: string): { href: string; kind: RecordKind; id: string } | null {
+  const m = RECORD_PATH.exec(href);
+  if (m) return { href, kind: KIND_OF[m[1]!.toLowerCase()]!, id: m[2]!.toLowerCase() };
+  const event = EVENT_CARD.exec(href);
+  return event && { href, kind: "event", id: event[1]!.toLowerCase() };
 }
