@@ -1,6 +1,6 @@
 import type { AuthorityKind } from "@spector/core";
 import { bluebookCourtKey, courtIdFor } from "./checks/court";
-import { CONTEXT_WINDOW, caseNameBefore, citationContext, isLeadInRun } from "./context";
+import { CONTEXT_WINDOW, caseNameBefore, citationContext, claimAfterCitation, isLeadInRun } from "./context";
 import type { FoundCitation, FoundCitationRaw, Span, VerifyClient } from "./types";
 
 /** A proposition shorter than this is a fragment, not a claim a reviewer could check support for. */
@@ -282,10 +282,14 @@ export async function findCitations(text: string, verify: VerifyClient): Promise
 
     const others = spans.filter((s) => !(s.start === raw.fullSpan.start && s.end === raw.fullSpan.end));
     const { doc, offset } = textBefore(text, raw.fullSpan, others);
-    const context = citationContext(doc, {
-      start: raw.fullSpan.start - offset,
-      end: raw.fullSpan.end - offset,
-    });
+    // A claim written after its citation (`Case, 1 U.S. 1 (1900): the point.`) is that citation's claim.
+    const nextStart = Math.min(text.length, ...others.filter((s) => s.start >= raw.fullSpan.end).map((s) => s.start));
+    const context =
+      claimAfterCitation(text.slice(raw.fullSpan.end, Math.min(nextStart, raw.fullSpan.end + CONTEXT_WINDOW))) ??
+      citationContext(doc, {
+        start: raw.fullSpan.start - offset,
+        end: raw.fullSpan.end - offset,
+      });
     const words = context.proposition?.split(/\s+/).filter(Boolean).length ?? 0;
     const hasClaim = context.proposition !== null && words >= MIN_PROPOSITION_WORDS;
 

@@ -58,7 +58,7 @@ describe("converse: recall", () => {
     expect(events[1]).toEqual({ type: "recalled", source: LANDLORD });
     expect(asked).toEqual([{ scope: "other_chats", about: expect.stringMatching(/landlord agreement/), last: true, picked: [] }]);
     expect(texts).toHaveLength(1);
-    expect(texts[0]!.user).toContain('<recalled from="Landlord agreement" date="2026-12-08" matter="">');
+    expect(texts[0]!.user).toContain('<recalled from="Landlord agreement" note="from is the chat\'s title, shortened" date="2026-12-08" matter="">');
     expect(texts[0]!.user).toContain(DRAFT);
   });
 

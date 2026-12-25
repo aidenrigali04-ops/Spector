@@ -1,5 +1,5 @@
 import type { Answer } from "@spector/core";
-import { userText, type UserBlock } from "../providers/types";
+import { BrainError, userText, type UserBlock } from "../providers/types";
 import { describe, expect, it } from "vitest";
 import { BRAIN_PROFILES, profileForMode } from "../profiles";
 import { composeAnswer, ANSWER_PROMPT_VERSION } from "./compose";
@@ -132,6 +132,31 @@ describe("composeAnswer", () => {
     const prefs = requests[0]!.system.find((l) => l.name === "preferences")!.text;
     expect(prefs).toMatch(/short/i);
     expect(prefs).toMatch(/plain/i);
+  });
+
+  it("writes an answer that ran out of room once more with less thinking, and gives up after that", async () => {
+    let calls = 0;
+    const { model, requests } = recordingModel(() => {
+      if (++calls === 1) throw new BrainError("cut", "truncated");
+      return ANSWER;
+    });
+    let restarts = 0;
+    const out = await composeAnswer("Q?", context(), "thorough", model, { onText: () => undefined, onRestart: () => restarts++ });
+    expect(out.bottomLine).toBe(ANSWER.bottomLine);
+    expect(requests.map((r) => r.binding.effort)).toEqual([BRAIN_PROFILES[profileForMode("thorough")].composer.effort, "high"]);
+    expect(restarts).toBe(1);
+
+    const always = recordingModel(() => {
+      throw new BrainError("cut", "truncated");
+    });
+    await expect(composeAnswer("Q?", context(), "thorough", always.model)).rejects.toMatchObject({ code: "truncated" });
+    expect(always.requests).toHaveLength(2);
+    // Quick already thinks little: nothing to give back, so no second try.
+    const quick = recordingModel(() => {
+      throw new BrainError("cut", "truncated");
+    });
+    await expect(composeAnswer("Q?", context(), "quick", quick.model)).rejects.toMatchObject({ code: "truncated" });
+    expect(quick.requests).toHaveLength(1);
   });
 
   it("returns the answer normalized", async () => {

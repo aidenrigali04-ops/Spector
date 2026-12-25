@@ -229,7 +229,9 @@ export const BRAIN_PROFILES: Readonly<Record<BrainProfile["id"], BrainProfile>> 
   "anton-3": {
     id: "anton-3",
     depth: "deep_plus",
-    composer: opus("max"),
+    // Not "max": at the top effort the answer's thinking spent the whole 32,000-token budget, or ran past the
+    // request's 300 seconds, and Research returned nothing (production, 2026-12-24).
+    composer: opus("xhigh"),
     composerMaxTokens: 32_000,
     planner: opus("xhigh"),
     opposingCounsel: opus("xhigh"),
