@@ -130,8 +130,11 @@ export const e2eOp = z.discriminatedUnion("op", [
   }),
   /** Reads a record's first page again, as other text: what a reprocessed record looks like. */
   z.object({ op: z.literal("rewritePage"), name: z.string(), text: z.string().min(1).max(5000) }),
-  /** Deletes the review tables named with this prefix, and the records named with it. */
-  z.object({ op: z.literal("deleteReviewTables"), prefix: z.string().min(3) }),
+  /**
+   * Deletes the review tables named with one of these prefixes, and the records named with one. All at once: a record
+   * whose page another one repeats can't be deleted before it.
+   */
+  z.object({ op: z.literal("deleteReviewTables"), prefixes: z.array(z.string().min(3)).min(1).max(20) }),
   /** Deletes the firm's own templates named with this prefix (never Spector's starters). */
   z.object({ op: z.literal("deleteTemplates"), prefix: z.string().min(3) }),
 ]);
@@ -501,12 +504,12 @@ export async function runE2eOp(q: Queryable, op: E2eOp): Promise<unknown> {
       return null;
     }
     case "deleteReviewTables": {
-      const like = `${op.prefix.replace(/[\\%_]/g, "\\$&")}%`;
-      await q.query("delete from public.review_tables where workspace_id = $1 and name like $2", [
+      const like = op.prefixes.map((prefix) => `${prefix.replace(/[\\%_]/g, "\\$&")}%`);
+      await q.query("delete from public.review_tables where workspace_id = $1 and name like any($2::text[])", [
         firm,
         like,
       ]);
-      await q.query("delete from public.evidence_files where workspace_id = $1 and name like $2", [
+      await q.query("delete from public.evidence_files where workspace_id = $1 and name like any($2::text[])", [
         firm,
         like,
       ]);

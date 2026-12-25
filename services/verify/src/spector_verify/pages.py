@@ -6,6 +6,7 @@ Reads one batch of a PDF's pages. For each page it returns:
 - the page's rotation;
 - a 64-bit difference hash of the rendered page, so the same page filed twice can be found;
 - whether the page is blank, and whether it needs OCR (little or no text layer, but ink on the page);
+- whether a page that's a photo or a scan looks too blurred, dark or faint to read;
 - a grayscale PNG of the page, for OCR and the side-by-side viewer.
 
 Deterministic and model-free: the web app sends the pages marked ``needs_ocr`` to a model and flags any it
@@ -18,7 +19,7 @@ import io
 from statistics import pstdev
 
 import pypdfium2 as pdfium
-from PIL import Image
+from PIL import Image, ImageFilter, ImageStat
 from pydantic import BaseModel
 
 MAX_RECORD_PAGES = 3000
@@ -36,6 +37,14 @@ MIN_TEXT_CHARS = 40
 BLANK_STDDEV = 2.0
 """Pixel spread (0–255) below which a rendered page is treated as blank paper."""
 
+LEGIBLE_DETAIL = 11.0
+"""Below this a photo or a scan is called hard to read (see ``_detail``). Set on typed pages: soft or dim ones a person
+can still read score 13 and up, and ones too blurred, dark or faint score 11 and under."""
+
+_OUTLINES = ImageFilter.Kernel(
+    (3, 3), (0, 1, 0, 1, -4, 1, 0, 1, 0), scale=1, offset=128
+)
+
 
 class UnreadableRecord(Exception):
     """The file is not a PDF we can open (HTTP 422)."""
@@ -49,6 +58,7 @@ class PageReading(BaseModel):
     image_hash: str
     blank: bool
     needs_ocr: bool
+    hard_to_read: bool
 
 
 class PagesReading(BaseModel):
@@ -74,12 +84,44 @@ def _is_blank(image: Image.Image) -> bool:
     return pstdev(list(sample.get_flattened_data())) < BLANK_STDDEV
 
 
+def _detail(image: Image.Image) -> float:
+    """How sharply the clearest part of a page stands out from the paper.
+
+    The spread of its outlines, at half size and smoothed, so a camera's grain doesn't count as words. The clearest
+    part, so a page with one line on it is judged by that line.
+    """
+    page = image.convert("L").resize(
+        (max(1, image.width // 2), max(1, image.height // 2)), Image.Resampling.BOX
+    )
+    outlines = page.filter(ImageFilter.MedianFilter(3)).filter(_OUTLINES)
+    # The outermost pixels aren't filtered.
+    width, height = outlines.width - 2, outlines.height - 2
+    across, down = 6, 8
+    if width < across or height < down:
+        return 0.0
+    return max(
+        ImageStat.Stat(
+            outlines.crop(
+                (
+                    1 + col * width // across,
+                    1 + row * height // down,
+                    1 + (col + 1) * width // across,
+                    1 + (row + 1) * height // down,
+                )
+            )
+        ).stddev[0]
+        for col in range(across)
+        for row in range(down)
+    )
+
+
 def read_pages(
-    data: bytes, first_page: int, last_page: int
+    data: bytes, first_page: int, last_page: int, with_images: bool = True
 ) -> tuple[PagesReading, dict[int, bytes]]:
     """Reads pages ``first_page``..``last_page`` (1-based, inclusive, clipped to the document).
 
-    Returns the readings and each page's PNG. Run it in an isolated worker: pdfium is native code.
+    Returns the readings and each page's PNG, unless nobody keeps them: making one is the slowest part. Run it in an
+    isolated worker: pdfium is native code.
     """
     try:
         doc = pdfium.PdfDocument(data)
@@ -114,6 +156,7 @@ def read_pages(
                 page.close()
             blank = _is_blank(image) and not text.strip()
             chars = len(text.strip())
+            needs_ocr = not blank and chars < MIN_TEXT_CHARS
             readings.append(
                 PageReading(
                     page_no=page_no,
@@ -122,12 +165,14 @@ def read_pages(
                     rotation=rotation if rotation in (0, 90, 180, 270) else 0,
                     image_hash=difference_hash(image),
                     blank=blank,
-                    needs_ocr=not blank and chars < MIN_TEXT_CHARS,
+                    needs_ocr=needs_ocr,
+                    hard_to_read=needs_ocr and _detail(image) < LEGIBLE_DETAIL,
                 )
             )
-            buf = io.BytesIO()
-            image.convert("L").save(buf, format="PNG", optimize=True)
-            images[page_no] = buf.getvalue()
+            if with_images:
+                buf = io.BytesIO()
+                image.convert("L").save(buf, format="PNG", optimize=True)
+                images[page_no] = buf.getvalue()
         return PagesReading(page_count=count, pages=readings), images
     finally:
         doc.close()

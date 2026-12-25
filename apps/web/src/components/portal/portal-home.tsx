@@ -1,17 +1,19 @@
 "use client";
 
 import { yearDate } from "@spector/core";
+import { dayRange, lastOpen } from "@spector/core/portal";
 import { clsx } from "clsx";
 import { useEffect, useRef } from "react";
-import { seen, signOut } from "@/app/(paper)/(portal)/portal/[address]/actions";
-import type { PortalAgreement, PortalFirm, PortalHome, PortalUpdate } from "@/server/portal/client";
+import { seen } from "@/app/(paper)/(portal)/portal/[address]/actions";
+import type { PortalAgreement, PortalAsk, PortalFirm, PortalHome, PortalUpdate } from "@/server/portal/client";
 import { BRAND_LINK, CARD, firmButtonClass, MUTED } from "./firm-page";
 import { firstName } from "./names";
+import { PortalAccount, useFreshOnReturn } from "./portal-account";
 import { PortalFrame } from "./portal-frame";
 
 /*
- * What a client sees once they're signed in: what's waiting for them, where each matter stands (the last thing the firm
- * told them, with what it said before), and their agreements. Nothing else of the firm's. An agreement opens through a
+ * What a client sees once they're signed in: what's waiting for them (to sign, or asked for), where each matter stands
+ * (the last thing the firm told them, with what it said before), and what's done. Nothing else of the firm's. An agreement opens through a
  * plain link, asked for when it's pressed: the page never holds a signing link, and nothing fetches one ahead.
  */
 
@@ -41,8 +43,12 @@ export function PortalHomeView({
   const waiting = home.agreements.filter((a) => a.state === "theirs" && a.role !== "cc");
   const rest = home.agreements.filter((a) => !waiting.includes(a));
   const open = (a: PortalAgreement) => `/portal/${address}/agreements/${a.id}`;
+  const asked = home.requests ?? [];
+  const wanted = asked.filter((r) => r.state === "theirs");
+  const answered = asked.filter((r) => r.state !== "theirs");
+  const request = (r: PortalAsk) => `/portal/${address}/requests/${r.id}`;
   return (
-    <PortalFrame firm={firm} account={<Account address={address} email={home.email} />}>
+    <PortalFrame firm={firm} account={<PortalAccount address={address} email={home.email} />}>
       <div ref={page} className="flex flex-col gap-8">
         <div>
           <h1 className="text-2xl font-semibold">{home.clients[0] ? `Welcome, ${firstName(home.clients[0].as)}` : "Welcome"}</h1>
@@ -56,7 +62,7 @@ export function PortalHomeView({
           ) : null}
         </div>
 
-        {waiting.length ? (
+        {waiting.length || wanted.length ? (
           <section aria-labelledby="needs-you">
             <Heading id="needs-you">Needs you</Heading>
             <ul className="mt-3 flex flex-col gap-3">
@@ -68,6 +74,20 @@ export function PortalHomeView({
                   </div>
                   <a href={open(a)} aria-label={`${a.role === "approver" ? "Review and approve" : "Review and sign"} ${a.title}`} className={firmButtonClass("shrink-0")}>
                     {a.role === "approver" ? "Review and approve" : "Review and sign"}
+                  </a>
+                </li>
+              ))}
+              {wanted.map((r) => (
+                <li key={r.id} className={clsx(CARD, "flex items-center gap-4 p-4 max-sm:flex-col max-sm:items-stretch sm:px-5")}>
+                  <div className="min-w-0 flex-1">
+                    <h3 className="font-medium break-words">{r.what}</h3>
+                    <Meta
+                      parts={[several ? clientName(r.client_id) : null, r.matter, r.from && r.to ? dayRange(r.from, r.to) : null, `Open until ${yearDate(lastOpen(r.open_until), new Date(now), firm.time_zone)}`]}
+                    />
+                    {r.sent_back ? <p className="mt-1 text-sm font-medium text-[#6f4a06]">Sent back to you, with a reason</p> : null}
+                  </div>
+                  <a href={request(r)} aria-label={`${r.wants === "file" ? "Add it" : "Answer"}: ${r.what}`} className={firmButtonClass("shrink-0")}>
+                    {r.wants === "file" ? "Add it" : "Answer"}
                   </a>
                 </li>
               ))}
@@ -100,6 +120,25 @@ export function PortalHomeView({
           </section>
         ) : null}
 
+        {answered.length ? (
+          <section aria-labelledby="answered">
+            <Heading id="answered">You&apos;ve answered</Heading>
+            <ul className={clsx(CARD, "mt-3 divide-y divide-[#e3e6ec]")}>
+              {answered.map((r) => (
+                <li key={r.id} className="flex items-center gap-4 px-4 py-3 sm:px-5">
+                  <div className="min-w-0 flex-1">
+                    <h3 className="text-sm font-medium break-words">{r.what}</h3>
+                    <Meta parts={[several ? clientName(r.client_id) : null, r.matter, answer(r)]} />
+                  </div>
+                  <a href={request(r)} aria-label={`View ${r.what}`} className={clsx("shrink-0 text-sm", BRAND_LINK)}>
+                    View
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
         {rest.length ? (
           <section aria-labelledby="agreements">
             <Heading id="agreements">Agreements</Heading>
@@ -119,10 +158,10 @@ export function PortalHomeView({
           </section>
         ) : null}
 
-        {home.agreements.length || home.updates.length ? null : (
+        {home.agreements.length || home.updates.length || asked.length ? null : (
           <p className={clsx(CARD, "p-5 text-sm leading-6")}>
             {home.clients.length
-              ? `Nothing here yet. When ${firm.firm} sends you something to sign, or an update, you'll find it here.`
+              ? `Nothing here yet. When ${firm.firm} sends you something to sign, asks you for something or has an update, you'll find it here.`
               : `You need a new link from ${firm.firm} to see your agreements and updates here. Ask them for one: everything comes back once you've used it.`}
           </p>
         )}
@@ -137,6 +176,20 @@ const standing = (a: PortalAgreement, date: (at: string | null) => string | null
     : a.role === "approver"
       ? "You approved it. Others still have to sign."
       : "You signed it. Others still have to.";
+
+/** Where something they answered stands. */
+const answer = (r: PortalAsk): string => {
+  switch (r.state) {
+    case "accepted":
+      return "Done: the firm has what it needs";
+    case "none":
+      return r.wants === "file" ? "You said you don't have it" : "You said you don't know";
+    case "help":
+      return "You asked for help";
+    default:
+      return "Sent. The firm is looking at it";
+  }
+};
 
 /** Each matter once, by its latest update; what isn't about a matter, by client. */
 function byMatter(updates: PortalUpdate[]): { key: string; latest: PortalUpdate; earlier: PortalUpdate[] }[] {
@@ -172,23 +225,9 @@ function Update({ update: u, date }: { update: PortalUpdate; date: string }) {
   );
 }
 
-function Account({ address, email }: { address: string; email: string }) {
-  return (
-    <div className="flex min-w-0 shrink items-center gap-3 text-sm">
-      <span className="truncate max-sm:sr-only">{email}</span>
-      <form action={signOut.bind(null, address)} className="shrink-0">
-        <button type="submit" className="min-h-11 rounded-md px-2 font-medium underline-offset-[3px] outline-offset-[-2px] outline-current hover:underline focus-visible:outline-2">
-          Sign out
-        </button>
-      </form>
-    </div>
-  );
-}
-
 /**
  * Tells the firm what reached them: each update once it has been on screen a moment, and that they looked, once. An
- * earlier update counts when it's opened. Shown again from the browser's own copy (Back, after signing or signing
- * out), the page is read afresh.
+ * earlier update counts when it's opened.
  */
 function useSeen(address: string, updates: PortalUpdate[]) {
   const page = useRef<HTMLDivElement>(null);
@@ -228,12 +267,6 @@ function useSeen(address: string, updates: PortalUpdate[]) {
       clearTimeout(timer);
     };
   }, [address, updates]);
-  useEffect(() => {
-    const back = (e: PageTransitionEvent) => {
-      if (e.persisted) window.location.reload();
-    };
-    window.addEventListener("pageshow", back);
-    return () => window.removeEventListener("pageshow", back);
-  }, []);
+  useFreshOnReturn();
   return page;
 }

@@ -75,7 +75,7 @@ export type PortalChange = { ok: true } | { ok: false; message: string };
 const NOT_THERE = "That isn't there any more. Refresh the page.";
 
 /** What the person is told when the database refuses: its words, where they were written for them. */
-function refusal(err: unknown): { ok: false; message: string } {
+export function refusal(err: unknown): { ok: false; message: string } {
   unstable_rethrow(err);
   const e = err as { hint?: unknown; message?: unknown } | null;
   if (typeof e?.hint === "string" && e.hint.startsWith("portal_") && typeof e.message === "string") return { ok: false, message: e.message };

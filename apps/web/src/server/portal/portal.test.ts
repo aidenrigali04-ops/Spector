@@ -56,10 +56,11 @@ const as = (who: keyof typeof people) => {
 };
 
 /** A form as the page sends it: what was typed, and where it was sent from. */
-const form = (email: string, password: string, token: string | null = null, address: string = HERE) => {
+const form = (email: string, password: string, { token = null, to = null, address = HERE }: { token?: string | null; to?: string | null; address?: string } = {}) => {
   const data = new FormData();
   data.set("address", address);
   if (token !== null) data.set("token", token);
+  if (to !== null) data.set("to", to);
   data.set("email", email);
   data.set("password", password);
   return data;
@@ -74,10 +75,11 @@ async function outcome(answer: Promise<PortalFormState | void>): Promise<string 
     return digest.split(";")[2]!;
   }
 }
-const join = (token: string, email: string, password: string) => outcome(portal.join(EMPTY_FORM, form(email, password, token)));
-const signIn = (email: string, password: string, token: string | null = null) => outcome(portal.signIn(EMPTY_FORM, form(email, password, token)));
-const newPassword = (token: string, password: string) => outcome(portal.newPassword(EMPTY_FORM, form("", password, token)));
-const takeLink = (token: string) => outcome(portal.takeLink(undefined, form("", "", token)));
+const join = (token: string, email: string, password: string, to: string | null = null) => outcome(portal.join(EMPTY_FORM, form(email, password, { token, to })));
+const signIn = (email: string, password: string, token: string | null = null, to: string | null = null) =>
+  outcome(portal.signIn(EMPTY_FORM, form(email, password, { token, to })));
+const newPassword = (token: string, password: string, to: string | null = null) => outcome(portal.newPassword(EMPTY_FORM, form("", password, { token, to })));
+const takeLink = (token: string, to: string | null = null) => outcome(portal.takeLink(undefined, form("", "", { token, to })));
 const offered = async (token: string) => (await portalLink(HERE, token, await readPortalSession()))?.offer ?? null;
 const clients = async () => (await home())?.clients.map((c) => c.id) ?? null;
 const home = async () => portalHome(HERE, await readPortalSession());
@@ -163,7 +165,7 @@ describe("a client's own sign-in", () => {
     expect(await signIn(MARCUS.email, "not the one")).toEqual(wrong);
     // An address with no account is answered the same.
     expect(await signIn("nobody@example.com", "not the one")).toEqual({ ...wrong, email: "nobody@example.com" });
-    expect(await outcome(portal.signIn(EMPTY_FORM, form(MARCUS.email, "a long enough one", null, "another-firm")))).toEqual(wrong);
+    expect(await outcome(portal.signIn(EMPTY_FORM, form(MARCUS.email, "a long enough one", { address: "another-firm" })))).toEqual(wrong);
     expect(await home()).toBeNull();
 
     expect(await signIn("MARCUS.HALE@example.com", "a long enough one")).toBe(`/portal/${HERE}`);
@@ -269,6 +271,25 @@ describe("a link for someone who has a password", () => {
     const next = await linkFor("dana", bellhaven, MARCUS);
     for (const answer of [takeLink(next.token), newPassword(next.token, "a third long one")])
       expect(await answer).toBe(`/portal/${HERE}/join/${next.token}`);
+  });
+
+  it("goes on to what the firm asked for, when that's where it leads, and nowhere else", async () => {
+    const RAE = { name: "Rae Lind", email: "rae.lind@example.com" };
+    const word = "raes long password";
+    const to = "0b9c6a52-6f0e-4c1d-9a53-2f6f1f8f7a01";
+    const there = `/portal/${HERE}/requests/${to}`;
+    const first = await linkFor("dana", bellhaven, RAE);
+    expect(await join(first.token, RAE.email, word, to)).toBe(there);
+    // Used already: what they were going to says for itself whether it's theirs.
+    expect(await takeLink(first.token, to)).toBe(there);
+    jar.clear();
+    expect(await signIn(RAE.email, word, null, to)).toBe(there);
+    expect(await signIn(RAE.email, word, null, "../../sign-in")).toBe(`/portal/${HERE}`);
+    jar.clear();
+    const next = await linkFor("dana", bellhaven, RAE);
+    expect(await takeLink(next.token, to)).toBe(`/portal/${HERE}/join/${next.token}?to=${to}`);
+    expect(await signIn(RAE.email, word, next.token, to)).toBe(there);
+    jar.clear();
   });
 
   it("is added to the password they type again without signing in, unless it needs a new one", async () => {

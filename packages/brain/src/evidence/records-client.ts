@@ -25,6 +25,7 @@ const response = z.object({
       image_hash: z.string().regex(/^[0-9a-f]{16}$/),
       blank: z.boolean(),
       needs_ocr: z.boolean(),
+      hard_to_read: z.boolean().default(false),
       image_uploaded: z.boolean(),
     }),
   ),
