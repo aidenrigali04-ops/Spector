@@ -339,6 +339,46 @@ describe("signing an engagement opens the file", () => {
     });
   }
 
+  it("goes to the kept client when two are merged, waiting or not, and stays behind their walls", async () => {
+    const carver = (name: string) => id("insert into public.clients (workspace_id, kind, name, created_by) values ($1, 'organization', $2, $3) returning id", [firm, name, RACHEL]);
+    const [kept, merged] = [await carver("Carver Holdings"), await carver("Carver Holdings, Inc.")];
+    // Both are walled: whoever isn't on their matters can't read the clients themselves.
+    await matter({ client: kept, lead: RACHEL, access: "walled" });
+    const theirs = await matter({ client: merged, lead: RACHEL, access: "walled" });
+    const letter = (on: string | null) =>
+      asUser(RACHEL, async (tx) => {
+        const ag = await id(
+          `insert into public.agreements (workspace_id, client_id, matter_id, title, content, variables, signing_order, template_id)
+           values ($1, $2, $3, 'Engagement letter', $4::jsonb, '{"Client.Name": "Carver"}'::jsonb, false, $5) returning id`,
+          [firm, merged, on, JSON.stringify(markupToDoc(BODY)), engagementTemplate],
+          tx,
+        );
+        await tx.query(
+          `insert into public.agreement_recipients (agreement_id, workspace_id, name, email, role, role_key, signing_order)
+           values ($1, $2, 'Ada Moss', 'ada@carver.example', 'signer', 'client', 1)`,
+          [ag, firm],
+        );
+        await tx.query("select public.send_agreement($1)", [ag]);
+        return ag;
+      });
+    const [waiting, onMatter] = [await letter(null), await letter(theirs)];
+    await complete(waiting);
+    await complete(onMatter);
+    const seen = (user: string) =>
+      asUser(user, (tx) =>
+        count("select ((select count(*) from public.agreements where id = any($1)) + (select count(*) from public.matter_onboardings where agreement_id = any($1)))::int as n", [[waiting, onMatter]], tx),
+      );
+    expect([await seen(RACHEL), await seen(PRIYA)]).toEqual([4, 0]);
+
+    await asUser(RACHEL, (tx) => tx.query("select public.merge_records('client', $1, $2, '{}')", [kept, merged]));
+    expect([await seen(RACHEL), await seen(PRIYA)]).toEqual([4, 0]);
+    const clients = await db.query<{ client_id: string }>(
+      "select client_id from public.agreements where id = any($1) union all select client_id from public.matter_onboardings where agreement_id = any($1)",
+      [[waiting, onMatter]],
+    );
+    expect(clients.rows.map((r) => r.client_id)).toEqual([kept, kept, kept, kept]);
+  });
+
   it("keeps a declined engagement's follow-up behind the matter's wall too", async () => {
     const ag = await sentBehindWall();
     await db.query("select public.agreement_decline($1, 'Not this year', '203.0.113.9', 'Test browser')", [await adaToken(ag)]);

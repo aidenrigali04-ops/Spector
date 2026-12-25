@@ -609,3 +609,57 @@ end;
 $$;
 revoke all on function public.onboarding_activate(uuid) from public, anon;
 grant execute on function public.onboarding_activate(uuid) to authenticated, service_role;
+
+-- ───────────────────────────── a client merge ─────────────────────────────
+-- merge_records (20261224001100) is older than agreements, so they stayed on the merged client. From here an agreement
+-- on a matter follows its matter's client, one on the client alone goes to the kept client, and an engagement's
+-- onboarding follows its agreement, so it still waits in the queue.
+create or replace function private.agreements_follow_client()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if tg_table_name = 'matters' then
+    update public.agreements set client_id = new.client_id where matter_id = new.id and client_id is distinct from new.client_id;
+  else
+    update public.agreements set client_id = new.kept_id
+    where client_id = new.merged_id and matter_id is null and workspace_id = new.workspace_id;
+  end if;
+  return null;
+end;
+$$;
+revoke all on function private.agreements_follow_client() from public, anon, authenticated;
+create trigger matters_move_agreements after update of client_id on public.matters
+  for each row when (old.client_id is distinct from new.client_id)
+  execute function private.agreements_follow_client();
+create trigger record_merges_move_client_agreements after insert on public.record_merges
+  for each row when (new.object = 'client')
+  execute function private.agreements_follow_client();
+
+create or replace function private.onboarding_follows_agreement()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  update public.matter_onboardings set client_id = new.client_id where agreement_id = new.id;
+  return null;
+end;
+$$;
+revoke all on function private.onboarding_follows_agreement() from public, anon, authenticated;
+create trigger agreements_move_onboarding after update of client_id on public.agreements
+  for each row when (old.client_id is distinct from new.client_id)
+  execute function private.onboarding_follows_agreement();
+
+-- The ones already left behind.
+update public.agreements a set client_id = m.client_id
+from public.matters m where m.id = a.matter_id and a.client_id is distinct from m.client_id;
+do $$
+begin
+  -- The kept client may have been merged since: each pass follows one merge, from a client that's still deleted.
+  for pass in 1..10 loop
+    update public.agreements a
+    set client_id = (select r.kept_id from public.record_merges r
+                     where r.object = 'client' and r.merged_id = a.client_id order by r.merged_at desc limit 1)
+    where a.matter_id is null
+      and exists (select 1 from public.clients c where c.id = a.client_id and c.deleted_at is not null)
+      and exists (select 1 from public.record_merges r where r.object = 'client' and r.merged_id = a.client_id);
+    exit when not found;
+  end loop;
+end;
+$$;

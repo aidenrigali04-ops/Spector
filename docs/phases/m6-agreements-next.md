@@ -71,7 +71,9 @@
 - *A step's key* is made from its first title and kept when it's reworded. A second engagement on the same matter links the first one's tasks. Nothing on screen gives an existing task a key.
 - *Failing to open a checklist never undoes a signature:* it's logged, and `private.agreement_onboard` can be run again.
 
-**Also fixed:** after "Send and sign", the links to pass on didn't open by themselves unless the page had been reloaded.
+**Also fixed:**
+- After "Send and sign", the links to pass on didn't open by themselves unless the page had been reloaded.
+- Merging two clients now takes the merged client's agreements to the kept one, with any left behind by an earlier merge.
 
 **Left:** the checklist would read better at the top of the matter's Overview, which is M1's page. The steps can't be reordered in Settings except by removing and adding them.
 
