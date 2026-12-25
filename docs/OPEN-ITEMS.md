@@ -1141,12 +1141,11 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 Fixed in the same change: a "case: point" list is checked point by point; a Research answer that runs out of room is written again with less thinking, and a question with no reply after 270 seconds gets one saying so; the chat's first message stays in view past six turns; an answer no longer repeats its label; event titles drop "for 30 minutes".
 
-- **Research hasn't been run on production since.** It failed twice before the fix (one hung, one ran out of room). The Thorough composer now thinks at `xhigh`, not `max`; no live eval was run for that change. Ask Research two long questions on production, and run the live evals when the owner says yes.
-- **A check's result doesn't come back into the chat.** The check runs in its own screen; the chat's next answer doesn't know what it found.
-- **"Mismatch" reads muddled when the case holds the opposite.** Say what the case holds, then why the sentence doesn't match.
+- **Research finishes on production now, but it doesn't look anything up** (re-run 2026-12-25: an answer in about two minutes, where two of two failed before). It is still a general answer from the model's memory, with two cases and "I have not checked the case law". Research should search the case database, cite only what it found, and check each one: this is the largest gap against Claude and ChatGPT, which cite far more. The Thorough composer thinks at `xhigh`, not `max`; no live eval was run for that change.
+- **A check run from the composer doesn't come back into the chat.** It opens its own screen and sends no chat id (`postCheck`). The checks Spector runs on its own answers do reach the next question since 2026-12-25 (`checkedOf`).
+- **The support reviewer's new wording needs a live eval.** Its reason now says what the case holds first (prompt `2026-12-25.1`, rule 6 only). The recorded evals don't exercise it.
 - **A source that rate-limits stalls the check** with no message until it gives up.
 - **A drafted letter stays a chat message.** There is no "save as a document" on it.
-- **The "Correct the citation" chip has no explanation** of what it will change.
 
 ### From M1, Slice 4 (shares and access requests; 2026-12-24)
 

@@ -40,7 +40,8 @@ export interface ConversationContext {
     summary: string | null;
     /** The chat's first message, when it is older than `turns` and no summary holds it yet: where the member set out the matter. */
     opening?: string;
-    turns: { role: "user" | "assistant"; text: string; general?: true; writtenFrom?: string[] }[];
+    /** `checked`: what Spector's source checks found on that answer (a line per citation that didn't verify, then a count). */
+    turns: { role: "user" | "assistant"; text: string; general?: true; writtenFrom?: string[]; checked?: string[] }[];
   };
   /**
    * Earlier work the member referred to (chat recall), found through their own access: where it came from and its
