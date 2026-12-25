@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { arrangeSidebar, isUnread, reorder, waitingIn, type SidebarConversation, type SidebarOptions } from "./sidebar";
+import { arrangeSidebar, conversationsFor, isUnread, reorder, waitingIn, type SidebarConversation, type SidebarOptions } from "./sidebar";
 
 const row = (label: string, extra: Partial<SidebarConversation> = {}): SidebarConversation => ({
   id: label,
@@ -79,5 +79,23 @@ describe("reorder", () => {
     expect(reorder(["a", "b", "c"], "c", "a")).toEqual(["c", "a", "b"]);
     expect(reorder(["a", "b", "c"], "a", null)).toEqual(["b", "c", "a"]);
     expect(reorder(["a", "b", "c"], "b", "b")).toEqual(["a", "b", "c"]);
+  });
+});
+
+describe("conversationsFor", () => {
+  const found = (typed: string, open: string | null = null, most = 8) => conversationsFor(rows, typed, open, most).map((r) => r.label);
+
+  it("offers what's unread, then the latest, but not the one on screen", () => {
+    expect(found("", "Sam")).toEqual(["vendors", "firm-general", "matter-9", "Priya", "matter-10"]);
+    expect(found("", null, 2)).toEqual(["vendors", "Sam"]);
+  });
+
+  it("finds one by any word of its name, first those that begin with what's typed", () => {
+    const more = [dm("Ana Samson", { lastMessageAt: at(12) }), dm("Sam Reyes", { lastMessageAt: at(9) }), dm("Priya, Sam", { unread: 1 })];
+    expect(conversationsFor(more, "sam", null, 8).map((r) => r.label)).toEqual(["Sam Reyes", "Priya, Sam", "Ana Samson"]);
+    expect(found("#MATTER 9", "matter-9")).toEqual(["matter-9"]);
+    expect(found("general")).toEqual(["firm-general"]);
+    expect(found("nobody")).toEqual([]);
+    expect(found("#")).toEqual([]);
   });
 });

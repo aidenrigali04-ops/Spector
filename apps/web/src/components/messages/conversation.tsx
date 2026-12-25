@@ -1,6 +1,6 @@
 "use client";
 
-import { channelLine, compareMessages, groupMessages, inConversation, isDirect, isNewsTo, messageFullTime, messageTime, sinceWhen, type MessageRow } from "@spector/core/messages";
+import { channelLine, compareMessages, groupMessages, inConversation, isDirect, isNewsTo, messageFullTime, messageTime, sinceWhen, untilText, type MessageRow } from "@spector/core/messages";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Button } from "@/components/ui";
@@ -17,6 +17,8 @@ import { useGo } from "./connection";
 import { JoinBar } from "./join-bar";
 import { typingLine, useLive } from "./live";
 import { Message, NewLine, useList } from "./message";
+import { usePersonState } from "./presence";
+import { useCommands } from "./use-commands";
 import { offline, useMessages } from "./use-messages";
 
 /** A conversation at its newest message, for someone who otherwise starts where they left off. */
@@ -232,6 +234,16 @@ export function Conversation({ channel, initial, unread, start, reading, announc
     return r ? (r.ok ? null : r.error) : "You're offline. The message wasn't scheduled.";
   };
 
+  // Said over the composer in a direct message, unless they're typing.
+  const peer = channel.kind === "dm" ? channel.members.find((m) => m.id !== me.id) : undefined;
+  const { pausedUntil } = usePersonState(peer?.id);
+  const paused = peer && pausedUntil ? `${peer.name} has notifications paused ${untilText(pausedUntil, now, timeZone)}.` : null;
+
+  const commands = useCommands(channel, (e) => {
+    e.preventDefault();
+    box.current?.focus();
+  });
+
   // Said while the line is out of view, and to someone who marks things read themselves for as long as anything is new.
   const inView = lineHere && lineSeen;
   const said = first !== null && since !== null && count > 0 && !news.dismissed && (keeps || !inView);
@@ -282,8 +294,8 @@ export function Conversation({ channel, initial, unread, start, reading, announc
           ))}
         </div>
       </div>
-      <p className="h-5 shrink-0 px-5 text-xs text-muted" aria-live={announce ? "polite" : "off"}>
-        {typingLine(typing.channel === channel.id ? typing.people.filter((t) => t.id !== me.id) : [])}
+      <p className="h-5 shrink-0 truncate px-5 text-xs text-muted" aria-live={announce ? "polite" : "off"}>
+        {typingLine(typing.channel === channel.id ? typing.people.filter((t) => t.id !== me.id) : []) ?? paused}
       </p>
       {channel.ready && channel.canPost && !channel.joined && !isDirect(channel.kind) ? <JoinBar channel={channel} onJoined={() => box.current?.focus()} /> : null}
       {channel.canPost ? (
@@ -300,6 +312,7 @@ export function Conversation({ channel, initial, unread, start, reading, announc
             void list.send(m);
           }}
           onSchedule={schedule}
+          onCommand={channel.ready ? commands.run : undefined}
           onEditLast={list.editLast}
           onFocus={onFocus}
         />
@@ -308,6 +321,7 @@ export function Conversation({ channel, initial, unread, start, reading, announc
           {channel.archivedAt ? "This channel is archived. Its history stays, and no one can post in it." : "You can't post in this conversation."}
         </p>
       )}
+      {commands.dialogs}
     </div>
   );
 }

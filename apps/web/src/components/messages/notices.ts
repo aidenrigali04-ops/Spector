@@ -8,8 +8,8 @@ import { setWaiting } from "./waiting";
 /*
  * Tells the signed-in person of new messages, on whichever page of Spector is open. One of the browser's tabs asks the
  * server every little while what's new to them and how much waits; the others read what it was told. Which messages are
- * worth telling of is the server's to decide (server/messages/notices.ts). One in the conversation in front of them
- * isn't told of.
+ * worth telling of is the server's to decide (server/messages/notices.ts), and so are reminders that are due. A message
+ * in the conversation in front of them isn't told of.
  */
 
 const KEPT = "notices";
@@ -98,7 +98,7 @@ export function watchNotices(me: string, go: (href: string) => void): () => void
   const tell = async (notices: Notice[]) => {
     const seen = await looking();
     for (const n of notices)
-      if (!seen.has(n.channelId)) showDesktop({ title: n.title, body: n.body, tag: `message-${n.id}`, onOpen: () => go(`/messages/${n.channelId}?m=${n.id}`) });
+      if (n.reminder || !seen.has(n.channelId)) showDesktop({ title: n.title, body: n.body, tag: `message-${n.key}`, onOpen: () => go(`/messages/${n.channelId}?m=${n.messageId}`) });
   };
   /** False when they're signed out: there's nobody to ask for. */
   const ask = async (): Promise<boolean> => {
@@ -108,8 +108,8 @@ export function watchNotices(me: string, go: (href: string) => void): () => void
     if (res.status === 401) return false;
     if (!res.ok) return true;
     const said = (await res.json()) as Notices;
-    const fresh = said.notices.filter((n) => !told.includes(n.id));
-    keep(me, KEPT, { now: said.now, waiting: said.waiting, told: [...told, ...fresh.map((n) => n.id)].slice(-MOST_TOLD) } satisfies Kept);
+    const fresh = said.notices.filter((n) => !told.includes(n.key));
+    keep(me, KEPT, { now: said.now, waiting: said.waiting, told: [...told, ...fresh.map((n) => n.key)].slice(-MOST_TOLD) } satisfies Kept);
     setWaiting(said.waiting);
     if (fresh.length && desktopState() === "granted") await tell(fresh);
     return true;

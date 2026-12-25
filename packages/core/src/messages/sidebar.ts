@@ -1,3 +1,6 @@
+import { fold } from "../crm/search";
+import { namedBy } from "./search";
+
 export type ChannelKind = "general" | "client" | "matter" | "open" | "private" | "dm" | "group_dm";
 
 export const isDirect = (kind: ChannelKind): boolean => kind === "dm" || kind === "group_dm";
@@ -76,4 +79,17 @@ export function reorder(ids: readonly string[], id: string, before: string | nul
   const rest = ids.filter((x) => x !== id);
   const at = before === null ? -1 : rest.indexOf(before);
   return at < 0 ? [...rest, id] : [...rest.slice(0, at), id, ...rest.slice(at)];
+}
+
+/**
+ * The conversations ⌘K offers: those the typed words name, or with none typed all but the one on screen. One whose name
+ * begins with the words is before the rest, then what's unread, then the latest.
+ */
+export function conversationsFor<T extends SidebarConversation>(all: readonly T[], typed: string, open: string | null, most: number): T[] {
+  const words = fold(typed.trim().replace(/^[@#]/, ""));
+  const first = (r: T) => (words && fold(r.label).startsWith(words) ? 2 : 0) + (isUnread(r) ? 1 : 0);
+  return all
+    .filter((r) => (typed.trim() ? namedBy(words, r.label) : r.id !== open))
+    .toSorted((a, b) => first(b) - first(a) || byLatest(a, b))
+    .slice(0, most);
 }

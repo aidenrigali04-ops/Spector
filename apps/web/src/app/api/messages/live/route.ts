@@ -4,7 +4,6 @@ import { connection } from "next/server";
 import { call, rows, tryAsMember } from "@/server/sql";
 import { authorsOf } from "@/server/messages/history";
 import { lately } from "@/server/messages/known";
-import { whereOf } from "@/server/messages/names";
 import { QUIET } from "@/server/messages/prefs";
 import { channelsReady, MESSAGE_COLUMNS } from "@/server/messages/rows";
 import { upkeep } from "@/server/messages/upkeep";
@@ -21,7 +20,7 @@ import { getViewerOrNull, type Viewer } from "@/server/viewer";
  *   reply in a thread, one that mentions them or is in a thread they follow wherever it is, a reaction to what they
  *   wrote; and when they're added to a channel or taken out of one;
  * - `closed`: the open conversations that aren't the viewer's to read anymore, once;
- * - `reminder`: the viewer's reminders whose time has come, with who wrote the message and where, never its words;
+ * - `reminder`: which of the viewer's reminders are due, when that changes. What they say is server/messages/notices.ts;
  * - `typing`: who is typing in the open channel (the viewer aside), when that changes;
  * - `presence`: who in the firm is active, their statuses and whose notifications are paused, when that changes.
  *
@@ -83,13 +82,11 @@ const withChangedTasks = (q: Queryable, channels: string[], since: string) =>
   );
 
 const dueReminders = (q: Queryable, viewer: Viewer) =>
-  rows<{ id: string; at: string; channelId: string; author: string; where: string }>(
+  rows<{ id: string; at: string }>(
     q,
-    `select s.message_id as id, s.remind_at as at, s.channel_id as "channelId", coalesce(nullif(a.display_name, ''), a.email, 'Former member') as author, ${whereOf("$1")} as where
-     from public.saved_messages s join public.channel_messages m on m.id = s.message_id join public.channels c on c.id = s.channel_id
-     left join public.profiles a on a.id = m.author_id
+    `select s.message_id as id, s.remind_at as at from public.saved_messages s
      where s.user_id = $1 and s.workspace_id = $2 and s.state = 'in_progress' and s.remind_at between now() - interval '1 day' and now()
-     order by s.remind_at`,
+     order by s.remind_at, s.message_id`,
     [viewer.id, viewer.firm.id],
   );
 

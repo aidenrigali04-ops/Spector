@@ -401,8 +401,7 @@ describe("the live stream", () => {
     expect(messagesIn(after).find((m) => m.id === answer)).toMatchObject({ threadParentId: root.id, alsoInChannel: false });
     // A reply kept to its thread counts on the badges, though its conversation is open.
     expect(after.filter((e) => e.event === "activity").map((e) => e.data)).toEqual([{ channels: [general] }]);
-    expect(first.find((e) => e.event === "reminder")!.data).toEqual({ reminders: expect.arrayContaining([expect.objectContaining({ id: kept.id, channelId: general, author: "Sam Reyes", where: "#firm-general" })]) });
-    expect(JSON.stringify(first.filter((e) => e.event === "reminder"))).not.toContain("Remember this");
+    expect(first.find((e) => e.event === "reminder")!.data).toEqual({ reminders: expect.arrayContaining([{ id: kept.id, at: expect.any(String) }]) });
     const people = (first.find((e) => e.event === "presence")!.data as { people: { id: string }[] }).people;
     expect(people.find((p) => p.id === sam)).toMatchObject({ emoji: "🏛️", text: "In court", clearsAt: null });
     expect(people.find((p) => p.id === priya)).toMatchObject({ state: "away", away: true });

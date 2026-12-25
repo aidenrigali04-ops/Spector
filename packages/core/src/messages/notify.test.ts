@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { noticeText, notifies, type Noticed } from "./notify";
+import { noticeText, notifies, reminderText, type Noticed } from "./notify";
 
 const plain: Noticed = { kind: "open", level: null, muted: false, mentioned: false, reply: false, follows: false };
 const mine = { notify: "mentions", threads: true } as const;
@@ -62,5 +62,14 @@ describe("noticeText", () => {
     expect(noticeText({ ...said, text: "", files: ["lease.pdf"] }).body).toBe("Sent a file: lease.pdf");
     expect(noticeText({ ...said, text: " ", files: ["lease.pdf", "rider.pdf"] }).body).toBe("Sent 2 files");
     expect(noticeText({ ...said, files: [], text: `${"a".repeat(199)}👍${"b".repeat(50)}` }).body).toBe(`${"a".repeat(199)}👍…`);
+  });
+});
+
+describe("reminderText", () => {
+  it("says whose message it is and where, and of a note to yourself only the note", () => {
+    const m = { who: "Sam Reyes", where: "#bellhaven", kind: "client", text: "Can you send the lease?", files: [], note: false } as const;
+    expect(reminderText(m)).toEqual({ title: "Reminder: Sam Reyes in #bellhaven", body: "Can you send the lease?" });
+    expect(reminderText({ ...m, kind: "dm", where: "Sam Reyes" }).title).toBe("Reminder: Sam Reyes");
+    expect(reminderText({ ...m, who: "Dana Okafor", where: "You", kind: "dm", text: "call the clerk", note: true })).toEqual({ title: "Reminder", body: "call the clerk" });
   });
 });

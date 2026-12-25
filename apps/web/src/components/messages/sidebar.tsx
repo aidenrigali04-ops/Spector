@@ -5,6 +5,7 @@ import { Bookmark, ListChecks, MessageSquareText, Plus, Search, Send, Sparkles, 
 import Link from "next/link";
 import { useParams, usePathname } from "next/navigation";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useShell } from "@/components/shell/shell-context";
 import { Button, IconButton, Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { HOME_PATH } from "@/lib/site-routing";
@@ -21,6 +22,7 @@ import { DesktopCard } from "./desktop-card";
 import { useLeaveChannel } from "./leave-channel";
 import { useLive } from "./live";
 import { NewMessage } from "./new-message";
+import { useOfferPlaces } from "./find-places";
 import { waitingNow } from "./notices";
 import { useOutbox } from "./outbox";
 import { HOME } from "./places";
@@ -66,6 +68,7 @@ export function MessagesSidebar({ firmName, data, prefs, unreadThreads, due, peo
   const go = useGo();
   const pathname = usePathname();
   const { reload } = useLive();
+  const { openShortcuts } = useShell();
   const { asked, ask, close, back } = useAsk();
   const { open: openSearch } = useSearch();
   const open = params.channel ?? null;
@@ -80,6 +83,7 @@ export function MessagesSidebar({ firmName, data, prefs, unreadThreads, due, peo
   // The app's rail and the tab's title count the same.
   const waits = rows.reduce((n, r) => n + waitingIn(r), 0);
   useEffect(() => waitingNow(me, waits), [me, waits]);
+  useOfferPlaces({ rows, people, me, open });
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -105,6 +109,11 @@ export function MessagesSidebar({ firmName, data, prefs, unreadThreads, due, peo
       return void readAll();
     }
     if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+    // Where ? would be typed, in the composer.
+    if (e.key === "/") {
+      e.preventDefault();
+      return openShortcuts();
+    }
     const key = e.key.toLowerCase();
     const view = e.shiftKey ? VIEW_KEYS[key] : undefined;
     if (!view && (e.shiftKey || key !== "n")) return;

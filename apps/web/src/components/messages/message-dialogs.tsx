@@ -82,7 +82,7 @@ export function RemindDialog({
     <WhenDialog
       {...props}
       title="Remind me about this message"
-      description={current ? `You have a reminder for ${whenDue(current, new Date(), timeZone)}.` : "The message is kept in Later. If Messages is open at the time, Spector reminds you."}
+      description={current ? `You have a reminder for ${whenDue(current, new Date(), timeZone)}.` : "The message is kept in Later. If Spector is open at the time, it reminds you."}
       choices={(now) => reminderChoices(now, timeZone)}
       action="Set reminder"
       clear={current ? "Remove reminder" : undefined}

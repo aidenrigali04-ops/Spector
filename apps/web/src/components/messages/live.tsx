@@ -4,14 +4,14 @@ import type { MessageRow } from "@spector/core/messages";
 import { useParams, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { reportPresence } from "@/server/messages/actions";
-import { showDesktop } from "./desktop";
 import { somethingCame } from "./notices";
 
 /*
  * One live stream per tab (/api/messages/live), held by Messages' layout. The conversation on screen says which one
  * to follow and from when (the Threads view, which ones); the sidebar reloads when another conversation gets a message;
- * typing, presence and statuses are shared, and reminders are told here. EventSource reconnects by itself and resumes
- * from the last cursor, so a laptop that slept gets everything it missed, once (the conversation merges by id).
+ * typing, presence and statuses are shared. EventSource reconnects by itself and resumes from the last cursor, so a
+ * laptop that slept gets everything it missed, once (the conversation merges by id). What's told outside the page is
+ * the notifier's (notices.ts), which hears from here when something came.
  *
  * Each conversation keeps its own place, because Next keeps the last few mounted but hidden: coming back to one shows
  * it as it was left, and its stream brings what changed there since, however far the others have moved on. And the
@@ -37,15 +37,6 @@ export interface PersonState {
 }
 
 export type Presence = Record<string, PersonState>;
-
-/** A reminder whose time has come. The message's words aren't in it: a notification shows on a locked screen. */
-interface Reminder {
-  id: string;
-  at: string;
-  channelId: string;
-  author: string;
-  where: string;
-}
 
 interface Typing {
   channel: string;
@@ -95,8 +86,8 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
   const listening = useRef<Followed | null>(null);
   const cursor = useRef<string | null>(null);
   const failures = useRef(0);
-  /** The due reminders this tab has heard of: each new stream names them all again. */
-  const reminded = useRef(new Set<string>());
+  /** The due reminders this tab last heard of: each new stream says them again. */
+  const due = useRef("");
   const [reopened, setReopened] = useState(0);
 
   const follow = useCallback<LiveApi["follow"]>((id, upTo, onMessage) => {
@@ -154,13 +145,10 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
       setPresence(Object.fromEntries(people.map((p) => [p.id, p])));
     });
     source.addEventListener("reminder", (e) => {
-      const due = (JSON.parse(e.data) as { reminders: Reminder[] }).reminders.filter((r) => !reminded.current.has(reminderKey(r)));
-      if (!due.length) return;
-      for (const r of due) {
-        reminded.current.add(reminderKey(r));
-        if (firstToTell(r)) tell(r, (href) => router.push(href));
-      }
+      if (e.data === due.current) return;
+      due.current = e.data as string;
       reload();
+      somethingCame();
     });
     source.addEventListener("error", () => {
       // The browser reconnects after a drop, but gives up for good on an error page (a restart, a deploy).
@@ -207,31 +195,6 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
 
   return <LiveContext.Provider value={{ typing, presence, here, follow, reload }}>{children}</LiveContext.Provider>;
 }
-
-const TOLD = "spector-reminded";
-
-const reminderKey = (r: Reminder) => `${r.id}@${r.at}`;
-
-/** Whether this tab is the first of the browser's to hear of a reminder: it's told of once, not by each tab. */
-function firstToTell(r: Reminder): boolean {
-  try {
-    const told = JSON.parse(localStorage.getItem(TOLD) ?? "[]") as string[];
-    if (told.includes(reminderKey(r))) return false;
-    localStorage.setItem(TOLD, JSON.stringify([...told, reminderKey(r)].slice(-100)));
-  } catch {
-    // Storage is blocked: it's told once by each tab.
-  }
-  return true;
-}
-
-/** Tells of a reminder outside the page. Activity and Later show it either way. */
-const tell = (r: Reminder, open: (href: string) => void) =>
-  showDesktop({
-    title: "Reminder",
-    body: r.where.startsWith("#") ? `${r.author}’s message in ${r.where}` : `Your messages with ${r.where === "You" ? "yourself" : r.where}`,
-    tag: `reminder-${r.id}-${r.at}`,
-    onOpen: () => open(`/messages/${r.channelId}?m=${r.id}`),
-  });
 
 /** "Priya is typing…", "Priya and Sam are typing…", then "Several people are typing…". */
 export function typingLine(people: { name: string }[]): string | null {

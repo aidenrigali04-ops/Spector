@@ -40,13 +40,21 @@ export interface Said {
 
 const LONGEST = 200;
 
-/** What a notification says: who wrote and where, then what. */
-export function noticeText({ who, where, kind, text, files, mentioned, reply }: Said): { title: string; body: string } {
-  const place = kind === "group_dm" ? " in a group message" : kind === "dm" ? "" : ` in ${where}`;
-  const did = mentioned ? " mentioned you" : reply ? " replied in a thread" : "";
+const placeOf = ({ where, kind }: Pick<Said, "where" | "kind">) => (kind === "group_dm" ? " in a group message" : kind === "dm" ? "" : ` in ${where}`);
+
+function said({ text, files }: Pick<Said, "text" | "files">): string {
   const words = [...text.trim().replace(/\s+/g, " ")];
-  return {
-    title: `${who}${did}${reply && !mentioned && kind === "group_dm" ? "" : place}`,
-    body: words.length > LONGEST ? `${words.slice(0, LONGEST).join("")}…` : words.length ? words.join("") : files.length === 1 ? `Sent a file: ${files[0]}` : `Sent ${files.length} files`,
-  };
+  if (!words.length) return files.length === 1 ? `Sent a file: ${files[0]}` : `Sent ${files.length} files`;
+  return words.length > LONGEST ? `${words.slice(0, LONGEST).join("")}…` : words.join("");
+}
+
+/** What a notification says: who wrote and where, then what. */
+export function noticeText(m: Said): { title: string; body: string } {
+  const did = m.mentioned ? " mentioned you" : m.reply ? " replied in a thread" : "";
+  return { title: `${m.who}${did}${m.reply && !m.mentioned && m.kind === "group_dm" ? "" : placeOf(m)}`, body: said(m) };
+}
+
+/** What a reminder of a message says. One of a note to yourself has nobody to name. */
+export function reminderText(m: Omit<Said, "mentioned" | "reply"> & { note: boolean }): { title: string; body: string } {
+  return { title: m.note ? "Reminder" : `Reminder: ${m.who}${placeOf(m)}`, body: said(m) };
 }

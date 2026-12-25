@@ -50,7 +50,8 @@ const { noticesSince } = await import("./notices");
 const { activityFeed, badges } = await import("./activity");
 const { filesForYou } = await import("./panels");
 const { directory } = await import("./people");
-const { followThread, seeActivity } = await import("./thread-actions");
+const { followThread, remindMe, remindOfNote, saveForLater, seeActivity } = await import("./thread-actions");
+const { savedForLater } = await import("./later");
 const { openDirect } = await import("./people-actions");
 const { messagesAround, messagesBefore, unreadIn } = await import("./history");
 const { GET } = await import("@/app/api/messages/live/route");
@@ -388,10 +389,10 @@ describe("notifications", () => {
     const root = await post(dispute, "Who has the exhibits?");
     const answer = await reply(root, "I do", SAM);
     const { notices, waiting } = await noticesSince(from);
-    expect(notices.map((n) => [n.id, n.channelId, n.threadId, n.title, n.body])).toEqual([
-      [dm.id, SEED_CHANNELS.danaSam, null, "Sam Reyes", "Do you have a minute?"],
-      [named.id, general, null, "Priya Natarajan mentioned you in #firm-general", "@Dana Okafor the clerk called"],
-      [answer.id, dispute, root.id, `Sam Reyes replied in a thread in ${(await channelView(dispute))!.title}`, "I do"],
+    expect(notices.map((n) => [n.messageId, n.channelId, n.title, n.body])).toEqual([
+      [dm.id, SEED_CHANNELS.danaSam, "Sam Reyes", "Do you have a minute?"],
+      [named.id, general, "Priya Natarajan mentioned you in #firm-general", "@Dana Okafor the clerk called"],
+      [answer.id, dispute, `Sam Reyes replied in a thread in ${(await channelView(dispute))!.title}`, "I do"],
     ]);
     expect(waiting).toBe(2);
     // Read, or not followed anymore: nothing to tell.
@@ -428,6 +429,31 @@ describe("notifications", () => {
     expect(await since(from)).toEqual(["Sam Reyes"]);
     await server("update public.channel_messages set created_at = now() - interval '20 minutes' where channel_id = $1 and body_text = 'Paused?'", [SEED_CHANNELS.danaSam]);
     expect(await since(new Date(Date.now() - 3_600_000).toISOString())).toEqual([]);
+  });
+
+  it("tell of your reminders when they're due, a note to yourself by its words", async () => {
+    got(await mine.readEverything());
+    const from = await now();
+    const soon = new Date(Date.now() + 60_000).toISOString();
+    got(await remindOfNote("call the clerk about the *exhibits*", soon));
+    const asked = await post(general, "Can you send the lease?", SAM);
+    got(await remindMe(asked.id, soon));
+    expect(await since(from)).toEqual([]);
+    // Their time comes, while the browser is closed.
+    await server("update public.saved_messages set remind_at = now() - interval '20 minutes' where remind_at = $1", [soon]);
+    const { notices } = await noticesSince(new Date(Date.now() - 3_600_000).toISOString());
+    expect(notices.map((n) => [n.reminder, n.title, n.body])).toEqual(expect.arrayContaining([
+      [true, "Reminder", "call the clerk about the exhibits"],
+      [true, "Reminder: Sam Reyes in #firm-general", "Can you send the lease?"],
+    ]));
+    expect(notices.find((n) => n.messageId === asked.id)!.key).not.toBe(asked.id);
+    // It's in Later like any other, and nobody else hears of it.
+    expect((await savedForLater()).items.map((i) => i.message.bodyText)).toEqual(expect.arrayContaining(["call the clerk about the exhibits", "Can you send the lease?"]));
+    expect((await as(SAM, () => noticesSince(new Date(Date.now() - 3_600_000).toISOString()))).notices.filter((n) => n.reminder)).toEqual([]);
+    got(await saveForLater(asked.id, "completed"));
+    expect((await noticesSince(new Date(Date.now() - 3_600_000).toISOString())).notices.filter((n) => n.reminder)).toHaveLength(1);
+    // Told once: it was due before the last time asked.
+    expect((await noticesSince(await now())).notices).toEqual([]);
   });
 
   it("never come from a conversation that's closed to you", async () => {

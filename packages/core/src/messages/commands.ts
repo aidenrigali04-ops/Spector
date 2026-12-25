@@ -1,6 +1,6 @@
 import { isKnownEmoji } from "./emoji";
 import { parseMarkup } from "./markup";
-import { STATUS_PRESETS } from "./reminders";
+import { STATUS_PRESETS, statusClearsAt } from "./reminders";
 import type { Typed } from "./types";
 import { findWhen } from "./when";
 
@@ -36,7 +36,7 @@ export type Ask =
   | { does: "leave" }
   | { does: "mute" }
   /** Neither an emoji nor text clears it. */
-  | { does: "status"; emoji: string; text: string }
+  | { does: "status"; emoji: string; text: string; clearsAt: string | null }
   /** Null stops pausing. */
   | { does: "pause"; until: string | null }
   /** Typed alone: what it changes, to change there. */
@@ -51,11 +51,13 @@ const explain = (why: string): Ask => ({ does: "explain", why });
  * What the typed text asks for when it's a command, or null when it's a message. Only the seven words are commands:
  * lawyers begin lines with a slash ("/s/ Jane Doe"), and those are sent as they were typed.
  */
-export function readCommand(typed: Typed, now: Date, timeZone: string): Ask | null {
+export function readCommand(typed: Typed, direct: boolean, now: Date, timeZone: string): Ask | null {
   const m = FOR.exec(typed.text);
   if (!m) return null;
+  const name = m[1]!.toLowerCase() as CommandName;
   const rest = (m[2] ?? "").trim();
-  switch (m[1]!.toLowerCase() as CommandName) {
+  if (direct && COMMANDS.find((c) => c.name === name)!.channelOnly) return explain(`“/${name}” is for channels.`);
+  switch (name) {
     case "remind":
       return remind(rest, now, timeZone);
     case "topic":
@@ -70,7 +72,7 @@ export function readCommand(typed: Typed, now: Date, timeZone: string): Ask | nu
     case "mute":
       return { does: "mute" };
     case "status":
-      return status(rest);
+      return status(rest, now, timeZone);
     case "dnd":
       return pause(rest, now, timeZone);
   }
@@ -86,13 +88,14 @@ function remind(rest: string, now: Date, timeZone: string): Ask {
   return text ? { does: "remind", text, at: found.at } : explain("Say what to remind you of.");
 }
 
-function status(rest: string): Ask {
+function status(rest: string, now: Date, timeZone: string): Ask {
   if (!rest) return { does: "open", what: "status" };
-  if (/^clear$/i.test(rest)) return { does: "status", emoji: "", text: "" };
+  if (/^clear$/i.test(rest)) return { does: "status", emoji: "", text: "", clearsAt: null };
   const [first, ...others] = rest.split(/\s+/);
-  if (isKnownEmoji(first!)) return { does: "status", emoji: first!, text: others.join(" ") };
+  if (isKnownEmoji(first!)) return { does: "status", emoji: first!, text: others.join(" "), clearsAt: null };
+  // A usual one, for as long as it usually lasts.
   const preset = STATUS_PRESETS.find((p) => p.text.toLowerCase() === rest.toLowerCase());
-  return { does: "status", emoji: preset?.emoji ?? "", text: preset?.text ?? rest };
+  return preset ? { does: "status", emoji: preset.emoji, text: preset.text, clearsAt: statusClearsAt(preset.lasts, now, timeZone) } : { does: "status", emoji: "", text: rest, clearsAt: null };
 }
 
 function pause(rest: string, now: Date, timeZone: string): Ask {

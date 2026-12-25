@@ -7,7 +7,7 @@ const NY = "America/New_York";
 const now = new Date("2026-12-22T21:10:00Z");
 const priya: MentionPick = { id: "p", label: "Priya Shah" };
 const sam: MentionPick = { id: "s", label: "Sam Ortiz" };
-const read = (text: string, mentions: MentionPick[] = []) => readCommand({ text, mentions }, now, NY);
+const read = (text: string, mentions: MentionPick[] = [], direct = false) => readCommand({ text, mentions }, direct, now, NY);
 
 describe("readCommand", () => {
   it("knows only its own words: a signature, a path or a list of options is a message", () => {
@@ -44,11 +44,11 @@ describe("readCommand", () => {
     expect(read("/invite priya")).toMatchObject({ does: "explain", why: expect.stringContaining("@") });
   });
 
-  it("sets a status, with a preset's emoji when it is one", () => {
-    expect(read("/status 🌴 Back on the 4th")).toEqual({ does: "status", emoji: "🌴", text: "Back on the 4th" });
-    expect(read("/status in court")).toEqual({ does: "status", emoji: "🏛️", text: "In court" });
-    expect(read("/status Reading the record")).toEqual({ does: "status", emoji: "", text: "Reading the record" });
-    expect(read("/status clear")).toEqual({ does: "status", emoji: "", text: "" });
+  it("sets a status, a usual one with its emoji and for as long as it lasts", () => {
+    expect(read("/status 🌴 Back on the 4th")).toEqual({ does: "status", emoji: "🌴", text: "Back on the 4th", clearsAt: null });
+    expect(read("/status in court")).toEqual({ does: "status", emoji: "🏛️", text: "In court", clearsAt: "2026-12-23T01:10:00.000Z" });
+    expect(read("/status Reading the record")).toEqual({ does: "status", emoji: "", text: "Reading the record", clearsAt: null });
+    expect(read("/status clear")).toEqual({ does: "status", emoji: "", text: "", clearsAt: null });
     expect(read("/status")).toEqual({ does: "open", what: "status" });
   });
 
@@ -60,6 +60,11 @@ describe("readCommand", () => {
     expect(read("/dnd off")).toEqual({ does: "pause", until: null });
     expect(read("/dnd")).toEqual({ does: "open", what: "pause" });
     expect(read("/dnd please")).toMatchObject({ does: "explain", why: expect.stringContaining("/dnd 1 hour") });
+  });
+
+  it("says which are for channels, in a direct message", () => {
+    for (const name of ["topic", "invite", "leave"]) expect(read(`/${name} x`, [], true)).toEqual({ does: "explain", why: `“/${name}” is for channels.` });
+    expect(read("/mute", [], true)).toEqual({ does: "mute" });
   });
 });
 
