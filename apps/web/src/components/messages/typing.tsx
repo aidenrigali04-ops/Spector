@@ -18,7 +18,7 @@ import {
   type Typed,
 } from "@spector/core/messages";
 import { Bold, Code, Italic, Link2, List, ListOrdered, SquareCode, Strikethrough, TextQuote } from "lucide-react";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import { RecordIcon } from "@/components/brand/record-icon";
 import { Avatar, Button, Dialog, Field, IconButton, Input } from "@/components/ui";
 import { cn } from "@/lib/cn";
@@ -165,6 +165,19 @@ export function useTyping({ typed: { text, mentions: picks }, onTyped, data, wid
   const { tone } = useEmojiPrefs();
   const listId = useId();
 
+  // The field holds its own text, and is given what comes from elsewhere. With a `value`, React would rewrite its default
+  // text after every key, and ⌘Z would then take back a letter at a time and not what was typed in one go.
+  const early = useRef(true);
+  const fill = useEffectEvent((el: HTMLTextAreaElement) => {
+    // Typed before the page was ready.
+    if (early.current && !text) onTyped({ text: el.value, mentions: [] });
+    else el.value = text;
+  });
+  useLayoutEffect(() => {
+    if (field.current && field.current.value !== text) fill(field.current);
+    early.current = false;
+  }, [text]);
+
   // Where the browser can't be typed into: once the text has changed under the caret, the selection goes where it belongs.
   useEffect(() => {
     if (!select.current || !field.current) return;
@@ -297,7 +310,6 @@ export function useTyping({ typed: { text, mentions: picks }, onTyped, data, wid
     /** What the field is given, besides its name and its keys. */
     props: {
       ref: field,
-      value: text,
       "aria-autocomplete": "list",
       "aria-controls": suggestions.length ? listId : undefined,
       "aria-activedescendant": activeId,

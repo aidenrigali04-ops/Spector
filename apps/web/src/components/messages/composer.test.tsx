@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import type { Ask, MessageFile } from "@spector/core/messages";
 import { Activity, act, createRef } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import { createRoot, hydrateRoot, type Root } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui";
 import type { ChannelView } from "@/server/messages/channel";
@@ -93,30 +94,30 @@ const onCommand = vi.fn<(asked: Ask) => Promise<string | null>>();
 
 const handle = createRef<ComposerHandle>();
 /** In a conversation or, with `thread`, in one of its threads. */
-const show = ({ hidden = false, memberCount = 3, thread = null as string | null } = {}) =>
-  act(() =>
-    root.render(
-      <TooltipProvider>
-        <Activity mode={hidden ? "hidden" : "visible"}>
-          <Composer
-            ref={handle}
-            thread={thread}
-            channel={{ id: channelId, kind: "matter", title: "#bell-dispute", memberCount, canPost: true } as ChannelView}
-            data={{ people: PEOPLE, draft: null }}
-            timeZone="America/New_York"
-            onSend={onSend}
-            onSchedule={thread ? undefined : onSchedule}
-            onCommand={thread ? undefined : onCommand}
-            onEditLast={() => {}}
-          />
-        </Activity>
-      </TooltipProvider>,
-    ),
-  );
+const composer = ({ hidden = false, memberCount = 3, thread = null as string | null } = {}) => (
+  <TooltipProvider>
+    <Activity mode={hidden ? "hidden" : "visible"}>
+      <Composer
+        ref={handle}
+        thread={thread}
+        channel={{ id: channelId, kind: "matter", title: "#bell-dispute", memberCount, canPost: true } as ChannelView}
+        data={{ people: PEOPLE, draft: null }}
+        timeZone="America/New_York"
+        onSend={onSend}
+        onSchedule={thread ? undefined : onSchedule}
+        onCommand={thread ? undefined : onCommand}
+        onEditLast={() => {}}
+      />
+    </Activity>
+  </TooltipProvider>
+);
+const show = (as?: Parameters<typeof composer>[0]) => act(() => root.render(composer(as)));
 const field = () => document.querySelector("textarea")!;
+/** Text in a field, past React: as the browser puts it there. */
+const put = (el: HTMLTextAreaElement | HTMLInputElement, value: string) => Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value")!.set!.call(el, value);
 const type = (value: string, caret = value.length) =>
   act(() => {
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field(), value);
+    put(field(), value);
     field().setSelectionRange(caret, caret);
     field().dispatchEvent(new Event("input", { bubbles: true }));
     field().dispatchEvent(new KeyboardEvent("keyup", { bubbles: true }));
@@ -505,6 +506,14 @@ describe("⌘Z", () => {
     expect(onSend.mock.lastCall![0].typed.mentions).toEqual([expect.objectContaining({ id: "jose" })]);
   });
 
+  it("takes back what was typed in one go: the page leaves the field alone between its letters", () => {
+    show();
+    type("a");
+    type("ab");
+    // Its default text is in the page, and a change to that ends what the browser takes back at once.
+    expect([field().value, field().defaultValue]).toEqual(["ab", ""]);
+  });
+
   it("never halves an emoji", async () => {
     show();
     type("👍");
@@ -544,6 +553,20 @@ describe("the keyboard", () => {
   });
 });
 
+it("keeps what's typed before the page is ready", () => {
+  const host = document.createElement("div");
+  host.innerHTML = renderToString(composer());
+  document.body.append(host);
+  put(field(), "Early bird");
+  let early: Root;
+  act(() => void (early = hydrateRoot(host, composer())));
+  expect(field().value).toBe("Early bird");
+  press("Enter");
+  expect(onSend.mock.lastCall![0].typed.text).toBe("Early bird");
+  expect(field().value).toBe("");
+  act(() => early.unmount());
+});
+
 describe("the field has the keyboard again", () => {
   const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 20))));
   it("after an emoji is picked, where it was", async () => {
@@ -555,6 +578,25 @@ describe("the field has the keyboard again", () => {
     expect(field().value).toBe("done🎉 and dusted");
     expect(document.activeElement).toBe(field());
     expect(field().selectionStart).toBe("done🎉".length);
+  });
+
+  it("after Enter picks the first emoji found", async () => {
+    show();
+    type("done ");
+    await click(button("Emoji"));
+    const search = document.querySelector<HTMLInputElement>('[aria-label="Search emoji"]')!;
+    const enter = () => act(() => void search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
+    // Nothing's looked for yet, so there's no first one.
+    enter();
+    expect(field().value).toBe("done ");
+    act(() => {
+      put(search, "tada");
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    enter();
+    await settle();
+    expect(field().value).toBe("done 🎉");
+    expect(document.activeElement).toBe(field());
   });
 
   it("after a time is chosen, or a question is answered", async () => {

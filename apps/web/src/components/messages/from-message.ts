@@ -1,5 +1,5 @@
 import type { MessageRow } from "@spector/core/messages";
-import { isDirectPlace, type Place } from "./use-messages";
+import type { Place } from "./use-messages";
 
 /* What's made from a message somewhere else in Spector. */
 
@@ -10,11 +10,11 @@ export function titleFrom(text: string): string {
 }
 
 /**
- * Calendar's new event for a message, with the way back to it. None for a direct message. Its words and its channel's
- * name go along only when whoever sees the event could read the message too: in a public channel, or on its matter.
+ * Calendar's new event for a message in a channel, with the way back to it. Its words and its channel's name go along
+ * only when whoever sees the event could read the message too: in a public channel, or on its matter. For the browser:
+ * the way back has the site's address in it.
  */
-export function newEventFrom(m: MessageRow, where: Place | undefined): string | null {
-  if (!where || isDirectPlace(where)) return null;
+export function newEventFrom(m: MessageRow, where: Place): string {
   const open = where.kind === "general" || where.kind === "open" || Boolean(where.matterId);
   const link = `${location.origin}/messages/${m.channelId}?m=${m.id}`;
   return `/calendar/event/new?${new URLSearchParams({

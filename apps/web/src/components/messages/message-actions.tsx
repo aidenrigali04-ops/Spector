@@ -18,8 +18,8 @@ import { isDirectPlace, useMessages, type Asking } from "./use-messages";
 interface Action {
   name: string;
   Icon: LucideIcon;
-  /** What it does, or the page it opens. */
-  does: (() => void) | string;
+  /** What it does, or the page it opens. That one's address is made in the browser, which knows the site's. */
+  does: (() => void) | { opens: () => string };
   danger?: boolean;
   /** Why it can't be done here. */
   blocked?: string;
@@ -40,7 +40,6 @@ const copy = (text: string) => void navigator.clipboard?.writeText(text).catch((
 function useActions({ message: m, item, onAsk }: ActionsProps): Action[][] {
   const { me, canModerate, place, togglePin } = useMessages();
   const where = place(m.channelId);
-  const event = newEventFrom(m, where);
   const mine = m.authorId === me.id;
   const theirs = mine || canModerate;
   const some = (...list: (Action | null | undefined | false)[]) => list.filter((a): a is Action => Boolean(a));
@@ -52,7 +51,7 @@ function useActions({ message: m, item, onAsk }: ActionsProps): Action[][] {
       // Pinning needs a conversation that's open to posts.
       where?.canPost && { name: m.pinned ? "Unpin" : "Pin to this conversation", Icon: m.pinned ? PinOff : Pin, does: () => togglePin(m) },
       where && !isDirectPlace(where) && { name: "Create or link a task", Icon: ListTodo, does: () => onAsk("task") },
-      event !== null && { name: "Create event", Icon: CalendarPlus, does: event },
+      where && !isDirectPlace(where) && { name: "Create event", Icon: CalendarPlus, does: { opens: () => newEventFrom(m, where) } },
     ),
     some(
       mine && { name: "Edit message", Icon: Pencil, does: item.onEdit },
@@ -60,6 +59,26 @@ function useActions({ message: m, item, onAsk }: ActionsProps): Action[][] {
       theirs && { name: "Delete message", Icon: Trash2, danger: true, does: () => onAsk("delete"), blocked: where?.onHold ? "On legal hold" : undefined },
     ),
   ].filter((group) => group.length);
+}
+
+/** One of them in the menu: a component, so nothing of it is made until the menu is open. */
+function ActionItem({ action: { name, Icon, does, danger, blocked } }: { action: Action }) {
+  if (typeof does === "object")
+    return (
+      <MenuItem asChild>
+        <Link href={does.opens()} prefetch={false}>
+          <Icon aria-hidden />
+          {name}
+        </Link>
+      </MenuItem>
+    );
+  return (
+    <MenuItem destructive={danger} disabled={Boolean(blocked)} onSelect={does}>
+      <Icon aria-hidden />
+      {name}
+      {blocked ? <span className="ml-auto pl-3 text-xs">{blocked}</span> : null}
+    </MenuItem>
+  );
 }
 
 const TOOL = "inline-flex size-7 items-center justify-center rounded-md text-icon outline-none hover:bg-surface hover:text-ink focus-visible:ring-2 focus-visible:ring-ring";
@@ -114,22 +133,9 @@ export function MessageTools({ open, onBusy, ...props }: ActionsProps & { open: 
           {actions.map((group, i) => (
             <Fragment key={group[0]!.name}>
               {i ? <MenuSeparator /> : null}
-              {group.map((a) =>
-                typeof a.does === "string" ? (
-                  <MenuItem key={a.name} asChild>
-                    <Link href={a.does} prefetch={false}>
-                      <a.Icon aria-hidden />
-                      {a.name}
-                    </Link>
-                  </MenuItem>
-                ) : (
-                  <MenuItem key={a.name} destructive={a.danger} disabled={Boolean(a.blocked)} onSelect={a.does}>
-                    <a.Icon aria-hidden />
-                    {a.name}
-                    {a.blocked ? <span className="ml-auto pl-3 text-xs">{a.blocked}</span> : null}
-                  </MenuItem>
-                ),
-              )}
+              {group.map((a) => (
+                <ActionItem key={a.name} action={a} />
+              ))}
             </Fragment>
           ))}
         </MenuContent>
@@ -212,9 +218,9 @@ export function MessageSheet({ author, onClose, ...props }: ActionsProps & { aut
     step.drop();
   };
   const choose = (does: Action["does"]) => {
-    if (typeof does === "string") {
+    if (typeof does === "object") {
       onClose();
-      return step.go(does);
+      return step.go(does.opens());
     }
     close();
     does();

@@ -7,7 +7,7 @@ import type { Place } from "./use-messages";
 const message = (text: string) => ({ id: "m1", channelId: "c1", body: textBody(text), bodyText: text }) as MessageRow;
 const where = (more: Partial<Place>): Place => ({ id: "c1", kind: "open", title: "#vendor-nda", canPost: true, ...more });
 const asked = (m: MessageRow, place: Partial<Place>) => {
-  const href = newEventFrom(m, where(place))!;
+  const href = newEventFrom(m, where(place));
   expect(href.startsWith("/calendar/event/new?")).toBe(true);
   return Object.fromEntries(new URLSearchParams(href.slice(href.indexOf("?") + 1)));
 };
@@ -23,10 +23,6 @@ describe("an event from a message", () => {
   it("has no words from where fewer people read than see the calendar", () => {
     const m = message("We're letting Morgan go");
     for (const kind of ["private", "client"] as const) expect(asked(m, { kind, title: "#partners" })).toEqual({ description: `From a message: ${LINK}` });
-  });
-
-  it("isn't made from a direct message", () => {
-    expect([newEventFrom(message("Lunch?"), where({ kind: "dm" })), newEventFrom(message("Lunch?"), where({ kind: "group_dm" })), newEventFrom(message("Lunch?"), undefined)]).toEqual([null, null, null]);
   });
 });
 
