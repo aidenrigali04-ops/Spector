@@ -209,6 +209,7 @@ test.describe("Messages, as it was asked for", () => {
   test("a private channel, a direct message and a walled matter's channel are nowhere for someone who isn't in them", async ({ page, browser }) => {
     const s = Date.now();
     const secret = `settlement-room-${s}`;
+    const MATTER = "Ridgeway acquisition review";
     const sam = await pageAs(browser, "sam");
     const context: BrowserContext = await browser.newContext({ storageState: MESSAGES_AUTH.priya });
     // What the server sends Priya while Messages is open, word for word.
@@ -226,8 +227,13 @@ test.describe("Messages, as it was asked for", () => {
 
     // Three conversations Priya isn't in, each with something said while Priya looks on, naming Priya in one.
     const kept: { id: string; words: string }[] = [];
-    const say = async (words: string) => {
-      await send(page, words);
+    const say = async (words: string, to?: string) => {
+      if (to) {
+        await composer(page).pressSequentially(`@${to}`);
+        await composer(page).press("Enter");
+        await composer(page).pressSequentially(words);
+        await composer(page).press("Enter");
+      } else await send(page, words);
       kept.push({ id: new URL(page.url()).pathname.split("/").pop()!, words });
       kept.push({ id: (await said(log(page), words).getAttribute("data-message-id"))!, words });
     };
@@ -238,11 +244,19 @@ test.describe("Messages, as it was asked for", () => {
     await openDirect(page, "Sam Reyes");
     await say(`between the two of us ${s}`);
     await openChannel(page, CHANNELS.ridgeway);
-    await say(`the target's books ${s}`);
+    // Named there, which is what Activity would tell her of.
+    await say(`the target's books ${s}`, "priya");
     await goTo(sam, secret);
     await expect(said(log(sam), `offer of forty ${s}`)).toBeVisible();
     await composer(sam).pressSequentially("typing where Priya can't see");
     await openChannel(page, CHANNELS.general);
+    await composer(page).pressSequentially("Ask me about @ridgeway acq");
+    await expect(page.getByRole("option", { name: MATTER })).toBeVisible();
+    await composer(page).press("Enter");
+    await composer(page).pressSequentially(`before noon ${s}`);
+    await composer(page).press("Enter");
+    await expect(said(log(page), `before noon ${s}`)).toContainText(MATTER);
+    await expect(said(log(priya), `before noon ${s}`)).toContainText("Ask me about Matter not available before noon");
     await send(page, `good morning ${s}`);
     await expect(said(log(priya), `good morning ${s}`)).toBeVisible();
 
@@ -253,10 +267,12 @@ test.describe("Messages, as it was asked for", () => {
       }
       expect(text.includes(secret), `${what} names #${secret}`).toBe(false);
       expect(text.includes(CHANNELS.ridgeway), `${what} names #${CHANNELS.ridgeway}`).toBe(false);
+      expect(text.includes(MATTER), `${what} names ${MATTER}`).toBe(false);
     };
     // Live: the good morning came, so the rest would have.
     const heard = await priya.evaluate(() => (window as unknown as { heard: string[] }).heard.join("\n"));
     expect(heard).toContain(`good morning ${s}`);
+    expect(heard.split("\n").filter((line) => line.startsWith("typing ") && line.includes("Sam"))).toEqual([]);
     await nothing("The live connection", heard);
     // On every page, and in what the server sent for it.
     for (const path of ["", "home", "threads", "activity", "later", "drafts", "dms", "unreads", "channels", "channels?show=matters", "files", "people"]) {

@@ -1192,7 +1192,9 @@ What Google Docs has and Docs leaves out, and why. None of it is on the blueprin
 - **A search for "matter", "client", "document" or "event" also finds messages that name one with @,** whoever looks: a chip's kind is part of the message's stored words.
 - **In a firm with thousands of conversations, the names for search, # and @ take 0.7 seconds,** beside the page. Until they're there, `in:` and # offer nothing. Search in every conversation for a word that's in most messages takes 2 seconds.
 - **A record's name isn't in the search until its chip is.** Messages from before this slice have links, and a link is found by its address only.
-- **There's no Jump to date,** and nothing that says how far up you've scrolled but the date at the top.
+- **There's no Jump to date,** and nothing that says how far up you've scrolled but the date at the top. A message that comes while you're up there shows in the sidebar's Unreads, and not over the conversation itself.
+- **A channel's name, completed with #, is sent as plain words.** Everyone in the conversation reads it, also when it's a walled matter's channel, whose name is the matter's. It has been so since Slice 1. Recommended: a reference like the chips for records, which only names a channel to those who may open it.
+- **A mark you set on your own message is lost** when a message you scheduled goes out in that conversation, or when its client is merged into another. A mark on a colleague's message stays. `private.deliver_scheduled` and `private.merge_client_channels` would have to count `channel_prefs.unread_from`.
 - **There's no time entry from a message.** The blueprint has it "with billing", and time entries are here now. The Time page would take a new entry's matter, day and words from its address, as the calendar's page does for Create event (with M5).
 - **The help center has nothing on Messages.**
 - **The sample firm at `/try/messages` draws a Messages of its own** (`components/try/messages.tsx`), simpler than the app's, and the picture on Pricing is of that one.
