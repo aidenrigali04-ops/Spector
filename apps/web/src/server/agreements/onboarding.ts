@@ -229,8 +229,6 @@ export interface QueuedEngagement {
   client: { id: string; name: string; practiceArea: string | null; responsibleId: string | null };
   /** The client's matters a person can pick: those they can see that aren't closed, newest first. */
   matters: { id: string; number: string; name: string }[];
-  /** Every matter number the client has used, deleted ones too, oldest first: a new one never repeats one. */
-  numbers: string[];
 }
 
 /**
@@ -251,16 +249,13 @@ export async function intakeQueueOn(q: Queryable, reader: AgreementReader): Prom
     practice_area: string | null;
     responsible_id: string | null;
     matters: { id: string; number: string; name: string }[];
-    numbers: string[];
   }>(
     q,
     `select o.id, o.agreement_id, a.title, case when a.owner_id <> $3 then w.display_name end as written_by, o.ended_at,
        o.client_id, c.name as client_name, c.practice_area, c.responsible_id,
        coalesce((select json_agg(json_build_object('id', m.id, 'number', m.number, 'name', m.name) order by m.created_at desc)
                  from public.matters m where m.client_id = o.client_id and m.workspace_id = o.workspace_id
-                   and m.deleted_at is null and m.status <> 'closed'), '[]') as matters,
-       array(select m.number from public.matters m where m.client_id = o.client_id and m.workspace_id = o.workspace_id
-             order by m.created_at, m.number) as numbers
+                   and m.deleted_at is null and m.status <> 'closed'), '[]') as matters
      from public.matter_onboardings o
      join public.agreements a on a.id = o.agreement_id and a.deleted_at is null
      join public.clients c on c.id = o.client_id and c.deleted_at is null
@@ -279,7 +274,6 @@ export async function intakeQueueOn(q: Queryable, reader: AgreementReader): Prom
     when: docTime(new Date(o.ended_at), now, reader.firm.timezone),
     client: { id: o.client_id, name: o.client_name, practiceArea: o.practice_area, responsibleId: o.responsible_id },
     matters: o.matters,
-    numbers: o.numbers,
   }));
 }
 

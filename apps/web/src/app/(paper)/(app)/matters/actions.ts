@@ -1,6 +1,7 @@
 "use server";
 
-import { checkProperty, REQUIRED_MESSAGE, type ConflictsStatus, type PropertyValue, type RequirableProperty } from "@spector/core";
+import { checkProperty, REQUIRED_MESSAGE, suggestMatterNumber, type ConflictsStatus, type NumberedMatter, type PropertyValue, type RequirableProperty, type SuggestedNumber } from "@spector/core";
+import { dayIn } from "@spector/core/meetings";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { moreColumnCards, type Card } from "@/server/crm/board";
@@ -540,4 +541,22 @@ export async function restoreParty(id: string): Promise<PartyDone> {
   }
   refresh();
   return data.length ? { ok: true, id } : { ok: false, message: MATTER_GONE };
+}
+
+/**
+ * The number a client's next matter would take, from every matter of the firm the person can see, deleted ones too: a
+ * deleted matter keeps its number until it's removed for good. Null when there's nothing to go by.
+ */
+export async function nextNumberFor(clientId: string): Promise<SuggestedNumber | null> {
+  if (!z.uuid().safeParse(clientId).success) return null;
+  const { data, error } = await tryAsViewer(async (q, viewer) => ({
+    matters: await rows<NumberedMatter>(q, "select client_id as client, number from public.matters where workspace_id = $1 order by created_at, number", [viewer.firm.id]),
+    // The year it is where the firm is: on New Year's Eve it's the next one in UTC already.
+    year: Number(dayIn(new Date(), viewer.firm.timezone).slice(0, 4)),
+  }));
+  if (error) {
+    console.error("[spector] Could not suggest a matter number", error);
+    return null;
+  }
+  return suggestMatterNumber(clientId, data.matters, data.year);
 }

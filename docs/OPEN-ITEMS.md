@@ -607,7 +607,6 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 ### From O Firm operations, slice 6 (conflicts when parties change; 2026-12-20)
 
 - The board's conflicts badge doesn't show a hold: a held matter is still Cleared, and the badge only shows before clearing. Showing it means recreating `matter_index` with `conflicts_on_hold`. The record's Conflicts card shows the hold, and moving a held matter to Open lists conflicts as its blocker.
-- Aliases are edited from a party's menu on the matter. The person and client records don't have an alias editor yet.
 - The reviewer's notice goes out whatever the member's notification settings are. It has no switch of its own.
 
 ### From Docs footnotes, steps 4 to 7 (M4, 2026-12-21)
@@ -1361,3 +1360,11 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 ### From M1, somebody else's access (2026-12-25)
 
 - **What someone was given stays in their name when their cover or share ends:** they're still a guest of the matter's events and meetings, and its discovery items are still theirs, though they can't open any of it. Only tasks go back to whoever had them. It's the same for somebody taken off a matter's team. A copy leaves them out: one date of a repeating event that's changed on its own, and a meeting's follow-up. Saving the event itself with them still on its guest list is refused, by name.
+
+### From M1, names and numbers (2026-12-25)
+
+- **Create matter can still offer a number that's taken by a matter the person can't open.** It goes by the matters they can see, so it hints at nothing behind a wall. The number is refused when they create the matter, as a typed one is.
+- **A number that ends in letters ("2026-0041-JD") is never offered,** and neither is one for a new client in a firm that numbers by client: only a person knows what comes next there. The field stays blank and says so.
+- **Nothing records who added an other name or took one off.** The page's other properties have a history; this needs a trigger on `public.name_aliases` that writes to the audit log.
+- **Removing a stage moves its matters even where the new stage requires something they don't have** (`public.save_pipeline`).
+- **Undoing a bulk edit fails as a whole** when one record can't take its old value back (`public.bulk_revert`).
