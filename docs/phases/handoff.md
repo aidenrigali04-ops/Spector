@@ -144,8 +144,16 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
   - A `router.refresh()` drops the pages Next was holding, so a list you came back to had lost its tab, its filter and its place. `useLeft` and `useLeftAt` (`left.ts`) keep them by step of the browser's history. A new list should use both.
   - What hides when the keyboard leaves has to wait for the click that took it (`useWriting` in `phone.tsx`): the composer's formatting tools moved the list between the press and the click, which missed.
   - A word is found from its beginning, without case or accents, and in the plural or the singular (`searchQuery` in core). There's no stemming: "agreed" doesn't find "agreement". `private.search_words` and `wordsIn` split a text into the same words, and have to go on doing so.
-- ⬜ Slice 4: channels and the sidebar (next; then 7). It also moves a merged client's messages into the kept client's channel, agreed with M6: see the plan.
-- ⬜ Slice 7: acceptance
+- ✅ Slice 4: channels and the sidebar (`messages/slice4-channels`). Migrations `20261224012930_messages_line_kinds.sql` and `20261224012931_messages_channels.sql`. Creating, finding, joining, leaving and looking after channels; the sidebar in your own sections, with muting and Unreads; desktop notifications on any page of Spector, with levels, pausing and quiet hours; Preferences; seven commands; conversations and people in ⌘K; and a merged client's messages in the kept client's channel. What was decided on the way is in [m3-messages.md](m3-messages.md), under Slice 4. Worth knowing for the next slices:
+  - What a channel says about itself (joined, renamed, archived) is a row in `channel_messages` too, with a `kind` other than `message`. A query for what someone wrote has to keep `kind = 'message'`.
+  - Someone added to `matter_team` is in the matter's channel from then on (`private.follow_matter_team`). Nothing else has to add them, and nothing says so in the channel.
+  - A row in `record_merges` moves the merged client's messages (`private.merge_client_channels`), so it has to be inserted while both clients are still open to whoever could open them, as `merge_records` does. `channel_redirects` leads the old channel's links to the new one.
+  - Who may change a channel is `private.can_manage_channel`, and never someone who can't open it.
+  - What Spector tells you of outside the page is decided in `server/messages/notices.ts`, as you. Another module with something to tell can add its own `Notice` there. `notifier.tsx` asks for them from the app's frame, outside the shell's context, in one tab at a time.
+  - Dialogs that open from several places in Messages (New message, Create a channel, Details, Preferences, a status) are asked for with `useAsk` (`ask.tsx`), which also remembers where the keyboard goes back to.
+  - ⌘K finds what the open page offers it: `offerFinder` (`finder.ts`). Another module can offer its own.
+  - Times in words ("tomorrow at 9", "Jan 5 at 2pm") are read by `findWhen` in core's `messages/when.ts`.
+- ⬜ Slice 7: acceptance (next). 6 is AI, and waits for a live key.
 
 ### M4. Docs
 
