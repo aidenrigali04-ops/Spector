@@ -1153,3 +1153,11 @@ Fixed in the same change: a "case: point" list is checked point by point; a Rese
 - **No view-only share.** The only level is member, which reads and works on a matter as its team does. A Viewer level needs write rules on every module's tables (Slice 4b).
 - **Nobody is told about a request.** It waits in Settings → Access for the matter's lead, and the person who asked sees the answer there. A notification comes with Slice 4b.
 
+### From M6, Slice 27 (after an engagement is signed; 2026-12-25)
+
+- **A lead who's confirmed and then taken off a walled matter's team still counts as confirmed**, so the matter can open with a lead who can't read it.
+- **When a checklist fails to open, only the log says so.** The signature stands. `private.agreement_onboard` runs it again; nothing on screen does. Merging two clients in the same moment one of them signs could cause it.
+- **A copy of an agreement whose template was deleted isn't an engagement any more**, so signing it opens no checklist: Duplicate copies the template, not the kind of agreement. It can copy both once `20261224012460` is on the hosted database.
+- **A closed matter's checklist can't be finished**, so it's hidden rather than settled. A matter closed with a conflict keeps one nobody can complete.
+- **A step finished on the wrong matter still counts there.** It stays when the letter comes off, so that matter's own checklist shows it done later.
+- **An attorney who neither wrote nor sent a letter isn't shown it in the queue**, though they may be the only one who can see the matter it's for. The database would let them file it.

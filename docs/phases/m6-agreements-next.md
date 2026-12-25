@@ -18,7 +18,7 @@
 | **24. Signed copy for people copied in** | Everyone copied on an agreement gets their own link to the signed copy when the last person signs. **Built:** branch `agreements/slice24-copied-links`, migration `20261224004460` | Nothing |
 | 25. A chat that stays with its agreement | The AI panel's chat comes back on reload, and the chat page links to its agreement | Phase D Slice 1 (both change `conversations`) |
 | 26. Send and sign, end to end (built) | A Playwright test sends an agreement and signs it as the client, on the local database | Nothing |
-| 27. Open the file after an engagement is signed | Signing an engagement letter opens one onboarding checklist for the intake owner to confirm | Slice 24 |
+| **27. Open the file after an engagement is signed** | Signing an engagement letter opens one onboarding checklist for the intake owner to confirm. **Built:** branch `agreements/onboarding`, migration `20261224012460` | Slice 24 |
 | Later: AI edits you keep or undo | Waits on live AI and the owner's yes to paid runs | |
 | Later: fee tables and payments | Waits on M5 Invoicing | |
 
@@ -58,3 +58,30 @@
 - No AI: matching is by rule.
 
 **Done when:** replaying the signed event creates nothing new; one checklist exists, with an existing task linked rather than copied; and missing conflict clearance blocks activation.
+
+**Built (2026-12-25).** The database opens the checklist as the engagement completes ([20261224012460_engagement_onboarding.sql](../../supabase/migrations/20261224012460_engagement_onboarding.sql)); [onboarding.ts](../../apps/web/src/server/agreements/onboarding.ts) reads it.
+
+**Calls made where the plan is silent:**
+- *Where it shows:* "After signing", above Agreements on the matter's record. It stays until the matter is open and every step is done.
+- *What counts as an engagement:* an agreement made from a template in one of the firm's engagement categories (an engagement letter, by default). The category is kept on the agreement, so it still counts after the firm deletes the template.
+- *The intake queue* is "Signed, needs a matter" on Agreements' home. Filing marks the matter's engagement signed, so it's for the people the database already lets do that: attorneys, admins and owners. Owners and admins see every one they can read; an attorney sees those they wrote, sent or confirm. They pick one of the client's matters or create one there, and the agreement itself is filed under it: until now an agreement always stayed where it was made. What was signed doesn't change, and the firm's audit log says who filed it.
+- *No matter is picked for them,* though the client has only one they can see. The letter may be for a matter behind a wall, so the queue says who wrote it, and that whoever sent it can file it too. It never says such a matter exists.
+- *Filed on the wrong matter,* it comes off again: Undo straight away, or "Take it off its matter" on the agreement later. The steps nobody finished go, the matter says of its engagement what it said before, and the letter waits again. A matter that has opened since stays open, with no signed engagement. While another letter is on that matter, the steps and the signature are that one's, and go when the last one comes off. It only comes off the matter the person saw it on, so a page that's out of date can't undo a correction. An engagement written for its matter stays there.
+- *Who owns intake* is asked each time, so it follows a new lead and someone leaving. The first of these who can read the matter: whoever the firm names, the matter's lead, the agreement's owner, whoever sent it, a lead on the matter's team, an owner of the firm. While there's no matter, it's the first who may file it. A paralegal can own intake: they confirm people and open matters, and the letters with no matter wait for the others.
+- *Who's confirmed:* whoever leads the matter and is on its team now, not when it was signed. Someone put on the team later has a step, and someone taken off has none. Confirming a lead who isn't on the team adds them, but only when the person confirming could add them there themselves; otherwise it's refused.
+- *Opening the matter* goes through `move_matter`, as the board does, so the stage's own rules hold. When Open still needs something (fee terms, say), the same dialog the stage track uses asks for it. Someone who can't change the matter is told what it needs.
+- *Conflicts on hold* count as not cleared: a party who joins after clearing stops the matter opening until the reviewer decides.
+- *A matter that's already open* has nothing to open, so its checklist is confirmed instead. *A closed one* shows no checklist; reopened, it has it back.
+- *A template that's deleted* leaves its checklist, for the agreements already made from it. The settings page says so, and an admin deletes it when it's no longer needed.
+- *A deleted matter's engagement* stays with it, behind its wall, and comes back when the matter is restored. It never goes to the intake queue.
+- *A declined, expired or voided engagement* gives its owner one task per sending, due the next day, and says so on the matter until it's done. Sending the engagement again completes it. It's behind the matter's wall, like the agreement.
+- *A step's key* is made from its first title and kept when it's reworded. A second engagement on the same matter links the first one's tasks. Nothing on screen gives an existing task a key.
+- *Failing to open a checklist never undoes a signature:* it's logged, and `private.agreement_onboard` can be run again.
+
+**Also fixed:**
+- After "Send and sign", the links to pass on didn't open by themselves unless the page had been reloaded.
+- Merging two clients now takes the merged client's agreements to the kept one, with any left behind by an earlier merge.
+
+**Left:** the checklist would read better at the top of the matter's Overview, which is M1's page. The steps can't be reordered in Settings except by removing and adding them.
+
+**Tests:** `packages/db/test/engagement-onboarding.test.ts`, `onboarding.test.ts` in core and in `apps/web/src/server/agreements`, `record-agreements.test.tsx`, `desk-intake.test.tsx`, `agreement-page.test.tsx`, `onboarding-settings.test.tsx`, and `e2e/local-agreements-onboarding.spec.ts`. What's parked is in [OPEN-ITEMS](../OPEN-ITEMS.md), "From M6, Slice 27".

@@ -88,6 +88,7 @@ const NO_ROLE = "none";
 export function AgreementView({
   agreement: saved,
   reader,
+  filed = null,
   now,
   timeZone,
   justSigned = false,
@@ -96,6 +97,8 @@ export function AgreementView({
 }: {
   agreement: AgreementDetail;
   reader: { id: string };
+  /** The onboarding of a signed engagement filed on its matter from the intake queue, when the reader may take it off. */
+  filed?: string | null;
   /** When the server read it, so "2h ago" in its progress reads the same there and here. */
   now: string;
   timeZone: string;
@@ -141,6 +144,12 @@ export function AgreementView({
   const waiting = useMemo(() => passable.filter((m) => !m.handled_at && m.kind !== "completed"), [passable]);
   const [sending, setSending] = useState(false);
   const [passing, setPassing] = useState(justSigned && waiting.length > 0);
+  // Next can show again the page left for signing, its state kept: the links to pass on open then too.
+  const [cameSigned, setCameSigned] = useState(justSigned);
+  if (cameSigned !== justSigned) {
+    setCameSigned(justSigned);
+    if (justSigned && waiting.length > 0) setPassing(true);
+  }
   // The signers a step of its progress just pointed to, in Recipients (none yet: where they're added).
   const [pointed, setPointed] = useState<string[] | null>(null);
   // On a narrow screen the panel is a sheet under the page: its tabs show, and one of them pressed opens it.
@@ -213,9 +222,9 @@ export function AgreementView({
     if (saved.status === "completed") notify(`You've ${verb} it. Everyone has signed: it's complete.`);
     else if (waiting.length > 0) notify(`You've ${verb} it. ${waiting.length === 1 ? `${waiting[0]!.to_name}'s link is` : "Their links are"} ready to pass on.`);
     else notify(`You've ${verb} it.`);
-    // Once, as the page opens.
+    // Once each time they come back from signing, not as the agreement changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [justSigned]);
 
   useEffect(() => {
     const url = new URL(window.location.href);
@@ -336,7 +345,7 @@ export function AgreementView({
               {a.me?.turn && a.me.link_path ? <SignNow me={a.me} /> : null}
             </>
           )}
-          <AgreementMenu agreement={a} onReminded={() => setPassing(true)} settle={draft ? settle : undefined} />
+          <AgreementMenu agreement={a} filed={filed} onReminded={() => setPassing(true)} settle={draft ? settle : undefined} />
         </div>
       </header>
       {ai && wide ? null : (

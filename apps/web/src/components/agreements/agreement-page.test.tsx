@@ -12,7 +12,10 @@ import type { AgreementDetail, OutboxMessage } from "@/server/agreements/queries
  */
 
 vi.mock("@/app/(paper)/(app)/agreements/actions", () => ({ agreementAction: vi.fn(), approvalStateFor: vi.fn(), markOutboxHandled: vi.fn(), saveAgreementBody: vi.fn() }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }) }));
+const takeOff = vi.hoisted(() => vi.fn());
+vi.mock("@/app/(paper)/(app)/agreements/onboarding-actions", () => ({ takeEngagementOffMatter: takeOff }));
+const router = vi.hoisted(() => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
 // What loads on its own: here, only Spector's panel is drawn, as what it was given.
 let panel: { hidden: boolean; modal: boolean; asked: number; toPassOn: number; todos: SendTodo[]; onFix: (t: SendTodo) => void; onClose: () => void } | null = null;
 vi.mock("next/dynamic", () => ({
@@ -108,12 +111,12 @@ afterEach(() => {
   window.history.replaceState(null, "", "/agreements/a1");
 });
 
-const show = (a: AgreementDetail, openAi = false) =>
+const show = (a: AgreementDetail, openAi = false, filed: string | null = null) =>
   act(() =>
     root.render(
       <ShellContext.Provider value={{ notify: vi.fn() } as never}>
         <TooltipProvider>
-          <AgreementView agreement={a} reader={{ id: "u-dana" }} now={NOW} timeZone="America/New_York" openAi={openAi} />
+          <AgreementView agreement={a} filed={filed} reader={{ id: "u-dana" }} now={NOW} timeZone="America/New_York" openAi={openAi} />
         </TooltipProvider>
       </ShellContext.Provider>,
     ),
@@ -171,6 +174,40 @@ describe("an agreement's page", () => {
     await act(() => new Promise((r) => setTimeout(r, 20)));
     expect(document.querySelector("[role=dialog]")).toBeNull();
     expect(document.activeElement).toBe(step);
+  });
+});
+
+describe("a signed engagement filed on its matter from the intake queue", () => {
+  const menu = async () => {
+    const more = document.querySelector<HTMLElement>("[aria-label='More actions']")!;
+    await act(async () => void more.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    return [...document.querySelectorAll<HTMLElement>("[role=menuitem]")];
+  };
+  const signed = () => agreement({ status: "completed", completed_at: NOW });
+
+  it("comes off it again, saying what goes and what stays, and why when it can't", async () => {
+    show(signed(), false, "o1");
+    const item = (await menu()).find((i) => i.textContent === "Take it off its matter")!;
+    await act(async () => item.click());
+    const dialog = document.querySelector("[role=dialog]")!;
+    expect(dialog.textContent).toContain("The steps it added to 2026-0107 Harbor lease that nobody has finished go too, and the matter's engagement goes back to what it said before.");
+    const go = [...dialog.querySelectorAll("button")].find((b) => b.textContent === "Take it off")!;
+    takeOff.mockResolvedValueOnce({ ok: false, message: "This engagement isn't on that matter any more. Refresh the page." });
+    await act(async () => go.click());
+    expect(dialog.textContent).toContain("Not taken off");
+    expect(dialog.textContent).toContain("This engagement isn't on that matter any more. Refresh the page.");
+    expect(router.push).not.toHaveBeenCalled();
+    takeOff.mockResolvedValueOnce({ ok: true });
+    await act(async () => go.click());
+    expect(takeOff).toHaveBeenLastCalledWith("o1", "m1");
+    expect(router.push).toHaveBeenCalledWith("/agreements");
+  });
+
+  it("isn't offered for one written for its matter", async () => {
+    show(signed());
+    const items = (await menu()).map((i) => i.textContent);
+    expect(items).toContain("Save as template");
+    expect(items).not.toContain("Take it off its matter");
   });
 });
 

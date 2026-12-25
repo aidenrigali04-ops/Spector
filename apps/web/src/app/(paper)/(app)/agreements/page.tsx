@@ -5,8 +5,10 @@ import { Suspense } from "react";
 import { AgreementsHome, AgreementsHomeError, AgreementsHomeSkeleton } from "@/components/agreements/agreements-home";
 import { toSearchParams } from "@/lib/search-params";
 import { firmHasAgreementsOn, previewsOn, templatesToStartOn, waitingOnYouOn } from "@/server/agreements/desk";
+import { intakeQueue } from "@/server/agreements/onboarding";
 import { listAgreementsOn, waitingInOutboxOn } from "@/server/agreements/queries";
 import { sweepAgreements } from "@/server/agreements/run";
+import { createMatterOptions } from "@/server/crm/matters";
 import { asViewer } from "@/server/sql";
 
 export const metadata: Metadata = { title: "Agreements" };
@@ -75,5 +77,7 @@ async function Loader({ searchParams }: Pick<PageProps<"/agreements">, "searchPa
     console.error("Couldn't load Agreements:", error);
     return <AgreementsHomeError />;
   }
-  return <AgreementsHome query={query} {...loaded} />;
+  const queued = narrowed ? [] : await intakeQueue();
+  const intake = queued.length ? { items: queued, options: await createMatterOptions() } : null;
+  return <AgreementsHome query={query} {...loaded} intake={intake} />;
 }

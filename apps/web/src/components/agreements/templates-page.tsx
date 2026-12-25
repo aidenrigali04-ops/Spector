@@ -1,7 +1,7 @@
 "use client";
 
 import { TEMPLATE_CATEGORIES, TEMPLATE_CATEGORY_LABELS, type TemplateCategory } from "@spector/core/agreements";
-import { ChevronLeft, Copy, FilePlus2, FileText, Library, MoreHorizontal, Plus, Search, Trash2, Users } from "lucide-react";
+import { ChevronLeft, Copy, FilePlus2, FileText, Library, ListChecks, MoreHorizontal, Plus, Search, Trash2, Users } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
@@ -50,7 +50,11 @@ export function TemplatesPage({ templates, canSend = false }: { templates: Agree
               make it yours.
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Link href="/agreements/onboarding" className={buttonClass("ghost")}>
+              <ListChecks aria-hidden />
+              After signing
+            </Link>
             <Link href="/agreements/clauses" className={buttonClass("secondary")}>
               <Library aria-hidden />
               Clauses
