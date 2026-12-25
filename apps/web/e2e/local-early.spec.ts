@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectHydrated } from "./docs-support";
+import { copyLinkFromOutbox } from "./agreements-support";
+import { AUTH_STATE, expectHydrated } from "./docs-support";
 
 /*
  * On a slow phone a page can be read, typed in and pressed before its scripts are here. Nothing done in that time is
@@ -107,4 +108,73 @@ test("the menu opens on a phone, though it was pressed early", async ({ browser 
   await expect(page.getByRole("button", { name: "Close menu" })).toBeVisible();
   await expect(page.locator("#site-sheet").getByRole("link", { name: "Pricing" })).toBeVisible();
   await context.close();
+});
+
+test("what a client types or presses early on the firm's pages is kept", async ({ browser }) => {
+  // The links, as the firm has them. Nothing below is sent, signed or paid.
+  const firm = await browser.newContext({ storageState: AUTH_STATE.dana, permissions: ["clipboard-read", "clipboard-write"] });
+  const dana = await firm.newPage();
+  await dana.goto("/settings/brand");
+  const review = dana.getByRole("button", { name: "Review and publish" });
+  await expectHydrated(review);
+  const intake = dana.getByRole("region", { name: "Intake form" });
+  // The portal's tests may have published it already.
+  if (!(await intake.isVisible())) {
+    await review.click();
+    await dana.getByRole("button", { name: "Publish brand" }).click();
+  }
+  const form = (await intake.locator("code").textContent()) ?? "";
+  const sign = new URL(await copyLinkFromOutbox(dana, "Conflict waiver · Bellhaven Marine Supply Inc.", "Marcus Hale")).pathname;
+  await dana.goto("/invoices?q=ML-2026-0143");
+  await dana.getByRole("link", { name: "ML-2026-0143", exact: true }).click();
+  const popup = dana.waitForEvent("popup");
+  await dana.getByRole("button", { name: "Open payment page" }).click();
+  const opened = await popup;
+  await opened.waitForURL(/\/pay\/[A-Za-z0-9_-]{43}$/);
+  const pay = new URL(opened.url()).pathname;
+  await firm.close();
+
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await phone.newPage();
+  const seen = loads(page);
+
+  let wake = await openAsleep(page, form);
+  await page.getByText("A business", { exact: true }).click();
+  await page.getByLabel("Your name").fill("Bellhaven Marine Supply Inc.");
+  await page.getByLabel("What do you need help with?").fill("A supplier stopped paying our invoices.");
+  await page.getByRole("button", { name: "Send to the firm" }).click();
+  wake();
+  // The send was made once the page was awake, and it asks only for what's missing.
+  await expect(page.getByText("Add an email or a phone number so the firm can reach you")).toBeVisible();
+  await expect(page.getByLabel("Business name")).toHaveValue("Bellhaven Marine Supply Inc.");
+  await expect(page.getByLabel("What do you need help with?")).toHaveValue("A supplier stopped paying our invoices.");
+  await expect(page.locator("form [aria-invalid=true]")).toHaveCount(1);
+
+  await page.unrouteAll();
+  wake = await openAsleep(page, "/lawyers/daniel-cho");
+  await page.getByLabel("Your name").fill("Owen Field");
+  await page.getByLabel("What's it about?").fill("Renewing a work visa");
+  wake();
+  const ask = page.getByRole("button", { name: "Send request" });
+  await expectHydrated(ask);
+  await ask.click();
+  await expect(page.getByText("Add an email address they can reply to")).toBeVisible();
+  await expect(page.getByLabel("Your name")).toHaveValue("Owen Field");
+  await expect(page.getByLabel("What's it about?")).toHaveValue("Renewing a work visa");
+
+  await page.unrouteAll();
+  wake = await openAsleep(page, sign);
+  await page.getByRole("button", { name: "Start signing" }).click();
+  wake();
+  await expect(page.getByRole("dialog", { name: "Before you sign" })).toBeVisible();
+
+  await page.unrouteAll();
+  wake = await openAsleep(page, pay);
+  await page.getByLabel("Card number").fill("4242 4242 4242 4242");
+  await page.getByRole("button", { name: /^Pay \$/ }).click();
+  wake();
+  await expect(page.getByRole("alert").filter({ hasText: "Enter the expiry as MM / YY." })).toBeVisible();
+  await expect(page.getByLabel("Card number")).toHaveValue("4242 4242 4242 4242");
+  expect(seen).toEqual([form, "/lawyers/daniel-cho", sign, pay]);
+  await phone.close();
 });

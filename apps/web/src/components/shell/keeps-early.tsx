@@ -31,7 +31,10 @@ on("click",function(e,el){var b=el.closest("button");if(b&&b.type==="button")kee
 on("submit",function(e,form){if(!form.hasAttribute("action"))keep(e,e.submitter||form)});
 })()`;
 
-/** Around a part of a page that's awake all at once: a layout, or a screen whose script is its own. One can hold another. */
+/**
+ * Around a part of a page that's awake all at once: a layout, or a screen whose script is its own. What's in a
+ * `<Suspense>` wakes later than the page around it, so it has one of its own, inside the `<Suspense>`. One can hold another.
+ */
 export function KeepsEarly({ children }: { children: ReactNode }) {
   // False on the server and while React takes the page over; a page opened from another one is awake from the start.
   const awake = useHydrated();

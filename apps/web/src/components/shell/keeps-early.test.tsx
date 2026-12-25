@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, useState, type ReactNode } from "react";
+import { act, Suspense, use, useState, type ReactNode } from "react";
 import { createRoot, hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
@@ -211,6 +211,39 @@ it("leaves a part that's still asleep to itself", async () => {
   });
   expect(window.spectorEarly!.pressed?.textContent).toBe("Later");
   expect(said).not.toHaveBeenCalled();
+});
+
+it("keeps what's typed in a part that comes later than the page around it, when that part has its own", async () => {
+  let come = () => {};
+  const script = new Promise<void>((done) => (come = done));
+  const late: { ready: boolean } = { ready: true };
+  // The server has the part's script; the browser waits for it, as it does for one that's still on its way.
+  function Part() {
+    if (!late.ready) use(script);
+    return <Letter />;
+  }
+  const page = (
+    <KeepsEarly>
+      <p>Around it</p>
+      <Suspense>
+        <KeepsEarly>
+          <Part />
+        </KeepsEarly>
+      </Suspense>
+    </KeepsEarly>
+  );
+  const box = arrive(page);
+  late.ready = false;
+  type(at<HTMLInputElement>(box, "[name=name]"), "Robin");
+  await wake(box, page);
+  // The page around it is awake, and the part isn't: typing goes on, and it's sent.
+  expect(box.querySelectorAll("[data-asleep]")).toHaveLength(1);
+  fill(box);
+  at(box, "[type=submit]").click();
+  late.ready = true;
+  await act(async () => come());
+  expect(said.mock.calls).toEqual([["sent", filled]]);
+  expect(at<HTMLInputElement>(box, "[name=name]").value).toBe(filled.name);
 });
 
 it("brings no script to a page opened from another one: it's awake from the start", () => {

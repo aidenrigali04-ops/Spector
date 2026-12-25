@@ -6,6 +6,7 @@ import { Suspense } from "react";
 import { signOut } from "@/app/(paper)/(auth)/sign-in/actions";
 import { OnboardingTop } from "@/components/onboarding/onboarding-top";
 import { PageDone } from "@/components/onboarding/page-done";
+import { KeepsEarly } from "@/components/shell/keeps-early";
 import { SiteTheme } from "@/components/site/site-theme";
 import { HOME_PATH } from "@/lib/site-routing";
 import { siteUrl } from "@/lib/site-url";
@@ -19,7 +20,9 @@ export const metadata: Metadata = { title: "Your page", robots: { index: false }
 export default function PageDonePage() {
   return (
     <Suspense fallback={null}>
-      <Done />
+      <KeepsEarly>
+        <Done />
+      </KeepsEarly>
     </Suspense>
   );
 }
