@@ -398,6 +398,69 @@ grant execute on function public.channel_create(uuid, text, text, boolean, uuid[
   public.channel_rename(uuid, text), public.channel_describe(uuid, text), public.channel_make_private(uuid), public.channel_archive(uuid, boolean)
   to authenticated, service_role;
 
+-- ───────────────────────────── finding one ─────────────────────────────
+-- The firm's channels the caller can open, by name and a few at a time, with those whose name begins with the words
+-- first. The words are looked for before access is, one channel at a time until there are enough: a firm has a channel
+-- for every client and matter. `show` is all, mine, team (made by people), clients, matters or archived.
+create or replace function public.channel_find(
+  workspace_id uuid, words text, show text, after_name text default null, after_id uuid default null, at_most integer default 50
+)
+returns table (id uuid, name text, kind public.channel_kind, about text, record text, members integer, joined boolean, archived boolean)
+language plpgsql stable security definer set search_path = '' as $$
+#variable_conflict use_column
+declare
+  me uuid := (select auth.uid());
+  said text := lower(btrim(coalesce(channel_find.words, '')));
+  slug text := coalesce(private.channel_slug(channel_find.words), '');
+begin
+  if me is null or not private.is_workspace_member(channel_find.workspace_id) then
+    raise exception 'not a member of this firm' using errcode = '42501';
+  end if;
+  return query
+  select f.id, f.name, f.kind, f.about, f.record,
+    case when f.kind in ('general', 'open', 'private') then (select count(*)::integer from public.channel_members m where m.channel_id = f.id) end,
+    exists (select 1 from public.channel_members m where m.channel_id = f.id and m.user_id = me),
+    f.archived
+  from (
+    select c.id, c.name, c.kind, coalesce(c.description, c.topic) as about, coalesce(cl.name, mt.name) as record,
+      c.archived_at is not null as archived, left(c.name, length(slug)) <> slug as inside
+    from public.channels c
+    left join public.clients cl on cl.id = c.client_id
+    left join public.matters mt on mt.id = c.matter_id
+    where c.workspace_id = channel_find.workspace_id and c.name is not null
+      and (c.archived_at is not null) = (channel_find.show = 'archived')
+      and case channel_find.show
+        when 'mine' then exists (select 1 from public.channel_members m where m.channel_id = c.id and m.user_id = me)
+        when 'team' then c.kind in ('general', 'open', 'private')
+        when 'clients' then c.kind = 'client'
+        when 'matters' then c.kind = 'matter'
+        else true
+      end
+      and (said = '' or (slug <> '' and position(slug in c.name) > 0)
+        or position(said in lower(concat_ws(' ', c.description, c.topic, cl.name, mt.name, mt.number))) > 0)
+      and (channel_find.after_name is null
+        or (left(c.name, length(slug)) <> slug, c.name, c.id) > (left(channel_find.after_name, length(slug)) <> slug, channel_find.after_name, channel_find.after_id))
+    order by 7, 2, 1
+    offset 0
+  ) f
+  where private.can_read_channel(f.id)
+  order by f.inside, f.name, f.id
+  limit least(greatest(channel_find.at_most, 1), 100);
+end;
+$$;
+revoke all on function public.channel_find(uuid, text, text, text, uuid, integer) from public, anon;
+grant execute on function public.channel_find(uuid, text, text, text, uuid, integer) to authenticated, service_role;
+
+-- Changes when the caller is added to a channel or taken out of one, for their open pages to notice. It says nothing of
+-- which: they may not know the one that closed to them.
+create or replace function private.my_channels_mark(ws uuid)
+returns text language sql stable security definer set search_path = '' as $$
+  select count(*) || ' ' || coalesce(max(m.joined_at)::text, '') from public.channel_members m
+  where m.user_id = (select auth.uid()) and m.workspace_id = ws;
+$$;
+revoke all on function private.my_channels_mark(uuid) from public, anon;
+grant execute on function private.my_channels_mark(uuid) to authenticated, service_role;
+
 -- A colleague who joins the firm is in #firm-general, which says so once anything has been said there.
 create or replace function private.join_firm_channel()
 returns trigger language plpgsql security definer set search_path = '' as $$

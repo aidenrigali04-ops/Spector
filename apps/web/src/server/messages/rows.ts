@@ -31,18 +31,20 @@ export const OWN_MESSAGES = "(m.thread_parent_id is null or m.also_in_channel)";
 let ready = false;
 
 /**
- * Whether search, limits and holds are in the database. A merge is live a few minutes before its migration, and until
- * that runs nothing can be searched, and nothing has a limit or a hold. Asked until the answer is yes.
+ * Whether making channels, and what each person sets for theirs, is in the database. A merge is live a few minutes
+ * before its migration: until that runs the sidebar, reading and posting go on as before, and none of it is offered.
+ * Asked until the answer is yes.
  */
-export async function recordsReady(q: Queryable): Promise<boolean> {
-  return (ready ||= await call<boolean>(q, "to_regclass('public.matter_holds') is not null"));
+export async function channelsReady(q: Queryable): Promise<boolean> {
+  return (ready ||= await call<boolean>(q, "to_regclass('public.channel_prefs') is not null"));
 }
 
-/** Everyone a set of rows names: authors, reactors, who replied and who does a task. */
-export function peopleOf(messages: Pick<MessageRow, "authorId" | "reactions" | "replyAuthors" | "tasks">[]): string[] {
+/** Everyone a set of rows names: authors, whoever added or removed someone, reactors, who replied and who does a task. */
+export function peopleOf(messages: Pick<MessageRow, "authorId" | "body" | "reactions" | "replyAuthors" | "tasks">[]): string[] {
   const ids = new Set<string>();
   for (const m of messages) {
     if (m.authorId) ids.add(m.authorId);
+    if (m.body.by) ids.add(m.body.by);
     for (const r of m.reactions ?? []) for (const u of r.users) ids.add(u);
     for (const u of m.replyAuthors ?? []) ids.add(u);
     for (const t of m.tasks ?? []) ids.add(t.ownerId);

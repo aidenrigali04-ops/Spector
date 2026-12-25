@@ -1,0 +1,74 @@
+import "server-only";
+import type { ChannelKind, MessageRow } from "@spector/core/messages";
+import { asViewer, rows } from "@/server/sql";
+import { authorsOf, clock, type Author } from "./history";
+import { whereOf } from "./names";
+import { channelsReady, MESSAGE_COLUMNS, OWN_MESSAGES } from "./rows";
+
+/* All unreads: each conversation with something new for the viewer, and what's new in it, as the sidebar counts it. */
+
+export interface UnreadPlace {
+  id: string;
+  kind: ChannelKind;
+  /** The conversation as the viewer sees it. */
+  where: string;
+  unread: number;
+  mentions: number;
+  memberCount: number;
+  canPost: boolean;
+  /** Its matter is on legal hold: nothing in it can be deleted. */
+  onHold: boolean;
+  /** More is unread in it than is here. */
+  hasMore: boolean;
+}
+
+export interface UnreadConversations {
+  places: UnreadPlace[];
+  /** What's new in them, oldest first: the first few of each. */
+  messages: MessageRow[];
+  authors: Author[];
+  /** The database's time just before they were read. */
+  asOf: string;
+  /** There are more conversations with something new. */
+  more: boolean;
+}
+
+const PLACES = 20;
+const EACH = 20;
+
+/** What waits for the viewer first (direct messages, and mentions), then the rest, the latest first. */
+export async function unreadConversations(): Promise<UnreadConversations> {
+  return asViewer(async (q, viewer) => {
+    const asOf = await clock(q);
+    const muted = (await channelsReady(q)) ? "s.muted" : "false";
+    const found = await rows<UnreadPlace>(
+      q,
+      `select c.id, c.kind, ${whereOf("$1")} as where, s.unread_count as unread, s.mention_count as mentions,
+              (select count(*)::int from public.channel_members n where n.channel_id = c.id) as "memberCount",
+              private.can_post(c.id) as "canPost", private.channel_held(c.id) as "onHold", s.unread_count > ${EACH} as "hasMore"
+       from public.channel_sidebar s join public.channels c on c.id = s.channel_id
+       where s.workspace_id = $2 and s.unread_count > 0 and (s.mention_count > 0 or not ${muted})
+       order by s.mention_count > 0 or c.kind in ('dm', 'group_dm') desc, s.last_message_at desc, c.id limit ${PLACES + 1}`,
+      [viewer.id, viewer.firm.id],
+    );
+    const places = found.slice(0, PLACES);
+    const messages = places.length
+      ? await rows<MessageRow>(
+          q,
+          `select ${MESSAGE_COLUMNS} from public.channel_messages m where m.id in (
+             select x.id from public.channel_members cm
+             left join public.channel_messages mk on mk.id = cm.last_read_message_id
+             cross join lateral (
+               select m.id from public.channel_messages m
+               where m.channel_id = cm.channel_id and m.kind = 'message' and m.deleted_at is null and ${OWN_MESSAGES}
+                 and m.author_id is distinct from $1 and (mk.id is null or (m.created_at, m.id) > (mk.created_at, mk.id))
+               order by m.created_at, m.id limit ${EACH}
+             ) x
+             where cm.user_id = $1 and cm.channel_id = any ($2::uuid[])
+           ) order by m.created_at, m.id`,
+          [viewer.id, places.map((p) => p.id)],
+        )
+      : [];
+    return { places, messages, authors: await authorsOf(q, messages), asOf, more: found.length > PLACES };
+  });
+}

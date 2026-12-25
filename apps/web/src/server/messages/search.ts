@@ -1,11 +1,9 @@
 import "server-only";
-import { excerpt, matchRanges, named, parseSearch, searchesFor, searchQuery, searchTimes, type Excerpt, type MessageFile, type SearchKey, type SearchPart } from "@spector/core/messages";
+import { excerpt, matchRanges, named, parseSearch, searchesFor, searchQuery, searchTimes, type ChannelKind, type Excerpt, type MessageFile, type SearchKey, type SearchPart } from "@spector/core/messages";
 import type { Queryable } from "@spector/db";
 import { asViewer, rows } from "@/server/sql";
 import { ROLE_LABELS, type FirmRole, type Viewer } from "@/server/viewer";
 import { NAME, whereOf } from "./names";
-import { recordsReady } from "./rows";
-import type { ChannelKind } from "./sidebar";
 
 /*
  * Search, as the signed-in member. What's in the box is the whole search: the names in it are looked up among the
@@ -77,7 +75,7 @@ export interface Found {
 }
 
 /** What's found, or why nothing was looked for: there's nothing to look for yet, or the database isn't ready to. */
-export type Search = { state: "found"; found: Found } | { state: "empty" } | { state: "unready" };
+export type Search = { state: "found"; found: Found } | { state: "empty" };
 
 /** Who and where a search names, as ids. Null when it doesn't say; empty when it says a name nobody has. */
 interface Names {
@@ -150,7 +148,6 @@ export async function search(text: string, tab: SearchTab, sort: SearchSort, ski
   const parts = parseSearch(text.slice(0, LONGEST));
   if (!searchesFor(parts)) return { state: "empty" };
   return asViewer(async (q, viewer): Promise<Search> => {
-    if (!(await recordsReady(q))) return { state: "unready" };
     const words = searchQuery(parts);
     const names = await namesIn(q, viewer, parts);
     const { since, until } = searchTimes(parts, new Date(), viewer.firm.timezone);

@@ -122,6 +122,69 @@ describe("making a channel", () => {
   });
 });
 
+describe("finding a channel", () => {
+  type Found = { id: string; name: string; kind: string; about: string | null; record: string | null; members: number | null; joined: boolean; archived: boolean };
+  const find = (user: string, words = "", show = "all", after: { name: string; id: string } | null = null, most = 50) =>
+    read<Found>(user, "select * from public.channel_find($1, $2, $3, $4, $5, $6)", [firm, words, show, after?.name ?? null, after?.id ?? null, most]);
+  const names = async (...args: Parameters<typeof find>) => (await find(...args)).map((c) => c.name);
+
+  it("says what each is, and who's in the ones people made", async () => {
+    const ch = await create(PRIYA, "moot-court", { people: [DEV], about: "Practice on Thursdays." });
+    expect((await find(DEV, "moot"))[0]).toEqual({ id: ch, name: "moot-court", kind: "open", about: "Practice on Thursdays.", record: null, members: 2, joined: true, archived: false });
+    expect((await find(DANIEL, "moot"))[0]).toMatchObject({ joined: false });
+    // A record's channel says whose it is, and not how many are in it: it's open to whoever may open the record.
+    const [record] = (await find(RACHEL, "lease")).filter((c) => c.id === lease.channel);
+    expect(record).toMatchObject({ kind: "matter", members: null });
+    expect(record!.record).toMatch(/lease/i);
+  });
+
+  it("looks in names first, then in what they're about and whose they are", async () => {
+    await create(PRIYA, "hearing-prep");
+    await create(PRIYA, "the-hearing-room", { about: "Booking it." });
+    await create(PRIYA, "bookings", { about: "Rooms, and the hearing calendar." });
+    expect(await names(PRIYA, "Hearing")).toEqual(["hearing-prep", "bookings", "the-hearing-room"]);
+    expect(await names(PRIYA, "#hearing prep")).toEqual(["hearing-prep"]);
+    // Nothing typed is a pattern.
+    expect(await names(PRIYA, "%")).toEqual([]);
+  });
+
+  it("goes a few at a time, in the same order", async () => {
+    const all = await find(PRIYA);
+    expect(all.length).toBeGreaterThan(4);
+    const some: Found[] = [];
+    for (let last: Found | null = null; ; last = some.at(-1)!) {
+      const page = await find(PRIYA, "", "all", last, 3);
+      if (!page.length) break;
+      some.push(...page);
+    }
+    expect(some).toEqual(all);
+    const hearing = await find(PRIYA, "hearing");
+    expect(await names(PRIYA, "hearing", "all", hearing[0]!)).toEqual(hearing.slice(1).map((c) => c.name));
+  });
+
+  it("keeps to one kind, yours, or the archived ones", async () => {
+    expect(new Set((await find(PRIYA, "", "matters")).map((c) => c.kind))).toEqual(new Set(["matter"]));
+    expect(new Set((await find(PRIYA, "", "clients")).map((c) => c.kind))).toEqual(new Set(["client"]));
+    expect((await find(PRIYA, "", "team")).every((c) => ["general", "open", "private"].includes(c.kind))).toBe(true);
+    expect((await find(DEV, "", "mine")).every((c) => c.joined)).toBe(true);
+    const old = await create(PRIYA, "moot-2025");
+    await read(PRIYA, "select public.channel_archive($1, true)", [old]);
+    expect(await names(DEV, "moot")).toEqual(["moot-court"]);
+    expect(await names(DEV, "moot", "archived")).toEqual(["moot-2025"]);
+  });
+
+  it("never finds a private channel for someone who isn't in it, a walled matter's, or another firm's", async () => {
+    await create(PRIYA, "falcon-strategy", { priv: true });
+    const kinds = async (user: string) => (await find(user, "falcon")).map((c) => c.kind).toSorted();
+    // The public one is Dev's own, from before.
+    expect(await kinds(PRIYA)).toEqual(["matter", "open", "private"]);
+    expect(await kinds(DEV)).toEqual(["open"]);
+    // The firm's owner is off the wall too, and isn't in the private one.
+    expect(await kinds(RACHEL)).toEqual(["open"]);
+    expect(await why(OLU, "select * from public.channel_find($1, '', 'all')", [firm])).toBe("not a member of this firm");
+  });
+});
+
 describe("coming and going", () => {
   it("joins a public channel, and leaves it with its threads", async () => {
     const ch = await create(DANIEL, "research");
