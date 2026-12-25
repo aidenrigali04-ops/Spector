@@ -47,7 +47,7 @@ Last brought up to date on Dec 23 by E1, after #198 merged, when the newest migr
 | **M0. Chat and Verify** | ✅ D1 to D8 and F1 to F3 merged | Nothing open. AI slices wait for the owner. |
 | **M1. Clients and matters** | Mostly merged. 🌿 Firm setup Slice 4 | Finish Firm setup Slice 4; then O5 and Firm setup Slice 5 |
 | **M2. Calendar** | ✅ Every slice merged | Nothing open |
-| **M3. Messages** | 🌿 Slice 1 rebuilt on main, browser tests not green | Get Slice 1's browser tests green, then Slice 2 |
+| **M3. Messages** | ✅ Slice 1 (the frame and live channels) | Slice 2 |
 | **M4. Docs** | Slices 1 to 6a and 7 merged | Slice 6b, then Slice 9 |
 | **M5. Invoicing** | ✅ Slices 1 to 3 merged (what the owner asked for first) | Slices 4, 5 and 7 are held; Slice 6 (AI) waits. Email needs a mail provider. |
 | **M6. Agreements and the portal** | Slices 1 to 24 and 26 merged. 🌿 Slice 27 | Slice 25 and Slice 27; then the portal's Slices 3 to 5 |
@@ -109,7 +109,12 @@ Open issues: #192 (two calendar tests in `apps/web` fail on some days of the mon
 
 Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 
-- 🌿 Slice 1: the frame and live channels (`messages/slice1-frame-live-2`, one `wip` commit, no PR). This is the old `messages/slice1-frame-live` brought onto main as it stood after #196; use it and leave the old branch alone. Its migrations are now `20261224010330_messages_core.sql` and `20261224010331_messages_live.sql`, and both sort before the public site's newest, `20261224011890_site_letters.sql`: rename them after it (`20261224011930`, `20261224011931`) unless main has something newer still. Typecheck and its database tests pass.
+- ✅ Slice 1: the frame and live channels (`messages/slice1-frame-live-3`). Migrations `20261224012130_messages_core.sql` and `20261224012230_messages_live.sql`. Its browser tests (`pnpm --filter web e2e:messages`, 26 tests) run on a production build: the dev server drops the page when the browser goes offline, so the offline-retry test can't pass there. Found while getting them green (2026-12-24):
+  - Scrolling up jumped to the top and loaded page after page. The list is laid out bottom first, which already holds the view still, and the browser's own scroll anchoring moved it a second time. The scroller now has `overflow-anchor: none`, and a page of older messages that doesn't arrive is asked for again.
+  - The sign-in setup opened the contract dispute's channel as Dana, which could read her two unread messages before the sidebar test looked for them. It opens the lease renewal's channel instead.
+  - The two-person live tests used the Bellhaven client channel, which Priya isn't in. They use the contract dispute's.
+  - From the review: the live stream now starts from the server's clock (a device whose clock ran fast got no live messages), reads on past a burst of more than 500 changes, and a change to a message older than the loaded pages no longer lands in the open conversation with a gap above it. Deleting a firm, client or matter outright takes its messages' earlier versions with it; nothing else can remove one.
+  - The 10,000-message channel's history took about 430 ms in the local database until the test data ran `analyze` (PGlite has no autovacuum); 4 ms after. The page shows its newest messages in 230 to 630 ms on a production build, against the plan's 300 ms; the test's gate is 900 ms (see OPEN-ITEMS).
   - **Not green:** the browser tests (`pnpm e2e:messages` in `apps/web`). 8 of 26 failed on the last full run.
   - **Fixed on the branch, not yet confirmed by a full run:** the live stream (`/api/messages/live`) kept reading the database after its tab closed; two tests reloaded the page before a send was saved; the tests' sidebar name checks didn't allow for the screen-reader text.
   - **Still open:** clicking a channel sometimes doesn't navigate, and the 10,000-message channel took about 2.4 s to open against the test's 300 ms. The suspect, not confirmed, is the live stream: every open tab reads the database every 0.7 s, which is heavy on the local database.

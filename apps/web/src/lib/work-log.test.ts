@@ -7,7 +7,7 @@ import { addCheckRun, addFact, createConversation, getConversation, listWork, me
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 // Recorded sources and a stand-in verify service: never a paid call, never the network.
 import { fixtureCheckDeps } from "../../../../packages/brain/test/conversation-sources";
-import { runTurn, turnContext } from "./chat-server";
+import { runTurn, TOOK_TOO_LONG_COPY, turnContext } from "./chat-server";
 import { flushWorkLog, runWorkLog, workLogged } from "./work-log";
 
 /** The AI work log, wired: chat turns and workflow checks write one row per model call when the firm database is on. */
@@ -136,6 +136,34 @@ describe("flushWorkLog", () => {
     await flushWorkLog(hanging, 100);
     expect(Date.now() - t).toBeLessThan(1_000);
     await flushWorkLog({ generate: async () => ({}) as never, flush: () => Promise.reject(new Error("x")) } as StructuredModel);
+  });
+});
+
+describe("a chat turn that takes too long", () => {
+  it("says so, stores that as the reply, and stops waiting on the model", async () => {
+    const id = await chat(sam, SEED.matters.contractDispute);
+    const ctx = (await turnContext(db, sam, id))!;
+    const out: ChatEvent[] = [];
+    let done = 0;
+    const never = { generate: () => new Promise<never>(() => undefined), flush: async () => undefined } as unknown as StructuredModel;
+    const t = Date.now();
+    for await (const e of runTurn({
+      db,
+      member: sam,
+      conversationId: id,
+      turn: { text: "What does New York require for a Yellowstone injunction?", mode: "thorough", slash: null, document: null, keepDocument: false, retry: false },
+      ctx,
+      model: never,
+      check: fixtureCheckDeps(),
+      onDone: () => void done++,
+      answerWithinMs: 150,
+    })) out.push(e);
+    expect(Date.now() - t).toBeLessThan(5_000);
+    expect(out.at(-1)).toEqual({ type: "error", message: TOOK_TOO_LONG_COPY });
+    expect(done).toBe(1);
+    const stored = await db.asServer((q) => q.query<{ role: string; content: { kind?: string; message?: string; text?: string } }>("select role, content from public.messages where conversation_id = $1 order by created_at, id", [id]));
+    expect(stored.rows.map((r) => r.role)).toEqual(["user", "assistant"]);
+    expect(stored.rows[1]!.content).toMatchObject({ kind: "error", message: TOOK_TOO_LONG_COPY });
   });
 });
 

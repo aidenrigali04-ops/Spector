@@ -44,7 +44,7 @@ M3 ships in seven slices. Each ends with working software, green tests and a loc
 | --- | --- |
 | **1. The frame and live channels** | Open Messages in the seeded firm on #firm-general. See the sidebar of channels and direct messages with unread counts, and open any client's or matter's channel from the sidebar or its record. Read history with grouping, dividers and the New line; post, edit with ↑ and delete; watch messages and typing arrive live in a second browser |
 | 2. The composer and the message | Format from the toolbar or by typing markdown; autocomplete @ people, @here and @channel, # channels, : emoji and record chips; attach files and images; keep a draft per channel and find it in Drafts & sent; schedule a send; react and see who reacted; copy a link, pin, set the topic; see links to records unfold for people who may open them |
-| 3. Threads, direct messages and Activity | Reply in a thread in the right panel and also send to the channel; follow threads and work the Threads view; start direct and group messages; set a status and see who's active; work Activity (mentions, threads, reactions); mark unread; save for Later with reminders; turn a message into a task |
+| 3. Threads, direct messages and Activity | Reply in a thread in the right panel and also send to the channel; follow threads and work the Threads view; start direct and group messages; set a status and see who's active; work Activity (mentions, threads, reactions); mark unread; save for Later with reminders; create or link a task from a message |
 | 4. Channels and the sidebar | Create, browse, join, leave, rename and archive channels, public or private; manage members in channel details; arrange the sidebar into your own sections; set notifications per channel, mute, and pause with Do not disturb; jump with ⌘K and use every shortcut on the shortcut sheet |
 | 5. Search, history and holds | Search messages, files, channels and people with filters and Slack's modifiers; see a message's edit history; set firm retention and put a matter on legal hold; export a matter's messages; write offline and send on reconnect; use Messages on a phone |
 | 6. AI in Messages | @Spector in a channel or thread, Catch me up, Thread summary, Search answers, Action items and the Spector direct message, each through the gateway with its run in the AI work log |
@@ -134,6 +134,16 @@ Triggers do the bookkeeping: a firm channel for every firm with every member in 
 
 **Live updates.** The migration adds `channel_messages`, `message_reactions` and `channel_members` to the `supabase_realtime` publication. The browser subscribes with Postgres Changes to the open channel's messages (`channel_id=eq.…`) and to the firm's new messages for sidebar badges (`workspace_id=eq.…`); Realtime sends each row only to subscribers whose RLS lets them read it. Nothing is hard-deleted, which matters: Realtime can't filter delete events by RLS. Typing uses Broadcast on a private topic per channel, and presence uses Presence on a private topic per firm, both authorized by policies on `realtime.messages` that call the same access check. After a reconnect, the client fetches everything after the newest message it holds and reloads the sidebar. PGlite has no Realtime schema: wrap the publication change and the `realtime.messages` policies in a block that runs only when that schema exists, and keep the live behavior under Playwright.
 
+## Rules from the master reference (owner, 2026-12-20)
+
+From the master reference, pages 35 and 36 (F07 "Link reviewed meeting work to Messages" and W13 "Give a team decision one accountable task"). They hold in every slice, and each one is pinned by a test where it first applies.
+
+- **Direct messages are isolated from everything else.** A direct or group message is never tied to a client or matter, never shown in another conversation, record, Activity row or search result of someone outside it, never shared into a channel, and never read as input by any other feature (including Slice 6's AI, which reads only the conversation it was asked in). Pinned from Slice 1 by the RLS tests (`channels_client` and `channels_matter` checks keep record links off DMs) and in Slices 3 and 5 by the Activity and search tests.
+- **Removing someone from a channel hides it from them everywhere.** Once a person is removed from a private channel, a direct or group message, or loses access to a channel's client or matter, its link previews, copied links (`?m=` opens nothing), reply context, Activity rows, search results and live updates all stop reaching them, because every one of those reads goes through `private.can_read_channel`. Nothing is cached per person that could outlive the removal. Pinned in Slice 2 (previews, copied links), Slice 4 (removing a member) and Slice 5 (search).
+- **Sharing a task or note into a channel posts a reference, never pasted content.** The message holds a record chip pointing at the task or note; the reader sees its live title and state only if they may open it. Before posting, the server rechecks that every member of the channel may see the item; if anyone can't, nothing is posted and the sharer is told who couldn't see it (by count, not by name, when the sharer can't see the member list). Pinned in Slice 3 with the task link.
+- **Create or link a task from a message (Slice 3).** From a message's menu: link an existing open task or create one. The person picks the owner and the due date; nothing is guessed and no AI is involved. The task stores the message, its revision and the person who linked it; linking the same task twice keeps one link. A follow-up reply about the task goes through the reference rule above.
+- **Messages stay internal.** Only firm members are in channels. Nothing in Messages sends, replies to or forwards anything outside the firm; client email is a separate module with its own review and delivery record, and a task linked from a message can't create an outside reply.
+
 ## Slice 1: the frame and live channels
 
 ### Calls made for this slice
@@ -143,13 +153,20 @@ Triggers do the bookkeeping: a firm channel for every firm with every member in 
 - **Addresses use the channel's id,** `/messages/<channel id>`, because record channels rename with their records. The last channel you opened is kept in a cookie, so `/messages` lands there without a flash.
 - **Sidebar order:** channels A to Z, direct messages by latest message, Spector last. Archived channels leave the sidebar; Slice 4's browser finds them.
 - **History loads 50 messages at a time.**
+- **Calls made while building (2026-12-20):**
+  - **Live delivery is read, not pushed.** The app reaches Postgres through Supabase's transaction pooler (PGlite locally), which has no LISTEN/NOTIFY and no per-user Realtime, since the browser holds no Supabase session. So each tab holds one server-sent-events stream (`/api/messages/live`) that reads, as the viewer, everything changed since its cursor about every 0.7 s: `channel_messages.changed_at` (moved by every post, edit and delete), `channel_typing` and `member_presence` (migration `messages_live`). RLS through `private.can_read_channel` decides every row, so removal stops delivery at once. The stream resumes from Last-Event-ID after a reconnect and reads with a 5-second overlap, deduplicated, so nothing committed late is missed. Other conversations send only their ids (the sidebar reloads), never their text.
+  - **The Slice 1 composer is a plain textarea** (Enter sends, Shift+Enter breaks, ↑ edits). Slice 2 brings Tiptap with formatting; messages are stored as the same ProseMirror JSON either way.
+  - **The list is a `column-reverse` scroller, not `react-virtuoso`.** It opens at the newest message and holds its place while older pages load above, with no measuring. Virtualize if the 10,000-message timing test shows a need.
+  - **Open channel lives in a record's Actions menu** (clients and matters alike). The client header's six quick actions already fill its row. `/messages/for/<client|matter>/<id>` finds the channel and goes there.
+  - **The Messages rail has Home only in Slice 1.** DMs, Activity and Later join it with their views, never shown before they work.
+  - **Presence shows on direct-message rows** in the sidebar: a filled dot when active, a hollow one when away.
 
 ### Task 1: Channels, members and messages in the database
 
 **Files:**
 
 - Create: `supabase/migrations/<version>_messages_core.sql`, `packages/db/test/messages.test.ts`
-- Modify: `packages/db/test/supabase-shim.sql` (an empty `supabase_realtime` publication, if PGlite needs one), `packages/db/src/database.types.ts` (regenerated)
+- Modify: `packages/db/test/team.test.ts` (a member's channel seats leave with them; their messages stay). The repo has no generated `database.types.ts`: the app reads through `packages/db/src/repo/*` over `asMember`, so there is nothing to regenerate.
 
 **Interfaces:**
 
@@ -173,35 +190,37 @@ Triggers do the bookkeeping: a firm channel for every firm with every member in 
   - `the read marker only moves forward`
 * [ ] **Step 2: Run** `pnpm --filter @spector/db test -- messages` and see them fail.
 * [ ] **Step 3: Write the migration.** Every policy calls `private.can_read_channel`. Mentions come from the body's mention nodes (`jsonb_path_query`), never from a list the browser sends.
-* [ ] **Step 4: Run** the tests green, then `pnpm db:reset`, `pnpm db:types` and the whole `@spector/db` suite (the types test catches drift).
+* [ ] **Step 4: Run** the tests green, then the whole `@spector/db` suite (its grants, index and workspace-key checks cover every new table and function).
 * [ ] **Step 5: Commit** `feat(db): channels, members and messages`.
 
 ### Task 2: The firm's conversations in the seed
 
+The app and its e2e tests run on the built-in local database (PGlite, Marrow & Lisle LLP: Dana Okafor, Sam Reyes and Priya Natarajan), so the conversations go into the local seed beside the agreements and calendar seeds. The Supabase-stack seed (Hale & Ortiz) gets its conversations when that stack is next used for a demo.
+
 **Files:**
 
-- Create: `packages/db/seed/messages.ts`, `packages/db/seed/seed-messages.ts`, `packages/db/test/seed-messages.test.ts`
-- Modify: `packages/db/seed/seed.ts` (one call to `seedMessages`)
+- Create: `packages/db/src/seed-messages.ts`, `packages/db/test/seed-messages.test.ts`
+- Modify: `packages/db/src/seed.ts` (one call to `seedLocalMessages`), `packages/db/src/index.ts` (export `SEED_CHANNELS`)
 
 **Interfaces:**
 
-- Produces `generateConversations(seed: number, firm: SeededFirm, now: Date)`: every date relative to `now`, no randomness beyond the seeded generator Clients uses (mulberry32).
-- The story from the blueprint's wireframe in #vendor-nda: Rachel says Northwind sent their markup; Marcus is fine on 2.3 and asks @Priya to take 5.1; Priya is on it. Rachel ends with 2 unread messages there and an unread mention from Priya in their direct message.
-- Two weeks of #firm-general; #acme-corp and #smith-v-jones; direct messages Rachel with Marcus and with Priya; a group message of Rachel, Marcus and Sofia; one archived channel of a closed matter; and one generated matter channel with 10,000 messages over three years, for the speed test.
-- Edge cases in the history: an edited message, a deleted one, accents (José Álvarez), a message of only emoji, a 2,000-character message, and a link with parentheses. Northgate has #firm-general with Avery and no messages.
+- Produces `localConversations(now: Date)`, every time relative to `now`, and `seedLocalMessages(db, now?)`, which writes what `message_post`, `message_edit` and `message_delete` would, once.
+- The wireframe's story in #bellhaven-contract-dispute: Sam says Bellhaven's counsel sent their markup; Dana will read it tonight; Sam is fine on 2.3 and asks @Priya to take 5.1; Priya is on it. Dana ends with 2 unread messages there and an unread mention from Priya in their direct message.
+- Two weeks of #firm-general; #bellhaven-marine-supply-inc; the walled #ridgeway-acquisition-review (Priya is off the wall); direct messages Dana with Sam and with Priya; a group message of all three; and an archived open channel, #holiday-party-<year>.
+- Edge cases in the history: an edited message, a deleted one, accents (José Álvarez), a message of only emoji, a 2,000-character message, and a link with parentheses, all on example.com.
+- **The 10,000-message channel is not in this seed:** every test that opens a local database runs it. Task 5's speed test seeds its own long channel. The message trigger that keeps `last_message_at` runs once per statement, so that bulk insert stays fast.
 
-* [ ] **Step 1: Write the failing tests:** the same conversations twice for the same seed; only `.example` addresses; Rachel's unread counts are as described; a second seed run adds nothing.
-* [ ] **Step 2: Run** `pnpm --filter @spector/db test -- seed-messages` and see them fail.
-* [ ] **Step 3: Implement,** writing through the service role with `message_post`'s rules mirrored, then setting read markers.
-* [ ] **Step 4: Run** the tests, then `pnpm db:reset && pnpm db:seed` twice; the second run reports nothing added.
-* [ ] **Step 5: Commit** `feat(seed): the firm's conversations`.
+* [x] **Step 1: Write the failing tests:** the same conversations for the same time; only example.com links and addresses; Dana's unread counts as described; Priya never sees the walled channel or Dana's direct message with Sam; the edit and the delete keep their history; a second run adds nothing.
+* [x] **Step 2–4:** implemented and green with the other local seed tests.
+* [x] **Step 5: Commit** `feat(seed): the firm's conversations`.
 
 ### Task 3: Grouping, unread, merging, names and times (pure)
 
 **Files:**
 
 - Create: `packages/core/src/messages/group.ts`, `unread.ts`, `merge.ts`, `names.ts`, `body.ts`, `index.ts`, each with a `.test.ts`
-- Modify: `packages/core/src/index.ts` (export `./messages`)
+- Modify: `packages/core/package.json` (a `./messages` subpath export, as `./docs` and `./agreements` have, so names like `dayKey` don't clash with the root's)
+- Also: `time.ts` (`messageTime`, `messageDay`, `dividerLabel`, `messageFullTime`, `dayKey`), `unreadCount`, `textBody`, and `MessageRow.pending` (`sending` or `failed`, only on the sender's own row): a row still sending never replaces the stored one.
 
 **Interfaces:**
 
@@ -323,7 +342,7 @@ Triggers do the bookkeeping: a firm channel for every firm with every member in 
 
 **2. The composer and the message.** The composer gains Slack's toolbar and keys: Bold ⌘B, Italic ⌘I, Strikethrough ⌘⇧X, Link ⌘⇧U, Numbered list ⌘⇧7, Bulleted list ⌘⇧8, Quote ⌘⇧9, Code ⌘⇧C, Code block ⌘⌥⇧C, plus markdown as you type (`*bold*`, `_italic_`, `~strike~`, backticks, `>`, ` -  `, ` 1.  `). The body schema and `isValidBody` grow to match. Autocomplete for @ people, @here and @channel (a confirm when it would notify more than 10 people), # channels, : emoji after two letters, and record chips from the composer's shared picker. The emoji picker: recent first, categories, search, skin tone. Files by drag, paste or ⌘U with progress; images inline with a full-size view; PDFs in the preview panel; the Files tab. Drafts stored per conversation, and Drafts & sent with Drafts, Scheduled and Sent. Schedule from Send's menu (Tomorrow at 9:00 AM, Next Monday at 9:00 AM, Custom), delivered by `message_send_scheduled()` each minute through `pg_cron` (PGlite tests call it directly). Reactions: three quick ones from your recent emoji, the picker, counts, who reacted on hover, and `+:emoji:` to react to the last message. The full hover toolbar. Copy link (`/messages/<channel>?m=<message>` opens with the message highlighted). Pins and the Pins tab; set the topic from the header. Links to Spector records unfold through `record_preview(url)`, which returns nothing unless the viewer may open the record.
 
-**3. Threads, direct messages and Activity.** Thread columns on `channel_messages`, the thread panel (⌘. toggles the right panel), "3 replies · Last reply 1 hour ago" with up to three faces, and Also send to #channel. You follow a thread when you post in it or are mentioned; the Threads view (⌘⇧T) shows new replies inline. New message (⌘N) with a To field: one person opens a direct message, two to eight a group, yourself a note. The DMs view (⌘⇧K). Status with emoji, text and Clear after; Set yourself as away. The profile card with the person's open matters. Activity (⌘⇧M): Mentions, Threads, Reactions and Invitations, with Unreads only. Mark unread from any message onward (Alt+click). Later: Save for later, Remind me about this (In 20 minutes, 1 hour, 3 hours, Tomorrow, Next week, Custom), and Later's In progress, Archived and Completed; a reminder arrives in Activity and as a desktop notification. Turn a message into a task with Clients' task sheet, prefilled and linked back to the message. Turning a message into a calendar event waits for M2.
+**3. Threads, direct messages and Activity.** Thread columns on `channel_messages`, the thread panel (⌘. toggles the right panel), "3 replies · Last reply 1 hour ago" with up to three faces, and Also send to #channel. You follow a thread when you post in it or are mentioned; the Threads view (⌘⇧T) shows new replies inline. New message (⌘N) with a To field: one person opens a direct message, two to eight a group, yourself a note. The DMs view (⌘⇧K). Status with emoji, text and Clear after; Set yourself as away. The profile card with the person's open matters. Activity (⌘⇧M): Mentions, Threads, Reactions and Invitations, with Unreads only. Mark unread from any message onward (Alt+click). Later: Save for later, Remind me about this (In 20 minutes, 1 hour, 3 hours, Tomorrow, Next week, Custom), and Later's In progress, Archived and Completed; a reminder arrives in Activity and as a desktop notification. Create or link a task from a message: link an existing open task or create one with Clients' task sheet, prefilled and linked back to the message and its revision; the person picks the owner and the due date, with no AI (see the rules from the master reference). Sharing the task back into the channel posts a reference only after every member is rechecked. Turning a message into a calendar event waits for M2.
 
 **4. Channels and the sidebar.** Create a channel (name rules from core, public or private, description, people), the channel browser (⌘⇧L) with search, join and leave, archive and unarchive, rename (not record channels), and public to private (one way). The details panel: About, Members (add, remove, managers) and Settings. System lines for joins, leaves, renames, topics and archiving, with joins grouped ("Priya Shah and 2 others joined"). Your own sidebar sections (create, rename, drag channels in, collapse), Unreads only, and All unreads (⌘⇧A). Notifications per channel (All, Mentions, Nothing), mute, Do not disturb with a schedule, Pause notifications for a set time, desktop notifications by permission, and the unread count in the tab's title. Slash commands. The shortcut sheet (⌘/). The command palette lists channels and people inside Messages (a few lines in the shell). Preferences: Notifications, Sidebar, Mark as read (Slack's three choices for where a channel opens and when it's marked read) and Accessibility (reduce motion, announce new messages).
 

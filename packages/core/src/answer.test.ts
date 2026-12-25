@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { dropEchoedLabel } from "./answer";
 import {
   Answer,
   ASK_DOCUMENT_COPY,
@@ -106,5 +107,27 @@ describe("answer copy", () => {
     const PROVIDER_TERMS = /claude|anthropic|gemini|google|openai|gpt|opus|sonnet|haiku|fable|mythos/i;
     const source = readFileSync(fileURLToPath(new URL("./answer.ts", import.meta.url)), "utf8");
     expect(source).not.toMatch(PROVIDER_TERMS);
+  });
+});
+
+describe("dropEchoedLabel", () => {
+  it("drops a recital of the label that opens a paragraph and keeps the rest", () => {
+    expect(dropEchoedLabel("Label: General answer, not checked against sources. This assumes New York law.")).toBe("This assumes New York law.");
+    expect(dropEchoedLabel("**General answer, not checked against sources**\n\nThe notice period is thirty days.")).toBe("The notice period is thirty days.");
+  });
+
+  it("leaves an answer that only mentions the words mid-sentence, or not at all", () => {
+    const plain = "The notice period is thirty days.";
+    expect(dropEchoedLabel(plain)).toBe(plain);
+    const mid = "This is a general answer, not checked against sources you sent.";
+    expect(dropEchoedLabel(mid)).toBe(mid);
+    const own = "General answer, not checked against sources, because none were attached, is all this can be.";
+    expect(dropEchoedLabel(own)).toBe(own);
+  });
+
+  it("drops it whole when it is bold, labelled or quoted", () => {
+    expect(dropEchoedLabel("**General answer, not checked against sources.** This assumes New York law.")).toBe("This assumes New York law.");
+    expect(dropEchoedLabel("**Label:** General answer, not checked against sources.\n\nThirty days.")).toBe("Thirty days.");
+    expect(dropEchoedLabel("> *General answer, not checked against sources*\n\nThirty days.")).toBe("Thirty days.");
   });
 });

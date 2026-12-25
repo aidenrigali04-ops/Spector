@@ -12,7 +12,8 @@
     "./intake": "./src/intake/index.ts",
     "./case-names": "./src/case-names/index.ts",
     "./qr": "./src/qr.ts",
-    "./zip": "./src/zip.ts"
+    "./zip": "./src/zip.ts",
+    "./messages": "./src/messages/index.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
