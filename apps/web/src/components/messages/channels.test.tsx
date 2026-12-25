@@ -1,0 +1,359 @@
+// @vitest-environment jsdom
+import { act, useState } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { TooltipProvider } from "@/components/ui";
+import type { ChannelView } from "@/server/messages/channel";
+import type { ListedChannel } from "@/server/messages/channels";
+import type { MessagesApi } from "./use-messages";
+
+/* Channels on screen: making one, the list of them, joining, and a conversation's details. */
+
+const ok = <T,>(data: T) => async () => ({ ok: true, data }) as const;
+const server = {
+  createChannel: vi.fn(ok("c7") as () => Promise<unknown>),
+  listChannels: vi.fn(ok({ channels: [], more: false }) as (...a: unknown[]) => Promise<unknown>),
+  joinChannel: vi.fn(ok(null) as () => Promise<unknown>),
+  peopleIn: vi.fn(ok({ members: [], others: [] }) as () => Promise<unknown>),
+  addPeople: vi.fn(ok(["lee"]) as () => Promise<unknown>),
+  removePerson: vi.fn(ok(null)),
+  setManager: vi.fn(ok(null)),
+  renameChannel: vi.fn(ok(null)),
+  describeChannel: vi.fn(ok(null)),
+  makePrivate: vi.fn(ok(null)),
+  archiveChannel: vi.fn(ok(null)),
+  leaveChannel: vi.fn(ok(null)),
+  setTopic: vi.fn(ok(null)),
+  setNotify: vi.fn(ok(null) as () => Promise<unknown>),
+  setMuted: vi.fn(ok(null)),
+  placeConversation: vi.fn(ok(null)),
+  openDirect: vi.fn(ok("d9")),
+};
+vi.mock("@/server/messages/channel-actions", () => server);
+vi.mock("@/server/messages/sidebar-actions", () => server);
+vi.mock("@/server/messages/people-actions", () => server);
+vi.mock("@/server/messages/actions", () => server);
+const router = { push: vi.fn(), refresh: vi.fn(), bfcacheId: "1" };
+vi.mock("next/navigation", () => ({ useRouter: () => router, useParams: () => ({ channel: "c1" }), usePathname: () => "/messages/c1" }));
+const shell = { notify: vi.fn(), openRecord: vi.fn() };
+vi.mock("@/components/shell/shell-context", () => ({ useShell: () => shell }));
+vi.mock("./live", () => ({ useLive: () => ({ presence: { priya: { state: "active" } }, here: "active", reload: vi.fn() }) }));
+const openSearch = vi.fn();
+vi.mock("./search-box", () => ({ useSearch: () => ({ open: openSearch }) }));
+const ask = vi.fn();
+vi.mock("./ask", () => ({ useAsk: () => ({ ask }) }));
+
+const { ChannelDetails } = await import("./channel-details");
+const { ChannelHeader } = await import("./channel-header");
+const { ChannelsScreen } = await import("./channels-screen");
+const { CreateChannel } = await import("./create-channel");
+const { JoinBar } = await import("./join-bar");
+const { MessagesContext } = await import("./use-messages");
+
+beforeAll(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+  Element.prototype.scrollIntoView ??= () => {};
+  Element.prototype.hasPointerCapture ??= () => false;
+  window.matchMedia ??= (() => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia;
+});
+
+const people = [
+  { id: "dana", label: "Dana Okafor", hint: "Owner" },
+  { id: "lee", label: "Lee Park", hint: "Associate" },
+  { id: "priya", label: "Priya Natarajan", hint: "Paralegal" },
+];
+const listed = (id: string, name: string, more: Partial<ListedChannel> = {}): ListedChannel => ({ id, name, kind: "open", about: null, record: null, members: 2, joined: false, archived: false, ...more });
+const channel = (more: Partial<ChannelView> = {}): ChannelView => ({
+  ...{ id: "c1", kind: "open", name: "vendor-ndas", title: "#vendor-ndas", topic: "Redlines due Friday", description: null, record: null },
+  ...{ createdAt: "2026-12-21T15:00:00Z", createdBy: "Dana Okafor", archivedAt: null, memberCount: 2, canPost: true, joined: true, manages: true, ready: true },
+  ...{ members: [{ id: "dana", name: "Dana Okafor" }, { id: "priya", name: "Priya Natarajan" }] as ChannelView["members"], mine: { notify: null, muted: false, sectionId: null } },
+  ...{ lastReadMessageId: null, hold: null, limit: null },
+  ...more,
+});
+
+let root: Root;
+const show = (view: React.ReactNode) =>
+  act(async () =>
+    root.render(
+      <TooltipProvider>
+        <MessagesContext.Provider value={{ me: { id: "dana", name: "Dana Okafor" }, timeZone: "America/New_York", now: new Date("2026-12-25T15:00:00Z"), names: new Map() } as unknown as MessagesApi}>{view}</MessagesContext.Provider>
+      </TooltipProvider>,
+    ),
+  );
+const all = <E extends HTMLElement>(selector: string, within: ParentNode = document) => [...within.querySelectorAll<E>(selector)];
+const text = (el: Element) => (el.getAttribute("aria-label") ?? el.textContent ?? "").trim();
+const button = (name: string, within: ParentNode = document) => all<HTMLButtonElement>("button", within).find((b) => text(b) === name)!;
+const field = (name: string) => all<HTMLInputElement>("input, textarea").find((i) => text(i) === name || i.labels?.[0]?.textContent?.replace(" Optional", "") === name)!;
+const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')!;
+const radio = (name: string) => all('[role="radio"]').find((r) => (r.closest("label") ?? r.parentElement!).textContent!.startsWith(name))!;
+const click = (el: Element) => act(async () => (el as HTMLElement).click());
+const press = (el: Element, key: string) => act(async () => void el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })));
+const type = (el: HTMLInputElement, value: string) =>
+  act(async () => {
+    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(el, value);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+const openMenu = (el: HTMLElement) => act(async () => (el.focus(), void el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }))));
+const item = (name: string) => all('[role^="menuitem"]').find((i) => text(i) === name)!;
+/** The list asks once typing has stopped for a moment. */
+const paused = () => act(() => new Promise<void>((r) => setTimeout(r, 220)));
+
+let bfcache = 0;
+beforeEach(() => {
+  // Each test is a visit of its own.
+  router.bfcacheId = String(++bfcache);
+  const host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  document.body.innerHTML = "";
+  vi.clearAllMocks();
+});
+
+describe("making a channel", () => {
+  it("says what it will be called, takes people by name, and opens it", async () => {
+    const onClose = vi.fn();
+    await show(<CreateChannel people={people} me="dana" onClose={onClose} />);
+    expect(button("Create channel").disabled).toBe(true);
+    await type(field("Name"), "Vendor NDAs");
+    expect(dialog().textContent).toContain("It will be #vendor-ndas.");
+    await click(radio("Private"));
+    // You're in it anyway, so you aren't offered.
+    await type(field("Add people"), "a");
+    expect(all('[role="option"]').map((o) => o.textContent)).toEqual([expect.stringContaining("Lee Park"), expect.stringContaining("Priya Natarajan")]);
+    await type(field("Add people"), "pri");
+    await press(field("Add people"), "Enter");
+    expect(button("Remove Priya Natarajan")).toBeDefined();
+    await click(button("Create channel"));
+    expect(server.createChannel).toHaveBeenCalledWith({ name: "Vendor NDAs", description: "", isPrivate: true, people: ["priya"] });
+    expect(onClose).toHaveBeenCalled();
+    expect(router.push).toHaveBeenCalledWith("/messages/c7");
+    expect(router.refresh).toHaveBeenCalled();
+  });
+
+  it("keeps what's typed when the name is taken, and says so in the field", async () => {
+    server.createChannel.mockResolvedValueOnce({ ok: false, error: "There’s a channel called #random already." });
+    const onClose = vi.fn();
+    await show(<CreateChannel people={people} me="dana" name="random" onClose={onClose} />);
+    await press(field("Name"), "Enter");
+    expect(field("Name").getAttribute("aria-invalid")).toBe("true");
+    expect(dialog().textContent).toContain("There’s a channel called #random already.");
+    expect(onClose).not.toHaveBeenCalled();
+    await type(field("Name"), "random-2");
+    expect(dialog().textContent).not.toContain("There’s a channel called");
+  });
+});
+
+describe("the list of channels", () => {
+  const initial = { channels: [listed("c1", "vendor-ndas", { joined: true }), listed("c2", "random")], more: true };
+
+  it("joins one from the list", async () => {
+    await show(<ChannelsScreen initial={initial} />);
+    expect(all("ul[aria-label=Channels] a").map((a) => a.textContent)).toEqual(["vendor-ndasJoined ·2 members", "random2 members"]);
+    await click(button("Join #random"));
+    expect(server.joinChannel).toHaveBeenCalledWith("c2");
+    expect(all("ul[aria-label=Channels] a")[1]!.textContent).toBe("randomJoined ·3 members");
+    expect(shell.notify).toHaveBeenCalledWith("You joined #random");
+    // The page has read nothing itself: it came with the list.
+    expect(server.listChannels).not.toHaveBeenCalled();
+  });
+
+  it("goes on from the last one shown", async () => {
+    server.listChannels.mockResolvedValueOnce({ ok: true, data: { channels: [listed("c3", "zoning")], more: false } });
+    await show(<ChannelsScreen initial={initial} />);
+    await click(button("Show more"));
+    expect(server.listChannels).toHaveBeenCalledWith({ words: "", show: "all", after: { name: "random", id: "c2" } }, undefined);
+    expect(all("ul[aria-label=Channels] a")).toHaveLength(3);
+    expect(button("Show more")).toBeUndefined();
+  });
+
+  it("searches once typing stops, keeps to the last thing asked, and offers to make what isn't there", async () => {
+    let first: (r: unknown) => void = () => undefined;
+    server.listChannels.mockImplementationOnce(() => new Promise((r) => (first = r)));
+    await show(<ChannelsScreen initial={initial} />);
+    const search = field("Search channels");
+    await type(search, "de");
+    await type(search, "dep");
+    await paused();
+    expect(server.listChannels).toHaveBeenCalledTimes(1);
+    await type(search, "Depositions 2027");
+    await paused();
+    // The first answer comes last.
+    await act(async () => first({ ok: true, data: { channels: [listed("c4", "deposits")], more: false } }));
+    expect(document.body.textContent).toContain("No channel matches “Depositions 2027”.");
+    expect(all("ul[aria-label=Channels] a")).toHaveLength(0);
+    await click(button("Create #depositions-2027"));
+    expect(ask).toHaveBeenCalledWith({ what: "channel", name: "Depositions 2027" }, search);
+  });
+
+  it("says what went wrong, and asks again", async () => {
+    server.listChannels.mockRejectedValueOnce(new Error("offline"));
+    await show(<ChannelsScreen initial={initial} />);
+    await type(field("Search channels"), "ven");
+    await paused();
+    expect(document.querySelector('[role="alert"]')!.textContent).toContain("You're offline. The channels weren't loaded.");
+    server.listChannels.mockResolvedValueOnce({ ok: true, data: { channels: [listed("c1", "vendor-ndas")], more: false } });
+    await click(button("Try again"));
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+    expect(all("ul[aria-label=Channels] a")).toHaveLength(1);
+  });
+});
+
+describe("a channel's details", () => {
+  function Details({ of, at = "about", onClose = () => {} }: { of: ChannelView; at?: "about" | "members" | "settings"; onClose?: () => void }) {
+    const [tab, setTab] = useState(at);
+    return <ChannelDetails channel={of} tab={tab} onTab={setTab} usual="mentions" sections={[{ id: "s1", name: "Trial prep" }]} onClose={onClose} />;
+  }
+
+  it("tells what it's about; whoever manages it changes its name, and anyone in it the topic", async () => {
+    await show(<Details of={channel()} />);
+    expect(all("dl > div").map((d) => d.textContent)).toEqual([
+      "NameEdit name#vendor-ndas",
+      "TopicEdit topicRedlines due Friday",
+      "What it’s forAdd what it’s for",
+      "Who can read itEveryone in the firm",
+      "CreatedMonday, December 21st, by Dana Okafor",
+    ]);
+    await click(button("Edit name"));
+    await type(field("Name"), "Vendor agreements");
+    await press(field("Name"), "Enter");
+    expect(server.renameChannel).toHaveBeenCalledWith("c1", "Vendor agreements");
+    expect(router.refresh).toHaveBeenCalled();
+
+    await show(<Details of={channel({ manages: false })} />);
+    expect(all("dl button").map(text)).toEqual(["Edit topic"]);
+  });
+
+  it("a matter's says who may read it, and keeps the matter's name", async () => {
+    await show(<Details of={channel({ kind: "matter", record: { kind: "matter", id: "m1", label: "Bellhaven contract dispute" } })} />);
+    expect(all("dl > div")[0]!.textContent).toBe("Name#vendor-ndas");
+    expect(document.body.textContent).toContain("Everyone who can open the matter");
+    await click(button("Bellhaven contract dispute"));
+    expect(shell.openRecord).toHaveBeenCalledWith({ kind: "matter", id: "m1", label: "Bellhaven contract dispute" });
+  });
+
+  it("lists who's in it; a manager makes others managers, removes people and adds them", async () => {
+    server.peopleIn.mockResolvedValue({ ok: true, data: { members: [{ ...people[0]!, manager: true }, { ...people[2]!, manager: false }], others: [people[1]!] } });
+    await show(<Details of={channel()} at="members" />);
+    const [dana, priya] = all('ul[aria-label="People in #vendor-ndas"] > li').map((li) => li.textContent);
+    expect(dana).toMatch(/Dana Okafor.*Manager$/);
+    expect(priya).toMatch(/Priya Natarajan.*Paralegal$/);
+    // Nobody takes themselves out here: that's leaving.
+    expect(button("More for Dana Okafor")).toBeUndefined();
+    await openMenu(button("More for Priya Natarajan"));
+    await click(item("Make a manager"));
+    expect(server.setManager).toHaveBeenCalledWith("c1", "priya", true);
+    expect(shell.notify).toHaveBeenCalledWith("Priya Natarajan manages #vendor-ndas too");
+
+    await openMenu(button("More for Priya Natarajan"));
+    await click(item("Remove from the channel"));
+    expect(dialog().textContent).toContain("They won’t have #vendor-ndas in their sidebar anymore.");
+    await click(button("Remove", dialog()));
+    expect(server.removePerson).toHaveBeenCalledWith("c1", "priya");
+
+    await click(button("Add people"));
+    expect(all('[role="option"]')).toHaveLength(1);
+    await type(field("People to add"), "lee");
+    await press(field("People to add"), "Enter");
+    await press(field("People to add"), "Enter");
+    expect(server.addPeople).toHaveBeenCalledWith("c1", ["lee"]);
+    expect(dialog()).toBeNull();
+  });
+
+  it("says why nobody was added, and keeps who was chosen", async () => {
+    server.peopleIn.mockResolvedValue({ ok: true, data: { members: [{ ...people[0]!, manager: true }], others: [people[1]!] } });
+    server.addPeople.mockResolvedValueOnce({ ok: false, error: "Lee Park can’t open this matter." });
+    await show(<Details of={channel({ kind: "private" })} at="members" />);
+    await click(button("Add people"));
+    expect(dialog().textContent).toContain("They’ll be able to read everything in it, from the start.");
+    await type(field("People to add"), "lee");
+    await press(field("People to add"), "Enter");
+    await click(button("Add", dialog()));
+    expect(dialog().querySelector('[role="alert"]')!.textContent).toBe("Lee Park can’t open this matter.");
+    expect(button("Remove Lee Park")).toBeDefined();
+  });
+
+  it("sets when it notifies you, and goes back when that's refused", async () => {
+    await show(<Details of={channel()} at="settings" />);
+    expect(radio("Default").getAttribute("aria-checked")).toBe("true");
+    expect(document.body.textContent).toContain("Mentions, as in your preferences");
+    await click(radio("All messages"));
+    expect(server.setNotify).toHaveBeenCalledWith("c1", "all");
+    expect(radio("All messages").getAttribute("aria-checked")).toBe("true");
+    server.setNotify.mockResolvedValueOnce({ ok: false, error: "That conversation isn't open to you." });
+    await click(radio("Nothing"));
+    expect(radio("Nothing").getAttribute("aria-checked")).toBe("false");
+    expect(shell.notify).toHaveBeenCalledWith("That conversation isn't open to you.", { tone: "danger" });
+    await click(document.querySelector('[role="switch"]')!);
+    expect(server.setMuted).toHaveBeenCalledWith("c1", true);
+  });
+
+  it("asks before it's archived or made private, and opens again at once", async () => {
+    await show(<Details of={channel()} at="settings" />);
+    await click(button("Archive channel"));
+    expect(server.archiveChannel).not.toHaveBeenCalled();
+    await click(button("Archive channel", dialog()));
+    expect(server.archiveChannel).toHaveBeenCalledWith("c1", true);
+    await click(button("Make private"));
+    expect(dialog().textContent).toContain("It can’t be made public again.");
+    await click(button("Make private", dialog()));
+    expect(server.makePrivate).toHaveBeenCalledWith("c1");
+    await show(<Details of={channel({ archivedAt: "2026-12-25T10:00:00Z", canPost: false, mine: null })} at="settings" />);
+    await click(button("Unarchive channel"));
+    expect(server.archiveChannel).toHaveBeenLastCalledWith("c1", false);
+  });
+
+  it("offers to join what you aren't in, and has only what's there before the database is ready", async () => {
+    await show(<Details of={channel({ joined: false, manages: false, mine: null })} at="settings" />);
+    await click(button("Join channel"));
+    expect(server.joinChannel).toHaveBeenCalledWith("c1");
+    expect(shell.notify.mock.lastCall![0]).toBe("You joined #vendor-ndas");
+    await show(<Details of={channel({ ready: false, manages: false })} />);
+    expect(all('[role="tab"]').map(text)).toEqual(["About", expect.stringContaining("Members")]);
+    expect(button("Leave channel")).toBeUndefined();
+  });
+
+  it("closes with Esc, and gives a direct message its people and its settings", async () => {
+    const onClose = vi.fn();
+    await show(<Details of={channel({ kind: "dm", title: "Priya Natarajan", name: null, topic: null })} onClose={onClose} />);
+    expect(all('[role="tab"]').map((t) => t.textContent)).toEqual([expect.stringContaining("People"), "Settings"]);
+    expect(document.activeElement?.getAttribute("role")).toBe("tab");
+    await press(document.activeElement!, "Escape");
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("over and under the conversation", () => {
+  it("the header opens the details: the name what it's about, the faces who's in it", async () => {
+    const onDetails = vi.fn();
+    await show(<ChannelHeader channel={channel()} onDetails={onDetails} />);
+    await click(button("vendor-ndas"));
+    await click(button("2 members"));
+    expect(onDetails.mock.calls).toEqual([["about"], ["members"]]);
+    await click(button("Search in this conversation"));
+    expect(openSearch).toHaveBeenCalledWith("in:#vendor-ndas ");
+    await show(<ChannelHeader channel={channel({ kind: "dm", title: "Priya Natarajan", topic: null })} onDetails={onDetails} />);
+    await click(button("Priya Natarajan"));
+    expect(onDetails).toHaveBeenLastCalledWith("members");
+  });
+
+  it("a channel you only read has a bar to join it", async () => {
+    const onJoined = vi.fn();
+    server.joinChannel.mockResolvedValueOnce({ ok: false, error: "It was archived." });
+    await show(<JoinBar channel={channel()} onJoined={onJoined} />);
+    await click(button("Join channel"));
+    expect(shell.notify).toHaveBeenCalledWith("It was archived.", { tone: "danger" });
+    expect(onJoined).not.toHaveBeenCalled();
+    await click(button("Join channel"));
+    expect(onJoined).toHaveBeenCalled();
+    expect(router.refresh).toHaveBeenCalled();
+  });
+});

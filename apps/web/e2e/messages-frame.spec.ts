@@ -44,11 +44,11 @@ test.describe("the Messages frame", () => {
       // A link's text is its name and, for screen readers, what it is and its state ("… channel, unread").
       [CHANNELS.dispute, "bellhaven-lease-renewal", CHANNELS.client, CHANNELS.general, CHANNELS.ridgeway, "ridgeway-holdings-llc"].map((name) => new RegExp(`^${name}\\s*channel`)),
     );
-    // Dana: Sam's message in the contract dispute (bold, no mention), and Priya's mention.
+    // Dana: Sam's message in the contract dispute is bold with no badge. Every direct message counts, Priya's among them.
     await expect(sidebar(page).getByRole("link", { name: `${CHANNELS.dispute} channel, unread` })).toHaveAttribute("data-unread", "true");
-    await expect(sidebar(page).getByRole("link", { name: /^Priya Natarajan\s*, (active|away), \d+ mentions?$/ })).toBeVisible();
+    await expect(sidebar(page).getByRole("link", { name: /^Priya Natarajan\s*, (active|away), \d+ unread$/ })).toBeVisible();
     // Direct messages by latest: Priya's just now, Sam's just before, then the group's from days ago.
-    await expect(section("Direct messages").getByRole("link")).toHaveText([/^Priya Natarajan\s*, (active|away), \d+ mentions?$/, /^Sam Reyes\s*, (active|away)/, /^Priya Natarajan, Sam Reyes/]);
+    await expect(section("Direct messages").getByRole("link")).toHaveText([/^Priya Natarajan\s*, (active|away), \d+ unread$/, /^Sam Reyes\s*, (active|away)/, /^Priya Natarajan, Sam Reyes/]);
   });
 
   test("a matter's Open channel lands on its channel, and the header chip opens the matter in the preview", async ({ page }) => {
