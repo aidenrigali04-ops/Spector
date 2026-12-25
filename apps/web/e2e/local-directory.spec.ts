@@ -79,6 +79,23 @@ test("a visitor finds a lawyer, reads their page and asks for a consultation", a
   expect(image.headers()["content-type"]).toBe("image/png");
 });
 
+test("a request sent before the page's scripts have loaded is answered, and goes through", async ({ browser }) => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await page.route("**/_next/static/**", (route) => (route.request().resourceType() === "script" ? route.abort() : route.fallback()));
+  await page.goto("/lawyers/daniel-cho");
+  const send = page.getByRole("button", { name: "Send request" });
+  await send.click();
+  await expect(page.getByText("Add an email address they can reply to")).toBeVisible();
+  await page.getByLabel("Your name").fill("Owen Field");
+  await page.getByLabel("Email").fill("owen@example.com");
+  await page.getByLabel("What's it about?").fill("Renewing a work visa");
+  await send.click();
+  await expect(page.getByText("Your request is on its way")).toBeVisible();
+  await expect(page.getByText("then replies to the address you gave.")).toBeVisible();
+  await context.close();
+});
+
 test("the lawyer hears about the request and makes it a client, conflict check and all", async ({ page }) => {
   await signInAs(page, "Elena");
   const bell = page.getByRole("button", { name: /^Notifications/ });
