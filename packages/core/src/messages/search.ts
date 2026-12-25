@@ -282,12 +282,23 @@ export interface SearchSuggestion {
   caret: number;
 }
 
+const MODIFIER = /^(-?)(in|from|to|has|is|before|after|on|during):(.*)$/iu;
+/** The part the caret is in, or right after. */
+const partAt = (text: string, caret: number) => [...text.matchAll(PART)].find((m) => m.index < caret && caret <= m.index + m[0].length);
+
+/** The modifier being typed at the caret: "from" in `contract from:ra`. */
+export function modifierAt(text: string, caret: number): SearchKey | null {
+  const here = partAt(text, caret);
+  const m = here && MODIFIER.exec(text.slice(here.index, caret));
+  return m ? (m[2]!.toLowerCase() as SearchKey) : null;
+}
+
 const DAY_WORDS = ["today", "yesterday", "this week", "last week", "this month", "last month", "this year", "last year"];
 const MOST = 8;
 
 /** Ways to finish what's being typed at the caret: a modifier, or what goes after one. Nothing for a plain word. */
 export function suggestSearch(text: string, caret: number, known: { channels: readonly string[]; people: readonly string[] }): SearchSuggestion[] {
-  const here = [...text.matchAll(PART)].find((m) => m.index < caret && caret <= m.index + m[0].length);
+  const here = partAt(text, caret);
   const start = here?.index ?? caret;
   const part = text.slice(start, caret);
   // What's chosen takes the place of all of it, or up to the next space when its quotes are still open.
@@ -297,7 +308,7 @@ export function suggestSearch(text: string, caret: number, known: { channels: re
     const head = `${text.slice(0, start)}${typed}${more ? "" : " "}`;
     return { text: `${head}${rest.trimStart()}`, caret: head.length };
   };
-  const m = /^(-?)(in|from|to|has|is|before|after|on|during):(.*)$/iu.exec(part);
+  const m = MODIFIER.exec(part);
   if (!m) {
     if (part.startsWith("-") || part.startsWith('"')) return [];
     return (Object.entries(SEARCH_KEYS) as [SearchKey, string][]).filter(([k]) => k.startsWith(part.toLowerCase())).map(([k, hint]) => ({ label: `${k}:`, hint, ...put(`${k}:`, true) }));

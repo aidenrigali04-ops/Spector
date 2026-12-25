@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { excerpt, matchRanges, named, parseSearch, searchesFor, searchQuery, searchText, searchTimes, suggestSearch, withModifier, wordsIn } from "./search";
+import { excerpt, matchRanges, modifierAt, named, parseSearch, searchesFor, searchQuery, searchText, searchTimes, suggestSearch, withModifier, wordsIn } from "./search";
 
 const NY = "America/New_York";
 /** A Thursday. */
@@ -174,6 +174,13 @@ describe("suggestions", () => {
     expect(at('from:"rach lease', 10)[0]).toMatchObject({ text: 'from:"Rachel Torres" lease' });
     expect(at('"net 30" from:sa')[0]).toMatchObject({ text: '"net 30" from:"Sam Reyes" ' });
     expect(at('"net 30 fr')).toEqual([]);
+  });
+
+  it("know which modifier the caret is in", () => {
+    const text = 'lease from:"rachel tor" before:';
+    expect([3, 9, 11, 20, text.length].map((caret) => modifierAt(text, caret))).toEqual([null, null, "from", "from", "before"]);
+    expect(modifierAt("-IN:gen", 7)).toBe("in");
+    expect(modifierAt("in:#general ", 12)).toBeNull();
   });
 
   it("have nothing to add to a plain word", () => {

@@ -13,7 +13,8 @@ import type { ChannelKind } from "./sidebar";
  * read again as them before it's drawn.
  */
 
-export type SearchTab = "messages" | "files" | "channels" | "people";
+export const SEARCH_TABS = ["messages", "files", "channels", "people"] as const;
+export type SearchTab = (typeof SEARCH_TABS)[number];
 export type SearchSort = "relevant" | "newest";
 
 export const SEARCH_PAGE = 20;

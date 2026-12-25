@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, Hash, Lock, MessageCircle, MessageSquareText, Send, Sparkles, SquarePen, Users, type LucideIcon } from "lucide-react";
+import { ChevronDown, Hash, Lock, MessageCircle, MessageSquareText, Search, Send, Sparkles, SquarePen, Users, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useMemo, useState } from "react";
@@ -10,12 +10,13 @@ import type { Person } from "@/server/messages/panels";
 import type { Sidebar as SidebarData, SidebarRow } from "@/server/messages/sidebar";
 import { NewMessage } from "./new-message";
 import { PresenceDot, usePersonState } from "./presence";
+import { useSearch } from "./search-box";
 
 /** With ⌘ and ⇧, the views Slack has on the same keys. Chrome keeps ⌘⇧T, and ⌘N, unless Spector is installed as an app. */
 const VIEW_KEYS: Record<string, string> = { t: "/messages/threads", k: "/messages/dms", m: "/messages/activity" };
 
 /**
- * The sidebar: the firm's name and New message, Threads, Drafts & sent, then Channels (A to Z), Direct messages (latest
+ * The sidebar: the firm's name, Search and New message, Threads, Drafts & sent, then Channels (A to Z), Direct messages (latest
  * first) and Spector, each collapsible. An unread channel is bold, with a badge when it mentions you; the open one is
  * marked. Alt+↑ and Alt+↓ move between conversations, Alt+Shift+↑ and Alt+Shift+↓ between unread ones.
  */
@@ -26,6 +27,7 @@ export function MessagesSidebar({ firmName, data, unreadThreads, people, me }: {
   const open = params.channel ?? null;
   const [shut, setShut] = useState<Record<string, boolean>>({});
   const [writing, setWriting] = useState(false);
+  const { open: openSearch } = useSearch();
   const order = useMemo(() => [...data.channels, ...data.direct], [data]);
 
   useEffect(() => {
@@ -65,8 +67,11 @@ export function MessagesSidebar({ firmName, data, unreadThreads, people, me }: {
 
   return (
     <aside aria-label="Conversations" className="flex w-64 shrink-0 flex-col border-r border-line bg-paper max-md:hidden">
-      <div className="flex h-[53px] shrink-0 items-center gap-2 border-b border-line pr-2 pl-4">
+      <div className="flex h-[53px] shrink-0 items-center gap-0.5 border-b border-line pr-2 pl-4">
         <h2 className="min-w-0 flex-1 truncate text-[15px] font-semibold text-ink">{firmName}</h2>
+        <IconButton label="Search messages" shortcut="⌘G" onClick={() => openSearch()}>
+          <Search />
+        </IconButton>
         <IconButton label="New message" shortcut="⌘N" onClick={() => setWriting(true)}>
           <SquarePen />
         </IconButton>

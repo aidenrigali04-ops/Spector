@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { LiveProvider } from "@/components/messages/live";
 import { MessagesRail, Rail } from "@/components/messages/messages-rail";
+import { SearchProvider } from "@/components/messages/search-box";
 import { MessagesSidebar } from "@/components/messages/sidebar";
 import { badges } from "@/server/messages/activity";
 import { firmPeople } from "@/server/messages/people";
@@ -14,15 +15,17 @@ import { getViewer } from "@/server/viewer";
 export default function MessagesLayout({ children }: LayoutProps<"/messages">) {
   return (
     <LiveProvider>
-      <div className="flex min-h-0 flex-1">
-        <Suspense fallback={<Rail />}>
-          <RailLoader />
-        </Suspense>
-        <Suspense fallback={<SidebarSkeleton />}>
-          <SidebarLoader />
-        </Suspense>
-        <div className="flex min-w-0 flex-1 flex-col">{children}</div>
-      </div>
+      <SearchProvider>
+        <div className="flex min-h-0 flex-1">
+          <Suspense fallback={<Rail />}>
+            <RailLoader />
+          </Suspense>
+          <Suspense fallback={<SidebarSkeleton />}>
+            <SidebarLoader />
+          </Suspense>
+          <div className="flex min-w-0 flex-1 flex-col">{children}</div>
+        </div>
+      </SearchProvider>
     </LiveProvider>
   );
 }

@@ -1,0 +1,271 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { TooltipProvider } from "@/components/ui";
+import type { Found, FoundMessage } from "@/server/messages/search";
+
+const loaders = { loadSearchNames: vi.fn(), moreFound: vi.fn() };
+vi.mock("@/server/messages/search-actions", () => loaders);
+const colleagues = { openDirect: vi.fn() };
+vi.mock("@/server/messages/people-actions", () => colleagues);
+const router = { refresh: vi.fn(), push: vi.fn(), bfcacheId: "1" };
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
+vi.mock("next/link", () => ({ default: (p: React.ComponentProps<"a">) => <a {...p} /> }));
+vi.mock("@/components/viewer", () => ({ useViewerOrNull: () => ({ id: "dana" }) }));
+vi.mock("@/lib/scroll-within", () => ({ scrollWithin: vi.fn() }));
+vi.mock("./live", () => ({ useLive: () => ({ presence: {}, here: "active" }) }));
+
+const { SearchProvider, useSearch } = await import("./search-box");
+const { SearchScreen } = await import("./search-screen");
+const { readKept } = await import("./kept");
+
+beforeAll(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+});
+
+let root: Root;
+const show = (view: React.ReactNode) =>
+  act(async () =>
+    root.render(
+      <TooltipProvider>
+        <SearchProvider>{view}</SearchProvider>
+      </TooltipProvider>,
+    ),
+  );
+const box = () => document.querySelector<HTMLInputElement>('[role="combobox"]')!;
+const options = () => [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent);
+const chosen = () => document.querySelector('[role="option"][aria-selected="true"]')?.textContent;
+const press = (key: string, more: KeyboardEventInit = {}) => act(async () => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...more })));
+const type = (value: string) =>
+  act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(box(), value);
+    box().dispatchEvent(new Event("input", { bubbles: true }));
+  });
+const click = (el: Element) => act(async () => (el as HTMLElement).click());
+const named = (role: string, name: string) => [...document.querySelectorAll<HTMLElement>(role)].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name)!;
+const settled = () => act(() => new Promise<void>((r) => setTimeout(r, 0)));
+let online = true;
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-22T16:00:00.000Z") });
+  localStorage.clear();
+  history.replaceState(null, "", "/messages");
+  online = true;
+  vi.spyOn(navigator, "onLine", "get").mockImplementation(() => online);
+  loaders.loadSearchNames.mockResolvedValue({
+    channels: [
+      { id: "c1", name: "firm-general" },
+      { id: "c2", name: "vendor-nda" },
+    ],
+    people: [
+      { id: "rachel", name: "Rachel Torres" },
+      { id: "sam", name: "Sam Reyes" },
+    ],
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  document.body.innerHTML = "";
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.clearAllMocks();
+});
+
+const Field = () => <textarea aria-label="Message" />;
+
+describe("the search box", () => {
+  it("opens with ⌘G, searches with Enter, and gives the keyboard back when it's left with Esc", async () => {
+    await show(<Field />);
+    document.querySelector("textarea")!.focus();
+    await press("g", { metaKey: true });
+    expect(document.activeElement).toBe(box());
+    await press("Escape");
+    await settled();
+    expect(box()).toBeNull();
+    expect(document.activeElement).toBe(document.querySelector("textarea"));
+
+    await press("g", { metaKey: true });
+    await type("  indemnity cap ");
+    expect(chosen()).toBe("Search for indemnity cap");
+    await press("Enter");
+    expect(router.push).toHaveBeenCalledWith("/messages/search?q=indemnity+cap");
+    expect(box()).toBeNull();
+  });
+
+  it("finishes a modifier with Enter or Tab, then searches", async () => {
+    await show(<Field />);
+    await press("g", { metaKey: true });
+    await type("lease from:ra");
+    expect(options()).toEqual(["Rachel Torres", "Search for lease from:ra"]);
+    await press("Enter");
+    expect(box().value).toBe('lease from:"Rachel Torres" ');
+    expect(chosen()).toBe('Search for lease from:"Rachel Torres"');
+    await type('lease from:"Rachel Torres" in:ven');
+    await press("Tab");
+    expect(box().value).toBe('lease from:"Rachel Torres" in:#vendor-nda ');
+    expect(document.activeElement).toBe(box());
+    await press("Enter");
+    expect(router.push).toHaveBeenCalledWith(`/messages/search?${new URLSearchParams({ q: 'lease from:"Rachel Torres" in:#vendor-nda' })}`);
+  });
+
+  it("searches at once when there's nothing left to finish", async () => {
+    await show(<Field />);
+    await press("g", { metaKey: true });
+    for (const typed of ["from:me", "has:file", "before:2025-12"]) {
+      await type(typed);
+      expect(chosen()).toBe(`Search for ${typed}`);
+    }
+    expect(document.body.textContent).toContain("Or type a date");
+    await type("-draft");
+    expect(options()).toEqual([]);
+    expect(document.body.textContent).toContain("Add something to look for, too.");
+  });
+
+  it("opens a conversation by its name", async () => {
+    await show(<Field />);
+    await press("g", { metaKey: true });
+    await type("vend");
+    expect(options()).toEqual(["Search for vend", "vendor-nda"]);
+    await press("ArrowDown");
+    await press("Enter");
+    expect(router.push).toHaveBeenCalledWith("/messages/c2");
+
+    colleagues.openDirect.mockResolvedValue({ ok: true, data: "dm1" });
+    await press("g", { metaKey: true });
+    await type("sam");
+    await click(document.querySelectorAll('[role="option"]')[1]!);
+    expect(colleagues.openDirect).toHaveBeenCalledWith(["sam"]);
+    expect(router.push).toHaveBeenLastCalledWith("/messages/dm1");
+  });
+
+  it("offers your last five searches, the latest first", async () => {
+    await show(<Field />);
+    for (const word of ["one", "two", "three", "four", "five", "six", "two"]) {
+      await press("g", { metaKey: true });
+      await type(word);
+      await press("Enter");
+    }
+    expect(readKept("dana", "searches")).toEqual(["two", "six", "five", "four", "three"]);
+    await press("g", { metaKey: true });
+    expect(options().slice(0, 6)).toEqual(["two", "six", "five", "four", "three", "in:a channel or a person"]);
+    await press("ArrowDown");
+    await press("Enter");
+    expect(router.push).toHaveBeenLastCalledWith("/messages/search?q=six");
+  });
+
+  it("stays, and says why, without a connection", async () => {
+    await show(<Field />);
+    online = false;
+    await press("g", { metaKey: true });
+    await type("indemnity");
+    await press("Enter");
+    expect(router.push).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="alert"]')!.textContent).toBe("You’re offline. Search needs a connection.");
+    expect(box().value).toBe("indemnity");
+  });
+
+  it("searches for what's picked at once, when a filter opened it", async () => {
+    const Filter = () => {
+      const { open } = useSearch();
+      return <button onClick={() => open("lease from:", true)}>From</button>;
+    };
+    await show(<Filter />);
+    history.replaceState(null, "", "/messages/search?q=lease&tab=files&sort=newest");
+    await click(named("button", "From"));
+    expect(options()).toEqual(["meYou", "Rachel Torres", "Sam Reyes", "Search for lease from:"]);
+    await press("ArrowDown");
+    await press("Enter");
+    expect(router.push).toHaveBeenCalledWith(`/messages/search?${new URLSearchParams({ q: 'lease from:"Rachel Torres"', tab: "files", sort: "newest" })}`);
+  });
+});
+
+const message = (id: string, extra: Partial<FoundMessage> = {}): FoundMessage => ({
+  id,
+  channelId: "c2",
+  where: "#vendor-nda",
+  authorId: "sam",
+  author: "Sam Reyes",
+  at: "2026-12-22T15:00:00.000Z",
+  line: { text: `The lease ${id}`, marks: [[4, 9]] },
+  files: [],
+  inThread: false,
+  replies: 0,
+  ...extra,
+});
+const found = (over: Partial<Found> = {}): Found => ({ counts: { messages: 0, files: 0, channels: 0, people: 0 }, messages: [], files: [], channels: [], people: [], unknown: [], ...over });
+const screen = (text: string, first: Found) => <SearchScreen text={text} tab="messages" sort="relevant" result={{ state: "found", found: first }} timeZone="America/New_York" now="2026-12-22T16:00:00.000Z" />;
+const rows = () => [...document.querySelectorAll('[role="tabpanel"] li')];
+
+describe("what a search found", () => {
+  it("marks the words in each message, and leads to it", async () => {
+    await show(screen("lease", found({ counts: { messages: 2, files: 0, channels: 0, people: 0 }, messages: [message("m1", { inThread: true }), message("m2", { where: "You", replies: 2, files: ["lease.pdf"] })] })));
+    expect(rows().map((r) => r.querySelector("mark")!.textContent)).toEqual(["lease", "lease"]);
+    expect(rows()[0]!.textContent).toContain("in a thread in #vendor-nda");
+    expect(rows()[1]!.textContent).toContain("in your own messages");
+    expect(rows()[1]!.textContent).toContain("lease.pdf2 replies");
+    expect(rows()[0]!.querySelector("a")!.getAttribute("href")).toBe("/messages/c2?m=m1");
+  });
+
+  it("shows more, once each, and goes on from the first of them", async () => {
+    await show(screen("lease", found({ counts: { messages: 3, files: 0, channels: 0, people: 0 }, messages: [message("m1"), message("m2")] })));
+    loaders.moreFound.mockResolvedValue({ ok: true, data: { state: "found", found: found({ counts: { messages: 3, files: 0, channels: 0, people: 0 }, messages: [message("m2"), message("m3")] }) } });
+    await click(named("button", "Show more"));
+    expect(loaders.moreFound).toHaveBeenCalledWith("lease", "messages", "relevant", 2);
+    expect(rows()).toHaveLength(3);
+    expect(document.activeElement).toBe(rows()[2]!.querySelector("a"));
+    expect(named("button", "Show more")).toBeUndefined();
+  });
+
+  it("reads another tab when it's opened, and says so in the address", async () => {
+    await show(screen("lease", found({ counts: { messages: 0, files: 1, channels: 0, people: 0 } })));
+    expect(document.body.textContent).toContain("No messages match.");
+    loaders.moreFound.mockResolvedValue({
+      ok: true,
+      data: {
+        state: "found",
+        found: found({
+          counts: { messages: 0, files: 1, channels: 0, people: 0 },
+          files: [{ id: "f", name: "lease.pdf", mime: "application/pdf", size: 2048, width: null, height: null, marks: [[0, 5]], messageId: "m1", channelId: "c2", where: "Rachel Torres", by: "Rachel Torres", at: "2026-12-22T15:00:00.000Z" }],
+        }),
+      },
+    });
+    const files = [...document.querySelectorAll('[role="tab"]')].find((t) => t.textContent === "Files1")!;
+    await act(async () => void files.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })));
+    expect(loaders.moreFound).toHaveBeenCalledWith("lease", "files", "relevant", 0);
+    expect(location.search).toBe("?q=lease&tab=files");
+    expect(rows()[0]!.textContent).toContain("lease.pdfRachel Torres in messages with Rachel Torres, 10:00 AM, 2 KB");
+    expect([...rows()[0]!.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(["/api/messages/files/f", "/messages/c2?m=m1"]);
+  });
+
+  it("shows what narrows it, each to take away, and names nobody has", async () => {
+    await show(screen('lease from:"Rachel Torres" -in:#firm-general has:file', found({ unknown: [{ key: "from", value: "Rachel Torres" }] })));
+    expect(document.body.textContent).toContain("No one here is named “Rachel Torres”.");
+    const chips = [...document.querySelectorAll<HTMLElement>('button[aria-label^="Remove"]')].map((b) => b.getAttribute("aria-label"));
+    expect(chips).toEqual(["Remove From: Rachel Torres", "Remove Not in: #firm-general", "Remove Has a file"]);
+    // What isn't said yet can still be.
+    expect([...document.querySelectorAll('[role="tabpanel"] button')].map((b) => b.textContent).filter(Boolean)).toEqual(["In", "Date", "Most relevant", "Newest"]);
+    await click(named("button", "Remove From: Rachel Torres"));
+    expect(router.push).toHaveBeenCalledWith(`/messages/search?${new URLSearchParams({ q: "lease -in:#firm-general has:file" })}`);
+  });
+
+  it("puts the newest first when asked", async () => {
+    await show(screen("lease", found({ counts: { messages: 1, files: 0, channels: 0, people: 0 }, messages: [message("m1")] })));
+    loaders.moreFound.mockResolvedValue({ ok: false, error: "Couldn't load more. Try again." });
+    await click([...document.querySelectorAll("button")].find((b) => b.textContent === "Newest")!);
+    expect(loaders.moreFound).toHaveBeenCalledWith("lease", "messages", "newest", 0);
+    expect(document.querySelector('[role="alert"]')!.textContent).toBe("Couldn't load more. Try again.Try again");
+    loaders.moreFound.mockResolvedValue({ ok: true, data: { state: "found", found: found({ counts: { messages: 1, files: 0, channels: 0, people: 0 }, messages: [message("m9")] }) } });
+    await click(named("button", "Try again"));
+    expect(rows()[0]!.textContent).toContain("The lease m9");
+    expect(location.search).toBe("?q=lease&sort=newest");
+  });
+});

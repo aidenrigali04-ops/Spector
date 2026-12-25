@@ -106,6 +106,7 @@ const MESSAGES: ShortcutGroup = {
   title: "Messages",
   where: (path) => path === "/messages" || path.startsWith("/messages/"),
   items: [
+    { keys: [["⌘", "G"]], does: "Search Messages" },
     { keys: [["⌘", "N"]], does: "New message" },
     { keys: [["⌥", "↑"], ["⌥", "↓"]], does: "The conversation above or below" },
     { keys: [["⌥", "⇧", "↑"], ["⌥", "⇧", "↓"]], does: "The unread conversation above or below" },

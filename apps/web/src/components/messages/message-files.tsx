@@ -60,7 +60,7 @@ export function MessageFiles({ files }: { files: MessageFile[] }) {
   );
 }
 
-export function FileRow({ file, detail, className = "w-72" }: { file: MessageFile; detail?: string; className?: string }) {
+export function FileRow({ file, name = file.name, detail, className = "w-72" }: { file: MessageFile; name?: React.ReactNode; detail?: string; className?: string }) {
   const shows = file.mime === "application/pdf" || PICTURE.test(file.mime);
   return (
     <a
@@ -70,7 +70,7 @@ export function FileRow({ file, detail, className = "w-72" }: { file: MessageFil
     >
       <FileText aria-hidden className="size-5 shrink-0 text-muted" />
       <span className="min-w-0">
-        <span className="block truncate text-sm font-medium text-ink">{file.name}</span>
+        <span className="block truncate text-sm font-medium text-ink">{name}</span>
         <span className="block truncate text-xs text-muted">{detail ?? fileSize(file.size)}</span>
       </span>
     </a>
