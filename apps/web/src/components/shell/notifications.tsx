@@ -2,7 +2,7 @@
 
 import { US_STATES, clockLabel, exactTime, relativeTime, shortDay, zonedParts } from "@spector/core";
 import { clsx } from "clsx";
-import { BadgeCheck, Bell, Circle, CircleCheck, Flag, Hourglass, Settings } from "lucide-react";
+import { BadgeCheck, Bell, Circle, CircleCheck, Flag, Hourglass, LockKeyhole, LockKeyholeOpen, Settings } from "lucide-react";
 import Link from "next/link";
 import { Popover as RadixPopover } from "radix-ui";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -23,7 +23,8 @@ import { useShell } from "./shell-context";
  * invitation and a guest's answer (Slice 4a) name the event, and an answer quotes its note. How an agreement ended
  * names who signed last or who declined, quoting why; one that expired, which no one did, reads as a deadline does. What
  * a client sent for something they were asked for (client portal, Slice 4) is from them, with its matter under it. An
- * intake form is from whoever sent it, with what they wrote, and opens the lead it made.
+ * intake form is from whoever sent it, with what they wrote, and opens the lead it made. Someone asking for access to a
+ * matter says why; the answer, declined, names neither the matter nor who said no.
  */
 
 type Tab = "unread" | "all";
@@ -62,11 +63,14 @@ export function noticeBy(n: Notice): string {
   return (n.kind === "sign" ? n.agreement?.after : (n.ending?.by ?? n.request?.from ?? n.reply?.from ?? n.inquiry?.from)) ?? n.actorName;
 }
 
-/** A notice no one sent: a deadline's reminder, an agreement that expired. It reads on its own, with its record under it. */
-const fromNoOne = (n: Notice) => n.kind === "deadline" || n.kind === "agreement_expired" || n.kind === "bar_check";
+/** A notice no one sent, or that doesn't say who did: a deadline's reminder, an agreement that expired, a request that was declined. It reads on its own, with its record under it. */
+const fromNoOne = (n: Notice) => n.kind === "deadline" || n.kind === "agreement_expired" || n.kind === "bar_check" || (n.kind === "access_answer" && !n.key.actor) || words(n) === null;
 
 /** The notice in words, after the name noticeBy gives; one that no one sent, in words of its own. */
-export function noticeText(n: Notice): string {
+export const noticeText = (n: Notice): string => words(n) ?? "There's something new here. Reload the page to see what it is.";
+
+/** Null for a kind this page doesn't know: the database can be ahead of a page that's still open. */
+function words(n: Notice): string | null {
   switch (n.kind) {
     case "deadline": {
       const left = n.deadline?.daysLeft ?? 0;
@@ -145,8 +149,15 @@ export function noticeText(n: Notice): string {
       const [h, m] = time.split(":").map(Number) as [number, number];
       return `${did} and booked a consultation for ${shortDay(date)} at ${clockLabel(h * 60 + m)}`;
     }
+    case "access_request":
+      return `asked for access to ${about(n)}`;
+    case "access_answer":
+      if (n.access?.answer === "declined") return "Your request for access was declined";
+      return n.key.actor ? `gave you access to ${about(n)}` : "You can open the matter you asked for now";
     case "agreement_expired":
       return n.count > 1 ? `${n.count} agreements expired before they were finished` : `Expired before it was finished: ${n.ending?.title ?? "an agreement"}`;
+    default:
+      return null;
   }
 }
 
@@ -408,6 +419,14 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
                         <span aria-hidden className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-surface text-icon">
                           <Hourglass className="size-3.5" />
                         </span>
+                      ) : n.kind === "access_answer" && fromNoOne(n) ? (
+                        <span aria-hidden className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-surface text-icon">
+                          {n.access?.answer === "declined" ? <LockKeyhole className="size-3.5" /> : <LockKeyholeOpen className="size-3.5" />}
+                        </span>
+                      ) : words(n) === null ? (
+                        <span aria-hidden className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-surface text-icon">
+                          <Bell className="size-3.5" />
+                        </span>
                       ) : n.kind === "bar_check" ? (
                         <span aria-hidden className={clsx("mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full", n.bar?.verified ? "bg-cta-soft text-cta-ink" : "bg-surface text-icon")}>
                           <BadgeCheck className="size-3.5" />
@@ -435,6 +454,11 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
                         {n.inquiry?.about ? (
                           <span data-notice-note className="line-clamp-2 text-xs text-muted">
                             “{n.inquiry.about}”
+                          </span>
+                        ) : null}
+                        {n.access?.why && n.access.answer !== "approved" ? (
+                          <span data-notice-note className="line-clamp-2 text-xs text-muted">
+                            {n.access.answer ? "You wrote: " : null}“{n.access.why}”
                           </span>
                         ) : null}
                         {n.activity?.excerpt && (n.kind === "mention" || n.kind === "activity") ? (
@@ -485,11 +509,11 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
               </ul>
             ) : tab === "unread" ? (
               <EmptyState title="You're all caught up." className="py-10">
-                New mentions, assignments, invitations, deadline reminders, signed agreements, new leads, clients&apos; replies and changes to records you follow show up here.
+                New mentions, assignments, invitations, deadline reminders, signed agreements, new leads, clients&apos; replies, requests for access and changes to records you follow show up here.
               </EmptyState>
             ) : (
               <EmptyState title="No notifications yet." className="py-10">
-                You&apos;ll hear here when someone mentions you, assigns you something, invites you, signs your agreement, sends what you asked for or changes a record you follow, and as your deadlines come due.
+                You&apos;ll hear here when someone mentions you, assigns you something, invites you, signs your agreement, sends what you asked for, asks for access to your matter or changes a record you follow, and as your deadlines come due.
               </EmptyState>
             )}
           </div>

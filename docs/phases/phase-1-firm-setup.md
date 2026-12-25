@@ -176,8 +176,19 @@ The form: Name; Time zone (a searchable select of the IANA list, cities first); 
 - **Asking never tells.** A request from a link or a conflict result is made only when there is a matter behind it, and the answer reads the same either way. A walled matter is named only to its lead, never to the person asking, even after a decline.
 - **Who decides:** the matter's team lead, its lead attorney, or an owner or admin who can open it (`private.can_decide_access`).
 - **Settings → Access** has the member's requests and shares, the requests waiting on them, and, for owners and admins, "Who can see what" with a recorded access review. Every share, revoke, request, decision and review is on the audit log.
-- **Deferred to a Slice 4b:** the read-only Viewer level, which needs write rules on every other module's tables, and telling the lead that a request is waiting. Both are in OPEN-ITEMS.
+- **Deferred to a Slice 4b:** the read-only Viewer level, which needs write rules on every other module's tables (in OPEN-ITEMS), and telling people about requests, which is built (below).
 - **Checked:** db `access-shares` (with the walls, access and covering-index tests), the conflicts panel's unit test, and `local-access.spec.ts` (Sam asks for the lease renewal, Dana approves until a day, reviews it and ends it; Priya asks for the walled acquisition and Dana declines it).
+
+### As built (Slice 4b, its first half: asking tells somebody)
+
+- **Who hears of a request:** the matter's lead attorney and its team's leads, while they can open it. With none of those to hear it (they left, or turned these notices off), the owners and admins who can. Nobody outside a wall hears of what's behind it.
+- **Whoever asked hears the answer.** Approved, the notice says who approved it and opens the matter. Declined, it names neither the matter nor who declined it, since a request never says which matter it was for. If the matter was shared with them while they waited, a decline says they can open it now, and who shared it. Someone who's on the matter's team by then heard that they were added, and hears nothing more.
+- **A notice is one request's.** When that's answered or taken back, it's read for everyone who could have answered it. When the last person told of one leaves the firm, whoever answers for the matter now is told.
+- **Who answers for a matter, asked of somebody who isn't signed in,** is `private.answers_for`; for whoever is, it stays `private.can_decide_access`. A test holds the two together.
+- **A member reads a request without who answered it, or the note kept with the answer.** The audit log has both, for whoever can open the matter.
+- **They come with "Assignments"** in Settings → Notifications, and are off when those are.
+- **Migration** `20261228000910_access_notices.sql`: the kinds `access_request` and `access_answer`, and `notifications.access_request_id`. Requests already waiting get their notices when it runs.
+- **Checked:** db `access-notices`; the panel's and the server's own tests; and `local-access.spec.ts`, where whoever is asked, approved or declined opens the notice.
 
 ### As built (Slice 5)
 
