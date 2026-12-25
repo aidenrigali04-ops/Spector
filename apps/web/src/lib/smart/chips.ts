@@ -83,6 +83,19 @@ export function sentenceWithout(s: Sentence, spans: readonly Span[]): Sentence {
   return { scan, chips };
 }
 
+/** Plain words with what was found in them, in their order, made chips. */
+export function chipped(words: string, found: readonly (Span & { chip: Parameters<typeof chipOf>[0] })[]): Sentence {
+  let [scan, from] = ["", 0];
+  const chips: { at: number; chip: SmartChip }[] = [];
+  for (const f of found) {
+    scan += words.slice(from, f.from);
+    chips.push({ at: scan.length, chip: chipOf(f.chip) });
+    scan += OBJ;
+    from = f.to;
+  }
+  return { scan: scan + words.slice(from), chips };
+}
+
 /** What the sentence says, a chip reading as its label. */
 export function flatText(s: Sentence): string {
   let next = 0;

@@ -45,6 +45,8 @@ export interface ListReading {
   /** Times that would do, from the calendar, the best first. */
   times: readonly { date: string; time: string; note: string | null }[];
   about: About;
+  /** Other companies' apps are offered too. */
+  apps: boolean;
 }
 
 export const LIST_SIZE = 7;
@@ -65,12 +67,12 @@ const TITLES: Readonly<Record<Want | "app", string>> = { who: "Who?", client: "W
 export const listTitle = (want: ListWant, query: string): string => (query.trim() ? "Matches" : want ? TITLES[want] : "Add to your message");
 
 /** What an @ with nothing after it is most likely for, from the words before it. */
-export function guessWant(before: string, fn: FunctionId): ListWant {
+export function guessWant(before: string, fn: FunctionId, apps = true): ListWant {
   const t = fold(before).trimEnd();
   if (/\b(?:the|my|our|attach|review|read|compare|check|redline|proofread|in)$/.test(t)) return "file";
   if (/\bwith$/.test(t)) return ["event", "debrief", "conflicts"].includes(fn) ? "who" : "file";
   if (/\b(?:on|at)$/.test(t)) return fn === "event" ? "time" : null;
-  if (/\b(?:via|using|through)$/.test(t)) return "app";
+  if (/\b(?:via|using|through)$/.test(t)) return apps ? "app" : null;
   if (/\b(?:bill|invoice|charge)$/.test(t)) return "client";
   if (/\b(?:to|tell|ask|remind|text|call|meet|email|message|and|cc|for)$/.test(t)) return "who";
   return null;
@@ -144,7 +146,7 @@ export function listOptions(r: ListReading): ListOption[] {
   const here = r.names.entries.filter((e) => matchesQuery(e, query));
   const more = r.found.filter((e) => !here.some((h) => h.kind === e.kind && h.id === e.id));
   const named = [...here, ...more].sort(near(r.about)).map(optionFor);
-  const all = [...named, ...dayOptions(query, r.now), ...r.chats.filter((c) => matchesQuery({ name: c.title }, query)).map(chatOption), ...appOptions(query, false)].filter((o) => !taken(o));
+  const all = [...named, ...dayOptions(query, r.now), ...r.chats.filter((c) => matchesQuery({ name: c.title }, query)).map(chatOption), ...(r.apps ? appOptions(query, false) : [])].filter((o) => !taken(o));
   const score = (o: ListOption) => (wanted?.includes(o.chip!.kind) ? 4 : 0) + (fold(o.label).startsWith(q) ? 1 : 0);
   return all
     .map((o, i) => ({ o, i, s: score(o) }))

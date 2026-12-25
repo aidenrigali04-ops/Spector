@@ -47,6 +47,7 @@ export const longDate = fmt({ year: "numeric", month: "long", day: "numeric" });
 export const shortDate = fmt({ month: "short", day: "numeric" });
 export const dateWithYear = fmt({ year: "numeric", month: "short", day: "numeric" });
 export const weekdayName = fmt({ weekday: "short" });
+export const dayName = fmt({ weekday: "long" });
 export const weekdayDate = fmt({ weekday: "long", month: "long", day: "numeric" });
 export const monthName = fmt({ month: "long", year: "numeric" });
 export const dayNumber = (day: string) => Number(day.slice(8));

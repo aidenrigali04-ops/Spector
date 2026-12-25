@@ -72,6 +72,7 @@
 - **A new chat is filed on the first client or matter its question names**, and the line under the box says when a matter's fact sheet is read.
 - **A sent question looks like the box did.** A record's chip opens its page. Copied, it is the sentence, and nothing that is only drawn.
 - **Typing never waits for the page.** Words typed while it loads are in the box, with the caret where it was.
+- **Sending doesn't either.** Send pressed while the page loads goes once the box is awake and knows the names in the sentence, and goes once. Before, the browser loaded the page again and the words were gone. A sentence the page opened with (the sample firm's first question) can't be changed for that moment, because the change would be lost.
 - **The sentences to try step aside** as soon as someone writes words of their own, and nothing on the page moves.
 
 ## Writing from a file

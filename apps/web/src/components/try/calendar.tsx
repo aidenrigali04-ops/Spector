@@ -3,9 +3,12 @@
 import { clsx } from "clsx";
 import { ChevronLeft, ChevronRight, Flag, Gavel, Plus, Users } from "lucide-react";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Button, Dialog, Field, IconButton, Input, Segmented, Select, Textarea } from "@/components/ui";
+import { Button, Checkbox, Dialog, Field, IconButton, Input, Segmented, Select, Textarea } from "@/components/ui";
+import { ME, memberName, TEAM } from "./data/people";
 import { addDays, clock, dayNumber, monthName, shortDate, weekday, weekdayDate, weekdayName, weekStart } from "./dates";
+import { blankEvent, eventAsked, type EventDraft } from "./event-asked";
 import { matterName, newId, update, useDemo } from "./store";
 import type { CalEvent } from "./types";
 import { ModulePage, TRY, textLink, useDemoShell } from "./ui";
@@ -45,10 +48,19 @@ function lanes(events: CalEvent[]): { e: CalEvent; lane: number; of: number }[] 
 export function CalendarHome() {
   const d = useDemo();
   const { own } = useDemoShell();
+  const router = useRouter();
+  // One asked for in the chat opens here, filled in.
+  const params = useSearchParams();
+  const asked = params.get("new") === "1" ? eventAsked(params, d.today, Intl.DateTimeFormat().resolvedOptions().timeZone) : null;
   const [day, setDay] = useState(d.today);
   const [view, setView] = useState<"week" | "month" | "list">(() => (matchMedia("(max-width: 639px)").matches ? "list" : "week")); // drawn in the browser only: a week doesn't fit a phone
   const [openId, setOpenId] = useState<string | null>(null);
-  const [draft, setDraft] = useState<{ day: string; start: number } | null>(null);
+  const [draft, setDraft] = useState<EventDraft | null>(null);
+  const done = (at?: string) => {
+    if (at) setDay(at);
+    setDraft(null);
+    if (asked) router.replace(`${TRY}/calendar`);
+  };
   const start = weekStart(day);
   const step = (n: number) => setDay(view === "month" ? addDays(`${day.slice(0, 8)}15`, n * 30) : addDays(day, n * 7));
   const event = d.events.find((e) => e.id === openId);
@@ -61,7 +73,7 @@ export function CalendarHome() {
         <>
           <Segmented aria-label="View" value={view} onValueChange={setView} options={[{ value: "week", label: "Week" }, { value: "month", label: "Month" }, { value: "list", label: "List" }]} />
           <Button onClick={() => own("calendar")}>Use your own dates</Button>
-          <Button variant="primary" onClick={() => setDraft({ day: d.today, start: 600 })}><Plus aria-hidden /> Create event</Button>
+          <Button variant="primary" onClick={() => setDraft(blankEvent(d.today, 600))}><Plus aria-hidden /> Create event</Button>
         </>
       }
     >
@@ -75,11 +87,11 @@ export function CalendarHome() {
         ) : null}
         <h2 aria-live="polite" className="ml-1 text-md font-medium">{label}</h2>
       </div>
-      {view === "week" ? <Week start={start} onOpen={setOpenId} onNew={(x, s) => setDraft({ day: x, start: s })} /> : null}
+      {view === "week" ? <Week start={start} onOpen={setOpenId} onNew={(x, s) => setDraft(blankEvent(x, s))} /> : null}
       {view === "month" ? <Month day={day} onOpen={setOpenId} onDay={(x) => (setDay(x), setView("week"))} /> : null}
       {view === "list" ? <Agenda onOpen={setOpenId} /> : null}
       {event ? <EventCard event={event} onClose={() => setOpenId(null)} /> : null}
-      {draft ? <NewEvent at={draft} onClose={() => setDraft(null)} /> : null}
+      {asked ? <NewEvent key={params.toString()} draft={asked} onDone={done} /> : draft ? <NewEvent draft={draft} onDone={done} /> : null}
     </ModulePage>
   );
 }
@@ -227,6 +239,7 @@ function EventCard({ event: e, onClose }: { event: CalEvent; onClose: () => void
     >
       <dl className="flex flex-col gap-3">
         <div><dt className="text-muted">Kind</dt><dd>{e.kind}</dd></div>
+        {e.who.length > 0 ? <div><dt className="text-muted">With</dt><dd>{e.who.map((id) => (id === ME ? "You" : memberName(id))).join(", ")}</dd></div> : null}
         {e.where ? <div><dt className="text-muted">Where</dt><dd>{e.where}</dd></div> : null}
         {e.matter ? <div><dt className="text-muted">Matter</dt><dd><Link href={`${TRY}/matters/${e.matter}`} className={clsx(textLink, "text-cta-ink")}>{matterName(d, e.matter)}</Link></dd></div> : null}
         {e.notes ? <div><dt className="text-muted">Notes</dt><dd>{e.notes}</dd></div> : null}
@@ -235,40 +248,63 @@ function EventCard({ event: e, onClose }: { event: CalEvent; onClose: () => void
   );
 }
 
-function NewEvent({ at, onClose }: { at: { day: string; start: number }; onClose: () => void }) {
+const COLLEAGUES = TEAM.filter((m) => m.id !== ME);
+const ALL_DAY = "all";
+const lengthOf = (n: number) => (n < 60 ? `${n} minutes` : `${Math.floor(n / 60)} ${n < 120 ? "hour" : "hours"}${n % 60 ? ` ${n % 60} minutes` : ""}`);
+/** The usual choices, with the one asked for among them. */
+const withAsked = (usual: number[], asked: number) => [...new Set([...usual, asked])].sort((a, b) => a - b);
+
+function NewEvent({ draft, onDone }: { draft: EventDraft; /** With the day it was put on, when there is a new one. */ onDone: (day?: string) => void }) {
   const d = useDemo();
   const { notify } = useDemoShell();
-  const [title, setTitle] = useState("");
-  const [kind, setKind] = useState<CalEvent["kind"]>("Meeting");
-  const [day, setDay] = useState(at.day);
-  const [start, setStart] = useState(String(Math.min(at.start, 23 * 60)));
-  const [length, setLength] = useState("60");
-  const [matter, setMatter] = useState("none");
+  const [title, setTitle] = useState(draft.title);
+  const [kind, setKind] = useState(draft.kind);
+  const [day, setDay] = useState(draft.day);
+  const [start, setStart] = useState(draft.start === null ? ALL_DAY : String(draft.start));
+  const [length, setLength] = useState(String(draft.minutes));
+  const [guests, setGuests] = useState(draft.guests);
+  const [matter, setMatter] = useState(draft.matter ?? "none");
+  const [where, setWhere] = useState(draft.where);
   const [notes, setNotes] = useState("");
   const ok = title.trim() !== "" && /^\d{4}-\d\d-\d\d$/.test(day);
+  const timed = kind !== "Deadline";
   const create = () => {
     if (!ok) return;
-    const allDay = kind === "Deadline";
-    const s = Number(start);
-    const e: CalEvent = { id: newId("ev"), title: title.trim(), kind, day, start: allDay ? null : s, end: allDay ? null : Math.min(1440, s + Number(length)), matter: matter === "none" ? null : matter, where: "", notes: notes.trim() };
+    const s = timed && start !== ALL_DAY ? Number(start) : null;
+    const e: CalEvent = {
+      id: newId("ev"), title: title.trim(), kind, day, start: s, end: s === null ? null : Math.min(1440, s + Number(length)), matter: matter === "none" ? null : matter, where: where.trim(), notes: notes.trim(),
+      who: timed ? [ME, ...guests] : [],
+    };
     update((x) => ({ ...x, events: [...x.events, e] }));
     notify(`Added to ${weekdayDate(day)}`);
-    onClose();
+    onDone(day);
   };
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()} title="Create event" footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!ok} onClick={create}>Create event</Button></>}>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Title" className="sm:col-span-2">{({ id }) => <Input id={id} value={title} onChange={(e) => setTitle(e.target.value)} />}</Field>
+    <Dialog open onOpenChange={(o) => !o && onDone()} title="Create event" footer={<><Button onClick={() => onDone()}>Cancel</Button><Button variant="primary" disabled={!ok} onClick={create}>Create event</Button></>}>
+      <div className="grid grid-cols-2 gap-x-3 gap-y-4 sm:gap-4">
+        <Field label="Title" className="col-span-2">{({ id }) => <Input id={id} value={title} onChange={(e) => setTitle(e.target.value)} />}</Field>
         <Field label="Kind">{({ id }) => <Select id={id} value={kind} onValueChange={(v) => setKind(v as CalEvent["kind"])} options={(["Meeting", "Hearing", "Consultation", "Deadline"] as const).map((v) => ({ value: v, label: v }))} />}</Field>
         <Field label="Day">{({ id }) => <Input id={id} type="date" value={day} onChange={(e) => setDay(e.target.value)} />}</Field>
-        {kind !== "Deadline" ? (
+        {timed ? (
           <>
-            <Field label="Starts">{({ id }) => <Select id={id} value={start} onValueChange={setStart} options={Array.from({ length: 48 }, (_, i) => ({ value: String(i * 30), label: clock(i * 30) }))} />}</Field>
-            <Field label="Length">{({ id }) => <Select id={id} value={length} onValueChange={setLength} options={[{ value: "30", label: "30 minutes" }, { value: "60", label: "1 hour" }, { value: "90", label: "1 hour 30 minutes" }, { value: "120", label: "2 hours" }]} />}</Field>
+            <Field label="Starts">{({ id }) => <Select id={id} value={start} onValueChange={setStart} options={[{ value: ALL_DAY, label: "All day" }, ...withAsked(Array.from({ length: 48 }, (_, i) => i * 30), draft.start ?? 0).map((m) => ({ value: String(m), label: clock(m) }))]} />}</Field>
+            {start === ALL_DAY ? null : <Field label="Length">{({ id }) => <Select id={id} value={length} onValueChange={setLength} options={withAsked([30, 60, 90, 120], draft.minutes).map((m) => ({ value: String(m), label: lengthOf(m) }))} />}</Field>}
+            <fieldset className="col-span-2">
+              <legend className="text-sm font-medium">With</legend>
+              <div className="mt-2 flex flex-wrap gap-x-5 gap-y-2">
+                {COLLEAGUES.map((m) => (
+                  <label key={m.id} className="flex min-h-6 items-center gap-2 text-sm">
+                    <Checkbox checked={guests.includes(m.id)} onCheckedChange={(on) => setGuests((g) => (on === true ? [...g, m.id] : g.filter((id) => id !== m.id)))} />
+                    {m.name}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <Field label="Where" optional className="col-span-2">{({ id }) => <Input id={id} value={where} onChange={(e) => setWhere(e.target.value)} />}</Field>
           </>
         ) : null}
-        <Field label="Matter" className="sm:col-span-2">{({ id }) => <Select id={id} value={matter} onValueChange={setMatter} options={[{ value: "none", label: "No matter" }, ...d.matters.map((m) => ({ value: m.id, label: m.name }))]} />}</Field>
-        <Field label="Notes" optional className="sm:col-span-2">{({ id }) => <Textarea id={id} rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />}</Field>
+        <Field label="Matter" className="col-span-2">{({ id }) => <Select id={id} value={matter} onValueChange={setMatter} options={[{ value: "none", label: "No matter" }, ...d.matters.map((m) => ({ value: m.id, label: m.name }))]} />}</Field>
+        <Field label="Notes" optional className="col-span-2">{({ id }) => <Textarea id={id} rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />}</Field>
       </div>
     </Dialog>
   );

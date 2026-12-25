@@ -4,6 +4,8 @@ import { Button, Dialog, DialogClose } from "@/components/ui";
 import type { CheckInput } from "@/lib/check-session";
 import type { ChatScope } from "@/lib/chat-scope";
 import { STOP_DESCRIPTION, STOP_KEEP_LABEL, STOP_LABEL, STOP_ONGOING_LABEL, STOP_TITLE, type ChatAsk } from "@/lib/composer-state";
+import type { CaseCheck } from "@/lib/smart/cases";
+import type { Example } from "@/lib/smart/examples";
 import type { NamedRead } from "@/lib/smart/sent";
 import type { SmartServices } from "./smart/services";
 import { FileUp, Square } from "lucide-react";
@@ -90,6 +92,21 @@ export interface ComposerChat {
    * `chatId`: the chat in view, never offered (null before it exists).
    */
   recall?: { chatId: string | null };
+  /** The box is the sample firm's, at /try. Left out everywhere a member works. */
+  sample?: SampleBox;
+}
+
+/**
+ * The box in the sample firm (components/try). Nothing typed, chosen or dropped there leaves the visitor's tab, so what
+ * the box would have sent somewhere the page answers itself. Other companies' apps aren't spoken of at all.
+ */
+export interface SampleBox {
+  /** Its own sentences to try, in place of ones made from the firm's names. */
+  examples: readonly Example[];
+  /** A file of the visitor's own, or a long text pasted: by the button, a drop, a paste or the @ list. */
+  onOwnFile: () => void;
+  /** What is known of a citation as it's typed. */
+  cite: (label: string) => CaseCheck;
 }
 
 /** Whose agreement to start: a client, one of their matters, and who signs for them; and the words that ask for it. */

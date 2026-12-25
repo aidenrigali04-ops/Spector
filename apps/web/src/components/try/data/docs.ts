@@ -17,7 +17,7 @@ export interface SampleDoc {
   status: Doc["status"];
   text: string;
   comments?: { by: string; on: number; quote: string; text: string }[];
-  suggestions?: { find: string; replace: string; why: string }[];
+  suggestions?: { by: string; find: string; replace: string; why: string }[];
 }
 
 export function docsFor(today: string): Doc[] {

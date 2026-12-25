@@ -86,7 +86,7 @@ Software can pull out dates, parties and clauses from hundreds of contracts in t
 
 Spector's review tables put one contract in each row and one question in each column. Your reviewer fills in each answer and links it to the passage it came from. Nothing is filled in for you, so somebody has read the line behind every rating.
 
-![Spector’s answer on which of 31 contracts need consent, with each point matched to its source](/site/shots/answer-consent.webp#1656x1000 "A question asked across a deal’s contracts, with a source for each point. The deal is a sample.")
+![Spector’s answer on which contracts in a diligence memo need consent, with each point matched to its source](/site/shots/answer-consent.webp#1656x1000 "A question about the memo on a deal’s 31 contracts, with a source for each point. The deal is a sample.")
 
 ```next
 Put the target's contracts in a Spector review table, with consent, renewal and liability caps as the first three columns.

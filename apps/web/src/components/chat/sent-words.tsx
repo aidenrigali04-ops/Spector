@@ -1,5 +1,8 @@
+"use client";
+
 import { ChipFace } from "@/components/composer/smart/chip-face";
 import "@/components/composer/smart/smart.css";
+import { useAppHref } from "@/components/shell/app-href";
 import { FOCUS_RING } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { pageOf, piecesOf } from "@/lib/smart/chips";
@@ -13,6 +16,7 @@ export function SentWords({ text, chips }: { text: string; chips: readonly SentC
 
 function SentName({ chip }: { chip: SentChip }) {
   const page = chip.member ? null : pageOf(chip);
+  const appHref = useAppHref();
   const inside = (
     <>
       <span aria-hidden className="smart-chip-icon">
@@ -22,7 +26,7 @@ function SentName({ chip }: { chip: SentChip }) {
     </>
   );
   return page ? (
-    <Link href={page} title={chip.label} className={cn("smart-chip", FOCUS_RING)}>
+    <Link href={appHref(page)} title={chip.label} className={cn("smart-chip", FOCUS_RING)}>
       {inside}
     </Link>
   ) : (

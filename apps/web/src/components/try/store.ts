@@ -62,15 +62,22 @@ function subscribe(l: () => void) {
 /** The sample firm, or null until the browser has read it (its dates come from the visitor's clock). */
 export const useDemoOrNull = (): Demo | null => useSyncExternalStore(subscribe, read, () => null);
 
-/** The sample firm, inside a screen that only shows once it's there. */
-export function useDemo(): Demo {
-  const d = useDemoOrNull();
-  if (!d) throw new Error("useDemo needs the sample to be loaded");
-  return d;
-}
+/** What the first page is drawn from before there's a browser: the sample as it stands on one fixed day, which the browser starts from too. */
+const DRAWN_ON = "2027-01-04";
+let drawn: Demo | null = null;
+const asDrawn = (): Demo => (drawn ??= buildDemo(DRAWN_ON));
+
+/** The sample firm. A screen that shows dates waits until the browser has read it (`whenReady` in screen.tsx). */
+export const useDemo = (): Demo => useSyncExternalStore(subscribe, read, asDrawn);
 
 export const update = (fn: (d: Demo) => Demo) => set(fn(read()));
-export const startOver = () => set(buildDemo(localToday()));
+let starts = 0;
+export function startOver() {
+  starts += 1;
+  set(buildDemo(localToday()));
+}
+/** How often the sample was started over in this tab. A screen from before that goes with it, half-typed words and all. */
+export const useStarts = (): number => useSyncExternalStore(subscribe, () => starts, () => 0);
 export const current = read;
 
 let made = 0;

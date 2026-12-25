@@ -88,14 +88,15 @@ export function ChatColumn({
   const remember = useComposerGlide(dock, empty);
   if (pending) return <div aria-busy="true" className={cn("min-h-0 flex-1", className)} />;
   return (
-    // The frame around this never scrolls, so the first screen does it itself.
-    <div className={cn("flex min-h-0 flex-1 flex-col", empty && "overflow-y-auto", className)}>
+    // The frame around this never scrolls, so the first screen does it itself. Whichever part scrolls is `relative`:
+    // text for screen readers only is placed by its nearest positioned parent, and further out it would stretch the frame.
+    <div className={cn("flex min-h-0 flex-1 flex-col", empty && "relative overflow-y-auto", className)}>
       <div
         className={cn(
           "flex flex-col items-center px-4 md:px-6",
           // The first screen keeps its heading's full height: when what's under it is tall, the page scrolls.
           // 46rem: the bar over the page, the heading, and a box with what it can do under it.
-          !empty ? "min-h-0 flex-1 overflow-y-auto" : steady ? "pt-[max(2rem,calc((100dvh-46rem)/2))] pb-8" : "flex-1 justify-end pt-8 pb-8",
+          !empty ? "relative min-h-0 flex-1 overflow-y-auto" : steady ? "pt-[max(2rem,calc((100dvh-46rem)/2))] pb-8" : "flex-1 justify-end pt-8 pb-8",
         )}
       >
         <div className={cn("flex w-full max-w-[760px] flex-col", empty ? "" : "gap-6 py-6")}>

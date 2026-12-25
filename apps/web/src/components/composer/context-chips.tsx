@@ -2,6 +2,7 @@
 
 import { ProductLogo } from "@/components/brand/logos";
 import { Chip } from "@/components/ui";
+import { PASTED_NAME } from "@/lib/check-session";
 import { isScopeChip, type ComposerChip } from "@/lib/composer-state";
 import { Briefcase, Building2, ClipboardPaste, FileText } from "lucide-react";
 import { useRef } from "react";
@@ -47,7 +48,7 @@ export function ContextChips({
             detail={chip.detail}
             removeLabel={chip.removeLabel}
             icon={
-              chip.kind === "file" || chip.kind === "stored" ? (
+              chip.kind === "file" || chip.kind === "stored" || (chip.kind === "paste" && chip.name !== PASTED_NAME) ? (
                 <FileText />
               ) : chip.kind === "record" ? (
                 <ProductLogo product="docs" size={14} />

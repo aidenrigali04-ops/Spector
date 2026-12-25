@@ -16,7 +16,7 @@ const ENTRIES: NameEntry[] = [
 ];
 const NAMES = buildNames(ENTRIES);
 const list = (over: Partial<ListReading> = {}) =>
-  listOptions({ want: null, query: "", names: NAMES, found: [], taken: [], chats: [{ id: "c1", title: "Coastline demand", note: "Dec 8" }], now: { date: "2026-12-23", time: "10:00" }, times: [], about: {}, ...over });
+  listOptions({ want: null, query: "", names: NAMES, found: [], taken: [], chats: [{ id: "c1", title: "Coastline demand", note: "Dec 8" }], now: { date: "2026-12-23", time: "10:00" }, times: [], about: {}, apps: true, ...over });
 const labels = (over?: Partial<ListReading>) => list(over).map((o) => o.label);
 
 describe("what an @ offers", () => {

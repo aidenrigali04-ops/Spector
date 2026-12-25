@@ -259,6 +259,7 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - The 34 wrong-name cases don't include an abbreviated plaintiff, a "… Cases" title or a reversed pair; those are guarded by unit tests only.
 - The report still labels the wrong-name, wrong-year and wrong-court measure "Wrong year or court".
 - No person with legal training has checked the test labels. The spot-check list is in `packages/evals/reports/latest.md`.
+- Two browser tests depend on the day they run, and fail on `main` too: `help-steps.spec.ts` "How do I take notes in a meeting?" (and the meeting-note-to-task one) looks for the sample's "Settlement conference" under **Coming up**, but it's Thursday at 2 pm (`seed-events.ts`), so from Thursday afternoon to Sunday it has passed; `local-invoices.spec.ts:32` counts "18 days past due". Both should take their day from the seed, not the clock (Dec 24).
 
 ### Web app and stream
 
@@ -680,6 +681,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Copied into another app (an email), an image's link points at Spector and doesn't show there.
 - There's no Insert image button on the toolbar. Insert > Image, paste and drop do it. At 1280px, one more button would push the list controls under More; it comes when the toolbar is laid out again (Comment, the mode menu).
 - An upload whose placeholder was deleted while it went up (the text around it cut) is dropped without a word.
+- **The browser test that drags a picture's corner fails now and then** (`docs-images.spec.ts`, line 157: the picture doesn't reach the expected size in time). Seen by Merge desk on 2026-12-24 in 2 of 3 runs on `main` and 1 of 2 on a branch that doesn't touch it. Whether the test or the drag is at fault isn't known.
 - On a hosted deployment, the upload goes straight to Supabase Storage from the browser. The bucket's own size and type limits apply there, and the server checks the bytes again before the image is served.
 
 ### From Docs comments (M4, 2026-12-21)
@@ -1043,7 +1045,6 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 - The Legal AI pages and the Privacy draft say "We don't use your work to train AI models". Confirm it against the signed Anthropic terms.
 - `hipaa-compliance-for-law-firms` tells a firm to talk to us before it puts patient information into Spector. Decide whether we sign a business associate agreement, and who answers.
-- `/try` answers "What's due in the next two weeks?" and "Who hasn't paid us?", and shows suggested edits written by Spector. The real chat can't read the calendar or invoices, and people write suggested edits. `/features/ai-legal-assistant` says so, so the two pages disagree until the product catches up.
 - Nothing counts visits, template downloads or sign-ups from an article. The blueprint asks for Vercel Analytics and Google Search Console, and without them nobody can tell which pages work. Adding them needs a yes, and a line in the Privacy draft, which says we use no analytics cookies.
 
 **When a feature ships, these lines change.** `grep -rn "Spector doesn" apps/web/content/library` finds most of them.
@@ -1075,6 +1076,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - **A message or a letter isn't written from the matter's fact sheet or records yet.** It's written from the documents named, attached or kept (owner, 2026-12-24); the box says the fact sheet isn't read before it's sent.
 - **A text can't use the checked answers above it in the chat.** Its writer sees the member's own messages, the documents and earlier texts, never a fixed-order answer. "Email Marcus about that" is written from the question and the document, not from the answer. The owner decides whether it may.
 - **What a written text says isn't checked against its document, only its quotations are.** Its label says so.
+- **The writer isn't told who is asking.** An email ends with "[your name]" unless the document it's written from holds the member's name. Giving it the name means a prompt change and a paid live run.
 - **A written email has no Copy button of its own.** Selecting it offers Copy. A button would have to leave out the line under the text for the member ("To check before you send it").
 - **"Translate the lease into Spanish" is answered in points**, as before: it's read as a question about the document. So is "Turn this into a motion".
 - **The prompt changes (`2026-12-23.1`, and the writer's `2026-12-24.1`) have only run on recorded replies.** A paid live run needs the owner's yes.
@@ -1099,6 +1101,12 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - **Parts far down a public page could wait to be laid out until they're near** (`content-visibility: auto`). Measured on the landing page, it takes another fifth off a slow phone's work. Left out, because a reload halfway down the page, or a link to a part of it, can land in the wrong place while the browser guesses the heights.
 - **The first document someone opens on a slow connection** can show its words in a stand-in typeface for a moment, now that the real one isn't fetched ahead. The stand-in is cut to the same widths, and Docs lays its pages out again when the real one arrives.
 - **`components/modules/` holds seven screens nobody can reach**, the invented layouts from before the products existed, with their tests. Each can go once its product is built. Keep `shared.tsx`: the sign-in screen uses it.
+
+### From S, Slice 27 (the sample firm's chat; 2026-12-24)
+
+- **Retake the pictures when the chat box, an answer or a sample document changes its look:** `node scripts/build-library-shots.mjs <site> [name…]` in `apps/web` takes the article library's five and Pricing's two (`try-ask`, `try-ask-m`). Their captions say what the screen shows, so read those too.
+- **Recorded answers go stale by themselves.** When the real chat learns to read something more (the calendar, invoices), or its writing changes, the sample's 51 answers don't. `data/answers.ts` and `data/texts.ts` are read again then.
+- **A button on the workspace's own pages, pressed before the page works, still does nothing.** Only Send in the chat box and the sample firm's first page keep it. `KeepsPress` (`components/try/early.tsx`) can go around another page the server draws whole.
 
 ### From S, Slice 7 (advertising rules; 2026-12-24)
 

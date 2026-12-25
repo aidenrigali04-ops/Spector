@@ -83,7 +83,7 @@ Spellbook works inside Microsoft Word on contracts: drafting, reviewing and sugg
 
 Spector is ours. It's one place for a small firm's work: ask a legal question and get an answer with its sources, draft and edit documents, check citations, run client intake with a conflict search, send agreements for signature, and bill time.
 
-![An answer in Spector about a liability cap, with each point marked as matching a quote from the contract](/site/shots/answer-cap.webp#1656x1000 "An answer in Spector. Each point is matched to a quote from the contract. The matter is a sample.")
+![An answer in Spector about a liability cap, with each reason marked as matching a quote from the contract](/site/shots/answer-cap.webp#1656x1000 "An answer in Spector. Each reason is matched to a quote from the contract. The matter is a sample.")
 
 **Choose it if** you're a solo or small firm that would rather not buy five products.
 

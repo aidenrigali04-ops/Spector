@@ -16,7 +16,8 @@ export interface View {
   names: Names;
   now: Now;
   fn: FunctionId;
-  connected: readonly string[];
+  /** The tools the firm has connected; null where apps aren't spoken of at all, and their names are only words. */
+  connected: readonly string[] | null;
   /** The books citations are read against, once they're loaded. */
   shelves: Shelves | null;
   /** The caret's place in the sentence, or -1 when it isn't in the box. */
@@ -80,7 +81,7 @@ function readWords(text: string, v: View, near: Near): Found[] {
     ...documentsIn(text, v.names, r).map((f) => named(f, 1)),
     ...namesIn(text, v.names, r).map((f) => named(f, 2)),
     ...datesIn(text, { ...r, now: v.now, plans: plans(v.fn) }).map((f) => ({ from: f.from, to: f.to, chip: dateChip(f.date, f.time, v.now.date, raw(f)), others: 0, rank: 3 })),
-    ...appsIn(text, { ...r, message: v.fn === "message", connected: v.connected }).map((f) => ({ from: f.from, to: f.to, chip: chipOf({ kind: "app", id: f.id, label: f.label, raw: raw(f) }), others: 0, rank: 4 })),
+    ...(v.connected ? appsIn(text, { ...r, message: v.fn === "message", connected: v.connected }) : []).map((f) => ({ from: f.from, to: f.to, chip: chipOf({ kind: "app", id: f.id, label: f.label, raw: raw(f) }), others: 0, rank: 4 })),
   ]
     .filter((f) => !alone.some((w) => f.from >= w.from && f.to <= w.to))
     .sort((a, b) => b.to - b.from - (a.to - a.from) || a.rank - b.rank);
