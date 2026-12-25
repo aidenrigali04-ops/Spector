@@ -1169,6 +1169,8 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - **A command you're typing shows others that you're typing,** as any message does.
 - **There's no sound,** and nothing in the menu bar or the dock but the tab's title.
 - **`/remind` takes one time** ("tomorrow at 9", "in 20 minutes", "Jan 5 at 2pm"), and nothing that repeats ("every Monday").
+- **Outside Messages, a connection that goes while a page is on its way still takes the page away.** Next then loads the address in the browser, which shows its own error page. Messages holds such a request until there's a connection (`holdPages` in `components/messages/connection.tsx`). It could move to the shell, for every page of Spector.
+- **In other modules' lists, a search typed before the page is ready is ignored.** The field shows it and the list doesn't answer until another key is pressed. Messages' lists read the field once they're ready (`useLeftWords` in `components/messages/left.ts`).
 
 ### From the chat walkthrough as a lawyer (2026-12-24)
 
