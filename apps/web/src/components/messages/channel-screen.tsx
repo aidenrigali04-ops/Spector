@@ -1,0 +1,48 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useMemo, useState } from "react";
+import { Tabs } from "@/components/ui";
+import { ChannelHeader } from "./channel-header";
+import { FilesPanel, PinsPanel } from "./channel-panels";
+import { Conversation, type ConversationProps } from "./conversation";
+
+type Tab = "messages" | "files" | "pins";
+
+/**
+ * A conversation as it's opened. A fresh visit (the sidebar, a link: a new bfcacheId) starts over from its newest
+ * messages, with the New line above the first unread one, and so does a link to another of its messages. Back and
+ * Forward find it as it was left, unless the page refreshed since (the sidebar does for each new message): that's a
+ * fresh visit too.
+ */
+export function ChannelScreen(props: ConversationProps) {
+  const { bfcacheId } = useRouter();
+  return <Screen key={`${bfcacheId}:${props.target ?? ""}`} {...props} />;
+}
+
+/** Its header, and Messages, Files and Pins. The messages stay in place under the other tabs. */
+function Screen(props: ConversationProps) {
+  const [tab, setTab] = useState<Tab>("messages");
+  const now = useMemo(() => new Date(props.now), [props.now]);
+  const panel = { channelId: props.channel.id, me: props.me.id, timeZone: props.timeZone, now };
+  return (
+    <>
+      <ChannelHeader channel={props.channel} />
+      <Tabs<Tab>
+        aria-label="Conversation views"
+        value={tab}
+        onValueChange={setTab}
+        className="shrink-0 px-4"
+        tabs={[
+          { value: "messages", label: "Messages" },
+          { value: "files", label: "Files" },
+          { value: "pins", label: "Pins" },
+        ]}
+      />
+      <div className={tab === "messages" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
+        <Conversation {...props} />
+      </div>
+      {tab === "files" ? <FilesPanel {...panel} /> : tab === "pins" ? <PinsPanel {...panel} /> : null}
+    </>
+  );
+}

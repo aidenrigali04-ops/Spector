@@ -1,8 +1,11 @@
 "use client";
 
 import { Briefcase, Building2, Hash, Lock, MessageCircle, Users } from "lucide-react";
-import { Avatar } from "@/components/ui";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { Avatar, Button, Dialog, Input } from "@/components/ui";
 import { useShell } from "@/components/shell/shell-context";
+import { setTopic } from "@/server/messages/actions";
 import type { ChannelView } from "@/server/messages/channel";
 
 /** The conversation's header: its name and topic, the record as a chip (opens the preview), and member faces. */
@@ -28,7 +31,7 @@ export function ChannelHeader({ channel }: { channel: ChannelView }) {
           <span className="truncate">{channel.record.label}</span>
         </button>
       ) : null}
-      {channel.topic ? <p className="min-w-0 truncate text-sm text-muted">{channel.topic}</p> : null}
+      <Topic channel={channel} />
       <div className="ml-auto flex shrink-0 items-center gap-1.5" aria-label={`${channel.memberCount} ${channel.memberCount === 1 ? "member" : "members"}`} role="img">
         <span aria-hidden className="flex -space-x-1.5">
           {faces.map((m) => (
@@ -40,5 +43,61 @@ export function ChannelHeader({ channel }: { channel: ChannelView }) {
         </span>
       </div>
     </header>
+  );
+}
+
+/** The topic, set from here by anyone who may post; a line in the channel says who did. */
+function Topic({ channel }: { channel: ChannelView }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (channel.kind === "dm" || channel.kind === "group_dm" || !channel.canPost)
+    return channel.topic ? <p className="min-w-0 truncate text-sm text-muted">{channel.topic}</p> : null;
+  const save = async () => {
+    setBusy(true);
+    const r = await setTopic(channel.id, text).catch(() => ({ ok: false as const, error: "You're offline. The topic wasn't saved." }));
+    setBusy(false);
+    if (!r.ok) return setError(r.error);
+    setOpen(false);
+    router.refresh();
+  };
+  return (
+    <>
+      <button
+        type="button"
+        aria-label={channel.topic ? `Edit the topic: ${channel.topic}` : "Add a topic"}
+        onClick={() => {
+          setText(channel.topic ?? "");
+          setError(null);
+          setOpen(true);
+        }}
+        className="min-w-0 truncate rounded-sm text-sm text-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {channel.topic ?? "Add a topic"}
+      </button>
+      <Dialog
+        open={open}
+        onOpenChange={setOpen}
+        title="Edit topic"
+        description={`What people should know about ${channel.title} right now.`}
+        footer={
+          <>
+            <Button onClick={() => setOpen(false)}>Cancel</Button>
+            <Button variant="primary" loading={busy} onClick={save}>
+              Save
+            </Button>
+          </>
+        }
+      >
+        <Input aria-label="Topic" maxLength={250} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void save()} />
+        {error ? (
+          <p role="alert" className="mt-2 text-sm text-danger">
+            {error}
+          </p>
+        ) : null}
+      </Dialog>
+    </>
   );
 }

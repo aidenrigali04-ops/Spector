@@ -1,8 +1,8 @@
 "use client";
 
-import { ChevronDown, Hash, Lock, MessageCircle, Sparkles, Users } from "lucide-react";
+import { ChevronDown, Hash, Lock, MessageCircle, Send, Sparkles, Users } from "lucide-react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { cn } from "@/lib/cn";
 import type { Sidebar as SidebarData, SidebarRow } from "@/server/messages/sidebar";
@@ -16,6 +16,7 @@ import { useLive } from "./live";
 export function MessagesSidebar({ firmName, data }: { firmName: string; data: SidebarData }) {
   const params = useParams<{ channel?: string }>();
   const router = useRouter();
+  const pathname = usePathname();
   const open = params.channel ?? null;
   const [shut, setShut] = useState<Record<string, boolean>>({});
   const order = useMemo(() => [...data.channels, ...data.direct], [data]);
@@ -41,6 +42,10 @@ export function MessagesSidebar({ firmName, data }: { firmName: string; data: Si
         <h2 className="truncate text-[15px] font-semibold text-ink">{firmName}</h2>
       </div>
       <div className="flex-1 overflow-y-auto px-2 py-3">
+        <Link href="/messages/drafts" aria-current={pathname === "/messages/drafts" ? "page" : undefined} className={cn(rowClass(pathname === "/messages/drafts"), "mb-3")}>
+          <Send aria-hidden className="size-4 shrink-0 text-muted" />
+          Drafts & sent
+        </Link>
         <Section title="Channels" shut={shut.channels} onToggle={() => setShut((s) => ({ ...s, channels: !s.channels }))}>
           {data.channels.map((r) => (
             <Row key={r.id} row={r} current={r.id === open} />

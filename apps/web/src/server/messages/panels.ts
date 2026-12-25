@@ -1,0 +1,129 @@
+import "server-only";
+import type { MentionPick, MessageFile, MessageRow } from "@spector/core/messages";
+import { asViewer, row, rows } from "@/server/sql";
+import { authorsOf, type Author } from "./history";
+import { MESSAGE_COLUMNS } from "./rows";
+
+/*
+ * What the composer, a conversation's Files and Pins tabs, and Drafts & sent read, all as the signed-in member:
+ * row-level security (private.can_read_channel) decides every row, so nothing here outlives someone's removal.
+ */
+
+const NAME = "coalesce(nullif(p.display_name, ''), p.email, 'Former member')";
+
+export interface Draft {
+  text: string;
+  mentions: MentionPick[];
+}
+
+export interface ComposerData {
+  /** Who @ offers: a private conversation's members, or the firm's. */
+  people: MentionPick[];
+  /** The channels # offers, and the ones a #name in a message links to. */
+  channels: { id: string; name: string }[];
+  draft: Draft | null;
+}
+
+export async function composerData(channelId: string): Promise<ComposerData> {
+  return asViewer(async (q, viewer) => {
+    const people = await rows<MentionPick>(
+      q,
+      `select wm.user_id as id, ${NAME} as label
+       from public.workspace_members wm
+       join public.channels c on c.id = $1 and c.workspace_id = wm.workspace_id
+       left join public.profiles p on p.id = wm.user_id
+       where wm.workspace_id = $2
+         and (c.kind not in ('private', 'dm', 'group_dm')
+              or exists (select 1 from public.channel_members cm where cm.channel_id = c.id and cm.user_id = wm.user_id))
+       order by 2`,
+      [channelId, viewer.firm.id],
+    );
+    const channels = await rows<{ id: string; name: string }>(
+      q,
+      "select c.id, c.name from public.channels c where c.workspace_id = $1 and c.name is not null and c.kind not in ('dm', 'group_dm') and c.archived_at is null order by c.name",
+      [viewer.firm.id],
+    );
+    const draft = await row<Draft>(q, "select d.text, d.mentions from public.message_drafts d where d.channel_id = $1 and d.user_id = $2", [channelId, viewer.id]);
+    return { people, channels, draft };
+  });
+}
+
+export interface PinnedPage {
+  messages: MessageRow[];
+  authors: Author[];
+}
+
+export async function pinnedIn(channelId: string): Promise<PinnedPage> {
+  return asViewer(async (q, viewer) => {
+    const messages = await rows<MessageRow>(
+      q,
+      `select ${MESSAGE_COLUMNS} from public.message_pins k join public.channel_messages m on m.id = k.message_id
+       where k.channel_id = $1 and k.workspace_id = $2 order by k.pinned_at desc limit 100`,
+      [channelId, viewer.firm.id],
+    );
+    return { messages, authors: await authorsOf(q, messages) };
+  });
+}
+
+export interface SharedFile extends MessageFile {
+  messageId: string;
+  by: string;
+  at: string;
+}
+
+export async function filesIn(channelId: string): Promise<SharedFile[]> {
+  return asViewer((q, viewer) =>
+    rows<SharedFile>(
+      q,
+      `select f.id, f.name, f.mime, f.size::int as size, f.width, f.height, f.message_id as "messageId", ${NAME} as by, m.created_at as at
+       from public.message_files f
+       join public.channel_messages m on m.id = f.message_id
+       left join public.profiles p on p.id = f.uploaded_by
+       where f.channel_id = $1 and f.workspace_id = $2 order by m.created_at desc, f.id limit 200`,
+      [channelId, viewer.firm.id],
+    ),
+  );
+}
+
+export interface Outgoing {
+  id: string;
+  channelId: string;
+  where: string;
+  text: string;
+  at: string;
+  failure: string | null;
+}
+
+/** Drafts & sent: what the viewer hasn't sent, what waits for its time, and what they sent, newest first. */
+export async function draftsAndSent(): Promise<{ drafts: Outgoing[]; scheduled: Outgoing[]; sent: Outgoing[] }> {
+  return asViewer(async (q, viewer) => {
+    // A conversation's name as the viewer sees it: "#name", or the other people in it.
+    const where = `case when c.kind in ('dm', 'group_dm') then
+        coalesce((select string_agg(${NAME}, ', ' order by ${NAME}) from public.channel_members cm left join public.profiles p on p.id = cm.user_id
+                  where cm.channel_id = c.id and cm.user_id <> $1), 'You')
+      else '#' || c.name end`;
+    const drafts = await rows<Outgoing>(
+      q,
+      `select c.id, c.id as "channelId", ${where} as where, d.text, d.updated_at as at, null as failure
+       from public.message_drafts d join public.channels c on c.id = d.channel_id
+       where d.user_id = $1 and d.workspace_id = $2 order by d.updated_at desc limit 100`,
+      [viewer.id, viewer.firm.id],
+    );
+    const scheduled = await rows<Outgoing>(
+      q,
+      `select s.id, c.id as "channelId", ${where} as where, s.body_text as text, s.send_at as at, s.failure
+       from public.scheduled_messages s join public.channels c on c.id = s.channel_id
+       where s.author_id = $1 and s.workspace_id = $2 and s.sent_at is null and s.canceled_at is null order by s.send_at limit 100`,
+      [viewer.id, viewer.firm.id],
+    );
+    const sent = await rows<Outgoing>(
+      q,
+      `select m.id, c.id as "channelId", ${where} as where, m.body_text as text, m.created_at as at, null as failure
+       from public.channel_messages m join public.channels c on c.id = m.channel_id
+       where m.author_id = $1 and m.workspace_id = $2 and m.kind = 'message' and m.deleted_at is null
+       order by m.created_at desc limit 50`,
+      [viewer.id, viewer.firm.id],
+    );
+    return { drafts, scheduled, sent };
+  });
+}
