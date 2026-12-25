@@ -134,14 +134,18 @@ describe("what a client merge moves", () => {
       });
       expect(await on(t, "client_id", gone), t).toBeGreaterThan(0);
     }
-    const told = await one<number>("select count(*)::int as v from public.notifications");
+    // Nobody hears of a merge. The client's share takes its own notice along: Sam can open these matters without it.
+    const heard = () => one("select jsonb_object_agg(kind, n) as v from (select kind, count(*)::int as n from public.notifications group by kind) x");
+    const told = await heard();
+    expect(told).toMatchObject({ share: 1 });
     expect(await merge(keep, gone)).toMatchObject({ merged: true, moved: { matters: 2, events: 1, meetings: 1 } });
     const left: Record<string, number> = {};
     for (const t of Object.keys(PLANT)) if (await on(t, "client_id", gone)) left[t] = await on(t, "client_id", gone);
     expect(left).toEqual({});
     // A share goes to the matters it showed (below); the rest is on the kept client.
     for (const t of Object.keys(PLANT)) expect(await on(t, "client_id", keep), t).toBeGreaterThan(0);
-    expect(await one<number>("select count(*)::int as v from public.notifications")).toBe(told);
+    const { share: _, ...rest } = told as Record<string, number>;
+    expect(await heard()).toEqual(rest);
   });
 
   it("counts events and meetings with what moved, and says nothing of email, invoices or time", async () => {

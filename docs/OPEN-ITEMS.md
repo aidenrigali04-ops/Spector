@@ -1353,7 +1353,6 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 
 ### From M1, whoever something waits on is told (2026-12-25)
 
-- **Nobody is told that they cover a matter, or that one was shared with them without their asking.** Both work from the moment they're given, and show in Settings.
 - **A task's reminder still tells no one.** It needs a scheduled job.
 
 ### From M1, somebody else's access (2026-12-25)
@@ -1373,3 +1372,10 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - **A lead who opens the matter through a cover or a share can't once it ends.** The page says so then.
 - **Whoever led before stays on the team as a lead** until someone takes them off.
 - **A client's responsible attorney isn't given anything to open.** One who's on none of the client's matters can't open the client while all of them are kept to their teams.
+
+### From M1, whoever is given a share or a cover is told (2026-12-25)
+
+- **Moving a task to whoever covers waits until a supervisor looks in Settings → Cover.** Nobody is told that a move waits on them, or that a task was flagged when the cover ended.
+- **Nobody hears that a share or a cover has ended.** The notice said until when. One that's ended early says nothing either. A share that has run out keeps its notice, unread, for somebody who can open the matter or client some other way.
+- **After a merge, somebody who hadn't read of a client's share hears of each matter that moved and is kept to its team:** one notice a matter, however many there are.
+- **Shares and covers that stood before tell nobody.**
