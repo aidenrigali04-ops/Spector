@@ -109,7 +109,7 @@ Open issues: #192 (two calendar tests in `apps/web` fail on some days of the mon
 
 Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 
-- ✅ Slice 1: the frame and live channels (`messages/slice1-frame-live-2`). Migrations `20261224012130_messages_core.sql` and `20261224012230_messages_live.sql`. Its browser tests (`pnpm --filter web e2e:messages`, 26 tests) run on a production build: the dev server drops the page when the browser goes offline, so the offline-retry test can't pass there. Found while getting them green (2026-12-24):
+- ✅ Slice 1: the frame and live channels (`messages/slice1-frame-live-3`). Migrations `20261224012130_messages_core.sql` and `20261224012230_messages_live.sql`. Its browser tests (`pnpm --filter web e2e:messages`, 26 tests) run on a production build: the dev server drops the page when the browser goes offline, so the offline-retry test can't pass there. Found while getting them green (2026-12-24):
   - Scrolling up jumped to the top and loaded page after page. The list is laid out bottom first, which already holds the view still, and the browser's own scroll anchoring moved it a second time. The scroller now has `overflow-anchor: none`, and a page of older messages that doesn't arrive is asked for again.
   - The sign-in setup opened the contract dispute's channel as Dana, which could read her two unread messages before the sidebar test looked for them. It opens the lease renewal's channel instead.
   - The two-person live tests used the Bellhaven client channel, which Priya isn't in. They use the contract dispute's.
