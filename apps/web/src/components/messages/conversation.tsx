@@ -1,6 +1,6 @@
 "use client";
 
-import { channelLine, compareMessages, groupMessages, inConversation, isDirect, isNewsTo, messageFullTime, messageTime, sinceWhen, untilText, type MessageRow } from "@spector/core/messages";
+import { channelLine, compareMessages, groupMessages, inConversation, isAfter, isDirect, isNewsTo, messageFullTime, messageTime, sinceWhen, untilText, type MessageRow } from "@spector/core/messages";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Button } from "@/components/ui";
@@ -82,6 +82,8 @@ export function Conversation({ channel, initial, unread, start, reading, announc
   const retryOlder = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [olderRetries, setOlderRetries] = useState(0);
   const lastMarked = useRef<string | null>(channel.lastReadMessageId);
+  /** What was marked unread here last, until the page has it too. */
+  const putOff = useRef<string | null>(null);
 
   // What's loaded reaches from `from` (the start of the conversation when it's null). The screen may hold a message
   // from before it, an old one that changed or a thread's first: here it would stand above a gap, so it waits for its page.
@@ -177,6 +179,21 @@ export function Conversation({ channel, initial, unread, start, reading, announc
     return () => document.removeEventListener("visibilitychange", markIfAtBottom);
   }, [markIfAtBottom, beside]);
 
+  // Marked unread in another of your windows, it's unread here too, as if it had been done here.
+  const takeIn = useEffectEvent((was: string | null) => {
+    const read = rows.find((r) => r.id === was);
+    if (!unread || !read || isAfter(unread.at, read.createdAt)) return;
+    if (unread.id === putOff.current) return void (putOff.current = null);
+    lastMarked.current = null;
+    setNews({ ...unread, upTo: initial.messages.at(-1) ?? null, dismissed: false, left: true });
+  });
+  const marker = useRef(channel.lastReadMessageId);
+  useEffect(() => {
+    const was = marker.current;
+    marker.current = channel.lastReadMessageId;
+    if (was !== marker.current) takeIn(was);
+  }, [channel.lastReadMessageId]);
+
   // Older pages while scrolling up. The list is laid out bottom first, so adding above never moves the view.
   useEffect(() => {
     const el = sentinel.current;
@@ -222,12 +239,14 @@ export function Conversation({ channel, initial, unread, start, reading, announc
       const unread: News = { id: m.id, at: m.createdAt, count: Math.max(from.filter(isNewsTo(me.id)).length, 1), upTo: newest ?? null, dismissed: false, left: true };
       setNews(unread);
       lastMarked.current = null;
+      putOff.current = m.id;
       void markUnread(m.id, false)
         .catch(offline("Nothing changed."))
         .then((r) => {
           say(m.id, r.ok ? null : r.error);
           if (r.ok) return void (navigator.onLine && router.refresh());
           lastMarked.current ??= read;
+          putOff.current = null;
           setNews((n) => (n === unread ? news : n));
         });
     },

@@ -796,6 +796,13 @@ describe("a thread", () => {
     expect(listed(document)).toEqual(["m1"]);
   });
 
+  it("is read when it's opened at a reply of your own that you marked unread", async () => {
+    const mine = reply("m3", "Call them back.", { authorId: "dana" });
+    await show([row("m1", "the terms")], null, page([row("m1", "the terms"), reply("m2", "Is 2.3 new?"), mine], { readAt: "2026-12-22T15:02:00.000Z" }));
+    expect(listed(panel())).toEqual(["m1", "m2", "New", "m3"]);
+    expect(threads.readThread.mock.calls).toEqual([["m3"]]);
+  });
+
   it("isn't read while a reply can't be told so, and is the next time it's looked at", async () => {
     threads.readThread.mockRejectedValueOnce(new Error("offline"));
     await show([row("m1", "the terms")], null, page([row("m1", "the terms"), reply("m2", "Is 2.3 new?")]));
@@ -931,6 +938,28 @@ describe("a message put off", () => {
     expect(server.markRead).not.toHaveBeenCalled();
     await act(async () => void document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
     expect(server.markRead).toHaveBeenCalledWith("c", "m4");
+  });
+
+  it("is unread here too when it was put off in another window", async () => {
+    const said = [row("m1", "one"), row("m2", "two"), row("m3", "three")];
+    const escape = () => act(async () => void document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    await show(said);
+    expect(listed(document)).toEqual(["m1", "m2", "m3"]);
+    const off = { unread: { id: "m2", at: said[1]!.createdAt, count: 2 }, lastReadMessageId: "m1" };
+    await show(said, null, null, off);
+    expect(listed(document)).toEqual(["m1", "New", "m2", "m3"]);
+    arrive({ message: row("m4", "four"), people });
+    expect(server.markRead).not.toHaveBeenCalled();
+    await escape();
+    expect(server.markRead.mock.calls).toEqual([["c", "m4"]]);
+
+    // Put off here and read again at once, before the page knows of either.
+    await show([...said, row("m4", "four")]);
+    await choose("Mark unread", "m2");
+    await escape();
+    await show([...said, row("m4", "four")], null, null, off);
+    arrive({ message: row("m5", "five"), people });
+    expect(server.markRead).toHaveBeenLastCalledWith("c", "m5");
   });
 
   it("isn't when that's refused: it says why, and reading goes on as it was", async () => {
