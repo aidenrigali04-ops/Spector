@@ -59,7 +59,7 @@ test.describe("the Messages frame", () => {
     await expect(preview.getByText("Bellhaven contract dispute").first()).toBeVisible();
     // From the matter's record.
     await page.goto("/matters/5eed0000-0000-4000-8000-00000000a771");
-    await page.getByRole("button", { name: "Actions" }).click();
+    await page.getByRole("button", { name: "Actions", exact: true }).click();
     await page.getByRole("menuitem", { name: "Open channel" }).click();
     await expect(page.getByRole("heading", { level: 1, name: CHANNELS.dispute })).toBeVisible();
   });

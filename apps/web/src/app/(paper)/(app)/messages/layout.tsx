@@ -1,19 +1,23 @@
 import { Suspense } from "react";
 import { LiveProvider } from "@/components/messages/live";
-import { MessagesRail } from "@/components/messages/messages-rail";
+import { MessagesRail, Rail } from "@/components/messages/messages-rail";
 import { MessagesSidebar } from "@/components/messages/sidebar";
+import { badges } from "@/server/messages/activity";
+import { firmPeople } from "@/server/messages/people";
 import { messagesSidebar } from "@/server/messages/sidebar";
 import { getViewer } from "@/server/viewer";
 
 /**
  * Messages, modeled on Slack: its own narrow rail, the sidebar of channels and direct messages, and the open
- * conversation. The frame is static; the sidebar streams in beside it.
+ * conversation. The frame is static; what's yours in the rail and the sidebar streams in beside it.
  */
 export default function MessagesLayout({ children }: LayoutProps<"/messages">) {
   return (
     <LiveProvider>
       <div className="flex min-h-0 flex-1">
-        <MessagesRail />
+        <Suspense fallback={<Rail />}>
+          <RailLoader />
+        </Suspense>
         <Suspense fallback={<SidebarSkeleton />}>
           <SidebarLoader />
         </Suspense>
@@ -23,9 +27,15 @@ export default function MessagesLayout({ children }: LayoutProps<"/messages">) {
   );
 }
 
+async function RailLoader() {
+  const [viewer, data, counts] = await Promise.all([getViewer(), messagesSidebar(), badges()]);
+  const dms = data.direct.reduce((n, r) => n + r.unread, 0);
+  return <MessagesRail me={{ id: viewer.id, name: viewer.name }} counts={{ ...counts, dms }} timeZone={viewer.firm.timezone} now={new Date().toISOString()} />;
+}
+
 async function SidebarLoader() {
-  const [viewer, data] = await Promise.all([getViewer(), messagesSidebar()]);
-  return <MessagesSidebar firmName={viewer.firm.name} data={data} />;
+  const [viewer, data, counts, people] = await Promise.all([getViewer(), messagesSidebar(), badges(), firmPeople()]);
+  return <MessagesSidebar firmName={viewer.firm.name} data={data} unreadThreads={counts.threads} people={people} me={viewer.id} />;
 }
 
 function SidebarSkeleton() {

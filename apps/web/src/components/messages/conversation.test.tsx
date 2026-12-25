@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui";
 import type { ChannelView } from "@/server/messages/channel";
+import type { ThreadPage } from "@/server/messages/threads";
 import type { LiveMessage } from "./live";
 
 const done = { ok: true, data: null };
@@ -28,10 +29,26 @@ const server = {
   channelPins: vi.fn(),
 };
 vi.mock("@/server/messages/actions", () => server);
+const threads = {
+  openThread: vi.fn(),
+  earlierReplies: vi.fn(),
+  readThread: vi.fn(async () => {}),
+  followThread: vi.fn(async () => done),
+  markUnread: vi.fn(async () => done),
+  saveForLater: vi.fn(),
+  remindMe: vi.fn(),
+};
+vi.mock("@/server/messages/thread-actions", () => threads);
+vi.mock("@/server/messages/people-actions", () => ({ person: vi.fn(async () => ({ ok: false, error: "Not now." })), openDirect: vi.fn() }));
+const tasks = { loadTaskOptions: vi.fn(), makeTask: vi.fn(), linkTask: vi.fn(), shareTask: vi.fn() };
+vi.mock("@/server/messages/task-actions", () => tasks);
+const setTaskDone = vi.fn();
+vi.mock("@/app/(paper)/(app)/clients/task-actions", () => ({ setTaskDone }));
 const router = { refresh: vi.fn(), push: vi.fn(), bfcacheId: "1" };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("next/link", () => ({ default: ({ onClick, ...p }: React.ComponentProps<"a">) => <a {...p} onClick={(e) => (e.preventDefault(), onClick?.(e))} /> }));
-vi.mock("@/components/shell/shell-context", () => ({ useShell: () => ({ openRecord: () => {} }) }));
+const shell = { openRecord: vi.fn(), closePreview: vi.fn(), preview: { open: false }, notify: vi.fn() };
+vi.mock("@/components/shell/shell-context", () => ({ useShell: () => shell }));
 const scrollWithin = vi.fn();
 vi.mock("@/lib/scroll-within", () => ({ scrollWithin }));
 
@@ -39,6 +56,8 @@ vi.mock("@/lib/scroll-within", () => ({ scrollWithin }));
 let arrive: (m: LiveMessage) => void;
 const live = {
   typing: { channel: "", people: [] },
+  presence: {},
+  reload: vi.fn(),
   follow: (_: string, __: unknown, onMessage: typeof arrive) => {
     arrive = (m) => act(() => onMessage(m));
     return () => {};
@@ -84,7 +103,7 @@ const people = [
   { id: "sam", name: "Sam Reyes" },
 ];
 let root: Root;
-const show = (messages: MessageRow[], target: string | null = null) =>
+const show = (messages: MessageRow[], target: string | null = null, thread: ThreadPage | null = null) =>
   act(async () =>
     root.render(
       <TooltipProvider>
@@ -92,7 +111,7 @@ const show = (messages: MessageRow[], target: string | null = null) =>
           channel={{ id: "c", kind: "matter", title: "#bell-dispute", members: [], memberCount: 2, canPost: true, record: null, topic: null, lastReadMessageId: messages.at(-1)!.id, createdAt: "2026-12-01T12:00:00Z" } as unknown as ChannelView}
           initial={{ messages, authors: people, asOf: "2026-12-22T16:00:00.000Z", hasOlder: false }}
           composer={{ people: [], channels: [], draft: null }}
-          target={target}
+          opened={{ message: target ? { id: target, at: target } : null, thread }}
           me={people[0]!}
           canModerate={false}
           timeZone="America/New_York"
@@ -105,11 +124,36 @@ const message = (id: string) => document.querySelector<HTMLElement>(`[data-messa
 const button = (name: string, within: ParentNode = document) =>
   [...within.querySelectorAll<HTMLElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name)!;
 const click = (el: HTMLElement) => act(async () => el.click());
+/** Opens a message's menu and chooses from it. */
+const choose = async (item: string, id: string) => {
+  await act(async () => void button("More actions", message(id)).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+  await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent === item)!);
+};
 const tab = (name: string) =>
   act(async () => {
     [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((t) => t.textContent === name)!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
   });
 const selected = () => document.querySelector('[role="tab"][aria-selected="true"]')!.textContent;
+/** Dropped on the page, as a file from the desktop is. */
+const drop = async (name: string) => {
+  const e = Object.assign(new Event("drop", { bubbles: true, cancelable: true }), { dataTransfer: { types: ["Files"], files: [new File(["x"], name, { type: "application/pdf" })] } });
+  await act(async () => void document.body.dispatchEvent(e));
+  return e.defaultPrevented;
+};
+const field = (within: ParentNode) => within.querySelector("textarea")!;
+const type = (text: string, within: ParentNode) =>
+  act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field(within), text);
+    field(within).dispatchEvent(new Event("input", { bubbles: true }));
+  });
+const enter = (within: ParentNode) => act(async () => void field(within).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
+/** Types in a composer and presses Enter. */
+const post = async (text: string, within: ParentNode) => {
+  await type(text, within);
+  await enter(within);
+};
+/** The messages in a list, as they're read: the New line among them. */
+const listed = (within: ParentNode) => [...within.querySelector('[role="log"]')!.querySelectorAll('[data-message-id], [role="separator"][aria-label="New messages"]')].map((m) => m.getAttribute("data-message-id") ?? "New");
 const promised = <T,>() => {
   let settle!: (v: T) => void;
   const promise = new Promise<T>((r) => (settle = r));
@@ -170,6 +214,30 @@ describe("a message that wasn't sent", () => {
   });
 });
 
+describe("a reply that wasn't sent", () => {
+  const failed = row("m5", "Please hold the filing", { id: "pending-k1", clientMsgId: "k1", authorId: "dana", pending: "failed", threadParentId: "old", typed: { text: "Please hold the filing", mentions: [] } });
+  const comeBack = async (messages: MessageRow[]) => {
+    sessionStorage.setItem("spector-unsent:dana:c", JSON.stringify([{ row: failed, error: "You're offline. The message wasn't sent." }]));
+    await show(messages);
+    await act(async () => void (await new Promise((r) => setTimeout(r, 0))));
+  };
+
+  it("is in the conversation when its thread's first message is further back, until it's sent", async () => {
+    await comeBack([row("m1", "one"), row("m2", "two")]);
+    expect(message("pending-k1").textContent).toContain("The message wasn't sent.");
+    server.postMessage.mockResolvedValue({ ok: true, data: row("m6", "Please hold the filing", { clientMsgId: "k1", authorId: "dana", threadParentId: "old" }) });
+    await click(button("Retry"));
+    expect(server.postMessage).toHaveBeenCalledWith("c", expect.anything(), "k1", [], { to: "old", alsoInChannel: false });
+    expect(listed(document)).toEqual(["m1", "m2"]);
+  });
+
+  it("is counted on its thread's first message when that's here", async () => {
+    await comeBack([row("m1", "one", { id: "old" }), row("m2", "two")]);
+    expect(listed(document)).toEqual(["old", "m2"]);
+    expect(message("old").textContent).toMatch(/not sent/i);
+  });
+});
+
 describe("the messages, from the keyboard", () => {
   const stops = () => [...document.querySelectorAll('[role="article"][tabindex="0"]')].map((m) => m.getAttribute("data-message-id"));
   const arrow = (key: string) => act(() => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })));
@@ -212,9 +280,7 @@ describe("the other tabs", () => {
   it("take a dropped file to the composer", async () => {
     await show([row("m1", "one")]);
     await tab("Files");
-    const drop = Object.assign(new Event("drop", { bubbles: true, cancelable: true }), { dataTransfer: { types: ["Files"], files: [new File(["x"], "lease.pdf", { type: "application/pdf" })] } });
-    await act(async () => void document.body.dispatchEvent(drop));
-    expect(drop.defaultPrevented).toBe(true);
+    expect(await drop("lease.pdf")).toBe(true);
     expect(server.startUploads).toHaveBeenCalledWith("c", [expect.objectContaining({ name: "lease.pdf" })]);
     expect(selected()).toBe("Messages");
   });
@@ -224,8 +290,245 @@ describe("deleting", () => {
   it("says so when it couldn't reach the server", async () => {
     server.deleteMessage.mockRejectedValue(new Error("offline"));
     await show([row("m1", "mine", { authorId: "dana" })]);
-    await click(button("Delete message", message("m1")));
+    await choose("Delete message", "m1");
     await click(button("Delete", document.querySelector('[role="dialog"]')!));
     expect(message("m1").textContent).toContain("You're offline. The message wasn't deleted.");
+  });
+});
+
+describe("a thread", () => {
+  const panel = () => document.querySelector<HTMLElement>('[aria-label="Thread"]')!;
+  const reply = (id: string, text: string, extra: Partial<MessageRow> = {}) => row(id, text, { threadParentId: "m1", ...extra });
+  const page = (messages: MessageRow[], extra: Partial<ThreadPage> = {}): ThreadPage => ({ rootId: messages[0]!.id, channelId: "c", messages, authors: people, hasOlder: false, following: true, readAt: null, draft: null, ...extra });
+  const key = (init: KeyboardEventInit, on: EventTarget = document.activeElement!) => act(async () => void on.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init })));
+  const frame = () => act(() => new Promise<void>((r) => requestAnimationFrame(() => r())));
+  /** Stores what's posted, as the server does: under the id it was sent with. */
+  const storing = (m: MessageRow) => server.postMessage.mockImplementation(async (_: string, __: unknown, clientMsgId: string) => ({ ok: true, data: { ...m, clientMsgId } }));
+  const opening = () => threads.openThread.mockResolvedValue({ ok: true, data: page([row("m1", "the terms")], { following: false }) });
+
+  it("opens beside the conversation, and a reply stays in it", async () => {
+    opening();
+    storing(reply("m3", "Agreed.", { authorId: "dana" }));
+    await show([row("m1", "the terms"), row("m2", "lunch?")]);
+    await click(button("Reply in thread", message("m1")));
+    expect(threads.openThread).toHaveBeenCalledWith("m1");
+    expect(shell.closePreview).toHaveBeenCalled();
+    expect(document.activeElement).toBe(panel().querySelector("textarea"));
+
+    await post("Agreed.", panel());
+    expect(server.postMessage).toHaveBeenCalledWith("c", expect.objectContaining({ text: "Agreed." }), expect.any(String), [], { to: "m1", alsoInChannel: false });
+    expect(listed(panel())).toEqual(["m1", "m3"]);
+    expect(listed(document)).toEqual(["m1", "m2"]);
+    // Whoever replies follows the thread, and has read it.
+    expect(button("Turn off notifications for replies", panel())).toBeTruthy();
+    expect(threads.readThread).not.toHaveBeenCalled();
+  });
+
+  it("shows a reply that's also sent to the channel in both, once", async () => {
+    opening();
+    const stored = reply("m3", "Agreed.", { authorId: "dana", alsoInChannel: true });
+    storing(stored);
+    await show([row("m1", "the terms"), row("m2", "lunch?")]);
+    await click(button("Reply in thread", message("m1")));
+    await click(panel().querySelector<HTMLElement>('[role="checkbox"]')!);
+    await post("Agreed.", panel());
+    expect(server.postMessage).toHaveBeenCalledWith("c", expect.anything(), expect.any(String), [], { to: "m1", alsoInChannel: true });
+    arrive({ message: { ...stored, clientMsgId: server.postMessage.mock.calls[0]![2] as string }, people });
+    expect(listed(panel())).toEqual(["m1", "m3"]);
+    expect(listed(document)).toEqual(["m1", "m2", "m3"]);
+  });
+
+  it("opens with the reply a link leads to, and takes in what a colleague says", async () => {
+    const held = page([row("m1", "the terms", { replyCount: 2 }), reply("m2", "Is 2.3 new?", { authorId: "dana" }), reply("m3", "Yes.")], { readAt: "2026-12-22T15:02:00.000Z" });
+    await show([row("m1", "the terms", { replyCount: 2 })], "m3", held);
+    expect(threads.openThread).not.toHaveBeenCalled();
+    expect(listed(panel())).toEqual(["m1", "m2", "New", "m3"]);
+    expect(scrollWithin).toHaveBeenCalledWith(expect.objectContaining({ textContent: expect.stringContaining("Yes.") }), { block: "center" });
+    expect(threads.readThread).toHaveBeenLastCalledWith("m3");
+
+    arrive({ message: reply("m4", "It caps us at the price."), people });
+    expect(listed(panel())).toEqual(["m1", "m2", "New", "m3", "m4"]);
+    expect(threads.readThread).toHaveBeenLastCalledWith("m4");
+    expect(listed(document)).toEqual(["m1"]);
+  });
+
+  it("isn't read while a reply can't be told so, and is the next time it's looked at", async () => {
+    threads.readThread.mockRejectedValueOnce(new Error("offline"));
+    await show([row("m1", "the terms")], null, page([row("m1", "the terms"), reply("m2", "Is 2.3 new?")]));
+    expect(threads.readThread).toHaveBeenCalledTimes(1);
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(threads.readThread).toHaveBeenCalledTimes(2);
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(threads.readThread).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives the keyboard back to its message, and ⌘. brings it back", async () => {
+    opening();
+    await show([row("m1", "the terms"), row("m2", "lunch?")]);
+    await key({ key: ".", metaKey: true }, window);
+    expect(panel()).toBeNull();
+    await click(button("Reply in thread", message("m1")));
+    await key({ key: "Escape" });
+    await frame();
+    expect(panel()).toBeNull();
+    expect(document.activeElement).toBe(message("m1"));
+    await key({ key: ".", metaKey: true });
+    expect(document.activeElement).toBe(panel().querySelector("textarea"));
+    await key({ key: ".", metaKey: true });
+    expect(panel()).toBeNull();
+  });
+
+  it("can be asked for again when it didn't open", async () => {
+    threads.openThread.mockRejectedValueOnce(new Error("offline"));
+    await show([row("m1", "the terms")]);
+    await click(button("Reply in thread", message("m1")));
+    expect(panel().textContent).toContain("You're offline. The thread wasn't opened.");
+    opening();
+    await click(button("Try again", panel()));
+    expect(panel().textContent).not.toContain("wasn't opened");
+    expect(button("Get notified about new replies", panel())).toBeTruthy();
+  });
+
+  it("keeps a draft it had when you type before it has loaded, and saves the two together", async () => {
+    vi.useFakeTimers();
+    try {
+      const answer = promised();
+      threads.openThread.mockReturnValue(answer.promise);
+      const saved = { text: "Section 5.1 needs work.", mentions: [{ id: "sam", label: "Sam Reyes" }] };
+      await show([row("m1", "the terms", { id: "t-draft" })]);
+      await click(button("Reply in thread", message("t-draft")));
+      await type("Also 7.2", panel());
+      await act(async () => void vi.advanceTimersByTime(2_000));
+      expect(server.saveDraft).not.toHaveBeenCalled();
+      await answer.settle({ ok: true, data: page([row("m1", "the terms", { id: "t-draft" })], { draft: saved }) });
+      expect(field(panel()).value).toBe("Section 5.1 needs work.\nAlso 7.2");
+      expect(server.saveDraft).toHaveBeenLastCalledWith("c", { text: "Section 5.1 needs work.\nAlso 7.2", mentions: saved.mentions }, "t-draft");
+      // Closed and opened again, it's the one on this page, once.
+      await key({ key: "Escape" });
+      await click(button("Reply in thread", message("t-draft")));
+      expect(field(panel()).value).toBe("Section 5.1 needs work.\nAlso 7.2");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps its files when it's closed and opened again", async () => {
+    class Upload {
+      upload = {};
+      status = 200;
+      onload?: () => void;
+      open() {}
+      setRequestHeader() {}
+      send() {
+        sending = () => act(async () => this.onload?.());
+      }
+    }
+    let sending = async () => {};
+    vi.stubGlobal("XMLHttpRequest", Upload);
+    server.startUploads.mockResolvedValueOnce({ ok: true, data: [{ id: "f1", mime: "application/pdf", uploadUrl: "https://files.example/f1" }] } as never);
+    const thread = [row("m1", "the terms", { id: "t-files" })];
+    threads.openThread.mockResolvedValue({ ok: true, data: page(thread) });
+    storing(row("m3", "Signed.", { authorId: "dana", threadParentId: "t-files" }));
+    await show(thread);
+    await click(button("Reply in thread", message("t-files")));
+    await type("Signed.", panel());
+    await drop("signed-lease.pdf");
+    await key({ key: "Escape" });
+    // The rest of it goes up meanwhile.
+    await sending();
+    await click(button("Reply in thread", message("t-files")));
+    expect(panel().querySelector('[aria-label="Attached files"]')!.textContent).toContain("signed-lease.pdf");
+    await enter(panel());
+    expect(server.postMessage).toHaveBeenCalledWith("c", expect.objectContaining({ text: "Signed." }), expect.any(String), ["f1"], { to: "t-files", alsoInChannel: false });
+    expect(server.discardUploads).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  it("isn't left unread when that wasn't saved, and is read again once you reply", async () => {
+    const held = page([row("m1", "the terms"), reply("m2", "Is 2.3 new?"), reply("m3", "Yes.")], { readAt: "2026-12-22T15:03:00.000Z" });
+    await show([row("m1", "the terms")], null, held);
+    threads.markUnread.mockRejectedValueOnce(new Error("offline"));
+    await choose("Mark unread", "m2");
+    expect(listed(panel())).toEqual(["m1", "m2", "m3"]);
+    expect(panel().textContent).toContain("You're offline. Nothing changed.");
+    await choose("Mark unread", "m2");
+    expect(listed(panel())).toEqual(["m1", "New", "m2", "m3"]);
+    expect(panel().textContent).not.toContain("Nothing changed.");
+    arrive({ message: reply("m4", "And 2.4."), people });
+    expect(threads.readThread).not.toHaveBeenCalled();
+    storing(reply("m5", "Thanks.", { authorId: "dana" }));
+    await post("Thanks.", panel());
+    arrive({ message: reply("m6", "Any time."), people });
+    expect(threads.readThread).toHaveBeenLastCalledWith("m6");
+  });
+
+  it("takes a dropped file while you're writing in it", async () => {
+    opening();
+    await show([row("m1", "the terms")]);
+    await click(button("Reply in thread", message("m1")));
+    // Uploads are refused here, and the composer that took the file says so.
+    const refused = (within: Element) => within.textContent!.split("Not now.").length - 1;
+    await drop("markup.pdf");
+    expect([refused(panel()), refused(document.body)]).toEqual([1, 1]);
+    act(() => document.querySelector("textarea")!.focus());
+    await drop("lease.pdf");
+    expect([refused(panel()), refused(document.body)]).toEqual([1, 2]);
+  });
+});
+
+describe("a message put off", () => {
+  it("is unread from there on, until you say you've read it", async () => {
+    await show([row("m1", "one"), row("m2", "two"), row("m3", "three")]);
+    await choose("Mark unread", "m2");
+    expect(threads.markUnread).toHaveBeenCalledWith("m2", false);
+    expect(listed(document)).toEqual(["m1", "New", "m2", "m3"]);
+    // Being on screen doesn't read it again.
+    arrive({ message: row("m4", "four"), people });
+    expect(server.markRead).not.toHaveBeenCalled();
+    await act(async () => void document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    expect(server.markRead).toHaveBeenCalledWith("c", "m4");
+  });
+
+  it("isn't when that's refused: it says why, and reading goes on as it was", async () => {
+    threads.markUnread.mockResolvedValueOnce({ ok: false, error: "Post in it to join." } as never);
+    await show([row("m1", "one"), row("m2", "two"), row("m3", "three")]);
+    await choose("Mark unread", "m2");
+    expect(listed(document)).toEqual(["m1", "m2", "m3"]);
+    expect(message("m2").textContent).toContain("Post in it to join.");
+    arrive({ message: row("m4", "four"), people });
+    expect(server.markRead).toHaveBeenLastCalledWith("c", "m4");
+  });
+
+  it("is read again once you answer in the conversation", async () => {
+    await show([row("m1", "one"), row("m2", "two"), row("m3", "three")]);
+    await choose("Mark unread", "m2");
+    server.postMessage.mockImplementation(async (_: string, __: unknown, clientMsgId: string) => ({ ok: true, data: row("m4", "On it.", { authorId: "dana", clientMsgId }) }));
+    await post("On it.", document);
+    arrive({ message: row("m5", "Thanks"), people });
+    expect(server.markRead).toHaveBeenLastCalledWith("c", "m5");
+  });
+
+  it("isn't shown as saved when that was refused", async () => {
+    const answer = promised();
+    threads.saveForLater.mockReturnValue(answer.promise);
+    await show([row("m1", "one")]);
+    await click(button("Save for later", message("m1")));
+    expect(threads.saveForLater).toHaveBeenCalledWith("m1", "in_progress");
+    expect(button("Remove from Later", message("m1"))).toBeTruthy();
+    await answer.settle({ ok: false, error: "That message isn't there anymore." });
+    expect(button("Save for later", message("m1"))).toBeTruthy();
+    expect(message("m1").textContent).toContain("That message isn't there anymore.");
+  });
+});
+
+describe("a task from a message", () => {
+  it("names whoever it's for, though they haven't written here", async () => {
+    const priya = { id: "priya", name: "Priya Natarajan" };
+    tasks.loadTaskOptions.mockResolvedValue({ ok: true, data: { record: { kind: "matter", label: "Bellhaven" }, people: [people[0]!, priya], open: [] } });
+    tasks.makeTask.mockResolvedValue({ ok: true, data: row("m1", "Can someone redline 5.1?", { tasks: [{ id: "t1", title: "Redline 5.1", ownerId: "priya", dueAt: null, doneAt: null }] } as Partial<MessageRow>) });
+    await show([row("m1", "Can someone redline 5.1?")]);
+    await choose("Create or link a task", "m1");
+    await click(button("Create task"));
+    expect(message("m1").textContent).toContain("Priya Natarajan");
   });
 });

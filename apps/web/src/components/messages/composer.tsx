@@ -9,6 +9,7 @@ import {
   prefixLines,
   scheduleChoices,
   searchEmoji,
+  threadIn,
   wideMention,
   withTone,
   wrapSelection,
@@ -19,13 +20,12 @@ import {
 } from "@spector/core/messages";
 import { Bold, ChevronDown, Code, Italic, List, ListOrdered, Paperclip, Smile, SquareCode, Strikethrough, TextQuote, X } from "lucide-react";
 import { useEffect, useId, useImperativeHandle, useRef, useState, type KeyboardEvent, type Ref } from "react";
-import { useFileDrop } from "@/components/composer/composer-parts";
-import { Button, Dialog, Field, IconButton, Input, Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui";
+import { Button, Checkbox, Dialog, Field, IconButton, Input, Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { saveDraft, setTyping } from "@/server/messages/actions";
 import type { ChannelView } from "@/server/messages/channel";
 import type { ComposerData } from "@/server/messages/panels";
-import { heldDraft, holdDraft, useDraft } from "./drafts";
+import { draftArrived, draftWaits, heldDraft, holdDraft, typedAfter, useDraft } from "./drafts";
 import { EmojiPicker } from "./emoji-picker";
 import { usedEmoji, useEmojiPrefs } from "./emoji-prefs";
 import { fileSize } from "./message-files";
@@ -34,12 +34,22 @@ import { useAttachments } from "./uploads";
 export interface Outgoing {
   typed: Typed;
   files: MessageFile[];
+  /** A reply that goes to the conversation too. */
+  alsoInChannel?: boolean;
+}
+
+/** What a screen can do with a composer: type in it, or put files on its message. */
+export interface ComposerHandle {
+  focus: () => void;
+  attach: (files: File[]) => void;
 }
 
 const SAVE_AFTER_MS = 800;
 /** @here and @channel ask first when they'd reach more people than this. */
 const ASK_ABOVE = 10;
 const STILL_UPLOADING = "Your files are still uploading.";
+
+const keepDraft = (channelId: string, thread: string | null, typed: Typed) => void (thread ? saveDraft(channelId, typed, thread) : saveDraft(channelId, typed)).catch(() => undefined);
 
 const typedAt = new Map<string, number>();
 
@@ -88,32 +98,42 @@ const LINE_TOOLS = [
   { label: "Code block", shortcut: "⌘⌥⇧C", kind: "codeBlock", Icon: SquareCode },
 ] as const;
 
-/** The composer: markdown as you type or from the toolbar, @ # : completion, files, a kept draft, and Send or schedule. */
+/**
+ * The composer: markdown as you type or from the toolbar, @ # : completion, files, a kept draft, and Send or schedule.
+ * For a thread (`thread`, its first message's id) it writes a reply, which can go to the conversation too: no times to
+ * choose, no @here or @channel (they notify no one from a thread), and no word that you're typing.
+ */
 export function Composer({
   ref,
   channel,
+  thread = null,
   data,
   timeZone,
+  autoFocus = true,
   onSend,
   onSchedule,
   onEditLast,
-  onDrop,
+  onFocus,
 }: {
-  ref: Ref<{ focus: () => void }>;
-  channel: ChannelView;
-  data: ComposerData;
+  ref: Ref<ComposerHandle>;
+  channel: Pick<ChannelView, "id" | "kind" | "title" | "memberCount">;
+  thread?: string | null;
+  /** Its draft is the thread's own, for a thread, and undefined until it's known. */
+  data: Omit<ComposerData, "draft"> & { draft: Typed | null | undefined };
   timeZone: string;
+  autoFocus?: boolean;
   onSend: (m: Outgoing) => void;
-  /** Resolves to why it was refused, or null. */
-  onSchedule: (m: Outgoing, at: string) => Promise<string | null>;
+  /** Resolves to why it was refused, or null. A message goes at once where this is left out. */
+  onSchedule?: (m: Outgoing, at: string) => Promise<string | null>;
   onEditLast: () => void;
-  /** A file was dropped somewhere in the window. */
-  onDrop?: () => void;
+  /** Someone is typing here now, of the composers on the screen. */
+  onFocus?: () => void;
 }) {
   const field = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
-  useImperativeHandle(ref, () => ({ focus: () => field.current?.focus() }), []);
-  const { text, mentions: picks } = useDraft(channel.id, data.draft);
+  const key = thread ?? channel.id;
+  const { draft: saved } = data;
+  const { text, mentions: picks } = useDraft(key, saved ?? null);
   const [caret, setCaret] = useState(0);
   const [at, setAt] = useState(0);
   const [shut, setShut] = useState(false);
@@ -122,11 +142,9 @@ export function Composer({
   const [custom, setCustom] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const { tone } = useEmojiPrefs();
-  const up = useAttachments(channel.id);
-  const dragging = useFileDrop((files) => {
-    onDrop?.();
-    void up.add(files);
-  });
+  const [also, setAlso] = useState(false);
+  const up = useAttachments(channel.id, key);
+  useImperativeHandle(ref, () => ({ focus: () => field.current?.focus(), attach: (files) => void up.add(files) }));
   const listId = useId();
   const noteId = useId();
   const saving = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -140,13 +158,13 @@ export function Composer({
   useEffect(() => {
     const id = channel.id;
     return () => {
-      void setTyping(id, false).catch(() => undefined);
+      if (!thread) void setTyping(id, false).catch(() => undefined);
       if (!saving.current) return;
       clearTimeout(saving.current);
       saving.current = undefined;
-      void saveDraft(id, heldDraft(id)).catch(() => undefined);
+      keepDraft(id, thread, heldDraft(thread ?? id));
     };
-  }, [channel.id]);
+  }, [channel.id, thread]);
 
   // After the text changes under the caret (a completion, a toolbar mark), put the selection where it belongs.
   useEffect(() => {
@@ -155,18 +173,30 @@ export function Composer({
     select.current = null;
   }, [text]);
 
+  // A thread's draft arrives after its field: what's been typed by then goes after it, the caret where it was.
+  useEffect(() => {
+    if (saved === undefined) return;
+    const typed = heldDraft(key).text.length;
+    const both = draftArrived(key, saved);
+    if (!both) return;
+    const from = both.text.length - typed;
+    if (from && field.current) select.current = [field.current.selectionStart + from, field.current.selectionEnd + from];
+    keepDraft(channel.id, thread, both);
+  }, [saved, key, channel.id, thread]);
+
   const update = (next: string, mentions = picks) => {
     const typed = { text: next, mentions };
-    holdDraft(channel.id, typed);
+    holdDraft(key, typed, saved !== undefined);
     setShut(false);
     setAt(0);
     setNotice(null);
-    announceTyping(channel.id, Boolean(next));
+    if (!thread) announceTyping(channel.id, Boolean(next));
     clearTimeout(saving.current);
+    if (draftWaits(key)) return;
     saving.current = setTimeout(
       () => {
         saving.current = undefined;
-        void saveDraft(channel.id, typed).catch(() => undefined);
+        keepDraft(channel.id, thread, typed);
       },
       next ? SAVE_AFTER_MS : 0,
     );
@@ -179,7 +209,7 @@ export function Composer({
   };
 
   const word = shut ? null : completing(text, caret);
-  const suggestions: Suggestion[] = !word ? [] : suggest(word.sign, word.query, data, direct, tone);
+  const suggestions: Suggestion[] = !word ? [] : suggest(word.sign, word.query, data, direct || Boolean(thread), tone);
   const active = suggestions[Math.min(at, suggestions.length - 1)];
   const choose = (s: Suggestion) => {
     if (!word) return;
@@ -220,20 +250,22 @@ export function Composer({
     if (when === null ? !ready : !text.trim() || tooLong) return;
     if (when !== null && up.files.length) return setNotice("A message with files can't be scheduled yet. Send it now, or take the files off.");
     const typed: Typed = { text, mentions: picks };
-    const wide = confirmed || direct || channel.memberCount <= ASK_ABOVE ? null : wideMention(composeMessage(typed).body);
+    const wide = confirmed || direct || (thread && !also) || channel.memberCount <= ASK_ABOVE ? null : wideMention(composeMessage(typed).body);
     if (wide) return setAsking({ wide, at: when });
     setAsking(null);
     const m: Outgoing = { typed, files: up.files.map(({ id, name, mime, size, width, height }) => ({ id, name, mime, size, width, height })) };
-    const scheduled = when === null ? onSend(m) : onSchedule(m, when);
+    if (thread) m.alsoInChannel = also;
+    const scheduled = when === null || !onSchedule ? onSend(m) : onSchedule(m, when);
     up.clear();
+    setAlso(false);
     update("", []);
     if (!scheduled) return;
     setNotice("Scheduling…");
     const error = await scheduled;
     if (error) {
       // Back in the field, ahead of anything typed since.
-      const since = heldDraft(channel.id);
-      update(since.text ? `${typed.text}\n${since.text}` : typed.text, [...typed.mentions, ...since.mentions]);
+      const both = typedAfter(typed, heldDraft(key));
+      update(both.text, both.mentions);
     }
     setNotice(error ?? "Scheduled. Find it in Drafts & sent.");
   };
@@ -290,15 +322,10 @@ export function Composer({
     }
   };
 
-  const placeholder = `Message ${channel.title}`;
+  const placeholder = thread ? "Reply…" : `Message ${channel.title}`;
   const note = tooLong ? MESSAGE_TOO_LONG : (up.problem ?? (notice === STILL_UPLOADING && !up.uploading ? null : notice));
   return (
-    <div className="relative shrink-0 px-4 pb-4">
-      {dragging ? (
-        <div aria-hidden className="pointer-events-none fixed inset-3 z-[var(--z-toast)] flex items-center justify-center rounded-2xl border-2 border-dashed border-cta bg-paper/90">
-          <p className="text-lg font-medium text-ink">Drop to attach to {channel.title}</p>
-        </div>
-      ) : null}
+    <div className="relative shrink-0 px-4 pb-4" onFocus={onFocus}>
       {suggestions.length ? (
         <ul id={listId} role="listbox" aria-label="Suggestions" className="surface-menu absolute right-4 bottom-full left-4 z-20 mb-1 max-h-72 overflow-y-auto p-1.5">
           {suggestions.map((s, i) => (
@@ -335,8 +362,8 @@ export function Composer({
         </div>
         <textarea
           ref={field}
-          autoFocus
-          aria-label={placeholder}
+          autoFocus={autoFocus}
+          aria-label={thread ? `Reply to the t${threadIn(channel.title).slice(1)}` : placeholder}
           aria-describedby={note ? noteId : undefined}
           aria-autocomplete="list"
           aria-controls={suggestions.length ? listId : undefined}
@@ -383,6 +410,12 @@ export function Composer({
             ))}
           </ul>
         ) : null}
+        {thread ? (
+          <label className="flex w-fit cursor-pointer items-center gap-2 px-3 py-1 text-sm text-ink-2">
+            <Checkbox checked={also} onCheckedChange={(to) => setAlso(to === true)} />
+            Also send to {direct ? "the conversation" : channel.title}
+          </label>
+        ) : null}
         <div className="flex items-center gap-0.5 px-1.5 pb-1.5">
           <IconButton label="Attach files" shortcut="⌘U" side="top" size="sm" onClick={() => picker.current?.click()}>
             <Paperclip />
@@ -412,24 +445,26 @@ export function Composer({
           <span id={noteId} role={note ? "status" : undefined} className={cn("px-2 text-xs", tooLong || up.problem ? "text-danger" : "text-muted")}>
             {note ?? (text.length >= 39_000 ? `${text.length.toLocaleString("en-US")} / 40,000` : null)}
           </span>
-          <Button variant="primary" size="sm" className="rounded-r-none" onClick={() => void submit()} disabled={!ready}>
+          <Button variant="primary" size="sm" className={onSchedule && "rounded-r-none"} onClick={() => void submit()} disabled={!ready}>
             Send
           </Button>
-          <Menu>
-            <MenuTrigger asChild>
-              <Button variant="primary" size="sm" className="rounded-l-none border-l border-white/25 px-1.5" aria-label="Schedule for later" disabled={!text.trim() || tooLong}>
-                <ChevronDown aria-hidden />
-              </Button>
-            </MenuTrigger>
-            <MenuContent align="end" side="top" onCloseAutoFocus={back}>
-              {scheduleChoices(new Date(), timeZone).map((c) => (
-                <MenuItem key={c.label} onSelect={() => void submit(c.at)}>
-                  {c.label}
-                </MenuItem>
-              ))}
-              <MenuItem onSelect={() => setCustom(true)}>Custom time</MenuItem>
-            </MenuContent>
-          </Menu>
+          {onSchedule ? (
+            <Menu>
+              <MenuTrigger asChild>
+                <Button variant="primary" size="sm" className="rounded-l-none border-l border-white/25 px-1.5" aria-label="Schedule for later" disabled={!text.trim() || tooLong}>
+                  <ChevronDown aria-hidden />
+                </Button>
+              </MenuTrigger>
+              <MenuContent align="end" side="top" onCloseAutoFocus={back}>
+                {scheduleChoices(new Date(), timeZone).map((c) => (
+                  <MenuItem key={c.label} onSelect={() => void submit(c.at)}>
+                    {c.label}
+                  </MenuItem>
+                ))}
+                <MenuItem onSelect={() => setCustom(true)}>Custom time</MenuItem>
+              </MenuContent>
+            </Menu>
+          ) : null}
         </div>
       </div>
       <Dialog
@@ -498,7 +533,7 @@ function CustomTime({
   );
 }
 
-function suggest(sign: "@" | "#" | ":", query: string, data: ComposerData, direct: boolean, tone: number): Suggestion[] {
+function suggest(sign: "@" | "#" | ":", query: string, data: Pick<ComposerData, "people" | "channels">, direct: boolean, tone: number): Suggestion[] {
   const q = fold(query);
   if (sign === ":")
     return searchEmoji(q, 8).map((e) => {

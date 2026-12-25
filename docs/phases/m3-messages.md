@@ -120,15 +120,16 @@ The message table is `channel_messages`, because `public.messages` already holds
 | `message_reactions`, `message_pins` | One row per person, message and emoji; pins per channel | 2 |
 | `message_files` and the `message-files` bucket | Attachments with name, type, size and image dimensions | 2 |
 | `message_drafts`, `scheduled_messages` | A draft per person and conversation; sends waiting for their time | 2 |
-| `thread_follows`, `saved_items`, `member_status` | Followed threads with their read point; Later with reminders and state; status, clear time and Do not disturb | 3, 4 |
+| `thread_follows`, `saved_messages`, `member_status`, `message_prefs` | Followed threads with their read point; Later with reminders and state; status, clear time and away, then Do not disturb; when you last looked at Activity, then your preferences | 3, 4 |
+| `message_tasks` | A task made from or linked to a message: the message's version, who linked it, and the reply that told the thread | 3 |
 | `sidebar_sections` | Your own sections, their order and collapsed state | 4 |
 | `retention_rules`, `matter_holds` | The firm's retention per kind of channel; holds that stop any deletion on a matter's channels | 5 |
 | `private.can_read_channel(channel_id)`, `private.can_post(channel_id)` | The one access check, and posting rules (not archived, a member of a private channel) | 1 |
 | `message_post`, `message_edit`, `message_delete` | Write as the caller, record mentions, keep history, refuse what the caller may not do; `message_post` is idempotent on `client_msg_id` | 1 |
-| `channel_mark_read`, later `channel_mark_unread` | Move the caller's read marker (forward only, unless marking unread) | 1, 3 |
+| `channel_mark_read`, `thread_mark_read`, `message_mark_unread` | Move the caller's read marker (forward only, unless marking unread) | 1, 3 |
 | `channel_open_dm`, `channel_create`, `channel_join`, `channel_leave`, `channel_archive`, `channel_rename` | Conversations and channel management | 3, 4 |
 | `channel_sidebar` view | Per viewer: each channel they're in, with unread and mention counts and `last_message_at` | 1 |
-| `activity_feed` view, `message_search` | Activity's rows; search with Slack's modifiers parsed in core | 3, 5 |
+| `message_search` | Search with Slack's modifiers parsed in core (Activity reads the tables themselves) | 5 |
 
 Triggers do the bookkeeping: a firm channel for every firm with every member in it; a channel for each new client and matter (and, in the migration, for every existing one); archiving with the record; `last_message_at`; thread counters.
 
@@ -353,7 +354,7 @@ The app and its e2e tests run on the built-in local database (PGlite, Marrow & L
 - **Scheduled messages** go out as their author, through the same checks as any send, each minute on hosted (`pg_cron`), and also while you have Messages open. If the conversation has closed to you by then, the refusal shows in Drafts & sent. A message with files can't be scheduled yet.
 - **@here and @channel ask first** when they'd reach more than 10 people, for a send and for a scheduled message.
 - **The message list is one Tab stop.** The arrow keys go from message to message, and Tab from a message goes to its tools.
-- **Before the migration has run** (a deploy is live a few minutes ahead of it), Messages works as it did in Slice 1. Drafts, reactions, files and pins appear once it has (`composerReady` in `server/messages/rows.ts`).
+- **Before the migration has run** (a deploy is live a few minutes ahead of it), Messages works as it did in Slice 1. Drafts, reactions, files and pins appear once it has. Slice 3 took this check out: the migration had run by then.
 
 ### Tasks
 
@@ -364,9 +365,41 @@ The app and its e2e tests run on the built-in local database (PGlite, Marrow & L
 - [x] **Task 5, the message.** Its tools, reactions, files, pin and copied link in `conversation.tsx`, `message-body.tsx`, `message-files.tsx` and `record-previews.tsx`; the Files and Pins tabs; the topic in the header; Drafts & sent.
 - [x] **Task 6, in the browser.** `e2e/messages-composer.spec.ts`, with two people where it matters and as Priya, who is walled off from a matter: its copied link and its card show her nothing.
 
-## Slices 3 to 7 (outlined; each gets its tasks when it starts)
+## Slice 3: threads, direct messages and Activity
 
-**3. Threads, direct messages and Activity.** Thread columns on `channel_messages`, the thread panel (⌘. toggles the right panel), "3 replies · Last reply 1 hour ago" with up to three faces, and Also send to #channel. You follow a thread when you post in it or are mentioned; the Threads view (⌘⇧T) shows new replies inline. New message (⌘N) with a To field: one person opens a direct message, two to eight a group, yourself a note. The DMs view (⌘⇧K). Status with emoji, text and Clear after; Set yourself as away. The profile card with the person's open matters. Activity (⌘⇧M): Mentions, Threads, Reactions and Invitations, with Unreads only. Mark unread from any message onward (Alt+click). Later: Save for later, Remind me about this (In 20 minutes, 1 hour, 3 hours, Tomorrow, Next week, Custom), and Later's In progress, Archived and Completed; a reminder arrives in Activity and as a desktop notification. Create or link a task from a message: link an existing open task or create one with Clients' task sheet, prefilled and linked back to the message and its revision; the person picks the owner and the due date, with no AI (see the rules from the master reference). Sharing the task back into the channel posts a reference only after every member is rechecked. Turning a message into a calendar event waits for M2.
+**What it covers.** Reply in a thread, in the right panel (⌘.), and also send the reply to the channel; "3 replies" with up to three faces under the first message; follow and unfollow. The Threads view (⌘⇧T) with each followed thread's new replies in place. New message (⌘N) with a To field: one person opens a direct message, two to eight a group, yourself a note. The DMs view (⌘⇧K). A status with an emoji, text and a time to clear it, and Set yourself as away. The profile card with the person's open matters. Activity (⌘⇧M): Mentions, Threads, Reactions and Reminders, with Unreads only. Mark unread from any message onward (Alt+click). Later: save a message, a reminder, and In progress, Archived and Completed. Create or link a task from a message, and tell the thread about it.
+
+### Calls made for this slice
+
+- **A reply is a message with a parent,** in the parent's conversation, so the one access check decides it like any other. A reply to a reply joins the same thread. A reply that wasn't also sent to the channel never touches the channel's list, order, unread count or read marker.
+- **Who follows a thread:** whoever wrote its first message, replies in it or is mentioned in it. In a direct message, everyone in it, because everything said there is said to them. Turning notifications off holds until you reply again.
+- **@here and @channel notify no one from a thread,** as in Slack, unless the reply is also sent to the channel. The composer doesn't offer them there.
+- **Opening a thread doesn't change the address.** A copied link to a reply (`?m=`) opens its thread with the reply marked, and Threads and Drafts & sent lead to a thread with `?thread=`. Next keeps the last few conversations as they were, so Back finds the thread still open.
+- **A thread opens beside the conversation** when there's room for both (46rem), and over it when there isn't. On a phone it covers the page.
+- **⌘N and ⌘⇧T belong to Chrome in an ordinary tab** (a new window, the last closed tab), and no page can take them. They work where the browser lets them through, and each view has a button. A view opened by its keys takes the keyboard, so Tab goes on from there. ⌘. and ⌘⇧K are taken from the app's shell on Messages' pages only: ⌘. works the thread, and the record preview when there's no thread.
+- **Activity is read, not stored.** Mentions, replies, reactions and reminders are what's in the tables, asked for as the person looking, so nothing outlives someone's access. Something is unread when it's newer than your last look at Activity and you haven't read it where it was said. Invitations join when Slice 4 can send one.
+- **A reminder has no job behind it.** It's due once its time passes. Activity and Later show it within ten seconds, and while Messages is open you get a desktop notification if you've allowed them, which Spector asks about when you set your first one. The dialog says it needs Messages open.
+- **The DMs badge counts unread messages;** a direct message's own row shows a number only when it mentions you, as a channel's does.
+- **The profile card has no local time.** The firm has one time zone, so everyone's would be the same.
+- **An empty direct message shows only to whoever opened it,** until something is said in it.
+- **A direct message is always with the people it was opened with** (`channels.dm_key`). When one of them leaves the firm it keeps their name, or says "Former member", so it never looks like a note to yourself.
+- **Mark unread is for channels you're in.** Someone who only reads a channel has no read marker there, so they're told to post in it to join. Answering in a conversation you marked unread reads it again.
+- **What you left in a thread is safe from what you type next.** If you start typing before the thread has loaded, the draft it had goes first and yours after it, and nothing is saved over it meanwhile. Files stay on a reply when its thread is closed, and go on uploading.
+- **A task from a message** goes on the channel's client or matter, or on none in a channel without one. Direct messages never make tasks: they're tied to nothing. The task keeps the message, the version of it you were looking at, and who linked it. If the message was edited meanwhile, you're asked to read it again. Its owner has to be able to open the matter. A title the message or the matter already has as an open task is pointed out before a second one is made.
+- **Telling the thread** posts "Linked a task to this message." and nothing of the task itself. The card under it is drawn for each reader from the task as it is now, and only for people who may open it. If anyone who reads the channel couldn't open the task, nothing is posted; the task stays.
+- **Before the migration has run,** Messages works as it did in Slice 2, and the new views say there's nothing there yet (`threadsReady` in `server/messages/rows.ts`).
+
+### Tasks
+
+- [x] **Task 1, the database.** `20261224012530_messages_threads.sql`: replies and their counts on `channel_messages`, `thread_follows`, `message_drafts` for threads, `channel_open_dm`, `member_status`, `saved_messages`, `message_prefs`, `message_tasks`, and what changes in posting, deleting, read markers and the sidebar view. Tests: `packages/db/test/messages-threads.test.ts`.
+- [x] **Task 2, the words (pure).** `packages/core/src/messages/`: which messages a list shows, a thread's line ("3 replies", "Last reply 1 hour ago"), and reminder and status times on the firm's clocks.
+- [x] **Task 3, the server.** `server/messages/`: `threads.ts`, `activity.ts`, `later.ts`, `people.ts` and `tasks.ts` read; `thread-actions.ts`, `people-actions.ts` and `task-actions.ts` write. The live stream carries replies, reactions to you, due reminders, statuses and a linked task's changes. Tests: `server/messages/threads.test.ts`, first on the database as it is before the migration.
+- [x] **Task 4, the message and the thread.** `message.tsx`, what a list of messages does (`messages-provider.tsx`, `use-messages.ts`), `conversation.tsx`, and `thread.tsx`, which the panel and the Threads view share.
+- [x] **Task 5, the views.** `threads-screen.tsx`, `direct-screen.tsx`, `activity-screen.tsx`, `later-screen.tsx`, `new-message.tsx`, `person-card.tsx`, `status-dialog.tsx` and `messages-rail.tsx`.
+- [x] **Task 6, tasks from messages.** `task-dialog.tsx`, and the task's card under its message.
+- [x] **Task 7, in the browser.** `e2e/messages-threads.spec.ts` and `messages-views.spec.ts`, with two people where it matters, by keyboard alone, on a phone's width, and as Priya, who is walled off from a matter.
+
+## Slices 4 to 7 (outlined; each gets its tasks when it starts)
 
 **4. Channels and the sidebar.** Create a channel (name rules from core, public or private, description, people), the channel browser (⌘⇧L) with search, join and leave, archive and unarchive, rename (not record channels), and public to private (one way). The details panel: About, Members (add, remove, managers) and Settings. System lines for joins, leaves, renames, topics and archiving, with joins grouped ("Priya Shah and 2 others joined"). Your own sidebar sections (create, rename, drag channels in, collapse), Unreads only, and All unreads (⌘⇧A). Notifications per channel (All, Mentions, Nothing), mute, Do not disturb with a schedule, Pause notifications for a set time, desktop notifications by permission, and the unread count in the tab's title. Slash commands. The shortcut sheet (⌘/). The command palette lists channels and people inside Messages (a few lines in the shell). Preferences: Notifications, Sidebar, Mark as read (Slack's three choices for where a channel opens and when it's marked read) and Accessibility (reduce motion, announce new messages).
 

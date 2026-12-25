@@ -1,0 +1,88 @@
+import "server-only";
+import { composeMessage, MESSAGE_LIMIT, MESSAGE_TOO_LONG, type MentionPick, type MessageRow, type Typed } from "@spector/core/messages";
+import type { Queryable } from "@spector/db";
+import { pgCode, row, rows, tryAsViewer, type DbError } from "@/server/sql";
+import type { Viewer } from "@/server/viewer";
+import { messageColumns } from "./rows";
+
+/* What Messages' writes share: their answers, their refusals in words, and a message made from what was typed. */
+
+export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
+
+const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const isId = (id: unknown): id is string => typeof id === "string" && ID.test(id);
+
+export const GONE = "That message isn't there anymore.";
+export const CLOSED = "That conversation isn't open to you.";
+const MAX_MENTIONS = 50;
+
+/** What Messages' functions raise is worded for people. */
+const FOR_PEOPLE = new Set(["42501", "22023", "22001"]);
+
+/** Why the database refused, in its own words when they're for people. */
+export const refusal = (err: DbError): string => (err.code && FOR_PEOPLE.has(err.code) ? err.message : "That didn't go through. Try again.");
+
+/** Runs a write as the viewer. */
+export async function asResult<T>(write: (q: Queryable, viewer: Viewer) => Promise<T>): Promise<Result<T>> {
+  const r = await tryAsViewer(write);
+  return r.error ? { ok: false, error: refusal(r.error) } : { ok: true, data: r.data };
+}
+
+/** Runs a read as the viewer; what went wrong is only that it didn't load. */
+export async function asLoaded<T>(read: () => Promise<T | null>, error: string): Promise<Result<T>> {
+  try {
+    const data = await read();
+    return data === null ? { ok: false, error } : { ok: true, data };
+  } catch {
+    return { ok: false, error };
+  }
+}
+
+/** A message as the browser holds it, read as the viewer after a write. */
+export async function readRow(q: Queryable, id: string): Promise<MessageRow> {
+  const found = await row<MessageRow>(q, `select ${await messageColumns(q)} from public.channel_messages m where m.id = $1`, [id]);
+  if (!found) throw Object.assign(new Error(GONE), { code: "42501" });
+  return found;
+}
+
+/** What's wrong with what was typed, or null. Beside a file, it may be empty. */
+export function wrongWith(typed: Typed, besideFiles = false): string | null {
+  // A page opened before an update to Spector sends messages the way it did then.
+  if (typeof typed?.text !== "string" || !Array.isArray(typed.mentions)) return "Spector has been updated. Reload the page and try again.";
+  if (typed.text.length > MESSAGE_LIMIT) return MESSAGE_TOO_LONG;
+  if (!besideFiles && !typed.text.trim()) return "A message can't be empty.";
+  return null;
+}
+
+/** The people picked with @, down to what a pick is. The newest are kept when there are too many. */
+export const picksOf = (mentions: MentionPick[]): MentionPick[] =>
+  mentions
+    .filter((m) => isId(m?.id) && typeof m.label === "string" && m.label.length > 0 && m.label.length <= 200)
+    .slice(-MAX_MENTIONS)
+    .map(({ id, label }) => ({ id, label }));
+
+/** The message for what was typed. Only the firm's people are mentioned, each by the name they have now. */
+export async function compose(q: Queryable, firmId: string, typed: Typed) {
+  const picks = picksOf(typed.mentions);
+  const people = picks.length
+    ? await rows<{ id: string; name: string }>(
+        q,
+        `select wm.user_id as id, coalesce(nullif(p.display_name, ''), p.email, 'Former member') as name
+         from public.workspace_members wm left join public.profiles p on p.id = wm.user_id
+         where wm.workspace_id = $1 and wm.user_id = any($2::uuid[])`,
+        [firmId, picks.map((p) => p.id)],
+      )
+    : [];
+  const names = new Map(people.map((p) => [p.id, p.name]));
+  return composeMessage({ text: typed.text, mentions: picks.flatMap((p) => (names.has(p.id) ? [{ ...p, name: names.get(p.id)! }] : [])) });
+}
+
+/**
+ * Runs a send, and once more if the same send got there first. Two at once don't see each other, and the second is
+ * refused when the first is stored; asked again, the database finds the stored message and gives it back.
+ */
+export async function postOnce(post: (q: Queryable, viewer: Viewer) => Promise<MessageRow>): Promise<Result<MessageRow>> {
+  let r = await tryAsViewer(post);
+  if (pgCode(r.error) === "23505") r = await tryAsViewer(post);
+  return r.error ? { ok: false, error: refusal(r.error) } : { ok: true, data: r.data };
+}

@@ -39,6 +39,11 @@ describe("groupMessages", () => {
     expect(shape(groupMessages(rows, { timeZone: NY, now }))).toEqual(["| Friday, December 18th", "a*", "b", "c*", "d*", "e*", "f*", "| Today", "g*"]);
   });
 
+  it("breaks on either side of a reply that was sent to the conversation too", () => {
+    const rows = [row("a", "2026-12-20T15:00:00Z"), row("b", "2026-12-20T15:01:00Z", "sam", { threadParentId: "x", alsoInChannel: true }), row("c", "2026-12-20T15:02:00Z"), row("d", "2026-12-20T15:03:00Z")];
+    expect(shape(groupMessages(rows, { timeZone: NY, now })).slice(1)).toEqual(["a*", "b*", "c*", "d"]);
+  });
+
   it("labels yesterday", () => {
     expect(shape(groupMessages([row("a", "2026-12-19T17:00:00Z")], { timeZone: NY, now }))[0]).toBe("| Yesterday");
   });

@@ -1,6 +1,6 @@
 "use client";
 
-import { dividerLabel, messageTime } from "@spector/core/messages";
+import { dividerLabel, messageTime, threadIn } from "@spector/core/messages";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -27,8 +27,8 @@ export function DraftsScreen({ timeZone, now, ...lists }: Record<View, Outgoing[
     try {
       if (view === "drafts" && o.channelId) {
         const nothing = { text: "", mentions: [] };
-        await saveDraft(o.channelId, nothing);
-        holdDraft(o.channelId, nothing);
+        await saveDraft(o.channelId, nothing, o.threadId);
+        holdDraft(o.threadId ?? o.channelId, nothing);
       } else {
         const r = await unscheduleMessage(o.id);
         if (!r.ok) setError(r.error);
@@ -62,7 +62,7 @@ export function DraftsScreen({ timeZone, now, ...lists }: Record<View, Outgoing[
             <li key={o.id} className="flex items-center gap-3 border-b border-line px-4 py-3 hover:bg-surface">
               {o.channelId ? (
                 <Link
-                  href={`/messages/${o.channelId}${view === "sent" ? `?m=${o.id}` : ""}`}
+                  href={`/messages/${o.channelId}${view === "sent" ? `?m=${o.id}` : o.threadId ? `?thread=${o.threadId}` : ""}`}
                   className="min-w-0 flex-1 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <What of={o} />
@@ -76,7 +76,7 @@ export function DraftsScreen({ timeZone, now, ...lists }: Record<View, Outgoing[
                 {dividerLabel(o.at, clock, timeZone)} at {messageTime(o.at, timeZone)}
               </span>
               {view === "sent" ? null : (
-                <Button size="sm" aria-label={`${view === "drafts" ? "Delete draft" : "Cancel message"} to ${o.where}`} onClick={() => void drop(o)}>
+                <Button size="sm" aria-label={`${view === "drafts" ? "Delete draft" : "Cancel message"} to ${placeOf(o)}`} onClick={() => void drop(o)}>
                   {view === "drafts" ? "Delete" : "Cancel"}
                 </Button>
               )}
@@ -88,10 +88,13 @@ export function DraftsScreen({ timeZone, now, ...lists }: Record<View, Outgoing[
   );
 }
 
+/** Where it goes, or went: the conversation, or a thread in it. */
+const placeOf = (o: Outgoing) => (o.threadId ? threadIn(o.where) : o.where);
+
 function What({ of: o }: { of: Outgoing }) {
   return (
     <>
-      <span className="block truncate text-sm font-semibold text-ink">{o.where}</span>
+      <span className="block truncate text-sm font-semibold text-ink">{placeOf(o)}</span>
       <span className="block truncate text-sm text-ink-2">{o.text || "A file"}</span>
       {o.failure ? <span className="block text-xs text-danger">Not sent: {o.failure}</span> : null}
     </>

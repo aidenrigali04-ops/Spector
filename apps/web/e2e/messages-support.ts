@@ -1,4 +1,4 @@
-import { expect, type Browser, type Page } from "@playwright/test";
+import { expect, type Browser, type Locator, type Page } from "@playwright/test";
 
 import { expectHydrated } from "./docs-support";
 
@@ -47,6 +47,11 @@ export async function ready(page: Page): Promise<void> {
 export async function openChannel(page: Page, name: string): Promise<void> {
   // /messages lands on the last conversation; a click before that page answers is lost with it.
   await ready(page);
+  await toChannel(page, name);
+}
+
+/** The same from one of Messages' own views, which has no composer to wait for. */
+export async function toChannel(page: Page, name: string): Promise<void> {
   await sidebar(page).getByRole("link", { name: new RegExp(`^${name} channel`) }).click();
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
   await ready(page);
@@ -67,3 +72,20 @@ export async function send(page: Page, text: string): Promise<void> {
   // Saved, not just shown: the optimistic row has a pending- id until the database has it.
   await expect(log(page).locator('[role="article"]:not([data-message-id^="pending-"])').filter({ has: page.getByText(text, { exact: true }) }).last()).toBeVisible();
 }
+
+/** Points at a message and presses one of its tools. The list can move as it does, so it points again. */
+export async function press(message: Locator, tool: string): Promise<void> {
+  await expect(async () => {
+    await message.hover({ timeout: 2_000 });
+    await message.getByRole("button", { name: tool }).click({ timeout: 2_000 });
+  }).toPass();
+}
+
+/** Points at a message and chooses from its menu. */
+export async function choose(page: Page, message: Locator, item: string): Promise<void> {
+  await press(message, "More actions");
+  await page.getByRole("menuitem", { name: item }).click();
+}
+
+/** A stored message in a list (a conversation, a thread), by what it says. */
+export const said = (list: Locator, text: string) => list.locator('[role="article"]:not([data-message-id^="pending-"])').filter({ hasText: text }).last();

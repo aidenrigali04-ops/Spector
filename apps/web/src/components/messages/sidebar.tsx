@@ -1,24 +1,31 @@
 "use client";
 
-import { ChevronDown, Hash, Lock, MessageCircle, Send, Sparkles, Users } from "lucide-react";
+import { ChevronDown, Hash, Lock, MessageCircle, MessageSquareText, Send, Sparkles, SquarePen, Users, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useState } from "react";
+import { IconButton } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import type { Person } from "@/server/messages/panels";
 import type { Sidebar as SidebarData, SidebarRow } from "@/server/messages/sidebar";
-import { useLive } from "./live";
+import { NewMessage } from "./new-message";
+import { PresenceDot, usePersonState } from "./presence";
+
+/** With ⌘ and ⇧, the views Slack has on the same keys. Chrome keeps ⌘⇧T, and ⌘N, unless Spector is installed as an app. */
+const VIEW_KEYS: Record<string, string> = { t: "/messages/threads", k: "/messages/dms", m: "/messages/activity" };
 
 /**
- * The sidebar: the firm's name, Channels (A to Z), Direct messages (latest first) and Spector, each collapsible.
- * An unread channel is bold, with a badge when it mentions you; the open one is marked. Alt+↑ and Alt+↓ move between
- * conversations, Alt+Shift+↑ and Alt+Shift+↓ between unread ones.
+ * The sidebar: the firm's name and New message, Threads, Drafts & sent, then Channels (A to Z), Direct messages (latest
+ * first) and Spector, each collapsible. An unread channel is bold, with a badge when it mentions you; the open one is
+ * marked. Alt+↑ and Alt+↓ move between conversations, Alt+Shift+↑ and Alt+Shift+↓ between unread ones.
  */
-export function MessagesSidebar({ firmName, data }: { firmName: string; data: SidebarData }) {
+export function MessagesSidebar({ firmName, data, unreadThreads, people, me }: { firmName: string; data: SidebarData; unreadThreads: number; people: Person[]; me: string }) {
   const params = useParams<{ channel?: string }>();
   const router = useRouter();
   const pathname = usePathname();
   const open = params.channel ?? null;
   const [shut, setShut] = useState<Record<string, boolean>>({});
+  const [writing, setWriting] = useState(false);
   const order = useMemo(() => [...data.channels, ...data.direct], [data]);
 
   useEffect(() => {
@@ -36,16 +43,43 @@ export function MessagesSidebar({ firmName, data }: { firmName: string; data: Si
     return () => window.removeEventListener("keydown", onKey);
   }, [order, open, router]);
 
+  // Before the shell's own keys, which have ⌘⇧K too.
+  const onShortcut = useEffectEvent((e: KeyboardEvent) => {
+    if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+    const key = e.key.toLowerCase();
+    const view = e.shiftKey ? VIEW_KEYS[key] : undefined;
+    if (!view && (e.shiftKey || key !== "n")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setWriting(!view);
+    if (!view) return;
+    // Nothing keeps the keyboard, so the view takes it: Tab and the arrow keys go on from there, not from a link here.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    router.push(view);
+  });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => onShortcut(e);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
+
   return (
     <aside aria-label="Conversations" className="flex w-64 shrink-0 flex-col border-r border-line bg-paper max-md:hidden">
-      <div className="flex h-[53px] shrink-0 items-center border-b border-line px-4">
-        <h2 className="truncate text-[15px] font-semibold text-ink">{firmName}</h2>
+      <div className="flex h-[53px] shrink-0 items-center gap-2 border-b border-line pr-2 pl-4">
+        <h2 className="min-w-0 flex-1 truncate text-[15px] font-semibold text-ink">{firmName}</h2>
+        <IconButton label="New message" shortcut="⌘N" onClick={() => setWriting(true)}>
+          <SquarePen />
+        </IconButton>
       </div>
       <div className="flex-1 overflow-y-auto px-2 py-3">
-        <Link href="/messages/drafts" aria-current={pathname === "/messages/drafts" ? "page" : undefined} className={cn(rowClass(pathname === "/messages/drafts"), "mb-3")}>
-          <Send aria-hidden className="size-4 shrink-0 text-muted" />
-          Drafts & sent
-        </Link>
+        <ul className="mb-3">
+          <Place href="/messages/threads" at={pathname} Icon={MessageSquareText} unread={unreadThreads}>
+            Threads
+          </Place>
+          <Place href="/messages/drafts" at={pathname} Icon={Send}>
+            Drafts & sent
+          </Place>
+        </ul>
         <Section title="Channels" shut={shut.channels} onToggle={() => setShut((s) => ({ ...s, channels: !s.channels }))}>
           {data.channels.map((r) => (
             <Row key={r.id} row={r} current={r.id === open} />
@@ -67,9 +101,35 @@ export function MessagesSidebar({ firmName, data }: { firmName: string; data: Si
           </li>
         </Section>
       </div>
+      <NewMessage people={people} me={me} open={writing} onOpenChange={setWriting} />
     </aside>
   );
 }
+
+/** A view that isn't a conversation, with how much in it is unread. */
+function Place({ href, at, Icon, unread = 0, children }: { href: string; at: string; Icon: LucideIcon; unread?: number; children: React.ReactNode }) {
+  const current = at === href;
+  return (
+    <li>
+      <Link href={href} aria-current={current ? "page" : undefined} data-unread={unread > 0 || undefined} className={cn(rowClass(current), unread > 0 && !current && "font-semibold text-ink")}>
+        <Icon aria-hidden className="size-4 shrink-0 text-muted" />
+        <span className="min-w-0 flex-1 truncate">
+          {children}
+          {unread ? <span className="sr-only">, </span> : null}
+        </span>
+        {unread ? <Count n={unread}> unread</Count> : null}
+      </Link>
+    </li>
+  );
+}
+
+/** A number on a row, with what it counts for screen readers. */
+const Count = ({ n, children }: { n: number; children: React.ReactNode }) => (
+  <span className="min-w-5 rounded-full bg-cta px-1.5 text-center text-xs font-semibold text-cta-fg">
+    {n}
+    <span className="sr-only">{children}</span>
+  </span>
+);
 
 function Section({ title, shut, onToggle, children }: { title: string; shut?: boolean; onToggle: () => void; children: React.ReactNode }) {
   return (
@@ -97,14 +157,14 @@ const rowClass = (current: boolean) =>
   );
 
 function Row({ row, current }: { row: SidebarRow; current: boolean }) {
-  const { presence } = useLive();
+  const { state, emoji, text } = usePersonState(row.peerId);
   const unread = row.unread > 0;
-  const state = row.peerId ? (presence[row.peerId] ?? "away") : null;
   const Icon = row.kind === "dm" ? MessageCircle : row.kind === "group_dm" ? Users : row.isPrivate ? Lock : Hash;
-  // The link's name is its text ("bellhaven channel, unread", "Priya Natarajan, away, 1 mention"): the visible name
-  // and badge, with the rest for screen readers only, so the name always contains what's on screen.
+  // The link's name is its text ("bellhaven channel, unread", "Priya Natarajan, away, In court, 1 mention"): the
+  // visible name and badge, with the rest for screen readers only, so the name always contains what's on screen.
   const isDm = row.kind === "dm" || row.kind === "group_dm";
-  const hidden = `${isDm ? "" : " channel"}${state ? `, ${state}` : ""}${row.mentions ? ", " : unread ? ", unread" : ""}`;
+  const status = emoji || text;
+  const hidden = `${isDm ? "" : " channel"}${row.peerId ? `, ${state}` : ""}${text ? `, ${text}` : ""}${row.mentions ? ", " : unread ? ", unread" : ""}`;
   return (
     <li>
       <Link
@@ -113,24 +173,28 @@ function Row({ row, current }: { row: SidebarRow; current: boolean }) {
         data-unread={unread || undefined}
         className={cn(rowClass(current), unread && !current && "font-semibold text-ink")}
       >
-        {state ? (
-          <span aria-hidden className="flex size-4 shrink-0 items-center justify-center">
-            <span className={cn("size-2 rounded-full border", state === "active" ? "border-ok bg-ok" : "border-muted bg-transparent")} />
+        {row.peerId ? (
+          <span className="flex size-4 shrink-0 items-center justify-center">
+            <PresenceDot state={state} />
           </span>
         ) : (
           <Icon aria-hidden className="size-4 shrink-0 text-muted" />
         )}
-        <span className="min-w-0 flex-1 truncate">
+        <span className="min-w-0 truncate">
           {row.label}
           <span className="sr-only">{hidden}</span>
         </span>
+        {status ? (
+          <span aria-hidden title={text ?? undefined} className="shrink-0">
+            {emoji}
+          </span>
+        ) : null}
         {(row.kind === "client" || row.kind === "matter") && (
-          <span aria-hidden title={row.kind === "client" ? "Client channel" : "Matter channel"} className="size-1.5 shrink-0 rounded-full bg-line-strong" />
+          <span aria-hidden title={row.kind === "client" ? "Client channel" : "Matter channel"} className="ml-auto size-1.5 shrink-0 rounded-full bg-line-strong" />
         )}
         {row.mentions > 0 ? (
-          <span className="min-w-5 rounded-full bg-cta px-1.5 text-center text-xs font-semibold text-cta-fg">
-            {row.mentions}
-            <span className="sr-only">{row.mentions === 1 ? " mention" : " mentions"}</span>
+          <span className={cn("flex", !(row.kind === "client" || row.kind === "matter") && "ml-auto")}>
+            <Count n={row.mentions}>{row.mentions === 1 ? " mention" : " mentions"}</Count>
           </span>
         ) : null}
       </Link>

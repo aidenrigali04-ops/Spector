@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { CHANNELS, composer, log, MESSAGES_AUTH, openChannel, send } from "./messages-support";
+import { CHANNELS, choose, composer, log, MESSAGES_AUTH, openChannel, send } from "./messages-support";
 
 test.use({ storageState: MESSAGES_AUTH.dana });
 
@@ -52,8 +52,7 @@ test.describe("post, edit and delete", () => {
     const text = `to delete ${Date.now()}`;
     await send(page, text);
     const message = log(page).getByRole("article").filter({ hasText: text });
-    await message.hover();
-    await message.getByRole("button", { name: "Delete message" }).click();
+    await choose(page, message, "Delete message");
     const dialog = page.getByRole("dialog", { name: "Delete message?" });
     await expect(dialog).toContainText("A record of it stays with the firm.");
     await dialog.getByRole("button", { name: "Delete" }).click();

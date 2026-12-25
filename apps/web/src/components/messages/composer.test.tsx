@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import type { MessageFile } from "@spector/core/messages";
-import { Activity, act } from "react";
+import { Activity, act, createRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui";
 import type { ChannelView } from "@/server/messages/channel";
 import type { ComposerData } from "@/server/messages/panels";
+import type { ComposerHandle } from "./composer";
 
 const server = {
   saveDraft: vi.fn(async () => {}),
@@ -75,18 +76,21 @@ let root: Root;
 const onSend = vi.fn();
 const onSchedule = vi.fn<(m: unknown, at: string) => Promise<string | null>>();
 
-const show = ({ hidden = false, memberCount = 3 } = {}) =>
+const handle = createRef<ComposerHandle>();
+/** In a conversation or, with `thread`, in one of its threads. */
+const show = ({ hidden = false, memberCount = 3, thread = null as string | null } = {}) =>
   act(() =>
     root.render(
       <TooltipProvider>
         <Activity mode={hidden ? "hidden" : "visible"}>
           <Composer
-            ref={null}
+            ref={handle}
+            thread={thread}
             channel={{ id: channelId, kind: "matter", title: "#bell-dispute", memberCount, canPost: true } as ChannelView}
             data={{ people: PEOPLE, channels: [{ id: "g", name: "firm-general" }], draft: null }}
             timeZone="America/New_York"
             onSend={onSend}
-            onSchedule={onSchedule}
+            onSchedule={thread ? undefined : onSchedule}
             onEditLast={() => {}}
           />
         </Activity>
@@ -362,9 +366,7 @@ describe("files", () => {
     type("the lease");
     let start = () => {};
     server.startUploads.mockImplementationOnce((_, files) => new Promise((r) => (start = () => r({ ok: true, data: files.map((f) => ({ id: `up-${f.name}`, mime: "a/b", uploadUrl: "https://files.example/x" })) }))));
-    act(() => {
-      window.dispatchEvent(Object.assign(new Event("drop", { cancelable: true }), { dataTransfer: { types: ["Files"], files: [picture("lease.png")] } }));
-    });
+    act(() => handle.current!.attach([picture("lease.png")]));
     expect(chips()).toEqual(["lease.png"]);
     press("Enter");
     expect(onSend).not.toHaveBeenCalled();
@@ -394,5 +396,54 @@ describe("files", () => {
     await act(async () => start());
     expect(uploads).toEqual([]);
     expect(server.discardUploads).toHaveBeenLastCalledWith(["up-one.png"]);
+  });
+});
+
+describe("a reply in a thread", () => {
+  const also = () => document.querySelector<HTMLElement>('[role="checkbox"]')!;
+
+  it("stays in the thread unless it's also sent to the channel, once", async () => {
+    show({ thread: "t1" });
+    expect(field().getAttribute("aria-label")).toBe("Reply to the thread in #bell-dispute");
+    type("on it");
+    press("Enter");
+    expect(onSend).toHaveBeenLastCalledWith({ typed: { text: "on it", mentions: [] }, files: [], alsoInChannel: false });
+    await click(also());
+    type("done");
+    press("Enter");
+    expect(onSend).toHaveBeenLastCalledWith(expect.objectContaining({ alsoInChannel: true }));
+    expect(also().getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("offers no @here or @channel and no time to send it at, and tells no one you're typing", () => {
+    show({ thread: "t1" });
+    type("@");
+    expect(document.querySelector('[role="listbox"]')!.textContent).not.toContain("@channel");
+    expect(document.querySelector('[role="listbox"]')!.textContent).toContain("Priya Natarajan");
+    expect(button("Schedule for later")).toBeUndefined();
+    expect(server.setTyping).not.toHaveBeenCalled();
+  });
+
+  it("asks before @channel reaches many people, when it's sent there too", async () => {
+    show({ thread: "t1", memberCount: 14 });
+    type("@channel done");
+    press("Enter");
+    expect(onSend).toHaveBeenCalledTimes(1);
+    await click(also());
+    type("@channel done");
+    press("Enter");
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('[role="dialog"]')!.textContent).toContain("Notify 14 people?");
+  });
+
+  it("keeps a draft of its own", () => {
+    vi.useFakeTimers();
+    show({ thread: "t1" });
+    type("half a thought");
+    act(() => void vi.advanceTimersByTime(1000));
+    expect(server.saveDraft).toHaveBeenCalledWith(channelId, { text: "half a thought", mentions: [] }, "t1");
+    vi.useRealTimers();
+    show();
+    expect(field().value).toBe("");
   });
 });

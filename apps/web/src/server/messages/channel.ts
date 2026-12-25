@@ -1,6 +1,7 @@
 import "server-only";
 import { asViewer, row, rows } from "@/server/sql";
-import type { ChannelKind } from "./sidebar";
+import { DM_PEOPLE, NAME } from "./names";
+import { isDirect, type ChannelKind } from "./sidebar";
 
 /*
  * One conversation's header and intro, read as the signed-in member. A channel they may not read reads as missing.
@@ -55,15 +56,17 @@ export async function channelView(id: string): Promise<ChannelView | null> {
       [id, viewer.id, viewer.firm.id],
     );
     if (!c) return null;
+    const direct = isDirect(c.kind);
+    // A direct message's people by name, as the sidebar has them; a channel's by when they joined.
     const members = await rows<ChannelMember>(
       q,
-      `select cm.user_id as id, coalesce(nullif(p.display_name, ''), p.email, 'Former member') as name
-       from public.channel_members cm left join public.profiles p on p.id = cm.user_id
-       where cm.channel_id = $1 order by cm.joined_at, cm.user_id`,
+      direct
+        ? `select k.id, ${NAME} as name from public.channels c, ${DM_PEOPLE} left join public.profiles p on p.id = k.id where c.id = $1 order by 2, 1`
+        : `select cm.user_id as id, ${NAME} as name from public.channel_members cm left join public.profiles p on p.id = cm.user_id
+           where cm.channel_id = $1 order by cm.joined_at, cm.user_id`,
       [id],
     );
     const others = members.filter((m) => m.id !== viewer.id).map((m) => m.name);
-    const direct = c.kind === "dm" || c.kind === "group_dm";
     const { clientId, matterId, clientName, matterName, ...rest } = c;
     return {
       ...rest,
