@@ -394,6 +394,23 @@ $$;
 revoke all on function private.message_badges(uuid) from public, anon;
 grant execute on function private.message_badges(uuid) to authenticated, service_role;
 
+-- What the caller has read, as a mark that's another one after they read something, mark it unread, follow a thread or
+-- look at Activity. Their other windows go by it. It says nothing of what they read.
+create or replace function private.my_reads_mark(ws uuid)
+returns text language plpgsql stable security definer set search_path = '' as $$
+declare
+  me uuid := (select auth.uid());
+begin
+  return concat_ws(' ',
+    (select sum(uuid_hash_extended(m.last_read_message_id, 0)) from public.channel_members m where m.user_id = me and m.workspace_id = ws),
+    (select count(*) || ' ' || sum((date_part('epoch', f.last_read_at) * 1000000)::bigint) from public.thread_follows f
+     where f.user_id = me and f.workspace_id = ws and f.following),
+    (select p.activity_seen_at from public.message_prefs p where p.user_id = me and p.workspace_id = ws));
+end;
+$$;
+revoke all on function private.my_reads_mark(uuid) from public, anon;
+grant execute on function private.my_reads_mark(uuid) to authenticated, service_role;
+
 -- ───────────────────────────── the firm's log ─────────────────────────────
 -- Who deleted a message, and where. What it said stays in message_edits, as an edit's does. One in a private channel or
 -- a direct message has no line: the log would tell people outside it that something was said there.

@@ -67,7 +67,7 @@ export function MessagesSidebar({ firmName, data, prefs, unreadThreads, due, peo
   const params = useParams<{ channel?: string }>();
   const go = useGo();
   const pathname = usePathname();
-  const { reload } = useLive();
+  const { reload, countedAt } = useLive();
   const { openShortcuts } = useShell();
   const { asked, ask, close, back } = useAsk();
   const { open: openSearch } = useSearch();
@@ -83,6 +83,7 @@ export function MessagesSidebar({ firmName, data, prefs, unreadThreads, due, peo
   // The app's rail and the tab's title count the same.
   const waits = rows.reduce((n, r) => n + waitingIn(r), 0);
   useEffect(() => waitingNow(me, waits), [me, waits]);
+  useEffect(() => countedAt(data.reads), [countedAt, data.reads]);
   useOfferPlaces({ rows, people, me, open });
 
   useEffect(() => {

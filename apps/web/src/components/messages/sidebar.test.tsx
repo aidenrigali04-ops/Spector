@@ -30,7 +30,7 @@ let path = "/messages/c1";
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => path, useParams: () => ({ channel: /\/([a-z]\d)$/.exec(path)?.[1] }) }));
 const shell = { notify: vi.fn(), openShortcuts: vi.fn() };
 vi.mock("@/components/shell/shell-context", () => ({ useShell: () => shell }));
-const live = { presence: { sam: { state: "active" }, priya: { state: "active", pausedUntil: "2026-12-25T18:00:00Z" } }, here: "active", reload: vi.fn(), shownTo: (asOf: string) => asOf };
+const live = { presence: { sam: { state: "active" }, priya: { state: "active", pausedUntil: "2026-12-25T18:00:00Z" } }, here: "active", reload: vi.fn(), shownTo: (asOf: string) => asOf, countedAt: vi.fn() };
 vi.mock("./live", () => ({ useLive: () => live }));
 const openSearch = vi.fn();
 vi.mock("./search-box", () => ({ useSearch: () => ({ open: openSearch }) }));
@@ -88,7 +88,7 @@ const show = (data: Partial<Sidebar> = {}, prefs: Partial<MessagePrefs> = {}) =>
     root.render(
       <TooltipProvider>
         <AskProvider>
-          <Side data={{ rows: ROWS, sections: SECTIONS, asOf: READ_AT, ...data }} prefs={{ ...PREFS, ...prefs }} />
+          <Side data={{ reads: null, rows: ROWS, sections: SECTIONS, asOf: READ_AT, ...data }} prefs={{ ...PREFS, ...prefs }} />
           <Asked />
         </AskProvider>
       </TooltipProvider>,

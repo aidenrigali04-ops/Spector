@@ -19,7 +19,7 @@ vi.mock("@/server/messages/actions", () => ({ saveDraft: vi.fn(async () => {}), 
 vi.mock("@/server/messages/people-actions", () => ({ setStatus: vi.fn(), setAway: vi.fn(), openDirect: vi.fn() }));
 vi.mock("@/server/messages/sidebar-actions", () => ({}));
 vi.mock("@/server/messages/channel-actions", () => ({}));
-vi.mock("./live", () => ({ useLive: () => ({ presence: {}, here: "active", reload: vi.fn() }) }));
+vi.mock("./live", () => ({ useLive: () => ({ presence: {}, here: "active", reload: vi.fn(), countedAt: vi.fn() }) }));
 vi.mock("./search-box", () => ({ useSearch: () => ({ open: vi.fn() }) }));
 
 const { Composer } = await import("./composer");
@@ -290,7 +290,7 @@ describe("what folds away when the keyboard leaves", () => {
 describe("Home", () => {
   const general = { id: "c1", kind: "general", label: "firm-general", isPrivate: false, unread: 0, mentions: 0, muted: false, notify: null, sectionId: null, lastMessageAt: null, peerId: null, alone: false } as const;
   const prefs = { notify: "mentions", threads: true, previews: true, sort: "name", unreadsOnly: false, shut: [], reading: "newest", announce: true } satisfies MessagePrefs;
-  const data = { rows: [general], sections: [], asOf: "2026-12-25T15:30:00Z" };
+  const data = { reads: null, rows: [general], sections: [], asOf: "2026-12-25T15:30:00Z" };
   const sidebar = (due = 0) => (
     <MessagesSidebar
       firmName="Marrow & Lisle LLP"

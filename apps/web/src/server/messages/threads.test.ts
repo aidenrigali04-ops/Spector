@@ -32,7 +32,7 @@ vi.mock("@/lib/db", () => ({ firmDbOn: () => true, firmDbFromEnv: async () => db
 vi.mock("@/lib/member", () => ({ currentMember: async () => me, requireMember: async () => me }));
 vi.mock("@/lib/message-file-storage", () => ({ messageFileStore: () => null }));
 
-const { editMessage, postMessage, react, saveDraft } = await import("./actions");
+const { editMessage, markRead, postMessage, react, saveDraft } = await import("./actions");
 const { messagesBefore, placeOf } = await import("./history");
 const { composerData, draftsAndSent } = await import("./panels");
 const { channelView } = await import("./channel");
@@ -414,6 +414,16 @@ describe("the live stream", () => {
     const reacted = (await live([], () => as(PRIYA, () => react(root.id, "👀", true)), (e) => e.some((x) => x.event === "activity"))).after;
     expect(reacted.filter((e) => e.event === "activity").map((e) => e.data)).toEqual([{ channels: [general] }]);
     expect(messagesIn(reacted)).toEqual([]);
+  }, 40_000);
+
+  it("says when they've read something, with the mark their counts have from then on", async () => {
+    const m = await post(general, "Read me in one window", SAM);
+    const marks = (events: { event: string; data: never }[]) => events.filter((e) => e.event === "read").map((e) => (e.data as { mark: string }).mark);
+    const before = (await as(DANA, () => messagesSidebar())).reads;
+    const { first, after } = await live([], () => markRead(general, m.id), (e) => marks(e).length > 0);
+    expect(marks(first)).toEqual([before]);
+    expect(marks(after)).toEqual([(await as(DANA, () => messagesSidebar())).reads]);
+    expect(marks(after)[0]).not.toBe(before);
   }, 40_000);
 
   it("tells someone who reads a channel without being in it of a mention, and of replies in a thread they follow", async () => {

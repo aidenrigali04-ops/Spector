@@ -6,6 +6,7 @@ import { authorsOf } from "@/server/messages/history";
 import { lately } from "@/server/messages/known";
 import { QUIET } from "@/server/messages/prefs";
 import { MESSAGE_COLUMNS } from "@/server/messages/rows";
+import { readsMark } from "@/server/messages/sidebar";
 import { upkeep } from "@/server/messages/upkeep";
 import { isId } from "@/server/messages/write";
 import { getViewerOrNull, type Viewer } from "@/server/viewer";
@@ -21,6 +22,7 @@ import { getViewerOrNull, type Viewer } from "@/server/viewer";
  *   wrote; and when they're added to a channel, taken out of one, or start or stop managing one;
  * - `closed`: the open conversations that aren't the viewer's to read anymore, once;
  * - `reminder`: which of the viewer's reminders are due, when that changes. What they say is server/messages/notices.ts;
+ * - `read`: a mark of what the viewer has read, when that changes: in another window of theirs, as often as not;
  * - `typing`: who is typing in the open channel (the viewer aside), when that changes;
  * - `presence`: who in the firm is active, their statuses and whose notifications are paused, when that changes.
  *
@@ -40,7 +42,7 @@ const PAGE = 500;
 const TYPING_FRESH_S = 6;
 const PRESENCE_FRESH_S = 90;
 const SEND_DUE_MS = 10_000;
-/** How often it looks for what changes without a message: a linked task, and which conversations are the viewer's. */
+/** How often it looks for what changes without a message: a linked task, which conversations are the viewer's, and what they've read. */
 const SLOW_MS = 2_000;
 /** How many conversations one stream brings in full: the Threads view follows those of its threads. */
 const MAX_OPEN = 30;
@@ -152,6 +154,7 @@ export async function GET(request: Request) {
   let lastSlow = 0;
   /** The viewer's channels, as a mark that changes with them. */
   let mine: string | null = null;
+  let readsKey: string | null = null;
   const closed = new Set<string>();
   /** Tasks changed after this are looked for: on their own clock, because a task changes without its message. */
   let tasksSince = cursor;
@@ -202,11 +205,12 @@ export async function GET(request: Request) {
           const reminders = due ? await dueReminders(q, viewer) : null;
           const gone = slow && watched.length ? await closedOf(q, watched) : [];
           const mark = slow ? await call<string>(q, "private.my_channels_mark($1)", [viewer.firm.id]) : null;
-          return { changes, reactions, taskChanges, messages: new Map(shown.map((m) => [m.id, m])), people, typing, reminders, gone, mark, presence: await presenceIn(q, viewer) };
+          const reads = slow ? await readsMark(q, viewer) : null;
+          return { changes, reactions, taskChanges, messages: new Map(shown.map((m) => [m.id, m])), people, typing, reminders, gone, mark, reads, presence: await presenceIn(q, viewer) };
         });
         if (!open || request.signal.aborted) break;
         if (!r.error) {
-          const { changes, reactions, taskChanges, messages, people, typing, reminders, gone, mark, presence } = r.data;
+          const { changes, reactions, taskChanges, messages, people, typing, reminders, gone, mark, reads, presence } = r.data;
           full = changes.length >= PAGE;
           const activity = new Set<string>();
           for (const c of changes) {
@@ -227,6 +231,10 @@ export async function GET(request: Request) {
           const moved = mark !== null && mine !== null && mark !== mine;
           if (mark !== null) mine = mark;
           if (activity.size || moved) emit("activity", { channels: [...activity] }, cursor);
+          if (reads !== null && reads !== readsKey) {
+            readsKey = reads;
+            emit("read", { mark: reads });
+          }
           const newly = gone.filter((c) => !closed.has(c.id)).map((c) => c.id);
           for (const id of newly) closed.add(id);
           if (newly.length) emit("closed", { channels: newly });

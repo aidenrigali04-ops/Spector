@@ -227,6 +227,40 @@ describe("what's read once for each conversation", () => {
     expect((await news()).map((a) => a[1]).toSorted()).toEqual([called, called, mine, reply].toSorted());
   });
 
+  it("what someone has read has a mark that changes with it, and with nothing of anyone else's", async () => {
+    const mark = async (who: string) => (await read<{ mark: string }>(who, "select private.my_reads_mark($1) as mark", [firm]))[0]!.mark;
+    /** The mark after something, which is another one or the same. */
+    let last = await mark(PRIYA);
+    const then = async (what: string, changes: boolean, act: () => Promise<unknown>) => {
+      await act();
+      const now = await mark(PRIYA);
+      expect(now !== last, what).toBe(changes);
+      last = now;
+    };
+    let first = "";
+    let second = "";
+    let answer = "";
+    await then("someone else posts", false, async () => {
+      first = await post(RACHEL, room, "The lease is signed");
+      second = await post(RACHEL, room, "And filed");
+    });
+    await then("someone else reads", false, () => read(RACHEL, "select public.channel_mark_read($1, $2)", [room, second]));
+    await then("reads one", true, () => read(PRIYA, "select public.channel_mark_read($1, $2)", [room, first]));
+    await then("reads it again", false, () => read(PRIYA, "select public.channel_mark_read($1, $2)", [room, first]));
+    await then("marks it unread", true, () => read(PRIYA, "select public.message_mark_unread($1, false)", [first]));
+    let places: unknown;
+    await then("marks everything read", true, async () => (places = (await read<{ was: unknown }>(PRIYA, "select public.message_mark_all_read($1) as was", [firm]))[0]!.was));
+    await then("takes that back", true, () => read(PRIYA, "select public.message_restore_read($1::jsonb)", [JSON.stringify(places)]));
+    await then("posts", true, async () => (answer = await post(PRIYA, room, "Thank you")));
+    await then("is replied to", true, () => read(RACHEL, "select public.message_reply($1, $2::jsonb, 'Any time', gen_random_uuid(), '{}', false)", [answer, body(["Any time"])]));
+    await then("reads the thread", true, async () => {
+      const [reply] = await read<{ id: string }>(PRIYA, "select id from public.channel_messages where thread_parent_id = $1", [answer]);
+      await read(PRIYA, "select public.thread_mark_read($1)", [reply!.id]);
+    });
+    await then("looks at Activity", true, () => read(PRIYA, "select public.message_see_activity($1)", [firm]));
+    await then("nothing", false, async () => undefined);
+  });
+
   it("says nothing of a firm to someone who isn't in it", async () => {
     const stranger = "00000000-0000-4000-8000-0000000e1004";
     await createUser(db, stranger, "olu.ade@brightline.example");
