@@ -22,6 +22,7 @@ import { ShortcutsDialog, useShortcutsKey } from "./shortcuts-dialog";
 import { Toasts, type Toast } from "./toasts";
 import { TopBar } from "./top-bar";
 import { forgetEverything } from "../docs/doc-keep";
+import { forgetMessages } from "../messages/kept";
 
 const CLOSED: PreviewState = { open: false, tab: "record", nonce: 0 };
 const NO_SHELL_NAV: ShellNav = { checksOn: false, history: false };
@@ -168,8 +169,9 @@ export function Shell({
     refreshRecent,
     signOut: () => {
       // A full page load, so nothing read as this person stays in the tab's memory for the next, nor in its
-      // storage; and no document text they kept in this browser stays for the next person at this computer.
+      // storage; and no document or message they kept in this browser stays for the next person at this computer.
       forgetTab();
+      forgetMessages();
       void forgetEverything()
         .then(() => fetch("/auth/sign-out", { method: "POST" }))
         .finally(() => window.location.replace("/sign-in"));

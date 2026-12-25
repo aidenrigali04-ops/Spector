@@ -13,6 +13,7 @@ export const SECTIONS = [
   { href: "/settings/cover", label: "Cover" },
   { href: "/settings/properties", label: "Properties" },
   { href: "/settings/layouts", label: "Record layouts" },
+  { href: "/settings/messages", label: "Messages" },
   { href: "/settings/ai", label: "AI work log" },
   { href: "/settings/audit", label: "Audit log" },
   { href: "/settings/answers", label: "Answer preferences" },
