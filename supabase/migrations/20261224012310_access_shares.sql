@@ -123,7 +123,9 @@ create table public.access_requests (
 );
 create unique index access_requests_pending_idx on public.access_requests (matter_id, requester_id) where status = 'pending';
 create index access_requests_matter_idx on public.access_requests (matter_id, workspace_id, created_at desc);
-create index access_requests_requester_idx on public.access_requests (workspace_id, requester_id, created_at desc);
+-- Requester first: it covers the requester's foreign key as well as "my requests".
+create index access_requests_requester_idx on public.access_requests (requester_id, workspace_id, created_at desc);
+create index access_requests_workspace_idx on public.access_requests (workspace_id, created_at);
 create index access_requests_from_matter_idx on public.access_requests (from_matter_id) where from_matter_id is not null;
 create index access_requests_grant_idx on public.access_requests (grant_id) where grant_id is not null;
 create index access_requests_decided_by_idx on public.access_requests (decided_by) where decided_by is not null;
