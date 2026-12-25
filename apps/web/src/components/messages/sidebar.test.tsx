@@ -50,7 +50,7 @@ beforeAll(() => {
   window.matchMedia ??= (() => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia;
 });
 
-const row = (id: string, label: string, more: Partial<SidebarRow> = {}): SidebarRow => ({ id, label, kind: "open", isPrivate: false, unread: 0, mentions: 0, muted: false, notify: null, sectionId: null, lastMessageAt: null, peerId: null, ...more });
+const row = (id: string, label: string, more: Partial<SidebarRow> = {}): SidebarRow => ({ id, label, kind: "open", isPrivate: false, unread: 0, mentions: 0, muted: false, notify: null, sectionId: null, lastMessageAt: null, peerId: null, alone: false, ...more });
 const ROWS = [
   row("c1", "firm-general", { kind: "general" }),
   row("c2", "bellhaven", { kind: "client", unread: 2 }),
@@ -266,6 +266,13 @@ describe("a conversation's menu", () => {
     expect(document.querySelector('[role="dialog"]')!.textContent).toContain("only someone in it can add you back");
     await click(all('[role="dialog"] button').find((b) => text(b) === "Leave channel")!);
     expect(server.leaveChannel).toHaveBeenLastCalledWith("c3");
+  });
+
+  it("says so when you're the last in a private channel", async () => {
+    await show({ rows: ROWS.map((r) => (r.id === "c3" ? { ...r, alone: true } : r)) });
+    await rightClick(link("c3"));
+    await click(item("Leave channel"));
+    expect(document.querySelector('[role="dialog"]')!.textContent).toContain("You’re the only one in it. Once you leave, nobody can read it");
   });
 });
 

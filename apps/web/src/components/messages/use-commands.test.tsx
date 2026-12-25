@@ -61,7 +61,7 @@ const show = (more: Partial<ChannelView> = {}) =>
     root.render(
       <TooltipProvider>
         <AskProvider>
-          <Page channel={{ id: "c", kind: "open", title: "#vendor-nda", topic: null, mine: { muted: false, notify: null, sectionId: null }, ...more } as ChannelView} />
+          <Page channel={{ id: "c", kind: "open", title: "#vendor-nda", topic: null, joined: true, memberCount: 3, mine: { muted: false, notify: null, sectionId: null }, ...more } as ChannelView} />
         </AskProvider>
       </TooltipProvider>,
     ),
@@ -150,5 +150,8 @@ describe("a command", () => {
     await does({ does: "leave" });
     expect(server.leaveChannel).toHaveBeenCalledTimes(1);
     expect(dialog()!.textContent).toContain("Leave #vendor-nda?");
+    await show({ joined: false, mine: null });
+    expect(await does({ does: "leave" })).toBe("You aren’t in #vendor-nda.");
+    expect(server.leaveChannel).toHaveBeenCalledTimes(1);
   });
 });

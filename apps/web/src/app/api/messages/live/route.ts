@@ -44,6 +44,8 @@ const SEND_DUE_MS = 10_000;
 const SLOW_MS = 2_000;
 /** How many conversations one stream brings in full: the Threads view follows those of its threads. */
 const MAX_OPEN = 30;
+/** And how many it says have closed. */
+const MAX_WATCHED = 200;
 
 type Change = Pick<MessageRow, "id" | "channelId" | "authorId" | "createdAt" | "editedAt" | "deletedAt"> & { changedAt: string; reply: boolean; /** The viewer's badges count it. */ counts: boolean };
 
@@ -128,7 +130,8 @@ export async function GET(request: Request) {
   const viewer = await getViewerOrNull();
   if (!viewer) return new Response(null, { status: 401 });
   const url = new URL(request.url);
-  const channels = (url.searchParams.get("channel") ?? "").split(",").filter(isId).slice(0, MAX_OPEN);
+  const watched = (url.searchParams.get("channel") ?? "").split(",").filter(isId).slice(0, MAX_WATCHED);
+  const channels = watched.slice(0, MAX_OPEN);
   const resume = request.headers.get("last-event-id") ?? url.searchParams.get("since");
   // A first connection starts a little before now, to cover the moments between the page reading its history and
   // this stream opening; a resumed one starts where the last left off, and never in the future.
@@ -198,7 +201,7 @@ export async function GET(request: Request) {
           const typing = channels.length === 1 ? await typingIn(q, viewer, channels[0]!) : [];
           const reminders = due ? await dueReminders(q, viewer) : null;
           const ready = await channelsReady(q);
-          const gone = slow && channels.length ? await closedOf(q, channels) : [];
+          const gone = slow && watched.length ? await closedOf(q, watched) : [];
           const mark = slow && ready ? await call<string>(q, "private.my_channels_mark($1)", [viewer.firm.id]) : null;
           return { changes, reactions, taskChanges, messages: new Map(shown.map((m) => [m.id, m])), people, typing, reminders, gone, mark, presence: await presenceIn(q, viewer, ready) };
         });

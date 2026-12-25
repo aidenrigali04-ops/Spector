@@ -93,10 +93,14 @@ export async function saveHours(hours: QuietHours | null): Promise<Result<null>>
   });
 }
 
-/** Marks a conversation read to its newest message. */
-export async function readConversation(channelId: string): Promise<Result<null>> {
-  if (!isId(channelId)) return { ok: false, error: CLOSED };
+/** Marks a conversation read, to a message in it, or to its newest. */
+export async function readConversation(channelId: string, upTo?: string): Promise<Result<null>> {
+  if (!isId(channelId) || (upTo !== undefined && !isId(upTo))) return { ok: false, error: CLOSED };
   return asResult(async (q) => {
+    if (upTo) {
+      await q.query("select public.channel_mark_read($1, $2)", [channelId, upTo]);
+      return null;
+    }
     await q.query(
       `select public.channel_mark_read(n.channel_id, n.id) from (
          select m.channel_id, m.id from public.channel_messages m

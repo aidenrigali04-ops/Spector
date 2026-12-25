@@ -74,7 +74,7 @@ export function Conversation({ channel, initial, unread, start, reading, announc
   const router = useRouter();
   const go = useGo();
   const { me, rows, timeZone, now, learn, say } = useMessages();
-  const { typing } = useLive();
+  const { typing, reload } = useLive();
   const scroller = useRef<HTMLDivElement>(null);
   const newLineRef = useRef<HTMLDivElement>(null);
   const sentinel = useRef<HTMLDivElement>(null);
@@ -132,18 +132,31 @@ export function Conversation({ channel, initial, unread, start, reading, announc
     void rememberChannel(channel.id).catch(() => undefined);
   }, [channel.id]);
 
+  // What the channel says about itself changes what's around the messages: its name, who's in it, whether it's archived.
+  const line = rows.findLast((r) => r.channelId === channel.id && r.kind !== "message")?.id;
+  const lastLine = useRef(line);
+  useEffect(() => {
+    if (line === lastLine.current) return;
+    lastLine.current = line;
+    reload();
+  }, [line, reload]);
+  // Another client's messages have joined these, somewhere above: nothing is read until the page has them too.
+  const joining = here.some(
+    (r) => r.kind === "merged" && r.id !== channel.mergedLine && !initial.messages.some((m) => m.id === r.id) && (!initial.messages[0] || compareMessages(r, initial.messages[0]) > 0),
+  );
+
   // Read when seen: settling at the bottom marks the newest message read.
   const newest = here.findLast((r) => !r.pending);
   const readUpTo = useCallback(
     (id: string | undefined) => {
-      if (!id || id === lastMarked.current) return;
+      if (!id || joining || id === lastMarked.current) return;
       lastMarked.current = id;
       // Offline, neither goes through: the marker moves the next time a message is read.
       void markRead(channel.id, id)
         .then(() => navigator.onLine && router.refresh())
         .catch(() => undefined);
     },
-    [channel.id, router],
+    [channel.id, router, joining],
   );
   /** What was new isn't, from here on. */
   const settle = (n: News): News => (keeps ? { id: null, at: null, count: 0, upTo: newest ?? null, dismissed: false, left: false } : { ...n, dismissed: true, left: false });

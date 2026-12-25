@@ -218,6 +218,22 @@ describe("a channel someone made", () => {
     expect(await channelView(id)).toBeNull();
     expect(await as(PRIYA, () => channelView(id))).toMatchObject({ kind: "private", title: "#partners-only" });
     expect(await actions.joinChannel(id)).toEqual({ ok: false, error: "That channel isn't open to you." });
+    // The last one in it hears that nobody can open it once they've left.
+    expect(await as(PRIYA, () => rowOf(id))).toMatchObject({ alone: false });
+    got(await as(PRIYA, () => actions.leaveChannel(id)));
+    expect(await as(SAM, () => rowOf(id))).toMatchObject({ alone: true });
+  });
+
+  it("is kept as long as others of its kind, and a client's as long as clients' are, whoever it's for now", async () => {
+    const id = await make("kept-a-while", SAM);
+    await server("insert into public.retention_rules (workspace_id, scope, days, set_by) values ($1, 'records', 365, $2), ($1, 'private', 90, $2)", [SEED.firmId, dana]);
+    expect(await as(SAM, () => channelView(id))).toMatchObject({ limit: null, privateLimit: 90 });
+    got(await as(SAM, () => actions.makePrivate(id)));
+    expect(await as(SAM, () => channelView(id))).toMatchObject({ limit: { days: 90 }, privateLimit: 90 });
+    await server("update public.channels set from_record = true where id = $1", [id]);
+    expect(await as(SAM, () => channelView(id))).toMatchObject({ limit: { days: 365 } });
+    await server("delete from public.retention_rules where workspace_id = $1", [SEED.firmId]);
+    expect(await as(SAM, () => channelView(id))).toMatchObject({ limit: null, privateLimit: null });
   });
 });
 
@@ -317,7 +333,11 @@ describe("the sidebar", () => {
     expect(await rowOf(id)).toMatchObject({ unread: 1 });
     got(await mine.readConversation(id));
     expect(await rowOf(id)).toMatchObject({ unread: 0 });
+    // As far as they've seen, and no further.
+    const seen = await post(id, "seen", SAM);
     await post(id, "three", SAM);
+    got(await mine.readConversation(id, seen.id));
+    expect(await rowOf(id)).toMatchObject({ unread: 1 });
     const waiting = async () => (await messagesSidebar()).rows.reduce((n, r) => n + r.unread, 0);
     const before = await waiting();
     const marks = got(await mine.readEverything());
@@ -344,10 +364,12 @@ describe("All unreads", () => {
     const page = await unreadConversations();
     expect(page.places.map((p) => [p.id, p.where, p.unread])).toEqual([[id, "#unreads-a", 2]]);
     expect(page.messages.map((m) => m.bodyText)).toEqual(["first new", "second new"]);
-    expect(page.places[0]).toMatchObject({ kind: "open", canPost: true, onHold: false, memberCount: 2, hasMore: false });
-    for (let i = 0; i < 25; i++) await post(id, `more ${i}`, SAM);
+    expect(page.places[0]).toMatchObject({ kind: "open", canPost: true, onHold: false, memberCount: 2, hasMore: false, newest: page.messages[1]!.id });
+    let last = root;
+    for (let i = 0; i < 25; i++) last = await post(id, `more ${i}`, SAM);
     const again = await unreadConversations();
-    expect(again.places[0]).toMatchObject({ unread: 27, hasMore: true });
+    // More than the page has: it's read as far as there was when it was asked.
+    expect(again.places[0]).toMatchObject({ unread: 27, hasMore: true, newest: last.id });
     expect(again.messages).toHaveLength(20);
     expect(again.messages[0]!.bodyText).toBe("first new");
   });
@@ -452,8 +474,13 @@ describe("notifications", () => {
     expect((await as(SAM, () => noticesSince(new Date(Date.now() - 3_600_000).toISOString()))).notices.filter((n) => n.reminder)).toEqual([]);
     got(await saveForLater(asked.id, "completed"));
     expect((await noticesSince(new Date(Date.now() - 3_600_000).toISOString())).notices.filter((n) => n.reminder)).toHaveLength(1);
-    // Told once: it was due before the last time asked.
+    // Told once: it was due before the last time asked. After a pause, that's when they last weren't paused.
     expect((await noticesSince(await now())).notices).toEqual([]);
+    got(await mine.pauseNotifications(new Date(Date.now() + 60_000).toISOString()));
+    const before = new Date(Date.now() - 3_600_000).toISOString();
+    expect(await noticesSince(await now(), before)).toMatchObject({ paused: true, notices: [] });
+    got(await mine.pauseNotifications(null));
+    expect(await noticesSince(await now(), before)).toMatchObject({ paused: false, notices: [{ reminder: true, title: "Reminder" }] });
   });
 
   it("never come from a conversation that's closed to you", async () => {

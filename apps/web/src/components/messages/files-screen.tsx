@@ -30,8 +30,8 @@ function Screen({ initial, timeZone, now: loadedAt }: FilesScreenProps) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const scroll = useLeftAt<HTMLDivElement>();
-  // Read again, the page has what was sent since, and leaves out what's gone; what was shown after it stays.
-  const [read, setRead] = useState(initial);
+  // Read again, or come back to, the page has what was sent since, and leaves out what's gone; what was shown after it stays.
+  const [read, setRead] = useLeft("files read", initial);
   if (read !== initial) {
     setRead(initial);
     const end = initial.files.at(-1);

@@ -9,7 +9,8 @@ import { setWaiting } from "./waiting";
  * Tells the signed-in person of new messages, on whichever page of Spector is open. One of the browser's tabs asks the
  * server every little while what's new to them and how much waits; the others read what it was told. Which messages are
  * worth telling of is the server's to decide (server/messages/notices.ts), and so are reminders that are due. A message
- * in the conversation in front of them isn't told of.
+ * in the conversation in front of them isn't told of. A tab that's on Messages shows what there is to tell, so a click
+ * opens it there; from any other page it opens beside that one, which may have something half-written on it.
  */
 
 const KEPT = "notices";
@@ -24,14 +25,18 @@ const ANSWERS_WITHIN_MS = 150;
 interface Kept {
   /** The server's time when it was last asked. */
   now: string | null;
+  /** And when they paused, while they're paused: reminders that are due from then on wait until it's over. */
+  due: string | null;
   waiting: number;
   told: string[];
 }
 
 function kept(me: string): Kept {
-  const { now, waiting, told } = (readKept(me, KEPT) ?? {}) as Partial<Record<keyof Kept, unknown>>;
+  const { now, due, waiting, told } = (readKept(me, KEPT) ?? {}) as Partial<Record<keyof Kept, unknown>>;
+  const time = (at: unknown) => (typeof at === "string" && !Number.isNaN(Date.parse(at)) ? at : null);
   return {
-    now: typeof now === "string" && !Number.isNaN(Date.parse(now)) ? now : null,
+    now: time(now),
+    due: time(due),
     waiting: typeof waiting === "number" && waiting > 0 ? waiting : 0,
     told: Array.isArray(told) ? told.filter((id) => typeof id === "string") : [],
   };
@@ -44,8 +49,8 @@ export function waitingNow(me: string, waiting: number): void {
   setWaiting(waiting);
 }
 
-/** What the browser's tabs say to each other. */
-type Said = { news: true } | { whoIsInFront: string } | { inFront: string; asked: string };
+/** What the browser's tabs say to each other. Those on Messages answer which conversation is in front in them, if any. */
+type Said = { news: true } | { whoIsInFront: string } | { asked: string; tab: string; inFront: string | null } | { show: Notice[]; tab: string };
 
 const open = () => (typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("spector-messages"));
 
@@ -56,6 +61,7 @@ export function somethingCame(): void {
   mine?.postMessage({ news: true } satisfies Said);
 }
 
+const onMessages = () => /^\/messages(\/|$)/.test(location.pathname);
 /** The conversation this tab shows, when it's the window being used. */
 const inFront = (): string | null => (document.visibilityState === "visible" && document.hasFocus() ? (/^\/messages\/([0-9a-f-]{36})$/i.exec(location.pathname)?.[1] ?? null) : null);
 
@@ -73,21 +79,29 @@ export function watchNotices(me: string, go: (href: string) => void): () => void
     clearTimeout(soon);
     soon = setTimeout(() => (wake ? wake() : (again = true)), ms);
   };
-  const answers = new Map<string, Set<string>>();
+  const goTo = (href: string) => {
+    // A page that can't be fetched would take this one away.
+    if (navigator.onLine && (onMessages() || !window.open(href, "_blank"))) go(href);
+  };
+  const show = (notices: Notice[]) => {
+    for (const n of notices) showDesktop({ title: n.title, body: n.body, tag: `message-${n.key}`, onOpen: () => goTo(`/messages/${n.channelId}?m=${n.messageId}`) });
+  };
+
+  const thisTab = crypto.randomUUID();
+  /** The other tabs that are on Messages, and what's in front in them, for each time it was asked. */
+  const answers = new Map<string, Map<string, string | null>>();
   const onSaid = ({ data }: MessageEvent<Said>) => {
     if ("news" in data) hurry(AFTER_NEWS_MS);
     else if ("whoIsInFront" in data) {
-      const channel = inFront();
-      if (channel) tabs?.postMessage({ inFront: channel, asked: data.whoIsInFront } satisfies Said);
-    } else answers.get(data.asked)?.add(data.inFront);
+      if (onMessages()) tabs?.postMessage({ asked: data.whoIsInFront, tab: thisTab, inFront: inFront() } satisfies Said);
+    } else if ("asked" in data) answers.get(data.asked)?.set(data.tab, data.inFront);
+    else if (data.tab === thisTab) show(data.show);
   };
   tabs?.addEventListener("message", onSaid);
 
-  /** The conversations in front of them, in this tab or in another window. */
-  const looking = async (): Promise<Set<string>> => {
-    const here = inFront();
-    const found = new Set(here ? [here] : []);
-    if (!tabs || here) return found;
+  const others = async (): Promise<Map<string, string | null>> => {
+    const found = new Map<string, string | null>();
+    if (!tabs) return found;
     const asked = crypto.randomUUID();
     answers.set(asked, found);
     tabs.postMessage({ whoIsInFront: asked } satisfies Said);
@@ -96,20 +110,24 @@ export function watchNotices(me: string, go: (href: string) => void): () => void
     return found;
   };
   const tell = async (notices: Notice[]) => {
-    const seen = await looking();
-    for (const n of notices)
-      if (n.reminder || !seen.has(n.channelId)) showDesktop({ title: n.title, body: n.body, tag: `message-${n.key}`, onOpen: () => go(`/messages/${n.channelId}?m=${n.messageId}`) });
+    const here = inFront();
+    const there = here ? new Map<string, string | null>() : await others();
+    const seen = [here, ...there.values()];
+    const fresh = notices.filter((n) => n.reminder || !seen.includes(n.channelId));
+    const [tab] = there.keys();
+    if (tab && !onMessages()) tabs!.postMessage({ show: fresh, tab } satisfies Said);
+    else show(fresh);
   };
   /** False when they're signed out: there's nobody to ask for. */
   const ask = async (): Promise<boolean> => {
     if (!navigator.onLine) return true;
-    const { now, told } = kept(me);
-    const res = await fetch(`/api/messages/notices${now ? `?since=${encodeURIComponent(now)}` : ""}`, { cache: "no-store", signal });
+    const { now, due, told } = kept(me);
+    const res = await fetch(`/api/messages/notices${now ? `?${new URLSearchParams({ since: now, ...(due && { due }) })}` : ""}`, { cache: "no-store", signal });
     if (res.status === 401) return false;
     if (!res.ok) return true;
     const said = (await res.json()) as Notices;
     const fresh = said.notices.filter((n) => !told.includes(n.key));
-    keep(me, KEPT, { now: said.now, waiting: said.waiting, told: [...told, ...fresh.map((n) => n.key)].slice(-MOST_TOLD) } satisfies Kept);
+    keep(me, KEPT, { now: said.now, due: said.paused ? (due ?? now ?? said.now) : null, waiting: said.waiting, told: [...told, ...fresh.map((n) => n.key)].slice(-MOST_TOLD) } satisfies Kept);
     setWaiting(said.waiting);
     if (fresh.length && desktopState() === "granted") await tell(fresh);
     return true;

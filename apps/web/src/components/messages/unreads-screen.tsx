@@ -72,7 +72,12 @@ function Screen(props: UnreadsScreenProps) {
   }
   const places = useMemo(() => shown.map(({ place: p }): Place => ({ id: p.id, kind: p.kind, title: p.where, canPost: p.canPost, onHold: p.onHold })), [shown]);
   return (
-    <MessagesProvider {...props} places={places} onOpenThread={(rootId, channelId) => go(`/messages/${channelId}?thread=${rootId}`)}>
+    <MessagesProvider
+      {...props}
+      places={places}
+      onOpenThread={(rootId, channelId) => go(`/messages/${channelId}?thread=${rootId}`)}
+      onClosed={(gone) => setShown((all) => all.filter((s) => !gone.includes(s.place.id)))}
+    >
       <List {...props} shown={shown} onMark={(id, to) => setShown((all) => all.map((s) => (s.place.id === id ? { ...s, read: to } : s)))} />
     </MessagesProvider>
   );
@@ -137,7 +142,9 @@ function Conversation({ shown: { place: p, first, last, read }, onMark }: { show
 
   const mark = async () => {
     onMark("saving");
-    const r = await readConversation(p.id).catch(offline("Nothing was marked as read."));
+    // As far as what's been here to read, and with more in it than that, as it was when the page was read.
+    const upTo = [last, ...news].toSorted(compareMessages).at(-1)!;
+    const r = await readConversation(p.id, p.hasMore ? p.newest : upTo.id).catch(offline("Nothing was marked as read."));
     onMark(r.ok ? "read" : null);
     if (r.ok) reload();
     else notify(r.error, { tone: "danger" });

@@ -33,13 +33,16 @@ const shell = { openRecord: vi.fn(), notify: vi.fn() };
 vi.mock("@/components/shell/shell-context", () => ({ useShell: () => shell }));
 
 let arrive: (m: LiveMessage) => void;
+/** The stream says these aren't theirs to read anymore. */
+let close: (channels: string[]) => void;
 const live = {
   typing: { channel: "", people: [] },
   presence: {} as Record<string, PersonState>,
   here: "active" as PersonState["state"],
   reload: vi.fn(),
-  follow: (_: string, __: unknown, onMessage: typeof arrive) => {
+  follow: (_: string, __: unknown, onMessage: typeof arrive, onClosed: typeof close) => {
     arrive = (m) => act(() => onMessage(m));
+    close = (channels) => act(() => onClosed(channels));
     return () => {};
   },
 };
@@ -77,7 +80,7 @@ const row = (id: string, channelId: string, minute: number, extra: Partial<Messa
   createdAt: `2026-12-22T15:${String(minute).padStart(2, "0")}:00.000Z`,
   ...extra,
 });
-const place = (id: string, where: string, extra: Partial<UnreadPlace> = {}): UnreadPlace => ({ id, kind: "open", where, unread: 1, mentions: 0, memberCount: 3, canPost: true, onHold: false, hasMore: false, was: null, ...extra });
+const place = (id: string, where: string, extra: Partial<UnreadPlace> = {}): UnreadPlace => ({ id, kind: "open", where, unread: 1, mentions: 0, memberCount: 3, canPost: true, onHold: false, hasMore: false, was: null, newest: "last", ...extra });
 
 let root: Root;
 const show = (view: React.ReactNode) => act(async () => root.render(<TooltipProvider>{view}</TooltipProvider>));
@@ -129,7 +132,7 @@ describe("Unreads", () => {
   it("marks one read where it stands, and takes it back to how far you were", async () => {
     await show(screen());
     await click(button("Mark as read: #bellhaven"));
-    expect(server.readConversation).toHaveBeenCalledWith("c1");
+    expect(server.readConversation).toHaveBeenCalledWith("c1", "m2");
     expect(live.reload).toHaveBeenCalledTimes(1);
     expect(shown()[1]).toEqual(["#bellhaven", "Marked as read", 0]);
     // The page read again leaves it out. It stays, so nothing moves under a pointer.
@@ -157,6 +160,24 @@ describe("Unreads", () => {
     expect(shown()[1]![1]).toBe("3 new messages");
     await show(screen({ places: [...data.places, place("c2", "#random")], messages: [...data.messages, row("m6", "c2", 32)] }));
     expect(shown().at(-1)).toEqual(["#random", "1 new message", 1]);
+  });
+
+  it("reads one as far as it's been shown, whatever came to it since", async () => {
+    await show(screen());
+    arrive({ message: row("m4", "c1", 30), people: [] });
+    await click(button("Mark as read: #bellhaven"));
+    expect(server.readConversation).toHaveBeenLastCalledWith("c1", "m4");
+    router.bfcacheId = "another visit";
+    await show(screen({ places: [place("c1", "#bellhaven", { unread: 1240, hasMore: true, newest: "m1240" })], messages: data.messages.slice(0, 2) }));
+    await click(button("Mark as read: #bellhaven"));
+    expect(server.readConversation).toHaveBeenLastCalledWith("c1", "m1240");
+  });
+
+  it("lets go of a conversation that isn't theirs to read anymore", async () => {
+    await show(screen());
+    close(["d1", "elsewhere"]);
+    expect(shown()).toEqual([["#bellhaven", "2 new messages", 2]]);
+    expect(document.querySelector('[data-message-id="m3"]')).toBeNull();
   });
 
   it("with more than it shows, counts them all and says where the rest is", async () => {
@@ -196,6 +217,10 @@ describe("Files", () => {
     await show(<FilesScreen initial={{ files: [file(0), file(1), file(2)], more: true }} timeZone={zone} now={now} />);
     expect(names()).toEqual(["brief-0.pdf", "brief-1.pdf", "brief-2.pdf", "brief-3.pdf"]);
     expect(button("Show more")).toBeUndefined();
+    // Come back to, it's as far as it was, without the one that's been deleted since.
+    await show(null);
+    await show(<FilesScreen initial={{ files: [file(0), file(2)], more: true }} timeZone={zone} now={now} />);
+    expect(names()).toEqual(["brief-0.pdf", "brief-2.pdf", "brief-3.pdf"]);
   });
 });
 

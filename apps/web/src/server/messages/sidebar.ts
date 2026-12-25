@@ -19,6 +19,8 @@ export interface SidebarRow extends SidebarConversation {
   peerId: string | null;
   /** When it notifies them, if they chose that for it. */
   notify: NotifyLevel | null;
+  /** It's private, and nobody else is in it. */
+  alone: boolean;
 }
 
 export interface Sidebar {
@@ -48,7 +50,8 @@ export const messagesSidebar = cache(async (): Promise<Sidebar> => {
               ${ready ? "s.muted, s.notify, s.section_id" : "false as muted, null as notify, null"} as "sectionId",
               (select array_agg(coalesce(nullif(p.display_name, ''), p.email, 'Former member') order by coalesce(nullif(p.display_name, ''), p.email, 'Former member'))
                from unnest(s.dm_members) u(id) left join public.profiles p on p.id = u.id) as names,
-              case when s.kind = 'dm' then s.dm_members[1] end as "peerId"
+              case when s.kind = 'dm' then s.dm_members[1] end as "peerId",
+              s.kind = 'private' and (select count(*) from public.channel_members m where m.channel_id = s.channel_id) < 2 as alone
        from public.channel_sidebar s
        where s.workspace_id = $1`,
       [viewer.firm.id],

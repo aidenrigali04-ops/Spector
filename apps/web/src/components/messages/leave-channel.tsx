@@ -13,6 +13,8 @@ export interface Leaving {
   kind: ChannelKind;
   /** "#vendor-nda". */
   title: string;
+  /** Nobody else is in it. */
+  alone: boolean;
 }
 
 /**
@@ -39,7 +41,11 @@ export function useLeaveChannel(onCloseAutoFocus?: (e: Event) => void) {
   const dialog = asking ? (
     <ConfirmDialog
       title={`Leave ${asking.title}?`}
-      description="It’s private: you won’t be able to read it, and only someone in it can add you back."
+      description={
+        asking.alone
+          ? "You’re the only one in it. Once you leave, nobody can read it or be added to it again. If you may need it, archive it instead."
+          : "It’s private: you won’t be able to read it, and only someone in it can add you back."
+      }
       action="Leave channel"
       danger
       run={() => leaveChannel(asking.id)}

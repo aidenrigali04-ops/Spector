@@ -11,8 +11,8 @@ import { channelsReady } from "./rows";
 /*
  * What to tell the signed-in person of outside the page, and how much waits for them. It's decided here, as them, so
  * nothing is told of that isn't theirs to read, that they've read, muted, or don't want to hear of; core's notifies
- * has the rule. Their own reminders are told of when they're due. What comes while they've paused isn't told of
- * afterwards: it's in the badges.
+ * has the rule. Their own reminders are told of when they're due. What comes while they've paused, or outside their
+ * hours, isn't told of afterwards: it's in the badges. A reminder is, for they asked for it.
  */
 
 export interface Notice {
@@ -33,11 +33,13 @@ export interface Notices {
   waiting: number;
   /** What came since the time asked for, oldest first. */
   notices: Notice[];
+  /** They aren't being told of anything now: they've paused, or it's outside their hours. */
+  paused: boolean;
 }
 
-/** Older than this, it isn't news: the browser was closed or asleep. A reminder still is, for a day. */
+/** Older than this, it isn't news: the browser was closed or asleep. A reminder still is, over a long weekend. */
 const NEWS_MS = 5 * 60_000;
-const DUE_MS = 24 * 60 * 60_000;
+const DUE_MS = 4 * 24 * 60 * 60_000;
 /** A burst of these is told of by its latest. */
 const MOST = 5;
 
@@ -75,17 +77,19 @@ const remindersDue = (q: Queryable, viewer: Viewer, from: string, to: string) =>
 
 const later = (a: string, ms: number, now: string) => new Date(Math.max(Date.parse(a), Date.parse(now) - ms)).toISOString();
 
-export async function noticesSince(since: string | null): Promise<Notices> {
+/** `dueSince` is for their reminders, when it's further back: the last time they weren't paused. */
+export async function noticesSince(since: string | null, dueSince = since): Promise<Notices> {
   return asViewer(async (q, viewer) => {
     const now = await clock(q);
-    if (!(await channelsReady(q))) return { now, waiting: 0, notices: [] };
+    if (!(await channelsReady(q))) return { now, waiting: 0, notices: [], paused: false };
     const all = await rows<{ kind: ChannelKind; unread: number; mentions: number; muted: boolean }>(
       q,
       "select s.kind, s.unread_count as unread, s.mention_count as mentions, s.muted from public.channel_sidebar s where s.workspace_id = $1",
       [viewer.firm.id],
     );
     const waiting = all.reduce((n, r) => n + waitingIn(r), 0);
-    if (!since || pausedUntil(await quietOf(q, viewer), new Date(now), viewer.firm.timezone)) return { now, waiting, notices: [] };
+    const paused = pausedUntil(await quietOf(q, viewer), new Date(now), viewer.firm.timezone) !== null;
+    if (!since || paused) return { now, waiting, notices: [], paused };
     const prefs = await prefsOf(q, viewer);
     const found = await rows<Candidate>(
       q,
@@ -112,7 +116,7 @@ export async function noticesSince(since: string | null): Promise<Notices> {
        order by x.created_at, x.id limit 200`,
       [viewer.id, viewer.firm.id, later(since, NEWS_MS, now)],
     );
-    const reminders = (await remindersDue(q, viewer, later(since, DUE_MS, now), now)).reverse().map((m): Notice => ({
+    const reminders = (await remindersDue(q, viewer, later(dueSince ?? since, DUE_MS, now), now)).reverse().map((m): Notice => ({
       ...{ key: `${m.id}@${m.at}`, messageId: m.id, channelId: m.channelId, reminder: true },
       ...(prefs.previews ? reminderText(m) : { title: "Reminder", body: "It’s in Later." }),
     }));
@@ -123,6 +127,6 @@ export async function noticesSince(since: string | null): Promise<Notices> {
         ...{ key: m.id, messageId: m.id, channelId: m.channelId, reminder: false },
         ...(prefs.previews ? noticeText(m) : { title: "Spector", body: "You have a new message." }),
       }));
-    return { now, waiting, notices: [...reminders, ...messages] };
+    return { now, waiting, notices: [...reminders, ...messages], paused };
   });
 }

@@ -24,7 +24,7 @@ beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 });
 
-const row = (id: string, label: string, more: Partial<SidebarRow> = {}): SidebarRow => ({ id, label, kind: "open", isPrivate: false, unread: 0, mentions: 0, muted: false, notify: null, sectionId: null, lastMessageAt: null, peerId: null, ...more });
+const row = (id: string, label: string, more: Partial<SidebarRow> = {}): SidebarRow => ({ id, label, kind: "open", isPrivate: false, unread: 0, mentions: 0, muted: false, notify: null, sectionId: null, lastMessageAt: null, peerId: null, alone: false, ...more });
 const rows = [
   row("c1", "firm-general", { kind: "general", lastMessageAt: "2026-12-22T15:00:00Z" }),
   row("c2", "bellhaven", { kind: "client", unread: 2, lastMessageAt: "2026-12-20T15:00:00Z" }),

@@ -52,7 +52,16 @@ function Room({ id, asOf }: { id: string; asOf: string }) {
   const { follow, typing } = useLive();
   const [got, setGot] = useState<string[]>([]);
   const upTo = useRef(asOf);
-  useEffect(() => follow(id, upTo, (m) => setGot((g) => [...g, m.message.bodyText])), [follow, id]);
+  useEffect(
+    () =>
+      follow(
+        id,
+        upTo,
+        (m) => setGot((g) => [...g, m.message.bodyText]),
+        (gone) => setGot((g) => [...g, `closed ${gone.join()}`]),
+      ),
+    [follow, id],
+  );
   return (
     <output data-room={id}>
       {got.join(",")}|{typing.channel === id ? typing.people.map((p) => p.name).join(",") : ""}
@@ -135,6 +144,17 @@ describe("the live stream", () => {
     expect(refresh).toHaveBeenCalledTimes(1);
     show("a", ["a"]);
     expect(open().map((s) => [s.channel, s.since])).toEqual([["a", "t1"]]);
+  });
+
+  it("tells the conversation on screen which have closed, and reads the page again", () => {
+    show("a");
+    open()[0]!.emit("closed", { channels: ["a", "x"] });
+    expect(room("a")).toBe("closed a,x|");
+    show("", ["a"]);
+    open()[0]!.emit("closed", { channels: ["a"] });
+    expect(room("a")).toBe("closed a,x|");
+    vi.advanceTimersByTime(300);
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 
   it("opens again after an error page, which the browser gives up on, less often each time", () => {

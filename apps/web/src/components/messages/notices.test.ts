@@ -82,6 +82,8 @@ const said = (key: string, more: Partial<Notice> = {}): Notice => ({ key, messag
 
 let stops: (() => void)[] = [];
 const go = vi.fn();
+/** Another tab of the browser, unless it won't have one opened. */
+const beside = vi.fn<typeof window.open>(() => window);
 let focused = false;
 /** The module as a browser tab has it, watching. */
 async function tab() {
@@ -101,6 +103,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   [clock, next, asked, status, shown, stops, focused] = [0, [], [], 200, [], [], false];
   go.mockClear();
+  beside.mockClear();
   fetched.mockClear();
   Tabs.all.clear();
   FakeNotification.permission = "granted";
@@ -111,6 +114,7 @@ beforeEach(() => {
   vi.stubGlobal("Notification", FakeNotification);
   vi.spyOn(document, "hasFocus").mockImplementation(() => focused);
   vi.spyOn(window, "focus").mockImplementation(() => undefined);
+  vi.stubGlobal("open", beside);
   vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
 });
 afterEach(() => {
@@ -122,7 +126,7 @@ afterEach(() => {
 });
 
 describe("being told of new messages", () => {
-  it("starts from now, and then tells of what came since, once; a click opens it", async () => {
+  it("starts from now, and then tells of what came since, once", async () => {
     next = [{ waiting: 2 }, { waiting: 3, notices: [said("a")] }, { waiting: 3, notices: [said("a"), said("b")] }];
     await tab();
     expect(asked).toEqual([null]);
@@ -132,8 +136,42 @@ describe("being told of new messages", () => {
     expect(shown.map((n) => [n.title, n.body])).toEqual([["from a", "hello"]]);
     await pass(ROUND);
     expect(shown.map((n) => n.title)).toEqual(["from a", "from b"]);
-    shown[1]!.onclick!();
-    expect(go).toHaveBeenCalledWith(`/messages/${ROOM}?m=b`);
+  });
+
+  it("opens it on a click: here when this tab is on Messages, and beside any other page", async () => {
+    next = [{}, { notices: [said("a")] }];
+    await tab();
+    await pass(ROUND);
+    const click = shown[0]!.onclick!;
+    click();
+    expect(beside).toHaveBeenLastCalledWith(`/messages/${ROOM}?m=a`, "_blank");
+    expect(go).not.toHaveBeenCalled();
+    // The browser won't open another: it's still worth seeing.
+    beside.mockReturnValueOnce(null);
+    click();
+    expect(go).toHaveBeenCalledTimes(1);
+    history.replaceState(null, "", "/messages/unreads");
+    click();
+    expect(go).toHaveBeenCalledTimes(2);
+    expect(go).toHaveBeenLastCalledWith(`/messages/${ROOM}?m=a`);
+    expect(beside).toHaveBeenCalledTimes(2);
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    click();
+    expect(go).toHaveBeenCalledTimes(2);
+  });
+
+  it("tells of reminders that came due during a pause once it's over", async () => {
+    next = [{}, { paused: true }, { paused: true }, { paused: false, notices: [said("due", { reminder: true })] }];
+    await tab();
+    await pass(ROUND * 4);
+    const from = (n: number) => Object.fromEntries(new URL(fetched.mock.calls[n]![0], "http://x").searchParams);
+    expect([1, 2, 3, 4].map(from)).toEqual([
+      { since: "2026-12-25T10:00:00.000Z" },
+      { since: "2026-12-25T10:00:01.000Z", due: "2026-12-25T10:00:00.000Z" },
+      { since: "2026-12-25T10:00:02.000Z", due: "2026-12-25T10:00:00.000Z" },
+      { since: "2026-12-25T10:00:03.000Z" },
+    ]);
+    expect(shown.map((n) => n.title)).toEqual(["from due"]);
   });
 
   it("says nothing of the conversation in front of its reader, but reminds them there too", async () => {
@@ -149,9 +187,15 @@ describe("being told of new messages", () => {
     next = [{}, { notices: [said("a"), said("b", { channelId: OTHER })] }];
     await tab();
     const window2 = new Tabs("spector-messages");
-    window2.addEventListener("message", ({ data }) => "whoIsInFront" in data && window2.postMessage({ inFront: ROOM, asked: data.whoIsInFront }));
+    let toShow: unknown;
+    window2.addEventListener("message", ({ data }) => {
+      if ("whoIsInFront" in data) window2.postMessage({ asked: data.whoIsInFront, tab: "two", inFront: ROOM });
+      if ("show" in data) toShow = data;
+    });
     await pass(ROUND);
-    expect(shown.map((n) => n.title)).toEqual(["from b"]);
+    // That one is on Messages, so it tells of the rest: a click opens it there.
+    expect(shown).toHaveLength(0);
+    expect(toShow).toEqual({ show: [said("b", { channelId: OTHER })], tab: "two" });
   });
 
   it("without the browser's yes it only counts, and asks less often", async () => {
@@ -236,6 +280,31 @@ describe("with more than one tab", () => {
     await pass(150);
     expect(asked).toEqual([null, "2026-12-25T10:00:00.000Z", "2026-12-25T10:00:01.000Z"]);
     expect(shown.map((n) => n.title)).toEqual(["from a", "from b"]);
+  });
+
+  it("one that's on Messages says so, and tells of what it's given", async () => {
+    withLocks({ request: () => new Promise(() => undefined) });
+    await tab();
+    const asks = new Tabs("spector-messages");
+    const answers: { tab: string; inFront: string | null }[] = [];
+    asks.addEventListener("message", ({ data }) => answers.push(data));
+    asks.postMessage({ whoIsInFront: "1" });
+    expect(answers).toEqual([]);
+    history.replaceState(null, "", `/messages/${ROOM}`);
+    asks.postMessage({ whoIsInFront: "2" });
+    focused = true;
+    asks.postMessage({ whoIsInFront: "3" });
+    const me = answers[0]!.tab;
+    expect(answers).toEqual([
+      { asked: "2", tab: me, inFront: null },
+      { asked: "3", tab: me, inFront: ROOM },
+    ]);
+    asks.postMessage({ show: [said("a")], tab: "another" });
+    expect(shown).toHaveLength(0);
+    asks.postMessage({ show: [said("b", { channelId: OTHER })], tab: me });
+    expect(shown.map((n) => n.title)).toEqual(["from b"]);
+    shown[0]!.onclick!();
+    expect(go).toHaveBeenCalledWith(`/messages/${OTHER}?m=b`);
   });
 
   it("the others take the number from the one that asks", async () => {

@@ -288,7 +288,7 @@ describe("what folds away when the keyboard leaves", () => {
 });
 
 describe("Home", () => {
-  const general = { id: "c1", kind: "general", label: "firm-general", isPrivate: false, unread: 0, mentions: 0, muted: false, notify: null, sectionId: null, lastMessageAt: null, peerId: null } as const;
+  const general = { id: "c1", kind: "general", label: "firm-general", isPrivate: false, unread: 0, mentions: 0, muted: false, notify: null, sectionId: null, lastMessageAt: null, peerId: null, alone: false } as const;
   const prefs = { notify: "mentions", threads: true, previews: true, sort: "name", unreadsOnly: false, shut: [], reading: "newest", announce: true } satisfies MessagePrefs;
   const data = { rows: [general], sections: [], ready: true };
   const sidebar = (due = 0) => (

@@ -72,7 +72,7 @@ const channel = (more: Partial<ChannelView> = {}): ChannelView => ({
   ...{ id: "c1", kind: "open", name: "vendor-ndas", title: "#vendor-ndas", topic: "Redlines due Friday", description: null, record: null },
   ...{ createdAt: "2026-12-21T15:00:00Z", createdBy: "Dana Okafor", archivedAt: null, memberCount: 2, canPost: true, joined: true, manages: true, ready: true },
   ...{ members: [{ id: "dana", name: "Dana Okafor" }, { id: "priya", name: "Priya Natarajan" }] as ChannelView["members"], mine: { notify: null, muted: false, sectionId: null } },
-  ...{ lastReadMessageId: null, hold: null, limit: null },
+  ...{ lastReadMessageId: null, mergedLine: null, hold: null, limit: null, privateLimit: null },
   ...more,
 });
 
@@ -309,6 +309,20 @@ describe("a channel's details", () => {
     await show(<Details of={channel({ archivedAt: "2026-12-25T10:00:00Z", canPost: false, mine: null })} at="settings" />);
     await click(button("Unarchive channel"));
     expect(server.archiveChannel).toHaveBeenLastCalledWith("c1", false);
+  });
+
+  it("says when private channels aren't kept as long as this one", async () => {
+    const asks = async (more: Partial<ChannelView>) => {
+      await show(<Details of={channel(more)} at="settings" />);
+      await click(button("Make private"));
+      const said = dialog().textContent!;
+      await click(button("Cancel", dialog()));
+      return said;
+    };
+    expect(await asks({ privateLimit: 90 })).toContain("Messages in private channels are deleted after 90 days, and that starts here a day from now.");
+    expect(await asks({ privateLimit: 90, limit: { days: 365, startsAt: "2026-12-01T00:00:00Z" } })).toContain("after 90 days");
+    expect(await asks({ privateLimit: 365, limit: { days: 90, startsAt: "2026-12-01T00:00:00Z" } })).not.toContain("deleted");
+    expect(await asks({})).not.toContain("deleted");
   });
 
   it("offers to join what you aren't in, and has only what's there before the database is ready", async () => {

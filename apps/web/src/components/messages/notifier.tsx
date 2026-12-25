@@ -14,8 +14,7 @@ export function Notifier() {
     let stop: (() => void) | undefined;
     void import("./notices")
       .then(({ watchNotices }) => {
-        // A page that can't be fetched would take this one away.
-        if (here) stop = watchNotices(me, (href) => navigator.onLine && router.push(href));
+        if (here) stop = watchNotices(me, (href) => router.push(href));
       })
       .catch(() => undefined);
     return () => {

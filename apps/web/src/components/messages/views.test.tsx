@@ -38,13 +38,16 @@ vi.mock("@/components/shell/shell-context", () => ({ useShell: () => shell }));
 vi.mock("@/lib/scroll-within", () => ({ scrollWithin: vi.fn() }));
 
 let arrive: (m: LiveMessage) => void;
+/** The stream says these aren't theirs to read anymore. */
+let close: (channels: string[]) => void;
 const live = {
   typing: { channel: "", people: [] },
   presence: {} as Record<string, PersonState>,
   here: "active" as PersonState["state"],
   reload: vi.fn(),
-  follow: (_: string, __: unknown, onMessage: typeof arrive) => {
+  follow: (_: string, __: unknown, onMessage: typeof arrive, onClosed: typeof close) => {
     arrive = (m) => act(() => onMessage(m));
+    close = (channels) => act(() => onClosed(channels));
     return () => {};
   },
 };
@@ -192,6 +195,14 @@ describe("Threads", () => {
     await click(button("1 more thread has new replies"));
     expect(cards()).toEqual(["#firm", "#bell"]);
     expect(text()).toContain("At noon.");
+  });
+
+  it("lets go of the threads of a conversation that isn't theirs to read anymore", async () => {
+    await show(screen([followed("b", "#firm", lunch[1]!.createdAt, { channelId: "c2" }), followed("a", "#bell", terms[1]!.createdAt)], [...terms, ...lunch.map((m) => ({ ...m, channelId: "c2" }))]));
+    expect(cards()).toEqual(["#firm", "#bell"]);
+    close(["c2"]);
+    expect(cards()).toEqual(["#bell"]);
+    expect(text()).not.toContain("At noon.");
   });
 
   it("shows more of them, and says when it can't", async () => {

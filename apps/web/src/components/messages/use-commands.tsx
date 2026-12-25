@@ -58,7 +58,8 @@ export function useCommands(channel: ChannelView, back: (e: Event) => void): { r
       case "invite":
         return done(addPeople(channel.id, asked.people), "No one was added.", (added) => (added.length ? null : `They’re in ${channel.title} already.`));
       case "leave":
-        await leave(channel);
+        if (!channel.joined) return `You aren’t in ${channel.title}.`;
+        await leave({ id: channel.id, kind: channel.kind, title: channel.title, alone: channel.memberCount < 2 });
         return null;
       case "mute": {
         if (!channel.mine) return `You aren’t in ${channel.title}, so it doesn’t notify you.`;

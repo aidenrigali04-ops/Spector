@@ -22,6 +22,8 @@ export interface UnreadPlace {
   hasMore: boolean;
   /** How far they'd read in it, to go back there once it's been marked read. */
   was: string | null;
+  /** Its newest message as this was read: what's said after it hasn't been here. */
+  newest: string;
 }
 
 export interface UnreadConversations {
@@ -47,7 +49,9 @@ export async function unreadConversations(): Promise<UnreadConversations> {
       q,
       `select c.id, c.kind, ${whereOf("$1")} as where, s.unread_count as unread, s.mention_count as mentions,
               (select count(*)::int from public.channel_members n where n.channel_id = c.id) as "memberCount",
-              private.can_post(c.id) as "canPost", private.channel_held(c.id) as "onHold", s.unread_count > ${EACH} as "hasMore", s.last_read_message_id as was
+              private.can_post(c.id) as "canPost", private.channel_held(c.id) as "onHold", s.unread_count > ${EACH} as "hasMore", s.last_read_message_id as was,
+              (select m.id from public.channel_messages m where m.channel_id = c.id and (m.thread_parent_id is null or m.also_in_channel)
+               order by m.created_at desc, m.id desc limit 1) as newest
        from public.channel_sidebar s join public.channels c on c.id = s.channel_id
        where s.workspace_id = $2 and s.unread_count > 0 and (s.mention_count > 0 or not ${muted})
        order by s.mention_count > 0 or c.kind in ('dm', 'group_dm') desc, s.last_message_at desc, c.id limit ${PLACES + 1}`,

@@ -173,7 +173,7 @@ export function MessagesSidebar({ firmName, data, prefs, unreadThreads, due, peo
       if (row.id !== open) go(`/messages/${row.id}`);
       ask({ what: "details", id: row.id }, its());
     };
-    return <RowItems row={row} sidebar={sidebar} usual={prefs.notify} onDetails={details} onLeave={() => void leave({ id: row.id, kind: row.kind, title: `#${row.label}` })} onNewSection={() => newSection(row.id)} />;
+    return <RowItems row={row} sidebar={sidebar} usual={prefs.notify} onDetails={details} onLeave={() => void leave({ id: row.id, kind: row.kind, title: `#${row.label}`, alone: row.alone })} onNewSection={() => newSection(row.id)} />;
   };
 
   return (

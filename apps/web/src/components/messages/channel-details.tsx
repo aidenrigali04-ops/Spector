@@ -141,7 +141,7 @@ function About({ channel: c }: { channel: ChannelView }) {
           Copy link
         </Button>
         {c.ready && c.joined && c.kind !== "general" ? (
-          <Button size="sm" variant="danger" onClick={() => void leave(c)}>
+          <Button size="sm" variant="danger" onClick={() => void leave({ id: c.id, kind: c.kind, title: c.title, alone: c.memberCount < 2 })}>
             <LogOut aria-hidden />
             Leave channel
           </Button>
@@ -292,6 +292,7 @@ function Settings({ channel: c, usual, sections }: Pick<ChannelDetailsProps, "ch
   const [asking, setAsking] = useState<"private" | "archive" | null>(null);
   const [joining, setJoining] = useState(false);
   const made = c.kind === "open" || c.kind === "private";
+  const sooner = c.privateLimit !== null && c.privateLimit < (c.limit?.days ?? Infinity) ? ` Messages in private channels are deleted after ${daysText(c.privateLimit)}, and that starts here a day from now.` : "";
   const run = async (write: () => Promise<Result<unknown>>, done: string) => {
     const r = await write().catch(offline("Nothing changed."));
     if (r.ok) router.refresh();
@@ -300,7 +301,7 @@ function Settings({ channel: c, usual, sections }: Pick<ChannelDetailsProps, "ch
   const questions: Record<NonNullable<typeof asking>, Pick<ConfirmDialogProps, "title" | "description" | "action" | "run" | "danger">> = {
     private: {
       title: `Make ${c.title} private?`,
-      description: "From now on only the people in it can find it and read it, from the start. It can’t be made public again.",
+      description: `From now on only the people in it can find it and read it, from the start. It can’t be made public again.${sooner}`,
       action: "Make private",
       run: () => makePrivate(c.id),
     },

@@ -60,12 +60,12 @@ type Beside = { thread: string } | { details: DetailsTab };
  * A conversation as it's opened. A fresh visit (the sidebar, a link: a new bfcacheId) starts over from its newest
  * messages, with the New line above the first unread one, and so does a link to another of its messages or threads.
  * Back and Forward find it as it was left, its thread open too, unless the page refreshed since (the sidebar does for
- * each new message): that's a fresh visit too.
+ * each new message): that's a fresh visit too. And it starts over when another client's messages have joined its own.
  */
 export function ChannelScreen(props: ChannelScreenProps) {
   const { bfcacheId } = useRouter();
   const { message, thread } = props.opened;
-  return <Screen key={`${bfcacheId}:${message?.id ?? ""}:${thread?.rootId ?? ""}`} {...props} />;
+  return <Screen key={`${bfcacheId}:${message?.id ?? ""}:${thread?.rootId ?? ""}:${props.channel.mergedLine ?? ""}`} {...props} />;
 }
 
 /** Its header, and Messages, Files and Pins, with the open thread or its details beside them. The messages stay in place under the other tabs. */

@@ -323,6 +323,31 @@ describe("what's new", () => {
     expect(server.markRead).toHaveBeenLastCalledWith("c", "m4");
   });
 
+  it("isn't read while another client's messages are joining it, until the page has them too", async () => {
+    await show(theirs(), null, null, { lastReadMessageId: "m3" });
+    expect(live.reload).not.toHaveBeenCalled();
+    const line = row("m4", "", { kind: "merged", body: { type: "doc", content: [] } });
+    arrive({ message: line, people });
+    // What it brought stands above, where it can't be seen from here.
+    expect(server.markRead).not.toHaveBeenCalledWith("c", "m4");
+    expect(live.reload).toHaveBeenCalledTimes(1);
+    arrive({ message: row("m5", "five"), people });
+    expect(server.markRead).not.toHaveBeenCalledWith("c", "m5");
+    // The page read again starts over, with everything, and that's read by being seen.
+    await show([row("m0", "from the other client"), ...theirs(), line, row("m5", "five")], null, null, { mergedLine: "m4", unread: { id: "m0", at: "2026-12-22T15:00:00Z", count: 2 }, lastReadMessageId: null });
+    expect(listed(document).slice(0, 2)).toEqual(["New", "m0"]);
+    expect(server.markRead).toHaveBeenLastCalledWith("c", "m5");
+  });
+
+  it("reads the page again when the channel says something about itself, once for each", async () => {
+    await show(theirs());
+    arrive({ message: row("m4", "four"), people });
+    expect(live.reload).not.toHaveBeenCalled();
+    arrive({ message: row("m5", "", { kind: "renamed", body: { type: "doc", content: [] } }), people });
+    arrive({ message: row("m5", "", { kind: "renamed", body: { type: "doc", content: [] } }), people });
+    expect(live.reload).toHaveBeenCalledTimes(1);
+  });
+
   it("is told of when it starts further back than what's loaded, with a way there", async () => {
     await show(theirs(), null, null, { unread: { id: "far", at: "2026-12-21T14:14:00Z", count: 1204 }, lastReadMessageId: "before", hasOlder: true });
     expect(listed(document)).toEqual(["m1", "m2", "m3"]);

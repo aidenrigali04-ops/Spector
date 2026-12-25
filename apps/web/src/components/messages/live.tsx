@@ -49,6 +49,8 @@ interface Followed {
   /** How far the conversation has got, as a time the server gave. The stream starts there and moves it along. */
   upTo: { current: string };
   onMessage: (m: LiveMessage) => void;
+  /** These of them aren't yours to read anymore, or went into another. */
+  onClosed: (channels: string[]) => void;
 }
 
 interface LiveApi {
@@ -58,7 +60,7 @@ interface LiveApi {
   /** Whether you're here, as this tab sees it: known before anyone is told. */
   here: PersonState["state"];
   /** Brings conversations everything that changed after `upTo`, until the function it returns is called. */
-  follow: (channels: string, upTo: Followed["upTo"], onMessage: Followed["onMessage"]) => () => void;
+  follow: (channels: string, upTo: Followed["upTo"], onMessage: Followed["onMessage"], onClosed: Followed["onClosed"]) => () => void;
   /** Reads the page again, for the sidebar's and the rail's counts: once for a burst. */
   reload: () => void;
 }
@@ -90,8 +92,8 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
   const due = useRef("");
   const [reopened, setReopened] = useState(0);
 
-  const follow = useCallback<LiveApi["follow"]>((id, upTo, onMessage) => {
-    const mine: Followed = { channel: id, upTo, onMessage };
+  const follow = useCallback<LiveApi["follow"]>((id, upTo, onMessage, onClosed) => {
+    const mine: Followed = { channel: id, upTo, onMessage, onClosed };
     listening.current = mine;
     setFollowed(mine);
     return () => {
@@ -137,8 +139,12 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
       reload();
       somethingCame();
     });
-    // The page says it isn't theirs to read anymore, or goes on to where its messages went.
-    source.addEventListener("closed", reload);
+    // A conversation's page says it isn't theirs to read anymore, or goes on to where its messages went. A view of
+    // several lets go of it at once.
+    source.addEventListener("closed", (e) => {
+      if (onScreen()) followed!.onClosed((JSON.parse(e.data) as { channels: string[] }).channels);
+      reload();
+    });
     source.addEventListener("typing", (e) => setTyping({ channel: followed?.channel ?? "", people: (JSON.parse(e.data) as { people: Typing["people"] }).people }));
     source.addEventListener("presence", (e) => {
       const people = (JSON.parse(e.data) as { people: ({ id: string } & PersonState)[] }).people;

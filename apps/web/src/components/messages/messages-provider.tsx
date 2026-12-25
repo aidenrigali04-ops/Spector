@@ -41,18 +41,22 @@ export interface MessagesProviderProps {
   onOpenThread: (rootId: string, channelId: string) => void;
   /** The server has a message sent from here. */
   onSent?: (m: MessageRow) => void;
+  /** These conversations closed to the viewer, and their messages are gone from here. Without it the page answers for its one. */
+  onClosed?: (channels: string[]) => void;
   children: React.ReactNode;
 }
 
-export function MessagesProvider({ me, canModerate, timeZone, now: loadedAt, places, channels: linked, messages, authors, asOf, onOpenThread, onSent, children }: MessagesProviderProps) {
+export function MessagesProvider({ me, canModerate, timeZone, now: loadedAt, places, channels: linked, messages, authors, asOf, onOpenThread, onSent, onClosed, children }: MessagesProviderProps) {
   const [held, setHeld] = useState<MessageRow[]>(messages);
   const [names, setNames] = useState<ReadonlyMap<string, string>>(() => new Map([me, ...authors].map((a) => [a.id, a.name])));
   const [said, setSaid] = useState<Record<string, string>>({});
   const [asking, setAsking] = useState<Asking | null>(null);
   const now = useClock(loadedAt);
   const sent = useRef(onSent);
+  const closed = useRef(onClosed);
   useEffect(() => {
     sent.current = onSent;
+    closed.current = onClosed;
   });
 
   const learn = useCallback((list: readonly MessageRow[], people: readonly Author[]) => {
@@ -76,7 +80,20 @@ export function MessagesProvider({ me, canModerate, timeZone, now: loadedAt, pla
   const { follow } = useLive();
   const upTo = useRef(asOf);
   const following = places.map((p) => p.id).join();
-  useEffect(() => follow(following, upTo, ({ message, people }) => learn([message], people)), [follow, following, learn]);
+  useEffect(
+    () =>
+      follow(
+        following,
+        upTo,
+        ({ message, people }) => learn([message], people),
+        (gone) => {
+          if (!closed.current) return;
+          setHeld((all) => all.filter((m) => !gone.includes(m.channelId)));
+          closed.current(gone);
+        },
+      ),
+    [follow, following, learn],
+  );
 
   // What isn't sent yet is the outbox's, and shows among the rest, with why it wasn't.
   const { unsent, stopped, outbox } = useOutbox(me.id);
