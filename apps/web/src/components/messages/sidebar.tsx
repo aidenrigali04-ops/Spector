@@ -6,6 +6,7 @@ import { useParams, usePathname } from "next/navigation";
 import { useEffect, useEffectEvent, useMemo, useState } from "react";
 import { IconButton } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { HOME_PATH } from "@/lib/site-routing";
 import type { Person } from "@/server/messages/panels";
 import type { Sidebar as SidebarData, SidebarRow } from "@/server/messages/sidebar";
 import { useGo } from "./connection";
@@ -110,7 +111,7 @@ export function MessagesSidebar({ firmName, data, unreadThreads, due, people, me
         <Section title="Spector" shut={shut.spector} onToggle={() => setShut((s) => ({ ...s, spector: !s.spector }))}>
           {/* Until Slice 6 the Spector conversation is the main chat. */}
           <li>
-            <Link href="/" className={rowClass(false)}>
+            <Link href={HOME_PATH} className={rowClass(false)}>
               <Sparkles aria-hidden className="size-4 shrink-0 text-muted" />
               <span className="truncate">Spector</span>
             </Link>

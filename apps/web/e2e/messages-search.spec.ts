@@ -31,7 +31,7 @@ test.describe("search", () => {
     await search(page, `jose indemn ${s}`);
     await expect(tab(page, "Messages")).toHaveAttribute("aria-selected", "true");
     await expect(found(page)).toHaveCount(1);
-    await expect(found(page).locator("mark")).toHaveText(["indemnities", "José", String(s)]);
+    await expect(found(page).locator("mark")).toHaveText(["indemnities", "José's", String(s)]);
     await expect(found(page)).toContainText(`in #${CHANNELS.client}`);
     await expectAccessible(page);
     await found(page).getByRole("link").click();
