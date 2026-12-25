@@ -97,8 +97,8 @@ export interface PostBody {
 /** What came of a send. `later`: nothing is wrong with the message, so the same one may go through in a while. */
 export type Sent = { ok: true; data: MessageRow } | { ok: false; error: string; later?: true };
 
-/** The database was away, busy or restarting: no answer at all, or one of Postgres's own codes for that. */
-const passing = (code?: string) => !code || /^(08|40|53|55|57|58|E|CONN)/.test(code);
+/** The database was away, busy or restarting: Postgres's own codes for that, or its driver's for no answer. */
+export const passing = (code?: string) => /^(08|40|53|55|57|58|E|CONN)/.test(code ?? "");
 
 /**
  * Runs a send, and once more if the same send got there first. Two at once don't see each other, and the second is
@@ -108,5 +108,7 @@ export async function postOnce(post: (q: Queryable, viewer: Viewer) => Promise<M
   let r = await tryAsViewer(post);
   if (pgCode(r.error) === "23505") r = await tryAsViewer(post);
   if (!r.error) return { ok: true, data: r.data };
+  // Not the database's word: something broke on the way to it.
+  if (!r.error.code) throw new Error(r.error.message);
   return { ok: false, error: refusal(r.error), ...(passing(r.error.code) ? { later: true } : {}) };
 }

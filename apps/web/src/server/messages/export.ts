@@ -106,8 +106,8 @@ export async function exportMatter(matterId: string): Promise<MatterExport> {
   };
 }
 
-/** A name as a file can have it, on any system. */
-const plain = (name: string) => name.replace(/[\u0000-\u001f\u007f/\\:*?"<>|]/g, "_").replace(/^[.\s]+|[.\s]+$/g, "").slice(0, 100) || "File";
+/** A name as a file can have it, on any system. Cut between characters: half an emoji can't go in an address. */
+const plain = (name: string) => [...name.replace(/[\u0000-\u001f\u007f/\\:*?"<>|]/g, "_").replace(/^[.\s]+|[.\s]+$/g, "")].slice(0, 100).join("") || "File";
 
 /** "0001 Lease (final).pdf": in the order they were sent, no two the same. */
 export function exportPath(name: string, index: number): string {

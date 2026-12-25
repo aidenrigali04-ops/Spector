@@ -4,7 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { forgetTab, usePersistentState } from "@/lib/use-persistent-state";
 import { scopeFromRefs, scopeHref } from "@/lib/chat-scope";
-import { TooltipProvider } from "../ui";
+import { Button, Dialog, TooltipProvider } from "../ui";
 import { CommandPalette } from "./command-palette";
 import { PreviewPanel } from "./preview-panel";
 import { focusComposer } from "./focus-composer";
@@ -22,7 +22,7 @@ import { ShortcutsDialog, useShortcutsKey } from "./shortcuts-dialog";
 import { Toasts, type Toast } from "./toasts";
 import { TopBar } from "./top-bar";
 import { forgetEverything } from "../docs/doc-keep";
-import { forgetMessages } from "../messages/kept";
+import { forgetMessages, namesKept, UNSENT } from "../messages/kept";
 
 const CLOSED: PreviewState = { open: false, tab: "record", nonce: 0 };
 const NO_SHELL_NAV: ShellNav = { checksOn: false, history: false };
@@ -54,6 +54,8 @@ export function Shell({
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  /** What someone who's signing out wrote in Messages that would go with it, while they're asked. */
+  const [unsent, setUnsent] = useState(0);
   useShortcutsKey(() => setShortcutsOpen(true));
 
   // Each toast times itself out (see Toasts); one that can be undone waits while it's pointed at.
@@ -151,6 +153,19 @@ export function Shell({
     return () => window.removeEventListener("keydown", onKey);
   }, [startChat, togglePreview]);
 
+  const leave = async () => {
+    setUnsent(0);
+    // Until that's done they're signed in, and what this browser keeps for them is still theirs to send or save.
+    const out = await fetch("/auth/sign-out", { method: "POST" }).then((r) => r.ok, () => false);
+    if (!out) return notify("You’re still signed in. Check your connection and try again.", { tone: "danger" });
+    // A full page load, so nothing read as this person stays in the tab's memory for the next, nor in its
+    // storage; and no document or message they kept in this browser stays for the next person at this computer.
+    forgetTab();
+    forgetMessages();
+    await forgetEverything();
+    window.location.replace("/sign-in");
+  };
+
   const api: ShellApi = {
     preview,
     openRecord,
@@ -167,14 +182,10 @@ export function Shell({
     nav,
     recentKey,
     refreshRecent,
-    signOut: () => {
-      // A full page load, so nothing read as this person stays in the tab's memory for the next, nor in its
-      // storage; and no document or message they kept in this browser stays for the next person at this computer.
-      forgetTab();
-      forgetMessages();
-      void forgetEverything()
-        .then(() => fetch("/auth/sign-out", { method: "POST" }))
-        .finally(() => window.location.replace("/sign-in"));
+    signOut: (me) => {
+      const waiting = namesKept(me, UNSENT).length;
+      if (waiting) setUnsent(waiting);
+      else void leave();
     },
   };
 
@@ -212,6 +223,20 @@ export function Shell({
         </Suspense>
         <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
         <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+        <Dialog
+          open={unsent > 0}
+          onOpenChange={(open) => !open && setUnsent(0)}
+          title={unsent === 1 ? "Sign out and delete an unsent message?" : `Sign out and delete ${unsent} unsent messages?`}
+          description={`${unsent === 1 ? "It’s only in this browser, so signing out deletes it. You’ll find it" : "They’re only in this browser, so signing out deletes them. You’ll find them"} in Messages, under Drafts & sent.`}
+          footer={
+            <>
+              <Button onClick={() => setUnsent(0)}>Cancel</Button>
+              <Button variant="destructive" onClick={() => void leave()}>
+                Sign out
+              </Button>
+            </>
+          }
+        />
         <Toasts toasts={toasts} onDismiss={dismissToast} onUndo={undoToast} />
       </TooltipProvider>
     </ShellContext.Provider>

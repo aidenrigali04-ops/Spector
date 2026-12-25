@@ -4,6 +4,8 @@
  */
 
 const PREFIX = "spector-messages:";
+/** What each message that isn't sent yet is kept under: a name of its own, so two tabs never write over each other's. */
+export const UNSENT = "unsent/";
 
 const keyOf = (userId: string, name: string) => `${PREFIX}${userId}:${name}`;
 

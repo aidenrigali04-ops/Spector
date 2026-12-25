@@ -24,7 +24,7 @@ const threads = {
 vi.mock("@/server/messages/thread-actions", () => threads);
 const colleagues = { openDirect: vi.fn(), setStatus: vi.fn(async () => done), setAway: vi.fn(async () => done), person: vi.fn() };
 vi.mock("@/server/messages/people-actions", () => colleagues);
-const posting = { editMessage: vi.fn(), deleteMessage: vi.fn(), react: vi.fn(), pin: vi.fn(), setTyping: vi.fn(async () => {}), saveDraft: vi.fn(async () => {}), recordPreviews: vi.fn(async () => []) };
+const posting = { placesOf: vi.fn(), unscheduleMessage: vi.fn(), editMessage: vi.fn(), deleteMessage: vi.fn(), react: vi.fn(), pin: vi.fn(), setTyping: vi.fn(async () => {}), saveDraft: vi.fn(async () => {}), recordPreviews: vi.fn(async () => []) };
 vi.mock("@/server/messages/actions", () => posting);
 vi.mock("@/server/messages/task-actions", () => ({}));
 vi.mock("@/app/(paper)/(app)/clients/task-actions", () => ({}));
@@ -50,6 +50,7 @@ vi.mock("./live", () => ({ useLive: () => live, typingLine: () => null }));
 
 const { ActivityScreen } = await import("./activity-screen");
 const { DirectScreen } = await import("./direct-screen");
+const { DraftsScreen } = await import("./drafts-screen");
 const { LaterScreen } = await import("./later-screen");
 const { MessagesRail } = await import("./messages-rail");
 const { NewMessage } = await import("./new-message");
@@ -315,6 +316,58 @@ describe("Later", () => {
     await click(button("Remove reminder"));
     expect(threads.remindMe).toHaveBeenLastCalledWith("m1", null);
     expect(listed()[0]).not.toContain("Reminder ");
+  });
+});
+
+describe("Drafts & sent", () => {
+  const outgoing = (id: string, where: string, words: string) => ({ id, channelId: "c", threadId: null, where, text: words, at: "2026-12-22T14:00:00.000Z", failure: null });
+  const screen = (me: string) => <DraftsScreen me={me} drafts={[outgoing("d1", "#bell", "half a thought")]} scheduled={[]} sent={[]} timeZone={zone} now={now} />;
+  /** What this browser keeps for someone, as an earlier page left it. Each test needs its own person: the pages before are still open. */
+  const left = (me: string, id: string, words: string, extra: Partial<MessageRow>, error?: string) =>
+    localStorage.setItem(`spector-messages:${me}:unsent/${id}`, JSON.stringify({ row: { ...row(`pending-${id}`, words, 30), authorId: me, clientMsgId: id, ...extra }, error }));
+
+  it("lists what wasn't sent, why, and lets its author send it again or delete it", async () => {
+    left("dana-1", "one", "Please hold the filing", {}, "It waited here for more than a day, so read it over first.");
+    left("dana-1", "two", "First line\nand a second", { channelId: "walled" }, "That conversation isn't open to you.");
+    posting.placesOf.mockResolvedValue({ ok: true, data: { c: "#bell" } });
+    const sent: PostBody[] = [];
+    vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {
+      sent.push(JSON.parse(init.body as string) as PostBody);
+      return new Response(JSON.stringify({ ok: true, data: row("m9", "Please hold the filing", 30, { clientMsgId: "one" }) }));
+    });
+    await show(screen("dana-1"));
+    expect(posting.placesOf).toHaveBeenCalledWith(["c", "walled"]);
+    expect(document.querySelector('[role="tab"]')!.textContent).toBe("Drafts3");
+    const [closed, open, draft] = [...document.querySelectorAll('[role="tabpanel"] li')];
+    // It can't be opened, so all of it can be read, and copied, here.
+    expect(closed!.textContent).toContain("A conversation no longer open to youFirst line\nand a secondNot sent: That conversation isn't open to you.");
+    expect(closed!.querySelector("a")).toBeNull();
+    expect(open!.textContent).toContain("#bellPlease hold the filingNot sent: It waited here for more than a day, so read it over first.");
+    expect(open!.querySelector("a")!.getAttribute("href")).toBe("/messages/c");
+    expect(draft!.textContent).toContain("half a thought");
+    expect(button("Retry message to #bell", draft!)).toBeUndefined();
+
+    await click(button("Retry message to #bell"));
+    await settled();
+    expect(sent.map((m) => [m.clientMsgId, m.typed.text])).toEqual([["one", "Please hold the filing"]]);
+    expect(listed()).toHaveLength(2);
+    // The list has the keyboard: the button that had it is gone.
+    expect(document.activeElement).toBe(document.querySelector('[role="tabpanel"] ul'));
+    await click(button("Delete message to A conversation no longer open to you"));
+    expect(listed()).toHaveLength(1);
+    expect(posting.unscheduleMessage).not.toHaveBeenCalled();
+    expect(posting.saveDraft).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  it("lists what waits for a connection too, which goes by itself", async () => {
+    left("dana-2", "three", "On my way", { threadParentId: "t" });
+    posting.placesOf.mockRejectedValue(new Error("offline"));
+    vi.stubGlobal("fetch", async () => Promise.reject(new TypeError("Failed to fetch")));
+    await show(screen("dana-2"));
+    expect(listed()[0]).toContain("On my wayWaiting to send");
+    expect([...document.querySelectorAll("li")[0]!.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Delete"]);
+    vi.unstubAllGlobals();
   });
 });
 

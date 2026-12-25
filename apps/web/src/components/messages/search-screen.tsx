@@ -4,7 +4,7 @@ import { listTime, parseSearch, SEARCH_HAS, SEARCH_IS, searchText, type SearchHa
 import { ChevronDown, Hash, Lock, MessageCircle, Search as SearchIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Avatar, Badge, Button, Chip, Kbd, Segmented, TabPanel, Tabs } from "@/components/ui";
 import { openDirect } from "@/server/messages/people-actions";
 import type { Found, FoundChannel, FoundFile, FoundMessage, FoundPerson, Search, SearchSort, SearchTab } from "@/server/messages/search";
@@ -62,7 +62,10 @@ export function SearchScreen(props: SearchScreenProps) {
         >
           <SearchIcon aria-hidden className="size-4 shrink-0 text-icon" />
           <span className={text ? "truncate text-ink" : "truncate text-muted"}>{text || "Search messages, files, channels and people"}</span>
-          <Kbd className="ml-auto max-md:hidden">⌘G</Kbd>
+          {/* A hint, not a part of the button's name. */}
+          <span aria-hidden className="ml-auto max-md:hidden">
+            <Kbd>⌘G</Kbd>
+          </span>
         </button>
       }
     >
@@ -109,12 +112,21 @@ function Results({ text, tab: firstTab, sort: firstSort, first, timeZone, now: l
     setHeld((all) => {
       const at = keyOf(asked, order);
       const had = skip ? all.get(at) : undefined;
+      // They were let go of while more of them came.
+      if (skip && !had) return all;
       return new Map(all).set(at, had ? { ...more, messages: joined(had.messages, more.messages), files: joined(had.files, more.files) } : more);
     });
   };
+  const { onAgain } = useSearch();
+  const lookAgain = useEffectEvent(() => {
+    setHeld(new Map());
+    void load(tab, sort, 0);
+  });
+  useEffect(() => onAgain(() => lookAgain()), [onAgain]);
   const show = (to: { tab?: SearchTab; sort?: SearchSort }) => {
     const next = { tab, sort, ...to };
     setView(next);
+    setProblem(null);
     // The address says what's on screen, to copy or come back to, without reading the page again.
     window.history.replaceState(null, "", searchHref(text, next.tab, next.sort));
     if (!held.has(keyOf(next.tab, next.sort))) void load(next.tab, next.sort, 0);

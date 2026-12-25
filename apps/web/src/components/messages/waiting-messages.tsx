@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { useViewerOrNull } from "@/components/viewer";
-import { namesKept } from "./kept";
+import { namesKept, UNSENT } from "./kept";
 
 /**
  * Sends what was written in Messages without a connection, on whichever page of Spector its author opens next. Part of
@@ -11,7 +11,7 @@ import { namesKept } from "./kept";
 export function WaitingMessages() {
   const me = useViewerOrNull()?.id;
   useEffect(() => {
-    if (me && namesKept(me, "unsent/").length)
+    if (me && namesKept(me, UNSENT).length)
       void import("./outbox")
         .then(({ outboxOf }) => outboxOf(me).start())
         .catch(() => undefined);

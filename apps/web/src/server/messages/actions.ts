@@ -8,8 +8,8 @@ import { messageFileStore } from "@/lib/message-file-storage";
 import { call, pgCode, row, rows, tryAsMember, tryAsViewer } from "@/server/sql";
 import { LAST_CHANNEL_COOKIE } from "./channel";
 import { messagesBefore, type HistoryPage } from "./history";
-import { filesIn, pinnedIn, type PinnedPage, type SharedFile } from "./panels";
-import { asLoaded, asResult, CLOSED, compose, GONE, isId, picksOf, postOnce, readRow, refusal, wrongWith, type ReplyTo, type Result, type Sent } from "./write";
+import { filesIn, pinnedIn, placeNames, type PinnedPage, type SharedFile } from "./panels";
+import { asLoaded, asResult, CLOSED, compose, GONE, isId, passing, picksOf, postOnce, readRow, refusal, wrongWith, type ReplyTo, type Result, type Sent } from "./write";
 
 /*
  * Messages' writes, over the database's functions, which run as the caller and refuse what they may not do:
@@ -24,8 +24,10 @@ export type { Result } from "./write";
 
 /** Stores a message. The browser's sends come through /api/messages/post. */
 export async function postMessage(channelId: string, typed: Typed, clientMsgId: string, fileIds: string[] = [], reply: ReplyTo | null = null): Promise<Sent> {
-  const wrong = wrongWith(typed, fileIds.length > 0) ?? (await notReady(fileIds));
+  const wrong = wrongWith(typed, fileIds.length > 0);
   if (wrong) return { ok: false, error: wrong };
+  const waits = await notReady(fileIds);
+  if (waits) return waits;
   if (!isId(channelId) || !isId(clientMsgId) || (reply && !isId(reply.to))) return { ok: false, error: CLOSED };
   return postOnce(async (q, viewer) => {
     const { body, bodyText } = await compose(q, viewer.firm.id, typed);
@@ -50,22 +52,28 @@ async function dropDraft(q: Queryable, userId: string, channelId: string, typed:
   );
 }
 
-/** Why these files can't be sent, or null: each is the sender's own, and what was uploaded is what was declared. */
-async function notReady(fileIds: string[]): Promise<string | null> {
+/** Why these files can't be sent, now or at all, or null: each is the sender's own, and what was uploaded is what was declared. */
+async function notReady(fileIds: string[]): Promise<Exclude<Sent, { ok: true }> | null> {
   if (!fileIds.length) return null;
+  const no = (error: string) => ({ ok: false, error }) as const;
   const store = messageFileStore();
-  if (!store || fileIds.length > 10 || fileIds.some((f) => !isId(f))) return "A file isn't ready to send.";
+  if (!store || fileIds.length > 10 || fileIds.some((f) => !isId(f))) return no("A file isn't ready to send.");
   const r = await tryAsViewer((q) =>
     rows<{ path: string; mime: string; size: number }>(q, "select f.storage_path as path, f.mime, f.size::int as size from public.message_files f where f.id = any($1::uuid[])", [fileIds]),
   );
-  if (r.error || r.data.length !== new Set(fileIds).size) return "A file isn't ready to send.";
-  const whole = await Promise.all(
-    r.data.map(async (f) => {
-      const got = await store.arrived(f.path).catch(() => null);
-      return got !== null && (got.size ?? f.size) === f.size && (got.mime ?? f.mime) === f.mime;
-    }),
-  );
-  return whole.every(Boolean) ? null : "A file didn't finish uploading. Take it off and attach it again.";
+  if (r.error && passing(r.error.code)) return { ...no(refusal(r.error)), later: true };
+  if (r.error || r.data.length !== new Set(fileIds).size) return no("A file isn't ready to send.");
+  try {
+    const whole = await Promise.all(
+      r.data.map(async (f) => {
+        const got = await store.arrived(f.path);
+        return got !== null && (got.size ?? f.size) === f.size && (got.mime ?? f.mime) === f.mime;
+      }),
+    );
+    return whole.every(Boolean) ? null : no("A file didn't finish uploading. Take it off and attach it again.");
+  } catch {
+    return { ...no("Files can't be checked just now. Try again."), later: true };
+  }
 }
 
 export async function editMessage(messageId: string, typed: Typed): Promise<Result<MessageRow>> {
@@ -182,6 +190,11 @@ export async function unscheduleMessage(id: string): Promise<Result<null>> {
     await q.query("select public.message_unschedule($1)", [id]);
     return null;
   });
+}
+
+/** What the conversations are called that a message kept in the browser wasn't sent in. One closed to its author since is left out. */
+export async function placesOf(channelIds: string[]): Promise<Result<Record<string, string>>> {
+  return asLoaded(() => placeNames(channelIds.filter(isId).slice(0, 100)), "Couldn't load.");
 }
 
 export interface UploadSlot {

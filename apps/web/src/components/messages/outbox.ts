@@ -1,7 +1,7 @@
 import { toMarkup, type MessageRow } from "@spector/core/messages";
 import { useEffect, useSyncExternalStore } from "react";
-import type { PostBody, Sent } from "@/server/messages/write";
-import { keep, namesKept, onKeptElsewhere, readKept } from "./kept";
+import type { PostBody } from "@/server/messages/write";
+import { keep, namesKept, onKeptElsewhere, readKept, UNSENT } from "./kept";
 
 /*
  * What someone wrote that the server doesn't have yet. It's kept in the browser until the server has it, and goes out
@@ -42,15 +42,13 @@ export interface Outbox {
   onStored: (tell: (row: MessageRow) => void) => () => void;
 }
 
-/** What came of a send: the stored message, a refusal, or a reason to wait. */
-export type Answer = { stored: MessageRow } | { refused: string } | { wait: "unreachable" | "signed-out" | "busy" };
+/** What came of a send: the stored message, a refusal, or a reason to wait. "failing": Spector answered, and broke on this one. */
+export type Answer = { stored: MessageRow } | { refused: string } | { wait: "unreachable" | "signed-out" | "failing" };
 
-/** What each is kept under: a name of its own, so two tabs never write over each other's. */
-const NAME = "unsent/";
 const TIMEOUT_MS = 30_000;
 const RETRY_MS = 2_000;
 const RETRY_AT_MOST_MS = 60_000;
-/** A message the server answers for but can't store is held back after this many tries, so the others get past it. */
+/** A message Spector breaks on is held back after this many tries, so the others get past it. */
 const MOST_TRIES = 6;
 /** Longer than this and it may not be what its author would say now: they send it, or don't. */
 const TOO_LATE_MS = 24 * 3_600_000;
@@ -81,13 +79,17 @@ async function send(from: string, m: MessageRow): Promise<Answer> {
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (res.status === 401) return { wait: "signed-out" };
-    if (res.status >= 500) return { wait: "busy" };
-    const said = (await res.json()) as Sent;
-    return said.ok ? { stored: said.data } : { refused: said.error };
+    // Away (503), or something on the way to it is: nothing is wrong with the message, however long that lasts.
+    if (res.status > 500) return { wait: "unreachable" };
+    if (res.status === 500) return { wait: "failing" };
+    const said = (await res.json()) as Partial<{ ok: boolean; data: MessageRow; error: string }> | null;
+    if (said?.ok === true && said.data?.id) return { stored: said.data };
+    if (said?.ok === false && said.error) return { refused: said.error };
   } catch {
-    // No connection, no answer in time, or an answer that isn't Spector's (a hotel's sign-in page).
-    return { wait: "unreachable" };
+    // No connection, or no answer in time.
   }
+  // Or an answer that isn't Spector's (a hotel's sign-in page).
+  return { wait: "unreachable" };
 }
 
 /** What's kept could be anything by now: only what can still be sent and shown counts. */
@@ -119,7 +121,7 @@ export function createOutbox(userId: string, sender: (m: MessageRow) => Promise<
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const read = (): Unsent[] => {
-    const kept = namesKept(userId, NAME).flatMap((name) => asUnsent(readKept(userId, name)) ?? []);
+    const kept = namesKept(userId, UNSENT).flatMap((name) => asUnsent(readKept(userId, name)) ?? []);
     const byId = new Map([...kept.map((u) => [u.row.clientMsgId!, u] as const), ...here]);
     for (const id of gone) byId.delete(id);
     return [...byId.values()].sort((a, b) => Date.parse(a.row.createdAt) - Date.parse(b.row.createdAt));
@@ -130,7 +132,7 @@ export function createOutbox(userId: string, sender: (m: MessageRow) => Promise<
   };
   const put = (u: Unsent) => {
     const id = u.row.clientMsgId!;
-    if (keep(userId, NAME + id, u)) here.delete(id);
+    if (keep(userId, UNSENT + id, u)) here.delete(id);
     else here.set(id, u);
   };
   /** It's done with, one way or the other. */
@@ -142,7 +144,7 @@ export function createOutbox(userId: string, sender: (m: MessageRow) => Promise<
   const remove = (id: string, stored: MessageRow | null) => {
     gone.add(id);
     here.delete(id);
-    keep(userId, NAME + id, null);
+    keep(userId, UNSENT + id, null);
     settle(id, stored);
     change({ unsent: read() });
   };
@@ -173,7 +175,7 @@ export function createOutbox(userId: string, sender: (m: MessageRow) => Promise<
         refuse(id, answer.refused);
       } else {
         if (!navigator.onLine) return "offline";
-        if (answer.wait !== "busy") return answer.wait;
+        if (answer.wait !== "failing") return answer.wait;
         const n = (tries.get(id) ?? 0) + 1;
         tries.set(id, n);
         if (n < MOST_TRIES) return "unreachable";
@@ -215,7 +217,7 @@ export function createOutbox(userId: string, sender: (m: MessageRow) => Promise<
       started = true;
       window.addEventListener("online", now);
       window.addEventListener("offline", () => change({ stopped: "offline" }));
-      onKeptElsewhere(userId, NAME, () => {
+      onKeptElsewhere(userId, UNSENT, () => {
         const unsent = read();
         for (const id of waiting.keys()) if (!unsent.some((u) => u.row.clientMsgId === id)) settle(id, null);
         change({ unsent });

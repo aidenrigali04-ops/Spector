@@ -85,6 +85,10 @@ export function MessagesProvider({ me, canModerate, timeZone, now: loadedAt, pla
     return mine.length ? mergeMessages(held, mine) : held;
   }, [held, unsent, following]);
   const errors = useMemo(() => ({ ...said, ...Object.fromEntries(unsent.flatMap(({ row, error }) => (error ? [[row.id, error]] : []))) }), [said, unsent]);
+  // One marked "not sent" that's here is stored after all: the answers to it were lost.
+  useEffect(() => {
+    for (const { row, error } of unsent) if (error && held.some((m) => m.clientMsgId === row.clientMsgId && m.authorId === me.id)) outbox.drop(row.clientMsgId!);
+  }, [unsent, held, outbox, me.id]);
   /** Posted from this screen, and not stored yet. */
   const posted = useRef(new Set<string | null>());
   useEffect(

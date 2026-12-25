@@ -107,7 +107,7 @@ export function RecordsSettings({ limits: initial, holds, manage, timeZone, now 
           Legal holds
         </h2>
         <p className="mt-1 mb-3 max-w-[70ch] text-sm text-muted">
-          While a matter is on legal hold, nothing in its channel can be deleted, by anyone or by a limit, and neither can the matter.{" "}
+          While a matter is on legal hold, no message or file in its channel can be deleted, by anyone or by a limit, and neither can the matter.{" "}
           {manage ? "Place one from a matter’s Actions menu." : "Owners and admins place them."}
         </p>
         {holds.length ? (
@@ -135,7 +135,7 @@ export function RecordsSettings({ limits: initial, holds, manage, timeZone, now 
             ))}
           </ul>
         ) : (
-          <p className="rounded-lg border border-line bg-card px-4 py-3.5 text-sm text-muted">{manage ? "No matter is on legal hold." : "No matter you can open is on legal hold."}</p>
+          <p className="rounded-lg border border-line bg-card px-4 py-3.5 text-sm text-muted">No matter you can open is on legal hold.</p>
         )}
       </section>
 

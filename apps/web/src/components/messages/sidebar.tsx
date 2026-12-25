@@ -93,7 +93,8 @@ export function MessagesSidebar({ firmName, data, unreadThreads, due, people, me
           <Place href="/messages/later" at={pathname} Icon={Bookmark} unread={due} className="md:hidden">
             Later
           </Place>
-          <Place href="/messages/drafts" at={pathname} Icon={Send}>
+          {/* It lists them all, those for a conversation that's closed to you since too. */}
+          <Place href="/messages/drafts" at={pathname} Icon={Send} unsent={unsentIn.size > 0}>
             Drafts & sent
           </Place>
         </ul>
@@ -124,7 +125,7 @@ export function MessagesSidebar({ firmName, data, unreadThreads, due, people, me
 }
 
 /** A view that isn't a conversation, with how much in it is unread. */
-function Place({ href, at, Icon, unread = 0, className, children }: { href: string; at: string; Icon: LucideIcon; unread?: number; className?: string; children: React.ReactNode }) {
+function Place({ href, at, Icon, unread = 0, unsent = false, className, children }: { href: string; at: string; Icon: LucideIcon; unread?: number; unsent?: boolean; className?: string; children: React.ReactNode }) {
   const current = at === href;
   return (
     <li className={className}>
@@ -135,6 +136,7 @@ function Place({ href, at, Icon, unread = 0, className, children }: { href: stri
           {unread ? <span className="sr-only">, </span> : null}
         </span>
         {unread ? <Count n={unread}> unread</Count> : null}
+        {unsent ? <NotSent /> : null}
       </Link>
     </li>
   );
@@ -145,6 +147,13 @@ const Count = ({ n, children }: { n: number; children: React.ReactNode }) => (
   <span className="min-w-5 rounded-full bg-cta px-1.5 text-center text-xs font-semibold text-cta-fg">
     {n}
     <span className="sr-only">{children}</span>
+  </span>
+);
+
+const NotSent = () => (
+  <span title="A message wasn’t sent">
+    <CircleAlert aria-hidden className="size-4 text-danger" />
+    <span className="sr-only">, a message wasn’t sent</span>
   </span>
 );
 
@@ -212,12 +221,7 @@ function Row({ row, current, unsent }: { row: SidebarRow; current: boolean; unse
         {row.mentions > 0 || unsent ? (
           <span className={cn("flex items-center gap-1", !(row.kind === "client" || row.kind === "matter") && "ml-auto")}>
             {row.mentions > 0 ? <Count n={row.mentions}>{row.mentions === 1 ? " mention" : " mentions"}</Count> : null}
-            {unsent ? (
-              <span title="A message wasn’t sent">
-                <CircleAlert aria-hidden className="size-4 text-danger" />
-                <span className="sr-only">, a message wasn’t sent</span>
-              </span>
-            ) : null}
+            {unsent ? <NotSent /> : null}
           </span>
         ) : null}
       </Link>

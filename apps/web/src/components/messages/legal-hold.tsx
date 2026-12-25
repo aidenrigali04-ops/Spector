@@ -171,7 +171,7 @@ export function HoldBanner({ hold, matterId, manage }: { hold: Hold; matterId: s
     <div className="flex shrink-0 items-center gap-2 border-b border-warn-line bg-warn-soft px-4 py-1.5 text-sm text-ink">
       <Scale aria-hidden className="size-4 shrink-0 text-warn-mark" />
       <p className="line-clamp-2 min-w-0 flex-1 [overflow-wrap:anywhere]">
-        <span className="font-medium">On legal hold: nothing here can be deleted.</span> {hold.reason}
+        <span className="font-medium">On legal hold: messages and files here can’t be deleted.</span> {hold.reason}
       </p>
       {manage ? (
         <Button variant="link" size="sm" onClick={() => setOpen(true)}>

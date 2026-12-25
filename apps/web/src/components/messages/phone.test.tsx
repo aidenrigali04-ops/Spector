@@ -21,7 +21,7 @@ vi.mock("./search-box", () => ({ useSearch: () => ({ open: vi.fn() }) }));
 
 const { Composer } = await import("./composer");
 const { MessagesRail } = await import("./messages-rail");
-const { Back, OpenWhenWide, useStep } = await import("./phone");
+const { Back, OpenWhenWide, useStep, useWriting } = await import("./phone");
 const { isView } = await import("./places");
 const { MessagesSidebar } = await import("./sidebar");
 
@@ -50,6 +50,10 @@ beforeAll(() => {
   })) as unknown as typeof window.matchMedia;
 });
 
+/** How often the browser went back, or forward. Counted before anyone keeps that to themselves. */
+let pops = 0;
+window.addEventListener("popstate", () => pops++, true);
+
 let root: Root;
 const show = (view: React.ReactNode) => act(async () => root.render(<TooltipProvider>{view}</TooltipProvider>));
 const click = (el: Element) => act(async () => (el as HTMLElement).click());
@@ -66,6 +70,7 @@ afterEach(() => {
   act(() => root.unmount());
   document.body.innerHTML = "";
   delete (window as { navigation?: unknown }).navigation;
+  vi.restoreAllMocks();
   vi.clearAllMocks();
 });
 
@@ -99,16 +104,26 @@ describe("the way back", () => {
 });
 
 describe("what covers the page", () => {
-  function Page() {
+  /** Something that covers the page, closed by its own button, by one that opens the other, or by going elsewhere. */
+  function Cover({ name = "", also }: { name?: string; also?: () => void }) {
     const [open, setOpen] = useState(false);
     const step = useStep(() => setOpen(false));
+    const shut = () => (setOpen(false), step.drop());
     return (
       <>
-        <button onClick={() => (step.take(), setOpen(true))}>Open</button>
-        {open ? <button onClick={() => step.leave() || setOpen(false)}>Close</button> : null}
+        <button onClick={() => (step.take(), setOpen(true))}>Open{name}</button>
+        {open ? (
+          <>
+            <button onClick={() => step.leave() || setOpen(false)}>Close{name}</button>
+            <button onClick={shut}>Shut{name}</button>
+            <button onClick={() => (shut(), also?.())}>On{name}</button>
+            <button onClick={() => step.go("/messages/c9")}>Go{name}</button>
+          </>
+        ) : null}
       </>
     );
   }
+  const Page = () => <Cover />;
   const button = (name: string) => [...document.querySelectorAll("button")].find((b) => b.textContent === name);
   /** The browser goes back a moment later. */
   const closed = () => act(() => vi.waitFor(() => expect(button("Close")).toBeUndefined()));
@@ -146,6 +161,127 @@ describe("what covers the page", () => {
     await click(button("Close")!);
     expect(button("Close")).toBeUndefined();
   });
+
+  const gone = (name: string) => act(() => vi.waitFor(() => expect(button(name)).toBeUndefined()));
+  /** How many steps the browser is past the page. */
+  const pushing = () => {
+    const from = pops;
+    const pushes = vi.spyOn(history, "pushState");
+    return () => pushes.mock.calls.length - (pops - from);
+  };
+
+  it("is closed one at a time, the last opened first", async () => {
+    const depth = pushing();
+    await show(
+      <>
+        <Cover name=" thread" />
+        <Cover name=" actions" />
+      </>,
+    );
+    await click(button("Open thread")!);
+    await click(button("Open actions")!);
+    expect(depth()).toBe(2);
+    history.back();
+    await gone("Close actions");
+    expect(button("Close thread")).toBeDefined();
+    history.back();
+    await gone("Close thread");
+    expect(depth()).toBe(0);
+  });
+
+  it("takes its step along when it closes by itself, or leaves it to what's opened from it", async () => {
+    const depth = pushing();
+    await show(
+      <>
+        <Cover name=" thread" />
+        <Cover name=" actions" also={() => button("Open thread")!.click()} />
+      </>,
+    );
+    await click(button("Open actions")!);
+    await click(button("Shut actions")!);
+    expect(button("Shut actions")).toBeUndefined();
+    await act(() => vi.waitFor(() => expect(depth()).toBe(0)));
+
+    await click(button("Open actions")!);
+    await click(button("On actions")!);
+    await act(() => new Promise((r) => setTimeout(r, 20)));
+    // The same step, and it's the thread's now.
+    expect(depth()).toBe(1);
+    expect(button("Close actions")).toBeUndefined();
+    expect(button("Close thread")).toBeDefined();
+    history.back();
+    await gone("Close thread");
+    expect(depth()).toBe(0);
+  });
+
+  it("gives its step to the page that's opened from it, so Back from there leads to the page it covered", async () => {
+    const depth = pushing();
+    await show(<Page />);
+    await click(button("Open")!);
+    await click(button("Go")!);
+    expect(router.replace).toHaveBeenCalledWith("/messages/c9");
+    expect(router.push).not.toHaveBeenCalled();
+    await act(() => new Promise((r) => setTimeout(r, 20)));
+    expect(depth()).toBe(1);
+    window_.narrow = false;
+    await show(<Cover name=" again" />);
+    await click(button("Open again")!);
+    await click(button("Go again")!);
+    expect(router.push).toHaveBeenCalledWith("/messages/c9");
+  });
+});
+
+describe("what folds away when the keyboard leaves", () => {
+  function Tools() {
+    const { writing, keys } = useWriting();
+    return (
+      <>
+        <div {...keys}>
+          <textarea />
+          <button>Send</button>
+        </div>
+        <button>Elsewhere</button>
+        <output>{String(writing)}</output>
+      </>
+    );
+  }
+  const shown = () => document.querySelector("output")!.textContent;
+  const focus = (el: string) => act(async () => document.querySelector<HTMLElement>(el)!.focus());
+  const point = (type: string) => act(async () => void document.body.dispatchEvent(new Event(type, { bubbles: true })));
+  const later = () => act(() => new Promise((r) => setTimeout(r, 5)));
+
+  it("stays until the press that took the keyboard has landed", async () => {
+    await show(<Tools />);
+    expect(shown()).toBe("false");
+    await focus("textarea");
+    expect(shown()).toBe("true");
+    await point("pointerdown");
+    await focus("div + button");
+    await later();
+    expect(shown()).toBe("true");
+    // The click comes right after this, before anything else.
+    await act(async () => {
+      document.body.dispatchEvent(new Event("pointerup", { bubbles: true }));
+      expect(shown()).toBe("true");
+    });
+    await later();
+    expect(shown()).toBe("false");
+  });
+
+  it("goes with the Tab key, and stays for a move inside or straight back", async () => {
+    await show(<Tools />);
+    await focus("textarea");
+    await focus("div > button");
+    await later();
+    expect(shown()).toBe("true");
+    await focus("div + button");
+    await focus("textarea");
+    await later();
+    expect(shown()).toBe("true");
+    await focus("div + button");
+    await later();
+    expect(shown()).toBe("false");
+  });
 });
 
 describe("Home", () => {
@@ -168,6 +304,18 @@ describe("Home", () => {
     await show(sidebar());
     expect(document.querySelector("h1")).toBeNull();
     expect(link("firm-general channel").getAttribute("aria-current")).toBe("page");
+  });
+
+  it("marks Drafts & sent while a message in it wasn't sent, whether or not its conversation is listed", async () => {
+    const kept = { row: { clientMsgId: "k", channelId: "walled", bodyText: "Hello", body: { content: [] }, createdAt: new Date().toISOString() }, error: "That conversation isn't open to you." };
+    /** As another of the browser's tabs changes what's kept. */
+    const elsewhere = (change: () => void) => act(async () => (change(), void window.dispatchEvent(new StorageEvent("storage", { key: null }))));
+    await show(sidebar());
+    expect(link("Drafts & sent")).toBeDefined();
+    await elsewhere(() => localStorage.setItem("spector-messages:dana:unsent/k", JSON.stringify(kept)));
+    expect(link("Drafts & sent, a message wasn’t sent").getAttribute("href")).toBe("/messages/drafts");
+    await elsewhere(() => localStorage.clear());
+    expect(link("Drafts & sent")).toBeDefined();
   });
 
   it("opens a conversation beside the list as soon as the window has room for both", async () => {

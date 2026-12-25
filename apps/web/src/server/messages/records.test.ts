@@ -257,5 +257,7 @@ describe("an export", () => {
     expect(exportPath(".env", 2)).toBe("files/0003 env");
     expect(exportPath("...", 3)).toBe("files/0004 File");
     expect(exportPath(`${"x".repeat(200)}.docx`, 4)).toBe(`files/0005 ${"x".repeat(100)}.docx`);
+    // Cut to a hundred characters, an emoji whole: the page links to it by this name.
+    expect(encodeURIComponent(exportPath(`${"x".repeat(99)}😀😀.pdf`, 5))).toBe(encodeURIComponent(`files/0006 ${"x".repeat(99)}😀.pdf`));
   });
 });

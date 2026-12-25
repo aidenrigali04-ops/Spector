@@ -150,14 +150,27 @@ describe("what's written", () => {
     expect(kept()).toBe(0);
   });
 
-  it("isn't held up for good by one the server can't store", async () => {
-    answers = { a: Array(6).fill({ wait: "busy" }) };
+  it("isn't held up for good by one Spector breaks on", async () => {
+    answers = { a: Array(6).fill({ wait: "failing" }) };
     const box = open();
     void box.post(row("a"));
     void box.post(row("b"));
     await vi.advanceTimersByTimeAsync(100_000);
     expect(sent).toEqual(["a", "a", "a", "a", "a", "a", "b"]);
     expect(list(box)).toEqual(["a: Spector couldn’t save it."]);
+  });
+
+  it("waits out an hour of Spector being away, and all of it goes then", async () => {
+    let away = true;
+    const box = open(async (m) => (away ? nowhere : sender(m)));
+    void box.post(row("a"));
+    void box.post(row("b"));
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(list(box)).toEqual(["a", "b"]);
+    away = false;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(sent).toEqual(["a", "b"]);
+    expect(list(box)).toEqual([]);
   });
 });
 
@@ -295,11 +308,28 @@ describe("a send", () => {
     ["refused", 200, { ok: false, error: "That conversation isn't open to you." }, ["a: That conversation isn't open to you."], null],
     ["signed out", 401, { ok: false, error: "Sign in again to send it." }, ["a"], "signed-out"],
     ["the server is down", 503, { ok: false, error: "Try again." }, ["a"], "unreachable"],
+    ["nothing gets to the server", 502, "<html>Bad gateway</html>", ["a"], "unreachable"],
     ["not Spector's answer", 200, "<html>Pay for Wi-Fi</html>", ["a"], "unreachable"],
+    ["not Spector's answer, and JSON", 200, {}, ["a"], "unreachable"],
+    ["nothing at all", 200, null, ["a"], "unreachable"],
+    ["stored, it says, and not what", 200, { ok: true }, ["a"], "unreachable"],
   ])("%s", async (_, status, body, left, stopped) => {
     answering(status, body);
     const box = await posting();
     expect(list(box)).toEqual(left);
     expect(box.state().stopped).toBe(stopped);
+  });
+
+  it("that breaks each time is given up on, and one Spector is away for isn't", async () => {
+    const fetching = answering(500, { ok: false, error: "That didn't go through. Try again." });
+    const broken = await posting();
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(fetching).toHaveBeenCalledTimes(6);
+    expect(list(broken)).toEqual(["a: Spector couldn’t save it."]);
+    me = `dana-${++people}`;
+    answering(503, { ok: false, error: "Try again." });
+    const away = await posting();
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(list(away)).toEqual(["a"]);
   });
 });

@@ -498,7 +498,7 @@ function UserMenu({ narrow }: { narrow: boolean }) {
           </DropdownMenu.Item>
           <ThemeMenuItem />
           <DropdownMenu.Separator className={menuSeparator} />
-          <DropdownMenu.Item className={menuItem} onSelect={signOut}>
+          <DropdownMenu.Item className={menuItem} onSelect={() => signOut(me.id)}>
             <LogOut aria-hidden />
             Sign out
           </DropdownMenu.Item>

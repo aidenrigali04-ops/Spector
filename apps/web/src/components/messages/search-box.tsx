@@ -4,7 +4,7 @@ import { modifierAt, namedBy, parseSearch, searchesFor, suggestSearch, type Sear
 import { Clock, CornerDownLeft, Hash, ListFilter, Search as SearchIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Dialog } from "radix-ui";
-import { createContext, Suspense, useCallback, useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { createContext, Suspense, useCallback, useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Avatar, Kbd } from "@/components/ui";
 import { useViewerOrNull } from "@/components/viewer";
 import { cn } from "@/lib/cn";
@@ -13,6 +13,7 @@ import { openDirect } from "@/server/messages/people-actions";
 import type { SearchNames, SearchSort, SearchTab } from "@/server/messages/search";
 import { loadSearchNames } from "@/server/messages/search-actions";
 import { keep, readKept } from "./kept";
+import { useStep } from "./phone";
 import { offline } from "./use-messages";
 
 /*
@@ -23,9 +24,11 @@ import { offline } from "./use-messages";
 interface SearchApi {
   /** Opens the box, with a search begun in it. `pick`: whatever is chosen next is searched for at once, as from a filter. */
   open: (text?: string, pick?: boolean) => void;
+  /** The results on screen look again when the same search is asked for: there's no other page to go to. */
+  onAgain: (look: () => void) => () => void;
 }
 
-const SearchContext = createContext<SearchApi>({ open: () => {} });
+const SearchContext = createContext<SearchApi>({ open: () => {}, onAgain: () => () => {} });
 
 export const useSearch = () => useContext(SearchContext);
 
@@ -38,27 +41,58 @@ export const searchHref = (q: string, tab: SearchTab = "messages", sort: SearchS
 const onScreen = () => new URLSearchParams(location.pathname === PAGE ? location.search : "");
 
 export function SearchProvider({ children }: { children: React.ReactNode }) {
+  const router = useRouter();
   const [box, setBox] = useState<{ text: string; pick: boolean } | null>(null);
   const [names, setNames] = useState<SearchNames | null>(null);
   const opener = useRef<HTMLElement | null>(null);
   /** The box closed because it went somewhere: the page there takes the keyboard. */
   const went = useRef(false);
+  const again = useRef<(() => void) | null>(null);
+  const step = useStep(() => setBox(null));
 
-  const open = useCallback((text?: string, pick = false) => {
-    if (document.activeElement instanceof HTMLElement) opener.current = document.activeElement;
-    went.current = false;
-    setBox({ text: text ?? onScreen().get("q") ?? "", pick });
-    // The names it had show at once, and whoever or whatever is new since joins them.
-    void loadSearchNames().then(setNames, () => setNames((n) => n ?? { channels: [], people: [] }));
-  }, []);
-  const [api] = useState<SearchApi>(() => ({ open }));
+  const open = useCallback(
+    (text?: string, pick = false) => {
+      if (document.activeElement instanceof HTMLElement) opener.current = document.activeElement;
+      went.current = false;
+      step.take();
+      setBox({ text: text ?? onScreen().get("q") ?? "", pick });
+      // The names it had show at once, and whoever or whatever is new since joins them.
+      void loadSearchNames().then(setNames, () => setNames((n) => n ?? { channels: [], people: [] }));
+    },
+    [step],
+  );
+  const api = useMemo<SearchApi>(
+    () => ({
+      open,
+      onAgain: (look) => {
+        again.current = look;
+        return () => void (again.current = null);
+      },
+    }),
+    [open],
+  );
+  const close = () => {
+    setBox(null);
+    step.drop();
+  };
+  const go = (href: string) => {
+    const here = href === location.pathname + location.search;
+    went.current = !here;
+    if (!here) {
+      setBox(null);
+      return step.go(href);
+    }
+    close();
+    if (again.current) again.current();
+    else router.refresh();
+  };
 
   // Before the browser's own "find next", and whatever else has the keyboard.
   const onShortcut = useEffectEvent((e: globalThis.KeyboardEvent) => {
     if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "g") return;
     e.preventDefault();
     e.stopPropagation();
-    if (box) setBox(null);
+    if (box) close();
     else open();
   });
   useEffect(() => {
@@ -70,7 +104,7 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
   return (
     <SearchContext.Provider value={api}>
       {children}
-      <Dialog.Root open={box !== null} onOpenChange={(o) => !o && setBox(null)}>
+      <Dialog.Root open={box !== null} onOpenChange={(o) => !o && close()}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-[var(--z-palette)] bg-[rgb(14_20_34/0.2)] animate-fade" />
           <Dialog.Content
@@ -84,15 +118,7 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
             <Dialog.Title className="sr-only">Search Messages</Dialog.Title>
             {box ? (
               <Suspense fallback={null}>
-                <Box
-                  first={box.text}
-                  pick={box.pick}
-                  names={names}
-                  onGo={() => {
-                    went.current = true;
-                    setBox(null);
-                  }}
-                />
+                <Box first={box.text} pick={box.pick} names={names} onGo={go} />
               </Suspense>
             ) : null}
           </Dialog.Content>
@@ -126,7 +152,7 @@ const DATES: ReadonlySet<SearchKey | null> = new Set<SearchKey>(["before", "afte
 /** The most channels, and people, to open that are offered beside a search. */
 const PLACES = 4;
 
-function Box({ first, pick, names, onGo }: { first: string; pick: boolean; names: SearchNames | null; onGo: () => void }) {
+function Box({ first, pick, names, onGo }: { first: string; pick: boolean; names: SearchNames | null; onGo: (href: string) => void }) {
   const router = useRouter();
   const me = useViewerOrNull()?.id ?? "";
   const id = useId();
@@ -158,13 +184,11 @@ function Box({ first, pick, names, onGo }: { first: string; pick: boolean; names
     if (!navigator.onLine) return setProblem("You’re offline. Search needs a connection.");
     keep(me, RECENT, [q, ...recentSearches(me).filter((s) => s !== q)].slice(0, 5));
     const now = onScreen();
-    onGo();
-    router.push(searchHref(q, (now.get("tab") as SearchTab | null) ?? undefined, (now.get("sort") as SearchSort | null) ?? undefined));
+    onGo(searchHref(q, (now.get("tab") as SearchTab | null) ?? undefined, (now.get("sort") as SearchSort | null) ?? undefined));
   };
   const openChannel = (channelId: string) => {
     if (!navigator.onLine) return setProblem("You’re offline. The conversation wasn’t opened.");
-    onGo();
-    router.push(`/messages/${channelId}`);
+    onGo(`/messages/${channelId}`);
   };
   const openPerson = async (personId: string) => {
     if (opening.current) return;
@@ -180,7 +204,8 @@ function Box({ first, pick, names, onGo }: { first: string; pick: boolean; names
 
   const key = modifierAt(text, caret);
   const blank = !text.trim();
-  const offered = suggestSearch(text, caret, { channels: names?.channels.map((c) => c.name) ?? [], people: names?.people.map((p) => p.name) ?? [] });
+  // Two of the same name are one to search by.
+  const offered = suggestSearch(text, caret, { channels: [...new Set(names?.channels.map((c) => c.name))], people: [...new Set(names?.people.map((p) => p.name))] });
   // What's typed already is one of them: there's nothing left to finish, and Enter searches.
   const finished = !key || offered.some((s) => s.text.trim() === text.trim());
   const fill = offered

@@ -3,7 +3,8 @@ import { currentMember } from "@/lib/member";
 import { PRIVATE } from "@/server/crm/route-guard";
 import { fromThisSite } from "@/server/docs/from-this-site";
 import { postMessage } from "@/server/messages/actions";
-import type { PostBody, Sent } from "@/server/messages/write";
+import { passing, type PostBody, type Sent } from "@/server/messages/write";
+import { pgCode } from "@/server/sql";
 
 const answer = (body: Sent, status = 200) => Response.json(body, { status, headers: PRIVATE });
 const no = (error: string, status: number) => answer({ ok: false, error }, status);
@@ -15,7 +16,8 @@ const no = (error: string, status: number) => answer({ ok: false, error }, statu
  *
  * - 200 { ok: true, data }: stored. 200 { ok: false, error }: refused, and it would be again.
  * - 401: signed out, or someone other than who wrote it is signed in now. It isn't sent as theirs.
- * - 503: it couldn't be stored just now.
+ * - 503: Spector is away just now, and nothing is wrong with the message.
+ * - 500: storing this one broke something.
  */
 export async function POST(request: Request) {
   if (!fromThisSite(request)) return no("That can't be sent from here.", 403);
@@ -30,6 +32,6 @@ export async function POST(request: Request) {
   } catch (error) {
     unstable_rethrow(error);
     console.error("[spector] Could not store a message", error);
-    return no("That didn't go through. Try again.", 503);
+    return no("That didn't go through. Try again.", passing(pgCode(error)) ? 503 : 500);
   }
 }

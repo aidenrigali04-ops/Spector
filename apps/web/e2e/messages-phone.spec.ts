@@ -155,6 +155,14 @@ test.describe("on a phone", () => {
     await sheet.getByRole("button", { name: "Delete message" }).tap();
     await page.getByRole("dialog", { name: "Delete message?" }).getByRole("button", { name: "Delete" }).tap();
     await expect(said(log(page), `changed ${s}`)).toHaveCount(0);
+
+    // The phone's own Back closes what covers the conversation, and then leaves it.
+    sheet = await hold(page, log(page).getByRole("article").last());
+    await page.goBack();
+    await expect(sheet).toHaveCount(0);
+    await expect(heading(page, CHANNELS.dispute)).toBeVisible();
+    await page.goBack();
+    await expect(heading(page, FIRM)).toBeVisible();
   });
 
   test("a thread covers its conversation, and the phone's own Back closes it, with what's half written kept", async ({ page, browser }) => {
@@ -179,9 +187,7 @@ test.describe("on a phone", () => {
     await sam.goto(page.url(), { waitUntil: "commit" });
     await expect(composer(sam)).toBeVisible();
     await expectHydrated(composer(sam));
-    await composer(sam).fill(`news ${s}`);
-    await composer(sam).press("Enter");
-    await expect(said(log(sam), `news ${s}`)).toBeVisible();
+    await say(sam, `news ${s}`);
     await sam.context().close();
     await page.goBack();
     await expect(thread).toHaveCount(0);
@@ -200,8 +206,14 @@ test.describe("on a phone", () => {
     await openFromHome(page, CHANNELS.client);
     await say(page, `the escrow letter ${s}`);
     await back(page).tap();
+    const box = page.getByRole("combobox", { name: "Search messages, files, channels and people" });
     await sidebar(page).getByRole("button", { name: "Search messages" }).tap();
-    await page.getByRole("combobox", { name: "Search messages, files, channels and people" }).fill(`escrow ${s}`);
+    await expect(box).toBeFocused();
+    await page.goBack();
+    await expect(box).toHaveCount(0);
+    await expect(heading(page, FIRM)).toBeVisible();
+    await sidebar(page).getByRole("button", { name: "Search messages" }).tap();
+    await box.fill(`escrow ${s}`);
     await expectAccessible(page);
     await page.getByRole("option", { name: `Search for escrow ${s}` }).tap();
     const found = page.getByRole("list", { name: "Messages", exact: true }).getByRole("listitem");

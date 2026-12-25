@@ -20,6 +20,10 @@ grant execute on function private.search_words(text) to authenticated, service_r
 
 alter table public.channel_messages
   alter column search set expression as (to_tsvector('simple', private.search_words(body_text)));
+-- A file is found by its name.
+alter table public.message_files
+  add column search tsvector generated always as (to_tsvector('simple', private.search_words(name))) stored;
+create index message_files_search_idx on public.message_files using gin (search);
 
 -- ───────────────────────────── search ─────────────────────────────
 -- Messages, or the files sent with them, in the conversations open to the caller. `words` is a to_tsquery of what to
@@ -55,7 +59,7 @@ begin
   left join public.message_files f on message_search.files and f.message_id = m.id
   where m.kind = 'message' and m.deleted_at is null
     and (not message_search.files or f.id is not null)
-    and (q is null or case when message_search.files then to_tsvector('simple', private.search_words(f.name)) @@ q else m.search @@ q end)
+    and (q is null or case when message_search.files then f.search @@ q else m.search @@ q end)
     and (message_search.authors is null or m.author_id = any (message_search.authors))
     and (message_search.not_authors is null or m.author_id is null or m.author_id <> all (message_search.not_authors))
     and (message_search.since is null or m.created_at >= message_search.since)
@@ -78,7 +82,7 @@ begin
     ))
   order by
     case when newest or q is null then 0
-         else ts_rank(case when message_search.files then to_tsvector('simple', private.search_words(f.name)) else m.search end, q, 1)
+         else ts_rank(case when message_search.files then f.search else m.search end, q, 1)
               * (0.25 + 0.75 * power(0.5, greatest(extract(epoch from now() - m.created_at), 0) / (86400 * 90))) end desc,
     m.created_at desc, m.id desc, f.name, f.id
   limit least(greatest(take, 1), 100) offset greatest(skip, 0);
@@ -354,7 +358,8 @@ revoke all on function private.audit_retention() from public, anon, authenticate
 create trigger retention_rules_audit after insert or update of days on public.retention_rules
   for each row execute function private.audit_retention();
 
--- What a limit would take if it started now: how many messages in how many conversations, and how many a hold keeps.
+-- What a limit would take if it started now: how many messages in how many conversations, and how many a hold keeps, of
+-- the holds the caller can see: a wall holds for owners and admins too.
 create or replace function public.message_retention_preview(workspace_id uuid, scope text, days integer)
 returns table (messages bigint, conversations bigint, held bigint)
 language plpgsql stable security definer set search_path = '' as $$
@@ -363,9 +368,10 @@ begin
     raise exception 'Only an owner or admin can see what a limit would delete.' using errcode = '42501';
   end if;
   return query
-  select count(m.id) filter (where not c.kept), count(distinct c.id) filter (where not c.kept and m.id is not null), count(m.id) filter (where c.kept)
+  select count(m.id) filter (where not c.kept), count(distinct c.id) filter (where not c.kept and m.id is not null), count(m.id) filter (where c.told)
   from (
-    select x.id, private.channel_held(x.id) as kept from public.channels x
+    select x.id, h.kept, h.kept and private.can_read_channel(x.id) as told
+    from public.channels x cross join lateral (select private.channel_held(x.id) as kept) h
     where x.workspace_id = message_retention_preview.workspace_id and private.retention_scope(x.kind) = message_retention_preview.scope
   ) c
   cross join lateral private.threads_past(c.id, message_retention_preview.days) t (id)
@@ -382,6 +388,7 @@ create or replace function public.message_sweep()
 returns integer language plpgsql security definer set search_path = '' as $$
 declare
   place record;
+  days integer;
   roots uuid[];
   n integer := 0;
 begin
@@ -390,18 +397,23 @@ begin
   end if;
   if not pg_catalog.pg_try_advisory_xact_lock(pg_catalog.hashtext('spector.message_sweep')) then return 0; end if;
   for place in
-    select c.id, c.matter_id, l.days from public.retention_rules l
+    select c.id, c.matter_id, l.workspace_id, l.scope from public.retention_rules l
     join public.channels c on c.workspace_id = l.workspace_id and private.retention_scope(c.kind) = l.scope
     where l.days is not null and l.starts_at <= now() and exists (select 1 from private.threads_past(c.id, l.days))
     order by c.id
   loop
     exit when n >= 2000;
     perform 1 from public.channels c where c.id = place.id for no key update;
-    continue when exists (
+    -- As it is by now: it may have been taken back while the others were gone through.
+    select l.days into days from public.retention_rules l where l.workspace_id = place.workspace_id and l.scope = place.scope and l.starts_at <= now();
+    continue when days is null or exists (
       select 1 from public.matter_holds h
       where h.matter_id = place.matter_id and (h.released_at is null or h.released_at > now() - interval '1 day')
     );
-    roots := array(select t.id from private.threads_past(place.id, place.days) t (id) limit 2000 - n);
+    roots := array(select t.id from private.threads_past(place.id, days) t (id) limit 2000 - n);
+    -- Asked again once they're locked: a reply that was on its way by then keeps its thread, and none can join now.
+    perform 1 from public.channel_messages m where m.id = any (roots) order by m.id for update;
+    roots := array(select t.id from private.threads_past(place.id, days) t (id) where t.id = any (roots));
     -- Whoever had read as far as one of these has read as far as the newest message before it that stays.
     update public.channel_members cm set last_read_message_id = (
       select b.id from public.channel_messages b
@@ -411,6 +423,8 @@ begin
     )
     from public.channel_messages mark
     where cm.channel_id = place.id and mark.id = cm.last_read_message_id and coalesce(mark.thread_parent_id, mark.id) = any (roots);
+    -- A message that was scheduled is kept there too, with what it said.
+    delete from public.scheduled_messages s where s.sent_message_id = any (roots);
     delete from public.channel_messages m where m.id = any (roots);
     n := n + cardinality(roots);
   end loop;

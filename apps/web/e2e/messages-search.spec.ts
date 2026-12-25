@@ -52,6 +52,7 @@ test.describe("search", () => {
     await send(page, `docket ${s}`);
     await page.keyboard.press("ControlOrMeta+g");
     await box(page).pressSequentially(`docket ${s} in:#firm`);
+    await expect(option(page, CHANNELS.general)).toHaveAttribute("aria-selected", "true");
     await box(page).press("Enter");
     await expect(box(page)).toHaveValue(`docket ${s} in:#${CHANNELS.general} `);
     await box(page).press("Enter");
@@ -63,6 +64,7 @@ test.describe("search", () => {
     await page.getByRole("button", { name: "From", exact: true }).click();
     await expect(box(page)).toHaveValue(`docket ${s} from:`);
     await box(page).pressSequentially("dan");
+    await expect(option(page, "Dana Okafor")).toHaveAttribute("aria-selected", "true");
     await box(page).press("Enter");
     await expect(found(page)).toHaveCount(1);
     await expect(found(page)).toContainText(`in #${CHANNELS.client}`);
@@ -89,11 +91,11 @@ test.describe("search", () => {
     await expect(priya.getByText("No channels by that name.")).toBeVisible();
     // Naming it doesn't say that it's there, either.
     await search(priya, `in:#${CHANNELS.ridgeway} diligence`);
-    await expect(priya.getByText(`No channel or conversation here is named “#${CHANNELS.ridgeway}”.`)).toBeVisible();
+    await expect(priya.getByText(`No channel or conversation here is named “${CHANNELS.ridgeway}”.`)).toBeVisible();
     await priya.context().close();
   });
 
-  test("a message is found by what it says now, not by what it said or once it's deleted", async ({ page }) => {
+  test("a message is found by what it says now, not by what it said or once it's deleted", async ({ page, browser }) => {
     const s = Date.now();
     await goTo(page, CHANNELS.client);
     await send(page, `original${s}`);
@@ -105,6 +107,13 @@ test.describe("search", () => {
     await expect(found(page)).toHaveCount(1);
     await search(page, `original${s}`);
     await expect(page.getByText("No messages match.")).toBeVisible();
+    // The same search again looks again.
+    const sam = await pageAs(browser, "sam");
+    await goTo(sam, CHANNELS.general);
+    await send(sam, `original${s}`);
+    await sam.context().close();
+    await search(page, `original${s}`);
+    await expect(found(page)).toHaveCount(1);
     await toChannel(page, CHANNELS.client);
     await choose(page, said(log(page), `corrected${s}`), "Delete message");
     await page.getByRole("dialog", { name: "Delete message?" }).getByRole("button", { name: "Delete" }).click();

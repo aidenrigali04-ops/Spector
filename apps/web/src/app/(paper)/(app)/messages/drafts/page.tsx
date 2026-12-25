@@ -19,7 +19,7 @@ async function Drafts() {
   const [viewer, lists] = await Promise.all([getViewer(), draftsAndSent()]);
   return (
     <ViewFrame title="Drafts & sent" back>
-      <DraftsScreen {...lists} timeZone={viewer.firm.timezone} now={new Date().toISOString()} />
+      <DraftsScreen {...lists} me={viewer.id} timeZone={viewer.firm.timezone} now={new Date().toISOString()} />
     </ViewFrame>
   );
 }

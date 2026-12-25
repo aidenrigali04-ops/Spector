@@ -54,13 +54,13 @@ test.describe("messages as records", () => {
     await edit(sam, `Meet at 2 on ${s}`, `Meet at 3 on ${s}`);
     await goTo(page, CHANNELS.dispute);
     for (const who of [page, sam]) {
-      const seen = said(log(who), `Meet at 3 on ${s}`).getByRole("button", { name: "(edited), see earlier versions" });
-      await seen.click();
+      const edited = said(log(who), `Meet at 3 on ${s}`);
+      await edited.getByRole("button", { name: "(edited), see earlier versions" }).click();
       const versions = who.getByRole("dialog", { name: "Earlier versions" }).getByRole("list", { name: "Versions, the latest first" }).getByRole("listitem");
       await expect(versions).toHaveText([new RegExp(`^Now.*Meet at 3 on ${s}$`), new RegExp(`^First sent.*Meet at 2 on ${s}$`)]);
       await expectAccessible(who);
       await who.keyboard.press("Escape");
-      await expect(seen).toBeFocused();
+      await expect(edited).toBeFocused();
     }
     const priya = await pageAs(browser, "priya");
     await goTo(priya, CHANNELS.dispute);
@@ -90,18 +90,18 @@ test.describe("messages as records", () => {
     await act(page, LEASE.path, "Open channel");
     await expect(page.getByRole("heading", { level: 1, name: LEASE.channel })).toBeVisible();
     await ready(page);
-    await expect(page.getByText("On legal hold: nothing here can be deleted.").locator("..")).toContainText(why);
+    await expect(page.getByText("On legal hold: messages and files here can’t be deleted.").locator("..")).toContainText(why);
     await send(page, `kept by the hold ${s}`);
     await press(said(log(page), `kept by the hold ${s}`), "More actions");
     await expect(page.getByRole("menuitem", { name: /^Delete message/ })).toHaveAccessibleName(/On legal hold/);
     await expect(page.getByRole("menuitem", { name: /^Delete message/ })).toBeDisabled();
     await page.keyboard.press("Escape");
     await expectAccessible(page);
-    const sam = await pageAs(browser, "sam");
-    await sam.goto(page.url(), { waitUntil: "commit" });
-    await expect(sam.getByText("On legal hold: nothing here can be deleted.")).toBeVisible();
-    await expect(sam.getByRole("button", { name: "Manage" })).toHaveCount(0);
-    await sam.context().close();
+    const priya = await pageAs(browser, "priya");
+    await priya.goto(page.url(), { waitUntil: "commit" });
+    await expect(priya.getByText("On legal hold: messages and files here can’t be deleted.")).toBeVisible();
+    await expect(priya.getByRole("button", { name: "Manage" })).toHaveCount(0);
+    await priya.context().close();
 
     // The matter stays too.
     await act(page, LEASE.path, "Delete");
@@ -118,10 +118,10 @@ test.describe("messages as records", () => {
     await page.getByRole("dialog", { name: `${LEASE.name} is on legal hold` }).getByRole("button", { name: "Release hold" }).click();
     await page.getByRole("dialog", { name: "Release the legal hold?" }).getByRole("button", { name: "Release hold" }).click();
     await notified(page, `The legal hold on ${LEASE.name} was released`);
-    await expect(page.getByText("No matter is on legal hold.")).toBeVisible();
+    await expect(page.getByText("No matter you can open is on legal hold.")).toBeVisible();
     await act(page, LEASE.path, "Open channel");
     await ready(page);
-    await expect(page.getByText("On legal hold: nothing here can be deleted.")).toHaveCount(0);
+    await expect(page.getByText("On legal hold: messages and files here can’t be deleted.")).toHaveCount(0);
     await remove(page, `kept by the hold ${s}`);
   });
 
@@ -189,8 +189,8 @@ test.describe("messages as records", () => {
     await expect(kept).toHaveText("Forever");
     await pick("90 days");
     const dialog = page.getByRole("dialog", { name: "Delete messages in public channels after 90 days?" });
-    // Last year's holiday party, in its archived channel.
-    await expect(dialog).toContainText("2 messages in 1 conversation are past that now.");
+    // Last year's holiday party, in its archived channel, and what other specs say was said long ago.
+    await expect(dialog).toContainText(/[\d,]+ messages in \d+ conversations? are past that now\./);
     await expect(dialog).toContainText("Deleting starts a day from now");
     await expectAccessible(page);
     await dialog.getByRole("button", { name: "Cancel" }).click();

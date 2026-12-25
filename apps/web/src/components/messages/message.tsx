@@ -177,7 +177,7 @@ export function Message({
   const back = () => self.current?.focus({ preventScroll: true });
   const deleted = Boolean(m.deletedAt);
   const acts = !deleted && !m.pending && !item.editing;
-  const held = useHeld(() => acts && setSheet(true));
+  const held = useHeld(acts ? () => setSheet(true) : null);
   useEffect(() => {
     if (m.pending !== "sending") return;
     const t = setTimeout(() => setSlow(true), 2000);

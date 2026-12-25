@@ -97,6 +97,14 @@ export interface Outgoing {
   failure: string | null;
 }
 
+/** What conversations are called, as the viewer sees them, by id. One that isn't open to them isn't there. */
+export async function placeNames(ids: string[]): Promise<Record<string, string>> {
+  return asViewer(async (q, viewer) => {
+    const found = await rows<{ id: string; where: string }>(q, `select c.id, ${whereOf("$1")} as where from public.channels c where c.workspace_id = $2 and c.id = any($3::uuid[])`, [viewer.id, viewer.firm.id, ids]);
+    return Object.fromEntries(found.map((c) => [c.id, c.where]));
+  });
+}
+
 /** Drafts & sent: what the viewer hasn't sent, what waits for its time, and what they sent, newest first. */
 export async function draftsAndSent(): Promise<{ drafts: Outgoing[]; scheduled: Outgoing[]; sent: Outgoing[] }> {
   return asViewer(async (q, viewer) => {

@@ -191,8 +191,16 @@ describe("a limit", () => {
     await older(deleted, 40);
     const kept = await upload(RACHEL, general, "new.pdf");
     await post(RACHEL, general, "And this", 0, [kept.id]);
+    // One that was scheduled is kept a second time, with what it said.
+    const at = (text: string, when: string) => read<{ id: string }>(RACHEL, `select id from public.message_schedule($1, $2::jsonb, $3, now() + interval '${when}')`, [general, body(text), text]);
+    const [due] = await at("Said at nine", "1 hour");
+    await at("Still to say", "2 hours");
+    await db.query("update public.scheduled_messages set send_at = now() - interval '1 minute' where id = $1", [due!.id]);
+    await read(RACHEL, "select public.message_send_due()");
+    await older((await one<{ id: string }>("select sent_message_id as id from public.scheduled_messages where id = $1", [due!.id])).id, 40);
     await limit("public", 30);
-    expect(await sweep()).toBe(2);
+    expect(await sweep()).toBe(3);
+    expect(await all("select body_text from public.scheduled_messages")).toEqual([{ body_text: "Still to say" }]);
     for (const table of ["message_edits", "message_reactions", "message_pins", "saved_messages"]) expect(await all(`select 1 from public.${table}`), table).toEqual([]);
     expect(await all("select storage_path from public.message_file_removals")).toEqual([{ storage_path: file.storage_path }]);
     expect(await all("select id from public.message_files where message_id is not null")).toEqual([{ id: kept.id }]);
@@ -230,7 +238,27 @@ describe("a limit", () => {
     expect(await preview("direct", 30)).toEqual([{ messages: 2, conversations: 1, held: 0 }]);
     expect(await preview("direct", 365)).toEqual([{ messages: 0, conversations: 0, held: 0 }]);
     expect(await preview("records", 30)).toEqual([{ messages: 1, conversations: 1, held: 1 }]);
+    // A hold behind a wall isn't told of, to an owner either.
+    await db.query("insert into public.matter_holds (workspace_id, matter_id, reason, placed_by) values ($1, $2, 'Subpoena', $3)", [firm, falcon.id, PRIYA]);
+    expect(await preview("records", 30)).toEqual([{ messages: 0, conversations: 0, held: 1 }]);
     expect(await refused(PRIYA, "select * from public.message_retention_preview($1, 'direct', 30)", [firm])).toMatchObject({ code: "42501" });
+  });
+
+  it("is asked for again at each conversation, so one taken back meanwhile takes no more", async () => {
+    const other = (await one<{ id: string }>("insert into public.channels (workspace_id, kind, name, created_by) values ($1, 'open', 'lunch', $2) returning id", [firm, RACHEL])).id;
+    await post(RACHEL, general, "Old in general", 40);
+    await post(RACHEL, other, "Old at lunch", 40);
+    await limit("public", 30);
+    // Someone else's change, as the first conversation is done.
+    await db.exec(`create function pg_temp.taken_back() returns trigger language plpgsql as $$ begin update public.retention_rules set days = null; return null; end $$;
+      create trigger taken_back after delete on public.channel_messages for each statement execute function pg_temp.taken_back()`);
+    try {
+      expect(await sweep()).toBe(1);
+    } finally {
+      await db.exec("drop trigger taken_back on public.channel_messages");
+    }
+    expect([...(await left(general)), ...(await left(other))]).toHaveLength(1);
+    await db.query("delete from public.channels where id = $1", [other]);
   });
 
   it("is carried out by the server alone", async () => {

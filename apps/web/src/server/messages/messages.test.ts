@@ -49,7 +49,7 @@ vi.mock("@/lib/member", () => ({ currentMember: async () => me, requireMember: a
 vi.mock("@/lib/message-file-storage", () => ({ messageFileStore: () => store }));
 const afterwards: (() => Promise<void>)[] = [];
 
-const { discardUploads, editMessage, postMessage, saveDraft, scheduleMessage, startUploads, unscheduleMessage } = await import("./actions");
+const { discardUploads, editMessage, placesOf, postMessage, saveDraft, scheduleMessage, startUploads, unscheduleMessage } = await import("./actions");
 const { composerData, draftsAndSent } = await import("./panels");
 const { POST } = await import("@/app/api/messages/post/route");
 
@@ -157,13 +157,18 @@ describe("a message from the browser", () => {
     expect(await count()).toBe(before);
   });
 
-  it("is told to come back when the database is away", async () => {
+  it("is told to come back when the database is away, and apart from that when something broke", async () => {
     const held = db;
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
-    for (const error of [Object.assign(new Error("closed"), { code: "CONNECTION_CLOSED" }), Object.assign(new Error("shutting down"), { code: "57P01" }), new Error("no answer")]) {
-      db = { ...held!, asMember: async () => Promise.reject(error) } as unknown as SpectorDb;
-      expect(await send(body())).toMatchObject({ status: 503, said: { ok: false } });
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const failing = (error: Error) => (db = { ...held!, asMember: async () => Promise.reject(error) } as unknown as SpectorDb);
+    for (const code of ["CONNECTION_CLOSED", "ECONNREFUSED", "57P01"]) {
+      failing(Object.assign(new Error("away"), { code }));
+      for (const files of [[], [randomUUID()]]) expect(await send(body({ files }))).toMatchObject({ status: 503, said: { ok: false } });
     }
+    expect(log).not.toHaveBeenCalled();
+    failing(new TypeError("x is not a function"));
+    expect(await send(body())).toMatchObject({ status: 500, said: { ok: false } });
+    expect(log).toHaveBeenCalledTimes(1);
     db = held;
     expect((await send(body())).status).toBe(200);
   });
@@ -179,6 +184,17 @@ describe("drafts", () => {
     expect(await draft()).toEqual(typed("half a *thought*"));
     await sent("half a *thought*");
     expect(await draft()).toBeNull();
+  });
+});
+
+describe("what a browser couldn't send", () => {
+  it("is told where it was going, unless that has closed to its author", async () => {
+    const [room] = await server<{ id: string }>("insert into public.channels (workspace_id, kind, name, created_by, archived_at) values ($1, 'private', 'old-room', $2, now()) returning id", [SEED.firmId, SAM.userId]);
+    await server("select private.channel_add_members($1, $2)", [room!.id, [DANA.userId, SAM.userId]]);
+    const ids = [general, room!.id, randomUUID(), "not an id"];
+    expect(await placesOf(ids)).toEqual({ ok: true, data: { [general]: "#firm-general", [room!.id]: "#old-room" } });
+    await server("delete from public.channel_members where channel_id = $1 and user_id = $2", [room!.id, DANA.userId]);
+    expect(await placesOf(ids)).toEqual({ ok: true, data: { [general]: "#firm-general" } });
   });
 });
 
@@ -218,6 +234,11 @@ describe("files", () => {
     stored.set(f.path, { size: 10, mime: "text/html" });
     expect(await send([f.id])).toEqual(unfinished);
     stored.set(f.path, { size: 10, mime: "application/pdf" });
+    // Storage doesn't answer: nothing is wrong with the message, so it waits.
+    const { arrived } = store;
+    store.arrived = async () => Promise.reject(new Error("fetch failed"));
+    expect(await send([f.id])).toMatchObject({ ok: false, later: true });
+    store.arrived = arrived;
     expect(await send([f.id], "see *this*")).toMatchObject({ ok: true, data: { bodyText: "see this", files: [{ id: f.id, name: "exhibit.pdf" }] } });
   });
 

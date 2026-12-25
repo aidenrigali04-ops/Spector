@@ -29,7 +29,7 @@ import { draftArrived, draftWaits, heldDraft, holdDraft, typedAfter, useDraft } 
 import { EmojiPicker } from "./emoji-picker";
 import { usedEmoji, useEmojiPrefs } from "./emoji-prefs";
 import { fileSize } from "./message-files";
-import { useTouch } from "./phone";
+import { useTouch, useWriting } from "./phone";
 import { useAttachments } from "./uploads";
 
 export interface Outgoing {
@@ -133,6 +133,7 @@ export function Composer({
   const field = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const touch = useTouch();
+  const { writing, keys } = useWriting();
   const key = thread ?? channel.id;
   const { draft: saved } = data;
   const { text, mentions: picks } = useDraft(key, saved ?? null);
@@ -350,9 +351,9 @@ export function Composer({
           ))}
         </ul>
       ) : null}
-      <div className={cn("group rounded-md border bg-card shadow-button focus-within:border-cta-line", tooLong ? "border-danger" : "border-line-strong")}>
-        {/* On a phone it comes with the keyboard: until then the messages have its room. */}
-        <div role="toolbar" aria-label="Formatting" className="flex flex-wrap items-center gap-0.5 px-1.5 pt-1 max-md:not-group-focus-within:hidden">
+      <div {...keys} className={cn("group rounded-md border bg-card shadow-button focus-within:border-cta-line", tooLong ? "border-danger" : "border-line-strong")}>
+        {/* On a phone it comes and goes with the keyboard: without it the messages have its room. */}
+        <div role="toolbar" aria-label="Formatting" className={cn("flex flex-wrap items-center gap-0.5 px-1.5 pt-1", !writing && "max-md:not-group-focus-within:hidden")}>
           {MARK_TOOLS.map(({ label, shortcut, mark: m, Icon }) => (
             <IconButton key={label} label={label} shortcut={shortcut} side="top" size="sm" onMouseDown={(e) => e.preventDefault()} onClick={() => mark(m)}>
               <Icon />

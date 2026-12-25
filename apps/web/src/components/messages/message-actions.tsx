@@ -3,11 +3,12 @@
 import type { MessageRow } from "@spector/core/messages";
 import { Bookmark, CircleDot, Clock, Copy, History, Link2, ListTodo, MessageSquareText, MoreHorizontal, Pencil, Pin, PinOff, SmilePlus, Trash2, type LucideIcon } from "lucide-react";
 import { Dialog } from "radix-ui";
-import { Fragment, useEffect, useRef, type PointerEvent } from "react";
+import { Fragment, useEffect, useRef, type PointerEvent, type SyntheticEvent } from "react";
 import { IconButton, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { EmojiPicker } from "./emoji-picker";
 import type { Item } from "./message";
+import { useStep } from "./phone";
 import { isDirectPlace, useMessages, type Asking } from "./use-messages";
 
 /* What can be done with a message: over its corner with a mouse or the keyboard, or in a sheet when it's held on a phone. */
@@ -127,20 +128,23 @@ const HOLD_MS = 450;
 /** How far a finger may stray and still be holding, not scrolling. */
 const STILL_PX = 10;
 
-/** Tells when a message is held with a finger. What's spread on it goes on the message. */
-export function useHeld(onHeld: () => void) {
+/** Tells when a message is held with a finger; without `onHeld` it can't be. What's spread on it goes on the message. */
+export function useHeld(onHeld: (() => void) | null) {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const from = useRef({ x: 0, y: 0, touch: false });
   /** It was held: lifting the finger isn't a tap on whatever is under it. */
   const held = useRef(false);
   const stop = () => clearTimeout(timer.current);
   useEffect(() => () => clearTimeout(timer.current), []);
+  /** React also tells a message of what happens in its card and its sheet, which aren't on it. */
+  const on = (e: SyntheticEvent) => e.currentTarget.contains(e.target as Node);
   return {
     onPointerDown: (e: PointerEvent) => {
+      if (!on(e)) return;
       from.current = { x: e.clientX, y: e.clientY, touch: e.pointerType === "touch" };
       held.current = false;
       stop();
-      if (e.pointerType !== "touch" || !e.isPrimary) return;
+      if (!onHeld || e.pointerType !== "touch" || !e.isPrimary) return;
       timer.current = setTimeout(() => {
         held.current = true;
         onHeld();
@@ -153,14 +157,14 @@ export function useHeld(onHeld: () => void) {
     // The list began to scroll.
     onPointerCancel: stop,
     onClickCapture: (e: React.MouseEvent) => {
-      if (!held.current) return;
+      if (!held.current || !on(e)) return;
       held.current = false;
       e.preventDefault();
       e.stopPropagation();
     },
     // Android's own menu for a held link or text.
     onContextMenu: (e: React.MouseEvent) => {
-      if (from.current.touch) e.preventDefault();
+      if (onHeld && from.current.touch && on(e)) e.preventDefault();
     },
   };
 }
@@ -176,13 +180,23 @@ export function MessageSheet({ author, onClose, ...props }: ActionsProps & { aut
     ...(m.bodyText ? [{ name: "Copy text", Icon: Copy, run: () => copy(m.bodyText) }] : []),
   ];
   const groups = [first, ...useActions(props)];
-  const choose = (run: () => void) => {
+  // On a phone Back closes it. The step waits for the finger to lift: a browser's own Back passes over one nobody made.
+  const step = useStep(onClose);
+  useEffect(() => {
+    window.addEventListener("pointerup", step.take, { once: true });
+    return () => window.removeEventListener("pointerup", step.take);
+  }, [step]);
+  const close = () => {
     onClose();
+    step.drop();
+  };
+  const choose = (run: () => void) => {
+    close();
     run();
   };
   const react = (emoji: string) => choose(() => toggleReaction(m, emoji));
   return (
-    <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
+    <Dialog.Root open onOpenChange={(open) => !open && close()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[var(--z-modal)] bg-[rgb(14_20_34/0.32)] animate-fade" />
         <Dialog.Content

@@ -9,7 +9,7 @@ const loaders = { loadSearchNames: vi.fn(), moreFound: vi.fn() };
 vi.mock("@/server/messages/search-actions", () => loaders);
 const colleagues = { openDirect: vi.fn() };
 vi.mock("@/server/messages/people-actions", () => colleagues);
-const router = { refresh: vi.fn(), push: vi.fn(), bfcacheId: "1" };
+const router = { refresh: vi.fn(), push: vi.fn(), replace: vi.fn(), bfcacheId: "1" };
 vi.mock("@/components/shell/shell-context", () => ({ useShell: () => ({ notify: vi.fn() }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("next/link", () => ({ default: (p: React.ComponentProps<"a">) => <a {...p} /> }));
@@ -174,6 +174,33 @@ describe("the search box", () => {
     expect(box().value).toBe("indemnity");
   });
 
+  it("offers a name two people have once", async () => {
+    loaders.loadSearchNames.mockResolvedValue({ channels: [], people: [{ id: "sam", name: "Sam Reyes" }, { id: "sam2", name: "Sam Reyes" }] });
+    await show(<Field />);
+    await press("g", { metaKey: true });
+    await type("from:sam");
+    expect(options()).toEqual(["Sam Reyes", "Search for from:sam"]);
+    // To write to, they're two.
+    await type("sam");
+    expect(options()).toEqual(["Search for sam", "Sam ReyesDirect message", "Sam ReyesDirect message"]);
+  });
+
+  it("on a phone closes with Back, and the page it goes to takes its step", async () => {
+    window.matchMedia = ((query: string) => ({ matches: query.includes("width"), addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia;
+    await show(<Field />);
+    const entries = history.length;
+    await press("g", { metaKey: true });
+    expect(history.length).toBe(entries + 1);
+    history.back();
+    await act(() => vi.waitFor(() => expect(box()).toBeNull()));
+    await press("g", { metaKey: true });
+    await type("indemnity");
+    await press("Enter");
+    expect(router.replace).toHaveBeenCalledWith("/messages/search?q=indemnity");
+    expect(router.push).not.toHaveBeenCalled();
+    delete (window as { matchMedia?: unknown }).matchMedia;
+  });
+
   it("searches for what's picked at once, when a filter opened it", async () => {
     const Filter = () => {
       const { open } = useSearch();
@@ -256,6 +283,38 @@ describe("what a search found", () => {
     expect([...document.querySelectorAll('[role="tabpanel"] button')].map((b) => b.textContent).filter(Boolean)).toEqual(["In", "Date", "Most relevant", "Newest"]);
     await click(named("button", "Remove From: Rachel Torres"));
     expect(router.push).toHaveBeenCalledWith(`/messages/search?${new URLSearchParams({ q: "lease -in:#firm-general has:file" })}`);
+  });
+
+  it("looks again when the same search is made", async () => {
+    const one = found({ counts: { messages: 1, files: 0, channels: 0, people: 0 }, messages: [message("m1")] });
+    await show(screen("lease", one));
+    history.replaceState(null, "", "/messages/search?q=lease");
+    const change = named("button", "Change the search: lease");
+    expect(change.querySelector("[aria-hidden]:last-child")!.textContent).toBe("⌘G");
+    let answer!: (r: unknown) => void;
+    loaders.moreFound.mockReturnValue(new Promise((r) => (answer = r)));
+    change.focus();
+    await click(change);
+    await press("Enter");
+    expect(router.push).not.toHaveBeenCalled();
+    expect(loaders.moreFound).toHaveBeenCalledWith("lease", "messages", "relevant", 0);
+    expect(document.querySelector('[role="tabpanel"]')!.textContent).toContain("Searching…");
+    await act(async () => answer({ ok: true, data: { state: "found", found: found({ counts: { messages: 2, files: 0, channels: 0, people: 0 }, messages: [message("m2"), message("m1")] }) } }));
+    expect(rows()).toHaveLength(2);
+    await settled();
+    expect(document.activeElement).toBe(change);
+  });
+
+  it("leaves what went wrong in one tab there", async () => {
+    await show(screen("lease", found({ counts: { messages: 3, files: 0, channels: 0, people: 0 }, messages: [message("m1")], channels: [], people: [] })));
+    loaders.moreFound.mockResolvedValue({ ok: false, error: "Couldn't load more. Try again." });
+    await click(named("button", "Show more"));
+    expect(document.querySelector('[role="alert"]')).not.toBeNull();
+    loaders.moreFound.mockResolvedValue({ ok: true, data: { state: "found", found: found({ counts: { messages: 3, files: 0, channels: 0, people: 0 } }) } });
+    const people = [...document.querySelectorAll('[role="tab"]')].find((t) => t.textContent === "People0" || t.textContent === "People")!;
+    await act(async () => void people.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })));
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+    expect(document.body.textContent).toContain("No one by that name.");
   });
 
   it("puts the newest first when asked", async () => {

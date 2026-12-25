@@ -341,7 +341,7 @@ describe("deleting", () => {
     const hold = { reason: "Litigation expected with the landlord", placedAt: "2026-12-20T15:00:00.000Z", placedBy: "Dana Okafor" };
     const record = { kind: "matter" as const, id: "matter-1", label: "Bell dispute" };
     await show([row("m1", "mine", { authorId: "dana" })], null, null, { hold, record });
-    expect(document.body.textContent).toContain("On legal hold: nothing here can be deleted. Litigation expected with the landlord");
+    expect(document.body.textContent).toContain("On legal hold: messages and files here can’t be deleted. Litigation expected with the landlord");
     expect(button("Manage")).toBeUndefined();
     await menu("m1");
     const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent?.startsWith("Delete message"))!;
@@ -381,6 +381,21 @@ describe("what an edited message said before", () => {
   });
 });
 
+it("one marked not sent, which was stored after all, is there once", async () => {
+  const mine = row("m2", "See you at noon.", { authorId: "dana", clientMsgId: "after-all" });
+  await show([row("m1", "the terms")]);
+  await left({ ...mine, id: "pending-after-all", pending: "failed" }, "It waited here for more than a day, so read it over first.");
+  expect(button("Retry")).toBeDefined();
+  // Someone else's of the same id is theirs.
+  arrive({ message: row("m3", "Hello.", { clientMsgId: "after-all" }), people: [] });
+  expect(button("Retry")).toBeDefined();
+  arrive({ message: mine, people: [] });
+  await act(async () => {});
+  expect(button("Retry")).toBeUndefined();
+  expect(document.querySelectorAll('[role="log"] [data-message-id]')).toHaveLength(3);
+  expect(localStorage.getItem("spector-messages:dana:unsent/after-all")).toBeNull();
+});
+
 describe("holding a message on a phone", () => {
   const touch = (type: string, init: PointerEventInit = {}) =>
     act(async () => void message("m1").dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerType: "touch", isPrimary: true, clientX: 100, clientY: 100, ...init })));
@@ -402,6 +417,58 @@ describe("holding a message on a phone", () => {
     await click(sheet()!.querySelector<HTMLElement>('[aria-label^="React with"]')!);
     expect(sheet()).toBeNull();
     expect(server.react).toHaveBeenCalledTimes(1);
+  });
+
+  it("runs what's pressed in the sheet, however long the finger is on it", async () => {
+    server.react.mockResolvedValue(done);
+    await show([row("m1", "the terms")]);
+    await touch("pointerdown");
+    await held();
+    await touch("pointerup");
+    const reaction = sheet()!.querySelector<HTMLElement>('[aria-label^="React with"]')!;
+    await act(async () => void reaction.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch", isPrimary: true })));
+    await held();
+    await click(reaction);
+    expect(server.react).toHaveBeenCalledTimes(1);
+    expect(sheet()).toBeNull();
+  });
+
+  it("does nothing to one that wasn't sent, whose buttons work all the same", async () => {
+    posting.mockResolvedValue({ ok: false, error: "No." });
+    await show([row("m0", "the terms")]);
+    await left(row("m1", "mine", { id: "m1", authorId: "dana", clientMsgId: "held", createdAt: new Date().toISOString(), pending: "failed" }), "No.");
+    await touch("pointerdown");
+    await held();
+    await touch("pointerup");
+    expect(sheet()).toBeNull();
+    await click(button("Retry", message("m1")));
+    expect(posting).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes with Back, and so does the thread that's opened from it", async () => {
+    window.matchMedia = ((query: string) => ({ matches: query.includes("width"), addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia;
+    threads.openThread.mockResolvedValue({ ok: true, data: { rootId: "m1", channelId: "c", messages: [row("m1", "the terms")], authors: people, hasOlder: false, following: false, readAt: null, draft: null } });
+    await show([row("m1", "the terms")]);
+    const entries = history.length;
+    const hold = async () => {
+      await touch("pointerdown");
+      await held();
+      await touch("pointerup");
+    };
+    const thread = () => document.querySelector('[aria-label="Thread"]');
+    await hold();
+    expect(history.length).toBe(entries + 1);
+    history.back();
+    await act(() => vi.waitFor(() => expect(sheet()).toBeNull()));
+
+    await hold();
+    await click([...sheet()!.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent === "Reply in thread")!);
+    await held();
+    expect(sheet()).toBeNull();
+    expect(thread()).not.toBeNull();
+    history.back();
+    await act(() => vi.waitFor(() => expect(thread()).toBeNull()));
+    delete (window as { matchMedia?: unknown }).matchMedia;
   });
 
   it("doesn't when the finger scrolls, or it's a mouse", async () => {
