@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { Connection } from "@/components/messages/connection";
 import { LiveProvider } from "@/components/messages/live";
 import { MessagesRail, Rail } from "@/components/messages/messages-rail";
 import { SearchProvider } from "@/components/messages/search-box";
@@ -23,7 +24,12 @@ export default function MessagesLayout({ children }: LayoutProps<"/messages">) {
           <Suspense fallback={<SidebarSkeleton />}>
             <SidebarLoader />
           </Suspense>
-          <div className="flex min-w-0 flex-1 flex-col">{children}</div>
+          <div className="flex min-w-0 flex-1 flex-col">
+            <Suspense fallback={null}>
+              <Connection />
+            </Suspense>
+            {children}
+          </div>
         </div>
       </SearchProvider>
     </LiveProvider>

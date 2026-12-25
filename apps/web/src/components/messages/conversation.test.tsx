@@ -6,11 +6,11 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { TooltipProvider } from "@/components/ui";
 import type { ChannelView } from "@/server/messages/channel";
 import type { ThreadPage } from "@/server/messages/threads";
+import type { PostBody, Sent } from "@/server/messages/write";
 import type { LiveMessage } from "./live";
 
 const done = { ok: true, data: null };
 const server = {
-  postMessage: vi.fn(),
   editMessage: vi.fn(),
   deleteMessage: vi.fn(),
   react: vi.fn(),
@@ -29,6 +29,8 @@ const server = {
   channelPins: vi.fn(),
 };
 vi.mock("@/server/messages/actions", () => server);
+/** /api/messages/post: what's sent there, and what it answers. */
+const posting = vi.fn<(m: PostBody) => Sent | Promise<Sent>>();
 const threads = {
   openThread: vi.fn(),
   earlierReplies: vi.fn(),
@@ -163,8 +165,19 @@ const promised = <T,>() => {
   return { promise, settle: (v: T) => act(async () => settle(v)) };
 };
 
+/** What an earlier page left unsent, as another of the browser's tabs would leave it. */
+const left = (row: MessageRow, error?: string) => {
+  localStorage.setItem(`spector-messages:dana:unsent/${row.clientMsgId}`, JSON.stringify({ row, error }));
+  return act(async () => void window.dispatchEvent(new StorageEvent("storage", { key: null })));
+};
+
 beforeEach(() => {
-  sessionStorage.clear();
+  localStorage.clear();
+  window.dispatchEvent(new StorageEvent("storage", { key: null }));
+  vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {
+    const said = await posting(JSON.parse(init.body as string) as PostBody);
+    return { status: 200, json: async () => said };
+  });
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -205,37 +218,63 @@ describe("a message that wasn't sent", () => {
     const typed = { text: "*@Sam Reyes* see 2.3", mentions: [{ id: "sam", label: "Sam Reyes" }] };
     const { composeMessage } = await import("@spector/core/messages");
     const failed = row("m5", "", { ...composeMessage(typed), typed, id: "pending-k1", clientMsgId: "k1", authorId: "dana", pending: "failed", createdAt: "2026-12-22T15:05:00.000Z" });
-    sessionStorage.setItem("spector-unsent:dana:c", JSON.stringify([{ row: failed, error: "You're offline." }]));
-    server.postMessage.mockResolvedValue({ ok: true, data: row("m5", "@Sam Reyes see 2.3", { clientMsgId: "k1", authorId: "dana" }) });
+    posting.mockResolvedValue({ ok: true, data: row("m5", "@Sam Reyes see 2.3", { clientMsgId: "k1", authorId: "dana" }) });
     await show([row("m1", "hello")]);
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 0));
-    });
+    await left(failed, "That conversation isn't open to you.");
+    expect(message("pending-k1").textContent).toContain("Not sent: That conversation isn't open to you.");
     await click(button("Retry"));
-    expect(server.postMessage).toHaveBeenCalledWith("c", typed, "k1", []);
+    expect(posting).toHaveBeenCalledWith({ from: "dana", channel: "c", typed, clientMsgId: "k1", files: [], reply: null });
     expect(button("Retry")).toBeUndefined();
+    expect(listed(document)).toEqual(["m1", "m5"]);
+  });
+
+  it("waits without a connection, where its author can delete it, and goes once there is one", async () => {
+    const unreachable = vi.fn(async () => Promise.reject(new TypeError("Failed to fetch")));
+    vi.stubGlobal("fetch", unreachable);
+    await show([row("m1", "hello")]);
+    await post("First.", document);
+    await post("Second.", document);
+    const mine = () => [...document.querySelectorAll('[data-message-id^="pending-"]')].map((m) => m.textContent);
+    expect(mine()).toEqual([expect.stringContaining("Waiting to send"), expect.stringContaining("Waiting to send")]);
+    expect(unreachable.mock.calls.length).toBeGreaterThan(0);
+
+    await click(button("Delete", document.querySelector('[data-message-id^="pending-"]')!));
+    expect(document.querySelector('[role="dialog"]')!.textContent).toContain("It was never sent.");
+    await click(button("Delete", document.querySelector('[role="dialog"]')!));
+    expect(mine()).toEqual([expect.stringContaining("Second.")]);
+
+    vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {
+      const { clientMsgId } = JSON.parse(init.body as string) as PostBody;
+      return { status: 200, json: async () => ({ ok: true, data: row("m5", "Second.", { clientMsgId, authorId: "dana" }) }) };
+    });
+    // Never off the screen on its way from waiting to sent.
+    const seen: boolean[] = [];
+    const watch = new MutationObserver(() => seen.push(document.body.textContent!.includes("Second.")));
+    watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+    await act(async () => void window.dispatchEvent(new Event("online")));
+    watch.disconnect();
+    expect(listed(document)).toEqual(["m1", "m5"]);
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen).not.toContain(false);
   });
 });
 
 describe("a reply that wasn't sent", () => {
-  const failed = row("m5", "Please hold the filing", { id: "pending-k1", clientMsgId: "k1", authorId: "dana", pending: "failed", threadParentId: "old", typed: { text: "Please hold the filing", mentions: [] } });
-  const comeBack = async (messages: MessageRow[]) => {
-    sessionStorage.setItem("spector-unsent:dana:c", JSON.stringify([{ row: failed, error: "You're offline. The message wasn't sent." }]));
-    await show(messages);
-    await act(async () => void (await new Promise((r) => setTimeout(r, 0))));
-  };
+  const failed = (k: string) => row("m5", "Please hold the filing", { id: `pending-${k}`, clientMsgId: k, authorId: "dana", pending: "failed", threadParentId: "old", typed: { text: "Please hold the filing", mentions: [] } });
 
   it("is in the conversation when its thread's first message is further back, until it's sent", async () => {
-    await comeBack([row("m1", "one"), row("m2", "two")]);
-    expect(message("pending-k1").textContent).toContain("The message wasn't sent.");
-    server.postMessage.mockResolvedValue({ ok: true, data: row("m6", "Please hold the filing", { clientMsgId: "k1", authorId: "dana", threadParentId: "old" }) });
+    await show([row("m1", "one"), row("m2", "two")]);
+    await left(failed("k2"), "A file isn't ready to send.");
+    expect(message("pending-k2").textContent).toContain("A file isn't ready to send.");
+    posting.mockResolvedValue({ ok: true, data: row("m6", "Please hold the filing", { clientMsgId: "k2", authorId: "dana", threadParentId: "old" }) });
     await click(button("Retry"));
-    expect(server.postMessage).toHaveBeenCalledWith("c", expect.anything(), "k1", [], { to: "old", alsoInChannel: false });
+    expect(posting).toHaveBeenCalledWith(expect.objectContaining({ channel: "c", clientMsgId: "k2", reply: { to: "old", alsoInChannel: false } }));
     expect(listed(document)).toEqual(["m1", "m2"]);
   });
 
   it("is counted on its thread's first message when that's here", async () => {
-    await comeBack([row("m1", "one", { id: "old" }), row("m2", "two")]);
+    await show([row("m1", "one", { id: "old" }), row("m2", "two")]);
+    await left(failed("k3"), "A file isn't ready to send.");
     expect(listed(document)).toEqual(["old", "m2"]);
     expect(message("old").textContent).toMatch(/not sent/i);
   });
@@ -384,7 +423,7 @@ describe("a thread", () => {
   const key = (init: KeyboardEventInit, on: EventTarget = document.activeElement!) => act(async () => void on.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init })));
   const frame = () => act(() => new Promise<void>((r) => requestAnimationFrame(() => r())));
   /** Stores what's posted, as the server does: under the id it was sent with. */
-  const storing = (m: MessageRow) => server.postMessage.mockImplementation(async (_: string, __: unknown, clientMsgId: string) => ({ ok: true, data: { ...m, clientMsgId } }));
+  const storing = (m: MessageRow) => posting.mockImplementation(({ clientMsgId }) => ({ ok: true, data: { ...m, clientMsgId } }));
   const opening = () => threads.openThread.mockResolvedValue({ ok: true, data: page([row("m1", "the terms")], { following: false }) });
 
   it("opens beside the conversation, and a reply stays in it", async () => {
@@ -397,7 +436,7 @@ describe("a thread", () => {
     expect(document.activeElement).toBe(panel().querySelector("textarea"));
 
     await post("Agreed.", panel());
-    expect(server.postMessage).toHaveBeenCalledWith("c", expect.objectContaining({ text: "Agreed." }), expect.any(String), [], { to: "m1", alsoInChannel: false });
+    expect(posting).toHaveBeenCalledWith(expect.objectContaining({ channel: "c", typed: { text: "Agreed.", mentions: [] }, reply: { to: "m1", alsoInChannel: false } }));
     expect(listed(panel())).toEqual(["m1", "m3"]);
     expect(listed(document)).toEqual(["m1", "m2"]);
     // Whoever replies follows the thread, and has read it.
@@ -413,8 +452,8 @@ describe("a thread", () => {
     await click(button("Reply in thread", message("m1")));
     await click(panel().querySelector<HTMLElement>('[role="checkbox"]')!);
     await post("Agreed.", panel());
-    expect(server.postMessage).toHaveBeenCalledWith("c", expect.anything(), expect.any(String), [], { to: "m1", alsoInChannel: true });
-    arrive({ message: { ...stored, clientMsgId: server.postMessage.mock.calls[0]![2] as string }, people });
+    expect(posting).toHaveBeenCalledWith(expect.objectContaining({ reply: { to: "m1", alsoInChannel: true } }));
+    arrive({ message: { ...stored, clientMsgId: posting.mock.calls[0]![0].clientMsgId }, people });
     expect(listed(panel())).toEqual(["m1", "m3"]);
     expect(listed(document)).toEqual(["m1", "m2", "m3"]);
   });
@@ -520,7 +559,7 @@ describe("a thread", () => {
     await click(button("Reply in thread", message("t-files")));
     expect(panel().querySelector('[aria-label="Attached files"]')!.textContent).toContain("signed-lease.pdf");
     await enter(panel());
-    expect(server.postMessage).toHaveBeenCalledWith("c", expect.objectContaining({ text: "Signed." }), expect.any(String), ["f1"], { to: "t-files", alsoInChannel: false });
+    expect(posting).toHaveBeenCalledWith(expect.objectContaining({ typed: { text: "Signed.", mentions: [] }, files: ["f1"], reply: { to: "t-files", alsoInChannel: false } }));
     expect(server.discardUploads).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
   });
@@ -583,7 +622,7 @@ describe("a message put off", () => {
   it("is read again once you answer in the conversation", async () => {
     await show([row("m1", "one"), row("m2", "two"), row("m3", "three")]);
     await choose("Mark unread", "m2");
-    server.postMessage.mockImplementation(async (_: string, __: unknown, clientMsgId: string) => ({ ok: true, data: row("m4", "On it.", { authorId: "dana", clientMsgId }) }));
+    posting.mockImplementation(({ clientMsgId }) => ({ ok: true, data: row("m4", "On it.", { authorId: "dana", clientMsgId }) }));
     await post("On it.", document);
     arrive({ message: row("m5", "Thanks"), people });
     expect(server.markRead).toHaveBeenLastCalledWith("c", "m5");

@@ -6,6 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { TooltipProvider } from "@/components/ui";
 import type { LaterItem } from "@/server/messages/later";
 import type { FollowedThread } from "@/server/messages/threads";
+import type { PostBody } from "@/server/messages/write";
 import type { LiveMessage, PersonState } from "./live";
 
 const done = { ok: true, data: null };
@@ -23,7 +24,7 @@ const threads = {
 vi.mock("@/server/messages/thread-actions", () => threads);
 const colleagues = { openDirect: vi.fn(), setStatus: vi.fn(async () => done), setAway: vi.fn(async () => done), person: vi.fn() };
 vi.mock("@/server/messages/people-actions", () => colleagues);
-const posting = { postMessage: vi.fn(), editMessage: vi.fn(), deleteMessage: vi.fn(), react: vi.fn(), pin: vi.fn(), setTyping: vi.fn(async () => {}), saveDraft: vi.fn(async () => {}), recordPreviews: vi.fn(async () => []) };
+const posting = { editMessage: vi.fn(), deleteMessage: vi.fn(), react: vi.fn(), pin: vi.fn(), setTyping: vi.fn(async () => {}), saveDraft: vi.fn(async () => {}), recordPreviews: vi.fn(async () => []) };
 vi.mock("@/server/messages/actions", () => posting);
 vi.mock("@/server/messages/task-actions", () => ({}));
 vi.mock("@/app/(paper)/(app)/clients/task-actions", () => ({}));
@@ -120,7 +121,7 @@ const listed = () => [...document.querySelectorAll('[role="tabpanel"] li')].map(
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date(now) });
-  sessionStorage.clear();
+  localStorage.clear();
   watched = [];
   live.presence = {};
   live.here = "active";
@@ -191,7 +192,12 @@ describe("Threads", () => {
   });
 
   it("answers a thread from its card", async () => {
-    posting.postMessage.mockImplementation(async (_: string, __: unknown, clientMsgId: string) => ({ ok: true, data: row("a2", "Yes.", 50, { threadParentId: "a", authorId: "dana", clientMsgId }) }));
+    const posted: PostBody[] = [];
+    vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {
+      const m = JSON.parse(init.body as string) as PostBody;
+      posted.push(m);
+      return { status: 200, json: async () => ({ ok: true, data: row("a2", "Yes.", 50, { threadParentId: "a", authorId: "dana", clientMsgId: m.clientMsgId }) }) };
+    });
     await show(screen([followed("a", "#bell", terms[1]!.createdAt)], terms));
     expect(document.querySelector("textarea")).toBeNull();
     await click(button("Reply to the thread in #bell"));
@@ -199,8 +205,9 @@ describe("Threads", () => {
     expect(document.activeElement).toBe(field);
     await type(field, "Yes.");
     await press("Enter", field);
-    expect(posting.postMessage).toHaveBeenCalledWith("c", expect.objectContaining({ text: "Yes." }), expect.any(String), [], { to: "a", alsoInChannel: false });
+    expect(posted).toEqual([expect.objectContaining({ channel: "c", typed: { text: "Yes.", mentions: [] }, reply: { to: "a", alsoInChannel: false } })]);
     expect(document.querySelector('[role="log"]')!.textContent).toContain("Yes.");
+    vi.unstubAllGlobals();
   });
 });
 

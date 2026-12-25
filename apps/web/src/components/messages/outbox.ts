@@ -1,91 +1,263 @@
-import type { MessageRow } from "@spector/core/messages";
+import { toMarkup, type MessageRow } from "@spector/core/messages";
+import { useEffect, useSyncExternalStore } from "react";
+import type { PostBody, Sent } from "@/server/messages/write";
+import { keep, namesKept, onKeptElsewhere, readKept } from "./kept";
 
 /*
- * Messages the server doesn't have yet, kept for this tab until it does. A page can go away while one waits: the
- * person reloads, or a refresh caught by a dropped connection becomes a full page load. The conversation puts what's
- * here back when it opens. One that was still sending goes out again (message_post keeps one per client_msg_id); one
- * that failed waits for Retry.
+ * What someone wrote that the server doesn't have yet. It's kept in the browser until the server has it, and goes out
+ * in the order it was written, one message at a time and from one tab at a time. Without a connection it all waits,
+ * and goes once there is one, after a reload too. What the server refuses is marked for its author to retry or delete,
+ * and what comes after it goes on.
  *
- * Session storage, by person and conversation: it survives a reload, ends with the tab, and never shows one person's
- * words to the next who signs in.
+ * Sending one again is safe, so an answer that's lost costs nothing: message_post keeps one of each client_msg_id.
  */
 
 export interface Unsent {
   row: MessageRow;
-  /** Why it wasn't sent, once it failed. */
+  /** Why it wasn't sent. Without one, it's still on its way. */
   error?: string;
 }
 
-type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+/** Why nothing goes out: this device is offline, Spector doesn't answer, or its author is signed out. */
+export type Stopped = "offline" | "unreachable" | "signed-out" | null;
 
-const keyOf = (userId: string, channelId: string) => `spector-unsent:${userId}:${channelId}`;
+export interface OutboxState {
+  /** In the order it was written. */
+  unsent: readonly Unsent[];
+  stopped: Stopped;
+}
 
-function browserStore(): Store | null {
+export interface Outbox {
+  state: () => OutboxState;
+  subscribe: (changed: () => void) => () => void;
+  /** Sends what was left here, and from then on what's posted. Once is enough. */
+  start: () => void;
+  /** Keeps a message and sends it. Resolves to what the server stored, or to null if it's refused, or deleted first. */
+  post: (row: MessageRow) => Promise<MessageRow | null>;
+  /** Lets a message go: its author deleted it. */
+  drop: (clientMsgId: string) => void;
+  /** Tries now, not when the wait is over. */
+  now: () => void;
+  /** Tells of each message this tab sent, as it's stored, before it leaves the list. */
+  onStored: (tell: (row: MessageRow) => void) => () => void;
+}
+
+/** What came of a send: the stored message, a refusal, or a reason to wait. */
+export type Answer = { stored: MessageRow } | { refused: string } | { wait: "unreachable" | "signed-out" | "busy" };
+
+/** What each is kept under: a name of its own, so two tabs never write over each other's. */
+const NAME = "unsent/";
+const TIMEOUT_MS = 30_000;
+const RETRY_MS = 2_000;
+const RETRY_AT_MOST_MS = 60_000;
+/** A message the server answers for but can't store is held back after this many tries, so the others get past it. */
+const MOST_TRIES = 6;
+/** Longer than this and it may not be what its author would say now: they send it, or don't. */
+const TOO_LATE_MS = 24 * 3_600_000;
+const TOO_LATE = "It waited here for more than a day, so read it over first.";
+/** Browsers take 64 KB in all of requests that outlive the page, and a character can be three bytes. */
+const KEEPALIVE_MAX = 20_000;
+
+const NOTHING: OutboxState = { unsent: [], stopped: null };
+/** What stops the next one, as far as this device knows. */
+const idle = (): Stopped => (navigator.onLine ? null : "offline");
+
+async function send(from: string, m: MessageRow): Promise<Answer> {
+  const body = JSON.stringify({
+    from,
+    channel: m.channelId,
+    typed: m.typed ?? toMarkup(m.body),
+    clientMsgId: m.clientMsgId!,
+    files: m.files?.map((f) => f.id) ?? [],
+    reply: m.threadParentId ? { to: m.threadParentId, alsoInChannel: Boolean(m.alsoInChannel) } : null,
+  } satisfies PostBody);
   try {
-    return typeof window === "undefined" ? null : window.sessionStorage;
+    const res = await fetch("/api/messages/post", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+      // Closing the tab right after Enter still sends it.
+      keepalive: body.length < KEEPALIVE_MAX,
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (res.status === 401) return { wait: "signed-out" };
+    if (res.status >= 500) return { wait: "busy" };
+    const said = (await res.json()) as Sent;
+    return said.ok ? { stored: said.data } : { refused: said.error };
   } catch {
-    // Storage is blocked: messages still send, they just don't outlive the page.
-    return null;
+    // No connection, no answer in time, or an answer that isn't Spector's (a hotel's sign-in page).
+    return { wait: "unreachable" };
   }
 }
 
-const isUnsent = (u: unknown, channelId: string): u is Unsent => {
-  const row = (u as Unsent | null)?.row;
-  return Boolean(
-    row &&
-      row.channelId === channelId &&
-      typeof row.clientMsgId === "string" &&
-      typeof row.bodyText === "string" &&
-      Array.isArray(row.body?.content) &&
-      (row.pending === "sending" || row.pending === "failed"),
-  );
-};
-
-export function readUnsent(userId: string, channelId: string, store: Store | null = browserStore()): Unsent[] {
-  try {
-    const held: unknown = JSON.parse(store?.getItem(keyOf(userId, channelId)) ?? "[]");
-    return Array.isArray(held) ? held.filter((u) => isUnsent(u, channelId)) : [];
-  } catch {
-    return [];
-  }
+/** What's kept could be anything by now: only what can still be sent and shown counts. */
+function asUnsent(kept: unknown): Unsent | null {
+  const { row, error } = (kept ?? {}) as Partial<Unsent>;
+  if (!row || typeof row.clientMsgId !== "string" || typeof row.channelId !== "string" || typeof row.bodyText !== "string" || !Array.isArray(row.body?.content) || Number.isNaN(Date.parse(row.createdAt))) return null;
+  return typeof error === "string" ? { row: { ...row, pending: "failed" }, error } : { row: { ...row, pending: "sending" } };
 }
 
-function write(userId: string, channelId: string, list: Unsent[], store: Store | null) {
-  try {
-    if (list.length) store?.setItem(keyOf(userId, channelId), JSON.stringify(list));
-    else store?.removeItem(keyOf(userId, channelId));
-  } catch {
-    // Full or blocked: the message is still on screen.
-  }
+/** One tab sends at a time, so what's written in two of them goes in order too. Without locks each sends what it sees. */
+async function oneTab(userId: string, work: () => Promise<void>): Promise<void> {
+  if (typeof navigator.locks === "undefined") await work();
+  else await navigator.locks.request(`spector-messages:${userId}`, work);
 }
 
-/** Keeps a message on its way out, in place of what was kept of it before. */
-export function keepUnsent(userId: string, row: MessageRow, store: Store | null = browserStore()): void {
-  const others = readUnsent(userId, row.channelId, store).filter((u) => u.row.clientMsgId !== row.clientMsgId);
-  write(userId, row.channelId, [...others, { row }], store);
+export function createOutbox(userId: string, sender: (m: MessageRow) => Promise<Answer> = (m) => send(userId, m)): Outbox {
+  /** What the browser wouldn't keep, being full or having storage blocked: it lasts as long as the page. */
+  const here = new Map<string, Unsent>();
+  /** Sent or deleted. A copy the browser didn't let go of isn't sent again. */
+  const gone = new Set<string>();
+  const waiting = new Map<string, (stored: MessageRow | null) => void>();
+  const tries = new Map<string, number>();
+  const listeners = new Set<() => void>();
+  const told = new Set<(row: MessageRow) => void>();
+  let state = NOTHING;
+  let started = false;
+  let sending = false;
+  let failures = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const read = (): Unsent[] => {
+    const kept = namesKept(userId, NAME).flatMap((name) => asUnsent(readKept(userId, name)) ?? []);
+    const byId = new Map([...kept.map((u) => [u.row.clientMsgId!, u] as const), ...here]);
+    for (const id of gone) byId.delete(id);
+    return [...byId.values()].sort((a, b) => Date.parse(a.row.createdAt) - Date.parse(b.row.createdAt));
+  };
+  const change = (to: Partial<OutboxState>) => {
+    state = { ...state, ...to };
+    for (const changed of listeners) changed();
+  };
+  const put = (u: Unsent) => {
+    const id = u.row.clientMsgId!;
+    if (keep(userId, NAME + id, u)) here.delete(id);
+    else here.set(id, u);
+  };
+  /** It's done with, one way or the other. */
+  const settle = (id: string, stored: MessageRow | null) => {
+    tries.delete(id);
+    waiting.get(id)?.(stored);
+    waiting.delete(id);
+  };
+  const remove = (id: string, stored: MessageRow | null) => {
+    gone.add(id);
+    here.delete(id);
+    keep(userId, NAME + id, null);
+    settle(id, stored);
+    change({ unsent: read() });
+  };
+  /** Marks one as not sent. One that's no longer kept stays gone: it was deleted, or someone signed out. */
+  const refuse = (id: string, error: string) => {
+    const u = read().find((x) => x.row.clientMsgId === id);
+    if (u) put({ row: u.row, error });
+    settle(id, null);
+    change({ unsent: read() });
+  };
+
+  /** Sends what's waiting until there's none, or nothing goes through. */
+  const sendAll = async (): Promise<Stopped> => {
+    for (;;) {
+      const next = read().find((u) => !u.error)?.row;
+      if (!next) return null;
+      const id = next.clientMsgId!;
+      if (Date.now() - Date.parse(next.createdAt) > TOO_LATE_MS) {
+        refuse(id, TOO_LATE);
+        continue;
+      }
+      const answer = await sender(next);
+      if ("stored" in answer) {
+        failures = 0;
+        for (const tell of told) tell(answer.stored);
+        remove(id, answer.stored);
+      } else if ("refused" in answer) {
+        refuse(id, answer.refused);
+      } else {
+        if (!navigator.onLine) return "offline";
+        if (answer.wait !== "busy") return answer.wait;
+        const n = (tries.get(id) ?? 0) + 1;
+        tries.set(id, n);
+        if (n < MOST_TRIES) return "unreachable";
+        refuse(id, "Spector couldn’t save it.");
+      }
+    }
+  };
+  const run = async () => {
+    if (sending) return;
+    sending = true;
+    clearTimeout(timer);
+    let stopped: Stopped = "unreachable";
+    await oneTab(userId, async () => {
+      stopped = await sendAll();
+    }).catch(() => undefined);
+    sending = false;
+    if (stopped) timer = setTimeout(run, Math.min(RETRY_AT_MOST_MS, RETRY_MS * 2 ** failures++));
+    // Written while the last look was over.
+    else if (read().some((u) => !u.error)) void run();
+    change({ stopped: stopped ?? idle() });
+  };
+  const now = () => {
+    failures = 0;
+    void run();
+  };
+
+  return {
+    state: () => state,
+    subscribe: (changed) => {
+      listeners.add(changed);
+      return () => listeners.delete(changed);
+    },
+    onStored: (tell) => {
+      told.add(tell);
+      return () => told.delete(tell);
+    },
+    start: () => {
+      if (started) return;
+      started = true;
+      window.addEventListener("online", now);
+      window.addEventListener("offline", () => change({ stopped: "offline" }));
+      onKeptElsewhere(userId, NAME, () => {
+        const unsent = read();
+        for (const id of waiting.keys()) if (!unsent.some((u) => u.row.clientMsgId === id)) settle(id, null);
+        change({ unsent });
+        // The tab it was written in may have closed on it.
+        void run();
+      });
+      change({ unsent: read() });
+      void run();
+    },
+    post: (row) => {
+      const id = row.clientMsgId!;
+      gone.delete(id);
+      tries.delete(id);
+      waiting.get(id)?.(null);
+      const stored = new Promise<MessageRow | null>((resolve) => waiting.set(id, resolve));
+      put({ row });
+      change({ unsent: read() });
+      void run();
+      return stored;
+    },
+    drop: (id) => {
+      remove(id, null);
+      // With nothing left to send, nothing is stopped.
+      if (!state.unsent.some((u) => !u.error)) change({ stopped: idle() });
+    },
+    now,
+  };
 }
 
-/**
- * Marks a kept message as failed, with why. One no longer kept stays gone: its author deleted it, its stored row
- * arrived meanwhile, or signing out emptied the tab's storage.
- */
-export function failUnsent(userId: string, row: MessageRow, error: string, store: Store | null = browserStore()): void {
-  const held = readUnsent(userId, row.channelId, store);
-  if (!held.some((u) => u.row.clientMsgId === row.clientMsgId)) return;
-  const failed: Unsent = { row: { ...row, pending: "failed" }, error };
-  write(userId, row.channelId, held.map((u) => (u.row.clientMsgId === row.clientMsgId ? failed : u)), store);
+const boxes = new Map<string, Outbox>();
+
+/** Someone's outbox in this tab: one, whatever shows it. The server draws with an empty one. */
+export function outboxOf(userId: string): Outbox {
+  const box = boxes.get(userId) ?? createOutbox(userId);
+  if (typeof window !== "undefined") boxes.set(userId, box);
+  return box;
 }
 
-/** Lets a message go: the server has it, or its author deleted it. */
-export function dropUnsent(userId: string, channelId: string, clientMsgId: string | null, store: Store | null = browserStore()): void {
-  write(userId, channelId, readUnsent(userId, channelId, store).filter((u) => u.row.clientMsgId !== clientMsgId), store);
-}
-
-/** Lets go of every message among `rows` that the server turns out to have: its answer never came, but the row did. */
-export function settleUnsent(userId: string, channelId: string, rows: readonly MessageRow[], store: Store | null = browserStore()): void {
-  const held = readUnsent(userId, channelId, store);
-  if (!held.length) return;
-  const stored = new Set(rows.filter((r) => !r.pending && r.authorId === userId).map((r) => r.clientMsgId));
-  const left = held.filter((u) => !stored.has(u.row.clientMsgId));
-  if (left.length < held.length) write(userId, channelId, left, store);
+/** Someone's outbox, sending from here on, and what's in it. */
+export function useOutbox(userId: string): OutboxState & { outbox: Outbox } {
+  const outbox = outboxOf(userId);
+  const state = useSyncExternalStore(outbox.subscribe, outbox.state, () => NOTHING);
+  useEffect(() => outbox.start(), [outbox]);
+  return { ...state, outbox };
 }

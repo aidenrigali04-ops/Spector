@@ -77,12 +77,36 @@ export async function compose(q: Queryable, firmId: string, typed: Typed) {
   return composeMessage({ text: typed.text, mentions: picks.flatMap((p) => (names.has(p.id) ? [{ ...p, name: names.get(p.id)! }] : [])) });
 }
 
+/** A reply: any message of its thread, and whether the conversation gets it too. */
+export interface ReplyTo {
+  to: string;
+  alsoInChannel: boolean;
+}
+
+/** A message as the browser sends it. */
+export interface PostBody {
+  /** Who wrote it. */
+  from: string;
+  channel: string;
+  typed: Typed;
+  clientMsgId: string;
+  files: string[];
+  reply: ReplyTo | null;
+}
+
+/** What came of a send. `later`: nothing is wrong with the message, so the same one may go through in a while. */
+export type Sent = { ok: true; data: MessageRow } | { ok: false; error: string; later?: true };
+
+/** The database was away, busy or restarting: no answer at all, or one of Postgres's own codes for that. */
+const passing = (code?: string) => !code || /^(08|40|53|55|57|58|E|CONN)/.test(code);
+
 /**
  * Runs a send, and once more if the same send got there first. Two at once don't see each other, and the second is
  * refused when the first is stored; asked again, the database finds the stored message and gives it back.
  */
-export async function postOnce(post: (q: Queryable, viewer: Viewer) => Promise<MessageRow>): Promise<Result<MessageRow>> {
+export async function postOnce(post: (q: Queryable, viewer: Viewer) => Promise<MessageRow>): Promise<Sent> {
   let r = await tryAsViewer(post);
   if (pgCode(r.error) === "23505") r = await tryAsViewer(post);
-  return r.error ? { ok: false, error: refusal(r.error) } : { ok: true, data: r.data };
+  if (!r.error) return { ok: true, data: r.data };
+  return { ok: false, error: refusal(r.error), ...(passing(r.error.code) ? { later: true } : {}) };
 }

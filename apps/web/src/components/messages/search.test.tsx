@@ -10,6 +10,7 @@ vi.mock("@/server/messages/search-actions", () => loaders);
 const colleagues = { openDirect: vi.fn() };
 vi.mock("@/server/messages/people-actions", () => colleagues);
 const router = { refresh: vi.fn(), push: vi.fn(), bfcacheId: "1" };
+vi.mock("@/components/shell/shell-context", () => ({ useShell: () => ({ notify: vi.fn() }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("next/link", () => ({ default: (p: React.ComponentProps<"a">) => <a {...p} /> }));
 vi.mock("@/components/viewer", () => ({ useViewerOrNull: () => ({ id: "dana" }) }));

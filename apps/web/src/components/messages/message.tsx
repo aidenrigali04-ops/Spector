@@ -156,7 +156,7 @@ export function Message({
   highlighted?: boolean;
   inThread?: boolean;
 }) {
-  const { me, canModerate, names, timeZone, now, channels, previews, errors, place, toggleReaction, edit, ask, openThread } = useMessages();
+  const { me, canModerate, names, timeZone, now, channels, previews, errors, waiting, place, toggleReaction, edit, ask, openThread } = useMessages();
   const author = m.authorId ? (names.get(m.authorId) ?? "Former member") : "Spector";
   const time = messageTime(m.createdAt, timeZone);
   const day = dividerLabel(m.createdAt, now, timeZone);
@@ -322,7 +322,16 @@ export function Message({
           </ul>
         ) : null}
         {inThread ? null : <ThreadLine message={m} />}
-        {m.pending === "sending" && slow ? <p className="text-xs text-muted">Sending…</p> : null}
+        {m.pending === "sending" && waiting ? (
+          <p className="flex items-center gap-2 text-xs text-muted">
+            Waiting to send
+            <Button variant="link" size="xs" onClick={() => asking("delete")}>
+              Delete
+            </Button>
+          </p>
+        ) : m.pending === "sending" && slow ? (
+          <p className="text-xs text-muted">Sending…</p>
+        ) : null}
         {m.pending === "failed" ? (
           <p className="flex items-center gap-2 text-xs text-danger" role="alert">
             Not sent{error ? `: ${error}` : "."}

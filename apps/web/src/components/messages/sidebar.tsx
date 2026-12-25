@@ -1,14 +1,16 @@
 "use client";
 
-import { ChevronDown, Hash, Lock, MessageCircle, MessageSquareText, Search, Send, Sparkles, SquarePen, Users, type LucideIcon } from "lucide-react";
+import { ChevronDown, CircleAlert, Hash, Lock, MessageCircle, MessageSquareText, Search, Send, Sparkles, SquarePen, Users, type LucideIcon } from "lucide-react";
 import Link from "next/link";
-import { useParams, usePathname, useRouter } from "next/navigation";
+import { useParams, usePathname } from "next/navigation";
 import { useEffect, useEffectEvent, useMemo, useState } from "react";
 import { IconButton } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import type { Person } from "@/server/messages/panels";
 import type { Sidebar as SidebarData, SidebarRow } from "@/server/messages/sidebar";
+import { useGo } from "./connection";
 import { NewMessage } from "./new-message";
+import { useOutbox } from "./outbox";
 import { PresenceDot, usePersonState } from "./presence";
 import { useSearch } from "./search-box";
 
@@ -18,13 +20,15 @@ const VIEW_KEYS: Record<string, string> = { t: "/messages/threads", k: "/message
 /**
  * The sidebar: the firm's name, Search and New message, Threads, Drafts & sent, then Channels (A to Z), Direct messages (latest
  * first) and Spector, each collapsible. An unread channel is bold, with a badge when it mentions you; the open one is
- * marked. Alt+↑ and Alt+↓ move between conversations, Alt+Shift+↑ and Alt+Shift+↓ between unread ones.
+ * marked, and so is one with a message that wasn't sent. Alt+↑ and Alt+↓ move between conversations, Alt+Shift+↑ and Alt+Shift+↓ between unread ones.
  */
 export function MessagesSidebar({ firmName, data, unreadThreads, people, me }: { firmName: string; data: SidebarData; unreadThreads: number; people: Person[]; me: string }) {
   const params = useParams<{ channel?: string }>();
-  const router = useRouter();
+  const go = useGo();
   const pathname = usePathname();
   const open = params.channel ?? null;
+  const { unsent } = useOutbox(me);
+  const unsentIn = new Set(unsent.flatMap((u) => (u.error ? [u.row.channelId] : [])));
   const [shut, setShut] = useState<Record<string, boolean>>({});
   const [writing, setWriting] = useState(false);
   const { open: openSearch } = useSearch();
@@ -39,11 +43,11 @@ export function MessagesSidebar({ firmName, data, unreadThreads, people, me }: {
       const at = list.findIndex((r) => r.id === open);
       const step = e.key === "ArrowDown" ? 1 : -1;
       const next = list[(at + step + list.length) % list.length];
-      if (next && next.id !== open) router.push(`/messages/${next.id}`);
+      if (next && next.id !== open) go(`/messages/${next.id}`);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [order, open, router]);
+  }, [order, open, go]);
 
   // Before the shell's own keys, which have ⌘⇧K too.
   const onShortcut = useEffectEvent((e: KeyboardEvent) => {
@@ -57,7 +61,7 @@ export function MessagesSidebar({ firmName, data, unreadThreads, people, me }: {
     if (!view) return;
     // Nothing keeps the keyboard, so the view takes it: Tab and the arrow keys go on from there, not from a link here.
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-    router.push(view);
+    go(view);
   });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => onShortcut(e);
@@ -87,12 +91,12 @@ export function MessagesSidebar({ firmName, data, unreadThreads, people, me }: {
         </ul>
         <Section title="Channels" shut={shut.channels} onToggle={() => setShut((s) => ({ ...s, channels: !s.channels }))}>
           {data.channels.map((r) => (
-            <Row key={r.id} row={r} current={r.id === open} />
+            <Row key={r.id} row={r} current={r.id === open} unsent={unsentIn.has(r.id)} />
           ))}
         </Section>
         <Section title="Direct messages" shut={shut.direct} onToggle={() => setShut((s) => ({ ...s, direct: !s.direct }))}>
           {data.direct.map((r) => (
-            <Row key={r.id} row={r} current={r.id === open} />
+            <Row key={r.id} row={r} current={r.id === open} unsent={unsentIn.has(r.id)} />
           ))}
           {data.direct.length === 0 ? <li className="px-2 py-1 text-sm text-muted">No direct messages yet</li> : null}
         </Section>
@@ -161,7 +165,7 @@ const rowClass = (current: boolean) =>
     current ? "bg-cta-soft text-cta-ink" : "text-ink-2 hover:bg-nav-hover",
   );
 
-function Row({ row, current }: { row: SidebarRow; current: boolean }) {
+function Row({ row, current, unsent }: { row: SidebarRow; current: boolean; unsent: boolean }) {
   const { state, emoji, text } = usePersonState(row.peerId);
   const unread = row.unread > 0;
   const Icon = row.kind === "dm" ? MessageCircle : row.kind === "group_dm" ? Users : row.isPrivate ? Lock : Hash;
@@ -197,9 +201,15 @@ function Row({ row, current }: { row: SidebarRow; current: boolean }) {
         {(row.kind === "client" || row.kind === "matter") && (
           <span aria-hidden title={row.kind === "client" ? "Client channel" : "Matter channel"} className="ml-auto size-1.5 shrink-0 rounded-full bg-line-strong" />
         )}
-        {row.mentions > 0 ? (
-          <span className={cn("flex", !(row.kind === "client" || row.kind === "matter") && "ml-auto")}>
-            <Count n={row.mentions}>{row.mentions === 1 ? " mention" : " mentions"}</Count>
+        {row.mentions > 0 || unsent ? (
+          <span className={cn("flex items-center gap-1", !(row.kind === "client" || row.kind === "matter") && "ml-auto")}>
+            {row.mentions > 0 ? <Count n={row.mentions}>{row.mentions === 1 ? " mention" : " mentions"}</Count> : null}
+            {unsent ? (
+              <span title="A message wasn’t sent">
+                <CircleAlert aria-hidden className="size-4 text-danger" />
+                <span className="sr-only">, a message wasn’t sent</span>
+              </span>
+            ) : null}
           </span>
         ) : null}
       </Link>

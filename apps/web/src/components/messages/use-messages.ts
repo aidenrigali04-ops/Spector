@@ -46,6 +46,8 @@ export interface MessagesApi {
   names: ReadonlyMap<string, string>;
   /** What went wrong with a message, by its id. */
   errors: Readonly<Record<string, string>>;
+  /** Nothing goes out for now: there's no connection. */
+  waiting: boolean;
   /** Replies that failed to send, counted by their thread. */
   unsentReplies: ReadonlyMap<string, number>;
   place: (channelId: string) => Place | undefined;
@@ -58,7 +60,7 @@ export interface MessagesApi {
   say: (id: string, error: string | null) => void;
   /** Takes in messages that arrived, and the names of the people in them. */
   learn: (messages: readonly MessageRow[], people: readonly Author[]) => void;
-  /** Sends a row (new, or one that failed) and keeps it on screen, and in this tab, until the server has it. */
+  /** Sends a row, new or one that failed, and keeps it on screen and in this browser until the server has it. */
   deliver: (row: MessageRow) => Promise<MessageRow | null>;
   toggleReaction: (m: MessageRow, emoji: string) => void;
   togglePin: (m: MessageRow) => void;

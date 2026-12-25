@@ -22,7 +22,7 @@ const member = (key: keyof typeof SEED.people, name: string) => ({
 });
 const DANA = member("dana", "Dana Okafor");
 const SAM = member("sam", "Sam Reyes");
-let me = DANA;
+let me: typeof DANA | null = DANA;
 
 /** The file store, in memory: what has arrived at each path. */
 const stored = new Map<string, { size: number; mime: string | null }>();
@@ -51,6 +51,7 @@ const afterwards: (() => Promise<void>)[] = [];
 
 const { discardUploads, editMessage, postMessage, saveDraft, scheduleMessage, startUploads, unscheduleMessage } = await import("./actions");
 const { composerData, draftsAndSent } = await import("./panels");
+const { POST } = await import("@/app/api/messages/post/route");
 
 const MIGRATIONS = fileURLToPath(new URL("../../../../../supabase/migrations/", import.meta.url));
 let dir: string;
@@ -117,6 +118,54 @@ describe("what's stored is what was typed", () => {
     } finally {
       await server("update public.profiles set display_name = 'Priya Natarajan' where id = $1", [SEED.people.priya]);
     }
+  });
+});
+
+describe("a message from the browser", () => {
+  const body = (extra: Record<string, unknown> = {}) => ({ from: DANA.userId, channel: general, typed: typed("Filed today."), clientMsgId: randomUUID(), files: [], reply: null, ...extra });
+  const send = async (what: unknown, headers: Record<string, string> = {}) => {
+    const res = await POST(new Request("https://spector.example/api/messages/post", { method: "POST", headers: { "content-type": "application/json", host: "spector.example", ...headers }, body: typeof what === "string" ? what : JSON.stringify(what) }));
+    return { status: res.status, said: (await res.json()) as { ok: boolean; data?: { id: string; bodyText: string }; error?: string } };
+  };
+
+  it("is stored once, however often it's sent", async () => {
+    const m = body();
+    const first = await send(m);
+    expect(first).toMatchObject({ status: 200, said: { ok: true, data: { bodyText: "Filed today." } } });
+    expect((await send(m)).said.data!.id).toBe(first.said.data!.id);
+  });
+
+  it("is refused for good when the message is what's wrong", async () => {
+    expect(await send(body({ typed: typed("  ") }))).toEqual({ status: 200, said: { ok: false, error: "A message can't be empty." } });
+    expect((await send(body({ typed: undefined }))).said.ok).toBe(false);
+    expect((await send(body({ channel: "nowhere", files: "f1" }))).said.ok).toBe(false);
+    expect((await send("{not json")).status).toBe(400);
+  });
+
+  it("is never stored as someone else's, nor from another site", async () => {
+    const count = () => server<{ n: number }>("select count(*)::int as n from public.channel_messages").then((r) => r[0]!.n);
+    const before = await count();
+    // Sam signed in where Dana's message waits.
+    me = SAM;
+    expect((await send(body())).status).toBe(401);
+    me = null;
+    expect((await send(body())).status).toBe(401);
+    me = DANA;
+    expect((await send(body(), { origin: "https://evil.example" })).status).toBe(403);
+    expect((await send(body(), { "sec-fetch-site": "cross-site" })).status).toBe(403);
+    expect((await send(body(), { "content-type": "text/plain" })).status).toBe(415);
+    expect(await count()).toBe(before);
+  });
+
+  it("is told to come back when the database is away", async () => {
+    const held = db;
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    for (const error of [Object.assign(new Error("closed"), { code: "CONNECTION_CLOSED" }), Object.assign(new Error("shutting down"), { code: "57P01" }), new Error("no answer")]) {
+      db = { ...held!, asMember: async () => Promise.reject(error) } as unknown as SpectorDb;
+      expect(await send(body())).toMatchObject({ status: 503, said: { ok: false } });
+    }
+    db = held;
+    expect((await send(body())).status).toBe(200);
   });
 });
 

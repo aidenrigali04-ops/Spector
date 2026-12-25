@@ -38,10 +38,21 @@ export function keep(userId: string, name: string, value: unknown): boolean {
   }
 }
 
-/** Calls back when another of the browser's tabs changes what's kept under a name. */
-export function onKeptElsewhere(userId: string, name: string, changed: () => void): () => void {
-  // Without a key, everything went at once: someone signed out.
-  const on = (e: StorageEvent) => (e.key === null || e.key === keyOf(userId, name)) && changed();
+/** The names something is kept under that begin this way. */
+export function namesKept(userId: string, start: string): string[] {
+  try {
+    const at = storage();
+    const before = keyOf(userId, "");
+    return at ? Object.keys(at).flatMap((key) => (key.startsWith(before + start) ? [key.slice(before.length)] : [])) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Calls back when another of the browser's tabs changes what's kept under a name that begins this way. */
+export function onKeptElsewhere(userId: string, start: string, changed: () => void): () => void {
+  // Without a key, everything went at once.
+  const on = (e: StorageEvent) => (e.key === null || e.key.startsWith(keyOf(userId, start))) && changed();
   window.addEventListener("storage", on);
   return () => window.removeEventListener("storage", on);
 }

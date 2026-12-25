@@ -9,7 +9,7 @@ import { call, pgCode, row, rows, tryAsMember, tryAsViewer } from "@/server/sql"
 import { LAST_CHANNEL_COOKIE } from "./channel";
 import { messagesBefore, type HistoryPage } from "./history";
 import { filesIn, pinnedIn, type PinnedPage, type SharedFile } from "./panels";
-import { asLoaded, asResult, CLOSED, compose, GONE, isId, picksOf, postOnce, readRow, refusal, wrongWith, type Result } from "./write";
+import { asLoaded, asResult, CLOSED, compose, GONE, isId, picksOf, postOnce, readRow, refusal, wrongWith, type ReplyTo, type Result, type Sent } from "./write";
 
 /*
  * Messages' writes, over the database's functions, which run as the caller and refuse what they may not do:
@@ -22,13 +22,8 @@ import { asLoaded, asResult, CLOSED, compose, GONE, isId, picksOf, postOnce, rea
 
 export type { Result } from "./write";
 
-/** A reply: any message of its thread, and whether the conversation gets it too. */
-export interface ReplyTo {
-  to: string;
-  alsoInChannel: boolean;
-}
-
-export async function postMessage(channelId: string, typed: Typed, clientMsgId: string, fileIds: string[] = [], reply: ReplyTo | null = null): Promise<Result<MessageRow>> {
+/** Stores a message. The browser's sends come through /api/messages/post. */
+export async function postMessage(channelId: string, typed: Typed, clientMsgId: string, fileIds: string[] = [], reply: ReplyTo | null = null): Promise<Sent> {
   const wrong = wrongWith(typed, fileIds.length > 0) ?? (await notReady(fileIds));
   if (wrong) return { ok: false, error: wrong };
   if (!isId(channelId) || !isId(clientMsgId) || (reply && !isId(reply.to))) return { ok: false, error: CLOSED };

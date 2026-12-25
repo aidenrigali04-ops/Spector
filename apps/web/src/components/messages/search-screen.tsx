@@ -9,6 +9,7 @@ import { Avatar, Badge, Button, Chip, Kbd, Segmented, TabPanel, Tabs } from "@/c
 import { openDirect } from "@/server/messages/people-actions";
 import type { Found, FoundChannel, FoundFile, FoundMessage, FoundPerson, Search, SearchSort, SearchTab } from "@/server/messages/search";
 import { moreFound } from "@/server/messages/search-actions";
+import { useGo } from "./connection";
 import { FileRow, fileSize } from "./message-files";
 import { PresenceDot, usePersonState } from "./presence";
 import { searchHref, useSearch } from "./search-box";
@@ -189,13 +190,13 @@ function says({ key, value, not }: SearchPart): string {
 
 /** What narrows the search, each to take away, and what else could; and the order when words say what's relevant. */
 function Filters({ text, parts, tab, sort, onSort }: { text: string; parts: SearchPart[]; tab: SearchTab; sort: SearchSort; onSort: (to: SearchSort) => void }) {
-  const router = useRouter();
+  const go = useGo();
   const { open } = useSearch();
   const said = parts.filter((p) => p.key);
   return (
     <div className="flex flex-wrap items-center gap-1.5 border-b border-line px-5 py-2.5">
       {said.map((p) => (
-        <Chip key={searchText([p])} label={says(p)} onRemove={() => navigator.onLine && router.push(searchHref(searchText(parts.filter((x) => x !== p)), tab, sort))} />
+        <Chip key={searchText([p])} label={says(p)} onRemove={() => go(searchHref(searchText(parts.filter((x) => x !== p)), tab, sort))} />
       ))}
       {FILTERS.filter((f) => !said.some((p) => !p.not && (p.key === f.key || f.also?.includes(p.key!)))).map((f) => (
         <Button key={f.key} size="sm" onClick={() => open(`${text.trim()} ${f.key}:`.trim(), true)}>
