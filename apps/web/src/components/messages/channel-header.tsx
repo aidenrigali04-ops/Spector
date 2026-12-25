@@ -8,6 +8,7 @@ import { Avatar, Button, Dialog, IconButton, Input } from "@/components/ui";
 import { useShell } from "@/components/shell/shell-context";
 import { setTopic } from "@/server/messages/actions";
 import type { ChannelView } from "@/server/messages/channel";
+import { Back } from "./phone";
 import { useSearch } from "./search-box";
 
 /** The conversation's header: its name and topic, the record as a chip (opens the preview), member faces, and a search of it. */
@@ -20,7 +21,8 @@ export function ChannelHeader({ channel }: { channel: ChannelView }) {
   return (
     <header className="@container shrink-0 border-b border-line">
       {/* The name is what gives way last. In a narrow window the record and the topic take a line of their own. */}
-      <div className="flex min-h-13 items-center gap-x-3 gap-y-1 px-4 @max-[36rem]:flex-wrap @max-[36rem]:py-2">
+      <div className="flex min-h-13 items-center gap-x-3 gap-y-1 px-4 max-md:gap-x-2 @max-[36rem]:flex-wrap @max-[36rem]:py-2">
+        <Back />
         <h1 className="flex min-w-0 items-center gap-1.5 text-[17px] font-semibold text-ink @max-[36rem]:basis-0 @max-[36rem]:grow">
           <Icon aria-hidden className="size-4 shrink-0 text-muted" />
           <span className="truncate">{channel.title.replace(/^#/, "")}</span>

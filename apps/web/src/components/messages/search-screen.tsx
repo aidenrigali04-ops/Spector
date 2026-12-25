@@ -52,6 +52,7 @@ export function SearchScreen(props: SearchScreenProps) {
     <ViewFrame
       key={key}
       title="Search"
+      back
       field={
         <button
           type="button"

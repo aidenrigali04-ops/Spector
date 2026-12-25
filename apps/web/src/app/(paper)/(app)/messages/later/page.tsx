@@ -10,7 +10,7 @@ export const metadata: Metadata = { title: "Later" };
 /** What the viewer saved, with its reminders. */
 export default function SavedForLaterPage() {
   return (
-    <Suspense fallback={<ViewFrame title="Later" busy />}>
+    <Suspense fallback={<ViewFrame title="Later" back busy />}>
       <SavedForLater />
     </Suspense>
   );
@@ -19,7 +19,7 @@ export default function SavedForLaterPage() {
 async function SavedForLater() {
   const [viewer, later] = await Promise.all([getViewer(), savedForLater()]);
   return (
-    <ViewFrame title="Later">
+    <ViewFrame title="Later" back>
       <LaterScreen {...later} timeZone={viewer.firm.timezone} now={new Date().toISOString()} />
     </ViewFrame>
   );

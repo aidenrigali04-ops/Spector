@@ -10,6 +10,8 @@ import { Avatar, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrig
 import { cn } from "@/lib/cn";
 import type { Badges } from "@/server/messages/activity";
 import { setAway, setStatus } from "@/server/messages/people-actions";
+import { useNarrow } from "./phone";
+import { HOME, isView } from "./places";
 import { PresenceDot, useMyState } from "./presence";
 import { StatusDialog } from "./status-dialog";
 import { useClock } from "./use-clock";
@@ -29,7 +31,7 @@ interface RailProps {
   now: string;
 }
 
-/** Messages' own narrow rail, Slack's in Spector's colors: Home, DMs, Activity and Later, and you. */
+/** Messages' own narrow rail, Slack's in Spector's colors: Home, DMs, Activity and Later, and you. On a phone it's the tabs under a list. */
 export function MessagesRail({ me, counts, timeZone, now }: RailProps) {
   return (
     <Rail at={usePathname()} counts={counts}>
@@ -43,27 +45,39 @@ export function Rail({ at = null, counts = NOTHING, children }: { at?: string | 
   const views = [
     { href: "/messages/dms", label: "DMs", Icon: MessageCircle, count: counts.dms },
     { href: "/messages/activity", label: "Activity", Icon: Bell, count: counts.activity, dot: counts.more },
-    { href: "/messages/later", label: "Later", Icon: Bookmark, count: counts.due },
+    // On a phone it's a row in Home.
+    { href: "/messages/later", label: "Later", Icon: Bookmark, count: counts.due, offPhone: true },
   ];
   const view = views.find((v) => at?.startsWith(v.href));
   return (
-    <nav aria-label="Messages" className="hidden w-14 shrink-0 flex-col items-center gap-1 border-r border-line bg-desk py-3 md:flex">
-      <RailLink href="/messages" label="Home" Icon={Home} current={at !== null && !view} />
-      {views.map((v) => (
-        <RailLink key={v.href} {...v} current={v === view} />
+    <nav
+      aria-label="Messages"
+      className={cn(
+        "flex shrink-0 items-center border-line bg-desk max-md:order-last max-md:border-t max-md:px-2 max-md:pt-1 max-md:pb-[max(0.25rem,env(safe-area-inset-bottom))] md:w-14 md:flex-col md:gap-1 md:border-r md:py-3",
+        // A conversation has the whole of a phone. Until the address is known, it may be one.
+        !(at && isView(at)) && "max-md:hidden",
+      )}
+    >
+      {/* Home is the list on a phone. In a wide window that's always there, and Home opens a conversation beside it. */}
+      <RailLink href="/messages" label="Home" Icon={Home} current={at !== null && !view} className="max-md:hidden" />
+      <RailLink href={HOME} label="Home" Icon={Home} current={at !== null && (!view || view.offPhone === true)} className="md:hidden" />
+      {views.map(({ offPhone, ...v }) => (
+        <RailLink key={v.href} {...v} current={v.href === view?.href} className={offPhone && "max-md:hidden"} />
       ))}
       {children}
     </nav>
   );
 }
 
+const TAB = "group flex w-12 flex-col items-center gap-0.5 rounded-md py-1 text-[11px] font-medium text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:flex-1";
+
 /** A view, with how much in it is waiting for you, or a dot when it can wait. */
-function RailLink({ href, label, Icon, current, count = 0, dot = false }: { href: string; label: string; Icon: LucideIcon; current: boolean; count?: number; dot?: boolean }) {
+function RailLink({ href, label, Icon, current, count = 0, dot = false, className }: { href: string; label: string; Icon: LucideIcon; current: boolean; count?: number; dot?: boolean; className?: string | false }) {
   return (
     <Link
       href={href}
       aria-current={current ? "page" : undefined}
-      className="group flex w-12 flex-col items-center gap-0.5 rounded-md py-1 text-[11px] font-medium text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className={cn(TAB, className)}
     >
       <span className={cn("relative flex size-8 items-center justify-center rounded-md", current ? "bg-cta-soft text-cta-ink" : "text-icon group-hover:bg-nav-hover")}>
         <Icon aria-hidden className="size-4" />
@@ -88,6 +102,7 @@ function You({ me, timeZone, now }: Omit<RailProps, "counts">) {
   const clock = useClock(now);
   const [editing, setEditing] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
+  const narrow = useNarrow();
   const has = Boolean(status.emoji || status.text);
   const state = status.state === "active" ? "Active" : "Away";
   const run = async (write: () => ReturnType<typeof setAway>) => {
@@ -98,12 +113,15 @@ function You({ me, timeZone, now }: Omit<RailProps, "counts">) {
     <>
       <Menu>
         <MenuTrigger asChild>
-          <button ref={button} type="button" aria-label={`You: ${state.toLowerCase()}${has ? `, ${[status.emoji, status.text].filter(Boolean).join(" ")}` : ""}`} className="relative mt-auto rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <Avatar name={me.name} size="md" />
-            <PresenceDot state={status.state} className="absolute -right-0.5 -bottom-0.5 size-2.5 ring-2 ring-desk" />
+          <button ref={button} type="button" aria-label={`You: ${state.toLowerCase()}${has ? `, ${[status.emoji, status.text].filter(Boolean).join(" ")}` : ""}`} className={cn(TAB, "md:mt-auto md:w-auto md:rounded-full md:p-0")}>
+            <span className="relative flex items-center justify-center max-md:size-8">
+              <Avatar name={me.name} size="md" />
+              <PresenceDot state={status.state} className="absolute -right-0.5 -bottom-0.5 size-2.5 ring-2 ring-desk max-md:right-0 max-md:bottom-0" />
+            </span>
+            <span className="md:hidden">You</span>
           </button>
         </MenuTrigger>
-        <MenuContent side="right" align="end" className="w-64" onCloseAutoFocus={(e) => editing && e.preventDefault()}>
+        <MenuContent side={narrow ? "top" : "right"} align="end" className="w-64" onCloseAutoFocus={(e) => editing && e.preventDefault()}>
           <MenuLabel>
             <span className="block text-sm font-semibold text-ink">{me.name}</span>
             <span className="flex items-center gap-1.5">

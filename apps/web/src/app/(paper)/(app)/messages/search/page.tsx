@@ -10,7 +10,7 @@ export const metadata: Metadata = { title: "Search Messages" };
 /** What a search finds. The search is in the address, so it can be copied, changed and come back to. */
 export default function SearchPage({ searchParams }: PageProps<"/messages/search">) {
   return (
-    <Suspense fallback={<ViewFrame title="Search" busy />}>
+    <Suspense fallback={<ViewFrame title="Search" back busy />}>
       <Searched searchParams={searchParams} />
     </Suspense>
   );

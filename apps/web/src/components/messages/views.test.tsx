@@ -401,7 +401,7 @@ describe("the rail", () => {
 
   it("says what waits where, and which view this is", async () => {
     await show(rail({ dms: 2, more: true, due: 120 }));
-    expect([...document.querySelectorAll("nav a")].map((a) => a.textContent)).toEqual(["Home", "2DMs, 2 new", "Activity, something new", "99+Later, 120 new"]);
+    expect([...document.querySelectorAll("nav a")].map((a) => a.textContent)).toEqual(["Home", "Home", "2DMs, 2 new", "Activity, something new", "99+Later, 120 new"]);
     expect(document.querySelector('[aria-current="page"]')!.getAttribute("href")).toBe("/messages/activity");
   });
 

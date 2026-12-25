@@ -26,6 +26,7 @@ import { MessageSheet, MessageTools, useHeld, type ActionsProps } from "./messag
 import { MessageBody } from "./message-body";
 import { MessageFiles } from "./message-files";
 import { PersonCard } from "./person-card";
+import { useTouch } from "./phone";
 import { RecordCard, recordHrefs } from "./record-previews";
 import { isDirectPlace, useMessages, type Asking } from "./use-messages";
 
@@ -416,7 +417,10 @@ function TaskCard({ message, task: t }: { message: MessageRow; task: MessageTask
 function EditBox({ message, onSave, onCancel }: { message: MessageRow; onSave: (typed: Typed) => void; onCancel: () => void }) {
   const [{ text: initial, mentions }] = useState(() => toMarkup(message.body));
   const [text, setText] = useState(initial);
+  const touch = useTouch();
   const ref = useRef<HTMLTextAreaElement>(null);
+  const ready = Boolean(text.trim()) && text.length <= MESSAGE_LIMIT;
+  const save = () => ready && onSave({ text, mentions });
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -427,9 +431,9 @@ function EditBox({ message, onSave, onCancel }: { message: MessageRow; onSave: (
     if (e.key === "Escape") {
       e.preventDefault();
       onCancel();
-    } else if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+    } else if (e.key === "Enter" && !e.shiftKey && !touch && !e.nativeEvent.isComposing && e.keyCode !== 229) {
       e.preventDefault();
-      if (text.trim() && text.length <= MESSAGE_LIMIT) onSave({ text, mentions });
+      save();
     }
   };
   return (
@@ -441,9 +445,18 @@ function EditBox({ message, onSave, onCancel }: { message: MessageRow; onSave: (
         onChange={(e) => setText(e.target.value)}
         onKeyDown={onKeyDown}
         rows={Math.min(8, text.split("\n").length)}
-        className="w-full resize-none bg-transparent text-[15px] text-ink outline-none"
+        className="w-full resize-none bg-transparent text-[15px] text-ink outline-none max-md:text-[16px]"
       />
-      <p className="mt-1 text-xs text-muted">Enter to save, Esc to cancel</p>
+      {touch ? (
+        <div className="mt-2 flex justify-end gap-2">
+          <Button onClick={onCancel}>Cancel</Button>
+          <Button variant="primary" disabled={!ready} onClick={save}>
+            Save
+          </Button>
+        </div>
+      ) : (
+        <p className="mt-1 text-xs text-muted">Enter to save, Esc to cancel</p>
+      )}
     </div>
   );
 }

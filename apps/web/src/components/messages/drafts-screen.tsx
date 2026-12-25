@@ -43,7 +43,7 @@ export function DraftsScreen({ timeZone, now, ...lists }: Record<View, Outgoing[
       aria-label="Drafts & sent views"
       value={view}
       onValueChange={setView}
-      className="flex min-h-0 flex-1 flex-col [&>[role=tablist]]:px-4"
+      className="flex min-h-0 flex-1 flex-col [&>[role=tablist]]:px-5"
       tabs={[
         { value: "drafts", label: "Drafts", count: lists.drafts.length },
         { value: "scheduled", label: "Scheduled", count: lists.scheduled.length },
@@ -52,14 +52,14 @@ export function DraftsScreen({ timeZone, now, ...lists }: Record<View, Outgoing[
     >
       <TabPanel value={view} className="flex min-h-0 flex-1 flex-col">
         {error ? (
-          <p role="alert" className="px-4 pt-3 text-sm text-danger">
+          <p role="alert" className="px-5 pt-3 text-sm text-danger">
             {error}
           </p>
         ) : null}
-        {lists[view].length === 0 ? <p className="px-4 py-6 text-sm text-muted">{EMPTY[view]}</p> : null}
+        {lists[view].length === 0 ? <p className="px-5 py-6 text-sm text-muted">{EMPTY[view]}</p> : null}
         <ul className="min-h-0 flex-1 overflow-y-auto">
           {lists[view].map((o) => (
-            <li key={o.id} className="flex items-center gap-3 border-b border-line px-4 py-3 hover:bg-surface">
+            <li key={o.id} className="flex items-center gap-3 border-b border-line px-5 py-3 hover:bg-surface">
               {o.channelId ? (
                 <Link
                   href={`/messages/${o.channelId}${view === "sent" ? `?m=${o.id}` : o.threadId ? `?thread=${o.threadId}` : ""}`}

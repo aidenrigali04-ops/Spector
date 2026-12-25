@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, CircleAlert, Hash, Lock, MessageCircle, MessageSquareText, Search, Send, Sparkles, SquarePen, Users, type LucideIcon } from "lucide-react";
+import { Bookmark, ChevronDown, CircleAlert, Hash, Lock, MessageCircle, MessageSquareText, Search, Send, Sparkles, SquarePen, Users, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useParams, usePathname } from "next/navigation";
 import { useEffect, useEffectEvent, useMemo, useState } from "react";
@@ -11,6 +11,7 @@ import type { Sidebar as SidebarData, SidebarRow } from "@/server/messages/sideb
 import { useGo } from "./connection";
 import { NewMessage } from "./new-message";
 import { useOutbox } from "./outbox";
+import { HOME } from "./places";
 import { PresenceDot, usePersonState } from "./presence";
 import { useSearch } from "./search-box";
 
@@ -21,12 +22,15 @@ const VIEW_KEYS: Record<string, string> = { t: "/messages/threads", k: "/message
  * The sidebar: the firm's name, Search and New message, Threads, Drafts & sent, then Channels (A to Z), Direct messages (latest
  * first) and Spector, each collapsible. An unread channel is bold, with a badge when it mentions you; the open one is
  * marked, and so is one with a message that wasn't sent. Alt+↑ and Alt+↓ move between conversations, Alt+Shift+↑ and Alt+Shift+↓ between unread ones.
+ * On a phone it's a page of its own, Home, with Later among its rows.
  */
-export function MessagesSidebar({ firmName, data, unreadThreads, people, me }: { firmName: string; data: SidebarData; unreadThreads: number; people: Person[]; me: string }) {
+export function MessagesSidebar({ firmName, data, unreadThreads, due, people, me }: { firmName: string; data: SidebarData; unreadThreads: number; due: number; people: Person[]; me: string }) {
   const params = useParams<{ channel?: string }>();
   const go = useGo();
   const pathname = usePathname();
   const open = params.channel ?? null;
+  const home = pathname === HOME;
+  const Title = home ? "h1" : "h2";
   const { unsent } = useOutbox(me);
   const unsentIn = new Set(unsent.flatMap((u) => (u.error ? [u.row.channelId] : [])));
   const [shut, setShut] = useState<Record<string, boolean>>({});
@@ -70,9 +74,9 @@ export function MessagesSidebar({ firmName, data, unreadThreads, people, me }: {
   }, []);
 
   return (
-    <aside aria-label="Conversations" className="flex w-64 shrink-0 flex-col border-r border-line bg-paper max-md:hidden">
-      <div className="flex h-[53px] shrink-0 items-center gap-0.5 border-b border-line pr-2 pl-4">
-        <h2 className="min-w-0 flex-1 truncate text-[15px] font-semibold text-ink">{firmName}</h2>
+    <aside aria-label="Conversations" className={cn("flex w-64 shrink-0 flex-col border-r border-line bg-paper", home ? "max-md:w-full max-md:border-r-0" : "max-md:hidden")}>
+      <div className="flex h-[53px] shrink-0 items-center gap-0.5 border-b border-line pr-2 pl-4 max-md:gap-1 max-md:pl-5">
+        <Title className="min-w-0 flex-1 truncate text-[15px] font-semibold text-ink max-md:text-[17px]">{firmName}</Title>
         <IconButton label="Search messages" shortcut="⌘G" onClick={() => openSearch()}>
           <Search />
         </IconButton>
@@ -80,10 +84,13 @@ export function MessagesSidebar({ firmName, data, unreadThreads, people, me }: {
           <SquarePen />
         </IconButton>
       </div>
-      <div className="flex-1 overflow-y-auto px-2 py-3">
+      <div className="flex-1 overflow-y-auto px-2 py-3 max-md:px-3">
         <ul className="mb-3">
           <Place href="/messages/threads" at={pathname} Icon={MessageSquareText} unread={unreadThreads}>
             Threads
+          </Place>
+          <Place href="/messages/later" at={pathname} Icon={Bookmark} unread={due} className="md:hidden">
+            Later
           </Place>
           <Place href="/messages/drafts" at={pathname} Icon={Send}>
             Drafts & sent
@@ -116,10 +123,10 @@ export function MessagesSidebar({ firmName, data, unreadThreads, people, me }: {
 }
 
 /** A view that isn't a conversation, with how much in it is unread. */
-function Place({ href, at, Icon, unread = 0, children }: { href: string; at: string; Icon: LucideIcon; unread?: number; children: React.ReactNode }) {
+function Place({ href, at, Icon, unread = 0, className, children }: { href: string; at: string; Icon: LucideIcon; unread?: number; className?: string; children: React.ReactNode }) {
   const current = at === href;
   return (
-    <li>
+    <li className={className}>
       <Link href={href} aria-current={current ? "page" : undefined} data-unread={unread > 0 || undefined} className={cn(rowClass(current), unread > 0 && !current && "font-semibold text-ink")}>
         <Icon aria-hidden className="size-4 shrink-0 text-muted" />
         <span className="min-w-0 flex-1 truncate">
@@ -148,7 +155,7 @@ function Section({ title, shut, onToggle, children }: { title: string; shut?: bo
           type="button"
           aria-expanded={!shut}
           onClick={onToggle}
-          className="flex w-full items-center gap-1 rounded-md px-2 py-1 text-sm font-medium text-muted outline-none hover:bg-nav-hover focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex w-full items-center gap-1 rounded-md px-2 py-1 text-sm font-medium text-muted outline-none hover:bg-nav-hover focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 max-md:text-[15px]"
         >
           <ChevronDown aria-hidden className={cn("size-3.5 transition-transform motion-reduce:transition-none", shut && "-rotate-90")} />
           {title}
@@ -161,7 +168,7 @@ function Section({ title, shut, onToggle, children }: { title: string; shut?: bo
 
 const rowClass = (current: boolean) =>
   cn(
-    "flex h-7 items-center gap-2 rounded-md px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring",
+    "flex h-7 items-center gap-2 rounded-md px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:h-11 max-md:gap-3 max-md:text-[16px]",
     current ? "bg-cta-soft text-cta-ink" : "text-ink-2 hover:bg-nav-hover",
   );
 
