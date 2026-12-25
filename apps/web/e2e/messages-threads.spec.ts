@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { CHANNELS, choose, composer, expectAccessible, MESSAGES_AUTH, openChannel, pageAs, ready, said, send, sidebar } from "./messages-support";
+import { CHANNELS, choose, composer, expectAccessible, MESSAGES_AUTH, openChannel, pageAs, press, ready, said, send, sidebar, toChannel } from "./messages-support";
 
 test.use({ storageState: MESSAGES_AUTH.dana });
 
@@ -15,8 +15,7 @@ const goTo = async (page: Page, channel: string) => {
 /** Opens the thread a message in the conversation starts, or could start. */
 const openThread = async (page: Page, text: string) => {
   const m = said(conversation(page), text);
-  await m.hover();
-  await m.getByRole("button", { name: "Reply in thread" }).click();
+  await press(m, "Reply in thread");
   await expect(replyBox(panel(page))).toBeFocused();
 };
 const reply = async (page: Page, text: string) => {
@@ -135,7 +134,7 @@ test.describe("threads", () => {
 
     await card.getByRole("button", { name: "Turn off notifications for replies" }).click();
     await expect(card.getByRole("button", { name: "Get notified about new replies" })).toBeVisible();
-    await openChannel(page, CHANNELS.general);
+    await toChannel(page, CHANNELS.general);
     await reply(sam, `thanks ${s}`);
     // Dana's own stream has it by the time the next message is here.
     await openChannel(sam, CHANNELS.general);

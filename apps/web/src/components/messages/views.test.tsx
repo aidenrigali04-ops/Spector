@@ -286,6 +286,16 @@ describe("Later", () => {
     expect(text()).toContain("Nothing is archived.");
   });
 
+  it("says a reminder is due as soon as the page does, not when the minute turns", async () => {
+    // It was due at 20 seconds past, and the page was read at half past. This device's clock still shows the minute.
+    const at = (s: number) => `${now.slice(0, 17)}${String(s).padStart(2, "0")}.000Z`;
+    const read = (loadedAt: string) => <LaterScreen items={[saved("m1", { remindAt: at(20) })]} authors={people} timeZone={zone} now={loadedAt} />;
+    await show(read(at(0)));
+    expect(listed()[0]).toContain("Reminder today at");
+    await show(read(at(30)));
+    expect(listed()[0]).toContain("Due");
+  });
+
   it("sets and drops a reminder from the row", async () => {
     await show(screen([saved("m1")]));
     await click(button("Remind me"));

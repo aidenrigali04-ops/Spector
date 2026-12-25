@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { CHANNELS, choose, composer, log, openChannel, openDirect, pageAs, send, sidebar } from "./messages-support";
+import { CHANNELS, choose, composer, log, openChannel, openDirect, pageAs, ready, send, sidebar } from "./messages-support";
 
 /*
  * Live delivery between browsers: each test opens two or three signed-in contexts. Priya isn't in the Bellhaven
@@ -177,6 +177,7 @@ test.describe("live delivery", () => {
     await sam.goto("/messages", { waitUntil: "commit" });
     await openDirect(sam, "Dana Okafor");
     await priya.goto("/messages", { waitUntil: "commit" });
+    await ready(priya);
     const streamed: string[] = [];
     priya.on("response", async (r) => {
       if (r.url().includes("/api/messages/live")) streamed.push(await r.text().catch(() => ""));

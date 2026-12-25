@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { CHANNELS, choose, composer, expectAccessible, log, MESSAGES_AUTH, openChannel, pageAs, ready, said, send, sidebar } from "./messages-support";
+import { CHANNELS, choose, composer, expectAccessible, log, MESSAGES_AUTH, openChannel, pageAs, press, ready, said, send, sidebar } from "./messages-support";
 
 test.use({ storageState: MESSAGES_AUTH.dana });
 
@@ -58,8 +58,7 @@ test.describe("Messages' own views", () => {
     const sam = await pageAs(browser, "sam");
     await goTo(sam, CHANNELS.client);
     const m = said(log(sam), `hearing moved ${s}`);
-    await m.hover();
-    await m.getByRole("button", { name: "React with ✅" }).click();
+    await press(m, "React with ✅");
     await composer(sam).pressSequentially("@dana");
     await composer(sam).press("Enter");
     await composer(sam).pressSequentially(`can you go ${s}`);
@@ -83,14 +82,16 @@ test.describe("Messages' own views", () => {
 
   test("a message saved for later is reminded of, completed and let go", async ({ page, request }) => {
     const text = `call the clerk ${Date.now()}`;
+    const later = rail(page).getByRole("link", { name: /^Later/ });
+    const due = async () => Number(/(\d+) new/.exec(await later.innerText())?.[1] ?? 0);
     await goTo(page, CHANNELS.general);
+    const before = await due();
     await send(page, text);
     const m = said(log(page), text);
     const message = await m.getAttribute("data-message-id");
-    await m.hover();
-    await m.getByRole("button", { name: "Save for later" }).click();
+    await press(m, "Save for later");
     await expect(m.getByText("Saved for later")).toBeVisible();
-    await rail(page).getByRole("link", { name: /^Later/ }).click();
+    await later.click();
     const saved = page.getByRole("listitem").filter({ hasText: text });
     await saved.getByRole("button", { name: "Remind me" }).click();
     await page.getByRole("dialog").getByRole("button", { name: /^In 20 minutes/ }).click();
@@ -98,12 +99,12 @@ test.describe("Messages' own views", () => {
     // Twenty minutes go by.
     expect((await request.post("/api/messages/e2e", { data: { op: "reminder-due", message } })).ok()).toBe(true);
     // The live stream looks for due reminders every ten seconds.
-    await expect(rail(page).getByRole("link", { name: /^Later\s*, 1 new$/ })).toBeVisible({ timeout: 20_000 });
+    await expect.poll(due, { timeout: 20_000 }).toBe(before + 1);
     await expect(saved).toContainText("Due");
     await expectAccessible(page);
     await saved.getByRole("button", { name: "Mark complete" }).click();
     await expect(saved).toHaveCount(0);
-    await expect(rail(page).getByRole("link", { name: "Later", exact: true })).toBeVisible();
+    await expect.poll(due).toBe(before);
     await page.getByRole("tab", { name: /^Completed/ }).click();
     await saved.getByRole("button", { name: "Remove from Later" }).click();
     await expect(saved).toHaveCount(0);
