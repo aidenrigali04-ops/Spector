@@ -118,3 +118,9 @@ export function FirmButton({ busy = false, className, children, ...props }: { bu
 
 /** The same, for somewhere to go. */
 export const firmButtonClass = (className?: string) => clsx(BUTTON, className);
+/** A button beside it, for what isn't the next thing to do. */
+export const quietButtonClass = (className?: string) =>
+  clsx(
+    "inline-flex h-11 items-center justify-center gap-2 rounded-md border border-[#cfd4dc] bg-white px-4 text-base font-medium outline-none hover:bg-[#f1f3f6] focus-visible:shadow-[0_0_0_3px_var(--brand-soft)] aria-disabled:opacity-70",
+    className,
+  );

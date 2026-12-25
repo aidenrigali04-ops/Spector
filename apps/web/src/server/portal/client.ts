@@ -1,4 +1,5 @@
 import "server-only";
+import type { RequestState, RequestWants } from "@spector/core/portal";
 import type { Queryable } from "@spector/db";
 import { cache } from "react";
 import { atLeast, AUTH_TIMING, clientIp } from "@/lib/auth-limits";
@@ -44,19 +45,36 @@ export interface PortalUpdate {
   seen: boolean;
 }
 
+/** Something the firm asked them for. */
+export interface PortalAsk {
+  id: string;
+  what: string;
+  wants: RequestWants;
+  state: RequestState;
+  from: string | null;
+  to: string | null;
+  open_until: string;
+  client_id: string;
+  matter: string;
+  /** Theirs again, with a reason to read. */
+  sent_back: boolean;
+}
+
 export interface PortalHome {
   email: string;
   /** `as` is what this client's lawyer called them. */
   clients: { id: string; name: string; as: string }[];
+  /** The first to run out first. Missing for the few minutes before the database knows of requests. */
+  requests?: PortalAsk[];
   /** The latest first, updates too. */
   agreements: PortalAgreement[];
   updates: PortalUpdate[];
 }
 
 const KEY = /^[0-9a-f]{64}$/;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-async function asServer<T>(fn: (q: Queryable) => Promise<T>): Promise<T> {
+export async function asServer<T>(fn: (q: Queryable) => Promise<T>): Promise<T> {
   const db = await firmDbFromEnv();
   if (!db) throw new Error("There is no firm database (set SPECTOR_DATABASE_URL).");
   return db.asServer(fn);

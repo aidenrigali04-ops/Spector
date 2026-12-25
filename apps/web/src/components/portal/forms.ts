@@ -26,3 +26,23 @@ export const PORTAL_COPY = {
   limited: TOO_MANY_COPY,
   unavailable: UNAVAILABLE_COPY,
 } as const;
+
+/** What sending something the firm asked for comes back with, or saying something about it. */
+export interface AnswerState {
+  error: string | null;
+  /** What was written, to have it there still. */
+  words: string;
+}
+export const NOTHING_SENT: AnswerState = { error: null, words: "" };
+
+export const ANSWER_COPY = {
+  answer: "Write your answer first.",
+  help: "Say what you need help with.",
+  files: "Add a photo or a PDF first.",
+  why: "Add another file, or say why what's here is right.",
+  busy: "Your files are still on their way. Send them once they're here.",
+  stuck: "One of your files didn't get here. Try it again, or remove it.",
+  changed: "That didn't go through, because something here has changed. Check what's asked for now, and try again.",
+  unavailable: "That didn't go through. Try again in a moment.",
+  offline: "That didn't go through. Check your connection, then send it again.",
+} as const;

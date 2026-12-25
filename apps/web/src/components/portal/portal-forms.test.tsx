@@ -183,6 +183,36 @@ describe("a link the firm passed on", () => {
   });
 });
 
+describe("on the way to something the firm asked for", () => {
+  const ASKED = "0b9c6a52-6f0e-4c1d-9a53-2f6f1f8f7a01";
+
+  it("says so as they sign in, and takes where they're going along", async () => {
+    signIn.mockResolvedValue(EMPTY_FORM);
+    act(() => root.render(<PortalSignIn address="fenwick-doyle" firm={FIRM} to={ASKED} />));
+    expect(host.textContent).toContain("See what Fenwick & Doyle asked you for.");
+    await press("Sign in");
+    expect(sent(signIn)).toMatchObject({ address: "fenwick-doyle", to: ASKED });
+    act(() => root.render(<PortalSignIn address="fenwick-doyle" firm={FIRM} to={ASKED} used />));
+    expect(host.textContent).toContain("That link has been used, or has run out.");
+  });
+
+  it("is where every way of using a link ends", async () => {
+    const show = (link: LinkOffer) => act(() => root.render(<PortalJoin address="fenwick-doyle" token={TOKEN} to={ASKED} firm={FIRM} link={link} />));
+    signIn.mockResolvedValue(EMPTY_FORM);
+    join.mockResolvedValue(EMPTY_FORM);
+    newPassword.mockResolvedValue(EMPTY_FORM);
+    show({ offer: "open" });
+    await press("Set password and sign in");
+    await press("I already have a password here");
+    await press("Sign in");
+    show({ offer: "yours", email: "ada@example.com" });
+    await press("Add it and continue");
+    show({ offer: "password", email: "ada@example.com" });
+    await press("Set password and continue");
+    for (const fn of [signIn, join, takeLink, newPassword]) expect(sent(fn)).toMatchObject({ address: "fenwick-doyle", token: TOKEN, to: ASKED });
+  });
+});
+
 describe("a page that couldn't be read", () => {
   it("says so without the error's own words, and tries again", async () => {
     const retry = vi.fn();

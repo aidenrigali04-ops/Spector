@@ -1,5 +1,6 @@
 import "server-only";
 import type { Queryable } from "@spector/db";
+import { portalAsked, type PortalAsked } from "@/server/portal/asks";
 import { asViewer, rows as allRows, row as oneRow } from "@/server/sql";
 
 /*
@@ -35,6 +36,8 @@ export interface WaitingPart {
   receivedNote: string | null;
   review: PartReview;
   reviewNote: string | null;
+  /** What someone at the client was last asked for it, in the portal (Phase 3, Slice 4). */
+  asked: PortalAsked | null;
 }
 
 export interface WaitingItem {
@@ -191,8 +194,14 @@ async function withParts(q: Queryable, items: ItemRow[]): Promise<WaitingItem[]>
     partsToReview: i.parts_to_review,
     parts: parts
       .filter((p) => p.item_id === i.id)
-      .map((p) => ({ id: p.id, label: p.label, receivedAt: iso(p.received_at), receivedNote: p.received_note, review: p.review, reviewNote: p.review_note })),
+      .map((p) => ({ id: p.id, label: p.label, receivedAt: iso(p.received_at), receivedNote: p.received_note, review: p.review, reviewNote: p.review_note, asked: null })),
   }));
+}
+
+/** With what the client was asked for in the portal, which is read on its own: the list stands without it. */
+async function withAsked(items: WaitingItem[]): Promise<WaitingItem[]> {
+  const asked = await portalAsked(items.flatMap((i) => i.parts.map((p) => p.id)));
+  return items.map((i) => ({ ...i, parts: i.parts.map((p) => ({ ...p, asked: asked.get(p.id) ?? null })) }));
 }
 
 type UpdateRow = {
@@ -265,7 +274,7 @@ const toPromise = (p: PromiseRow): ClientPromise => ({
 
 /** The matter's status pane and what it's following through on, or null when the reader can't see it. */
 export async function matterFollowThrough(matterId: string): Promise<MatterFollowThrough | null> {
-  return asViewer(async (q) => {
+  const found = await asViewer(async (q) => {
     const s = await oneRow<StatusRow>(q, "select * from public.matter_follow_through where matter_id = $1", [matterId]);
     if (!s) return null;
     const [items, updates, promises] = await Promise.all([
@@ -279,6 +288,7 @@ export async function matterFollowThrough(matterId: string): Promise<MatterFollo
     ]);
     return { status: toStatus(s), waiting: await withParts(q, items), updates: updates.map(toUpdate), promises: promises.map(toPromise) };
   });
+  return found && { ...found, waiting: await withAsked(found.waiting) };
 }
 
 export type WaitingTab = "attention" | "mine" | "open" | "promises" | "closed";
@@ -314,7 +324,7 @@ export interface WaitingList {
 
 /** The firm-wide waiting list, by tab. "Needs attention" is a review date passed or a part waiting for review. */
 export async function waitingList(query: WaitingQuery): Promise<WaitingList> {
-  return asViewer(async (q, viewer) => {
+  const list = await asViewer(async (q, viewer) => {
     const matter = query.matter ? await oneRow<{ id: string; name: string }>(q, "select id, name from public.matters where id = $1 and deleted_at is null", [query.matter]) : null;
     const params: unknown[] = [];
     const where: string[] = [];
@@ -347,4 +357,5 @@ export async function waitingList(query: WaitingQuery): Promise<WaitingList> {
     );
     return { items: await withParts(q, items), promises: [], matter };
   });
+  return { ...list, items: await withAsked(list.items) };
 }

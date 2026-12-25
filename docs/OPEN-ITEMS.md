@@ -1188,3 +1188,16 @@ Fixed in the same change: a "case: point" list is checked point by point; a Rese
 - **When a lawyer leaves, the people whose link they made see nothing until each uses a new one,** unless another lawyer whose link they used for that client is still there. Each client's record says so, but nothing lists them all, and removing someone from the firm doesn't mention it.
 - **An update marked sent through Portal before this slice shows once a client has a sign-in.** It was marked as sent there, though nothing showed it then.
 - **A client's record names a client as the firm does,** marks and all ("Marla Quince (web inquiry)"), and the portal shows that name. Rename the client before giving them a sign-in.
+
+### From Phase 3, Slice 4 (one missing item; 2026-12-25)
+
+- **A file put in and never sent stays in storage** when the request ends first. The firm can't see it and nothing lists it; nothing deletes it either.
+- **Someone who asked for help isn't under "Needs attention"** on the firm's waiting list until the item's review date. Whoever asked gets a notice, and the matter says "Needs help".
+- **Nothing reminds the client** before a request runs out, or the firm after. It waits for the email integration.
+- **Words in a photo aren't read,** so its dates can't be checked: the client is asked instead. Reading them needs a model.
+- **A photo this browser can't open** (HEIC in Chrome or Firefox) is refused, with how to save it as a JPEG or PDF. An iPhone should send a JPEG by itself; nobody has tried it on one.
+- **How blurred is too blurred was set on typed pages** drawn for the test. Handwriting and photos of cards weren't measured.
+- **A file isn't looked at when the checker is busy** with other clients' files or the firm's own records: it answers so after 3 seconds, and nothing asks again. The client can still send it, and both sides are told it wasn't checked. Their own files go two at a time, which is what it takes at once.
+- **The same file in Records that never arrived there** still counts as having it: accepting the client's copy links to that record and files nothing.
+- **Reloading the page loses** words typed and not sent, answers to "Does it cover…", and taking one page of a set of photos again. The files stay.
+- **A lawyer who signs in with a link they made for a client** sees the names and page counts of files not sent yet, though not what's in them. The firm's side shows them to nobody.

@@ -1,7 +1,9 @@
 "use server";
 
 import { z } from "zod";
+import { filedUnread } from "@/server/portal/asks";
 import { tryAsViewer, type DbError } from "@/server/sql";
+import { startMatterRecord } from "../matters/[id]/records/actions";
 
 /*
  * M1 Slice 8: writing waiting items, promises and client updates. The database decides who may do what
@@ -87,19 +89,31 @@ export async function receivePart(partId: string, note: string): Promise<Done> {
   return { ok: true };
 }
 
-/** An attorney accepts a received part, or sends it back with a reason (it's outstanding again). */
-export async function reviewPart(partId: string, decision: "accepted" | "returned", note: string): Promise<Done> {
+/**
+ * An attorney accepts a received part, or sends it back with a reason (it's outstanding again). What a client sent for it
+ * in the portal is filed in the matter's Records as it's accepted, and then read there. `seen` is the last thing said on
+ * that when the page was read: the database refuses a decision on what came in since.
+ */
+export async function reviewPart(partId: string, decision: "accepted" | "returned", note: string, seen: string | null = null): Promise<Done> {
   const parsed = z
-    .object({ partId: z.uuid(), decision: z.enum(["accepted", "returned"]), note: z.string().trim().max(1000, "Keep the note under 1,000 characters.") })
-    .safeParse({ partId, decision, note });
+    .object({
+      partId: z.uuid(),
+      decision: z.enum(["accepted", "returned"]),
+      note: z.string().trim().max(1000, "Keep the note under 1,000 characters."),
+      seen: z.uuid().nullable(),
+    })
+    .safeParse({ partId, decision, note, seen });
   if (!parsed.success) return { ok: false, message: firstIssue(parsed.error) };
   if (decision === "returned" && !parsed.data.note) return { ok: false, message: "Say why it's sent back." };
   const { data, error } = await tryAsViewer(async (q) => {
+    await q.query("select set_config('spector.portal_seen', $1, true)", [seen ?? ""]);
     const r = await q.query("update public.waiting_item_parts set review = $2, review_note = $3 where id = $1", [parsed.data.partId, decision, parsed.data.note || null]);
     return r.affectedRows ?? 0;
   });
   if (error) return { ok: false, message: refusal(error, "Couldn't save the review. Try again.") };
   if (!data) return { ok: false, message: GONE };
+  // It's accepted and filed either way: a file that can't be read says so in Records.
+  if (decision === "accepted") await Promise.all((await filedUnread(parsed.data.partId)).map(startMatterRecord));
   return { ok: true };
 }
 

@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { PortalAgreement, PortalFirm, PortalHome, PortalUpdate } from "@/server/portal/client";
+import type { PortalAgreement, PortalAsk, PortalFirm, PortalHome, PortalUpdate } from "@/server/portal/client";
 
 const seen = vi.fn<(address: string, ids: string[]) => Promise<void>>();
 vi.mock("@/app/(paper)/(portal)/portal/[address]/actions", () => ({ seen, signOut: vi.fn() }));
@@ -41,6 +41,21 @@ const update = (over: Partial<PortalUpdate> = {}): PortalUpdate => ({
   client_id: "c1",
   matter: { id: "m1", name: "Pier lease" },
   seen: false,
+  ...over,
+});
+
+const ask = (over: Partial<PortalAsk> = {}): PortalAsk => ({
+  id: "q1",
+  what: "Pay stubs",
+  wants: "file",
+  state: "theirs",
+  from: "2026-01-01",
+  to: "2026-03-31",
+  // Midnight in New York: open through January 8.
+  open_until: "2027-01-09T05:00:00Z",
+  client_id: "c1",
+  matter: "Pier lease",
+  sent_back: false,
   ...over,
 });
 
@@ -93,7 +108,7 @@ describe("a client's portal", () => {
     show();
     expect(host.querySelector("h1")!.textContent).toBe("Welcome, Ada");
     expect(host.textContent).toContain("Harbor Supply Inc.");
-    expect(host.textContent).toContain("When Fenwick & Doyle sends you something to sign, or an update, you'll find it here.");
+    expect(host.textContent).toContain("When Fenwick & Doyle sends you something to sign, asks you for something or has an update, you'll find it here.");
   });
 
   it("says to ask for a new link when their sign-in opens nothing any more", () => {
@@ -126,6 +141,36 @@ describe("a client's portal", () => {
     const links = [...host.querySelectorAll("a")].map((a) => a.getAttribute("href"));
     expect(links).toContain("/portal/fenwick-doyle/agreements/r1");
     expect(host.innerHTML).not.toMatch(/\/(sign|copy)\//);
+  });
+
+  it("has what the firm asked for beside it, and what they answered apart", () => {
+    show({
+      agreements: [agreement()],
+      requests: [
+        ask(),
+        ask({ id: "q2", what: "When did you start at Harbor?", wants: "answer", from: null, to: null, sent_back: true }),
+        ask({ id: "q3", what: "Bank statements", state: "sent" }),
+        ask({ id: "q4", what: "Lease", state: "none" }),
+        ask({ id: "q5", what: "Photo ID", state: "help" }),
+        ask({ id: "q6", what: "Tax return", state: "accepted" }),
+      ],
+    });
+    const rows = (name: string) => [...region(name)!.querySelectorAll("li")].map((li) => [li.querySelector("h3")!.textContent, li.querySelector("p")!.textContent, li.querySelector("a")!.textContent]);
+    expect(rows("Needs you")).toEqual([
+      ["Engagement letter", "Sent Dec 20", "Review and sign"],
+      ["Pay stubs", "Pier lease · January 1 to March 31, 2026 · Open until Jan 8, 2027", "Add it"],
+      ["When did you start at Harbor?", "Pier lease · Open until Jan 8, 2027", "Answer"],
+    ]);
+    expect(region("Needs you")!.querySelectorAll("li")[2]!.textContent).toContain("Sent back to you, with a reason");
+    expect(rows("You've answered").map((r) => r.slice(0, 2))).toEqual([
+      ["Bank statements", "Pier lease · Sent. The firm is looking at it"],
+      ["Lease", "Pier lease · You said you don't have it"],
+      ["Photo ID", "Pier lease · You asked for help"],
+      ["Tax return", "Pier lease · Done: the firm has what it needs"],
+    ]);
+    expect(region("Needs you")!.querySelector("[aria-label='Add it: Pay stubs']")!.getAttribute("href")).toBe("/portal/fenwick-doyle/requests/q1");
+    // Each is named by the words on it, for whoever asks for it aloud.
+    for (const a of host.querySelectorAll("a[aria-label]")) expect(a.getAttribute("aria-label")).toContain(a.textContent);
   });
 
   it("has the latest on each matter, with what was said before under it", () => {
