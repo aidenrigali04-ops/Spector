@@ -16,18 +16,23 @@ import type { Viewer } from "@/server/viewer";
  * reaches someone who may not open it, whoever wrote it down.
  */
 
-/** SQL: what record `k` (kind, id) is called, when it's there and open to the viewer. No row otherwise. */
-const CALLED = `select cl.name as title from public.clients cl where k.kind = 'client' and cl.id = k.id and cl.deleted_at is null
-    union all select mt.name from public.matters mt where k.kind = 'matter' and mt.id = k.id and mt.deleted_at is null
-    union all select coalesce(nullif(btrim(dc.title), ''), 'Untitled document') from public.documents dc where k.kind = 'document' and dc.id = k.id and dc.deleted_at is null
-    union all select ev.title from public.events ev where k.kind = 'event' and ev.id = k.id and ev.deleted_at is null`;
+/**
+ * SQL: what record `k` (kind, id) is called, when it's there and open to the viewer. No row otherwise. A client that was
+ * merged is the one it went into (`kept`), until it's restored.
+ */
+const CALLED = `select cl.name as title, null::uuid as kept from public.clients cl where k.kind = 'client' and cl.id = k.id and cl.deleted_at is null
+    union all select cl.name, cl.id from public.clients gone join public.clients cl on cl.id = private.merged_to('client', gone.id)
+              where k.kind = 'client' and gone.id = k.id and gone.deleted_at is not null and cl.deleted_at is null
+    union all select mt.name, null from public.matters mt where k.kind = 'matter' and mt.id = k.id and mt.deleted_at is null
+    union all select coalesce(nullif(btrim(dc.title), ''), 'Untitled document'), null from public.documents dc where k.kind = 'document' and dc.id = k.id and dc.deleted_at is null
+    union all select ev.title, null from public.events ev where k.kind = 'event' and ev.id = k.id and ev.deleted_at is null`;
 
 const RECORD_NODES = `'lax $.** ? (@.type == "record")'`;
 const UUID = "'^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$'";
 
 /** SQL: the records that the chips in `body` name and the viewer may open, as JSON; null when it has no chips. */
 export const recordsIn = (body: string) => `case when ${body} @? ${RECORD_NODES} then (
-      select json_agg(json_build_object('kind', k.kind, 'id', k.id, 'title', t.title))
+      select json_agg(json_strip_nulls(json_build_object('kind', k.kind, 'id', k.id, 'title', t.title, 'mergedInto', t.kept)))
       from (select distinct n #>> '{attrs,kind}' as kind, case when n #>> '{attrs,id}' ~* ${UUID} then (n #>> '{attrs,id}')::uuid end as id
             from jsonb_path_query(${body}, ${RECORD_NODES}) n) k
       cross join lateral (${CALLED}) t) end`;
@@ -57,6 +62,8 @@ export interface RecordCard {
   title: string;
   /** A line about it: a matter's number, where a document is filed, when an event is, what an invoice is for. */
   detail: string | null;
+  /** As on a chip's record. */
+  mergedInto?: string;
 }
 
 /** What cards say of these records, by id, for those that are there and open to the viewer. */
@@ -68,10 +75,11 @@ export async function recordCards(q: Queryable, viewer: Viewer, wanted: readonly
     if (!ids.length) return;
     for (const r of await rows<T>(q, sql, [ids, firm])) cards.set(r.id, card(r));
   };
-  await read<{ id: string; name: string }>(
+  await read<{ id: string; title: string; kept: string | null }>(
     "client",
-    "select c.id, c.name from public.clients c where c.id = any($1::uuid[]) and c.workspace_id = $2 and c.deleted_at is null",
-    (c) => ({ title: c.name, detail: null }),
+    `select k.id, t.title, t.kept from (select c.id, 'client' as kind from public.clients c where c.id = any($1::uuid[]) and c.workspace_id = $2) k
+     cross join lateral (${CALLED}) t`,
+    (c) => ({ title: c.title, detail: null, ...(c.kept && { mergedInto: c.kept }) }),
   );
   await read<{ id: string; name: string; number: string | null }>(
     "matter",

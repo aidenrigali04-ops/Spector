@@ -157,17 +157,22 @@ begin
   if me is null or not private.is_workspace_member(message_search.workspace_id) then return; end if;
   if q is not null and not files then
     any_word := to_tsquery('simple', translate(regexp_replace(words, '&|<->', '|', 'g'), '!', ''));
-    with called as materialized (
-      select r.kind, r.record_id, coalesce(cl.name, mt.name, dc.title, ev.title) as name
+    with named as (
+      -- A client that was merged is the one it went into, until it's restored.
+      select r.kind, r.record_id, case when gone.id is null then r.record_id else private.merged_to('client', gone.id) end as now_id
       from (select distinct mr.kind, mr.record_id from public.message_records mr where mr.workspace_id = message_search.workspace_id) r
-      left join public.clients cl on r.kind = 'client' and cl.id = r.record_id and cl.deleted_at is null
+      left join public.clients gone on r.kind = 'client' and gone.id = r.record_id and gone.deleted_at is not null
+    ), called as materialized (
+      select r.kind, r.record_id, r.now_id, coalesce(cl.name, mt.name, dc.title, ev.title) as name
+      from named r
+      left join public.clients cl on r.kind = 'client' and cl.id = r.now_id and cl.deleted_at is null
       left join public.matters mt on r.kind = 'matter' and mt.id = r.record_id and mt.deleted_at is null
       left join public.documents dc on r.kind = 'document' and dc.id = r.record_id and dc.deleted_at is null
       left join public.events ev on r.kind = 'event' and ev.id = r.record_id and ev.deleted_at is null
     ), found as materialized (
       select c.* from called c where to_tsvector('simple', private.search_words(c.name)) @@ any_word
     ), theirs as materialized (
-      select f.* from found f where private.can_open_record(f.kind, f.record_id)
+      select f.* from found f where private.can_open_record(f.kind, f.now_id)
     )
     select coalesce(array_agg(x.id), '{}'), coalesce(array_agg(x.words), '{}') into chipped, chip_words
     from (

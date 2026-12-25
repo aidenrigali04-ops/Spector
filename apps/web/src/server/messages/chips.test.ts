@@ -127,6 +127,48 @@ describe("a chip", () => {
   });
 });
 
+describe("a client that was merged into another", () => {
+  it("is that client to a chip, a card and a line, for those who may open it, and itself again once it's restored", async () => {
+    const client = async (name: string) =>
+      (await one<{ id: string }>("insert into public.clients (workspace_id, kind, name, status, created_by) values ($1, 'organization', $2, 'client', $3) returning id", [SEED.firmId, name, DANA.userId])).id;
+    const merge = (kept: string, gone: string) => db!.asMember(DANA.userId, (q) => q.query("select public.merge_records('client', $1, $2)", [kept, gone]));
+    const [first, second, last] = [await client("Quarry Lane LLC"), await client("Quarry Lane"), await client("Quarry Lane Partners")];
+    const FIRST = pick("client", first, "Quarry Lane LLC");
+    const m = await post("Call @Quarry Lane LLC", [FIRST]);
+    const href = `/clients/${first}`;
+    const chip = async () => (await read(m.id)).records;
+    const card = async () => await recordPreviews([href]);
+    expect(await chip()).toEqual([{ kind: "client", id: first, title: "Quarry Lane LLC" }]);
+    await merge(second, first);
+    expect(await chip()).toEqual([{ kind: "client", id: first, title: "Quarry Lane", mergedInto: second }]);
+    expect(await card()).toEqual([{ href, kind: "client", title: "Quarry Lane", detail: null, mergedInto: second }]);
+    // One that was merged since, too.
+    await merge(last, second);
+    expect(await chip()).toEqual([{ kind: "client", id: first, title: "Quarry Lane Partners", mergedInto: last }]);
+    const hits = await search("quarry partners", "messages", "newest");
+    expect(hits.state === "found" && hits.found.messages.map((r) => [r.id, r.line.text])).toEqual([[m.id, "Call Quarry Lane Partners"]]);
+    // A message written before the merge and sent after it keeps its chip.
+    expect((await post("Still @Quarry Lane LLC", [FIRST])).records).toEqual([{ kind: "client", id: first, title: "Quarry Lane Partners", mergedInto: last }]);
+    expect(await as(PRIYA, chip)).toEqual([{ kind: "client", id: first, title: "Quarry Lane Partners", mergedInto: last }]);
+    const walled = await one<{ id: string }>(
+      "insert into public.matters (workspace_id, client_id, name, lead_id, access, created_by) values ($1, $2, 'Quarry Lane sale', $3, 'walled', $3) returning id",
+      [SEED.firmId, last, DANA.userId],
+    );
+    expect([await as(PRIYA, chip), await as(PRIYA, card)]).toEqual([null, []]);
+    expect(await chip()).toHaveLength(1);
+    await server("update public.matters set deleted_at = now() where id = $1", [walled.id]);
+    await db!.asMember(DANA.userId, (q) => q.query("update public.clients set deleted_at = null, deleted_by = null where id = $1", [first]));
+    expect(await chip()).toEqual([{ kind: "client", id: first, title: "Quarry Lane LLC" }]);
+    expect(await card()).toEqual([{ href, kind: "client", title: "Quarry Lane LLC", detail: null }]);
+    // The one it went into, deleted by itself, leads nowhere.
+    const [kept, gone] = [await client("Tern Point"), await client("Tern Point Marina")];
+    const n = await post("And @Tern Point Marina", [pick("client", gone, "Tern Point Marina")]);
+    await merge(kept, gone);
+    await db!.asMember(DANA.userId, (q) => q.query("update public.clients set deleted_at = now(), deleted_by = $2 where id = $1", [kept, DANA.userId]));
+    expect((await read(n.id)).records).toBeNull();
+  });
+});
+
 describe("a chip in a message's words", () => {
   const BOTH = [RIDGEWAY, DISPUTE];
   const said = "Exhibits for @Ridgeway acquisition review and @Bellhaven contract dispute";

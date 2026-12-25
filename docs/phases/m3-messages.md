@@ -493,6 +493,7 @@ The blueprint's AI table, each a gateway feature with structured output, a versi
 
 - **A record named in a message is a chip that holds its kind and its id, and never its name.** @ offers people first, then clients, matters, documents and events by name, of those the writer may open. Each reader sees what the record is called now. Someone who may not open it reads "Matter not available", and "[matter]" where only a line of the message is shown: a reply's line, notifications, Drafts & sent, search and an export. A pasted link to a record still unfolds into a card.
 - **A search finds a message by what its chips' records are called now,** for whoever may open them. To anyone else the chip says nothing, whether they look for the name or leave it out with a minus.
+- **A client that was merged into another is that one** to a chip, to a link's card and to a search, for whoever may open it: its name, and where it leads. Restored, it's itself again.
 - **Words link with ⌘⇧U or the toolbar,** and are written `[words](address)`. Only http and https addresses link.
 - **The field holds its own text,** so ⌘Z takes back a run of typing, a toolbar mark, a completion or an emoji in one go. What's typed before the page is ready is kept, after the draft if there is one.
 - **After you send, the keyboard goes back to what you just sent,** not to the message it was on before.

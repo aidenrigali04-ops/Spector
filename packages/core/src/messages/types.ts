@@ -65,6 +65,8 @@ export interface MessageRecord {
   id: string;
   /** What it's called now. */
   title: string;
+  /** The client this one has been merged into: the title is that one's, and it's the one to open. */
+  mergedInto?: string;
 }
 
 export interface MessageTask {

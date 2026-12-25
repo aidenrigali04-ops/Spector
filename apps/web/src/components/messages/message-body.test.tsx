@@ -79,6 +79,15 @@ describe("a record's chip", () => {
     expect(openRecord).not.toHaveBeenCalled();
   });
 
+  it("leads to the client that one was merged into", () => {
+    const FREIGHT: MessageRecord = { kind: "client", id: id(3), title: "Harbor Freight" };
+    said("Call @Harbor Freight", [pick(FREIGHT)], [{ ...FREIGHT, title: "Harbor Freightways", mergedInto: id(4) }]);
+    const [chip] = links();
+    expect(chip!.getAttribute("href")).toBe(`/clients/${id(4)}`);
+    click(chip!);
+    expect(openRecord).toHaveBeenCalledWith({ kind: "client", id: id(4), label: "Harbor Freightways" });
+  });
+
   it("leads to the calendar for an event", () => {
     said("before @Hale status hearing", [pick(HEARING)], [HEARING]);
     expect(links()[0]!.getAttribute("href")).toBe(`/messages/event/${HEARING.id}`);

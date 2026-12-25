@@ -125,6 +125,23 @@ describe("a message that names a record", () => {
     expect(await found(DANIEL, "pelican ortiz")).toEqual([m]);
   });
 
+  it("is found by the client one it named was merged into, by whoever may open that one", async () => {
+    const client = (name: string) => id("insert into public.clients (workspace_id, kind, name, status, created_by) values ($1, 'organization', $2, 'client', $3)", [firm, name, RACHEL]);
+    const merge = (kept: string, gone: string) => read(RACHEL, "select public.merge_records('client', $1, $2)", [kept, gone]);
+    const [first, second, last] = [await client("Harbor Freight"), await client("Tidewater"), await client("Saltmarsh")];
+    const m = await post(RACHEL, general, "Gannet: ", ["client", first]);
+    await merge(second, first);
+    expect([await found(DANIEL, "gannet tidewater"), await found(DANIEL, "gannet harbor")]).toEqual([[m], []]);
+    await merge(last, second);
+    expect([await found(DANIEL, "gannet saltmarsh"), await found(DANIEL, "gannet tidewater")]).toEqual([[m], []]);
+    const sale = await id("insert into public.matters (workspace_id, client_id, name, lead_id, access, created_by) values ($1, $2, 'Marsh sale', $3, 'walled', $3)", [firm, last, RACHEL]);
+    expect([await found(RACHEL, "saltmarsh"), await found(DANIEL, "saltmarsh"), await found(DANIEL, "gannet -saltmarsh")]).toEqual([[m], [], [m]]);
+    // Restored, it's itself again: its things stay where they went.
+    await db.query("update public.matters set deleted_at = now() where id = $1", [sale]);
+    await read(RACHEL, "update public.clients set deleted_at = null, deleted_by = null where id = $1", [first]);
+    expect([await found(RACHEL, "gannet harbor"), await found(RACHEL, "gannet saltmarsh")]).toEqual([[m], []]);
+  });
+
   it("isn't by one it named before it was edited, or once it's deleted", async () => {
     const m = await post(RACHEL, general, "Puffin: ", ["matter", haleMatter]);
     await edit(RACHEL, m, "Puffin: ", ["event", hearing]);

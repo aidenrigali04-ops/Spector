@@ -63,11 +63,11 @@ export function useRecordPreviews(rows: MessageRow[]): ReadonlyMap<string, Recor
 }
 
 /** A record a message links to: what it's called, and a line about it. */
-export function RecordCard({ preview: { href, kind, title, detail } }: { preview: RecordPreview }) {
+export function RecordCard({ preview: { href, kind, title, detail, mergedInto } }: { preview: RecordPreview }) {
   return (
     <RecordLink
       kind={kind}
-      id={recordLink(href)!.id}
+      id={mergedInto ?? recordLink(href)!.id}
       title={title}
       className="mt-1 flex w-80 max-w-full items-center gap-2 rounded-md border border-line bg-card px-3 py-2 outline-none hover:bg-surface focus-visible:ring-2 focus-visible:ring-ring"
     >
