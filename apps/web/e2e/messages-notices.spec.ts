@@ -134,7 +134,7 @@ test.describe("notifications", () => {
       await expect(page.getByRole("menu")).toHaveCount(0);
     };
     const previews = async () => {
-      await page.getByRole("button", { name: "Marrow & Lisle LLP" }).click();
+      await page.getByRole("button", { name: "Marrow & Lisle LLP", exact: true }).click();
       await page.getByRole("menuitem", { name: "Preferences" }).click();
       const dialog = page.getByRole("dialog", { name: "Preferences" });
       await expect(dialog.getByRole("switch").first()).toBeVisible();

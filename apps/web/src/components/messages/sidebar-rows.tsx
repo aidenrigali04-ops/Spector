@@ -111,10 +111,12 @@ interface RowProps extends Pick<ComponentProps<"li">, "draggable" | "onDragStart
   current: boolean;
   unsent: boolean;
   onMenu?: OpenMenu;
+  /** Its menu is open. */
+  lit: boolean;
 }
 
 /** A conversation. */
-export function Row({ row, current, unsent, onMenu, draggable, ...drag }: RowProps) {
+export function Row({ row, current, unsent, onMenu, lit, draggable, ...drag }: RowProps) {
   const { state, emoji, text, pausedUntil } = usePersonState(row.peerId);
   const menu = useMenuOn<HTMLLIElement>(onMenu);
   const unread = isUnread(row);
@@ -133,7 +135,7 @@ export function Row({ row, current, unsent, onMenu, draggable, ...drag }: RowPro
         aria-current={current ? "page" : undefined}
         data-unread={unread || undefined}
         data-conversation={row.id}
-        className={cn(rowClass(current), "[-webkit-touch-callout:none]", !current && (unread ? "font-semibold text-ink" : row.muted && "text-muted"))}
+        className={cn(rowClass(current), "[-webkit-touch-callout:none]", !current && (unread ? "font-semibold text-ink" : row.muted && "text-muted"), !current && lit && "bg-nav-hover")}
       >
         {row.peerId ? (
           <span className="flex size-4 shrink-0 items-center justify-center">

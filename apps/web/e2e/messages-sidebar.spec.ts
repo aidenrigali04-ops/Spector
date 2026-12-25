@@ -108,7 +108,7 @@ test.describe("the sidebar", () => {
     await openDirect(sam, "Dana Okafor");
     await send(sam, `to you alone ${s}`);
 
-    await page.getByRole("button", { name: "Marrow & Lisle LLP" }).click();
+    await page.getByRole("button", { name: "Marrow & Lisle LLP", exact: true }).click();
     await item(page, "Show unread conversations only").click();
     // What's open stays, with what's unread.
     await expect(sidebar(page).locator("[data-conversation]")).toHaveCount(3);
@@ -183,7 +183,7 @@ test.describe("the sidebar", () => {
     const s = Date.now();
     await goTo(page, CHANNELS.general);
     const prefer = async (choice: RegExp) => {
-      await page.getByRole("button", { name: "Marrow & Lisle LLP" }).click();
+      await page.getByRole("button", { name: "Marrow & Lisle LLP", exact: true }).click();
       await item(page, "Preferences").click();
       const dialog = page.getByRole("dialog", { name: "Preferences" });
       await dialog.getByRole("tab", { name: "Mark as read" }).click();

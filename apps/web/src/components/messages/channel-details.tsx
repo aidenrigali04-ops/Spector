@@ -1,6 +1,6 @@
 "use client";
 
-import { daysText, isDirect, messageDay, type NotifyLevel } from "@spector/core/messages";
+import { daysText, dividerLabel, isDirect, type NotifyLevel } from "@spector/core/messages";
 import { Archive, ArchiveRestore, Briefcase, Building2, ChevronLeft, Link2, Lock, LogOut, MoreHorizontal, UserPlus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
@@ -130,8 +130,8 @@ function About({ channel: c }: { channel: ChannelView }) {
           {c.kind === "private" ? "The people in it" : c.record ? `Everyone who can open the ${c.record.kind}` : "Everyone in the firm"}
         </Fact>
         <Fact name="Created">
-          {messageDay(c.createdAt, now, timeZone)}
-          {c.createdBy ? `, by ${c.createdBy}` : ""}
+          {dividerLabel(c.createdAt, now, timeZone)}
+          {c.createdBy ? `, by ${c.createdBy === "You" ? "you" : c.createdBy}` : ""}
         </Fact>
         {c.limit && !c.hold ? <Fact name="How long it’s kept">Messages are deleted after {daysText(c.limit.days)}</Fact> : null}
       </dl>

@@ -136,6 +136,7 @@ export function MessagesSidebar({ firmName, data, prefs, unreadThreads, due, peo
   const [naming, setNaming] = useState<Naming | null>(null);
   const [deleting, setDeleting] = useState<Part | null>(null);
   const showMenu = (of: MenuOf) => setMenu({ of, open: true });
+  const menuFor = menu?.open && "row" in menu.of ? menu.of.row.id : null;
   /** What the menu was opened for, wherever it is by now. */
   const its = (): HTMLElement | null => {
     const of = menu?.of;
@@ -225,7 +226,7 @@ export function MessagesSidebar({ firmName, data, prefs, unreadThreads, due, peo
             {...drag.target(p)}
           >
             {p.shown.map((r) => (
-              <Row key={r.id} row={r} current={r.id === open} unsent={unsentIn.has(r.id)} onMenu={data.ready ? (at) => showMenu({ ...at, row: r }) : undefined} {...(data.ready && drag.row(r))} />
+              <Row key={r.id} row={r} current={r.id === open} unsent={unsentIn.has(r.id)} lit={r.id === menuFor} onMenu={data.ready ? (at) => showMenu({ ...at, row: r }) : undefined} {...(data.ready && drag.row(r))} />
             ))}
             {p.rows.length || p.shut ? null : <li className="px-2 py-1 text-sm text-muted">{p.own ? "Drag a conversation here, or choose Move to in its menu" : p.key === "direct" ? "No direct messages yet" : "No channels yet"}</li>}
             {p.key === "channels" && data.ready && !p.shut && !unreadsOnly ? <AddChannels /> : null}

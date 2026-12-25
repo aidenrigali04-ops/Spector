@@ -27,6 +27,7 @@ export interface ChannelView {
   description: string | null;
   record: { kind: "client" | "matter"; id: string; label: string } | null;
   createdAt: string;
+  /** Their name, or "You". */
   createdBy: string | null;
   archivedAt: string | null;
   /** Whoever is in it, in the order they came. In a client's or a matter's, only people who can open the record. */
@@ -61,7 +62,7 @@ export async function channelView(id: string): Promise<ChannelView | null> {
     }>(
       q,
       `select c.id, c.kind, c.name, c.topic, c.description, c.created_at as "createdAt", c.archived_at as "archivedAt",
-              coalesce(nullif(p.display_name, ''), p.email) as "createdBy",
+              case when c.created_by = $2 then 'You' else coalesce(nullif(p.display_name, ''), p.email) end as "createdBy",
               c.client_id as "clientId", c.matter_id as "matterId", cl.name as "clientName", mt.name as "matterName",
               private.can_post(c.id) as "canPost", cm.user_id is not null as joined, cm.last_read_message_id as "lastReadMessageId",
               ${ready ? "private.can_manage_channel(c.id)" : "false"} as manages,

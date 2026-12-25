@@ -45,7 +45,7 @@ export function Preferences({ timeZone, onClose, onCloseAutoFocus }: { timeZone:
   const [tab, setTab] = useState<Tab>("notifications");
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()} onCloseAutoFocus={onCloseAutoFocus} title="Preferences" description="For Messages, and yours alone. They’re saved as you change them." width={560}>
-      <Tabs<Tab> aria-label="Preferences" value={tab} onValueChange={setTab} tabs={TABS} className="flex h-[min(31rem,60dvh)] flex-col [&>[role=tablist]]:shrink-0 [&>[role=tablist]]:flex-wrap [&>[role=tablist]]:gap-y-0">
+      <Tabs<Tab> aria-label="Preferences" value={tab} onValueChange={setTab} tabs={TABS} className="flex h-[min(31rem,60dvh)] flex-col [&>[role=tablist]]:shrink-0 [&>[role=tablist]]:flex-wrap [&>[role=tablist]]:gap-y-0 max-md:[&>[role=tablist]]:gap-x-2">
         <TabPanel value={tab} className="scroll-quiet -mx-5 min-h-0 flex-1 overflow-y-auto px-5 pt-4">
           {state?.ok ? (
             <Choices tab={tab} start={state.data} timeZone={timeZone} />

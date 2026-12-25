@@ -7,7 +7,6 @@ import { useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useShell } from "@/components/shell/shell-context";
 import { Button, Input, Select } from "@/components/ui";
-import { cn } from "@/lib/cn";
 import { joinChannel, listChannels } from "@/server/messages/channel-actions";
 import type { ChannelsPage, ChannelsShown, ListedChannel } from "@/server/messages/channels";
 import { useAsk } from "./ask";
@@ -144,7 +143,7 @@ function Screen({ initial }: { initial: ChannelsPage }) {
 
 function Listed({ channel: c, joining, onJoin }: { channel: ListedChannel; joining: boolean; onJoin: () => void }) {
   const Icon = c.kind === "private" ? Lock : Hash;
-  const facts = [c.archived ? "Archived" : null, c.members === null ? null : c.members === 1 ? "1 member" : `${c.members} members`, c.record].filter(Boolean).join(" · ");
+  const facts = [c.joined && "Joined", c.archived && "Archived", c.members !== null && (c.members === 1 ? "1 member" : `${c.members} members`), c.record, c.about].filter(Boolean).join(" · ");
   return (
     <li className="flex items-center gap-3 border-b border-line pr-5 hover:bg-surface">
       <Link href={`/messages/${c.id}`} className="min-w-0 flex-1 py-2.5 pl-5 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
@@ -154,13 +153,8 @@ function Listed({ channel: c, joining, onJoin }: { channel: ListedChannel; joini
           {c.kind === "private" ? <span className="sr-only">, private</span> : null}
         </span>
         <span className="mt-0.5 flex min-w-0 items-center gap-1 text-sm text-muted">
-          {c.joined ? (
-            <span className="flex shrink-0 items-center gap-1 text-ink-2">
-              <Check aria-hidden className="size-3.5" />
-              Joined{facts || c.about ? <span aria-hidden> ·</span> : null}
-            </span>
-          ) : null}
-          <span className={cn("truncate", !facts && !c.about && "hidden")}>{[facts, c.about].filter(Boolean).join(" · ")}</span>
+          {c.joined ? <Check aria-hidden className="size-3.5 shrink-0 text-ink-2" /> : null}
+          <span className="truncate">{facts}</span>
         </span>
       </Link>
       {c.joined || c.archived ? null : (

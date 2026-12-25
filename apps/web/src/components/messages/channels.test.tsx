@@ -157,10 +157,10 @@ describe("the list of channels", () => {
 
   it("joins one from the list", async () => {
     await show(<ChannelsScreen initial={initial} />);
-    expect(all("ul[aria-label=Channels] a").map((a) => a.textContent)).toEqual(["vendor-ndasJoined ·2 members", "random2 members"]);
+    expect(all("ul[aria-label=Channels] a").map((a) => a.textContent)).toEqual(["vendor-ndasJoined · 2 members", "random2 members"]);
     await click(button("Join #random"));
     expect(server.joinChannel).toHaveBeenCalledWith("c2");
-    expect(all("ul[aria-label=Channels] a")[1]!.textContent).toBe("randomJoined ·3 members");
+    expect(all("ul[aria-label=Channels] a")[1]!.textContent).toBe("randomJoined · 3 members");
     expect(shell.notify).toHaveBeenCalledWith("You joined #random");
     // The page has read nothing itself: it came with the list.
     expect(server.listChannels).not.toHaveBeenCalled();

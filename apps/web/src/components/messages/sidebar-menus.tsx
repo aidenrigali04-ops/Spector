@@ -242,9 +242,11 @@ export function FirmMenu({ firmName, sidebar, onNewSection }: { firmName: string
   return (
     <Menu onOpenChange={(open) => open && setTaken(false)}>
       <MenuTrigger asChild>
-        <button ref={button} type="button" className="-ml-1.5 flex h-8 max-w-full items-center gap-1 rounded-md px-1.5 outline-none hover:bg-surface focus-visible:ring-2 focus-visible:ring-ring">
-          <span className="truncate">{firmName}</span>
-          <ChevronDown aria-hidden className="size-4 shrink-0 text-icon" />
+        <button ref={button} type="button" className="-ml-1.5 flex h-8 max-w-full items-center gap-0.5 rounded-md pr-0.5 pl-1.5 outline-none hover:bg-surface focus-visible:ring-2 focus-visible:ring-ring">
+          <span title={firmName} className="truncate">
+            {firmName}
+          </span>
+          <ChevronDown aria-hidden className="size-3.5 shrink-0 text-icon" />
         </button>
       </MenuTrigger>
       <MenuContent className="w-64" onCloseAutoFocus={(e) => taken && e.preventDefault()}>
