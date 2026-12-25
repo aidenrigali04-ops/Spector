@@ -258,9 +258,13 @@ export function citationContext(
  * the next citation: when it opens with a colon or a dash, the claim is the sentence that follows.
  */
 export function claimAfterCitation(after: string): { proposition: string; quotedText: string | null } | null {
-  const opener = /^[)\]]?\s*(?::|[–—]|\s-(?=\s))\s*/.exec(after);
+  // On the citation's own line only: a dash that opens the next line is the next item's bullet.
+  const opener = /^[)\]]?[ \t]*(?::|[–—]|[ \t]-(?=[ \t]))[ \t]*/.exec(after);
   if (!opener || opener[0].trim() === "") return null;
   const first = splitSentences(after.slice(opener[0].length))[0] ?? "";
+  // An aside is not the claim: "— but see Anderson", "– which Defendant ignores". Nor are a word or two.
+  if (/^(?:but|see|cf\.?|accord|contra|compare|which|who|though|although|however|and|or|as|e\.g\.)\b/i.test(first.trim())) return null;
+  if (first.trim().split(/\s+/).length < 4) return null;
   // A cut before the next item can leave its number behind: `... case. (2) `.
   const proposition = first.replace(/\s*(?:\(\d{1,3}\)|\d{1,3}[.)])\s*$/, "").trim();
   if (!proposition) return null;

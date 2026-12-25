@@ -121,5 +121,13 @@ describe("dropEchoedLabel", () => {
     expect(dropEchoedLabel(plain)).toBe(plain);
     const mid = "This is a general answer, not checked against sources you sent.";
     expect(dropEchoedLabel(mid)).toBe(mid);
+    const own = "General answer, not checked against sources, because none were attached, is all this can be.";
+    expect(dropEchoedLabel(own)).toBe(own);
+  });
+
+  it("drops it whole when it is bold, labelled or quoted", () => {
+    expect(dropEchoedLabel("**General answer, not checked against sources.** This assumes New York law.")).toBe("This assumes New York law.");
+    expect(dropEchoedLabel("**Label:** General answer, not checked against sources.\n\nThirty days.")).toBe("Thirty days.");
+    expect(dropEchoedLabel("> *General answer, not checked against sources*\n\nThirty days.")).toBe("Thirty days.");
   });
 });

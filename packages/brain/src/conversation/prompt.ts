@@ -19,6 +19,7 @@ export const WRAPPED_TAGS = [
   "memories",
   "memory",
   "history",
+  "opening",
   "summary",
   "turn",
   "facts",

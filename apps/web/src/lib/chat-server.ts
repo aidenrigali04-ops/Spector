@@ -673,6 +673,7 @@ export async function* runTurn(opts: {
   const answerWithinMs = opts.answerWithinMs ?? ANSWER_WITHIN_MS;
   const tooLate = new AbortController();
   const turnSignal = opts.signal ? AbortSignal.any([opts.signal, tooLate.signal]) : tooLate.signal;
+  let closeSteps: (() => void) | null = null;
   try {
     const withScope = await withRecords(db, member, ctx, turn.text);
     const recordScope = withScope.scope;
@@ -697,6 +698,9 @@ export async function* runTurn(opts: {
     );
     let stored = false;
     const steps = events[Symbol.asyncIterator]();
+    // Leaving early (an error, a late answer, a reply that can't be stored) ends the turn's own work too, as a
+    // `for await` would: its model calls stop and its timers clear.
+    closeSteps = () => void steps.return?.(undefined)?.catch(() => undefined);
     for (;;) {
       const next = steps.next();
       let step: IteratorResult<ChatEvent> | typeof LATE;
@@ -790,6 +794,7 @@ export async function* runTurn(opts: {
     if (opts.signal?.aborted) return;
     yield { type: "error", message: publicErrorMessage(err) };
   } finally {
+    closeSteps?.();
     // The turn's work-log rows are written before it ends (bounded: the log never holds a turn up for long).
     await Promise.all([flushWorkLog(model), flushWorkLog(check.model)]);
     if (opts.onDone) opts.onDone(finished);

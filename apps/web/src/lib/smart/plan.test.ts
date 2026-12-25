@@ -176,6 +176,7 @@ describe("what a sentence amounts to", () => {
     [say("Schedule closing ", FRIDAY), "Closing"],
     [say("Call ", by("ellis"), " ", FRIDAY, " for 30 minutes"), "Call with Dana Ellis"],
     [say("Call @Jordan about the lease ", FRIDAY, " for an hour"), "Call with Jordan about the lease"],
+    [say("Prep for 2 hour deposition ", FRIDAY), "Prep for 2 hour deposition"],
   ])("names the event %#", (s, title) => expect(eventTitle(s)).toBe(title));
 
   it("names the event by the sentence that asks for it, and never by a page of notes", () => {

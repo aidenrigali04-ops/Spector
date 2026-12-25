@@ -1117,3 +1117,14 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - **Opening a long channel misses the plan's 300 ms on some runs.** A production build on a laptop shows the newest messages of the 10,000-message channel in 230 to 630 ms; the database's share is a few milliseconds. The browser test's gate is 900 ms (1.5 s on the dev server, three times either on CI). Measure on hosted before tightening it.
 - **The offline-retry browser test only passes on a production build**, because the dev server drops the page when the browser goes offline. `e2e:messages` sets `SPECTOR_E2E_BUILD=production` for that reason.
 - **A conversation you just left can stay on the page, hidden**, so a test that looks for text in "the" conversation has to ask for the visible one (the typing test does).
+
+### From the chat walkthrough as a lawyer (2026-12-24)
+
+Fixed in the same change: a "case: point" list is checked point by point; a Research answer that runs out of room is written again with less thinking, and a question with no reply after 270 seconds gets one saying so; the chat's first message stays in view past six turns; an answer no longer repeats its label; event titles drop "for 30 minutes".
+
+- **Research hasn't been run on production since.** It failed twice before the fix (one hung, one ran out of room). The Thorough composer now thinks at `xhigh`, not `max`; no live eval was run for that change. Ask Research two long questions on production, and run the live evals when the owner says yes.
+- **A check's result doesn't come back into the chat.** The check runs in its own screen; the chat's next answer doesn't know what it found.
+- **"Mismatch" reads muddled when the case holds the opposite.** Say what the case holds, then why the sentence doesn't match.
+- **A source that rate-limits stalls the check** with no message until it gives up.
+- **A drafted letter stays a chat message.** There is no "save as a document" on it.
+- **The "Correct the citation" chip has no explanation** of what it will change.

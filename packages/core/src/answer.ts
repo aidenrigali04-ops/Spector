@@ -321,7 +321,11 @@ export const GENERAL_ANSWER_LABEL = "General answer, not checked against sources
  */
 export function dropEchoedLabel(text: string): string {
   const label = GENERAL_ANSWER_LABEL.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/,?\s+/g, ",?\\s+");
-  const echoed = new RegExp(`(^|\\n)[ \\t]*(?:\\*\\*)?(?:Label:\\s*)?${label}(?:\\*\\*)?[.:]?[ \\t]*\\n*`, "gi");
+  // Bold, italic or quoted, with or without "Label:". It has to end there: with its full stop or colon, or alone on
+  // its line. "General answer, not checked against sources, because ..." is a sentence of the answer's own.
+  const mark = "(?:\\*{1,2}|_{1,2})?";
+  const end = `(?:[.:]${mark}(?=\\s|$)|${mark}(?=[ \\t]*(?:\\n|$)))`;
+  const echoed = new RegExp(`(^|\\n)[ \\t]*(?:>[ \\t]*)?${mark}(?:Label:${mark}\\s*)?${mark}${label}${end}[ \\t]*\\n*`, "gi");
   return text.replace(echoed, "$1").trim();
 }
 /** The most documents a written text's label names; the rest are counted. */

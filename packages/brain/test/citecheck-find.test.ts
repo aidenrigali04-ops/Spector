@@ -181,6 +181,15 @@ describe("findCitations", () => {
     expect(found[0]?.proposition).toBe("Schools must desegregate promptly now.");
   });
 
+  it("keeps the claim before a citation when a bullet or an aside follows it", async () => {
+    const bullets = "- A moving party may point to an absence of evidence: Alpha, 1 U.S. 1\n- Lost profits need reasonable certainty: Beta, 2 U.S. 2";
+    const listed = await findCitations(bullets, stubClient([raw(bullets, "c0", "Alpha, 1 U.S. 1"), raw(bullets, "c1", "Beta, 2 U.S. 2")]));
+    expect(listed[0]?.proposition).toContain("absence of evidence");
+    const aside = "Schools must desegregate promptly now. Alpha, 1 U.S. 1 — but see the later cases that narrowed it considerably.";
+    const found = await findCitations(aside, stubClient([raw(aside, "c0", "Alpha, 1 U.S. 1")]));
+    expect(found[0]?.proposition).toBe("Schools must desegregate promptly now.");
+  });
+
   it("does not let an earlier citation's text become the proposition", async () => {
     const doc = "Schools must desegregate promptly now. Alpha, 1 U.S. 1; Beta, 2 U.S. 2.";
     const found = await findCitations(
