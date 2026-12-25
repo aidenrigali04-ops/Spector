@@ -61,8 +61,8 @@ function Screen({ items, authors, me, timeZone, now: loadedAt }: ActivityScreenP
   const isNew = (i: ActivityItem) => marked.has(activityKey(i));
   const list = items.filter((i) => (view === "all" || i.kind === view) && (!unreadsOnly || isNew(i)));
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
-      <label className="absolute top-2 right-5 z-10 flex cursor-pointer items-center gap-2 text-sm text-ink-2 max-sm:static max-sm:px-5 max-sm:pt-3">
+    <div className="@container relative flex min-h-0 flex-1 flex-col">
+      <label className="absolute top-2 right-5 z-10 flex cursor-pointer items-center gap-2 text-sm text-ink-2 @max-[34rem]:static @max-[34rem]:px-5 @max-[34rem]:pt-3">
         Unreads only
         <Switch checked={unreadsOnly} onCheckedChange={setUnreadsOnly} />
       </label>

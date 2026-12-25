@@ -456,9 +456,9 @@ function ThreadLine({ message: m }: { message: MessageRow }) {
       onClick={() => openThread(m.id)}
       className="mt-0.5 -ml-1 flex h-7 max-w-full items-center gap-1.5 rounded-md border border-transparent px-1 text-xs outline-none hover:border-line hover:bg-card focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <span aria-hidden className="flex shrink-0 -space-x-1">
+      <span aria-hidden className="flex shrink-0 gap-0.5">
         {(m.replyAuthors ?? []).map((id) => (
-          <Avatar key={id} name={names.get(id) ?? "Former member"} size="xs" className="ring-1 ring-paper" />
+          <Avatar key={id} name={names.get(id) ?? "Former member"} size="xs" />
         ))}
       </span>
       {replies ? <span className="shrink-0 font-semibold text-cta-ink">{repliesLabel(replies)}</span> : null}

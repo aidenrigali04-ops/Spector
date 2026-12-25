@@ -74,10 +74,11 @@ export function useThread(channelId: string, rootId: string, start: ThreadStart 
   /** Its newest reply has been on screen. */
   const seen = useCallback(() => {
     if (!following || left || !newest || document.visibilityState !== "visible") return;
-    if (readTo.current && !isAfter(newest.createdAt, readTo.current)) return;
+    const before = readTo.current;
+    if (before && !isAfter(newest.createdAt, before)) return;
     readTo.current = newest.createdAt;
-    // Replying reads the thread.
-    if (newest.authorId !== me.id) void readThread(newest.id).then(reload).catch(() => undefined);
+    // Replying reads the thread. Offline, it isn't read yet: it is the next time it's looked at.
+    if (newest.authorId !== me.id) void readThread(newest.id).then(reload).catch(() => void (readTo.current = before));
   }, [following, left, newest, me.id, reload]);
   const follow = async () => {
     const to = !following;
@@ -205,7 +206,7 @@ export function Thread({
         e.preventDefault();
         onClose();
       }}
-      className="flex min-h-0 w-[25rem] shrink-0 flex-col border-l border-line bg-paper @max-[52rem]:w-full @max-[52rem]:border-l-0"
+      className="flex min-h-0 w-[min(25rem,45cqw)] shrink-0 flex-col border-l border-line bg-paper @max-[46rem]:w-full @max-[46rem]:border-l-0"
     >
       <header className="flex h-[53px] shrink-0 items-center gap-1 border-b border-line pr-3 pl-5">
         <h2 className="shrink-0 text-[17px] font-semibold text-ink">Thread</h2>

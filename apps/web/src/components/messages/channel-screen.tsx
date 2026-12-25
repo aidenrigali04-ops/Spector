@@ -127,7 +127,7 @@ function Screen({ channel, initial, composer, opened, me, canModerate, timeZone,
       onSent={(m) => initial.hasNewer && (!m.threadParentId || m.alsoInChannel) && router.push(`/messages/${channel.id}`)}
     >
       <div className="@container flex min-h-0 flex-1">
-        <div ref={conversation} className={cn("flex min-w-0 flex-1 flex-col", thread && "@max-[52rem]:hidden")}>
+        <div ref={conversation} className={cn("flex min-w-0 flex-1 flex-col", thread && "@max-[46rem]:hidden")}>
           <ChannelHeader channel={channel} />
           <Tabs<Tab>
             aria-label="Conversation views"

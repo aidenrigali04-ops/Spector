@@ -35,6 +35,8 @@ function To({ people, me, onClose }: Pick<NewMessageProps, "people" | "me"> & { 
   const router = useRouter();
   const field = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
+  /** The message whose tools had the keyboard: they're hidden by the time this closes. */
+  const message = useRef<HTMLElement | null>(null);
   const id = useId();
   const [chosen, setChosen] = useState<Person[]>([]);
   const [query, setQuery] = useState("");
@@ -96,7 +98,13 @@ function To({ people, me, onClose }: Pick<NewMessageProps, "people" | "me"> & { 
       onOpenChange={(o) => !o && onClose()}
       onOpenAutoFocus={(e) => {
         e.preventDefault();
+        message.current = document.activeElement?.closest<HTMLElement>("[data-message-id]") ?? null;
         field.current?.focus();
+      }}
+      onCloseAutoFocus={(e) => {
+        if (!message.current?.isConnected) return;
+        e.preventDefault();
+        message.current.focus({ preventScroll: true });
       }}
       title="New message"
       description="Choose a colleague, or several for a group. Choose yourself to keep a note."

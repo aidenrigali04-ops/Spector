@@ -134,6 +134,22 @@ const tab = (name: string) =>
     [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((t) => t.textContent === name)!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
   });
 const selected = () => document.querySelector('[role="tab"][aria-selected="true"]')!.textContent;
+const drop = async (name: string) => {
+  const e = Object.assign(new Event("drop", { bubbles: true, cancelable: true }), { dataTransfer: { types: ["Files"], files: [new File(["x"], name, { type: "application/pdf" })] } });
+  await act(async () => void document.body.dispatchEvent(e));
+  return e.defaultPrevented;
+};
+/** Types in a composer and presses Enter. */
+const post = async (text: string, within: ParentNode) => {
+  const field = within.querySelector("textarea")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, text);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => void field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
+};
+/** The messages in a list, as they're read: the New line among them. */
+const listed = (within: ParentNode) => [...within.querySelector('[role="log"]')!.querySelectorAll('[data-message-id], [role="separator"][aria-label="New messages"]')].map((m) => m.getAttribute("data-message-id") ?? "New");
 const promised = <T,>() => {
   let settle!: (v: T) => void;
   const promise = new Promise<T>((r) => (settle = r));
@@ -236,9 +252,7 @@ describe("the other tabs", () => {
   it("take a dropped file to the composer", async () => {
     await show([row("m1", "one")]);
     await tab("Files");
-    const drop = Object.assign(new Event("drop", { bubbles: true, cancelable: true }), { dataTransfer: { types: ["Files"], files: [new File(["x"], "lease.pdf", { type: "application/pdf" })] } });
-    await act(async () => void document.body.dispatchEvent(drop));
-    expect(drop.defaultPrevented).toBe(true);
+    expect(await drop("lease.pdf")).toBe(true);
     expect(server.startUploads).toHaveBeenCalledWith("c", [expect.objectContaining({ name: "lease.pdf" })]);
     expect(selected()).toBe("Messages");
   });
@@ -251,5 +265,138 @@ describe("deleting", () => {
     await choose("Delete message", "m1");
     await click(button("Delete", document.querySelector('[role="dialog"]')!));
     expect(message("m1").textContent).toContain("You're offline. The message wasn't deleted.");
+  });
+});
+
+describe("a thread", () => {
+  const panel = () => document.querySelector<HTMLElement>('[aria-label="Thread"]')!;
+  const reply = (id: string, text: string, extra: Partial<MessageRow> = {}) => row(id, text, { threadParentId: "m1", ...extra });
+  const page = (messages: MessageRow[], extra: Partial<ThreadPage> = {}): ThreadPage => ({ rootId: messages[0]!.id, channelId: "c", messages, authors: people, hasOlder: false, following: true, readAt: null, draft: null, ...extra });
+  const key = (init: KeyboardEventInit, on: EventTarget = document.activeElement!) => act(async () => void on.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init })));
+  const frame = () => act(() => new Promise<void>((r) => requestAnimationFrame(() => r())));
+  /** Stores what's posted, as the server does: under the id it was sent with. */
+  const storing = (m: MessageRow) => server.postMessage.mockImplementation(async (_: string, __: unknown, clientMsgId: string) => ({ ok: true, data: { ...m, clientMsgId } }));
+  const opening = () => threads.openThread.mockResolvedValue({ ok: true, data: page([row("m1", "the terms")], { following: false }) });
+
+  it("opens beside the conversation, and a reply stays in it", async () => {
+    opening();
+    storing(reply("m3", "Agreed.", { authorId: "dana" }));
+    await show([row("m1", "the terms"), row("m2", "lunch?")]);
+    await click(button("Reply in thread", message("m1")));
+    expect(threads.openThread).toHaveBeenCalledWith("m1");
+    expect(shell.closePreview).toHaveBeenCalled();
+    expect(document.activeElement).toBe(panel().querySelector("textarea"));
+
+    await post("Agreed.", panel());
+    expect(server.postMessage).toHaveBeenCalledWith("c", expect.objectContaining({ text: "Agreed." }), expect.any(String), [], { to: "m1", alsoInChannel: false });
+    expect(listed(panel())).toEqual(["m1", "m3"]);
+    expect(listed(document)).toEqual(["m1", "m2"]);
+    // Whoever replies follows the thread, and has read it.
+    expect(button("Turn off notifications for replies", panel())).toBeTruthy();
+    expect(threads.readThread).not.toHaveBeenCalled();
+  });
+
+  it("shows a reply that's also sent to the channel in both, once", async () => {
+    opening();
+    const stored = reply("m3", "Agreed.", { authorId: "dana", alsoInChannel: true });
+    storing(stored);
+    await show([row("m1", "the terms"), row("m2", "lunch?")]);
+    await click(button("Reply in thread", message("m1")));
+    await click(panel().querySelector<HTMLElement>('[role="checkbox"]')!);
+    await post("Agreed.", panel());
+    expect(server.postMessage).toHaveBeenCalledWith("c", expect.anything(), expect.any(String), [], { to: "m1", alsoInChannel: true });
+    arrive({ message: { ...stored, clientMsgId: server.postMessage.mock.calls[0]![2] as string }, people });
+    expect(listed(panel())).toEqual(["m1", "m3"]);
+    expect(listed(document)).toEqual(["m1", "m2", "m3"]);
+  });
+
+  it("opens with the reply a link leads to, and takes in what a colleague says", async () => {
+    const held = page([row("m1", "the terms", { replyCount: 2 }), reply("m2", "Is 2.3 new?", { authorId: "dana" }), reply("m3", "Yes.")], { readAt: "2026-12-22T15:02:00.000Z" });
+    await show([row("m1", "the terms", { replyCount: 2 })], "m3", held);
+    expect(threads.openThread).not.toHaveBeenCalled();
+    expect(listed(panel())).toEqual(["m1", "m2", "New", "m3"]);
+    expect(scrollWithin).toHaveBeenCalledWith(expect.objectContaining({ textContent: expect.stringContaining("Yes.") }), { block: "center" });
+    expect(threads.readThread).toHaveBeenLastCalledWith("m3");
+
+    arrive({ message: reply("m4", "It caps us at the price."), people });
+    expect(listed(panel())).toEqual(["m1", "m2", "New", "m3", "m4"]);
+    expect(threads.readThread).toHaveBeenLastCalledWith("m4");
+    expect(listed(document)).toEqual(["m1"]);
+  });
+
+  it("isn't read while a reply can't be told so, and is the next time it's looked at", async () => {
+    threads.readThread.mockRejectedValueOnce(new Error("offline"));
+    await show([row("m1", "the terms")], null, page([row("m1", "the terms"), reply("m2", "Is 2.3 new?")]));
+    expect(threads.readThread).toHaveBeenCalledTimes(1);
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(threads.readThread).toHaveBeenCalledTimes(2);
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(threads.readThread).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives the keyboard back to its message, and ⌘. brings it back", async () => {
+    opening();
+    await show([row("m1", "the terms"), row("m2", "lunch?")]);
+    await key({ key: ".", metaKey: true }, window);
+    expect(panel()).toBeNull();
+    await click(button("Reply in thread", message("m1")));
+    await key({ key: "Escape" });
+    await frame();
+    expect(panel()).toBeNull();
+    expect(document.activeElement).toBe(message("m1"));
+    await key({ key: ".", metaKey: true });
+    expect(document.activeElement).toBe(panel().querySelector("textarea"));
+    await key({ key: ".", metaKey: true });
+    expect(panel()).toBeNull();
+  });
+
+  it("can be asked for again when it didn't open", async () => {
+    threads.openThread.mockRejectedValueOnce(new Error("offline"));
+    await show([row("m1", "the terms")]);
+    await click(button("Reply in thread", message("m1")));
+    expect(panel().textContent).toContain("You're offline. The thread wasn't opened.");
+    opening();
+    await click(button("Try again", panel()));
+    expect(panel().textContent).not.toContain("wasn't opened");
+    expect(button("Get notified about new replies", panel())).toBeTruthy();
+  });
+
+  it("takes a dropped file while you're writing in it", async () => {
+    opening();
+    await show([row("m1", "the terms")]);
+    await click(button("Reply in thread", message("m1")));
+    // Uploads are refused here, and the composer that took the file says so.
+    const refused = (within: Element) => within.textContent!.split("Not now.").length - 1;
+    await drop("markup.pdf");
+    expect([refused(panel()), refused(document.body)]).toEqual([1, 1]);
+    act(() => document.querySelector("textarea")!.focus());
+    await drop("lease.pdf");
+    expect([refused(panel()), refused(document.body)]).toEqual([1, 2]);
+  });
+});
+
+describe("a message put off", () => {
+  it("is unread from there on, until you say you've read it", async () => {
+    await show([row("m1", "one"), row("m2", "two"), row("m3", "three")]);
+    await choose("Mark unread", "m2");
+    expect(threads.markUnread).toHaveBeenCalledWith("m2", false);
+    expect(listed(document)).toEqual(["m1", "New", "m2", "m3"]);
+    // Being on screen doesn't read it again.
+    arrive({ message: row("m4", "four"), people });
+    expect(server.markRead).not.toHaveBeenCalled();
+    await act(async () => void document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    expect(server.markRead).toHaveBeenCalledWith("c", "m4");
+  });
+
+  it("isn't shown as saved when that was refused", async () => {
+    const answer = promised();
+    threads.saveForLater.mockReturnValue(answer.promise);
+    await show([row("m1", "one")]);
+    await click(button("Save for later", message("m1")));
+    expect(threads.saveForLater).toHaveBeenCalledWith("m1", "in_progress");
+    expect(button("Remove from Later", message("m1"))).toBeTruthy();
+    await answer.settle({ ok: false, error: "That message isn't there anymore." });
+    expect(button("Save for later", message("m1"))).toBeTruthy();
+    expect(message("m1").textContent).toContain("That message isn't there anymore.");
   });
 });

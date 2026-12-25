@@ -60,6 +60,8 @@ interface LiveApi {
   /** Who is typing in the conversation being followed. */
   typing: Typing;
   presence: Presence;
+  /** Whether you're here, as this tab sees it: known before anyone is told. */
+  here: PersonState["state"];
   /** Brings conversations everything that changed after `upTo`, until the function it returns is called. */
   follow: (channels: string, upTo: Followed["upTo"], onMessage: Followed["onMessage"]) => () => void;
   /** Reads the page again, for the sidebar's and the rail's counts: once for a burst. */
@@ -68,7 +70,7 @@ interface LiveApi {
 
 const NOBODY: Typing = { channel: "", people: [] };
 
-const LiveContext = createContext<LiveApi>({ typing: NOBODY, presence: {}, follow: () => () => {}, reload: () => {} });
+const LiveContext = createContext<LiveApi>({ typing: NOBODY, presence: {}, here: "active", follow: () => () => {}, reload: () => {} });
 
 export const useLive = () => useContext(LiveContext);
 
@@ -82,6 +84,7 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [typing, setTyping] = useState<Typing>(NOBODY);
   const [presence, setPresence] = useState<Presence>({});
+  const [here, setHere] = useState<PersonState["state"]>("active");
   /** What the stream follows: the conversation on screen, or the last one there was. */
   const [followed, setFollowed] = useState<Followed | null>(null);
   /** The conversation listening now. None while the last one is hidden and the next isn't here yet. */
@@ -117,11 +120,11 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
     const since = followed ? followed.upTo.current : cursor.current;
     const source = new EventSource(`/api/messages/live?channel=${followed?.channel ?? ""}${since ? `&since=${encodeURIComponent(since)}` : ""}`);
     let reopenTimer: ReturnType<typeof setTimeout> | undefined;
-    const here = () => followed !== null && listening.current === followed;
+    const onScreen = () => followed !== null && listening.current === followed;
     const track = (e: MessageEvent) => {
       if (!e.lastEventId) return;
       cursor.current = e.lastEventId;
-      if (here()) followed!.upTo.current = e.lastEventId;
+      if (onScreen()) followed!.upTo.current = e.lastEventId;
     };
     source.addEventListener("ready", (e) => {
       failures.current = 0;
@@ -129,7 +132,7 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
     });
     source.addEventListener("message", (e) => {
       // Off the screen, a conversation takes nothing in: it gets this from its own place when it's back.
-      if (here()) followed!.onMessage(JSON.parse(e.data) as LiveMessage);
+      if (onScreen()) followed!.onMessage(JSON.parse(e.data) as LiveMessage);
       else reload();
       track(e);
     });
@@ -172,6 +175,7 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
       const s = state();
       if (!force && s === reported) return;
       reported = s;
+      setHere(s);
       // A report that can't be sent (offline) is sent again with the next one.
       void reportPresence(s).catch(() => undefined);
     };
@@ -193,7 +197,7 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  return <LiveContext.Provider value={{ typing, presence, follow, reload }}>{children}</LiveContext.Provider>;
+  return <LiveContext.Provider value={{ typing, presence, here, follow, reload }}>{children}</LiveContext.Provider>;
 }
 
 const TOLD = "spector-reminded";

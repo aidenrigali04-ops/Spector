@@ -10,7 +10,7 @@ import { Avatar, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrig
 import { cn } from "@/lib/cn";
 import type { Badges } from "@/server/messages/activity";
 import { setAway, setStatus } from "@/server/messages/people-actions";
-import { PresenceDot, usePersonState } from "./presence";
+import { PresenceDot, useMyState } from "./presence";
 import { StatusDialog } from "./status-dialog";
 import { useClock } from "./use-clock";
 import { offline } from "./use-messages";
@@ -84,7 +84,7 @@ function RailLink({ href, label, Icon, current, count = 0, dot = false }: { href
 /** You as your colleagues see you, and the menu to change it. */
 function You({ me, timeZone, now }: Omit<RailProps, "counts">) {
   const { notify } = useShell();
-  const status = usePersonState(me.id);
+  const status = useMyState(me.id);
   const clock = useClock(now);
   const [editing, setEditing] = useState(false);
   const button = useRef<HTMLButtonElement>(null);

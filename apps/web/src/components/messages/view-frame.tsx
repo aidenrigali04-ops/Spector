@@ -1,11 +1,25 @@
+"use client";
+
 import { messageFullTime, listTime, type MessageRow } from "@spector/core/messages";
+import { useEffect, useId, useRef } from "react";
 
 /** One of Messages' own views (Threads, DMs, Activity, Later): its title, and what's in it. */
 export function ViewFrame({ title, action, busy = false, children }: { title: string; action?: React.ReactNode; busy?: boolean; children?: React.ReactNode }) {
+  const frame = useRef<HTMLElement>(null);
+  const id = useId();
+  // Come to with a shortcut, what had the keyboard is gone, or hidden with its page: the view takes it, so Tab goes on
+  // from here. On a page that has only just loaded it stays at the top, with the link that skips to the content.
+  useEffect(() => {
+    const had = document.activeElement;
+    const lost = !had || had === document.body || had.checkVisibility?.() === false;
+    if (lost && navigator.userActivation?.hasBeenActive) frame.current?.focus({ preventScroll: true });
+  }, []);
   return (
-    <section aria-busy={busy || undefined} className="flex min-h-0 flex-1 flex-col">
+    <section ref={frame} tabIndex={-1} aria-labelledby={id} aria-busy={busy || undefined} className="flex min-h-0 flex-1 flex-col outline-none">
       <header className="flex h-[53px] shrink-0 items-center gap-3 border-b border-line px-5">
-        <h1 className="flex-1 text-[17px] font-semibold text-ink">{title}</h1>
+        <h1 id={id} className="flex-1 text-[17px] font-semibold text-ink">
+          {title}
+        </h1>
         {action}
       </header>
       {children}

@@ -93,7 +93,7 @@ function Screen({ items, authors, timeZone, now: loadedAt }: LaterScreenProps) {
             </p>
           ) : null}
           {list.length ? (
-            <ul className="min-h-0 flex-1 overflow-y-auto">
+            <ul className="@container min-h-0 flex-1 overflow-y-auto">
               {list.map((i) => (
                 <Item key={i.message.id} item={i} author={names.get(i.message.authorId ?? "") ?? "Former member"} now={now} timeZone={timeZone} onMove={(to) => move(i, to)} onRemind={(back) => setReminding({ item: i, back })} />
               ))}
@@ -136,11 +136,11 @@ function Item({
 }) {
   const due = remindAt !== null && Date.parse(remindAt) <= now.getTime();
   return (
-    <li className="group flex items-start gap-3 border-b border-line px-5 py-3 hover:bg-surface">
+    <li className="group flex flex-wrap items-start gap-x-3 border-b border-line px-5 py-3 hover:bg-surface">
       <Avatar name={author} size="lg" />
       <Link href={`/messages/${m.channelId}?m=${m.id}`} className="flex min-w-0 flex-1 flex-col rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
         <span className="flex items-baseline gap-2 text-sm">
-          <span className="font-semibold text-ink">{author}</span>
+          <span className="max-w-3/5 shrink-0 truncate font-semibold text-ink">{author}</span>
           <span className="min-w-0 truncate text-muted">{where.startsWith("#") ? where : "Direct message"}</span>
           <When at={m.createdAt} now={now} timeZone={timeZone} />
         </span>
@@ -152,7 +152,7 @@ function Item({
           </span>
         ) : null}
       </Link>
-      <div role="group" aria-label={`What to do with ${author}’s message`} className="flex shrink-0 gap-0.5">
+      <div role="group" aria-label={`What to do with ${author}’s message`} className="flex shrink-0 gap-0.5 @max-[28rem]:mt-1 @max-[28rem]:basis-full @max-[28rem]:pl-10">
         {state === "in_progress" ? (
           <>
             <IconButton label="Mark complete" size="sm" onClick={() => onMove("completed")}>

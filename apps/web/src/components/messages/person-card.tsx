@@ -43,8 +43,10 @@ function Card({ id, name }: { id: string; name: string }) {
     setOpening(true);
     const r = await openDirect(id === me.id ? [] : [id]).catch(offline("The conversation wasn't opened."));
     setOpening(false);
-    if (r.ok) router.push(`/messages/${r.data}`);
-    else setProblem(r.error);
+    if (!r.ok) return setProblem(r.error);
+    router.push(`/messages/${r.data}`);
+    // Lists it in the sidebar: a layout isn't drawn again by going to a page.
+    router.refresh();
   };
   const details = got?.ok ? got.data : null;
   return (
