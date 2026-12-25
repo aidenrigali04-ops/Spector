@@ -6,10 +6,14 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { reportPresence } from "@/server/messages/actions";
 
 /*
- * One live stream per tab (/api/messages/live), opened by Messages' layout for the open conversation. The open
- * conversation subscribes to its messages; the sidebar reloads when another conversation gets one; typing and
- * presence are shared. EventSource reconnects by itself and resumes from the last cursor, so a laptop that slept
- * gets everything it missed, once (the conversation merges by id).
+ * One live stream per tab (/api/messages/live), held by Messages' layout. The conversation on screen says which one
+ * to follow and from when; the sidebar reloads when another conversation gets a message; typing and presence are
+ * shared. EventSource reconnects by itself and resumes from the last cursor, so a laptop that slept gets everything
+ * it missed, once (the conversation merges by id).
+ *
+ * Each conversation keeps its own place, because Next keeps the last few mounted but hidden: coming back to one shows
+ * it as it was left, and its stream brings what changed there since, however far the others have moved on. And the
+ * conversation starts the stream itself, so nothing arrives before it is listening.
  */
 
 export interface LiveMessage {
@@ -19,65 +23,111 @@ export interface LiveMessage {
 
 export type Presence = Record<string, "active" | "away">;
 
-interface LiveApi {
-  typing: { id: string; name: string }[];
-  presence: Presence;
-  subscribe: (fn: (m: LiveMessage) => void) => () => void;
+interface Typing {
+  channel: string;
+  people: { id: string; name: string }[];
 }
 
-const LiveContext = createContext<LiveApi>({ typing: [], presence: {}, subscribe: () => () => {} });
+interface Followed {
+  channel: string;
+  /** How far the conversation has got, as a time the server gave. The stream starts there and moves it along. */
+  upTo: { current: string };
+  onMessage: (m: LiveMessage) => void;
+}
+
+interface LiveApi {
+  /** Who is typing in the conversation being followed. */
+  typing: Typing;
+  presence: Presence;
+  /** Brings a conversation everything that changed after `upTo`, until the function it returns is called. */
+  follow: (channel: string, upTo: Followed["upTo"], onMessage: Followed["onMessage"]) => () => void;
+}
+
+const NOBODY: Typing = { channel: "", people: [] };
+
+const LiveContext = createContext<LiveApi>({ typing: NOBODY, presence: {}, follow: () => () => {} });
 
 export const useLive = () => useContext(LiveContext);
 
 const AWAY_AFTER_MS = 10 * 60_000;
 const REPORT_EVERY_MS = 30_000;
+const REOPEN_AFTER_MS = 3_000;
+const REOPEN_AT_MOST_MS = 60_000;
 
 export function LiveProvider({ children }: { children: React.ReactNode }) {
   const { channel } = useParams<{ channel?: string }>();
   const router = useRouter();
-  const [typing, setTyping] = useState<LiveApi["typing"]>([]);
+  const [typing, setTyping] = useState<Typing>(NOBODY);
   const [presence, setPresence] = useState<Presence>({});
-  const listeners = useRef(new Set<(m: LiveMessage) => void>());
+  /** What the stream follows: the conversation on screen, or the last one there was. */
+  const [followed, setFollowed] = useState<Followed | null>(null);
+  /** The conversation listening now. None while the last one is hidden and the next isn't here yet. */
+  const listening = useRef<Followed | null>(null);
   const cursor = useRef<string | null>(null);
-  const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const failures = useRef(0);
+  const [reopened, setReopened] = useState(0);
 
-  const subscribe = useCallback((fn: (m: LiveMessage) => void) => {
-    listeners.current.add(fn);
-    return () => listeners.current.delete(fn);
+  const follow = useCallback<LiveApi["follow"]>((id, upTo, onMessage) => {
+    const mine: Followed = { channel: id, upTo, onMessage };
+    listening.current = mine;
+    setFollowed(mine);
+    return () => {
+      if (listening.current === mine) listening.current = null;
+    };
   }, []);
 
+  // The address names a conversation that isn't here yet: it says where to start from when it is.
+  const waiting = !followed && Boolean(channel);
   useEffect(() => {
-    const id = channel && /^[0-9a-f-]{36}$/i.test(channel) ? channel : "";
+    if (waiting) return;
     // Where to pick up is always a time the server gave: this device's clock may be wrong.
-    const since = cursor.current ? `&since=${encodeURIComponent(cursor.current)}` : "";
-    const source = new EventSource(`/api/messages/live?channel=${id}${since}`);
+    const since = followed ? followed.upTo.current : cursor.current;
+    const source = new EventSource(`/api/messages/live?channel=${followed?.channel ?? ""}${since ? `&since=${encodeURIComponent(since)}` : ""}`);
+    let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+    let reopenTimer: ReturnType<typeof setTimeout> | undefined;
+    const here = () => followed !== null && listening.current === followed;
     const track = (e: MessageEvent) => {
-      if (e.lastEventId) cursor.current = e.lastEventId;
+      if (!e.lastEventId) return;
+      cursor.current = e.lastEventId;
+      if (here()) followed!.upTo.current = e.lastEventId;
     };
-    source.addEventListener("ready", track);
-    source.addEventListener("message", (e) => {
+    // The sidebar's counts reload, once for a burst.
+    const reloadSidebar = () => {
+      clearTimeout(refreshTimer);
+      // Offline, a refresh that can't be fetched becomes a full page load of an error page: it waits for the next one.
+      refreshTimer = setTimeout(() => navigator.onLine && router.refresh(), 300);
+    };
+    source.addEventListener("ready", (e) => {
+      failures.current = 0;
       track(e);
-      const data = JSON.parse(e.data) as LiveMessage;
-      for (const fn of listeners.current) fn(data);
+    });
+    source.addEventListener("message", (e) => {
+      // Off the screen, a conversation takes nothing in: it gets this from its own place when it's back.
+      if (here()) followed!.onMessage(JSON.parse(e.data) as LiveMessage);
+      else reloadSidebar();
+      track(e);
     });
     source.addEventListener("activity", (e) => {
       track(e);
-      // Another conversation got a message: the sidebar's counts reload, once for a burst.
-      if (refreshTimer.current) clearTimeout(refreshTimer.current);
-      // Offline, a refresh that can't be fetched becomes a full page load of an error page: it waits for the next one.
-      refreshTimer.current = setTimeout(() => navigator.onLine && router.refresh(), 300);
+      reloadSidebar();
     });
-    source.addEventListener("typing", (e) => setTyping((JSON.parse(e.data) as { people: LiveApi["typing"] }).people));
+    source.addEventListener("typing", (e) => setTyping({ channel: followed?.channel ?? "", people: (JSON.parse(e.data) as { people: Typing["people"] }).people }));
     source.addEventListener("presence", (e) => {
       const people = (JSON.parse(e.data) as { people: { id: string; state: "active" | "away" }[] }).people;
       setPresence(Object.fromEntries(people.map((p) => [p.id, p.state])));
     });
+    source.addEventListener("error", () => {
+      // The browser reconnects after a drop, but gives up for good on an error page (a restart, a deploy).
+      if (source.readyState !== EventSource.CLOSED) return;
+      reopenTimer = setTimeout(() => setReopened((n) => n + 1), Math.min(REOPEN_AT_MOST_MS, REOPEN_AFTER_MS * 2 ** failures.current++));
+    });
     return () => {
       source.close();
-      if (refreshTimer.current) clearTimeout(refreshTimer.current);
-      setTyping([]);
+      clearTimeout(refreshTimer);
+      clearTimeout(reopenTimer);
+      setTyping(NOBODY);
     };
-  }, [channel, router]);
+  }, [followed, waiting, reopened, router]);
 
   // Presence: active while the tab is in use, away after ten minutes without input or while it's hidden.
   useEffect(() => {
@@ -109,7 +159,7 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  return <LiveContext.Provider value={{ typing, presence, subscribe }}>{children}</LiveContext.Provider>;
+  return <LiveContext.Provider value={{ typing, presence, follow }}>{children}</LiveContext.Provider>;
 }
 
 /** "Priya is typing…", "Priya and Sam are typing…", then "Several people are typing…". */

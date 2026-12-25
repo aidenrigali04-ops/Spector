@@ -14,7 +14,7 @@ import {
 } from "@spector/core/messages";
 import { Pencil, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Avatar, Button, Dialog, IconButton } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { scrollWithin } from "@/lib/scroll-within";
@@ -22,8 +22,9 @@ import { deleteMessage, editMessage, markRead, olderMessages, postMessage, remem
 import type { ChannelView } from "@/server/messages/channel";
 import type { Author, HistoryPage } from "@/server/messages/history";
 import { ChannelIntro } from "./channel-intro";
-import { typingLine, useLive } from "./live";
+import { typingLine, useLive, type LiveMessage } from "./live";
 import { MessageBody } from "./message-body";
+import { dropUnsent, failUnsent, keepUnsent, readUnsent, settleUnsent } from "./outbox";
 
 /** Drafts survive switching conversations (not a reload, until Slice 2 stores them). */
 const drafts = new Map<string, string>();
@@ -39,11 +40,21 @@ export interface ConversationProps {
 }
 
 /**
+ * A conversation as it's opened. A fresh visit (the sidebar, a link: a new bfcacheId) starts over from its newest
+ * messages, with the New line above the first unread one. Back and Forward find it as it was left, unless the page
+ * refreshed since (the sidebar does for each new message): that's a fresh visit too.
+ */
+export function ConversationVisit(props: ConversationProps) {
+  const { bfcacheId } = useRouter();
+  return <Conversation key={bfcacheId} {...props} />;
+}
+
+/**
  * One conversation: its history (newest at the bottom, older pages loading while scrolling up without the view
  * jumping), the New line above the first unread message, and the composer. Sends show at once and are kept once,
  * however the stored row arrives (mergeMessages).
  */
-export function Conversation({ channel, initial, me, canModerate, timeZone, now }: ConversationProps) {
+function Conversation({ channel, initial, me, canModerate, timeZone, now }: ConversationProps) {
   const router = useRouter();
   const [rows, setRows] = useState<MessageRow[]>(initial.messages);
   const [authors, setAuthors] = useState(() => new Map(initial.authors.map((a) => [a.id, a.name])));
@@ -82,24 +93,23 @@ export function Conversation({ channel, initial, me, canModerate, timeZone, now 
     void rememberChannel(channel.id).catch(() => undefined);
   }, [channel.id]);
 
-  // Live: rows for this conversation merge in place, once each, in order.
-  const live = useLive();
-  useEffect(
-    () =>
-      live.subscribe(({ message, authorName }) => {
-        if (message.channelId !== channel.id) return;
-        if (message.authorId && authorName) learnAuthors([{ id: message.authorId, name: authorName }]);
-        setRows((held) => {
-          // A change to a message from before the loaded pages belongs to a page not asked for yet; placing it
-          // here would leave a gap above it. It arrives with its page.
-          const oldest = held.find((r) => !r.pending);
-          const known = held.some((r) => r.id === message.id);
-          if (hasOlder && !known && oldest && Date.parse(message.createdAt) < Date.parse(oldest.createdAt)) return held;
-          return mergeMessages(held, [message]);
-        });
-      }),
-    [live, channel.id, learnAuthors, hasOlder],
-  );
+  // Live: rows for this conversation merge in place, once each, in order. The stream starts from when this page was
+  // read, and from where it got to when the conversation is on screen again.
+  const { follow, typing } = useLive();
+  const upTo = useRef(initial.asOf);
+  const onLive = useEffectEvent(({ message, authorName }: LiveMessage) => {
+    if (message.channelId !== channel.id) return;
+    if (message.authorId && authorName) learnAuthors([{ id: message.authorId, name: authorName }]);
+    setRows((held) => {
+      // A change to a message from before the loaded pages belongs to a page not asked for yet; placing it
+      // here would leave a gap above it. It arrives with its page.
+      const oldest = held.find((r) => !r.pending);
+      const known = held.some((r) => r.id === message.id);
+      if (hasOlder && !known && oldest && Date.parse(message.createdAt) < Date.parse(oldest.createdAt)) return held;
+      return mergeMessages(held, [message]);
+    });
+  });
+  useEffect(() => follow(channel.id, upTo, (m) => onLive(m)), [follow, channel.id]);
 
   // Read when seen: settling at the bottom marks the newest message read.
   const newest = [...rows].reverse().find((r) => !r.pending);
@@ -187,6 +197,7 @@ export function Conversation({ channel, initial, me, canModerate, timeZone, now 
         pending: "sending",
       };
       setRows((held) => mergeMessages(held.filter((r) => r.id !== optimistic.id), [optimistic]));
+      keepUnsent(me.id, optimistic);
       void setTyping(channel.id, false).catch(() => undefined);
       scroller.current?.scrollTo({ top: 0 });
       let r: Awaited<ReturnType<typeof postMessage>>;
@@ -196,6 +207,7 @@ export function Conversation({ channel, initial, me, canModerate, timeZone, now 
         r = { ok: false, error: "You're offline. The message wasn't sent." };
       }
       if (r.ok) {
+        dropUnsent(me.id, channel.id, clientMsgId);
         setRows((held) => mergeMessages(held, [r.data]));
         setErrors((e) => {
           const next = { ...e };
@@ -204,12 +216,31 @@ export function Conversation({ channel, initial, me, canModerate, timeZone, now 
         });
       } else {
         const error = r.error;
+        failUnsent(me.id, optimistic, error);
         setRows((held) => held.map((m) => (m.id === optimistic.id ? { ...m, pending: "failed" } : m)));
         setErrors((e) => ({ ...e, [optimistic.id]: error }));
       }
     },
     [channel.id, me.id],
   );
+
+  // A message the server has is let go, however its row got here: a dropped connection can lose the answer alone.
+  useEffect(() => settleUnsent(me.id, channel.id, rows), [me.id, channel.id, rows]);
+
+  // What the page went away with comes back: a send it cut off goes out again, a failed one waits for Retry.
+  useEffect(() => {
+    const restore = setTimeout(() => {
+      for (const { row, error } of readUnsent(me.id, channel.id)) {
+        if (row.pending === "sending" && row.clientMsgId) {
+          void send(row.bodyText, row.clientMsgId);
+          continue;
+        }
+        setRows((held) => mergeMessages(held, [row]));
+        if (error) setErrors((e) => ({ ...e, [row.id]: error }));
+      }
+    }, 0);
+    return () => clearTimeout(restore);
+  }, [me.id, channel.id, send]);
 
   const editLast = () => {
     const mine = [...rows].reverse().find((r) => r.authorId === me.id && r.kind === "message" && !r.deletedAt && !r.pending);
@@ -231,6 +262,7 @@ export function Conversation({ channel, initial, me, canModerate, timeZone, now 
     const id = deleting;
     if (!id) return;
     if (id.startsWith("pending-")) {
+      dropUnsent(me.id, channel.id, id.slice("pending-".length));
       setRows((held) => held.filter((r) => r.id !== id));
       setDeleting(null);
       return;
@@ -316,7 +348,7 @@ export function Conversation({ channel, initial, me, canModerate, timeZone, now 
         </div>
       </div>
       <p className="h-5 shrink-0 px-5 text-xs text-muted" aria-live="polite">
-        {typingLine(live.typing.filter((t) => t.id !== me.id))}
+        {typingLine(typing.channel === channel.id ? typing.people.filter((t) => t.id !== me.id) : [])}
       </p>
       {channel.canPost ? (
         <Composer key={channel.id} ref={composer} channel={channel} onSend={send} onEditLast={editLast} />

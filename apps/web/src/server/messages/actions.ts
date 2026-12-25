@@ -36,9 +36,14 @@ export async function postMessage(channelId: string, body: MessageBody, text: st
   if (!UUID.test(channelId) || !UUID.test(clientMsgId)) return { ok: false, error: "That conversation isn't open to you." };
   const bad = checkBody(body, text);
   if (bad) return { ok: false, error: bad };
-  const r = await tryAsViewer((q) =>
-    call<MessageRow>(q, `(select ${ROW} from public.message_post($1, $2::jsonb, $3, $4) m)`, [channelId, JSON.stringify(body), text, clientMsgId]),
-  );
+  const post = () =>
+    tryAsViewer((q) =>
+      call<MessageRow>(q, `(select ${ROW} from public.message_post($1, $2::jsonb, $3, $4) m)`, [channelId, JSON.stringify(body), text, clientMsgId]),
+    );
+  let r = await post();
+  // The same send twice at once: neither sees the other, and the second is refused when the first is stored. Asked
+  // again, message_post finds the stored message and gives it back.
+  if (pgCode(r.error) === "23505") r = await post();
   return r.error ? { ok: false, error: refusal(r.error) } : { ok: true, data: r.data };
 }
 

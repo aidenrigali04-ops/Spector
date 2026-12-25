@@ -102,6 +102,73 @@ test.describe("live delivery", () => {
     await sam.context().close();
   });
 
+  for (const back of ["a link", "the browser's Back"] as const) {
+    test(`coming back to a conversation by ${back} shows what was posted and deleted there meanwhile`, async ({ browser }) => {
+      const dana = await pageAs(browser, "dana");
+      const sam = await pageAs(browser, "sam");
+      for (const p of [dana, sam]) {
+        await p.goto("/messages", { waitUntil: "commit" });
+        await openChannel(p, CHANNELS.client);
+      }
+      const stamp = Date.now();
+      await send(sam, `taken back ${stamp}`);
+      await expect(log(dana).getByText(`taken back ${stamp}`, { exact: true })).toBeVisible();
+      await openChannel(dana, CHANNELS.general);
+
+      const gone = log(sam).getByRole("article").filter({ hasText: `taken back ${stamp}` });
+      await gone.hover();
+      await gone.getByRole("button", { name: "Delete message" }).click();
+      await sam.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
+      await expect(log(sam).getByText(`taken back ${stamp}`)).toHaveCount(0);
+      await send(sam, `while away one ${stamp}`);
+      // Further apart than the few seconds each read of the stream overlaps the last.
+      await sam.waitForTimeout(6_000);
+      await send(sam, `while away two ${stamp}`);
+      await expect(sidebar(dana).getByRole("link", { name: `${CHANNELS.client} channel, unread` })).toBeVisible();
+      // Unread since the first; Dana's stream hears of the second within two of its reads.
+      await dana.waitForTimeout(2_000);
+
+      const comeBack = async () => {
+        if (back === "a link") return openChannel(dana, CHANNELS.client);
+        await dana.goBack({ waitUntil: "commit" });
+        await expect(dana.getByRole("heading", { level: 1, name: CHANNELS.client })).toBeVisible();
+      };
+      await comeBack();
+      await expect(log(dana).getByText(`while away two ${stamp}`, { exact: true })).toBeVisible();
+      await expect(log(dana).getByText(`while away one ${stamp}`, { exact: true })).toHaveCount(1);
+      await expect(log(dana).getByText(`taken back ${stamp}`)).toHaveCount(0);
+      // Either way it starts at what's new: the sidebar reloaded for it, so Back opens the conversation afresh too.
+      await expect(log(dana).getByRole("separator", { name: "New messages" })).toHaveCount(1);
+      // There and straight back, before anything reloads, and it still listens.
+      await openChannel(dana, CHANNELS.general);
+      await comeBack();
+      await send(sam, `still live ${stamp}`);
+      await expect(log(dana).getByText(`still live ${stamp}`, { exact: true })).toBeVisible();
+      await dana.context().close();
+      await sam.context().close();
+    });
+  }
+
+  test("messages arrive again after the stream met an error page", async ({ browser }) => {
+    const dana = await pageAs(browser, "dana");
+    const sam = await pageAs(browser, "sam");
+    await dana.goto("/messages", { waitUntil: "commit" });
+    await openChannel(dana, CHANNELS.general);
+    // The conversation's own stream answers 500, as a server restarting does: the browser won't try that one again.
+    const asked: string[] = [];
+    await dana.route("**/api/messages/live*", (route) => (asked.push(route.request().url()) > 1 ? route.fallback() : route.fulfill({ status: 500, body: "" })));
+    await openChannel(dana, CHANNELS.client);
+    await expect.poll(() => asked.length).toBeGreaterThan(1);
+    expect(new URL(asked[1]!).search).toBe(new URL(asked[0]!).search);
+    await sam.goto("/messages", { waitUntil: "commit" });
+    await openChannel(sam, CHANNELS.client);
+    const text = `after the error ${Date.now()}`;
+    await send(sam, text);
+    await expect(log(dana).getByText(text, { exact: true })).toBeVisible();
+    await dana.context().close();
+    await sam.context().close();
+  });
+
   test("Priya, who isn't in a private conversation, never receives its messages or its typing", async ({ browser }) => {
     const dana = await pageAs(browser, "dana");
     const sam = await pageAs(browser, "sam");

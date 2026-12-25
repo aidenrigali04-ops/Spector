@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { ChannelHeader } from "@/components/messages/channel-header";
-import { Conversation } from "@/components/messages/conversation";
+import { ConversationVisit } from "@/components/messages/conversation";
 import { channelView } from "@/server/messages/channel";
 import { messagesBefore } from "@/server/messages/history";
 import { administers, getViewer } from "@/server/viewer";
@@ -28,7 +28,7 @@ async function Channel({ params }: { params: PageProps<"/messages/[channel]">["p
   return (
     <>
       <ChannelHeader channel={channel} />
-      <Conversation
+      <ConversationVisit
         key={channel.id}
         channel={channel}
         initial={initial}
