@@ -24,7 +24,7 @@ import type { Author, HistoryPage } from "@/server/messages/history";
 import { ChannelIntro } from "./channel-intro";
 import { typingLine, useLive } from "./live";
 import { MessageBody } from "./message-body";
-import { dropUnsent, keepUnsent, readUnsent } from "./outbox";
+import { dropUnsent, failUnsent, keepUnsent, readUnsent, settleUnsent } from "./outbox";
 
 /** Drafts survive switching conversations (not a reload, until Slice 2 stores them). */
 const drafts = new Map<string, string>();
@@ -188,7 +188,7 @@ export function Conversation({ channel, initial, me, canModerate, timeZone, now 
         pending: "sending",
       };
       setRows((held) => mergeMessages(held.filter((r) => r.id !== optimistic.id), [optimistic]));
-      keepUnsent(me.id, { row: optimistic });
+      keepUnsent(me.id, optimistic);
       void setTyping(channel.id, false).catch(() => undefined);
       scroller.current?.scrollTo({ top: 0 });
       let r: Awaited<ReturnType<typeof postMessage>>;
@@ -207,13 +207,16 @@ export function Conversation({ channel, initial, me, canModerate, timeZone, now 
         });
       } else {
         const error = r.error;
-        keepUnsent(me.id, { row: { ...optimistic, pending: "failed" }, error });
+        failUnsent(me.id, optimistic, error);
         setRows((held) => held.map((m) => (m.id === optimistic.id ? { ...m, pending: "failed" } : m)));
         setErrors((e) => ({ ...e, [optimistic.id]: error }));
       }
     },
     [channel.id, me.id],
   );
+
+  // A message the server has is let go, however its row got here: a dropped connection can lose the answer alone.
+  useEffect(() => settleUnsent(me.id, channel.id, rows), [me.id, channel.id, rows]);
 
   // What the page went away with comes back: a send it cut off goes out again, a failed one waits for Retry.
   useEffect(() => {

@@ -92,6 +92,26 @@ test.describe("post, edit and delete", () => {
     await expect(log(page).getByText(text, { exact: true })).toHaveCount(1);
   });
 
+  test("a send whose answer is lost shows once, as sent, with nothing left to retry", async ({ page }) => {
+    const text = `answer lost ${Date.now()}`;
+    let lost = 0;
+    await page.route("**/messages/**", async (route) => {
+      const request = route.request();
+      if (request.method() !== "POST" || !request.postData()?.includes(text)) return route.fallback();
+      // The server gets the message and stores it; the page only sees the connection drop.
+      await route.fetch();
+      lost += 1;
+      await route.abort("connectionreset");
+    });
+    await composer(page).fill(text);
+    await composer(page).press("Enter");
+    // The live stream brings the stored row, which takes the failed one's place.
+    await expect(log(page).locator('[role="article"]:not([data-message-id^="pending-"])').filter({ hasText: text })).toHaveCount(1);
+    expect(lost).toBe(1);
+    await expect(log(page).getByText(text, { exact: true })).toHaveCount(1);
+    await expect.poll(() => page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith("spector-unsent:")))).toEqual([]);
+  });
+
   test("a draft survives switching channels", async ({ page }) => {
     await composer(page).fill("half a thought");
     await openChannel(page, CHANNELS.general);

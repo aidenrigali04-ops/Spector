@@ -59,14 +59,33 @@ function write(userId: string, channelId: string, list: Unsent[], store: Store |
   }
 }
 
-/** Keeps a message, in place of what was kept of it before. */
-export function keepUnsent(userId: string, unsent: Unsent, store: Store | null = browserStore()): void {
-  const { channelId, clientMsgId } = unsent.row;
-  const others = readUnsent(userId, channelId, store).filter((u) => u.row.clientMsgId !== clientMsgId);
-  write(userId, channelId, [...others, unsent], store);
+/** Keeps a message on its way out, in place of what was kept of it before. */
+export function keepUnsent(userId: string, row: MessageRow, store: Store | null = browserStore()): void {
+  const others = readUnsent(userId, row.channelId, store).filter((u) => u.row.clientMsgId !== row.clientMsgId);
+  write(userId, row.channelId, [...others, { row }], store);
+}
+
+/**
+ * Marks a kept message as failed, with why. One no longer kept stays gone: its author deleted it, its stored row
+ * arrived meanwhile, or signing out emptied the tab's storage.
+ */
+export function failUnsent(userId: string, row: MessageRow, error: string, store: Store | null = browserStore()): void {
+  const held = readUnsent(userId, row.channelId, store);
+  if (!held.some((u) => u.row.clientMsgId === row.clientMsgId)) return;
+  const failed: Unsent = { row: { ...row, pending: "failed" }, error };
+  write(userId, row.channelId, held.map((u) => (u.row.clientMsgId === row.clientMsgId ? failed : u)), store);
 }
 
 /** Lets a message go: the server has it, or its author deleted it. */
 export function dropUnsent(userId: string, channelId: string, clientMsgId: string | null, store: Store | null = browserStore()): void {
   write(userId, channelId, readUnsent(userId, channelId, store).filter((u) => u.row.clientMsgId !== clientMsgId), store);
+}
+
+/** Lets go of every message among `rows` that the server turns out to have: its answer never came, but the row did. */
+export function settleUnsent(userId: string, channelId: string, rows: readonly MessageRow[], store: Store | null = browserStore()): void {
+  const held = readUnsent(userId, channelId, store);
+  if (!held.length) return;
+  const stored = new Set(rows.filter((r) => !r.pending && r.authorId === userId).map((r) => r.clientMsgId));
+  const left = held.filter((u) => !stored.has(u.row.clientMsgId));
+  if (left.length < held.length) write(userId, channelId, left, store);
 }

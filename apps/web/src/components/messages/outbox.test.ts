@@ -1,6 +1,6 @@
 import { textBody, type MessageRow } from "@spector/core/messages";
 import { describe, expect, it } from "vitest";
-import { dropUnsent, keepUnsent, readUnsent } from "./outbox";
+import { dropUnsent, failUnsent, keepUnsent, readUnsent, settleUnsent } from "./outbox";
 
 function memory() {
   const m = new Map<string, string>();
@@ -30,26 +30,57 @@ const row = (clientMsgId: string, pending: "sending" | "failed" = "sending", cha
 describe("unsent messages", () => {
   it("keeps one copy of each message, with its latest state", () => {
     const s = memory();
-    keepUnsent("dana", { row: row("a") }, s);
-    keepUnsent("dana", { row: row("b") }, s);
-    keepUnsent("dana", { row: row("a", "failed"), error: "You're offline." }, s);
+    keepUnsent("dana", row("a"), s);
+    keepUnsent("dana", row("b"), s);
+    failUnsent("dana", row("a"), "You're offline.", s);
     const held = readUnsent("dana", "c1", s);
     expect(held.map((u) => [u.row.clientMsgId, u.row.pending, u.error])).toEqual([
-      ["b", "sending", undefined],
       ["a", "failed", "You're offline."],
+      ["b", "sending", undefined],
     ]);
+    keepUnsent("dana", row("a"), s);
+    expect(readUnsent("dana", "c1", s).map((u) => [u.row.clientMsgId, u.row.pending, u.error])).toEqual([
+      ["b", "sending", undefined],
+      ["a", "sending", undefined],
+    ]);
+  });
+
+  it("doesn't bring a message back when its send fails after it was let go", () => {
+    const s = memory();
+    keepUnsent("dana", row("a"), s);
+    s.m.clear(); // signing out empties the tab's storage
+    failUnsent("dana", row("a"), "You're offline.", s);
+    expect(s.m.size).toBe(0);
+  });
+
+  it("lets go of what the server turns out to have", () => {
+    const s = memory();
+    for (const id of ["a", "b", "c"]) keepUnsent("dana", row(id), s);
+    failUnsent("dana", row("a"), "You're offline.", s);
+    settleUnsent(
+      "dana",
+      "c1",
+      [
+        { ...row("a"), id: "stored-a", pending: undefined },
+        row("b"),
+        { ...row("c"), id: "stored-c", authorId: "priya", pending: undefined },
+      ],
+      s,
+    );
+    // Dana's stored "a" goes; "b" is still on its way; another person's "c" says nothing about Dana's.
+    expect(readUnsent("dana", "c1", s).map((u) => u.row.clientMsgId)).toEqual(["b", "c"]);
   });
 
   it("is one person's, in one conversation", () => {
     const s = memory();
-    keepUnsent("dana", { row: row("a") }, s);
+    keepUnsent("dana", row("a"), s);
     expect(readUnsent("priya", "c1", s)).toEqual([]);
     expect(readUnsent("dana", "c2", s)).toEqual([]);
   });
 
   it("leaves nothing behind once the last message is sent", () => {
     const s = memory();
-    keepUnsent("dana", { row: row("a") }, s);
+    keepUnsent("dana", row("a"), s);
     dropUnsent("dana", "c1", "a", s);
     expect(s.m.size).toBe(0);
   });
@@ -60,6 +91,6 @@ describe("unsent messages", () => {
     expect(readUnsent("dana", "c1", s)).toEqual([]);
     s.setItem("spector-unsent:dana:c1", JSON.stringify([null, { row: { channelId: "c1" } }]));
     expect(readUnsent("dana", "c1", s)).toEqual([]);
-    expect(() => keepUnsent("dana", { row: row("a") }, null)).not.toThrow();
+    expect(() => keepUnsent("dana", row("a"), null)).not.toThrow();
   });
 });
