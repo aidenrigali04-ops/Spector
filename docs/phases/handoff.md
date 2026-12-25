@@ -50,7 +50,7 @@ Last brought up to date on Dec 23 by E1, after #198 merged, when the newest migr
 | **M3. Messages** | ✅ Slice 1 (the frame and live channels) | Slice 2 |
 | **M4. Docs** | Slices 1 to 6a and 7 merged | Slice 6b, then Slice 9 |
 | **M5. Invoicing** | ✅ Slices 1 to 3 merged (what the owner asked for first) | Slices 4, 5 and 7 are held; Slice 6 (AI) waits. Email needs a mail provider. |
-| **M6. Agreements and the portal** | Slices 1 to 24 and 26 merged. 🌿 Slice 27 | Slice 25 and Slice 27; then the portal's Slices 3 to 5 |
+| **M6. Agreements and the portal** | Slices 1 to 24, 26 and 27 merged | Slice 25; then the portal's Slices 3 to 5 |
 | **M7. Meetings** | Slices 1 to 5 and R1 to R3 merged | R4 and R5 |
 | **M8. Review Tables** | ✅ Every slice merged | Nothing open |
 | **S. Site and directory** | ✅ S1 to S27 merged. 🌿 S28 | Finish S28: merge main into it first, since S27 is on main now. About waits for the owner. |
@@ -158,7 +158,7 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Slices 1 to 23 and 26 (the send-and-sign browser test, #121)
 - ✅ Slice 24: everyone copied in gets their own link to the signed copy (#115, migration renamed `20261224004460` when it merged, which closed issue #143). Ignore `agreements/s24-copied-signed-copy`: it was a second attempt at the same slice.
 - ⬜ Slice 25: a chat that stays with its agreement. D1 has merged, so it can start.
-- 🌿 Slice 27: an onboarding checklist when an engagement is signed (`agreements/slice27-engagement-onboarding`: database and server side). Slice 24 has merged, so it can go on: rebase it on `origin/main` first.
+- ✅ Slice 27: an onboarding checklist when an engagement is signed (migration `20261224012460`). The checklist is on the matter's record, engagements with no matter wait on Agreements' home, and the firm sets its checklists at Agreements → Templates → After signing. Ignore `agreements/slice27-engagement-onboarding`: its work is in this one.
 - ⬜ Client accounts, one missing item, portal acceptance ([phase-3-client-portal.md](phase-3-client-portal.md) Slices 3 to 5)
 - 🔒 Fee tables and payments. Wait on M5.
 - 🔒 AI edits you keep or undo. Needs AI tool use, and the owner's yes to paid test runs.

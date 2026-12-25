@@ -18,7 +18,7 @@
 | **24. Signed copy for people copied in** | Everyone copied on an agreement gets their own link to the signed copy when the last person signs. **Built:** branch `agreements/slice24-copied-links`, migration `20261224004460` | Nothing |
 | 25. A chat that stays with its agreement | The AI panel's chat comes back on reload, and the chat page links to its agreement | Phase D Slice 1 (both change `conversations`) |
 | 26. Send and sign, end to end (built) | A Playwright test sends an agreement and signs it as the client, on the local database | Nothing |
-| 27. Open the file after an engagement is signed | Signing an engagement letter opens one onboarding checklist for the intake owner to confirm | Slice 24 |
+| **27. Open the file after an engagement is signed** | Signing an engagement letter opens one onboarding checklist for the intake owner to confirm. **Built:** branch `agreements/onboarding`, migration `20261224012460` | Slice 24 |
 | Later: AI edits you keep or undo | Waits on live AI and the owner's yes to paid runs | |
 | Later: fee tables and payments | Waits on M5 Invoicing | |
 
@@ -58,3 +58,21 @@
 - No AI: matching is by rule.
 
 **Done when:** replaying the signed event creates nothing new; one checklist exists, with an existing task linked rather than copied; and missing conflict clearance blocks activation.
+
+**Built (2026-12-24).** The database opens the checklist as the engagement completes ([20261224012460_engagement_onboarding.sql](../../supabase/migrations/20261224012460_engagement_onboarding.sql)); [onboarding.ts](../../apps/web/src/server/agreements/onboarding.ts) reads it.
+
+**Calls made where the plan is silent:**
+- *Where it shows:* "After signing", above Agreements on the matter's record. It stays until the matter is open and every step is done.
+- *The intake queue* is "Signed, needs a matter" on Agreements' home. Only the people who can file it see it: the intake owner, owners and admins. They pick one of the client's matters or create one there, and the agreement itself is filed under it: until now an agreement always stayed where it was made. What was signed doesn't change, and the firm's audit log says who filed it.
+- *Who owns intake:* whoever the firm names, else the matter's lead, else the agreement's owner.
+- *Conflicts on hold* count as not cleared: a party who joins after clearing stops the matter opening until the reviewer decides.
+- *A matter that's already open* has nothing to open, so its checklist is confirmed instead.
+- *A declined, expired or voided engagement* gives its owner one task, due the next day, and says so on the matter until it's done. It's behind the matter's wall, like the agreement.
+- *A step's key* is made from its first title and kept when it's reworded. A second engagement on the same matter links the first one's tasks. Nothing on screen gives an existing task a key.
+- *Failing to open a checklist never undoes a signature:* it's logged, and `private.agreement_onboard` can be run again.
+
+**Also fixed:** after "Send and sign", the links to pass on didn't open by themselves unless the page had been reloaded.
+
+**Left:** the checklist would read better at the top of the matter's Overview, which is M1's page. The steps can't be reordered in Settings except by removing and adding them.
+
+**Tests:** `packages/db/test/engagement-onboarding.test.ts`, `onboarding.test.ts` in core and in `apps/web/src/server/agreements`, `record-agreements.test.tsx`, `desk-intake.test.tsx`, and `e2e/local-agreements-onboarding.spec.ts`.

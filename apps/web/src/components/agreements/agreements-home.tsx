@@ -25,6 +25,7 @@ import {
   Skeleton,
 } from "../ui";
 import { AgreementTable } from "./agreements-table";
+import { IntakeQueueSection, type IntakeQueue } from "./desk-intake";
 import { AgreementCards } from "./desk-recent";
 import { DeskSearch } from "./desk-search";
 import { StartAnAgreement } from "./desk-start";
@@ -53,6 +54,8 @@ export interface DeskProps {
   more: boolean;
   /** What waits on the reader. Null while a search or a filter is on: its results are the page. */
   waiting: { items: WaitingOnYou[]; total: number } | null;
+  /** Signed engagements with no matter, for the reader to file (slice 27). Null with none, or while narrowed. */
+  intake?: IntakeQueue | null;
   /** The first lines of each agreement drawn as a page, by id. */
   previews: Record<string, PreviewLine[]>;
   templates: AgreementTemplate[];
@@ -133,6 +136,7 @@ export function AgreementsHome(props: DeskProps) {
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-[1120px] flex-col gap-7 px-4 pt-5 pb-12 md:px-6">
           {narrowed ? null : <StartAnAgreement viewerId={reader.id} templates={templates} onStart={(template) => setCreating({ template })} />}
+          {props.intake ? <IntakeQueueSection queue={props.intake} /> : null}
           {waiting ? (
             <WaitingOnYouSection items={waiting.items} total={waiting.total} previews={previews} reader={reader} now={now} timeZone={timeZone} />
           ) : null}

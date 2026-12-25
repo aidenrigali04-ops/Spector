@@ -11,12 +11,14 @@ import { Section } from "../crm/record-frame";
 import { useShell } from "../shell/shell-context";
 import { Button, Skeleton } from "../ui";
 import { NewAgreementDialog } from "./new-agreement-dialog";
+import { OnboardingChecklist } from "./onboarding-checklist";
 
 /*
  * The Agreements section of a client's or a matter's record, as a CRM record shows an e-signature tool's
  * documents: the signed agreements, the five last to complete (who signed, the value, when, and the signed copy),
  * how many are still out for signature or in draft, and New agreement, filed under this record. It reads its own
- * list, so the record's loaders don't wait for it.
+ * list, so the record's loaders don't wait for it. On a matter whose engagement was signed, what's left to do comes
+ * first, as a section of its own.
  */
 
 type State = { key: string; result: Loaded | "failed" };
@@ -52,6 +54,7 @@ export function RecordAgreements({ kind, id }: { kind: "client" | "matter"; id: 
   const [templates, setTemplates] = useState<AgreementTemplate[] | null>(null);
   const [opening, setOpening] = useState(false);
   const [open, setOpen] = useState(false);
+  const [version, setVersion] = useState(0);
 
   useEffect(() => {
     let live = true;
@@ -62,13 +65,14 @@ export function RecordAgreements({ kind, id }: { kind: "client" | "matter"; id: 
       (err: unknown) => {
         if (!live) return;
         console.error("[spector] Could not read a record's agreements", err);
-        setState({ key, result: "failed" });
+        // Read again and failed: what's shown stays.
+        setState((now) => (now?.key === key && now.result !== "failed" ? now : { key, result: "failed" }));
       },
     );
     return () => {
       live = false;
     };
-  }, [kind, id, key]);
+  }, [kind, id, key, version]);
 
   const result = state?.key === key ? state.result : null;
   const loaded = result && result !== "failed" ? result : null;
@@ -96,89 +100,92 @@ export function RecordAgreements({ kind, id }: { kind: "client" | "matter"; id: 
   const seeAll = kind === "matter" ? agreementsHref({ matter: id }) : loaded?.client ? agreementsHref({ client: loaded.client.id }) : "/agreements";
 
   return (
-    <Section
-      title="Agreements"
-      count={loaded?.signedCount}
-      action={
-        <Button variant="ghost" size="xs" disabled={!loaded?.client || opening} onClick={start} className="shrink-0">
-          <Plus aria-hidden />
-          New agreement
-        </Button>
-      }
-    >
-      {result === null ? (
-        <ul aria-hidden className="flex flex-col gap-2.5 py-1">
-          {Array.from({ length: 3 }, (_, i) => (
-            <li key={i}>
-              <Skeleton className="h-4 w-3/4" />
-            </li>
-          ))}
-        </ul>
-      ) : result === "failed" ? (
-        <p className="text-sm text-muted">Could not load agreements.</p>
-      ) : (
-        <>
-          {result.signed.length ? (
-            <ul className="flex flex-col">
-              {result.signed.map((a) => (
-                <li key={a.id} className="py-1">
-                  <span className="flex min-w-0 items-center gap-1.5">
-                    <FileSignature aria-hidden className="size-3.5 shrink-0 text-ok" />
-                    <Link
-                      href={`/agreements/${a.id}`}
-                      className="truncate rounded-sm py-0.5 text-sm font-medium text-ink hover:text-cta-ink hover:underline hover:underline-offset-2"
-                    >
-                      {a.title}
-                    </Link>
-                  </span>
-                  <p className="flex min-w-0 items-center gap-1.5 pl-5 text-xs text-muted">
-                    <span className="truncate">{a.signers ? `Signed by ${a.signers}` : "Signed"}</span>
-                    {a.value ? (
-                      <>
-                        <span aria-hidden>·</span>
-                        <span className="shrink-0 tabular-nums">{a.value}</span>
-                      </>
-                    ) : null}
-                    <span aria-hidden>·</span>
-                    <time title={a.exact} className="shrink-0">
-                      {a.when}
-                    </time>
-                    <span aria-hidden>·</span>
-                    <a
-                      href={`/agreements/${a.id}/certificate`}
-                      target="_blank"
-                      rel="noopener"
-                      className="shrink-0 rounded-sm py-1 text-cta-ink hover:underline"
-                    >
-                      Signed copy
-                    </a>
-                  </p>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-sm text-muted">No signed agreements yet.</p>
-          )}
-          {pending || result.signedCount > result.signed.length || result.signed.length ? (
-            <p className="mt-1 flex flex-wrap items-center gap-x-3 text-sm">
-              {pending ? <span className="text-xs text-muted">{pending}</span> : null}
-              <Link href={seeAll} className="rounded-sm py-0.5 text-cta-ink underline-offset-[3px] hover:underline">
-                See all
-              </Link>
-            </p>
-          ) : null}
-        </>
-      )}
-      {templates && loaded?.client ? (
-        <NewAgreementDialog
-          open={open}
-          onOpenChange={setOpen}
-          templates={templates}
-          initialTemplate={null}
-          initialClient={loaded.client}
-          initialMatter={kind === "matter" ? id : null}
-        />
-      ) : null}
-    </Section>
+    <>
+      {loaded?.onboarding ? <OnboardingChecklist data={loaded.onboarding} onReread={() => setVersion((v) => v + 1)} /> : null}
+      <Section
+        title="Agreements"
+        count={loaded?.signedCount}
+        action={
+          <Button variant="ghost" size="xs" disabled={!loaded?.client || opening} onClick={start} className="shrink-0">
+            <Plus aria-hidden />
+            New agreement
+          </Button>
+        }
+      >
+        {result === null ? (
+          <ul aria-hidden className="flex flex-col gap-2.5 py-1">
+            {Array.from({ length: 3 }, (_, i) => (
+              <li key={i}>
+                <Skeleton className="h-4 w-3/4" />
+              </li>
+            ))}
+          </ul>
+        ) : result === "failed" ? (
+          <p className="text-sm text-muted">Could not load agreements.</p>
+        ) : (
+          <>
+            {result.signed.length ? (
+              <ul className="flex flex-col">
+                {result.signed.map((a) => (
+                  <li key={a.id} className="py-1">
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <FileSignature aria-hidden className="size-3.5 shrink-0 text-ok" />
+                      <Link
+                        href={`/agreements/${a.id}`}
+                        className="truncate rounded-sm py-0.5 text-sm font-medium text-ink hover:text-cta-ink hover:underline hover:underline-offset-2"
+                      >
+                        {a.title}
+                      </Link>
+                    </span>
+                    <p className="flex min-w-0 items-center gap-1.5 pl-5 text-xs text-muted">
+                      <span className="truncate">{a.signers ? `Signed by ${a.signers}` : "Signed"}</span>
+                      {a.value ? (
+                        <>
+                          <span aria-hidden>·</span>
+                          <span className="shrink-0 tabular-nums">{a.value}</span>
+                        </>
+                      ) : null}
+                      <span aria-hidden>·</span>
+                      <time title={a.exact} className="shrink-0">
+                        {a.when}
+                      </time>
+                      <span aria-hidden>·</span>
+                      <a
+                        href={`/agreements/${a.id}/certificate`}
+                        target="_blank"
+                        rel="noopener"
+                        className="shrink-0 rounded-sm py-1 text-cta-ink hover:underline"
+                      >
+                        Signed copy
+                      </a>
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-muted">No signed agreements yet.</p>
+            )}
+            {pending || result.signedCount > result.signed.length || result.signed.length ? (
+              <p className="mt-1 flex flex-wrap items-center gap-x-3 text-sm">
+                {pending ? <span className="text-xs text-muted">{pending}</span> : null}
+                <Link href={seeAll} className="rounded-sm py-0.5 text-cta-ink underline-offset-[3px] hover:underline">
+                  See all
+                </Link>
+              </p>
+            ) : null}
+          </>
+        )}
+        {templates && loaded?.client ? (
+          <NewAgreementDialog
+            open={open}
+            onOpenChange={setOpen}
+            templates={templates}
+            initialTemplate={null}
+            initialClient={loaded.client}
+            initialMatter={kind === "matter" ? id : null}
+          />
+        ) : null}
+      </Section>
+    </>
   );
 }

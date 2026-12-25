@@ -141,6 +141,12 @@ export function AgreementView({
   const waiting = useMemo(() => passable.filter((m) => !m.handled_at && m.kind !== "completed"), [passable]);
   const [sending, setSending] = useState(false);
   const [passing, setPassing] = useState(justSigned && waiting.length > 0);
+  // Next can show again the page left for signing, its state kept: the links to pass on open then too.
+  const [cameSigned, setCameSigned] = useState(justSigned);
+  if (cameSigned !== justSigned) {
+    setCameSigned(justSigned);
+    if (justSigned && waiting.length > 0) setPassing(true);
+  }
   // The signers a step of its progress just pointed to, in Recipients (none yet: where they're added).
   const [pointed, setPointed] = useState<string[] | null>(null);
   // On a narrow screen the panel is a sheet under the page: its tabs show, and one of them pressed opens it.
@@ -213,9 +219,9 @@ export function AgreementView({
     if (saved.status === "completed") notify(`You've ${verb} it. Everyone has signed: it's complete.`);
     else if (waiting.length > 0) notify(`You've ${verb} it. ${waiting.length === 1 ? `${waiting[0]!.to_name}'s link is` : "Their links are"} ready to pass on.`);
     else notify(`You've ${verb} it.`);
-    // Once, as the page opens.
+    // Once each time they come back from signing, not as the agreement changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [justSigned]);
 
   useEffect(() => {
     const url = new URL(window.location.href);

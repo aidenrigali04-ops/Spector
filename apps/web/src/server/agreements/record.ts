@@ -4,6 +4,7 @@ import { money } from "@spector/core/agreements";
 import type { Queryable } from "@spector/db";
 import { docTime } from "@/server/docs/queries";
 import { asViewer, row, rows } from "@/server/sql";
+import { matterOnboardings, type MatterOnboardings } from "./onboarding";
 import type { AgreementReader } from "./queries";
 
 /*
@@ -37,6 +38,8 @@ export interface RecordAgreements {
   /** Out for signature: sent, or opened. */
   out: number;
   drafts: number;
+  /** What's left to do on a matter whose engagement was signed (slice 27); a client's record has none. */
+  onboarding?: MatterOnboardings;
 }
 
 const EMPTY: RecordAgreements = { client: null, signed: [], signedCount: 0, out: 0, drafts: 0 };
@@ -97,7 +100,11 @@ export async function recordAgreementsOn(q: Queryable, reader: AgreementReader, 
   };
 }
 
-export function recordAgreements(kind: "client" | "matter", id: string): Promise<RecordAgreements> {
-  if (!UUID.test(id)) return Promise.resolve(EMPTY);
-  return asViewer((q, viewer) => recordAgreementsOn(q, viewer, kind, id));
+export async function recordAgreements(kind: "client" | "matter", id: string): Promise<RecordAgreements> {
+  if (!UUID.test(id)) return EMPTY;
+  const [agreements, onboarding] = await Promise.all([
+    asViewer((q, viewer) => recordAgreementsOn(q, viewer, kind, id)),
+    kind === "matter" ? matterOnboardings(id) : undefined,
+  ]);
+  return onboarding ? { ...agreements, onboarding } : agreements;
 }

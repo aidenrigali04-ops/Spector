@@ -1,0 +1,237 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { fieldsIn, fieldsToFill, type SigningValues } from "@spector/core/agreements";
+import { memberOf, openLocalDb, SEED, seedLocalFirm, type LocalDb, type MemberRow } from "@spector/db";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+/**
+ * After an engagement is signed (Agreements, slice 27), through the reads and actions the screens use, on the seeded
+ * firm: the matter's checklist, the intake queue and the firm's settings. The database's own rules (one per revision,
+ * tasks linked by key, holds, walls) are in packages/db/test/engagement-onboarding.test.ts.
+ */
+
+let db: LocalDb;
+let member: MemberRow | null = null;
+vi.mock("@/lib/db", () => ({ firmDbOn: () => true, firmDbFromEnv: async () => db }));
+vi.mock("@/lib/member", async (importActual) => ({
+  ...(await importActual<typeof import("@/lib/member")>()),
+  currentMember: async () => member,
+  requireMember: async () => member,
+}));
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ "user-agent": "Test browser", "x-forwarded-for": "203.0.113.7" }),
+  cookies: async () => ({ get: () => undefined, set: () => {} }),
+}));
+
+const { asViewer } = await import("@/server/sql");
+const { agreementAction } = await import("@/app/(paper)/(app)/agreements/actions");
+const { finishSigning, declineSigning } = await import("@/app/(paper)/(sign)/sign/[token]/actions");
+const { signingView } = await import("./signing");
+const { recordAgreements } = await import("./record");
+const { intakeQueue, onboardingSettingsOn } = await import("./onboarding");
+const actions = await import("@/app/(paper)/(app)/agreements/onboarding-actions");
+type Detail = import("./queries").AgreementDetail;
+
+/** Spector's starter engagement letter. */
+const ENGAGEMENT = "a9ee0000-0000-4000-8000-000000000001";
+let dir: string;
+let people: Record<"dana" | "sam" | "priya", MemberRow>;
+const as = (who: keyof typeof people) => {
+  member = people[who];
+};
+const settings = () => asViewer((q, v) => onboardingSettingsOn(q, v));
+const onboardingOn = async (matter: string) => (await recordAgreements("matter", matter)).onboarding!;
+const act = async <T>(name: Parameters<typeof agreementAction>[0], input: unknown): Promise<T> => {
+  const r = await agreementAction(name, input);
+  if (!r.ok) throw new Error(`${name}: ${r.message}`);
+  return r.data as T;
+};
+
+/** A new matter for Bellhaven in intake, led by Sam. */
+let made = 0;
+async function newMatter(): Promise<string> {
+  made += 1;
+  const r = await db.asServer((q) =>
+    q.query<{ id: string }>(
+      `insert into public.matters (workspace_id, client_id, number, name, status, lead_id, created_by, access)
+       values ($1, $2, $3, $4, 'intake', $5, $5, 'open') returning id`,
+      [SEED.firmId, SEED.clients.bellhaven, `9000.${made}`, `New work ${made}`, SEED.people.sam],
+    ),
+  );
+  return r.rows[0]!.id;
+}
+
+/** Sam's engagement letter for Bellhaven, sent with the client signing first: the client's link. */
+async function sentLetter(matter: string | null): Promise<{ id: string; token: string }> {
+  as("sam");
+  const { agreement_id: id } = await act<{ agreement_id: string }>("create_agreement", {
+    template_id: ENGAGEMENT,
+    client_id: SEED.clients.bellhaven,
+    ...(matter ? { matter_id: matter } : {}),
+  });
+  const { missing } = await act<Detail>("get_agreement", { agreement_id: id });
+  await act("set_agreement_variables", {
+    agreement_id: id,
+    values: Object.fromEntries(missing.map((k) => [k, k === "Fee.Retainer" ? "$5,000" : `Value for ${k}`])),
+  });
+  const sent = await act<{ sign_path: string }>("send_agreement", { agreement_id: id, sign_first: true });
+  await sign(sent.sign_path, "firm", "Sam Reyes");
+  as("sam");
+  const { outbox } = await act<Detail>("get_agreement", { agreement_id: id });
+  return { id, token: outbox.find((m) => m.kind === "request" && m.to_name === "Marcus Hale")!.link_path! };
+}
+
+async function sign(path: string, roleKey: string, name: string): Promise<void> {
+  const token = path.replace("/sign/", "");
+  const view = await signingView(token);
+  const values: SigningValues = {};
+  for (const f of fieldsToFill(fieldsIn(view!.agreement.content), roleKey)) {
+    values[f.id] = f.kind === "signature" || f.kind === "initials" ? { method: "typed", text: name } : f.kind === "checkbox" ? "true" : "Answer";
+  }
+  expect(await finishSigning(token, values, true)).toMatchObject({ ok: true });
+}
+
+beforeAll(async () => {
+  dir = mkdtempSync(join(tmpdir(), "spector-onboarding-"));
+  db = await openLocalDb(join(dir, "db"), resolve(process.cwd(), "..", "..", "supabase", "migrations"));
+  await seedLocalFirm(db);
+  const of = async (id: string) => (await memberOf(db, id, SEED.firmId))!;
+  people = { dana: await of(SEED.people.dana), sam: await of(SEED.people.sam), priya: await of(SEED.people.priya) };
+}, 180_000);
+afterAll(async () => {
+  await db?.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe("a matter whose engagement is signed", () => {
+  it("shows its checklist, refuses to open before conflicts and people are settled, then opens", async () => {
+    const matter = await newMatter();
+    const { id, token } = await sentLetter(matter);
+    expect(await onboardingOn(matter)).toEqual({ onboardings: [], followUps: [] });
+    await sign(token, "client", "Marcus Hale");
+
+    as("sam");
+    const [o] = (await onboardingOn(matter)).onboardings;
+    expect(o).toMatchObject({ status: "open", opens: true, agreement: { id }, intakeOwner: "Sam Reyes", canConfirm: true, conflictsCleared: false });
+    expect(o!.steps.map((s) => [s.kind, s.person, s.done])).toEqual([
+      ["conflicts", null, false],
+      ["staff", "Sam Reyes", false],
+      ["task", "Sam Reyes", false],
+      ["task", "Sam Reyes", false],
+      ["stage", null, false],
+    ]);
+    expect(o!.steps.find((s) => s.key === "kickoff-call")!.due).toMatch(/^[A-Z][a-z]{2} \d/);
+
+    expect(await actions.openOnboardedMatter(o!.id)).toEqual({ ok: false, message: "Clear the matter's conflicts before it opens." });
+    await db.asServer((q) => q.query("update public.matters set conflicts_checked_at = now(), conflicts_status = 'cleared' where id = $1", [matter]));
+    expect(await actions.openOnboardedMatter(o!.id)).toEqual({ ok: false, message: "Confirm each staff assignment before the matter opens." });
+
+    // Priya reads it on an open matter, and can't confirm it.
+    as("priya");
+    expect((await onboardingOn(matter)).onboardings[0]!.canConfirm).toBe(false);
+    const staff = o!.steps.find((s) => s.kind === "staff")!;
+    expect(await actions.confirmOnboardingStaff(staff.id)).toEqual({ ok: false, message: "Only the intake owner confirms an onboarding." });
+
+    as("sam");
+    expect(await actions.confirmOnboardingStaff(staff.id)).toEqual({ ok: true });
+    expect(await actions.openOnboardedMatter(o!.id)).toEqual({ ok: true });
+    const after = (await onboardingOn(matter)).onboardings[0]!;
+    expect(after).toMatchObject({ status: "active", opens: false, conflictsCleared: true });
+    const { rows } = await db.asServer((q) => q.query<{ status: string }>("select status from public.matters where id = $1", [matter]));
+    expect(rows[0]!.status).toBe("open");
+  });
+
+  it("says who follows up when the client declines, until that's done", async () => {
+    const matter = await newMatter();
+    const { id, token } = await sentLetter(matter);
+    expect(await declineSigning(token.replace("/sign/", ""), "Going another way.")).toMatchObject({ ok: true });
+    as("sam");
+    const { onboardings, followUps } = await onboardingOn(matter);
+    expect(onboardings).toEqual([]);
+    expect(followUps).toEqual([expect.objectContaining({ outcome: "declined", agreement: expect.objectContaining({ id }), person: "Sam Reyes" })]);
+    await db.asServer((q) => q.query("update public.tasks set completed_at = now() where matter_id = $1", [matter]));
+    expect((await onboardingOn(matter)).followUps).toEqual([]);
+  });
+
+  it("a client's record has none", async () => {
+    as("dana");
+    expect((await recordAgreements("client", SEED.clients.bellhaven)).onboarding).toBeUndefined();
+  });
+});
+
+describe("the intake queue", () => {
+  it("holds an engagement with no matter for whoever owns intake, until they file it", async () => {
+    const { id, token } = await sentLetter(null);
+    await sign(token, "client", "Marcus Hale");
+    as("priya");
+    expect(await intakeQueue()).toEqual([]);
+
+    as("sam");
+    const [waiting, ...rest] = await intakeQueue();
+    expect(rest).toEqual([]);
+    expect(waiting).toMatchObject({ agreement: { id }, client: { id: SEED.clients.bellhaven, name: "Bellhaven Marine Supply Inc." } });
+    // The lease matter is its team's only: Sam isn't offered it.
+    expect(waiting!.matters.map((m) => m.id)).toContain(SEED.matters.contractDispute);
+    expect(waiting!.matters.map((m) => m.id)).not.toContain(SEED.matters.leaseRenewal);
+
+    expect(await actions.fileSignedEngagement(waiting!.id, SEED.matters.ridgewayAcquisition)).toEqual({
+      ok: false,
+      message: "Pick one of the client's matters.",
+    });
+    const matter = await newMatter();
+    expect(await actions.fileSignedEngagement(waiting!.id, matter)).toEqual({ ok: true });
+    expect(await intakeQueue()).toEqual([]);
+    expect((await onboardingOn(matter)).onboardings).toHaveLength(1);
+    // The letter is among the matter's signed agreements now.
+    expect((await recordAgreements("matter", matter)).signed.map((a) => a.id)).toEqual([id]);
+  });
+});
+
+describe("the firm's settings", () => {
+  const steps = [{ key: null, title: "Send the litigation hold", owner: "lead" as const, due_days: 2 }];
+
+  it("start with Spector's steps, and only owners and admins change them", async () => {
+    as("priya");
+    expect(await settings()).toMatchObject({ canEdit: false, intakeOwnerId: null, engagementCategories: ["engagement"], checklists: [] });
+    expect((await settings()).defaultItems.map((i) => i.key)).toEqual(["open-file", "kickoff-call"]);
+    const refused = { ok: false, message: "Only the intake owner or the firm's owners and admins can do that." };
+    expect(await actions.saveOnboardingSettings({ intakeOwnerId: null, engagementCategories: [] })).toEqual(refused);
+    expect(await actions.saveOnboardingChecklist({ id: null, practiceArea: null, templateId: null, items: steps })).toEqual(refused);
+  });
+
+  it("keep a checklist, its keys and its version", async () => {
+    as("dana");
+    expect(await actions.saveOnboardingSettings({ intakeOwnerId: SEED.people.sam, engagementCategories: ["engagement", "fees"] })).toEqual({ ok: true });
+    expect(await settings()).toMatchObject({ canEdit: true, intakeOwnerId: SEED.people.sam, engagementCategories: ["engagement", "fees"] });
+
+    expect(await actions.saveOnboardingChecklist({ id: null, practiceArea: "Litigation", templateId: null, items: steps })).toEqual({ ok: true });
+    const [list] = (await settings()).checklists;
+    expect(list).toMatchObject({ practiceArea: "Litigation", template: null, version: 1, items: [{ key: "send-the-litigation-hold", due_days: 2 }] });
+    expect(await actions.saveOnboardingChecklist({ id: null, practiceArea: "litigation", templateId: null, items: steps })).toEqual({
+      ok: false,
+      message: "The firm already has a checklist for that practice area and engagement type.",
+    });
+    // Reworded, a step keeps its key: a matter's task from before is still the same step.
+    const reworded = list!.items.map((i) => ({ ...i, title: "Send the hold letter" }));
+    expect(await actions.saveOnboardingChecklist({ id: list!.id, practiceArea: "Litigation", templateId: null, items: reworded })).toEqual({ ok: true });
+    expect((await settings()).checklists[0]).toMatchObject({ version: 2, items: [{ key: "send-the-litigation-hold", title: "Send the hold letter" }] });
+
+    expect(await actions.saveOnboardingChecklist({ id: null, practiceArea: null, templateId: null, items: [{ ...steps[0]!, title: "  " }] })).toEqual({
+      ok: false,
+      message: "Give each step a title.",
+    });
+    expect(await actions.deleteOnboardingChecklist(list!.id)).toEqual({ ok: true });
+    expect((await settings()).checklists).toEqual([]);
+  });
+
+  it("deleting as someone who can't leaves it there", async () => {
+    as("dana");
+    await actions.saveOnboardingChecklist({ id: null, practiceArea: null, templateId: null, items: steps });
+    const id = (await settings()).checklists[0]!.id;
+    as("sam");
+    expect(await actions.deleteOnboardingChecklist(id)).toMatchObject({ ok: false });
+    expect((await settings()).checklists).toHaveLength(1);
+  });
+});
