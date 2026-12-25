@@ -191,6 +191,52 @@ describe("the channels a search's words name", () => {
   });
 });
 
+describe("a conversation marked unread from a message of one's own", () => {
+  const unread = async (who: string, channel: string) =>
+    (await read<{ n: number }>(who, "select unread_count as n from public.channel_sidebar where channel_id = $1", [channel]))[0]!.n;
+  const mark = (who: string, message: string, inThread = false) => read(who, "select public.message_mark_unread($1, $2)", [message, inThread]);
+  const readTo = (who: string, message: string, channel: string) => read(who, "select public.channel_mark_read($1, $2)", [channel, message]);
+
+  it("counts as unread until it's read past there, and what someone else says next is what's counted then", async () => {
+    await post(RACHEL, room, "Before it");
+    const own = await post(PRIYA, room, "Call the clerk about the hearing");
+    expect(await unread(PRIYA, room)).toBe(0);
+    await mark(PRIYA, own);
+    expect([await unread(PRIYA, room), await unread(RACHEL, room)]).toEqual([1, 1]);
+    await post(RACHEL, room, "I did");
+    const last = await post(RACHEL, room, "They'll write");
+    expect(await unread(PRIYA, room)).toBe(2);
+    await readTo(PRIYA, last, room);
+    expect(await unread(PRIYA, room)).toBe(0);
+    // It isn't marked again by what's written next.
+    await post(PRIYA, room, "Thank you");
+    expect(await unread(PRIYA, room)).toBe(0);
+  });
+
+  it("goes with everything marked as read, and is back when that's taken back", async () => {
+    const own = await post(PRIYA, dm, "A note for later");
+    await mark(PRIYA, own);
+    const [{ was }] = (await read<{ was: unknown }>(PRIYA, "select public.message_mark_all_read($1) as was", [firm])) as [{ was: unknown }];
+    expect(await unread(PRIYA, dm)).toBe(0);
+    await read(PRIYA, "select public.message_restore_read($1::jsonb)", [JSON.stringify(was)]);
+    expect(await unread(PRIYA, dm)).toBe(1);
+    await read(PRIYA, "select public.message_delete($1)", [own]);
+    expect(await unread(PRIYA, dm)).toBe(0);
+  });
+
+  it("is theirs to know, and holds for a thread too", async () => {
+    const root = await post(RACHEL, room, "Who has the exhibits?");
+    const answer = (await read<{ id: string }>(PRIYA, "select id from public.message_reply($1, $2::jsonb, 'I do', gen_random_uuid(), '{}', false)", [root, body(["I do"])]))[0]!.id;
+    const threads = async (who: string) => (await read<{ threads: number }>(who, "select threads from private.message_badges($1)", [firm]))[0]!.threads;
+    const [priya, rachel] = [await threads(PRIYA), await threads(RACHEL)];
+    await mark(PRIYA, answer, true);
+    expect([await threads(PRIYA), await threads(RACHEL)]).toEqual([priya + 1, rachel]);
+    await read(PRIYA, "select public.thread_mark_read($1)", [answer]);
+    expect(await threads(PRIYA)).toBe(priya);
+    expect(await read(RACHEL, "select 1 from public.channel_prefs where user_id = $1", [PRIYA])).toEqual([]);
+  });
+});
+
 describe("what's read once for each conversation", () => {
   const open = async (who: string, among: (string | null)[] | null) =>
     (await read<{ id: string }>(who, "select o.id from private.open_channels($1::uuid[]) o (id)", [among])).map((r) => r.id).toSorted();

@@ -128,9 +128,10 @@ function Conversation({ shown: { place: p, first, last, read }, onMark }: { show
   const { me, rows, timeZone, now } = useMessages();
   const { notify } = useShell();
   const { reload } = useLive();
-  // What comes while you're here joins the end, unless some of what came before it isn't here.
+  // What comes while you're here joins the end, unless some of what came before it isn't here. The first may be a message
+  // of your own, that you marked it unread from.
   const news = useMemo(
-    () => rows.filter((r) => r.channelId === p.id && inConversation(r) && isNewsTo(me.id)(r) && compareMessages(r, first) >= 0 && (!p.hasMore || compareMessages(r, last) <= 0)),
+    () => rows.filter((r) => r.channelId === p.id && inConversation(r) && (isNewsTo(me.id)(r) || r.id === first.id) && compareMessages(r, first) >= 0 && (!p.hasMore || compareMessages(r, last) <= 0)),
     [rows, p, me.id, first, last],
   );
   const days = useMemo(() => groupMessages(news, { timeZone, now }), [news, timeZone, now]);

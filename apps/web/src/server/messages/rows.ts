@@ -38,6 +38,13 @@ export const OWN_MESSAGES = "(m.thread_parent_id is null or m.also_in_channel)";
 export const AFTER_MARK = `m.created_at >= case when mk.id is null then '-infinity'::timestamptz else mk.created_at end
   and (mk.id is null or (m.created_at, m.id) > (mk.created_at, mk.id))`;
 
+/**
+ * SQL: message `m` is news to the reader `cm`: someone else's, or one of their own that they marked the conversation
+ * unread from (in `cp`, a left join on what they set for it). It's read by way of JSON because the column comes with this
+ * release's migration, which runs a few minutes after the merge is live.
+ */
+export const IS_NEWS = "(m.author_id is distinct from cm.user_id or m.id = (to_jsonb(cp) ->> 'unread_from')::uuid)";
+
 let ready = false;
 
 /**

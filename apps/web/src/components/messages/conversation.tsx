@@ -218,7 +218,8 @@ export function Conversation({ channel, initial, unread, start, reading, announc
     onUnread: (m) => {
       const read = lastMarked.current;
       const from = here.slice(here.findIndex((r) => r.id === m.id));
-      const unread: News = { id: m.id, at: m.createdAt, count: from.filter(isNewsTo(me.id)).length, upTo: newest ?? null, dismissed: false, left: true };
+      // One of your own counts, when there's nothing newer: it's what you marked.
+      const unread: News = { id: m.id, at: m.createdAt, count: Math.max(from.filter(isNewsTo(me.id)).length, 1), upTo: newest ?? null, dismissed: false, left: true };
       setNews(unread);
       lastMarked.current = null;
       void markUnread(m.id, false)

@@ -163,6 +163,14 @@ describe("Unreads", () => {
     expect(shown().at(-1)).toEqual(["#random", "1 new message", 1]);
   });
 
+  it("has a message of your own that you marked it unread from, and not the ones you wrote after it", async () => {
+    const own = [row("m1", "c1", 10, { authorId: "dana" }), row("m2", "c1", 12, { authorId: "dana" })];
+    await show(screen({ places: [place("c1", "#bellhaven")], messages: own.slice(0, 1) }));
+    expect(shown()).toEqual([["#bellhaven", "1 new message", 1]]);
+    arrive({ message: own[1]!, people: [] });
+    expect(shown()).toEqual([["#bellhaven", "1 new message", 1]]);
+  });
+
   it("reads one as far as it's been shown, whatever came to it since", async () => {
     await show(screen());
     arrive({ message: row("m4", "c1", 30), people: [] });

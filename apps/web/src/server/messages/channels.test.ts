@@ -50,7 +50,7 @@ const { noticesSince } = await import("./notices");
 const { activityFeed, badges } = await import("./activity");
 const { filesForYou } = await import("./panels");
 const { directory } = await import("./people");
-const { followThread, remindMe, remindOfNote, saveForLater, seeActivity } = await import("./thread-actions");
+const { followThread, markUnread, remindMe, remindOfNote, saveForLater, seeActivity } = await import("./thread-actions");
 const { savedForLater } = await import("./later");
 const { openDirect } = await import("./people-actions");
 const { messagesAround, messagesBefore, unreadIn } = await import("./history");
@@ -412,6 +412,22 @@ describe("what's new in a conversation", () => {
     // Posting reads it.
     await post(id, "caught up");
     expect(await unreadIn(id)).toBeNull();
+  });
+
+  it("starts at a message of your own that you marked it unread from, there and among Unreads", async () => {
+    got(await mine.readEverything());
+    const id = await make("own-words", SAM, { people: [dana] });
+    await post(id, "before it", SAM);
+    const own = await post(id, "ring the clerk");
+    expect([await unreadIn(id), (await unreadConversations()).places]).toEqual([null, []]);
+    got(await markUnread(own.id, false));
+    expect(await unreadIn(id)).toEqual({ id: own.id, at: own.createdAt, count: 1 });
+    expect(await unreadConversations()).toMatchObject({ places: [{ id, unread: 1 }], messages: [{ id: own.id }] });
+    const next = await post(id, "I did", SAM);
+    expect(await unreadIn(id)).toEqual({ id: own.id, at: own.createdAt, count: 1 });
+    expect(await unreadConversations()).toMatchObject({ places: [{ id, unread: 1 }], messages: [{ id: own.id }, { id: next.id }] });
+    got(await mine.readConversation(id));
+    expect([await unreadIn(id), (await unreadConversations()).places]).toEqual([null, []]);
   });
 });
 

@@ -3,7 +3,7 @@ import type { ChannelKind, MessageRow } from "@spector/core/messages";
 import { asViewer, rows } from "@/server/sql";
 import { authorsOf, clock, type Author } from "./history";
 import { whereOf } from "./names";
-import { AFTER_MARK, MESSAGE_COLUMNS, OWN_MESSAGES } from "./rows";
+import { AFTER_MARK, IS_NEWS, MESSAGE_COLUMNS, OWN_MESSAGES } from "./rows";
 
 /* All unreads: each conversation with something new for the viewer, and what's new in it, as the sidebar counts it. */
 
@@ -64,10 +64,11 @@ export async function unreadConversations(): Promise<UnreadConversations> {
           `select ${MESSAGE_COLUMNS} from public.channel_messages m where m.id in (
              select x.id from public.channel_members cm
              left join public.channel_messages mk on mk.id = cm.last_read_message_id
+             left join public.channel_prefs cp on cp.channel_id = cm.channel_id and cp.user_id = cm.user_id
              cross join lateral (
                select m.id from public.channel_messages m
                where m.channel_id = cm.channel_id and m.kind = 'message' and m.deleted_at is null and ${OWN_MESSAGES}
-                 and m.author_id is distinct from $1 and ${AFTER_MARK}
+                 and ${IS_NEWS} and ${AFTER_MARK}
                order by m.created_at, m.id limit ${EACH}
              ) x
              where cm.user_id = $1 and cm.channel_id = any ($2::uuid[])
