@@ -89,7 +89,8 @@ export interface FoundWord {
   to: number;
 }
 
-const WORD = /[\p{L}\p{M}\p{N}]+(?:['’‘ʼ][\p{L}\p{M}\p{N}]+)*/gu;
+/** From a letter or a digit: an emoji's own marks aren't a word. */
+const WORD = /[\p{L}\p{N}][\p{L}\p{M}\p{N}]*(?:['’‘ʼ][\p{L}\p{N}][\p{L}\p{M}\p{N}]*)*/gu;
 
 /** The words in a text, as the database indexes them, and where each is. */
 export const wordsIn = (text: string): FoundWord[] =>

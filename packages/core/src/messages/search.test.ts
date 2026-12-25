@@ -181,3 +181,14 @@ describe("suggestions", () => {
     expect(at("-dra")).toEqual([]);
   });
 });
+
+describe("an emoji", () => {
+  it("isn't a word, so a search for one alone looks for nothing", () => {
+    expect(wordsIn("❤️ done👍🏽 1️⃣")).toEqual([
+      { word: "done", from: 3, to: 7 },
+      { word: "1\uFE0F\u20E3", from: 12, to: 15 },
+    ]);
+    expect(parseSearch("❤️")).toEqual([]);
+    expect(searchQuery(parseSearch("❤️ lease"))).toBe("('lease':*)");
+  });
+});

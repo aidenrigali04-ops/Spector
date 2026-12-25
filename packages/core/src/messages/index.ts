@@ -14,3 +14,4 @@ export * from "./threads";
 export * from "./reminders";
 export * from "./activity";
 export * from "./search";
+export * from "./retention";
