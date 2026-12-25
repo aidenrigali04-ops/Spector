@@ -195,6 +195,31 @@ describe("marking everything read", () => {
     expect((await read<{ marks: { places: unknown[] } }>(DANIEL, mark, [firm, looked]))[0]!.marks.places).toEqual([]);
     expect(await unread()).toBe(0);
   });
+
+  it("says nothing of a conversation that's closed to them now", async () => {
+    const markAll = async () => (await read<{ marks: { places: { id: string }[]; threads: { id: string }[] } }>(PRIYA, "select public.message_mark_all_read($1, clock_timestamp()) as marks", [firm]))[0]!.marks;
+    const client = (await one<{ id: string }>("insert into public.clients (workspace_id, kind, name, status, created_by) values ($1, 'organization', 'Quarry Partners', 'client', $2) returning id", [firm, RACHEL])).id;
+    const matter = (await one<{ id: string }>(
+      "insert into public.matters (workspace_id, client_id, name, access, status, lead_id, created_by, conflicts_status, conflicts_checked_at, engagement_status) values ($1, $2, 'Quarry', 'open', 'open', $3, $3, 'cleared', now(), 'signed') returning id",
+      [firm, client, RACHEL],
+    )).id;
+    const walled = (await one<{ id: string }>("select id from public.channels where matter_id = $1", [matter])).id;
+    const closed = await channel(DEV, "partners-only", [PRIYA], true);
+    const roots = [await post(PRIYA, walled, "Before the wall"), await post(PRIYA, closed, "Before I left")];
+    await markAll();
+    await db.query("update public.matters set access = 'walled' where id = $1", [matter]);
+    await read(DEV, "select public.channel_remove($1, $2)", [closed, PRIYA]);
+    const was = await mark(PRIYA, walled);
+    const follows = async () => (await db.query<{ at: string }>("select last_read_at::text as at from public.thread_follows where user_id = $1 and parent_id = any ($2::uuid[]) order by parent_id", [PRIYA, roots])).rows;
+    await post(RACHEL, walled, "Keep Priya out of this");
+    for (const root of roots) await reply(root === roots[0] ? RACHEL : DEV, root, "An answer Priya can't read");
+    const before = await follows();
+    expect(before).toHaveLength(2);
+    expect(await markAll()).toEqual({ places: [], threads: [] });
+    // And they're as they were, should it be opened to them again.
+    expect(await mark(PRIYA, walled)).toBe(was);
+    expect(await follows()).toEqual(before);
+  });
 });
 
 describe("two clients merged", () => {

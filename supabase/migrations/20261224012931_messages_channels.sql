@@ -887,6 +887,8 @@ begin
     ) n
     where cm.user_id = me and cm.workspace_id = message_mark_all_read.workspace_id
       and (mk.id is null or (mk.created_at, mk.id) < (n.created_at, n.id))
+      -- Someone walled off since is still in the channel's list: what's said there now isn't theirs to hear of.
+      and private.can_read_channel(cm.channel_id)
   ), moved as (
     update public.channel_members cm set last_read_message_id = newest.id, last_read_at = now()
     from newest where cm.channel_id = newest.channel_id and cm.user_id = me
@@ -897,6 +899,7 @@ begin
     from public.thread_follows f join public.channel_messages p on p.id = f.parent_id
     where f.user_id = me and f.workspace_id = message_mark_all_read.workspace_id
       and p.last_reply_at > f.last_read_at and message_mark_all_read.as_of > f.last_read_at
+      and private.can_read_channel(p.channel_id)
   ), moved as (
     update public.thread_follows f set last_read_at = behind.upto
     from behind where f.parent_id = behind.parent_id and f.user_id = me
