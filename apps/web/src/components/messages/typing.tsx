@@ -379,7 +379,8 @@ export function Suggestions({ typing: { list }, className }: { typing: Pick<Typi
             className={cn("flex min-h-9 cursor-pointer items-center gap-2 rounded-md px-2.5 text-sm text-ink", s === active && "bg-surface")}
           >
             {s.art}
-            <span className="truncate font-medium">{s.label}</span>
+            {/* The name has the room it needs first. */}
+            <span className={cn("truncate font-medium", s.hint && "max-w-[75%] shrink-0")}>{s.label}</span>
             {s.hint ? <span className="min-w-0 truncate text-muted">{s.hint}</span> : null}
             {s.about ? <span className="ml-auto shrink-0 pl-3 text-muted max-md:hidden">{s.about}</span> : null}
           </li>

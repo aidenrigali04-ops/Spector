@@ -25,7 +25,7 @@ export function TaskDialog({ message: m, onClose, onCloseAutoFocus }: DialogProp
   const [options, setOptions] = useState<Result<TaskOptions> | null>(null);
   const [mode, setMode] = useState<"new" | "existing">("new");
   // Fewer people read a private channel than may see the task, so its words aren't copied for them.
-  const [title, setTitle] = useState(() => (isPrivate ? "" : titleFrom(m.bodyText)));
+  const [title, setTitle] = useState(() => (isPrivate ? "" : titleFrom(m, where?.matterId)));
   const [owner, setOwner] = useState(me.id);
   const [due, setDue] = useState("");
   const [picked, setPicked] = useState<string | null>(null);

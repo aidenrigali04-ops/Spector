@@ -89,13 +89,13 @@ export function hrefOf(n: unknown): string | null {
   return typeof href === "string" && isAddress(href) ? href : null;
 }
 
-function inlineText(nodes: Node[] = [], records: readonly MessageRecord[]): string {
+function inlineText(nodes: Node[] = [], records: readonly MessageRecord[], other?: string): string {
   return nodes
     .map((n, i) => {
       if (n.type === "hardBreak") return "\n";
       if (n.type === "record") {
         const { kind, id } = n.attrs as { kind: string; id: string };
-        return records.find((r) => r.kind === kind && r.id === id.toLowerCase())?.title ?? `[${kind}]`;
+        return records.find((r) => r.kind === kind && r.id === id.toLowerCase())?.title ?? other ?? `[${kind}]`;
       }
       if (n.type === "mention") {
         const { id, label } = n.attrs as { id: string; label?: string | null };
@@ -112,11 +112,11 @@ function inlineText(nodes: Node[] = [], records: readonly MessageRecord[]): stri
  * The plain text of a body, for search, previews and notifications: blocks on their own lines, list items one per
  * line with their bullet or number, quoted lines one per line, mentions as "@Name", an address after the words that
  * lead to it. A record is only its kind, "[matter]", since what's stored is the same for everyone; `records` are those
- * one reader may open, which this then names.
+ * one reader may open, which this then names, and `other` is what to call the rest.
  */
-export function bodyText(body: MessageBody, records: readonly MessageRecord[] = []): string {
+export function bodyText(body: MessageBody, records: readonly MessageRecord[] = [], other?: string): string {
   const lines: string[] = [];
-  const inline = (n: Node | undefined) => inlineText(n?.content as Node[] | undefined, records);
+  const inline = (n: Node | undefined) => inlineText(n?.content as Node[] | undefined, records, other);
   for (const b of body.content as Node[]) {
     const kids = (b.content as Node[] | undefined) ?? [];
     if (b.type === "paragraph") lines.push(inline(b));
