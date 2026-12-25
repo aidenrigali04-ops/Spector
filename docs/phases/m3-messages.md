@@ -122,12 +122,13 @@ The message table is `channel_messages`, because `public.messages` already holds
 | `message_drafts`, `scheduled_messages` | A draft per person and conversation; sends waiting for their time | 2 |
 | `thread_follows`, `saved_messages`, `member_status`, `message_prefs` | Followed threads with their read point; Later with reminders and state; status, clear time and away, then Do not disturb; when you last looked at Activity, then your preferences | 3, 4 |
 | `message_tasks` | A task made from or linked to a message: the message's version, who linked it, and the reply that told the thread | 3 |
-| `sidebar_sections` | Your own sections, their order and collapsed state | 4 |
+| `sidebar_sections` | Your own sections and their order | 4 |
+| `channel_redirects` | Where a merged client's channel went, for links to it | 4 |
 | `retention_rules`, `matter_holds` | The firm's retention per kind of channel; holds that stop any deletion on a matter's channels | 5 |
 | `private.can_read_channel(channel_id)`, `private.can_post(channel_id)` | The one access check, and posting rules (not archived, a member of a private channel) | 1 |
 | `message_post`, `message_edit`, `message_delete` | Write as the caller, record mentions, keep history, refuse what the caller may not do; `message_post` is idempotent on `client_msg_id` | 1 |
 | `channel_mark_read`, `thread_mark_read`, `message_mark_unread` | Move the caller's read marker (forward only, unless marking unread) | 1, 3 |
-| `channel_open_dm`, `channel_create`, `channel_join`, `channel_leave`, `channel_archive`, `channel_rename` | Conversations and channel management | 3, 4 |
+| `channel_open_dm`; `channel_create`, `channel_join`, `channel_leave`, `channel_add`, `channel_remove`, `channel_rename`, `channel_archive` and the rest of Slice 4's Task 2 | Conversations and channel management | 3, 4 |
 | `channel_sidebar` view | Per viewer: each channel they're in, with unread and mention counts and `last_message_at` | 1 |
 | `message_search` | Search with Slack's modifiers parsed in core (Activity reads the tables themselves) | 5 |
 
@@ -434,15 +435,48 @@ The app and its e2e tests run on the built-in local database (PGlite, Marrow & L
 - [x] **Task 7, on a phone.** `phone.tsx` and `/messages/home`: the bottom tabs, Home and the way back; and the sheet a held message opens, in `message-actions.tsx`.
 - [x] **Task 8, in the browser.** `e2e/messages-search.spec.ts`, `messages-records.spec.ts` and `messages-phone.spec.ts`; the offline tests join `messages-post.spec.ts`.
 
-## Slices 4, 6 and 7 (outlined; each gets its tasks when it starts)
+## Slice 4: channels and the sidebar
 
-**4. Channels and the sidebar.** Create a channel (name rules from core, public or private, description, people), the channel browser (⌘⇧L) with search, join and leave, archive and unarchive, rename (not record channels), and public to private (one way). The details panel: About, Members (add, remove, managers) and Settings. System lines for joins, leaves, renames, topics and archiving, with joins grouped ("Priya Shah and 2 others joined"). Your own sidebar sections (create, rename, drag channels in, collapse), Unreads only, and All unreads (⌘⇧A). Notifications per channel (All, Mentions, Nothing), mute, Do not disturb with a schedule, Pause notifications for a set time, desktop notifications by permission, and the unread count in the tab's title. Slash commands. The shortcut sheet (⌘/). The command palette lists channels and people inside Messages (a few lines in the shell). Preferences: Notifications, Sidebar, Mark as read (Slack's three choices for where a channel opens and when it's marked read) and Accessibility (reduce motion, announce new messages).
+**What it covers.** Create a channel, find one, join and leave it; its details (About, Members, Settings) on the right, with who manages it, its name, and archiving. The sidebar as you arrange it: your own sections, Unreads only, a menu on every row, and All unreads. When Spector notifies you, for each conversation and as a whole, on a schedule, with desktop notifications. Preferences, seven commands typed in the composer, and ⌘K for conversations and people.
 
-And when two clients are merged (agreed with M6 on 2026-12-25; they build the merge in M1 and leave the channels to this slice):
+### Calls made for this slice
 
-- The merged client's messages move into the kept client's channel, in the order they were said, with their threads, files, pins, reactions, saved items, drafts and scheduled messages. If the kept client has no channel yet, the other's moves over whole.
-- A link to the old channel, or to a message in it, opens the kept one. Your read position is the earlier of the two, so nothing you haven't read counts as read.
-- `clients_follow_channel` does it, when `merge_records` sets the merged client's `deleted_at`: `record_merges` already says which client it went into. M1's merge refuses when someone could open one of the two clients but is walled off the other, so moving messages never shows them to anyone new. That holds in both directions.
+- **Anyone in the firm creates a channel,** public or private, and manages it. Managers, and the firm's owners and admins, rename it, archive it, remove people, choose who else manages it, and make a public channel private, which can't be undone. A client's or a matter's channel is managed by owners and admins only, keeps its record's name and stays public to whoever may open the record. #firm-general can't be left, renamed, made private or archived.
+- **A wall holds for owners and admins too:** they manage only what they can open, so nobody manages a private channel they aren't in.
+- **A name is taken only by a channel you can see.** Saying more would tell someone that a private channel, or a walled matter, exists. Two public channels never share a name; a record's channel steps aside from every name, as before.
+- **Anyone in a channel adds people to it.** To a client's or a matter's channel, only people who may open the record. Whoever joins a private channel reads all of it, and the dialog says so.
+- **Being in a client's or a matter's channel follows access:** its lists show only people who can still open the record. Someone added to a matter's team is in its channel from then on.
+- **Reading and posting in a public channel don't need joining,** as before. A bar over the composer says you aren't in it, with Join; posting joins you. Leaving a channel stops its threads for you. Leaving a private one asks first, because only someone in it can add you back.
+- **A channel always has someone who can look after it.** When its last manager leaves, whoever has been in it longest takes over. A private channel nobody is left in is archived.
+- **Removing someone takes effect everywhere at once,** the page they have open too.
+- **Who joined, left or was added is said in the channel,** with who did it, and a run of them is one line ("Priya Shah and 2 others joined"). The line is what Activity reads for "Sam Ortiz added you to #vendor-nda".
+- **The channel list is read a page at a time,** 50 by name, because every client and matter has a channel. It never says how many there are in all.
+- **Details are a panel, one at a time with threads,** opened from the name, the faces or ⌘⇧I. On a phone it's a step, closed with Back.
+- **Everything a row's menu does is in Details too,** for a keyboard without a menu key and for a finger. The menu opens with a right click, the row's own button, ⇧F10, or by holding a row on a phone.
+- **Your sections come first, in your order;** Channels, Direct messages and Spector follow. In a section, conversations go by name or by latest message, one choice for all. A closed section still shows what's unread in it, as in Slack.
+- **Muted is quiet, not hidden:** dimmed, never bold, never notified, and with a badge only when someone mentions you.
+- **You're notified about direct messages, mentions and threads you follow,** until you choose all messages or nothing. A channel can differ from that. A message you've already read isn't notified, and nor is one in the conversation in front of you.
+- **Pausing is for a time, or by a schedule on the firm's clocks.** Colleagues see that you're paused, and until when. What comes meanwhile waits in the badges and isn't notified afterwards.
+- **Desktop notifications come from any page of Spector,** in a browser where you allowed them, from one of its tabs at a time. The server decides which (your levels, mute, pause, access and what you've read), so none is shown that you shouldn't see. You can leave out who wrote and what they said, for a screen others see.
+- **The tab's title counts what's waiting for you:** unread direct messages, and mentions. The app's rail shows the same number on Messages.
+- **Slack's three choices for reading:** start at the newest message and mark it read (what Spector does), start where you left off, or start at the newest and leave what's unread for you to mark.
+- **Shift+Esc marks everything read, with Undo.**
+- **Seven commands:** `/remind`, `/topic`, `/invite`, `/leave`, `/mute`, `/status` and `/dnd`. Only these words are commands. Lawyers begin lines with a slash ("/s/ Jane Doe"), so anything else is sent as it was typed. Their answers are shown to you alone. `/remind` is a note to yourself with a reminder on it, so it's in Later like any other.
+- **When two clients are merged,** the merged client's messages move into the kept client's channel, in the order they were said, with their threads, files, pins, reactions, saved items, drafts and scheduled messages (agreed with M6 on 2026-12-25, who build the merge in M1). A link to the old channel, or to a message in it, opens the kept one. If you were in both, your place is the earlier of the two, so nothing you haven't read counts as read. If anyone could open one of the two clients and not the other, nothing moves and the merged client's channel is archived, as now.
+- **Before the migration has run,** the sidebar, reading and posting work as in Slice 5, and what's new isn't offered (`channelsReady` in `server/messages/rows.ts`).
+
+### Tasks
+
+- [ ] **Task 1, the words (pure).** `packages/core/src/messages/`: `lines.ts` (what a channel's own lines say, and runs of them as one), `sidebar.ts` (your sections, their order, what a closed one and Unreads only show), `quiet.ts` (whether someone is paused, and until when), `when.ts` ("tomorrow at 9", "in 20 minutes", "Jan 5 at 2pm") and `commands.ts`.
+- [ ] **Task 2, the database.** `messages_channels.sql`: names, `channel_create`, `channel_join`, `channel_leave`, `channel_add`, `channel_remove`, `channel_set_manager`, `channel_rename`, `channel_describe`, `channel_make_private`, `channel_archive`; `channel_notify`; `sidebar_sections` and where each conversation is; preferences; pauses and schedules; marking everything read, and taking it back; client merges. Tests: `packages/db/test/messages-channels.test.ts` and `messages-sidebar.test.ts`.
+- [ ] **Task 3, the server.** `server/messages/`: `channels.ts` (the list, who's in one and who could be), `channel-actions.ts`, `sidebar.ts`, `sidebar-actions.ts`, `prefs.ts`, `unreads.ts`, `notices.ts` and its route, and `places.ts` for ⌘K. The live stream tells a page it closed to its reader.
+- [ ] **Task 4, channels on screen.** `create-channel.tsx`, `channels-screen.tsx` and `/messages/channels`, `channel-details.tsx`, `add-people.tsx`; the bar to join; the intro's Add people.
+- [ ] **Task 5, the sidebar.** Sections, dragging, the row's menu, Unreads only, the firm's menu, + Add channels; `unreads-screen.tsx` and `/messages/unreads`; More (Files, Channels, People) and + on the rail.
+- [ ] **Task 6, being notified.** `preferences.tsx`, `pause-dialog.tsx`, `notifier.tsx` in the app's frame, the title's count, the rail's number.
+- [ ] **Task 7, commands and ⌘K.** The composer's commands and their answers; the palette's conversations and people inside Messages; ⌘/ for the shortcut sheet.
+- [ ] **Task 8, in the browser.** `e2e/messages-channels.spec.ts`, `messages-sidebar.spec.ts` and `messages-notices.spec.ts`, with two people where it matters, by keyboard alone, on a phone's width, and as Priya, who is walled off from a matter.
+
+## Slices 6 and 7 (outlined; each gets its tasks when it starts)
 
 **6. AI in Messages.** The blueprint's AI table, each a gateway feature with structured output, a versioned prompt, sample fixtures for tests and an eval set: @Spector in a channel or thread (it reads that conversation, replies there as Spector, and reads only what the asker may see); Catch me up at the top of Home and of unread channels (nothing is marked read); Thread summary (decisions, open questions and owners, each linked to its message); Search answers that cite the messages used; Action items (a task or deadline to accept; a deadline waits for a lawyer's approval in Calendar once M2 exists); and the Spector direct message, the main chat inside Messages. Without a live key, build the UI, the plumbing, the access checks and fixture replays; skip live prompt tuning and live eval runs.
 
