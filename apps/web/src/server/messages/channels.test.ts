@@ -415,7 +415,7 @@ describe("what's new in a conversation", () => {
   });
 
   it("starts at a message of your own that you marked it unread from, there and among Unreads", async () => {
-    got(await mine.readEverything());
+    await readAllNow();
     const id = await make("own-words", SAM, { people: [dana] });
     await post(id, "before it", SAM);
     const own = await post(id, "ring the clerk");
@@ -426,7 +426,7 @@ describe("what's new in a conversation", () => {
     const next = await post(id, "I did", SAM);
     expect(await unreadIn(id)).toEqual({ id: own.id, at: own.createdAt, count: 1 });
     expect(await unreadConversations()).toMatchObject({ places: [{ id, unread: 1 }], messages: [{ id: own.id }, { id: next.id }] });
-    got(await mine.readConversation(id));
+    await readNow(id);
     expect([await unreadIn(id), (await unreadConversations()).places]).toEqual([null, []]);
   });
 });

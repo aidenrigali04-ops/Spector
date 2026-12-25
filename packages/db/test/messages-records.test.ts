@@ -216,7 +216,7 @@ describe("a conversation marked unread from a message of one's own", () => {
   it("goes with everything marked as read, and is back when that's taken back", async () => {
     const own = await post(PRIYA, dm, "A note for later");
     await mark(PRIYA, own);
-    const [{ was }] = (await read<{ was: unknown }>(PRIYA, "select public.message_mark_all_read($1) as was", [firm])) as [{ was: unknown }];
+    const [{ was }] = (await read<{ was: unknown }>(PRIYA, "select public.message_mark_all_read($1, clock_timestamp()) as was", [firm])) as [{ was: unknown }];
     expect(await unread(PRIYA, dm)).toBe(0);
     await read(PRIYA, "select public.message_restore_read($1::jsonb)", [JSON.stringify(was)]);
     expect(await unread(PRIYA, dm)).toBe(1);
@@ -295,7 +295,7 @@ describe("what's read once for each conversation", () => {
     await then("reads it again", false, () => read(PRIYA, "select public.channel_mark_read($1, $2)", [room, first]));
     await then("marks it unread", true, () => read(PRIYA, "select public.message_mark_unread($1, false)", [first]));
     let places: unknown;
-    await then("marks everything read", true, async () => (places = (await read<{ was: unknown }>(PRIYA, "select public.message_mark_all_read($1) as was", [firm]))[0]!.was));
+    await then("marks everything read", true, async () => (places = (await read<{ was: unknown }>(PRIYA, "select public.message_mark_all_read($1, clock_timestamp()) as was", [firm]))[0]!.was));
     await then("takes that back", true, () => read(PRIYA, "select public.message_restore_read($1::jsonb)", [JSON.stringify(places)]));
     await then("posts", true, async () => (answer = await post(PRIYA, room, "Thank you")));
     await then("is replied to", true, () => read(RACHEL, "select public.message_reply($1, $2::jsonb, 'Any time', gen_random_uuid(), '{}', false)", [answer, body(["Any time"])]));
