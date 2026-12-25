@@ -1202,3 +1202,7 @@ Fixed in the same change: a "case: point" list is checked point by point; a Rese
 - **A record can't be deleted outright while another one repeats a page of it** (`deleteRecordForClosure`): `evidence_pages.duplicate_of` is `on delete set null`, but a page never changes, and a repeated one has to name its original. Nothing in the product calls it: taking a record off a matter only hides it. Whoever builds deleting at closing decides what becomes of the copy.
 - **Reloading the page loses** words typed and not sent, answers to "Does it cover…", and taking one page of a set of photos again. The files stay.
 - **A lawyer who signs in with a link they made for a client** sees the names and page counts of files not sent yet, though not what's in them. The firm's side shows them to nobody.
+
+### From Phase 3, Slice 5 (acceptance; 2026-12-25)
+
+- **"Just now" can differ between the server and the browser on the Agreements Outbox** when a minute passes in between, so React draws the list again (`outbox.tsx`). Other lists that say how long ago work the same way. Pass the time the page was read, as the client portal does.
