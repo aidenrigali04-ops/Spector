@@ -67,10 +67,11 @@ export function readCommand(typed: Typed, direct: boolean, now: Date, timeZone: 
       const people = mentioned(typed);
       return people.length ? { does: "invite", people } : explain("Type @ and choose who to add, like “/invite @Priya Shah”.");
     }
+    // Said in a sentence of its own, neither is meant.
     case "leave":
-      return { does: "leave" };
+      return rest ? explain("Nothing goes after “/leave”. It takes you out of this channel.") : { does: "leave" };
     case "mute":
-      return { does: "mute" };
+      return rest ? explain("Nothing goes after “/mute”. It mutes this conversation until you unmute it.") : { does: "mute" };
     case "status":
       return status(rest, now, timeZone);
     case "dnd":
@@ -84,6 +85,7 @@ function remind(rest: string, now: Date, timeZone: string): Ask {
   const found = findWhen(rest.replace(/^me\s+/i, ""), now, timeZone);
   if (!found) return explain("Say when, like “tomorrow at 9” or “in 20 minutes”.");
   if (found === "past") return explain("That time has passed. Choose a later one.");
+  if (found === "unclear") return explain("Say one exact time, first or last, like “/remind me tomorrow at 9 to call the clerk”. Reminders don’t repeat.");
   const text = found.rest.replace(/^(?:to|that|about)\s+/i, "").trim();
   return text ? { does: "remind", text, at: found.at } : explain("Say what to remind you of.");
 }
@@ -105,7 +107,7 @@ function pause(rest: string, now: Date, timeZone: string): Ask {
   // "until 5pm", without the "at" a time alone has.
   const found = findWhen(/^\d{1,2}$/.test(time) ? `at ${time}` : time, now, timeZone);
   if (found === "past") return explain("That time has passed. Choose a later one.");
-  return found && !found.rest ? { does: "pause", until: found.at } : explain("Say for how long, like “/dnd 1 hour” or “/dnd until 5pm”. “/dnd off” stops it.");
+  return found && found !== "unclear" && !found.rest ? { does: "pause", until: found.at } : explain("Say for how long, like “/dnd 1 hour” or “/dnd until 5pm”. “/dnd off” stops it.");
 }
 
 /** Who's picked with @ in the text, each once. */

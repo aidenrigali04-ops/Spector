@@ -15,14 +15,39 @@ const PHRASE = String.raw`${REL}|this\s+(?:${PART})|(?:${DAY})(?:\s+(?:${PART}))
 const AT_END = new RegExp(String.raw`^(?:([\s\S]*?)\s+)??(${PHRASE})[.!]?$`, "i");
 const AT_START = new RegExp(String.raw`^(${PHRASE})[,:]?\s+([\s\S]+)$`, "i");
 /** Words that make the time part of what's to be done: "file it by Friday". */
-const DEADLINE = /(?:^|\s)(?:by|before|until|due)$/i;
+const DEADLINE = /(?:^|\s)(?:by|until|due)$/i;
+
+const UNIT = "minutes?|mins?|hours?|hrs?|days?|nights?|mornings?|afternoons?|evenings?|weeks?|weekdays?|weekends?|months?|quarters?|years?";
+const SPAN = String.raw`\s*(?:to|through|thru|until|till|-|–|—)`;
+/** Said just before a time, what makes it another one, or more than one: "every Monday", "the day after tomorrow", "Monday to Friday". */
+const ANOTHER = new RegExp(
+  String.raw`(?:^|\s)(?:${[
+    String.raw`(?:every|each)(?:\s+(?:other|single|\d+|${UNIT}|${WEEKDAY}))*`,
+    "hourly|daily|nightly|weekly|biweekly|monthly|quarterly|yearly|annually",
+    "(?:sun|mon|tues|wednes|thurs|fri|satur)days|weekdays|weekends|mornings|afternoons|evenings|nights",
+    String.raw`(?:${WEEKDAY})${SPAN}\s*(?:${WEEKDAY})`,
+    String.raw`(?:${PHRASE})${SPAN}`,
+    String.raw`(?:quarter|half|five|ten|twenty|\d+)\s+to`,
+    "and|or|before|after|from|since|of|past|between|except",
+    "last|first|second|third|fourth|fifth|other|1st|2nd|3rd|4th|5th",
+  ].join("|")})$`,
+  "i",
+);
+/** And just after one: "tomorrow and Friday to call Sam". */
+const ANOTHER_AFTER = new RegExp(String.raw`^(?:(?:and|or|before|after|from|except)\s|${SPAN}\s*(?:${PHRASE})(?:\s|$))`, "i");
+/** A time that's counted from the one that's named: "30 minutes before the hearing at 2pm". */
+const COUNTED = new RegExp(
+  String.raw`\b(?:\d+|an?|the|one|two|three|four|five|six|seven|ten|half\s+an|couple(?:\s+of)?|few)\s+(?:(?:business|working|court|calendar)\s+)?(?:${UNIT})\s+(?:before|after|prior|from|following|ahead)\b`,
+  "i",
+);
 
 /**
  * The time in what someone typed, at its end or its start, on the firm's clocks, and the text without it: "call Sam
  * tomorrow at 9" is "call Sam" at 9:00 AM. A day without a time is its 9:00 AM (today, 5:00 PM), and an hour without AM
- * or PM is the one in office hours. "past" when it has been; null when there's no time in it.
+ * or PM is the one in office hours. "past" when it has been, "unclear" when it isn't one time or isn't the one that's
+ * meant, and null when there's no time in it.
  */
-export function findWhen(text: string, now: Date, timeZone: string): { at: string; rest: string } | "past" | null {
+export function findWhen(text: string, now: Date, timeZone: string): { at: string; rest: string } | "past" | "unclear" | null {
   const typed = text.trim();
   const end = AT_END.exec(typed);
   const start = end ? null : AT_START.exec(typed);
@@ -30,8 +55,9 @@ export function findWhen(text: string, now: Date, timeZone: string): { at: strin
   if (!phrase) return null;
   const at = momentOf(phrase.toLowerCase().replace(/\s+/g, " "), now, timeZone);
   if (at === null) return null;
-  if (at <= now.getTime()) return "past";
   const rest = end ? (end[1] ?? "") : start![2]!;
+  if (end ? ANOTHER.test(rest) || COUNTED.test(rest) : ANOTHER_AFTER.test(rest)) return "unclear";
+  if (at <= now.getTime()) return "past";
   return { at: new Date(at).toISOString(), rest: DEADLINE.test(rest) ? typed : rest };
 }
 

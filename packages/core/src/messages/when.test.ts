@@ -8,7 +8,7 @@ const now = new Date("2026-12-22T21:10:00Z");
 /** What's left of the text, and the time on the firm's clocks. */
 const read = (text: string, at = now) => {
   const w = findWhen(text, at, NY);
-  if (!w || w === "past") return w;
+  if (!w || w === "past" || w === "unclear") return w;
   const { date, time } = zonedParts(new Date(w.at), NY);
   return `${w.rest} | ${date} ${time}`;
 };
@@ -76,6 +76,44 @@ describe("findWhen", () => {
 
   it("keeps a deadline in the text", () => {
     expect(read("file the motion by Friday")).toBe("file the motion by Friday | 2026-12-25 09:00");
+  });
+
+  it("doesn't take the time that's named for the one that's meant, or for one of several", () => {
+    for (const text of [
+      "call the clerk every Monday at 9",
+      "call the clerk every other Friday",
+      "check the docket every day at 9",
+      "check the docket daily at 9",
+      "check the docket on Mondays at 9",
+      "check the docket Mon-Fri at 9",
+      "check the docket Monday to Friday",
+      "check the docket weekdays at 9am",
+      "leave 30 minutes before the hearing at 2pm",
+      "file 30 days after January 5",
+      "follow up two weeks from Friday",
+      "call Sam the day after tomorrow",
+      "call Sam a week from tomorrow at 9",
+      "file it before Friday",
+      "file it by the end of next week",
+      "send the bills the last Friday",
+      "call Sam tomorrow at 9 and Friday at 2",
+      "be in court from 2pm to 3pm",
+      "call Sam at a quarter to 5pm",
+      "tomorrow and Friday call Sam",
+      "Monday to Friday check the docket",
+      "Friday after lunch call Sam",
+    ])
+      expect(read(text), text).toBe("unclear");
+  });
+
+  it("isn't put off by those words anywhere else", () => {
+    expect(read("call every client tomorrow")).toBe("call every client | 2026-12-23 09:00");
+    expect(read("send the weekly report Friday")).toBe("send the weekly report | 2026-12-25 09:00");
+    expect(read("call Sam and Priya tomorrow at 9")).toBe("call Sam and Priya | 2026-12-23 09:00");
+    expect(read("don't call Sam until tomorrow")).toBe("don't call Sam until tomorrow | 2026-12-23 09:00");
+    expect(read("tomorrow at 9 to look at what happened 2 days after the accident")).toBe("to look at what happened 2 days after the accident | 2026-12-23 09:00");
+    expect(read("tomorrow to call the clerk from the car")).toBe("to call the clerk from the car | 2026-12-23 09:00");
+    expect(read("take the order to chambers tomorrow")).toBe("take the order to chambers | 2026-12-23 09:00");
   });
 
   it("finds nothing where there's no time", () => {

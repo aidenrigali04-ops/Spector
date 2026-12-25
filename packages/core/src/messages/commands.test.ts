@@ -27,8 +27,15 @@ describe("readCommand", () => {
     expect(read("/remind")).toMatchObject({ does: "explain", why: expect.stringContaining("/remind me to call the clerk tomorrow at 9") });
     expect(read("/remind me tomorrow")).toEqual({ does: "explain", why: "Say what to remind you of." });
     expect(read("/remind me to call Sam today at 9am")).toEqual({ does: "explain", why: "That time has passed. Choose a later one." });
+    expect(read("/remind me to call the clerk every Monday at 9")).toEqual({ does: "explain", why: expect.stringContaining("Say one exact time") });
     expect(read("/remind @Priya Shah to call tomorrow", [priya])).toMatchObject({ does: "explain", why: expect.stringContaining("only for you") });
     expect(read("/remind #vendors to call tomorrow")).toMatchObject({ does: "explain", why: expect.stringContaining("only for you") });
+  });
+
+  it("doesn't do in the middle of a sentence what it does alone", () => {
+    expect(read("/leave it as is")).toEqual({ does: "explain", why: "Nothing goes after “/leave”. It takes you out of this channel." });
+    expect(read("/mute for an hour")).toMatchObject({ does: "explain", why: expect.stringContaining("until you unmute it") });
+    expect(read("/dnd every day at 9")).toMatchObject({ does: "explain" });
   });
 
   it("sets a topic, or opens it", () => {
