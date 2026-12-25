@@ -26,7 +26,7 @@ function Sent({ title, children }: { title: string; children: React.ReactNode })
 }
 
 export function ConsultationForm({ slug, name }: { slug: string; name: string }) {
-  const [state, send, pending] = useActionState<ConsultResult | null, FormData>(askForConsultation.bind(null, slug), null);
+  const [state, send, pending] = useActionState<ConsultResult | null, FormData>(askForConsultation, null);
   // What was typed survives a refused send (React clears an action's form).
   const [typed, setTyped] = useState({ name: "", email: "", phone: "", message: "", others: "" });
   const errors = state && !state.ok ? state.errors : {};
@@ -34,7 +34,7 @@ export function ConsultationForm({ slug, name }: { slug: string; name: string })
   if (state?.ok)
     return (
       <Sent title="Your request is on its way">
-        {name} checks they&rsquo;re free to take your case, then replies to {typed.email}. Until you both agree to it, they aren&rsquo;t your lawyer. If your case has a deadline, ask{" "}
+        {name} checks they&rsquo;re free to take your case, then replies to {typed.email || "the address you gave"}. Until you both agree to it, they aren&rsquo;t your lawyer. If your case has a deadline, ask{" "}
         <Link href="/lawyers" className="font-medium text-cta-ink underline decoration-cta-line underline-offset-4">
           another lawyer
         </Link>{" "}
@@ -50,6 +50,7 @@ export function ConsultationForm({ slug, name }: { slug: string; name: string })
         <span aria-hidden="true" className="size-2 rounded-full bg-ok-mark" /> Taking new clients
       </p>
       <form action={send} noValidate className="mt-5 flex flex-col gap-4">
+        <input type="hidden" name="slug" value={slug} />
         <div aria-hidden="true" className="absolute -left-[9999px] h-0 overflow-hidden">
           <label>
             Website <input name="website" tabIndex={-1} autoComplete="off" />
