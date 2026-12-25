@@ -2,7 +2,7 @@ import "server-only";
 import type { MessageRow } from "@spector/core/messages";
 import type { Queryable } from "@spector/db";
 import { asViewer, call, rows } from "@/server/sql";
-import { MESSAGE_COLUMNS as COLUMNS, peopleOf } from "./rows";
+import { messageColumns, peopleOf } from "./rows";
 
 /*
  * A channel's messages, read as the signed-in member: row-level security (private.can_read_channel) decides. Pages
@@ -45,7 +45,7 @@ export async function messagesBefore(channelId: string, beforeId: string | null,
     const asOf = await clock(q);
     const found = await rows<MessageRow>(
       q,
-      `select ${COLUMNS} from public.channel_messages m
+      `select ${await messageColumns(q)} from public.channel_messages m
        where m.channel_id = $1 and m.workspace_id = $4
          and ($2::uuid is null or (m.created_at, m.id) < (select b.created_at, b.id from public.channel_messages b where b.id = $2::uuid))
        order by m.created_at desc, m.id desc
@@ -64,7 +64,7 @@ export async function messagesAfter(channelId: string, afterId: string): Promise
     const asOf = await clock(q);
     const messages = await rows<MessageRow>(
       q,
-      `select ${COLUMNS} from public.channel_messages m
+      `select ${await messageColumns(q)} from public.channel_messages m
        where m.channel_id = $1 and m.workspace_id = $3
          and (m.created_at, m.id) > (select a.created_at, a.id from public.channel_messages a where a.id = $2::uuid)
        order by m.created_at, m.id
@@ -84,10 +84,11 @@ const AFTER = 200;
 export async function messagesAround(channelId: string, messageId: string): Promise<HistoryPage | null> {
   if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(messageId)) return null;
   return asViewer(async (q, viewer) => {
+    const columns = await messageColumns(q);
     const side = (op: "<" | ">=", dir: "desc" | "asc", limit: number) =>
       rows<MessageRow>(
         q,
-        `select ${COLUMNS} from public.channel_messages m
+        `select ${columns} from public.channel_messages m
          where m.channel_id = $1 and m.workspace_id = $3
            and (m.created_at, m.id) ${op} (select a.created_at, a.id from public.channel_messages a where a.id = $2::uuid and a.channel_id = $1)
          order by m.created_at ${dir}, m.id ${dir} limit $4`,

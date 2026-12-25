@@ -1,8 +1,8 @@
 import "server-only";
-import type { MentionPick, MessageFile, MessageRow } from "@spector/core/messages";
+import type { MentionPick, MessageFile, MessageRow, Typed } from "@spector/core/messages";
 import { asViewer, row, rows } from "@/server/sql";
 import { authorsOf, type Author } from "./history";
-import { MESSAGE_COLUMNS } from "./rows";
+import { composerReady, messageColumns } from "./rows";
 
 /*
  * What the composer, a conversation's Files and Pins tabs, and Drafts & sent read, all as the signed-in member:
@@ -11,31 +11,31 @@ import { MESSAGE_COLUMNS } from "./rows";
 
 const NAME = "coalesce(nullif(p.display_name, ''), p.email, 'Former member')";
 
-export interface Draft {
-  text: string;
-  mentions: MentionPick[];
+export interface Person extends MentionPick {
+  /** Their email, when someone else has the same name. */
+  hint: string | null;
 }
 
 export interface ComposerData {
   /** Who @ offers: a private conversation's members, or the firm's. */
-  people: MentionPick[];
+  people: Person[];
   /** The channels # offers, and the ones a #name in a message links to. */
   channels: { id: string; name: string }[];
-  draft: Draft | null;
+  draft: Typed | null;
 }
 
 export async function composerData(channelId: string): Promise<ComposerData> {
   return asViewer(async (q, viewer) => {
-    const people = await rows<MentionPick>(
+    const people = await rows<Person>(
       q,
-      `select wm.user_id as id, ${NAME} as label
+      `select wm.user_id as id, ${NAME} as label, case when count(*) over (partition by ${NAME}) > 1 then p.email end as hint
        from public.workspace_members wm
        join public.channels c on c.id = $1 and c.workspace_id = wm.workspace_id
        left join public.profiles p on p.id = wm.user_id
        where wm.workspace_id = $2
          and (c.kind not in ('private', 'dm', 'group_dm')
               or exists (select 1 from public.channel_members cm where cm.channel_id = c.id and cm.user_id = wm.user_id))
-       order by 2`,
+       order by 2, 3`,
       [channelId, viewer.firm.id],
     );
     const channels = await rows<{ id: string; name: string }>(
@@ -43,7 +43,9 @@ export async function composerData(channelId: string): Promise<ComposerData> {
       "select c.id, c.name from public.channels c where c.workspace_id = $1 and c.name is not null and c.kind not in ('dm', 'group_dm') and c.archived_at is null order by c.name",
       [viewer.firm.id],
     );
-    const draft = await row<Draft>(q, "select d.text, d.mentions from public.message_drafts d where d.channel_id = $1 and d.user_id = $2", [channelId, viewer.id]);
+    const draft = (await composerReady(q))
+      ? await row<Typed>(q, "select d.text, d.mentions from public.message_drafts d where d.channel_id = $1 and d.user_id = $2", [channelId, viewer.id])
+      : null;
     return { people, channels, draft };
   });
 }
@@ -57,7 +59,7 @@ export async function pinnedIn(channelId: string): Promise<PinnedPage> {
   return asViewer(async (q, viewer) => {
     const messages = await rows<MessageRow>(
       q,
-      `select ${MESSAGE_COLUMNS} from public.message_pins k join public.channel_messages m on m.id = k.message_id
+      `select ${await messageColumns(q)} from public.message_pins k join public.channel_messages m on m.id = k.message_id
        where k.channel_id = $1 and k.workspace_id = $2 order by k.pinned_at desc limit 100`,
       [channelId, viewer.firm.id],
     );
@@ -87,7 +89,8 @@ export async function filesIn(channelId: string): Promise<SharedFile[]> {
 
 export interface Outgoing {
   id: string;
-  channelId: string;
+  /** Null when the conversation isn't open to them anymore. */
+  channelId: string | null;
   where: string;
   text: string;
   at: string;
@@ -102,17 +105,20 @@ export async function draftsAndSent(): Promise<{ drafts: Outgoing[]; scheduled: 
         coalesce((select string_agg(${NAME}, ', ' order by ${NAME}) from public.channel_members cm left join public.profiles p on p.id = cm.user_id
                   where cm.channel_id = c.id and cm.user_id <> $1), 'You')
       else '#' || c.name end`;
-    const drafts = await rows<Outgoing>(
+    const ready = await composerReady(q);
+    const drafts = !ready ? [] : await rows<Outgoing>(
       q,
       `select c.id, c.id as "channelId", ${where} as where, d.text, d.updated_at as at, null as failure
        from public.message_drafts d join public.channels c on c.id = d.channel_id
        where d.user_id = $1 and d.workspace_id = $2 order by d.updated_at desc limit 100`,
       [viewer.id, viewer.firm.id],
     );
-    const scheduled = await rows<Outgoing>(
+    // One for a conversation that has closed to them since stays on the list, to cancel or to learn it wasn't sent.
+    const scheduled = !ready ? [] : await rows<Outgoing>(
       q,
-      `select s.id, c.id as "channelId", ${where} as where, s.body_text as text, s.send_at as at, s.failure
-       from public.scheduled_messages s join public.channels c on c.id = s.channel_id
+      `select s.id, c.id as "channelId", case when c.id is null then 'A conversation no longer open to you' else ${where} end as where,
+              s.body_text as text, s.send_at as at, s.failure
+       from public.scheduled_messages s left join public.channels c on c.id = s.channel_id
        where s.author_id = $1 and s.workspace_id = $2 and s.sent_at is null and s.canceled_at is null order by s.send_at limit 100`,
       [viewer.id, viewer.firm.id],
     );

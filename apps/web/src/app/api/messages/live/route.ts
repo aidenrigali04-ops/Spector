@@ -2,7 +2,7 @@ import type { MessageRow } from "@spector/core/messages";
 import { connection } from "next/server";
 import { rows, tryAsMember } from "@/server/sql";
 import { authorsOf } from "@/server/messages/history";
-import { MESSAGE_COLUMNS } from "@/server/messages/rows";
+import { messageColumns } from "@/server/messages/rows";
 import { getViewerOrNull } from "@/server/viewer";
 
 /*
@@ -99,7 +99,7 @@ export async function GET(request: Request) {
           );
           // Only the open conversation's messages carry their words, reactions, pins and files.
           const fresh = changes.filter((c) => c.channelId === channel && !sent.has(`${c.id}@${c.changedAt}`)).map((c) => c.id);
-          const shown = fresh.length ? await rows<MessageRow>(q, `select ${MESSAGE_COLUMNS} from public.channel_messages m where m.id = any($1::uuid[])`, [fresh]) : [];
+          const shown = fresh.length ? await rows<MessageRow>(q, `select ${await messageColumns(q)} from public.channel_messages m where m.id = any($1::uuid[])`, [fresh]) : [];
           const people = await authorsOf(q, shown);
           const typing = channel
             ? await rows<{ id: string; name: string }>(

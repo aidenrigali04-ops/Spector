@@ -26,6 +26,7 @@ export async function GET(request: Request, ctx: RouteContext<"/api/messages/fil
   const store = messageFileStore();
   if (r.error || !r.data || !store) return new Response("Not found", { status: 404 });
   const download = new URL(request.url).searchParams.get("download") === "1";
-  const url = await store.signRead(r.data.path, 300, { name: r.data.name, mime: r.data.mime, inline: !download && INLINE.test(r.data.mime) });
+  const url = await store.signRead(r.data.path, 300, { name: r.data.name, mime: r.data.mime, inline: !download && INLINE.test(r.data.mime) }).catch(() => null);
+  if (!url) return new Response("Not found", { status: 404 });
   return new Response(null, { status: 302, headers: { location: url, "cache-control": "private, no-store" } });
 }

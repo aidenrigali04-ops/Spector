@@ -1,6 +1,6 @@
 import "server-only";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { localDataDir, localDbOn } from "./local-db";
 import { supabaseAdmin } from "./supabase-auth";
@@ -18,7 +18,13 @@ type Env = Record<string, string | undefined>;
 export interface MessageFileStore {
   signUpload(path: string): Promise<string>;
   signRead(path: string, seconds: number, file: { name: string; mime: string; inline: boolean }): Promise<string>;
+  /** What was uploaded to a path: its size and type, each null when the store doesn't say. Null when nothing was. */
+  arrived(path: string): Promise<{ size: number | null; mime: string | null } | null>;
+  remove(paths: string[]): Promise<void>;
 }
+
+/** A database transaction waits for a removal, so it can't take long. */
+const REMOVE_WITHIN_MS = 5_000;
 
 export const MESSAGE_FILES_BUCKET = "message-files";
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
@@ -45,9 +51,26 @@ export function messageFileStore(env: Env = process.env): MessageFileStore | nul
       return data.signedUrl;
     },
     async signRead(path, seconds, file) {
-      const { data, error } = await bucket().createSignedUrl(checked(path), seconds, file.inline ? undefined : { download: file.name });
+      const { data, error } = await bucket().createSignedUrl(checked(path), seconds);
       if (error || !data) throw new Error("Couldn't sign a file read.", { cause: error });
-      return data.signedUrl;
+      const url = new URL(data.signedUrl);
+      // Added here: the library encodes a name twice, and "Motion (final).docx" would save as "Motion %28final%29.docx".
+      if (!file.inline) url.searchParams.set("download", file.name);
+      return url.toString();
+    },
+    async arrived(path) {
+      const { data } = await bucket().info(checked(path));
+      return data ? { size: data.size ?? null, mime: data.contentType?.split(";")[0]!.trim().toLowerCase() || null } : null;
+    },
+    async remove(paths) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error("Removing files took too long.")), REMOVE_WITHIN_MS)));
+      try {
+        const { error } = await Promise.race([bucket().remove(paths.map(checked)), late]);
+        if (error) throw new Error("Couldn't remove files.", { cause: error });
+      } finally {
+        clearTimeout(timer);
+      }
     },
   };
 }
@@ -111,5 +134,7 @@ function localStore(env: Env): MessageFileStore {
   return {
     signUpload: (path) => localLink(env, "put", path, 600),
     signRead: (path, seconds, file) => localLink(env, "get", path, seconds, { name: file.name, type: file.mime, inline: file.inline ? "1" : "0" }),
+    arrived: (path) => stat(localFile(env, path)).then(({ size }) => ({ size, mime: null }), () => null),
+    remove: async (paths) => void (await Promise.all(paths.map((p) => rm(localFile(env, p), { force: true })))),
   };
 }

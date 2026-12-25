@@ -223,6 +223,33 @@ describe("scheduled sends", () => {
     expect(sent.rows.map((r) => r.body_text)).toEqual(texts);
   });
 
+  it("leave a colleague's message unread when it came before they went", async () => {
+    const unread = async () =>
+      (await asUser(PRIYA, (tx) => tx.query<{ unread_count: number }>("select unread_count::int from public.channel_sidebar where channel_id = $1", [general]))).rows[0]!.unread_count;
+    const due = async (text: string) => {
+      const id = await asUser(PRIYA, async (tx) =>
+        (await tx.query<{ id: string }>("select id from public.message_schedule($1, $2::jsonb, $3, now() + interval '1 hour')", [general, body(text), text])).rows[0]!.id,
+      );
+      await db.query("update public.scheduled_messages set send_at = now() - interval '1 second' where id = $1", [id]);
+      expect((await db.query<{ n: number }>("select public.message_send_all_due() as n")).rows[0]!.n).toBe(1);
+    };
+    const newest = await post(DANIEL, general, "read before");
+    await asUser(PRIYA, (tx) => tx.query("select public.channel_mark_read($1, $2)", [general, newest]));
+    expect(await unread()).toBe(0);
+    await post(DANIEL, general, "Can you confirm the date?");
+    expect(await unread()).toBe(1);
+    await due("on its way at nine");
+    expect(await unread()).toBe(1);
+    // With nothing unread, their own message is read like any they send.
+    await asUser(PRIYA, async (tx) => tx.query("select public.channel_mark_read($1, (select id from public.channel_messages where channel_id = $1 order by created_at desc, id desc limit 1))", [general]));
+    await due("and at ten");
+    const read = await db.query<{ body_text: string }>(
+      "select m.body_text from public.channel_members cm join public.channel_messages m on m.id = cm.last_read_message_id where cm.channel_id = $1 and cm.user_id = $2",
+      [general, PRIYA],
+    );
+    expect(read.rows[0]!.body_text).toBe("and at ten");
+  });
+
   it("can be canceled before they go", async () => {
     const s = await asUser(PRIYA, async (tx) =>
       (await tx.query<{ id: string }>("select id from public.message_schedule($1, $2::jsonb, 'maybe', now() + interval '1 hour')", [general, body("maybe")])).rows[0]!.id,

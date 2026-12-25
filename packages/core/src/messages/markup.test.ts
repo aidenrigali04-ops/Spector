@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { bodyText, isValidBody } from "./body";
-import { composeMessage, parseMarkup, prefixLines, toMarkup, wrapSelection } from "./markup";
+import { composeMessage, parseMarkup, prefixLines, toMarkup, wideMention, wrapSelection } from "./markup";
 
 const SAM = { id: "00000000-0000-4000-8000-000000000002", label: "Sam Reyes" };
 
@@ -166,11 +166,28 @@ describe("toMarkup, for editing a message again", () => {
 });
 
 describe("composeMessage", () => {
+  it("shows the name a person has now, and the last one picked of two by the same name", () => {
+    const { body, bodyText: text } = composeMessage({ text: "ask @Sam Reyes today", mentions: [{ ...SAM, name: "Samira Reyes" }] });
+    expect(text).toBe("ask @Samira Reyes today");
+    expect(toMarkup(body)).toEqual({ text: "ask @Samira Reyes today", mentions: [{ id: SAM.id, label: "Samira Reyes" }] });
+    const other = { id: "00000000-0000-4000-8000-000000000009", label: "Sam Reyes" };
+    expect(toMarkup(composeMessage({ text: "@Sam Reyes", mentions: [SAM, other] }).body).mentions).toEqual([other]);
+  });
+
   it("makes the body and its plain text from what was typed", () => {
     expect(composeMessage({ text: "*Filed* today, see `Ex. A`\n- @Sam Reyes", mentions: [SAM] })).toEqual({
       body: p("*Filed* today, see `Ex. A`\n- @Sam Reyes"),
       bodyText: "Filed today, see Ex. A\n• @Sam Reyes",
     });
+  });
+});
+
+describe("wideMention", () => {
+  it("finds @here and @channel wherever they are read as mentions, and nowhere else", () => {
+    expect(wideMention(p("*@channel* please read"))).toBe("channel");
+    expect(wideMention(p("> @here\n- and @channel"))).toBe("channel");
+    expect(wideMention(p("1. (@here)"))).toBe("here");
+    for (const s of ["`@channel`", "me@channel.example", "@channels", "https://x.co/@here", "@Sam Reyes"]) expect(wideMention(p(s))).toBeNull();
   });
 });
 

@@ -1,6 +1,6 @@
 import { bodyText, listStart } from "./body";
 import { linkLength } from "./links";
-import type { MessageBody } from "./types";
+import type { MentionPick, MessageBody, Typed } from "./types";
 
 /*
  * Slack-style markup, typed in the composer, becomes a message body (and a body becomes markup again for editing).
@@ -15,17 +15,6 @@ import type { MessageBody } from "./types";
 
 export type Mark = "bold" | "italic" | "strike" | "code";
 export const MARKS: readonly Mark[] = ["bold", "italic", "strike", "code"];
-
-export interface MentionPick {
-  id: string;
-  label: string;
-}
-
-/** What someone typed: the text with its markup, and whom they picked with @. A message, or a draft, is made of this. */
-export interface Typed {
-  text: string;
-  mentions: MentionPick[];
-}
 
 /** The message for what was typed, and its plain text. */
 export function composeMessage(typed: Typed): { body: MessageBody; bodyText: string } {
@@ -53,7 +42,8 @@ const CLOSE_AFTER = /[\s)\]}"'”’\-–—…/:;,.!?*_~]/u;
 export function parseMarkup(text: string, mentions: readonly MentionPick[] = []): MessageBody {
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
   const blocks: Block[] = [];
-  const picks = [...mentions].filter((m) => m.label).sort((a, b) => b.label.length - a.label.length);
+  // The longest name first, so "Sam Reyes" isn't read as "Sam"; of two people by one name, the last one picked.
+  const picks = mentions.filter((m) => m.label).reverse().sort((a, b) => b.label.length - a.label.length);
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
     const oneLine = /^```(.*?)```(.*)$/.exec(line);
@@ -163,9 +153,9 @@ function inlines(s: string, picks: readonly MentionPick[], marks: Mark[] = [], o
       const special = /^(here|channel)\b/.exec(rest);
       const pick = special ? null : picks.find((p) => rest.startsWith(p.label) && !/[\p{L}\p{N}]/u.test(rest[p.label.length] ?? " "));
       if (special || pick) {
-        const attrs = special ? { id: special[1]!, label: special[1]! } : { id: pick!.id, label: pick!.label };
+        const attrs = special ? { id: special[1]!, label: special[1]! } : { id: pick!.id, label: pick!.name || pick!.label };
         out.push({ type: "mention", attrs, ...marked(marks) });
-        i += 1 + attrs.label.length;
+        i += 1 + (special ? special[1]! : pick!.label).length;
         continue;
       }
     }
@@ -193,6 +183,17 @@ function closing(s: string, from: number, ch: string): number {
 type AnyNode = { type?: string; text?: string; attrs?: Record<string, unknown>; content?: AnyNode[]; marks?: { type: string }[] };
 
 const MARK_CHAR: Record<string, string> = { bold: "*", italic: "_", strike: "~", code: "`" };
+
+/** The mention in a body that reaches a whole conversation, or null. @channel goes before @here: it reaches more people. */
+export function wideMention(body: MessageBody): "channel" | "here" | null {
+  const ids = new Set<unknown>();
+  const visit = (n: AnyNode) => {
+    if (n.type === "mention") ids.add(n.attrs?.id);
+    n.content?.forEach(visit);
+  };
+  visit(body as AnyNode);
+  return ids.has("channel") ? "channel" : ids.has("here") ? "here" : null;
+}
 
 /** What to type for a body again, to edit it: its markup, and the people it mentions. Typed as it is, it's the same body. */
 export function toMarkup(body: MessageBody): Typed {

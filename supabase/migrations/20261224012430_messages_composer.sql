@@ -290,14 +290,26 @@ returns boolean language plpgsql security invoker set search_path = '' as $$
 declare
   s public.scheduled_messages;
   msg public.channel_messages;
+  mark public.channel_members;
 begin
   select * into s from public.scheduled_messages where id = sid and sent_at is null and canceled_at is null and failure is null
     and send_at <= now() for update skip locked;
   if not found then return false; end if;
+  -- Posting marks the conversation read up to the new message. The author isn't there now, so what colleagues wrote
+  -- since they last looked stays unread.
+  select cm.* into mark from public.channel_members cm
+  where cm.channel_id = s.channel_id and cm.user_id = s.author_id and exists (
+    select 1 from public.channel_messages m
+    left join public.channel_messages r on r.id = cm.last_read_message_id
+    where m.channel_id = cm.channel_id and m.kind = 'message' and m.author_id is distinct from cm.user_id and m.deleted_at is null
+      and (r.id is null or (m.created_at, m.id) > (r.created_at, r.id))
+  );
   perform set_config('request.jwt.claims', json_build_object('sub', s.author_id, 'role', 'authenticated')::text, true);
   perform set_config('request.jwt.claim.sub', s.author_id::text, true);
   begin
     msg := public.message_post(s.channel_id, s.body, s.body_text, s.id);
+    update public.channel_members cm set last_read_message_id = mark.last_read_message_id, last_read_at = mark.last_read_at
+    where cm.channel_id = mark.channel_id and cm.user_id = mark.user_id;
     update public.scheduled_messages set sent_at = now(), sent_message_id = msg.id where id = s.id;
   exception when others then
     -- The database was only busy (a deadlock, a lock, its connections): the message stays due for the next try.
