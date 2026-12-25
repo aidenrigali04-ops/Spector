@@ -168,3 +168,14 @@ The form: Name; Time zone (a searchable select of the IANA list, cities first); 
 - **A reader sees their own role** on Settings → Firm, as the page showed before the profile.
 - **Deferred from review (minor):** the name field's `maxLength` (240) is looser than the 200-character rule, which the save explains; the time zone box keeps its city text if another admin's save changes the zone underneath it, until it is next focused.
 - **Checked in a browser:** as Dana, practice areas and new-matter access saved with the toast and two audit lines; as Sam, the same values read-only. axe found no violations in either view.
+
+### As built (Slice 4)
+
+- **One read rule.** `private.can_read_matter` stays the only rule that says who reads a matter. It now also lets a live share in, and it compares the end date at read time, so a share ends the moment its date passes with no job to run. A client share covers every team-only matter of that client, including ones opened later.
+- **A walled matter is never shared.** Its team is the wall: approving a request for one adds the member to the team (with no end date). A matter walled after a share stops reading through it. An open matter needs no share, and approving a request for one does nothing.
+- **Asking never tells.** A request from a link or a conflict result is made only when there is a matter behind it, and the answer reads the same either way. A walled matter is named only to its lead, never to the person asking, even after a decline.
+- **Who decides:** the matter's team lead, its lead attorney, or an owner or admin who can open it (`private.can_decide_access`).
+- **Settings → Access** has the member's requests and shares, the requests waiting on them, and, for owners and admins, "Who can see what" with a recorded access review. Every share, revoke, request, decision and review is on the audit log.
+- **Deferred to a Slice 4b:** the read-only Viewer level, which needs write rules on every other module's tables, and telling the lead that a request is waiting. Both are in OPEN-ITEMS.
+- **Checked:** db `access-shares` (with the walls, access and covering-index tests), the conflicts panel's unit test, and `local-access.spec.ts` (Sam asks for the lease renewal, Dana approves until a day, reviews it and ends it; Priya asks for the walled acquisition and Dana declines it).
+
