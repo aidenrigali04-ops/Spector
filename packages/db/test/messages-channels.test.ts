@@ -298,6 +298,18 @@ describe("looking after a channel", () => {
     expect(await why(RACHEL, "select public.channel_set_manager($1, $2, true)", [lease.channel, PRIYA])).toBe("Owners and admins manage this channel.");
   });
 
+  it("is news to their open page when they're added, made a manager or not, and removed, and to nobody else's", async () => {
+    const mark = async (user: string) => (await read<{ mark: string }>(user, "select private.my_channels_mark($1) as mark", [firm]))[0]!.mark;
+    const ch = await create(DANIEL, "court-runs");
+    const [others, seen] = [await mark(PRIYA), [await mark(DEV)]];
+    for (const change of [() => add(DANIEL, ch, [DEV]), () => manage(DANIEL, ch, DEV, true), () => manage(DANIEL, ch, DEV, false), () => remove(DANIEL, ch, DEV)]) {
+      await change();
+      seen.push(await mark(DEV));
+      expect(seen.at(-1)).not.toBe(seen.at(-2));
+    }
+    expect(await mark(PRIYA)).toBe(others);
+  });
+
   it("renames it, and says so", async () => {
     const ch = await create(DANIEL, "motions");
     await join(DEV, ch);

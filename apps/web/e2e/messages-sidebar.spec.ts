@@ -70,8 +70,11 @@ test.describe("the sidebar", () => {
     await page.keyboard.press("Shift+F10");
     await expect(page.getByRole("menu", { name: CHANNELS.client })).toBeVisible();
     await expectAccessible(page);
-    // By its first letter.
-    await page.keyboard.press("m");
+    // The first there is, with nothing unread; another by its first letter.
+    await expect(item(page, "Mute")).toBeFocused();
+    await page.keyboard.press("c");
+    await expect(item(page, "Copy link")).toBeFocused();
+    await page.keyboard.press("Home");
     await expect(item(page, "Mute")).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(row(page, CHANNELS.client)).toHaveAccessibleName(`${CHANNELS.client} channel, muted`);

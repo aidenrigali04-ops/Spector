@@ -18,7 +18,7 @@ import { getViewerOrNull, type Viewer } from "@/server/viewer";
  *   deleted, reacted to, pinned or replied to, or whose task changed, with its people's names;
  * - `activity`: something the sidebar and the badges count: a new message in another conversation the viewer is in, a
  *   reply in a thread, one that mentions them or is in a thread they follow wherever it is, a reaction to what they
- *   wrote; and when they're added to a channel or taken out of one;
+ *   wrote; and when they're added to a channel, taken out of one, or start or stop managing one;
  * - `closed`: the open conversations that aren't the viewer's to read anymore, once;
  * - `reminder`: which of the viewer's reminders are due, when that changes. What they say is server/messages/notices.ts;
  * - `typing`: who is typing in the open channel (the viewer aside), when that changes;

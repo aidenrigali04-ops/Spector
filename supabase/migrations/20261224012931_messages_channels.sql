@@ -94,7 +94,9 @@ grant execute on function private.member_label(uuid), private.channel_line(uuid,
 -- Who was added to a channel, for them: Activity says so.
 create index channel_messages_joined_idx on public.channel_messages (author_id, created_at desc) where kind = 'joined';
 -- The last merge into a client's channel: an open page starts over for each, because messages joined it out of sight.
-create index channel_messages_merged_idx on public.channel_messages (channel_id, created_at desc) where kind = 'merged';
+-- In the header's own order, to the id: short of that the whole channel is read for it, asking for each message whether
+-- it may be.
+create index channel_messages_merged_idx on public.channel_messages (channel_id, created_at desc, id desc) where kind = 'merged';
 
 -- ───────────────────────────── who may do what ─────────────────────────────
 -- Managers, and the firm's owners and admins, look after a channel they can open. A record's channel and #firm-general
@@ -496,11 +498,11 @@ $$;
 revoke all on function public.channel_find(uuid, text, text, text, uuid, integer) from public, anon;
 grant execute on function public.channel_find(uuid, text, text, text, uuid, integer) to authenticated, service_role;
 
--- Changes when the caller is added to a channel or taken out of one, for their open pages to notice. It says nothing of
--- which: they may not know the one that closed to them.
+-- Changes when the caller is added to a channel or taken out of one, or starts or stops managing one, for their open
+-- pages to notice. It says nothing of which: they may not know the one that closed to them.
 create or replace function private.my_channels_mark(ws uuid)
 returns text language sql stable security definer set search_path = '' as $$
-  select count(*) || ' ' || coalesce(max(m.joined_at)::text, '') from public.channel_members m
+  select count(*) || ' ' || count(*) filter (where m.role = 'manager') || ' ' || coalesce(max(m.joined_at)::text, '') from public.channel_members m
   where m.user_id = (select auth.uid()) and m.workspace_id = ws;
 $$;
 revoke all on function private.my_channels_mark(uuid) from public, anon;

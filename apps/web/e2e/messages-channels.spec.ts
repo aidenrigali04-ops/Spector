@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { expectHydrated } from "./docs-support";
 import { CHANNELS, composer, expectAccessible, log, MESSAGES_AUTH, openChannel, pageAs, ready, said, send, sidebar } from "./messages-support";
 
 test.use({ storageState: MESSAGES_AUTH.dana });
@@ -262,7 +263,9 @@ test.describe("channels", () => {
     }
     await page.goto("/messages/channels", { waitUntil: "commit" });
     await listed(page).getByRole("link", { name: new RegExp(`^${CHANNELS.dispute}`) }).click();
-    await ready(page);
+    // Not ready(): there's no sidebar beside a conversation here.
+    await expect(composer(page)).toBeVisible();
+    await expectHydrated(composer(page));
     await page.getByRole("button", { name: CHANNELS.dispute, exact: true }).click();
     await expect(composer(page)).toBeHidden();
     await fits("Details");
