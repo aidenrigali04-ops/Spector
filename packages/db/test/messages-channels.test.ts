@@ -430,6 +430,19 @@ describe("a record's channel", () => {
     await read(PRIYA, "update public.matters set name = 'Office lease renewal' where id = $1", [lease.id]);
     expect((await lines(lease.channel)).at(-1)).toEqual(["renamed", PRIYA, "renamed the channel from #office-lease to #office-lease-renewal", null]);
   });
+
+  it("closes with its matter and opens with it again, moved from stage to stage", async () => {
+    const { id: matter } = await one<{ id: string }>("insert into public.matters (workspace_id, client_id, name, access, lead_id, created_by) values ($1, $2, 'Sublease', 'open', $3, $3) returning id", [firm, client, PRIYA]);
+    const { id: ch } = await one<{ id: string }>("select id from public.channels where matter_id = $1", [matter]);
+    const stage = async (name: string) =>
+      (await one<{ id: string }>("select s.id from public.pipeline_stages s join public.pipelines p on p.id = s.pipeline_id where p.workspace_id = $1 and p.kind = 'intake' and s.name = $2", [firm, name])).id;
+    const [lead, closed] = [await stage("New lead"), await stage("Closed")];
+    expect(await read(PRIYA, "select public.move_matter($1, $2, $3) as answer", [matter, closed, lead])).toEqual([{ answer: { moved: true } }]);
+    expect(await why(PRIYA, "select public.message_post($1, '{\"type\":\"doc\",\"content\":[]}'::jsonb, 'hi', gen_random_uuid())", [ch])).toBe("This channel is archived.");
+    expect(await read(PRIYA, "select public.move_matter($1, $2, $3) as answer", [matter, lead, closed])).toEqual([{ answer: { moved: true } }]);
+    await post(PRIYA, ch, "Open again");
+    expect((await lines(ch)).map(([kind]) => kind)).toEqual(["archived", "unarchived"]);
+  });
 });
 
 describe("a colleague who joins the firm", () => {

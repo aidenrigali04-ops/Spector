@@ -1402,6 +1402,20 @@ begin
   return null;
 end;
 $$;
+-- A matter is closed and opened by its stage: its status changes in the same update without being named in it, so the
+-- trigger goes by what changed.
+create or replace trigger matters_follow_channel after update on public.matters
+  for each row when ((old.name, old.number, old.lead_id, old.status, old.deleted_at) is distinct from (new.name, new.number, new.lead_id, new.status, new.deleted_at))
+  execute function private.follow_matter();
+-- The channels of those that were before this.
+do $$
+begin
+  perform private.set_channel_archived(c.id, m.status = 'closed' or m.deleted_at is not null)
+  from public.channels c
+  join public.matters m on m.id = c.matter_id
+  where (c.archived_at is not null) <> (m.status = 'closed' or m.deleted_at is not null);
+end;
+$$;
 
 -- ───────────────────────────── how long messages are kept ─────────────────────────────
 -- Which limit a channel goes by: its kind's, but for a client's that a merge closed, which goes by the records' as before.
