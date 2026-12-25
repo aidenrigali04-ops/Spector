@@ -97,10 +97,12 @@ function Inline({ node, ctx, linked }: { node: Node; ctx: Context; linked: boole
   if (node.type === "record") {
     const { kind, id } = node.attrs!;
     const open = ctx.records?.find((r) => r.id === id);
-    if (open) return <RecordChip kind={open.kind} id={open.mergedInto ?? open.id} title={open.title} />;
+    const called = open?.title ?? `${RECORD_NAME[kind!] ?? "Record"} not available`;
+    if (linked) return called;
+    if (open) return <RecordChip kind={open.kind} id={open.mergedInto ?? open.id} title={called} />;
     return (
       <span title="It was deleted, or it isn’t open to you." className="rounded-sm bg-surface px-0.5 text-muted">
-        {RECORD_NAME[kind!] ?? "Record"} not available
+        {called}
       </span>
     );
   }

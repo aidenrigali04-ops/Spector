@@ -35,6 +35,8 @@ describe("bodyText and textBody", () => {
     const chip = (kind: string) => ({ type: "record", attrs: { kind, id: "5eed3000-0000-4000-8000-000000000001" } });
     expect(isValidBody(para(chip("matter")))).toBe(true);
     expect(isValidBody(para({ ...chip("matter"), marks: [{ type: "bold" }] }))).toBe(true);
+    expect(isValidBody(para({ ...chip("matter"), marks: [{ type: "link", attrs: { href: "https://x.co" } }] }))).toBe(true);
+    expect(isValidBody(para({ ...chip("matter"), marks: [{ type: "code" }] }))).toBe(false);
     expect(isValidBody(para(chip("person")))).toBe(false);
     expect(isValidBody(para({ type: "record", attrs: { ...chip("matter").attrs, label: "Ridgeway" } }))).toBe(false);
     expect(isValidBody(para({ type: "record", attrs: { kind: "matter", id: "not-an-id" } }))).toBe(false);
@@ -65,6 +67,10 @@ describe("bodyText and textBody", () => {
     const body = para({ type: "text", text: "See " }, linked("the ", "https://x.co"), linked("markup", "https://x.co", { type: "bold" }), { type: "text", text: "." });
     expect(isValidBody(body)).toBe(true);
     expect(bodyText(body as never)).toBe("See the markup (https://x.co).");
+    const id = "5eed3000-0000-4000-8000-000000000001";
+    const named = para(linked("On ", "https://x.co"), { type: "record", attrs: { kind: "matter", id }, marks: [{ type: "link", attrs: { href: "https://x.co" } }] }, { type: "text", text: "." });
+    expect(bodyText(named as never)).toBe("On [matter] (https://x.co).");
+    expect(bodyText(named as never, [{ kind: "matter", id, title: "Hale v. Ortiz" }])).toBe("On Hale v. Ortiz (https://x.co).");
   });
 
   it("caps messages at 40,000 characters", () => {

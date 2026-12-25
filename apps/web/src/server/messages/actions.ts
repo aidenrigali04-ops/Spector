@@ -1,6 +1,6 @@
 "use server";
 
-import { isKnownEmoji, MESSAGE_LIMIT, recordLink, type MessageBody, type MessageRow, type RecordKind, type Typed } from "@spector/core/messages";
+import { isKnownEmoji, MESSAGE_LIMIT, recordLink, type MessageRow, type RecordKind, type Typed } from "@spector/core/messages";
 import type { Queryable } from "@spector/db";
 import { cookies } from "next/headers";
 import { after } from "next/server";
@@ -81,8 +81,7 @@ export async function editMessage(messageId: string, typed: Typed): Promise<Resu
   const wrong = isId(messageId) ? wrongWith(typed) : GONE;
   if (wrong) return { ok: false, error: wrong };
   return asResult(async (q, viewer) => {
-    const was = await row<{ body: MessageBody }>(q, "select m.body from public.channel_messages m where m.id = $1 and m.author_id = $2", [messageId, viewer.id]);
-    const { body, bodyText } = await compose(q, viewer.firm.id, typed, was?.body);
+    const { body, bodyText } = await compose(q, viewer.firm.id, typed);
     await q.query("select public.message_edit($1, $2::jsonb, $3)", [messageId, JSON.stringify(body), bodyText]);
     return readRow(q, messageId);
   });

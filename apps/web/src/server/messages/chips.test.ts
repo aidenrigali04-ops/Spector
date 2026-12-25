@@ -100,24 +100,34 @@ describe("a chip", () => {
     }
   });
 
-  it("is made only of a record its writer may open: anything else stays the words they typed", async () => {
-    const words = "On @Ridgeway acquisition review";
-    const hers = await as(PRIYA, () => post(words, [RIDGEWAY]));
-    expect([chipsIn(hers.body), hers.bodyText, hers.records]).toEqual([0, words, null]);
-    const forged = [pick("matter", randomUUID(), "Nothing"), pick("client", ridgeway, "Wrong kind"), { ...DISPUTE, kind: "wall" as never }];
-    const m = await post("@Nothing, @Wrong kind, @Bellhaven contract dispute", forged);
-    expect([chipsIn(m.body), m.bodyText]).toEqual([0, "@Nothing, @Wrong kind, @Bellhaven contract dispute"]);
+  it("is what's stored of every record that was picked, so no one reads the name of one that isn't open to them", async () => {
+    // Picked before it was deleted, or closed to the writer: they can't open it now, and whoever can sees which it is.
+    const hers = await as(PRIYA, () => post("On @Ridgeway acquisition review", [RIDGEWAY]));
+    expect([chipsIn(hers.body), hers.bodyText, hers.records]).toEqual([1, "On [matter]", null]);
+    expect((await read(hers.id)).records).toEqual([{ kind: "matter", id: ridgeway, title: "Ridgeway acquisition review" }]);
+    const none = await post("@Nothing and @Wrong kind", [pick("matter", randomUUID(), "Nothing"), pick("client", ridgeway, "Wrong kind")]);
+    expect([chipsIn(none.body), none.bodyText, none.records]).toEqual([2, "[matter] and [client]", null]);
+    // Wherever in the message it is, and however many there are.
+    const link = "https://court.example/x";
+    const m = await post(`[@Ridgeway acquisition review](${link}), \`@Ridgeway acquisition review\``, [RIDGEWAY]);
+    expect([chipsIn(m.body), m.bodyText]).toEqual([1, `[matter] (${link}), [matter]`]);
+    expect(bodyText(m.body, m.records!)).toBe(`Ridgeway acquisition review (${link}), [matter]`);
+    const many = Array.from({ length: 120 }, (_, n) => pick("matter", ridgeway, `Ridgeway ${n}`));
+    const list = await post(many.map((p) => `@${p.label}`).join("\n"), many);
+    expect([chipsIn(list.body), list.bodyText.includes("Ridgeway")]).toEqual([120, false]);
+    const most = Array.from({ length: 501 }, () => RIDGEWAY);
+    expect(await postMessage(general, { text: "On @Ridgeway acquisition review", mentions: most }, randomUUID())).toEqual({ ok: false, error: "A message can name up to 500 people and records." });
   });
 
-  it("stays in a message that's edited after its record has closed to the writer, and none is added", async () => {
+  it("stays in a message that's edited after its record has closed to the writer", async () => {
     const LEASE = pick("matter", lease, "Bellhaven lease renewal");
     const m = await as(PRIYA, () => post("See @Bellhaven lease renewal", [LEASE]));
     expect(m.records).toEqual([{ kind: "matter", id: lease, title: "Bellhaven lease renewal" }]);
     await server("delete from public.matter_team where matter_id = $1 and user_id = $2", [lease, PRIYA.userId]);
     try {
       const { data } = (await as(PRIYA, () => editMessage(m.id, { text: "Do see @Bellhaven lease renewal, not @Ridgeway acquisition review", mentions: [LEASE, RIDGEWAY] }))) as { data: typeof m };
-      expect([chipsIn(data.body), data.bodyText, data.records]).toEqual([1, "Do see [matter], not @Ridgeway acquisition review", null]);
-      expect((await read(m.id)).records).toEqual([{ kind: "matter", id: lease, title: "Bellhaven lease renewal" }]);
+      expect([chipsIn(data.body), data.bodyText, data.records]).toEqual([2, "Do see [matter], not [matter]", null]);
+      expect((await read(m.id)).records!.map((r) => r.title).sort()).toEqual(["Bellhaven lease renewal", "Ridgeway acquisition review"]);
       // What it said before is read the same way.
       expect(await as(PRIYA, () => earlierVersions(m.id))).toMatchObject([{ text: "See [matter]", records: null }]);
       expect(await earlierVersions(m.id)).toMatchObject([{ text: "See [matter]", records: [{ title: "Bellhaven lease renewal" }] }]);

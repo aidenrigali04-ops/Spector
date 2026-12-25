@@ -1,6 +1,6 @@
 import "server-only";
 import { describeRepeat, DISPLAY_STATUS_LABELS, eventWhen, formatMoney, longDay, nearestOccurrence, zonedParts, type CalendarPrefs, type DisplayStatus } from "@spector/core";
-import { bodyText, type MentionPick, type MessageBody, type MessageRecord, type RecordKind } from "@spector/core/messages";
+import { bodyText, type MessageBody, type MessageRecord, type RecordKind } from "@spector/core/messages";
 import type { Queryable } from "@spector/db";
 import { filingLabel } from "@/components/docs/filing";
 import { calendarPrefsOn } from "@/server/calendar/preferences";
@@ -45,17 +45,6 @@ export const chipsIn = (body: string) => `case when ${body} @? ${RECORD_NODES} t
 /** A line about a message, for where its plain text is shown: its chips by name, for the viewer who may open them. */
 export function withNames<T extends { text: string; chips: Chips }>({ chips, ...line }: T): Omit<T, "chips"> {
   return chips?.records ? { ...line, text: bodyText(chips.body, chips.records) } : line;
-}
-
-/** Which of the records someone picked are there and open to them. */
-export async function openRecords(q: Queryable, picks: readonly MentionPick[]): Promise<Set<string>> {
-  if (!picks.length) return new Set();
-  const open = await rows<{ id: string }>(
-    q,
-    `select k.id from unnest($1::text[], $2::uuid[]) k (kind, id) cross join lateral (${CALLED}) t`,
-    [picks.map((p) => p.kind), picks.map((p) => p.id)],
-  );
-  return new Set(open.map((r) => r.id));
 }
 
 export interface RecordCard {

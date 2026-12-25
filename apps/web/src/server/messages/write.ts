@@ -1,9 +1,8 @@
 import "server-only";
-import { composeMessage, isRecord, MESSAGE_LIMIT, MESSAGE_TOO_LONG, toMarkup, type MentionPick, type MessageBody, type MessageRow, type Typed } from "@spector/core/messages";
+import { composeMessage, isRecord, LABEL_AT_MOST, MESSAGE_LIMIT, MESSAGE_TOO_LONG, type MentionPick, type MessageRow, type Typed } from "@spector/core/messages";
 import type { Queryable } from "@spector/db";
 import { pgCode, row, rows, tryAsViewer, type DbError } from "@/server/sql";
 import type { Viewer } from "@/server/viewer";
-import { openRecords } from "./chips";
 import { MESSAGE_COLUMNS } from "./rows";
 
 /* What Messages' writes share: their answers, their refusals in words, and a message made from what was typed. */
@@ -15,7 +14,8 @@ export const isId = (id: unknown): id is string => typeof id === "string" && ID.
 
 export const GONE = "That message isn't there anymore.";
 export const CLOSED = "That conversation isn't open to you.";
-const MAX_MENTIONS = 50;
+/** More than anyone picks for one message, and few enough to look for each in it. */
+const MAX_PICKS = 500;
 
 /** What Messages' functions raise is worded for people. */
 const FOR_PEOPLE = new Set(["42501", "22023", "22001"]);
@@ -51,23 +51,23 @@ export function wrongWith(typed: Typed, besideFiles = false): string | null {
   // A page opened before an update to Spector sends messages the way it did then.
   if (typeof typed?.text !== "string" || !Array.isArray(typed.mentions)) return "Spector has been updated. Reload the page and try again.";
   if (typed.text.length > MESSAGE_LIMIT) return MESSAGE_TOO_LONG;
+  if (typed.mentions.length > MAX_PICKS) return `A message can name up to ${MAX_PICKS} people and records.`;
   if (!besideFiles && !typed.text.trim()) return "A message can't be empty.";
   return null;
 }
 
-/** The people and records picked with @, down to what a pick is. The newest are kept when there are too many. */
+/** The people and records picked with @, down to what a pick is. */
 export const picksOf = (mentions: MentionPick[]): MentionPick[] =>
   mentions
-    .filter((m) => isId(m?.id) && typeof m.label === "string" && m.label.length > 0 && m.label.length <= 200 && (m.kind === undefined || isRecord(m.kind, m.id)))
-    .slice(-MAX_MENTIONS)
+    .filter((m) => isId(m?.id) && typeof m.label === "string" && m.label.length > 0 && m.label.length <= LABEL_AT_MOST && (m.kind === undefined || isRecord(m.kind, m.id)))
     .map(({ id, label, kind }) => (kind ? { id, label, kind } : { id, label }));
 
 /**
- * The message for what was typed. Only the firm's people are mentioned, each by the name they have now, and only a
- * record its writer may open becomes a chip; anything else stays the words they typed. Edited, a message keeps the
- * chips it had (`was`), whether its writer may still open them or not.
+ * The message for what was typed. Only the firm's people are mentioned, each by the name they have now; anyone else stays
+ * the words that were typed. A record is always stored as its chip, never by its name, also when it was deleted or closed
+ * to the writer since they picked it: a chip says nothing to anyone who may not open its record, the writer included.
  */
-export async function compose(q: Queryable, firmId: string, typed: Typed, was?: MessageBody) {
+export async function compose(q: Queryable, firmId: string, typed: Typed) {
   const picks = picksOf(typed.mentions);
   const named = picks.filter((p) => !p.kind);
   const people = named.length
@@ -80,9 +80,7 @@ export async function compose(q: Queryable, firmId: string, typed: Typed, was?: 
       )
     : [];
   const names = new Map(people.map((p) => [p.id, p.name]));
-  const open = await openRecords(q, picks.filter((p) => p.kind));
-  for (const m of was ? toMarkup(was).mentions : []) if (m.kind) open.add(m.id);
-  const mentions = picks.flatMap((p) => (p.kind ? (open.has(p.id) ? [p] : []) : names.has(p.id) ? [{ ...p, name: names.get(p.id)! }] : []));
+  const mentions = picks.flatMap((p) => (p.kind ? [p] : names.has(p.id) ? [{ ...p, name: names.get(p.id)! }] : []));
   return composeMessage({ text: typed.text, mentions });
 }
 

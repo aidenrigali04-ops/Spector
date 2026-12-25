@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { bodyText, isValidBody } from "./body";
+import { RECORD_KINDS, type RecordKind } from "./links";
 import { composeMessage, parseMarkup, pickLabel, prefixLines, toMarkup, wideMention, wrapSelection } from "./markup";
+import type { MentionPick } from "./types";
 
 const SAM = { id: "00000000-0000-4000-8000-000000000002", label: "Sam Reyes" };
 
@@ -130,17 +132,70 @@ describe("parseMarkup", () => {
     for (const s of ["[sic] (n. 4)", "[a](javascript:alert(1))", "[a] [b]"]) expect(first(s)).toEqual([{ type: "text", text: s }]);
   });
 
-  it("makes a chip of a record picked with @, by its kind and id alone", () => {
-    const nda = { id: "5eed3000-0000-4000-8000-000000000001", label: "Vendor NDA (Acme)", kind: "matter" as const };
-    const body = p("*see @Vendor NDA (Acme)*, @Sam Reyes", [SAM, nda]);
-    expect((body.content[0] as { content: unknown[] }).content).toEqual([
-      { type: "text", text: "see ", marks: [{ type: "bold" }] },
-      { type: "record", attrs: { kind: "matter", id: nda.id }, marks: [{ type: "bold" }] },
-      { type: "text", text: ", " },
-      { type: "mention", attrs: { id: SAM.id, label: "Sam Reyes" } },
-    ]);
-    expect(isValidBody(body)).toBe(true);
-    expect(JSON.stringify(body)).not.toContain("Vendor");
+  describe("a record picked with @", () => {
+    const pick = (n: number, kind: RecordKind, label: string) => ({ id: `5eed3000-0000-4000-8000-0000000000${n}`, label, kind });
+    const NDA = pick(11, "matter", "Vendor NDA (Acme)");
+    const LOI = pick(12, "document", "Ridgeway_-_LOI_v2");
+    const HALE = pick(13, "client", "Hale");
+    const line = (text: string, ...picks: MentionPick[]) => {
+      const body = p(text, [SAM, NDA, LOI, HALE, ...picks]);
+      expect(isValidBody(body), text).toBe(true);
+      return (body.content[0] as { content: unknown[] }).content;
+    };
+    const chip = ({ kind, id }: typeof NDA, ...marks: object[]) => ({ type: "record", attrs: { kind, id }, ...(marks.length ? { marks } : {}) });
+    const text = (s: string, ...marks: object[]) => ({ type: "text", text: s, ...(marks.length ? { marks } : {}) });
+    const [bold, italic, code] = [{ type: "bold" }, { type: "italic" }, { type: "code" }];
+
+    it("is a chip, by its kind and id alone", () => {
+      expect(line("*see @Vendor NDA (Acme)*, @Sam Reyes")).toEqual([text("see ", bold), chip(NDA, bold), text(", "), { type: "mention", attrs: { id: SAM.id, label: "Sam Reyes" } }]);
+    });
+
+    it("is one, whatever is in its name and whatever is typed up against it", () => {
+      expect(line("_@Ridgeway_-_LOI_v2 goes out today_")).toEqual([chip(LOI, italic), text(" goes out today", italic)]);
+      expect(line("Re@Vendor NDA (Acme), both @Hales")).toEqual([text("Re"), chip(NDA), text(", both "), chip(HALE), text("s")]);
+      // A longer name first, and @channel before a name that only begins like it.
+      expect(line("@Hale v. Ortiz, @Hale", pick(14, "matter", "Hale v. Ortiz"))).toEqual([chip(pick(14, "matter", "")), text(", "), chip(HALE)]);
+      expect(line("@channel", pick(15, "client", "chan"))).toEqual([{ type: "mention", attrs: { id: "channel", label: "channel" } }]);
+    });
+
+    it("is the words of a link", () => {
+      const docket = link("https://court.example/x_(1)");
+      expect(line("[@Vendor NDA (Acme)](https://court.example/x_(1))")).toEqual([chip(NDA, docket)]);
+      expect(line("*[docket for @Hale today](https://court.example/x_(1))*")).toEqual([text("docket for ", bold, docket), chip(HALE, bold, docket), text(" today", bold, docket)]);
+    });
+
+    it("goes by its kind where it can't be one: in code, and in an address", () => {
+      expect(line("`see @Vendor NDA (Acme)`")).toEqual([text("see [matter]", code)]);
+      expect(p("```\n@Vendor NDA (Acme)\n```\n```@Hale```", [NDA, HALE]).content).toEqual([
+        { type: "codeBlock", content: [text("[matter]")] },
+        { type: "codeBlock", content: [text("[client]")] },
+      ]);
+      expect(line("https://x.co/@Hale [a](https://x.co/@Hale)")).toEqual([text("https://x.co/[client] "), text("a", link("https://x.co/[client]"))]);
+    });
+
+    it("keeps what else was typed, the signs only some fonts have too", () => {
+      const odd = "\ue000 \uf8ff \uf0b7";
+      expect(line(`${odd} @Hale ${odd}`)).toEqual([text(`${odd} `), chip(HALE), text(` ${odd}`)]);
+    });
+
+    it("never leaves its name in the message, whatever is typed around it", () => {
+      let seed = 11;
+      const next = (n: number) => (seed = (seed * 48_271) % 2_147_483_647) % n;
+      const names = ["Falcon", "Falcon v. Ortiz", "Falcon_-_LOI_v2", "*Falcon* draft", "Falcon [sic", "Falcon](https://y.co)", "`Falcon`", "~Falcon ~", "3. Falcon", "https://falcon.co/_a_", "Falcon ```", "Falcon's (n. 4)"];
+      const picks = names.map((label, n) => pick(20 + n, RECORD_KINDS[n % 4]!, label));
+      const bits = ["*", "_", "~", "`", " ", " ", "a", "s", ".", "(", ")", "\n", "\n> ", "\n- ", "\n1. ", "\n```", "```", "@Sam Reyes", "@", "@here", "https://x.co/_a_/", "[", "](https://x.co)", "](https://x.co/", "]"];
+      for (let i = 0; i < 4_000; i++) {
+        let named = 0;
+        const typed = Array.from({ length: 1 + next(12) }, () => (next(3) ? bits[next(bits.length)]! : (named++, `@${picks[next(picks.length)]!.label}`))).join("");
+        const body = p(typed, [SAM, ...picks]);
+        expect(isValidBody(body), typed).toBe(true);
+        const stored = JSON.stringify(body);
+        expect(stored, typed).not.toMatch(/falcon/i);
+        expect(stored.match(/"type":"record"|\[(client|matter|document|event)\]/g)?.length ?? 0, typed).toBe(named);
+        const back = toMarkup(body, new Map(picks.map((x) => [x.id, x.label])));
+        expect(parseMarkup(back.text, back.mentions), typed).toEqual(body);
+      }
+    });
   });
 
   it("names a pick before @channel, when its name begins with that word", () => {

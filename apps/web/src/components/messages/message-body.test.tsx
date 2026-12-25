@@ -79,6 +79,14 @@ describe("a record's chip", () => {
     expect(openRecord).not.toHaveBeenCalled();
   });
 
+  it("is a link's words when an address was put on it, and says as little to someone who can't open it", () => {
+    said("[docket for @Hale v. Ortiz](https://court.example/x)", [pick(HALE)], [HALE]);
+    expect(links().map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["docket for Hale v. Ortiz", "https://court.example/x"]]);
+    expect(click(links()[0]!)).toBe(true);
+    said("[docket for @Hale v. Ortiz](https://court.example/x)", [pick(HALE)]);
+    expect(links().map((a) => a.textContent)).toEqual(["docket for Matter not available"]);
+  });
+
   it("leads to the client that one was merged into", () => {
     const FREIGHT: MessageRecord = { kind: "client", id: id(3), title: "Harbor Freight" };
     said("Call @Harbor Freight", [pick(FREIGHT)], [{ ...FREIGHT, title: "Harbor Freightways", mergedInto: id(4) }]);

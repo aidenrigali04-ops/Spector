@@ -1,4 +1,4 @@
-import { bodyText, listStart } from "./body";
+import { bodyText, byKind, listStart } from "./body";
 import { linkedWords, linkLength } from "./links";
 import type { RecordKind } from "./links";
 import type { MentionPick, MessageBody, Typed } from "./types";
@@ -13,6 +13,7 @@ import type { MentionPick, MessageBody, Typed } from "./types";
  * no mark either: `____` is a blank to sign on. `[words](https://…)` are words that lead to an address. Inside code or
  * an address nothing else is read. A mention is `@Label` for a person picked from autocomplete (passed in `mentions`),
  * or `@here` / `@channel`, and for a record picked the same way it's that record's chip; each takes the marks around it.
+ * A record can be a link's words too. In code and in an address, where there are no chips, it goes by its kind.
  */
 
 export type Mark = "bold" | "italic" | "strike" | "code";
@@ -42,17 +43,58 @@ const DELIMS: Record<string, Mark> = { "*": "bold", _: "italic", "~": "strike", 
 const OPEN_BEFORE = /[\s([{"'“‘\-–—…/:;,.!?*_~]/u;
 const CLOSE_AFTER = /[\s)\]}"'”’\-–—…/:;,.!?*_~]/u;
 
+/** The people picked with @, and the records, by the character that stands for each. */
+interface Picked {
+  people: readonly MentionPick[];
+  records: ReadonlyMap<string, MentionPick>;
+}
+
+/**
+ * The text with one character for each record picked with @, one that nobody typed. What's read after this can't cut a
+ * record's name in two, or leave it in a message as words for people who may not open it: it isn't there any more.
+ */
+function standIns(typed: string, picks: readonly MentionPick[]): { text: string } & Picked {
+  const records = new Map<string, MentionPick>();
+  const signs = new Map<MentionPick, string>();
+  let code = 0xe000;
+  const signOf = (pick: MentionPick) => {
+    if (!signs.has(pick)) {
+      while (typed.includes(String.fromCharCode(code))) code++;
+      records.set(String.fromCharCode(code), pick);
+      signs.set(pick, String.fromCharCode(code++));
+    }
+    return signs.get(pick)!;
+  };
+  let text = "";
+  let from = 0;
+  for (let at = typed.indexOf("@"); at !== -1; at = typed.indexOf("@", from)) {
+    const rest = typed.slice(at + 1, at + 1 + LABEL_AT_MOST);
+    // A person is named by a whole word. A record is one however it goes on: the "s" in "@Vendor NDAs" was typed after it.
+    const pick = pickedAt(rest, picks) ?? (WIDE.test(rest) ? undefined : picks.find((p) => p.kind && rest.startsWith(p.label)));
+    const to = at + 1 + (pick?.label.length ?? 0);
+    text += typed.slice(from, at) + (pick?.kind ? signOf(pick) : typed.slice(at, to));
+    from = to;
+  }
+  return { text: text + typed.slice(from), people: picks.filter((p) => !p.kind), records };
+}
+
+/** Text that stays as it is, with its records by their kind. */
+function plainly(text: string, { records }: Picked): string {
+  for (const [sign, { kind }] of records) text = text.replaceAll(sign, byKind(kind!));
+  return text;
+}
+
 /** The body for what was typed. */
-export function parseMarkup(text: string, mentions: readonly MentionPick[] = []): MessageBody {
-  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+export function parseMarkup(typed: string, mentions: readonly MentionPick[] = []): MessageBody {
   const blocks: Block[] = [];
   // The longest name first, so "Sam Reyes" isn't read as "Sam"; of two people by one name, the last one picked.
-  const picks = mentions.filter((m) => m.label).reverse().sort((a, b) => b.label.length - a.label.length);
+  const { text, ...picks } = standIns(typed, mentions.filter((m) => m.label).reverse().sort((a, b) => b.label.length - a.label.length));
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
     const oneLine = /^```(.*?)```(.*)$/.exec(line);
     if (oneLine?.[1]!.trim()) {
-      blocks.push({ type: "codeBlock", content: [{ type: "text", text: oneLine[1]! }] });
+      blocks.push({ type: "codeBlock", content: [{ type: "text", text: plainly(oneLine[1]!, picks) }] });
       // What follows the fence on its line is read as a line of its own.
       const rest = oneLine[2]!.trim();
       if (rest) lines[i--] = rest;
@@ -70,7 +112,7 @@ export function parseMarkup(text: string, mentions: readonly MentionPick[] = [])
         }
         held.push(l);
       }
-      const code = held.join("\n");
+      const code = plainly(held.join("\n"), picks);
       blocks.push(code ? { type: "codeBlock", content: [{ type: "text", text: code }] } : { type: "codeBlock" });
       continue;
     }
@@ -117,13 +159,13 @@ function beforeFence(line: string): string | null {
   return text;
 }
 
-function para(line: string, picks: readonly MentionPick[]): Para {
+function para(line: string, picks: Picked): Para {
   const content = inlines(line, picks);
   return content.length ? { type: "paragraph", content } : { type: "paragraph" };
 }
 
 /** Reads a line's marks, links and mentions into `out`. Neighbours with the same marks are one run. */
-function inlines(s: string, picks: readonly MentionPick[], marks: Marked[] = [], out: Inline[] = []): Inline[] {
+function inlines(s: string, picks: Picked, marks: Marked[] = [], out: Inline[] = []): Inline[] {
   const write = (text: string, given: Marked[] = marks) => {
     const last = out[out.length - 1];
     if (last?.type === "text" && JSON.stringify(last.marks ?? []) === JSON.stringify(given)) last.text += text;
@@ -133,20 +175,27 @@ function inlines(s: string, picks: readonly MentionPick[], marks: Marked[] = [],
   // Characters found to open nothing from here on, so a long paste of them is read once and not once each.
   const unclosed = new Set<string>();
   for (let i = 0; i < s.length; ) {
+    const ch = s[i]!;
+    const record = picks.records.get(ch);
+    if (record) {
+      out.push({ type: "record", attrs: { kind: record.kind!, id: record.id }, ...marked(marks) });
+      i++;
+      continue;
+    }
     const link = linkLength(s, i);
     if (link) {
-      write(s.slice(i, i + link));
+      write(plainly(s.slice(i, i + link), picks));
       i += link;
       continue;
     }
     const words = leads ? null : linkedWords(s, i);
     if (words) {
-      if (words.words === words.href) write(words.href);
-      else inlines(words.words, picks, [...marks, { type: "link", attrs: { href: words.href } }], out);
+      const href = plainly(words.href, picks);
+      if (words.words === words.href) write(href);
+      else inlines(words.words, picks, [...marks, { type: "link", attrs: { href } }], out);
       i = words.end;
       continue;
     }
-    const ch = s[i]!;
     const prev = i === 0 ? " " : s[i - 1]!;
     const mark = DELIMS[ch];
     if (mark && !marks.some((m) => m.type === mark) && !unclosed.has(ch) && alone(s, i) && OPEN_BEFORE.test(prev) && s[i + 1] && !/\s/.test(s[i + 1]!)) {
@@ -154,7 +203,7 @@ function inlines(s: string, picks: readonly MentionPick[], marks: Marked[] = [],
       if (end === -1) unclosed.add(ch);
       else {
         const inner = s.slice(i + 1, end);
-        if (mark === "code") write(inner, [...marks, { type: mark }]);
+        if (mark === "code") write(plainly(inner, picks), [...marks, { type: mark }]);
         else inlines(inner, picks, [...marks, { type: mark }], out);
         i = end + 1;
         continue;
@@ -162,12 +211,10 @@ function inlines(s: string, picks: readonly MentionPick[], marks: Marked[] = [],
     }
     if (ch === "@" && !leads && OPEN_BEFORE.test(prev)) {
       const rest = s.slice(i + 1, i + 1 + LABEL_AT_MOST);
-      // Before @channel, a pick whose name begins with the word: the client "channel partners".
-      const pick = pickedAt(rest, picks);
-      const special = pick ? null : /^(here|channel)\b/.exec(rest);
+      const pick = pickedAt(rest, picks.people);
+      const special = pick ? null : WIDE.exec(rest);
       if (special || pick) {
-        if (pick?.kind) out.push({ type: "record", attrs: { kind: pick.kind, id: pick.id }, ...marked(marks) });
-        else out.push({ type: "mention", attrs: special ? { id: special[1]!, label: special[1]! } : { id: pick!.id, label: pick!.name || pick!.label }, ...marked(marks) });
+        out.push({ type: "mention", attrs: special ? { id: special[1]!, label: special[1]! } : { id: pick!.id, label: pick!.name || pick!.label }, ...marked(marks) });
         i += 1 + (special ? special[1]! : pick!.label).length;
         continue;
       }
@@ -178,7 +225,9 @@ function inlines(s: string, picks: readonly MentionPick[], marks: Marked[] = [],
   return out;
 }
 
-const LABEL_AT_MOST = 400;
+/** How long what's typed for a pick can be: `pickLabel`'s longest, where a character can count as two. */
+export const LABEL_AT_MOST = 400;
+const WIDE = /^(here|channel)\b/;
 
 /** The pick that what follows an @ names, whole. */
 export const pickedAt = (rest: string, picks: readonly MentionPick[]) => picks.find((p) => rest.startsWith(p.label) && !/[\p{L}\p{N}]/u.test(rest[p.label.length] ?? " "));
