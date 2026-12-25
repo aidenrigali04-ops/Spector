@@ -308,4 +308,5 @@ it("answers from a long history within a tenth of a second", async () => {
   expect(found[0]!.total).toBe(400);
   // On a quiet machine this takes about 15 ms; the room above that is for a busy one.
   expect(performance.now() - t).toBeLessThan(400);
-}, 60_000);
+  // Writing the history takes most of it, and much longer when every core is busy.
+}, 180_000);

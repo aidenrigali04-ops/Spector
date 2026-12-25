@@ -123,6 +123,8 @@ test.describe("search", () => {
   });
 
   test("files, channels and people have their tabs, and what's on screen is in the address and survives news", async ({ page, browser }) => {
+    // Four searches, a reload and a second person: too much for a minute on a busy machine.
+    test.slow();
     const s = Date.now();
     await goTo(page, CHANNELS.client);
     await composer(page).locator("xpath=../..").getByLabel("Files to attach").setInputFiles({ name: `lease-${s}.txt`, mimeType: "text/plain", buffer: Buffer.from("Synthetic lease") });

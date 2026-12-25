@@ -36,6 +36,8 @@ const say = async (page: Page, text: string) => {
 /** Holds a finger on a message until its actions open, then lifts it. */
 const hold = async (page: Page, message: Locator): Promise<Locator> => {
   const finger = await page.context().newCDPSession(page);
+  // A finger only reaches what's on the screen.
+  await message.scrollIntoViewIfNeeded();
   const { x, y, width, height } = (await message.boundingBox())!;
   await finger.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: x + width / 2, y: y + height / 2 }] });
   const sheet = page.getByRole("dialog", { name: /’s message$/ });
@@ -127,6 +129,7 @@ test.describe("on a phone", () => {
     const s = Date.now();
     await home(page);
     await openFromHome(page, CHANNELS.dispute);
+    await say(page, `stays ${s}`);
     await say(page, `held ${s}`);
     const m = said(log(page), `held ${s}`);
     let sheet = await hold(page, m);
@@ -157,7 +160,7 @@ test.describe("on a phone", () => {
     await expect(said(log(page), `changed ${s}`)).toHaveCount(0);
 
     // The phone's own Back closes what covers the conversation, and then leaves it.
-    sheet = await hold(page, said(log(page), "Redlines by Thursday"));
+    sheet = await hold(page, said(log(page), `stays ${s}`));
     await page.goBack();
     await expect(sheet).toHaveCount(0);
     await expect(heading(page, CHANNELS.dispute)).toBeVisible();
