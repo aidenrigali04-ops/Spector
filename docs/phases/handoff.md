@@ -158,7 +158,7 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Slices 1 to 23 and 26 (the send-and-sign browser test, #121)
 - ✅ Slice 24: everyone copied in gets their own link to the signed copy (#115, migration renamed `20261224004460` when it merged, which closed issue #143). Ignore `agreements/s24-copied-signed-copy`: it was a second attempt at the same slice.
 - ⬜ Slice 25: a chat that stays with its agreement. D1 has merged, so it can start.
-- ✅ Slice 27: an onboarding checklist when an engagement is signed (migration `20261224012460`). The checklist is on the matter's record, engagements with no matter wait on Agreements' home, and the firm sets its checklists at Agreements → Templates → After signing. Opening the matter from it goes through `move_matter`, so the stage's rules hold. Ignore `agreements/slice27-engagement-onboarding`: its work is in this one.
+- ✅ Slice 27: an onboarding checklist when an engagement is signed (migration `20261224012460`). The checklist is on the matter's record, engagements with no matter wait on Agreements' home for an attorney, an admin or an owner to file (and can come off again), and the firm sets its checklists at Agreements → Templates → After signing. Opening the matter from it goes through `move_matter`, so the stage's rules hold. Ignore `agreements/slice27-engagement-onboarding`: its work is in this one.
 - ⬜ Client accounts, one missing item, portal acceptance ([phase-3-client-portal.md](phase-3-client-portal.md) Slices 3 to 5)
 - 🔒 Fee tables and payments. Wait on M5.
 - 🔒 AI edits you keep or undo. Needs AI tool use, and the owner's yes to paid test runs.

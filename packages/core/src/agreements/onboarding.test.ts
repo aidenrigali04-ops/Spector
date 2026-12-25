@@ -11,10 +11,10 @@ describe("a checklist step's key", () => {
   });
 
   it("is always one the database takes, whatever the title", () => {
-    for (const title of ["", "…", "日本", "x".repeat(200), "a ".repeat(100), "Conflicts", "Stage", "Staff meeting"]) {
+    for (const title of ["", "…", "日本", "x".repeat(200), "a ".repeat(100), "Conflicts", "Stage", "Staff meeting", "Engagement follow-up"]) {
       const key = checklistKey(title, new Set());
       expect(key).toMatch(VALID);
-      expect(["conflicts", "stage"]).not.toContain(key);
+      expect(["conflicts", "stage", "engagement-follow-up"]).not.toContain(key);
       expect(key.startsWith("staff-")).toBe(false);
     }
   });

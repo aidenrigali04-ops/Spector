@@ -88,6 +88,7 @@ const NO_ROLE = "none";
 export function AgreementView({
   agreement: saved,
   reader,
+  filed = null,
   now,
   timeZone,
   justSigned = false,
@@ -96,6 +97,8 @@ export function AgreementView({
 }: {
   agreement: AgreementDetail;
   reader: { id: string };
+  /** The onboarding of a signed engagement filed on its matter from the intake queue, when the reader may take it off. */
+  filed?: string | null;
   /** When the server read it, so "2h ago" in its progress reads the same there and here. */
   now: string;
   timeZone: string;
@@ -342,7 +345,7 @@ export function AgreementView({
               {a.me?.turn && a.me.link_path ? <SignNow me={a.me} /> : null}
             </>
           )}
-          <AgreementMenu agreement={a} onReminded={() => setPassing(true)} settle={draft ? settle : undefined} />
+          <AgreementMenu agreement={a} filed={filed} onReminded={() => setPassing(true)} settle={draft ? settle : undefined} />
         </div>
       </header>
       {ai && wide ? null : (

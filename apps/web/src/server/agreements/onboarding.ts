@@ -6,7 +6,7 @@ import { unstable_rethrow } from "next/navigation";
 import { docTime } from "@/server/docs/queries";
 import { asViewer, call, pgCode, row, rows } from "@/server/sql";
 import { administers } from "@/server/viewer";
-import type { AgreementReader } from "./queries";
+import { canSend, type AgreementReader } from "./queries";
 
 /*
  * Open the file after an engagement is signed (Agreements, slice 27). The database opens the onboarding as the
@@ -110,7 +110,8 @@ export async function matterOnboardingsOn(q: Queryable, reader: AgreementReader,
      join public.matters m on m.id = o.matter_id
      cross join lateral private.onboarding_owner(o.id) as w (id)
      left join public.profiles p on p.id = w.id
-     where o.workspace_id = $1 and o.matter_id = $2 and a.deleted_at is null
+     -- A closed matter has nothing left to open; reopened, it has its checklist back.
+     where o.workspace_id = $1 and o.matter_id = $2 and a.deleted_at is null and m.status <> 'closed'
      order by o.created_at desc`,
     [reader.firm.id, matterId],
   );
@@ -220,22 +221,30 @@ export async function matterOnboardingsOn(q: Queryable, reader: AgreementReader,
 export interface QueuedEngagement {
   id: string;
   agreement: { id: string; title: string };
+  /** Who wrote it, when that isn't the reader: they know which matter it's for. */
+  writtenBy: string | null;
   /** When it was signed: the time today, the date before. */
   when: string;
   /** With what Create matter starts from. */
   client: { id: string; name: string; practiceArea: string | null; responsibleId: string | null };
-  /** The client's matters a person can pick, newest first. */
+  /** The client's matters a person can pick: those they can see that aren't closed, newest first. */
   matters: { id: string; number: string; name: string }[];
   /** Every matter number the client has used, deleted ones too, oldest first: a new one never repeats one. */
   numbers: string[];
 }
 
-/** The intake queue: signed engagements with no matter yet, for the reader to file, oldest first. */
+/**
+ * The intake queue: signed engagements with no matter yet, for the reader to file, oldest first. Filing one is for the
+ * firm's lawyers and admins (private.onboarding_for_filing): owners and admins have them all, a lawyer those that are
+ * theirs to confirm and those they wrote or sent, as they may be the only one who can see the matter it's for.
+ */
 export async function intakeQueueOn(q: Queryable, reader: AgreementReader): Promise<QueuedEngagement[]> {
+  if (!canSend(reader.role)) return [];
   const list = await rows<{
     id: string;
     agreement_id: string;
     title: string;
+    written_by: string | null;
     ended_at: string;
     client_id: string;
     client_name: string;
@@ -245,15 +254,19 @@ export async function intakeQueueOn(q: Queryable, reader: AgreementReader): Prom
     numbers: string[];
   }>(
     q,
-    `select o.id, o.agreement_id, a.title, o.ended_at, o.client_id, c.name as client_name, c.practice_area, c.responsible_id,
+    `select o.id, o.agreement_id, a.title, case when a.owner_id <> $3 then w.display_name end as written_by, o.ended_at,
+       o.client_id, c.name as client_name, c.practice_area, c.responsible_id,
        coalesce((select json_agg(json_build_object('id', m.id, 'number', m.number, 'name', m.name) order by m.created_at desc)
-                 from public.matters m where m.client_id = o.client_id and m.workspace_id = o.workspace_id and m.deleted_at is null), '[]') as matters,
+                 from public.matters m where m.client_id = o.client_id and m.workspace_id = o.workspace_id
+                   and m.deleted_at is null and m.status <> 'closed'), '[]') as matters,
        array(select m.number from public.matters m where m.client_id = o.client_id and m.workspace_id = o.workspace_id
              order by m.created_at, m.number) as numbers
      from public.matter_onboardings o
      join public.agreements a on a.id = o.agreement_id and a.deleted_at is null
      join public.clients c on c.id = o.client_id and c.deleted_at is null
-     where o.workspace_id = $1 and o.status = 'waiting' and ($2 or private.onboarding_owner(o.id) = $3)
+     left join public.profiles w on w.id = a.owner_id
+     where o.workspace_id = $1 and o.status = 'waiting'
+       and ($2 or $3 in (a.owner_id, a.sent_by) or private.onboarding_owner(o.id) = $3)
      order by o.ended_at
      limit 50`,
     [reader.firm.id, administers(reader.role), reader.id],
@@ -262,11 +275,26 @@ export async function intakeQueueOn(q: Queryable, reader: AgreementReader): Prom
   return list.map((o) => ({
     id: o.id,
     agreement: { id: o.agreement_id, title: o.title },
+    writtenBy: o.written_by,
     when: docTime(new Date(o.ended_at), now, reader.firm.timezone),
     client: { id: o.client_id, name: o.client_name, practiceArea: o.practice_area, responsibleId: o.responsible_id },
     matters: o.matters,
     numbers: o.numbers,
   }));
+}
+
+/**
+ * An engagement a person filed on its matter from the queue: its onboarding, for a reader who may take it off again.
+ * Null for one written for its matter, which stays there.
+ */
+export async function filedEngagementOn(q: Queryable, reader: AgreementReader, agreementId: string): Promise<string | null> {
+  if (!canSend(reader.role) || !UUID.test(agreementId)) return null;
+  const filed = await row<{ id: string }>(
+    q,
+    "select id from public.matter_onboardings where workspace_id = $1 and agreement_id = $2 and filed_at is not null",
+    [reader.firm.id, agreementId],
+  );
+  return filed?.id ?? null;
 }
 
 /**
@@ -287,11 +315,14 @@ async function beside<T>(what: string, empty: T, read: (q: Queryable, reader: Ag
 export const matterOnboardings = (matterId: string): Promise<MatterOnboardings> =>
   beside("a matter's onboarding", EMPTY, (q, reader) => matterOnboardingsOn(q, reader, matterId));
 export const intakeQueue = (): Promise<QueuedEngagement[]> => beside("the intake queue", [], intakeQueueOn);
+export const filedEngagement = (agreementId: string): Promise<string | null> =>
+  beside<string | null>("how an engagement was filed", null, (q, reader) => filedEngagementOn(q, reader, agreementId));
 
 export interface OnboardingChecklist {
   id: string;
   practiceArea: string | null;
-  template: { id: string; name: string } | null;
+  /** Deleted, it still opens for the letters already made from that template. */
+  template: { id: string; name: string; deleted: boolean } | null;
   items: ChecklistItem[];
   version: number;
 }
@@ -331,12 +362,21 @@ export async function onboardingSettingsOn(q: Queryable, reader: AgreementReader
       "select id, name, category from public.agreement_templates where workspace_id = $1 or workspace_id is null order by name",
       [firm],
     ),
-    rows<{ id: string; practice_area: string | null; template_id: string | null; template_name: string | null; items: ChecklistItem[]; version: number }>(
+    rows<{
+      id: string;
+      practice_area: string | null;
+      template_id: string | null;
+      template_name: string | null;
+      template_deleted: boolean;
+      items: ChecklistItem[];
+      version: number;
+    }>(
       q,
-      `select c.id, c.practice_area, c.template_id, t.name as template_name, c.items, c.version
+      `select c.id, c.practice_area, c.template_id, coalesce(t.name, c.template_name) as template_name,
+         t.id is null as template_deleted, c.items, c.version
        from public.onboarding_checklists c left join public.agreement_templates t on t.id = c.template_id
        where c.workspace_id = $1
-       order by c.practice_area nulls first, t.name nulls first`,
+       order by c.practice_area nulls first, template_name nulls first`,
       [firm],
     ),
     call<ChecklistItem[]>(q, "private.onboarding_default_items()"),
@@ -350,7 +390,7 @@ export async function onboardingSettingsOn(q: Queryable, reader: AgreementReader
     checklists: checklists.map((c) => ({
       id: c.id,
       practiceArea: c.practice_area,
-      template: c.template_id ? { id: c.template_id, name: c.template_name ?? "A template" } : null,
+      template: c.template_id ? { id: c.template_id, name: c.template_name ?? "A template", deleted: c.template_deleted } : null,
       items: c.items,
       version: c.version,
     })),
@@ -365,6 +405,8 @@ export const activateOnboardingOn = (q: Queryable, onboardingId: string) =>
   call<{ opened: true } | ({ opened: false; fillable: boolean } & OpeningNeeds)>(q, "public.onboarding_activate($1)", [onboardingId]);
 export const setOnboardingMatterOn = (q: Queryable, onboardingId: string, matterId: string) =>
   q.query("select public.onboarding_set_matter($1, $2)", [onboardingId, matterId]);
+export const unfileOnboardingOn = (q: Queryable, onboardingId: string) =>
+  q.query("select public.onboarding_unfile($1)", [onboardingId]);
 
 export async function saveOnboardingSettingsOn(
   q: Queryable,

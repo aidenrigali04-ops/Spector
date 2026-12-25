@@ -77,7 +77,12 @@ export function OnboardingSettingsPage({ settings, practices }: { settings: Onbo
           <p className="mt-0.5 text-sm text-muted">The closest match is used: practice area first, then the template.</p>
           <ul className="mt-3 flex flex-col gap-3">
             {checklists.map((c) => (
-              <ChecklistCard key={c.id} name={checklistName(c)} items={c.items}>
+              <ChecklistCard
+                key={c.id}
+                name={checklistName(c)}
+                note={c.template?.deleted ? "That template was deleted. This still opens for agreements already made from it." : undefined}
+                items={c.items}
+              >
                 {canEdit ? (
                   <>
                     <Button variant="ghost" size="sm" aria-label={`Edit ${checklistName(c)}`} onClick={() => setEditing({ checklist: c })}>
@@ -128,7 +133,7 @@ function Rules({ settings }: { settings: OnboardingSettings }) {
 
   return (
     <div className="mt-6 flex flex-col gap-5">
-      <Field label="Intake owner" hint="Confirms who works on the matter, then opens it. Where they can't see the matter, its lead does. Owners and admins can too." className="max-w-[320px]">
+      <Field label="Intake owner" hint="Confirms who works on the matter, then opens it. Where they can't see the matter, its lead does. Owners and admins can too. An engagement signed with no matter is filed by an attorney, an admin or an owner." className="max-w-[320px]">
         {({ id, describedBy }) => (
           <Select
             id={id}
@@ -170,13 +175,14 @@ function Rules({ settings }: { settings: OnboardingSettings }) {
   );
 }
 
-function ChecklistCard({ name, items, children }: { name: string; items: ChecklistItem[]; children?: React.ReactNode }) {
+function ChecklistCard({ name, note, items, children }: { name: string; note?: string; items: ChecklistItem[]; children?: React.ReactNode }) {
   return (
     <li className="rounded-lg border border-line bg-card px-4 py-3">
       <div className="flex min-h-7 items-center gap-1">
         <h3 className="mr-auto min-w-0 truncate text-sm font-medium text-ink">{name}</h3>
         {children}
       </div>
+      {note ? <p className="text-xs text-muted">{note}</p> : null}
       <ul className="mt-1 flex flex-col">
         {items.map((i) => (
           <li key={i.key} className="flex flex-wrap gap-x-3 py-1 text-sm">
@@ -231,9 +237,13 @@ function ChecklistSheet({
   const [saving, setSaving] = useState(false);
   const change = (id: number, to: Partial<Row>) => setList((now) => now.map((r) => (r.id === id ? { ...r, ...to } : r)));
 
-  // The one it has stays offered, though the firm no longer uses it.
+  // The ones it has stay offered, though the firm no longer uses them or has deleted the template.
   const areas = [...new Set([...practices, ...(checklist?.practiceArea ? [checklist.practiceArea] : [])])];
-  const types = settings.templates.filter((t) => settings.engagementCategories.includes(t.category) || t.id === checklist?.template?.id);
+  const its = checklist?.template;
+  const types = [
+    ...settings.templates.filter((t) => settings.engagementCategories.includes(t.category) || t.id === its?.id),
+    ...(its?.deleted ? [{ id: its.id, name: `${its.name} (deleted)` }] : []),
+  ];
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();

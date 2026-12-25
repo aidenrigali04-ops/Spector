@@ -1,34 +1,39 @@
 "use client";
 
 import { TEMPLATE_CATEGORIES, TEMPLATE_CATEGORY_LABELS, type TemplateCategory } from "@spector/core/agreements";
-import { Ban, BellRing, Copy, FileCheck2, LayoutTemplate, MoreHorizontal, Trash2, Undo2 } from "lucide-react";
+import { Ban, BellRing, Copy, FileCheck2, FolderMinus, LayoutTemplate, MoreHorizontal, Trash2, Undo2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { agreementAction } from "@/app/(paper)/(app)/agreements/actions";
+import { takeEngagementOffMatter } from "@/app/(paper)/(app)/agreements/onboarding-actions";
 import type { AgreementDetail } from "@/server/agreements/queries";
 import { useShell } from "../shell/shell-context";
 import { Button, Callout, Dialog, Field, Input, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Select, Textarea } from "../ui";
 
 /*
  * The agreement page's More menu, as PandaDoc's: remind, the signed copy, duplicate, save as a template, and the
- * lawyer's ways back (revert to a draft, void). Each runs the same registry action the chat proposes.
+ * lawyer's ways back (revert to a draft, void). Each runs the same registry action the chat proposes. A signed
+ * engagement that was filed on its matter from the intake queue can come off it again, by a person only.
  */
 
 const open = (status: AgreementDetail["status"]) => status === "sent" || status === "viewed";
 
 export function AgreementMenu({
   agreement: a,
+  filed = null,
   onReminded,
   settle,
 }: {
   agreement: AgreementDetail;
+  /** The onboarding of one filed on its matter from the intake queue, when the reader may take it off. */
+  filed?: string | null;
   onReminded: () => void;
   /** A draft's text still being saved goes in first, so a template made from it has it. */
   settle?: () => Promise<boolean>;
 }) {
   const router = useRouter();
   const { notify } = useShell();
-  const [dialog, setDialog] = useState<"void" | "revert" | "template" | null>(null);
+  const [dialog, setDialog] = useState<"void" | "revert" | "template" | "unfile" | null>(null);
   const lawyer = a.canSend;
 
   const remind = async () => {
@@ -101,6 +106,12 @@ export function AgreementMenu({
             <LayoutTemplate aria-hidden />
             Save as template
           </MenuItem>
+          {filed && a.matter_id ? (
+            <MenuItem onSelect={() => setDialog("unfile")}>
+              <FolderMinus aria-hidden />
+              Take it off its matter
+            </MenuItem>
+          ) : null}
           {lawyer && a.status !== "draft" && a.status !== "completed" ? (
             <>
               <MenuSeparator />
@@ -126,7 +137,58 @@ export function AgreementMenu({
       {dialog === "void" ? <VoidDialog agreement={a} onClose={() => setDialog(null)} /> : null}
       {dialog === "revert" ? <RevertDialog agreement={a} onClose={() => setDialog(null)} /> : null}
       {dialog === "template" ? <SaveAsTemplateDialog agreement={a} onClose={() => setDialog(null)} /> : null}
+      {dialog === "unfile" && filed ? <UnfileDialog agreement={a} filed={filed} onClose={() => setDialog(null)} /> : null}
     </>
+  );
+}
+
+/** Filed on the wrong matter: off it, and back to the letters that need one. */
+function UnfileDialog({ agreement: a, filed, onClose }: { agreement: AgreementDetail; filed: string; onClose: () => void }) {
+  const router = useRouter();
+  const { notify } = useShell();
+  const [error, setError] = useState<string | null>(null);
+  const [busy, start] = useTransition();
+  const go = () =>
+    start(async () => {
+      setError(null);
+      const r = await takeEngagementOffMatter(filed).catch(() => ({ ok: false as const, message: "Couldn't reach Spector. Check your connection and try again." }));
+      if (!r.ok) {
+        setError(r.message);
+        return;
+      }
+      notify("Taken off the matter. It needs one again.");
+      router.push("/agreements");
+    });
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => {
+        if (!o && !busy) onClose();
+      }}
+      title="Take it off its matter?"
+      description="It goes back to “Signed, needs a matter” on Agreements' home, to be filed on the right one. What was signed doesn't change."
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose} disabled={busy}>
+            Cancel
+          </Button>
+          <Button variant="primary" loading={busy} onClick={go}>
+            Take it off
+          </Button>
+        </>
+      }
+    >
+      <p className="text-sm text-ink-2">
+        The steps it added to {a.matter_number} {a.matter_title} that nobody has finished go too. If the matter has opened since, it stays open.
+      </p>
+      {error ? (
+        <div className="mt-3">
+          <Callout tone="danger" title="Still on its matter">
+            {error}
+          </Callout>
+        </div>
+      ) : null}
+    </Dialog>
   );
 }
 

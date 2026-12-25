@@ -29,8 +29,8 @@ export interface ChecklistItem {
 export type ChecklistDraftItem = Omit<ChecklistItem, "key"> & { key: string | null };
 
 const MAX_KEY = 60;
-/** The steps every onboarding has already: conflicts, the staff and the move to Open. */
-const reserved = (key: string) => key === "conflicts" || key === "stage" || key.startsWith("staff-");
+/** The steps every onboarding has already (conflicts, the staff, the move to Open), and the follow-up on an engagement nobody signed. */
+const reserved = (key: string) => key === "conflicts" || key === "stage" || key === "engagement-follow-up" || key.startsWith("staff-");
 
 /** A key from a step's title: "Send the litigation hold" is send-the-litigation-hold, numbered when it's taken. */
 export function checklistKey(title: string, taken: ReadonlySet<string>): string {

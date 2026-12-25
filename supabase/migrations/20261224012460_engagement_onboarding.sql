@@ -4,8 +4,8 @@
 -- engagement and its matter. The checklist is the firm's, set by practice area and engagement type (the template it
 -- was made from), and versioned. Its tasks land on their owners' Calendars (a dated task already shows there); a task
 -- the matter already has under the same checklist key is linked, never copied. An engagement with no matter waits in
--- the intake queue until a person picks the matter, and is filed there then. One whose matter was deleted stays with
--- it, behind its wall, until the matter is restored.
+-- the intake queue until an attorney, an admin or an owner files it on one, and can come back off it. One whose matter
+-- was deleted stays with it, behind its wall, until the matter is restored.
 --
 -- Conflict clearance and the staff are required. The staff are whoever leads the matter and is on its team when it's
 -- asked, so someone taken off it has no step, and someone put on it does. The intake owner, asked the same way,
@@ -62,7 +62,7 @@ returns boolean language sql immutable set search_path = '' as $$
       select 1 from jsonb_array_elements(items) i
       where jsonb_typeof(i) <> 'object'
         or coalesce(i ->> 'key', '') !~ '^[a-z0-9][a-z0-9-]{0,59}$'
-        or i ->> 'key' in ('conflicts', 'stage') or i ->> 'key' like 'staff-%'
+        or i ->> 'key' in ('conflicts', 'stage', 'engagement-follow-up') or i ->> 'key' like 'staff-%'
         or length(btrim(coalesce(i ->> 'title', ''))) not between 1 and 200
         or coalesce(i ->> 'owner', '') not in ('intake', 'lead', 'sender')
         or (i ? 'due_days' and jsonb_typeof(i -> 'due_days') <> 'null'
@@ -75,7 +75,11 @@ create table public.onboarding_checklists (
   id uuid primary key default gen_random_uuid(),
   workspace_id uuid not null references public.workspaces (id) on delete cascade,
   practice_area text check (practice_area is null or length(btrim(practice_area)) between 1 and 80),
-  template_id uuid references public.agreement_templates (id) on delete cascade,
+  -- One of the firm's templates, or a starter, when it's set. No foreign key: anyone may delete a template, and the
+  -- firm's steps for the letters already made from it stay (matched by agreements.made_from).
+  template_id uuid,
+  -- Its name, once it's deleted.
+  template_name text check (template_name is null or length(template_name) <= 200),
   items jsonb not null check (private.onboarding_items_valid(items)),
   version integer not null default 1 check (version >= 1),
   created_by uuid default auth.uid() references auth.users (id),
@@ -114,6 +118,10 @@ create trigger onboarding_checklists_version before insert or update on public.o
 create or replace function private.check_onboarding_template()
 returns trigger language plpgsql set search_path = '' as $$
 begin
+  if tg_op = 'UPDATE' and new.template_id is not distinct from old.template_id then
+    return new;
+  end if;
+  new.template_name := null;
   if new.template_id is not null and not exists (
     select 1 from public.agreement_templates t
     where t.id = new.template_id and (t.workspace_id is null or t.workspace_id = new.workspace_id)
@@ -126,6 +134,17 @@ $$;
 revoke all on function private.check_onboarding_template() from public, anon, authenticated;
 create trigger onboarding_checklists_template before insert or update of template_id on public.onboarding_checklists
   for each row execute function private.check_onboarding_template();
+
+create or replace function private.onboarding_keeps_template_name()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  update public.onboarding_checklists set template_name = left(old.name, 200) where template_id = old.id;
+  return old;
+end;
+$$;
+revoke all on function private.onboarding_keeps_template_name() from public, anon, authenticated;
+create trigger agreement_templates_onboarding before delete on public.agreement_templates
+  for each row execute function private.onboarding_keeps_template_name();
 
 alter table public.onboarding_checklists enable row level security;
 revoke all on public.onboarding_checklists from anon, authenticated;
@@ -166,6 +185,10 @@ create table public.matter_onboardings (
   outcome text not null check (outcome in ('completed', 'declined', 'expired', 'voided')),
   client_id uuid not null,
   matter_id uuid,
+  -- When a person filed it on that matter, from the queue, and what the matter said of its engagement before, if that
+  -- changed it: null for an engagement written for its matter.
+  filed_at timestamptz,
+  engagement_before public.engagement_status check (engagement_before <> 'signed'),
   status text not null check (status in ('waiting', 'open', 'active', 'follow_up')),
   checklist_id uuid references public.onboarding_checklists (id) on delete set null,
   checklist_version integer not null default 0 check (checklist_version >= 0),
@@ -181,6 +204,8 @@ create table public.matter_onboardings (
   check ((path = 'follow_up') = (status = 'follow_up')),
   check ((path = 'onboarding') = (outcome = 'completed')),
   check (status <> 'waiting' or matter_id is null),
+  check (filed_at is null or matter_id is not null),
+  check (engagement_before is null or filed_at is not null),
   check (status not in ('open', 'active') or matter_id is not null),
   check ((status = 'active') = (activated_at is not null)),
   foreign key (client_id, workspace_id) references public.clients (id, workspace_id),
@@ -238,39 +263,74 @@ create policy matter_onboarding_steps_select on public.matter_onboarding_steps f
   using (exists (select 1 from public.matter_onboardings o where o.id = onboarding_id));
 
 -- ───────────────────────────── is it an engagement ─────────────────────────────
--- What kind of agreement it is, from the template it was made from. Kept on the agreement, so it's still known when
--- the firm has deleted that template by the time it's signed.
-alter table public.agreements add column category text
-  check (category in ('engagement', 'fees', 'confidentiality', 'conflicts', 'other'));
+-- What kind of agreement it is, and which template it was made from. Kept on the agreement, so both are still known
+-- when the firm has deleted that template by the time it's signed (template_id goes with it).
+alter table public.agreements
+  add column category text check (category in ('engagement', 'fees', 'confidentiality', 'conflicts', 'other')),
+  add column made_from uuid;
 -- Without the guard, which would date every agreement as changed today.
 alter table public.agreements disable trigger agreements_guard;
-update public.agreements a set category = t.category from public.agreement_templates t where t.id = a.template_id;
+update public.agreements a set category = t.category, made_from = t.id from public.agreement_templates t where t.id = a.template_id;
 alter table public.agreements enable trigger agreements_guard;
 
 create or replace function private.agreement_category()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
-  new.category := coalesce(
-    (select t.category from public.agreement_templates t where t.id = new.template_id),
-    case when tg_op = 'UPDATE' then old.category end);
+  if new.template_id is not null then
+    new.made_from := new.template_id;
+    new.category := (select t.category from public.agreement_templates t where t.id = new.template_id);
+  else
+    new.made_from := case when tg_op = 'UPDATE' then old.made_from end;
+    new.category := case when tg_op = 'UPDATE' then old.category end;
+  end if;
   return new;
 end;
 $$;
 revoke all on function private.agreement_category() from public, anon, authenticated;
-create trigger agreements_category before insert or update of template_id, category on public.agreements
+create trigger agreements_category before insert or update of template_id, category, made_from on public.agreements
   for each row execute function private.agreement_category();
 
--- In one of the firm's engagement categories (an engagement letter, by default).
+-- In one of the firm's engagement categories (an engagement letter, by default). Only the database's own functions
+-- call it, or anyone could ask it about any firm: granted, and refusing inside, as private.agreement_member_reads_matter does.
 create or replace function private.agreement_is_engagement(ag public.agreements)
-returns boolean language sql stable security definer set search_path = '' as $$
-  select coalesce(ag.category = any (coalesce(
+returns boolean language plpgsql stable security invoker set search_path = '' as $$
+begin
+  if current_user in ('anon', 'authenticated') then
+    raise exception 'Only the database asks whether an agreement is an engagement.' using errcode = 'insufficient_privilege';
+  end if;
+  return coalesce(ag.category = any (coalesce(
     (select s.engagement_categories from public.onboarding_settings s where s.workspace_id = ag.workspace_id),
     '{engagement}')), false);
+end;
 $$;
 revoke all on function private.agreement_is_engagement(public.agreements) from public, anon;
 grant execute on function private.agreement_is_engagement(public.agreements) to authenticated, service_role;
 
 -- ───────────────────────────── whose it is ─────────────────────────────
+-- 20261224002400's, brought up to private.can_read_matter as 20261224012310 has it: someone covering for a colleague,
+-- or given a share, reads a team matter too.
+create or replace function private.agreement_member_reads_matter(p_member uuid, p_matter uuid)
+returns boolean language plpgsql stable security invoker set search_path = '' as $$
+begin
+  if current_user in ('anon', 'authenticated') then
+    raise exception 'only the database asks what someone else can read' using errcode = 'insufficient_privilege';
+  end if;
+  return exists (
+    select 1
+    from public.matters x
+    join public.workspace_members wm on wm.workspace_id = x.workspace_id and wm.user_id = p_member
+    where x.id = p_matter
+      and (
+        x.access = 'open'
+        or exists (select 1 from public.matter_team t where t.matter_id = x.id and t.user_id = wm.user_id)
+        or (x.access = 'team' and wm.role in ('owner', 'admin'))
+        or (x.access = 'team' and private.live_cover(x.id, wm.user_id) is not null)
+        or (x.access = 'team' and private.live_grant(x.id, x.client_id, wm.user_id))
+      )
+  );
+end;
+$$;
+
 -- Whether a member can read an onboarding: its matter, or with none its client, as private.can_see_linked draws them,
 -- asked of them rather than of whoever is signed in. Only the database's own functions call it: granted, and refusing
 -- inside, as private.agreement_member_reads_matter does.
@@ -292,11 +352,12 @@ $$;
 revoke all on function private.onboarding_member_reads(uuid, public.matter_onboardings) from public, anon;
 grant execute on function private.onboarding_member_reads(uuid, public.matter_onboardings) to authenticated, service_role;
 
--- Who confirms it: the firm's intake owner, else the matter's lead, else whoever owns the agreement, else who leads
--- the matter's team, else an owner of the firm: the first who can read it. Asked each time, so it follows a new lead
--- or intake owner, and someone leaving the firm or coming off the matter. When nobody can read it (everyone on a
--- walled matter has left), the firm's longest-standing owner, to have a name for its tasks. Null to a member who can't
--- see the onboarding.
+-- Who confirms it: the firm's intake owner, else the matter's lead, else whoever owns the agreement, else who sent it,
+-- else who leads the matter's team, else an owner of the firm: the first who can read it, and while it waits for its
+-- matter, who may file it (private.onboarding_for_filing). Asked each time, so it follows a new lead or intake owner,
+-- and someone leaving the firm or coming off the matter. When nobody can read it (everyone on a walled matter has
+-- left), the firm's longest-standing owner, to have a name for its tasks. Null to a member who can't see the
+-- onboarding.
 create or replace function private.onboarding_owner(onb uuid)
 returns uuid language plpgsql stable security definer set search_path = '' as $$
 declare
@@ -314,14 +375,18 @@ begin
       select s.intake_owner_id, 1, s.updated_at from public.onboarding_settings s where s.workspace_id = o.workspace_id
       union all select m.lead_id, 2, m.created_at from public.matters m where m.id = o.matter_id
       union all select ag.owner_id, 3, ag.created_at from public.agreements ag where ag.id = o.agreement_id
-      union all select t.user_id, 4, t.added_at from public.matter_team t where t.matter_id = o.matter_id and t.role = 'lead'
-      union all select wm.user_id, 5, wm.created_at from public.workspace_members wm
+      union all select ag.sent_by, 4, ag.created_at from public.agreements ag where ag.id = o.agreement_id
+      union all select t.user_id, 5, t.added_at from public.matter_team t where t.matter_id = o.matter_id and t.role = 'lead'
+      union all select wm.user_id, 6, wm.created_at from public.workspace_members wm
         where wm.workspace_id = o.workspace_id and wm.role = 'owner'
     ) c (member, place, since)
     where c.member is not null
     order by c.place, c.since, c.member
   loop
-    if private.onboarding_member_reads(who, o) then
+    if private.onboarding_member_reads(who, o)
+       and (o.status <> 'waiting' or exists (
+         select 1 from public.workspace_members wm
+         where wm.workspace_id = o.workspace_id and wm.user_id = who and wm.role in ('owner', 'admin', 'attorney'))) then
       return who;
     end if;
   end loop;
@@ -358,15 +423,23 @@ revoke all on function private.onboarding_staff(uuid) from public, anon;
 grant execute on function private.onboarding_staff(uuid) to authenticated, service_role;
 
 -- The firm's checklist that fits best: practice area and engagement type, then practice area, then type, then the
--- firm's open one. None: the default items, version 0.
+-- firm's open one. None: the default items, version 0. Refuses a member, as above.
 create or replace function private.onboarding_checklist_for(ws uuid, practice text, template uuid)
-returns public.onboarding_checklists language sql stable security definer set search_path = '' as $$
-  select c.* from public.onboarding_checklists c
+returns public.onboarding_checklists language plpgsql stable security invoker set search_path = '' as $$
+declare
+  list public.onboarding_checklists;
+begin
+  if current_user in ('anon', 'authenticated') then
+    raise exception 'Only the database picks a checklist.' using errcode = 'insufficient_privilege';
+  end if;
+  select c.* into list from public.onboarding_checklists c
   where c.workspace_id = ws
     and (c.practice_area is null or lower(btrim(c.practice_area)) = lower(btrim(coalesce(practice, ''))))
     and (c.template_id is null or c.template_id is not distinct from template)
   order by (c.practice_area is not null) desc, (c.template_id is not null) desc
   limit 1;
+  return list;
+end;
 $$;
 revoke all on function private.onboarding_checklist_for(uuid, text, uuid) from public, anon;
 grant execute on function private.onboarding_checklist_for(uuid, text, uuid) to authenticated, service_role;
@@ -398,14 +471,15 @@ begin
     return;
   end if;
   select * into ag from public.agreements where id = o.agreement_id;
-  select * into m from public.matters where id = o.matter_id;
+  -- One at a time on a matter: two engagements completing at once link the same tasks.
+  select * into m from public.matters where id = o.matter_id for update;
 
   -- The engagement is signed: the matter can open once its conflicts are cleared.
   if m.engagement_status is distinct from 'signed' then
     update public.matters set engagement_status = 'signed' where id = m.id;
   end if;
 
-  list := private.onboarding_checklist_for(o.workspace_id, m.practice_area, ag.template_id);
+  list := private.onboarding_checklist_for(o.workspace_id, m.practice_area, ag.made_from);
   update public.matter_onboardings set
     checklist_id = list.id,
     checklist_version = coalesce(list.version, 0),
@@ -434,7 +508,7 @@ begin
       insert into public.tasks (workspace_id, title, due_at, assignee_id, client_id, matter_id, checklist_key, created_by)
       values (o.workspace_id, btrim(item ->> 'title'),
               case when jsonb_typeof(item -> 'due_days') = 'number'
-                then o.ended_at + make_interval(days => (item ->> 'due_days')::integer) end,
+                then o.ended_at + make_interval(days => (item ->> 'due_days')::numeric::integer) end,
               owner, m.client_id, m.id, item ->> 'key', ag.owner_id)
       returning id into task;
     else
@@ -588,30 +662,77 @@ create trigger agreements_audit_filing after update of matter_id on public.agree
   for each row when (old.matter_id is null and new.matter_id is not null)
   execute function private.audit_agreement_filing();
 
--- The intake queue: pick the matter for an engagement that had none. One of the client's matters, still there.
+-- And one that came back off it, behind the wall of the matter it was on.
+create or replace function private.audit_onboarding_unfiled()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  perform private.audit(new.workspace_id, 'agreement.unfiled',
+    format('Took the agreement %s off its matter', (select a.title from public.agreements a where a.id = new.agreement_id)),
+    'agreement', new.agreement_id::text, '{}'::jsonb, p_matter => old.matter_id, p_client => new.client_id);
+  return null;
+end;
+$$;
+revoke all on function private.audit_onboarding_unfiled() from public, anon, authenticated;
+create trigger matter_onboardings_audit_unfiled after update of status on public.matter_onboardings
+  for each row when (old.status in ('open', 'active') and new.status = 'waiting')
+  execute function private.audit_onboarding_unfiled();
+
+-- Who may file a signed engagement on a matter, or take it off one: any of the firm's attorneys, admins and owners who
+-- can see it, as marking a matter's engagement signed by hand is theirs (private.guard_matter_conflicts). Not the
+-- intake owner alone: whoever wrote the letter knows what it's for, and may be the only one who can see that matter.
+create or replace function private.onboarding_for_filing(onb uuid)
+returns public.matter_onboardings language plpgsql security definer set search_path = '' as $$
+declare
+  o public.matter_onboardings;
+begin
+  select * into o from public.matter_onboardings where id = onb for update;
+  if o.id is null or not private.can_see_linked(o.workspace_id, o.client_id, o.matter_id) then
+    raise exception 'Onboarding not found.' using errcode = 'P0002', hint = 'onboarding_not_found';
+  end if;
+  if not private.can_create_in_firm(o.workspace_id) then
+    raise exception 'Only an attorney, an admin or an owner files a signed engagement.' using errcode = '42501', hint = 'onboarding_not_attorney';
+  end if;
+  if exists (select 1 from public.agreements a where a.id = o.agreement_id and a.deleted_at is not null) then
+    raise exception 'This engagement is in the trash. Restore it first.' using errcode = '23514', hint = 'onboarding_agreement_removed';
+  end if;
+  return o;
+end;
+$$;
+revoke all on function private.onboarding_for_filing(uuid) from public, anon;
+grant execute on function private.onboarding_for_filing(uuid) to authenticated, service_role;
+
+-- The intake queue: pick the matter for an engagement that had none. One of the client's matters, still there. Someone
+-- who can't see the right one is told nothing of it: it isn't on their list, and picking it answers as another client's does.
 create or replace function public.onboarding_set_matter(p_onboarding uuid, p_matter uuid)
 returns void language plpgsql security definer set search_path = '' as $$
 declare
   o public.matter_onboardings;
+  m public.matters;
   sub text := current_setting('request.jwt.claim.sub', true);
   claims text := current_setting('request.jwt.claims', true);
 begin
-  o := private.onboarding_for_actor(p_onboarding);
+  o := private.onboarding_for_filing(p_onboarding);
   if o.status <> 'waiting' then
     raise exception 'This engagement already has its matter.' using errcode = '23514', hint = 'onboarding_has_matter';
   end if;
-  if not exists (
-    select 1 from public.matters m
-    where m.id = p_matter and m.workspace_id = o.workspace_id and m.client_id = o.client_id and m.deleted_at is null
-      and private.can_see_linked(m.workspace_id, m.client_id, m.id)
-  ) then
+  select * into m from public.matters x
+  where x.id = p_matter and x.workspace_id = o.workspace_id and x.client_id = o.client_id and x.deleted_at is null
+    and private.can_see_linked(x.workspace_id, x.client_id, x.id)
+  for update;
+  if m.id is null then
     raise exception 'Pick one of the client''s matters.' using errcode = '23514', hint = 'onboarding_matter_not_client';
   end if;
-  update public.matter_onboardings set matter_id = p_matter, status = 'open' where id = o.id;
+  update public.matter_onboardings
+  set matter_id = m.id, status = 'open', filed_at = now(), engagement_before = nullif(m.engagement_status, 'signed')
+  where id = o.id;
   -- The engagement goes with it: it was signed before its matter was there, and from here it's behind that matter's
   -- wall. What was signed doesn't change (the seal covers its text and values, not where it's filed).
-  update public.agreements set matter_id = p_matter where id = o.agreement_id and matter_id is null;
-  -- Built as the database, as at completion: signing the engagement on the matter is no member's call here.
+  update public.agreements set matter_id = m.id where id = o.agreement_id and matter_id is null;
+  -- Signed on this matter, on their word and in their name.
+  if m.engagement_status <> 'signed' then
+    update public.matters set engagement_status = 'signed' where id = m.id;
+  end if;
+  -- The rest is built as the database, as at completion.
   perform set_config('request.jwt.claim.sub', '', true);
   perform set_config('request.jwt.claims',
     case when coalesce(claims, '') = '' then '' else (claims::jsonb - 'sub')::text end, true);
@@ -622,6 +743,40 @@ end;
 $$;
 revoke all on function public.onboarding_set_matter(uuid, uuid) from public, anon;
 grant execute on function public.onboarding_set_matter(uuid, uuid) to authenticated, service_role;
+
+-- Filed on the wrong matter: it comes off, back to the queue, for whoever can see the right one. What it did there is
+-- undone as far as it can be. Its tasks that nobody finished go, unless another engagement's checklist has them too, and
+-- a matter still in intake says of its engagement what it said before, unless another is signed on it. One that has
+-- opened since stays open. An engagement written for its matter stays there.
+create or replace function public.onboarding_unfile(p_onboarding uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  o public.matter_onboardings;
+begin
+  o := private.onboarding_for_filing(p_onboarding);
+  if o.filed_at is null then
+    raise exception 'This engagement was written for its matter, so it stays there.' using errcode = '23514', hint = 'onboarding_not_filed';
+  end if;
+  update public.tasks t set deleted_at = now()
+  where t.completed_at is null and t.deleted_at is null
+    and t.id in (select s.task_id from public.matter_onboarding_steps s where s.onboarding_id = o.id and s.kind = 'task' and not s.linked)
+    and not exists (select 1 from public.matter_onboarding_steps x where x.task_id = t.id and x.onboarding_id <> o.id);
+  if o.engagement_before is not null and not exists (
+    select 1 from public.matter_onboardings x where x.matter_id = o.matter_id and x.id <> o.id and x.path = 'onboarding'
+  ) then
+    update public.matters set engagement_status = o.engagement_before
+    where id = o.matter_id and engagement_status = 'signed' and status = 'intake';
+  end if;
+  delete from public.matter_onboarding_steps where onboarding_id = o.id;
+  update public.matter_onboardings
+  set matter_id = null, status = 'waiting', filed_at = null, engagement_before = null,
+      checklist_id = null, checklist_version = 0, items = '[]', activated_at = null, activated_by = null
+  where id = o.id;
+  update public.agreements set matter_id = null where id = o.agreement_id;
+end;
+$$;
+revoke all on function public.onboarding_unfile(uuid) from public, anon;
+grant execute on function public.onboarding_unfile(uuid) to authenticated, service_role;
 
 -- Confirm one person's place on the matter, as it is now. A lead who isn't on its team joins it when whoever confirms
 -- could add them there (private.can_manage_matter); when they couldn't, and the lead can't open the matter without it,
@@ -771,14 +926,13 @@ update public.agreements a set client_id = m.client_id
 from public.matters m where m.id = a.matter_id and a.client_id is distinct from m.client_id;
 do $$
 begin
-  -- The kept client may have been merged since: each pass follows one merge, from a client that's still deleted.
+  -- The kept client may have been merged since: each pass follows one merge, and only the one that deleted the client
+  -- (both are stamped as the merge begins). One restored after a merge, then deleted on purpose, keeps what's its own.
   for pass in 1..10 loop
-    update public.agreements a
-    set client_id = (select r.kept_id from public.record_merges r
-                     where r.object = 'client' and r.merged_id = a.client_id order by r.merged_at desc limit 1)
-    where a.matter_id is null
-      and exists (select 1 from public.clients c where c.id = a.client_id and c.deleted_at is not null)
-      and exists (select 1 from public.record_merges r where r.object = 'client' and r.merged_id = a.client_id);
+    update public.agreements a set client_id = r.kept_id
+    from public.clients c
+    join public.record_merges r on r.object = 'client' and r.merged_id = c.id and r.merged_at = c.deleted_at
+    where c.id = a.client_id and a.matter_id is null;
     exit when not found;
   end loop;
 end;

@@ -157,7 +157,38 @@ test("an engagement signed with no matter waits on Agreements' home until it's f
   await expect(page).toHaveURL(/\/matters\/[0-9a-f-]{36}$/);
   await expect(page.getByRole("list", { name: `Steps after ${title}` })).toBeVisible();
   // The letter itself is there now too, among the matter's agreements.
-  await expect(page.getByRole("region", { name: /^Agreements/ }).filter({ visible: true }).getByRole("link", { name: title }).first()).toBeVisible();
+  const letter = page.getByRole("region", { name: /^Agreements/ }).filter({ visible: true }).getByRole("link", { name: title }).first();
+  await expect(letter).toBeVisible();
+
+  // The wrong matter, say: from the letter, it comes off, and waits again.
+  await letter.click();
+  await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+  const more = page.getByRole("button", { name: "More actions" });
+  await expectHydrated(more);
+  await more.click();
+  await page.getByRole("menuitem", { name: "Take it off its matter" }).click();
+  const off = page.getByRole("dialog", { name: "Take it off its matter?" });
+  await expect(off).toContainText("2026-0360 Bellhaven pier extension");
+  await expectAccessible(page);
+  await off.getByRole("button", { name: "Take it off" }).click();
+  await expect(page).toHaveURL(/\/agreements$/);
+  await expect(queue.getByRole("link", { name: title })).toBeVisible();
+
+  // No matter is picked for them: they say which. Undone, it's back here; filed again, it stays.
+  const file = queue.getByRole("button", { name: "File", exact: true });
+  const fileIt = async () => {
+    await expect(file).toBeDisabled();
+    await queue.getByRole("combobox", { name: `Matter for ${title}` }).click();
+    await page.getByRole("option", { name: "2026-0360 · Bellhaven pier extension" }).click();
+    await file.click();
+    await expect(page).toHaveURL(/\/matters\/[0-9a-f-]{36}$/);
+  };
+  await fileIt();
+  await page.getByRole("status", { name: "Notifications" }).getByRole("button", { name: /^Undo/ }).click();
+  await expect(page).toHaveURL(/\/agreements$/);
+  await expect(queue.getByRole("link", { name: title })).toBeVisible();
+  await fileIt();
+  await expect(page.getByRole("list", { name: `Steps after ${title}` })).toBeVisible();
   await page.goto("/agreements");
   await expect(page.getByRole("heading", { level: 2, name: "Recent" })).toBeVisible();
   await expect(queue).toHaveCount(0);

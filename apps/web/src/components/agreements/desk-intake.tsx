@@ -3,16 +3,17 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState } from "react";
-import { fileSignedEngagement } from "@/app/(paper)/(app)/agreements/onboarding-actions";
+import { fileSignedEngagement, takeEngagementOffMatter } from "@/app/(paper)/(app)/agreements/onboarding-actions";
 import type { OnboardingResult, QueuedEngagement } from "@/server/agreements/onboarding";
 import { CreateMatterSheet, type CreateMatterOptions } from "../crm/create-matter-sheet";
 import { useShell } from "../shell/shell-context";
 import { Button, buttonClass, Select } from "../ui";
 
 /*
- * The intake queue: engagements that were signed with no matter to open. The intake owner (or an owner or admin)
- * picks one of the client's matters, or creates it here, and the engagement's checklist opens on it. Nothing
- * waiting, no section.
+ * The intake queue: engagements that were signed with no matter to open. A lawyer or an admin picks one of the client's
+ * matters, or creates it here, and the engagement's checklist opens on it. None is picked for them, though the client
+ * has only one they can see: the letter may be for a matter behind a wall, and whoever wrote it knows. Nothing waiting,
+ * no section.
  */
 
 const OFFLINE = "Couldn't reach Spector. Check your connection and try again.";
@@ -36,6 +37,7 @@ export function IntakeQueueSection({ queue }: { queue: IntakeQueue }) {
           Checklists
         </Link>
       </div>
+      <p className="text-sm text-muted">File each one on the matter it&apos;s for. If you&apos;re not sure which, whoever wrote it can file it too.</p>
       <ul className="mt-2 divide-y divide-line rounded-lg border border-line bg-card">
         {queue.items.map((e) => (
           <QueueRow key={e.id} engagement={e} options={queue.options} />
@@ -48,8 +50,7 @@ export function IntakeQueueSection({ queue }: { queue: IntakeQueue }) {
 function QueueRow({ engagement: e, options }: { engagement: QueuedEngagement; options: CreateMatterOptions }) {
   const router = useRouter();
   const { notify } = useShell();
-  // The only matter it could be is picked already; the person still files it.
-  const [picked, setPicked] = useState(e.matters.length === 1 ? e.matters[0]!.id : "");
+  const [picked, setPicked] = useState("");
   const [filing, setFiling] = useState(false);
   const [creating, setCreating] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
@@ -64,7 +65,19 @@ function QueueRow({ engagement: e, options }: { engagement: QueuedEngagement; op
       router.refresh();
       return;
     }
-    notify("Filed. Its checklist is on the matter.");
+    // Taken off again, it comes back to this row as it was left: with no matter picked, so it isn't filed there twice.
+    setPicked("");
+    notify("Filed. Its checklist is on the matter.", {
+      undo: {
+        run: async () => {
+          const back = await takeEngagementOffMatter(e.id);
+          // Back where it's filed from, to file it again.
+          if (back.ok) router.push("/agreements");
+          return back.ok;
+        },
+        done: "Taken off the matter. It needs one again.",
+      },
+    });
     router.push(`/matters/${matterId}`);
   };
 
@@ -77,7 +90,7 @@ function QueueRow({ engagement: e, options }: { engagement: QueuedEngagement; op
           </Link>
         </h3>
         <p className="truncate text-xs leading-5 text-muted">
-          {e.client.name} · signed {e.when}
+          {[e.client.name, e.writtenBy ? `written by ${e.writtenBy}` : null, `signed ${e.when}`].filter(Boolean).join(" · ")}
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-2">

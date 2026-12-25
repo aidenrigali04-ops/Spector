@@ -30,7 +30,7 @@ const { agreementAction } = await import("@/app/(paper)/(app)/agreements/actions
 const { finishSigning, declineSigning } = await import("@/app/(paper)/(sign)/sign/[token]/actions");
 const { signingView } = await import("./signing");
 const { recordAgreements } = await import("./record");
-const { intakeQueue, onboardingSettingsOn } = await import("./onboarding");
+const { filedEngagement, intakeQueue, onboardingSettingsOn } = await import("./onboarding");
 const actions = await import("@/app/(paper)/(app)/agreements/onboarding-actions");
 type Detail = import("./queries").AgreementDetail;
 
@@ -152,6 +152,19 @@ describe("a matter whose engagement is signed", () => {
     expect(rows[0]!.status).toBe("open");
   });
 
+  it("isn't asked for once its matter is closed", async () => {
+    const matter = await newMatter();
+    const { token } = await sentLetter(matter);
+    await sign(token, "client", "Marcus Hale");
+    as("sam");
+    expect((await onboardingOn(matter)).onboardings).toHaveLength(1);
+    const moved = (status: string) => db.asServer((q) => q.query("update public.matters set status = $2::public.matter_status where id = $1", [matter, status]));
+    await moved("closed");
+    expect((await onboardingOn(matter)).onboardings).toEqual([]);
+    await moved("intake");
+    expect((await onboardingOn(matter)).onboardings).toHaveLength(1);
+  });
+
   it("tells an intake owner who can't change the matter what it still needs", async () => {
     const matter = await newMatter();
     const { token } = await sentLetter(matter);
@@ -191,16 +204,19 @@ describe("a matter whose engagement is signed", () => {
 });
 
 describe("the intake queue", () => {
-  it("holds an engagement with no matter for whoever owns intake, until they file it", async () => {
+  it("holds an engagement with no matter for whoever wrote it, and the firm's owners and admins, until it's filed", async () => {
     const { id, token } = await sentLetter(null);
     await sign(token, "client", "Marcus Hale");
-    as("priya");
-    expect(await intakeQueue()).toEqual([]);
+    as("dana");
+    expect((await intakeQueue()).map((o) => [o.agreement.id, o.writtenBy])).toEqual([[id, "Sam Reyes"]]);
 
     as("sam");
+    const closed = await newMatter();
+    await db.asServer((q) => q.query("update public.matters set status = 'closed' where id = $1", [closed]));
     const [waiting, ...rest] = await intakeQueue();
     expect(rest).toEqual([]);
-    expect(waiting).toMatchObject({ agreement: { id }, client: { id: SEED.clients.bellhaven, name: "Bellhaven Marine Supply Inc." } });
+    expect(waiting).toMatchObject({ agreement: { id }, writtenBy: null, client: { id: SEED.clients.bellhaven, name: "Bellhaven Marine Supply Inc." } });
+    expect(waiting!.matters.map((m) => m.id)).not.toContain(closed);
     // The lease matter is its team's only: Sam isn't offered it.
     expect(waiting!.matters.map((m) => m.id)).toContain(SEED.matters.contractDispute);
     expect(waiting!.matters.map((m) => m.id)).not.toContain(SEED.matters.leaseRenewal);
@@ -215,6 +231,33 @@ describe("the intake queue", () => {
     expect((await onboardingOn(matter)).onboardings).toHaveLength(1);
     // The letter is among the matter's signed agreements now.
     expect((await recordAgreements("matter", matter)).signed.map((a) => a.id)).toEqual([id]);
+
+    // On the wrong one? It comes off, and waits again.
+    expect(await filedEngagement(id)).toBe(waiting!.id);
+    expect(await actions.takeEngagementOffMatter(waiting!.id)).toEqual({ ok: true });
+    expect(await filedEngagement(id)).toBeNull();
+    expect((await intakeQueue()).map((o) => o.agreement.id)).toEqual([id]);
+    expect((await recordAgreements("matter", matter)).signed).toEqual([]);
+    const { rows } = await db.asServer((q) => q.query<{ engagement_status: string }>("select engagement_status from public.matters where id = $1", [matter]));
+    expect(rows[0]!.engagement_status).toBe("not_sent");
+  });
+
+  it("isn't a paralegal's to file from, though they own intake", async () => {
+    as("dana");
+    expect(await actions.saveOnboardingSettings({ intakeOwnerId: SEED.people.priya, engagementCategories: ["engagement"] })).toEqual({ ok: true });
+    const [waiting] = await intakeQueue();
+    const matter = await newMatter();
+    as("priya");
+    expect(await intakeQueue()).toEqual([]);
+    const refused = { ok: false, message: "Only an attorney, an admin or an owner files a signed engagement." };
+    expect(await actions.fileSignedEngagement(waiting!.id, matter)).toEqual(refused);
+    as("dana");
+    expect(await actions.fileSignedEngagement(waiting!.id, matter)).toEqual({ ok: true });
+    as("priya");
+    expect(await filedEngagement(waiting!.agreement.id)).toBeNull();
+    expect(await actions.takeEngagementOffMatter(waiting!.id)).toEqual(refused);
+    as("dana");
+    expect(await actions.saveOnboardingSettings({ intakeOwnerId: null, engagementCategories: ["engagement"] })).toEqual({ ok: true });
   });
 });
 
@@ -253,6 +296,25 @@ describe("the firm's settings", () => {
     });
     expect(await actions.deleteOnboardingChecklist(list!.id)).toEqual({ ok: true });
     expect((await settings()).checklists).toEqual([]);
+  });
+
+  it("keep a checklist whose template was deleted, and say so", async () => {
+    as("dana");
+    const { agreement_id } = await act<{ agreement_id: string }>("create_agreement", { template_id: ENGAGEMENT, client_id: SEED.clients.bellhaven });
+    const { template_id: templateId } = await act<{ template_id: string }>("save_agreement_as_template", {
+      agreement_id,
+      name: "Hourly engagement letter",
+      category: "engagement",
+      description: "",
+    });
+    expect(await actions.saveOnboardingChecklist({ id: null, practiceArea: null, templateId, items: steps })).toEqual({ ok: true });
+    expect((await settings()).checklists[0]!.template).toEqual({ id: templateId, name: "Hourly engagement letter", deleted: false });
+    await act("delete_agreement_template", { template_id: templateId });
+    const [list] = (await settings()).checklists;
+    expect(list!.template).toEqual({ id: templateId, name: "Hourly engagement letter", deleted: true });
+    // Still theirs to change, for the letters already out.
+    expect(await actions.saveOnboardingChecklist({ id: list!.id, practiceArea: null, templateId, items: list!.items })).toEqual({ ok: true });
+    expect(await actions.deleteOnboardingChecklist(list!.id)).toEqual({ ok: true });
   });
 
   it("deleting as someone who can't leaves it there", async () => {

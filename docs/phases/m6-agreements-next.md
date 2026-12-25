@@ -59,17 +59,20 @@
 
 **Done when:** replaying the signed event creates nothing new; one checklist exists, with an existing task linked rather than copied; and missing conflict clearance blocks activation.
 
-**Built (2026-12-24).** The database opens the checklist as the engagement completes ([20261224012460_engagement_onboarding.sql](../../supabase/migrations/20261224012460_engagement_onboarding.sql)); [onboarding.ts](../../apps/web/src/server/agreements/onboarding.ts) reads it.
+**Built (2026-12-25).** The database opens the checklist as the engagement completes ([20261224012460_engagement_onboarding.sql](../../supabase/migrations/20261224012460_engagement_onboarding.sql)); [onboarding.ts](../../apps/web/src/server/agreements/onboarding.ts) reads it.
 
 **Calls made where the plan is silent:**
 - *Where it shows:* "After signing", above Agreements on the matter's record. It stays until the matter is open and every step is done.
 - *What counts as an engagement:* an agreement made from a template in one of the firm's engagement categories (an engagement letter, by default). The category is kept on the agreement, so it still counts after the firm deletes the template.
-- *The intake queue* is "Signed, needs a matter" on Agreements' home. Only the people who can file it see it: the intake owner, owners and admins. They pick one of the client's matters or create one there, and the agreement itself is filed under it: until now an agreement always stayed where it was made. What was signed doesn't change, and the firm's audit log says who filed it.
-- *Who owns intake* is asked each time, so it follows a new lead and someone leaving. The first of these who can read the matter: whoever the firm names, the matter's lead, the agreement's owner, a lead on the matter's team, an owner of the firm.
+- *The intake queue* is "Signed, needs a matter" on Agreements' home. Filing marks the matter's engagement signed, so it's for the people the database already lets do that: attorneys, admins and owners. Owners and admins see every one they can read; an attorney sees those they wrote, sent or confirm. They pick one of the client's matters or create one there, and the agreement itself is filed under it: until now an agreement always stayed where it was made. What was signed doesn't change, and the firm's audit log says who filed it.
+- *No matter is picked for them,* though the client has only one they can see. The letter may be for a matter behind a wall, so the queue says who wrote it and that they can file it too. It never says such a matter exists.
+- *Filed on the wrong matter,* it comes off again: Undo straight away, or "Take it off its matter" on the agreement later. The steps nobody finished go, the matter says of its engagement what it said before (unless it has opened, or another is signed on it), and the letter waits again. An engagement written for its matter stays there.
+- *Who owns intake* is asked each time, so it follows a new lead and someone leaving. The first of these who can read the matter: whoever the firm names, the matter's lead, the agreement's owner, whoever sent it, a lead on the matter's team, an owner of the firm. While there's no matter, it's the first who may file it. A paralegal can own intake: they confirm people and open matters, and the letters with no matter wait for the others.
 - *Who's confirmed:* whoever leads the matter and is on its team now, not when it was signed. Someone put on the team later has a step, and someone taken off has none. Confirming a lead who isn't on the team adds them, but only when the person confirming could add them there themselves; otherwise it's refused.
 - *Opening the matter* goes through `move_matter`, as the board does, so the stage's own rules hold. When Open still needs something (fee terms, say), the same dialog the stage track uses asks for it. Someone who can't change the matter is told what it needs.
 - *Conflicts on hold* count as not cleared: a party who joins after clearing stops the matter opening until the reviewer decides.
-- *A matter that's already open* has nothing to open, so its checklist is confirmed instead.
+- *A matter that's already open* has nothing to open, so its checklist is confirmed instead. *A closed one* shows no checklist; reopened, it has it back.
+- *A template that's deleted* leaves its checklist, for the agreements already made from it. The settings page says so, and an admin deletes it when it's no longer needed.
 - *A deleted matter's engagement* stays with it, behind its wall, and comes back when the matter is restored. It never goes to the intake queue.
 - *A declined, expired or voided engagement* gives its owner one task per sending, due the next day, and says so on the matter until it's done. Sending the engagement again completes it. It's behind the matter's wall, like the agreement.
 - *A step's key* is made from its first title and kept when it's reworded. A second engagement on the same matter links the first one's tasks. Nothing on screen gives an existing task a key.
@@ -81,4 +84,4 @@
 
 **Left:** the checklist would read better at the top of the matter's Overview, which is M1's page. The steps can't be reordered in Settings except by removing and adding them.
 
-**Tests:** `packages/db/test/engagement-onboarding.test.ts`, `onboarding.test.ts` in core and in `apps/web/src/server/agreements`, `record-agreements.test.tsx`, `desk-intake.test.tsx`, and `e2e/local-agreements-onboarding.spec.ts`.
+**Tests:** `packages/db/test/engagement-onboarding.test.ts`, `onboarding.test.ts` in core and in `apps/web/src/server/agreements`, `record-agreements.test.tsx`, `desk-intake.test.tsx`, `agreement-page.test.tsx`, `onboarding-settings.test.tsx`, and `e2e/local-agreements-onboarding.spec.ts`. What's parked is in [OPEN-ITEMS](../OPEN-ITEMS.md), "From M6, Slice 27".

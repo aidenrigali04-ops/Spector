@@ -14,6 +14,7 @@ import {
   saveChecklistOn,
   saveOnboardingSettingsOn,
   setOnboardingMatterOn,
+  unfileOnboardingOn,
   type OnboardingResult,
   type OpeningResult,
 } from "@/server/agreements/onboarding";
@@ -67,6 +68,12 @@ export async function openOnboardedMatter(onboardingId: string): Promise<Opening
 export async function fileSignedEngagement(onboardingId: string, matterId: string): Promise<OnboardingResult> {
   if (!Id.safeParse(onboardingId).success || !Id.safeParse(matterId).success) return NOT_THERE;
   return run((q) => setOnboardingMatterOn(q, onboardingId, matterId));
+}
+
+/** Filed on the wrong matter: off it, and back to the queue. */
+export async function takeEngagementOffMatter(onboardingId: string): Promise<OnboardingResult> {
+  if (!Id.safeParse(onboardingId).success) return NOT_THERE;
+  return run((q) => unfileOnboardingOn(q, onboardingId));
 }
 
 const Settings = z.object({
