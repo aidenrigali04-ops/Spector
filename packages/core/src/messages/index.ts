@@ -15,3 +15,8 @@ export * from "./reminders";
 export * from "./activity";
 export * from "./search";
 export * from "./retention";
+export * from "./lines";
+export * from "./sidebar";
+export * from "./quiet";
+export * from "./when";
+export * from "./commands";
