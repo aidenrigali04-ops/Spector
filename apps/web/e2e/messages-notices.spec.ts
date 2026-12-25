@@ -5,7 +5,7 @@ test.use({ storageState: MESSAGES_AUTH.dana });
 
 /*
  * Being told of new messages outside the page. A headless browser shows no notifications, so the page's own are kept in
- * a list here instead. The tab asks every twenty seconds; coming back online has it ask at once.
+ * a list here instead, in each of its tabs. One tab asks every twenty seconds; coming back online has it ask at once.
  */
 
 interface Told {
@@ -14,7 +14,7 @@ interface Told {
   onclick?: () => void;
 }
 const listen = (page: Page) =>
-  page.addInitScript(() => {
+  page.context().addInitScript(() => {
     const told: unknown[] = [];
     Object.assign(window, {
       told,
@@ -35,14 +35,16 @@ const listen = (page: Page) =>
     });
   });
 const told = (page: Page) => page.evaluate(() => (window as unknown as { told: Told[] }).told.map(({ title, body }) => `${title}: ${body}`));
+/** Clicks the last one that was shown. */
+const open = (page: Page) => page.evaluate(() => (window as unknown as { told: Told[] }).told.at(-1)!.onclick!());
 const askNow = (page: Page) => page.evaluate(() => void window.dispatchEvent(new Event("online")));
-/** Asks until it's been told of, or for one round when there's nothing to tell. */
-const isTold = (page: Page, what: RegExp | string) =>
+/** Asks until it's been told of, by the tab that asks or by another. */
+const isTold = (page: Page, what: RegExp | string, by = page) =>
   expect
     .poll(
       async () => {
         await askNow(page);
-        return told(page);
+        return told(by);
       },
       { intervals: [700] },
     )
@@ -62,7 +64,7 @@ async function elsewhere(page: Page) {
 }
 
 test.describe("notifications", () => {
-  test("a direct message is told of on any page of Spector, once, and a click opens it", async ({ page, browser }) => {
+  test("a direct message is told of on any page of Spector, once, and a click opens it beside that page", async ({ page, browser }) => {
     const s = Date.now();
     await listen(page);
     await goTo(page, CHANNELS.general);
@@ -80,9 +82,22 @@ test.describe("notifications", () => {
     await askNow(page);
     await page.waitForTimeout(500);
     expect(await told(page)).toEqual([`Sam Reyes: are you in ${s}`]);
-    await page.evaluate(() => (window as unknown as { told: Told[] }).told[0]!.onclick!());
-    await expect(page.locator("[data-highlighted]")).toContainText(`are you in ${s}`);
+    const opened = page.context().waitForEvent("page");
+    await open(page);
+    const beside = await opened;
+    await expect(beside.locator("[data-highlighted]")).toContainText(`are you in ${s}`);
+    // Read there, it doesn't wait here anymore, and this page is as it was.
     await expect(inApp(page)).toHaveAccessibleName("Messages");
+    expect(new URL(page.url()).pathname).toBe("/clients");
+
+    // The tab that's on Messages tells of the next one, and opens it.
+    await toChannel(beside, CHANNELS.general);
+    await send(sam, `or are you out ${s}`);
+    await isTold(page, `Sam Reyes: or are you out ${s}`, beside);
+    expect(await told(page)).toHaveLength(1);
+    await open(beside);
+    await expect(beside.locator("[data-highlighted]")).toContainText(`or are you out ${s}`);
+    expect(page.context().pages()).toHaveLength(2);
     await sam.context().close();
   });
 
@@ -179,8 +194,9 @@ test.describe("notifications", () => {
     await elsewhere(page);
     expect((await request.post("/api/messages/e2e", { data: { op: "reminder-due", message } })).ok()).toBe(true);
     await isTold(page, `Reminder: You in #${CHANNELS.general}: ${text}`);
-    await page.evaluate(() => (window as unknown as { told: Told[] }).told[0]!.onclick!());
-    await expect(page.locator("[data-highlighted]")).toContainText(text);
+    const opened = page.context().waitForEvent("page");
+    await open(page);
+    await expect((await opened).locator("[data-highlighted]")).toContainText(text);
   });
 
   test("a walled matter's messages are never told of to someone behind the wall", async ({ page, browser }) => {
