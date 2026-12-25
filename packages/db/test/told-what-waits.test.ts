@@ -204,12 +204,14 @@ describe("a matter that changes hands", () => {
     expect(await waiting(m)).toEqual(["Lena: Priya", "Rachel: Priya"]);
   });
 
-  it("says nothing to a lead who's outside its wall, until they're put on its team", async () => {
+  it("says nothing to a lead who's outside its wall, or a plain member behind it, until they lead its team", async () => {
     const m = await matter("walled");
     await request(m, PRIYA);
     await db.query("update public.matters set lead_id = $2 where id = $1", [m, SAM]);
     expect(await waiting(m)).toEqual(["Rachel: Priya"]);
     for (const who of [SAM, LENA]) await db.query("insert into public.matter_team (matter_id, workspace_id, user_id, role, added_by) values ($1, $2, $3, 'member', $4)", [m, firm, who, RACHEL]);
+    expect(await waiting(m)).toEqual(["Rachel: Priya"]);
+    await as(RACHEL, "update public.matter_team set role = 'lead' where matter_id = $1 and user_id = $2 returning role as v", [m, SAM]);
     expect(await waiting(m)).toEqual(["Rachel: Priya", "Sam: Priya"]);
   });
 

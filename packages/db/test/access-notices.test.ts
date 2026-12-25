@@ -33,7 +33,7 @@ async function firmIn(pg: TestPg) {
   const c = await one<string>("insert into public.clients (workspace_id, kind, name, created_by) values ($1, 'organization', 'Acme Corp', $2) returning id as v", [ws, RACHEL], pg);
   return { ws, c };
 }
-/** A matter with a lead attorney (or none) and a team. With no lead on it, it's still led by somebody who has left. */
+/** A matter with a lead attorney (or none) and a team, whose leads answer for it (20261228001017). With no lead on it, it's still led by somebody who has left. */
 async function matter(access: string, lead: string | null, team: [string, "lead" | "member"][] = [], on: { pg: TestPg; ws: string; c: string } = { pg: db, ws: firm, c: acme }) {
   await on.pg.query("insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'attorney')", [on.ws, NOOR]);
   const id = await one<string>("insert into public.matters (workspace_id, client_id, name, access, lead_id, created_by) values ($1, $2, $3, $4, $5, $6) returning id as v", [on.ws, on.c, `Matter ${++n}`, access, lead, NOOR], on.pg);
@@ -74,8 +74,8 @@ beforeAll(async () => {
 }, 120_000);
 
 describe("asking for a matter", () => {
-  it("tells its lead attorney and its team's leads, and nobody else", async () => {
-    const m = await matter("team", SAM, [[SAM, "member"], [LENA, "lead"], [ALEX, "member"]]);
+  it("tells its team's leads, and nobody else", async () => {
+    const m = await matter("team", SAM, [[SAM, "lead"], [LENA, "lead"], [ALEX, "member"]]);
     await ask(m, PRIYA, "Covering the filing");
     expect(await told(m)).toEqual({ Lena: "unread", Sam: "unread" });
     expect(await reads(SAM, m)).toEqual([{ kind: "access_request", record: m, by: PRIYA, detail: null }]);
@@ -108,7 +108,7 @@ describe("asking for a matter", () => {
   });
 
   it("isn't heard by someone who turned assignments off, and by the owners and admins when no lead would hear it", async () => {
-    const [two, only, behind] = [await matter("team", SAM, [[LENA, "lead"], [SAM, "member"]]), await matter("team", SAM, [[SAM, "member"]]), await matter("walled", SAM, [[SAM, "lead"], [ALEX, "member"]])];
+    const [two, only, behind] = [await matter("team", SAM, [[LENA, "lead"], [SAM, "lead"]]), await matter("team", SAM, [[SAM, "lead"]]), await matter("walled", SAM, [[SAM, "lead"], [ALEX, "member"]])];
     await assignments(SAM, false);
     await assignments(RACHEL, false);
     for (const m of [two, only, behind]) await ask(m);
@@ -120,7 +120,7 @@ describe("asking for a matter", () => {
   });
 
   it("stays readable only while the matter is", async () => {
-    const m = await matter("team", SAM, [[SAM, "member"], [LENA, "lead"]]);
+    const m = await matter("team", SAM, [[SAM, "lead"], [LENA, "lead"]]);
     await ask(m);
     await db.query("delete from public.matter_team where matter_id = $1 and user_id = $2", [m, SAM]);
     expect(await reads(SAM, m)).toEqual([]);
@@ -133,8 +133,8 @@ describe("when the last person told leaves the firm", () => {
   const back = (who: string, role: string) => db.query("insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, $3)", [firm, who, role]);
 
   it("tells whoever answers for the matter now, and nobody of a request somebody still has", async () => {
-    const [alone, two] = [await matter("team", SAM, [[SAM, "member"]]), await matter("team", SAM, [[SAM, "member"], [LENA, "lead"]])];
-    const [behind, answered] = [await matter("walled", SAM, [[SAM, "lead"], [LENA, "member"]]), await matter("team", SAM, [[SAM, "member"]])];
+    const [alone, two] = [await matter("team", SAM, [[SAM, "lead"]]), await matter("team", SAM, [[SAM, "lead"], [LENA, "lead"]])];
+    const [behind, answered] = [await matter("walled", SAM, [[SAM, "lead"], [LENA, "member"]]), await matter("team", SAM, [[SAM, "lead"]])];
     for (const m of [alone, two, behind, answered]) await ask(m);
     await decide(answered, SAM, false);
     await leave(SAM);
@@ -148,7 +148,7 @@ describe("when the last person told leaves the firm", () => {
   });
 
   it("tells nobody of one whose asker has left", async () => {
-    const m = await matter("team", SAM, [[SAM, "member"]]);
+    const m = await matter("team", SAM, [[SAM, "lead"]]);
     await ask(m);
     await leave(PRIYA);
     await leave(SAM);
@@ -160,7 +160,7 @@ describe("when the last person told leaves the firm", () => {
 
 describe("the answer", () => {
   it("approved: names the matter and who approved it, and is read for everyone who could have answered", async () => {
-    const m = await matter("team", SAM, [[SAM, "member"], [LENA, "lead"]]);
+    const m = await matter("team", SAM, [[SAM, "lead"], [LENA, "lead"]]);
     await ask(m);
     expect(await decide(m, LENA, true)).toBe("shared");
     expect(await told(m)).toEqual({ Lena: "read", Sam: "read" });
@@ -191,7 +191,7 @@ describe("the answer", () => {
 
   it("says nothing more to someone who was put on the team while they waited, whichever way it's answered", async () => {
     for (const approve of [true, false]) {
-      const m = await matter("team", SAM, [[SAM, "member"]]);
+      const m = await matter("team", SAM, [[SAM, "lead"]]);
       await ask(m);
       await as(RACHEL, "with t as (insert into public.matter_team (matter_id, workspace_id, user_id, role, added_by) values ($1, $2, $3, 'member', $4) returning 1) select count(*)::int as v from t", [m, firm, PRIYA, RACHEL]);
       expect(await decide(m, SAM, approve)).toBe(approve ? "already" : "declined");
@@ -203,7 +203,7 @@ describe("the answer", () => {
 
   it("declined once they can open it: says so, by whoever shared it", async () => {
     // Rachel shares the matter, and Sam declines the request that was still listed.
-    const [shared, whole] = [await matter("team", SAM, [[SAM, "member"]]), await matter("team", SAM, [[SAM, "member"]])];
+    const [shared, whole] = [await matter("team", SAM, [[SAM, "lead"]]), await matter("team", SAM, [[SAM, "lead"]])];
     for (const m of [shared, whole]) await ask(m);
     await as(RACHEL, "select public.share_matter($1, $2) as v", [shared, PRIYA]);
     // And this one went to the whole firm.
@@ -224,7 +224,7 @@ describe("the answer", () => {
   });
 
   it("taken back: nobody has it waiting, and nobody is answered", async () => {
-    const m = await matter("team", SAM, [[SAM, "member"]]);
+    const m = await matter("team", SAM, [[SAM, "lead"]]);
     await ask(m);
     await as(PRIYA, "select public.withdraw_access_request($1) as v", [await requestOn(m)]);
     expect(await told(m)).toEqual({ Sam: "read" });
@@ -232,7 +232,7 @@ describe("the answer", () => {
   });
 
   it("still goes through for someone who turned assignments off, or has left the firm", async () => {
-    const [quiet, gone] = [await matter("team", SAM, [[SAM, "member"]]), await matter("team", SAM, [[SAM, "member"]])];
+    const [quiet, gone] = [await matter("team", SAM, [[SAM, "lead"]]), await matter("team", SAM, [[SAM, "lead"]])];
     await assignments(PRIYA, false);
     await ask(quiet);
     expect(await decide(quiet, SAM, true)).toBe("shared");
@@ -248,7 +248,7 @@ describe("the answer", () => {
 
 describe("the rules", () => {
   it("let nobody ask who answers for a matter, or write a notice", async () => {
-    const m = await matter("team", SAM, [[SAM, "member"]]);
+    const m = await matter("team", SAM, [[SAM, "lead"]]);
     await expect(as(PRIYA, "select private.access_answerers($1) as v", [m])).rejects.toThrow(/only the database asks/);
     await expect(as(PRIYA, "select private.answers_for($1, $2) as v", [SAM, m])).rejects.toThrow(/only the database asks/);
     await expect(as(PRIYA, "insert into public.notifications (workspace_id, user_id, kind, access_request_id) values ($1, $2, 'access_answer', $3) returning id as v", [firm, PRIYA, m])).rejects.toThrow(/permission denied/);
@@ -256,7 +256,7 @@ describe("the rules", () => {
 
   it("say the same of who answers for a matter as each is told themselves", async () => {
     const matters = [
-      await matter("team", SAM, [[SAM, "member"], [LENA, "lead"]]), await matter("team", null, [[LENA, "member"]]), await matter("open", SAM),
+      await matter("team", SAM, [[SAM, "lead"], [LENA, "lead"]]), await matter("team", null, [[LENA, "member"]]), await matter("open", SAM),
       await matter("walled", SAM, [[ALEX, "member"], [LENA, "member"]]), await matter("walled", LENA, [[LENA, "member"], [SAM, "lead"]]),
     ];
     for (const m of matters)
@@ -280,7 +280,7 @@ describe("the rules", () => {
   it("tell whoever answers for a request that was already waiting", async () => {
     const old = await createTestDbBefore("20261228000910_access_notices.sql");
     const { ws, c } = await firmIn(old.db);
-    const [waiting, answered] = [await matter("team", SAM, [[SAM, "member"]], { pg: old.db, ws, c }), await matter("team", SAM, [[SAM, "member"]], { pg: old.db, ws, c })];
+    const [waiting, answered] = [await matter("team", SAM, [[SAM, "lead"]], { pg: old.db, ws, c }), await matter("team", SAM, [[SAM, "lead"]], { pg: old.db, ws, c })];
     for (const m of [waiting, answered]) await old.db.query("insert into public.access_requests (workspace_id, requester_id, matter_id, source, created_at) values ($1, $2, $3, 'link', '2026-12-20T15:00:00Z')", [ws, PRIYA, m]);
     await old.db.query("update public.access_requests set status = 'declined', decided_at = now(), decided_by = $2 where matter_id = $1", [answered, SAM]);
     await old.applyRest();

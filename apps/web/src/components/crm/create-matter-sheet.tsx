@@ -354,7 +354,7 @@ function MatterForm({
       </Field>
       <Field label="Practice area">{(ids) => <Select id={ids.id} value={values.practice} onValueChange={(v) => set("practice", v)} options={practiceOptions} />}</Field>
       <div ref={leadBox}>
-        <Field label="Lead" error={errors.leadId}>
+        <Field label="Lead" error={errors.leadId} hint={values.leadId && values.leadId !== viewerId ? "They join the matter's team as a lead." : undefined}>
           {(ids) => (
             <Select
               id={ids.id}

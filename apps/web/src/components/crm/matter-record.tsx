@@ -6,8 +6,10 @@ import { Briefcase, CalendarDays, ListTodo, MessageSquarePlus, NotebookPen, Phon
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState } from "react";
+import { addLeadToTeam } from "@/app/(paper)/(app)/matters/actions";
 import type { LogChoices } from "@/server/crm/client-record";
 import type { MatterFollowThrough } from "@/server/crm/follow-through";
+import type { LeadShutOut } from "@/server/crm/matter-lead";
 import type { MatterDetail, MatterParty, MatterRecord } from "@/server/crm/matter-record";
 import type { Member } from "@/server/crm/members";
 import type { RecordCustom } from "@/server/crm/record-custom";
@@ -25,6 +27,7 @@ import { Badge, Button, Monogram, TabPanel, Tabs, type BadgeTone } from "../ui";
 import { DateCell, EmptyCell, TimeCell } from "./cells";
 import { MatterFollowThroughView, type FollowThroughContext } from "./follow-through";
 import { ConflictsPanel } from "./conflicts-panel";
+import { joinedText } from "./lead-words";
 import { useListHref } from "./list-memory";
 import { ActivityProvider, useActivityActions } from "./log-sheets";
 import { EditableProperty, propertyDef, ReadOnlyProperty, RecordAnnouncer, type PropertyChoices } from "./properties";
@@ -62,6 +65,7 @@ export function MatterRecordView({
   choices,
   logChoices,
   followThrough,
+  leadCan = null,
   viewer,
   now,
   timeZone,
@@ -71,6 +75,8 @@ export function MatterRecordView({
   record: MatterRecord;
   /** The status pane and what the matter is following through on (Slice 8). */
   followThrough: MatterFollowThrough | null;
+  /** The lead attorney can't open the matter: what the viewer can do about it. */
+  leadCan?: LeadShutOut;
   viewer: { id: string; canReview: boolean };
   /** The firm's own properties of matters, and this matter's values of them. */
   custom: RecordCustom;
@@ -141,7 +147,7 @@ export function MatterRecordView({
           <>
             <Section title="About this matter">
               <div ref={about}>
-                <About matter={matter} choices={known} custom={custom} members={members} timeZone={timeZone} readOnly={readOnly} onSaved={reread} />
+                <About matter={matter} leadCan={leadCan} choices={known} custom={custom} members={members} timeZone={timeZone} readOnly={readOnly} onSaved={reread} />
               </div>
             </Section>
             <Section title="Conflicts">
@@ -384,8 +390,43 @@ function Identity({
   );
 }
 
+const NOT_ADDED = {
+  changed: "The lead attorney has changed. Nobody was added to the team.",
+  denied: "You can't change this matter's team anymore.",
+  failed: "Couldn't add them to the team. Try again.",
+} as const;
+
+/** Under a lead attorney who can't open the matter: puts them on its team, or says who can. */
+function LeadShutOutNote({ matter, can }: { matter: MatterDetail; can: Exclude<LeadShutOut, null> }) {
+  const { notify } = useShell();
+  const [adding, setAdding] = useState(false);
+  const note = useRef<HTMLParagraphElement>(null);
+  const add = async () => {
+    if (adding || !matter.leadId) return;
+    // This note goes once they're on the team, and the button in it: the keyboard stays with the property.
+    const property = note.current?.closest("dd")?.parentElement;
+    setAdding(true);
+    const result = await addLeadToTeam({ id: matter.id, leadId: matter.leadId }).catch(() => "failed" as const);
+    setAdding(false);
+    if (result === "added") notify(joinedText(matter.leadName ?? "They"));
+    else notify(NOT_ADDED[result], { tone: "danger" });
+    if (result !== "failed") requestAnimationFrame(() => property?.querySelector("button")?.focus());
+  };
+  return (
+    <p ref={note} className="flex flex-wrap items-center gap-x-2 text-xs text-warn">
+      <span>{can === "add" ? "Can't open this matter." : "Can't open this matter. Whoever leads its team can add them."}</span>
+      {can === "add" ? (
+        <Button variant="link" size="sm" className="text-xs" loading={adding} onClick={() => void add()}>
+          Add to the team
+        </Button>
+      ) : null}
+    </p>
+  );
+}
+
 function About({
   matter,
+  leadCan,
   choices,
   custom,
   members,
@@ -394,6 +435,7 @@ function About({
   onSaved,
 }: {
   matter: MatterDetail;
+  leadCan: LeadShutOut;
   choices: PropertyChoices;
   custom: RecordCustom;
   members: Member[];
@@ -405,7 +447,17 @@ function About({
     readOnly ? (
       <ReadOnlyProperty key={key} def={propertyDef("matter", key)} value={value} choices={choices} />
     ) : (
-      <EditableProperty key={key} object="matter" id={matter.id} def={propertyDef("matter", key)} value={value} choices={choices} timeZone={timeZone} onSaved={onSaved} />
+      <EditableProperty
+        key={key}
+        object="matter"
+        id={matter.id}
+        def={propertyDef("matter", key)}
+        value={value}
+        choices={choices}
+        timeZone={timeZone}
+        onSaved={onSaved}
+        note={key === "lead_id" && leadCan ? <LeadShutOutNote matter={matter} can={leadCan} /> : undefined}
+      />
     );
   const shown: [string, PropertyValue][] = [
     ["name", matter.name],

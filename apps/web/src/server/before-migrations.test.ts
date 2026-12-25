@@ -31,6 +31,9 @@ const { matterClosing } = await import("./crm/closing");
 const { closeMatter } = await import("@/app/(paper)/(app)/matters/[id]/closing/actions");
 const { moveMatter } = await import("@/app/(paper)/(app)/matters/actions");
 const { findOnPages, findRecords } = await import("./crm/records");
+const { leadShutOut } = await import("./crm/matter-lead");
+const { saveProperty } = await import("@/app/(paper)/(app)/clients/property-actions");
+const { bulkRevert, bulkUpdate } = await import("@/app/(paper)/(app)/clients/bulk-actions");
 
 const MIGRATIONS = fileURLToPath(new URL("../../../../supabase/migrations/", import.meta.url));
 const INQUIRY = "00000000-0000-4000-8000-0000000be401";
@@ -192,6 +195,34 @@ describe("a matter's closing, and the search of its records, before their migrat
       expect(await moveMatter({ id: SEED.matters.contractDispute, stageId: open, expectedStageId: closed })).toEqual({ ok: true });
       expect(await findRecords("lumbar", {})).toBe("not_yet");
       expect(await findOnPages("00000000-0000-4000-8000-0000000be4ff", "lumbar", 1)).toBe("not_yet");
+    } finally {
+      db = now;
+      await older.close();
+    }
+  }, 120_000);
+});
+
+describe("choosing who leads a matter, before leads join its team", () => {
+  it("saves one matter's lead, many matters' and Undo as before, and says nothing it can't know", async () => {
+    const now = db!;
+    const older = await before("lead_on_the_team");
+    try {
+      db = older;
+      const { sam, dana } = SEED.people;
+      const { contractDispute, leaseRenewal } = SEED.matters;
+      const leads = async () => (await server("select id, lead_id from public.matters where id = any($1::uuid[]) order by id", [[contractDispute, leaseRenewal]])).rows;
+      await server("update public.matters set lead_id = $2 where id = any($1::uuid[])", [[contractDispute, leaseRenewal], dana]);
+      const at = await leads();
+
+      expect(await saveProperty({ object: "matter", id: leaseRenewal, property: "lead_id", expected: dana, value: sam })).toEqual({ ok: true, value: sam });
+      expect(await leadShutOut(leaseRenewal)).toBeNull();
+
+      const set = await bulkUpdate({ object: "matter", target: { ids: [contractDispute, leaseRenewal] }, property: "lead_id", value: sam });
+      const undo = [{ before: dana, ids: [contractDispute] }];
+      expect(set).toEqual({ ok: true, changed: 1, unchanged: 1, skipped: 0, joined: 0, refused: { ids: [], names: [] }, undo });
+      expect(await bulkRevert({ object: "matter", property: "lead_id", value: sam, undo })).toEqual({ ok: true, count: 1, skipped: 0, kept: 0 });
+      expect(await saveProperty({ object: "matter", id: leaseRenewal, property: "lead_id", expected: sam, value: dana })).toEqual({ ok: true, value: dana });
+      expect(await leads()).toEqual(at);
     } finally {
       db = now;
       await older.close();
