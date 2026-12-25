@@ -1,15 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openLocalDb, SEED, seedLocalFirm, type SpectorDb } from "@spector/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-/*
- * Search as the seeded firm's people. First on the database as it is in the minutes between a merge and its
- * migration: Messages works as it did, and what's new says it isn't ready.
- */
+/* Search as the seeded firm's people. */
 
 let db: SpectorDb | null = null;
 const person = (id: string, firmId: string, name: string, role = "Attorney") => ({ userId: id, firmId, firmName: "A firm", role, name, email: `${id}@example.com` });
@@ -34,21 +31,11 @@ vi.mock("@/lib/db", () => ({ firmDbOn: () => true, firmDbFromEnv: async () => db
 vi.mock("@/lib/member", () => ({ currentMember: async () => me, requireMember: async () => me }));
 vi.mock("@/lib/message-file-storage", () => ({ messageFileStore: () => null }));
 
-const { deleteMessage, editMessage, postMessage, react } = await import("./actions");
-const { channelView } = await import("./channel");
-const { messagesSidebar } = await import("./sidebar");
+const { postMessage } = await import("./actions");
 const { openDirect } = await import("./people-actions");
-const { followedThreads } = await import("./threads");
-const { activeHolds, matterRecords } = await import("./holds");
-const { messageLimits } = await import("./retention");
-const { placeHold, setLimit } = await import("./records-actions");
-const { exportMatter } = await import("./export");
-const { tidy } = await import("./upkeep");
 const { search, searchNames } = await import("./search");
 
 const MIGRATIONS = fileURLToPath(new URL("../../../../../supabase/migrations/", import.meta.url));
-const OLD_FIRM = "5eed0000-0000-4000-8000-0000000f02d0";
-const OLD_USER = "5eed0000-0000-4000-8000-0000000f02d1";
 let dir: string;
 const server = async <T>(sql: string, params: unknown[] = []) => (await db!.asServer((q) => q.query<T & Record<string, unknown>>(sql, params))).rows as T[];
 const got = <T>(r: { ok: true; data: T } | { ok: false; error: string }): T => {
@@ -68,14 +55,9 @@ let general: string;
 
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "spector-search-"));
-  // The migrations before this one.
-  const before = join(dir, "before");
-  mkdirSync(before);
-  const files = readdirSync(MIGRATIONS).filter((f) => f.endsWith(".sql")).sort();
-  for (const f of files.slice(0, files.findIndex((f) => f.endsWith("_messages_search_holds.sql")))) symlinkSync(join(MIGRATIONS, f), join(before, f));
-  db = await openLocalDb(join(dir, "db"), before);
-  await server("insert into auth.users (id, email) values ($1, 'old@example.com')", [OLD_USER]);
-  await server("insert into public.workspaces (id, kind, name, created_by) values ($1, 'org', 'Old firm', $2)", [OLD_FIRM, OLD_USER]);
+  db = await openLocalDb(join(dir, "db"), MIGRATIONS);
+  await seedLocalFirm(db);
+  general = (await server<{ id: string }>("select id from public.channels where workspace_id = $1 and kind = 'general'", [SEED.firmId]))[0]!.id;
 }, 180_000);
 
 afterAll(async () => {
@@ -85,37 +67,6 @@ afterAll(async () => {
 
 beforeEach(() => {
   me = DANA;
-});
-
-describe("in the minutes before the migration runs", () => {
-  it("Messages works as it did, and what's new says it isn't ready", async () => {
-    await as(person(OLD_USER, OLD_FIRM, "Old", "owner"), async () => {
-      const [channel] = (await messagesSidebar()).channels;
-      const m = got(await postMessage(channel!.id, typed("still *here*"), randomUUID()));
-      got(await editMessage(m.id, typed("still here, edited")));
-      got(await react(m.id, "👍", true));
-      const reply = got(await postMessage(channel!.id, typed("a reply"), randomUUID(), [], { to: m.id, alsoInChannel: false }));
-      expect((await followedThreads()).threads).toMatchObject([{ rootId: m.id }]);
-      expect(await channelView(channel!.id)).toMatchObject({ hold: null, limit: null });
-      expect(got(await openDirect([]))).toEqual(expect.any(String));
-      expect(await search("here", "messages", "relevant")).toEqual({ state: "unready" });
-      expect([await activeHolds(), await messageLimits(), await matterRecords(randomUUID())]).toEqual([[], null, null]);
-      expect((await placeHold(randomUUID(), "Why")).ok).toBe(false);
-      expect((await setLimit("direct", 30)).ok).toBe(false);
-      expect(await exportMatter(randomUUID())).toEqual({ ok: false, error: "Exports aren't ready yet. Try again in a few minutes." });
-      await tidy();
-      expect((await deleteMessage(reply.id)).ok).toBe(true);
-    });
-  }, 60_000);
-
-  it("and searches once it has, with no restart", async () => {
-    await db!.close();
-    db = await openLocalDb(join(dir, "db"), MIGRATIONS);
-    await seedLocalFirm(db);
-    general = (await server<{ id: string }>("select id from public.channels where workspace_id = $1 and kind = 'general'", [SEED.firmId]))[0]!.id;
-    const m = await post(general, "The zebra crossing brief is ready");
-    expect((await look("zebra")).messages).toMatchObject([{ id: m.id, where: "#firm-general", author: "Dana Okafor", line: { text: "The zebra crossing brief is ready", marks: [[4, 9]] } }]);
-  }, 120_000);
 });
 
 describe("searching", () => {

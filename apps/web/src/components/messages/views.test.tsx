@@ -26,6 +26,8 @@ const colleagues = { openDirect: vi.fn(), setStatus: vi.fn(async () => done), se
 vi.mock("@/server/messages/people-actions", () => colleagues);
 const posting = { placesOf: vi.fn(), unscheduleMessage: vi.fn(), editMessage: vi.fn(), deleteMessage: vi.fn(), react: vi.fn(), pin: vi.fn(), setTyping: vi.fn(async () => {}), saveDraft: vi.fn(async () => {}), recordPreviews: vi.fn(async () => []) };
 vi.mock("@/server/messages/actions", () => posting);
+const sidebar = { pauseNotifications: vi.fn(async () => done) };
+vi.mock("@/server/messages/sidebar-actions", () => sidebar);
 vi.mock("@/server/messages/task-actions", () => ({}));
 vi.mock("@/app/(paper)/(app)/clients/task-actions", () => ({}));
 const router = { refresh: vi.fn(), push: vi.fn(), bfcacheId: "1" };
@@ -49,6 +51,7 @@ const live = {
 vi.mock("./live", () => ({ useLive: () => live, typingLine: () => null }));
 
 const { ActivityScreen } = await import("./activity-screen");
+const { AskProvider } = await import("./ask");
 const { DirectScreen } = await import("./direct-screen");
 const { DraftsScreen } = await import("./drafts-screen");
 const { LaterScreen } = await import("./later-screen");
@@ -417,8 +420,8 @@ describe("a new message", () => {
     { id: "jose", label: "José Álvarez", hint: "jose@marrow.example" },
     { id: "sam", label: "Sam Reyes", hint: "sam@marrow.example" },
   ];
-  const onOpenChange = vi.fn();
-  const open = () => show(<NewMessage people={firm} me="dana" open onOpenChange={onOpenChange} />);
+  const onClose = vi.fn();
+  const open = () => show(<NewMessage people={firm} me="dana" onClose={onClose} />);
   const to = () => document.querySelector<HTMLInputElement>('[role="combobox"]')!;
   const offered = () => [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent);
 
@@ -434,7 +437,7 @@ describe("a new message", () => {
     expect(colleagues.openDirect).not.toHaveBeenCalled();
     await press("Enter", to());
     expect(colleagues.openDirect).toHaveBeenCalledWith(["jose", "sam"]);
-    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(onClose).toHaveBeenCalled();
     expect(router.push).toHaveBeenCalledWith("/messages/dm-1");
     // The sidebar lists it.
     expect(router.refresh).toHaveBeenCalled();
@@ -485,7 +488,11 @@ describe("direct messages", () => {
 });
 
 describe("the rail", () => {
-  const rail = (counts = {}) => <MessagesRail me={people[0]!} counts={{ threads: 0, activity: 0, more: false, due: 0, dms: 0, ...counts }} timeZone={zone} now={now} />;
+  const rail = (counts = {}) => (
+    <AskProvider>
+      <MessagesRail me={people[0]!} counts={{ threads: 0, activity: 0, more: false, due: 0, dms: 0, ...counts }} ready timeZone={zone} now={now} />
+    </AskProvider>
+  );
   const you = () => document.querySelector<HTMLElement>('button[aria-label^="You: "]')!;
   const menu = async (item: string) => {
     await press("Enter", you());

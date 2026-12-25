@@ -4,6 +4,8 @@ import type { MessageRow } from "@spector/core/messages";
 import { useParams, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { reportPresence } from "@/server/messages/actions";
+import { showDesktop } from "./desktop";
+import { somethingCame } from "./notices";
 
 /*
  * One live stream per tab (/api/messages/live), held by Messages' layout. The conversation on screen says which one
@@ -30,6 +32,8 @@ export interface PersonState {
   emoji?: string | null;
   text?: string | null;
   clearsAt?: string | null;
+  /** Their notifications are paused until then. */
+  pausedUntil?: string | null;
 }
 
 export type Presence = Record<string, PersonState>;
@@ -135,11 +139,15 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
       if (onScreen()) followed!.onMessage(JSON.parse(e.data) as LiveMessage);
       else reload();
       track(e);
+      somethingCame();
     });
     source.addEventListener("activity", (e) => {
       track(e);
       reload();
+      somethingCame();
     });
+    // The page says it isn't theirs to read anymore, or goes on to where its messages went.
+    source.addEventListener("closed", reload);
     source.addEventListener("typing", (e) => setTyping({ channel: followed?.channel ?? "", people: (JSON.parse(e.data) as { people: Typing["people"] }).people }));
     source.addEventListener("presence", (e) => {
       const people = (JSON.parse(e.data) as { people: ({ id: string } & PersonState)[] }).people;
@@ -216,20 +224,14 @@ function firstToTell(r: Reminder): boolean {
   return true;
 }
 
-/** Tells of a reminder outside the page, for someone who allowed it. Activity and Later show it either way. */
-function tell(r: Reminder, open: (href: string) => void) {
-  if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
-  try {
-    const n = new Notification("Reminder", { body: r.where.startsWith("#") ? `${r.author}’s message in ${r.where}` : `Your messages with ${r.where === "You" ? "yourself" : r.where}`, tag: `reminder-${r.id}-${r.at}` });
-    n.onclick = () => {
-      window.focus();
-      open(`/messages/${r.channelId}?m=${r.id}`);
-      n.close();
-    };
-  } catch {
-    // Some phones only notify from a service worker.
-  }
-}
+/** Tells of a reminder outside the page. Activity and Later show it either way. */
+const tell = (r: Reminder, open: (href: string) => void) =>
+  showDesktop({
+    title: "Reminder",
+    body: r.where.startsWith("#") ? `${r.author}’s message in ${r.where}` : `Your messages with ${r.where === "You" ? "yourself" : r.where}`,
+    tag: `reminder-${r.id}-${r.at}`,
+    onOpen: () => open(`/messages/${r.channelId}?m=${r.id}`),
+  });
 
 /** "Priya is typing…", "Priya and Sam are typing…", then "Several people are typing…". */
 export function typingLine(people: { name: string }[]): string | null {

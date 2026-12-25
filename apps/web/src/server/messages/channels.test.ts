@@ -1,15 +1,19 @@
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openLocalDb, SEED, SEED_CHANNELS, seedLocalFirm, type SpectorDb } from "@spector/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-/* Slice 4 as the seeded firm's people use it: channels, the sidebar, what's unread, notifications and two clients merged. */
+/*
+ * Slice 4 as the seeded firm's people use it: channels, the sidebar, what's unread, notifications and two clients
+ * merged. First on the database as it is in the minutes between a merge and its migration: Messages works as it did,
+ * and what's new isn't offered.
+ */
 
 let db: SpectorDb | null = null;
-const person = (id: string, name: string, role = "Attorney") => ({ userId: id, firmId: SEED.firmId, firmName: "Marrow & Lisle LLP", role, name, email: `${id}@example.com` });
+const person = (id: string, name: string, role = "Attorney", firmId: string = SEED.firmId) => ({ userId: id, firmId, firmName: "Marrow & Lisle LLP", role, name, email: `${id}@example.com` });
 const { dana, sam, priya } = SEED.people;
 const DANA = person(dana, "Dana Okafor", "Owner");
 const SAM = person(sam, "Sam Reyes");
@@ -32,7 +36,7 @@ vi.mock("@/lib/db", () => ({ firmDbOn: () => true, firmDbFromEnv: async () => db
 vi.mock("@/lib/member", () => ({ currentMember: async () => me, requireMember: async () => me }));
 vi.mock("@/lib/message-file-storage", () => ({ messageFileStore: () => null }));
 
-const { postMessage, setTopic } = await import("./actions");
+const { editMessage, postMessage, react, setTopic } = await import("./actions");
 const { channelView } = await import("./channel");
 const { channelPeople, findChannels, movedTo } = await import("./channels");
 const actions = await import("./channel-actions");
@@ -40,17 +44,22 @@ const { messagesSidebar } = await import("./sidebar");
 const { messagePrefs, myQuiet } = await import("./prefs");
 const mine = await import("./sidebar-actions");
 const { unreadConversations } = await import("./unreads");
+const { followedThreads } = await import("./threads");
+const { search } = await import("./search");
 const { noticesSince } = await import("./notices");
 const { activityFeed, badges } = await import("./activity");
 const { filesForYou } = await import("./panels");
 const { directory } = await import("./people");
 const { followThread, seeActivity } = await import("./thread-actions");
 const { openDirect } = await import("./people-actions");
-const { messagesBefore } = await import("./history");
+const { messagesAround, messagesBefore, unreadIn } = await import("./history");
 const { GET } = await import("@/app/api/messages/live/route");
 
 const MIGRATIONS = fileURLToPath(new URL("../../../../../supabase/migrations/", import.meta.url));
 let dir: string;
+const OLD_FIRM = "5eed0000-0000-4000-8000-0000000f02d0";
+const OLD_USER = "5eed0000-0000-4000-8000-0000000f02d1";
+const OLDER_USER = "5eed0000-0000-4000-8000-0000000f02d2";
 let general: string;
 let dispute: string;
 let ridgeway: string;
@@ -100,12 +109,15 @@ const told = (events: { event: string; data: never }[], event: string) => events
 
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "spector-channels-"));
-  db = await openLocalDb(join(dir, "db"), MIGRATIONS);
-  await seedLocalFirm(db);
-  const channel = async (where: string, id: string) => (await server<{ id: string }>(`select id from public.channels where ${where} = $1 and workspace_id = $2`, [id, SEED.firmId]))[0]!.id;
-  general = await channel("kind::text", "general");
-  dispute = await channel("matter_id::text", SEED.matters.contractDispute);
-  ridgeway = await channel("matter_id::text", SEED.matters.ridgewayAcquisition);
+  // The migrations before this slice's.
+  const before = join(dir, "before");
+  mkdirSync(before);
+  const files = readdirSync(MIGRATIONS).filter((f) => f.endsWith(".sql")).sort();
+  for (const f of files.slice(0, files.findIndex((f) => f.endsWith("_messages_line_kinds.sql")))) symlinkSync(join(MIGRATIONS, f), join(before, f));
+  db = await openLocalDb(join(dir, "db"), before);
+  await server("insert into auth.users (id, email) values ($1, 'old@example.com'), ($2, 'older@example.com')", [OLD_USER, OLDER_USER]);
+  await server("insert into public.workspaces (id, kind, name, created_by) values ($1, 'org', 'Old firm', $2)", [OLD_FIRM, OLD_USER]);
+  await server("insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'member')", [OLD_FIRM, OLDER_USER]);
 }, 180_000);
 
 afterAll(async () => {
@@ -115,6 +127,55 @@ afterAll(async () => {
 
 beforeEach(() => {
   me = DANA;
+});
+
+describe("in the minutes before the migration runs", () => {
+  const OLD = person(OLD_USER, "Old", "Owner", OLD_FIRM);
+  const OLDER = person(OLDER_USER, "Older", "Attorney", OLD_FIRM);
+
+  it("Messages works as it did, and what's new isn't offered", async () => {
+    me = OLD;
+    const sidebar = await messagesSidebar();
+    expect(sidebar).toMatchObject({ ready: false, sections: [], rows: [{ kind: "general", unread: 0, muted: false, sectionId: null }] });
+    const channel = sidebar.rows[0]!.id;
+    const m = await post(channel, "still *here*", OLD);
+    got(await editMessage(m.id, typed("still here, edited")));
+    got(await react(m.id, "👍", true));
+    await reply(m, "a reply", OLDER);
+    expect((await followedThreads()).threads).toMatchObject([{ rootId: m.id }]);
+    expect(await channelView(channel)).toMatchObject({ joined: true, manages: false, mine: null, memberCount: 2, canPost: true });
+    expect(await search("here", "messages", "relevant")).toMatchObject({ state: "found", found: { messages: [{ id: m.id }] } });
+
+    const theirs = await post(channel, "for you to read", OLDER);
+    const feed = { threads: 1, activity: 0, more: true };
+    expect(await badges()).toMatchObject(feed);
+    expect((await activityFeed()).items).toMatchObject([{ kind: "thread" }]);
+    expect(await unreadConversations()).toMatchObject({ places: [{ id: channel, unread: 1 }], messages: [{ id: theirs.id }] });
+    const { after } = await live([channel], () => post(channel, "and another", OLDER), (e) => told(e, "message").length > 0);
+    expect(told(after, "message")).toMatchObject([{ message: { bodyText: "and another" } }]);
+
+    expect([await messagePrefs(), await myQuiet()]).toMatchObject([{ notify: "mentions", sort: "name", reading: "newest" }, { until: null, hours: null }]);
+    expect(await noticesSince("2026-01-01T00:00:00Z")).toMatchObject({ waiting: 0, notices: [] });
+    expect([await findChannels({ words: "", show: "all", after: null }), await movedTo(channel)]).toEqual([null, null]);
+    expect((await channelPeople(channel))!.members).toHaveLength(2);
+    expect(await directory()).toHaveLength(2);
+    expect((await filesForYou(null)).files).toEqual([]);
+    const refused = [await actions.createChannel({ name: "new", description: "", isPrivate: false, people: [] }), await mine.setMuted(channel, true), await mine.readEverything()];
+    expect(refused.map((r) => r.ok)).toEqual([false, false, false]);
+    got(await mine.readConversation(channel));
+    expect((await messagesSidebar()).rows[0]).toMatchObject({ unread: 0 });
+  }, 60_000);
+
+  it("and offers it once it has, with no restart", async () => {
+    await db!.close();
+    db = await openLocalDb(join(dir, "db"), MIGRATIONS);
+    expect(await as(OLD, () => messagesSidebar())).toMatchObject({ ready: true, rows: [{ kind: "general", unread: 0 }] });
+    await seedLocalFirm(db);
+    const channel = async (where: string, id: string) => (await server<{ id: string }>(`select id from public.channels where ${where} = $1 and workspace_id = $2`, [id, SEED.firmId]))[0]!.id;
+    general = await channel("kind::text", "general");
+    dispute = await channel("matter_id::text", SEED.matters.contractDispute);
+    ridgeway = await channel("matter_id::text", SEED.matters.ridgewayAcquisition);
+  }, 120_000);
 });
 
 describe("a channel someone made", () => {
@@ -288,6 +349,27 @@ describe("All unreads", () => {
     expect(again.places[0]).toMatchObject({ unread: 27, hasMore: true });
     expect(again.messages).toHaveLength(20);
     expect(again.messages[0]!.bodyText).toBe("first new");
+  });
+});
+
+describe("what's new in a conversation", () => {
+  it("starts at the first message you haven't read, however far back that is", async () => {
+    const id = await make("far-back", SAM, { people: [dana] });
+    await post(id, "seen", SAM);
+    expect(await as(PRIYA, () => unreadIn(id))).toBeNull();
+    got(await mine.readConversation(id));
+    expect(await unreadIn(id)).toBeNull();
+    const first = await post(id, "the first new one", SAM);
+    await reply(first, "kept to its thread", SAM);
+    for (let i = 0; i < 60; i++) await post(id, `more ${i}`, SAM);
+    expect(await unreadIn(id)).toEqual({ id: first.id, at: first.createdAt, count: 61 });
+    expect((await messagesBefore(id, null)).messages.some((m) => m.id === first.id)).toBe(false);
+    const around = await messagesAround(id, first.id);
+    expect(around!.messages.map((m) => m.bodyText).filter((t) => t)).toContain("the first new one");
+    expect(around!.hasNewer).toBe(false);
+    // Posting reads it.
+    await post(id, "caught up");
+    expect(await unreadIn(id)).toBeNull();
   });
 });
 

@@ -1,30 +1,46 @@
-import { yearDate } from "@spector/core";
-import { daysText, messageDay } from "@spector/core/messages";
-import type { ChannelView } from "@/server/messages/channel";
+"use client";
 
-/** The top of a conversation's history: what it is, who started it and when, and how long its messages are kept. */
-export function ChannelIntro({ channel, timeZone, now }: { channel: ChannelView; timeZone: string; now: Date }) {
-  const direct = channel.kind === "dm" || channel.kind === "group_dm";
-  const when = messageDay(channel.createdAt, now, timeZone);
+import { yearDate } from "@spector/core";
+import { daysText, isDirect, messageDay } from "@spector/core/messages";
+import { UserPlus } from "lucide-react";
+import { useState } from "react";
+import { Button } from "@/components/ui";
+import type { ChannelView } from "@/server/messages/channel";
+import { AddPeople } from "./add-people";
+
+/** Whom a channel is for, in a sentence. */
+function whom(c: ChannelView): string {
+  if (isDirect(c.kind)) return c.memberCount > 1 ? `This is the start of your conversation with ${c.title}. Only the people in it can see it.` : "This is where you keep notes to yourself. Only you can see them.";
+  if (c.kind === "general") return "This channel is for the whole firm. Everyone is in it.";
+  if (c.record) return `This channel is for ${c.record.label}. Everyone in the firm who may open the ${c.record.kind} can read it.`;
+  return c.kind === "private" ? "This channel is private. Only the people in it can find it and read it." : "Anyone in the firm can read this channel and join it.";
+}
+
+/** The top of a conversation's history: what it is, who started it and when, how long its messages are kept, and a way to add people. */
+export function ChannelIntro({ channel: c, timeZone, now }: { channel: ChannelView; timeZone: string; now: Date }) {
+  const [adding, setAdding] = useState(false);
+  const made = c.kind === "open" || c.kind === "private";
   return (
     <div className="px-5 pt-8 pb-4">
-      <h2 className="text-[22px] font-semibold text-ink">{channel.title}</h2>
+      <h2 className="text-[22px] font-semibold text-ink">{c.title}</h2>
+      {c.description ? <p className="mt-1 text-[15px] text-ink-2 [overflow-wrap:anywhere]">{c.description}</p> : null}
       <p className="mt-1 text-[15px] text-muted">
-        {direct
-          ? `This is the start of your conversation with ${channel.title}. Only the people in it can see it.`
-          : channel.kind === "general"
-            ? "This channel is for the whole firm. Everyone is in it."
-            : channel.record
-              ? `This channel is for ${channel.record.label}. Everyone in the firm who may open the ${channel.record.kind} can read it.`
-              : (channel.description ?? "")}
-        {!direct && channel.createdBy ? ` ${channel.createdBy} created it on ${when}.` : null}
+        {whom(c)}
+        {!isDirect(c.kind) && c.createdBy ? ` ${c.createdBy} created it on ${messageDay(c.createdAt, now, timeZone)}.` : null}
       </p>
-      {channel.limit && !channel.hold ? (
+      {c.limit && !c.hold ? (
         <p className="mt-1 text-sm text-muted">
-          Messages here are deleted after {daysText(channel.limit.days)}
-          {Date.parse(channel.limit.startsAt) > now.getTime() ? `, starting ${yearDate(new Date(channel.limit.startsAt), now, timeZone)}` : ""}.
+          Messages here are deleted after {daysText(c.limit.days)}
+          {Date.parse(c.limit.startsAt) > now.getTime() ? `, starting ${yearDate(new Date(c.limit.startsAt), now, timeZone)}` : ""}.
         </p>
       ) : null}
+      {c.ready && c.canPost && (made || c.record) && (c.joined || c.manages) ? (
+        <Button size="sm" className="mt-3" onClick={() => setAdding(true)}>
+          <UserPlus aria-hidden />
+          Add people
+        </Button>
+      ) : null}
+      {adding ? <AddPeople channel={c} onClose={() => setAdding(false)} /> : null}
     </div>
   );
 }

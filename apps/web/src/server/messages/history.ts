@@ -85,6 +85,30 @@ export async function messagesAround(channelId: string, messageId: string): Prom
   });
 }
 
+/** What's new to someone in a conversation: the first message of it, when that came, and how many there are. */
+export interface Unread {
+  id: string;
+  at: string;
+  count: number;
+}
+
+/** What the viewer hasn't read in a conversation they're in, counted as the sidebar does. Null when there's nothing. */
+export async function unreadIn(channelId: string): Promise<Unread | null> {
+  return asViewer((q, viewer) =>
+    row<Unread>(
+      q,
+      `select (array_agg(m.id order by m.created_at, m.id))[1] as id, min(m.created_at) as at, count(*)::int as count
+       from public.channel_members cm
+       left join public.channel_messages mk on mk.id = cm.last_read_message_id
+       join public.channel_messages m on m.channel_id = cm.channel_id and m.kind = 'message' and m.deleted_at is null and ${OWN_MESSAGES}
+         and m.author_id is distinct from cm.user_id and (mk.id is null or (m.created_at, m.id) > (mk.created_at, mk.id))
+       where cm.channel_id = $1 and cm.user_id = $2 and cm.workspace_id = $3
+       having count(*) > 0`,
+      [channelId, viewer.id, viewer.firm.id],
+    ),
+  );
+}
+
 /**
  * Where a link to a message leads: its place in the conversation (its thread's first message, for a reply that stayed
  * in the thread), and that thread. Null when it isn't in this conversation, or isn't the viewer's to read.

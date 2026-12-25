@@ -5,6 +5,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui";
 import type { ChannelView } from "@/server/messages/channel";
+import type { Unread } from "@/server/messages/history";
+import type { MessagePrefs } from "@/server/messages/prefs";
 import type { ThreadPage } from "@/server/messages/threads";
 import type { PostBody, Sent } from "@/server/messages/write";
 import type { LiveMessage } from "./live";
@@ -46,10 +48,13 @@ const tasks = { loadTaskOptions: vi.fn(), makeTask: vi.fn(), linkTask: vi.fn(), 
 vi.mock("@/server/messages/task-actions", () => tasks);
 const records = { loadVersions: vi.fn(), loadMatterRecords: vi.fn(), placeHold: vi.fn(), releaseHold: vi.fn() };
 vi.mock("@/server/messages/records-actions", () => records);
+const channels = { joinChannel: vi.fn(), leaveChannel: vi.fn(), addPeople: vi.fn(), removePerson: vi.fn(), setManager: vi.fn(), renameChannel: vi.fn(), describeChannel: vi.fn(), makePrivate: vi.fn(), archiveChannel: vi.fn(), createChannel: vi.fn(), listChannels: vi.fn(), peopleIn: vi.fn() };
+vi.mock("@/server/messages/channel-actions", () => channels);
+vi.mock("@/server/messages/sidebar-actions", () => ({ setNotify: vi.fn(), setMuted: vi.fn(), placeConversation: vi.fn(), saveSection: vi.fn() }));
 const setTaskDone = vi.fn();
 vi.mock("@/app/(paper)/(app)/clients/task-actions", () => ({ setTaskDone }));
 const router = { refresh: vi.fn(), push: vi.fn(), bfcacheId: "1" };
-vi.mock("next/navigation", () => ({ useRouter: () => router }));
+vi.mock("next/navigation", () => ({ useRouter: () => router, useParams: () => ({ channel: "c" }), usePathname: () => "/messages/c" }));
 vi.mock("next/link", () => ({ default: ({ onClick, ...p }: React.ComponentProps<"a">) => <a {...p} onClick={(e) => (e.preventDefault(), onClick?.(e))} /> }));
 const shell = { openRecord: vi.fn(), closePreview: vi.fn(), preview: { open: false }, notify: vi.fn() };
 vi.mock("@/components/shell/shell-context", () => ({ useShell: () => shell }));
@@ -106,18 +111,35 @@ const people = [
   { id: "dana", name: "Dana Okafor" },
   { id: "sam", name: "Sam Reyes" },
 ];
+const usual: MessagePrefs = { notify: "mentions", threads: true, previews: true, sort: "name", unreadsOnly: false, shut: [], reading: "newest", announce: true };
+interface Opening extends Partial<ChannelView> {
+  canModerate?: boolean;
+  unread?: Unread | null;
+  start?: string | null;
+  prefs?: Partial<MessagePrefs>;
+  hasOlder?: boolean;
+}
 let root: Root;
-const show = (messages: MessageRow[], target: string | null = null, thread: ThreadPage | null = null, { canModerate = false, ...channel }: Partial<ChannelView> & { canModerate?: boolean } = {}) =>
+const show = (messages: MessageRow[], target: string | null = null, thread: ThreadPage | null = null, { canModerate = false, unread = null, start = null, prefs, hasOlder = false, ...channel }: Opening = {}) =>
   act(async () =>
     root.render(
       <TooltipProvider>
         <ChannelScreen
-          channel={{ id: "c", kind: "matter", title: "#bell-dispute", members: [], memberCount: 2, canPost: true, record: null, topic: null, lastReadMessageId: messages.at(-1)!.id, createdAt: "2026-12-01T12:00:00Z", hold: null, limit: null, ...channel } as unknown as ChannelView}
-          initial={{ messages, authors: people, asOf: "2026-12-22T16:00:00.000Z", hasOlder: false }}
+          channel={
+            {
+              ...{ id: "c", kind: "matter", title: "#bell-dispute", members: [], memberCount: 2, canPost: true, record: null, topic: null, lastReadMessageId: messages.at(-1)!.id },
+              ...{ createdAt: "2026-12-01T12:00:00Z", hold: null, limit: null, joined: true, manages: false, ready: true, mine: { notify: null, muted: false, sectionId: null } },
+              ...channel,
+            } as unknown as ChannelView
+          }
+          initial={{ messages, authors: people, asOf: "2026-12-22T16:00:00.000Z", hasOlder }}
           composer={{ people: [], channels: [], draft: null }}
-          opened={{ message: target ? { id: target, at: target } : null, thread }}
+          opened={{ message: target ? { id: target, at: target } : null, start, thread }}
+          unread={unread}
           me={people[0]!}
           canModerate={canModerate}
+          prefs={{ ...usual, ...prefs }}
+          sections={[]}
           timeZone="America/New_York"
           now="2026-12-22T16:00:00.000Z"
         />
@@ -277,6 +299,104 @@ describe("a reply that wasn't sent", () => {
     await left(failed("k3"), "A file isn't ready to send.");
     expect(listed(document)).toEqual(["old", "m2"]);
     expect(message("old").textContent).toMatch(/not sent/i);
+  });
+});
+
+describe("what's new", () => {
+  /** What's said over the messages. */
+  const banner = () => [...document.querySelectorAll('[role="status"]')].map((el) => el.textContent).find((t) => t?.includes("new message")) ?? null;
+  const theirs = () => [row("m1", "one"), row("m2", "two"), row("m3", "three")];
+  /** The list, scrolled up by whatever puts a message in view. */
+  const scrolls = () => scrollWithin.mockImplementation((el: HTMLElement) => void (el.closest<HTMLElement>('[role="log"]')!.parentElement!.scrollTop = -300));
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-22T16:00:00Z") }));
+  afterEach(() => {
+    vi.useRealTimers();
+    scrollWithin.mockReset();
+  });
+
+  it("is under the New line, and read by being on screen", async () => {
+    await show(theirs(), null, null, { unread: { id: "m2", at: "2026-12-22T15:02:00Z", count: 2 }, lastReadMessageId: "m1" });
+    expect(listed(document)).toEqual(["m1", "New", "m2", "m3"]);
+    expect(server.markRead).toHaveBeenCalledWith("c", "m3");
+    arrive({ message: row("m4", "four"), people });
+    expect(listed(document)).toEqual(["m1", "New", "m2", "m3", "m4"]);
+    expect(server.markRead).toHaveBeenLastCalledWith("c", "m4");
+  });
+
+  it("is told of when it starts further back than what's loaded, with a way there", async () => {
+    await show(theirs(), null, null, { unread: { id: "far", at: "2026-12-21T14:14:00Z", count: 1204 }, lastReadMessageId: "before", hasOlder: true });
+    expect(listed(document)).toEqual(["m1", "m2", "m3"]);
+    expect(banner()).toContain("1,204 new messages since yesterday at 9:14 AM");
+    await click(button("Jump to unread"));
+    expect(router.push).toHaveBeenCalledWith("/messages/c?new=far");
+    await click(button("Mark as read"));
+    expect(banner()).toBeNull();
+  });
+
+  it("is where the conversation opens, for someone who starts where they left off, and isn't read before they reach its end", async () => {
+    scrolls();
+    await show(theirs(), null, null, { unread: { id: "m2", at: "2026-12-22T15:02:00Z", count: 2 }, start: "m2", lastReadMessageId: "m1", prefs: { reading: "left_off" } });
+    expect(scrollWithin).toHaveBeenCalledWith(document.querySelector('[aria-label="New messages"]'));
+    expect(document.querySelector("[data-highlighted]")).toBeNull();
+    expect(server.markRead).not.toHaveBeenCalled();
+    const list = document.querySelector('[role="log"]')!.parentElement!;
+    list.scrollTop = 0;
+    await act(async () => void list.dispatchEvent(new Event("scroll")));
+    expect(server.markRead).toHaveBeenCalledWith("c", "m3");
+  });
+
+  it("isn't read by a link to an older message", async () => {
+    scrolls();
+    await show(theirs(), "m1", null, { unread: { id: "m3", at: "2026-12-22T15:03:00Z", count: 1 }, lastReadMessageId: "m2" });
+    expect(server.markRead).not.toHaveBeenCalled();
+  });
+
+  it("stays new until it's marked read, for someone who chose that, and so does what comes meanwhile", async () => {
+    await show(theirs(), null, null, { lastReadMessageId: "m3", prefs: { reading: "newest_unread" } });
+    expect(banner()).toBeNull();
+    arrive({ message: row("m4", "four"), people });
+    arrive({ message: row("m5", "mine", { authorId: "dana" }), people });
+    arrive({ message: row("m6", "six"), people });
+    expect(listed(document)).toEqual(["m1", "m2", "m3", "New", "m4", "m5", "m6"]);
+    expect(banner()).toContain("2 new messages since 10:04 AM");
+    expect(button("Jump to unread")).toBeUndefined();
+    expect(server.markRead).not.toHaveBeenCalled();
+
+    await click(button("Mark as read"));
+    expect(server.markRead).toHaveBeenCalledWith("c", "m6");
+    expect(banner()).toBeNull();
+    expect(listed(document)).not.toContain("New");
+    arrive({ message: row("m7", "seven"), people });
+    expect(listed(document).slice(-2)).toEqual(["New", "m7"]);
+    expect(banner()).toContain("1 new message since 10:07 AM");
+  });
+
+  it("is said by a screen reader as it comes, unless they turned that off", async () => {
+    await show(theirs());
+    expect(document.querySelector('[role="log"]')!.getAttribute("aria-live")).toBe("polite");
+    act(() => root.unmount());
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    await show(theirs(), null, null, { prefs: { announce: false } });
+    expect(document.querySelector('[role="log"]')!.getAttribute("aria-live")).toBe("off");
+  });
+});
+
+describe("the channel's own lines", () => {
+  const line = (id: string, kind: MessageRow["kind"], authorId: string, bodyText = "", by?: string) => row(id, "", { kind, authorId, bodyText, body: { type: "doc", content: [], ...(by && { by }) } });
+  const lines = () => [...document.querySelectorAll('[role="log"] p')].filter((p) => p.querySelector("time")).map((p) => p.textContent!.replace(/\s+/g, " ").trim());
+
+  it("say who came, a run of them as one, which names everyone when asked", async () => {
+    const more = [...people, { id: "priya", name: "Priya Shah" }, { id: "lee", name: "Lee Park" }];
+    await show([row("m1", "hello")]);
+    for (const [i, p] of more.entries()) arrive({ message: line(`m${i + 2}`, "joined", p.id), people: more });
+    expect(lines()).toContainEqual("You, Sam Reyes and 2 others joined 10:05 AM");
+    await click(button("You, Sam Reyes and 2 others"));
+    expect(lines()).toContainEqual("You, Sam Reyes, Priya Shah, Lee Park joined 10:05 AM");
+  });
+
+  it("say who added whom, and what someone changed", async () => {
+    await show([line("m1", "joined", "sam", "", "dana"), line("m2", "topic", "sam", "set the topic to “Closing on the 4th”")]);
+    expect(lines()).toEqual(["Sam Reyes was added by you 10:01 AM", "Sam Reyes set the topic to “Closing on the 4th” 10:02 AM"]);
   });
 });
 

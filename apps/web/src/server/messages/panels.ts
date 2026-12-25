@@ -91,10 +91,15 @@ export interface FileThere extends SharedFile {
   where: string;
 }
 
+export interface FilesPage {
+  files: FileThere[];
+  more: boolean;
+}
+
 const FILES = 50;
 
 /** The files in the conversations the viewer is in, the latest first, a page at a time. */
-export async function filesForYou(after: { at: string; id: string } | null): Promise<{ files: FileThere[]; more: boolean }> {
+export async function filesForYou(after: { at: string; id: string } | null): Promise<FilesPage> {
   return asViewer(async (q, viewer) => {
     const found = await rows<FileThere>(
       q,

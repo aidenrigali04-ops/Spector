@@ -1,0 +1,29 @@
+"use client";
+
+import { useCallback } from "react";
+import { useShell } from "@/components/shell/shell-context";
+import { readEverything, unreadEverything } from "@/server/messages/sidebar-actions";
+import { useLive } from "./live";
+import { offline } from "./use-messages";
+
+/** Marks everything read, and says so with a way back. */
+export function useReadAll(): () => Promise<void> {
+  const { notify } = useShell();
+  const { reload } = useLive();
+  return useCallback(async () => {
+    const r = await readEverything().catch(offline("Nothing was marked as read."));
+    if (!r.ok) return notify(r.error, { tone: "danger" });
+    if (!r.data.places.length && !r.data.threads.length) return notify("You’re up to date");
+    reload();
+    notify("Everything is marked as read", {
+      undo: {
+        run: async () => {
+          const undone = await unreadEverything(r.data).catch(offline("Everything is still marked as read."));
+          if (undone.ok) reload();
+          return undone.ok;
+        },
+        done: "Marked as it was",
+      },
+    });
+  }, [notify, reload]);
+}

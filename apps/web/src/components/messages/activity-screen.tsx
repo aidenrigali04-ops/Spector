@@ -1,7 +1,7 @@
 "use client";
 
 import { activityKey, activityLine, type ActivityItem, type ActivityKind } from "@spector/core/messages";
-import { AtSign, Clock, MessageSquareText, SmilePlus, type LucideIcon } from "lucide-react";
+import { AtSign, Clock, MessageSquareText, SmilePlus, UserPlus, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo } from "react";
@@ -14,17 +14,17 @@ import { useLive } from "./live";
 import { useClock } from "./use-clock";
 import { Excerpt, When } from "./view-frame";
 
-type View = "all" | ActivityKind;
+type View = "all" | Exclude<ActivityKind, "added">;
 
 const VIEWS: { value: View; label: string; empty: string }[] = [
-  { value: "all", label: "All", empty: "Nothing yet. Mentions, replies, reactions and reminders are listed here." },
+  { value: "all", label: "All", empty: "Nothing yet. Mentions, replies, reactions, reminders and channels you’re added to are listed here." },
   { value: "mention", label: "Mentions", empty: "No one has mentioned you yet." },
   { value: "thread", label: "Threads", empty: "No replies yet in the threads you follow." },
   { value: "reaction", label: "Reactions", empty: "No reactions to your messages yet." },
   { value: "reminder", label: "Reminders", empty: "No reminders are due. Set one from a message’s menu." },
 ];
 
-const ICONS: Record<ActivityKind, LucideIcon> = { mention: AtSign, thread: MessageSquareText, reaction: SmilePlus, reminder: Clock };
+const ICONS: Record<ActivityKind, LucideIcon> = { mention: AtSign, thread: MessageSquareText, reaction: SmilePlus, reminder: Clock, added: UserPlus };
 
 export interface ActivityScreenProps extends Activity {
   me: string;
@@ -92,7 +92,7 @@ function Item({ item, unread, names, me, timeZone, now }: { item: ActivityItem; 
   const face = names.get(kind === "reminder" ? (m.authorId ?? "") : (who[0] ?? "")) ?? "Former member";
   return (
     <li className={cn("border-b border-line", unread && "bg-cta-soft/50")}>
-      <Link href={`/messages/${m.channelId}?m=${m.id}`} className="flex gap-3 px-5 py-3 outline-none hover:bg-surface focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
+      <Link href={kind === "added" ? `/messages/${m.channelId}` : `/messages/${m.channelId}?m=${m.id}`} className="flex gap-3 px-5 py-3 outline-none hover:bg-surface focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
         <span className="relative h-fit">
           <Avatar name={face} size="lg" />
           <span aria-hidden className="absolute -right-1 -bottom-1 flex size-4 items-center justify-center rounded-full bg-paper text-icon ring-1 ring-line">
@@ -107,7 +107,7 @@ function Item({ item, unread, names, me, timeZone, now }: { item: ActivityItem; 
             </span>
             <When at={at} now={now} timeZone={timeZone} />
           </span>
-          <Excerpt message={m} />
+          {kind === "added" ? null : <Excerpt message={m} />}
         </span>
       </Link>
     </li>

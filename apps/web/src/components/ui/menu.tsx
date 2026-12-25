@@ -1,7 +1,7 @@
 "use client";
 
 import { cn } from "@/lib/cn";
-import { Check } from "lucide-react";
+import { Check, ChevronRight } from "lucide-react";
 import { DropdownMenu as MenuPrimitive } from "radix-ui";
 import type { ComponentProps, ReactNode } from "react";
 
@@ -90,6 +90,30 @@ export function MenuRadioItem({
         <Check aria-hidden className="text-cta-ink" />
       </MenuPrimitive.ItemIndicator>
     </MenuPrimitive.RadioItem>
+  );
+}
+
+/** A menu inside a menu: → or Enter opens it, ← closes it. */
+export const MenuSub = MenuPrimitive.Sub;
+
+export function MenuSubTrigger({ className, children, ...props }: ComponentProps<typeof MenuPrimitive.SubTrigger>) {
+  return (
+    <MenuPrimitive.SubTrigger className={cn(ITEM, "data-[state=open]:bg-surface", className)} {...props}>
+      {children}
+      <ChevronRight aria-hidden className="ml-auto text-icon" />
+    </MenuPrimitive.SubTrigger>
+  );
+}
+
+export function MenuSubContent({ className, sideOffset = 6, ...props }: ComponentProps<typeof MenuPrimitive.SubContent>) {
+  return (
+    <MenuPrimitive.Portal>
+      <MenuPrimitive.SubContent
+        sideOffset={sideOffset}
+        className={cn(MENU_SURFACE, "z-50 max-h-(--radix-dropdown-menu-content-available-height) min-w-44 overflow-y-auto animate-menu", className)}
+        {...props}
+      />
+    </MenuPrimitive.Portal>
   );
 }
 

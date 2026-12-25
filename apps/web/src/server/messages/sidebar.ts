@@ -1,7 +1,9 @@
 import "server-only";
 import { isDirect, type NotifyLevel, type SidebarConversation } from "@spector/core/messages";
+import type { Queryable } from "@spector/db";
 import { cache } from "react";
 import { asViewer, rows } from "@/server/sql";
+import type { Viewer } from "@/server/viewer";
 import { channelsReady } from "./rows";
 
 /*
@@ -27,6 +29,14 @@ export interface Sidebar {
   ready: boolean;
 }
 
+const sectionsOf = (q: Queryable, viewer: Viewer) =>
+  rows<Sidebar["sections"][number]>(q, "select s.id, s.name from public.sidebar_sections s where s.workspace_id = $1 and s.user_id = $2 order by s.position, s.created_at", [viewer.firm.id, viewer.id]);
+
+/** Their sections alone, for a conversation's details. */
+export async function mySections(): Promise<Sidebar["sections"]> {
+  return asViewer(async (q, viewer) => ((await channelsReady(q)) ? sectionsOf(q, viewer) : []));
+}
+
 /** Read once for a page: Messages' rail and its sidebar both ask. */
 export const messagesSidebar = cache(async (): Promise<Sidebar> => {
   return asViewer(async (q, viewer) => {
@@ -43,9 +53,7 @@ export const messagesSidebar = cache(async (): Promise<Sidebar> => {
        where s.workspace_id = $1`,
       [viewer.firm.id],
     );
-    const sections = ready
-      ? await rows<Sidebar["sections"][number]>(q, "select s.id, s.name from public.sidebar_sections s where s.workspace_id = $1 and s.user_id = $2 order by s.position, s.created_at", [viewer.firm.id, viewer.id])
-      : [];
+    const sections = ready ? await sectionsOf(q, viewer) : [];
     return {
       rows: found.map(({ name, names, ...r }) => ({ ...r, label: isDirect(r.kind) ? names?.join(", ") || `${viewer.name} (you)` : (name ?? "") })),
       sections,

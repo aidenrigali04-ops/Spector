@@ -37,7 +37,8 @@ export interface MessagesProviderProps {
   authors: Author[];
   /** The database's time just before the messages were read. What changes after it is the live stream's to bring. */
   asOf: string;
-  onOpenThread: (rootId: string) => void;
+  /** Opens a thread, by its first message and the conversation it's in. */
+  onOpenThread: (rootId: string, channelId: string) => void;
   /** The server has a message sent from here. */
   onSent?: (m: MessageRow) => void;
   children: React.ReactNode;
@@ -188,7 +189,10 @@ export function MessagesProvider({ me, canModerate, timeZone, now: loadedAt, pla
     finishTask,
     edit,
     remove,
-    openThread: onOpenThread,
+    openThread: (rootId) => {
+      const channelId = rows.find((r) => r.id === rootId || r.threadParentId === rootId)?.channelId;
+      if (channelId) onOpenThread(rootId, channelId);
+    },
     ask: setAsking,
   };
   return (

@@ -1,10 +1,9 @@
 "use client";
 
-import type { MessageRow, Typed } from "@spector/core/messages";
+import { isDirect, type ChannelKind, type MessageRow, type Typed } from "@spector/core/messages";
 import { createContext, useContext } from "react";
 import type { RecordPreview } from "@/server/messages/actions";
 import type { Author } from "@/server/messages/history";
-import type { ChannelKind } from "@/server/messages/sidebar";
 
 /*
  * What a message, and a list of them, can ask of the screen it's on: the rows it holds, people's names, and what can
@@ -21,7 +20,7 @@ export interface Place {
   onHold?: boolean;
 }
 
-export const isDirectPlace = (p: Pick<Place, "kind"> | undefined): boolean => p?.kind === "dm" || p?.kind === "group_dm";
+export const isDirectPlace = (p: Pick<Place, "kind"> | undefined): boolean => Boolean(p && isDirect(p.kind));
 
 export const offline = (what: string) => (): { ok: false; error: string } => ({ ok: false, error: `You're offline. ${what}` });
 

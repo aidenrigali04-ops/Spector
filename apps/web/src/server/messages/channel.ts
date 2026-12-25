@@ -37,7 +37,9 @@ export interface ChannelView {
   joined: boolean;
   /** The viewer looks after it: its name, who's in it, archiving it. */
   manages: boolean;
-  /** What the viewer set for it, when they're in it and the database has that. */
+  /** Joining, adding people and the rest are in the database (channelsReady). */
+  ready: boolean;
+  /** What the viewer set for it, when they're in it. */
   mine: { notify: NotifyLevel | null; muted: boolean; sectionId: string | null } | null;
   /** The viewer's read marker here, for the New line. */
   lastReadMessageId: string | null;
@@ -51,7 +53,7 @@ export async function channelView(id: string): Promise<ChannelView | null> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
   return asViewer(async (q, viewer) => {
     const ready = await channelsReady(q);
-    const c = await row<Omit<ChannelView, "members" | "memberCount" | "title" | "record" | "hold" | "limit"> & {
+    const c = await row<Omit<ChannelView, "members" | "memberCount" | "title" | "record" | "hold" | "limit" | "ready"> & {
       clientId: string | null;
       matterId: string | null;
       clientName: string | null;
@@ -95,6 +97,7 @@ export async function channelView(id: string): Promise<ChannelView | null> {
     const { clientId, matterId, clientName, matterName, ...rest } = c;
     return {
       ...rest,
+      ready,
       title: direct ? (others.length ? others.join(", ") : `${viewer.name} (you)`) : `#${c.name}`,
       record: matterId
         ? { kind: "matter", id: matterId, label: matterName ?? "Matter" }

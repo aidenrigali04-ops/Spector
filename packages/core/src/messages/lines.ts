@@ -9,19 +9,22 @@ export interface ChannelLine {
   everyone?: string[];
 }
 
+/** What a line is made from. */
+export type LineRow = Pick<MessageRow, "kind" | "authorId" | "authorKind" | "body" | "bodyText">;
+
 /** How many a line names before it counts the rest. */
 const NAMED = 3;
 
-const comesOrGoes = (m: MessageRow) => m.kind === "joined" || m.kind === "left";
+const comesOrGoes = (m: LineRow) => m.kind === "joined" || m.kind === "left";
 
 /** Whether a line goes on from the one before it: people who joined, or left, one after the other. */
-export const sameRun = (before: MessageRow, m: MessageRow): boolean => comesOrGoes(m) && before.kind === m.kind;
+export const sameRun = (before: LineRow, m: LineRow): boolean => comesOrGoes(m) && before.kind === m.kind;
 
 /**
  * A channel's own line, or a run of them as one: "Priya Shah joined", "You were added by Sam Ortiz",
  * "Priya Shah, Sam Ortiz and 2 others joined". Whoever added or removed them is in the body, so names are today's.
  */
-export function channelLine(rows: readonly MessageRow[], names: ReadonlyMap<string, string>, me: string): ChannelLine {
+export function channelLine(rows: readonly LineRow[], names: ReadonlyMap<string, string>, me: string): ChannelLine {
   const m = rows[0]!;
   // Topic lines from before Slice 4 have who set it in their text, and Spector as their author.
   if (m.authorKind === "system") return { who: m.kind === "topic" ? null : "Spector", text: m.bodyText };

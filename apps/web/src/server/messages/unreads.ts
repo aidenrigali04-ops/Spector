@@ -20,6 +20,8 @@ export interface UnreadPlace {
   onHold: boolean;
   /** More is unread in it than is here. */
   hasMore: boolean;
+  /** How far they'd read in it, to go back there once it's been marked read. */
+  was: string | null;
 }
 
 export interface UnreadConversations {
@@ -45,7 +47,7 @@ export async function unreadConversations(): Promise<UnreadConversations> {
       q,
       `select c.id, c.kind, ${whereOf("$1")} as where, s.unread_count as unread, s.mention_count as mentions,
               (select count(*)::int from public.channel_members n where n.channel_id = c.id) as "memberCount",
-              private.can_post(c.id) as "canPost", private.channel_held(c.id) as "onHold", s.unread_count > ${EACH} as "hasMore"
+              private.can_post(c.id) as "canPost", private.channel_held(c.id) as "onHold", s.unread_count > ${EACH} as "hasMore", s.last_read_message_id as was
        from public.channel_sidebar s join public.channels c on c.id = s.channel_id
        where s.workspace_id = $2 and s.unread_count > 0 and (s.mention_count > 0 or not ${muted})
        order by s.mention_count > 0 or c.kind in ('dm', 'group_dm') desc, s.last_message_at desc, c.id limit ${PLACES + 1}`,

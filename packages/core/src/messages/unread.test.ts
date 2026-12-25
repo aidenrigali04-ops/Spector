@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { MessageRow } from "./types";
-import { newLinePosition, unreadCount } from "./unread";
+import { isNewsTo } from "./unread";
 
-const row = (id: string, author: string, extra: Partial<MessageRow> = {}): MessageRow => ({
+const row = (id: string, authorId: string | null, extra: Partial<MessageRow> = {}): MessageRow => ({
   id,
   channelId: "c",
-  authorId: author,
+  authorId,
   authorKind: "member",
   kind: "message",
   body: { type: "doc", content: [] },
@@ -17,20 +17,16 @@ const row = (id: string, author: string, extra: Partial<MessageRow> = {}): Messa
   ...extra,
 });
 
-describe("newLinePosition and unreadCount", () => {
-  const rows = [row("a", "sam"), row("b", "me"), row("c", "sam", { deletedAt: "2026-12-20T12:01:00Z" }), row("d", "priya"), row("e", "sam")];
-
-  it("puts the New line above the first unread message someone else wrote, skipping deleted ones", () => {
-    expect(newLinePosition(rows, "a", "me")).toBe("d");
-    expect(unreadCount(rows, "a", "me")).toBe(2);
-  });
-
-  it("finds nothing when all is read, and counts all others' messages with no marker", () => {
-    expect(newLinePosition(rows, "e", "me")).toBeNull();
-    expect(unreadCount(rows, null, "me")).toBe(3);
-  });
-
-  it("never counts the viewer's own messages", () => {
-    expect(unreadCount([row("a", "me"), row("b", "me")], null, "me")).toBe(0);
+describe("isNewsTo", () => {
+  it("is what someone else wrote that stands, and never your own, a deleted one or the channel's own lines", () => {
+    const rows = [
+      row("theirs", "sam"),
+      row("mine", "me"),
+      row("deleted", "sam", { deletedAt: "2026-12-20T12:01:00Z" }),
+      row("joined", "sam", { kind: "joined" }),
+      row("someone who left", null),
+      row("sending", "sam", { pending: "sending" }),
+    ];
+    expect(rows.filter(isNewsTo("me")).map((r) => r.id)).toEqual(["theirs", "someone who left"]);
   });
 });
