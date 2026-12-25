@@ -1,43 +1,45 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { ChannelHeader } from "@/components/messages/channel-header";
-import { ConversationVisit } from "@/components/messages/conversation";
+import { ChannelScreen } from "@/components/messages/channel-screen";
 import { channelView } from "@/server/messages/channel";
-import { messagesBefore } from "@/server/messages/history";
+import { messagesAround, messagesBefore } from "@/server/messages/history";
+import { composerData } from "@/server/messages/panels";
 import { administers, getViewer } from "@/server/viewer";
 
 export const metadata: Metadata = { title: "Messages" };
 
 /** One conversation, at /messages/<channel id>: record channels rename with their records, so the address is the id. */
-export default function ChannelPage({ params }: PageProps<"/messages/[channel]">) {
+export default function ChannelPage({ params, searchParams }: PageProps<"/messages/[channel]">) {
   return (
     <Suspense fallback={<ChannelSkeleton />}>
-      <Channel params={params} />
+      <Channel params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function Channel({ params }: { params: PageProps<"/messages/[channel]">["params"] }) {
-  const { channel: id } = await params;
+async function Channel({ params, searchParams }: PageProps<"/messages/[channel]">) {
+  const [{ channel: id }, { m }] = await Promise.all([params, searchParams]);
   const [viewer, channel] = await Promise.all([getViewer(), channelView(id)]);
   if (!channel) notFound();
-  const initial = await messagesBefore(channel.id, null);
+  // A copied link opens at its message; one that isn't here, or isn't the viewer's to read, opens the conversation.
+  const [around, composer] = await Promise.all([typeof m === "string" ? messagesAround(channel.id, m) : null, composerData(channel.id)]);
+  const initial = around ?? (await messagesBefore(channel.id, null));
+  const target = around ? (m as string) : null;
   // The clock is read after the session, so the page isn't prerendered around it.
   const now = new Date().toISOString();
   return (
-    <>
-      <ChannelHeader channel={channel} />
-      <ConversationVisit
-        key={channel.id}
-        channel={channel}
-        initial={initial}
-        me={{ id: viewer.id, name: viewer.name }}
-        canModerate={administers(viewer.role)}
-        timeZone={viewer.firm.timezone}
-        now={now}
-      />
-    </>
+    <ChannelScreen
+      key={channel.id}
+      channel={channel}
+      initial={initial}
+      composer={composer}
+      target={target}
+      me={{ id: viewer.id, name: viewer.name }}
+      canModerate={administers(viewer.role)}
+      timeZone={viewer.firm.timezone}
+      now={now}
+    />
   );
 }
 

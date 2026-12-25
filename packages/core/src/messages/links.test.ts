@@ -16,7 +16,28 @@ describe("splitLinks", () => {
     expect(parts.map((p) => p.text).join("")).toBe("a https://example.com b");
   });
 
+  it("trims what a sentence put after a link, however much of it there is", () => {
+    expect(links("(https://example.com/a_(b)).")).toEqual(["https://example.com/a_(b)"]);
+    expect(links("https://example.com/a)...)!")).toEqual(["https://example.com/a"]);
+    const started = performance.now();
+    expect(links(`https://example.com/a${")".repeat(40_000)}`)).toEqual(["https://example.com/a"]);
+    expect(links(`https://example.com/a${".".repeat(40_000)}b`)[0]).toHaveLength(40_022);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
   it("leaves a script tag as text", () => {
     expect(splitLinks("<script>alert(1)</script>")).toEqual([{ type: "text", text: "<script>alert(1)</script>" }]);
+  });
+});
+
+describe("recordLink", () => {
+  it("reads client and matter links on any host, and nothing else", async () => {
+    const { recordLink } = await import("./links");
+    const id = "5eed3000-0000-4000-8000-000000000001";
+    expect(recordLink(`https://spector.example/matters/${id}`)).toEqual({ href: `https://spector.example/matters/${id}`, kind: "matter", id });
+    expect(recordLink(`/clients/${id}?tab=notes`)?.kind).toBe("client");
+    expect(recordLink(`https://spector.example/documents/${id}`)).toBeNull();
+    expect(recordLink(`https://spector.example/matters/not-an-id`)).toBeNull();
+    expect(recordLink("javascript:alert(1)")).toBeNull();
   });
 });

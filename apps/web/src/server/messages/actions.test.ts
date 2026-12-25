@@ -1,4 +1,3 @@
-import { textBody } from "@spector/core/messages";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const CHANNEL = "5eed0000-0000-4000-8000-0000000d0001";
@@ -9,15 +8,22 @@ const answers: { data: unknown; error: { code?: string; message: string } | null
 const tryAsViewer = vi.fn(async () => answers.shift());
 vi.mock("@/server/sql", () => ({
   tryAsViewer,
+  tryAsMember: vi.fn(),
   call: vi.fn(),
+  row: vi.fn(),
+  rows: vi.fn(),
   pgCode: (e: { code?: string } | null) => e?.code,
 }));
-vi.mock("./history", () => ({ messagesAfter: vi.fn(), messagesBefore: vi.fn() }));
+vi.mock("./history", () => ({ messagesBefore: vi.fn() }));
+vi.mock("./panels", () => ({}));
+vi.mock("./rows", () => ({}));
+vi.mock("next/server", () => ({ after: vi.fn() }));
+vi.mock("@/lib/message-file-storage", () => ({ messageFileStore: () => null }));
 vi.mock("./channel", () => ({ LAST_CHANNEL_COOKIE: "c" }));
 vi.mock("next/headers", () => ({ cookies: vi.fn() }));
 
 const { postMessage } = await import("./actions");
-const post = () => postMessage(CHANNEL, textBody("hello"), "hello", SEND);
+const post = () => postMessage(CHANNEL, { text: "hello", mentions: [] }, SEND);
 const taken = { data: null, error: { code: "23505", message: "duplicate key value violates unique constraint" } };
 
 describe("postMessage", () => {

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { CHANNELS, composer, log, MESSAGES_AUTH, openChannel, pageAs, send, sidebar } from "./messages-support";
+import { CHANNELS, log, MESSAGES_AUTH, openChannel, pageAs, send, sidebar } from "./messages-support";
 
 test.use({ storageState: MESSAGES_AUTH.dana });
 
@@ -27,6 +27,32 @@ test.describe("the message list", () => {
     await expect(newLine).toBeVisible();
   });
 
+  test("Jump to unread and a copied link go to their message, however far up it is", async ({ page, browser, request }) => {
+    await page.setViewportSize({ width: 1280, height: 480 });
+    const sam = await pageAs(browser, "sam");
+    await sam.goto("/messages", { waitUntil: "commit" });
+    await openChannel(sam, CHANNELS.client);
+    const stamp = Date.now();
+    for (let i = 1; i <= 12; i++) await send(sam, `while you were out ${i} ${stamp}`);
+    await sam.context().close();
+    await page.goto("/messages", { waitUntil: "commit" });
+    await openChannel(page, CHANNELS.client);
+    const newLine = log(page).getByRole("separator", { name: "New messages" });
+    await expect(newLine).toBeAttached();
+    await expect(newLine).not.toBeInViewport();
+    await page.getByRole("button", { name: "Jump to unread" }).click();
+    await expect(newLine).toBeInViewport();
+    await expect(log(page).getByText(`while you were out 1 ${stamp}`, { exact: true })).toBeInViewport();
+
+    const { result } = (await (await request.post("/api/messages/e2e", { data: { op: "long-channel" } })).json()) as { result: { channel: string } };
+    await page.goto(`/messages/${result.channel}`);
+    const old = log(page).getByRole("article").filter({ hasText: "Docket note 9951" });
+    await expect(old).not.toBeInViewport();
+    await page.goto(`/messages/${result.channel}?m=${await old.getAttribute("data-message-id")}`);
+    await expect(page.locator("[data-highlighted]")).toContainText("Docket note 9951");
+    await expect(page.locator("[data-highlighted]")).toBeInViewport({ ratio: 1 });
+  });
+
   test("history has its date dividers, groups, the deleted line and (edited)", async ({ page }) => {
     await page.goto("/messages", { waitUntil: "commit" });
     await expect(page.getByRole("heading", { level: 1, name: CHANNELS.general })).toBeVisible();
@@ -37,6 +63,16 @@ test.describe("the message list", () => {
     const link = log(page).getByRole("link", { name: "https://example.com/cle/courses_(ny-nj)" });
     await expect(link).toHaveAttribute("target", "_blank");
     await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  test("the labels of two days don't pile up at the top of the list", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 440 });
+    await page.goto("/messages", { waitUntil: "commit" });
+    await openChannel(page, CHANNELS.dispute);
+    const labels = log(page).getByRole("separator").filter({ hasNotText: "New" });
+    await expect(labels.nth(1)).toBeVisible();
+    const [before, today] = await labels.evaluateAll((all) => all.slice(-2).map((l) => l.getBoundingClientRect().toJSON() as DOMRect));
+    expect(before!.bottom).toBeLessThanOrEqual(today!.top);
   });
 
   test("a message containing a script tag shows the tag as text", async ({ page }) => {

@@ -1126,6 +1126,17 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - **The offline-retry browser test only passes on a production build**, because the dev server drops the page when the browser goes offline. `e2e:messages` sets `SPECTOR_E2E_BUILD=production` for that reason.
 - **A conversation you just left can stay on the page, hidden**, so a test that looks for text in "the" conversation has to ask for the visible one (the typing test does).
 
+### From M3, Slice 2 (Messages: the composer and the message; 2026-12-24)
+
+- **Files haven't been tried on hosted storage.** The migration makes the private `message-files` bucket, and the server uses the `SUPABASE_SECRET_KEY` it already has. The tests use Supabase's own client with made-up answers. Attach, open and delete a file on production once.
+- **A message with files can't be scheduled.** The composer says so.
+- **There is no record picker in the composer.** A record's card comes from pasting its link.
+- **There is no Link button or ⌘⇧U.** A pasted address is a link; words can't be linked.
+- **⌘Z doesn't undo a toolbar mark, a completion or a picked emoji.**
+- **PDFs open in a new tab**, not in the preview panel the plan asks for.
+- **A file's link works for 5 minutes after its message is deleted**, for someone who had just opened it.
+- **Editing a message that mentions two people by one name** points both mentions at the last of them.
+
 ### From the chat walkthrough as a lawyer (2026-12-24)
 
 Fixed in the same change: a "case: point" list is checked point by point; a Research answer that runs out of room is written again with less thinking, and a question with no reply after 270 seconds gets one saying so; the chat's first message stays in view past six turns; an answer no longer repeats its label; event titles drop "for 30 minutes".

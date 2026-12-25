@@ -1,0 +1,231 @@
+// @vitest-environment jsdom
+import type { MessageRow } from "@spector/core/messages";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { TooltipProvider } from "@/components/ui";
+import type { ChannelView } from "@/server/messages/channel";
+import type { LiveMessage } from "./live";
+
+const done = { ok: true, data: null };
+const server = {
+  postMessage: vi.fn(),
+  editMessage: vi.fn(),
+  deleteMessage: vi.fn(),
+  react: vi.fn(),
+  pin: vi.fn(),
+  markRead: vi.fn(async () => done),
+  rememberChannel: vi.fn(async () => {}),
+  setTyping: vi.fn(async () => {}),
+  saveDraft: vi.fn(async () => {}),
+  recordPreviews: vi.fn(async () => []),
+  scheduleMessage: vi.fn(),
+  startUploads: vi.fn(async () => ({ ok: false, error: "Not now." })),
+  discardUploads: vi.fn(async () => {}),
+  olderMessages: vi.fn(),
+  setTopic: vi.fn(),
+  channelFiles: vi.fn(async () => ({ ok: true, data: [] })),
+  channelPins: vi.fn(),
+};
+vi.mock("@/server/messages/actions", () => server);
+const router = { refresh: vi.fn(), push: vi.fn(), bfcacheId: "1" };
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
+vi.mock("next/link", () => ({ default: ({ onClick, ...p }: React.ComponentProps<"a">) => <a {...p} onClick={(e) => (e.preventDefault(), onClick?.(e))} /> }));
+vi.mock("@/components/shell/shell-context", () => ({ useShell: () => ({ openRecord: () => {} }) }));
+const scrollWithin = vi.fn();
+vi.mock("@/lib/scroll-within", () => ({ scrollWithin }));
+
+/** The live stream: hands the conversation on screen a message. */
+let arrive: (m: LiveMessage) => void;
+const live = {
+  typing: { channel: "", people: [] },
+  follow: (_: string, __: unknown, onMessage: typeof arrive) => {
+    arrive = (m) => act(() => onMessage(m));
+    return () => {};
+  },
+};
+vi.mock("./live", () => ({ useLive: () => live, typingLine: () => null }));
+
+const { ChannelScreen } = await import("./channel-screen");
+
+beforeAll(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const observer = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+  globalThis.ResizeObserver ??= observer;
+  globalThis.IntersectionObserver ??= observer as unknown as typeof IntersectionObserver;
+  Element.prototype.scrollIntoView ??= () => {};
+  Element.prototype.hasPointerCapture ??= () => false;
+  Element.prototype.scrollTo ??= () => {};
+});
+
+const row = (id: string, text: string, extra: Partial<MessageRow> = {}): MessageRow => ({
+  id,
+  channelId: "c",
+  authorId: "sam",
+  authorKind: "member",
+  kind: "message",
+  body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] },
+  bodyText: text,
+  clientMsgId: null,
+  createdAt: `2026-12-22T15:0${id.slice(1)}:00.000Z`,
+  editedAt: null,
+  deletedAt: null,
+  reactions: [],
+  pinned: false,
+  files: [],
+  ...extra,
+});
+const people = [
+  { id: "dana", name: "Dana Okafor" },
+  { id: "sam", name: "Sam Reyes" },
+];
+let root: Root;
+const show = (messages: MessageRow[], target: string | null = null) =>
+  act(async () =>
+    root.render(
+      <TooltipProvider>
+        <ChannelScreen
+          channel={{ id: "c", kind: "matter", title: "#bell-dispute", members: [], memberCount: 2, canPost: true, record: null, topic: null, lastReadMessageId: messages.at(-1)!.id, createdAt: "2026-12-01T12:00:00Z" } as unknown as ChannelView}
+          initial={{ messages, authors: people, asOf: "2026-12-22T16:00:00.000Z", hasOlder: false }}
+          composer={{ people: [], channels: [], draft: null }}
+          target={target}
+          me={people[0]!}
+          canModerate={false}
+          timeZone="America/New_York"
+          now="2026-12-22T16:00:00.000Z"
+        />
+      </TooltipProvider>,
+    ),
+  );
+const message = (id: string) => document.querySelector<HTMLElement>(`[data-message-id="${id}"]`)!;
+const button = (name: string, within: ParentNode = document) =>
+  [...within.querySelectorAll<HTMLElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name)!;
+const click = (el: HTMLElement) => act(async () => el.click());
+const tab = (name: string) =>
+  act(async () => {
+    [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((t) => t.textContent === name)!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+  });
+const selected = () => document.querySelector('[role="tab"][aria-selected="true"]')!.textContent;
+const promised = <T,>() => {
+  let settle!: (v: T) => void;
+  const promise = new Promise<T>((r) => (settle = r));
+  return { promise, settle: (v: T) => act(async () => settle(v)) };
+};
+
+beforeEach(() => {
+  sessionStorage.clear();
+  const host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  document.body.innerHTML = "";
+  vi.clearAllMocks();
+});
+
+describe("a change that's refused", () => {
+  it("is undone alone: a message deleted meanwhile stays deleted", async () => {
+    const answer = promised();
+    server.react.mockReturnValue(answer.promise);
+    await show([row("m1", "the old words")]);
+    await click(button("React with ✅", message("m1")));
+    expect(button("✅ 1, You", message("m1"))).toBeTruthy();
+    arrive({ message: row("m1", "", { deletedAt: "2026-12-22T15:59:00.000Z", body: { type: "doc", content: [] } }), people: [] });
+    await answer.settle({ ok: false, error: "That message isn't there anymore." });
+    expect(message("m1").textContent).toContain("This message was deleted.");
+    expect(message("m1").textContent).not.toContain("the old words");
+  });
+
+  it("leaves an edit and a colleague's reaction that came meanwhile", async () => {
+    const answer = promised();
+    server.react.mockReturnValue(answer.promise);
+    await show([row("m1", "the old words")]);
+    await click(button("React with ✅", message("m1")));
+    arrive({ message: row("m1", "the new words", { editedAt: "2026-12-22T15:59:00.000Z", reactions: [{ emoji: "✅", users: ["sam", "dana"] }] }), people });
+    await answer.settle({ ok: false, error: "You're offline." });
+    expect(message("m1").textContent).toContain("the new words");
+    expect(button("✅ 1, Sam Reyes", message("m1"))).toBeTruthy();
+  });
+});
+
+describe("a message that wasn't sent", () => {
+  it("goes again as it was typed, with the same people and the same id", async () => {
+    const typed = { text: "*@Sam Reyes* see 2.3", mentions: [{ id: "sam", label: "Sam Reyes" }] };
+    const { composeMessage } = await import("@spector/core/messages");
+    const failed = row("m5", "", { ...composeMessage(typed), typed, id: "pending-k1", clientMsgId: "k1", authorId: "dana", pending: "failed", createdAt: "2026-12-22T15:05:00.000Z" });
+    sessionStorage.setItem("spector-unsent:dana:c", JSON.stringify([{ row: failed, error: "You're offline." }]));
+    server.postMessage.mockResolvedValue({ ok: true, data: row("m5", "@Sam Reyes see 2.3", { clientMsgId: "k1", authorId: "dana" }) });
+    await show([row("m1", "hello")]);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    await click(button("Retry"));
+    expect(server.postMessage).toHaveBeenCalledWith("c", typed, "k1", []);
+    expect(button("Retry")).toBeUndefined();
+  });
+});
+
+describe("the messages, from the keyboard", () => {
+  const stops = () => [...document.querySelectorAll('[role="article"][tabindex="0"]')].map((m) => m.getAttribute("data-message-id"));
+  const arrow = (key: string) => act(() => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })));
+
+  it("are one stop, the newest first, and the arrows go from one to the next", async () => {
+    await show([row("m1", "one"), row("m2", "two"), row("m3", "three")]);
+    expect(stops()).toEqual(["m3"]);
+    act(() => message("m3").focus());
+    arrow("ArrowUp");
+    arrow("ArrowUp");
+    expect(document.activeElement).toBe(message("m1"));
+    expect(stops()).toEqual(["m1"]);
+    arrow("ArrowUp");
+    arrow("ArrowDown");
+    expect(document.activeElement).toBe(message("m2"));
+    expect(scrollWithin).toHaveBeenLastCalledWith(message("m2"), { block: "nearest" });
+  });
+});
+
+describe("the other tabs", () => {
+  it("don't mark a message read before it's been on screen", async () => {
+    await show([row("m1", "one")]);
+    await tab("Files");
+    arrive({ message: row("m2", "for your eyes"), people });
+    expect(server.markRead).not.toHaveBeenCalled();
+    await tab("Messages");
+    expect(server.markRead).toHaveBeenLastCalledWith("c", "m2");
+  });
+
+  it("go to a pinned message again when the address already names it", async () => {
+    server.channelPins.mockResolvedValue({ ok: true, data: { messages: [row("m1", "one", { pinned: true })], authors: people } });
+    await show([row("m1", "one", { pinned: true }), row("m2", "two")], "m1");
+    await tab("Pins");
+    scrollWithin.mockClear();
+    await click([...document.querySelectorAll<HTMLElement>("a")].find((a) => a.textContent === "Go to message")!);
+    expect(selected()).toBe("Messages");
+    expect(scrollWithin).toHaveBeenCalledWith(expect.objectContaining({ textContent: expect.stringContaining("one") }), { block: "center" });
+  });
+
+  it("take a dropped file to the composer", async () => {
+    await show([row("m1", "one")]);
+    await tab("Files");
+    const drop = Object.assign(new Event("drop", { bubbles: true, cancelable: true }), { dataTransfer: { types: ["Files"], files: [new File(["x"], "lease.pdf", { type: "application/pdf" })] } });
+    await act(async () => void document.body.dispatchEvent(drop));
+    expect(drop.defaultPrevented).toBe(true);
+    expect(server.startUploads).toHaveBeenCalledWith("c", [expect.objectContaining({ name: "lease.pdf" })]);
+    expect(selected()).toBe("Messages");
+  });
+});
+
+describe("deleting", () => {
+  it("says so when it couldn't reach the server", async () => {
+    server.deleteMessage.mockRejectedValue(new Error("offline"));
+    await show([row("m1", "mine", { authorId: "dana" })]);
+    await click(button("Delete message", message("m1")));
+    await click(button("Delete", document.querySelector('[role="dialog"]')!));
+    expect(message("m1").textContent).toContain("You're offline. The message wasn't deleted.");
+  });
+});
