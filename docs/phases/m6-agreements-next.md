@@ -45,7 +45,7 @@
 **Calls made where the plan is silent:**
 - *Whose chat comes back:* the reader's own latest chat on the agreement. A colleague's never shows in the panel, even when it's shared; it's in Chats, as any shared chat is.
 - *New chat* in the panel's header starts over. The one before stays in Chats, and the newest is what comes back next time. An archived chat isn't brought back.
-- *Where it's filed:* where the agreement is: on its matter, or on its client while it has no matter. When the agreement is filed under a matter later, or its client is merged into another, its chats go with it. It can't be moved to another agreement.
+- *Where it's filed:* where the agreement is: on its matter, or on its client while it has no matter. When the agreement is filed under a matter later, or its client is merged into another, its chats go with it. When it comes off a matter it was filed on by mistake, they come off too, except those of someone who can't open that matter now: what they were told there was the matter's, so those stay on it as ordinary chats. It can't be moved to another agreement.
 - *Who can read it:* the chat's own rule, and only while they can read the agreement. This holds for its owner and for anyone it's shared with.
 - *A deleted agreement:* in the trash it takes its chats with it, and restoring it brings them back. Deleting it for good deletes them.
 - *The chat's own page* shows the agreement before the chat's title. The link opens the agreement with the panel beside it. What's asked in one place shows in the other.

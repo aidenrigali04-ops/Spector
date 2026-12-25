@@ -3,7 +3,7 @@ import { act, Activity, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { STREAM_ERROR_COPY } from "./chat-stream-client";
-import { newTurn, type Turn } from "./chat-turns";
+import { newTurn, turnsFromMessages, type StoredMessage, type Turn } from "./chat-turns";
 import { handOff, postTurn, removeChatDocument, STOPPED_COPY, takeHandOff, useChat, type UseChat } from "./use-chat";
 
 beforeAll(() => {
@@ -41,9 +41,20 @@ function mount() {
   root = createRoot(host);
   act(() => root!.render(<Harness />));
 }
-/** The page refreshed, with the turns stored by then. */
-const refresh = (...questions: string[]) =>
-  act(() => root!.render(<Harness turns={questions.map((text, i) => newTurn(`stored-${i}`, { text, mode: "quick", document: null }))} />));
+/** The page refreshed, with the turns stored by then: a question with no answer yet, or [question, its answer]. */
+const refresh = (...stored: (string | [string, string])[]) => {
+  const turns = turnsFromMessages(
+    stored.flatMap((s, i): StoredMessage[] => {
+      const [text, bottomLine] = typeof s === "string" ? [s] : s;
+      const question: StoredMessage = { id: `q${i}`, role: "user", content: { text, slash: null, mode: "quick", document: null } };
+      return bottomLine ? [question, { id: `a${i}`, role: "assistant", content: { kind: "answer", answer: { ...ANSWER, bottomLine }, sources: [], final: true } }] : [question];
+    }),
+  );
+  act(() => root!.render(<Harness turns={turns} />));
+};
+/** Each question on screen, with its answer. */
+const said = () => chat.turns.map((t) => [t.question, t.reply.kind === "answer" ? (t.reply.answer as { bottomLine: string }).bottomLine : (t.error ?? null)]);
+const ask = (text: string) => act(async () => void (await chat.send({ text, mode: "quick", document: null, matterId: null })));
 const flush = () => act(async () => await new Promise((r) => setTimeout(r, 0)));
 
 afterEach(() => {
@@ -76,16 +87,41 @@ describe("useChat", () => {
     const stream = feed();
     vi.stubGlobal("fetch", vi.fn(async () => stream.response));
     mount();
-    await act(async () => void (await chat.send({ text: "First?", mode: "quick", document: null, matterId: null })));
-    refresh("First?", "Asked on its own page");
-    expect(chat.turns.map((t) => t.question)).toEqual(["First?"]);
+    await ask("First?");
+    // Read while the first is being written: older than what's on screen by the time it's done.
+    refresh("First?", ["On its own page?", "Two."]);
+    stream.push({ type: "answer", messageId: "m1", answer: ANSWER });
     stream.push({ type: "final", messageId: "m1" });
     stream.end();
     await flush();
-    expect(chat.turns.map((t) => t.question)).toEqual(["First?", "Asked on its own page"]);
-    // A refresh with no more than what's here changes nothing.
-    refresh("First?");
-    expect(chat.turns).toHaveLength(2);
+    expect(said()).toEqual([["First?", "Yes."]]);
+    refresh(["First?", "Yes."]);
+    expect(chat.turns[0]!.id).toMatch(/^turn-/);
+    refresh(["First?", "Yes."], ["On its own page?", "Two."]);
+    expect(said()).toEqual([["First?", "Yes."], ["On its own page?", "Two."]]);
+  });
+
+  it("shows an answer finished elsewhere to a question it has without one", () => {
+    root = createRoot(document.createElement("div"));
+    refresh("On its own page?");
+    expect(said()).toEqual([["On its own page?", null]]);
+    refresh(["On its own page?", "Two."]);
+    expect(said()).toEqual([["On its own page?", "Two."]]);
+  });
+
+  it("keeps the answer to a question asked again, when the page refreshes as it's written", async () => {
+    const stream = feed();
+    vi.stubGlobal("fetch", vi.fn(async () => stream.response));
+    root = createRoot(document.createElement("div"));
+    refresh("First?", ["Second?", "Two."]);
+    act(() => chat.retry(chat.turns[0]!.id));
+    // The server stores a question asked again after a later one a second time.
+    refresh("First?", ["Second?", "Two."], "First?");
+    stream.push({ type: "answer", messageId: "m1", answer: ANSWER });
+    stream.push({ type: "final", messageId: "m1" });
+    stream.end();
+    await flush();
+    expect(said()).toEqual([["First?", "Yes."], ["Second?", "Two."]]);
   });
 
   it("says an answer stopped when the page was left as it was written, and Back shows it again", async () => {

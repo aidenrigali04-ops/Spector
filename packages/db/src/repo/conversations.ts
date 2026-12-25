@@ -239,8 +239,8 @@ export async function getConversation(db: SpectorDb, m: Actor, id: string): Prom
 }
 
 /**
- * The member's own latest chat beside an agreement, with its messages: what its panel opens with. One they archived
- * was put away, so it isn't brought back. Null when there's none, or they can't read the agreement.
+ * The chat beside an agreement the member asked in last, with its messages: what its panel opens with. One they
+ * archived was put away, so it isn't brought back. Null when there's none, or they can't read the agreement.
  */
 export async function latestAgreementChat(db: SpectorDb, m: Actor, agreementId: string): Promise<ConversationRow | null> {
   if (!isUuid(agreementId)) return null;
@@ -250,7 +250,7 @@ export async function latestAgreementChat(db: SpectorDb, m: Actor, agreementId: 
        where c.agreement_id = $1 and c.workspace_id = $2 and c.created_by = $3
          and not exists (select 1 from public.conversation_marks mk
                          where mk.conversation_id = c.id and mk.user_id = $3 and mk.archived_at is not null)
-       order by c.updated_at desc, c.id limit 1`,
+       order by (select max(ms.created_at) from public.messages ms where ms.conversation_id = c.id) desc nulls last, c.updated_at desc, c.id limit 1`,
       [agreementId, m.firmId, m.userId],
     ),
   );

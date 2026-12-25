@@ -98,6 +98,15 @@ describe("a chat beside an agreement", () => {
     expect(await latestAgreementChat(db, danaM, ag)).toMatchObject({ id: older });
   });
 
+  it("comes back as the one asked in last, whatever else touched them", async () => {
+    const ag = await agreement();
+    const [older, newer] = [await chatOn(danaM, ag), await chatOn(danaM, ag)];
+    // Made and never asked in: a first question that was refused.
+    idOf(await createConversation(db, danaM, { kind: "agreement", agreementId: ag }));
+    await pg.query("update public.conversations set updated_at = now() + interval '1 minute' where id = $1", [older]);
+    expect((await latestAgreementChat(db, danaM, ag))?.id).toBe(newer);
+  });
+
   it("can't be started on one that's walled off, in the trash or not there: all the same", async () => {
     const trashed = await agreement({ matter: leaseRenewal });
     await inTrash(trashed, true);
@@ -179,6 +188,31 @@ describe("the chat goes where the agreement goes", () => {
     // Still never taken off its client by hand.
     const loose = await chatOn(danaM, await agreement());
     expect(await failure(asUser(pg, dana, (tx) => tx.query("update public.conversations set client_id = null where id = $1", [loose])))).toMatch(/^23514 /);
+  });
+
+  it("off a matter it was filed on by mistake, and onto the right one", async () => {
+    const ag = await agreement();
+    const file = (matter: string | null) => db.asServer((q) => q.query("update public.agreements set matter_id = $2 where id = $1", [ag, matter]));
+    const before = await chatOn(danaM, ag);
+    await file(contractDispute);
+    const during = await chatOn(samM, ag);
+    await setConversationShares(db, samM, during, { firm: true, members: [] });
+    expect(await getConversation(db, priyaM, during)).not.toBeNull();
+    // Walled off from Sam by the time it's found out: what he was told there was that matter's, and stays with it.
+    await pg.query("update public.matters set access = 'walled' where id = $1", [contractDispute]);
+    await pg.query("insert into public.matter_team (matter_id, workspace_id, user_id, role, added_by) values ($1, $2, $3, 'lead', $3) on conflict do nothing", [contractDispute, firmId, dana]);
+    await pg.query("delete from public.matter_team where matter_id = $1 and user_id = $2", [contractDispute, sam]);
+    await file(null);
+    expect(await getConversation(db, danaM, before)).toMatchObject({ matterId: null, clientId: bellhaven });
+    expect(await getConversation(db, samM, during)).toBeNull();
+    expect(await latestAgreementChat(db, samM, ag)).toBeNull();
+    await file(leaseRenewal);
+    expect(await getConversation(db, danaM, before)).toMatchObject({ matterId: leaseRenewal, clientId: null });
+    expect(await getConversation(db, samM, during)).toBeNull();
+    await pg.query("update public.matters set access = 'open' where id = $1", [contractDispute]);
+    // It's an ordinary chat of that matter's now.
+    expect(await getConversation(db, samM, during)).toMatchObject({ matterId: contractDispute });
+    expect(await chatAgreement(db, samM, during)).toBeNull();
   });
 
   it("to the kept client, when two are merged", async () => {
