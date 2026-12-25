@@ -5,6 +5,15 @@
 -- once. The rules are Clients' (M1), word for word: private.live_cover from 20261224003601, private.live_grant and
 -- private.can_read_matter from 20261224012310, private.can_read_client from 20261224012910, which has to come first.
 
+-- Without it this would apply, and then nobody could open a client or Messages.
+do $$
+begin
+  if to_regprocedure('private.decided_by(text, uuid)') is null then
+    raise exception 'Apply Clients'' merges migration, 20261224012910, before this one.';
+  end if;
+end;
+$$;
+
 -- The cover `who` holds on matter `m` now, if any: started, not expired, not ended. Of two that end together it's
 -- always the same one.
 create or replace function private.live_cover(m uuid, who uuid)

@@ -321,7 +321,27 @@ describe("what's read once for each conversation", () => {
       await read(PRIYA, "select public.thread_mark_read($1)", [reply!.id]);
     });
     await then("looks at Activity", true, () => read(PRIYA, "select public.message_see_activity($1)", [firm]));
+    // A reply of theirs that's in the channel too, and the last they'd read there: only what's marked is new.
+    const also = (await read<{ id: string }>(PRIYA, "select id from public.message_reply($1, $2::jsonb, 'Here as well', gen_random_uuid(), '{}', true)", [answer, body(["Here as well"])]))[0]!.id;
+    await read(PRIYA, "select public.message_mark_unread($1, false)", [also]);
+    await db.query("update public.channel_prefs set unread_from = null where user_id = $1", [PRIYA]);
+    last = await mark(PRIYA);
+    await then("marks it unread from a message of theirs", true, () => read(PRIYA, "select public.message_mark_unread($1, false)", [also]));
     await then("nothing", false, async () => undefined);
+  });
+
+  it("nor with what's said to them in a conversation that's closed to them", async () => {
+    const mark = async () => (await read<{ mark: string }>(PRIYA, "select private.my_reads_mark($1) as mark", [firm]))[0]!.mark;
+    const [mine, theirs] = [await post(PRIYA, room, "Who has the file?"), await post(RACHEL, room, "Something else")];
+    await db.query("delete from public.channel_members where channel_id = $1 and user_id = $2", [room, PRIYA]);
+    const before = await mark();
+    const follows = async () => (await one<{ n: number }>("select count(*)::int as n from public.thread_follows where user_id = $1 and channel_id = $2 and parent_id = any ($3::uuid[])", [PRIYA, room, [mine, theirs]])).n;
+    for (const [root, said] of [[mine, ["Not Priya"]], [theirs, [["@", PRIYA], " can't read this"]]] as [string, Said[]][])
+      await read(RACHEL, "select public.message_reply($1, $2::jsonb, $3, gen_random_uuid(), '{}', false)", [root, body(said), plain(said)]);
+    expect(await follows()).toBe(2);
+    expect(await mark()).toBe(before);
+    await db.query("insert into public.channel_members (channel_id, workspace_id, user_id) values ($1, $2, $3)", [room, firm, PRIYA]);
+    expect(await mark()).not.toBe(before);
   });
 
   it("says nothing of a firm to someone who isn't in it", async () => {
