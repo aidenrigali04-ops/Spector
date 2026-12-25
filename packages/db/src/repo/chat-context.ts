@@ -29,7 +29,12 @@ export interface ConversationContext {
    * that holds no document's words, so a general answer may see it. `writtenFrom`: it is a text the member asked for,
    * and the names of the documents it was written from (empty, and `general` too, when there were none).
    */
-  history: { summary: string | null; turns: { role: "user" | "assistant"; text: string; general?: true; writtenFrom?: string[] }[] };
+  history: {
+    summary: string | null;
+    /** The chat's first message, when it is older than `turns` and no summary holds it yet: where the member set out the matter. */
+    opening?: string;
+    turns: { role: "user" | "assistant"; text: string; general?: true; writtenFrom?: string[] }[];
+  };
 }
 
 /** The history turns sent with a question (the plan's Choice 6; brain's `HISTORY_TURNS`). */
@@ -81,7 +86,7 @@ export async function buildChatContext(
       // Oldest first, as the member said them.
       memories: memories.map((x) => x.text).reverse(),
       clientContext: conv.matterId === null ? [] : await clientContextIn(q, m, conv.matterId),
-      history: { summary: conv.summary, turns: await lastTurns(q, conversationId) },
+      history: await historyOf(q, conversationId, conv.summary),
     };
   });
 }
@@ -114,6 +119,28 @@ async function matterFacts(q: Queryable, matterId: string | null): Promise<{ id:
 /** The matter's jurisdiction: its most recently added jurisdiction fact. Null without one (the member's default is used). */
 function jurisdictionOf(facts: { kind: string; value: string }[]): string | null {
   return facts.filter((f) => f.kind === "jurisdiction").at(-1)?.value ?? null;
+}
+
+/** The most of a chat's first message kept in front of the model once it is older than the last six turns. */
+export const CONTEXT_OPENING_MAX_CHARS = 6_000;
+
+/**
+ * The summary, the last six turns, and the chat's first message while neither holds it. A long chat used to lose
+ * the message that set out the matter after three exchanges, until the summary caught up at 24,000 characters.
+ */
+async function historyOf(q: Queryable, conversationId: string, summary: string | null): Promise<ConversationContext["history"]> {
+  const turns = await lastTurns(q, conversationId);
+  if (summary || turns.length < CONTEXT_HISTORY_TURNS) return { summary, turns };
+  const first = await q.query<{ text: string | null; turns: number }>(
+    `select (select content->>'text' from public.messages
+             where conversation_id = $1 and role = 'user' and ${TURN_FILTER}
+             order by created_at, id limit 1) as text,
+            (select count(*)::int from public.messages where conversation_id = $1 and ${TURN_FILTER}) as turns`,
+    [conversationId],
+  );
+  const opening = first.rows[0]?.text?.trim() ?? "";
+  if (opening === "" || (first.rows[0]?.turns ?? 0) <= CONTEXT_HISTORY_TURNS) return { summary, turns };
+  return { summary, opening: opening.slice(0, CONTEXT_OPENING_MAX_CHARS), turns };
 }
 
 /**

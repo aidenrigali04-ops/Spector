@@ -237,6 +237,9 @@ function titleOf(s: Sentence): string {
       if (chip?.kind === "date" || chip?.kind === "app") return "";
       return `${whole.slice(0, whole.length - 1 - gap.length)}${gap}${chip?.label ?? ""}`;
     })
+    // How long it runs is on the event already ("for 30 minutes"), and an @ that named nobody Spector knows is only a mark.
+    .replace(/\s*\bfor (?:\d{1,3}|half an|an|one|two|three) ?-?(?:minutes?|mins?|hours?|hrs?)\b/gi, "")
+    .replace(/(^|\s)@(?=\p{L})/gu, "$1")
     .replace(/\s+/g, " ")
     .replace(/ ([,.?!])/g, "$1")
     .trim()

@@ -314,6 +314,16 @@ export const NOT_IN_RECORD_COPY = "Not from the record";
 export const OUT_OF_SCOPE_COPY = "Spector can't help with this request.";
 /** Shown with every general answer that no document went into. */
 export const GENERAL_ANSWER_LABEL = "General answer, not checked against sources";
+/**
+ * A general answer that opens a paragraph by reciting its own label ("Label: General answer, not checked against
+ * sources. This assumes ...") says it twice, since Spector shows the label above it. The recital is dropped; the
+ * rest of the paragraph stays.
+ */
+export function dropEchoedLabel(text: string): string {
+  const label = GENERAL_ANSWER_LABEL.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/,?\s+/g, ",?\\s+");
+  const echoed = new RegExp(`(^|\\n)[ \\t]*(?:\\*\\*)?(?:Label:\\s*)?${label}(?:\\*\\*)?[.:]?[ \\t]*\\n*`, "gi");
+  return text.replace(echoed, "$1").trim();
+}
 /** The most documents a written text's label names; the rest are counted. */
 const LABEL_NAMES = 2;
 /** Shown with a text written from documents: which ones, and that what it says wasn't checked against them. */

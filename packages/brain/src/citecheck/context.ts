@@ -251,6 +251,22 @@ export function citationContext(
   return { proposition, quotedText: lastQuote(proposition) };
 }
 
+/**
+ * A list written citation first (`(1) Celotex Corp. v. Catrett, 477 U.S. 317 (1986): a moving party may point to an
+ * absence of evidence. (2) ...`) states each claim after its citation, where `citationContext` never looks, so the
+ * citation would be tested against the item before it. `after` is the text that follows the citation, cut before
+ * the next citation: when it opens with a colon or a dash, the claim is the sentence that follows.
+ */
+export function claimAfterCitation(after: string): { proposition: string; quotedText: string | null } | null {
+  const opener = /^[)\]]?\s*(?::|[–—]|\s-(?=\s))\s*/.exec(after);
+  if (!opener || opener[0].trim() === "") return null;
+  const first = splitSentences(after.slice(opener[0].length))[0] ?? "";
+  // A cut before the next item can leave its number behind: `... case. (2) `.
+  const proposition = first.replace(/\s*(?:\(\d{1,3}\)|\d{1,3}[.)])\s*$/, "").trim();
+  if (!proposition) return null;
+  return { proposition, quotedText: lastQuote(proposition) };
+}
+
 // ---------------------------------------------------------------------------------------------
 // Case names
 

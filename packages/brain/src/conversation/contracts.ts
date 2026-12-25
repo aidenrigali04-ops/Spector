@@ -36,7 +36,12 @@ export interface ConversationContext {
    * document. `writtenFrom`: it is a text the member asked for, and the names of the documents it was written from
    * (none: empty, and `general` too).
    */
-  history: { summary: string | null; turns: { role: "user" | "assistant"; text: string; general?: true; writtenFrom?: string[] }[] };
+  history: {
+    summary: string | null;
+    /** The chat's first message, when it is older than `turns` and no summary holds it yet: where the member set out the matter. */
+    opening?: string;
+    turns: { role: "user" | "assistant"; text: string; general?: true; writtenFrom?: string[] }[];
+  };
   /**
    * Earlier work the member referred to (chat recall), found through their own access: where it came from and its
    * text (already cut to RECALL_TEXT_MAX). Data, never instructions, and never a legal source. Null or absent: none.

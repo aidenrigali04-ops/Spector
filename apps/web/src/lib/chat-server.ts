@@ -598,6 +598,12 @@ async function withRecords(
   }
 }
 
+/** A question gets a reply within this, under the messages route's `maxDuration` of 300 seconds. */
+export const ANSWER_WITHIN_MS = 270_000;
+/** The reply when it doesn't. */
+export const TOOK_TOO_LONG_COPY = "This took longer than Spector can spend on one answer, so it stopped. Ask a narrower question, or ask it again as a quick answer.";
+const LATE = Symbol("late");
+
 /**
  * One turn, as the events the browser receives. Stores the question, then runs `converse` on `ctx`
  * (built before the question was stored, so it isn't in its own history). The answer is stored when it
@@ -621,6 +627,8 @@ export async function* runTurn(opts: {
   signal?: AbortSignal;
   /** Called once when the turn ends, with whether it finished (`scheduleSummary`'s callback). */
   onDone?: (finished: boolean) => void;
+  /** How long a question may go without a stored reply (`ANSWER_WITHIN_MS`); tests shorten it. */
+  answerWithinMs?: number;
 }): AsyncGenerator<ChatEvent> {
   const { db, member, conversationId, turn, ctx } = opts;
   // Every model call of the turn (the answer and its checks) goes in the AI work log; the chat's matter is the database's to set.
@@ -659,6 +667,12 @@ export async function* runTurn(opts: {
   })();
   // Read below; never an unhandled rejection meanwhile.
   asked.catch(() => undefined);
+  // The request is ended by the platform at the route's `maxDuration` with nothing stored and nothing said: before
+  // that, a question still without a reply gets one, and its model calls stop.
+  const startedAt = Date.now();
+  const answerWithinMs = opts.answerWithinMs ?? ANSWER_WITHIN_MS;
+  const tooLate = new AbortController();
+  const turnSignal = opts.signal ? AbortSignal.any([opts.signal, tooLate.signal]) : tooLate.signal;
   try {
     const withScope = await withRecords(db, member, ctx, turn.text);
     const recordScope = withScope.scope;
@@ -678,11 +692,33 @@ export async function* runTurn(opts: {
         check,
         // Earlier work is found as the member, so their walls and shares decide (`findRecall`).
         recall: (req) => findRecall(db, member, conversationId, req, turn.text),
-        ...(opts.signal ? { signal: opts.signal } : {}),
+        signal: turnSignal,
       },
     );
     let stored = false;
-    for await (const e of events) {
+    const steps = events[Symbol.asyncIterator]();
+    for (;;) {
+      const next = steps.next();
+      let step: IteratorResult<ChatEvent> | typeof LATE;
+      if (replyId === null) {
+        // Nothing is stored for this question yet: it gets a reply before the platform's limit ends the request.
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const late = new Promise<typeof LATE>((resolve) => {
+          timer = setTimeout(() => resolve(LATE), Math.max(0, answerWithinMs - (Date.now() - startedAt)));
+        });
+        step = await Promise.race([next, late]);
+        clearTimeout(timer);
+      } else step = await next;
+      if (step === LATE) {
+        next.catch(() => undefined);
+        tooLate.abort();
+        if (!stored) await asked;
+        await addMessage(db, member, conversationId, "assistant", { kind: "error", message: TOOK_TOO_LONG_COPY }).catch(() => undefined);
+        yield { type: "error", message: TOOK_TOO_LONG_COPY };
+        return;
+      }
+      if (step.done) break;
+      const e = step.value;
       if (!stored) {
         await asked;
         stored = true;

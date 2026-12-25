@@ -203,6 +203,8 @@ export function generalPreferencesLayer(prefs: ConversationContext["preferences"
 function historyBlock(history: ConversationContext["history"], turns: number): string {
   const lines = ["<history>"];
   if (history.summary) lines.push(`<summary>${text(history.summary)}</summary>`);
+  // The member's first message of this chat, whole, when it is older than the turns below.
+  if (history.opening) lines.push(`<opening role="user" note="the member's first message in this chat; turns between it and the ones below are not shown">${text(history.opening)}</opening>`);
   for (const t of history.turns.slice(-turns)) lines.push(`<turn role="${t.role}">${text(t.text)}</turn>`);
   lines.push("</history>");
   return lines.join("\n");
@@ -212,7 +214,8 @@ function historyBlock(history: ConversationContext["history"], turns: number): s
 function recalledBlock(ctx: ConversationContext): string | null {
   const r = ctx.recalled;
   if (!r) return null;
-  const attrs = `from="${escapeAttr(r.source.title)}" date="${escapeAttr(r.source.at.slice(0, 10))}" matter="${escapeAttr(r.source.matterName ?? "")}"`;
+  // A chat's title is its first question cut short: never the member's words in full, and not a quotation of them.
+  const attrs = `from="${escapeAttr(r.source.title)}" note="from is the chat's title, shortened" date="${escapeAttr(r.source.at.slice(0, 10))}" matter="${escapeAttr(r.source.matterName ?? "")}"`;
   return `<recalled ${attrs}>\n${text(r.text)}\n</recalled>`;
 }
 
@@ -420,7 +423,8 @@ function freeTextTurn(
   const recalled = recalledBlock(ctx);
   if (recalled) parts.push(recalled);
   const own = ctx.history.turns.slice(-HISTORY_TURNS).filter((t) => t.role === "user" || t.general === true || drafts.includes(t));
-  parts.push(historyBlock({ summary: null, turns: own }, HISTORY_TURNS));
+  // The member's own first message goes too: it is theirs, whatever was answered from it.
+  parts.push(historyBlock({ summary: null, ...(ctx.history.opening ? { opening: ctx.history.opening } : {}), turns: own }, HISTORY_TURNS));
   parts.push(todayBlock(today));
   const named = namedBlock(ctx);
   if (named) parts.push(named);

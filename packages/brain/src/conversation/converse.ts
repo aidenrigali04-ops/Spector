@@ -3,6 +3,7 @@ import {
   ASK_JURISDICTION_COPY,
   DOCUMENT_GONE_COPY,
   DOCUMENT_QUOTES_UNCHECKED_COPY,
+  dropEchoedLabel,
   normalizeAnswer,
   OUT_OF_SCOPE_COPY,
   OUT_OF_SCOPE_SUGGESTIONS,
@@ -364,7 +365,7 @@ async function* generalTurn(
     written = yield* again().drain();
   }
   if (signal.aborted || written === undefined) return;
-  const held = holdQuotes(scrubIdentityLeaks(written.trim(), self), quoteSources(text, ctx));
+  const held = holdQuotes(dropEchoedLabel(scrubIdentityLeaks(written.trim(), self)), quoteSources(text, ctx));
   const found = await findTextCitations(held.text, check.verify, signal);
   if (signal.aborted) return;
   const from = writingOf(text, ctx)?.from;
