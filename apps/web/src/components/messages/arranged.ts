@@ -16,12 +16,14 @@ export interface Arranged extends Pick<Sidebar, "rows" | "sections">, Pick<Messa
 interface Change {
   n: number;
   make: (to: Arranged) => Arranged;
-  saved: boolean;
+  /** How often the page has been read since this was saved. Null until it is. */
+  read: number | null;
 }
 
 /**
  * The sidebar, and what its owner does to it. A change shows at once, over what the server said last, until the server
- * says it too; one that's refused is taken back, with why. Before the database can keep them, they last until then.
+ * says it too; one that's refused is taken back, with why. The first reading after it's saved may have begun before, so
+ * a change is let go at the second. Before the database can keep them, they last until then.
  */
 export function useArranged(data: Sidebar, prefs: MessagePrefs) {
   const { notify } = useShell();
@@ -31,7 +33,7 @@ export function useArranged(data: Sidebar, prefs: MessagePrefs) {
   const [was, setWas] = useState(data);
   if (was !== data) {
     setWas(data);
-    setChanges((all) => all.filter((c) => !c.saved));
+    setChanges((all) => all.flatMap((c) => (c.read === null ? [c] : c.read ? [] : [{ ...c, read: 1 }])));
   }
   const shown = useMemo(() => {
     const { sort, unreadsOnly, shut } = prefs;
@@ -40,17 +42,18 @@ export function useArranged(data: Sidebar, prefs: MessagePrefs) {
 
   const change = async (make: Change["make"], write: () => Promise<Result<unknown>>) => {
     const n = ++count.current;
-    setChanges((all) => [...all, { n, make, saved: false }]);
+    setChanges((all) => [...all, { n, make, read: null }]);
     if (!data.ready) return;
     const r = await write().catch(offline("Nothing changed."));
-    setChanges((all) => (r.ok ? all.map((c) => (c.n === n ? { ...c, saved: true } : c)) : all.filter((c) => c.n !== n)));
+    setChanges((all) => (r.ok ? all.map((c) => (c.n === n ? { ...c, read: 0 } : c)) : all.filter((c) => c.n !== n)));
     if (r.ok) reload();
     else notify(r.error, { tone: "danger" });
   };
   const choose = (to: Partial<Pick<Arranged, "sort" | "unreadsOnly" | "shut">>) => void change((s) => ({ ...s, ...to }), () => savePrefs(to));
   const row = (id: string, to: Partial<SidebarRow>, write: () => Promise<Result<unknown>>) =>
     void change((s) => ({ ...s, rows: s.rows.map((r) => (r.id === id ? { ...r, ...to } : r)) }), write);
-  const order = (ids: string[]) => void change((s) => ({ ...s, sections: ids.flatMap((id) => s.sections.find((x) => x.id === id) ?? []) }), () => orderSections(ids));
+  const order = (ids: string[]) =>
+    void change((s) => ({ ...s, sections: [...ids.flatMap((id) => s.sections.find((x) => x.id === id) ?? []), ...s.sections.filter((x) => !ids.includes(x.id))] }), () => orderSections(ids));
 
   return {
     ...shown,

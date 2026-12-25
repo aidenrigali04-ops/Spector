@@ -1139,9 +1139,8 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 ### From M3, Slice 3 (Messages: threads, direct messages and Activity; 2026-12-25)
 
-- **A reminder needs Messages open to notify you.** Otherwise it waits in Activity and Later. The dialog says so. Email and phone notifications come with hosting (the plan's own call).
+- **A reminder, or a message, needs a page of Spector open to notify you.** Otherwise it waits in Activity, Later and the badges. The dialog says so. Email and phone notifications come with hosting (the plan's own call).
 - **Activity shows the latest 50 of each kind, and Later the latest 100 in each tab.** Neither has a "show more". Threads and conversations do.
-- **Invitations aren't in Activity yet.** Slice 4 is the first that can send one.
 - **A task can't be unlinked from a message.** Deleting the task takes its card away.
 - **Shift+Tab from the composer goes through its eight formatting buttons** before it reaches the messages. Slice 7: make the toolbar one Tab stop, as the message list is.
 - **⌘N and ⌘⇧T are Chrome's in an ordinary tab.** They reach Spector only where the browser lets them (installed as an app, or in some other browsers).
@@ -1159,6 +1158,16 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - **An open page shows messages that a limit has deleted since,** until it's reloaded. Nothing can be done with them, and they're gone from the database.
 - **After a reload, a message that wasn't sent can show beside its own draft.** The draft goes once the message is stored.
 - **Search asks which conversations are open to you up to three times** (`private.can_read_channel`, for each conversation in the firm): 0.4 seconds for a thousand of them on a laptop. Slice 7 looks at this together with `composerData`, which does the same each time a conversation opens.
+
+### From M3, Slice 4 (Messages: channels and the sidebar; 2026-12-25)
+
+- **Merging two clients' channels has only been tried on PGlite.** The first real merge of two clients with busy channels is worth watching.
+- **Clients merged before this slice keep two channels.** The merged client's own is still there, for whoever could open it.
+- **A client's or a matter's channel shows no number of members in the channel list,** because each member's access would have to be asked for. Its header and its details have it.
+- **A notification can come up to 20 seconds after its message** while no tab has Messages open: one tab asks every 20 seconds. With Messages open it's told at once.
+- **A command you're typing shows others that you're typing,** as any message does.
+- **There's no sound,** and nothing in the menu bar or the dock but the tab's title.
+- **`/remind` takes one time** ("tomorrow at 9", "in 20 minutes", "Jan 5 at 2pm"), and nothing that repeats ("every Monday").
 
 ### From the chat walkthrough as a lawyer (2026-12-24)
 

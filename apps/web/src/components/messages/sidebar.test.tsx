@@ -182,6 +182,19 @@ describe("a conversation's menu", () => {
     expect(item("Unmute")).toBeDefined();
   });
 
+  it("keeps a change over a reading that began before it was saved, and lets go of it at the next", async () => {
+    await show();
+    await rightClick(link("c2"));
+    await click(item("Mute"));
+    await settle();
+    // Read before the change, and here after it.
+    await say({ rows: [...ROWS] });
+    expect(names("channels")[0]).toBe("bellhaven channel, muted");
+    // Unmuted meanwhile in another window.
+    await say({ rows: [...ROWS] });
+    expect(names("channels")[0]).toBe("bellhaven channel, unread");
+  });
+
   it("takes back what's refused, and says why", async () => {
     server.setMuted.mockResolvedValueOnce({ ok: false, error: "That conversation isn't open to you." } as never);
     await show();
