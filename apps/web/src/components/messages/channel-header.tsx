@@ -37,7 +37,7 @@ export function ChannelHeader({ channel }: { channel: ChannelView }) {
           <Topic channel={channel} />
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-1.5" aria-label={`${channel.memberCount} ${channel.memberCount === 1 ? "member" : "members"}`} role="img">
-          <span aria-hidden className="flex -space-x-0.5">
+          <span aria-hidden className="flex gap-0.5">
             {faces.map((m) => (
               <Avatar key={m.id} name={m.name} size="sm" className="ring-2 ring-paper" />
             ))}
