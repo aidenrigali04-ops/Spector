@@ -352,6 +352,21 @@ describe("looking after a channel", () => {
     expect(await why(RACHEL, "select public.channel_archive($1, true)", [lease.channel])).toBe("This channel is archived when its matter is closed.");
   });
 
+  it("goes by the private channels' limit from a day after it's made private", async () => {
+    const ch = await create(DANIEL, "wind-down", { people: [DEV] });
+    const old = await post(DANIEL, ch, "Said long ago");
+    await db.query("update public.channel_messages set created_at = now() - interval '100 days' where id = $1", [old]);
+    await read(RACHEL, "select public.message_set_retention($1, 'private', 30)", [firm]);
+    await db.query("update public.retention_rules set starts_at = now() - interval '1 minute' where workspace_id = $1", [firm]);
+    const swept = async () => (await one<{ n: number }>("select public.message_sweep() as n")).n;
+    expect(await swept()).toBe(0);
+    await read(DANIEL, "select public.channel_make_private($1)", [ch]);
+    expect(await swept()).toBe(0);
+    await db.query("update public.channel_messages set created_at = created_at - interval '25 hours' where channel_id = $1 and kind = 'made_private'", [ch]);
+    expect(await swept()).toBe(1);
+    await read(RACHEL, "select public.message_set_retention($1, 'private', null)", [firm]);
+  });
+
   it("holds a wall against owners and admins", async () => {
     for (const user of [RACHEL, MINA, DEV])
       for (const sql of ["select public.channel_archive($1, true)", "select public.channel_describe($1, 'x')", "select public.channel_add($1, '{}')", "select public.channel_set_muted($1, true)"]) {
@@ -378,6 +393,25 @@ describe("a record's channel", () => {
       return (await tx.query<{ me: string }>("select auth.uid() as me")).rows;
     });
     expect(self!.me).toBe(PRIYA);
+  });
+
+  it("has its record's name, and doesn't give away that one some can't open has it", async () => {
+    await create(PRIYA, "project-heron", { priv: true });
+    const walled = await one<{ id: string }>(
+      "insert into public.matters (workspace_id, client_id, name, access, status, lead_id, created_by, conflicts_status, conflicts_checked_at, engagement_status) values ($1, $2, 'Osprey', 'walled', 'open', $3, $3, 'cleared', now(), 'signed') returning id",
+      [firm, client, PRIYA],
+    );
+    const named = async (column: string, id: string) => (await one<{ name: string }>(`select name from public.channels where ${column} = $1`, [id])).name;
+    const lead = async (name: string) => (await one<{ id: string }>("insert into public.clients (workspace_id, kind, name, status, created_by) values ($1, 'organization', $2, 'lead', $3) returning id", [firm, name, RACHEL])).id;
+    const heron = await lead("Project Heron");
+    expect(await named("client_id", heron)).toBe("project-heron");
+    expect(await named("matter_id", walled.id)).toBe("osprey");
+    expect(await named("client_id", await lead("Osprey"))).toBe("osprey");
+    // The firm can open this one, so the next is told apart from it, a renamed one too.
+    expect(await named("client_id", await lead("Project-Heron"))).toBe("project-heron-2");
+    const other = await lead("Egret");
+    await db.query("update public.clients set name = 'Project: Heron' where id = $1", [other]);
+    expect(await named("client_id", other)).toBe("project-heron-3");
   });
 
   it("follows its record's name, in the name of whoever changed it", async () => {

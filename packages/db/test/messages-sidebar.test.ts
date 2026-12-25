@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { createTestDb, createUser, type TestPg, type TestTx } from "./harness";
+import { createTestDb, createUser, MIGRATIONS_DIR, type TestPg, type TestTx } from "./harness";
 
 /*
  * M3 Messages, slice 4: what a person sets for themselves (sections, mute, levels, preferences, pausing), marking
@@ -176,13 +178,16 @@ describe("marking everything read", () => {
 
 describe("two clients merged", () => {
   let n = 0;
-  const client = async (name: string, access: "open" | "walled" | null = null) => {
+  /** A client, with a matter only its team can open when `team` names them. Rachel is the firm's owner, so she always can. */
+  const client = async (name: string, team: string[] | null = null) => {
     const { id } = await one<{ id: string }>("insert into public.clients (workspace_id, kind, name, status, created_by, responsible_id) values ($1, 'organization', $2, 'client', $3, $3) returning id", [firm, `${name} ${++n}`, RACHEL]);
-    if (access)
-      await db.query(
-        "insert into public.matters (workspace_id, client_id, name, access, status, lead_id, created_by, conflicts_status, conflicts_checked_at, engagement_status) values ($1, $2, $3, $4, 'open', $5, $5, 'cleared', now(), 'signed')",
-        [firm, id, `${name} ${n} matter`, access, RACHEL],
+    if (team) {
+      const matter = await one<{ id: string }>(
+        "insert into public.matters (workspace_id, client_id, name, access, status, lead_id, created_by, conflicts_status, conflicts_checked_at, engagement_status) values ($1, $2, $3, 'team', 'open', $4, $4, 'cleared', now(), 'signed') returning id",
+        [firm, id, `${name} ${n} matter`, RACHEL],
       );
+      for (const who of team) await db.query("insert into public.matter_team (matter_id, user_id, role, added_by) values ($1, $2, 'member', $3)", [matter.id, who, RACHEL]);
+    }
     return { id, name: `${name} ${n}`, channel: (await one<{ id: string }>("select id from public.channels where client_id = $1", [id])).id };
   };
   const merge = async (keep: string, gone: string) => {
@@ -284,14 +289,162 @@ describe("two clients merged", () => {
     expect((await said(DEV, keep.channel))[0]).toBe("before");
   });
 
-  it("keep apart when someone can open one and not the other, and open nothing to them", async () => {
-    const [keep, gone] = [await client("South LLC", "open"), await client("South Co", "walled")];
-    const walled = await post(RACHEL, gone.channel, "Behind the wall");
-    expect(await read(DEV, "select 1 from public.channel_messages where id = $1", [walled])).toEqual([]);
+  /** Who of the firm finds these words in any channel, by name. */
+  const finds = async (words: string) => {
+    const names: string[] = [];
+    for (const [who, name] of [[RACHEL, "Rachel"], [PRIYA, "Priya"], [DEV, "Dev"], [DANIEL, "Daniel"]] as const)
+      if ((await read(who, "select 1 from public.channel_messages where body_text = $1", [words])).length) names.push(name);
+    return names;
+  };
+  const about = (id: string) => one<{ kind: string; client_id: string | null; closed: boolean }>("select kind, client_id, archived_at is not null as closed from public.channels where id = $1", [id]);
+  const inside = async (ch: string) => (await all<{ user_id: string }>("select user_id from public.channel_members where channel_id = $1 order by user_id", [ch])).map((m) => m.user_id);
+  const managers = async (ch: string) => (await all<{ user_id: string }>("select user_id from public.channel_members where channel_id = $1 and role = 'manager'", [ch])).map((m) => m.user_id);
+  const channelOf = async (clientId: string) => (await one<{ id: string }>("select id from public.channels where client_id = $1", [clientId])).id;
+
+  it("close the merged client's channel when more people can open the kept one, and keep it for those who could read it", async () => {
+    // Both have a matter only its team opens: Priya and Dev the kept client's, Priya the other's.
+    const [keep, gone] = [await client("South LLC", [PRIYA, DEV]), await client("South Co", [PRIYA])];
+    await post(RACHEL, keep.channel, "south: known to both");
+    await post(RACHEL, gone.channel, "south: the partner's own number");
+    expect(await finds("south: the partner's own number")).toEqual(["Rachel", "Priya"]);
+
     await merge(keep.id, gone.id);
-    expect(await said(DEV, keep.channel)).toEqual([]);
-    expect(await read(DEV, "select 1 from public.channel_messages where id = $1", [walled])).toEqual([]);
-    expect(await said(RACHEL, gone.channel)).toEqual(["Behind the wall", "archived this channel"]);
-    expect(await one("select kind, client_id, archived_at is not null as archived from public.channels where id = $1", [gone.channel])).toEqual({ kind: "private", client_id: null, archived: true });
+
+    expect(await finds("south: the partner's own number")).toEqual(["Rachel", "Priya"]);
+    expect(await finds("south: known to both")).toEqual(["Rachel", "Priya", "Dev"]);
+    expect(await about(gone.channel)).toEqual({ kind: "private", client_id: null, closed: true });
+    // Priya had never been in it, and can still open it. Whoever was in it longest looks after it.
+    expect(await inside(gone.channel)).toEqual([RACHEL, PRIYA]);
+    expect(await managers(gone.channel)).toEqual([RACHEL]);
+    expect((await said(PRIYA, gone.channel)).at(-1)).toBe(`merged this client into ${keep.name}, which more people can open. What was said here stays with the people who could read it.`);
+    // The kept client's goes on, and says what happened.
+    expect(await channelOf(keep.id)).toBe(keep.channel);
+    expect(await said(DEV, keep.channel)).toEqual(["south: known to both", `merged ${gone.name} into this client.`]);
+    expect(await why(PRIYA, "select public.message_post($1, $2::jsonb, 'x', gen_random_uuid())", [gone.channel, body("x")])).toBe("This channel is archived.");
+  });
+
+  it("close the kept client's own channel when it's that one they couldn't read, and go on in the merged one's", async () => {
+    const [keep, gone] = [await client("Lake LLC", [PRIYA]), await client("Lake Co", [PRIYA, DEV])];
+    await post(RACHEL, keep.channel, "lake: before anyone else was here");
+    await post(DEV, gone.channel, "lake: known to both");
+    await read(PRIYA, "select public.channel_join($1)", [keep.channel]);
+    await read(PRIYA, "select public.channel_set_muted($1, true)", [keep.channel]);
+
+    await merge(keep.id, gone.id);
+
+    expect(await finds("lake: before anyone else was here")).toEqual(["Rachel", "Priya"]);
+    expect(await finds("lake: known to both")).toEqual(["Rachel", "Priya", "Dev"]);
+    expect(await about(keep.channel)).toEqual({ kind: "private", client_id: null, closed: true });
+    expect((await said(PRIYA, keep.channel)).at(-1)).toBe(
+      `merged ${gone.name} into this client, so more people can open it. What was said here stays with the people who could read it, and the client has a new channel.`,
+    );
+    expect(await channelOf(keep.id)).toBe(gone.channel);
+    expect(await one("select name, kind, archived_at from public.channels where id = $1", [gone.channel])).toEqual({ name: keep.name.toLowerCase().replaceAll(" ", "-"), kind: "client", archived_at: null });
+    expect(await said(PRIYA, gone.channel)).toEqual(["lake: known to both", `merged ${gone.name} into this client.`]);
+    // Whoever was in the closed one is in this one, set as they had it.
+    expect(await inside(gone.channel)).toEqual([RACHEL, PRIYA, DEV]);
+    expect(await side(PRIYA, gone.channel)).toMatchObject({ unread_count: 0, muted: true });
+    await post(DEV, gone.channel, "lake: and on");
+    expect(await finds("lake: and on")).toEqual(["Rachel", "Priya", "Dev"]);
+  });
+
+  it("close both and go on in a new one when neither's readers are all of them", async () => {
+    const [keep, gone] = [await client("Hill LLC", [PRIYA]), await client("Hill Co", [DEV])];
+    await post(PRIYA, keep.channel, "hill: for Priya");
+    await post(DEV, gone.channel, "hill: for Dev");
+    await merge(keep.id, gone.id);
+    expect([await finds("hill: for Priya"), await finds("hill: for Dev")]).toEqual([["Rachel", "Priya"], ["Rachel", "Dev"]]);
+    const next = await channelOf(keep.id);
+    expect([keep.channel, gone.channel]).not.toContain(next);
+    expect(await said(DEV, next)).toEqual([`merged ${gone.name} into this client.`]);
+    expect(await inside(next)).toEqual([RACHEL, PRIYA, DEV]);
+    expect([await about(keep.channel), await about(gone.channel)]).toEqual(Array(2).fill({ kind: "private", client_id: null, closed: true }));
+  });
+
+  it("have one channel when nothing was said in the one more people will open", async () => {
+    const [keep, gone] = [await client("Bay LLC", [PRIYA]), await client("Bay Co", [DEV])];
+    await post(DEV, gone.channel, "bay: for Dev");
+    await merge(keep.id, gone.id);
+    // Nothing was in the kept one, so it's gone on with. The other's words stay with Dev.
+    expect(await channelOf(keep.id)).toBe(keep.channel);
+    expect(await finds("bay: for Dev")).toEqual(["Rachel", "Dev"]);
+    const [a, b] = [await client("Cove LLC", [PRIYA]), await client("Cove Co", [DEV])];
+    await merge(a.id, b.id);
+    expect(await all("select 1 from public.channels where id = $1", [b.channel])).toEqual([]);
+    // A topic is something said, and so is a message that's still to go.
+    const [c, d] = [await client("Dune LLC", [PRIYA]), await client("Dune Co", [DEV])];
+    await read(PRIYA, "select public.channel_set_topic($1, 'Settle at 2 million')", [c.channel]);
+    await read(DEV, "select public.message_schedule($1, $2::jsonb, 'later', now() + interval '1 day')", [d.channel, body("later")]);
+    await merge(c.id, d.id);
+    expect(await finds("set the topic: Settle at 2 million")).toEqual(["Rachel", "Priya"]);
+    expect([c.channel, d.channel]).not.toContain(await channelOf(c.id));
+  });
+
+  it("keep the records' limit on what was said in a channel a merge closed", async () => {
+    const [keep, gone] = [await client("Moor LLC", [PRIYA, DEV]), await client("Moor Co", [PRIYA])];
+    const old = await post(RACHEL, gone.channel, "moor: long ago");
+    await db.query("update public.channel_messages set created_at = now() - interval '400 days' where id = $1", [old]);
+    await merge(keep.id, gone.id);
+    await read(RACHEL, "select public.message_set_retention($1, 'private', 30)", [firm]);
+    await db.query("update public.retention_rules set starts_at = now() - interval '1 minute' where workspace_id = $1", [firm]);
+    await db.query("select public.message_sweep()");
+    expect(await finds("moor: long ago")).toEqual(["Rachel", "Priya"]);
+    expect(await one("select private.channel_scope(c) as scope from public.channels c where id = $1", [gone.channel])).toEqual({ scope: "records" });
+    await read(RACHEL, "select public.message_set_retention($1, 'private', null)", [firm]);
+  });
+
+  it("keep what's being written in the old channel's page, after what was begun in the new one", async () => {
+    const draft = async (ch: string) => (await read<{ text: string; mentions: { id: string }[] }>(DEV, "select text, mentions from public.message_drafts where channel_id = $1 and thread_parent_id is null", [ch]))[0];
+    const write = (ch: string, text: string, who: string | null = null) =>
+      read(DEV, "select public.message_save_draft($1, $2, $3::jsonb)", [ch, text, JSON.stringify(who ? [{ id: who, label: "x" }] : [])]);
+    const [keep, gone] = [await client("Fern LLC"), await client("Fern Co")];
+    await write(keep.channel, "begun here", PRIYA);
+    await write(gone.channel, "Hel");
+    await merge(keep.id, gone.id);
+    // The page that's still open there goes on saving as it's typed, changed or taken out.
+    await write(gone.channel, "Hello", DANIEL);
+    await write(gone.channel, "Hey there", DANIEL);
+    expect(await draft(keep.channel)).toEqual({ text: "begun here\n\nHey there", mentions: expect.arrayContaining([{ id: PRIYA, label: "x" }, { id: DANIEL, label: "x" }]) });
+    expect((await draft(keep.channel))!.mentions).toHaveLength(2);
+    await write(gone.channel, "");
+    expect((await draft(keep.channel))!.text).toBe("begun here");
+    // What's typed in the new one is all its own again.
+    await write(keep.channel, "begun here, and on");
+    await write(gone.channel, "one more thing");
+    expect((await draft(keep.channel))!.text).toBe("begun here, and on\n\none more thing");
+
+    const [other, old] = [await client("Moss LLC"), await client("Moss Co")];
+    const root = await post(RACHEL, old.channel, "a thread");
+    await read(DEV, "select public.message_save_draft($1, 'a rep', '[]'::jsonb, $2)", [old.channel, root]);
+    await merge(other.id, old.id);
+    await read(DEV, "select public.message_save_draft($1, 'a reply', '[]'::jsonb, $2)", [old.channel, root]);
+    expect(await read(DEV, "select channel_id, text from public.message_drafts where thread_parent_id = $1", [root])).toEqual([{ channel_id: other.channel, text: "a reply" }]);
+    await write(old.channel, "only there");
+    expect((await draft(other.channel))!.text).toBe("only there");
+    await write(old.channel, "");
+    expect(await draft(other.channel)).toBeUndefined();
+  });
+
+  it("merged before this keep what was said in the old channel with the people in it", async () => {
+    // As those merges were: the row, and nothing done to the channels.
+    await db.exec("alter table public.record_merges disable trigger record_merges_move_messages");
+    const [keep, gone, quiet] = [await client("Reed LLC"), await client("Reed Co"), await client("Reed Inc")];
+    await post(DEV, gone.channel, "reed: between Dev and Rachel");
+    await merge(keep.id, gone.id);
+    await merge(keep.id, quiet.id);
+    await db.exec("alter table public.record_merges enable trigger record_merges_move_messages");
+    expect(await finds("reed: between Dev and Rachel")).toHaveLength(4);
+
+    const sql = readFileSync(join(MIGRATIONS_DIR, "20261224012931_messages_channels.sql"), "utf8");
+    const from = sql.indexOf("do $$", sql.indexOf("-- Clients merged before this:"));
+    await db.exec(sql.slice(from, sql.indexOf("$$;", from) + 3));
+
+    expect(await finds("reed: between Dev and Rachel")).toEqual(["Rachel", "Dev"]);
+    expect(await about(gone.channel)).toEqual({ kind: "private", client_id: null, closed: true });
+    expect(await all("select author_id, body_text from public.channel_messages where channel_id = $1 and kind = 'merged'", [gone.channel])).toEqual([
+      { author_id: null, body_text: `closed this channel, because its client was merged into ${keep.name}. What was said here stays with the people in it.` },
+    ]);
+    // Nothing was said in the other's, so it's left as it was, and comes back with its client.
+    expect(await about(quiet.channel)).toEqual({ kind: "client", client_id: quiet.id, closed: true });
   });
 });
