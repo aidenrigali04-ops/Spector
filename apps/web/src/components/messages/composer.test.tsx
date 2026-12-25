@@ -286,6 +286,21 @@ describe("completing a name", () => {
     expect(completing("@priya can", 4)).toEqual({ sign: "@", query: "pri", from: 0, to: 6 });
   });
 
+  it("leaves the word that comes next, when the name is put in front of one", async () => {
+    show();
+    const picked = (typed: string, caret: number) => {
+      type(typed, caret);
+      press("Enter");
+      return field().value;
+    };
+    expect(picked("call @tomorrow", 6)).toBe("call @José Álvarez tomorrow");
+    expect(picked("ask @prabout it", 7)).toBe("ask @Priya Natarajan about it");
+    expect(picked("done :tadat last", 9)).toBe("done 🎉 at last");
+    // Not the rest of the name itself.
+    expect(picked("ask @priya nat", 7)).toBe("ask @Priya Natarajan nat");
+    expect(picked("done :tada", 9)).toBe("done 🎉 ");
+  });
+
   it("goes on over a space, and is over once the name is there", () => {
     show();
     type("@priya nat");
@@ -414,6 +429,22 @@ describe("a link", () => {
     expect(dialog()).toBeNull();
     expect(field().value).toBe("see [the markup](https://example.com/a) today");
     expect(document.activeElement).toBe(field());
+  });
+
+  it("leaves the spaces and lines around the words where they are", async () => {
+    show();
+    type("see word next");
+    act(() => field().setSelectionRange(4, 9));
+    expect(await pasteText("https://example.com/a")).toBe(false);
+    expect(field().value).toBe("see [word](https://example.com/a) next");
+    type("one\ntwo");
+    act(() => field().setSelectionRange(0, 4));
+    press("u", { metaKey: true, shiftKey: true });
+    expect(input("Text").value).toBe("one");
+    fill("Link", "https://example.com/a");
+    await click(button("Save"));
+    await settle();
+    expect(field().value).toBe("[one](https://example.com/a)\ntwo");
   });
 
   it("is changed, or taken off, from inside it", async () => {

@@ -93,6 +93,12 @@ function typeInto(el: HTMLTextAreaElement, next: string): boolean {
   return document.execCommand?.(b > from ? "insertText" : "delete", false, next.slice(from, b)) ?? false;
 }
 
+/** A selection without the spaces and lines at its ends: they stay where they are. */
+function wordsIn(text: string, from: number, to: number): [number, number] {
+  const words = text.slice(from, to);
+  return words.trim() ? [to - words.trimStart().length, from + words.trimEnd().length] : [from, to];
+}
+
 const PAUSE_MS = 150;
 /** @ looks for records from this many letters. */
 const LETTERS = 2;
@@ -226,10 +232,13 @@ export function useTyping({ typed: { text, mentions: picks }, onTyped, data, wid
   useEffect(() => {
     if (activeId) scrollWithin(document.getElementById(activeId), { block: "nearest" });
   }, [activeId]);
-  const choose = ({ insert, emoji, pick }: Suggestion) => {
+  const choose = ({ label, hint, insert, emoji, pick }: Suggestion) => {
     if (!word) return;
     if (emoji) usedEmoji(emoji);
-    const next = `${text.slice(0, word.from)}${insert} ${text.slice(word.to).replace(/^ /, "")}`;
+    // What's after the caret goes too when it's the rest of this name, and stays when it's the next word.
+    const typed = word.from + 1 + word.query.length;
+    const whole = word.query && plain(`${label} ${hint ?? ""}`).includes(plain(text.slice(word.from + 1, word.to)));
+    const next = `${text.slice(0, word.from)}${insert} ${text.slice(whole ? word.to : typed).replace(/^ /, "")}`;
     const end = word.from + insert.length + 1;
     // Last, because of two people by one name the last one picked is the one meant.
     put(next, end, end, pick ? [...picks.filter((p) => p.id !== pick.id), pick] : picks);
@@ -256,7 +265,7 @@ export function useTyping({ typed: { text, mentions: picks }, onTyped, data, wid
   const link = () => {
     const el = field.current;
     if (!el) return;
-    const [from, to] = [el.selectionStart, el.selectionEnd];
+    const [from, to] = wordsIn(text, el.selectionStart, el.selectionEnd);
     const there = linkAt(text, from, to);
     setLinking(there ? { ...there, set: true } : { from, to, words: text.slice(from, to), href: "", set: false });
   };
@@ -332,7 +341,7 @@ export function useTyping({ typed: { text, mentions: picks }, onTyped, data, wid
       onSelect: (e: React.SyntheticEvent<HTMLTextAreaElement>) => setCaret(e.currentTarget.selectionStart),
       onPaste: (e: ClipboardEvent<HTMLTextAreaElement>) => {
         // An address pasted over words is where they lead.
-        const { selectionStart: from, selectionEnd: to } = e.currentTarget;
+        const [from, to] = wordsIn(text, e.currentTarget.selectionStart, e.currentTarget.selectionEnd);
         const address = e.clipboardData.getData("text/plain").trim();
         const made = from < to && isAddress(address) ? linkMarkup(text.slice(from, to), address) : null;
         if (!made || made === address) return;
