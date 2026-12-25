@@ -66,7 +66,8 @@ const FILES = "coalesce((select json_agg(a.name order by a.created_at, a.id) fro
 const remindersDue = (q: Queryable, viewer: Viewer, from: string, to: string) =>
   rows<Pick<Candidate, "id" | "channelId" | "text" | "who" | "where" | "kind" | "files"> & { at: string; note: boolean }>(
     q,
-    `select m.id, m.channel_id as "channelId", s.remind_at as at, m.body_text as text, case when m.author_id is null then 'Spector' else ${NAME} end as who,
+    `select m.id, m.channel_id as "channelId", s.remind_at as at, m.body_text as text,
+            case when m.author_id is null then 'Spector' when m.author_id = $1 then 'You' else ${NAME} end as who,
             ${whereOf("$1")} as where, c.kind, c.kind = 'dm' and c.dm_key = $1::uuid::text as note, ${FILES} as files
      from public.saved_messages s join public.channel_messages m on m.id = s.message_id and m.deleted_at is null
      join public.channels c on c.id = m.channel_id left join public.profiles p on p.id = m.author_id

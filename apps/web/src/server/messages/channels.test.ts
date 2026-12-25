@@ -459,7 +459,8 @@ describe("notifications", () => {
     const soon = new Date(Date.now() + 60_000).toISOString();
     got(await remindOfNote("call the clerk about the *exhibits*", soon));
     const asked = await post(general, "Can you send the lease?", SAM);
-    got(await remindMe(asked.id, soon));
+    const own = await post(general, "I'll send it tonight");
+    for (const m of [asked, own]) got(await remindMe(m.id, soon));
     expect(await since(from)).toEqual([]);
     // Their time comes, while the browser is closed.
     await server("update public.saved_messages set remind_at = now() - interval '20 minutes' where remind_at = $1", [soon]);
@@ -467,12 +468,13 @@ describe("notifications", () => {
     expect(notices.map((n) => [n.reminder, n.title, n.body])).toEqual(expect.arrayContaining([
       [true, "Reminder", "call the clerk about the exhibits"],
       [true, "Reminder: Sam Reyes in #firm-general", "Can you send the lease?"],
+      [true, "Reminder: You in #firm-general", "I'll send it tonight"],
     ]));
     expect(notices.find((n) => n.messageId === asked.id)!.key).not.toBe(asked.id);
     // It's in Later like any other, and nobody else hears of it.
     expect((await savedForLater()).items.map((i) => i.message.bodyText)).toEqual(expect.arrayContaining(["call the clerk about the exhibits", "Can you send the lease?"]));
     expect((await as(SAM, () => noticesSince(new Date(Date.now() - 3_600_000).toISOString()))).notices.filter((n) => n.reminder)).toEqual([]);
-    got(await saveForLater(asked.id, "completed"));
+    for (const m of [asked, own]) got(await saveForLater(m.id, "completed"));
     expect((await noticesSince(new Date(Date.now() - 3_600_000).toISOString())).notices.filter((n) => n.reminder)).toHaveLength(1);
     // Told once: it was due before the last time asked. After a pause, that's when they last weren't paused.
     expect((await noticesSince(await now())).notices).toEqual([]);
