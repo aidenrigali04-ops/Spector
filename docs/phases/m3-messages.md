@@ -481,11 +481,38 @@ The app and its e2e tests run on the built-in local database (PGlite, Marrow & L
 - [x] **Task 7, commands and ⌘K.** `use-commands.tsx`; `finder.ts` and `find-places.tsx` for the palette's conversations and people inside Messages; ⌘/ for the shortcut sheet.
 - [x] **Task 8, in the browser.** `e2e/messages-channels.spec.ts`, `messages-sidebar.spec.ts` and `messages-notices.spec.ts`, with two people where it matters, by keyboard alone, on a phone's width, and as Priya, who is walled off from a matter.
 
-## Slices 6 and 7 (outlined; each gets its tasks when it starts)
+## Slice 6: AI in Messages (outlined; it gets its tasks when it starts)
 
-**6. AI in Messages.** The blueprint's AI table, each a gateway feature with structured output, a versioned prompt, sample fixtures for tests and an eval set: @Spector in a channel or thread (it reads that conversation, replies there as Spector, and reads only what the asker may see); Catch me up at the top of Home and of unread channels (nothing is marked read); Thread summary (decisions, open questions and owners, each linked to its message); Search answers that cite the messages used; Action items (a task or deadline to accept; a deadline waits for a lawyer's approval in Calendar once M2 exists); and the Spector direct message, the main chat inside Messages. Without a live key, build the UI, the plumbing, the access checks and fixture replays; skip live prompt tuning and live eval runs.
+The blueprint's AI table, each a gateway feature with structured output, a versioned prompt, sample fixtures for tests and an eval set: @Spector in a channel or thread (it reads that conversation, replies there as Spector, and reads only what the asker may see); Catch me up at the top of Home and of unread channels (nothing is marked read); Thread summary (decisions, open questions and owners, each linked to its message); Search answers that cite the messages used; Action items (a task or deadline to accept; a deadline waits for a lawyer's approval in Calendar once M2 exists); and the Spector direct message, the main chat inside Messages. Without a live key, build the UI, the plumbing, the access checks and fixture replays; skip live prompt tuning and live eval runs.
 
-**7. Acceptance.** The side-by-side review against Slack for every row of the inventory; a VoiceOver pass (the list is a log of messages, each with its author and time read first); the phone layout; every shortcut on the sheet; and the acceptance list below as Playwright tests.
+## Slice 7: acceptance
+
+**What it covers.** The acceptance list below as browser tests, and what came out of going through it: every row of the inventory beside Slack, each shortcut on the sheet, a day's work by keyboard alone, and Messages in a large firm. What was missing from the blueprint's Small list is built here: a record named with @, words that link, ⌘Z, an event from a message, and deletions in the firm's log.
+
+### Calls made for this slice
+
+- **A record named in a message is a chip that holds its kind and its id, and never its name.** @ offers people first, then clients, matters, documents and events by name, of those the writer may open. Each reader sees what the record is called now. Someone who may not open it reads "Matter not available", and "[matter]" where only a line of the message is shown: a reply's line, notifications, Drafts & sent, search and an export. A pasted link to a record still unfolds into a card.
+- **A search finds a message by what its chips' records are called now,** for whoever may open them. To anyone else the chip says nothing, whether they look for the name or leave it out with a minus.
+- **Words link with ⌘⇧U or the toolbar,** and are written `[words](address)`. Only http and https addresses link.
+- **The field holds its own text,** so ⌘Z takes back a run of typing, a toolbar mark, a completion or an emoji in one go. What's typed before the page is ready is kept, after the draft if there is one.
+- **After you send, the keyboard goes back to what you just sent,** not to the message it was on before.
+- **Deleting a message is in the firm's log** when the channel is one its client, matter or whole firm can read: who deleted whose, and where, never what it said. One in a private channel or a direct message is not, because the log's readers would learn that something was said there. Edits stay in the message's own history.
+- **An event from a message goes on the one matter the message names,** or else on the channel's own, or on none. The names of other records are left out of its title and a task's, which people who can't open those records may read.
+- **What's read in one window clears in your others** within about three seconds.
+- **⌘K finds archived channels,** a closed matter's among them, after the ones that are open.
+- **Whether a conversation is open to you is asked once for each,** in the database, and not once for each message. At 1,000 clients, 2,000 matters and 211,000 messages the numbers on every page took 47 seconds and take 0.3; the sidebar took 16 and takes 0.3; Threads took 32 and takes 0.4; a search took 2 to 7 and takes 0.3 to 1.9.
+- **The four checks behind every read of a matter or a client** (`live_cover`, `live_grant`, `can_read_matter`, `can_read_client`) are the same rules in plpgsql, whose plans are kept. Agreed with Clients, whose they are: a change to them there has to stay in plpgsql.
+- **The names Messages offers are read once** for search, # and @ together, beside the page and not before it.
+- **Before the migration has run,** Activity says it's on its way, the rail has no numbers, and a search finds no channel by its name. Everything else works as in Slice 4.
+
+### Tasks
+
+- [x] **Task 1, the words (pure).** `packages/core/src/messages/`: links around words and records as chips in `markup.ts`, `body.ts` and `links.ts`.
+- [x] **Task 2, the database.** `messages_records.sql`: `message_records` and what fills it; `message_search`, `my_sidebar`, `activity_found` and `message_badges`, each asking once for each conversation; `my_reads_mark`; and the line in the firm's log. `access_checks_keep_their_plan.sql`. Tests: `packages/db/test/messages-records.test.ts` and `access-checks.test.ts`.
+- [x] **Task 3, the server.** `server/messages/chips.ts` (records by name for the person reading), and what reads through it. Test: `chips.test.ts`.
+- [x] **Task 4, typing.** `typing.tsx`: one field for the composer and the edit box, with the toolbar, completion, links and ⌘Z.
+- [x] **Task 5, names and records on screen.** `names.tsx`, `record-previews.tsx`, and Create event in a message's menu.
+- [ ] **Task 6, acceptance in the browser.** `e2e/messages-acceptance.spec.ts`, and the side-by-side review below.
 
 ## Acceptance list (demo)
 
