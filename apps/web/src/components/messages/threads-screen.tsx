@@ -184,7 +184,7 @@ function Reply({ thread: t, api, box }: { thread: FollowedThread; api: ThreadApi
           type="button"
           onClick={() => setOpen("used")}
           aria-label={`Reply to the t${threadIn(t.where).slice(1)}`}
-          className="h-9 w-full rounded-md border border-line-strong bg-card px-3 text-left text-[15px] text-faint shadow-button outline-none hover:bg-surface focus-visible:ring-2 focus-visible:ring-ring"
+          className="h-9 w-full rounded-md border border-line-strong bg-card px-3 text-left text-[15px] text-muted shadow-button outline-none hover:bg-surface focus-visible:ring-2 focus-visible:ring-ring"
         >
           Reply…
         </button>

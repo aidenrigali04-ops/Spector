@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { CHANNELS, composer, log, openChannel, openDirect, pageAs, send, sidebar } from "./messages-support";
+import { CHANNELS, choose, composer, log, openChannel, openDirect, pageAs, send, sidebar } from "./messages-support";
 
 /*
  * Live delivery between browsers: each test opens two or three signed-in contexts. Priya isn't in the Bellhaven
@@ -43,8 +43,7 @@ test.describe("live delivery", () => {
     const onDana = log(dana).getByRole("article").filter({ hasText: `${text} again` });
     await expect(onDana).toContainText("(edited)");
     const onSam = log(sam).getByRole("article").filter({ hasText: `${text} again` });
-    await onSam.hover();
-    await onSam.getByRole("button", { name: "Delete message" }).click();
+    await choose(sam, onSam, "Delete message");
     await sam.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
     await expect(log(dana).getByText(`${text} again`)).toHaveCount(0);
     await dana.context().close();
@@ -116,8 +115,7 @@ test.describe("live delivery", () => {
       await openChannel(dana, CHANNELS.general);
 
       const gone = log(sam).getByRole("article").filter({ hasText: `taken back ${stamp}` });
-      await gone.hover();
-      await gone.getByRole("button", { name: "Delete message" }).click();
+      await choose(sam, gone, "Delete message");
       await sam.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
       await expect(log(sam).getByText(`taken back ${stamp}`)).toHaveCount(0);
       await send(sam, `while away one ${stamp}`);

@@ -1,4 +1,4 @@
-import { expect, type Browser, type Page } from "@playwright/test";
+import { expect, type Browser, type Locator, type Page } from "@playwright/test";
 
 import { expectHydrated } from "./docs-support";
 
@@ -67,3 +67,13 @@ export async function send(page: Page, text: string): Promise<void> {
   // Saved, not just shown: the optimistic row has a pending- id until the database has it.
   await expect(log(page).locator('[role="article"]:not([data-message-id^="pending-"])').filter({ has: page.getByText(text, { exact: true }) }).last()).toBeVisible();
 }
+
+/** Points at a message and chooses from its menu. */
+export async function choose(page: Page, message: Locator, item: string): Promise<void> {
+  await message.hover();
+  await message.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: item }).click();
+}
+
+/** A stored message in a list (a conversation, a thread), by what it says. */
+export const said = (list: Locator, text: string) => list.locator('[role="article"]:not([data-message-id^="pending-"])').filter({ hasText: text }).last();

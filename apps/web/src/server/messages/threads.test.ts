@@ -38,6 +38,7 @@ vi.mock("@/lib/message-file-storage", () => ({ messageFileStore: () => null }));
 const { deleteMessage, editMessage, postMessage, react, saveDraft } = await import("./actions");
 const { messagesBefore, placeOf } = await import("./history");
 const { composerData, draftsAndSent } = await import("./panels");
+const { channelView } = await import("./channel");
 const { messagesSidebar } = await import("./sidebar");
 const { followedThreads, repliesBefore, threadPage } = await import("./threads");
 const { activityFeed, badges } = await import("./activity");
@@ -336,6 +337,13 @@ describe("people", () => {
     expect(list.find((d) => d.id === SEED_CHANNELS.danaSam)).toMatchObject({ label: "Sam Reyes", peerId: sam });
     expect(list.find((d) => d.id === group)).toMatchObject({ label: "Priya Natarajan, Sam Reyes", peerId: null });
     expect(await openDirect(Array(9).fill(sam))).toMatchObject({ ok: false });
+  });
+
+  it("a group has one name, in the sidebar, at its top and in the list, whoever joined first", async () => {
+    const name = "Priya Natarajan, Sam Reyes";
+    expect((await channelView(SEED_CHANNELS.group))?.title).toBe(name);
+    expect((await messagesSidebar()).direct.find((r) => r.id === SEED_CHANNELS.group)?.label).toBe(name);
+    expect((await directMessages()).find((r) => r.id === SEED_CHANNELS.group)?.label).toBe(name);
   });
 
   it("a card shows the matters its reader may open", async () => {

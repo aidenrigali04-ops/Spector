@@ -24,7 +24,7 @@ const titleFrom = (text: string) => {
  * Then they're asked, apart, whether to tell the thread.
  */
 export function TaskDialog({ message: m, onClose, onCloseAutoFocus }: DialogProps) {
-  const { me, timeZone, now, place, learn } = useMessages();
+  const { me, names, timeZone, now, place, learn } = useMessages();
   const where = place(m.channelId);
   const isPrivate = where?.kind === "private";
   const [options, setOptions] = useState<Result<TaskOptions> | null>(null);
@@ -70,9 +70,12 @@ export function TaskDialog({ message: m, onClose, onCloseAutoFocus }: DialogProp
   const link = (task: string) => run(() => linkTask(m.id, seen, task), () => done(task));
 
   const { open = [], people = [], record = null } = options?.ok ? options.data : {};
-  const twin = open.find((t) => fold(t.title.trim()) === fold(title.trim()));
+  const named = (t: { title: string }) => fold(t.title.trim()) === fold(title.trim());
+  const twin = open.find(named);
+  /** The message's own open task by this name. What could be linked leaves out what already is. */
+  const already = m.tasks?.find((t) => !t.doneAt && named(t));
   const today = zonedParts(now, timeZone).date;
-  const about = (t: TaskOptions["open"][number]) => `${t.owner}${t.dueAt ? `, due ${whenDue(t.dueAt, now, timeZone)}` : ""}`;
+  const about = (owner: string, dueAt: string | null) => `${owner}${dueAt ? `, due ${whenDue(dueAt, now, timeZone)}` : ""}`;
 
   if (linked)
     return (
@@ -133,9 +136,13 @@ export function TaskDialog({ message: m, onClose, onCloseAutoFocus }: DialogProp
           <Field label="Title" hint={isPrivate ? "This channel is private and the task isn’t, so its words weren’t copied." : undefined}>
             {(f) => <Input id={f.id} aria-describedby={f.describedBy} maxLength={300} value={title} onChange={(e) => setTitle(e.target.value)} />}
           </Field>
-          {twin ? (
+          {already ? (
+            <p role="status" className="rounded-md border border-line bg-surface px-3 py-2 text-sm text-ink-2">
+              This message already has this task: {about(names.get(already.ownerId ?? "") ?? "no owner", already.dueAt)}.
+            </p>
+          ) : twin ? (
             <p role="status" className="flex flex-wrap items-center gap-x-2 rounded-md border border-line bg-surface px-3 py-2 text-sm text-ink-2">
-              An open task has this title: {about(twin)}.
+              An open task has this title: {about(twin.owner, twin.dueAt)}.
               <Button variant="link" size="sm" disabled={busy} onClick={() => void link(twin.id)}>
                 Link that one
               </Button>
@@ -164,7 +171,7 @@ export function TaskDialog({ message: m, onClose, onCloseAutoFocus }: DialogProp
                 className="flex w-full flex-col rounded-md px-2 py-1.5 text-left outline-none hover:bg-surface focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-cta-soft"
               >
                 <span className="text-sm font-medium text-ink">{t.title}</span>
-                <span className="text-xs text-muted">{about(t)}</span>
+                <span className="text-xs text-muted">{about(t.owner, t.dueAt)}</span>
               </button>
             </li>
           ))}

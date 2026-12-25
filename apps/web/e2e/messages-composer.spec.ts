@@ -1,9 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
-import { CHANNELS, composer, expectAccessible, log, MESSAGES_AUTH, openChannel, pageAs, send, sidebar } from "./messages-support";
+import { CHANNELS, choose, composer, expectAccessible, log, MESSAGES_AUTH, openChannel, pageAs, said, send, sidebar } from "./messages-support";
 
 test.use({ storageState: MESSAGES_AUTH.dana });
 
-const stored = (page: Page, text: string) => log(page).locator('[role="article"]:not([data-message-id^="pending-"])').filter({ hasText: text }).last();
+const stored = (page: Page, text: string) => said(log(page), text);
 /** The open conversation's file field. Next keeps the ones you left on the page, hidden, with fields of their own. */
 const files = (page: Page) => composer(page).locator("xpath=../..").getByLabel("Files to attach");
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
@@ -105,8 +105,9 @@ test.describe("the composer and the message", () => {
       await expect(tools.getByRole("button", { name: "More actions" })).toBeFocused({ timeout: 100 });
     }).toPass({ intervals: [0] });
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("menuitem", { name: "Copy link" })).toBeFocused();
-    await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("menuitem", { name: "Mark unread" })).toBeFocused();
+    await page.keyboard.press("p");
+    await expect(page.getByRole("menuitem", { name: "Pin to this conversation" })).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(m.getByText("Pinned")).toBeVisible();
     // The keyboard is back at the message. The arrows go from one to the next, and the tools go with them.
@@ -135,8 +136,7 @@ test.describe("the composer and the message", () => {
     await page.getByRole("tab", { name: "Files" }).click();
     await expect(page.getByRole("link", { name: new RegExp(`notes-${s}`) }).last()).toBeVisible();
     await page.getByRole("tab", { name: "Messages" }).click();
-    await m.hover();
-    await m.getByRole("button", { name: "Delete message" }).click();
+    await choose(page, m, "Delete message");
     await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
     await expect(link).toHaveCount(0);
     expect((await page.request.get(href)).status()).toBe(404);
@@ -184,9 +184,7 @@ test.describe("the composer and the message", () => {
     const text = `pin me ${Date.now()}`;
     await send(page, text);
     const m = stored(page, text);
-    await m.hover();
-    await m.getByRole("button", { name: "More actions" }).click();
-    await page.getByRole("menuitem", { name: "Pin to this conversation" }).click();
+    await choose(page, m, "Pin to this conversation");
     await expect(m.getByText("Pinned")).toBeVisible();
     await page.getByRole("tab", { name: "Pins" }).click();
     const go = page.getByRole("listitem").filter({ hasText: text }).getByRole("link", { name: "Go to message" });

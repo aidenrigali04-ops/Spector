@@ -52,7 +52,10 @@ export function MessagesSidebar({ firmName, data, unreadThreads, people, me }: {
     e.preventDefault();
     e.stopPropagation();
     setWriting(!view);
-    if (view) router.push(view);
+    if (!view) return;
+    // Nothing keeps the keyboard, so the view takes it: Tab and the arrow keys go on from there, not from a link here.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    router.push(view);
   });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => onShortcut(e);
