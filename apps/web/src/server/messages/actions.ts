@@ -1,122 +1,67 @@
 "use server";
 
-import {
-  composeMessage,
-  isKnownEmoji,
-  MESSAGE_LIMIT,
-  MESSAGE_TOO_LONG,
-  recordLink,
-  type MentionPick,
-  type MessageRow,
-  type Typed,
-} from "@spector/core/messages";
+import { isKnownEmoji, MESSAGE_LIMIT, recordLink, type MessageRow, type Typed } from "@spector/core/messages";
 import type { Queryable } from "@spector/db";
 import { cookies } from "next/headers";
 import { after } from "next/server";
 import { messageFileStore } from "@/lib/message-file-storage";
 import { call, pgCode, row, rows, tryAsMember, tryAsViewer } from "@/server/sql";
-import type { Viewer } from "@/server/viewer";
 import { LAST_CHANNEL_COOKIE } from "./channel";
 import { messagesBefore, type HistoryPage } from "./history";
 import { filesIn, pinnedIn, type PinnedPage, type SharedFile } from "./panels";
-import { composerReady, messageColumns } from "./rows";
+import { threadsReady } from "./rows";
+import { asLoaded, asResult, CLOSED, compose, GONE, isId, picksOf, postOnce, readRow, refusal, wrongWith, type Result } from "./write";
 
 /*
  * Messages' writes, over the database's functions, which run as the caller and refuse what they may not do:
  * message_post (idempotent on client_msg_id), message_edit, message_delete, channel_mark_read and the composer's.
+ * Threads', people's and tasks' are in their own files beside this one.
  *
  * The browser sends what was typed (Typed), never a finished message: the server makes the body, its plain text and
  * its mentions from it, so they can't disagree.
  */
 
-export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
+export type { Result } from "./write";
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const MAX_MENTIONS = 50;
-
-function refusal(err: { code?: string; message: string }): string {
-  if (err.code === "22001") return MESSAGE_TOO_LONG;
-  if (err.code === "42501" || err.code === "22023") return err.message;
-  return "That didn't go through. Try again.";
+/** A reply: any message of its thread, and whether the conversation gets it too. */
+export interface ReplyTo {
+  to: string;
+  alsoInChannel: boolean;
 }
 
-/** A message as the browser holds it, read as the viewer after a write. */
-async function readRow(q: Queryable, id: string): Promise<MessageRow> {
-  const found = await row<MessageRow>(q, `select ${await messageColumns(q)} from public.channel_messages m where m.id = $1`, [id]);
-  if (!found) throw Object.assign(new Error("That message isn't there anymore."), { code: "42501" });
-  return found;
-}
-
-/** What's wrong with what was typed, or null. Beside a file, it may be empty. */
-function wrongWith(typed: Typed, besideFiles = false): string | null {
-  // A page opened before an update to Spector sends messages the way it did then.
-  if (typeof typed?.text !== "string" || !Array.isArray(typed.mentions)) return "Spector has been updated. Reload the page and try again.";
-  if (typed.text.length > MESSAGE_LIMIT) return MESSAGE_TOO_LONG;
-  if (!besideFiles && !typed.text.trim()) return "A message can't be empty.";
-  return null;
-}
-
-/** The people picked with @, down to what a pick is. The newest are kept when there are too many. */
-const picksOf = (mentions: MentionPick[]): MentionPick[] =>
-  mentions
-    .filter((m) => typeof m?.id === "string" && UUID.test(m.id) && typeof m.label === "string" && m.label.length > 0 && m.label.length <= 200)
-    .slice(-MAX_MENTIONS)
-    .map(({ id, label }) => ({ id, label }));
-
-/** The message for what was typed. Only the firm's people are mentioned, each by the name they have now. */
-async function compose(q: Queryable, firmId: string, typed: Typed) {
-  const picks = picksOf(typed.mentions);
-  const people = picks.length
-    ? await rows<{ id: string; name: string }>(
-        q,
-        `select wm.user_id as id, coalesce(nullif(p.display_name, ''), p.email, 'Former member') as name
-         from public.workspace_members wm left join public.profiles p on p.id = wm.user_id
-         where wm.workspace_id = $1 and wm.user_id = any($2::uuid[])`,
-        [firmId, picks.map((p) => p.id)],
-      )
-    : [];
-  const names = new Map(people.map((p) => [p.id, p.name]));
-  return composeMessage({ text: typed.text, mentions: picks.flatMap((p) => (names.has(p.id) ? [{ ...p, name: names.get(p.id)! }] : [])) });
-}
-
-/**
- * Runs a send, and once more if the same send got there first. Two at once don't see each other, and the second is
- * refused when the first is stored; asked again, the database finds the stored message and gives it back.
- */
-async function postOnce(post: (q: Queryable, viewer: Viewer) => Promise<MessageRow>): Promise<Result<MessageRow>> {
-  let r = await tryAsViewer(post);
-  if (pgCode(r.error) === "23505") r = await tryAsViewer(post);
-  return r.error ? { ok: false, error: refusal(r.error) } : { ok: true, data: r.data };
-}
-
-export async function postMessage(channelId: string, typed: Typed, clientMsgId: string, fileIds: string[] = []): Promise<Result<MessageRow>> {
+export async function postMessage(channelId: string, typed: Typed, clientMsgId: string, fileIds: string[] = [], reply: ReplyTo | null = null): Promise<Result<MessageRow>> {
   const wrong = wrongWith(typed, fileIds.length > 0) ?? (await notReady(fileIds));
   if (wrong) return { ok: false, error: wrong };
-  if (!UUID.test(channelId) || !UUID.test(clientMsgId)) return { ok: false, error: "That conversation isn't open to you." };
+  if (!isId(channelId) || !isId(clientMsgId) || (reply && !isId(reply.to))) return { ok: false, error: CLOSED };
   return postOnce(async (q, viewer) => {
     const { body, bodyText } = await compose(q, viewer.firm.id, typed);
-    const message = [channelId, JSON.stringify(body), bodyText, clientMsgId];
-    const id = fileIds.length
-      ? await call<string>(q, "(public.message_post_files($1, $2::jsonb, $3, $4, $5::uuid[])).id", [...message, fileIds])
-      : await call<string>(q, "(public.message_post($1, $2::jsonb, $3, $4)).id", message);
-    if (await composerReady(q)) await dropDraft(q, viewer.id, channelId, typed);
-    return readRow(q, id);
+    const message = [JSON.stringify(body), bodyText, clientMsgId];
+    const id = reply
+      ? await call<string>(q, "(public.message_reply($1, $2::jsonb, $3, $4, $5::uuid[], $6)).id", [reply.to, ...message, fileIds, reply.alsoInChannel === true])
+      : fileIds.length
+        ? await call<string>(q, "(public.message_post_files($1, $2::jsonb, $3, $4, $5::uuid[])).id", [channelId, ...message, fileIds])
+        : await call<string>(q, "(public.message_post($1, $2::jsonb, $3, $4)).id", [channelId, ...message]);
+    const stored = await readRow(q, id);
+    await dropDraft(q, viewer.id, channelId, typed, stored.threadParentId);
+    return stored;
   });
 }
 
 /** A draft goes with its message. The composer clears it too, but that word can be lost, and it would be sent twice. */
-const dropDraft = (q: Queryable, userId: string, channelId: string, typed: Typed) =>
-  q.query("select public.message_save_draft(d.channel_id, '', '[]') from public.message_drafts d where d.channel_id = $1 and d.user_id = $2 and d.text = $3", [
-    channelId,
-    userId,
-    typed.text,
-  ]);
+async function dropDraft(q: Queryable, userId: string, channelId: string, typed: Typed, thread: string | null = null): Promise<void> {
+  const threads = await threadsReady(q);
+  await q.query(
+    `select public.message_save_draft(d.channel_id, '', '[]'${threads ? ", d.thread_parent_id" : ""}) from public.message_drafts d
+     where d.channel_id = $1 and d.user_id = $2 and d.text = $3 ${threads ? "and d.thread_parent_id is not distinct from $4::uuid" : ""}`,
+    [channelId, userId, typed.text, ...(threads ? [thread] : [])],
+  );
+}
 
 /** Why these files can't be sent, or null: each is the sender's own, and what was uploaded is what was declared. */
 async function notReady(fileIds: string[]): Promise<string | null> {
   if (!fileIds.length) return null;
   const store = messageFileStore();
-  if (!store || fileIds.length > 10 || fileIds.some((f) => !UUID.test(f))) return "A file isn't ready to send.";
+  if (!store || fileIds.length > 10 || fileIds.some((f) => !isId(f))) return "A file isn't ready to send.";
   const r = await tryAsViewer((q) =>
     rows<{ path: string; mime: string; size: number }>(q, "select f.storage_path as path, f.mime, f.size::int as size from public.message_files f where f.id = any($1::uuid[])", [fileIds]),
   );
@@ -131,29 +76,26 @@ async function notReady(fileIds: string[]): Promise<string | null> {
 }
 
 export async function editMessage(messageId: string, typed: Typed): Promise<Result<MessageRow>> {
-  if (!UUID.test(messageId)) return { ok: false, error: "That message isn't there anymore." };
-  const wrong = wrongWith(typed);
+  const wrong = isId(messageId) ? wrongWith(typed) : GONE;
   if (wrong) return { ok: false, error: wrong };
-  const r = await tryAsViewer(async (q, viewer) => {
+  return asResult(async (q, viewer) => {
     const { body, bodyText } = await compose(q, viewer.firm.id, typed);
     await q.query("select public.message_edit($1, $2::jsonb, $3)", [messageId, JSON.stringify(body), bodyText]);
     return readRow(q, messageId);
   });
-  return r.error ? { ok: false, error: refusal(r.error) } : { ok: true, data: r.data };
 }
 
 export async function deleteMessage(messageId: string): Promise<Result<null>> {
-  if (!UUID.test(messageId)) return { ok: false, error: "That message isn't there anymore." };
-  const r = await tryAsViewer(async (q) => {
+  if (!isId(messageId)) return { ok: false, error: GONE };
+  return asResult(async (q) => {
     await q.query("select public.message_delete($1)", [messageId]);
     return null;
   });
-  return r.error ? { ok: false, error: refusal(r.error) } : { ok: true, data: null };
 }
 
 /** Moves the read marker forward to a message; it never moves back. */
 export async function markRead(channelId: string, messageId: string): Promise<Result<null>> {
-  if (!UUID.test(channelId) || !UUID.test(messageId)) return { ok: true, data: null };
+  if (!isId(channelId) || !isId(messageId)) return { ok: true, data: null };
   const r = await tryAsViewer(async (q) => {
     await q.query("select public.channel_mark_read($1, $2)", [channelId, messageId]);
     return null;
@@ -163,23 +105,18 @@ export async function markRead(channelId: string, messageId: string): Promise<Re
 }
 
 export async function olderMessages(channelId: string, beforeId: string): Promise<Result<HistoryPage>> {
-  if (!UUID.test(channelId) || !UUID.test(beforeId)) return { ok: false, error: "Couldn't load older messages." };
-  try {
-    return { ok: true, data: await messagesBefore(channelId, beforeId) };
-  } catch {
-    return { ok: false, error: "Couldn't load older messages." };
-  }
+  return asLoaded(async () => (isId(channelId) && isId(beforeId) ? messagesBefore(channelId, beforeId) : null), "Couldn't load older messages.");
 }
 
 /** Remembers the channel open last, so /messages lands there. */
 export async function rememberChannel(channelId: string): Promise<void> {
-  if (!UUID.test(channelId)) return;
+  if (!isId(channelId)) return;
   (await cookies()).set(LAST_CHANNEL_COOKIE, channelId, { path: "/", sameSite: "lax", httpOnly: true, maxAge: 60 * 60 * 24 * 365 });
 }
 
 /** Marks the caller as typing in a conversation, or clears it. Refusals are dropped: typing is a courtesy. */
 export async function setTyping(channelId: string, typing: boolean): Promise<void> {
-  if (!UUID.test(channelId)) return;
+  if (!isId(channelId)) return;
   await tryAsViewer((q) => q.query("select public.channel_set_typing($1, $2)", [channelId, typing]));
 }
 
@@ -189,42 +126,40 @@ export async function reportPresence(state: "active" | "away"): Promise<void> {
   await tryAsViewer((q, viewer) => q.query("select public.member_report_presence($1, $2)", [viewer.firm.id, state]));
 }
 
-// ───────────────────────────── Slice 2 ─────────────────────────────
-
 /** Adds or removes the caller's reaction. Only Spector's standard emoji. */
 export async function react(messageId: string, emoji: string, on: boolean): Promise<Result<MessageRow>> {
-  if (!UUID.test(messageId) || !isKnownEmoji(emoji)) return { ok: false, error: "That reaction can't be added." };
-  const r = await tryAsViewer(async (q) => {
+  if (!isId(messageId) || !isKnownEmoji(emoji)) return { ok: false, error: "That reaction can't be added." };
+  return asResult(async (q) => {
     await q.query("select public.message_react($1, $2, $3)", [messageId, emoji, on]);
     return readRow(q, messageId);
   });
-  return r.error ? { ok: false, error: refusal(r.error) } : { ok: true, data: r.data };
 }
 
 export async function pin(messageId: string, pinned: boolean): Promise<Result<MessageRow>> {
-  if (!UUID.test(messageId)) return { ok: false, error: "That message isn't there anymore." };
-  const r = await tryAsViewer(async (q) => {
+  if (!isId(messageId)) return { ok: false, error: GONE };
+  return asResult(async (q) => {
     await q.query("select public.message_pin($1, $2)", [messageId, pinned]);
     return readRow(q, messageId);
   });
-  return r.error ? { ok: false, error: refusal(r.error) } : { ok: true, data: r.data };
 }
 
 export async function setTopic(channelId: string, topic: string): Promise<Result<null>> {
-  if (!UUID.test(channelId)) return { ok: false, error: "That conversation isn't open to you." };
+  if (!isId(channelId)) return { ok: false, error: CLOSED };
   if (topic.trim().length > 250) return { ok: false, error: "A topic can be up to 250 characters." };
-  const r = await tryAsViewer(async (q) => {
+  return asResult(async (q) => {
     await q.query("select public.channel_set_topic($1, $2)", [channelId, topic]);
     return null;
   });
-  if (r.error?.code === "22001") return { ok: false, error: "A topic can be up to 250 characters." };
-  return r.error ? { ok: false, error: refusal(r.error) } : { ok: true, data: null };
 }
 
-/** Keeps what the caller typed in a conversation, for when they come back; empty forgets it. */
-export async function saveDraft(channelId: string, typed: Typed): Promise<void> {
-  if (!UUID.test(channelId) || typeof typed?.text !== "string" || typed.text.length > MESSAGE_LIMIT || !Array.isArray(typed.mentions)) return;
-  await tryAsViewer((q) => q.query("select public.message_save_draft($1, $2, $3::jsonb)", [channelId, typed.text, JSON.stringify(picksOf(typed.mentions))]));
+/** Keeps what the caller typed in a conversation or a thread, for when they come back; empty forgets it. */
+export async function saveDraft(channelId: string, typed: Typed, thread: string | null = null): Promise<void> {
+  if (!isId(channelId) || (thread !== null && !isId(thread))) return;
+  if (typeof typed?.text !== "string" || typed.text.length > MESSAGE_LIMIT || !Array.isArray(typed.mentions)) return;
+  const draft = [channelId, typed.text, JSON.stringify(picksOf(typed.mentions))];
+  await tryAsViewer((q) =>
+    thread ? q.query("select public.message_save_draft($1, $2, $3::jsonb, $4)", [...draft, thread]) : q.query("select public.message_save_draft($1, $2, $3::jsonb)", draft),
+  );
 }
 
 export interface Scheduled {
@@ -235,7 +170,7 @@ export interface Scheduled {
 }
 
 export async function scheduleMessage(channelId: string, typed: Typed, sendAt: string): Promise<Result<Scheduled>> {
-  if (!UUID.test(channelId) || Number.isNaN(Date.parse(sendAt))) return { ok: false, error: "Pick a time to send it." };
+  if (!isId(channelId) || Number.isNaN(Date.parse(sendAt))) return { ok: false, error: "Pick a time to send it." };
   const wrong = wrongWith(typed);
   if (wrong) return { ok: false, error: wrong };
   const r = await tryAsViewer(async (q, viewer) => {
@@ -252,12 +187,11 @@ export async function scheduleMessage(channelId: string, typed: Typed, sendAt: s
 }
 
 export async function unscheduleMessage(id: string): Promise<Result<null>> {
-  if (!UUID.test(id)) return { ok: false, error: "That message was already sent or canceled." };
-  const r = await tryAsViewer(async (q) => {
+  if (!isId(id)) return { ok: false, error: "That message was already sent or canceled." };
+  return asResult(async (q) => {
     await q.query("select public.message_unschedule($1)", [id]);
     return null;
   });
-  return r.error ? { ok: false, error: refusal(r.error) } : { ok: true, data: null };
 }
 
 export interface UploadSlot {
@@ -274,7 +208,7 @@ export async function startUploads(
   channelId: string,
   files: { name: string; mime: string; size: number; width: number | null; height: number | null }[],
 ): Promise<Result<UploadSlot[]>> {
-  if (!UUID.test(channelId) || files.length === 0 || files.length > 10) return { ok: false, error: "Attach from one to ten files." };
+  if (!isId(channelId) || files.length === 0 || files.length > 10) return { ok: false, error: "Attach from one to ten files." };
   if (files.some((f) => f.size > MAX_FILE)) return { ok: false, error: "Files can be up to 50 MB." };
   const store = messageFileStore();
   if (!store) return { ok: false, error: "Files can't be attached on this server yet." };
@@ -306,7 +240,7 @@ export async function startUploads(
 
 /** Takes back files the caller attached and didn't send. */
 export async function discardUploads(fileIds: string[]): Promise<void> {
-  if (!Array.isArray(fileIds) || !fileIds.length || fileIds.length > 10 || fileIds.some((f) => !UUID.test(f))) return;
+  if (!Array.isArray(fileIds) || !fileIds.length || fileIds.length > 10 || fileIds.some((f) => !isId(f))) return;
   const r = await tryAsViewer(async (_, viewer) => viewer.id);
   if (r.data) await takeBack(r.data, fileIds);
 }
@@ -361,19 +295,9 @@ export async function recordPreviews(hrefs: string[]): Promise<RecordPreview[]> 
 }
 
 export async function channelPins(channelId: string): Promise<Result<PinnedPage>> {
-  if (!UUID.test(channelId)) return { ok: false, error: "Couldn't load the pins." };
-  try {
-    return { ok: true, data: await pinnedIn(channelId) };
-  } catch {
-    return { ok: false, error: "Couldn't load the pins." };
-  }
+  return asLoaded(async () => (isId(channelId) ? pinnedIn(channelId) : null), "Couldn't load the pins.");
 }
 
 export async function channelFiles(channelId: string): Promise<Result<SharedFile[]>> {
-  if (!UUID.test(channelId)) return { ok: false, error: "Couldn't load the files." };
-  try {
-    return { ok: true, data: await filesIn(channelId) };
-  } catch {
-    return { ok: false, error: "Couldn't load the files." };
-  }
+  return asLoaded(async () => (isId(channelId) ? filesIn(channelId) : null), "Couldn't load the files.");
 }

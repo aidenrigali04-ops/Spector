@@ -2,14 +2,13 @@ import "server-only";
 import type { MentionPick, MessageFile, MessageRow, Typed } from "@spector/core/messages";
 import { asViewer, row, rows } from "@/server/sql";
 import { authorsOf, type Author } from "./history";
-import { composerReady, messageColumns } from "./rows";
+import { NAME, whereOf } from "./names";
+import { messageColumns, threadsReady } from "./rows";
 
 /*
  * What the composer, a conversation's Files and Pins tabs, and Drafts & sent read, all as the signed-in member:
  * row-level security (private.can_read_channel) decides every row, so nothing here outlives someone's removal.
  */
-
-const NAME = "coalesce(nullif(p.display_name, ''), p.email, 'Former member')";
 
 export interface Person extends MentionPick {
   /** Their email, when someone else has the same name. */
@@ -43,9 +42,9 @@ export async function composerData(channelId: string): Promise<ComposerData> {
       "select c.id, c.name from public.channels c where c.workspace_id = $1 and c.name is not null and c.kind not in ('dm', 'group_dm') and c.archived_at is null order by c.name",
       [viewer.firm.id],
     );
-    const draft = (await composerReady(q))
-      ? await row<Typed>(q, "select d.text, d.mentions from public.message_drafts d where d.channel_id = $1 and d.user_id = $2", [channelId, viewer.id])
-      : null;
+    // A thread's draft is read with the thread.
+    const own = (await threadsReady(q)) ? "and d.thread_parent_id is null" : "";
+    const draft = await row<Typed>(q, `select d.text, d.mentions from public.message_drafts d where d.channel_id = $1 and d.user_id = $2 ${own}`, [channelId, viewer.id]);
     return { people, channels, draft };
   });
 }
@@ -91,6 +90,8 @@ export interface Outgoing {
   id: string;
   /** Null when the conversation isn't open to them anymore. */
   channelId: string | null;
+  /** The thread it's in, when the conversation doesn't show it. */
+  threadId: string | null;
   where: string;
   text: string;
   at: string;
@@ -100,23 +101,19 @@ export interface Outgoing {
 /** Drafts & sent: what the viewer hasn't sent, what waits for its time, and what they sent, newest first. */
 export async function draftsAndSent(): Promise<{ drafts: Outgoing[]; scheduled: Outgoing[]; sent: Outgoing[] }> {
   return asViewer(async (q, viewer) => {
-    // A conversation's name as the viewer sees it: "#name", or the other people in it.
-    const where = `case when c.kind in ('dm', 'group_dm') then
-        coalesce((select string_agg(${NAME}, ', ' order by ${NAME}) from public.channel_members cm left join public.profiles p on p.id = cm.user_id
-                  where cm.channel_id = c.id and cm.user_id <> $1), 'You')
-      else '#' || c.name end`;
-    const ready = await composerReady(q);
-    const drafts = !ready ? [] : await rows<Outgoing>(
+    const where = whereOf("$1");
+    const ready = await threadsReady(q);
+    const drafts = await rows<Outgoing>(
       q,
-      `select c.id, c.id as "channelId", ${where} as where, d.text, d.updated_at as at, null as failure
+      `select ${ready ? "d.id" : "c.id"}, c.id as "channelId", ${ready ? "d.thread_parent_id" : "null"} as "threadId", ${where} as where, d.text, d.updated_at as at, null as failure
        from public.message_drafts d join public.channels c on c.id = d.channel_id
        where d.user_id = $1 and d.workspace_id = $2 order by d.updated_at desc limit 100`,
       [viewer.id, viewer.firm.id],
     );
     // One for a conversation that has closed to them since stays on the list, to cancel or to learn it wasn't sent.
-    const scheduled = !ready ? [] : await rows<Outgoing>(
+    const scheduled = await rows<Outgoing>(
       q,
-      `select s.id, c.id as "channelId", case when c.id is null then 'A conversation no longer open to you' else ${where} end as where,
+      `select s.id, c.id as "channelId", null as "threadId", case when c.id is null then 'A conversation no longer open to you' else ${where} end as where,
               s.body_text as text, s.send_at as at, s.failure
        from public.scheduled_messages s left join public.channels c on c.id = s.channel_id
        where s.author_id = $1 and s.workspace_id = $2 and s.sent_at is null and s.canceled_at is null order by s.send_at limit 100`,
@@ -124,7 +121,7 @@ export async function draftsAndSent(): Promise<{ drafts: Outgoing[]; scheduled: 
     );
     const sent = await rows<Outgoing>(
       q,
-      `select m.id, c.id as "channelId", ${where} as where, m.body_text as text, m.created_at as at, null as failure
+      `select m.id, c.id as "channelId", ${ready ? "case when not m.also_in_channel then m.thread_parent_id end" : "null"} as "threadId", ${where} as where, m.body_text as text, m.created_at as at, null as failure
        from public.channel_messages m join public.channels c on c.id = m.channel_id
        where m.author_id = $1 and m.workspace_id = $2 and m.kind = 'message' and m.deleted_at is null
        order by m.created_at desc limit 50`,

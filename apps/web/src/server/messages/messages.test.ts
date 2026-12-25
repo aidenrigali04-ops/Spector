@@ -7,8 +7,8 @@ import { openLocalDb, SEED, seedLocalFirm, type SpectorDb } from "@spector/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 /*
- * Messages' reads and writes against the seeded firm: what's stored is what was typed, files are sent only once they
- * have arrived, and Messages keeps working on a database that hasn't got the composer's migration yet.
+ * Messages' reads and writes against the seeded firm: what's stored is what was typed, and files are sent only once
+ * they have arrived. Threads and what came with them are in threads.test.ts.
  */
 
 let db: SpectorDb | null = null;
@@ -54,7 +54,6 @@ const { messagesAround, messagesBefore } = await import("./history");
 const { composerData, draftsAndSent } = await import("./panels");
 
 const MIGRATIONS = fileURLToPath(new URL("../../../../../supabase/migrations/", import.meta.url));
-const TABLES = ["message_reactions", "message_pins", "message_drafts", "scheduled_messages", "message_files"];
 let dir: string;
 let general: string;
 const server = async <T>(sql: string, params: unknown[] = []) => (await db!.asServer((q) => q.query<T & Record<string, unknown>>(sql, params))).rows as T[];
@@ -70,9 +69,6 @@ beforeAll(async () => {
   db = await openLocalDb(join(dir, "db"), MIGRATIONS);
   await seedLocalFirm(db);
   general = (await server<{ id: string }>("select id from public.channels where workspace_id = $1 and kind = 'general'", [SEED.firmId]))[0]!.id;
-  // Before the composer's migration: none of its tables, nor its trigger.
-  for (const t of TABLES) await server(`alter table public.${t} rename to later_${t}`);
-  await server("alter table public.channel_messages disable trigger channel_messages_unpin_deleted");
 }, 120_000);
 
 afterAll(async () => {
@@ -83,26 +79,6 @@ afterAll(async () => {
 beforeEach(() => {
   me = DANA;
   removing = async () => {};
-});
-
-describe("in the minutes before the composer's migration runs", () => {
-  it("conversations open, and messages are sent, edited and deleted", async () => {
-    const m = await sent("still *here*");
-    expect(m).toMatchObject({ bodyText: "still here" });
-    expect(await editMessage(m.id, typed("still here, edited"))).toMatchObject({ ok: true, data: { bodyText: "still here, edited" } });
-    expect((await messagesBefore(general, null)).messages.at(-1)).toMatchObject({ id: m.id, bodyText: "still here, edited" });
-    expect((await messagesAround(general, m.id))?.messages.at(-1)?.id).toBe(m.id);
-    expect(await composerData(general)).toMatchObject({ draft: null });
-    expect(await draftsAndSent()).toMatchObject({ drafts: [], scheduled: [] });
-    await saveDraft(general, typed("not kept yet"));
-    expect(await deleteMessage(m.id)).toEqual({ ok: true, data: null });
-  });
-
-  it("and pick the composer up when it has, with no restart", async () => {
-    for (const t of TABLES) await server(`alter table public.later_${t} rename to ${t}`);
-    await server("alter table public.channel_messages enable trigger channel_messages_unpin_deleted");
-    expect(await sent("now with the rest")).toMatchObject({ reactions: [], pinned: false, files: [] });
-  });
 });
 
 describe("what's stored is what was typed", () => {

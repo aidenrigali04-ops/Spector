@@ -1,18 +1,25 @@
 import type { MessageRow } from "@spector/core/messages";
+import type { Queryable } from "@spector/db";
 import { connection } from "next/server";
 import { rows, tryAsMember } from "@/server/sql";
 import { authorsOf } from "@/server/messages/history";
-import { messageColumns } from "@/server/messages/rows";
-import { getViewerOrNull } from "@/server/viewer";
+import { lately } from "@/server/messages/known";
+import { whereOf } from "@/server/messages/names";
+import { messageColumns, threadsReady } from "@/server/messages/rows";
+import { isId } from "@/server/messages/write";
+import { getViewerOrNull, type Viewer } from "@/server/viewer";
 
 /*
  * Messages' live stream, as server-sent events. One per tab. Every tick it reads, as the viewer (row-level security
  * through private.can_read_channel), what changed since its cursor:
  *
- * - `message`: a full row for the open channel, posted, edited, deleted, reacted to or pinned, with its people's names;
- * - `activity`: the id of another conversation the viewer is in that has a new message (the sidebar reloads);
+ * - `message`: a full row for an open conversation (`channel`, or several with commas between), posted, edited,
+ *   deleted, reacted to, pinned or replied to, or whose task changed, with its people's names;
+ * - `activity`: something the sidebar and the badges count: a new message in another conversation the viewer is in, a
+ *   reply in a thread, a reaction to what they wrote;
+ * - `reminder`: the viewer's reminders whose time has come, with who wrote the message and where, never its words;
  * - `typing`: who is typing in the open channel (the viewer aside), when that changes;
- * - `presence`: who in the firm is active, when that changes.
+ * - `presence`: who in the firm is active, and their statuses, when that changes.
  *
  * It also sends the viewer's own scheduled messages that are due, every few seconds (hosted, pg_cron does too).
  *
@@ -21,7 +28,6 @@ import { getViewerOrNull } from "@/server/viewer";
  * a row already sent isn't sent twice. The stream ends after four and a half minutes; EventSource reconnects.
  */
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TICK_MS = 700;
 const LIFETIME_MS = 270_000;
 const OVERLAP_MS = 5_000;
@@ -30,16 +36,89 @@ const PAGE = 500;
 const TYPING_FRESH_S = 6;
 const PRESENCE_FRESH_S = 90;
 const SEND_DUE_MS = 10_000;
+const TASKS_MS = 2_000;
+/** How many conversations one stream brings in full: the Threads view follows those of its threads. */
+const MAX_OPEN = 30;
 
-type Change = Pick<MessageRow, "id" | "channelId" | "authorId" | "createdAt" | "editedAt" | "deletedAt"> & { changedAt: string; member: boolean };
+type Change = Pick<MessageRow, "id" | "channelId" | "authorId" | "createdAt" | "editedAt" | "deletedAt"> & { changedAt: string; member: boolean; reply: boolean };
+
+const changesSince = async (q: Queryable, viewer: Viewer, since: string) =>
+  rows<Change>(
+    q,
+    `select m.id, m.channel_id as "channelId", m.author_id as "authorId", m.created_at as "createdAt",
+            m.edited_at as "editedAt", m.deleted_at as "deletedAt", m.changed_at as "changedAt",
+            ${(await threadsReady(q)) ? "m.thread_parent_id is not null and not m.also_in_channel" : "false"} as reply,
+            exists (select 1 from public.channel_members cm where cm.channel_id = m.channel_id and cm.user_id = $3) as member
+     from public.channel_messages m
+     where m.workspace_id = $1 and m.changed_at > $2::timestamptz
+     order by m.changed_at, m.id
+     limit ${PAGE}`,
+    [viewer.firm.id, since, viewer.id],
+  );
+
+/** Which of these messages, the viewer's own, someone else reacted to since. */
+const reactedTo = (q: Queryable, viewer: Viewer, ids: string[], since: string) =>
+  rows<{ id: string; channelId: string }>(
+    q,
+    `select distinct r.message_id as id, m.channel_id as "channelId" from public.message_reactions r join public.channel_messages m on m.id = r.message_id
+     where r.message_id = any($1::uuid[]) and r.user_id <> $2 and r.created_at > $3::timestamptz`,
+    [ids, viewer.id, since],
+  );
+
+/** The open conversations' messages whose task changed since. */
+const withChangedTasks = (q: Queryable, channels: string[], since: string) =>
+  rows<{ id: string; at: string }>(
+    q,
+    `select l.message_id as id, max(t.updated_at) as at from public.message_tasks l join public.tasks t on t.id = l.task_id
+     where l.channel_id = any($1::uuid[]) and t.updated_at > $2::timestamptz group by l.message_id`,
+    [channels, since],
+  );
+
+const dueReminders = (q: Queryable, viewer: Viewer) =>
+  rows<{ id: string; at: string; channelId: string; author: string; where: string }>(
+    q,
+    `select s.message_id as id, s.remind_at as at, s.channel_id as "channelId", coalesce(nullif(a.display_name, ''), a.email, 'Former member') as author, ${whereOf("$1")} as where
+     from public.saved_messages s join public.channel_messages m on m.id = s.message_id join public.channels c on c.id = s.channel_id
+     left join public.profiles a on a.id = m.author_id
+     where s.user_id = $1 and s.workspace_id = $2 and s.state = 'in_progress' and s.remind_at between now() - interval '1 day' and now()
+     order by s.remind_at`,
+    [viewer.id, viewer.firm.id],
+  );
+
+const typingIn = (q: Queryable, viewer: Viewer, channel: string) =>
+  rows<{ id: string; name: string }>(
+    q,
+    `select t.user_id as id, coalesce(nullif(p.display_name, ''), p.email) as name
+     from public.channel_typing t left join public.profiles p on p.id = t.user_id
+     where t.channel_id = $1 and t.user_id <> $2 and t.at > now() - make_interval(secs => $3)
+     order by t.at`,
+    [channel, viewer.id, TYPING_FRESH_S],
+  );
+
+/** Everyone in the firm: active while a tab of theirs is in use, unless they said they're away; and a status until it clears. */
+const presenceIn = async (q: Queryable, viewer: Viewer) =>
+  rows<{ id: string; state: "active" | "away" }>(
+    q,
+    `select pr.user_id as id, case when pr.state = 'active' and pr.seen_at > now() - make_interval(secs => $2) then 'active' else 'away' end as state
+     ${
+       (await threadsReady(q))
+         ? `, st.away, case when st.clears_at is null or st.clears_at > now() then st.emoji end as emoji,
+            case when st.clears_at is null or st.clears_at > now() then st.text end as text, st.clears_at as "clearsAt"
+            from (select wm.user_id, mp.state, mp.seen_at from public.workspace_members wm
+                  left join public.member_presence mp on mp.workspace_id = wm.workspace_id and mp.user_id = wm.user_id where wm.workspace_id = $1) pr
+            left join public.member_status st on st.workspace_id = $1 and st.user_id = pr.user_id`
+         : "from public.member_presence pr where pr.workspace_id = $1"
+     }
+     order by pr.user_id`,
+    [viewer.firm.id, PRESENCE_FRESH_S],
+  );
 
 export async function GET(request: Request) {
   await connection();
   const viewer = await getViewerOrNull();
   if (!viewer) return new Response(null, { status: 401 });
   const url = new URL(request.url);
-  const asked = url.searchParams.get("channel");
-  const channel = asked && UUID.test(asked) ? asked : null;
+  const channels = (url.searchParams.get("channel") ?? "").split(",").filter(isId).slice(0, MAX_OPEN);
   const resume = request.headers.get("last-event-id") ?? url.searchParams.get("since");
   // A first connection starts a little before now, to cover the moments between the page reading its history and
   // this stream opening; a resumed one starts where the last left off, and never in the future.
@@ -51,11 +130,15 @@ export async function GET(request: Request) {
   let full = false;
 
   const encoder = new TextEncoder();
-  const sent = new Map<string, number>();
+  const sent = lately(OVERLAP_MS * 3);
   let typingKey = "";
   let presenceKey = "";
+  let remindersKey = "";
   const started = Date.now();
   let lastDue = 0;
+  let lastTasks = 0;
+  /** Tasks changed after this are looked for: on their own clock, because a task changes without its message. */
+  let tasksSince = cursor;
 
   // Whether anyone is still reading. A tab that goes away must end the loop at once: each open stream reads the
   // database every tick, and streams left running pile up until every page is slow.
@@ -81,71 +164,63 @@ export async function GET(request: Request) {
       emit("ready", { cursor }, cursor);
       while (open && !request.signal.aborted && Date.now() - started < LIFETIME_MS) {
         const since = new Date(Date.parse(cursor) - (full ? 0 : OVERLAP_MS)).toISOString();
-        if (Date.now() - lastDue > SEND_DUE_MS) {
+        const due = Date.now() - lastDue > SEND_DUE_MS;
+        if (due) {
           lastDue = Date.now();
           await tryAsMember(viewer.id, (q) => q.query("select public.message_send_due()"));
         }
+        const tasks = channels.length > 0 && Date.now() - lastTasks > TASKS_MS;
+        if (tasks) lastTasks = Date.now();
         const r = await tryAsMember(viewer.id, async (q) => {
-          const changes = await rows<Change>(
-            q,
-            `select m.id, m.channel_id as "channelId", m.author_id as "authorId", m.created_at as "createdAt",
-                    m.edited_at as "editedAt", m.deleted_at as "deletedAt", m.changed_at as "changedAt",
-                    exists (select 1 from public.channel_members cm where cm.channel_id = m.channel_id and cm.user_id = $3) as member
-             from public.channel_messages m
-             where m.workspace_id = $1 and m.changed_at > $2::timestamptz
-             order by m.changed_at, m.id
-             limit ${PAGE}`,
-            [viewer.firm.id, since, viewer.id],
-          );
-          // Only the open conversation's messages carry their words, reactions, pins and files.
-          const fresh = changes.filter((c) => c.channelId === channel && !sent.has(`${c.id}@${c.changedAt}`)).map((c) => c.id);
-          const shown = fresh.length ? await rows<MessageRow>(q, `select ${await messageColumns(q)} from public.channel_messages m where m.id = any($1::uuid[])`, [fresh]) : [];
+          const ready = await threadsReady(q);
+          const changes = await changesSince(q, viewer, since);
+          const own = changes.filter((c) => c.authorId === viewer.id && !c.deletedAt && !sent.has(`${c.id}@${c.changedAt}`)).map((c) => c.id);
+          const reactions = own.length ? await reactedTo(q, viewer, own, since) : [];
+          const taskChanges = ready && tasks ? await withChangedTasks(q, channels, new Date(Date.parse(tasksSince) - OVERLAP_MS).toISOString()) : [];
+          // Only the open conversations' messages carry their words, reactions, pins and files.
+          const fresh = new Set(changes.filter((c) => channels.includes(c.channelId) && !sent.has(`${c.id}@${c.changedAt}`)).map((c) => c.id));
+          for (const t of taskChanges) if (!sent.has(`task:${t.id}@${t.at}`)) fresh.add(t.id);
+          const shown = fresh.size ? await rows<MessageRow>(q, `select ${await messageColumns(q)} from public.channel_messages m where m.id = any($1::uuid[])`, [[...fresh]]) : [];
           const people = await authorsOf(q, shown);
-          const typing = channel
-            ? await rows<{ id: string; name: string }>(
-                q,
-                `select t.user_id as id, coalesce(nullif(p.display_name, ''), p.email) as name
-                 from public.channel_typing t left join public.profiles p on p.id = t.user_id
-                 where t.channel_id = $1 and t.user_id <> $2 and t.at > now() - make_interval(secs => $3)
-                 order by t.at`,
-                [channel, viewer.id, TYPING_FRESH_S],
-              )
-            : [];
-          const presence = await rows<{ id: string; state: "active" | "away" }>(
-            q,
-            `select user_id as id, case when state = 'active' and seen_at > now() - make_interval(secs => $2) then 'active' else 'away' end as state
-             from public.member_presence where workspace_id = $1 order by user_id`,
-            [viewer.firm.id, PRESENCE_FRESH_S],
-          );
-          return { changes, messages: new Map(shown.map((m) => [m.id, m])), people, typing, presence };
+          const typing = channels.length === 1 ? await typingIn(q, viewer, channels[0]!) : [];
+          const reminders = ready && due ? await dueReminders(q, viewer) : null;
+          return { changes, reactions, taskChanges, messages: new Map(shown.map((m) => [m.id, m])), people, typing, reminders, presence: await presenceIn(q, viewer) };
         });
         if (!open || request.signal.aborted) break;
         if (!r.error) {
-          full = r.data.changes.length >= PAGE;
+          const { changes, reactions, taskChanges, messages, people, typing, reminders, presence } = r.data;
+          full = changes.length >= PAGE;
           const activity = new Set<string>();
-          for (const c of r.data.changes) {
-            const key = `${c.id}@${c.changedAt}`;
+          for (const c of changes) {
             if (Date.parse(c.changedAt) > Date.parse(cursor)) cursor = new Date(c.changedAt).toISOString();
-            if (sent.has(key)) continue;
-            sent.set(key, Date.now());
-            const message = r.data.messages.get(c.id);
-            if (c.channelId === channel) {
-              if (message) emit("message", { message, people: r.data.people }, cursor);
-            } else if (c.member && c.authorId !== viewer.id && !c.editedAt && !c.deletedAt && Date.parse(c.createdAt) >= Date.parse(since)) activity.add(c.channelId);
+            if (!sent.meet(`${c.id}@${c.changedAt}`)) continue;
+            const message = messages.get(c.id);
+            const here = channels.includes(c.channelId);
+            if (here && message) emit("message", { message, people }, cursor);
+            const news = c.member && c.authorId !== viewer.id && !c.editedAt && !c.deletedAt && Date.parse(c.createdAt) >= Date.parse(since);
+            if (news && (!here || c.reply)) activity.add(c.channelId);
+          }
+          for (const x of reactions) activity.add(x.channelId);
+          for (const t of taskChanges) {
+            if (Date.parse(t.at) > Date.parse(tasksSince)) tasksSince = new Date(t.at).toISOString();
+            const message = messages.get(t.id);
+            if (sent.meet(`task:${t.id}@${t.at}`) && message) emit("message", { message, people });
           }
           if (activity.size) emit("activity", { channels: [...activity] }, cursor);
-          const tk = JSON.stringify(r.data.typing);
+          const rk = JSON.stringify(reminders ?? []);
+          if (reminders?.length && rk !== remindersKey) emit("reminder", { reminders });
+          if (reminders) remindersKey = rk;
+          const tk = JSON.stringify(typing);
           if (tk !== typingKey) {
             typingKey = tk;
-            emit("typing", { people: r.data.typing });
+            emit("typing", { people: typing });
           }
-          const pk = JSON.stringify(r.data.presence);
+          const pk = JSON.stringify(presence);
           if (pk !== presenceKey) {
             presenceKey = pk;
-            emit("presence", { people: r.data.presence });
+            emit("presence", { people: presence });
           }
-          // Forget rows past the overlap.
-          for (const [k, at] of sent) if (Date.now() - at > OVERLAP_MS * 3) sent.delete(k);
+          sent.forget();
         }
         write(": tick\n\n");
         await new Promise((resolve) => setTimeout(resolve, TICK_MS));
