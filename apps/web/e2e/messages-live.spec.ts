@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { CHANNELS, composer, log, openChannel, openDirect, pageAs, ready, send, sidebar } from "./messages-support";
+import { CHANNELS, composer, log, openChannel, openDirect, pageAs, send, sidebar } from "./messages-support";
 
 /*
  * Live delivery between browsers: each test opens two or three signed-in contexts. Priya isn't in the Bellhaven
