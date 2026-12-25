@@ -44,6 +44,8 @@ export async function ready(page: Page): Promise<void> {
 
 /** Opens a channel from the sidebar by its name. */
 export async function openChannel(page: Page, name: string): Promise<void> {
+  // /messages lands on the last conversation; a click before that page answers is lost with it.
+  await ready(page);
   await sidebar(page).getByRole("link", { name: new RegExp(`^${name} channel`) }).click();
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
   await ready(page);

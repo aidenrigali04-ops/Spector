@@ -21,6 +21,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TICK_MS = 700;
 const LIFETIME_MS = 270_000;
 const OVERLAP_MS = 5_000;
+const FIRST_LOOK_BACK_MS = 20_000;
+const PAGE = 500;
 const TYPING_FRESH_S = 6;
 const PRESENCE_FRESH_S = 90;
 
@@ -34,7 +36,14 @@ export async function GET(request: Request) {
   const asked = url.searchParams.get("channel");
   const channel = asked && UUID.test(asked) ? asked : null;
   const resume = request.headers.get("last-event-id") ?? url.searchParams.get("since");
-  let cursor = resume && !Number.isNaN(Date.parse(resume)) ? new Date(resume).toISOString() : new Date().toISOString();
+  // A first connection starts a little before now, to cover the moments between the page reading its history and
+  // this stream opening; a resumed one starts where the last left off, and never in the future.
+  const now = Date.now();
+  const resumeAt = resume ? Date.parse(resume) : Number.NaN;
+  let cursor = new Date(Number.isNaN(resumeAt) ? now - FIRST_LOOK_BACK_MS : Math.min(resumeAt, now)).toISOString();
+  // A full page of changes means more are waiting: the next read starts exactly where this one ended, or a burst
+  // larger than a page inside the overlap would be read again and again.
+  let full = false;
 
   const encoder = new TextEncoder();
   const sent = new Map<string, number>();
@@ -65,7 +74,7 @@ export async function GET(request: Request) {
         write(`${id ? `id: ${id}\n` : ""}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
       emit("ready", { cursor }, cursor);
       while (open && !request.signal.aborted && Date.now() - started < LIFETIME_MS) {
-        const since = new Date(Date.parse(cursor) - OVERLAP_MS).toISOString();
+        const since = new Date(Date.parse(cursor) - (full ? 0 : OVERLAP_MS)).toISOString();
         const r = await tryAsMember(viewer.id, async (q) => {
           const changes = await rows<Change>(
             q,
@@ -79,7 +88,7 @@ export async function GET(request: Request) {
              from public.channel_messages m left join public.profiles p on p.id = m.author_id
              where m.workspace_id = $1 and m.changed_at > $2::timestamptz
              order by m.changed_at, m.id
-             limit 500`,
+             limit ${PAGE}`,
             [viewer.firm.id, since, channel, viewer.id],
           );
           const typing = channel
@@ -102,6 +111,7 @@ export async function GET(request: Request) {
         });
         if (!open || request.signal.aborted) break;
         if (!r.error) {
+          full = r.data.changes.length >= PAGE;
           const activity = new Set<string>();
           for (const c of r.data.changes) {
             const key = `${c.id}@${c.changedAt}`;

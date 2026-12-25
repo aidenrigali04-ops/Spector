@@ -43,6 +43,9 @@ export async function handleMessagesE2e(request: Request): Promise<Response> {
        where channel_id = $1`,
       [LONG_CHANNEL],
     );
+    // Postgres refreshes its row estimates by itself after a load this size; the local database never does, and
+    // without them it sorts the whole channel to find its newest page.
+    await q.query("analyze public.channel_messages");
   });
   return Response.json({ result: { channel: LONG_CHANNEL } }, { headers: { "Cache-Control": "no-store" } });
 }

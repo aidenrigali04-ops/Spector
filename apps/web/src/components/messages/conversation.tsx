@@ -17,6 +17,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Avatar, Button, Dialog, IconButton } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { scrollWithin } from "@/lib/scroll-within";
 import { deleteMessage, editMessage, markRead, olderMessages, postMessage, rememberChannel, setTyping } from "@/server/messages/actions";
 import type { ChannelView } from "@/server/messages/channel";
 import type { Author, HistoryPage } from "@/server/messages/history";
@@ -55,6 +56,8 @@ export function Conversation({ channel, initial, me, canModerate, timeZone, now 
   const newLineRef = useRef<HTMLDivElement>(null);
   const sentinel = useRef<HTMLDivElement>(null);
   const loadingOlder = useRef(false);
+  const retryOlder = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [olderRetries, setOlderRetries] = useState(0);
   const lastMarked = useRef<string | null>(channel.lastReadMessageId);
 
   // The New line stays where it was when the conversation opened, until you leave it.
@@ -76,7 +79,7 @@ export function Conversation({ channel, initial, me, canModerate, timeZone, now 
   }, []);
 
   useEffect(() => {
-    void rememberChannel(channel.id);
+    void rememberChannel(channel.id).catch(() => undefined);
   }, [channel.id]);
 
   // Live: rows for this conversation merge in place, once each, in order.
@@ -86,9 +89,16 @@ export function Conversation({ channel, initial, me, canModerate, timeZone, now 
       live.subscribe(({ message, authorName }) => {
         if (message.channelId !== channel.id) return;
         if (message.authorId && authorName) learnAuthors([{ id: message.authorId, name: authorName }]);
-        setRows((held) => mergeMessages(held, [message]));
+        setRows((held) => {
+          // A change to a message from before the loaded pages belongs to a page not asked for yet; placing it
+          // here would leave a gap above it. It arrives with its page.
+          const oldest = held.find((r) => !r.pending);
+          const known = held.some((r) => r.id === message.id);
+          if (hasOlder && !known && oldest && Date.parse(message.createdAt) < Date.parse(oldest.createdAt)) return held;
+          return mergeMessages(held, [message]);
+        });
       }),
-    [live, channel.id, learnAuthors],
+    [live, channel.id, learnAuthors, hasOlder],
   );
 
   // Read when seen: settling at the bottom marks the newest message read.
@@ -97,7 +107,10 @@ export function Conversation({ channel, initial, me, canModerate, timeZone, now 
     (id: string | undefined) => {
       if (!id || id === lastMarked.current) return;
       lastMarked.current = id;
-      void markRead(channel.id, id).then(() => router.refresh());
+      // Offline, neither goes through: the marker moves the next time a message is read.
+      void markRead(channel.id, id)
+        .then(() => navigator.onLine && router.refresh())
+        .catch(() => undefined);
     },
     [channel.id, router],
   );
@@ -118,9 +131,14 @@ export function Conversation({ channel, initial, me, canModerate, timeZone, now 
         const oldest = rows.find((r) => !r.pending);
         if (!oldest) return;
         loadingOlder.current = true;
-        const r = await olderMessages(channel.id, oldest.id);
+        const r = await olderMessages(channel.id, oldest.id).catch(() => null);
         loadingOlder.current = false;
-        if (!r.ok) return;
+        if (!r?.ok) {
+          // A page that didn't arrive is asked for again, if its place is still in view by then.
+          clearTimeout(retryOlder.current);
+          retryOlder.current = setTimeout(() => setOlderRetries((n) => n + 1), 1_500);
+          return;
+        }
         learnAuthors(r.data.authors);
         setRows((held) => mergeMessages(held, r.data.messages));
         setHasOlder(r.data.hasOlder);
@@ -129,7 +147,8 @@ export function Conversation({ channel, initial, me, canModerate, timeZone, now 
     );
     io.observe(el);
     return () => io.disconnect();
-  }, [hasOlder, rows, channel.id, learnAuthors]);
+  }, [hasOlder, rows, channel.id, learnAuthors, olderRetries]);
+  useEffect(() => () => clearTimeout(retryOlder.current), []);
 
   useEffect(() => {
     const el = newLineRef.current;
@@ -168,7 +187,7 @@ export function Conversation({ channel, initial, me, canModerate, timeZone, now 
         pending: "sending",
       };
       setRows((held) => mergeMessages(held.filter((r) => r.id !== optimistic.id), [optimistic]));
-      void setTyping(channel.id, false);
+      void setTyping(channel.id, false).catch(() => undefined);
       scroller.current?.scrollTo({ top: 0 });
       let r: Awaited<ReturnType<typeof postMessage>>;
       try {
@@ -237,7 +256,7 @@ export function Conversation({ channel, initial, me, canModerate, timeZone, now 
           <span className="font-medium">
             {newCount} new {newCount === 1 ? "message" : "messages"} since {messageTime(firstNew!.createdAt, timeZone)}
           </span>
-          <Button variant="link" size="sm" onClick={() => newLineRef.current?.scrollIntoView({ block: "center" })}>
+          <Button variant="link" size="sm" onClick={() => scrollWithin(newLineRef.current, { block: "center" })}>
             Jump to unread
           </Button>
           <Button
@@ -253,7 +272,7 @@ export function Conversation({ channel, initial, me, canModerate, timeZone, now 
           </Button>
         </div>
       ) : null}
-      <div ref={scroller} onScroll={markIfAtBottom} className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto">
+      <div ref={scroller} onScroll={markIfAtBottom} className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto [overflow-anchor:none]">
         <div role="log" aria-label={`Messages in ${channel.title}`} className="pb-2">
           {hasOlder ? <div ref={sentinel} className="h-px" /> : <ChannelIntro channel={channel} timeZone={timeZone} now={clock} />}
           {items.map((item) =>
@@ -482,13 +501,13 @@ function Composer({
   const [text, setText] = useState(() => drafts.get(channel.id) ?? "");
   const tooLong = text.length > MESSAGE_LIMIT;
   const lastTyped = useRef(0);
-  useEffect(() => () => void setTyping(channel.id, false), [channel.id]);
+  useEffect(() => () => void setTyping(channel.id, false).catch(() => undefined), [channel.id]);
   const update = (v: string) => {
     setText(v);
     // Typing goes out at most every three seconds while someone types.
     if (v && Date.now() - lastTyped.current > 3000) {
       lastTyped.current = Date.now();
-      void setTyping(channel.id, true);
+      void setTyping(channel.id, true).catch(() => undefined);
     }
     if (!v) lastTyped.current = 0;
     if (v) drafts.set(channel.id, v);

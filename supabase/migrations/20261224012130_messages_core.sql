@@ -353,6 +353,11 @@ create trigger channel_messages_touch_channel after insert on public.channel_mes
 create or replace function private.message_edits_append_only()
 returns trigger language plpgsql set search_path = '' as $$
 begin
+  -- Removing a whole firm, client or matter takes its channels, their messages and these with it: that delete
+  -- arrives through the foreign keys, one trigger deep. Nothing else may change or remove a row.
+  if tg_op = 'DELETE' and pg_trigger_depth() > 1 then
+    return old;
+  end if;
   raise exception 'Earlier versions of a message are kept as they are.' using errcode = '42501';
 end;
 $$;

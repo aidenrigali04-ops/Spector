@@ -48,8 +48,9 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const id = channel && /^[0-9a-f-]{36}$/i.test(channel) ? channel : "";
-    const since = cursor.current ?? new Date().toISOString();
-    const source = new EventSource(`/api/messages/live?channel=${id}&since=${encodeURIComponent(since)}`);
+    // Where to pick up is always a time the server gave: this device's clock may be wrong.
+    const since = cursor.current ? `&since=${encodeURIComponent(cursor.current)}` : "";
+    const source = new EventSource(`/api/messages/live?channel=${id}${since}`);
     const track = (e: MessageEvent) => {
       if (e.lastEventId) cursor.current = e.lastEventId;
     };
@@ -63,7 +64,8 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
       track(e);
       // Another conversation got a message: the sidebar's counts reload, once for a burst.
       if (refreshTimer.current) clearTimeout(refreshTimer.current);
-      refreshTimer.current = setTimeout(() => router.refresh(), 300);
+      // Offline, a refresh that can't be fetched becomes a full page load of an error page: it waits for the next one.
+      refreshTimer.current = setTimeout(() => navigator.onLine && router.refresh(), 300);
     });
     source.addEventListener("typing", (e) => setTyping((JSON.parse(e.data) as { people: LiveApi["typing"] }).people));
     source.addEventListener("presence", (e) => {
@@ -72,6 +74,7 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
     });
     return () => {
       source.close();
+      if (refreshTimer.current) clearTimeout(refreshTimer.current);
       setTyping([]);
     };
   }, [channel, router]);
@@ -85,7 +88,8 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
       const s = state();
       if (!force && s === reported) return;
       reported = s;
-      void reportPresence(s);
+      // A report that can't be sent (offline) is sent again with the next one.
+      void reportPresence(s).catch(() => undefined);
     };
     const onInput = () => {
       lastInput = Date.now();

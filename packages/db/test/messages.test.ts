@@ -351,6 +351,10 @@ describe("writing", () => {
     });
     // Not even the service role can rewrite history.
     expect(await db.transaction((tx) => refused(tx, () => tx.query("update public.message_edits set body_text = 'x' where message_id = $1", [msg.id])))).toBe("42501");
+    expect(await db.transaction((tx) => refused(tx, () => tx.query("delete from public.message_edits where message_id = $1", [msg.id])))).toBe("42501");
+    // Removing the message itself (as removing its firm, client or matter does) takes its earlier versions with it.
+    await db.transaction((tx) => tx.query("delete from public.channel_messages where id = $1", [msg.id]));
+    expect((await db.transaction((tx) => tx.query("select 1 from public.message_edits where message_id = $1", [msg.id]))).rows).toHaveLength(0);
   });
 
   it("deleting keeps the row with deleted_at and no visible text, and only the author, owners and admins may do it", async () => {

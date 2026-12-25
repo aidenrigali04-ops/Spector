@@ -1,16 +1,19 @@
 import { expect, test } from "@playwright/test";
-import { CHANNELS, composer, log, openChannel, pageAs, send, sidebar } from "./messages-support";
+import { CHANNELS, composer, log, openChannel, pageAs, ready, send, sidebar } from "./messages-support";
 
-/* Live delivery between browsers: each test opens two or three signed-in contexts. */
+/*
+ * Live delivery between browsers: each test opens two or three signed-in contexts. Priya isn't in the Bellhaven
+ * client channel (its members are Dana and Sam), so her tests use the contract dispute's channel, where all three are.
+ */
 
 test.describe("live delivery", () => {
   test("a message Priya sends appears in Dana's open channel, and bolds the channel when Dana is elsewhere", async ({ browser }) => {
     const dana = await pageAs(browser, "dana");
     const priya = await pageAs(browser, "priya");
     await dana.goto("/messages", { waitUntil: "commit" });
-    await openChannel(dana, CHANNELS.client);
+    await openChannel(dana, CHANNELS.dispute);
     await priya.goto("/messages", { waitUntil: "commit" });
-    await openChannel(priya, CHANNELS.client);
+    await openChannel(priya, CHANNELS.dispute);
     const first = `live one ${Date.now()}`;
     await send(priya, first);
     await expect(log(dana).getByText(first, { exact: true })).toBeVisible({ timeout: 5_000 });
@@ -18,7 +21,7 @@ test.describe("live delivery", () => {
     await openChannel(dana, CHANNELS.general);
     const second = `live two ${Date.now()}`;
     await send(priya, second);
-    await expect(sidebar(dana).getByRole("link", { name: `${CHANNELS.client} channel, unread` })).toBeVisible({ timeout: 5_000 });
+    await expect(sidebar(dana).getByRole("link", { name: `${CHANNELS.dispute} channel, unread` })).toBeVisible({ timeout: 5_000 });
     await dana.context().close();
     await priya.context().close();
   });
@@ -53,12 +56,14 @@ test.describe("live delivery", () => {
     const priya = await pageAs(browser, "priya");
     for (const p of [dana, priya]) {
       await p.goto("/messages", { waitUntil: "commit" });
-      await openChannel(p, CHANNELS.client);
+      await openChannel(p, CHANNELS.dispute);
     }
     await composer(priya).pressSequentially("Thinking about it");
-    await expect(dana.getByText("Priya is typing…")).toBeVisible({ timeout: 5_000 });
+    // A conversation left a moment ago can stay on the page, hidden, so only the one on screen counts.
+    const typing = dana.getByText("Priya is typing…").filter({ visible: true });
+    await expect(typing).toBeVisible({ timeout: 5_000 });
     await composer(priya).press("Enter");
-    await expect(dana.getByText("Priya is typing…")).toHaveCount(0, { timeout: 5_000 });
+    await expect(typing).toHaveCount(0, { timeout: 5_000 });
     await dana.context().close();
     await priya.context().close();
   });
@@ -103,9 +108,16 @@ test.describe("live delivery", () => {
     const priya = await pageAs(browser, "priya");
     // Dana and Sam's direct message: Priya isn't in it.
     await dana.goto("/messages", { waitUntil: "commit" });
-    await sidebar(dana).getByRole("link", { name: /^Sam Reyes/ }).first().click();
+    // The two-person conversation, not the group one that also starts with the name (Priya is in that one).
+    await ready(dana);
+    await sidebar(dana).getByRole("link", { name: /^Sam Reyes\s*, (active|away)/ }).click();
+    await expect(dana.getByRole("heading", { level: 1, name: "Sam Reyes" })).toBeVisible();
+    await ready(dana);
     await sam.goto("/messages", { waitUntil: "commit" });
-    await sidebar(sam).getByRole("link", { name: /^Dana Okafor/ }).first().click();
+    await ready(sam);
+    await sidebar(sam).getByRole("link", { name: /^Dana Okafor\s*, (active|away)/ }).click();
+    await expect(sam.getByRole("heading", { level: 1, name: "Dana Okafor" })).toBeVisible();
+    await ready(sam);
     await priya.goto("/messages", { waitUntil: "commit" });
     const streamed: string[] = [];
     priya.on("response", async (r) => {
