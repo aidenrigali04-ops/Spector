@@ -10,7 +10,7 @@ import { Button, Input, Select } from "@/components/ui";
 import { joinChannel, listChannels } from "@/server/messages/channel-actions";
 import type { ChannelsPage, ChannelsShown, ListedChannel } from "@/server/messages/channels";
 import { useAsk } from "./ask";
-import { useLeft, useLeftAt } from "./left";
+import { useLeft, useLeftAt, useLeftWords } from "./left";
 import { offline } from "./use-messages";
 import { ViewFrame } from "./view-frame";
 
@@ -39,14 +39,13 @@ function Screen({ initial }: { initial: ChannelsPage }) {
   const router = useRouter();
   const { notify } = useShell();
   const { ask } = useAsk();
-  const [typed, setTyped] = useLeft("channels words", "");
+  const { words: typed, setWords: setTyped, field } = useLeftWords("channels words");
   const [show, setShow] = useLeft<ChannelsShown>("channels show", "all");
   const [found, setFound] = useLeft<Found>("channels", { ...initial, show: "all", words: "" });
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [joining, setJoining] = useState<string | null>(null);
   const scroll = useLeftAt<HTMLUListElement>();
-  const field = useRef<HTMLInputElement>(null);
   const words = typed.trim();
 
   /** What's asked for last is what's shown, whatever order the answers come in. */

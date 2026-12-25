@@ -39,6 +39,28 @@ test.describe("Messages' own views", () => {
     await expect(page.getByRole("listitem").filter({ hasText: note })).toContainText("Dana Okafor (you)");
   });
 
+  test("a list is searched for what was typed before the page was ready", async ({ page }) => {
+    let wake = Promise.withResolvers<void>();
+    await page.route("**/_next/static/**/*.js", async (route) => {
+      await wake.promise;
+      await route.continue();
+    });
+    for (const [path, view, field, words, found] of [
+      ["people", "People", "Search people", "priya", "Priya Natarajan"],
+      ["dms", "Direct messages", "Find a direct message", "priya", "Priya Natarajan"],
+      ["channels", "Channels", "Search channels", "lease", "bellhaven-lease-renewal"],
+    ] as const) {
+      await page.goto(`/messages/${path}`, { waitUntil: "commit" });
+      const list = page.getByRole("region", { name: view }).getByRole("listitem");
+      await expect(list.nth(1)).toBeVisible();
+      await page.getByLabel(field).fill(words);
+      wake.resolve();
+      await expect(list.filter({ hasNotText: found })).toHaveCount(0);
+      await expect(list.first()).toContainText(found);
+      wake = Promise.withResolvers<void>();
+    }
+  });
+
   test("someone's name shows who they are and opens a conversation with them", async ({ page }) => {
     await goTo(page, CHANNELS.dispute);
     await log(page).getByRole("button", { name: "Priya Natarajan", exact: true }).first().click();

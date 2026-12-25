@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, useState } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import { createRoot, hydrateRoot, type Root } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui";
 import type { ChannelView } from "@/server/messages/channel";
@@ -77,14 +78,12 @@ const channel = (more: Partial<ChannelView> = {}): ChannelView => ({
 });
 
 let root: Root;
-const show = (view: React.ReactNode) =>
-  act(async () =>
-    root.render(
-      <TooltipProvider>
-        <MessagesContext.Provider value={{ me: { id: "dana", name: "Dana Okafor" }, timeZone: "America/New_York", now: new Date("2026-12-25T15:00:00Z"), names: new Map() } as unknown as MessagesApi}>{view}</MessagesContext.Provider>
-      </TooltipProvider>,
-    ),
-  );
+const inMessages = (view: React.ReactNode) => (
+  <TooltipProvider>
+    <MessagesContext.Provider value={{ me: { id: "dana", name: "Dana Okafor" }, timeZone: "America/New_York", now: new Date("2026-12-25T15:00:00Z"), names: new Map() } as unknown as MessagesApi}>{view}</MessagesContext.Provider>
+  </TooltipProvider>
+);
+const show = (view: React.ReactNode) => act(async () => root.render(inMessages(view)));
 const all = <E extends HTMLElement>(selector: string, within: ParentNode = document) => [...within.querySelectorAll<E>(selector)];
 const text = (el: Element) => (el.getAttribute("aria-label") ?? el.textContent ?? "").trim();
 const button = (name: string, within: ParentNode = document) => all<HTMLButtonElement>("button", within).find((b) => text(b) === name)!;
@@ -200,6 +199,20 @@ describe("the list of channels", () => {
     expect(server.listChannels).toHaveBeenLastCalledWith({ words: "Depositions 2027", show: "archived", after: null }, undefined);
     expect(all("ul[aria-label=Channels] a")).toHaveLength(1);
     expect(button("Look in archived channels")).toBeUndefined();
+  });
+
+  it("searches for what was typed before the page was ready", async () => {
+    const page = inMessages(<ChannelsScreen initial={{ channels: [listed("c1", "vendor-ndas"), listed("c2", "leases")], more: false }} />);
+    const host = document.body.appendChild(document.createElement("div"));
+    host.innerHTML = renderToString(page);
+    field("Search channels").value = "lease";
+    server.listChannels.mockImplementation(ok({ channels: [listed("c2", "leases")], more: false }));
+    act(() => root.unmount());
+    await act(async () => void (root = hydrateRoot(host, page)));
+    await paused();
+    expect(server.listChannels).toHaveBeenCalledExactlyOnceWith({ words: "lease", show: "all", after: null }, undefined);
+    expect(field("Search channels").value).toBe("lease");
+    expect(all("ul[aria-label=Channels] a").map((a) => a.getAttribute("href"))).toEqual(["/messages/c2"]);
   });
 
   it("says what went wrong, and asks again", async () => {

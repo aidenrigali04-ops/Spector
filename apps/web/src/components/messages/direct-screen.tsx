@@ -9,7 +9,7 @@ import { cn } from "@/lib/cn";
 import type { Person } from "@/server/messages/panels";
 import type { DirectRow } from "@/server/messages/people";
 import { useAsk } from "./ask";
-import { useLeft, useLeftAt } from "./left";
+import { useLeftAt, useLeftWords } from "./left";
 import { PresenceDot, usePersonState } from "./presence";
 import { useClock } from "./use-clock";
 import { ViewFrame, When } from "./view-frame";
@@ -31,7 +31,7 @@ export function DirectScreen(props: DirectScreenProps) {
 
 function Screen({ rows, people, me, timeZone, now: loadedAt }: DirectScreenProps) {
   const now = useClock(loadedAt);
-  const [query, setQuery] = useLeft("direct", "");
+  const { words: query, setWords: setQuery, field } = useLeftWords("direct");
   const scroll = useLeftAt<HTMLUListElement>();
   const { ask } = useAsk();
   const words = fold(query.trim());
@@ -49,7 +49,7 @@ function Screen({ rows, people, me, timeZone, now: loadedAt }: DirectScreenProps
     >
       {rows.length ? (
         <div className="shrink-0 border-b border-line px-5 py-2">
-          <Input aria-label="Find a direct message" placeholder="Find a direct message" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <Input ref={field} aria-label="Find a direct message" placeholder="Find a direct message" value={query} onChange={(e) => setQuery(e.target.value)} />
         </div>
       ) : null}
       {list.length ? (

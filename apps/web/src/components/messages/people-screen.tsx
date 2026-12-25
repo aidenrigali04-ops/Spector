@@ -6,7 +6,7 @@ import { Search } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Avatar, Button, Input } from "@/components/ui";
 import type { Colleague } from "@/server/messages/people";
-import { useLeft, useLeftAt } from "./left";
+import { useLeftAt, useLeftWords } from "./left";
 import { PresenceDot, useMyState, usePersonState } from "./presence";
 import { useClock } from "./use-clock";
 import { useWriteTo } from "./use-write-to";
@@ -26,7 +26,7 @@ export function PeopleScreen(props: PeopleScreenProps) {
 
 function Screen({ people, me, timeZone, now: loadedAt }: PeopleScreenProps) {
   const now = useClock(loadedAt);
-  const [query, setQuery] = useLeft("people", "");
+  const { words: query, setWords: setQuery, field } = useLeftWords("people");
   const scroll = useLeftAt<HTMLUListElement>();
   const { opening, problem, write } = useWriteTo(me);
   const words = fold(query.trim());
@@ -34,7 +34,7 @@ function Screen({ people, me, timeZone, now: loadedAt }: PeopleScreenProps) {
   return (
     <>
       <div className="shrink-0 border-b border-line px-5 py-3">
-        <Input type="search" aria-label="Search people" placeholder="Search by name, email or role" autoComplete="off" leading={<Search aria-hidden className="size-4" />} value={query} onChange={(e) => setQuery(e.target.value)} />
+        <Input ref={field} type="search" aria-label="Search people" placeholder="Search by name, email or role" autoComplete="off" leading={<Search aria-hidden className="size-4" />} value={query} onChange={(e) => setQuery(e.target.value)} />
       </div>
       <p role="status" className="sr-only">
         {words ? `${list.length} ${list.length === 1 ? "person" : "people"}` : ""}
