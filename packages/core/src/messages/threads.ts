@@ -7,6 +7,9 @@ export const inConversation = (m: MessageRow): boolean => !m.threadParentId || B
 /** Whether a message is a thread's first message or one of its replies. */
 export const inThread = (m: MessageRow, rootId: string): boolean => m.id === rootId || m.threadParentId === rootId;
 
+/** A thread, by its conversation: "Thread in #bellhaven", "Thread with Sam Reyes", "Thread with yourself". */
+export const threadIn = (where: string): string => (where.startsWith("#") ? `Thread in ${where}` : `Thread with ${/^You$| \(you\)$/.test(where) ? "yourself" : where}`);
+
 /** "1 reply", "3 replies". */
 export const repliesLabel = (n: number): string => `${n} ${n === 1 ? "reply" : "replies"}`;
 

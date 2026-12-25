@@ -49,8 +49,7 @@ vi.mock("@/lib/member", () => ({ currentMember: async () => me, requireMember: a
 vi.mock("@/lib/message-file-storage", () => ({ messageFileStore: () => store }));
 const afterwards: (() => Promise<void>)[] = [];
 
-const { deleteMessage, discardUploads, editMessage, postMessage, saveDraft, scheduleMessage, startUploads, unscheduleMessage } = await import("./actions");
-const { messagesAround, messagesBefore } = await import("./history");
+const { discardUploads, editMessage, postMessage, saveDraft, scheduleMessage, startUploads, unscheduleMessage } = await import("./actions");
 const { composerData, draftsAndSent } = await import("./panels");
 
 const MIGRATIONS = fileURLToPath(new URL("../../../../../supabase/migrations/", import.meta.url));

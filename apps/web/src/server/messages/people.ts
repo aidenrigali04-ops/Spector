@@ -1,5 +1,7 @@
 import "server-only";
+import { cache } from "react";
 import { asViewer, row, rows } from "@/server/sql";
+import { ROLE_LABELS, type FirmRole } from "@/server/viewer";
 import { NAME } from "./names";
 import type { Person } from "./panels";
 import { ownMessages } from "./rows";
@@ -7,8 +9,8 @@ import { isId } from "./write";
 
 /* The firm's people, a colleague's card, and the direct messages list, read as the signed-in member. */
 
-/** Everyone in the firm, for whom to write to: yourself last, where you keep notes. */
-export async function firmPeople(): Promise<Person[]> {
+/** Everyone in the firm, for whom to write to: yourself last, where you keep notes. Read once for a page. */
+export const firmPeople = cache(async (): Promise<Person[]> => {
   return asViewer((q, viewer) =>
     rows<Person>(
       q,
@@ -18,12 +20,13 @@ export async function firmPeople(): Promise<Person[]> {
       [viewer.firm.id, viewer.id],
     ),
   );
-}
+});
 
 export interface PersonCard {
   id: string;
   name: string;
   email: string | null;
+  /** As the screen says it: Owner, Attorney. */
   role: string;
   /** Matters they lead or work on that aren't closed, among those the viewer may open. */
   matters: { id: string; name: string; number: string | null }[];
@@ -49,7 +52,7 @@ export async function personCard(id: string): Promise<PersonCard | null> {
        order by m.name limit ${MATTERS}`,
       [viewer.firm.id, id],
     );
-    return { ...person, matters };
+    return { ...person, role: ROLE_LABELS[person.role as FirmRole] ?? person.role, matters };
   });
 }
 

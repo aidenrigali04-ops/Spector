@@ -1,6 +1,7 @@
 import "server-only";
 import { mergeActivity, type ActivityItem, type ActivityKind, type MessageRow } from "@spector/core/messages";
 import type { Queryable } from "@spector/db";
+import { cache } from "react";
 import { asViewer, rows } from "@/server/sql";
 import type { Viewer } from "@/server/viewer";
 import { authorsOf, type Author } from "./history";
@@ -109,7 +110,8 @@ export interface Badges {
   due: number;
 }
 
-export async function badges(): Promise<Badges> {
+/** Read once for a page: Messages' rail and its sidebar both ask. */
+export const badges = cache(async (): Promise<Badges> => {
   return asViewer(async (q, viewer) => {
     if (!(await threadsReady(q))) return { threads: 0, activity: 0, more: false, due: 0 };
     const news = (await found(q, viewer, true)).filter((f) => f.unread);
@@ -124,4 +126,4 @@ export async function badges(): Promise<Badges> {
     );
     return { threads: n!.threads, due: n!.due, activity: loud.length, more: news.length > loud.length };
   });
-}
+});

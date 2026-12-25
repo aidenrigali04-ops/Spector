@@ -1,0 +1,79 @@
+"use client";
+
+import type { MessageRow, Typed } from "@spector/core/messages";
+import { createContext, useContext } from "react";
+import type { RecordPreview } from "@/server/messages/actions";
+import type { Author } from "@/server/messages/history";
+import type { ChannelKind } from "@/server/messages/sidebar";
+
+/*
+ * What a message, and a list of them, can ask of the screen it's on: the rows it holds, people's names, and what can
+ * be done to a message. MessagesProvider answers.
+ */
+
+/** A conversation as its messages need to know it. */
+export interface Place {
+  id: string;
+  kind: ChannelKind;
+  title: string;
+  canPost: boolean;
+}
+
+export const isDirectPlace = (p: Pick<Place, "kind"> | undefined): boolean => p?.kind === "dm" || p?.kind === "group_dm";
+
+export const offline = (what: string) => (): { ok: false; error: string } => ({ ok: false, error: `You're offline. ${what}` });
+
+/** Something to ask about a message in a dialog, and where the keyboard goes when it's answered. */
+export interface Asking {
+  about: "delete" | "remind" | "task";
+  message: MessageRow;
+  /** Back to the message. */
+  back: () => void;
+  /** On to what's typed next, once the message is gone. */
+  onward: () => void;
+}
+
+export interface MessagesApi {
+  me: { id: string; name: string };
+  /** Owners and admins may delete anyone's message. */
+  canModerate: boolean;
+  timeZone: string;
+  now: Date;
+  rows: MessageRow[];
+  /** People's names, by id. */
+  names: ReadonlyMap<string, string>;
+  /** What went wrong with a message, by its id. */
+  errors: Readonly<Record<string, string>>;
+  /** Replies that failed to send, counted by their thread. */
+  unsentReplies: ReadonlyMap<string, number>;
+  place: (channelId: string) => Place | undefined;
+  /** The channels a #name links to. */
+  channels: ReadonlyMap<string, string>;
+  previews: ReadonlyMap<string, RecordPreview>;
+  /** Three reactions a click away. */
+  quick: string[];
+  /** Takes in messages that arrived, and the names of the people in them. */
+  learn: (messages: readonly MessageRow[], people: readonly Author[]) => void;
+  /** Sends a row (new, or one that failed) and keeps it on screen, and in this tab, until the server has it. */
+  deliver: (row: MessageRow) => Promise<MessageRow | null>;
+  toggleReaction: (m: MessageRow, emoji: string) => void;
+  togglePin: (m: MessageRow) => void;
+  toggleSaved: (m: MessageRow) => void;
+  remind: (m: MessageRow, at: string | null) => void;
+  finishTask: (m: MessageRow, taskId: string, done: boolean) => void;
+  /** Resolves to whether it was saved. */
+  edit: (m: MessageRow, typed: Typed) => Promise<boolean>;
+  remove: (m: MessageRow) => Promise<void>;
+  /** Opens a message's thread beside the conversation. */
+  openThread: (rootId: string) => void;
+  /** Asks about a message in a dialog. */
+  ask: (what: Asking) => void;
+}
+
+export const MessagesContext = createContext<MessagesApi | null>(null);
+
+export function useMessages(): MessagesApi {
+  const api = useContext(MessagesContext);
+  if (!api) throw new Error("useMessages must be used inside <MessagesProvider>");
+  return api;
+}

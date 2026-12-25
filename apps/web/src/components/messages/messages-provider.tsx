@@ -1,0 +1,216 @@
+"use client";
+
+import { mergeMessages, quickReactions, toMarkup, withReaction, type MessageRow, type Typed } from "@spector/core/messages";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { setTaskDone } from "@/app/(paper)/(app)/clients/task-actions";
+import { deleteMessage, editMessage, pin, postMessage, react, setTyping, type ReplyTo } from "@/server/messages/actions";
+import type { Author } from "@/server/messages/history";
+import type { ComposerData } from "@/server/messages/panels";
+import { remindMe, saveForLater } from "@/server/messages/thread-actions";
+import { usedEmoji, useEmojiPrefs } from "./emoji-prefs";
+import { useLive } from "./live";
+import { MessageDialogs } from "./message-dialogs";
+import { dropUnsent, failUnsent, keepUnsent, readUnsent, settleUnsent } from "./outbox";
+import { useRecordPreviews } from "./record-previews";
+import { useClock } from "./use-clock";
+import { MessagesContext, offline, type Asking, type MessagesApi, type Place } from "./use-messages";
+
+/*
+ * The messages a screen holds, and what can be done to one. A conversation and its open thread, or every thread in the
+ * Threads view, draw from the same rows, so a reply, an edit or a reaction shows in each place at once. Each list
+ * chooses its own (inConversation, inThread) and knows how far back it has loaded.
+ *
+ * Sends show at once and are kept once, however the stored row arrives (mergeMessages).
+ */
+
+type Outcome = { ok: true; data?: MessageRow } | { ok: false; error: string };
+
+export interface MessagesProviderProps {
+  me: MessagesApi["me"];
+  canModerate: boolean;
+  timeZone: string;
+  now: string;
+  /** Every conversation the messages are in. Their changes come live. */
+  places: Place[];
+  channels: ComposerData["channels"];
+  messages: MessageRow[];
+  authors: Author[];
+  /** The database's time just before the messages were read. What changes after it is the live stream's to bring. */
+  asOf: string;
+  onOpenThread: (rootId: string) => void;
+  /** The server has a message sent from here. */
+  onSent?: (m: MessageRow) => void;
+  children: React.ReactNode;
+}
+
+export function MessagesProvider({ me, canModerate, timeZone, now: loadedAt, places, channels: linked, messages, authors, asOf, onOpenThread, onSent, children }: MessagesProviderProps) {
+  const [rows, setRows] = useState<MessageRow[]>(messages);
+  const [names, setNames] = useState<ReadonlyMap<string, string>>(() => new Map([me, ...authors].map((a) => [a.id, a.name])));
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [asking, setAsking] = useState<Asking | null>(null);
+  const now = useClock(loadedAt);
+  const sent = useRef(onSent);
+  useEffect(() => {
+    sent.current = onSent;
+  });
+
+  const learn = useCallback((list: readonly MessageRow[], people: readonly Author[]) => {
+    if (people.length) setNames((m) => new Map([...m, ...people.map((a) => [a.id, a.name] as const)]));
+    if (list.length) setRows((held) => mergeMessages(held, list));
+  }, []);
+  const say = useCallback(
+    (id: string, error: string | null) =>
+      setErrors((e) => {
+        if (!error && !(id in e)) return e;
+        const next = { ...e };
+        if (error) next[id] = error;
+        else delete next[id];
+        return next;
+      }),
+    [],
+  );
+
+  // Live: rows merge in place, once each, in order. The stream starts from when the page was read, and from where it
+  // got to when the screen is shown again.
+  const { follow } = useLive();
+  const upTo = useRef(asOf);
+  const following = places.map((p) => p.id).join();
+  useEffect(() => follow(following, upTo, ({ message, people }) => learn([message], people)), [follow, following, learn]);
+
+  const deliver = useCallback(
+    async (from: MessageRow): Promise<MessageRow | null> => {
+      const row: MessageRow = { ...from, createdAt: new Date().toISOString(), pending: "sending" };
+      setRows((held) => mergeMessages(held.filter((r) => r.id !== row.id), [row]));
+      keepUnsent(me.id, row);
+      if (!row.threadParentId) void setTyping(row.channelId, false).catch(() => undefined);
+      const reply: [ReplyTo] | [] = row.threadParentId ? [{ to: row.threadParentId, alsoInChannel: Boolean(row.alsoInChannel) }] : [];
+      const r = await postMessage(row.channelId, row.typed ?? toMarkup(row.body), row.clientMsgId!, row.files?.map((f) => f.id), ...reply).catch(offline("The message wasn't sent."));
+      say(row.id, r.ok ? null : r.error);
+      if (!r.ok) {
+        failUnsent(me.id, row, r.error);
+        setRows((held) => held.map((m) => (m.id === row.id ? { ...m, pending: "failed" } : m)));
+        return null;
+      }
+      dropUnsent(me.id, row.channelId, row.clientMsgId);
+      learn([r.data], []);
+      sent.current?.(r.data);
+      return r.data;
+    },
+    [me.id, learn, say],
+  );
+
+  // A message the server has is let go, however its row got here: a dropped connection can lose the answer alone.
+  useEffect(() => {
+    for (const id of following.split(",")) settleUnsent(me.id, id, rows);
+  }, [me.id, following, rows]);
+
+  // What the page went away with comes back: a send it cut off goes out again, a failed one waits for Retry.
+  useEffect(() => {
+    const restore = setTimeout(() => {
+      for (const id of following.split(","))
+        for (const { row, error } of readUnsent(me.id, id)) {
+          if (row.pending === "sending" && row.clientMsgId) {
+            void deliver(row);
+            continue;
+          }
+          learn([row], []);
+          if (error) say(row.id, error);
+        }
+    }, 0);
+    return () => clearTimeout(restore);
+  }, [me.id, following, deliver, learn, say]);
+
+  /**
+   * Shows a change at once. If it's refused, that change alone is undone, on the message as it is by then: it may have
+   * been edited or deleted meanwhile.
+   */
+  const change = async (id: string, to: (m: MessageRow) => MessageRow, back: (m: MessageRow) => MessageRow, write: () => Promise<Outcome>) => {
+    const apply = (f: (m: MessageRow) => MessageRow) => setRows((held) => held.map((m) => (m.id === id && !m.deletedAt ? f(m) : m)));
+    apply(to);
+    const r = await write().catch(offline("That wasn't saved."));
+    if (!r.ok) apply(back);
+    else if (r.data) learn([r.data], []);
+    say(id, r.ok ? null : r.error);
+  };
+  const toggleReaction = ({ id, reactions }: MessageRow, emoji: string) => {
+    const on = !reactions?.some((x) => x.emoji === emoji && x.users.includes(me.id));
+    if (on) usedEmoji(emoji);
+    const set = (to: boolean) => (m: MessageRow) => ({ ...m, reactions: withReaction(m.reactions ?? [], emoji, me.id, to) });
+    void change(id, set(on), set(!on), () => react(id, emoji, on));
+  };
+  const togglePin = ({ id, pinned }: MessageRow) => {
+    const set = (to: boolean) => (m: MessageRow) => ({ ...m, pinned: to });
+    void change(id, set(!pinned), set(Boolean(pinned)), () => pin(id, !pinned));
+  };
+  const keep = (saved: MessageRow["saved"]) => (m: MessageRow) => ({ ...m, saved });
+  const toggleSaved = ({ id, saved }: MessageRow) => void change(id, keep(saved ? null : { remindAt: null }), keep(saved), () => saveForLater(id, saved ? null : "in_progress"));
+  const remind = ({ id, saved }: MessageRow, at: string | null) => void change(id, keep({ remindAt: at }), keep(saved), () => remindMe(id, at));
+  const finishTask = ({ id }: MessageRow, taskId: string, done: boolean) => {
+    const set = (doneAt: string | null) => (m: MessageRow) => ({ ...m, tasks: m.tasks?.map((t) => (t.id === taskId ? { ...t, doneAt } : t)) });
+    const at = new Date().toISOString();
+    void change(id, set(done ? at : null), set(done ? null : at), async () => {
+      const r = await setTaskDone(taskId, done);
+      return r.ok ? r : { ok: false, error: r.message };
+    });
+  };
+
+  const edit = async (m: MessageRow, typed: Typed) => {
+    const r = await editMessage(m.id, typed).catch(offline("The edit wasn't saved."));
+    if (r.ok) learn([r.data], []);
+    say(m.id, r.ok ? null : r.error);
+    return r.ok;
+  };
+  const remove = async ({ id, pending, channelId, clientMsgId }: MessageRow) => {
+    if (pending) {
+      dropUnsent(me.id, channelId, clientMsgId);
+      setRows((held) => held.filter((r) => r.id !== id));
+      return;
+    }
+    const r = await deleteMessage(id).catch(offline("The message wasn't deleted."));
+    if (!r.ok) return say(id, r.error);
+    const at = new Date().toISOString();
+    setRows((held) => held.map((m) => (m.id === id ? { ...m, body: { type: "doc", content: [] }, bodyText: "", deletedAt: at, changedAt: at } : m)));
+  };
+
+  const channels = useMemo(() => new Map(linked.map((c) => [c.name, c.id])), [linked]);
+  const previews = useRecordPreviews(rows);
+  const { recent } = useEmojiPrefs();
+  const quick = useMemo(() => quickReactions(recent), [recent]);
+  const unsentReplies = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const r of rows) if (r.pending === "failed" && r.threadParentId) n.set(r.threadParentId, (n.get(r.threadParentId) ?? 0) + 1);
+    return n;
+  }, [rows]);
+
+  const api: MessagesApi = {
+    me,
+    canModerate,
+    timeZone,
+    now,
+    rows,
+    names,
+    errors,
+    unsentReplies,
+    place: (id) => places.find((p) => p.id === id),
+    channels,
+    previews,
+    quick,
+    learn,
+    deliver,
+    toggleReaction,
+    togglePin,
+    toggleSaved,
+    remind,
+    finishTask,
+    edit,
+    remove,
+    openThread: onOpenThread,
+    ask: setAsking,
+  };
+  return (
+    <MessagesContext.Provider value={api}>
+      {children}
+      {asking ? <MessageDialogs asking={asking} onClose={() => setAsking(null)} /> : null}
+    </MessagesContext.Provider>
+  );
+}

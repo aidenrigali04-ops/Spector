@@ -12,7 +12,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
  */
 
 let db: SpectorDb | null = null;
-const person = (id: string, firmId: string, name: string) => ({ userId: id, firmId, firmName: "A firm", role: "attorney", name, email: `${id}@example.com` });
+const person = (id: string, firmId: string, name: string) => ({ userId: id, firmId, firmName: "A firm", role: "Attorney", name, email: `${id}@example.com` });
 const { dana, sam, priya } = SEED.people;
 const DANA = person(dana, SEED.firmId, "Dana Okafor");
 const SAM = person(sam, SEED.firmId, "Sam Reyes");
@@ -341,7 +341,7 @@ describe("people", () => {
   it("a card shows the matters its reader may open", async () => {
     expect((await personCard(sam))!.matters.map((m) => m.id)).toContain(SEED.matters.ridgewayAcquisition);
     const seen = await as(PRIYA, () => personCard(sam));
-    expect(seen).toMatchObject({ name: "Sam Reyes", role: "attorney" });
+    expect(seen).toMatchObject({ name: "Sam Reyes", role: "Attorney" });
     expect(seen!.matters.map((m) => m.id)).toContain(SEED.matters.contractDispute);
     expect(seen!.matters.map((m) => m.id)).not.toContain(SEED.matters.ridgewayAcquisition);
     expect(await personCard(randomUUID())).toBeNull();

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { reminderChoices, statusClearsAt, whenDue } from "./reminders";
+import { isKnownEmoji } from "./emoji";
+import { reminderChoices, STATUS_LASTS, STATUS_PRESETS, statusClearsAt, whenDue } from "./reminders";
 
 const NY = "America/New_York";
 /** Tuesday, December 22nd, 4:10 PM in New York. */
@@ -24,6 +25,12 @@ describe("reminders", () => {
 });
 
 describe("how long a status lasts", () => {
+  it("offers statuses whose emoji the picker knows, each for a time that's offered", () => {
+    for (const p of STATUS_PRESETS) {
+      expect(isKnownEmoji(p.emoji), p.text).toBe(true);
+      expect(STATUS_LASTS.map((l) => l.value)).toContain(p.lasts);
+    }
+  });
   it("counts from now, or to the end of the firm's day or week", () => {
     expect(statusClearsAt("always", now, NY)).toBeNull();
     expect(statusClearsAt("half_hour", now, NY)).toBe("2026-12-22T21:40:00.000Z");

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { firstUnreadReply, inConversation, inThread, isAfter, lastReplyLabel, peopleLine, repliesLabel } from "./threads";
+import { firstUnreadReply, inConversation, inThread, isAfter, lastReplyLabel, peopleLine, repliesLabel, threadIn } from "./threads";
 import type { MessageRow } from "./types";
 
 const row = (id: string, extra: Partial<MessageRow> = {}): MessageRow => ({
@@ -36,6 +36,9 @@ describe("a thread's line", () => {
     expect(lastReplyLabel("2026-12-22T16:55:00Z", now, NY)).toBe("Last reply 5 minutes ago");
     expect(lastReplyLabel("2026-12-21T16:55:00Z", now, NY)).toBe("Last reply yesterday");
     expect(lastReplyLabel("2026-12-04T16:55:00Z", now, NY)).toBe("Last reply on Dec 4");
+  });
+  it("says where it is", () => {
+    expect(["#bellhaven", "Sam Reyes", "Dana Okafor (you)", "You"].map(threadIn)).toEqual(["Thread in #bellhaven", "Thread with Sam Reyes", "Thread with yourself", "Thread with yourself"]);
   });
   it("names who is in it, you first", () => {
     const names = new Map([["dana", "Dana Okafor"], ["sam", "Sam Reyes"], ["priya", "Priya Natarajan"], ["lee", "Lee Park"], ["ana", "Ana Ruiz"]]);

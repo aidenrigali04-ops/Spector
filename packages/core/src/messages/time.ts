@@ -1,4 +1,4 @@
-import { calendarDaysBetween } from "../crm/time";
+import { calendarDaysBetween, dayAndYear } from "../crm/time";
 
 function parts(at: Date, timeZone: string, options: Intl.DateTimeFormatOptions): Record<string, string> {
   const out: Record<string, string> = {};
@@ -32,6 +32,15 @@ export function dividerLabel(at: string | Date, now: Date, timeZone: string): st
   if (days === 0) return "Today";
   if (days === 1) return "Yesterday";
   return messageDay(at, now, timeZone);
+}
+
+/** A message's time in a list, short: "4:10 PM" today, "Yesterday", "Dec 4", "Dec 4, 2025". */
+export function listTime(at: string | Date, now: Date, timeZone: string): string {
+  const days = calendarDaysBetween(new Date(at), now, timeZone);
+  if (days <= 0) return messageTime(at, timeZone);
+  if (days === 1) return "Yesterday";
+  const then = dayAndYear(new Date(at), timeZone);
+  return then.year === dayAndYear(now, timeZone).year ? then.day : `${then.day}, ${then.year}`;
 }
 
 /** "Monday, December 7th at 4:10:23 PM", for the tooltip on a message's time. */

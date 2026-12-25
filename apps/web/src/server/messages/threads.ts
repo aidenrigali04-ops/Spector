@@ -2,7 +2,7 @@ import "server-only";
 import type { MessageRow, Typed } from "@spector/core/messages";
 import type { Queryable } from "@spector/db";
 import { asViewer, row, rows } from "@/server/sql";
-import { authorsOf, type Author } from "./history";
+import { authorsOf, clock, type Author } from "./history";
 import { whereOf } from "./names";
 import { messageColumns, threadsReady } from "./rows";
 import type { ChannelKind } from "./sidebar";
@@ -116,13 +116,16 @@ export interface FollowedThreads {
   /** Their messages, in order: each thread's first one and its replies here. */
   messages: MessageRow[];
   authors: Author[];
+  /** The database's time just before they were read. */
+  asOf: string;
   hasMore: boolean;
 }
 
 /** The threads the viewer follows, the latest reply first; with `before`, those whose latest reply came before it. */
 export async function followedThreads(before: string | null = null): Promise<FollowedThreads> {
   return asViewer(async (q, viewer) => {
-    if (!(await threadsReady(q))) return { threads: [], messages: [], authors: [], hasMore: false };
+    const asOf = await clock(q);
+    if (!(await threadsReady(q))) return { threads: [], messages: [], authors: [], asOf, hasMore: false };
     const found = await rows<FollowedThread & { unread: number; total: number }>(
       q,
       `select r.id as "rootId", r.channel_id as "channelId", true as following, f.last_read_at as "readAt", r.last_reply_at as "lastReplyAt",
@@ -155,9 +158,13 @@ export async function followedThreads(before: string | null = null): Promise<Fol
         )
       : [];
     return {
-      threads: threads.map(({ total, unread: _, ...t }, i) => ({ ...t, hasOlder: total > keep[i]! })),
+      threads: threads.map(({ rootId, channelId, where, kind, memberCount, canPost, lastReplyAt, following, readAt, draft, total }, i) => ({
+        ...{ rootId, channelId, where, kind, memberCount, canPost, lastReplyAt, following, readAt, draft },
+        hasOlder: total > keep[i]!,
+      })),
       messages,
       authors: await authorsOf(q, messages),
+      asOf,
       hasMore: found.length > THREADS,
     };
   });

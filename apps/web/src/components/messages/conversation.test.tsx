@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui";
 import type { ChannelView } from "@/server/messages/channel";
+import type { ThreadPage } from "@/server/messages/threads";
 import type { LiveMessage } from "./live";
 
 const done = { ok: true, data: null };
@@ -28,10 +29,26 @@ const server = {
   channelPins: vi.fn(),
 };
 vi.mock("@/server/messages/actions", () => server);
+const threads = {
+  openThread: vi.fn(),
+  earlierReplies: vi.fn(),
+  readThread: vi.fn(async () => {}),
+  followThread: vi.fn(async () => done),
+  markUnread: vi.fn(async () => done),
+  saveForLater: vi.fn(),
+  remindMe: vi.fn(),
+};
+vi.mock("@/server/messages/thread-actions", () => threads);
+vi.mock("@/server/messages/people-actions", () => ({ person: vi.fn(async () => ({ ok: false, error: "Not now." })), openDirect: vi.fn() }));
+const tasks = { loadTaskOptions: vi.fn(), makeTask: vi.fn(), linkTask: vi.fn(), shareTask: vi.fn() };
+vi.mock("@/server/messages/task-actions", () => tasks);
+const setTaskDone = vi.fn();
+vi.mock("@/app/(paper)/(app)/clients/task-actions", () => ({ setTaskDone }));
 const router = { refresh: vi.fn(), push: vi.fn(), bfcacheId: "1" };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("next/link", () => ({ default: ({ onClick, ...p }: React.ComponentProps<"a">) => <a {...p} onClick={(e) => (e.preventDefault(), onClick?.(e))} /> }));
-vi.mock("@/components/shell/shell-context", () => ({ useShell: () => ({ openRecord: () => {} }) }));
+const shell = { openRecord: vi.fn(), closePreview: vi.fn(), preview: { open: false }, notify: vi.fn() };
+vi.mock("@/components/shell/shell-context", () => ({ useShell: () => shell }));
 const scrollWithin = vi.fn();
 vi.mock("@/lib/scroll-within", () => ({ scrollWithin }));
 
@@ -39,6 +56,8 @@ vi.mock("@/lib/scroll-within", () => ({ scrollWithin }));
 let arrive: (m: LiveMessage) => void;
 const live = {
   typing: { channel: "", people: [] },
+  presence: {},
+  reload: vi.fn(),
   follow: (_: string, __: unknown, onMessage: typeof arrive) => {
     arrive = (m) => act(() => onMessage(m));
     return () => {};
@@ -84,7 +103,7 @@ const people = [
   { id: "sam", name: "Sam Reyes" },
 ];
 let root: Root;
-const show = (messages: MessageRow[], target: string | null = null) =>
+const show = (messages: MessageRow[], target: string | null = null, thread: ThreadPage | null = null) =>
   act(async () =>
     root.render(
       <TooltipProvider>
@@ -92,7 +111,7 @@ const show = (messages: MessageRow[], target: string | null = null) =>
           channel={{ id: "c", kind: "matter", title: "#bell-dispute", members: [], memberCount: 2, canPost: true, record: null, topic: null, lastReadMessageId: messages.at(-1)!.id, createdAt: "2026-12-01T12:00:00Z" } as unknown as ChannelView}
           initial={{ messages, authors: people, asOf: "2026-12-22T16:00:00.000Z", hasOlder: false }}
           composer={{ people: [], channels: [], draft: null }}
-          target={target}
+          opened={{ message: target ? { id: target, at: target } : null, thread }}
           me={people[0]!}
           canModerate={false}
           timeZone="America/New_York"
@@ -105,6 +124,11 @@ const message = (id: string) => document.querySelector<HTMLElement>(`[data-messa
 const button = (name: string, within: ParentNode = document) =>
   [...within.querySelectorAll<HTMLElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name)!;
 const click = (el: HTMLElement) => act(async () => el.click());
+/** Opens a message's menu and chooses from it. */
+const choose = async (item: string, id: string) => {
+  await act(async () => void button("More actions", message(id)).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+  await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent === item)!);
+};
 const tab = (name: string) =>
   act(async () => {
     [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((t) => t.textContent === name)!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
@@ -224,7 +248,7 @@ describe("deleting", () => {
   it("says so when it couldn't reach the server", async () => {
     server.deleteMessage.mockRejectedValue(new Error("offline"));
     await show([row("m1", "mine", { authorId: "dana" })]);
-    await click(button("Delete message", message("m1")));
+    await choose("Delete message", "m1");
     await click(button("Delete", document.querySelector('[role="dialog"]')!));
     expect(message("m1").textContent).toContain("You're offline. The message wasn't deleted.");
   });
