@@ -75,6 +75,23 @@ test.describe("post, edit and delete", () => {
     await expect(log(page).getByText(text, { exact: true })).toHaveCount(1);
   });
 
+  test("an unsent message outlives the page: a reload keeps it, and Retry still sends it once", async ({ page, context }) => {
+    const text = `kept ${Date.now()}`;
+    await context.setOffline(true);
+    await composer(page).fill(text);
+    await composer(page).press("Enter");
+    const message = log(page).getByRole("article").filter({ hasText: text });
+    await expect(message.getByRole("alert")).toContainText("Not sent");
+    await context.setOffline(false);
+    await page.reload({ waitUntil: "commit" });
+    await expect(message.getByRole("alert")).toContainText("Not sent");
+    await message.getByRole("button", { name: "Retry" }).click();
+    await expect(message.getByRole("alert")).toHaveCount(0);
+    await expect(log(page).locator('[role="article"]:not([data-message-id^="pending-"])').filter({ hasText: text })).toHaveCount(1);
+    await page.reload({ waitUntil: "commit" });
+    await expect(log(page).getByText(text, { exact: true })).toHaveCount(1);
+  });
+
   test("a draft survives switching channels", async ({ page }) => {
     await composer(page).fill("half a thought");
     await openChannel(page, CHANNELS.general);

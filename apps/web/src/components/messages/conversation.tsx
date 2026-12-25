@@ -24,6 +24,7 @@ import type { Author, HistoryPage } from "@/server/messages/history";
 import { ChannelIntro } from "./channel-intro";
 import { typingLine, useLive } from "./live";
 import { MessageBody } from "./message-body";
+import { dropUnsent, keepUnsent, readUnsent } from "./outbox";
 
 /** Drafts survive switching conversations (not a reload, until Slice 2 stores them). */
 const drafts = new Map<string, string>();
@@ -187,6 +188,7 @@ export function Conversation({ channel, initial, me, canModerate, timeZone, now 
         pending: "sending",
       };
       setRows((held) => mergeMessages(held.filter((r) => r.id !== optimistic.id), [optimistic]));
+      keepUnsent(me.id, { row: optimistic });
       void setTyping(channel.id, false).catch(() => undefined);
       scroller.current?.scrollTo({ top: 0 });
       let r: Awaited<ReturnType<typeof postMessage>>;
@@ -196,6 +198,7 @@ export function Conversation({ channel, initial, me, canModerate, timeZone, now 
         r = { ok: false, error: "You're offline. The message wasn't sent." };
       }
       if (r.ok) {
+        dropUnsent(me.id, channel.id, clientMsgId);
         setRows((held) => mergeMessages(held, [r.data]));
         setErrors((e) => {
           const next = { ...e };
@@ -204,12 +207,28 @@ export function Conversation({ channel, initial, me, canModerate, timeZone, now 
         });
       } else {
         const error = r.error;
+        keepUnsent(me.id, { row: { ...optimistic, pending: "failed" }, error });
         setRows((held) => held.map((m) => (m.id === optimistic.id ? { ...m, pending: "failed" } : m)));
         setErrors((e) => ({ ...e, [optimistic.id]: error }));
       }
     },
     [channel.id, me.id],
   );
+
+  // What the page went away with comes back: a send it cut off goes out again, a failed one waits for Retry.
+  useEffect(() => {
+    const restore = setTimeout(() => {
+      for (const { row, error } of readUnsent(me.id, channel.id)) {
+        if (row.pending === "sending" && row.clientMsgId) {
+          void send(row.bodyText, row.clientMsgId);
+          continue;
+        }
+        setRows((held) => mergeMessages(held, [row]));
+        if (error) setErrors((e) => ({ ...e, [row.id]: error }));
+      }
+    }, 0);
+    return () => clearTimeout(restore);
+  }, [me.id, channel.id, send]);
 
   const editLast = () => {
     const mine = [...rows].reverse().find((r) => r.authorId === me.id && r.kind === "message" && !r.deletedAt && !r.pending);
@@ -231,6 +250,7 @@ export function Conversation({ channel, initial, me, canModerate, timeZone, now 
     const id = deleting;
     if (!id) return;
     if (id.startsWith("pending-")) {
+      dropUnsent(me.id, channel.id, id.slice("pending-".length));
       setRows((held) => held.filter((r) => r.id !== id));
       setDeleting(null);
       return;
