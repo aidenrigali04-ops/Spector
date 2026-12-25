@@ -223,19 +223,31 @@ test.describe("threads", () => {
     await sam.context().close();
   });
 
-  test("on a phone the thread covers the conversation, and closing it goes back", async ({ page }) => {
+  test("in a narrow window the thread covers the conversation, and Back closes it, its own or the browser's", async ({ page, browser }) => {
     const s = Date.now();
+    const sam = await pageAs(browser, "sam");
+    await goTo(sam, CHANNELS.general);
     await goTo(page, CHANNELS.dispute);
     await send(page, `small screen ${s}`);
+    const at = page.url();
     await page.setViewportSize({ width: 390, height: 844 });
     await openThread(page, `small screen ${s}`);
     await expect(conversation(page)).toBeHidden();
     await reply(page, `it fits ${s}`);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     await expectAccessible(page);
-    await panel(page).getByRole("button", { name: "Close thread" }).click();
+    await panel(page).getByRole("button", { name: "Back to the conversation" }).click();
     await expect(said(conversation(page), `small screen ${s}`)).toBeFocused();
+    await openThread(page, `small screen ${s}`);
+    // News elsewhere refreshes the page meanwhile: the conversation is still where it was, one step back.
+    await send(sam, `meanwhile ${s}`);
+    await expect(page.locator("a[data-unread]", { hasText: CHANNELS.general })).toHaveCount(1);
+    await page.goBack();
+    await expect(panel(page)).toHaveCount(0);
+    await expect(said(conversation(page), `small screen ${s}`)).toBeFocused();
+    expect(page.url()).toBe(at);
     await page.setViewportSize({ width: 1280, height: 720 });
     await ready(page);
+    await sam.context().close();
   });
 });
