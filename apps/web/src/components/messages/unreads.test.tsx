@@ -40,6 +40,7 @@ const live = {
   presence: {} as Record<string, PersonState>,
   here: "active" as PersonState["state"],
   reload: vi.fn(),
+  shownTo: (asOf: string) => asOf,
   follow: (_: string, __: unknown, onMessage: typeof arrive, onClosed: typeof close) => {
     arrive = (m) => act(() => onMessage(m));
     close = (channels) => act(() => onClosed(channels));
@@ -132,7 +133,7 @@ describe("Unreads", () => {
   it("marks one read where it stands, and takes it back to how far you were", async () => {
     await show(screen());
     await click(button("Mark as read: #bellhaven"));
-    expect(server.readConversation).toHaveBeenCalledWith("c1", "m2");
+    expect(server.readConversation).toHaveBeenCalledWith("c1", { message: "m2" });
     expect(live.reload).toHaveBeenCalledTimes(1);
     expect(shown()[1]).toEqual(["#bellhaven", "Marked as read", 0]);
     // The page read again leaves it out. It stays, so nothing moves under a pointer.
@@ -166,11 +167,11 @@ describe("Unreads", () => {
     await show(screen());
     arrive({ message: row("m4", "c1", 30), people: [] });
     await click(button("Mark as read: #bellhaven"));
-    expect(server.readConversation).toHaveBeenLastCalledWith("c1", "m4");
+    expect(server.readConversation).toHaveBeenLastCalledWith("c1", { message: "m4" });
     router.bfcacheId = "another visit";
     await show(screen({ places: [place("c1", "#bellhaven", { unread: 1240, hasMore: true, newest: "m1240" })], messages: data.messages.slice(0, 2) }));
     await click(button("Mark as read: #bellhaven"));
-    expect(server.readConversation).toHaveBeenLastCalledWith("c1", "m1240");
+    expect(server.readConversation).toHaveBeenLastCalledWith("c1", { message: "m1240" });
   });
 
   it("lets go of a conversation that isn't theirs to read anymore", async () => {
@@ -190,7 +191,7 @@ describe("Unreads", () => {
   it("marks everything read; with nothing new it says so", async () => {
     await show(screen());
     await click(button("Mark all as read"));
-    expect(server.readEverything).toHaveBeenCalledTimes(1);
+    expect(server.readEverything).toHaveBeenCalledExactlyOnceWith(now);
     expect(shell.notify).toHaveBeenCalledWith("Everything is marked as read", expect.objectContaining({ undo: expect.anything() }));
     router.bfcacheId = "another visit";
     await show(screen({ places: [], messages: [] }));

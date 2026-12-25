@@ -4,6 +4,7 @@ import type { Queryable } from "@spector/db";
 import { cache } from "react";
 import { asViewer, rows } from "@/server/sql";
 import type { Viewer } from "@/server/viewer";
+import { clock } from "./history";
 import { channelsReady } from "./rows";
 
 /*
@@ -29,6 +30,8 @@ export interface Sidebar {
   sections: { id: string; name: string }[];
   /** Whether channels can be made and arranged yet (channelsReady). */
   ready: boolean;
+  /** The database's time just before they were read. What's said after it hasn't been shown. */
+  asOf: string;
 }
 
 const sectionsOf = (q: Queryable, viewer: Viewer) =>
@@ -43,6 +46,7 @@ export async function mySections(): Promise<Sidebar["sections"]> {
 export const messagesSidebar = cache(async (): Promise<Sidebar> => {
   return asViewer(async (q, viewer) => {
     const ready = await channelsReady(q);
+    const asOf = await clock(q);
     const found = await rows<Omit<SidebarRow, "label"> & { name: string | null; names: string[] | null }>(
       q,
       `select s.channel_id as id, s.kind, s.name, s.is_private as "isPrivate", s.unread_count as unread,
@@ -61,6 +65,7 @@ export const messagesSidebar = cache(async (): Promise<Sidebar> => {
       rows: found.map(({ name, names, ...r }) => ({ ...r, label: isDirect(r.kind) ? names?.join(", ") || `${viewer.name} (you)` : (name ?? "") })),
       sections,
       ready,
+      asOf,
     };
   });
 });

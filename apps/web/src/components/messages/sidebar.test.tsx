@@ -30,7 +30,7 @@ let path = "/messages/c1";
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => path, useParams: () => ({ channel: /\/([a-z]\d)$/.exec(path)?.[1] }) }));
 const shell = { notify: vi.fn(), openShortcuts: vi.fn() };
 vi.mock("@/components/shell/shell-context", () => ({ useShell: () => shell }));
-const live = { presence: { sam: { state: "active" }, priya: { state: "active", pausedUntil: "2026-12-25T18:00:00Z" } }, here: "active", reload: vi.fn() };
+const live = { presence: { sam: { state: "active" }, priya: { state: "active", pausedUntil: "2026-12-25T18:00:00Z" } }, here: "active", reload: vi.fn(), shownTo: (asOf: string) => asOf };
 vi.mock("./live", () => ({ useLive: () => live }));
 const openSearch = vi.fn();
 vi.mock("./search-box", () => ({ useSearch: () => ({ open: openSearch }) }));
@@ -65,6 +65,8 @@ const SECTIONS = [
 ];
 const PREFS: MessagePrefs = { notify: "mentions", threads: true, previews: true, sort: "name", unreadsOnly: false, shut: [], reading: "newest", announce: true };
 
+const READ_AT = "2026-12-25T15:30:00Z";
+
 let say: (to: Partial<Sidebar>) => Promise<void>;
 let asked: unknown;
 function Asked() {
@@ -86,7 +88,7 @@ const show = (data: Partial<Sidebar> = {}, prefs: Partial<MessagePrefs> = {}) =>
     root.render(
       <TooltipProvider>
         <AskProvider>
-          <Side data={{ rows: ROWS, sections: SECTIONS, ready: true, ...data }} prefs={{ ...PREFS, ...prefs }} />
+          <Side data={{ rows: ROWS, sections: SECTIONS, ready: true, asOf: READ_AT, ...data }} prefs={{ ...PREFS, ...prefs }} />
           <Asked />
         </AskProvider>
       </TooltipProvider>,
@@ -214,7 +216,8 @@ describe("a conversation's menu", () => {
     expect(item("Leave channel")).toBeUndefined();
     await click(item("Mark as read"));
     await settle();
-    expect(server.readConversation).toHaveBeenCalledWith("d1");
+    // As far as the page has shown it: what comes meanwhile stays new.
+    expect(server.readConversation).toHaveBeenCalledWith("d1", { asOf: READ_AT });
     expect(names("direct")[1]).toBe("Sam Reyes, active");
     expect(document.activeElement).toBe(link("d1"));
   });
@@ -389,6 +392,7 @@ describe("by the keyboard alone", () => {
     await press("Escape", { shiftKey: true });
     const [said, { undo }] = shell.notify.mock.lastCall! as [string, { undo: { run: () => Promise<boolean>; done: string } }];
     expect(said).toBe("Everything is marked as read");
+    expect(server.readEverything).toHaveBeenCalledWith(READ_AT);
     await act(async () => expect(await undo.run()).toBe(true));
     expect(server.unreadEverything).toHaveBeenCalledWith({ places, threads: [] });
     await press("Escape", { shiftKey: true });

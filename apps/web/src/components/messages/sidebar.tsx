@@ -106,7 +106,7 @@ export function MessagesSidebar({ firmName, data, prefs, unreadThreads, due, peo
   const onShortcut = useEffectEvent((e: KeyboardEvent) => {
     if (e.key === "Escape" && e.shiftKey && data.ready) {
       e.preventDefault();
-      return void readAll();
+      return void readAll(data.asOf);
     }
     if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
     // Where ? would be typed, in the composer.

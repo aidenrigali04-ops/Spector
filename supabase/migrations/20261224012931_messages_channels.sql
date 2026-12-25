@@ -843,8 +843,9 @@ $$;
 revoke all on function private.hold_places(uuid, uuid) from public, anon;
 grant execute on function private.hold_places(uuid, uuid) to authenticated, service_role;
 
--- Marks everything said to the caller in a firm as read, their threads too, and returns the places they were at.
-create or replace function public.message_mark_all_read(workspace_id uuid)
+-- Marks what's been said to the caller in a firm as read, their threads too, as far as they've been shown (`as_of`):
+-- what comes while this is on its way stays new. Returns the places they were at.
+create or replace function public.message_mark_all_read(workspace_id uuid, as_of timestamptz)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   me uuid := (select auth.uid());
@@ -859,23 +860,26 @@ begin
     select cm.channel_id, cm.last_read_message_id as was, n.id
     from public.channel_members cm
     join public.channels c on c.id = cm.channel_id and c.archived_at is null
+    left join public.channel_messages mk on mk.id = cm.last_read_message_id
     cross join lateral (
-      select m.id from public.channel_messages m
-      where m.channel_id = c.id and (m.thread_parent_id is null or m.also_in_channel)
+      select m.id, m.created_at from public.channel_messages m
+      where m.channel_id = c.id and (m.thread_parent_id is null or m.also_in_channel) and m.created_at <= message_mark_all_read.as_of
       order by m.created_at desc, m.id desc limit 1
     ) n
-    where cm.user_id = me and cm.workspace_id = message_mark_all_read.workspace_id and cm.last_read_message_id is distinct from n.id
+    where cm.user_id = me and cm.workspace_id = message_mark_all_read.workspace_id
+      and (mk.id is null or (mk.created_at, mk.id) < (n.created_at, n.id))
   ), moved as (
     update public.channel_members cm set last_read_message_id = newest.id, last_read_at = now()
     from newest where cm.channel_id = newest.channel_id and cm.user_id = me
   )
   select coalesce(jsonb_agg(jsonb_build_object('id', newest.channel_id, 'was', newest.was)), '[]'::jsonb) into places from newest;
   with behind as (
-    select f.parent_id, f.last_read_at as was, p.last_reply_at
+    select f.parent_id, f.last_read_at as was, least(p.last_reply_at, message_mark_all_read.as_of) as upto
     from public.thread_follows f join public.channel_messages p on p.id = f.parent_id
-    where f.user_id = me and f.workspace_id = message_mark_all_read.workspace_id and p.last_reply_at > f.last_read_at
+    where f.user_id = me and f.workspace_id = message_mark_all_read.workspace_id
+      and p.last_reply_at > f.last_read_at and message_mark_all_read.as_of > f.last_read_at
   ), moved as (
-    update public.thread_follows f set last_read_at = behind.last_reply_at
+    update public.thread_follows f set last_read_at = behind.upto
     from behind where f.parent_id = behind.parent_id and f.user_id = me
   )
   select coalesce(jsonb_agg(jsonb_build_object('id', behind.parent_id, 'was', behind.was)), '[]'::jsonb) into threads from behind;
@@ -901,9 +905,9 @@ end;
 $$;
 
 revoke all on function public.message_set_prefs(uuid, jsonb), public.member_pause(uuid, timestamptz, timestamptz),
-  public.member_set_hours(uuid, text, time, time), public.message_mark_all_read(uuid), public.message_restore_read(jsonb) from public, anon;
+  public.member_set_hours(uuid, text, time, time), public.message_mark_all_read(uuid, timestamptz), public.message_restore_read(jsonb) from public, anon;
 grant execute on function public.message_set_prefs(uuid, jsonb), public.member_pause(uuid, timestamptz, timestamptz),
-  public.member_set_hours(uuid, text, time, time), public.message_mark_all_read(uuid), public.message_restore_read(jsonb) to authenticated, service_role;
+  public.member_set_hours(uuid, text, time, time), public.message_mark_all_read(uuid, timestamptz), public.message_restore_read(jsonb) to authenticated, service_role;
 
 -- ───────────────────────────── two clients merged ─────────────────────────────
 -- Where a channel's messages went when its client was merged into another, so links to it still open.

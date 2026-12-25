@@ -93,20 +93,24 @@ export async function saveHours(hours: QuietHours | null): Promise<Result<null>>
   });
 }
 
-/** Marks a conversation read, to a message in it, or to its newest. */
-export async function readConversation(channelId: string, upTo?: string): Promise<Result<null>> {
-  if (!isId(channelId) || (upTo !== undefined && !isId(upTo))) return { ok: false, error: CLOSED };
+/** A time the page got from the database (`asOf`), and nothing else: what's said after it stays new. */
+const isTime = (asOf: unknown): asOf is string => typeof asOf === "string" && !Number.isNaN(Date.parse(asOf));
+
+/** Marks a conversation read, to a message in it, or to the newest there was at a time. */
+export async function readConversation(channelId: string, to: { message: string } | { asOf: string }): Promise<Result<null>> {
+  if (!isId(channelId) || !("message" in to ? isId(to.message) : isTime(to.asOf))) return { ok: false, error: CLOSED };
   return asResult(async (q) => {
-    if (upTo) {
-      await q.query("select public.channel_mark_read($1, $2)", [channelId, upTo]);
+    if ("message" in to) {
+      await q.query("select public.channel_mark_read($1, $2)", [channelId, to.message]);
       return null;
     }
     await q.query(
       `select public.channel_mark_read(n.channel_id, n.id) from (
          select m.channel_id, m.id from public.channel_messages m
-         where m.channel_id = $1 and (m.thread_parent_id is null or m.also_in_channel) order by m.created_at desc, m.id desc limit 1
+         where m.channel_id = $1 and (m.thread_parent_id is null or m.also_in_channel) and m.created_at <= $2::timestamptz
+         order by m.created_at desc, m.id desc limit 1
        ) n`,
-      [channelId],
+      [channelId, to.asOf],
     );
     return null;
   });
@@ -118,9 +122,10 @@ export interface Marks {
   threads: { id: string; was: string }[];
 }
 
-/** Marks everything read, and gives back where they were. */
-export async function readEverything(): Promise<Result<Marks>> {
-  return asResult((q, viewer) => call<Marks>(q, "public.message_mark_all_read($1)", [viewer.firm.id]));
+/** Marks everything read that they'd been shown by then, and gives back where they were. */
+export async function readEverything(asOf: string): Promise<Result<Marks>> {
+  if (!isTime(asOf)) return { ok: false, error: "Nothing was marked as read." };
+  return asResult((q, viewer) => call<Marks>(q, "public.message_mark_all_read($1, $2::timestamptz)", [viewer.firm.id, asOf]));
 }
 
 /** Puts them back where they were. */

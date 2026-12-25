@@ -83,7 +83,7 @@ function Screen(props: UnreadsScreenProps) {
   );
 }
 
-function List({ places, messages, authors, more, shown, onMark }: UnreadsScreenProps & { shown: Shown[]; onMark: (id: string, to: Shown["read"]) => void }) {
+function List({ places, messages, authors, asOf, more, shown, onMark }: UnreadsScreenProps & { shown: Shown[]; onMark: (id: string, to: Shown["read"]) => void }) {
   const { rows, learn } = useMessages();
   const { reload } = useLive();
   const readAll = useReadAll();
@@ -103,7 +103,7 @@ function List({ places, messages, authors, more, shown, onMark }: UnreadsScreenP
       back
       action={
         places.length ? (
-          <Button size="sm" onClick={() => void readAll()}>
+          <Button size="sm" onClick={() => void readAll(asOf)}>
             <CheckCheck aria-hidden />
             Mark all as read
           </Button>
@@ -144,7 +144,7 @@ function Conversation({ shown: { place: p, first, last, read }, onMark }: { show
     onMark("saving");
     // As far as what's been here to read, and with more in it than that, as it was when the page was read.
     const upTo = [last, ...news].toSorted(compareMessages).at(-1)!;
-    const r = await readConversation(p.id, p.hasMore ? p.newest : upTo.id).catch(offline("Nothing was marked as read."));
+    const r = await readConversation(p.id, { message: p.hasMore ? p.newest : upTo.id }).catch(offline("Nothing was marked as read."));
     onMark(r.ok ? "read" : null);
     if (r.ok) reload();
     else notify(r.error, { tone: "danger" });

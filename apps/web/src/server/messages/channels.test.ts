@@ -76,6 +76,9 @@ const reply = async (to: { id: string; channelId: string }, text: string, who = 
 const make = async (name: string, who = DANA, o: { isPrivate?: boolean; people?: string[]; description?: string } = {}) =>
   as(who, async () => got(await actions.createChannel({ name, description: o.description ?? "", isPrivate: o.isPrivate ?? false, people: o.people ?? [] })));
 const rowOf = async (id: string) => (await messagesSidebar()).rows.find((r) => r.id === id);
+/** Marks read what the sidebar shows by now: a conversation, or all of them. */
+const readNow = async (id: string) => got(await mine.readConversation(id, { asOf: (await messagesSidebar()).asOf }));
+const readAllNow = async () => got(await mine.readEverything((await messagesSidebar()).asOf));
 
 /** What a stream on these conversations brings: once it's up, `then` happens, and it's read until `until` is true of what came after. */
 async function live(channels: string[], then: () => Promise<unknown>, until: (events: { event: string; data: never }[]) => boolean) {
@@ -161,9 +164,9 @@ describe("in the minutes before the migration runs", () => {
     expect((await channelPeople(channel))!.members).toHaveLength(2);
     expect(await directory()).toHaveLength(2);
     expect((await filesForYou(null)).files).toEqual([]);
-    const refused = [await actions.createChannel({ name: "new", description: "", isPrivate: false, people: [] }), await mine.setMuted(channel, true), await mine.readEverything()];
+    const refused = [await actions.createChannel({ name: "new", description: "", isPrivate: false, people: [] }), await mine.setMuted(channel, true), await mine.readEverything((await messagesSidebar()).asOf)];
     expect(refused.map((r) => r.ok)).toEqual([false, false, false]);
-    got(await mine.readConversation(channel));
+    await readNow(channel);
     expect((await messagesSidebar()).rows[0]).toMatchObject({ unread: 0 });
   }, 60_000);
 
@@ -331,31 +334,49 @@ describe("the sidebar", () => {
     await post(id, "one", SAM);
     await post(general, "two", SAM);
     expect(await rowOf(id)).toMatchObject({ unread: 1 });
-    got(await mine.readConversation(id));
+    await readNow(id);
     expect(await rowOf(id)).toMatchObject({ unread: 0 });
     // As far as they've seen, and no further.
     const seen = await post(id, "seen", SAM);
     await post(id, "three", SAM);
-    got(await mine.readConversation(id, seen.id));
+    got(await mine.readConversation(id, { message: seen.id }));
     expect(await rowOf(id)).toMatchObject({ unread: 1 });
     const waiting = async () => (await messagesSidebar()).rows.reduce((n, r) => n + r.unread, 0);
     const before = await waiting();
-    const marks = got(await mine.readEverything());
+    const marks = await readAllNow();
     expect(await waiting()).toBe(0);
     got(await mine.unreadEverything(marks));
     expect(await waiting()).toBe(before);
     expect((await mine.unreadEverything({ places: "nonsense" } as never)).ok).toBe(true);
-    got(await mine.readEverything());
+    await readAllNow();
+  });
+
+  it("leaves new what's said while they're marking it read, which they haven't been shown", async () => {
+    const id = await make("read-me-later", SAM, { people: [dana] });
+    await post(id, "one", SAM);
+    await readAllNow();
+    const seen = await post(id, "two", SAM);
+    const { asOf } = await messagesSidebar();
+    await reply(seen, "in its thread", SAM);
+    await post(id, "three", SAM);
+    got(await mine.readConversation(id, { asOf }));
+    expect(await rowOf(id)).toMatchObject({ unread: 1 });
+    await post(general, "four", SAM);
+    expect(got(await mine.readEverything(asOf))).toEqual({ places: [], threads: [] });
+    expect([await rowOf(id), await rowOf(general)]).toMatchObject([{ unread: 1 }, { unread: 1 }]);
+    await readAllNow();
+    expect([await rowOf(id), await rowOf(general)]).toMatchObject([{ unread: 0 }, { unread: 0 }]);
+    expect([await mine.readEverything("soon"), await mine.readConversation(id, { asOf: "soon" })].map((r) => r.ok)).toEqual([false, false]);
   });
 });
 
 describe("All unreads", () => {
   it("has each conversation with something new, and what's new in it", async () => {
-    got(await mine.readEverything());
+    await readAllNow();
     const id = await make("unreads-a", SAM, { people: [dana] });
     const quiet = await make("unreads-quiet", SAM, { people: [dana] });
     await post(id, "seen", SAM);
-    got(await mine.readConversation(id));
+    await readNow(id);
     const root = await post(id, "first new", SAM);
     await reply(root, "kept to its thread", SAM);
     await post(id, "second new", SAM);
@@ -380,7 +401,7 @@ describe("what's new in a conversation", () => {
     const id = await make("far-back", SAM, { people: [dana] });
     await post(id, "seen", SAM);
     expect(await as(PRIYA, () => unreadIn(id))).toBeNull();
-    got(await mine.readConversation(id));
+    await readNow(id);
     expect(await unreadIn(id)).toBeNull();
     const first = await post(id, "the first new one", SAM);
     await reply(first, "kept to its thread", SAM);
@@ -401,7 +422,7 @@ describe("notifications", () => {
   const now = async () => (await noticesSince(null)).now;
 
   it("are for direct messages, mentions and followed threads, and count what waits", async () => {
-    got(await mine.readEverything());
+    await readAllNow();
     const from = await now();
     expect((await noticesSince(null)).notices).toEqual([]);
     await post(general, "Lunch is here", SAM);
@@ -418,13 +439,13 @@ describe("notifications", () => {
     ]);
     expect(waiting).toBe(2);
     // Read, or not followed anymore: nothing to tell.
-    got(await mine.readConversation(SEED_CHANNELS.danaSam));
+    await readNow(SEED_CHANNELS.danaSam);
     got(await followThread(root.id, false));
     expect(await since(from)).toEqual(["Priya Natarajan mentioned you in #firm-general"]);
   });
 
   it("go by what you chose, for all and for each conversation", async () => {
-    got(await mine.readEverything());
+    await readAllNow();
     const id = await make("notices-a", SAM, { people: [dana] });
     const from = await now();
     await post(id, "anything", SAM);
@@ -442,7 +463,7 @@ describe("notifications", () => {
   });
 
   it("wait while they're paused, and aren't told of afterwards what came before a while ago", async () => {
-    got(await mine.readEverything());
+    await readAllNow();
     const from = await now();
     await post(SEED_CHANNELS.danaSam, "Paused?", SAM);
     got(await mine.pauseNotifications(new Date(Date.now() + 60_000).toISOString()));
@@ -454,7 +475,7 @@ describe("notifications", () => {
   });
 
   it("tell of your reminders when they're due, a note to yourself by its words", async () => {
-    got(await mine.readEverything());
+    await readAllNow();
     const from = await now();
     const soon = new Date(Date.now() + 60_000).toISOString();
     got(await remindOfNote("call the clerk about the *exhibits*", soon));

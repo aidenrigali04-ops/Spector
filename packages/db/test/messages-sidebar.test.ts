@@ -165,14 +165,35 @@ describe("marking everything read", () => {
     const unread = async () => [(await side(DANIEL, ch))!.unread_count, (await side(DANIEL, dm!.id))!.unread_count, await threads()];
     const before = await unread();
     expect(before).toEqual([1, 1, 1]);
-    const [{ marks }] = (await read<{ marks: unknown }>(DANIEL, "select public.message_mark_all_read($1) as marks", [firm])) as [{ marks: unknown }];
+    const [{ marks }] = (await read<{ marks: unknown }>(DANIEL, "select public.message_mark_all_read($1, clock_timestamp()) as marks", [firm])) as [{ marks: unknown }];
     expect(await unread()).toEqual([0, 0, 0]);
     // Someone else can't use them, or move anyone's place but their own.
     await read(PRIYA, "select public.message_restore_read($1::jsonb)", [JSON.stringify(marks)]);
     expect(await unread()).toEqual([0, 0, 0]);
     await read(DANIEL, "select public.message_restore_read($1::jsonb)", [JSON.stringify(marks)]);
     expect(await unread()).toEqual(before);
-    expect(await why(OLU, "select public.message_mark_all_read($1)", [firm])).toContain("not a member");
+    expect(await why(OLU, "select public.message_mark_all_read($1, clock_timestamp())", [firm])).toContain("not a member");
+  });
+
+  it("leaves what came after they looked, and never moves a mark back", async () => {
+    const ch = await channel(DEV, "arrivals", [DANIEL]);
+    const root = await post(DANIEL, ch, "Anything new?");
+    await post(DEV, ch, "One before");
+    await reply(DEV, root, "A reply before");
+    const [{ looked }] = (await read<{ looked: string }>(DANIEL, "select clock_timestamp()::text as looked")) as [{ looked: string }];
+    const after = await post(DEV, ch, "One after");
+    await reply(DEV, root, "A reply after");
+    const unread = async () => (await side(DANIEL, ch))!.unread_count;
+    const threads = async () =>
+      (await read<{ n: number }>(DANIEL, "select count(*)::int as n from public.thread_follows f join public.channel_messages r on r.thread_parent_id = f.parent_id where f.parent_id = $1 and r.author_id <> f.user_id and r.created_at > f.last_read_at", [root]))[0]!.n;
+    expect([await unread(), await threads()]).toEqual([2, 2]);
+    const mark = "select public.message_mark_all_read($1, $2::timestamptz) as marks";
+    await read(DANIEL, mark, [firm, looked]);
+    expect([await unread(), await threads()]).toEqual([1, 1]);
+    // They've read further since: a page that was slow to say so takes nothing back.
+    await read(DANIEL, "select public.channel_mark_read($1, $2)", [ch, after]);
+    expect((await read<{ marks: { places: unknown[] } }>(DANIEL, mark, [firm, looked]))[0]!.marks.places).toEqual([]);
+    expect(await unread()).toBe(0);
   });
 });
 
