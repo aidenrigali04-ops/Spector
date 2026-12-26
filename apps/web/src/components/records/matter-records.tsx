@@ -12,9 +12,12 @@ import {
   type RecordSummary,
 } from "@/app/(paper)/(app)/matters/[id]/records/actions";
 import { cn } from "@/lib/cn";
+import { SearchBox } from "../crm/quick-filters";
 import { Badge, Button, Callout, EmptyState, FOCUS_RING, Skeleton, Table, TBody, TD, TH, THead } from "../ui";
 import { formatBytes, plural, RECORD_STATUS } from "./record-copy";
+import { RecordResults, useRecordSearch } from "./record-results";
 import { RecordsReview } from "./records-review";
+import { useFindWords } from "./use-find-words";
 
 const MAX_BYTES = 200 * 1024 * 1024;
 const POLL_MS = 3_000;
@@ -30,7 +33,8 @@ async function sha256Hex(file: File): Promise<string> {
 
 /**
  * A matter's records (track D, slice 1): add PDFs, watch their pages being read, and open the page viewer.
- * Each record shows how its pages were read and how many are flagged for a look at the image.
+ * Each record shows how its pages were read and how many are flagged for a look at the image. While something is
+ * being looked for, what was found takes the list's place.
  */
 export function MatterRecords({ matterId, readOnly, timeZone }: { matterId: string; readOnly: boolean; timeZone: string }) {
   const [records, setRecords] = useState<RecordSummary[] | null | "error">(null);
@@ -38,6 +42,8 @@ export function MatterRecords({ matterId, readOnly, timeZone }: { matterId: stri
   const [notice, setNotice] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const [words, setWords] = useFindWords("records");
+  const search = useRecordSearch(words, matterId);
 
   const refresh = useCallback(async () => {
     const list = await listMatterRecords(matterId);
@@ -177,7 +183,11 @@ export function MatterRecords({ matterId, readOnly, timeZone }: { matterId: stri
         </ul>
       ) : null}
 
-      {records === null ? (
+      {live.length > 0 || words ? <SearchBox label="Search these records" placeholder="Search these records" value={words} onSearch={setWords} /> : null}
+
+      {words ? (
+        <RecordResults search={search} />
+      ) : records === null ? (
         <div className="flex flex-col gap-2" aria-busy="true" aria-label="Loading records">
           <Skeleton className="h-8 w-full" />
           <Skeleton className="h-8 w-full" />

@@ -1318,3 +1318,10 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - **Nobody is told when a closing check is given to them.** They see their name on the matter's closing page.
 - **Suggested tasks nobody has accepted or skipped aren't on the list.** They're offers, not promises, so a matter closes with them (`workflow_proposals`).
 - **Nobody can open a walled matter once everyone on its team has left the firm,** or put someone on its team. A task or a promise about its client's contact, on another matter, can't be finished or deleted then either. It doesn't hold up that matter's closing: a lawyer can leave it open, under a label that says nobody can open it.
+
+### From Firm setup, Slice 5 (documents and search; 2026-12-25)
+
+- **Words that stand partly on a page and partly in what the file holds beside it aren't found together** ("rent deposit", when only a deleted clause says "deposit"). Each of them finds the page by itself.
+- **A word inside a Chinese or Japanese sentence isn't found,** since nothing stands between the words there. Every character could be kept as a word of its own.
+- **A quote with "the" or "of" in it reads the text of long pages,** those that say the word over 255 times (about 15,000 characters, the most a page of a Word file holds). A hundred of them take about a second, so a matter with some 500 reaches the five-second limit. Keeping such a page's words in parts would settle them by the index.
+- **A page of over about 100,000 characters can be too much for the index** when nearly every word on it is different and long, as in a page of Chinese or Japanese lines that each end in a number. Postgres refuses to keep it, and the record fails.

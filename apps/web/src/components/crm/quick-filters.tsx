@@ -20,12 +20,15 @@ export function SearchBox({
   label,
   placeholder,
   disabled,
+  wide = false,
 }: {
   value: string;
   onSearch: (q: string) => void;
   label: string;
   placeholder: string;
   disabled?: boolean;
+  /** As wide as what holds it, for a page that is a search. */
+  wide?: boolean;
 }) {
   const [text, setText] = useState(value);
   // The value this box last sent, and the last one it was given: when the index's value changes
@@ -72,7 +75,7 @@ export function SearchBox({
   }, []);
 
   return (
-    <div className="relative w-full sm:w-72">
+    <div className={clsx("relative w-full", !wide && "sm:w-72")}>
       <Search
         aria-hidden
         className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-icon"

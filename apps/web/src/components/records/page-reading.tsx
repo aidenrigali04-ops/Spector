@@ -50,7 +50,9 @@ export function PageReading({
   const [pending, start] = useTransition();
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const [editing, setEditing] = useState(false);
+  // The draft and the reading it was begun on: the page's text can change under somebody who is typing.
   const [draft, setDraft] = useState(text);
+  const [begunOn, setBegunOn] = useState(revision);
   const [reason, setReason] = useState("");
   // Closing the editor (saved or canceled) puts focus back on the button that opened it.
   const opener = useRef<HTMLButtonElement>(null);
@@ -75,7 +77,7 @@ export function PageReading({
   function save() {
     setMessage(null);
     start(async () => {
-      const done = await correctPageText({ pageId, revision, text: draft, reason });
+      const done = await correctPageText({ pageId, revision: begunOn, text: draft, reason });
       if (!done.ok) return setMessage({ tone: "error", text: done.message });
       setEditing(false);
       setReason("");
@@ -107,6 +109,7 @@ export function PageReading({
             disabled={pending}
             onClick={() => {
               setDraft(text);
+              setBegunOn(revision);
               setEditing(true);
             }}
           >

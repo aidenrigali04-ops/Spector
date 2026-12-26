@@ -1,10 +1,10 @@
 import { locateOccurrences, passageContext } from "@spector/core";
 import { getRecord, listPageComparisons, listPageCorrections, listRecordPages, passageRepeats, type PageComparison, type PageCorrection, type RecordPage, type RecordRow } from "@spector/db";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Fragment, Suspense } from "react";
+import { Suspense } from "react";
 import { RecordLoadError, RecordSkeleton } from "@/components/crm/record-frame";
+import { FindBar, FindProvider, FoundPages, PageText, UnshownText, ViewerLink } from "@/components/records/find-in-record";
 import { PageReading } from "@/components/records/page-reading";
 import { PassageChoice, type PassagePlace } from "@/components/records/passage-choice";
 import { isFlagged, PAGE_QUALITY, passageSpan, plural, RECORD_STATUS, TEXT_SOURCE } from "@/components/records/record-copy";
@@ -23,6 +23,7 @@ const IMAGE_LINK_SECONDS = 600;
 /**
  * A record's page viewer (track D, slice 1): each page's image beside the text Spector kept for it, with how
  * the text was read and whether the page is flagged. Flagged pages are listed first, so they're checked first.
+ * Words can be looked for in it (Firm setup slice 5): a search's result opens here with them marked.
  * A walled or missing record reads the same as not found.
  */
 export default function RecordViewerPage(props: PageProps<"/matters/[id]/records/[fileId]">) {
@@ -97,12 +98,13 @@ async function RecordViewer({ params, searchParams }: PageProps<"/matters/[id]/r
   return (
     // The frame doesn't scroll: this page does, so a tall page image and what is under it can be reached.
     <div className="scroll-quiet min-h-0 w-full flex-1 overflow-y-auto">
+    <FindProvider record={fileId} page={current?.pageNo ?? 1} revision={current?.textRevision ?? 1}>
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-6 py-6">
       <title>{`${record.name} · Spector`}</title>
       <nav aria-label="Breadcrumb">
-        <Link href={`/matters/${id}`} className={cn("text-sm text-cta-ink hover:underline", FOCUS_RING)}>
+        <ViewerLink href={`/matters/${id}?tab=records`} className={cn("text-sm text-cta-ink hover:underline", FOCUS_RING)}>
           Back to the matter
-        </Link>
+        </ViewerLink>
       </nav>
       <header className="flex flex-col gap-1">
         <h1 className="text-xl font-semibold text-ink">{record.name}</h1>
@@ -114,6 +116,8 @@ async function RecordViewer({ params, searchParams }: PageProps<"/matters/[id]/r
           {record.status === "failed" ? record.failure : "Spector is still reading this record's pages."}
         </Callout>
       ) : null}
+
+      {current ? <FindBar matterId={id} record={fileId} page={current.pageNo} unreadable={pages.filter((p) => p.quality === "unreadable").length} /> : null}
 
       {current ? (
         <div className="grid gap-6 md:grid-cols-[14rem_1fr]">
@@ -139,6 +143,7 @@ async function RecordViewer({ params, searchParams }: PageProps<"/matters/[id]/r
         <p className="text-sm text-muted">This record has no pages.</p>
       ) : null}
     </main>
+    </FindProvider>
     </div>
   );
 }
@@ -160,19 +165,18 @@ function Summary({ record, flagged }: { record: RecordRow; flagged: number }) {
 
 const pageHref = (matterId: string, fileId: string, pageNo: number) => `/matters/${matterId}/records/${fileId}?p=${pageNo}`;
 
-
 function PageLink({ matterId, fileId, page, current }: { matterId: string; fileId: string; page: RecordPage; current: boolean }) {
   const q = PAGE_QUALITY[page.quality];
   return (
     <li>
-      <Link
+      <ViewerLink
         href={pageHref(matterId, fileId, page.pageNo)}
         aria-current={current ? "page" : undefined}
         className={cn("flex items-center justify-between gap-2 rounded-sm px-2 py-1 text-sm hover:bg-surface", current && "bg-surface-strong", FOCUS_RING)}
       >
         <span className="tabular-nums text-ink">Page {page.pageNo}</span>
         {page.quality === "ok" ? null : <Badge tone={q.tone}>{q.label}</Badge>}
-      </Link>
+      </ViewerLink>
     </li>
   );
 }
@@ -180,6 +184,7 @@ function PageLink({ matterId, fileId, page, current }: { matterId: string; fileI
 function PageList({ matterId, fileId, pages, flagged, current }: { matterId: string; fileId: string; pages: RecordPage[]; flagged: RecordPage[]; current: number }) {
   return (
     <nav aria-label="Pages" className="scroll-quiet flex max-h-[70vh] flex-col gap-4 overflow-y-auto">
+      <FoundPages matterId={matterId} record={fileId} page={current} />
       {flagged.length > 0 ? (
         <div>
           <h2 className="px-2 pb-1 text-xs font-medium text-muted">To check</h2>
@@ -239,7 +244,9 @@ function PageView({
   const q = PAGE_QUALITY[page.quality];
   // What is marked in the text: the one passage, or, while nobody has chosen among repeats, every place, numbered.
   const marks = places.length > 1 && !picked ? places.map((p, i) => ({ start: p.start, end: p.end, n: i + 1 })) : span ? [{ ...span, n: 0 }] : [];
-  const lead = marks.find((m) => span && m.start === span.start) ?? marks[0];
+  // The one the link's "#passage" goes to.
+  const at = marks.findIndex((m) => span && m.start === span.start);
+  const lead = marks.length ? Math.max(at, 0) : null;
   return (
     <section aria-labelledby="page-heading" className="flex min-w-0 flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -250,14 +257,14 @@ function PageView({
         <span className="text-xs text-muted">{TEXT_SOURCE[page.textSource]}</span>
         <span className="ml-auto flex gap-3 text-sm">
           {page.pageNo > 1 ? (
-            <Link href={pageHref(matterId, fileId, page.pageNo - 1)} className={cn("text-cta-ink hover:underline", FOCUS_RING)}>
+            <ViewerLink href={pageHref(matterId, fileId, page.pageNo - 1)} className={cn("text-cta-ink hover:underline", FOCUS_RING)}>
               Previous page
-            </Link>
+            </ViewerLink>
           ) : null}
           {page.pageNo < total ? (
-            <Link href={pageHref(matterId, fileId, page.pageNo + 1)} className={cn("text-cta-ink hover:underline", FOCUS_RING)}>
+            <ViewerLink href={pageHref(matterId, fileId, page.pageNo + 1)} className={cn("text-cta-ink hover:underline", FOCUS_RING)}>
               Next page
-            </Link>
+            </ViewerLink>
           ) : null}
         </span>
       </div>
@@ -270,17 +277,17 @@ function PageView({
       {page.duplicateOfPageNo !== null ? (
         <p className="text-sm text-ink-2">
           Repeats{" "}
-          <Link href={pageHref(matterId, fileId, page.duplicateOfPageNo)} className={cn("text-cta-ink hover:underline", FOCUS_RING)}>
+          <ViewerLink href={pageHref(matterId, fileId, page.duplicateOfPageNo)} className={cn("text-cta-ink hover:underline", FOCUS_RING)}>
             page {page.duplicateOfPageNo}
-          </Link>
+          </ViewerLink>
           .
         </p>
       ) : page.duplicateOfFileId ? (
         <p className="text-sm text-ink-2">
           Repeats a page of{" "}
-          <Link href={`/matters/${matterId}/records/${page.duplicateOfFileId}`} className={cn("text-cta-ink hover:underline", FOCUS_RING)}>
+          <ViewerLink href={`/matters/${matterId}/records/${page.duplicateOfFileId}`} className={cn("text-cta-ink hover:underline", FOCUS_RING)}>
             another record on this matter
-          </Link>
+          </ViewerLink>
           .
         </p>
       ) : null}
@@ -293,14 +300,15 @@ function PageView({
             ["image", "Image", `${here}&v=image`],
           ] as const
         ).map(([key, label, href]) => (
-          <Link
+          <ViewerLink
             key={key}
-            href={span ? `${href}#passage` : href}
+            href={href}
+            end={span ? "#passage" : ""}
             aria-current={view === key ? "true" : undefined}
             className={cn(view === key ? "font-medium text-ink" : "text-cta-ink hover:underline", FOCUS_RING)}
           >
             {label}
-          </Link>
+          </ViewerLink>
         ))}
       </nav>
       <div className={cn("grid gap-4", view === "both" && "lg:grid-cols-2")}>
@@ -318,20 +326,7 @@ function PageView({
         </figure>
         <div className={cn("flex flex-col gap-3", view === "image" && "hidden")}>
           {page.text ? (
-            <pre data-testid="page-text" className="max-h-[70vh] overflow-y-auto rounded-sm border border-line bg-card p-3 font-sans text-sm whitespace-pre-wrap text-ink">
-              {marks.length > 0
-                ? marks.map((m, i) => (
-                    <Fragment key={m.start}>
-                      {page.text.slice(i === 0 ? 0 : marks[i - 1]!.end, m.start)}
-                      <mark id={m === lead ? "passage" : undefined} className="scroll-mt-24 rounded-sm bg-warn-soft text-ink">
-                        {m.n > 0 ? <sup className="mr-0.5 font-semibold tabular-nums">{m.n}</sup> : null}
-                        {page.text.slice(m.start, m.end)}
-                      </mark>
-                      {i === marks.length - 1 ? page.text.slice(m.end) : null}
-                    </Fragment>
-                  ))
-                : page.text}
-            </pre>
+            <PageText text={page.text} passages={marks} lead={lead} />
           ) : (
             <p className="rounded-sm border border-line p-3 text-sm text-muted">
               {page.quality === "blank" ? "This page is blank." : "No text was kept for this page. Read it from the image."}
@@ -340,6 +335,7 @@ function PageView({
           <p className="text-xs text-muted">
             The text Spector uses for this page{page.textRevision > 1 ? `, as corrected (version ${page.textRevision})` : ""}.
           </p>
+          {page.unshown ? <UnshownText text={page.unshown} /> : null}
           {places.length > 1 ? <PassageChoice key={`c${page.id}`} pageId={page.id} revision={page.textRevision} places={places} picked={picked} timeZone={timeZone} /> : null}
           {page.quality === "ok" || page.quality === "low_confidence" ? (
             <PageReading

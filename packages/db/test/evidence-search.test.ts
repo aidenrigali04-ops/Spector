@@ -61,6 +61,27 @@ describe("searching a matter's record pages", () => {
     expect(await searchRecordPages(db, danaM, contract, "   ")).toEqual([]);
   });
 
+  it("reads a question as the pages are read, and never takes deleted or hidden words for what a page says", async () => {
+    const id = await readyRecord(contract, "4", "Notes.docx", [
+      { pageNo: 1, text: "Neck/back pain, seen by Dr.Pe\u00f1a at the clinic.", textSource: "layer", quality: "ok", unshown: "Deleted: a shoulder dislocation." },
+    ]);
+    for (const about of ["What did Pena say about the back?", "back/shoulder"]) {
+      expect((await searchRecordPages(db, danaM, contract, about)).map((h) => [h.fileName, h.text])).toEqual([["Notes.docx", "Neck/back pain, seen by Dr.Pe\u00f1a at the clinic."]]);
+    }
+    for (const about of ["shoulder dislocation", "What did they do at the?"]) expect(await searchRecordPages(db, danaM, contract, about)).toEqual([]);
+    await removeRecord(db, danaM, id);
+  });
+
+  it("finds a word with a footnote's number on it, and a name whichever mark is typed in it", async () => {
+    const id = await readyRecord(contract, "5", "Brief.pdf", [
+      { pageNo: 1, text: "The indemnity4 runs to Kai O\u02bcBrien of Hawai\u02bbi.", textSource: "layer", quality: "ok" },
+    ]);
+    for (const about of ["What about the indemnity?", "Who is O\u02bcBrien?", "Who is O'Brien?", "Hawai\u02bbi"]) {
+      expect([about, (await searchRecordPages(db, danaM, contract, about)).map((h) => h.fileName)]).toEqual([about, ["Brief.pdf"]]);
+    }
+    await removeRecord(db, danaM, id);
+  });
+
   it("never finds a walled matter's pages for someone outside the wall", async () => {
     expect(await searchRecordPages(db, danaM, ridgeway, "lumbar")).toHaveLength(1);
     expect(await searchRecordPages(db, priyaM, ridgeway, "lumbar")).toEqual([]);
