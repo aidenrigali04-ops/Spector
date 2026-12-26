@@ -154,11 +154,11 @@ The owner said yes to the parts that need no AI, transcription or Zoom. Those th
 
 ### R5: Across products
 
-- **The preview:** a meeting beside whatever led to it, as clients, matters and documents have. It says when and how it happened, what it's filed under (which opens in the preview too), who ran it and who was there, the notes the reader may read, and its action items. Open meeting goes to its page. A colleague's private note is never in it.
+- **The preview:** a meeting beside whatever led to it, as clients, matters and documents have. It says when and how it happened, what it's filed under (which opens in the preview too), who ran it and who was there, the notes the reader may read, and its action items. Open meeting goes to its page. Times are on the reader's own clock, as on the meeting's card. A colleague's private note is never in it.
 - **From Messages:** a meeting's address in a message unfolds into a card for the people who can open the meeting, and stays a plain link for everyone else. The message holds only the address.
 - **From Chat:** waits. Chat can't read meetings yet (that's live AI), so nothing in an answer can name one. The preview is ready for the chip.
 - **The client's record** lists its meetings and its matters' under Activities. Slice 3 built it; R5 checks it in the browser.
-- **⌘K** finds up to five meetings, those with the words in their title first, then those with them in notes the person may read. Each says its day and matter, and "in the notes" when that's where the words are.
+- **⌘K** finds up to five meetings. The ones with the words in their title come after the matters. The ones with them only in notes the person may read come after the actions, beside the documents, so typing "draft a document" and pressing Enter still starts one. Each says its day and matter.
 - **Search and the folders are quick at a large firm.** They used to check every meeting's access one by one: at 20,000 meetings a search took 22 seconds and the sidebar's folders 7. They now look for the words first, and ask who can open what once per client and matter. A search takes about 0.1 seconds there. A search matches words from their start ("depo" finds "Deposition", "position" doesn't), and "words in quotes" together.
 
 **Done when:** ⌘K finds a meeting by a word only its note has. The meeting's link in the matter's channel opens it beside the conversation, note and all. A colleague who opens the same card sees the meeting without the private note, and can't find it by that note's words. The client's record lists the meeting.

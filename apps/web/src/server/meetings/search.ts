@@ -40,6 +40,8 @@ export interface FoundMeeting {
   title: string;
   /** "Dec 18 · Contract dispute", and "in the notes" when it isn't the title that has the words. */
   detail: string;
+  /** It's called what was typed; otherwise only its notes say it. */
+  byTitle: boolean;
 }
 
 const FOUND = 5;
@@ -65,6 +67,7 @@ export async function findMeetings(q: string): Promise<FoundMeeting[]> {
       .map(({ id, title, startsAt, state, place }) => ({
         id,
         title,
+        byTitle: said.get(id)!.byTitle,
         detail: [day(startsAt, viewer.firm.timezone), place, state === "canceled" && "Canceled", !said.get(id)!.byTitle && "in the notes"].filter(Boolean).join(" · "),
       }));
   });

@@ -66,7 +66,7 @@ export const START: HelpArticle[] = [
     group: "start",
     ask: "find something quickly",
     short: "Press ⌘K, or Ctrl K on Windows, from anywhere. Type part of a name, a matter number or a title, or words from a record.",
-    also: "search look up lookup shortcut keyboard command k client matter document where is locate jump open",
+    also: "search look up lookup shortcut keyboard command k client matter meeting document where is locate jump open",
     from: "/dashboard",
     steps: [
       { say: "Press **Search** on the left, or **⌘K** from anywhere (Ctrl K on Windows).", at: button("Search ⌘K") },

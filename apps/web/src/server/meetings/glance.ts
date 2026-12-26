@@ -1,5 +1,7 @@
 import "server-only";
+import type { Clock } from "@spector/core";
 import { howItHappened, type MeetingMedium, type MeetingState, type ParticipantRole } from "@spector/core/meetings";
+import { calendarPrefsOn } from "@/server/calendar/preferences";
 import { asViewer, row, rows } from "@/server/sql";
 
 /*
@@ -19,7 +21,9 @@ export interface MeetingGlance {
   title: string;
   startsAt: string;
   endsAt: string;
+  /** The reader's own zone and clock, as the meeting's card and the calendar have them; not the zone it was made in. */
   timeZone: string;
+  clock: Clock;
   state: MeetingState;
   /** "Zoom", "Phone", "In person"; null when nothing says. */
   how: string | null;
@@ -36,6 +40,8 @@ export interface MeetingGlance {
 
 /** The most of a note the preview reads; the meeting has the rest. */
 const NOTE_CUT = 600;
+/** SQL: what's left of an emptied note is the lines it had. */
+const BLANK = "E' \\t\\r\\n'";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const WHO = "coalesce(nullif(p.display_name, ''), p.email, 'Former member')";
 
@@ -43,9 +49,9 @@ const WHO = "coalesce(nullif(p.display_name, ''), p.email, 'Former member')";
 export async function meetingGlance(id: string): Promise<MeetingGlance | null> {
   if (!UUID.test(id)) return null;
   return asViewer(async (q, viewer) => {
-    const found = await row<Omit<MeetingGlance, "how" | "people" | "notes" | "tasks"> & { medium: MeetingMedium | null; videoUrl: string | null; location: string | null }>(
+    const found = await row<Omit<MeetingGlance, "how" | "timeZone" | "clock" | "people" | "notes" | "tasks"> & { medium: MeetingMedium | null; videoUrl: string | null; location: string | null }>(
       q,
-      `select s.id, s.title, s.starts_at as "startsAt", s.ends_at as "endsAt", s.time_zone as "timeZone", s.state, s.medium,
+      `select s.id, s.title, s.starts_at as "startsAt", s.ends_at as "endsAt", s.state, s.medium,
          e.video_url as "videoUrl", e.location, (s.state = 'scheduled' and s.ends_at <= now()) as "needsReview",
          case when c.id is null then null else json_build_object('id', c.id, 'name', c.name) end as client,
          case when m.id is null then null else json_build_object('id', m.id, 'name', m.name, 'number', m.number) end as matter,
@@ -60,6 +66,7 @@ export async function meetingGlance(id: string): Promise<MeetingGlance | null> {
     );
     if (!found) return null;
     const { medium, videoUrl, location, ...meeting } = found;
+    const { timeZone, clock } = await calendarPrefsOn(q, viewer);
     const [people, notes, tasks] = await Promise.all([
       rows<MeetingGlance["people"][number]>(
         q,
@@ -70,9 +77,9 @@ export async function meetingGlance(id: string): Promise<MeetingGlance | null> {
       ),
       rows<MeetingGlance["notes"][number]>(
         q,
-        `select n.id, ${WHO} as author, n.author_id = $2 as mine, n.visibility = 'private' as private, left(btrim(n.body), ${NOTE_CUT}) as text
+        `select n.id, ${WHO} as author, n.author_id = $2 as mine, n.visibility = 'private' as private, left(btrim(n.body, ${BLANK}), ${NOTE_CUT}) as text
          from public.meeting_notes n left join public.profiles p on p.id = n.author_id
-         where n.session_id = $1 and btrim(n.body) <> ''
+         where n.session_id = $1 and btrim(n.body, ${BLANK}) <> ''
          order by (n.author_id = $2) desc, n.visibility = 'private', n.created_at`,
         [id, viewer.id],
       ),
@@ -85,6 +92,6 @@ export async function meetingGlance(id: string): Promise<MeetingGlance | null> {
         [id, viewer.firm.id],
       ),
     ]);
-    return { ...meeting, how: howItHappened({ medium, videoUrl, location }), people, notes, tasks };
+    return { ...meeting, timeZone, clock, how: howItHappened({ medium, videoUrl, location }), people, notes, tasks };
   });
 }

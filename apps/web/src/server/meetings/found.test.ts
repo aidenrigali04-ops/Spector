@@ -103,6 +103,27 @@ describe("the preview", () => {
     expect(priyas.notes[0]).toMatchObject({ text: "Ask about the flood in March.", mine: true, private: true });
   });
 
+  it("has the reader's own zone and clock, wherever it was made", async () => {
+    expect((await glance(prep)).body).toMatchObject({ timeZone: "America/New_York", clock: "12" });
+    await db!.asServer((q) =>
+      q.query("insert into public.calendar_preferences (workspace_id, user_id, time_zone, clock) values ($1, $2, 'America/Los_Angeles', '24')", [SEED.firmId, DANA.userId]),
+    );
+    expect((await glance(prep)).body).toMatchObject({ timeZone: "America/Los_Angeles", clock: "24" });
+    me = PRIYA;
+    expect((await glance(prep)).body).toMatchObject({ timeZone: "America/New_York", clock: "12" });
+    await db!.asServer((q) => q.query("delete from public.calendar_preferences where user_id = $1", [DANA.userId]));
+  });
+
+  it("leaves out a note that was emptied, and starts one at its first words", async () => {
+    const saying = (body: string) => db!.asServer((q) => q.query("update public.meeting_notes set body = $3 where session_id = $1 and author_id = $2", [prep, SEED.people.sam, body]));
+    const sams = async () => (await glance(prep)).body.notes.filter((n: { mine: boolean }) => !n.mine).map((n: { text: string }) => n.text);
+    await saying("\n\n \n");
+    expect(await sams()).toEqual([]);
+    await saying("\n\n\nSam was here.\n");
+    expect(await sams()).toEqual(["Sam was here."]);
+    await saying("Sam was here.");
+  });
+
   it("is a plain 404 for a meeting behind a wall, one that isn't there and one that isn't an id, and a 401 for a visitor", async () => {
     expect((await glance(walled)).status).toBe(200);
     me = PRIYA;
@@ -118,8 +139,8 @@ describe("⌘K's meetings", () => {
 
   it("finds them by title, then by what the notes say, for those who can read them", async () => {
     const found = await findMeetings("prep");
-    expect(found).toEqual([{ id: prep, title: "Deposition prep", detail: expect.stringMatching(/^[A-Z][a-z]{2} \d{1,2}(, \d{4})? · Bellhaven contract dispute$/) }]);
-    expect((await findMeetings("nervous witness"))[0]!.detail).toMatch(/ · in the notes$/);
+    expect(found).toEqual([{ id: prep, title: "Deposition prep", byTitle: true, detail: expect.stringMatching(/^[A-Z][a-z]{2} \d{1,2}(, \d{4})? · Bellhaven contract dispute$/) }]);
+    expect((await findMeetings("nervous witness"))[0]).toMatchObject({ byTitle: false, detail: expect.stringMatching(/ · in the notes$/) });
     // One in the title and one in the notes; in order when they're in quotes.
     expect(await names("deposition invoices")).toEqual(["Deposition prep"]);
     expect(await names('"cure period"')).toEqual(["Deposition prep"]);

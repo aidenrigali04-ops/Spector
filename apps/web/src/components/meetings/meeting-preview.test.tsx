@@ -31,6 +31,7 @@ const glance = (id: string, more: Partial<MeetingGlance> = {}): MeetingGlance =>
   startsAt: "2026-12-18T15:00:00Z",
   endsAt: "2026-12-18T15:45:00Z",
   timeZone: "America/New_York",
+  clock: "12",
   state: "scheduled",
   how: "Phone",
   needsReview: true,

@@ -286,6 +286,9 @@ describe("a card", () => {
     expect(when).toMatch(/^Monday, \w+ \d+(, \d{4})? · 11 – 11:45 AM$/);
     expect(billed).toMatch(/^Ridgeway Holdings LLC · \$[\d,.]+ · /);
     expect(met).toMatch(/^Monday, January 4(, 2027)? · 10 – 10:30 AM$/);
+    // Called off: its card says so.
+    await db!.asMember(DANA.userId, (q) => q.query("update public.meeting_sessions set state = 'canceled' where id = $1", [meeting.id]));
+    expect((await recordPreviews([paths.meeting]))[0]!.detail).toMatch(/ · 10 – 10:30 AM · Canceled$/);
     expect(await as(PRIYA, () => recordPreviews(hrefs))).toEqual([]);
     expect(await as(null, () => recordPreviews(hrefs))).toEqual([]);
   });

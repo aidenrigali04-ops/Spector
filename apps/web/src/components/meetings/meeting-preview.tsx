@@ -46,7 +46,7 @@ function Glance({ meeting: m }: { meeting: MeetingGlance }) {
           </span>
           <div className="min-w-0 flex-1">
             <h2 className="text-lg leading-tight font-semibold break-words text-ink">{m.title}</h2>
-            <p className="mt-0.5 text-sm text-muted">{[day, timeRange(m.startsAt, m.endsAt, m.timeZone), m.how].filter(Boolean).join(" · ")}</p>
+            <p className="mt-0.5 text-sm text-muted">{[day, timeRange(m.startsAt, m.endsAt, m.timeZone, m.clock), m.how].filter(Boolean).join(" · ")}</p>
           </div>
           {m.state === "canceled" ? <Badge tone="neutral">Canceled</Badge> : m.needsReview ? <Badge tone="warn">Needs review</Badge> : null}
         </header>

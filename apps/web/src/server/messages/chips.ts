@@ -90,12 +90,15 @@ export async function recordCards(q: Queryable, viewer: Viewer, wanted: readonly
   if (wanted.some((w) => w.kind === "event" || w.kind === "meeting")) {
     const prefs = await calendarPrefsOn(q, viewer);
     // A meeting's card says when it is, as an event's does.
-    await read<EventRow>(
+    await read<EventRow & { canceled: boolean }>(
       "meeting",
       `select s.id, s.title, false as "allDay", s.starts_at as "startsAt", s.ends_at as "endsAt", null as "startDate", null as "endDate",
-         s.time_zone as "timeZone", null as recurrence, null as "seriesId", null as occurrence
+         s.time_zone as "timeZone", null as recurrence, null as "seriesId", null as occurrence, s.state = 'canceled' as canceled
        from public.meeting_sessions s where s.id = any($1::uuid[]) and s.workspace_id = $2`,
-      (m) => eventCard(m, prefs),
+      ({ canceled, ...m }) => {
+        const card = eventCard(m, prefs);
+        return canceled ? { ...card, detail: `${card.detail} · Canceled` } : card;
+      },
     );
     await read<EventRow>("event", `select ${EVENT_COLUMNS} from public.events e where e.id = any($1::uuid[]) and e.workspace_id = $2 and e.deleted_at is null`, (e) => eventCard(e, prefs));
   }

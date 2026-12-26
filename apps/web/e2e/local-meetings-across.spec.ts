@@ -13,7 +13,7 @@ import { CHANNELS, composer, log, openChannel } from "./messages-support";
 const CLIENT = "5eed0000-0000-4000-8000-0000000c11e1"; // Bellhaven Marine Supply, Inc.
 const TITLE = "Preliminary conference";
 
-/** What ⌘K offers for what's typed. */
+/** What ⌘K offers for what's typed, and what the server answered: a row can be drawn a moment after its answer is here. */
 async function find(page: Page, typed: string) {
   const dialog = page.getByRole("dialog");
   await expect(async () => {
@@ -23,8 +23,8 @@ async function find(page: Page, typed: string) {
   // The answer to what's typed now, not to a letter before it.
   const answered = page.waitForResponse((r) => r.url().endsWith("/api/meetings/search") && r.request().postDataJSON()?.q === typed);
   await dialog.getByRole("combobox").fill(typed);
-  await answered;
-  return dialog.getByRole("option", { name: new RegExp(`^${TITLE}`) });
+  const { meetings } = (await (await answered).json()) as { meetings: { title: string }[] };
+  return { rows: dialog.getByRole("option", { name: new RegExp(`^${TITLE}`) }), meetings };
 }
 
 test("a meeting is found with ⌘K, opens beside a conversation from its link, and is on the client's record", async ({ browser, baseURL }) => {
@@ -47,7 +47,7 @@ test("a meeting is found with ⌘K, opens beside a conversation from its link, a
 
   // 2. ⌘K finds it by the word in the note, from another page, and opens it.
   await page.goto("/calendar");
-  const found = await find(page, word);
+  const { rows: found } = await find(page, word);
   await expect(found).toHaveCount(1);
   await expect(found).toContainText("in the notes");
   await found.click();
@@ -58,7 +58,7 @@ test("a meeting is found with ⌘K, opens beside a conversation from its link, a
   await openChannel(page, CHANNELS.dispute);
   await composer(page).fill(`Notes for ${word}: ${baseURL}${meeting}`);
   await composer(page).press("Enter");
-  const card = log(page).locator('[role="article"]').filter({ hasText: `Notes for ${word}` }).last().getByRole("button", { name: new RegExp(`^${TITLE}.*opens in the preview$`) });
+  const card = log(page).locator('[role="article"]').filter({ hasText: `Notes for ${word}` }).last().getByRole("link", { name: new RegExp(`^${TITLE}`) });
   await card.click();
   const preview = page.getByRole("complementary", { name: "Preview" });
   await expect(preview.getByRole("heading", { level: 2, name: TITLE })).toBeVisible();
@@ -81,11 +81,14 @@ test("a meeting is found with ⌘K, opens beside a conversation from its link, a
   const sam = await sams.newPage();
   await sam.goto("/messages");
   await openChannel(sam, CHANNELS.dispute);
-  await log(sam).locator('[role="article"]').filter({ hasText: `Notes for ${word}` }).last().getByRole("button", { name: new RegExp(`^${TITLE}.*opens in the preview$`) }).click();
+  await log(sam).locator('[role="article"]').filter({ hasText: `Notes for ${word}` }).last().getByRole("link", { name: new RegExp(`^${TITLE}`) }).click();
   const his = sam.getByRole("complementary", { name: "Preview" });
   await expect(his.getByRole("heading", { level: 2, name: TITLE })).toBeVisible();
   await expect(his).not.toContainText("Ask about the");
-  await expect(await find(sam, "preliminary conf")).not.toHaveCount(0);
-  await expect(await find(sam, word)).toHaveCount(0);
+  const named = await find(sam, "preliminary conf");
+  await expect(named.rows).not.toHaveCount(0);
+  const noted = await find(sam, word);
+  expect(noted.meetings).toEqual([]);
+  await expect(noted.rows).toHaveCount(0);
   await sams.close();
 });
