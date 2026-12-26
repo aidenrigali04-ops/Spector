@@ -7,6 +7,22 @@
 -- The rule is the one the policies have, and packages/db/test/meetings-found.test.ts holds the two together.
 
 -- ───────────────────────────── 1. words ─────────────────────────────
+-- Saving a note waits while the words are read, so both tables are taken at once or not yet: holding one while waiting for
+-- the other could stop someone's save, or this.
+do $$
+begin
+  for attempt in 1..1500 loop
+    begin
+      lock table public.meeting_sessions, public.meeting_notes in share mode nowait;
+      return;
+    exception when lock_not_available then
+      perform pg_sleep(0.02);
+    end;
+  end loop;
+  raise exception 'Meetings is in use. Run this migration again.' using errcode = '55P03';
+end;
+$$;
+
 -- Titles and notes as Messages' search reads its messages: without case, accents or signs.
 create index meeting_sessions_words_idx on public.meeting_sessions using gin (to_tsvector('simple', private.search_words(title)));
 create index meeting_notes_words_idx on public.meeting_notes using gin (to_tsvector('simple', private.search_words(body)));
