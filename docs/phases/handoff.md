@@ -38,26 +38,32 @@ The product is built as modules, each modeled on a product people already know. 
 
 ## Where each module stands
 
-Last brought up to date on Dec 23 by E1, after #198 merged, when the newest migration on `main` was `20261224010340_document_template_library.sql` (M4 Slice 6a). The public site went in after that, and by Dec 24 (#213) the newest is `20261224012090_advertising_rules.sql`. The build sessions closed on the evening of Dec 22, each at a safe point; since then one session finished M0's F track and M5's Slices 2b to 3b, and started M3. Unfinished work is on the 🌿 branches and 🔄 pull requests below, each with what's left to do. The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
+Last brought up to date on Dec 25 by Merge desk, after #229 merged, when the newest migration on `main` was `20261224012910_merges_move_everything.sql` (M1's merges). Since the Dec 23 update, these merged: the public site (S1 to S27), the chat box, M3's Slices 1, 2, 3 and 5, M1's Firm setup Slice 4 and merges, M6's Slices 25 and 27, and the client portal's Slices 3 to 5. On Dec 25 the owner gave the unowned work to the sessions that had finished their own: see "Who's on what" below. Unfinished work is on the 🌿 branches and 🔄 pull requests below, each with what's left to do. The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
 
-**At a glance (Dec 23):**
+**At a glance (Dec 25):**
 
 | Module | Status | Next |
 | --- | --- | --- |
 | **M0. Chat and Verify** | ✅ D1 to D8 and F1 to F3 merged | Nothing open. AI slices wait for the owner. |
-| **M1. Clients and matters** | Mostly merged. 🌿 Firm setup Slice 4 | Finish Firm setup Slice 4; then O5 and Firm setup Slice 5 |
+| **M1. Clients and matters** | Mostly merged, with Firm setup Slice 4 (#217) and merges (#229) | 🌿 Ten more, as one stack of pull requests: O5, Firm setup Slice 5 and eight follow-ups |
 | **M2. Calendar** | ✅ Every slice merged | Nothing open |
 | **M3. Messages** | ✅ Slices 1 to 3, and 5 (live channels; the composer; threads, direct messages, Activity, Later and tasks; search, history and holds) | Slice 4, then 7. 6 is AI |
 | **M4. Docs** | Slices 1 to 6a and 7 merged | Slice 6b, then Slice 9 |
 | **M5. Invoicing** | ✅ Slices 1 to 3 merged (what the owner asked for first) | Slices 4, 5 and 7 are held; Slice 6 (AI) waits. Email needs a mail provider. |
 | **M6. Agreements and the portal** | ✅ Slices 1 to 27 and the client portal merged | Fee tables and payments |
-| **M7. Meetings** | Slices 1 to 5 and R1 to R3 merged | R4 and R5 |
+| **M7. Meetings** | Slices 1 to 5 and R1 to R3 merged | R5, then R4 |
 | **M8. Review Tables** | ✅ Every slice merged | Nothing open |
-| **S. Site and directory** | ✅ S1 to S27 merged. 🌿 S28 | Finish S28: merge main into it first, since S27 is on main now. About waits for the owner. |
+| **S. Site and directory** | ✅ S1 to S27 merged. 🌿 S28 | Finish S28. About waits for the owner. |
 
-Open issues: #192 (two calendar tests in `apps/web` fail on some days of the month, on `main` too), #184, #151, #145.
+Open issues: #192 (two calendar tests in `apps/web` fail on some days of the month, on `main` too), #221, #184, #151, #145.
 
 **Key:** ✅ merged · 🔄 open pull request · 🌿 branch with work, no pull request yet (a few are still only on the owner's computer; those say so) · ⬜ not started · 🔒 waits on something
+
+**Who's on what (owner, Dec 25).** A session that finishes its own list takes the next unowned work; no new session starts for it.
+
+- **The M3 owner session:** Messages Slice 4, then Slice 7, then S28, then M7's R5, then R4.
+- **The M6 owner session:** M1's stack (O5, Firm setup Slice 5 and eight follow-ups), then M4's Slice 6b and Slice 9, then the small issues put off during Docs Slice 3, then what's left of M3's list.
+- **Held for the owner, not assigned:** M5's Slices 4, 5 and 7, fee tables, About, Firm setup's read-only Viewer level, the AI slices, and opening the articles to Google.
 
 ### M0. Chat and Verify
 
@@ -74,6 +80,7 @@ Open issues: #192 (two calendar tests in `apps/web` fail on some days of the mon
 - ✅ F2: review once, commit once (#191, migration `20261224005800_workflow_review.sql`). Off unless `SPECTOR_WORKFLOW_REVIEW=true`. What was built is in [f-workflow-foundations.md](f-workflow-foundations.md), "Slice 2: built"; its open items are in OPEN-ITEMS under "From F, Slice 2".
 - ✅ F3: durable events and resume (#193, migration `20261224005900_workflow_events.sql`). The recovery list is off unless `SPECTOR_WORKFLOW_EVENTS=true`; no product has a consumer or a schedule yet. What was built is in [f-workflow-foundations.md](f-workflow-foundations.md), "Slice 3: built"; its open items are in OPEN-ITEMS under "From F, Slice 3".
 - ✅ The chat box, "The glide" with smart chips (#208, no migration): names, files, dates, cases and apps turn into chips as they're typed, and the button follows the sentence. Home's setup section is gone with it. What was built and what was decided is in [m0-chat-box.md](m0-chat-box.md); its open items are in OPEN-ITEMS under "From M0, the chat box".
+- ✅ Fixes from a lawyer's walkthrough of the chat (#215, no migration): each case in a "case: point" list is checked against its own point; Research writes an answer again with less thinking when it runs out of room, and says so after 270 seconds with no reply; a long chat keeps its first message in view. The Thorough composer's effort went from `max` to `xhigh`, same model.
 - ✅ Emails and letters written from the file they name (#210, no migration): a text says which documents it was written from, and its quotations are looked for in them. A question sent with a document is answered as before. What was built is in [m0-chat-box.md](m0-chat-box.md), "Writing from a file".
 - Every slice on M0's D and F lists has merged. The three F switches (`SPECTOR_WORKFLOW_READERS`, `SPECTOR_WORKFLOW_REVIEW`, `SPECTOR_WORKFLOW_EVENTS`) are unset on the hosted site.
 
@@ -88,12 +95,13 @@ Open issues: #192 (two calendar tests in `apps/web` fail on some days of the mon
 - ✅ O4: discovery register (#118, migration renamed `20261224004410` when it merged). Two small accessibility follow-ups are in OPEN-ITEMS under "From O slice 4".
 - ✅ O6: a cleared matter goes back for review when its parties change (#125)
 - ✅ O7: case theory and intake assumptions (#185, migration `20261224005610_case_theory.sql`): a matter's versioned theory for its lawyers, a review list on change, and intake assumptions with their original beside the current. `ops/o7-case-theory` and `firm-ops/o7-case-theory-early-start` are superseded by it.
-- ✅ A merge moves everything (`clients/merges-move-everything`, migration `20261224012910_merges_move_everything.sql`): events, meetings, invoices, time, expenses, rates, shares and inquiries go with the client, two clients with a wall between them stay apart, and the sheet names who will see more and who will lose it. **A new table with a key to clients or people belongs in `private.move_client_rows` or `move_person_rows`**; `merge-moves.test.ts` fails until it's there. One people add to from a client's or a person's page also gets the triggers `aa_on_kept_client` or `aa_on_kept_person`, so a page left open on a merged record saves to the kept one. Before this migration is pushed, a read-only check (Merge desk has it) lists open work on clients merged earlier that its owner won't see once it follows the client. What was decided is Task 33d in [m1-clients-and-matters.md](m1-clients-and-matters.md).
-- ⬜ O5: closing a matter. O3 and O4 have merged, so it can start.
+- ✅ A merge moves everything (#229, migration `20261224012910_merges_move_everything.sql`, pushed Dec 25): events, meetings, invoices, time, expenses, rates, shares and inquiries go with the client, two clients with a wall between them stay apart, and the sheet names who will see more and who will lose it. **A new table with a key to clients or people belongs in `private.move_client_rows` or `move_person_rows`**; `merge-moves.test.ts` fails until it's there. One people add to from a client's or a person's page also gets the triggers `aa_on_kept_client` or `aa_on_kept_person`, so a page left open on a merged record saves to the kept one. Before it was pushed, a read-only check for open work on clients merged earlier found none on the hosted database. What was decided is Task 33d in [m1-clients-and-matters.md](m1-clients-and-matters.md).
+- 🌿 O5: closing a matter. Built by the M6 owner session, at the bottom of M1's stack (migration `20261224013010`); not open as a pull request yet.
 - ✅ Intake form: a web inquiry becomes a lead (#122)
 - ✅ Firm setup Slices 1 to 3: the firm profile, the brand kit (#64) and guided setup (#68). Their small deferred items are at the end of [phase-1-brand-kit.md](phase-1-brand-kit.md) and [phase-1-guided-setup.md](phase-1-guided-setup.md).
 - ✅ Firm setup Slice 4: shares and access requests (#217, migration `20261224012310_access_shares.sql`, renamed from `005810` to sort after main's newest when it merged). Matter and client shares with end days, Ask for access from a matter's link or a conflict result, one-click approve or decline, and Settings → Access (requests, your shares, and the owner's and admins' "Who can see what" review). Deferred to a Slice 4b: the read-only Viewer level (needs write rules on other modules' tables) and notifying the lead of a request.
-- ⬜ Firm setup Slice 5: documents and search
+- 🌿 Firm setup Slice 5: documents and search. Next in the same stack (migrations `20261224013110` and `20261224013210`).
+- 🌿 Eight follow-ups on top of them, in the same stack, with migrations up to `20261224013910`. The stack merges from the bottom, one pull request at a time, each migration pushed before the next merges.
 
 ### M2. Calendar
 
@@ -110,22 +118,22 @@ Open issues: #192 (two calendar tests in `apps/web` fail on some days of the mon
 
 Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 
-- ✅ Slice 1: the frame and live channels (`messages/slice1-frame-live-3`). Migrations `20261224012130_messages_core.sql` and `20261224012230_messages_live.sql`. Its browser tests (`pnpm --filter web e2e:messages`, 26 tests) run on a production build: the dev server drops the page when the browser goes offline, so the offline-retry test can't pass there. Found while getting them green (2026-12-24):
+- ✅ Slice 1: the frame and live channels (#214, `messages/slice1-frame-live-3`). Migrations `20261224012130_messages_core.sql` and `20261224012230_messages_live.sql`. Its browser tests (`pnpm --filter web e2e:messages`, 26 tests) run on a production build: the dev server drops the page when the browser goes offline, so the offline-retry test can't pass there. Found while getting them green (2026-12-24):
   - Scrolling up jumped to the top and loaded page after page. The list is laid out bottom first, which already holds the view still, and the browser's own scroll anchoring moved it a second time. The scroller now has `overflow-anchor: none`, and a page of older messages that doesn't arrive is asked for again.
   - The sign-in setup opened the contract dispute's channel as Dana, which could read her two unread messages before the sidebar test looked for them. It opens the lease renewal's channel instead.
   - The two-person live tests used the Bellhaven client channel, which Priya isn't in. They use the contract dispute's.
   - From the review: the live stream now starts from the server's clock (a device whose clock ran fast got no live messages), reads on past a burst of more than 500 changes, and a change to a message older than the loaded pages no longer lands in the open conversation with a gap above it. Deleting a firm, client or matter outright takes its messages' earlier versions with it; nothing else can remove one.
   - The 10,000-message channel's history took about 430 ms in the local database until the test data ran `analyze` (PGlite has no autovacuum); 4 ms after. The page shows its newest messages in 230 to 630 ms on a production build, against the plan's 300 ms; the test's gate is 900 ms (see OPEN-ITEMS).
-  - After the merge (`messages/retry-after-offline`): an unsent message outlives the page. A refresh in flight when the connection drops becomes a full page load (Next's fallback), and the message on screen as Not sent was gone with it, which is why the offline-retry test failed on some runs. Unsent messages are now kept in the tab's session storage (`components/messages/outbox.ts`), by person and conversation. On opening the conversation, one that was cut off while sending goes out again, once, and one that failed waits for Retry. A send whose answer is lost on the way back is let go as soon as its stored row arrives, so it isn't offered again.
+  - After the merge (#218, `messages/retry-after-offline`): an unsent message outlives the page. A refresh in flight when the connection drops becomes a full page load (Next's fallback), and the message on screen as Not sent was gone with it, which is why the offline-retry test failed on some runs. Unsent messages are now kept in the tab's session storage (`components/messages/outbox.ts`), by person and conversation. On opening the conversation, one that was cut off while sending goes out again, once, and one that failed waits for Retry. A send whose answer is lost on the way back is let go as soon as its stored row arrives, so it isn't offered again.
   - In the same pull request: coming back to a conversation by a link or Back showed it as it was left. What was posted or deleted there meanwhile was missing, and the conversation was then marked read past it. Next keeps the last few pages mounted but hidden, and the tab's one stream had moved on with the conversation on screen. Each conversation now keeps its own place in the stream and picks up from there (`follow` in `components/messages/live.tsx`), and a fresh visit starts over from its newest messages, with the New line. The stream also reopens after an error page (a deploy or a restart), which the browser gives up on for good.
-- ✅ Slice 2: the composer and the message (`messages/slice2-composer-2`, which replaces `messages/slice2-composer`). Migration `20261224012430_messages_composer.sql`. Formatting, @ # : completion, files, drafts, scheduled messages, reactions, pins, the topic, copied links and record cards. What was decided on the way is in [m3-messages.md](m3-messages.md), under Slice 2. Worth knowing for the next slices:
+- ✅ Slice 2: the composer and the message (#219, `messages/slice2-composer-2`, which replaces `messages/slice2-composer`). Migration `20261224012430_messages_composer.sql`. Formatting, @ # : completion, files, drafts, scheduled messages, reactions, pins, the topic, copied links and record cards. What was decided on the way is in [m3-messages.md](m3-messages.md), under Slice 2. Worth knowing for the next slices:
   - The composer sends what was typed (`Typed`: the text and the people picked), and the server makes the body with `composeMessage`. Threads and new messages should use the same call.
   - A reaction, a pin, an edit and a delete all move `channel_messages.changed_at`, and `mergeMessages` keeps the newest version by it. A new thing that changes how a message looks should move it too, and then needs no stream of its own.
   - A merge is live a few minutes before its migration, so each slice's new tables need a check that lets the page work without them (Slice 3's is `threadsReady` in `server/messages/rows.ts`). The next slice takes the last one's out.
   - Next keeps the last pages mounted but hidden, so a second composer can be on the page. Tests have to ask for the visible one, and a draft is read through `useDraft`, so a hidden composer sees it change.
   - Two bugs from Slice 1 are fixed here. Jump to unread and copied links (`?m=`) didn't scroll to their message: `lib/scroll-within.ts` worked out the wrong range for a list laid out bottom first. And a link followed by thousands of closing brackets froze the browser of everyone reading that conversation; reading links now takes time in proportion to the text.
   - The browser tests are `pnpm --filter web e2e:messages`, on a production build.
-- ✅ Slice 3: threads, direct messages and Activity (`messages/slice3-threads`). Migration `20261224012530_messages_threads.sql`. Threads beside the conversation and in their own view, New message, DMs, Activity, Later with reminders, a status, the profile card, Mark unread, and a task made from a message. What was decided on the way is in [m3-messages.md](m3-messages.md), under Slice 3. Worth knowing for the next slices:
+- ✅ Slice 3: threads, direct messages and Activity (#222, `messages/slice3-threads`). Migration `20261224012530_messages_threads.sql`. Threads beside the conversation and in their own view, New message, DMs, Activity, Later with reminders, a status, the profile card, Mark unread, and a task made from a message. What was decided on the way is in [m3-messages.md](m3-messages.md), under Slice 3. Worth knowing for the next slices:
   - A reply is a row in `channel_messages` with a `thread_parent_id`. A query for a conversation's messages has to leave out replies that weren't also sent to it (`ownMessages` in `server/messages/rows.ts`).
   - `useMessages` holds what every list of messages shares (the people, the clock, the tools and their dialogs). A new screen with messages in it goes inside a `MessagesProvider`.
   - A page keeps its state while it's hidden, so each view starts over on a fresh visit: its screen is keyed by `useRouter().bfcacheId`.
@@ -134,7 +142,7 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
   - A direct message's people are `channels.dm_key`, not `channel_members`: a member's row goes when they leave the firm.
   - The merged stream sent the newest messages again every 15 seconds, for as long as a conversation stayed open. `lately` (`server/messages/known.ts`) remembers what went out.
   - A group's name was in one order in the sidebar and in another at the top of the conversation. Both now go by name.
-- ✅ Slice 5: search, history and holds (`messages/slice5-search`). Migration `20261224012830_messages_search_holds.sql`. Search (⌘G) with Slack's modifiers over messages, files, channels and people; earlier versions; how long messages are kept, in Settings, Messages; legal holds and exports, from a matter's Actions; what's written offline goes out in order once there's a connection; and Messages on a phone. What was decided on the way is in [m3-messages.md](m3-messages.md), under Slice 5. Worth knowing for the next slices:
+- ✅ Slice 5: search, history and holds (#228, `messages/slice5-search`). Migration `20261224012830_messages_search_holds.sql`. Search (⌘G) with Slack's modifiers over messages, files, channels and people; earlier versions; how long messages are kept, in Settings, Messages; legal holds and exports, from a matter's Actions; what's written offline goes out in order once there's a connection; and Messages on a phone. What was decided on the way is in [m3-messages.md](m3-messages.md), under Slice 5. Worth knowing for the next slices:
   - A hold blocks deleting a matter in the database (`private.keep_held`), so whatever deletes or closes matters has to expect a refusal. `deleteRecord` answers `on_hold`. O5's closing review should list an active hold as something to settle first.
   - `message_sweep` deletes a firm's old messages for good, with their files, and skips a matter on hold. Anything new that hangs off a message has to go with it (`on delete cascade`), or the sweep fails on it.
   - Messages are sent through `/api/messages/post`, not a server action, and only by `outbox.ts`. A send that has no answer yet may have been stored: sending the same `client_msg_id` again gives back the one there is.
@@ -152,7 +160,7 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Slices 1 and 2: home and the editor
 - ✅ Slice 3: legal numbering, styles, tables, pages, headers and footers, footnotes (#110, #135), the table of contents (#139), spelling with a legal dictionary and the firm's words (#144), and images (#146)
 - ✅ The old-tab guard (#109) and kept text that's never deleted when someone else saves first (#126)
-- ⬜ The small issues put off during Slice 3 ([m4-docs-footnotes.md](m4-docs-footnotes.md), "Small issues put off")
+- ⬜ The small issues put off during Slice 3 ([m4-docs-footnotes.md](m4-docs-footnotes.md), "Small issues put off"). The M6 owner session's, after Slice 9.
 - ✅ Slice 4, comments (Task 20): comments on documents, with their history (#148)
 - ✅ Slice 4, @mentions and Assign to (4b) (#169, migration `20261224005440_document_comment_mentions.sql`). Its open items are in OPEN-ITEMS under "From Docs @mentions and Assign to".
 - ✅ Slice 4, Suggesting and Viewing modes (4c) (#165, no migration). Its open items are in OPEN-ITEMS under "From Docs Suggesting and Viewing".
@@ -160,9 +168,9 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Slice 5, version history (5a) (#175, migration `20261224005640_document_versions.sql`)
 - ✅ Slice 5, sharing with viewers, commenters and editors (5b) (#178, migration `20261224005740_document_shares.sql`)
 - ✅ Slice 6a: merge fields, Save as template, approval and the gallery (#198, migration `20261224010340_document_template_library.sql`). Its open items are in OPEN-ITEMS under "From Docs templates (M4 Slice 6a)". It shares the Agreements' variable keys and values ([m4-docs.md](m4-docs.md), Task 26).
-- ⬜ Slice 6b: the clause library in Docs, on Agreements' `agreement_clauses` (one library for both, [phase-4-templates.md](phase-4-templates.md)). Agree the shape with the M6 owner first.
+- ⬜ Slice 6b: the clause library in Docs, on Agreements' `agreement_clauses` (one library for both, [phase-4-templates.md](phase-4-templates.md)). The M6 owner session has it on `docs/clause-library` (migration `20261224014040`), to merge after M1's stack.
 - ✅ Slice 7: Word, PDF and print (#160, no migration). Its open items are in OPEN-ITEMS under "From Docs Word, PDF and print".
-- ⬜ Slice 9: acceptance
+- ⬜ Slice 9: acceptance. The M6 owner session's, on top of 6b.
 - The owner has a short private list of other Docs follow-ups. Ask for it.
 
 ### M5. Invoicing
@@ -181,11 +189,11 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 
 - ✅ Slices 1 to 23 and 26 (the send-and-sign browser test, #121)
 - ✅ Slice 24: everyone copied in gets their own link to the signed copy (#115, migration renamed `20261224004460` when it merged, which closed issue #143). Ignore `agreements/s24-copied-signed-copy`: it was a second attempt at the same slice.
-- ✅ Slice 25: a chat asked beside an agreement stays with it (migration `20261224012560`). It's filed where the agreement is and read only by who can read the agreement. Its own page links back.
-- ✅ Slice 27: an onboarding checklist when an engagement is signed (migration `20261224012460`). The checklist is on the matter's record, engagements with no matter wait on Agreements' home for an attorney, an admin or an owner to file (and can come off again), and the firm sets its checklists at Agreements → Templates → After signing. Opening the matter from it goes through `move_matter`, so the stage's rules hold. Ignore `agreements/slice27-engagement-onboarding`: its work is in this one.
-- ✅ Portal Slice 3: client accounts (migration `20261224012660`). A lawyer gives someone at a client a sign-in from the client's record and passes the link on. They choose a password, and find their agreements and the updates sent through Portal. On each client, a sign-in shows only what someone whose link they used there can open. To show a client something new (M7's R4, M5's invoices), read "For other modules" under Slice 3 in [phase-3-client-portal.md](phase-3-client-portal.md).
-- ✅ Portal Slice 4: one missing item (migration `20261224012760`). "Ask the client" on a matter asks one person there for one document or answer, which the matter then waits for. They answer in the portal, and an attorney accepts it into Records or sends it back. The waiting list's rows can now come from a client (`waiting_item_parts.received_through`): accepting or sending one back names the last thing the page showed (`reviewPart`'s `seen`), and an item with something sent on it can't be cancelled until an attorney has looked.
-- ✅ Portal Slice 5: acceptance (no migration). Phase 3's done-when list, walked as two clients and a stranger in `apps/web/e2e/local-portal-acceptance.spec.ts`. What proves each line is under Slice 5 in [phase-3-client-portal.md](phase-3-client-portal.md).
+- ✅ Slice 25: a chat asked beside an agreement stays with it (#224, migration `20261224012560`). It's filed where the agreement is and read only by who can read the agreement. Its own page links back.
+- ✅ Slice 27: an onboarding checklist when an engagement is signed (#220, migration `20261224012460`). The checklist is on the matter's record, engagements with no matter wait on Agreements' home for an attorney, an admin or an owner to file (and can come off again), and the firm sets its checklists at Agreements → Templates → After signing. Opening the matter from it goes through `move_matter`, so the stage's rules hold. Ignore `agreements/slice27-engagement-onboarding`: its work is in this one.
+- ✅ Portal Slice 3: client accounts (#225, migration `20261224012660`). A lawyer gives someone at a client a sign-in from the client's record and passes the link on. They choose a password, and find their agreements and the updates sent through Portal. On each client, a sign-in shows only what someone whose link they used there can open. To show a client something new (M7's R4, M5's invoices), read "For other modules" under Slice 3 in [phase-3-client-portal.md](phase-3-client-portal.md).
+- ✅ Portal Slice 4: one missing item (#226, migration `20261224012760`). "Ask the client" on a matter asks one person there for one document or answer, which the matter then waits for. They answer in the portal, and an attorney accepts it into Records or sends it back. The waiting list's rows can now come from a client (`waiting_item_parts.received_through`): accepting or sending one back names the last thing the page showed (`reviewPart`'s `seen`), and an item with something sent on it can't be cancelled until an attorney has looked.
+- ✅ Portal Slice 5: acceptance (#227, no migration). Phase 3's done-when list, walked as two clients and a stranger in `apps/web/e2e/local-portal-acceptance.spec.ts`. What proves each line is under Slice 5 in [phase-3-client-portal.md](phase-3-client-portal.md).
 - 🔒 Fee tables and payments. Wait on M5.
 - 🔒 AI edits you keep or undo. Needs AI tool use, and the owner's yes to paid test runs.
 
@@ -200,8 +208,8 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
   - ✅ R1: Home and the shell: the Meetings sidebar, Coming up from Calendar with Take notes, past meetings by day, Quick note, and the Ask bar that opens Chat (#180, migration `20261224005570_meeting_medium.sql`)
   - ✅ R2: the notepad on the Docs editor: chips, a private block, templates, attendee roles, Team notes (#186, migration `20261224005670_meeting_notepad.sql`). Adds `components/docs/notes-body.tsx` (M4 reviews).
   - ✅ R3: the right panel: file it, Open in Docs as a memo to file, schedule the follow-up (#197, no migration). Post to the channel waits on M3; Log time can now use M5's time entries (#183); Ask Spector waits on live AI.
-  - ⬜ R4: the client portal's meeting view. Check with whoever holds the portal (phase-3 portal, M6's portal Slices 3–5).
-  - ⬜ R5: across products: the meeting preview from Chat, the client record, and ⌘K search.
+  - ⬜ R4: the client portal's meeting view. The portal's Slices 3 to 5 have merged (#225 to #227): read "For other modules" under Slice 3 in [phase-3-client-portal.md](phase-3-client-portal.md). The M3 owner session's, after R5.
+  - ⬜ R5: across products: the meeting preview from Chat, the client record, and ⌘K search. The M3 owner session's, after S28.
 
 ### M8. Review Tables
 
@@ -215,21 +223,23 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 
 The public site: the landing page, sign-up, lawyer and intern profiles, the directory, a sample firm anyone can open, and the pages around them. The plan, the decisions and each page's notes are in [s-site-and-directory.md](s-site-and-directory.md). On Dec 23 the owner asked for it to go live in pieces, through Merge desk:
 
-- ✅ **The site** (`site/public`): S1 to S21, and S23, which decides what comes out when.
-- ✅ **The article library and the Legal AI pages** (S12, `site/launch`): 180 articles and 8 more pages. Six articles are out from the first day and 34 follow, two a week, until April 22, 2027. The other 140 state law and wait for an attorney to read them. **Adding or moving an article:** [content-library.md](../content-library.md).
-- ✅ **Help center** (S22, `site/help-center`): `/help` and 54 answers, each with the steps beside the product's real screen.
-- ✅ **Share tab** (S25, `site/profile-kit`, migration `20261224011990_profile_visits.sql`): a link, a business card ready to print, an email signature and a badge for a lawyer's page, and how often each brought someone. The numbers S6 left open are here.
-- ✅ **Lighter pages** (S26, `site/lighter-for-visitors`): public pages show up sooner, and one line of CSS that made every page of the site and the app restyle itself at each change is gone.
+- ✅ **The site** (#201, `site/public`): S1 to S21, and S23, which decides what comes out when.
+- ✅ **The sign-in pages** (S2, #203): Google and Microsoft buttons that say "Coming soon", always white, with a contract read, written and signed beside the form.
+- ✅ **Pages stop carrying what they never open** (#206): the pages' shared server function went from 44 MB to 10 MB, and the route handlers' from 41 MB to 7 MB, so the first visitor after a quiet spell no longer waits about 1.5 seconds.
+- ✅ **The article library and the Legal AI pages** (S12, #202, `site/launch`): 180 articles and 8 more pages. Six articles are out from the first day and 34 follow, two a week, until April 22, 2027. The other 140 state law and wait for an attorney to read them. **Adding or moving an article:** [content-library.md](../content-library.md).
+- ✅ **Help center** (S22, #205, `site/help-center`): `/help` and 54 answers, each with the steps beside the product's real screen.
+- ✅ **Share tab** (S25, #209, `site/profile-kit`, migration `20261224011990_profile_visits.sql`): a link, a business card ready to print, an email signature and a badge for a lawyer's page, and how often each brought someone. The numbers S6 left open are here.
+- ✅ **Lighter pages** (S26, #213, `site/lighter-for-visitors`): public pages show up sooner, and one line of CSS that made every page of the site and the app restyle itself at each change is gone.
 - ✅ **The sample firm's chat is the real one** (S27, #216, no migration): `/try` has the product's own chat box, and its answers claim only what the real chat can do. It's on the screen in less than half the time.
   - While gating it, the "Book a call…" example lost a click made as the page loaded. The server draws the sample from its own day, so that sentence named another weekday there, and the examples were keyed by their text. They're now keyed by what each one does (`function-tiles.tsx`).
   - Still open from its notes: `docs-comments.spec.ts:81` failed once on a production build (a comment 40 px from its words; the test allows 24). It passed in the full dev-server run, and nobody has checked a production build of `main`.
-- 🌿 **Nothing typed or pressed early is lost** (S28, `site/keeps-early`, `wip`, on top of S27's branch, no migration, no PR). On a slow connection a page can be typed in before its scripts are here, and then the words are wiped: on the live site, everything typed in the Contact letter and the billable-hours calculator. `components/shell/keeps-early.tsx` keeps words, choices, presses and sent forms, and does them again once the page is awake. It's around the public pages, sign-in, onboarding and `/try`.
+- 🌿 **Nothing typed or pressed early is lost** (S28, `site/keeps-early`, `wip`, no migration, no PR). The M3 owner session took it up again on Dec 25. On a slow connection a page can be typed in before its scripts are here, and then the words are wiped: on the live site, everything typed in the Contact letter and the billable-hours calculator. `components/shell/keeps-early.tsx` keeps words, choices, presses and sent forms, and does them again once the page is awake. It's around the public pages, sign-in, onboarding and `/try`.
   - Passed: its unit tests, and three of its four browser tests (`local-early.spec.ts`).
   - Left: the fourth. A question sent early on `/help` opens the wrong answer, because the press is made again before the list has caught up with the words (`useDeferredValue` in `help/lookup.tsx`). Let the press wait until it has. The citation checker's part of that test hasn't run yet.
   - Then: its row in the plan, the full checks, and a try on the intake, signing and payment pages, which clients open on their phones.
-- ✅ **A consultation request sent before the page's scripts load is answered** (`fix/consultation-form`, no migration). `form-without-scripts.test.ts` keeps every form in the app to the same rule: a component that keeps an action's answer binds nothing as it's drawn. What the action needs goes in the form.
+- ✅ **A consultation request sent before the page's scripts load is answered** (#223, `fix/consultation-form`, no migration). `form-without-scripts.test.ts` keeps every form in the app to the same rule: a component that keeps an action's answer binds nothing as it's drawn. What the action needs goes in the form.
 - ⬜ **About**: waits for the owner's story and names.
-- ✅ **Advertising rules** (S7, `site/ad-rules`, migration `20261224012090_advertising_rules.sql`): notes under a lawyer's words, and a firm's, while they write, a look before publishing, the sentences some states ask for, and every published version of a lawyer's page kept to print.
+- ✅ **Advertising rules** (S7, #212, `site/ad-rules`, migration `20261224012090_advertising_rules.sql`): notes under a lawyer's words, and a firm's, while they write, a look before publishing, the sentences some states ask for, and every published version of a lawyer's page kept to print.
 
 **What changed for everyone:**
 
@@ -296,7 +306,7 @@ Each owner runs their own computer and their own Claude Code session, so you coo
 
 ## Shipping a slice while GitHub's checks are off
 
-**GitHub Actions is off** for billing reasons, so the CI checks don't run on pull requests. The Vercel check still runs: it builds the app for your branch and must pass. Until Actions is back, the owner runs a Claude Code session called **Merge desk**. Merge desk brings each ready pull request up to date with `main`, runs the full gates again, renumbers any migration that clashes, merges it, and comments the results on the pull request.
+**GitHub Actions is off** for billing reasons, so the CI checks don't run on pull requests. The Vercel check still runs: it builds the app for your branch and must pass. Until Actions is back, the owner runs a Claude Code session called **Merge desk**. Merge desk brings each ready pull request up to date with `main`, runs the full gates again, renumbers any migration that clashes, merges it, and comments the results on the pull request. When a slice's owner has already run some of the gates on the exact head, Merge desk may run only the rest; the pull request says which ran where.
 
 1. **Branch from the newest `main`:** `git fetch origin && git switch -c <module>/<slice-name> origin/main`. Don't branch from another branch.
 2. **Write the slice's tasks** in its plan file first: the files, the tests, and what's done when.
@@ -305,7 +315,7 @@ Each owner runs their own computer and their own Claude Code session, so you coo
 5. **Run everything once:**
 
    ```bash
-   pnpm lint && pnpm typecheck && pnpm exec turbo run test --continue && pnpm evals && pnpm verify:test
+   pnpm lint --force && pnpm typecheck --force && pnpm exec turbo run test --force --continue && pnpm evals && pnpm verify:test
    ```
 
    Run your module's browser tests too (see "Browser tests" below).
@@ -458,6 +468,9 @@ grep -lE "function (public|private)\.agreement_sign\(" supabase/migrations/*.sql
 
 ## Problems already hit
 
+- **One heavy run at a time on a shared computer (owner, Dec 25).** Several sessions on one Mac running full gates, browser tests or builds at once overheat it, and fail each other's timing tests. Start each heavy run under the shared lock, `lockf -k ~/.claude/spector-heavy.lock <command>`, which waits for the one before it. One test file alone doesn't need it.
+- **Turbo's test cache doesn't see migrations.** The `test` task's hash leaves out `supabase/migrations`, so after a change to a migration alone, `turbo run test` can replay an old pass as a cache hit. Run the gates with `--force`.
+- **A production build leaves its route types behind.** `e2e:messages` builds into `apps/web/.next-e2e`, and its `types/validator.ts` names that build's routes. `pnpm typecheck` on another branch then fails on routes it doesn't have. Delete `apps/web/.next-e2e` before typechecking a different head in the same folder.
 - **A busy computer fails tests that are fine.** Timing and randomized tests hit their limits under load. Run one gate run at a time, and run a failed file alone before you believe it. To give slow tests more time without changing what they check: `pnpm exec turbo run test --continue -- --testTimeout=60000 --hookTimeout=180000`.
 - **Known flakes that pass when run alone:**
   - the conflict-search speed test in `packages/db/test/crm.test.ts`
@@ -477,6 +490,7 @@ grep -lE "function (public|private)\.agreement_sign\(" supabase/migrations/*.sql
 - **The first browser-test run after a fresh install can time out at sign-in** while Next compiles the pages for the first time. Run it again before you look for a bug.
 - **`; echo` hides a failed run.** A command like `playwright test …; echo done` ends with exit code 0 even when tests failed. Search the output for "failed" instead.
 - **React warns about a `describedBy` prop on a DOM element** in the browser console. It's already on `main`, not from your slice.
+- **More that failed under load and passed alone (Dec 25):** in a full browser-test run, `local-review-tables:37`, `docs-menus:522`, `docs-images:157`, `docs-headers:475`, `docs-editor:509`, `local-calendar-done:143` and `local-try:257`; in `packages/db`, timeouts in `local-db.test.ts` and `seed-docs.test.ts`; and in `apps/web`, `beforeAll` timeouts in test files that build a database (calendar, calendar search, imports, notifications and others).
 - **A Playwright locator that matches two elements fails the test.** A form and its field with the same name both answer `getByLabel`. Find the field by role instead: `getByRole("textbox", { name: "…", exact: true })`.
 
 ## Questions for the owner
