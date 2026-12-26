@@ -1220,7 +1220,7 @@ HubSpot's Manage duplicates and merge, for a firm's clients and people: the firm
 - **A value of an archived option or property can't be picked** (the database refuses it, Task 26's rule). It isn't offered; it stays with the merged record, restorable with it.
 - **People at two different clients aren't merged.** Two people with one name at two clients may be two people, and a conflict search must be able to tell them apart. The sheet says so and merges nothing. When only the other person has a client, the kept person takes it, with its roles.
 - **What moves to the kept record:**
-  - for a client: its matters (numbers unchanged), people, parties on matters, notes, calls, meetings, tasks, documents and filed email;
+  - for a client: its matters (numbers unchanged), people, parties on matters, notes, calls, meetings, tasks, documents and filed email, and everything it has gained since (33d);
   - for a person: their parties on matters, notes, calls, meetings and tasks;
   - for both: follows, segment memberships, the pin (unless the kept record has one) and notifications.
   - A party that would repeat one the kept record already has (same matter, same role) is dropped rather than doubled.
@@ -1289,6 +1289,27 @@ HubSpot's data quality tools, for a firm's clients and people: what's badly writ
 - `apps/web/src/server/crm/data-quality.ts` (`dataQuality()`, read as the viewer, minus dismissals whose value still matches) and `clients/data-quality-actions.ts` (`dismissIssue`, `undoDismissIssue`). Accept, Add role and Mark as Former call `saveProperty`.
 - `components/crm/data-quality.tsx`, the page, and the index menus.
 - **Tests:** on PGlite, each tab finds its rows, a dismissal hides a row until the value changes, and another firm or a walled record isn't listed. In jsdom: Accept, Accept all with Undo, Add role, Mark as Former, Dismiss with Undo, and a fixed name renaming its record across the list.
+
+#### Task 33d: A merge moves everything (built, 2026-12-25)
+
+Clients gained calendar events, meetings, invoices, time, expenses, promises, inquiries, rates, shares and other names after 33a was built. A merge now moves those too, as its sheet says it does. Migration `20261224012910_merges_move_everything.sql`.
+
+**What was decided:**
+- **Everything that points at the merged record moves.** `packages/db/test/merge-moves.test.ts` plants a row in every table with a key to clients or people and fails when one is left behind, so a new table has to say what a merge does with it (`private.move_client_rows`, `private.move_person_rows`). Messages' channels move with their own module.
+- **A wall is never merged across.** What's on a client and on no matter (its notes, events and messages) is seen by whoever can open the client. When a wall keeps someone out of one of the two who could open what they'd become, the merge is refused and the sheet says why. That can depend on which is kept: a share of the kept client opens the team matters that come to it. The sheet says when keeping the other one would do. When only a matter's team list keeps them out, the sheet says who will see more and the merge is allowed. Someone who can't see the wall themselves is told only that part of one record is on a matter they can't open.
+- **The sheet also says who will see less.** A client with no matters is open to the whole firm; merged into one with matters, it's open to whoever can open one of those. The sheet names who can't open it any more, and how many open tasks, promises, deadlines, events and meetings of theirs go out of their lists with it, so that work can be reassigned first. That counts tasks about the client's people on matters of their own, where the client and its people also stop being named. A name or a number that would tell the person merging about a matter they can't open is left out.
+- **It names whoever signs in to the client portal for either,** as each will see what the firm shared with the other. The portal shows someone what whoever made their link can open, so it also names who will see nothing there until they get a new link.
+- **What a merge says it moved is what everyone who can open the kept record can open.** The counts stay on its timeline and in the audit log for all of them, so they leave out what's on a matter that isn't open to the firm, private events and email. Merges made before this have no counts.
+- **What's saved from a page left open on a merged record goes to the record it went into:** a note, a task, an update, a promise, a contact, a matter, an event, a document or a meeting. Someone who can't open that one can't save to it.
+- **A consultation booked with a link sent before the merge is on the calendar of the attorney who takes it,** even if they can't open the client the inquiry went into. Then it's on no client and private to them.
+- **A line in the audit log about a person who's only on walled matters is read by the team of one of them,** and a rate by whoever can open the matter or client it's for.
+- **A merged record is seen by whoever sees the one it went into.** Restored, it stays behind that one's matters while any of its own went there; a lead that never had one is the whole firm's again.
+- **An issued invoice keeps everything it was issued with.** Its client changes in a merge and at no other time; the name and address on it don't.
+- **Each matter is billed as it was where both clients have a rate for someone:** the merged client's rate, and the firm's from before it began, become the rates of the matters that came with it. A rate only one of them has becomes the client's, as any value the kept record lacks does. Time already logged keeps its rate.
+- **A share of the merged client becomes a share of the matters that moved,** never of the kept client, and the access log says so. A share of the kept client covers the matters that move; the sheet says how many people that lets in.
+- **The merged name stays as another name of the kept record,** which a matter's conflicts recheck reads.
+- **Two leads from one person keep both inquiries,** each with its own conflict check, the latest first. An inquiry's own client isn't a match for it; that client on the other side of someone else's matter is.
+- **Merges made before this are put right by the migration:** what they left behind goes to where the client is now, and what's on a matter to that matter's client, even if the merged one was restored since. Rates and shares they left have done nothing since, and stay as they are.
 
 ## Slices 4 to 7 (outlined; each gets its tasks when it starts)
 
