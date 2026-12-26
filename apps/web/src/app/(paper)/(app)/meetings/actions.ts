@@ -649,20 +649,25 @@ export async function scheduleFollowUp(
 // ───────────────────────────── Redesign R4: the client's portal ─────────────────────────────
 
 const ShareInput = z.object({
-  title: z.string().trim().min(1, "Give it a name for the client.").max(200, "Keep the name under 200 characters."),
-  withPlace: z.boolean(),
+  /** Null to leave each as it is: someone else may have changed it since the page was opened. */
+  title: z.string().trim().min(1, "Give it a name for the client.").max(200, "Keep the name under 200 characters.").nullable(),
+  withPlace: z.boolean().nullable(),
   recap: z.string().trim().max(5000, "Keep the recap under 5,000 characters."),
   /** An attorney reads the recap before the client does. */
   hold: z.boolean(),
   /** Where the person saw it filed: it's shared with that client and no other. */
   clientId: z.uuid(),
   matterId: z.uuid().nullable(),
+  /** One recap, however many times it's sent: a reply can be lost after the recap went through. */
+  attempt: z.uuid(),
 });
 
 export type ShareResult = { ok: true } | { ok: false; message: string; field?: "title" | "recap" };
 
 const SHARE_FAILED = "Couldn't share the meeting. Try again.";
 const MOVED = "spector: the meeting was filed somewhere else";
+const ENDED = "spector: the meeting was taken out of the portal";
+const OTHER_WORDS = "spector: this recap went through with other words";
 
 /**
  * Shows a meeting to its client in their portal, under a name written for them, or changes how it shows; with a recap,
@@ -678,25 +683,36 @@ export async function shareMeeting(id: string, raw: unknown): Promise<ShareResul
   }
   const v = parsed.data;
   const { data, error } = await tryAsViewer(async (q, viewer) => {
-    await q.query(
-      `insert into public.meeting_shares (workspace_id, meeting_id, title, with_place) values ($1, $2, $3, $4)
-       on conflict (meeting_id) where ended_at is null do update set title = excluded.title, with_place = excluded.with_place`,
-      [viewer.firm.id, id, v.title, v.withPlace],
+    const kept = await q.query(
+      `update public.meeting_shares set title = coalesce($2, title), with_place = coalesce($3, with_place) where meeting_id = $1 and ended_at is null`,
+      [id, v.title, v.withPlace],
     );
+    if (!kept.affectedRows) {
+      if (v.title === null) throw new Error(ENDED);
+      await q.query(
+        `insert into public.meeting_shares (workspace_id, meeting_id, title, with_place) values ($1, $2, $3, coalesce($4, true))
+         on conflict (meeting_id) where ended_at is null do update set title = excluded.title, with_place = excluded.with_place`,
+        [viewer.firm.id, id, v.title, v.withPlace],
+      );
+    }
     // It can't be filed anywhere else from here until this is done (check_meeting_share).
     const [now] = (await q.query<{ client_id: string | null; matter_id: string | null }>("select client_id, matter_id from public.meeting_sessions where id = $1", [id])).rows;
     if (now?.client_id !== v.clientId || now.matter_id !== v.matterId) throw new Error(MOVED);
     if (v.recap) {
       const update = await q.query<{ id: string }>(
-        "insert into public.client_updates (workspace_id, client_id, matter_id, channel, body, status) values ($1, $2, $3, 'portal', $4, $5) returning id",
-        [viewer.firm.id, v.clientId, v.matterId, v.recap, v.hold ? "held" : "sent"],
+        `insert into public.client_updates (id, workspace_id, client_id, matter_id, channel, body, status) values ($1, $2, $3, $4, 'portal', $5, $6)
+         on conflict (id) do nothing returning id`,
+        [v.attempt, viewer.firm.id, v.clientId, v.matterId, v.recap, v.hold ? "held" : "sent"],
       );
-      await q.query("insert into public.meeting_recaps (update_id, workspace_id, meeting_id) values ($1, $2, $3)", [update.rows[0]!.id, viewer.firm.id, id]);
+      if (update.rows.length) await q.query("insert into public.meeting_recaps (update_id, workspace_id, meeting_id) values ($1, $2, $3)", [v.attempt, viewer.firm.id, id]);
+      else if ((await q.query("select 1 from public.client_updates where id = $1 and body = $2", [v.attempt, v.recap])).rows.length === 0) throw new Error(OTHER_WORDS);
     }
     return true;
   });
   if (error) {
     if (error.message === MOVED) return { ok: false, message: "The meeting was filed somewhere else since you opened this. Reload the page, and check who would see it." };
+    if (error.message === ENDED) return { ok: false, message: "Someone took it out of the portal since you opened this. Reload the page to share it again." };
+    if (error.message === OTHER_WORDS) return { ok: false, message: "This recap already went through, as it was before you changed it. Reload the page to see it, and write another if it needs more." };
     if (error.code === "23514" && error.message.startsWith("File the meeting")) return { ok: false, message: error.message };
     if (["42501", "23503"].includes(error.code ?? "")) return { ok: false, message: "You can't share this meeting with its client." };
     console.error("[spector] Couldn't share a meeting", error);

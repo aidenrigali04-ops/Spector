@@ -70,6 +70,7 @@ const meeting = (over: Partial<PortalMeeting> = {}): PortalMeeting => ({
   ends_at: "2026-12-29T15:45:00Z",
   state: "scheduled",
   how: "Zoom",
+  service: "Zoom",
   with: "Dana Okafor",
   video_url: "https://zoom.example/j/1",
   location: null,
@@ -77,7 +78,7 @@ const meeting = (over: Partial<PortalMeeting> = {}): PortalMeeting => ({
   requests: [],
   ...over,
 });
-const recap = (id: string, body: string, over: Partial<PortalMeeting["recaps"][number]> = {}) => ({ id, body, sent_at: "2026-12-22T15:00:00Z", seen: false, by: "Dana Okafor", ...over });
+const recap = (id: string, body: string, over: Partial<PortalMeeting["recaps"][number]> = {}) => ({ id, body, sent_at: "2026-12-22T15:00:00Z", seen: false, by: "Dana Okafor", after: true, ...over });
 
 /** The browser's own way of saying what's on screen, told by hand. */
 let onScreen: (ids: string[]) => void;
@@ -276,15 +277,15 @@ describe("a client's portal", () => {
 
   it("has the meetings to come first, with a way in, then the ones that were, each recap on a page of its own", () => {
     const were = meeting({ id: "g3", title: "First call", starts_at: "2026-12-18T15:00:00Z", ends_at: "2026-12-18T15:30:00Z", state: "completed", video_url: null, recaps: [recap("u1", "Send your lease.")] });
-    // A call that ended before its time: its recap is here already.
-    const short = meeting({ id: "g6", title: "Quick call", starts_at: "2026-12-25T14:50:00Z", ends_at: "2026-12-25T15:20:00Z", how: "Phone", video_url: null, recaps: [recap("u6", "As we said.", { sent_at: "2026-12-25T14:58:00Z", seen: true })] });
+    // A call that ended before its time: its recap is here already, and the way in stays until its time is up.
+    const short = meeting({ id: "g6", title: "Quick call", starts_at: "2026-12-25T14:50:00Z", ends_at: "2026-12-25T15:20:00Z", how: "Phone", service: null, video_url: null, recaps: [recap("u6", "As we said.", { sent_at: "2026-12-25T14:58:00Z", seen: true })] });
     show(
       { updates: [update({ id: "u1", body: "Send your lease." }), update({ id: "u2", body: "The hearing is on March 3." })] },
       null,
       { phone: null, lawyers: [{ name: "Dana Okafor", clients: ["c1"], email: null }] },
       // As they're read: the latest first.
       [
-        meeting({ id: "g5", title: "Mediation", starts_at: "2027-01-12T15:00:00Z", ends_at: "2027-01-12T17:00:00Z", how: "In person", video_url: null, location: "12 Mill Lane" }),
+        meeting({ id: "g5", title: "Mediation", starts_at: "2027-01-12T15:00:00Z", ends_at: "2027-01-12T17:00:00Z", how: "In person", service: null, video_url: null, location: "12 Mill Lane" }),
         meeting(),
         meeting({ id: "g4", title: "Called off", starts_at: "2026-12-28T15:00:00Z", ends_at: "2026-12-28T15:30:00Z", state: "canceled", video_url: null }),
         short,
@@ -294,12 +295,13 @@ describe("a client's portal", () => {
     const part = region("Meetings")!;
     const [next, rest] = [...part.querySelectorAll("ul")];
     expect([...next!.querySelectorAll("li")].map((li) => [li.querySelector("h3")!.textContent, li.querySelector("p")!.textContent, [...li.querySelectorAll("a")].map((a) => a.textContent)])).toEqual([
+      ["Quick call", "Fri, Dec 25 · 9:50 – 10:20 AM EST", ["Recap from Dana Okafor"]],
       ["Preparing for the hearing", "Tue, Dec 29 · 10 – 10:45 AM EST", ["Join on Zoom", "Add to my calendar"]],
       ["Mediation", "Tue, Jan 12, 2027 · 10 AM – 12 PM EST", ["Add to my calendar"]],
     ]);
     expect(next!.textContent).toContain("In person · 12 Mill Lane · With Dana Okafor");
-    expect([...rest!.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["Called offDec 28 · Canceled", "Quick callDec 25 · Recap from Dana OkaforRead", "First callDec 18 · Recap from Dana OkaforNewRead"]);
-    expect([...rest!.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(["g6", "g3"].map((id) => `/portal/fenwick-doyle/meetings/${id}`));
+    expect([...rest!.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["Called offDec 28 · Canceled", "First callDec 18 · Recap from Dana OkaforNewRead"]);
+    expect([...rest!.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(["/portal/fenwick-doyle/meetings/g3"]);
     // A recap is read there, and isn't an update as well.
     expect(region("Updates")!.textContent).toContain("The hearing is on March 3.");
     expect(host.textContent).not.toContain("Send your lease.");
@@ -362,7 +364,7 @@ describe("a meeting's own page", () => {
   });
 
   it("is a way in while it's still to come, and says when it was called off", () => {
-    open(meeting({ recaps: [recap("u1", "Bring the lease.")] }));
+    open(meeting({ recaps: [recap("u1", "Bring the lease.", { after: false })] }));
     expect(region("Before the meeting")!.textContent).toContain("Bring the lease.");
     expect(host.querySelector<HTMLAnchorElement>("a[target=_blank]")!.href).toBe("https://zoom.example/j/1");
     expect(host.querySelector("a[href$='/meetings/g1/calendar']")).not.toBeNull();

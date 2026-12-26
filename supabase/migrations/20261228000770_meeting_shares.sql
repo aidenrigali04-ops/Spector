@@ -9,15 +9,24 @@
 -- 3. What shows is decided as for everything in the portal: private.portal_shows, on the meeting's own client and matter.
 --    A meeting that's filed somewhere else stops being shown. One whose client is merged stays with the kept client.
 
--- Every busy table this touches, at once: waiting for one while holding another would block people using the app.
+-- Every busy table this touches, at once and before anything else: waiting for one while holding another would block
+-- people using the app. So it waits a moment for each, and lets go of them all before it tries again.
 do $$
+declare
+  usual text := current_setting('lock_timeout');
 begin
-  for attempt in 1..1500 loop
+  perform set_config('lock_timeout', '100ms', true);
+  for attempt in 1..200 loop
     begin
-      lock table public.meeting_sessions, public.client_updates, public.workspaces in share row exclusive mode nowait;
+      -- On Supabase, `create policy` and `drop trigger` take the strongest lock there is on auth.users and other tables of its own.
+      create table private.first_policy ();
+      create policy first on private.first_policy using (true);
+      drop table private.first_policy;
+      lock table public.meeting_sessions, public.client_updates, public.workspaces in share row exclusive mode;
+      perform set_config('lock_timeout', usual, true);
       return;
     exception when lock_not_available then
-      perform pg_sleep(0.02);
+      perform pg_sleep(0.05);
     end;
   end loop;
   raise exception 'Meetings is in use. Run this migration again.' using errcode = '55P03';
@@ -140,6 +149,25 @@ create trigger meeting_sessions_end_share after update of client_id, matter_id o
   for each row when (new.client_id is distinct from old.client_id or new.matter_id is distinct from old.matter_id)
   execute function private.end_meeting_share();
 
+-- Its event was emptied from the trash before it happened: nothing is left to say it was called off, so it goes too.
+create or replace function private.end_share_of_gone_event()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  perform set_config('spector.meeting_moved', new.id::text, true);
+  update public.meeting_shares set ended_at = now() where meeting_id = new.id and ended_at is null;
+  if found then
+    perform private.audit(new.workspace_id, 'meeting.unshared', 'Took a meeting out of the client portal, as its event was deleted',
+      'meeting', new.id::text, p_matter => new.matter_id, p_client => new.client_id);
+  end if;
+  perform set_config('spector.meeting_moved', '', true);
+  return null;
+end;
+$$;
+revoke all on function private.end_share_of_gone_event() from public, anon, authenticated;
+create trigger meeting_sessions_end_gone after update of event_id on public.meeting_sessions
+  for each row when (old.event_id is not null and new.event_id is null and new.state = 'scheduled' and new.ends_at > now())
+  execute function private.end_share_of_gone_event();
+
 -- ───────────────────────────── who at the firm ─────────────────────────────
 alter table public.meeting_shares enable row level security;
 alter table public.meeting_recaps enable row level security;
@@ -159,9 +187,50 @@ create policy meeting_recaps_select on public.meeting_recaps for select to authe
 create policy meeting_recaps_insert on public.meeting_recaps for insert to authenticated
   with check (private.is_workspace_member(workspace_id) and (select private.can_read_meeting(meeting_id)));
 
+-- ───────────────────────────── when and where it is now ─────────────────────────────
+-- A meeting's calendar event as it stands: the one time of a series it's of, as changed on its own if it was. A meeting
+-- copies its times when it's opened from Calendar, and has never had the link or the place. Null when it has no event, or
+-- the event is on another client or matter now, whose link and times aren't this client's to see. Which times a series has
+-- is worked out by @spector/core (onCalendar).
+create or replace function private.meeting_on_calendar(s public.meeting_sessions)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare
+  root public.events;
+  src public.events;
+begin
+  if s.event_id is null or ((select auth.uid()) is not null and not private.can_open_meeting_event(s.event_id)) then
+    return null;
+  end if;
+  select * into root from public.events e where e.id = s.event_id and e.workspace_id = s.workspace_id;
+  if not found then
+    return null;
+  end if;
+  if s.occurrence is not null then
+    select * into src from public.events e where e.series_id = root.id and e.occurrence = s.occurrence;
+  end if;
+  if src.id is null then
+    src := root;
+  end if;
+  -- An event nobody filed says nothing against where its meeting is.
+  if (src.client_id is not null and src.client_id is distinct from s.client_id) or (src.matter_id is not null and src.matter_id is distinct from s.matter_id) then
+    return null;
+  end if;
+  return jsonb_build_object(
+    'deleted_at', least(src.deleted_at, root.deleted_at),
+    'all_day', src.all_day, 'starts_at', src.starts_at, 'ends_at', src.ends_at, 'start_date', src.start_date, 'end_date', src.end_date,
+    'time_zone', src.time_zone,
+    'recurrence', case when src.id = root.id and s.occurrence is not null then root.recurrence end,
+    'occurrence', case when src.id = root.id then s.occurrence end,
+    'video_url', nullif(src.video_url, ''), 'location', nullif(btrim(src.location, E' \t\r\n'), ''));
+end;
+$$;
+revoke all on function private.meeting_on_calendar(public.meeting_sessions) from public, anon;
+grant execute on function private.meeting_on_calendar(public.meeting_sessions) to authenticated, service_role;
+
 -- ───────────────────────────── what the client sees ─────────────────────────────
 -- The meetings in the portal for whoever is signed in, the latest first; null when nobody is. A recap is one of the
--- updates the portal already shows them, and what they were asked for is theirs on the meeting's matter.
+-- updates the portal already shows them, told about this client and matter, and what they were asked for is theirs on the
+-- meeting's matter. `calendar` is for the app to work out when it is now (never sent on).
 create or replace function public.portal_meetings(p_address text, p_session text)
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
 declare
@@ -174,27 +243,30 @@ begin
   end if;
   return (
     with shown as materialized (
-      select h.id, h.title, h.with_place, s.id as meeting_id, s.client_id, s.matter_id, s.starts_at, s.ends_at, s.state, s.medium, s.organizer_id, s.event_id
+      select h.id, h.title, h.with_place, s.id as meeting_id, s.client_id, s.matter_id, s.starts_at, s.ends_at, s.state, s.medium, s.organizer_id,
+        private.meeting_on_calendar(s) as cal
       from public.portal_access a
       join public.meeting_sessions s on s.client_id = a.client_id and s.workspace_id = a.workspace_id
       join public.meeting_shares h on h.meeting_id = s.id and h.ended_at is null
       where a.account_id = acc.id and private.portal_shows(acc.id, s.client_id, s.matter_id)
     ),
-    told as materialized (select u.id, u.body, u.sent_at, u.status, u.created_by from private.portal_updates(acc) u),
+    told as materialized (select u.id, u.client_id, u.matter_id, u.body, u.created_at, u.sent_at, u.status, u.created_by from private.portal_updates(acc) u),
     asked as materialized (select r.id, r.matter_id from private.portal_requests_of(acc) r where r.state = 'theirs')
     select coalesce(jsonb_agg(jsonb_build_object(
       'id', x.id, 'title', x.title, 'client_id', x.client_id,
       'matter', (select jsonb_build_object('id', m.id, 'name', m.name) from public.matters m where m.id = x.matter_id),
       'starts_at', x.starts_at, 'ends_at', x.ends_at, 'state', x.state, 'medium', x.medium,
       'with', (select coalesce(nullif(p.display_name, ''), 'Your legal team') from public.profiles p where p.id = x.organizer_id),
-      'video_url', case when x.with_place then e.video_url end,
-      'location', case when x.with_place then e.location end,
-      'recaps', (select coalesce(jsonb_agg(jsonb_build_object('id', t.id, 'body', t.body, 'sent_at', t.sent_at, 'seen', t.status = 'delivered',
+      'video_url', case when x.with_place then x.cal ->> 'video_url' end,
+      'location', case when x.with_place then x.cal ->> 'location' end,
+      'calendar', x.cal - 'video_url' - 'location',
+      'recaps', (select coalesce(jsonb_agg(jsonb_build_object('id', t.id, 'body', t.body, 'sent_at', t.sent_at, 'seen', t.status = 'delivered', 'written_at', t.created_at,
                    'by', (select nullif(p.display_name, '') from public.profiles p where p.id = t.created_by)) order by t.sent_at desc, t.id), '[]')
-                 from public.meeting_recaps c join told t on t.id = c.update_id where c.meeting_id = x.meeting_id),
+                 from public.meeting_recaps c join told t on t.id = c.update_id
+                 where c.meeting_id = x.meeting_id and t.client_id = x.client_id and t.matter_id is not distinct from x.matter_id),
       'requests', (select coalesce(jsonb_agg(k.id), '[]') from asked k where k.matter_id = x.matter_id)
     ) order by x.starts_at desc, x.id), '[]')
-    from shown x left join public.events e on e.id = x.event_id and e.deleted_at is null
+    from shown x
   );
 end;
 $$;

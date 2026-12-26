@@ -18,10 +18,13 @@ import { useSeen } from "./seen";
  */
 
 const placeOf = (address: string, m: PortalMeeting) => `/portal/${address}/meetings/${m.id}`;
-/** Told of it since it began: a recap, where what came before was something to read first. */
-const hasRecap = (m: PortalMeeting) => m.recaps.some((r) => Date.parse(r.sent_at) >= Date.parse(m.starts_at));
-/** Still to come, or on. A call often ends before its time does: once its recap is here, it's over. */
-const isToCome = (m: PortalMeeting, now: string) => m.state === "scheduled" && Date.parse(m.ends_at) > Date.parse(now) && !hasRecap(m);
+const hasRecap = (m: PortalMeeting) => m.recaps.some((r) => r.after);
+/** Still to come, or on: until its time is up, since a call is joined late as well as early. */
+const isToCome = (m: PortalMeeting, now: string) => m.state === "scheduled" && Date.parse(m.ends_at) > Date.parse(now);
+/** Its date can go in their calendar until it begins. */
+const isAhead = (m: PortalMeeting, now: string) => Date.parse(m.starts_at) > Date.parse(now);
+/** Who the latest thing they were told is from, and which it is. */
+const toldBy = (m: PortalMeeting, firm: PortalFirm) => `${hasRecap(m) ? "Recap from" : "From"} ${m.recaps[0]!.by ?? firm.firm}`;
 
 /** "Mon, Dec 28 · 10 – 10:30 AM EST": the year too, when it isn't this one. */
 function when(m: PortalMeeting, now: string, timeZone: string): string {
@@ -33,7 +36,7 @@ function when(m: PortalMeeting, now: string, timeZone: string): string {
 
 const isNew = (m: PortalMeeting) => m.recaps.some((r) => !r.seen);
 /** What it says on the way in to a call. */
-const joinSaid = (m: PortalMeeting) => (m.how && m.how !== "Video call" ? `Join on ${m.how}` : "Join the call");
+const joinSaid = (m: PortalMeeting) => (m.service && m.service !== "Video call" ? `Join on ${m.service}` : "Join the call");
 const said = (...parts: (string | null | undefined | false)[]): string => parts.filter(Boolean).join(" · ");
 
 /** The ones that were, shown before the rest are folded away: who acts for them stands under these. */
@@ -65,13 +68,12 @@ export function PortalMeetings({
   // One with something new to read is never folded away.
   const shown = were.filter((m, i) => i < SHOWN || isNew(m));
   const folded = were.filter((m) => !shown.includes(m));
-  const from = (m: PortalMeeting) => m.recaps[0]!.by ?? firm.firm;
   const past = (m: PortalMeeting) => (
     <li key={m.id} className={clsx(ROW, "flex items-start gap-4")}>
       <div className="min-w-0 flex-1">
         <h3 className="text-[17px] leading-snug font-semibold break-words">{m.title}</h3>
         <p className={clsx("mt-1 break-words", MUTED)}>
-          {said(clientName?.(m.client_id), yearDate(new Date(m.starts_at), new Date(now), firm.time_zone), m.state === "canceled" ? "Canceled" : hasRecap(m) ? `Recap from ${from(m)}` : `With ${m.with}`)}
+          {said(clientName?.(m.client_id), yearDate(new Date(m.starts_at), new Date(now), firm.time_zone), m.state === "canceled" ? "Canceled" : hasRecap(m) ? toldBy(m, firm) : `With ${m.with}`)}
         </p>
         {isNew(m) ? (
           <p className="mt-1.5">
@@ -106,14 +108,16 @@ export function PortalMeetings({
                     </a>
                   ) : null}
                   {m.recaps.length ? (
-                    <a href={placeOf(address, m)} aria-label={`From ${from(m)}: ${m.title}`} className={clsx("inline-flex min-h-11 w-fit items-center gap-2", BRAND_LINK)}>
-                      {`From ${from(m)}`}
+                    <a href={placeOf(address, m)} aria-label={`${toldBy(m, firm)}: ${m.title}`} className={clsx("inline-flex min-h-11 w-fit items-center gap-2", BRAND_LINK)}>
+                      {toldBy(m, firm)}
                       {isNew(m) ? <NewChip /> : null}
                     </a>
                   ) : null}
-                  <a href={`${placeOf(address, m)}/calendar`} aria-label={`Add to my calendar: ${m.title}`} className={clsx("inline-flex min-h-11 w-fit items-center", BRAND_LINK)}>
-                    Add to my calendar
-                  </a>
+                  {isAhead(m, now) ? (
+                    <a href={`${placeOf(address, m)}/calendar`} aria-label={`Add to my calendar: ${m.title}`} className={clsx("inline-flex min-h-11 w-fit items-center", BRAND_LINK)}>
+                      Add to my calendar
+                    </a>
+                  ) : null}
                 </div>
               </li>
             ))}
@@ -156,16 +160,18 @@ export function PortalMeetingView({
           {m.matter ? <p className="mt-3 text-lg leading-snug break-words text-[#3d4556]">{m.matter.name}</p> : null}
           <p className="mt-3 text-[17px] leading-relaxed break-words text-[#3d4556]">{said(m.how, lengthLabel(m.starts_at, m.ends_at), `With ${m.with}`)}</p>
           {m.location && toCome ? <p className="text-[17px] leading-relaxed break-words text-[#3d4556]">{m.location}</p> : null}
-          {toCome ? (
+          {toCome && (m.video_url || isAhead(m, now)) ? (
             <div className="mt-7 flex gap-3 max-sm:flex-col sm:flex-wrap">
               {m.video_url ? (
                 <a href={m.video_url} target="_blank" rel="noopener noreferrer" className={firmButtonClass("lg:w-full")}>
                   {joinSaid(m)}
                 </a>
               ) : null}
-              <a href={`${placeOf(address, m)}/calendar`} className={quietButtonClass("lg:w-full")}>
-                Add to my calendar
-              </a>
+              {isAhead(m, now) ? (
+                <a href={`${placeOf(address, m)}/calendar`} className={quietButtonClass("lg:w-full")}>
+                  Add to my calendar
+                </a>
+              ) : null}
             </div>
           ) : null}
         </div>

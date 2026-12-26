@@ -45,6 +45,21 @@ function standing(r: MeetingRecap, timeZone: string): string {
   }
 }
 
+/** When the client is told it is, when that isn't what the meeting says; null when there's nothing to tell apart. */
+function whenTheySee(m: MeetingDetail, when: MeetingSharing["when"]): string | null {
+  if (!when) return "Its time changed on Calendar, so they don't see it now. Open the meeting from its new time there, and share that one.";
+  if (when.state === "canceled" && m.state !== "canceled") return "It was deleted from Calendar, so they see it as canceled.";
+  if (Date.parse(when.startsAt) !== Date.parse(m.startsAt)) return `It moved on Calendar: they see it at ${exactTime(new Date(when.startsAt), m.timeZone)}.`;
+  return null;
+}
+
+/** What isn't sent yet for one client and matter. The attempt names it, so it can't go twice when a reply is lost. */
+interface Draft {
+  recap: string;
+  attempt: string;
+}
+const LOST = "Couldn't reach Spector. Check your connection and try again.";
+
 export function ShareWithClient({
   meeting: m,
   sharing,
@@ -62,12 +77,13 @@ export function ShareWithClient({
   const router = useRouter();
   const { notify } = useShell();
   const { role } = useViewer();
-  const [open, setOpen] = useState(false);
+  /** The client and matter it was opened for: refiled meanwhile, it's still theirs that's on screen. */
+  const [to, setTo] = useState<{ client: { id: string; name: string }; matterId: string | null } | null>(null);
   const [leaving, setLeaving] = useState(false);
   const [sending, start] = useTransition();
-  /** Kept while the dialog is closed, so a recap half written isn't lost to a stray Escape. */
-  const [recap, setRecap] = useState("");
-  const { share, recaps } = sharing;
+  /** Kept while the dialog is closed, so a recap half written isn't lost to a stray Escape; each for whom it was written. */
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  const { share, recaps, when } = sharing;
   const client = m.client;
   if (!client) {
     return (
@@ -85,13 +101,18 @@ export function ShareWithClient({
 
   /** The notes save as they're typed, and the page doesn't read them back: their lines are read as this opens. */
   const write = () => {
-    setOpen(true);
+    const key = keyOf(client.id, m.matter?.id ?? null);
+    setDrafts((d) => (d[key] ? d : { ...d, [key]: { recap: "", attempt: crypto.randomUUID() } }));
+    setTo({ client, matterId: m.matter?.id ?? null });
     router.refresh();
   };
+  const close = () => setTo(null);
+  const key = to && keyOf(to.client.id, to.matterId);
+  const seen = whenTheySee(m, when);
 
   const run = (act: () => Promise<{ ok: true } | { ok: false; message: string }>, done: string, after?: () => void) =>
     start(async () => {
-      const r = await act();
+      const r = await act().catch(() => ({ ok: false as const, message: LOST }));
       notify(r.ok ? done : r.message);
       if (r.ok) after?.();
     });
@@ -110,6 +131,7 @@ export function ShareWithClient({
           <p className="mt-0.5 break-words text-muted">
             As &ldquo;{share.title}&rdquo;, shared by {share.by}
           </p>
+          {seen ? <p className="mt-1.5 break-words text-ink-2">{seen}</p> : null}
           {recaps.length ? (
             <ul className="mt-2 flex flex-col gap-2 border-t border-line pt-2">
               {recaps.map((r) => (
@@ -152,24 +174,25 @@ export function ShareWithClient({
       )}
 
       <Dialog
-        open={open}
-        onOpenChange={setOpen}
+        open={to !== null}
+        onOpenChange={(o) => (o ? null : close())}
         width={560}
-        title={share ? `What ${client.name} sees` : `Share with ${client.name}`}
+        title={share ? `What ${to?.client.name ?? client.name} sees` : `Share with ${to?.client.name ?? client.name}`}
         description="It shows in their client portal under this name, with its time and who runs it. Your title, notes and tasks stay with the firm."
       >
-        {open ? (
+        {to && key && drafts[key] ? (
           <ShareForm
             meeting={m}
-            client={client}
+            to={to}
+            moved={to.client.id !== client.id || to.matterId !== (m.matter?.id ?? null)}
             sharing={sharing}
             now={now}
-            recap={recap}
-            onRecap={setRecap}
-            onCancel={() => setOpen(false)}
+            draft={drafts[key]}
+            onRecap={(recap) => setDrafts((d) => ({ ...d, [key]: { ...d[key]!, recap } }))}
+            onCancel={close}
             onDone={(said) => {
-              setRecap("");
-              setOpen(false);
+              setDrafts((d) => Object.fromEntries(Object.entries(d).filter(([k]) => k !== key)));
+              close();
               notify(said);
             }}
           />
@@ -196,36 +219,47 @@ export function ShareWithClient({
   );
 }
 
+const keyOf = (clientId: string, matterId: string | null) => `${clientId}/${matterId ?? ""}`;
 const PLACE = { link: "Show the video link, so they can join from there", location: "Show where it is", both: "Show the video link and where it is" };
 
 function ShareForm({
   meeting: m,
-  client,
-  sharing: { share, place, recaps },
+  to,
+  moved,
+  sharing: { share, place, recaps, when },
   now,
-  recap,
+  draft: { recap, attempt },
   onRecap,
   onCancel,
   onDone,
 }: {
   meeting: MeetingDetail;
-  client: { id: string; name: string };
+  /** Whom it's for. */
+  to: { client: { id: string; name: string }; matterId: string | null };
+  /** It's filed with someone else now. */
+  moved: boolean;
   sharing: MeetingSharing;
   now: string;
-  recap: string;
+  draft: Draft;
   onRecap: (text: string) => void;
   onCancel: () => void;
   onDone: (said: string) => void;
 }) {
-  // The firm's own title may say more than the client should read.
-  const [title, setTitle] = useState(share?.title ?? `Meeting with ${m.organizer.name}`);
-  const [withPlace, setWithPlace] = useState(share?.withPlace ?? true);
+  // Null until it's changed here: a colleague may change either meanwhile. The firm's own title may say more than the
+  // client should read, so the name doesn't start from it.
+  const [named, setTitle] = useState<string | null>(null);
+  const [placed, setWithPlace] = useState<boolean | null>(null);
+  const title = named ?? share?.title ?? `Meeting with ${m.organizer.name}`;
+  const withPlace = placed ?? share?.withPlace ?? true;
   const [hold, setHold] = useState(false);
   const [error, setError] = useState<{ message: string; field?: "title" | "recap" } | null>(null);
   const [pending, start] = useTransition();
   const box = useRef<HTMLTextAreaElement>(null);
+  /** On its way: a second Enter before the button says so would send it twice. */
+  const going = useRef(false);
   const linesId = useId();
-  const toCome = m.state === "scheduled" && Date.parse(m.startsAt) > Date.parse(now);
+  const at = when ?? m;
+  const toCome = at.state === "scheduled" && Date.parse(at.startsAt) > Date.parse(now);
   const written = recap.split("\n").map((l) => l.trim());
   const lines = recapLines(m).filter((l) => !written.includes(l));
   const some = recap.trim() !== "";
@@ -235,8 +269,20 @@ function ShareForm({
       className="flex flex-col gap-4"
       onSubmit={(e) => {
         e.preventDefault();
+        if (going.current) return;
+        going.current = true;
         start(async () => {
-          const r = await shareMeeting(m.id, { title, withPlace, recap, hold: some && hold, clientId: client.id, matterId: m.matter?.id ?? null });
+          const r = await shareMeeting(m.id, {
+            // The first time, all of it; after that, what was changed here.
+            title: share ? named : title,
+            withPlace: share ? placed : withPlace,
+            recap,
+            hold: some && hold,
+            clientId: to.client.id,
+            matterId: to.matterId,
+            attempt,
+          }).catch(() => ({ ok: false as const, message: LOST, field: undefined }));
+          going.current = false;
           if (!r.ok) return setError(r);
           onDone(some && hold ? "The recap is waiting for an attorney" : share && !some ? "Saved" : "It's in their portal");
         });
@@ -299,15 +345,19 @@ function ShareForm({
           </span>
         </label>
       ) : null}
-      <p role="status" className="text-xs text-muted">
-        <PortalAudience clientId={client.id} matterId={m.matter?.id ?? null} />
-      </p>
+      <div className="flex flex-col gap-1 text-xs text-muted">
+        <p>{whenTheySee(m, when) ?? `They see it at ${exactTime(new Date(at.startsAt), m.timeZone)}.${m.event ? " If it moves on Calendar, they see its new time." : ""}`}</p>
+        <p role="status">
+          <PortalAudience clientId={to.client.id} matterId={to.matterId} />
+        </p>
+      </div>
+      {moved ? <Callout tone="warn">{`This meeting isn't filed with ${to.client.name} the same way any more, so it can't be shared from here. Close this, and check who would see it. What you wrote stays with ${to.client.name}.`}</Callout> : null}
       {error && !error.field ? <Callout tone="danger">{error.message}</Callout> : null}
       <div className="flex justify-end gap-2">
         <Button type="button" variant="secondary" onClick={onCancel}>
           Cancel
         </Button>
-        <Button type="submit" variant="primary" loading={pending}>
+        <Button type="submit" variant="primary" loading={pending} disabled={moved || !when}>
           {!share ? "Share" : some ? (hold ? "Hold for review" : "Send") : "Save"}
         </Button>
       </div>

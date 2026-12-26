@@ -208,6 +208,37 @@ describe("a recap", () => {
 });
 
 describe("where the meeting is filed", () => {
+  it("leaves a recap with the matter it was about when the meeting is shared again on another", async () => {
+    const id = await meeting(dana, "Call", { matter: leaseRenewal });
+    await share(dana, id, "The lease");
+    const about = await update(dana, { client: bellhaven, matter: leaseRenewal }, "About the lease.");
+    await tie(dana, id, about);
+    await as(dana, "update public.meeting_sessions set matter_id = $2 where id = $1 returning id as v", [id, contractDispute]);
+    await share(dana, id, "The dispute");
+    expect(await shown(jordan)).toMatchObject([{ title: "The dispute", recaps: [] }]);
+    await as(dana, "update public.meeting_shares set ended_at = now() where ended_at is null returning id as v");
+  });
+
+  it("ends when its event is emptied from the trash before it happened, and stays when it had", async () => {
+    const add = (day: string) =>
+      as<string>(
+        dana,
+        `insert into public.events (workspace_id, kind, title, starts_at, ends_at, time_zone, organizer_id, created_by, matter_id)
+         values ($1, 'meeting', 'x', ($2 || 'T15:00:00Z')::timestamptz, ($2 || 'T15:30:00Z')::timestamptz, 'America/New_York', $3, $3, $4) returning id as v`,
+        [firmId, day, dana, contractDispute],
+      );
+    const [ahead, past] = [await add("2099-01-05"), await add("2026-12-01")];
+    const of = (e: string) => as<string>(dana, "select public.meeting_for_event($1, null) as v", [e]);
+    const [a, p] = [await of(ahead), await of(past)];
+    await share(dana, a, "Ahead");
+    await share(dana, p, "Past");
+    await pg.query("delete from public.events where id = any($1::uuid[])", [[ahead, past]]);
+    expect(await titles(jordan)).toEqual(["Past"]);
+    expect(await live(a)).toEqual({ ended: true, by: null });
+    expect((await logged(a)).map((e) => e.action)).toEqual(["meeting.shared", "meeting.unshared"]);
+    await as(dana, "update public.meeting_shares set ended_at = now() where ended_at is null returning id as v");
+  });
+
   it("ends with the matter it was on, logged there, and says nothing to the next client", async () => {
     const id = await meeting(dana, "Call", { matter: leaseRenewal });
     await share(dana, id, "A call");

@@ -154,17 +154,18 @@ The owner said yes to the parts that need no AI, transcription or Zoom. Those th
 ### R4: The client portal
 
 - **Share with the client,** in the panel, for anyone who can open the meeting. It waits until the meeting is filed. The dialog asks what the client sees it called. It starts from "Meeting with Dana Okafor", never from the firm's own title, which may say too much. It asks whether the video link or the place shows, when the event has one, and takes a recap.
-- **The recap** is written there. Under it are the lines of the notes shared with the matter, each with Add. A private note is never offered. Have an attorney read it first holds it, and an attorney, an admin or an owner sends it from the panel.
+- **The recap** is written there. Under it are the lines of the notes shared with the matter, each with Add. A private note is never offered. Have an attorney read it first holds it, and the panel lets an attorney, an admin or an owner send it. A recap half written stays with the client it was written for if the meeting is filed somewhere else, and one that's sent again after a lost connection goes once.
 - **A recap is a client update** (`client_updates`, through Portal), tied to its meeting (`meeting_recaps`). So its review, who it shows to, when it was read and the matter's timeline are what they are for any update. One that's sent can't be changed: write another.
 - **In the panel, once shared:** the name the client sees, who shared it, and where each recap stands (waiting for an attorney, sent, reached them). Change, write another, or take it out.
 - **In the portal:** a Meetings section, after what they need to do. The meetings to come are first, with Join and Add to my calendar (one event, as a calendar file). Then the ones that were. A meeting's page has its time on the firm's clock, its recap, what the firm still needs from them on that matter, and a line asking them not to forward it. A recap is read there and isn't repeated under Updates.
+- **When it is comes from Calendar as it stands** (`private.meeting_on_calendar`, `onCalendar` in `@spector/core/meetings`), because a meeting only takes its event's new time when it's opened from there. An event that moves takes the client's time with it. One that's deleted shows as canceled. One time of a series uses its own changes. If the series no longer has that time, the client isn't shown it, and the panel says so. An event that's on another client or matter now gives nothing: no link, no place, no time.
 - **What it never has:** the meeting's own title, notes, people or tasks.
 - **Who sees it** is decided as for everything in the portal (`private.portal_shows`), on the matter it's filed with now. Filing it somewhere else ends the share. If its client is merged, it stays with the kept client.
 - **Not built:** the canvas's box for asking the legal team a question (messages with clients), and confirming attendance.
 
 **Done when:** a call's recap, made from a shared line, reaches the client on a phone, and the panel says it did. Nothing the server sends them has the firm's title or notes. A meeting to come goes in their calendar. Taken out, it's gone, and its address says so.
 
-**Built** (migration `20261224013870_meeting_shares.sql`: `meeting_shares`, `meeting_recaps` and `public.portal_meetings`; database test `packages/db/test/meeting-shares.test.ts`; `src/server/portal/meetings.test.ts`; browser test `e2e/local-meetings-portal.spec.ts`).
+**Built** (migration `20261228000770_meeting_shares.sql`: `meeting_shares`, `meeting_recaps` and `public.portal_meetings`; database test `packages/db/test/meeting-shares.test.ts`; `packages/core/src/meetings/on-calendar.test.ts`; `src/server/portal/meetings.test.ts`; browser test `e2e/local-meetings-portal.spec.ts`).
 
 ### R5: Across products
 

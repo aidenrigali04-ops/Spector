@@ -45,6 +45,12 @@ test.beforeAll(async ({ browser }) => {
     await plant<{ link: string | null }>({ op: "ask", matter: CONTRACT.number, email: ROWAN.email, what: ASKED, example: "Every page, with both signatures", from: "2026-01-01", to: "2026-03-31", until })
   ).link!;
   phone = await browser.newContext(PHONE);
+  // Signed in before anything is shared: the firm is told who would see it, and nobody does until then.
+  const page = await phone.newPage();
+  await page.goto(link);
+  await signInHere(page, ROWAN.email, ROWAN.password);
+  await expect(page.getByRole("heading", { level: 1, name: ASKED })).toBeVisible();
+  await page.close();
 });
 test.afterAll(async () => {
   await phone.close();
@@ -116,19 +122,18 @@ test("Dana shares a call with its client, under a name for them and with a recap
 test("on a phone, the client finds it, reads the recap and sees what's still needed, and nothing of the firm's own", async ({ browser }) => {
   const page = await phone.newPage();
   const sent = sentTo(page);
-  await page.goto(link);
-  await signInHere(page, ROWAN.email, ROWAN.password);
   await page.goto(home);
   const part = page.getByRole("region", { name: "Meetings" });
-  await expect(part.getByRole("listitem").filter({ hasText: NAME })).toContainText("Recap from Dana Okafor");
-  await expect(part.getByRole("listitem").filter({ hasText: NAME })).toContainText("New");
+  // The call's time isn't up yet, so it's still with the ones to come, its recap already on it.
+  const call = part.getByRole("listitem").filter({ hasText: NAME });
+  await expect(call).toContainText("New");
   // Once: its recap isn't among the updates as well.
   await expect(page.getByText(LINE)).toHaveCount(0);
   await shot(page, "52-portal");
   await expectAccessible(page);
   expect(await sidewaysScroll(page)).toBeLessThanOrEqual(0);
 
-  await part.getByRole("link", { name: `Read about ${NAME}` }).click();
+  await call.getByRole("link", { name: `Recap from Dana Okafor: ${NAME}` }).click();
   await expect(page.getByRole("heading", { level: 1, name: NAME })).toBeVisible();
   await expect(page.getByRole("region", { name: "Recap" })).toContainText(LINE);
   await expect(page.getByRole("region", { name: "What we need from you" }).getByRole("link", { name: `Add it: ${ASKED}` })).toBeVisible();
@@ -185,7 +190,7 @@ test("a meeting to come goes in their calendar, and one that's taken out is gone
   expect(ics).not.toContain("Weak on notice");
 
   // Taken out, the client's page of it says so, and the recap they were sent on the first is still theirs.
-  const [first] = await theirs.getByRole("link", { name: `Read about ${NAME}` }).evaluateAll((links) => links.map((a) => a.getAttribute("href")!));
+  const [first] = await theirs.getByRole("link", { name: `Recap from Dana Okafor: ${NAME}` }).evaluateAll((links) => links.map((a) => a.getAttribute("href")!));
   await page.goto(meeting);
   const out = panelOf(page).getByRole("button", { name: "Take it out" });
   await expectHydrated(out);

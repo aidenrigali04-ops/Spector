@@ -43,8 +43,10 @@ const MEETING: MeetingDetail = {
   participants: [],
   tasks: [],
 };
-const NOT_SHARED: MeetingSharing = { place: null, share: null, recaps: [] };
-const SHARED: MeetingSharing = { place: "link", share: { title: "First call", withPlace: false, by: "Dana Okafor", at: "2026-12-18T17:00:00Z" }, recaps: [] };
+const WHEN = { startsAt: MEETING.startsAt, endsAt: MEETING.endsAt, state: "completed" as const };
+const ID = /^[0-9a-f-]{36}$/;
+const NOT_SHARED: MeetingSharing = { place: null, when: WHEN, share: null, recaps: [] };
+const SHARED: MeetingSharing = { place: "link", when: WHEN, share: { title: "First call", withPlace: false, by: "Dana Okafor", at: "2026-12-18T17:00:00Z" }, recaps: [] };
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -110,6 +112,7 @@ it("starts from a name that says nothing of the firm's own, and sends the recap 
     hold: true,
     clientId: "c1",
     matterId: "m1",
+    attempt: expect.stringMatching(ID),
   });
   expect(notify).toHaveBeenCalledWith("The recap is waiting for an attorney");
   expect(dialog()).toBeNull();
@@ -129,6 +132,62 @@ it("keeps what was written when it closes by accident, or can't be sent", async 
   // As it was shared: its name, and without the link.
   expect(dialog().querySelector<HTMLInputElement>("input[maxlength='200']")!.value).toBe("First call");
   expect(dialog().querySelector("[role=checkbox]")!.getAttribute("aria-checked")).toBe("false");
+});
+
+it("sends once, however often Enter is pressed, and survives a lost connection as the same recap", async () => {
+  let answer!: (r: { ok: true }) => void;
+  shareMeeting.mockReset().mockRejectedValueOnce(new TypeError("Failed to fetch")).mockImplementationOnce(() => new Promise((r) => (answer = r)));
+  show(SHARED);
+  await press("Write a recap");
+  type(dialog().querySelector("textarea")!, "The hearing is March 3.");
+  await submit();
+  expect(dialog().textContent).toContain("Couldn't reach Spector. Check your connection and try again.");
+  await submit();
+  await submit();
+  expect(shareMeeting).toHaveBeenCalledTimes(2);
+  await act(async () => answer({ ok: true }));
+  expect(dialog()).toBeNull();
+  const [first, second] = shareMeeting.mock.calls.map((c) => c[1] as { attempt: string; title: string | null; withPlace: boolean | null });
+  expect(first!.attempt).toBe(second!.attempt);
+  // What a colleague may have changed since isn't put back.
+  expect([first!.title, first!.withPlace]).toEqual([null, null]);
+  // The next recap is another one.
+  await press("Write a recap");
+  expect(dialog().querySelector("textarea")!.value).toBe("");
+});
+
+it("never carries one client's words to another", async () => {
+  show(NOT_SHARED);
+  await act(async () => host.querySelector("button")!.click());
+  type(dialog().querySelector("textarea")!, "For Bellhaven only.");
+  // Refiled by someone else, which the page learns as the dialog is open.
+  const elsewhere = { client: { id: "c2", name: "Ridgeway" }, matter: { id: "m2", name: "Acquisition" } };
+  show(NOT_SHARED, elsewhere);
+  expect(dialog().textContent).toContain("Share with Bellhaven");
+  expect(dialog().textContent).toContain("isn't filed with Bellhaven the same way any more");
+  expect(button("Share", dialog()).disabled).toBe(true);
+  await press("Cancel", dialog());
+  await act(async () => host.querySelector("button")!.click());
+  expect(dialog().textContent).toContain("Share with Ridgeway");
+  expect(dialog().querySelector("textarea")!.value).toBe("");
+  await press("Cancel", dialog());
+  // Filed back, the words are there.
+  show(NOT_SHARED);
+  await act(async () => host.querySelector("button")!.click());
+  expect(dialog().querySelector("textarea")!.value).toBe("For Bellhaven only.");
+});
+
+it("says when the client sees it, once Calendar has moved on from what the meeting says", () => {
+  const next = { startsAt: "2026-12-30T15:00:00Z", endsAt: "2026-12-30T15:30:00Z", state: "scheduled" as const };
+  const coming = { state: "scheduled" as const, startsAt: "2026-12-29T15:00:00Z", endsAt: "2026-12-29T15:30:00Z" };
+  show({ ...SHARED, when: next }, coming);
+  expect(host.textContent).toMatch(/It moved on Calendar: they see it at .*Dec 30/);
+  show({ ...SHARED, when: { ...coming, state: "canceled" } }, coming);
+  expect(host.textContent).toContain("It was deleted from Calendar, so they see it as canceled.");
+  show({ ...SHARED, when: null }, coming);
+  expect(host.textContent).toContain("Its time changed on Calendar, so they don't see it now.");
+  show({ ...SHARED, when: coming }, coming);
+  expect(host.textContent).not.toContain("Calendar");
 });
 
 it("says where each recap stands, and lets an attorney send one that's held", async () => {

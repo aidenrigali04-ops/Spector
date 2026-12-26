@@ -1,12 +1,13 @@
 import "server-only";
-import { howItHappened, type MeetingMedium, type MeetingState } from "@spector/core/meetings";
+import { howItHappened, onCalendar, videoService, type MeetingEvent, type MeetingMedium, type MeetingState } from "@spector/core/meetings";
 import { isPortalAddress } from "../intake";
 import { call } from "../sql";
 import { asServer, UUID } from "./client";
 
 /*
  * The meetings a client's firm shows them in the portal (Meetings redesign R4): the name written for them, the time as
- * it is now, who runs it, how to join when the firm said so, and its recaps. Never the firm's own title or its notes.
+ * it is on the calendar now, who runs it, how to join when the firm said so, and its recaps. Never the firm's own title
+ * or its notes.
  */
 
 /** What the firm told them about a meeting. It's one of their updates, so it's seen as those are. */
@@ -16,6 +17,8 @@ export interface PortalRecap {
   sent_at: string;
   seen: boolean;
   by: string | null;
+  /** Written once the meeting had begun: what came of it. Before that, it's something to read first. */
+  after: boolean;
 }
 
 export interface PortalMeeting {
@@ -33,6 +36,8 @@ export interface PortalMeeting {
   with: string;
   /** Only while it's still to come, or on. */
   video_url: string | null;
+  /** The service that link is on: "Zoom", or "Video call". */
+  service: string | null;
   location: string | null;
   /** The latest first. */
   recaps: PortalRecap[];
@@ -40,7 +45,11 @@ export interface PortalMeeting {
   requests: string[];
 }
 
-type Row = Omit<PortalMeeting, "how"> & { medium: MeetingMedium | null };
+type Row = Omit<PortalMeeting, "how" | "service" | "recaps"> & {
+  medium: MeetingMedium | null;
+  calendar: MeetingEvent | null;
+  recaps: (Omit<PortalRecap, "after"> & { written_at: string })[];
+};
 
 /** Every meeting the signed-in person is shown, the latest first; none when nobody is signed in, or before the database knows of them. */
 export async function portalMeetings(address: string, session: string | null): Promise<PortalMeeting[]> {
@@ -49,11 +58,28 @@ export async function portalMeetings(address: string, session: string | null): P
     if (err.code === "42883") return null;
     throw err;
   });
-  const now = Date.now();
-  return (found ?? []).map(({ medium, ...m }) => {
-    const over = m.state !== "scheduled" || Date.parse(m.ends_at) <= now;
-    return { ...m, how: howItHappened({ medium, videoUrl: m.video_url, location: m.location }), video_url: over ? null : m.video_url };
-  });
+  const now = new Date();
+  return (found ?? [])
+    .flatMap(({ medium, calendar, ...m }): PortalMeeting[] => {
+      const at = onCalendar({ startsAt: m.starts_at, endsAt: m.ends_at, state: m.state }, calendar, now);
+      if (!at) return [];
+      const service = m.video_url && videoService(m.video_url);
+      const over = at.state !== "scheduled" || Date.parse(at.endsAt) <= now.getTime();
+      return [
+        {
+          ...m,
+          starts_at: at.startsAt,
+          ends_at: at.endsAt,
+          state: at.state,
+          // A phone call's follow-up that was given a link is on that link.
+          how: service ?? howItHappened({ medium, videoUrl: null, location: m.location }),
+          service,
+          video_url: over ? null : m.video_url,
+          recaps: m.recaps.map(({ written_at, ...r }) => ({ ...r, after: Date.parse(written_at) >= Date.parse(at.startsAt) })),
+        },
+      ];
+    })
+    .sort((a, b) => Date.parse(b.starts_at) - Date.parse(a.starts_at) || a.id.localeCompare(b.id));
 }
 
 /** One of them, or null when it isn't theirs to see (any more). */

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -66,7 +67,8 @@ async function meeting(title: string, starts: string, matter: string | null = di
     )
   )[0]!.id;
 }
-const WORDS = { title: "Preparing for the hearing", withPlace: true, recap: "", hold: false, clientId: bellhaven, matterId: dispute as string | null };
+const words = () => ({ title: "Preparing for the hearing" as string | null, withPlace: true as boolean | null, recap: "", hold: false, clientId: bellhaven, matterId: dispute as string | null, attempt: randomUUID() });
+const DAY = 86_400_000;
 
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "spector-portal-meetings-"));
@@ -98,9 +100,9 @@ const theirs = () => portalMeetings(HERE, session);
 it("shows the client nothing until it's shared, then only what was written for them", async () => {
   as("dana");
   const id = await meeting("Bellhaven: weak on notice", "3 days");
-  expect(await meetingSharing(id)).toEqual({ place: "link", share: null, recaps: [] });
+  expect(await meetingSharing(id)).toMatchObject({ place: "link", when: { state: "scheduled" }, share: null, recaps: [] });
   expect(await theirs()).toEqual([]);
-  expect(await shareMeeting(id, { ...WORDS, recap: "  Bring the lease.  " })).toEqual({ ok: true });
+  expect(await shareMeeting(id, { ...words(), recap: "  Bring the lease.  " })).toEqual({ ok: true });
   const [shown] = await theirs();
   expect(shown).toMatchObject({
     title: "Preparing for the hearing",
@@ -109,8 +111,10 @@ it("shows the client nothing until it's shared, then only what was written for t
     how: "Zoom",
     with: "Dana Okafor",
     video_url: "https://us02web.zoom.us/j/123",
-    recaps: [{ body: "Bring the lease.", seen: false, by: "Dana Okafor" }],
+    service: "Zoom",
+    recaps: [{ body: "Bring the lease.", seen: false, by: "Dana Okafor", after: false }],
   });
+  expect(shown).not.toHaveProperty("calendar");
   expect(JSON.stringify(shown)).not.toMatch(/weak on notice/);
   expect(shown!.id).not.toBe(id);
   // Read as any update is, and the firm is told.
@@ -118,8 +122,8 @@ it("shows the client nothing until it's shared, then only what was written for t
   expect(await meetingSharing(id)).toMatchObject({ share: { title: "Preparing for the hearing", withPlace: true, by: "Dana Okafor" }, recaps: [{ body: "Bring the lease.", status: "delivered" }] });
 
   // Changed: the same share, by its new name, without the link.
-  expect(await shareMeeting(id, { ...WORDS, title: "Hearing prep", withPlace: false })).toEqual({ ok: true });
-  expect(await theirs()).toMatchObject([{ id: shown!.id, title: "Hearing prep", video_url: null, how: null, recaps: [{ body: "Bring the lease." }] }]);
+  expect(await shareMeeting(id, { ...words(), title: "Hearing prep", withPlace: false })).toEqual({ ok: true });
+  expect(await theirs()).toMatchObject([{ id: shown!.id, title: "Hearing prep", video_url: null, service: null, how: null, recaps: [{ body: "Bring the lease." }] }]);
 
   // To anyone else, or signed out, it isn't there.
   expect(await portalMeetings(HERE, null)).toEqual([]);
@@ -147,7 +151,7 @@ it("shows the client nothing until it's shared, then only what was written for t
 it("holds a recap until an attorney sends it, and closes the way in once it's over", async () => {
   as("priya");
   const id = await meeting("Second call", "-2 days");
-  expect(await shareMeeting(id, { ...WORDS, title: "Second call", recap: "We may settle.", hold: true })).toEqual({ ok: true });
+  expect(await shareMeeting(id, { ...words(), title: "Second call", recap: "We may settle.", hold: true })).toEqual({ ok: true });
   expect(await theirs()).toMatchObject([{ title: "Second call", how: "Zoom", video_url: null, recaps: [] }]);
   const [held] = (await meetingSharing(id))!.recaps;
   expect(held).toMatchObject({ body: "We may settle.", status: "held", by: people.priya.name });
@@ -164,13 +168,13 @@ it("shares with the client the person saw, and no other", async () => {
   const id = await meeting("Filed twice", "1 day");
   expect(await fileMeeting(id, renewal, { moveConfirmed: true })).toEqual({ ok: true });
   // The page still says the first matter.
-  expect(await shareMeeting(id, { ...WORDS, recap: "For the first matter." })).toEqual({ ok: false, message: expect.stringContaining("filed somewhere else since you opened this") });
+  expect(await shareMeeting(id, { ...words(), recap: "For the first matter." })).toEqual({ ok: false, message: expect.stringContaining("filed somewhere else since you opened this") });
   expect(await theirs()).toEqual([]);
   expect(await run("select 1 as x from public.client_updates where body = 'For the first matter.'")).toEqual([]);
   // Sam can't open the renewal, so can't share what's on it.
   as("sam");
   expect(await meetingSharing(id)).toBeNull();
-  expect(await shareMeeting(id, { ...WORDS, matterId: renewal })).toEqual({ ok: false, message: "You can't share this meeting with its client." });
+  expect(await shareMeeting(id, { ...words(), matterId: renewal })).toEqual({ ok: false, message: "You can't share this meeting with its client." });
 });
 
 it("keeps the portal and the meeting's page working before its tables are there", async () => {
@@ -193,11 +197,98 @@ it("keeps the portal and the meeting's page working before its tables are there"
   }
 });
 
+/** One shared meeting's event, changed on Calendar as its organizer would. */
+const eventOf = async (id: string) => (await run<{ event: string }>("select event_id as event from public.meeting_sessions where id = $1", [id]))[0]!.event;
+
+it("follows its event on Calendar without being opened from there: moved, deleted, brought back", async () => {
+  as("dana");
+  const id = await meeting("Follows", "2 days");
+  expect(await shareMeeting(id, { ...words(), title: "Follows" })).toEqual({ ok: true });
+  const [before] = await theirs();
+  const event = await eventOf(id);
+  await run("update public.events set starts_at = starts_at + interval '1 day', ends_at = ends_at + interval '1 day', location = 'Room 4' where id = $1", [event]);
+  const [moved] = await theirs();
+  expect(Date.parse(moved!.starts_at) - Date.parse(before!.starts_at)).toBe(DAY);
+  expect(moved).toMatchObject({ location: "Room 4", state: "scheduled" });
+  // The firm is told the same as the client.
+  expect((await meetingSharing(id))!.when).toEqual({ startsAt: moved!.starts_at, endsAt: moved!.ends_at, state: "scheduled" });
+  await run("update public.events set deleted_at = now() where id = $1", [event]);
+  expect(await theirs()).toMatchObject([{ state: "canceled", video_url: null }]);
+  expect((await meetingSharing(id))!.when!.state).toBe("canceled");
+  await run("update public.events set deleted_at = null where id = $1", [event]);
+  expect(await theirs()).toMatchObject([{ state: "scheduled", video_url: "https://us02web.zoom.us/j/123" }]);
+  await unshareMeeting(id);
+});
+
+it("is the one time of a repeating event, as it was changed on its own, and isn't shown at a time the series left", async () => {
+  as("dana");
+  const id = await meeting("Weekly", "0 days");
+  const event = await eventOf(id);
+  // Weekly at 15:00 in New York from a Monday; the meeting is of the second.
+  const start = new Date(Date.now() + 14 * DAY);
+  start.setUTCDate(start.getUTCDate() + ((8 - start.getUTCDay()) % 7));
+  const day = (n: number) => new Date(start.getTime() + n * DAY).toISOString().slice(0, 10);
+  const at = async (d: string, time: string) => new Date((await run<{ v: string }>("select ($1 || ' ' || $2)::timestamp at time zone 'America/New_York' as v", [d, time]))[0]!.v).toISOString();
+  const key = await at(day(7), "15:00");
+  await run("delete from public.meeting_sessions where id = $1", [id]);
+  await run("update public.events set starts_at = $2, ends_at = $2::timestamptz + interval '30 minutes', recurrence = 'FREQ=WEEKLY;BYDAY=MO' where id = $1", [event, await at(day(0), "15:00")]);
+  const [second] = await db.asMember(SEED.people.dana, async (q) => (await q.query<{ id: string }>("select public.meeting_for_event($1, $2) as id", [event, key])).rows);
+  expect(await shareMeeting(second!.id, { ...words(), title: "Weekly" })).toEqual({ ok: true });
+  expect(await theirs()).toMatchObject([{ title: "Weekly", starts_at: key, video_url: "https://us02web.zoom.us/j/123" }]);
+  // This one is in court, an hour later, with no call.
+  const [changed] = await run<{ id: string }>(
+    `insert into public.events (workspace_id, title, kind, starts_at, ends_at, time_zone, matter_id, client_id, created_by, organizer_id, location, series_id, occurrence)
+     select workspace_id, title, kind, $2::timestamptz + interval '1 hour', $2::timestamptz + interval '2 hours', time_zone, matter_id, client_id, created_by, organizer_id, 'Court', id, $3 from public.events where id = $1 returning id`,
+    [event, key, key],
+  );
+  expect(await theirs()).toMatchObject([{ starts_at: await at(day(7), "16:00"), video_url: null, how: "In person", location: "Court" }]);
+  await run("delete from public.events where id = $1", [changed!.id]);
+  // The whole series moves to another hour: when this one is now, only its new time says.
+  await run("update public.events set starts_at = starts_at + interval '2 hours', ends_at = ends_at + interval '2 hours' where id = $1", [event]);
+  expect(await theirs()).toEqual([]);
+  expect((await meetingSharing(second!.id))!.when).toBeNull();
+  await unshareMeeting(second!.id);
+});
+
+it("never has the link, the place or the time of an event that's another client's now", async () => {
+  as("dana");
+  const id = await meeting("Theirs", "2 days");
+  await shareMeeting(id, { ...words(), title: "Theirs" });
+  const [before] = await theirs();
+  await run(
+    "update public.events set matter_id = $2, client_id = $3, video_url = 'https://acme.zoom.us/j/RIDGEWAY', location = 'Ridgeway HQ', starts_at = starts_at + interval '1 day', ends_at = ends_at + interval '1 day' where id = $1",
+    [await eventOf(id), SEED.matters.ridgewayAcquisition, SEED.clients.ridgeway],
+  );
+  expect(await theirs()).toMatchObject([{ starts_at: before!.starts_at, video_url: null, location: null, how: null }]);
+  expect(await meetingSharing(id)).toMatchObject({ place: null });
+  await unshareMeeting(id);
+});
+
+it("sends a recap once when it's sent again, and leaves what wasn't changed", async () => {
+  as("dana");
+  const id = await meeting("Sent twice", "-1 day");
+  const first = { ...words(), title: "Sent twice", withPlace: false, recap: "The hearing is March 3." };
+  expect(await shareMeeting(id, first)).toEqual({ ok: true });
+  expect(await shareMeeting(id, first)).toEqual({ ok: true });
+  expect(await shareMeeting(id, { ...first, recap: "The hearing is March 4." })).toMatchObject({ ok: false, message: expect.stringContaining("already went through") });
+  expect(await shareMeeting(id, { ...words(), title: null, withPlace: null, recap: "Bring the lease." })).toEqual({ ok: true });
+  const [shown] = await theirs();
+  expect(shown!.recaps.map((r) => [r.body, r.after])).toEqual([
+    ["Bring the lease.", true],
+    ["The hearing is March 3.", true],
+  ]);
+  expect(await meetingSharing(id)).toMatchObject({ share: { title: "Sent twice", withPlace: false } });
+  await unshareMeeting(id);
+  // Taken out meanwhile, a second recap doesn't put it back.
+  expect(await shareMeeting(id, { ...words(), title: null, withPlace: null, recap: "More." })).toMatchObject({ ok: false, message: expect.stringContaining("Someone took it out of the portal") });
+  expect(await theirs()).toEqual([]);
+});
+
 it("asks for what's missing, in words", async () => {
   as("dana");
   const loose = await meeting("Not filed", "1 day", null, null);
-  expect(await shareMeeting(loose, { ...WORDS, matterId: null })).toEqual({ ok: false, message: "File the meeting under a client or a matter first." });
-  expect(await shareMeeting(loose, { ...WORDS, title: "  " })).toEqual({ ok: false, field: "title", message: "Give it a name for the client." });
-  expect(await shareMeeting(loose, { ...WORDS, recap: "x".repeat(5001) })).toEqual({ ok: false, field: "recap", message: "Keep the recap under 5,000 characters." });
-  expect(await shareMeeting("not an id", WORDS)).toMatchObject({ ok: false });
+  expect(await shareMeeting(loose, { ...words(), matterId: null })).toEqual({ ok: false, message: "File the meeting under a client or a matter first." });
+  expect(await shareMeeting(loose, { ...words(), title: "  " })).toEqual({ ok: false, field: "title", message: "Give it a name for the client." });
+  expect(await shareMeeting(loose, { ...words(), recap: "x".repeat(5001) })).toEqual({ ok: false, field: "recap", message: "Keep the recap under 5,000 characters." });
+  expect(await shareMeeting("not an id", words())).toMatchObject({ ok: false });
 });

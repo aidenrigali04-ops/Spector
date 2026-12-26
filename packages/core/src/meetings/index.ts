@@ -8,6 +8,8 @@
 import { zonedParts, zonedTime } from "../crm/time";
 import { searchQuery, wordsIn } from "../messages/search";
 
+export * from "./on-calendar";
+
 export const MEETING_STATES = ["scheduled", "completed", "canceled"] as const;
 export type MeetingState = (typeof MEETING_STATES)[number];
 
