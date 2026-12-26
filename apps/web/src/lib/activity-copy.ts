@@ -65,6 +65,12 @@ export function activityLine(a: ActivityRow): string {
       const label = text(d.label);
       return label ? `${actor} restored “${label}” to the fact sheet` : `${actor} restored a fact to the fact sheet`;
     }
+    case "matter.hold_placed":
+      return `${actor} put this matter on legal hold`;
+    case "matter.hold_released":
+      return `${actor} released this matter's legal hold`;
+    case "messages.exported":
+      return `${actor} exported this matter's messages`;
     default:
       return `${actor} made a change`;
   }

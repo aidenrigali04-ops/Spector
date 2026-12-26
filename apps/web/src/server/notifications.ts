@@ -13,11 +13,12 @@ import { asViewer, rows } from "@/server/sql";
  * Slice 3) groups by its deadline: the job reminds about many at one moment, and each is its own notice. An
  * invitation and a guest's answer (Slice 4a) group by their event the same way. How an agreement ended (Agreements,
  * slice 20) comes from whoever signed last or declined, a client most often, or from no one when it expired. A
- * mention in a document's comment (M4, Slice 4b) is its own notice, by the comment, and opens the document there.
+ * mention in a document's comment (M4, Slice 4b) is its own notice, by the comment, and opens the document there. What
+ * a client sent for something they were asked for (client portal, Slice 4) is one by the request, from the client.
  */
 
 export type OutcomeKind = "agreement_signed" | "agreement_declined" | "agreement_expired";
-export type NoticeKind = "mention" | "assigned" | "team" | "task" | "activity" | "stage" | "deadline" | "deadline_review" | "invite" | "rsvp" | "sign" | "approval" | "conflicts" | "comment" | "request" | "request_answer" | "bar_check" | OutcomeKind;
+export type NoticeKind = "mention" | "assigned" | "team" | "task" | "activity" | "stage" | "deadline" | "deadline_review" | "invite" | "rsvp" | "sign" | "approval" | "conflicts" | "comment" | "request" | "request_answer" | "bar_check" | "client_reply" | OutcomeKind;
 export type NoticeObject = "client" | "person" | "matter";
 
 /** A notice's group: what marking it and paging past it name, instead of every row it stands for. */
@@ -25,7 +26,7 @@ export interface NoticeKey {
   kind: NoticeKind;
   /**
    * The kind of record; the event's id for a deadline's reminder, an invitation or an answer; the comment's for a
-   * mention in a document's comment; null for tasks.
+   * mention in a document's comment; the request's for what a client sent; null for tasks.
    */
   object: NoticeObject | string | null;
   actor: string | null;
@@ -80,6 +81,11 @@ export interface Notice {
   bar: { state: string; verified: boolean; note: string | null } | null;
   /** A mention in a document's comment: the document by its title now, and the comment's first line. */
   comment: { document: string; excerpt: string } | null;
+  /**
+   * What a client did about something they were asked for in the portal, by the name the firm has for them: what it was,
+   * whether files or an answer were wanted, and their own words, if any.
+   */
+  reply: { from: string; what: string; wants: "file" | "answer"; kind: "files" | "answer" | "none" | "help"; words: string | null } | null;
   /** When it happened, exactly. */
   at: string;
   read: boolean;
@@ -93,7 +99,7 @@ const WINDOW = "interval '90 days'";
 const EXCERPT = 140;
 
 export const NoticeKeySchema = z.object({
-  kind: z.enum(["mention", "assigned", "team", "task", "activity", "stage", "deadline", "deadline_review", "invite", "rsvp", "sign", "approval", "agreement_signed", "agreement_declined", "agreement_expired", "conflicts", "comment", "request", "request_answer", "bar_check"]),
+  kind: z.enum(["mention", "assigned", "team", "task", "activity", "stage", "deadline", "deadline_review", "invite", "rsvp", "sign", "approval", "agreement_signed", "agreement_declined", "agreement_expired", "conflicts", "comment", "request", "request_answer", "bar_check", "client_reply"]),
   object: z.union([z.enum(["client", "person", "matter"]), z.uuid()]).nullable(),
   actor: z.uuid().nullable(),
   at: z.iso.datetime({ offset: true }),
@@ -117,9 +123,10 @@ export function keyOfCursor(cursor: string): NoticeKey | null {
 /*
  * The group a row belongs to, and the panel's order: newest first, then by kind, record kind and person, so
  * that groups made at one moment have an order too. Every row of a group shares these, so a row comes after a
- * group exactly when its group does.
+ * group exactly when its group does. A client's reply is read out of the whole row: until 20261224012760 is applied,
+ * `notifications` has no column for it, and no such row.
  */
-const GROUP_OBJECT = "(case when n.kind = 'task' then null when n.kind in ('deadline', 'deadline_review', 'invite', 'rsvp') then n.event_id::text when n.kind = 'comment' then n.document_comment_id::text when n.kind in ('request', 'request_answer') then n.request_id::text when n.kind = 'bar_check' then n.admission_id::text else n.object end)";
+const GROUP_OBJECT = "(case when n.kind = 'task' then null when n.kind in ('deadline', 'deadline_review', 'invite', 'rsvp') then n.event_id::text when n.kind = 'comment' then n.document_comment_id::text when n.kind in ('request', 'request_answer') then n.request_id::text when n.kind = 'bar_check' then n.admission_id::text when n.kind = 'client_reply' then to_jsonb(n) ->> 'portal_request_id' else n.object end)";
 const ORDER = `n.created_at desc, n.kind, coalesce(${GROUP_OBJECT}, ''), coalesce(n.actor_id::text, '')`;
 
 /** Rows in the window, of groups after the one whose key is at $p…$p+3 (all four null: from the start). */
@@ -188,9 +195,10 @@ const RECORD_PATH: Record<NoticeObject, string> = { client: "/clients", person: 
 
 /**
  * Where a notice goes: its record; My tasks for a task. A bulk change opens the list: the person's own when
- * it gave them the records, the plain one otherwise (until there's a list of the records you follow).
+ * it gave them the records, the plain one otherwise (until there's a list of the records you follow). What a client
+ * sent opens its matter at what it's `waiting` for.
  */
-function hrefOf(r: Row): string {
+function hrefOf(r: Row, waiting?: string): string {
   if (r.kind === "task") return "/clients/tasks";
   // A comment's mention opens its document with its thread active.
   if (r.kind === "comment") return r.document_id ? `/docs/${r.document_id}?comment=${r.comment_thread}` : "/docs";
@@ -209,7 +217,36 @@ function hrefOf(r: Row): string {
     if (!r.object) return "/clients";
     return r.kind === "assigned" && r.object !== "person" ? `${RECORD_PATH[r.object]}?view=mine` : RECORD_PATH[r.object];
   }
-  return r.object && r.record_id ? `${RECORD_PATH[r.object]}/${r.record_id}` : "/clients";
+  if (!r.object || !r.record_id) return "/clients";
+  return `${RECORD_PATH[r.object]}/${r.record_id}${waiting ? `#waiting-${waiting}` : ""}`;
+}
+
+/** Were their answer gone, it would still say who, and open the matter. */
+function replyOf(r: Row, said: ReplyRow | undefined): Notice["reply"] {
+  if (r.kind !== "client_reply") return null;
+  const { what, wants, kind, words } = said ?? { what: "something they were asked for", wants: "answer", kind: "answer", words: null };
+  return { from: r.detail ?? "A client", what, wants, kind, words: words && excerptOf(words, null) };
+}
+
+type ReplyRow = Omit<NonNullable<Notice["reply"]>, "from"> & { id: string; at: string; item: string };
+
+/** What a client did, for each notice of it: the first thing they said on that request from the notice's moment on. */
+function repliesFor(q: Queryable, found: readonly Row[]): Promise<ReplyRow[]> {
+  const asked = found.filter((r) => r.kind === "client_reply").map((r) => ({ id: r.grp, at: r.at }));
+  if (!asked.length) return Promise.resolve([]);
+  return rows<ReplyRow>(
+    q,
+    `select k.id, to_jsonb(k.at) #>> '{}' as at, p.item_id as item, r.what, r.wants, said.kind, said.body as words
+     from jsonb_to_recordset($1::jsonb) as k(id uuid, at timestamptz)
+     join public.portal_requests r on r.id = k.id
+     join public.waiting_item_parts p on p.id = r.part_id
+     cross join lateral (
+       select n.kind, n.body from public.portal_request_notes n
+       where n.request_id = r.id and n.kind in ('files', 'answer', 'none', 'help') and n.at >= k.at
+       order by n.at, n.id limit 1
+     ) said`,
+    [JSON.stringify(asked)],
+  );
 }
 
 /** A note's first line with words in it, or its title: what a notice quotes. */
@@ -220,9 +257,9 @@ function excerptOf(body: string | null, title: string | null): string {
 
 /** A page of notices, newest first: all of them, or those with something unread; `after` a notice, for the page after it. */
 export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unread: boolean; after?: NoticeKey | null; limit?: number }): Promise<Notice[]> {
-  const [found, members] = await Promise.all([
-    asViewer((q, viewer) =>
-      rows<Row>(
+  const [[found, replies], members] = await Promise.all([
+    asViewer(async (q, viewer) => {
+      const found = await rows<Row>(
         q,
         `with g as (
            select n.kind, ${GROUP_OBJECT} as grp, n.actor_id, n.created_at,
@@ -292,10 +329,12 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
          ) ended on true
          order by g.created_at desc, g.kind, coalesce(g.grp, ''), coalesce(g.actor_id::text, '')`,
         [viewer.firm.id, unread, limit, ...afterParams(after)],
-      ),
-    ),
+      );
+      return [found, await repliesFor(q, found)] as const;
+    }),
     firmMembers(),
   ]);
+  const replyTo = (r: Row) => (r.kind === "client_reply" ? replies.find((x) => x.id === r.grp && x.at === r.at) : undefined);
   const nameOf = new Map(members.map((m) => [m.id, m.name]));
   return found.map((r) => ({
     key: { kind: r.kind, object: r.grp, actor: r.actor_id, at: r.at },
@@ -347,9 +386,10 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
       r.kind === "comment"
         ? { document: r.document_title ?? "a document", excerpt: excerptOf(r.comment_body, null) }
         : null,
+    reply: replyOf(r, replyTo(r)),
     at: r.at,
     read: r.read,
-    href: hrefOf(r),
+    href: hrefOf(r, replyTo(r)?.item),
   }));
 }
 

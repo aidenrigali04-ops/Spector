@@ -3,25 +3,28 @@
 import { ago, agreementBrief, stepNow, variableInfo, type SendTodo, type SigningStep } from "@spector/core/agreements";
 import { DEFAULT_RUN_MODE } from "@spector/core";
 import { clsx } from "clsx";
-import { ArrowUp, Square, SquareArrowOutUpRight, X } from "lucide-react";
+import { ArrowUp, Square, SquareArrowOutUpRight, SquarePen, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { use, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { scrollWithin } from "@/lib/scroll-within";
-import { UNFILED, type ChatScope } from "@/lib/chat-scope";
+import { turnsFromMessages } from "@/lib/chat-turns";
 import { StartChatError, startChat, useChat } from "@/lib/use-chat";
+import type { AgreementChat } from "@/server/agreements/chat";
 import type { AgreementDetail } from "@/server/agreements/queries";
 import { approvalHold } from "./approval";
 import { SpectorMark } from "../brand/logos";
 import { ChatTurn, startCheckFrom } from "../chat/chat-thread";
 import { NextPrompts } from "../chat/next-prompts";
 import { ClientContextProvider } from "../firm/selection-popover";
+import { RecordPagesProvider } from "../results/chat-answer-card";
 import { Button, IconButton } from "../ui";
 
 /*
  * Spector beside an agreement, in place of its tools: where it stands and what's left, worked out from the record,
  * and, where the firm's chat is on, questions about it. Each question carries the agreement as it reads at that
- * moment, typed-in changes included, and belongs to the chat it starts, in Chats under the same matter.
+ * moment, typed-in changes included. The chat they make stays with the agreement: it's here again the next time the
+ * panel opens, and in Chats where the agreement is filed.
  */
 
 export const ASK_LABEL = "Ask Spector about this agreement";
@@ -45,22 +48,7 @@ function keepInside(e: KeyboardEvent<HTMLElement>) {
   (e.shiftKey ? stops.at(-1) : stops[0])?.focus();
 }
 
-export default function AiPanel({
-  agreement: a,
-  steps,
-  todos,
-  timeZone,
-  now,
-  chatOn,
-  asked,
-  modal,
-  hidden,
-  className,
-  toPassOn,
-  onFix,
-  onPass,
-  onClose,
-}: {
+interface PanelProps {
   agreement: AgreementDetail;
   steps: SigningStep[];
   /** What still stops a draft going out; empty once it's sent. */
@@ -82,10 +70,58 @@ export default function AiPanel({
   onFix: (todo: SendTodo) => void;
   onPass: () => void;
   onClose: () => void;
+}
+
+/** `kept`: the reader's latest chat on the agreement, still being read as the page opens. */
+export default function AiPanel({ kept, ...props }: PanelProps & { kept?: Promise<AgreementChat | null> }) {
+  const latest = kept ? use(kept) : null;
+  // New chat starts the panel over, but for what's typed and not sent yet.
+  const [begun, setBegun] = useState(0);
+  const [text, setText] = useState("");
+  return (
+    <Panel
+      key={begun}
+      {...props}
+      asked={props.asked + begun}
+      kept={latest}
+      fresh={begun > 0}
+      text={text}
+      setText={setText}
+      onNew={() => setBegun((n) => n + 1)}
+    />
+  );
+}
+
+function Panel({
+  agreement: a,
+  kept,
+  fresh,
+  text,
+  setText,
+  onNew,
+  steps,
+  todos,
+  timeZone,
+  now,
+  chatOn,
+  asked,
+  modal,
+  hidden,
+  className,
+  toPassOn,
+  onFix,
+  onPass,
+  onClose,
+}: PanelProps & {
+  kept: AgreementChat | null;
+  /** After New chat: nothing kept is opened. */
+  fresh: boolean;
+  text: string;
+  setText: React.Dispatch<React.SetStateAction<string>>;
+  onNew: () => void;
 }) {
   const router = useRouter();
-  const [chatId, setChatId] = useState<string | null>(null);
-  const [text, setText] = useState("");
+  const [chatId, setChatId] = useState<string | null>(fresh ? null : (kept?.id ?? null));
   const [notice, setNotice] = useState<string | null>(null);
   const making = useRef<Promise<string> | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -93,12 +129,9 @@ export default function AiPanel({
   const last = useRef<HTMLDivElement>(null);
   const heading = useId();
 
-  // The chat is made with its first question, under the agreement's matter; after a failure, the next one tries again.
+  // A chat is made with its first question, filed where the agreement is; after a failure, the next one tries again.
   const makeChat = useCallback(() => {
-    const scope: ChatScope = a.matter_id
-      ? { kind: "matter", matter: { id: a.matter_id, name: a.matter_title ?? "this matter" }, clientId: a.client_id }
-      : UNFILED;
-    making.current ??= startChat(scope).then((made) => {
+    making.current ??= startChat({ kind: "agreement", agreementId: a.id }).then((made) => {
       if (!made.ok) {
         making.current = null;
         throw new StartChatError(made.message);
@@ -107,9 +140,20 @@ export default function AiPanel({
       return made.id;
     });
     return making.current;
-  }, [a.matter_id, a.matter_title, a.client_id]);
-  const chat = useChat(makeChat, []);
+  }, [a.id]);
+  // Read again as the page refreshes: the chat on screen goes on with it, and any other one is left alone.
+  const same = kept?.id === chatId ? kept : null;
+  const stored = useMemo(() => (same ? turnsFromMessages(same.messages) : []), [same]);
+  const chat = useChat(chatId ?? makeChat, stored);
   const latest = chat.turns.at(-1);
+  // The browser's Back shows the page as it was left, and the chat may have gone on since, on its own page.
+  const seen = useRef(false);
+  useEffect(() => {
+    if (seen.current && chatId) router.refresh();
+    seen.current = true;
+    // As the page is shown again, not as the chat is made.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // An approval it waits for is left to do as much as an empty value is. After the rest: what changes once it's
   // approved has to be approved again.
   const hold = a.status !== "draft" ? null : a.approval.status === "pending" && a.approval.mine && todos.length > 0 ? "Then it needs your approval." : approvalHold(a.approval);
@@ -155,10 +199,12 @@ export default function AiPanel({
     if (!hidden && inside.current && document.activeElement === document.body) takeFocus();
   });
 
-  // Each question, and then its answer, at the top of the panel.
+  // Each question, and then its answer, at the top of the panel; a chat that was kept opens there.
   const lastKind = latest?.reply.kind;
+  const scrolled = useRef(false);
   useEffect(() => {
-    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+    const still = !scrolled.current || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+    scrolled.current = true;
     scrollWithin(last.current, { block: "start", behavior: still ? "auto" : "smooth" });
   }, [chat.turns.length, lastKind]);
 
@@ -192,6 +238,11 @@ export default function AiPanel({
         <h2 id={heading} className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">
           Spector <span className="text-xs font-normal text-muted">on this agreement</span>
         </h2>
+        {latest ? (
+          <IconButton label="New chat" variant="ghost" disabled={chat.busy} onClick={onNew}>
+            <SquarePen aria-hidden />
+          </IconButton>
+        ) : null}
         {chatId ? (
           <Link
             href={`/chats/${encodeURIComponent(chatId)}`}
@@ -252,6 +303,7 @@ export default function AiPanel({
           ) : null}
         </section>
 
+        <RecordPagesProvider value={same?.pages}>
         <ClientContextProvider matter={a.matter_id ? { id: a.matter_id, name: a.matter_title ?? "this matter" } : null}>
           {chat.turns.map((turn) => (
             <ChatTurn
@@ -271,6 +323,7 @@ export default function AiPanel({
             />
           ))}
         </ClientContextProvider>
+        </RecordPagesProvider>
         {chatOn && !latest ? <NextPrompts suggestions={a.status === "draft" ? DRAFT_PROMPTS : SENT_PROMPTS} onPick={(picked) => void ask(picked)} /> : null}
         {notice ? (
           <p role="alert" className="text-sm text-ink-2">

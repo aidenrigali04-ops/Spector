@@ -22,6 +22,8 @@ export interface VerifyRecordPage {
   image_hash: string;
   blank: boolean;
   needs_ocr: boolean;
+  /** A photo or a scan that looks too blurred, dark or faint to read, from its pixels. */
+  hard_to_read?: boolean;
   image_uploaded: boolean;
 }
 

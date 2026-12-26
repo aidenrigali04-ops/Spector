@@ -205,12 +205,15 @@ interface InquiryRow {
   booked_zone: string | null;
 }
 
-/** The inquiry that created this lead, or null when it didn't come from the form (or the reader can't read it). */
-export async function inquiryForClient(clientId: string): Promise<InquiryView | null> {
+/**
+ * The inquiries that made this lead, the latest first: none when it didn't come from the form (or the reader can't read
+ * it), and more than one once leads from the same person are merged.
+ */
+export async function inquiriesForClient(clientId: string): Promise<InquiryView[]> {
   return asViewer(async (q) => {
     // `source` is read off the row as JSON, so a client's record still opens on a database without the column yet
     // (20261224011390): a merge is live before its migrations.
-    const inq = await row<InquiryRow>(
+    const inquiries = await rows<InquiryRow>(
       q,
       `select i.id, coalesce(to_jsonb(i) ->> 'source', 'form') as source, i.kind, i.name, i.email, i.phone, i.summary, i.other_parties, i.possible_conflict, i.matches_client,
               i.review, coalesce(nullif(p.display_name, ''), p.email) as reviewed_by, i.reviewed_at, i.created_at,
@@ -218,38 +221,44 @@ export async function inquiryForClient(clientId: string): Promise<InquiryView | 
               e.starts_at as booked_starts_at, e.ends_at as booked_ends_at, e.time_zone as booked_zone
        from public.intake_inquiries i left join public.profiles p on p.id = i.reviewed_by
        left join public.events e on e.id = i.event_id and e.deleted_at is null
-       where i.client_id = $1`,
+       where i.client_id = $1
+       order by i.created_at desc, i.id`,
       [clientId],
     );
-    if (!inq) return null;
-    const hits = await rows<ConflictRow & { query: string }>(q, "select * from public.intake_conflicts($1)", [inq.id]);
-    const searches = [inq.name, ...inq.other_parties].map((query) => ({
-      query,
-      hits: hits.filter((h) => h.query === query).map(toConflictHit),
-    }));
-    return {
-      id: inq.id,
-      source: inq.source,
-      kind: inq.kind,
-      name: inq.name,
-      email: inq.email,
-      phone: inq.phone,
-      summary: inq.summary,
-      otherParties: inq.other_parties,
-      possibleConflict: inq.possible_conflict,
-      matchesClient: inq.matches_client,
-      review: inq.review,
-      reviewedBy: inq.reviewed_by,
-      reviewedAt: inq.reviewed_at,
-      createdAt: inq.created_at,
-      searches,
-      hidden: inq.hidden ?? 0,
-      booked:
-        inq.booked_starts_at && inq.booked_ends_at
-          ? { startsAt: new Date(inq.booked_starts_at).toISOString(), endsAt: new Date(inq.booked_ends_at).toISOString(), timeZone: inq.booked_zone ?? "UTC" }
-          : null,
-    };
+    const views: InquiryView[] = [];
+    for (const inq of inquiries) views.push(await viewOf(q, inq));
+    return views;
   });
+}
+
+async function viewOf(q: Queryable, inq: InquiryRow): Promise<InquiryView> {
+  const hits = await rows<ConflictRow & { query: string }>(q, "select * from public.intake_conflicts($1)", [inq.id]);
+  const searches = [inq.name, ...inq.other_parties].map((query) => ({
+    query,
+    hits: hits.filter((h) => h.query === query).map(toConflictHit),
+  }));
+  return {
+    id: inq.id,
+    source: inq.source,
+    kind: inq.kind,
+    name: inq.name,
+    email: inq.email,
+    phone: inq.phone,
+    summary: inq.summary,
+    otherParties: inq.other_parties,
+    possibleConflict: inq.possible_conflict,
+    matchesClient: inq.matches_client,
+    review: inq.review,
+    reviewedBy: inq.reviewed_by,
+    reviewedAt: inq.reviewed_at,
+    createdAt: inq.created_at,
+    searches,
+    hidden: inq.hidden ?? 0,
+    booked:
+      inq.booked_starts_at && inq.booked_ends_at
+        ? { startsAt: new Date(inq.booked_starts_at).toISOString(), endsAt: new Date(inq.booked_ends_at).toISOString(), timeZone: inq.booked_zone ?? "UTC" }
+        : null,
+  };
 }
 
 export type ReviewResult = { ok: true } | { ok: false; error: "hidden_hits" | "not_found" | "unavailable" };

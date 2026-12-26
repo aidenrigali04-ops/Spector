@@ -105,11 +105,14 @@ export function StandingPanel({
   view,
   standing,
   back,
+  portal,
   arrived,
 }: {
   view: SigningView;
   standing: Standing;
   back: string | null;
+  /** The firm's client portal, when they came from it. */
+  portal: string | null;
   /** They were signing a moment ago: the button they pressed is gone, so the keyboard goes to what came of it. */
   arrived: boolean;
 }) {
@@ -157,6 +160,21 @@ export function StandingPanel({
           Print or save a copy
         </Button>
       ) : null}
+      {portal && !host ? (
+        <Button variant="secondary" size="lg" className={PANEL_BUTTON} asChild>
+          <PortalLink href={portal} />
+        </Button>
+      ) : null}
     </section>
+  );
+}
+
+/** Back to the firm's client portal. A plain link, so the portal is read afresh: what they just signed has moved on. */
+export function PortalLink({ href, shortens = false, ...props }: { href: string; shortens?: boolean } & Omit<React.ComponentProps<"a">, "href" | "children">) {
+  return (
+    <a href={href} {...props}>
+      <ChevronLeft aria-hidden className="size-4" />
+      <span className={shortens ? "max-sm:sr-only" : undefined}>Back to your portal</span>
+    </a>
   );
 }

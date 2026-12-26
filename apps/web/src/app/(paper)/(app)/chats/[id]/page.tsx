@@ -2,11 +2,12 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { buildChatContext, chatDocument, getConversation, getMatter, isUuid } from "@spector/db";
+import { buildChatContext, chatAgreement, chatDocument, getConversation, getMatter, isUuid } from "@spector/db";
 import { ChatThread } from "@/components/chat/chat-thread";
 import { MemberProvider } from "@/components/shell/member";
 import { chatOn } from "@/lib/chat-server";
 import { navFeatures } from "@/lib/checks-server";
+import { errorSummary } from "@/lib/error-summary";
 import { firmDbFromEnv } from "@/lib/db";
 import { VisitorPrompt } from "@/components/shell/signed-in";
 import { currentMember } from "@/lib/member";
@@ -47,13 +48,18 @@ async function ChatScreen({ params }: { params: Promise<{ id: string }> }) {
   // server) don't depend on each other, so they load together.
   // A chat shared with the member is read-only: no matter context or stored document is read for it.
   // The matter's client, for "Add to client" (a shared chat offers it too); null when the member can't read the matter.
-  const [[context, stored], matterRow, pages] = await Promise.all([
+  const [[context, stored], matterRow, pages, agreement] = await Promise.all([
     chat.owned
       ? Promise.all([chat.matterId ? buildChatContext(db, member, id, []) : null, chatDocument(db, member, id)])
       : ([null, null] as const),
     chat.matterId ? getMatter(db, member, chat.matterId) : null,
     // The record pages the stored answers quote from, as they read now (D, Slice 3).
     pagesNow(db, member, chat.messages.filter((m) => m.role === "assistant").map((m) => m.content)),
+    // Only a link: a chat opens without it (the database can be a deploy behind the code for a few minutes).
+    chatAgreement(db, member, id).catch((err: unknown) => {
+      console.error("[spector] Could not read a chat's agreement", errorSummary(err));
+      return null;
+    }),
   ]);
   const { name, role, firmName } = member;
   return (
@@ -79,6 +85,7 @@ async function ChatScreen({ params }: { params: Promise<{ id: string }> }) {
               : null
         }
         clientChat={chat.clientId !== null}
+        agreement={agreement}
         storedDocument={stored ? { name: stored.name } : null}
         {...(pages === undefined ? {} : { pages })}
         filedChecks={context?.checks.length ?? 0}

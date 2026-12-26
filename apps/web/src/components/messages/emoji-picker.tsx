@@ -1,10 +1,11 @@
 "use client";
 
 import { EMOJI, EMOJI_CATEGORIES, isKnownEmoji, searchEmoji, SKIN_TONES, withTone } from "@spector/core/messages";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { Input, Popover } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { setTone, usedEmoji, useEmojiPrefs } from "./emoji-prefs";
+import { useTouch } from "./phone";
 
 const TONE_NAMES = ["Default", "Light", "Medium-light", "Medium", "Medium-dark", "Dark"];
 
@@ -26,6 +27,9 @@ export function EmojiPicker({
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const { recent, tone } = useEmojiPrefs();
+  const touch = useTouch();
+  /** With a finger the emoji come first: the search would bring a keyboard up over them. */
+  const take = useCallback((el: HTMLElement | null) => el?.focus({ preventScroll: true }), []);
   const change = (next: boolean) => {
     setOpen(next);
     if (!next) setQ("");
@@ -47,8 +51,8 @@ export function EmojiPicker({
       ];
   return (
     <Popover trigger={trigger} open={open} onOpenChange={change} onCloseAutoFocus={onCloseAutoFocus} label="Pick an emoji" side="top" align={align} className="w-80">
-      <Input aria-label="Search emoji" placeholder="Search emoji" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
-      <div className="mt-2 h-60 overflow-y-auto">
+      <Input aria-label="Search emoji" placeholder="Search emoji" value={q} onChange={(e) => setQ(e.target.value)} autoFocus={!touch} />
+      <div ref={touch ? take : undefined} tabIndex={-1} className="mt-2 h-60 overflow-y-auto outline-none">
         {groups.map((g) => (
           <section key={g.title} aria-label={g.title}>
             <h3 className="px-1 pt-2 pb-1 text-xs font-medium text-muted">{g.title}</h3>

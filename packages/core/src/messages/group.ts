@@ -12,7 +12,8 @@ export interface Day {
 
 /**
  * The list as drawn: messages by day in the firm's time zone, under each day's label, and each marked when it starts
- * a group (the day's first, a new author, more than five minutes since the last, or after a system line).
+ * a group (the day's first, a new author, more than five minutes since the last, after a system line, or on either
+ * side of a reply that is in its thread and in the conversation: a line above it says so).
  */
 export function groupMessages(rows: readonly MessageRow[], { timeZone, now }: { timeZone: string; now: Date }): Day[] {
   const days: Day[] = [];
@@ -29,6 +30,8 @@ export function groupMessages(rows: readonly MessageRow[], { timeZone, now }: { 
       prev !== null &&
       m.kind === "message" &&
       prev.kind === "message" &&
+      !m.alsoInChannel &&
+      !prev.alsoInChannel &&
       prev.authorKind === m.authorKind &&
       prev.authorId === m.authorId &&
       Date.parse(m.createdAt) - Date.parse(prev.createdAt) <= GROUP_WINDOW_MS;

@@ -1,6 +1,10 @@
 import "server-only";
+import { retentionScope } from "@spector/core/messages";
 import { asViewer, row, rows } from "@/server/sql";
-import type { ChannelKind } from "./sidebar";
+import { holdOn, type Hold } from "./holds";
+import { DM_PEOPLE, NAME } from "./names";
+import { recordsReady } from "./rows";
+import { isDirect, type ChannelKind } from "./sidebar";
 
 /*
  * One conversation's header and intro, read as the signed-in member. A channel they may not read reads as missing.
@@ -30,12 +34,16 @@ export interface ChannelView {
   canPost: boolean;
   /** The viewer's read marker here, for the New line. */
   lastReadMessageId: string | null;
+  /** The legal hold on the matter this channel belongs to: nothing in it can be deleted. */
+  hold: Hold | null;
+  /** After how many days messages here are deleted, and from when that began. Null keeps them forever. */
+  limit: { days: number; startsAt: string } | null;
 }
 
 export async function channelView(id: string): Promise<ChannelView | null> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
   return asViewer(async (q, viewer) => {
-    const c = await row<Omit<ChannelView, "members" | "memberCount" | "title" | "record"> & {
+    const c = await row<Omit<ChannelView, "members" | "memberCount" | "title" | "record" | "hold" | "limit"> & {
       clientId: string | null;
       matterId: string | null;
       clientName: string | null;
@@ -55,15 +63,26 @@ export async function channelView(id: string): Promise<ChannelView | null> {
       [id, viewer.id, viewer.firm.id],
     );
     if (!c) return null;
+    const direct = isDirect(c.kind);
+    // A direct message's people by name, as the sidebar has them; a channel's by when they joined.
     const members = await rows<ChannelMember>(
       q,
-      `select cm.user_id as id, coalesce(nullif(p.display_name, ''), p.email, 'Former member') as name
-       from public.channel_members cm left join public.profiles p on p.id = cm.user_id
-       where cm.channel_id = $1 order by cm.joined_at, cm.user_id`,
+      direct
+        ? `select k.id, ${NAME} as name from public.channels c, ${DM_PEOPLE} left join public.profiles p on p.id = k.id where c.id = $1 order by 2, 1`
+        : `select cm.user_id as id, ${NAME} as name from public.channel_members cm left join public.profiles p on p.id = cm.user_id
+           where cm.channel_id = $1 order by cm.joined_at, cm.user_id`,
       [id],
     );
+    const records = await recordsReady(q);
+    const hold = records && c.matterId ? await holdOn(q, c.matterId) : null;
+    const limit = records
+      ? await row<{ days: number; startsAt: string }>(
+          q,
+          `select r.days, r.starts_at as "startsAt" from public.retention_rules r where r.workspace_id = $1 and r.scope = $2 and r.days is not null`,
+          [viewer.firm.id, retentionScope(c.kind)],
+        )
+      : null;
     const others = members.filter((m) => m.id !== viewer.id).map((m) => m.name);
-    const direct = c.kind === "dm" || c.kind === "group_dm";
     const { clientId, matterId, clientName, matterName, ...rest } = c;
     return {
       ...rest,
@@ -75,6 +94,8 @@ export async function channelView(id: string): Promise<ChannelView | null> {
           : null,
       members,
       memberCount: members.length,
+      hold,
+      limit,
     };
   });
 }

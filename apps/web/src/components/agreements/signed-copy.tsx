@@ -5,18 +5,20 @@ import type { CopyData } from "@/server/agreements/queries";
 import { PrintButton } from "../report/print-button";
 import { AgreementBody, FilledValue, type BodyValue } from "./agreement-body";
 import { roleName } from "./parties";
+import { PortalLink } from "./signing/standing";
 
 /*
  * The signed copy, as PandaDoc's downloaded PDF: the agreement exactly as it was sent with what each signer filled
  * in, then the certificate of completion (who, when, from where, and the fingerprints that show the copy is the one
  * that was signed). One page to print or save as PDF; before it's complete, the same page is the audit trail so far.
  * For someone outside the firm (`copy.outside`) it's the agreement and who signed it: no trail, addresses or devices.
- * Opened by that person from their own link (`recipient`), it has no way into the firm's app.
+ * Opened by that person from their own link (`recipient`), it has no way into the firm's app; opened from the firm's
+ * client portal (`portal`), it has the way back to that.
  */
 
 const paper = "mx-auto max-w-[816px] bg-paper px-6 py-10 shadow-[0_1px_3px_rgb(14_20_34/0.10),0_8px_24px_rgb(14_20_34/0.06)] sm:px-[72px] sm:py-[64px] print:max-w-none print:p-0 print:shadow-none";
 
-export function SignedCopy({ copy, timeZone, recipient = false }: { copy: CopyData; timeZone: string; recipient?: boolean }) {
+export function SignedCopy({ copy, timeZone, recipient = false, portal = null }: { copy: CopyData; timeZone: string; recipient?: boolean; portal?: string | null }) {
   const { agreement: a, sent, firm, outside } = copy;
   const complete = a.status === "completed";
   const fields = fieldsIn(sent.content);
@@ -28,6 +30,7 @@ export function SignedCopy({ copy, timeZone, recipient = false }: { copy: CopyDa
   return (
     <div className="min-h-dvh bg-desk py-6 print:bg-paper print:py-0">
       <div className="mx-auto mb-4 flex max-w-[816px] items-center gap-3 px-3 print:hidden">
+        {portal ? <PortalLink href={portal} className="inline-flex min-h-11 shrink-0 items-center gap-1 text-sm text-muted hover:text-ink" shortens /> : null}
         {recipient ? (
           <h1 className="min-w-0 truncate text-sm font-medium text-ink">{a.title}</h1>
         ) : (

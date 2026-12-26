@@ -536,7 +536,7 @@ The shell's screens (Clients, Matters, the pipeline board, settings, the record 
 - **A taken name gets a mark** ("Marla Quince (web inquiry)"), because a firm's client names are unique (`client_name_free`). The inquiry keeps the name as given. Staff merge or rename once they know who it is.
 - **Nobody is told about a new inquiry.** It lands as a lead with a "Conflict check to review" panel. A notification or a Leads filter for unreviewed inquiries is a later slice's call.
 - **Spam guard is a hidden field and thirty inquiries an hour per firm.** Vercel BotID on the form waits for go-live.
-- **The form lives at `/intake/<portal address>`**, not on the portal's own host: the portal host doesn't answer until Slice 3.
+- **The form lives at `/intake/<portal address>`**, and the portal at `/portal/<portal address>` (Slice 3). Neither has a host of its own.
 
 ## Not started
 
@@ -1137,6 +1137,29 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - **A file's link works for 5 minutes after its message is deleted**, for someone who had just opened it.
 - **Editing a message that mentions two people by one name** points both mentions at the last of them.
 
+### From M3, Slice 3 (Messages: threads, direct messages and Activity; 2026-12-25)
+
+- **A reminder needs Messages open to notify you.** Otherwise it waits in Activity and Later. The dialog says so. Email and phone notifications come with hosting (the plan's own call).
+- **Activity shows the latest 50 of each kind, and Later the latest 100 in each tab.** Neither has a "show more". Threads and conversations do.
+- **Invitations aren't in Activity yet.** Slice 4 is the first that can send one.
+- **A task can't be unlinked from a message.** Deleting the task takes its card away.
+- **Shift+Tab from the composer goes through its eight formatting buttons** before it reaches the messages. Slice 7: make the toolbar one Tab stop, as the message list is.
+- **⌘N and ⌘⇧T are Chrome's in an ordinary tab.** They reach Spector only where the browser lets them (installed as an app, or in some other browsers).
+
+### From M3, Slice 5 (Messages: search, history and holds; 2026-12-25)
+
+- **Closing a matter doesn't ask about a legal hold.** A matter on hold can be closed, and its messages stay: a hold blocks deleting, not closing. O5's closing review (W18) should show an active hold as something to settle first, and nothing that deletes a matter's papers later should pass over it.
+- **A hold covers the matter's channel only.** Direct messages, documents and email aren't in it, and the dialog says so. A firm that has to keep those needs holds in Docs and in Email too.
+- **A limit covers messages only.** `/ai-for-law-firms` still says a firm can't write its own retention rules, twice (`components/site/ai/law-firms.tsx` and `components/site/ai/shell.tsx`). Once this is live, say that it can for messages, and not yet for anything else.
+- **An export holds up to 4 GB of files and has five minutes to finish** (`export.ts`, and `maxDuration` on its route). A bigger channel is refused with the reason. If a firm reaches that, make the ZIP in the background and send a link to it.
+- **`from:` doesn't know people who have left the firm.** Their messages are found by their words, not by their name.
+- **Search's Channels and People show the first 50 that match,** without a "Show more". Messages and Files have one.
+- **On a phone, Back needs the browser's Navigation API to return to the list you came from.** Without it, Back goes to Home.
+- **On a phone, one Back can do nothing.** That's after a reload with a thread open, or after following a link in a thread to the same conversation: the step the thread took is still in the browser's history.
+- **An open page shows messages that a limit has deleted since,** until it's reloaded. Nothing can be done with them, and they're gone from the database.
+- **After a reload, a message that wasn't sent can show beside its own draft.** The draft goes once the message is stored.
+- **Search asks which conversations are open to you up to three times** (`private.can_read_channel`, for each conversation in the firm): 0.4 seconds for a thousand of them on a laptop. Slice 7 looks at this together with `composerData`, which does the same each time a conversation opens.
+
 ### From the chat walkthrough as a lawyer (2026-12-24)
 
 Fixed in the same change: a "case: point" list is checked point by point; a Research answer that runs out of room is written again with less thinking, and a question with no reply after 270 seconds gets one saying so; the chat's first message stays in view past six turns; an answer no longer repeats its label; event titles drop "for 30 minutes".
@@ -1160,3 +1183,48 @@ Fixed in the same change: a "case: point" list is checked point by point; a Rese
 - **A closed matter's checklist can't be finished**, so it's hidden rather than settled. A matter closed with a conflict keeps one nobody can complete.
 - **A step finished on the wrong matter still counts there.** It stays when the letter comes off, so that matter's own checklist shows it done later.
 - **An attorney who neither wrote nor sent a letter isn't shown it in the queue**, though they may be the only one who can see the matter it's for. The database would let them file it.
+
+### From M6, Slice 25 (a chat that stays with its agreement; 2026-12-25)
+
+- **The agreement's name on a chat's page doesn't always open the panel.** When the agreement was opened earlier in the same visit, Next brings back the kept page, and `agreement-view.tsx` reads `openAi` only when it first mounts. `cameSigned` just above it shows the pattern to follow.
+- **Back can show a chat without its latest questions**, when more was asked in the other place since. Refresh the page when it's shown again, from the agreement's page and not from the panel.
+- **A chat deleted from the list while its panel is open** leaves the panel on a chat that can't take another question, until New chat or a reload.
+- **Filing an agreement moves its old chats into Today in the lists**, since moving one counts as a change to it. Merging two clients does the same.
+
+### From Phase 3, Slice 3 (client accounts; 2026-12-25)
+
+- **A client can't change their password while signed in.** A new link from the firm sets a new one.
+- **Nothing is emailed:** no link, no "you have something to sign", no "there's an update". It waits for the email integration, as the Agreements Outbox does.
+- **A portal has no web address of the firm's own** (`portal.smith-law.com`). It's on Spector's site under the firm's name.
+- **There's no second step at sign-in.** A client has an email address and a password; what they can reach is what the firm shared.
+- **The firm can't see where a client is signed in, or sign one browser out.** Turning access off, or a new password, signs out all of them.
+- **When a lawyer leaves, the people whose link they made see nothing until each uses a new one,** unless another lawyer whose link they used for that client is still there. Each client's record says so, but nothing lists them all, and removing someone from the firm doesn't mention it.
+- **An update marked sent through Portal before this slice shows once a client has a sign-in.** It was marked as sent there, though nothing showed it then.
+- **A client's record names a client as the firm does,** marks and all ("Marla Quince (web inquiry)"), and the portal shows that name. Rename the client before giving them a sign-in.
+
+### From Phase 3, Slice 4 (one missing item; 2026-12-25)
+
+- **A file put in and never sent stays in storage** when the request ends first. The firm can't see it and nothing lists it; nothing deletes it either.
+- **Someone who asked for help isn't under "Needs attention"** on the firm's waiting list until the item's review date. Whoever asked gets a notice, and the matter says "Needs help".
+- **Nothing reminds the client** before a request runs out, or the firm after. It waits for the email integration.
+- **Words in a photo aren't read,** so its dates can't be checked: the client is asked instead. Reading them needs a model.
+- **A photo this browser can't open** (HEIC in Chrome or Firefox) is refused, with how to save it as a JPEG or PDF. An iPhone should send a JPEG by itself; nobody has tried it on one.
+- **How blurred is too blurred was set on typed pages** drawn for the test. Handwriting and photos of cards weren't measured.
+- **A file isn't looked at when the checker is busy** with other clients' files or the firm's own records: it answers so after 3 seconds, and nothing asks again. The client can still send it, and the firm is told it wasn't checked. Their own files go two at a time, which is what it takes at once.
+- **The same file in Records that never arrived there** still counts as having it: accepting the client's copy links to that record and files nothing.
+- **A record can't be deleted outright while another one repeats a page of it** (`deleteRecordForClosure`): `evidence_pages.duplicate_of` is `on delete set null`, but a page never changes, and a repeated one has to name its original. Nothing in the product calls it: taking a record off a matter only hides it. Whoever builds deleting at closing decides what becomes of the copy.
+- **Reloading the page loses** words typed and not sent, answers to "Does it cover…", and taking one page of a set of photos again. The files stay.
+- **A lawyer who signs in with a link they made for a client** sees the names and page counts of files not sent yet, though not what's in them. The firm's side shows them to nobody.
+
+### From Phase 3, Slice 5 (acceptance; 2026-12-25)
+
+- **"Just now" can differ between the server and the browser on the Agreements Outbox** when a minute passes in between, so React draws the list again (`outbox.tsx`). Other lists that say how long ago work the same way. Pass the time the page was read, as the client portal does.
+
+### From M1, a merge moves everything (2026-12-25)
+
+- **A merged client's channel stays with it** until Messages moves it (M3's Slice 4).
+- **There's no undoing a merge.** Restoring the merged record brings it back with its own values and without what moved, as before.
+- **The sheet counts what the person merging can see.** Someone who can't see billing isn't told that invoices or rates move, though they do.
+- **The inquiries list says a consultation isn't booked** to everyone but the attorney who takes it, when that attorney can't open the client the inquiry was merged into: the event is private to them (`server/intake.ts` reads it as the person looking). It could say one is booked, without the time.
+- **The conflict search doesn't read other names.** Only a matter's conflicts recheck does. A merged client is found by its old name while it's in Recently deleted, and by a recheck after that. The search should read `name_aliases` too, and say which name matched.
+- **Something saved on a matter at the very moment its client is merged can land under the merged client.** The save waits for the merge, then keeps the client it read before it. A trigger that reads the matter's client again after the wait would close it (`portal_invite` does this).

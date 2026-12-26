@@ -2,7 +2,8 @@
 
 import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
-import { mergeCandidates, mergePreview, type DuplicateRecord, type MergeObject, type MergePreview } from "@/server/crm/merge";
+import { stopText } from "@/components/crm/merge-rows";
+import { mergeCandidates, mergePreview, type DuplicateRecord, type MergeObject, type MergePreview, type MergeStop } from "@/server/crm/merge";
 import { call, tryAsViewer } from "@/server/sql";
 
 /*
@@ -12,7 +13,7 @@ import { call, tryAsViewer } from "@/server/sql";
  */
 
 export type Done = { ok: true } | { ok: false; message: string };
-export type MergeRefusal = "missing" | "not_allowed" | "different_clients" | "restricted" | "failed";
+export type MergeRefusal = "missing" | "not_allowed" | "different_clients" | "failed" | MergeStop;
 export type MergeLoad = { ok: true; preview: MergePreview } | { ok: false; message: string };
 export type MergeResult = { ok: true; moved: Record<string, number> } | { ok: false; reason: MergeRefusal; message: string };
 
@@ -23,10 +24,9 @@ const Take = z.array(z.string().regex(/^(?:[a-z_]+|properties\.[a-z][a-z0-9_]{0,
 const GONE = "One of these records was deleted or merged a moment ago.";
 
 /** What each refusal says, in the sheet. */
-const REFUSED: Record<Exclude<MergeRefusal, "different_clients">, string> = {
+const REFUSED: Record<Exclude<MergeRefusal, "different_clients" | MergeStop>, string> = {
   missing: GONE,
   not_allowed: "Only the firm's owners, admins and attorneys merge records.",
-  restricted: "Part of this record is on a matter you can't open. Someone on that matter's team can merge it.",
   failed: "The records weren't merged. Try again.",
 };
 
@@ -61,11 +61,9 @@ export async function mergeRecords(input: { object: MergeObject; keep: string; o
   }
   if (data.merged) return { ok: true, moved: data.moved ?? {} };
   const reason = data.reason ?? "failed";
-  return {
-    ok: false,
-    reason,
-    message: reason === "different_clients" ? "These two work at different clients. People at two clients aren't merged: they may be two people." : REFUSED[reason],
-  };
+  if (reason === "restricted" || reason === "apart" || reason === "walled") return { ok: false, reason, message: stopText(object, reason) };
+  if (reason === "different_clients") return { ok: false, reason, message: "These two work at different clients. People at two clients aren't merged: they may be two people." };
+  return { ok: false, reason, message: REFUSED[reason] };
 }
 
 const Pair = z.object({ object: Object_, a: Id, b: Id }).refine((p) => p.a !== p.b);

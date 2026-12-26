@@ -75,8 +75,8 @@ const ITEM: WaitingItem = {
   partsAccepted: 1,
   partsToReview: 1,
   parts: [
-    { id: "p1", label: "Bill", receivedAt: "2026-12-19T15:00:00.000Z", receivedNote: null, review: "accepted", reviewNote: null },
-    { id: "p2", label: "Records", receivedAt: "2026-12-20T14:00:00.000Z", receivedNote: "Arrived by fax", review: "pending", reviewNote: null },
+    { id: "p1", label: "Bill", receivedAt: "2026-12-19T15:00:00.000Z", receivedNote: null, review: "accepted", reviewNote: null, asked: null },
+    { id: "p2", label: "Records", receivedAt: "2026-12-20T14:00:00.000Z", receivedNote: "Arrived by fax", review: "pending", reviewNote: null, asked: null },
   ],
 };
 
@@ -121,7 +121,7 @@ describe("waiting items", () => {
   it("Accept asks the database and says what happened", async () => {
     render(<WaitingCard item={ITEM} context={context} readOnly={false} showMatter={false} />);
     await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Accept Records"]')!.click());
-    expect(actions.reviewPart).toHaveBeenCalledWith("p2", "accepted", "");
+    expect(actions.reviewPart).toHaveBeenCalledWith("p2", "accepted", "", null);
     expect(notify).toHaveBeenCalledWith("Part accepted");
   });
 });

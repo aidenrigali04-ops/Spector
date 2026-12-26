@@ -13,10 +13,21 @@ export type ChatScope =
 
 export const UNFILED: ChatScope = { kind: "unfiled" };
 
-type ScopeRequest = { kind: "unfiled" } | { kind: "client"; clientId: string } | { kind: "matter"; matterId: string; clientId: string };
+/** A chat started beside an agreement. The server files it where the agreement is, so only the agreement is named. */
+export interface AgreementScope {
+  kind: "agreement";
+  agreementId: string;
+}
+
+type ScopeRequest =
+  | { kind: "unfiled" }
+  | { kind: "client"; clientId: string }
+  | { kind: "matter"; matterId: string; clientId: string }
+  | AgreementScope;
 
 /** The body of `POST /api/chats` for a scope. */
-export function scopeBody(scope: ChatScope): { scope: ScopeRequest } | { matterId: string } {
+export function scopeBody(scope: ChatScope | AgreementScope): { scope: ScopeRequest } | { matterId: string } {
+  if (scope.kind === "agreement") return { scope: { kind: "agreement", agreementId: scope.agreementId } };
   if (scope.kind === "client") return { scope: { kind: "client", clientId: scope.client.id } };
   if (scope.kind === "matter") {
     return scope.clientId === null

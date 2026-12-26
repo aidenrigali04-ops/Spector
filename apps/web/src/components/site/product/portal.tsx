@@ -14,11 +14,11 @@ import { SITE_LINKS, START_TRIAL, TRIAL_NOTE } from "../links";
 const QUESTIONS: PageQuestion[] = [
   {
     q: "Do clients need an account?",
-    a: "No. The form is a page on the web, and a letter to sign opens from a link in their email. There’s no password to make and nothing to install.",
+    a: "No. The form is a page on the web, and a letter to sign opens from a link in their email. There’s no password to make and nothing to install. A sign-in is there for the clients you want to give one.",
   },
   {
     q: "Can clients log in to see their matter?",
-    a: "Not yet. A place for clients to sign in, send you a document you’ve asked for and see where things stand is planned. Today they can ask for help, book, sign and keep their signed copy.",
+    a: "Yes, if you’d like them to. You give a client a sign-in from their record, and they find their agreements and the updates you’ve shared, in your name. They never see your notes, your drafts or another client. Sending you a document you’ve asked for is planned.",
   },
   {
     q: "Does it carry our name or Spector’s?",

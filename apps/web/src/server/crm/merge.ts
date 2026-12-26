@@ -4,7 +4,7 @@ import type { Queryable } from "@spector/db";
 import { propertiesIn } from "@/server/crm/custom-properties";
 import { firmMembers, type Member } from "@/server/crm/members";
 import { Where } from "@/server/crm/query";
-import { asViewer, row, rows } from "@/server/sql";
+import { asViewer, call, row, rows, tryAsViewer } from "@/server/sql";
 import type { FirmRole, Viewer } from "@/server/viewer";
 
 /*
@@ -45,8 +45,29 @@ export interface MergeSide {
   custom: Record<string, unknown>;
   /** A person's client. */
   client: { id: string; name: string } | null;
-  /** What a merge would move from it: matters, people, activities, tasks, documents and emails, or a person's parties, activities and tasks. */
+  /** What a merge would move from it, as far as the person can see: a client's matters, history, calendar and billing, or a person's parties, activities and tasks. */
   counts: Record<string, number>;
+}
+
+/** Why two records stay apart: part of the other is on a matter the person can't open, or a wall is between them, one they can't see ("apart") or one they can. */
+export type MergeStop = "restricted" | "apart" | "walled";
+
+/** What a merge changes for people, with one of the two kept, as far as the person merging can tell. */
+export interface MergeEffect {
+  /** Why it's refused; or "team": people who can open only one of the two, because of a matter's team, would see both. */
+  opens: MergeStop | "team" | null;
+  /** How many people the kept client is shared with would open matters they can't now. */
+  shared: number;
+  /** Who can open one of the two now and couldn't open what they become, and how many open tasks, promises, deadlines and events of theirs go with it: the most first. */
+  closes: { name: string; work: number }[];
+  /** Of the people let into the client portal for either: who will see what the firm shared with the other, and who won't see either there any more. */
+  portal: { sees: string[]; loses: string[] };
+}
+
+/** Asked before anything changes (public.merge_effects). */
+export interface MergeEffects {
+  /** With the first side kept, then with the second. */
+  kept: [MergeEffect, MergeEffect];
 }
 
 export interface MergePreview {
@@ -59,6 +80,8 @@ export interface MergePreview {
   members: Member[];
   /** Whether the person may merge: the firm's owners, admins and attorneys. */
   canMerge: boolean;
+  /** Null to someone who can't merge, and on a database that can't say yet (a release is live before its migration). */
+  effects: MergeEffects | null;
 }
 
 /** Who merges: whoever may create clients, as with import. */
@@ -159,9 +182,20 @@ async function side(q: Queryable, object: MergeObject, id: string, firm: string)
          (select count(*) from public.matters m where m.client_id = $1)::int as matters,
          (select count(*) from public.people p where p.client_id = $1 and p.deleted_at is null)::int as people,
          (select count(*) from public.activities a where a.client_id = $1 and a.deleted_at is null)::int as activities,
+         -- One made from a calendar event is counted as that event.
+         (select count(*) from public.meeting_sessions s where s.client_id = $1 and s.event_id is null)::int as meetings,
+         (select count(*) from public.events e where e.client_id = $1 and e.deleted_at is null and e.series_id is null)::int as events,
          (select count(*) from public.tasks t where t.client_id = $1 and t.deleted_at is null)::int as tasks,
          (select count(*) from public.documents d where d.client_id = $1 and d.deleted_at is null)::int as documents,
-         (select count(*) from public.mail_threads th where th.client_id = $1)::int as emails`,
+         (select count(*) from public.mail_threads th where th.client_id = $1)::int as emails,
+         (select count(*) from public.agreements ag where ag.client_id = $1 and ag.deleted_at is null)::int as agreements,
+         (select count(*) from public.intake_inquiries iq where iq.client_id = $1)::int as inquiries,
+         (select count(*) from public.client_updates cu where cu.client_id = $1 and cu.deleted_at is null)::int as updates,
+         (select count(*) from public.client_promises cp where cp.client_id = $1 and cp.deleted_at is null)::int as promises,
+         (select count(*) from public.invoices i where i.client_id = $1)::int as invoices,
+         (select count(*) from public.time_entries te where te.client_id = $1)::int as time,
+         (select count(*) from public.expenses x where x.client_id = $1)::int as expenses,
+         (select count(*) from public.billing_rates br where br.client_id = $1)::int as rates`,
       [id],
     );
     return {
@@ -218,10 +252,16 @@ async function side(q: Queryable, object: MergeObject, id: string, firm: string)
   };
 }
 
+async function mergeEffects(object: MergeObject, keep: string, other: string): Promise<MergeEffects | null> {
+  const { data, error } = await tryAsViewer((q) => call<MergeEffects | null>(q, "public.merge_effects($1, $2, $3)", [object, keep, other]));
+  if (error && error.code !== "42883") throw new Error(`Couldn't read what a merge would open: ${error.message}`);
+  return data;
+}
+
 /** Both records of a merge, side by side, or null when either is gone, deleted or not the person's to see. */
 export async function mergePreview(object: MergeObject, keep: string, other: string): Promise<MergePreview | null> {
   if (keep === other) return null;
-  const [read, members] = await Promise.all([
+  const [read, members, effects] = await Promise.all([
     asViewer(async (q, viewer: Viewer) => {
       const kept = await side(q, object, keep, viewer.firm.id);
       const gone = kept ? await side(q, object, other, viewer.firm.id) : null;
@@ -229,8 +269,9 @@ export async function mergePreview(object: MergeObject, keep: string, other: str
       return { sides: [kept, gone] as [MergeSide, MergeSide], defs: await propertiesIn(q, viewer, object), canMerge: mergesRecords(viewer.role) };
     }),
     firmMembers(),
+    mergeEffects(object, keep, other),
   ]);
-  return read ? { object, ...read, members } : null;
+  return read ? { object, ...read, members, effects } : null;
 }
 
 /** Up to 8 live records of a kind to merge with, by name, leaving out the record itself. */

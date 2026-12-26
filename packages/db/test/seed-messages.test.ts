@@ -87,6 +87,32 @@ describe("seedLocalMessages", () => {
     expect(others.every((r) => r.unread_count === 0)).toBe(true);
   });
 
+  it("leaves Dana one unread reply, from Priya, in the thread about the markup, and everyone else up to date", async () => {
+    await asUser(db, dana, async (tx) => {
+      const threads = await tx.query<{ body_text: string; reply_count: number; unread: string[] }>(
+        `select p.body_text, p.reply_count, array(select m.body_text from public.channel_messages m
+           where m.thread_parent_id = p.id and m.created_at > f.last_read_at) as unread
+         from public.thread_follows f join public.channel_messages p on p.id = f.parent_id where f.user_id = $1 order by p.created_at`,
+        [dana],
+      );
+      expect(threads.rows).toEqual([
+        { body_text: expect.stringContaining("annual review"), reply_count: 2, unread: [] },
+        { body_text: expect.stringContaining("their markup"), reply_count: 3, unread: ["That's narrower than our last draft. I'll compare the two."] },
+      ]);
+    });
+    const behind = await db.query(
+      `select 1 from public.thread_follows f join public.channel_messages p on p.id = f.parent_id where f.user_id <> $1 and f.last_read_at < p.last_reply_at`,
+      [dana],
+    );
+    expect(behind.rows).toHaveLength(0);
+  });
+
+  it("keeps three messages for Dana, one with a reminder to come, and only she sees them", async () => {
+    const saved = (user: string) => asUser(db, user, async (tx) => (await tx.query<{ state: string; soon: boolean | null }>("select state, remind_at > now() as soon from public.saved_messages order by state, remind_at nulls last")).rows);
+    expect(await saved(dana)).toEqual([{ state: "completed", soon: null }, { state: "in_progress", soon: true }, { state: "in_progress", soon: null }]);
+    expect(await saved(priya)).toEqual([]);
+  });
+
   it("opens the record channels, the direct messages and the group, and leaves the archived channel out of the sidebar", async () => {
     const names = (await sidebar(dana)).map((r) => r.name ?? r.kind);
     expect(names).toEqual(

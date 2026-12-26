@@ -20,7 +20,7 @@ export type Done = { ok: true } | { ok: false; message: string };
  */
 export type DeleteResult =
   | { ok: true; name: string }
-  | { ok: false; reason: "has_matters" | "is_party" | "failed"; count?: number; deleted?: boolean; deletedUntil?: string };
+  | { ok: false; reason: "has_matters" | "is_party" | "on_hold" | "failed"; count?: number; deleted?: boolean; deletedUntil?: string };
 export type RestoreResult = { ok: true } | { ok: false; reason: "restore_expired" | "failed" };
 
 /** A record that can be followed: a client or person now; a matter once matters have records. */
@@ -62,7 +62,7 @@ export async function setFollowing(target: FollowTarget, on: boolean): Promise<D
 
 /**
  * Deletes a client, person or matter, for 90 days. A client or person can be refused: it says why and
- * how many matters keep it, so the page can say so ("It has 2 matters."). A matter never is.
+ * how many matters keep it, so the page can say so ("It has 2 matters."). A matter is only while it's on legal hold.
  */
 export async function deleteRecord(target: RecordRef): Promise<DeleteResult> {
   const parsed = Deletable.safeParse(target);
@@ -86,6 +86,7 @@ export async function deleteRecord(target: RecordRef): Promise<DeleteResult> {
   });
 
   if (failure) {
+    if (failure.code === "P0001" && failure.message === "on_hold") return { ok: false, reason: "on_hold" };
     if (failure.code === "P0001" && KEPT.has(failure.message) && object !== "matter") {
       const reason = failure.message as "has_matters" | "is_party";
       return { ok: false, reason, ...(await keptBy(reason, object, id)) };

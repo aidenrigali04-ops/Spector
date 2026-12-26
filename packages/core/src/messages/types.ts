@@ -35,6 +35,27 @@ export interface MessageRow {
   reactions?: Reaction[];
   pinned?: boolean;
   files?: MessageFile[];
+  /** On a reply: the first message of its thread. */
+  threadParentId?: string | null;
+  /** A reply shown in the conversation too, with the start of the message it answers. */
+  alsoInChannel?: boolean;
+  parentText?: string | null;
+  /** On a thread's first message: its replies, when the last one came, and who wrote the latest (three at most, the latest first). */
+  replyCount?: number;
+  lastReplyAt?: string | null;
+  replyAuthors?: string[];
+  /** In the viewer's Later and still to do, with the reminder they set. */
+  saved?: { remindAt: string | null } | null;
+  /** The tasks made from it, or linked to it, that the viewer may open. */
+  tasks?: MessageTask[];
+}
+
+export interface MessageTask {
+  id: string;
+  title: string;
+  dueAt: string | null;
+  doneAt: string | null;
+  ownerId: string;
 }
 
 export interface Reaction {

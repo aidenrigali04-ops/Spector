@@ -38,6 +38,12 @@ describe("activityLine", () => {
     expect(activityLine(row("fact.restored", {}))).toBe("Dana Okafor restored a fact to the fact sheet");
   });
 
+  it("says who put it on legal hold, released it and exported its messages", () => {
+    expect(activityLine(row("matter.hold_placed", { reason: "Litigation expected" }))).toBe("Dana Okafor put this matter on legal hold");
+    expect(activityLine(row("matter.hold_released"))).toBe("Dana Okafor released this matter's legal hold");
+    expect(activityLine(row("messages.exported", { messages: 12, files: 1 }))).toBe("Dana Okafor exported this matter's messages");
+  });
+
   it("never shows a name the reader can't see, nor a raw value", () => {
     expect(activityLine({ ...row("matter_team_added", {}, null), actorName: "" })).toBe("Someone added someone to the team");
     expect(activityLine(row("matter_created", { access: "bogus" }))).toBe("Dana Okafor created this matter");

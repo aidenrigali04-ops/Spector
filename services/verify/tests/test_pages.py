@@ -9,7 +9,7 @@ import pypdfium2 as pdfium
 import pytest
 from conftest import make_text_pdf
 from fastapi.testclient import TestClient
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 from pypdf import PdfReader, PdfWriter
 
 from spector_verify import app as app_module
@@ -28,6 +28,20 @@ def scanned_page_pdf() -> bytes:
             f"Line {i}: patient seen for follow up, lumbar strain",
             fill=0,
         )
+    return photo_pdf(img)
+
+
+def pay_stub(lines: int = 30) -> Image.Image:
+    """A typed page at 12 points, as a photo of one arrives."""
+    img = Image.new("L", (1275, 1650), 245)
+    draw = ImageDraw.Draw(img)
+    font = ImageFont.load_default(size=25)
+    for i in range(lines):
+        draw.text((100, 100 + i * 45), f"Gross pay $1,284.50, week {i}", 20, font)
+    return img
+
+
+def photo_pdf(img: Image.Image) -> bytes:
     jpeg = io.BytesIO()
     img.save(jpeg, format="JPEG")
     doc = pdfium.PdfDocument.new()
@@ -196,3 +210,37 @@ def test_endpoint_bounds_the_batch(client):
         ).status_code
         == 422
     )
+
+
+@pytest.mark.parametrize(
+    ("photo", "hard"),
+    [
+        (pay_stub(), False),
+        (pay_stub(lines=2), False),
+        (pay_stub().filter(ImageFilter.GaussianBlur(1.5)), False),
+        (pay_stub().point(lambda v: v // 5), False),
+        (pay_stub().filter(ImageFilter.GaussianBlur(4)), True),
+        (pay_stub(lines=2).filter(ImageFilter.GaussianBlur(4)), True),
+        (pay_stub().point(lambda v: v // 8), True),
+        (pay_stub().point(lambda v: 245 - (245 - v) // 8), True),
+    ],
+    ids=[
+        "clear",
+        "two lines",
+        "soft",
+        "dim",
+        "blurred",
+        "two lines blurred",
+        "dark",
+        "faint",
+    ],
+)
+def test_a_photo_too_blurred_dark_or_faint_is_hard_to_read(photo, hard):
+    reading, images = read_pages(photo_pdf(photo), 1, 1, with_images=False)
+    assert images == {} and reading.pages[0].needs_ocr
+    assert reading.pages[0].hard_to_read is hard
+
+
+def test_a_page_with_its_own_text_is_never_hard_to_read():
+    reading, _ = read_pages(make_text_pdf([VISIT]), 1, 1)
+    assert not reading.pages[0].hard_to_read

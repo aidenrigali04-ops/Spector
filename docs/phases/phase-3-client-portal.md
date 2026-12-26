@@ -19,7 +19,7 @@
 |---|---|
 | **1. The intake form** | A public form in the firm's brand creates a lead in Clients and runs the conflict search for staff to review |
 | **2. Booking a consultation** | The inquirer picks an open time from the attorney's working hours. It lands on Calendar as a consultation |
-| 3. Client accounts | A client signs in to their own portal and sees their agreements and matter status, nothing else |
+| **3. Client accounts** | A client signs in to their own portal and sees their agreements and matter status, nothing else |
 | 4. One missing item | Staff request one document or answer. The client uploads it or says they don't have it. Staff accept or send it back |
 | 5. Acceptance | Walls between clients, expired and forwarded links, the phone layout, axe, and the done-when lists as Playwright tests |
 
@@ -40,11 +40,84 @@ After sending the intake form, the inquirer picks an open time from the attorney
 - web: the booking step, the panel line, the settings
 - e2e: `e2e/local-intake-booking.spec.ts`. Dana sets 45 minutes. An inquirer sends the form and books a time. It's on Dana's calendar, and the lead's inquiry says when.
 
-## Slice 4: One missing item
+## Slice 3: Client accounts (built)
 
-- Each request is for one item, with an example and the exact date range. Its link expires and needs the client's identity, so a forwarded link opens nothing.
-- The client can upload a photo or file, say they don't have it, or ask for help.
-- Uploads are checked for unreadable pages, wrong dates and duplicates before staff file them. The client can fix one item without resubmitting everything.
+A lawyer gives someone at a client a sign-in from the client's record and passes the link on. The client chooses a password, and finds the agreements sent to them and what the firm has told them about each matter, in the firm's brand. Database: [20261224012660_portal_accounts.sql](../../supabase/migrations/20261224012660_portal_accounts.sql). The client's side is `apps/web/src/server/portal/client.ts` and `components/portal`; the firm's is `server/portal/people.ts` and `components/portal/client-portal.tsx`.
+
+**The rule everything follows:** nobody at the firm can use a client's sign-in to read what they can't read in Spector. Whoever makes a link knows the email address it's for, so they could use it themselves and know the password chosen with it. So:
+- *On each client, a sign-in shows only what someone whose link they used for that client can open.* When that lawyer leaves a matter's team, the matter stops showing. When they leave the firm, everything does, signing links too, unless another lawyer whose link they used there can open it. The client's record says so, and a new link from someone who can see it brings it back.
+- *A link from someone else, used while signed in, takes a new password.* No one at the firm had both the old password and that link, so no one there knows the new one. Every other browser is signed out, and from then on anyone's link is added as it is.
+
+**Calls made where the plan is silent:**
+- *An account is one password for one email address at one firm,* and the clients it opens. A new password is a new account. It isn't a staff member and has no `auth.users` row, so no staff policy ever reads anything for it. One person can have several clients on it (a company and themselves), each given separately.
+- *A second client shows only once its own link is used,* and the lawyer who gave it is never told about the first. Used while signed in, or with a password they already have, it joins what they see. Used with a new password, it opens only its own client, and the other password goes on opening the rest. So a link for one client never changes what shows on another, or what that client's record says.
+- *A password they've had before can't be chosen again,* however long ago: someone at the firm could know it. One that still signs in can be typed with a new link from whoever could know it, and the link is added. All the passwords one address has had share a salt, so checking them takes the same time for everyone.
+- *Where it is:* `/portal/<address>`, the address the firm publishes with its brand, beside its intake form. Publishing the brand opens it. Changing a published address stops the old one, and Settings says so first.
+- *Who gives it:* attorneys, admins and owners who can see the client, from "Client portal" on its record. The link is shown once, to copy or open in their own mail app: Spector sends nothing. It works once, for seven days, for whoever types the address it was made for. Five wrong addresses close it. The dialog says to pass it on yourself, since whoever uses it sees what you can open.
+- *Forgetting a password* takes a new link from the firm. The page says so.
+- *Someone at the firm can't have one* with the address they sign in to Spector with. Another address of theirs is like a client's: it shows what whoever passed on the link can open. If a client joins the firm later, their portal sign-in stops, and the client's record says so.
+- *What shows, and nothing else:* agreements that reached their own address (to sign, signed and waiting for others, or completed), and updates with the channel Portal once they're marked sent. No draft, note, task, stage or file.
+- *Matter status is what the firm last told them.* A matter's stage is staff's word for it, and nobody approved it for the client. So each matter shows its latest update, with the earlier ones under it, and a matter is named only once the firm has written about it.
+- *An agreement opens through their own signing link,* found when it's pressed, so the portal's page never holds one. An access code is still asked for, and the page has a way back to the portal.
+- *Delivered means it was on their screen.* An update turns from sent to delivered once it has been in view for a moment. The client's record says when each person was last there.
+- *Before an update is sent,* the sheet says who would see it in the portal, who hasn't signed in, and who won't until they use a new link.
+- *Turning it off* is for one client, and at once. When it was their last one, their password opens nothing and every browser is signed out. Given access again, they choose a new one.
+- *Merged clients:* whoever had the portal for the merged client has it for the kept one, and it shows what someone whose link they used can open there. With a password for each, they keep the one they used last. An update the firm sent goes to the kept client with the rest of its records.
+- *Signing in:* passwords are kept as scrypt hashes made by the server; links and sessions as hashes too. A session lasts twelve hours. Tries are limited per visitor's IP address, and per email from that address, as staff sign-ins are, and a wrong password reads the same whether or not the account exists.
+- *The firm's audit log* says who gave access, made a link, or turned it off, and when a link was used. It's behind the client's wall, and never holds a link.
+
+- *The forms work before the page's scripts load,* which a slow phone needs. A Referer header says only which site it came from: with none at all, a browser sends a form with no origin, and Next refuses it.
+
+**For other modules** (M7's R4, M5's invoices, Slice 4): `private.portal_session(address, session)` is the account a browser is signed in to, or a row of nulls. `private.portal_shows(account, client, matter)` is whether it may show something on that client or matter. Ask both, inside a `security definer` function that starts with `private.agreement_server_only()`, before showing a client anything new. For staff, `portal_access.account_id` is the account someone at a client signs in with, null until they've used a link for that client. It changes with their password, so point at `portal_access`, never at an account.
+
+**Tests:**
+- db: `packages/db/test/portal-accounts.test.ts`
+- web: `server/portal/portal.test.ts` (sign-in, limits and links on the local database), and the component tests in `components/portal`
+- e2e: `e2e/local-client-portal.spec.ts`. Dana publishes the brand and gives someone at a client a link. A wrong address is refused; the right one sets a password. They find their agreement, open it and come back. An update Dana sends reaches them, and she sees that it did. She turns it off, and their password stops working.
+
+What's parked is in [OPEN-ITEMS](../OPEN-ITEMS.md), "From Phase 3, Slice 3".
+
+## Slice 4: One missing item (built)
+
+Someone on a matter asks one person at the client for one thing: a photo or PDF, or a few words. The matter then waits for it, under Waiting on. The client opens a page about that one thing, sends it, says they don't have it, or asks for help. What they send waits until an attorney accepts it, which files it in the matter's Records, or sends it back with a reason. Database: [20261224012760_portal_requests.sql](../../supabase/migrations/20261224012760_portal_requests.sql). The client's side is `apps/web/src/server/portal/requests.ts` with `components/portal/portal-request.tsx` and `portal-files.tsx`; the firm's is `server/portal/asks.ts` with `ask-client.tsx` and `asked-part.tsx`.
+
+**Calls made where the plan is silent:**
+- *A request is always for a part of something the matter is waiting for* (M1's `waiting_item_parts`), so one list says where everything stands. "Ask the client" beside Waiting on adds a new one, and "Ask client" on a part asks for that part. A part has one open request at a time.
+- *It says what makes a good one.* What's asked for most (pay stubs, bank statements and so on) starts with words for that, which can be changed. The dates it should cover are exact, both or neither.
+- *Its link holds no key.* It's the request's own page, which asks whoever opens it to sign in and tells anyone else nothing. When the client can't see that matter in the portal yet, a lawyer's link also signs them in and shows it to them. A paralegal can ask someone who can already see the matter; for anyone else, they're told a lawyer has to make the link.
+- *It's open until the end of a day the firm picks,* from tomorrow to 90 days off, on the firm's clock. After that the client sees nothing of it, and the matter says it ran out, with "Keep open longer"; one they've answered still shows, and takes nothing more. Sent back or answered, it stays open to the end of a day a week off at least.
+- *Photos become one PDF, a page each,* made in their browser, so a page can be taken again without the rest. A PDF goes as it is. Up to 20 files of 100 MB, sent straight to storage by a link the server signs.
+- *Each file is looked at as it arrives, with no AI* (the verify service): pages too blurred, dark or faint to read, blank pages, and dates that aren't the ones asked for. It's said to the client before they send, and to the firm. It never stops a file, and when a file can't be looked at, the firm is told that. When no date can be read, the client is asked whether it covers the dates.
+- *The same file twice* is refused on the client's page. When the matter's Records hold it already, the firm is told, and accepting it files no second copy.
+- *Nothing is filed without an attorney.* Until then the firm can open the files from the matter, and the client can add more. An attorney accepts, or sends back, what was on their page: when more has come since, they're told to look at it first (the review names the last thing it showed). Sent back, the client changes only what's wrong: the rest goes again as it is.
+- *Whoever asked gets a notice* when the client answers, with the client's words. If they can't open the matter any more, whoever owns the waiting item does. Off with "Assignments" in notification settings.
+- *It ends with what it's for:* the part logged as received another way, the item cancelled, or their portal turned off. A merged client's requests go to the kept client. What they said by then stays on the matter.
+- *What a client has sent isn't lost with it.* An item can't be cancelled until an attorney has looked at what came for it. Turned off, what someone sent still waits there; sent back, nobody is asked, and someone else can be. Given the portal again, they're asked again.
+- *The client's page works before its scripts load,* except adding a file. With no connection, it stays as it was, with what was typed and any photos, and says so.
+
+**Tests:**
+- db: `packages/db/test/portal-requests.test.ts`
+- web: `server/portal/requests.test.ts` (the whole exchange on the local database), `server/before-migrations.test.ts`, and the component tests in `components/portal`
+- verify: `services/verify/tests/test_pages.py`
+- e2e: `e2e/local-portal-request.spec.ts`, with `SPECTOR_E2E_VERIFY=1` for what's found in a file
+
+What's parked is in [OPEN-ITEMS](../OPEN-ITEMS.md), "From Phase 3, Slice 4".
+
+## Slice 5: Acceptance (built)
+
+The done-when list below, walked in a real browser as two clients of the seeded firm (Marcus Hale at Bellhaven on a phone, Elena Voss at Ridgeway) and as a stranger: `apps/web/e2e/local-portal-acceptance.spec.ts`. "Nothing" is looked for in everything the server sent the browser (the pages, their data and what each form got back), not only in what's on screen.
+
+| Done when | How it's walked | The rules behind it |
+|---|---|---|
+| A client sees nothing from another client and nothing from private notes | Each signs in and reads their portal, then opens the other's request and agreement by address. The firm's notes, drafts and emailed updates are never sent to either | `portal-accounts.test.ts`, `portal-requests.test.ts` in `packages/db/test/` |
+| An expired or forwarded link reveals nothing | A stranger, and then a client of the same firm, open someone else's sign-in link, request and agreement. A used link, one that ran out, and a request whose last day has passed open nothing | The same, and `server/portal/requests.test.ts` |
+| A poor image stays pending until staff accept it | Marcus sends a dark photo. It's on the matter, marked as hard to read, and in Records only once Dana accepts it. Priya can read it and can't accept it | `portal-requests.test.ts`, `services/verify/tests/test_pages.py` |
+| An inquiry that matches an existing client is flagged, never merged | The intake form is sent in Bellhaven's name from Marcus's address. It makes a lead of its own, flagged, and nothing of Marcus's portal changes | `intake.test.ts` |
+| Money held for a client goes to trust and never pays card fees | Not walked here: clients pay on M5's pay page, not in the portal | `payments.test.ts` |
+
+Every page a client can meet also fits a 320-pixel phone without sideways scrolling, with nothing axe can find.
+
+**The test's data** comes from `/api/portal/e2e`, behind the same gate as Docs': a 404 anywhere but the local test server's database. Each step is taken as someone at the seeded firm, by the functions their screens use. The one exception puts a last day in the past, which nobody can do.
 
 **Done when, across the phase:**
 - A client sees nothing from another client and nothing from private notes.

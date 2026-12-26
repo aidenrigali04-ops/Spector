@@ -8,7 +8,7 @@ import { findMergeCandidates, loadMergePreview, mergeRecords, type MergeLoad } f
 import type { DuplicateRecord, MergeObject, MergeSide } from "@/server/crm/merge";
 import { useShell } from "../shell/shell-context";
 import { Badge, Button, Callout, Dialog, DialogClose, Input, Radios, Skeleton } from "../ui";
-import { mergeRows, movesText, takeFor, type Pick } from "./merge-rows";
+import { effectsText, isStop, mergeRows, movesText, nothingText, RATES_TEXT, stopText, takeFor, type Pick } from "./merge-rows";
 import { valueText } from "./properties";
 import { memberChoices } from "./record-custom";
 
@@ -66,6 +66,10 @@ export function MergeSheet({
   const rows = useMemo(() => (kept && gone && preview ? mergeRows(object, kept, gone, preview.defs) : []), [object, kept, gone, preview]);
   const choices = useMemo(() => memberChoices(preview?.members ?? []), [preview]);
 
+  // What it comes to depends on which is kept. Null on a database that can't say yet.
+  const effect = preview?.effects?.kept[swapped ? 1 : 0] ?? null;
+  const turned = preview?.effects?.kept[swapped ? 0 : 1] ?? null;
+
   const noun = object === "client" ? "clients" : "people";
   // Two people at two clients may be two people: the database refuses it, so the sheet says so first.
   const apart = object === "person" && kept?.client && gone?.client && kept.client.id !== gone.client.id;
@@ -73,7 +77,9 @@ export function MergeSheet({
     ? "Only the firm's owners, admins and attorneys merge records."
     : apart
       ? `${kept!.name} works at ${kept!.client!.name} and ${gone!.name} at ${gone!.client!.name}. People at two clients aren't merged: they may be two people.`
-      : null;
+      : effect && isStop(effect.opens)
+        ? stopText(object, effect.opens, gone!.name, turned && !isStop(turned.opens) ? gone!.name : null)
+        : null;
 
   const swap = () => {
     setSwapped((s) => !s);
@@ -95,6 +101,8 @@ export function MergeSheet({
 
   const moves = kept && gone ? movesText(object, gone.counts) : null;
   const takesClient = object === "person" && kept && gone && !kept.client && gone.client;
+  const changes = kept && effect && !blocked ? effectsText(object, kept.name, effect) : [];
+  const rates = effect && kept && gone && (kept.counts.rates || gone.counts.rates) ? RATES_TEXT : null;
 
   return (
     <Dialog
@@ -151,9 +159,13 @@ export function MergeSheet({
           <div className="flex flex-col gap-1 text-sm text-ink-2">
             <h3 className="font-medium text-ink">What happens</h3>
             <p>
-              {moves ? `Moves to ${kept.name}: ${moves}.` : `Nothing else is on ${gone.name}.`}
+              {moves ? `Moves to ${kept.name}: ${moves}.` : nothingText(object, gone.name)}
               {takesClient ? ` ${kept.name} takes ${gone.client!.name} as their client.` : null}
             </p>
+            {rates ? <p>{rates}</p> : null}
+            {changes.map((said) => (
+              <p key={said}>{said}</p>
+            ))}
             <p>{`${gone.name} goes to Recently deleted, where it can be restored for 90 days, without what moved.`}</p>
           </div>
 

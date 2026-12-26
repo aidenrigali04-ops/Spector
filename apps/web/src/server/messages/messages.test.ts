@@ -7,8 +7,8 @@ import { openLocalDb, SEED, seedLocalFirm, type SpectorDb } from "@spector/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 /*
- * Messages' reads and writes against the seeded firm: what's stored is what was typed, files are sent only once they
- * have arrived, and Messages keeps working on a database that hasn't got the composer's migration yet.
+ * Messages' reads and writes against the seeded firm: what's stored is what was typed, and files are sent only once
+ * they have arrived. Threads and what came with them are in threads.test.ts.
  */
 
 let db: SpectorDb | null = null;
@@ -22,7 +22,7 @@ const member = (key: keyof typeof SEED.people, name: string) => ({
 });
 const DANA = member("dana", "Dana Okafor");
 const SAM = member("sam", "Sam Reyes");
-let me = DANA;
+let me: typeof DANA | null = DANA;
 
 /** The file store, in memory: what has arrived at each path. */
 const stored = new Map<string, { size: number; mime: string | null }>();
@@ -49,12 +49,11 @@ vi.mock("@/lib/member", () => ({ currentMember: async () => me, requireMember: a
 vi.mock("@/lib/message-file-storage", () => ({ messageFileStore: () => store }));
 const afterwards: (() => Promise<void>)[] = [];
 
-const { deleteMessage, discardUploads, editMessage, postMessage, saveDraft, scheduleMessage, startUploads, unscheduleMessage } = await import("./actions");
-const { messagesAround, messagesBefore } = await import("./history");
+const { discardUploads, editMessage, placesOf, postMessage, saveDraft, scheduleMessage, startUploads, unscheduleMessage } = await import("./actions");
 const { composerData, draftsAndSent } = await import("./panels");
+const { POST } = await import("@/app/api/messages/post/route");
 
 const MIGRATIONS = fileURLToPath(new URL("../../../../../supabase/migrations/", import.meta.url));
-const TABLES = ["message_reactions", "message_pins", "message_drafts", "scheduled_messages", "message_files"];
 let dir: string;
 let general: string;
 const server = async <T>(sql: string, params: unknown[] = []) => (await db!.asServer((q) => q.query<T & Record<string, unknown>>(sql, params))).rows as T[];
@@ -70,9 +69,6 @@ beforeAll(async () => {
   db = await openLocalDb(join(dir, "db"), MIGRATIONS);
   await seedLocalFirm(db);
   general = (await server<{ id: string }>("select id from public.channels where workspace_id = $1 and kind = 'general'", [SEED.firmId]))[0]!.id;
-  // Before the composer's migration: none of its tables, nor its trigger.
-  for (const t of TABLES) await server(`alter table public.${t} rename to later_${t}`);
-  await server("alter table public.channel_messages disable trigger channel_messages_unpin_deleted");
 }, 120_000);
 
 afterAll(async () => {
@@ -83,26 +79,6 @@ afterAll(async () => {
 beforeEach(() => {
   me = DANA;
   removing = async () => {};
-});
-
-describe("in the minutes before the composer's migration runs", () => {
-  it("conversations open, and messages are sent, edited and deleted", async () => {
-    const m = await sent("still *here*");
-    expect(m).toMatchObject({ bodyText: "still here" });
-    expect(await editMessage(m.id, typed("still here, edited"))).toMatchObject({ ok: true, data: { bodyText: "still here, edited" } });
-    expect((await messagesBefore(general, null)).messages.at(-1)).toMatchObject({ id: m.id, bodyText: "still here, edited" });
-    expect((await messagesAround(general, m.id))?.messages.at(-1)?.id).toBe(m.id);
-    expect(await composerData(general)).toMatchObject({ draft: null });
-    expect(await draftsAndSent()).toMatchObject({ drafts: [], scheduled: [] });
-    await saveDraft(general, typed("not kept yet"));
-    expect(await deleteMessage(m.id)).toEqual({ ok: true, data: null });
-  });
-
-  it("and pick the composer up when it has, with no restart", async () => {
-    for (const t of TABLES) await server(`alter table public.later_${t} rename to ${t}`);
-    await server("alter table public.channel_messages enable trigger channel_messages_unpin_deleted");
-    expect(await sent("now with the rest")).toMatchObject({ reactions: [], pinned: false, files: [] });
-  });
 });
 
 describe("what's stored is what was typed", () => {
@@ -145,6 +121,59 @@ describe("what's stored is what was typed", () => {
   });
 });
 
+describe("a message from the browser", () => {
+  const body = (extra: Record<string, unknown> = {}) => ({ from: DANA.userId, channel: general, typed: typed("Filed today."), clientMsgId: randomUUID(), files: [], reply: null, ...extra });
+  const send = async (what: unknown, headers: Record<string, string> = {}) => {
+    const res = await POST(new Request("https://spector.example/api/messages/post", { method: "POST", headers: { "content-type": "application/json", host: "spector.example", ...headers }, body: typeof what === "string" ? what : JSON.stringify(what) }));
+    return { status: res.status, said: (await res.json()) as { ok: boolean; data?: { id: string; bodyText: string }; error?: string } };
+  };
+
+  it("is stored once, however often it's sent", async () => {
+    const m = body();
+    const first = await send(m);
+    expect(first).toMatchObject({ status: 200, said: { ok: true, data: { bodyText: "Filed today." } } });
+    expect((await send(m)).said.data!.id).toBe(first.said.data!.id);
+  });
+
+  it("is refused for good when the message is what's wrong", async () => {
+    expect(await send(body({ typed: typed("  ") }))).toEqual({ status: 200, said: { ok: false, error: "A message can't be empty." } });
+    expect((await send(body({ typed: undefined }))).said.ok).toBe(false);
+    expect((await send(body({ channel: "nowhere", files: "f1" }))).said.ok).toBe(false);
+    expect((await send("{not json")).status).toBe(400);
+  });
+
+  it("is never stored as someone else's, nor from another site", async () => {
+    const count = () => server<{ n: number }>("select count(*)::int as n from public.channel_messages").then((r) => r[0]!.n);
+    const before = await count();
+    // Sam signed in where Dana's message waits.
+    me = SAM;
+    expect((await send(body())).status).toBe(401);
+    me = null;
+    expect((await send(body())).status).toBe(401);
+    me = DANA;
+    expect((await send(body(), { origin: "https://evil.example" })).status).toBe(403);
+    expect((await send(body(), { "sec-fetch-site": "cross-site" })).status).toBe(403);
+    expect((await send(body(), { "content-type": "text/plain" })).status).toBe(415);
+    expect(await count()).toBe(before);
+  });
+
+  it("is told to come back when the database is away, and apart from that when something broke", async () => {
+    const held = db;
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const failing = (error: Error) => (db = { ...held!, asMember: async () => Promise.reject(error) } as unknown as SpectorDb);
+    for (const code of ["CONNECTION_CLOSED", "ECONNREFUSED", "57P01"]) {
+      failing(Object.assign(new Error("away"), { code }));
+      for (const files of [[], [randomUUID()]]) expect(await send(body({ files }))).toMatchObject({ status: 503, said: { ok: false } });
+    }
+    expect(log).not.toHaveBeenCalled();
+    failing(new TypeError("x is not a function"));
+    expect(await send(body())).toMatchObject({ status: 500, said: { ok: false } });
+    expect(log).toHaveBeenCalledTimes(1);
+    db = held;
+    expect((await send(body())).status).toBe(200);
+  });
+});
+
 describe("drafts", () => {
   const draft = async () => (await composerData(general)).draft;
 
@@ -155,6 +184,17 @@ describe("drafts", () => {
     expect(await draft()).toEqual(typed("half a *thought*"));
     await sent("half a *thought*");
     expect(await draft()).toBeNull();
+  });
+});
+
+describe("what a browser couldn't send", () => {
+  it("is told where it was going, unless that has closed to its author", async () => {
+    const [room] = await server<{ id: string }>("insert into public.channels (workspace_id, kind, name, created_by, archived_at) values ($1, 'private', 'old-room', $2, now()) returning id", [SEED.firmId, SAM.userId]);
+    await server("select private.channel_add_members($1, $2)", [room!.id, [DANA.userId, SAM.userId]]);
+    const ids = [general, room!.id, randomUUID(), "not an id"];
+    expect(await placesOf(ids)).toEqual({ ok: true, data: { [general]: "#firm-general", [room!.id]: "#old-room" } });
+    await server("delete from public.channel_members where channel_id = $1 and user_id = $2", [room!.id, DANA.userId]);
+    expect(await placesOf(ids)).toEqual({ ok: true, data: { [general]: "#firm-general" } });
   });
 });
 
@@ -194,6 +234,11 @@ describe("files", () => {
     stored.set(f.path, { size: 10, mime: "text/html" });
     expect(await send([f.id])).toEqual(unfinished);
     stored.set(f.path, { size: 10, mime: "application/pdf" });
+    // Storage doesn't answer: nothing is wrong with the message, so it waits.
+    const { arrived } = store;
+    store.arrived = async () => Promise.reject(new Error("fetch failed"));
+    expect(await send([f.id])).toMatchObject({ ok: false, later: true });
+    store.arrived = arrived;
     expect(await send([f.id], "see *this*")).toMatchObject({ ok: true, data: { bodyText: "see this", files: [{ id: f.id, name: "exhibit.pdf" }] } });
   });
 

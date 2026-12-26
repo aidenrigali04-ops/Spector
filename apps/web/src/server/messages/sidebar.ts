@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { asViewer, rows } from "@/server/sql";
 
 /*
@@ -29,7 +30,8 @@ export interface Sidebar {
 
 export const isDirect = (kind: ChannelKind) => kind === "dm" || kind === "group_dm";
 
-export async function messagesSidebar(): Promise<Sidebar> {
+/** Read once for a page: Messages' rail and its sidebar both ask. */
+export const messagesSidebar = cache(async (): Promise<Sidebar> => {
   return asViewer(async (q, viewer) => {
     const all = await rows<SidebarRow & { names: string[] | null }>(
       q,
@@ -53,4 +55,4 @@ export async function messagesSidebar(): Promise<Sidebar> {
         .sort((a, b) => (b.lastMessageAt ?? "").localeCompare(a.lastMessageAt ?? "") || a.label.localeCompare(b.label)),
     };
   });
-}
+});

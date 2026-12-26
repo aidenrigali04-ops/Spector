@@ -101,7 +101,7 @@ export const e2eOp = z.discriminatedUnion("op", [
     ids: z.array(uuid).optional(),
     titleStartsWith: z.string().min(1).optional(),
   }),
-  /** Deletes for good the clients with this name, with their matters and documents. */
+  /** Deletes for good the clients with this name, with their matters, documents, events, notes and tasks. */
   z.object({ op: z.literal("deleteClients"), name: z.string() }),
   /** As `person`, through the lease's function: takes a document's lease, or says who holds it. */
   z.object({ op: z.literal("lock"), id: uuid, person }),
@@ -130,8 +130,11 @@ export const e2eOp = z.discriminatedUnion("op", [
   }),
   /** Reads a record's first page again, as other text: what a reprocessed record looks like. */
   z.object({ op: z.literal("rewritePage"), name: z.string(), text: z.string().min(1).max(5000) }),
-  /** Deletes the review tables named with this prefix, and the records named with it. */
-  z.object({ op: z.literal("deleteReviewTables"), prefix: z.string().min(3) }),
+  /**
+   * Deletes the review tables named with one of these prefixes, and the records named with one. All at once: a record
+   * whose page another one repeats can't be deleted before it.
+   */
+  z.object({ op: z.literal("deleteReviewTables"), prefixes: z.array(z.string().min(3)).min(1).max(20) }),
   /** Deletes the firm's own templates named with this prefix (never Spector's starters). */
   z.object({ op: z.literal("deleteTemplates"), prefix: z.string().min(3) }),
 ]);
@@ -375,8 +378,9 @@ export async function runE2eOp(q: Queryable, op: E2eOp): Promise<unknown> {
       if (ids.some((id) => id.startsWith(SEEDED_ID)))
         throw new Refused("A sample client is not for tests to delete.");
       if (ids.length) {
-        await q.query("delete from public.documents where client_id = any($1::uuid[])", [ids]);
-        await q.query("delete from public.matters where client_id = any($1::uuid[])", [ids]);
+        // What a merge moved sits on the kept client, whatever matter it's about.
+        for (const table of ["tasks", "activities", "events", "documents", "matters"])
+          await q.query(`delete from public.${table} where client_id = any($1::uuid[])`, [ids]);
         await q.query("delete from public.clients where id = any($1::uuid[])", [ids]);
       }
       return null;
@@ -501,12 +505,12 @@ export async function runE2eOp(q: Queryable, op: E2eOp): Promise<unknown> {
       return null;
     }
     case "deleteReviewTables": {
-      const like = `${op.prefix.replace(/[\\%_]/g, "\\$&")}%`;
-      await q.query("delete from public.review_tables where workspace_id = $1 and name like $2", [
+      const like = op.prefixes.map((prefix) => `${prefix.replace(/[\\%_]/g, "\\$&")}%`);
+      await q.query("delete from public.review_tables where workspace_id = $1 and name like any($2::text[])", [
         firm,
         like,
       ]);
-      await q.query("delete from public.evidence_files where workspace_id = $1 and name like $2", [
+      await q.query("delete from public.evidence_files where workspace_id = $1 and name like any($2::text[])", [
         firm,
         like,
       ]);

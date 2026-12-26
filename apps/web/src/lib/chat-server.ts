@@ -149,10 +149,11 @@ const ScopeBody = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("unfiled") }).strict(),
   z.object({ kind: z.literal("client"), clientId: z.string().uuid() }).strict(),
   z.object({ kind: z.literal("matter"), matterId: z.string().uuid(), clientId: z.string().uuid() }).strict(),
+  z.object({ kind: z.literal("agreement"), agreementId: z.string().uuid() }).strict(),
 ]);
 
 /**
- * `POST /api/chats`: `{ scope }` (unfiled, a client, or a matter with its client), or the old `{}` and `{ matterId }`,
+ * `POST /api/chats`: `{ scope }` (unfiled, a client, a matter with its client, or an agreement), or the old `{}` and `{ matterId }`,
  * still taken. Read as the database's `ConversationScope`; an old matter-only request has no client to check.
  */
 export const CreateChatBody = z

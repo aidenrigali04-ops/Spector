@@ -65,8 +65,8 @@ export interface ShellApi {
   /** Keyboard shortcuts (?): what the keys do. */
   openShortcuts: () => void;
 
-  /** Ends the session and returns to sign-in. */
-  signOut: () => void;
+  /** Ends the session of the person signed in and returns to sign-in. Asks first when something they wrote in Messages would go with it. */
+  signOut: (me: string) => void;
 
   /** What the server allows here: chat, checks, history and accounts (`navFeatures(env)`). */
   nav: ShellNav;

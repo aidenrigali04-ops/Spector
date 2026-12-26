@@ -10,13 +10,14 @@ export type ConsultResult = { ok: true } | { ok: false; errors: Partial<Record<k
 const TRY_AGAIN = "We couldn't send that just now. Try again in a minute.";
 
 /** "Request a consultation" on a lawyer's page. The visitor hears the same thanks whether or not the database kept it. */
-export async function askForConsultation(slug: string, _prev: ConsultResult | null, form: FormData): Promise<ConsultResult> {
+export async function askForConsultation(_prev: ConsultResult | null, form: FormData): Promise<ConsultResult> {
   const parsed = parseConsultation(Object.fromEntries(form));
   if (!parsed.ok) return parsed;
   // A field people never see: anything in it means a bot filled the form.
   if (form.get("website")) return { ok: true };
   try {
-    const page = await profileAt("lawyer", String(slug));
+    // Whose page it was sent from, as the form says.
+    const page = await profileAt("lawyer", String(form.get("slug") ?? ""));
     if (!page?.open) return { ok: false, errors: { form: "This lawyer isn't taking requests right now." } };
     await saveConsultation(page.slug, parsed.value);
   } catch (error) {

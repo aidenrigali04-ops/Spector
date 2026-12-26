@@ -6,10 +6,11 @@ import type { Queryable, SpectorDb } from "./types";
  * channel (Priya is off the wall), Dana's direct messages with Sam and with Priya, a group message of all three,
  * and an archived channel. Invented names; every link on example.com. Every time is relative to `now`.
  *
- * Dana ends with two unread messages in #bellhaven-contract-dispute (Sam asks @Priya to take 5.1; Priya is on it)
- * and an unread mention from Priya in their direct message. The history carries the edge cases the message list
- * must draw: an edited message, a deleted one, accents, a message of only emoji, a 2,000-character message and a
- * link with parentheses.
+ * Dana ends with two unread messages in #bellhaven-contract-dispute (Sam asks @Priya to take 5.1; Priya is on it),
+ * an unread reply from Priya in the thread about the markup, and an unread mention from her in their direct message.
+ * Sam is in court. Dana saved three messages, one with a reminder for tomorrow. The history carries the edge cases the
+ * message list must draw: an edited message, a deleted one, accents, a message of only emoji, a 2,000-character
+ * message and a link with parentheses.
  *
  * The 10,000-message channel for the speed test is not seeded here: every test that opens a local database runs
  * this seed, so the speed test seeds its own (Task 5).
@@ -46,6 +47,24 @@ export interface SeedMessage {
   /** What it said before an edit, with the edit's time. */
   edited?: { bodyText: string; at: string };
   deleted?: { at: string };
+  /** The first message of its thread, for a reply. */
+  parentId?: string;
+  reactions: { user: string; emoji: string; at: string }[];
+}
+
+/** Who follows a thread, and how far they've read it. */
+export interface SeedFollow {
+  parentId: string;
+  user: string;
+  readAt: string;
+}
+
+/** What someone kept for later. */
+export interface SeedSaved {
+  messageId: string;
+  user: string;
+  state: "in_progress" | "completed";
+  remindAt: string | null;
 }
 
 /** Where each person's read marker sits, when it isn't at the channel's newest message: the message before. */
@@ -69,6 +88,10 @@ interface Line {
   text: string;
   editedFrom?: string;
   deleted?: true;
+  /** It starts a thread, by this name; or it's a reply in the one of this name. */
+  starts?: string;
+  thread?: string;
+  reactions?: [keyof typeof WHO, string][];
 }
 
 const DAY = 24 * 60;
@@ -78,7 +101,7 @@ const LINES: Line[] = [
   { channel: "general", who: "dana", ago: 14 * DAY + 30, text: "Good morning, everyone. The office is closed on the 24th and 25th; the phones go to the answering service." },
   { channel: "general", who: "sam", ago: 13 * DAY + 200, text: "Thanks, Dana. I'll be in on the 26th for the Bellhaven filing." },
   { channel: "general", who: "priya", ago: 12 * DAY + 90, text: "The new scanner on the second floor is set up. It sends to your inbox by default." },
-  { channel: "general", who: "dana", ago: 10 * DAY + 45, text: "Lunch is on the firm Friday. José Álvarez from Bellhaven is joining us for the first half hour." },
+  { channel: "general", who: "dana", ago: 10 * DAY + 45, text: "Lunch is on the firm Friday. José Álvarez from Bellhaven is joining us for the first half hour.", reactions: [["priya", "🎉"], ["sam", "👍"]] },
   { channel: "general", who: "priya", ago: 10 * DAY + 40, text: "🎉🎉🎉" },
   { channel: "general", who: "sam", ago: 9 * DAY + 300, text: "CLE reminder: the ethics credit is due by the 31st. The course list is at https://example.com/cle/courses_(ny-nj)." },
   { channel: "general", who: "dana", ago: 7 * DAY + 60, text: "Please keep client names out of the subject lines of calendar invites.", editedFrom: "Please keep client names out of calendar invites." },
@@ -89,14 +112,19 @@ const LINES: Line[] = [
   { channel: "general", who: "priya", ago: 1 * DAY + 50, text: "Card list is closed. Thanks, all." },
 
   // The Bellhaven client channel.
-  { channel: "bellhaven", who: "dana", ago: 8 * DAY + 120, text: "Bellhaven's annual review is booked for January. {@sam}, can you pull the open matters list?" },
+  { channel: "bellhaven", who: "dana", ago: 8 * DAY + 120, text: "Bellhaven's annual review is booked for January. {@sam}, can you pull the open matters list?", starts: "review" },
+  { channel: "bellhaven", who: "sam", ago: 8 * DAY + 115, text: "Only the open ones, or what we closed this year too?", thread: "review" },
+  { channel: "bellhaven", who: "dana", ago: 8 * DAY + 110, text: "Open, and anything closed since June.", thread: "review" },
   { channel: "bellhaven", who: "sam", ago: 8 * DAY + 60, text: "Will do. Two open matters and the lease renewal in progress." },
   { channel: "bellhaven", who: "sam", ago: 3 * DAY + 30, text: LONG_NOTE.slice(0, 2000) },
 
   // The contract dispute: the wireframe's story.
   { channel: "contractDispute", who: "sam", ago: 2 * DAY + 200, text: "Opened this channel's history with the complaint and the answer. Both are in the matter's documents." },
-  { channel: "contractDispute", who: "sam", ago: 95, text: "Bellhaven's counsel sent their markup on the settlement terms." },
-  { channel: "contractDispute", who: "dana", ago: 80, text: "Thanks. I'll read it tonight." },
+  { channel: "contractDispute", who: "sam", ago: 95, text: "Bellhaven's counsel sent their markup on the settlement terms.", starts: "markup" },
+  { channel: "contractDispute", who: "dana", ago: 90, text: "Is 2.3 the new indemnity language?", thread: "markup" },
+  { channel: "contractDispute", who: "sam", ago: 88, text: "Yes. It caps us at the contract price.", thread: "markup" },
+  { channel: "contractDispute", who: "priya", ago: 30, text: "That's narrower than our last draft. I'll compare the two.", thread: "markup" },
+  { channel: "contractDispute", who: "dana", ago: 80, text: "Thanks. I'll read it tonight.", reactions: [["sam", "👍"]] },
   { channel: "contractDispute", who: "sam", ago: 42, text: "I'm fine on 2.3. {@priya}, can you take 5.1?" },
   { channel: "contractDispute", who: "priya", ago: 38, text: "On it. Redlines by Thursday." },
 
@@ -147,9 +175,10 @@ export function seedBody(text: string): { body: SeedMessage["body"]; bodyText: s
 }
 
 /** The local firm's conversations, oldest first, with every time relative to `now`. */
-export function localConversations(now: Date): { messages: SeedMessage[]; unread: SeedReadMarker[] } {
+export function localConversations(now: Date): { messages: SeedMessage[]; unread: SeedReadMarker[]; follows: SeedFollow[]; saved: SeedSaved[] } {
   const at = (minutesAgo: number) => new Date(now.getTime() - minutesAgo * 60_000).toISOString();
   const lines = [...LINES].sort((a, b) => b.ago - a.ago);
+  const starts = new Map(lines.flatMap((l, i) => (l.starts ? [[l.starts, messageId(i + 1)] as const] : [])));
   const messages = lines.map((l, i): SeedMessage => {
     const { body, bodyText } = seedBody(l.text);
     return {
@@ -161,10 +190,22 @@ export function localConversations(now: Date): { messages: SeedMessage[]; unread
       bodyText,
       ...(l.editedFrom ? { edited: { bodyText: l.editedFrom, at: at(l.ago - 3) } } : {}),
       ...(l.deleted ? { deleted: { at: at(l.ago - 1) } } : {}),
+      ...(l.thread ? { parentId: starts.get(l.thread)! } : {}),
+      reactions: (l.reactions ?? []).map(([who, emoji], n) => ({ user: WHO[who], emoji, at: at(l.ago - 2 - n) })),
     };
   });
+  // Whoever is in a thread follows it, and has read it all but for Dana's newest reply.
+  const follows = [...starts.values()].flatMap((parentId) => {
+    const inIt = messages.filter((m) => m.id === parentId || m.parentId === parentId);
+    return [...new Set(inIt.map((m) => m.author))].map((user) => ({
+      parentId,
+      user,
+      readAt: inIt.at(user === DANA && parentId === starts.get("markup") ? -2 : -1)!.at,
+    }));
+  });
+  const saying = (text: string) => messages.find((m) => m.bodyText.startsWith(text))!.id;
   const before = (channel: SeedChannelKey, text: string) => {
-    const inChannel = messages.filter((m) => m.channel === channel);
+    const inChannel = messages.filter((m) => m.channel === channel && !m.parentId);
     const i = inChannel.findIndex((m) => m.bodyText.startsWith(text));
     return inChannel[i - 1]!.id;
   };
@@ -173,6 +214,12 @@ export function localConversations(now: Date): { messages: SeedMessage[]; unread
     unread: [
       { channel: "contractDispute", user: DANA, messageId: before("contractDispute", "I'm fine on 2.3") },
       { channel: "danaPriya", user: DANA, messageId: before("danaPriya", "@Dana Okafor the Bellhaven") },
+    ],
+    follows,
+    saved: [
+      { messageId: saying("Done. Notice is due"), user: DANA, state: "in_progress", remindAt: at(-20 * 60) },
+      { messageId: saying("CLE reminder"), user: DANA, state: "in_progress", remindAt: null },
+      { messageId: saying("The new scanner"), user: DANA, state: "completed", remindAt: null },
     ],
   };
 }
@@ -192,7 +239,7 @@ const MEMBERS: Partial<Record<SeedChannelKey, string[]>> = {
  * record channels are gone. Runs as the server, writing what message_post, message_edit and message_delete would.
  */
 export async function seedLocalMessages(db: SpectorDb, now: Date = new Date()): Promise<void> {
-  const { messages, unread } = localConversations(now);
+  const { messages, unread, follows, saved } = localConversations(now);
   await db.asServer(async (q) => {
     const first = await q.query("select 1 from public.channel_messages where id = $1", [messages[0]!.id]);
     if (first.rows.length > 0) return;
@@ -213,10 +260,19 @@ export async function seedLocalMessages(db: SpectorDb, now: Date = new Date()): 
       const channel = channels[m.channel];
       const firstBody = m.edited ? seedBody(m.edited.bodyText) : { body: m.body, bodyText: m.bodyText };
       await q.query(
-        `insert into public.channel_messages (id, workspace_id, channel_id, author_id, author_kind, kind, body, body_text, client_msg_id, created_at)
-         values ($1, $2, $3, $4, 'member', 'message', $5::jsonb, $6, $1, $7)`,
-        [m.id, FIRM, channel, m.author, JSON.stringify(firstBody.body), firstBody.bodyText, m.at],
+        `insert into public.channel_messages (id, workspace_id, channel_id, author_id, author_kind, kind, body, body_text, client_msg_id, created_at, thread_parent_id)
+         values ($1, $2, $3, $4, 'member', 'message', $5::jsonb, $6, $1, $7, $8)`,
+        [m.id, FIRM, channel, m.author, JSON.stringify(firstBody.body), firstBody.bodyText, m.at, m.parentId ?? null],
       );
+      for (const r of m.reactions)
+        await q.query("insert into public.message_reactions (message_id, workspace_id, channel_id, user_id, emoji, created_at) values ($1, $2, $3, $4, $5, $6)", [
+          m.id,
+          FIRM,
+          channel,
+          r.user,
+          r.emoji,
+          r.at,
+        ]);
       if (m.edited) {
         await q.query(
           `insert into public.message_edits (workspace_id, message_id, body, body_text, replaced_at, replaced_by, reason)
@@ -246,13 +302,34 @@ export async function seedLocalMessages(db: SpectorDb, now: Date = new Date()): 
       }
     }
 
+    for (const f of follows)
+      await q.query(
+        `insert into public.thread_follows (parent_id, user_id, workspace_id, channel_id, last_read_at)
+         select m.id, $2, m.workspace_id, m.channel_id, $3 from public.channel_messages m where m.id = $1`,
+        [f.parentId, f.user, f.readAt],
+      );
+    for (const parentId of new Set(follows.map((f) => f.parentId))) await q.query("select private.count_replies($1)", [parentId]);
+    for (const s of saved)
+      await q.query(
+        `insert into public.saved_messages (user_id, message_id, workspace_id, channel_id, state, remind_at)
+         select $2, m.id, m.workspace_id, m.channel_id, $3, $4 from public.channel_messages m where m.id = $1`,
+        [s.messageId, s.user, s.state, s.remindAt],
+      );
+    // Dana last looked at Activity two hours ago, and Sam is in court for three more.
+    await q.query("insert into public.message_prefs (workspace_id, user_id, activity_seen_at) values ($1, $2, $3)", [FIRM, DANA, new Date(now.getTime() - 120 * 60_000).toISOString()]);
+    await q.query("insert into public.member_status (workspace_id, user_id, emoji, text, clears_at) values ($1, $2, '🏛️', 'In court', $3)", [
+      FIRM,
+      SAM,
+      new Date(now.getTime() + 180 * 60_000).toISOString(),
+    ]);
+
     // Everyone has read everything, but for Dana's unread messages.
     await q.query(
       `update public.channel_members cm
        set last_read_message_id = n.id, last_read_at = n.created_at
        from (
          select distinct on (channel_id) channel_id, id, created_at from public.channel_messages
-         where channel_id = any($1) order by channel_id, created_at desc, id desc
+         where channel_id = any($1) and thread_parent_id is null order by channel_id, created_at desc, id desc
        ) n
        where cm.channel_id = n.channel_id`,
       [Object.values(channels)],

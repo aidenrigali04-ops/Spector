@@ -67,16 +67,17 @@ export function Radios({
   return (
     <RadioGroup.Root value={value} onValueChange={onValueChange} name={name} aria-label={ariaLabel} className={clsx("flex flex-col gap-2.5", className)}>
       {options.map((o) => (
-        <label key={o.value} className={clsx("flex cursor-pointer items-start gap-2.5", o.disabled && "cursor-not-allowed opacity-50")}>
+        // An option that can't be picked fades its circle, not its words: the hint says why.
+        <label key={o.value} className={clsx("flex items-start gap-2.5", o.disabled ? "cursor-not-allowed" : "cursor-pointer")}>
           <RadioGroup.Item
             value={o.value}
             disabled={o.disabled}
-            className="mt-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-line-strong bg-paper shadow-xs transition-colors duration-[var(--dur-fast)] hover:border-[#b9c0cb] data-[state=checked]:border-cta data-[state=checked]:bg-cta"
+            className="mt-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-line-strong bg-paper shadow-xs transition-colors duration-[var(--dur-fast)] hover:border-[#b9c0cb] disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:border-cta data-[state=checked]:bg-cta"
           >
             <RadioGroup.Indicator className="size-1.5 rounded-full bg-white" />
           </RadioGroup.Item>
           <span className="flex flex-col">
-            <span className="text-sm text-ink">{o.label}</span>
+            <span className={clsx("text-sm", o.disabled ? "text-muted" : "text-ink")}>{o.label}</span>
             {o.hint ? <span className="text-xs text-muted">{o.hint}</span> : null}
           </span>
         </label>

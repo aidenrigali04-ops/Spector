@@ -52,7 +52,7 @@ beforeAll(async () => {
   general = (await db.query<{ id: string }>("select id from public.channels where workspace_id = $1 and kind = 'general'", [firm])).rows[0]!.id;
   room = (await db.query<{ id: string }>("insert into public.channels (workspace_id, kind, name, created_by) values ($1, 'private', 'trial-team', $2) returning id", [firm, RACHEL])).rows[0]!.id;
   await db.query("insert into public.channel_members (channel_id, workspace_id, user_id) values ($1, $2, $3), ($1, $2, $4)", [room, firm, RACHEL, PRIYA]);
-  dm = (await db.query<{ id: string }>("insert into public.channels (workspace_id, kind, dm_key, created_by) values ($1, 'dm', $2, $3) returning id", [firm, [RACHEL, PRIYA].sort().join(","), RACHEL])).rows[0]!.id;
+  dm = (await db.query<{ id: string }>("insert into public.channels (workspace_id, kind, dm_key, created_by) values ($1, 'dm', $2, $3) returning id", [firm, [RACHEL, PRIYA].sort().join(":"), RACHEL])).rows[0]!.id;
   await db.query("insert into public.channel_members (channel_id, workspace_id, user_id) values ($1, $2, $3), ($1, $2, $4)", [dm, firm, RACHEL, PRIYA]);
 }, 60_000);
 

@@ -13,20 +13,24 @@ import type { DeletedState } from "@/server/crm/client-record";
 import type { RecordRef } from "@/server/crm/timeline";
 import { useShell } from "../shell/shell-context";
 import { MergePicker, type Merged } from "./merge-sheet";
+import { ExportMessagesDialog } from "../messages/export-dialog";
+import { LegalHoldDialog } from "../messages/legal-hold";
 import { Button, Callout, Dialog, floating, menuItem, menuItemDanger, menuSeparator } from "../ui";
+import { useViewerOrNull } from "../viewer";
 import { STATUS_WORD } from "./record-parts";
 
 /*
  * A record's Actions, at the top of a client's or a person's record as in HubSpot: Follow, Copy
  * link and Delete. Delete leaves the record with Undo, and it can be restored for 90 days. A client
  * the firm has represented, and anyone who is a party on a matter, is kept for conflict checks: the
- * dialog says so, and for a client offers to mark it as a former client instead.
+ * dialog says so, and for a client offers to mark it as a former client instead. A matter on legal hold is
+ * kept until the hold is released. An owner or admin places and releases it here, and exports its messages.
  */
 
 const OFFLINE = "Couldn't reach Spector. Check your connection and try again.";
 
 /** deleted: a client's matters are all deleted, restorable until deletedUntil (unset when none still is). */
-export type Kept = { reason: "has_matters" | "is_party"; count?: number; deleted?: boolean; deletedUntil?: string };
+export type Kept = { reason: "has_matters" | "is_party" | "on_hold"; count?: number; deleted?: boolean; deletedUntil?: string };
 
 const matters = (n: number) => `${n} ${n === 1 ? "matter" : "matters"}`;
 
@@ -76,6 +80,17 @@ export function RecordActionsMenu({
   }
   const [kept, setKept] = useState<Kept | null>(null);
   const [merging, setMerging] = useState(false);
+  const [asking, setAsking] = useState<"hold" | "export" | null>(null);
+  const role = useViewerOrNull()?.role;
+  const keepsRecords = target.object === "matter" && (role === "owner" || role === "admin");
+  const dialog = {
+    matterId: target.id,
+    onClose: () => setAsking(null),
+    onCloseAutoFocus: (e: Event) => {
+      e.preventDefault();
+      trigger.current?.focus();
+    },
+  };
 
   // Merged into this record: it reads again. Merged away: to the record it went into.
   const merged = (done: Merged) => {
@@ -177,6 +192,20 @@ export function RecordActionsMenu({
                 Open channel
               </DropdownMenu.Item>
             ) : null}
+            {keepsRecords
+              ? (["hold", "export"] as const).map((what) => (
+                  <DropdownMenu.Item
+                    key={what}
+                    className={clsx(menuItem, "pl-8")}
+                    onSelect={() => {
+                      leaving.current = true;
+                      setAsking(what);
+                    }}
+                  >
+                    {what === "hold" ? "Legal hold…" : "Export messages…"}
+                  </DropdownMenu.Item>
+                ))
+              : null}
             {merge && target.object !== "matter" ? (
               <DropdownMenu.Item
                 className={clsx(menuItem, "pl-8")}
@@ -208,6 +237,7 @@ export function RecordActionsMenu({
       {merging && merge && target.object !== "matter" ? (
         <MergePicker object={target.object} id={target.id} name={name} timeZone={merge.timeZone} onClose={() => setMerging(false)} onMerged={merged} />
       ) : null}
+      {asking === "hold" ? <LegalHoldDialog {...dialog} onChanged={onChanged} /> : asking === "export" ? <ExportMessagesDialog {...dialog} /> : null}
       <KeptDialog
         target={target}
         name={name}
@@ -258,7 +288,9 @@ function KeptDialog({
   // Its record lists no matters: say where they went, and until when the last of them can come back.
   const its = kept?.count === 1 ? "Its matter is" : `Its ${kept?.count ? matters(kept.count) : "matters"} are`;
   const why =
-    kept?.reason === "is_party" ? (
+    kept?.reason === "on_hold" ? (
+      "It’s on legal hold, which keeps it and its messages. An owner or admin can release the hold from its Actions menu."
+    ) : kept?.reason === "is_party" ? (
       `${target.object === "person" ? `${name} is` : "It's"} a party on ${on}. Spector keeps every party to a matter so conflict checks can find them.`
     ) : kept?.deleted && kept.deletedUntil ? (
       <>

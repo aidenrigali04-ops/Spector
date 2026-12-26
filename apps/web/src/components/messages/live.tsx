@@ -7,9 +7,9 @@ import { reportPresence } from "@/server/messages/actions";
 
 /*
  * One live stream per tab (/api/messages/live), held by Messages' layout. The conversation on screen says which one
- * to follow and from when; the sidebar reloads when another conversation gets a message; typing and presence are
- * shared. EventSource reconnects by itself and resumes from the last cursor, so a laptop that slept gets everything
- * it missed, once (the conversation merges by id).
+ * to follow and from when (the Threads view, which ones); the sidebar reloads when another conversation gets a message;
+ * typing, presence and statuses are shared, and reminders are told here. EventSource reconnects by itself and resumes
+ * from the last cursor, so a laptop that slept gets everything it missed, once (the conversation merges by id).
  *
  * Each conversation keeps its own place, because Next keeps the last few mounted but hidden: coming back to one shows
  * it as it was left, and its stream brings what changed there since, however far the others have moved on. And the
@@ -22,7 +22,26 @@ export interface LiveMessage {
   people: { id: string; name: string }[];
 }
 
-export type Presence = Record<string, "active" | "away">;
+/** Whether someone is here, and the status they set. Before the database has statuses, only whether they're here. */
+export interface PersonState {
+  state: "active" | "away";
+  /** They said so themselves, whether they're here or not. */
+  away?: boolean | null;
+  emoji?: string | null;
+  text?: string | null;
+  clearsAt?: string | null;
+}
+
+export type Presence = Record<string, PersonState>;
+
+/** A reminder whose time has come. The message's words aren't in it: a notification shows on a locked screen. */
+interface Reminder {
+  id: string;
+  at: string;
+  channelId: string;
+  author: string;
+  where: string;
+}
 
 interface Typing {
   channel: string;
@@ -30,6 +49,7 @@ interface Typing {
 }
 
 interface Followed {
+  /** A conversation's id, or several with commas between. */
   channel: string;
   /** How far the conversation has got, as a time the server gave. The stream starts there and moves it along. */
   upTo: { current: string };
@@ -40,13 +60,17 @@ interface LiveApi {
   /** Who is typing in the conversation being followed. */
   typing: Typing;
   presence: Presence;
-  /** Brings a conversation everything that changed after `upTo`, until the function it returns is called. */
-  follow: (channel: string, upTo: Followed["upTo"], onMessage: Followed["onMessage"]) => () => void;
+  /** Whether you're here, as this tab sees it: known before anyone is told. */
+  here: PersonState["state"];
+  /** Brings conversations everything that changed after `upTo`, until the function it returns is called. */
+  follow: (channels: string, upTo: Followed["upTo"], onMessage: Followed["onMessage"]) => () => void;
+  /** Reads the page again, for the sidebar's and the rail's counts: once for a burst. */
+  reload: () => void;
 }
 
 const NOBODY: Typing = { channel: "", people: [] };
 
-const LiveContext = createContext<LiveApi>({ typing: NOBODY, presence: {}, follow: () => () => {} });
+const LiveContext = createContext<LiveApi>({ typing: NOBODY, presence: {}, here: "active", follow: () => () => {}, reload: () => {} });
 
 export const useLive = () => useContext(LiveContext);
 
@@ -60,12 +84,15 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [typing, setTyping] = useState<Typing>(NOBODY);
   const [presence, setPresence] = useState<Presence>({});
+  const [here, setHere] = useState<PersonState["state"]>("active");
   /** What the stream follows: the conversation on screen, or the last one there was. */
   const [followed, setFollowed] = useState<Followed | null>(null);
   /** The conversation listening now. None while the last one is hidden and the next isn't here yet. */
   const listening = useRef<Followed | null>(null);
   const cursor = useRef<string | null>(null);
   const failures = useRef(0);
+  /** The due reminders this tab has heard of: each new stream names them all again. */
+  const reminded = useRef(new Set<string>());
   const [reopened, setReopened] = useState(0);
 
   const follow = useCallback<LiveApi["follow"]>((id, upTo, onMessage) => {
@@ -77,6 +104,14 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  const reloading = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const reload = useCallback(() => {
+    clearTimeout(reloading.current);
+    // Offline, a refresh that can't be fetched becomes a full page load of an error page: it waits for the next one.
+    reloading.current = setTimeout(() => navigator.onLine && router.refresh(), 300);
+  }, [router]);
+  useEffect(() => () => clearTimeout(reloading.current), []);
+
   // The address names a conversation that isn't here yet: it says where to start from when it is.
   const waiting = !followed && Boolean(channel);
   useEffect(() => {
@@ -84,19 +119,12 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
     // Where to pick up is always a time the server gave: this device's clock may be wrong.
     const since = followed ? followed.upTo.current : cursor.current;
     const source = new EventSource(`/api/messages/live?channel=${followed?.channel ?? ""}${since ? `&since=${encodeURIComponent(since)}` : ""}`);
-    let refreshTimer: ReturnType<typeof setTimeout> | undefined;
     let reopenTimer: ReturnType<typeof setTimeout> | undefined;
-    const here = () => followed !== null && listening.current === followed;
+    const onScreen = () => followed !== null && listening.current === followed;
     const track = (e: MessageEvent) => {
       if (!e.lastEventId) return;
       cursor.current = e.lastEventId;
-      if (here()) followed!.upTo.current = e.lastEventId;
-    };
-    // The sidebar's counts reload, once for a burst.
-    const reloadSidebar = () => {
-      clearTimeout(refreshTimer);
-      // Offline, a refresh that can't be fetched becomes a full page load of an error page: it waits for the next one.
-      refreshTimer = setTimeout(() => navigator.onLine && router.refresh(), 300);
+      if (onScreen()) followed!.upTo.current = e.lastEventId;
     };
     source.addEventListener("ready", (e) => {
       failures.current = 0;
@@ -104,18 +132,27 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
     });
     source.addEventListener("message", (e) => {
       // Off the screen, a conversation takes nothing in: it gets this from its own place when it's back.
-      if (here()) followed!.onMessage(JSON.parse(e.data) as LiveMessage);
-      else reloadSidebar();
+      if (onScreen()) followed!.onMessage(JSON.parse(e.data) as LiveMessage);
+      else reload();
       track(e);
     });
     source.addEventListener("activity", (e) => {
       track(e);
-      reloadSidebar();
+      reload();
     });
     source.addEventListener("typing", (e) => setTyping({ channel: followed?.channel ?? "", people: (JSON.parse(e.data) as { people: Typing["people"] }).people }));
     source.addEventListener("presence", (e) => {
-      const people = (JSON.parse(e.data) as { people: { id: string; state: "active" | "away" }[] }).people;
-      setPresence(Object.fromEntries(people.map((p) => [p.id, p.state])));
+      const people = (JSON.parse(e.data) as { people: ({ id: string } & PersonState)[] }).people;
+      setPresence(Object.fromEntries(people.map((p) => [p.id, p])));
+    });
+    source.addEventListener("reminder", (e) => {
+      const due = (JSON.parse(e.data) as { reminders: Reminder[] }).reminders.filter((r) => !reminded.current.has(reminderKey(r)));
+      if (!due.length) return;
+      for (const r of due) {
+        reminded.current.add(reminderKey(r));
+        if (firstToTell(r)) tell(r, (href) => router.push(href));
+      }
+      reload();
     });
     source.addEventListener("error", () => {
       // The browser reconnects after a drop, but gives up for good on an error page (a restart, a deploy).
@@ -124,11 +161,10 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
     });
     return () => {
       source.close();
-      clearTimeout(refreshTimer);
       clearTimeout(reopenTimer);
       setTyping(NOBODY);
     };
-  }, [followed, waiting, reopened, router]);
+  }, [followed, waiting, reopened, router, reload]);
 
   // Presence: active while the tab is in use, away after ten minutes without input or while it's hidden.
   useEffect(() => {
@@ -139,6 +175,7 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
       const s = state();
       if (!force && s === reported) return;
       reported = s;
+      setHere(s);
       // A report that can't be sent (offline) is sent again with the next one.
       void reportPresence(s).catch(() => undefined);
     };
@@ -160,7 +197,38 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  return <LiveContext.Provider value={{ typing, presence, follow }}>{children}</LiveContext.Provider>;
+  return <LiveContext.Provider value={{ typing, presence, here, follow, reload }}>{children}</LiveContext.Provider>;
+}
+
+const TOLD = "spector-reminded";
+
+const reminderKey = (r: Reminder) => `${r.id}@${r.at}`;
+
+/** Whether this tab is the first of the browser's to hear of a reminder: it's told of once, not by each tab. */
+function firstToTell(r: Reminder): boolean {
+  try {
+    const told = JSON.parse(localStorage.getItem(TOLD) ?? "[]") as string[];
+    if (told.includes(reminderKey(r))) return false;
+    localStorage.setItem(TOLD, JSON.stringify([...told, reminderKey(r)].slice(-100)));
+  } catch {
+    // Storage is blocked: it's told once by each tab.
+  }
+  return true;
+}
+
+/** Tells of a reminder outside the page, for someone who allowed it. Activity and Later show it either way. */
+function tell(r: Reminder, open: (href: string) => void) {
+  if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
+  try {
+    const n = new Notification("Reminder", { body: r.where.startsWith("#") ? `${r.author}’s message in ${r.where}` : `Your messages with ${r.where === "You" ? "yourself" : r.where}`, tag: `reminder-${r.id}-${r.at}` });
+    n.onclick = () => {
+      window.focus();
+      open(`/messages/${r.channelId}?m=${r.id}`);
+      n.close();
+    };
+  } catch {
+    // Some phones only notify from a service worker.
+  }
 }
 
 /** "Priya is typing…", "Priya and Sam are typing…", then "Several people are typing…". */

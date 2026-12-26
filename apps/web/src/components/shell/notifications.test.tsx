@@ -47,6 +47,7 @@ const notice = ({ actor, ...n }: Partial<Omit<Notice, "key">> & Pick<Notice, "ki
     request: null,
     bar: null,
     comment: null,
+    reply: null,
     at: "2026-12-08T14:55:00.123456+00:00",
     read: false,
     href: "/matters/m1",
@@ -213,6 +214,28 @@ describe("Notifications in the rail", () => {
     expect(first!.textContent).toContain("Sam Reyes mentioned you in a comment on Bellhaven demand");
     expect(first!.textContent).toContain("“@Dana Okafor is clause 4 right?”");
     expect(first!.getAttribute("href")).toBe("/docs/d1?comment=c1");
+  });
+
+  it("what a client sent is from them, with their words and its matter, and opens the matter at what it's for", async () => {
+    const reply = (over: Partial<NonNullable<Notice["reply"]>>) =>
+      notice({ actor: "", kind: "client_reply", href: "/matters/m1#waiting-w1", reply: { from: "Marcus Hale", what: "Pay stubs", wants: "file", kind: "files", words: null, ...over } });
+    const say = (n: Notice) => `${noticeBy(n)} ${noticeText(n)}`;
+    expect(say(reply({}))).toBe("Marcus Hale sent files: Pay stubs");
+    expect(say(reply({ kind: "none" }))).toBe("Marcus Hale doesn't have it: Pay stubs");
+    expect(say(reply({ kind: "help" }))).toBe("Marcus Hale needs help with: Pay stubs");
+    const moved = { what: "When did you move out?", wants: "answer" } as const;
+    expect(say(reply({ ...moved, kind: "none" }))).toBe("Marcus Hale doesn't know: When did you move out?");
+    expect(say(reply({ ...moved, kind: "answer" }))).toBe("Marcus Hale answered: When did you move out?");
+
+    reminders = [reply({ words: "March is still to come." })];
+    await render();
+    await click(row());
+    const [first] = items();
+    expect(first!.textContent).toContain("Marcus Hale sent files: Pay stubs");
+    expect(first!.textContent).toContain("Bellhaven contract dispute");
+    expect(first!.textContent).toContain("“March is still to come.”");
+    expect(first!.textContent).not.toContain("Former member");
+    expect(first!.getAttribute("href")).toBe("/matters/m1#waiting-w1");
   });
 
   it("a deadline's reminder says how far off it is and on which matter, and opens its week with its card", async () => {

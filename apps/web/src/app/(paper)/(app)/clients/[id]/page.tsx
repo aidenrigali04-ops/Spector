@@ -10,7 +10,7 @@ import { clientFacets } from "@/server/crm/clients";
 import { firmMembers, type Member } from "@/server/crm/members";
 import { recordCustom, type RecordCustom } from "@/server/crm/record-custom";
 import { profileAreas } from "@/server/firm-profile";
-import { inquiryForClient, type InquiryView } from "@/server/intake";
+import { inquiriesForClient, type InquiryView } from "@/server/intake";
 import { getViewer } from "@/server/viewer";
 
 /*
@@ -50,7 +50,7 @@ async function ClientRecordLoader({ params }: Pick<PageProps<"/clients/[id]">, "
     Awaited<ReturnType<typeof clientFacets>>,
     RecordCustom,
     PracticeAreaId[],
-    InquiryView | null,
+    InquiryView[],
     RecordEvents | null,
   ];
   try {
@@ -61,7 +61,7 @@ async function ClientRecordLoader({ params }: Pick<PageProps<"/clients/[id]">, "
       clientFacets(),
       recordCustom("client", id),
       profileAreas(),
-      inquiryForClient(id),
+      inquiriesForClient(id),
       eventsForRecord("client", id),
     ]);
   } catch (error) {
@@ -69,13 +69,13 @@ async function ClientRecordLoader({ params }: Pick<PageProps<"/clients/[id]">, "
     console.error("Couldn't load a client's record:", error);
     return <RecordLoadError what="client" />;
   }
-  const [record, viewer, members, facets, custom, areas, inquiry, events] = loaded;
+  const [record, viewer, members, facets, custom, areas, inquiries, events] = loaded;
   if (!record) notFound();
   return (
     <ClientRecordView
       record={record}
       custom={custom}
-      inquiry={inquiry}
+      inquiries={inquiries}
       members={members}
       choices={{ attorneys: facets.attorneys, practices: practiceChoices(facets.practices, areas) }}
       logChoices={toLogChoices(record, members, viewer.id)}

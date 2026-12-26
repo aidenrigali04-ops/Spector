@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dividerLabel, messageDay, messageFullTime, messageTime } from "./time";
+import { dividerLabel, listTime, messageDay, messageFullTime, messageTime } from "./time";
 
 const NY = "America/New_York";
 
@@ -20,5 +20,10 @@ describe("message times", () => {
     const now = new Date("2026-12-08T05:30:00Z"); // 12:30 am on the 8th in New York
     expect(dividerLabel("2026-12-08T05:10:00Z", now, NY)).toBe("Today");
     expect(dividerLabel("2026-12-08T04:50:00Z", now, NY)).toBe("Yesterday");
+  });
+
+  it("is short in a list", () => {
+    const now = new Date("2026-12-20T17:00:00Z");
+    expect(["2026-12-20T14:10:00Z", "2026-12-19T23:00:00Z", "2026-12-04T17:00:00Z", "2025-12-04T17:00:00Z"].map((at) => listTime(at, now, NY))).toEqual(["9:10 AM", "Yesterday", "Dec 4", "Dec 4, 2025"]);
   });
 });

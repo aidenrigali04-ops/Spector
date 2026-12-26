@@ -3,7 +3,7 @@
 import { shortDay, timeRange, zonedParts } from "@spector/core";
 import { CalendarCheck } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { reviewIntake } from "@/app/(paper)/(app)/clients/intake-actions";
 import type { InquiryView } from "@/server/intake";
 import { Badge, Button, Callout } from "../ui";
@@ -47,6 +47,7 @@ export function InquiryPanel({
 }) {
   const [saving, setSaving] = useState<"clear" | "conflict" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const heading = useId();
   const badge = REVIEW_BADGE[inquiry.review];
   const hitCount = inquiry.searches.reduce((n, s) => n + s.hits.length, 0);
 
@@ -65,9 +66,9 @@ export function InquiryPanel({
   }
 
   return (
-    <section aria-labelledby="inquiry-heading" className="mb-6 rounded-lg border border-line bg-paper p-4">
+    <section aria-labelledby={heading} className="mb-6 rounded-lg border border-line bg-paper p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="inquiry-heading" className="text-sm font-semibold text-ink">
+        <h2 id={heading} className="text-sm font-semibold text-ink">
           {inquiry.source === "profile" ? "Consultation request from your Spector page" : "Inquiry from the intake form"}
         </h2>
         <Badge tone={badge.tone}>{badge.label}</Badge>

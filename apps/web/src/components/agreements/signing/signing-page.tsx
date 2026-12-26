@@ -26,7 +26,7 @@ import { DeclineDialog } from "./decline-dialog";
 import { SignatureDialog } from "./signature-dialog";
 import { signatureFont } from "./signature-style";
 import { Consent, fieldName, PANEL_BUTTON, PanelIntro, Signers, stepName, YourPart } from "./signing-panel";
-import { StandingPanel, standingOf } from "./standing";
+import { PortalLink, StandingPanel, standingOf } from "./standing";
 
 /*
  * The page a recipient signs on: the agreement as it was sent, right under the header, with their own fields live in
@@ -55,9 +55,10 @@ const matches = (query: string) => (typeof window !== "undefined" && window.matc
 
 /**
  * `back` is the agreement's page in Spector, when someone at the firm opened it from there ("Sign now"): a way back
- * in the header, and back there, saying so, once they've signed.
+ * in the header, and back there, saying so, once they've signed. `portal` is the firm's client portal, when a client
+ * opened it from there: a way back too, for them to take when they're done.
  */
-export function SigningPage({ token, view, back = null }: { token: string; view: SigningView; back?: string | null }) {
+export function SigningPage({ token, view, back = null, portal = null }: { token: string; view: SigningView; back?: string | null; portal?: string | null }) {
   const router = useRouter();
   const { agreement: a, me, firm } = view;
   const tz = firm.timezone;
@@ -388,6 +389,11 @@ export function SigningPage({ token, view, back = null }: { token: string; view:
               </Link>
               <span aria-hidden className="h-5 w-px bg-line max-sm:hidden" />
             </>
+          ) : portal ? (
+            <>
+              <PortalLink href={portal} className="inline-flex min-h-11 shrink-0 items-center gap-1 text-sm text-muted hover:text-ink" shortens />
+              <span aria-hidden className="h-5 w-px bg-line max-sm:hidden" />
+            </>
           ) : null}
           <div className="min-w-0 flex-1">
             <p className="flex min-w-0 items-center gap-2 text-sm font-semibold text-ink">
@@ -468,7 +474,7 @@ export function SigningPage({ token, view, back = null }: { token: string; view:
             {said}
           </p>
           {standing ? (
-            <StandingPanel view={view} standing={standing} back={back} arrived={started || finishing} />
+            <StandingPanel view={view} standing={standing} back={back} portal={portal} arrived={started || finishing} />
           ) : canAct ? (
             <>
               <div className={clsx(started && "max-lg:hidden")}>

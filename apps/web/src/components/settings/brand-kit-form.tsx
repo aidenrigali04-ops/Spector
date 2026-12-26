@@ -38,7 +38,7 @@ export interface BrandKitFormProps {
   timeZone: string;
   /** False in a personal workspace, which has no brand. */
   isFirm: boolean;
-  /** The host the portal address sits under, e.g. `localhost:3000`. */
+  /** This site's own host, which the portal is on, e.g. `localhost:3000`. */
   portalDomain: string;
 }
 
@@ -85,7 +85,7 @@ function publishedLine(p: PublishedKit, timeZone: string) {
   return `Published ${when}${p.by ? ` by ${p.by}` : ""}`;
 }
 
-/** What a typed portal address becomes as it's typed: lowercase, hyphens for spaces, nothing a host can't hold. */
+/** What a typed portal address becomes as it's typed: lowercase, hyphens for spaces, nothing an address can't hold. */
 function asAddress(typed: string): string {
   return typed
     .normalize("NFKD")
@@ -123,7 +123,7 @@ function BrandReader({ initial, published, roleLabel, firmName, timeZone, portal
       ),
     },
     { label: "Font", value: fontLabel(kit.font) },
-    { label: "Portal address", value: `${kit.portalAddress}.${portalDomain}` },
+    { label: "Portal address", value: `${portalDomain}/portal/${kit.portalAddress}` },
     { label: "Sender name", value: kit.senderName },
     { label: "Reply-to address", value: kit.replyTo || "The sender's own address" },
     { label: "Your role", value: roleLabel },
@@ -401,11 +401,15 @@ function BrandEditor({ initial, published, firmName, timeZone, portalDomain }: B
           </div>
         </Section>
 
-        <Section title="Portal" description="Where clients sign in to see their matters, documents and invoices.">
+        <Section title="Portal" description="Where clients sign in to see their agreements, and what you tell them about their matters.">
           <Field
             label="Portal address"
             error={errors.portalAddress}
-            hint={`Clients will sign in at ${draft.portalAddress || "your-firm"}.${portalDomain} once the portal opens.`}
+            hint={
+              published && draft.portalAddress && draft.portalAddress !== published.portalAddress
+                ? `Clients will sign in at ${portalDomain}/portal/${draft.portalAddress}. Once you publish, the old address stops working, and so do the intake form's link and any portal links you've passed on.`
+                : `Clients sign in at ${portalDomain}/portal/${draft.portalAddress || "your-firm"} once it's published. Your intake form is at the same address.`
+            }
           >
             {(ids) => (
               <Input
@@ -416,7 +420,6 @@ function BrandEditor({ initial, published, firmName, timeZone, portalDomain }: B
                 value={draft.portalAddress}
                 spellCheck={false}
                 autoComplete="off"
-                trailing={<span className="text-sm text-muted">.{portalDomain}</span>}
                 onChange={(e) => change("portalAddress", asAddress(e.target.value))}
               />
             )}

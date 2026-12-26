@@ -260,6 +260,7 @@ async def records_pages(req: RecordPagesRequest) -> RecordPagesResponse:
             data,
             req.first_page,
             req.last_page,
+            bool(req.image_upload_urls),
             timeout=RECORD_TIMEOUT_SECONDS,
         )
     except UnreadableRecord as e:

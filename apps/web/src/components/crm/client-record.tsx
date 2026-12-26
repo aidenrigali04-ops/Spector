@@ -13,6 +13,7 @@ import type { InquiryView } from "@/server/intake";
 import { tabTitle } from "@/lib/title";
 import { RecordAgreements } from "../agreements/record-agreements";
 import { RecordDocuments } from "../docs/record-documents";
+import { ClientPortal } from "../portal/client-portal";
 import { AddPersonSheet } from "./add-person";
 import { ContactMenu, useContactChanges, type ContactChanges } from "./contact-menu";
 import { CreateMatterSheet } from "./create-matter-sheet";
@@ -57,7 +58,7 @@ type RecordTab = "overview" | "activities" | "events" | "matters";
 export function ClientRecordView({
   record,
   custom,
-  inquiry = null,
+  inquiries = [],
   members,
   choices,
   logChoices,
@@ -66,8 +67,8 @@ export function ClientRecordView({
   events,
 }: {
   record: ClientRecord;
-  /** The intake form's inquiry that made this lead, with its conflict check; null for a client added another way. */
-  inquiry?: InquiryView | null;
+  /** The inquiries that made this lead, each with its conflict check: none for a client added another way. */
+  inquiries?: InquiryView[];
   /** The firm's own properties of clients, and this client's values of them. */
   custom: RecordCustom;
   members: Member[];
@@ -98,6 +99,7 @@ export function ClientRecordView({
       people={people}
       contacts={contacts}
       clientName={client.name}
+      timeZone={timeZone}
       onAllMatters={() => setTab("matters")}
       onAdd={
         readOnly
@@ -155,7 +157,9 @@ export function ClientRecordView({
         ]}
       >
         <TabPanel value="overview" className="pt-5">
-          {inquiry ? <InquiryPanel inquiry={inquiry} timeZone={timeZone} readOnly={readOnly} onChanged={reread} /> : null}
+          {inquiries.map((i) => (
+            <InquiryPanel key={i.id} inquiry={i} timeZone={timeZone} readOnly={readOnly} onChanged={reread} />
+          ))}
           <Overview
             record={record}
             now={now}
@@ -537,6 +541,7 @@ function Connected({
   people,
   contacts,
   clientName,
+  timeZone,
   onAllMatters,
   onAdd,
 }: {
@@ -545,6 +550,7 @@ function Connected({
   people: PersonSummary[];
   contacts: ContactChanges;
   clientName: string;
+  timeZone: string;
   onAllMatters: () => void;
   /** Absent on a deleted client's record: nothing is added, and contacts have no menu. */
   onAdd?: (what: "person" | "matter", from: HTMLElement) => void;
@@ -582,6 +588,7 @@ function Connected({
 
       <RecordDocuments kind="client" id={clientId} />
       <RecordAgreements kind="client" id={clientId} />
+      <ClientPortal clientId={clientId} clientName={clientName} contacts={shown} timeZone={timeZone} readOnly={!onAdd} />
 
       <Section title="People" count={shown.length} action={onAdd ? <AddButton label="Add person" onClick={(el) => onAdd("person", el)} /> : null}>
         {shown.length ? (
