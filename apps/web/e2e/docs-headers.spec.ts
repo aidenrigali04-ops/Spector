@@ -592,6 +592,61 @@ test.describe("headers and footers, as Dana Okafor", () => {
       .toEqual(Array.from({ length: 60 }, (_, i) => `Head ${i + 1}.${i === 59 ? " End" : ""}`));
   });
 
+  test("editing one keeps to it: keys while it opens, the ruler, its tick box, a web address, and what's cut", async ({
+    page,
+  }) => {
+    const id = await make(
+      "keeps to it",
+      doc(filler(60), { header: doc([para(text("Engagement letter"))]) }),
+    );
+    await openDocument(page, id);
+    // Read out once for a screen reader, after the text: what the sheets draw says nothing.
+    const read = page.getByRole("region", { name: "Headers and footers" });
+    await expect(read.getByRole("group", { name: "Header" })).toHaveText("Engagement letter");
+    const indents = page.locator("[data-doc-ruler]").getByRole("slider");
+    await expect(indents.first()).not.toHaveAttribute("aria-disabled", "true");
+
+    // Keys right after the double-click never land in the text.
+    await body(page).locator("p").first().click();
+    const before = await body(page).innerText();
+    await clickMargin(page, 0, "header");
+    await page.keyboard.type("q");
+    const header = editing(page, "Header, page 1");
+    await expect(header).toBeFocused();
+    expect(await body(page).innerText()).toBe(before);
+    await expect(read).toHaveCount(0);
+    // The ruler is the text's: nothing on it moves while a header has the keyboard.
+    await expect(indents.first()).toHaveAttribute("aria-disabled", "true");
+
+    // A tick with the pointer gives the keyboard to the header it turns to.
+    await page.getByRole("checkbox", { name: "Different first page" }).click();
+    const first = editing(page, "First page header, page 1");
+    await expect(first).toBeFocused();
+    // A web address is a link once it's typed, and can be text again.
+    await page.keyboard.type("See https://spector.example now");
+    await expect(first.locator("a")).toHaveText("https://spector.example");
+    await expect(page.getByRole("button", { name: "Remove link" })).toHaveCount(0);
+    await first.locator("a").click();
+    await page.getByRole("button", { name: "Remove link" }).click();
+    await expect(first.locator("a")).toHaveCount(0);
+    await expect(first).toHaveText("See https://spector.example now");
+    await expect(first).toBeFocused();
+
+    // Longer than the page has room for: the bar says it's cut.
+    const cut = page.getByText("Too long for the page: the end of this header isn’t shown.");
+    await expect(cut).toHaveCount(0);
+    await page.keyboard.press(process.platform === "darwin" ? "Meta+ArrowDown" : "Control+End");
+    for (let i = 0; i < 36; i++) await page.keyboard.press("Enter");
+    await expect(cut).toBeVisible();
+    await expectAccessible(page);
+    await page.keyboard.press("Escape");
+    await expect(body(page)).toBeFocused();
+    await expect(indents.first()).not.toHaveAttribute("aria-disabled", "true");
+    await expect(read.getByRole("group", { name: "First page header" })).toContainText(
+      "See https://spector.example now",
+    );
+  });
+
   test("Pageless and a narrow window have none, and Insert says so", async ({ page }) => {
     const id = await make(
       "pageless",

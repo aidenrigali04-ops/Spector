@@ -38,6 +38,7 @@ import { holdsSuggestions, setSuggesting, Suggesting, SuggestionMarks } from "./
 import { styleVariables, stylesOf } from "./extensions/styles";
 import { Tables } from "./extensions/table";
 import { detectPlatform } from "./platform";
+import { RULER_HEIGHT } from "./ruler-track";
 
 /*
  * The text of a document: Tiptap 3 with StarterKit (headings, lists, bold, italic, underline,
@@ -290,6 +291,9 @@ function DocBody({
     }),
   ]);
   const [editorProps] = useState(() => ({
+    // The ruler lies over the top of the desk: a line under it isn't in view.
+    scrollThreshold: { top: RULER_HEIGHT, right: 0, bottom: 0, left: 0 },
+    scrollMargin: { top: RULER_HEIGHT + 5, right: 5, bottom: 5, left: 5 },
     attributes: (state: EditorState) => ({
       "aria-label": "Document text",
       "aria-multiline": "true",

@@ -19,11 +19,13 @@ const MIN = 25;
 const TEXT = 600;
 
 describe("the widths", () => {
-  it("are drawn as set, the rest sharing what's left, and stretched to the text when short of it", () => {
+  it("are drawn as set, the rest sharing what's left; all set, each is its share of the text", () => {
     expect(drawnWidths([null, null, null], TEXT, MIN)).toEqual([200, 200, 200]);
     expect(drawnWidths([300, null, null], TEXT, MIN)).toEqual([300, 150, 150]);
     expect(drawnWidths([580, null], TEXT, MIN)).toEqual([580, 25]);
     expect(drawnWidths([100, 200], TEXT, MIN)).toEqual([200, 400]);
+    // Set for a wider text, before the margins changed.
+    expect(drawnWidths([300, 900], TEXT, MIN)).toEqual([150, 450]);
   });
 
   it("after a drag between two columns, the next one gives or takes the difference", () => {

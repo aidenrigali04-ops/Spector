@@ -9,6 +9,7 @@ import { ArrowLeft, ListTree } from "lucide-react";
 import { Popover } from "radix-ui";
 import { useCallback, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { floating, Tip } from "../ui";
+import { deskTop } from "./desk";
 import { usePersonSetting } from "./person-setting";
 import { textIndex } from "./text-index";
 
@@ -103,8 +104,7 @@ function jumpTo(editor: Editor, entry: OutlineEntry) {
   const heading = view.nodeDOM(block.pos - 1);
   if (!(heading instanceof HTMLElement)) return;
   const desk = heading.closest<HTMLElement>("[data-doc-desk]");
-  if (desk)
-    desk.scrollTop += heading.getBoundingClientRect().top - desk.getBoundingClientRect().top - 16;
+  if (desk) desk.scrollTop += heading.getBoundingClientRect().top - deskTop(desk) - 16;
   else scrollWithin(heading, { block: "start" });
 }
 

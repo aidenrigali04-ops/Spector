@@ -16,6 +16,7 @@ import {
 } from "@tiptap/pm/state";
 import type { Decoration, EditorView, NodeView } from "@tiptap/pm/view";
 import { scrollWithin } from "@/lib/scroll-within";
+import { deskTop } from "../desk";
 import { textOf } from "./footnote";
 import { numberingKey } from "./numbering";
 import { PAGE_BREAK_INSERTED } from "./page-break";
@@ -106,8 +107,7 @@ function jumpTo(view: EditorView, pos: number) {
   const heading = view.nodeDOM(pos);
   if (!(heading instanceof HTMLElement)) return;
   const desk = heading.closest<HTMLElement>("[data-doc-desk]");
-  if (desk)
-    desk.scrollTop += heading.getBoundingClientRect().top - desk.getBoundingClientRect().top - 16;
+  if (desk) desk.scrollTop += heading.getBoundingClientRect().top - deskTop(desk) - 16;
   else scrollWithin(heading, { block: "start" });
 }
 

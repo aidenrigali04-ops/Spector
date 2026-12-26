@@ -7,7 +7,9 @@ import type { EditorView } from "@tiptap/pm/view";
  * A table never runs wider than the text, as in Google Docs. Dragging the border between two columns
  * moves width from one to the other; dragging the table's right edge stops at the text's edge. Each
  * column then has its width set, so the table keeps its shape. A table that something else (a column
- * added, a table pasted) makes wider than the text has its set widths scaled down to fit.
+ * added, a table pasted) makes wider than the text has its set widths scaled down to fit. A table whose
+ * columns are all set is drawn the width of the text, each column its share of it (extensions/table.ts),
+ * so it follows the margins and the page size without changing.
  *
  * Only a drag's own transaction and the tables a transaction touched are looked at, and the text's
  * width is read from the page only for a table that has set widths: typing costs nothing here.
@@ -29,8 +31,8 @@ const total = (widths: number[]) => widths.reduce((a, b) => a + b, 0);
 
 /**
  * The widths the page draws a table's columns at, in a text `width` px wide: set widths as set, the
- * rest sharing what's left (at least `min` each); set widths short of the text stretch to it, as a
- * table the width of the text does.
+ * rest sharing what's left (at least `min` each); with every width set, each column has its share of the
+ * text's.
  */
 export function drawnWidths(widths: (number | null)[], width: number, min: number): number[] {
   const set = widths.filter((w): w is number => w !== null);
@@ -40,7 +42,7 @@ export function drawnWidths(widths: (number | null)[], width: number, min: numbe
     return widths.map((w) => w ?? each);
   }
   const sum = total(set);
-  return sum > 0 && sum < width ? set.map((w) => (w * width) / sum) : set;
+  return sum > 0 && width > 0 ? set.map((w) => (w * width) / sum) : set;
 }
 
 /** Whole pixels, no more in all than `width` (the widest column gives back what rounding added). */
@@ -156,6 +158,47 @@ function tableOfHandle(doc: ProseMirrorNode, handle: number) {
   return { pos: $cell.before(-1), table, map, col };
 }
 
+/** How much larger the page is drawn than it's laid out: the pointer moves in the one, widths are in the other. */
+const scaleOf = (dom: HTMLElement) =>
+  dom.offsetWidth > 0 ? dom.getBoundingClientRect().width / dom.offsetWidth || 1 : 1;
+
+/**
+ * While a border is dragged, the columns on both sides of it are drawn as they'll be once it's let go:
+ * prosemirror-tables draws only the one, and the others would jump. Returns what ends it.
+ */
+function followDrag(view: EditorView, min: number): () => void {
+  const resize = columnResizingPluginKey.getState(view.state);
+  const at = resize?.dragging ? tableOfHandle(view.state.doc, resize.activeHandle) : null;
+  const table = at ? view.nodeDOM(at.pos) : null;
+  const width = view.dom.clientWidth;
+  if (!at || !resize?.dragging || !(table instanceof HTMLElement) || width <= 0) return () => {};
+  const { startX } = resize.dragging;
+  const cols = [...table.querySelectorAll<HTMLElement>(":scope > colgroup > col")];
+  const as = cols.map((col) => col.style.width);
+  const drawn = drawnWidths(setWidths(at.table, at.map), width, min);
+  const scale = scaleOf(view.dom);
+  const show = (x: number) =>
+    afterDrag(drawn, at.col, drawn[at.col]! + (x - startX) / scale, width, min).forEach((w, i) => {
+      if (cols[i]) cols[i].style.width = `${w}px`;
+    });
+  const move = (event: MouseEvent) => show(event.clientX);
+  const win = view.dom.ownerDocument.defaultView ?? window;
+  let ended = false;
+  // Once prosemirror-tables has added its own, so that this one draws last.
+  queueMicrotask(() => {
+    if (ended) return;
+    show(startX);
+    win.addEventListener("mousemove", move);
+  });
+  return () => {
+    ended = true;
+    win.removeEventListener("mousemove", move);
+    // Let go where it was: nothing changed, and nothing else draws the table again.
+    if (view.isDestroyed || view.state.doc.nodeAt(at.pos) !== at.table) return;
+    cols.forEach((col, i) => (col.style.width = as[i]!));
+  };
+}
+
 /** The plugin: `min` is a column's narrowest, in px. */
 export function tableFit(min: number): Plugin {
   let view: EditorView | null = null;
@@ -163,8 +206,17 @@ export function tableFit(min: number): Plugin {
     key: fitKey,
     view(editorView) {
       view = editorView;
+      let endDrag: (() => void) | null = null;
       return {
+        update: (_view, before) => {
+          const was = Boolean(columnResizingPluginKey.getState(before)?.dragging);
+          const is = Boolean(columnResizingPluginKey.getState(editorView.state)?.dragging);
+          if (was === is) return;
+          endDrag?.();
+          endDrag = is ? followDrag(editorView, min) : null;
+        },
         destroy: () => {
+          endDrag?.();
           view = null;
         },
       };
@@ -185,7 +237,10 @@ export function tableFit(min: number): Plugin {
         const after = tableOfHandle(newState.doc, handle);
         if (before && after && before.map.width === after.map.width) {
           const drawn = drawnWidths(setWidths(before.table, before.map), textWidth(), min);
-          const to = setWidths(after.table, after.map)[after.col] ?? drawn[after.col]!;
+          // As far as the pointer went, from the width the column was drawn at.
+          const { startWidth } = resize.dragging;
+          const moved = (setWidths(after.table, after.map)[after.col] ?? startWidth) - startWidth;
+          const to = drawn[after.col]! + moved / (view ? scaleOf(view.dom) : 1);
           setTableWidths(tr, after.pos, afterDrag(drawn, after.col, to, textWidth(), min));
           fitted.add(after.pos);
         }

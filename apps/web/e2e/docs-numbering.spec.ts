@@ -346,6 +346,36 @@ test.describe("legal numbering, as Dana Okafor", () => {
     await expect.poll(() => labels(page)).toEqual(["1.", "2."]);
   });
 
+  test("a list copied from Word is a list, with the formatting Word's stylesheet gives the text and none of its indents", async ({ page }) => {
+    const id = await make("from Word", doc(para("Pasted from Word:")));
+    await openDocument(page, id);
+    await caretAfter(page, "Pasted from Word:");
+    await page.keyboard.press("Enter");
+    // As Word writes it: what a paragraph looks like is in the stylesheet, by its class.
+    const typed = (n: string) => `<span style='mso-list:Ignore'>${n}<span>&nbsp;&nbsp; </span></span>`;
+    const item = (n: string, text: string) => `<p class=MsoListParagraph style='text-indent:-.25in;mso-list:l0 level1 lfo1'>${typed(n)}${text}</p>`;
+    const word = `<html><head><style><!--
+      p.MsoTitle {text-align:center; font-weight:bold;}
+      p.MsoNormal {text-align:justify;}
+      p.MsoListParagraph {margin-left:.5in; text-align:justify;}
+      @list l0:level1 {mso-level-text:"%1\\.";}
+      --></style></head><body><p class=MsoTitle>Schedule</p><p class=MsoNormal>These are the terms.</p>${item("1.", "Rent")}${item("2.", "Fees")}
+      <table><tr><td>${item("3.", "In a table")}</td></tr></table></body></html>`;
+    await body(page).evaluate((el, html) => {
+      const data = new DataTransfer();
+      data.setData("text/html", html);
+      el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    }, word);
+    await expect(items(page)).toHaveText(["Rent", "Fees", "In a table"]);
+    await expect.poll(() => labels(page)).toEqual(["1.", "2.", "3."]);
+    await expect(block(page, "These are the terms.")).toHaveCSS("text-align", "justify");
+    await expect(block(page, "Schedule")).toHaveCSS("text-align", "center");
+    for (const text of ["Rent", "In a table"]) {
+      await expect(items(page).filter({ hasText: text })).toHaveCSS("text-align", "justify");
+      await expect(items(page).filter({ hasText: text })).toHaveCSS("margin-left", "0px");
+    }
+  });
+
   test("the scheme menu on the toolbar shows the list's scheme, changes it, and passes axe", async ({
     page,
   }) => {

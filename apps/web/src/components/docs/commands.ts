@@ -1,5 +1,6 @@
 import {
   MERGE_FIELD,
+  PAGE_FONT_FAMILY,
   SPECIAL_CHARACTERS,
   parseStyles,
   stepFontSize,
@@ -276,7 +277,7 @@ export function currentFontSize(editor: Editor): number {
 /** The font where the selection starts: what's set on the text, or its paragraph style's; null is the page's own. */
 export function currentFontFamily(editor: Editor): string | null {
   const family = editor.getAttributes("textStyle").fontFamily;
-  if (typeof family === "string" && family) return family;
+  if (typeof family === "string" && family) return family === PAGE_FONT_FAMILY ? null : family;
   return stylesOf(editor.state.doc)[currentStyle(editor)].font;
 }
 
@@ -337,11 +338,26 @@ export function setStyle(editor: Editor, style: NamedStyle): boolean {
     .run();
 }
 
-/** A font from the list; null takes any font off, back to the page's own. */
+/**
+ * A font from the list; null is the page's own, which takes any other off. In a style that has a font, that would
+ * bring the style's back, so there the text says the page's.
+ */
 export function setFontFamily(editor: Editor, family: string | null): boolean {
-  return family
-    ? editor.chain().setFontFamily(family).run()
-    : editor.chain().unsetFontFamily().run();
+  const own = family ?? (stylesHaveFont(editor) ? PAGE_FONT_FAMILY : null);
+  return own ? editor.chain().setFontFamily(own).run() : editor.chain().unsetFontFamily().run();
+}
+
+/** Whether a style of the paragraphs in the selection has a font of its own. */
+function stylesHaveFont(editor: Editor): boolean {
+  const { doc, selection } = editor.state;
+  const styles = stylesOf(doc);
+  let has = false;
+  for (const { $from, $to } of selection.ranges)
+    doc.nodesBetween($from.pos, $to.pos, (node) => {
+      if (node.isTextblock) has ||= styles[styleOfBlock(node) ?? "normal"].font !== null;
+      return !has && !node.isTextblock;
+    });
+  return has;
 }
 
 export function setFontSize(editor: Editor, pt: number): boolean {
@@ -456,10 +472,13 @@ const updateStyle = (name: NamedStyle): DocCommand => ({
   run: (editor) => updateStyleToMatch(editor, name),
 });
 /** Paragraph styles > Options > Use the firm's default styles, or Reset styles: Spector's. */
-const replaceStyles = (from: (ui: DocUi) => DocStyles | null, said: string): DocCommand => ({
+const replaceStyles = (
+  from: (ui: DocUi) => DocStyles | null,
+  said: string,
+  already: string,
+): DocCommand => ({
   run: (editor, ui) => {
-    setStyles(editor, parseStyles(from(ui)));
-    ui.notify(said);
+    ui.notify(setStyles(editor, parseStyles(from(ui))) ? said : already);
     return true;
   },
 });
@@ -889,8 +908,13 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
   "styles.use_firm_defaults": replaceStyles(
     (ui) => ui.firmStyles(),
     "Firm's default styles applied",
+    "This document already has the firm's default styles",
   ),
-  "styles.reset": replaceStyles(() => null, "Styles reset"),
+  "styles.reset": replaceStyles(
+    () => null,
+    "Styles reset",
+    "This document already has Spector's own styles",
+  ),
   "align.left": align("left"),
   "align.center": align("center"),
   "align.right": align("right"),

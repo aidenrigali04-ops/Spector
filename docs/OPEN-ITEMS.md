@@ -1002,6 +1002,17 @@ What Google Docs has and Docs leaves out, and why. None of it is on the blueprin
 - A comment on words whose capitals were changed in Suggesting loses its words when the suggestion is accepted, as with any suggested replacement: the comment is on the struck text. The comments panel still shows it.
 - Rejecting a change of capitals over text a colleague had suggested takes their suggestion out with it: the suggestions library really replaces suggested text, so there's nothing of theirs left to go back to. Undo brings it back.
 
+### From Docs, the small issues of Slice 3 (M4, 2026-12-25)
+
+- Justified text loses its justification on the line before a page's end, when the page ends inside a paragraph.
+- The space after a Title, a Subtitle, a rule or a heading can differ by a few pixels when a page ends there.
+- Zoom lays out the whole document again and can shift the view.
+- An edit's own pages can wait for the half-second pause when an older layout is still on its way, and typing in a block that a page starts inside measures once more a key.
+- Lists pasted from Word: "Article I", "1.01" and a list that starts at "(a)" stay as typed text, and "1)" becomes "1.". Nobody has pasted from a real Word yet.
+- A list dragged in from Word and dropped in the middle of a line can lose its first number: the caret is looked at, not the place it's dropped.
+- Two people's suggested deletions that meet over a paragraph's end: Accept all leaves the paragraphs apart. One person's join them.
+- A table column dragged very narrow, after the page was made wider, can jump wider when it's let go.
+
 ### From S, Slice 18 (legal templates; 2026-12-23)
 
 **For the lawyer who reads the library.** Every template is at `/legal-templates/<slug>`. All 683 law links were opened in December 2026 except Delaware's code site and one USCIS policy page, which refuse automatic checks. The Texas, Florida, California, New York and federal figures on the linked pages were read against the law's own text.

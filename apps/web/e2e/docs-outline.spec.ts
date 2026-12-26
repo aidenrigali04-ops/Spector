@@ -93,9 +93,10 @@ async function makePageless(page: Page) {
   await expect(dialog).toHaveCount(0);
 }
 
-/** How far a heading of the text sits below the top of the desk, in pixels. */
-async function belowDeskTop(page: Page, name: string) {
-  const top = (await desk(page).boundingBox())!.y;
+/** How far a heading of the text sits below the ruler over the top of the desk, in pixels. */
+async function belowRuler(page: Page, name: string) {
+  const ruler = (await desk(page).locator("[data-doc-ruler]").boundingBox())!;
+  const top = ruler.y + ruler.height;
   return (await body(page).getByRole("heading", { name }).boundingBox())!.y - top;
 }
 
@@ -165,11 +166,11 @@ test.describe("the outline and word count, as Dana Okafor", () => {
       "location",
     );
 
-    // A click: the heading near the top of the desk, the cursor in it, and the outline marks it.
+    // A click: the heading at the top of the desk, under the ruler, the cursor in it, and the outline marks it.
     await entry(outline(page), "Term and termination").click();
     await expect(body(page)).toBeFocused();
     expect(await cursorBlock(page)).toBe("Term and termination");
-    expect(Math.abs((await belowDeskTop(page, "Term and termination")) - 16)).toBeLessThan(3);
+    expect(Math.abs((await belowRuler(page, "Term and termination")) - 16)).toBeLessThan(3);
     await expect(entry(outline(page), "Term and termination")).toHaveAttribute(
       "aria-current",
       "location",
@@ -191,7 +192,7 @@ test.describe("the outline and word count, as Dana Okafor", () => {
     await page.keyboard.press("Enter");
     await expect(body(page)).toBeFocused();
     expect(await cursorBlock(page)).toBe("Confidential information");
-    expect(Math.abs((await belowDeskTop(page, "Confidential information")) - 16)).toBeLessThan(3);
+    expect(Math.abs((await belowRuler(page, "Confidential information")) - 16)).toBeLessThan(3);
 
     // A heading typed into the text joins the outline in its place, and the cursor is under it.
     await body(page).getByText("Definitions, clause 24 of the agreement.").click();
@@ -289,7 +290,7 @@ test.describe("the outline and word count, as Dana Okafor", () => {
     await expect(over).toHaveCount(0);
     await expect(body(page)).toBeFocused();
     expect(await cursorBlock(page)).toBe("Definitions");
-    expect(Math.abs((await belowDeskTop(page, "Definitions")) - 16)).toBeLessThan(3);
+    expect(Math.abs((await belowRuler(page, "Definitions")) - 16)).toBeLessThan(3);
     // Escape closes it, back on the icon.
     await show.click();
     await expect(over).toBeVisible();
