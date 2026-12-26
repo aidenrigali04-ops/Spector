@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { act, Suspense, use, useState, type ReactNode } from "react";
 import { createRoot, hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "../ui";
 import { KeepsEarly } from "./keeps-early";
 
 /*
@@ -171,6 +174,127 @@ it("makes the last press when there were several, and none when there wasn't one
   at(box, "[type=submit]").click();
   await wake(box, letter);
   expect(said.mock.calls.map(([what]) => what)).toEqual(["sent"]);
+});
+
+it("doesn't send a form that was changed after it was sent: whoever went on typing wasn't done", async () => {
+  const box = arrive(letter);
+  fill(box);
+  at(box, "[type=submit]").click();
+  type(at<HTMLTextAreaElement>(box, "[name=note]"), "One line, and half of ano");
+  await wake(box, letter);
+  expect(said).not.toHaveBeenCalled();
+  expect(JSON.parse(at(box, "p").textContent!)).toEqual({ ...filled, note: "One line, and half of ano" });
+  act(() => at(box, "[type=submit]").click());
+  expect(said).toHaveBeenCalledOnce();
+});
+
+it("ends on the last choice made, though it was made before too", async () => {
+  const box = arrive(letter);
+  for (const by of ["email", "post", "email"]) at<HTMLInputElement>(box, `[value=${by}]`).click();
+  await wake(box, letter);
+  expect(JSON.parse(at(box, "p").textContent!).by).toBe("email");
+});
+
+it("keeps a press on a button that says no type, and a menu's", async () => {
+  function Tools() {
+    const [shown, setShown] = useState("nothing");
+    return (
+      <>
+        <button className="bare" onClick={() => setShown("the finding")}>
+          Show it
+        </button>
+        <Menu>
+          <MenuTrigger asChild>
+            <button type="button" className="more">
+              More
+            </button>
+          </MenuTrigger>
+          <MenuContent>
+            <MenuItem>Print a copy</MenuItem>
+          </MenuContent>
+        </Menu>
+        <p>{shown}</p>
+      </>
+    );
+  }
+  const page = (
+    <KeepsEarly>
+      <Tools />
+    </KeepsEarly>
+  );
+  let box = arrive(page);
+  at(box, ".bare").click();
+  await wake(box, page);
+  expect(at(box, "p").textContent).toBe("the finding");
+
+  act(() => root!.unmount());
+  box.remove();
+  box = arrive(page);
+  at(box, ".more").click();
+  await wake(box, page);
+  expect(document.querySelector("[role=menuitem]")?.textContent).toBe("Print a copy");
+});
+
+it("keeps the choices drawn as buttons as well as the last press", async () => {
+  function Consent() {
+    const [agreed, setAgreed] = useState(false);
+    const [copy, setCopy] = useState(false);
+    const [role, setRole] = useState("");
+    return (
+      <>
+        <button type="button" role="checkbox" aria-checked={agreed} onClick={() => setAgreed(!agreed)} />
+        <button type="button" role="switch" aria-checked={copy} onClick={() => setCopy(!copy)} />
+        {["lawyer", "student"].map((r) => (
+          <button key={r} type="button" role="radio" aria-checked={role === r} value={r} onClick={() => setRole(r)} />
+        ))}
+        <button type="button" className="go" onClick={() => said(agreed, copy, role)}>
+          Start
+        </button>
+      </>
+    );
+  }
+  const page = (
+    <KeepsEarly>
+      <Consent />
+    </KeepsEarly>
+  );
+  const box = arrive(page);
+  at(box, "[role=checkbox]").click();
+  // On, and off again.
+  at(box, "[role=switch]").click();
+  at(box, "[role=switch]").click();
+  for (const r of ["lawyer", "student", "lawyer"]) at(box, `[value=${r}]`).click();
+  at(box, ".go").click();
+  await wake(box, page);
+  expect(said.mock.calls).toEqual([[true, false, "lawyer"]]);
+});
+
+it("leaves the caret after the words when the field writes its own spaces in", async () => {
+  function Card() {
+    const [n, setN] = useState("");
+    return <input value={n} onChange={(e) => setN(e.target.value.replace(/\D/g, "").replace(/(\d{4})(?=\d)/g, "$1 "))} />;
+  }
+  const page = (
+    <KeepsEarly>
+      <Card />
+    </KeepsEarly>
+  );
+  const box = arrive(page);
+  const field = at<HTMLInputElement>(box, "input");
+  field.focus();
+  type(field, "41234567");
+  await wake(box, page);
+  expect([field.value, field.selectionStart]).toEqual(["4123 4567", 9]);
+});
+
+it("is in the frame of every page of the site: a page wakes after the layout around it, so the layout's can't stand in", () => {
+  const src = join(import.meta.dirname, "../..");
+  const frames = readdirSync(src, { recursive: true, encoding: "utf8" })
+    .filter((f) => f.endsWith(".tsx") && !f.endsWith(".test.tsx"))
+    .map((f) => [f, readFileSync(join(src, f), "utf8")] as const)
+    .filter(([, text]) => /<SiteHeader\b/.test(text));
+  expect(frames.length).toBeGreaterThan(5);
+  expect(frames.filter(([, text]) => !text.includes("<KeepsEarly page>")).map(([f]) => f)).toEqual([]);
 });
 
 it("leaves links, a form with an action and the rest of the page alone", async () => {

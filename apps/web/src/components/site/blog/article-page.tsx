@@ -1,4 +1,5 @@
 import "server-only";
+import { KeepsEarly } from "@/components/shell/keeps-early";
 import { clsx } from "clsx";
 import { notFound } from "next/navigation";
 import Link from "next/link";
@@ -34,7 +35,7 @@ export async function ArticlePage({ section, slug }: { section: Section; slug: s
   const onSubject = articles.has(subject);
   const inHub = section !== "blog" && articles.open.includes(section);
   return (
-    <>
+    <KeepsEarly page>
       <SiteTheme />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: articleJsonLd(a, questionsOf(parts), inHub) }} />
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[var(--z-overlay)] focus:rounded-md focus:bg-paper focus:px-3 focus:py-2 focus:shadow-raise">
@@ -117,6 +118,6 @@ export async function ArticlePage({ section, slug }: { section: Section; slug: s
         </div>
       </main>
       <SiteFooter />
-    </>
+    </KeepsEarly>
   );
 }

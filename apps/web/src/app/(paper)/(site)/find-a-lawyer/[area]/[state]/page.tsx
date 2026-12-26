@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { KeepsEarly } from "@/components/shell/keeps-early";
 import { findArea, findState } from "@/components/site/find/areas";
 import { FindStatePage } from "@/components/site/find/find";
 import { findMetadata } from "@/components/site/find/meta";
@@ -29,9 +28,7 @@ export default function Page({ params }: Props) {
   return (
     <>
       <Suspense fallback={<div className="min-h-dvh bg-[#0a52ec]" />}>
-        <KeepsEarly>
-          <Place params={params} />
-        </KeepsEarly>
+        <Place params={params} />
       </Suspense>
       <Suspense>
         <Today />

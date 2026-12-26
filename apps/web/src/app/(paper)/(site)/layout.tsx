@@ -1,5 +1,4 @@
 import { Source_Serif_4 } from "next/font/google";
-import { KeepsEarly } from "@/components/shell/keeps-early";
 
 /**
  * The one phrase of a headline that's in the serif, fetched ahead so it never changes face in front of the reader. A
@@ -15,12 +14,13 @@ const headline = Source_Serif_4({ variable: "--font-headline", subsets: ["latin"
  * people and to search engines alike, and the build stops if it ever starts to need the visitor's request. The
  * directory's pages read who's listed, so they don't say it.
  *
- * What a visitor types or presses before a page's scripts are here is kept, and done once they are.
+ * What a visitor types or presses before a page's scripts are here is kept, and done once they are: each page's frame
+ * sees to it (KeepsEarly), as a page wakes after the layout around it.
  */
 export default function SiteLayout({ children }: LayoutProps<"/">) {
   return (
     <div className={`${headline.variable} theme-light min-h-dvh bg-paper text-[15px] text-ink [color-scheme:light]`}>
-      <KeepsEarly>{children}</KeepsEarly>
+      {children}
     </div>
   );
 }

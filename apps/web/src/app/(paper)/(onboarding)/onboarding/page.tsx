@@ -18,7 +18,7 @@ export const metadata: Metadata = { title: "Set up Spector", robots: { index: fa
 export default function OnboardingPage({ searchParams }: PageProps<"/onboarding">) {
   return (
     <Suspense fallback={null}>
-      <KeepsEarly>
+      <KeepsEarly page>
         <OnboardingGate searchParams={searchParams} />
       </KeepsEarly>
     </Suspense>

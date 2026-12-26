@@ -8,12 +8,15 @@ import { AUTH_STATE, expectHydrated } from "./docs-support";
  * back, does what a visitor would, lets them come, and then looks at what the page knows, not only at what it shows.
  */
 
-/** Opens a page whose scripts wait until what this returns is called. */
-async function openAsleep(page: Page, path: string): Promise<() => void> {
+/** Opens a page whose scripts wait until what this returns is called: they come all at once, or `apart` ms after each other, in the order they were asked for. */
+async function openAsleep(page: Page, path: string, apart = 0): Promise<() => void> {
   let wake = () => {};
   const held = new Promise<void>((done) => (wake = done));
+  let nth = 0;
   await page.route(/\/_next\/static\/.*\.js/, async (route) => {
+    const wait = apart * nth++;
     await held;
+    if (wait) await new Promise((done) => setTimeout(done, wait));
     await route.continue();
   });
   await page.goto(path, { waitUntil: "commit" });
@@ -44,6 +47,37 @@ test("a letter begun early arrives whole", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("It’s on its way.");
   await expect(page.getByText(`We’ll reply to ${email}`)).toBeVisible();
   await expect(page.getByText("About something that isn’t working")).toBeVisible();
+});
+
+test("a page that wakes after the layout around it still has every word", async ({ page }) => {
+  // On a slow line the scripts come one after another, and a page's own are asked for last: the layout is awake before it.
+  const wake = await openAsleep(page, "/contact", 250);
+  const letter = page.getByRole("form", { name: "Your letter to Spector" });
+  await letter.getByLabel("Your name").fill("Robin Vale");
+  await letter.getByLabel("Your message").pressSequentially("The export stops ");
+  wake();
+  // Typing goes on all the while.
+  await letter.getByLabel("Your message").pressSequentially("at 200 clients.", { delay: 200 });
+  const send = letter.getByRole("button", { name: "Send letter" });
+  await expectHydrated(send);
+  // It asks only for what's missing, so it knows the rest.
+  await send.click();
+  await expect(letter.locator("[aria-invalid=true]")).toHaveCount(1);
+  await expect(letter.getByLabel("Your name")).toHaveValue("Robin Vale");
+  await expect(letter.getByLabel("Your message")).toHaveValue("The export stops at 200 clients.");
+});
+
+test("a page opened from another one starts at its top, the second time too", async ({ page }) => {
+  await page.goto("/find-a-lawyer/family/texas");
+  const title = page.getByRole("heading", { level: 1 });
+  const others = page.getByRole("navigation", { name: "Other kinds of lawyer" });
+  for (const [kind, h1] of [["Immigration", "Find an immigration lawyer in Texas"], ["Family", "Find a family lawyer in Texas"], ["Immigration", "Find an immigration lawyer in Texas"]] as const) {
+    await others.scrollIntoViewIfNeeded();
+    expect(await page.evaluate(() => scrollY)).toBeGreaterThan(500);
+    await others.getByRole("link", { name: kind }).click();
+    await expect(title).toHaveText(h1);
+    await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+  }
 });
 
 test("numbers and choices made early are worked out", async ({ page }) => {
@@ -139,7 +173,8 @@ test("what a client types or presses early on the firm's pages is kept", async (
   const seen = loads(page);
 
   let wake = await openAsleep(page, form);
-  await page.getByText("A business", { exact: true }).click();
+  // Back and forth: the last one counts.
+  for (const who of ["A business", "Me", "A business"]) await page.getByText(who, { exact: true }).click();
   await page.getByLabel("Your name").fill("Bellhaven Marine Supply Inc.");
   await page.getByLabel("What do you need help with?").fill("A supplier stopped paying our invoices.");
   await page.getByRole("button", { name: "Send to the firm" }).click();

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { KeepsEarly } from "@/components/shell/keeps-early";
 import Link from "next/link";
 import { siteButton } from "@/components/site/buttons";
 import { ClosingCard } from "@/components/site/closing";
@@ -43,7 +44,7 @@ const QUESTIONS: Question[] = [
 /** /claim/interns: the claim page for law students. Its buttons start sign-up as a law student. */
 export default function ClaimInternPage() {
   return (
-    <>
+    <KeepsEarly page>
       <SiteTheme />
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[var(--z-overlay)] focus:rounded-md focus:bg-paper focus:px-3 focus:py-2 focus:shadow-raise">
         Skip to content
@@ -82,6 +83,6 @@ export default function ClaimInternPage() {
         </div>
       </main>
       <SiteFooter />
-    </>
+    </KeepsEarly>
   );
 }

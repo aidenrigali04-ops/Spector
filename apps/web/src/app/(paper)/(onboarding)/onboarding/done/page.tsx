@@ -20,7 +20,7 @@ export const metadata: Metadata = { title: "Your page", robots: { index: false }
 export default function PageDonePage() {
   return (
     <Suspense fallback={null}>
-      <KeepsEarly>
+      <KeepsEarly page>
         <Done />
       </KeepsEarly>
     </Suspense>

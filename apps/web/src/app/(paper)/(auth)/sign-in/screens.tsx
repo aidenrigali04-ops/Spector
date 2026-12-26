@@ -8,6 +8,7 @@ import { AuthSplit } from "@/components/auth/auth-split";
 import { ProviderButtons } from "@/components/auth/provider-buttons";
 import { InertButton, InertInput, PreviewBanner } from "@/components/modules/shared";
 import { ACCESS_COPY } from "@/components/shell/account-copy";
+import { KeepsEarly } from "@/components/shell/keeps-early";
 import { localDbFromEnv } from "@/lib/local-db";
 import { localSignInAllowed, signedIn } from "@/lib/member";
 import { memberPath, onboardingPath, signUpIntent, signUpOpen, type SignUpIntent } from "@/lib/sign-up";
@@ -57,7 +58,11 @@ export async function SignInGate({
 
 /** The split screen around every form here: the wordmark and one main region, beside a picture. */
 export function AuthPage({ children }: { children: ReactNode }) {
-  return <AuthSplit>{children}</AuthSplit>;
+  return (
+    <KeepsEarly page>
+      <AuthSplit>{children}</AuthSplit>
+    </KeepsEarly>
+  );
 }
 
 /** One form: its heading, then its fields. */
