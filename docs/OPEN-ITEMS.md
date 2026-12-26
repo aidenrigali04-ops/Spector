@@ -759,7 +759,6 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Commenters can't suggest. Google Docs lets them: the save would have to take a change made only of suggestion marks from someone who isn't an editor.
 - Nobody is told when a document is shared with them (Google Docs sends a notification and an email, with a message), and a viewer has no Request edit access.
 - Sharing changes aren't in the audit log, and a document's owner can't be changed.
-- Share is only the title bar's button: File > Share and a shortcut aren't there yet.
 - Someone made a viewer while their editor is open finds out at their next save, not at once: the lease hook takes the lease route's 403 `read_only` as no answer (`use-doc-lock.ts`), so their editor looks editable until a save is refused, and what they typed in between isn't saved. It should hand `read_only` up to the editor's role.
 - File > Rename, Move, Move to trash and Page setup, and the Docs home's row actions, are still offered to viewers and commenters. The database refuses them, and the server actions report it as "failed" (`app/(paper)/(app)/docs/actions.ts`), so the person sees "Couldn't…".
 - A request to edit made at the moment its asker is made a viewer can outlive `document_drop_non_editors`; Hand over then fails with `read_only` instead of closing it. An editor who sets `general_role` straight through the API skips `document_drop_non_editors`, so a demoted holder's lease lingers until it lapses (60 seconds).
@@ -987,6 +986,21 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - A numbered clause put in between two parts of a list that goes on (Continue numbering) is counted by the second part, as any list put there is. The list below then starts later than it did.
 - A client's name is found as one run of text: with half of it bold, it stays as typed. What's saved is shown before it's kept.
 - The preview in Insert > Clause counts from 1, also where the clause will number on from a numbered heading (1.1).
+
+### From Docs acceptance: the side-by-side with Google Docs (M4 Slice 9, 2026-12-25)
+
+What Google Docs has and Docs leaves out, and why. None of it is on the blueprint's Small list.
+
+- Move a paragraph up or down (⌃⇧↑ and ⌃⇧↓): moving takes the text out and puts it back, which would drop the comments on it. Comments would have to follow a move first.
+- Headings 4 to 6, small caps, columns, borders and shading of a paragraph, space before and after a paragraph set apart, bookmarks, equations, drawings, charts, and voice typing.
+- Repeat the last action (⌘Y with nothing to redo), compact controls (⌃⇧F), and the zoom keys, which stay the browser's.
+- Keys to go to the next or previous misspelling, comment, suggestion, footnote, header or table; the letters that work on a comment that has the keyboard (R, J, K, E, U); and the keys that resize or turn an image.
+- Capitalization over several stretches makes a suggestion for each. The suggestions library can't share one between blocks safely: accepting it would join the paragraphs.
+- The message "Fill in …" after a document is made from a template can be gone before a slow page has loaded.
+- Loading blocks with an `aria-label` and no role, which axe reports, outside Docs: the client and matter pages' data quality, duplicates, discovery, negotiations and records.
+- Undo after Capitalization: a comment that ends in the middle of a word can lose that word's other letters. Comments on whole words keep them.
+- A comment on words whose capitals were changed in Suggesting loses its words when the suggestion is accepted, as with any suggested replacement: the comment is on the struck text. The comments panel still shows it.
+- Rejecting a change of capitals over text a colleague had suggested takes their suggestion out with it: the suggestions library really replaces suggested text, so there's nothing of theirs left to go back to. Undo brings it back.
 
 ### From S, Slice 18 (legal templates; 2026-12-23)
 

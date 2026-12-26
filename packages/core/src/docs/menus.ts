@@ -8,7 +8,7 @@ import { STYLE_IDS } from "./styles";
  * label and keys are only ever the table's, so the menus, the toolbar, the shortcut list and the keys
  * never disagree. A submenu takes its name from the table where the table names it (Special
  * characters, Headers & footers, Page numbers, Line & paragraph spacing, each paragraph style,
- * Table, Download). Only what works is in a menu: Share and the assistant come with their slices.
+ * Table, Download). Only what works is in a menu: the assistant comes with its slice.
  *
  * A menu opens from the keyboard with Ctrl+⌥+its letter on a Mac and Alt+its letter elsewhere, as
  * Google Docs does (menuForKeys).
@@ -42,6 +42,7 @@ export const MENUS: readonly Menu[] = [
       c("make_copy"),
       c("save_as_template"),
       SEPARATOR,
+      c("share"),
       sub(shortcut("download").label, c("download.docx"), c("download.pdf")),
       SEPARATOR,
       c("rename"),
@@ -151,6 +152,8 @@ export const MENUS: readonly Menu[] = [
         SEPARATOR,
         c("font_size.increase"),
         c("font_size.decrease"),
+        SEPARATOR,
+        sub(shortcut("case").label, c("case.lower"), c("case.upper"), c("case.title")),
       ),
       sub(
         "Paragraph styles",

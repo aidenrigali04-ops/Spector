@@ -10,6 +10,7 @@ import {
   expectAccessible,
   expectHydrated,
   expectLeaseSettled,
+  shot,
   type TestDocContent,
 } from "./docs-support";
 
@@ -22,10 +23,6 @@ import {
 
 const PREFIX = "Clause spec:";
 const TITLE = `${PREFIX} Interest on late bills`;
-const SHOTS = process.env.SPECTOR_E2E_SHOTS;
-const shot = async (page: Page, name: string) => {
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` });
-};
 
 const t = (text: string): TestDocContent => ({ type: "text", text });
 const p = (...content: TestDocContent[]): TestDocContent => ({ type: "paragraph", content });

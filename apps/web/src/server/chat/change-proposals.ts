@@ -149,7 +149,7 @@ export async function editableDocuments(question: string): Promise<EditorDoc[]> 
   return asViewer(async (q, viewer) => {
     const ids: string[] = [];
     for (const word of namingWords(question)) {
-      const { docs } = await listRecentDocumentsOn(q, viewer, { q: word, client: null, matter: null, owner: "anyone", sort: "modified", layout: "list" });
+      const { docs } = await listRecentDocumentsOn(q, viewer, { q: word, client: null, matter: null, starred: false, owner: "anyone", sort: "modified", layout: "list" });
       for (const d of docs.slice(0, TEXTS_MAX)) if (!ids.includes(d.id)) ids.push(d.id);
     }
     const out: EditorDoc[] = [];

@@ -60,16 +60,26 @@ const TABLE = [
   { id: "undo", label: "Undo", keys: k("⌘Z", "Ctrl+Z"), group: "Common actions" },
   { id: "redo", label: "Redo", keys: k("⌘⇧Z", "Ctrl+Y"), group: "Common actions" },
   { id: "link", label: "Insert link", keys: k("⌘K", "Ctrl+K"), group: "Common actions" },
+  { id: "open_link", label: "Open link", keys: k("⌥Enter", "Alt+Enter"), group: "Common actions" },
   {
     id: "shortcuts",
     label: "Keyboard shortcuts",
     keys: k("⌘/", "Ctrl+/"),
     group: "Common actions",
   },
+  // Every change is saved as it's typed: this saves at once.
+  { id: "save", label: "Save", keys: k("⌘S", "Ctrl+S"), group: "Common actions" },
   { id: "print", label: "Print", keys: k("⌘P", "Ctrl+P"), group: "Common actions" },
   { id: "open", label: "Open", keys: k("⌘O", "Ctrl+O"), group: "Common actions" },
   { id: "find", label: "Find", keys: k("⌘F", "Ctrl+F"), group: "Common actions" },
   { id: "replace", label: "Find and replace", keys: k("⌘⇧H", "Ctrl+H"), group: "Common actions" },
+  { id: "find_next", label: "Find again", keys: k("⌘G", "Ctrl+G"), group: "Common actions" },
+  {
+    id: "find_previous",
+    label: "Find previous",
+    keys: k("⌘⇧G", "Ctrl+Shift+G"),
+    group: "Common actions",
+  },
   {
     id: "page_break",
     label: "Page break",
@@ -109,6 +119,7 @@ const TABLE = [
   // The clause library shared with Agreements (Slice 6b): Insert > Clause, and Insert > Save as clause.
   { id: "clause", label: "Clause", keys: null, group: "Common actions" },
   { id: "save_clause", label: "Save as clause", keys: null, group: "Common actions" },
+  { id: "share", label: "Share", keys: null, group: "Common actions" },
   { id: "rename", label: "Rename", keys: null, group: "Common actions" },
   { id: "move", label: "Move", keys: null, group: "Common actions" },
   { id: "trash", label: "Move to trash", keys: null, group: "Common actions" },
@@ -248,6 +259,11 @@ const TABLE = [
   },
   { id: "superscript", label: "Superscript", keys: k("⌘.", "Ctrl+."), group: "Text formatting" },
   { id: "subscript", label: "Subscript", keys: k("⌘,", "Ctrl+,"), group: "Text formatting" },
+  // Format > Text > Capitalization, each called as it leaves the text.
+  { id: "case", label: "Capitalization", keys: null, group: "Text formatting" },
+  { id: "case.lower", label: "lowercase", keys: null, group: "Text formatting" },
+  { id: "case.upper", label: "UPPERCASE", keys: null, group: "Text formatting" },
+  { id: "case.title", label: "Title Case", keys: null, group: "Text formatting" },
   { id: "font_family", label: "Font", keys: null, group: "Text formatting" },
   { id: "font_size", label: "Font size", keys: null, group: "Text formatting" },
   {
@@ -264,6 +280,19 @@ const TABLE = [
   },
   { id: "text_color", label: "Text color", keys: null, group: "Text formatting" },
   { id: "highlight_color", label: "Highlight color", keys: null, group: "Text formatting" },
+  // Paint format by keyboard: copied from here, put on what's selected later, as often as wanted.
+  {
+    id: "format.copy",
+    label: "Copy formatting",
+    keys: k("⌘⌥C", "Ctrl+Alt+C"),
+    group: "Text formatting",
+  },
+  {
+    id: "format.paste",
+    label: "Paste formatting",
+    keys: k("⌘⌥V", "Ctrl+Alt+V"),
+    group: "Text formatting",
+  },
   {
     id: "clear_formatting",
     label: "Clear formatting",
@@ -475,6 +504,12 @@ const TABLE = [
     id: "list.numbered",
     label: "Numbered list",
     keys: k("⌘⇧7", "Ctrl+Shift+7"),
+    group: "Paragraph formatting",
+  },
+  {
+    id: "list.check",
+    label: "Check or uncheck an item",
+    keys: k("⌘⌥Enter", "Ctrl+Alt+Enter"),
     group: "Paragraph formatting",
   },
   // Bullets & numbering > Numbered list: a numbered list's scheme, each called by its sample.

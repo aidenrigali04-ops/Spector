@@ -182,6 +182,8 @@ export interface HomeDoc {
   title: string;
   filing: DocFiling;
   owner: { name: string; me: boolean };
+  /** The reader starred it. Nobody else sees that. */
+  starred: boolean;
   /** The moment it's grouped, sorted and shown by: when I last opened it, or when it was last changed. */
   at: string;
   /** True when `at` is when it was last changed, though the list goes by when I last opened it (I never have). */
@@ -281,10 +283,11 @@ type IndexRow = {
   owner_name: string | null;
   updated_at: string;
   my_last_opened_at: string | null;
+  starred: boolean;
 };
 
 const INDEX_COLUMNS =
-  "i.id, i.title, i.client_id, i.client_name, i.matter_id, i.matter_number, i.matter_title, i.owner_id, i.owner_name, i.updated_at, i.my_last_opened_at";
+  "i.id, i.title, i.client_id, i.client_name, i.matter_id, i.matter_number, i.matter_title, i.owner_id, i.owner_name, i.updated_at, i.my_last_opened_at, i.starred";
 
 /** Where a document is filed, from its index row's client and matter columns. */
 export const filingOf = (
@@ -330,6 +333,7 @@ export async function listRecentDocumentsOn(
   if (query.matter) where.and(`i.matter_id = ${where.p(query.matter)}`);
   if (query.owner === "me") where.and(`i.owner_id = ${where.p(reader.id)}`);
   else if (query.owner === "not-me") where.and(`i.owner_id <> ${where.p(reader.id)}`);
+  if (query.starred) where.and("i.starred");
   if (pattern) {
     const like = where.p(pattern);
     where.and(SEARCHED.map((column) => `${column} ilike ${like}`).join(" or "));
@@ -364,6 +368,7 @@ export async function listRecentDocumentsOn(
       title: r.title ?? "",
       filing: filingOf(r),
       owner: { name: r.owner_name ?? "", me: r.owner_id === reader.id },
+      starred: r.starred,
       at: at.toISOString(),
       modifiedInstead: query.sort === "opened" && !opened,
       group: grouped ? recentGroup(at, now, zone) : null,
@@ -524,7 +529,7 @@ export const TRASH_LIMIT = 500;
 export async function listTrashOn(q: Queryable, reader: DocsReader): Promise<TrashDoc[]> {
   const since = new Date(Date.now() - RESTORABLE_MS).toISOString();
   const found = await rows<
-    Omit<IndexRow, "owner_id" | "owner_name" | "updated_at" | "my_last_opened_at"> & {
+    Omit<IndexRow, "owner_id" | "owner_name" | "updated_at" | "my_last_opened_at" | "starred"> & {
       deleted_at: string;
       deleted_by_name: string | null;
     }

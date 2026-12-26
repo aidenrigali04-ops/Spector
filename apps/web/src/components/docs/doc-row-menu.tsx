@@ -7,6 +7,7 @@ import {
   ExternalLink,
   FolderInput,
   PencilLine,
+  Star,
   Trash2,
 } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
@@ -24,13 +25,13 @@ import {
 } from "../ui";
 
 /*
- * A document's menu in the Docs home, as Google Docs' row menu: Rename, Move, Open in new tab, Make a
- * copy and Remove. It opens from ⋮, a right click, Shift+F10 or the context-menu key. Rename and Move
+ * A document's menu in the Docs home, as Google Docs' row menu: Rename, Move, Star, Open in new tab, Make
+ * a copy and Remove. It opens from ⋮, a right click, Shift+F10 or the context-menu key. Rename and Move
  * open their dialogs once the menu has closed, so the keyboard lands in the dialog, and goes back to
  * the document's row when that closes.
  */
 
-export type RowAction = "rename" | "move" | "open" | "copy" | "remove";
+export type RowAction = "rename" | "move" | "star" | "open" | "copy" | "remove";
 
 export function DocRowMenu({
   doc,
@@ -40,7 +41,7 @@ export function DocRowMenu({
   onCloseAutoFocus,
   className,
 }: {
-  doc: { id: string; title: string };
+  doc: { id: string; title: string; starred: boolean };
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** An item was picked; the menu is closing. */
@@ -81,6 +82,10 @@ export function DocRowMenu({
           <DropdownMenu.Item className={menuItem} onSelect={() => onChoose("move")}>
             <FolderInput aria-hidden />
             Move
+          </DropdownMenu.Item>
+          <DropdownMenu.Item className={menuItem} onSelect={() => onChoose("star")}>
+            <Star aria-hidden className={clsx(doc.starred && "fill-current")} />
+            {doc.starred ? "Unstar" : "Star"}
           </DropdownMenu.Item>
           <DropdownMenu.Item asChild className={menuItem} onSelect={() => onChoose("open")}>
             <a href={`/docs/${doc.id}`} target="_blank" rel="noopener noreferrer">

@@ -6,6 +6,7 @@ import {
   type ContentsStyle,
   type DocStyles,
   type HeaderFooterKind,
+  type LetterCase,
   type NamedStyle,
   type NumberingScheme,
   type PageNumberPlacement,
@@ -31,6 +32,7 @@ import {
   outsideNotes,
   textOf,
 } from "./extensions/footnote";
+import { findStateOf, revealCurrentMatch, stepFind } from "./extensions/find-highlight";
 import { insertPageField, placePageNumbersIn } from "./extensions/header-footer";
 import { DEFAULT_LINE_SPACING, lineSpacingOf, type LineSpacing } from "./extensions/line-spacing";
 import { insertChip } from "./extensions/mention";
@@ -60,6 +62,8 @@ import {
   tableCommand,
   toggleHeaderRow,
 } from "./extensions/table";
+
+import { setLetterCase } from "./letter-case";
 
 export { pointsOf };
 
@@ -97,6 +101,10 @@ export interface DocUi {
   openWordCount: () => void;
   /** Opens what a person, client, matter or document chip names in the preview (a date chip has its picker). */
   openChip: (chip: ChipAttrs) => void;
+  /** Saves at once (⌘S), though every change is saved as it's typed. */
+  saveNow: () => void;
+  /** File > Share: opens the Share dialog. */
+  share: () => void;
   /** File > New document: asks where to file it, then opens it here. */
   newDocument: () => void;
   /** File > Open (⌘O): finds another document to open. */
@@ -597,6 +605,46 @@ const view = (part: DocView): DocCommand => ({
   isActive: (_editor, ui) => ui?.isShown(part) ?? false,
 });
 
+/** Find again and Find previous: from match to match while find is open; else find opens, on the last words it had. */
+const findAgain = (by: 1 | -1): DocCommand => ({
+  edits: false,
+  run: (editor, ui) => {
+    if (!findStateOf(editor.state).active) {
+      ui.openFind();
+      return true;
+    }
+    stepFind(editor, by);
+    revealCurrentMatch(editor);
+    return true;
+  },
+});
+
+/** The checklist items the selection's text is in: each item whose own first paragraph it touches. */
+function checkItemsAt(editor: Editor): { pos: number; checked: boolean }[] {
+  const { doc, selection } = editor.state;
+  const items: { pos: number; checked: boolean }[] = [];
+  doc.nodesBetween(selection.from, selection.to, (node, pos) => {
+    if (node.type.name === "taskItem" && selection.from <= pos + 1 + (node.firstChild?.nodeSize ?? 0))
+      items.push({ pos, checked: Boolean(node.attrs.checked) });
+    return !node.isTextblock;
+  });
+  return items;
+}
+
+/** Ticks the checklist items the selection is in, or unticks them when every one is ticked. */
+function toggleChecked(editor: Editor): boolean {
+  const items = checkItemsAt(editor);
+  if (!items.length) return false;
+  const checked = !items.every((item) => item.checked);
+  return editor
+    .chain()
+    .command(({ tr }) => {
+      for (const item of items) tr.setNodeAttribute(item.pos, "checked", checked);
+      return true;
+    })
+    .run();
+}
+
 const hasSelection = (editor: Editor) => !editor.state.selection.empty;
 
 /** One of Edit's items that does the same to the text or to a header being edited, whichever has the keyboard. */
@@ -608,6 +656,12 @@ const onEither = (
 ): DocCommand => ({
   ...command,
   inHeader: { run: command.run, isEnabled: command.isEnabled },
+});
+
+/** Format > Text > Capitalization > one of its three, on what's selected. */
+const letterCase = (to: LetterCase): DocCommand => ({
+  ...onEither({ run: (editor) => setLetterCase(editor, to), isEnabled: hasSelection }),
+  whyDisabled: () => "Select some text first",
 });
 
 /** Edit's clipboard items, from the menu (their keys are the browser's). */
@@ -706,6 +760,18 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
         : editor.commands.startPaintFormat(false),
     isActive: (editor) => isPainting(editor.state),
   },
+  "format.copy": {
+    edits: false,
+    run: (editor) => editor.commands.copyFormat(),
+    // Formatting is copied and pasted in the body's text only, so it doesn't copy the body's from here.
+    inHeader: { run: () => false, isEnabled: () => false },
+  },
+  "format.paste": {
+    run: (editor, ui) => {
+      if (!editor.chain().pasteFormat().run()) ui.notify("Copy some formatting first");
+      return true;
+    },
+  },
   link: {
     run: (_editor, ui) => {
       ui.openLink();
@@ -713,6 +779,22 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
     },
     isActive: (editor) => isMarkOn(editor.state, "link"),
     menuCheck: false,
+  },
+  open_link: onEither({
+    edits: false,
+    run: (editor) => {
+      const href = normalizeHref(currentLink(editor)?.href ?? "");
+      if (!href) return false;
+      window.open(href, "_blank", "noopener,noreferrer");
+      return true;
+    },
+  }),
+  save: {
+    edits: false,
+    run: (_editor, ui) => {
+      ui.saveNow();
+      return true;
+    },
   },
   page_setup: {
     run: (_editor, ui) => {
@@ -736,6 +818,8 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
       return true;
     },
   },
+  find_next: findAgain(1),
+  find_previous: findAgain(-1),
   word_count: {
     edits: false,
     run: (_editor, ui) => {
@@ -767,6 +851,9 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
   strikethrough: toggle("strike", (e) => e.chain().toggleStrike().run()),
   superscript: toggle("superscript", (e) => e.chain().toggleSuperscript().run()),
   subscript: toggle("subscript", (e) => e.chain().toggleSubscript().run()),
+  "case.lower": letterCase("lower"),
+  "case.upper": letterCase("upper"),
+  "case.title": letterCase("title"),
   "font_size.decrease": fontStep(-1),
   "font_size.increase": fontStep(1),
   clear_formatting: { run: clearFormatting },
@@ -815,6 +902,7 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
   "list.checklist": toggle("taskList", (e) => e.chain().toggleTaskList().run()),
   "list.bulleted": toggle("bulletList", (e) => e.chain().toggleBulletList().run()),
   "list.numbered": toggle("orderedList", (e) => e.chain().toggleOrderedList().run()),
+  "list.check": { run: toggleChecked },
   "numbering.decimal": listScheme("decimal"),
   "numbering.legal": listScheme("legal"),
   "numbering.multilevel": listScheme("multilevel"),
@@ -871,6 +959,7 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
   open: fileAction((ui) => ui.openDocument(), true),
   make_copy: fileAction((ui) => ui.makeCopy()),
   save_as_template: fileAction((ui) => ui.saveAsTemplate()),
+  share: fileAction((ui) => ui.share()),
   // Download reads a document in the trash too: it can be read there.
   "download.docx": fileAction((ui) => ui.download("docx"), true),
   "download.pdf": fileAction((ui) => ui.download("pdf"), true),

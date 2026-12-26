@@ -52,6 +52,7 @@ describe("the menus", () => {
       "make_copy",
       "save_as_template",
       "—",
+      "share",
       { Download: ["download.docx", "download.pdf"] },
       "—",
       "rename",
@@ -143,6 +144,8 @@ describe("the menus", () => {
           "—",
           "font_size.increase",
           "font_size.decrease",
+          "—",
+          { Capitalization: ["case.lower", "case.upper", "case.title"] },
         ],
       },
       {
@@ -258,6 +261,7 @@ describe("the menus", () => {
       "items" in e ? e.items.flatMap((i) => ("items" in i ? [i.label] : [])) : [],
     );
     expect(inner).toEqual([
+      shortcut("case").label,
       ...STYLE_IDS.map((id) => shortcut(`style.${id}`).label),
       shortcut("heading_numbering").label,
       "Options",

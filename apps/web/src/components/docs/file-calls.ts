@@ -4,6 +4,7 @@ import {
   moveDocument,
   removeDocument,
   restoreDocument,
+  starDocument,
 } from "@/app/(paper)/(app)/docs/actions";
 import { mergeFieldLabel } from "@spector/core/docs";
 import type { NotifyOptions } from "../shell/shell-context";
@@ -11,7 +12,7 @@ import type { Undo } from "../shell/toasts";
 import { filingLabel, type DocFiling } from "./filing";
 
 /*
- * New document, Make a copy, Move and Move to trash, with what each says and the trash's Undo: one
+ * New document, Make a copy, Move, Star and Move to trash, with what each says and the trash's Undo: one
  * copy for the Docs home (docs-home.tsx, and its row menu in recents.tsx) and the editor's File
  * menu (doc-file-actions.ts), so the two never word a failure differently. Each call says how it
  * went through `notify`; its caller does only what follows on its own page (update the row and
@@ -135,6 +136,26 @@ export async function removeWithNotice(id: string, notify: Notify): Promise<bool
     return false;
   }
   return true;
+}
+
+/** Stars it, or takes the star off: nothing is said unless it didn't work. */
+export async function starWithNotice(id: string, on: boolean, notify: Notify): Promise<boolean> {
+  let result: Awaited<ReturnType<typeof starDocument>>;
+  try {
+    result = await starDocument(id, on);
+  } catch {
+    result = { error: "failed" };
+  }
+  if ("ok" in result) return true;
+  notify(
+    result.error === "missing"
+      ? GONE
+      : on
+        ? "Couldn't star the document. Try again."
+        : "Couldn't take the star off. Try again.",
+    { tone: "danger" },
+  );
+  return false;
 }
 
 /** The trash toast's Undo: restores the document, then `after` (its page shows it again). */
