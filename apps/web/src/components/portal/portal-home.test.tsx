@@ -3,12 +3,14 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PortalAgreement, PortalAsk, PortalFirm, PortalHome, PortalLawyers, PortalUpdate } from "@/server/portal/client";
+import type { PortalMeeting } from "@/server/portal/meetings";
 
 const seen = vi.fn<(address: string, ids: string[]) => Promise<void>>();
 vi.mock("@/app/(paper)/(portal)/portal/[address]/actions", () => ({ seen, signOut: vi.fn() }));
 vi.mock("@/lib/brand-fonts", () => ({ BRAND_FONT_VARIABLES: "" }));
 
 const { PortalHomeView } = await import("./portal-home");
+const { PortalMeetingView } = await import("./portal-meetings");
 
 // An invented firm and client.
 const FIRM: PortalFirm = {
@@ -59,6 +61,24 @@ const ask = (over: Partial<PortalAsk> = {}): PortalAsk => ({
   ...over,
 });
 
+const meeting = (over: Partial<PortalMeeting> = {}): PortalMeeting => ({
+  id: "g1",
+  title: "Preparing for the hearing",
+  client_id: "c1",
+  matter: { id: "m1", name: "Pier lease" },
+  starts_at: "2026-12-29T15:00:00Z",
+  ends_at: "2026-12-29T15:45:00Z",
+  state: "scheduled",
+  how: "Zoom",
+  with: "Dana Okafor",
+  video_url: "https://zoom.example/j/1",
+  location: null,
+  recaps: [],
+  requests: [],
+  ...over,
+});
+const recap = (id: string, body: string, over: Partial<PortalMeeting["recaps"][number]> = {}) => ({ id, body, sent_at: "2026-12-22T15:00:00Z", seen: false, by: "Dana Okafor", ...over });
+
 /** The browser's own way of saying what's on screen, told by hand. */
 let onScreen: (ids: string[]) => void;
 class FakeObserver {
@@ -99,8 +119,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const show = (home: Partial<PortalHome> = {}, notice: "link" | "agreement" | null = null, lawyers: PortalLawyers | null = null) =>
-  act(() => root.render(<PortalHomeView address="fenwick-doyle" firm={FIRM} home={{ ...HOME, ...home }} lawyers={lawyers} now="2026-12-25T15:00:00Z" notice={notice} />));
+const show = (home: Partial<PortalHome> = {}, notice: "link" | "agreement" | "meeting" | null = null, lawyers: PortalLawyers | null = null, meetings: PortalMeeting[] = []) =>
+  act(() => root.render(<PortalHomeView address="fenwick-doyle" firm={FIRM} home={{ ...HOME, ...home }} lawyers={lawyers} meetings={meetings} now="2026-12-25T15:00:00Z" notice={notice} />));
 const region = (name: string) => [...host.querySelectorAll("section")].find((s) => (s.getAttribute("aria-label") ?? s.querySelector("h2")?.textContent) === name);
 /** The first thing to do: what's above its name, its name, what's under it, and what there is to press. */
 const first = () => [...region("Needs you")!.querySelector("li")!.querySelectorAll("p, h2, a")].map((el) => el.textContent);
@@ -250,6 +270,105 @@ describe("a client's portal", () => {
     expect(host.querySelector("[role=status]")!.textContent).toContain("That link was made for a different email address");
     show({}, "agreement");
     expect(host.querySelector("[role=status]")!.textContent).toContain("That agreement isn't open to you any more.");
+    show({}, "meeting");
+    expect(host.querySelector("[role=status]")!.textContent).toContain("That meeting isn't open to you any more.");
+  });
+
+  it("has the meetings to come first, with a way in, then the ones that were, each recap on a page of its own", () => {
+    const were = meeting({ id: "g3", title: "First call", starts_at: "2026-12-18T15:00:00Z", ends_at: "2026-12-18T15:30:00Z", state: "completed", video_url: null, recaps: [recap("u1", "Send your lease.")] });
+    // A call that ended before its time: its recap is here already.
+    const short = meeting({ id: "g6", title: "Quick call", starts_at: "2026-12-25T14:50:00Z", ends_at: "2026-12-25T15:20:00Z", how: "Phone", video_url: null, recaps: [recap("u6", "As we said.", { sent_at: "2026-12-25T14:58:00Z", seen: true })] });
+    show(
+      { updates: [update({ id: "u1", body: "Send your lease." }), update({ id: "u2", body: "The hearing is on March 3." })] },
+      null,
+      { phone: null, lawyers: [{ name: "Dana Okafor", clients: ["c1"], email: null }] },
+      // As they're read: the latest first.
+      [
+        meeting({ id: "g5", title: "Mediation", starts_at: "2027-01-12T15:00:00Z", ends_at: "2027-01-12T17:00:00Z", how: "In person", video_url: null, location: "12 Mill Lane" }),
+        meeting(),
+        meeting({ id: "g4", title: "Called off", starts_at: "2026-12-28T15:00:00Z", ends_at: "2026-12-28T15:30:00Z", state: "canceled", video_url: null }),
+        short,
+        were,
+      ],
+    );
+    const part = region("Meetings")!;
+    const [next, rest] = [...part.querySelectorAll("ul")];
+    expect([...next!.querySelectorAll("li")].map((li) => [li.querySelector("h3")!.textContent, li.querySelector("p")!.textContent, [...li.querySelectorAll("a")].map((a) => a.textContent)])).toEqual([
+      ["Preparing for the hearing", "Tue, Dec 29 · 10 – 10:45 AM EST", ["Join on Zoom", "Add to my calendar"]],
+      ["Mediation", "Tue, Jan 12, 2027 · 10 AM – 12 PM EST", ["Add to my calendar"]],
+    ]);
+    expect(next!.textContent).toContain("In person · 12 Mill Lane · With Dana Okafor");
+    expect([...rest!.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["Called offDec 28 · Canceled", "Quick callDec 25 · Recap from Dana OkaforRead", "First callDec 18 · Recap from Dana OkaforNewRead"]);
+    expect([...rest!.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(["g6", "g3"].map((id) => `/portal/fenwick-doyle/meetings/${id}`));
+    // A recap is read there, and isn't an update as well.
+    expect(region("Updates")!.textContent).toContain("The hearing is on March 3.");
+    expect(host.textContent).not.toContain("Send your lease.");
+    // Beside the updates, over who acts for them.
+    expect([...host.querySelectorAll("section")].map((s) => s.getAttribute("aria-label") ?? s.querySelector("h2")!.textContent)).toEqual(["Nothing needs you right now", "Updates", "Meetings", "Your lawyer"]);
+    for (const a of host.querySelectorAll("a[aria-label]")) expect(a.getAttribute("aria-label")).toContain(a.textContent!.replace(/New$/, ""));
+  });
+
+  it("folds the older meetings away, but never one with something new to read", () => {
+    const old = (n: number, seen: boolean) =>
+      meeting({ id: `g${n}`, title: `Call ${n}`, starts_at: `2026-12-${24 - n}T15:00:00Z`, ends_at: `2026-12-${24 - n}T15:30:00Z`, state: "completed", video_url: null, recaps: [recap(`u${n}`, "As we said.", { seen, sent_at: "2026-12-24T15:00:00Z" })] });
+    show({}, null, null, [old(1, true), old(2, true), old(3, true), old(4, true), old(5, false), old(6, true)]);
+    const titles = (el: Element) => [...el.querySelectorAll("h3")].map((h) => h.textContent);
+    const folded = region("Meetings")!.querySelector("details")!;
+    expect(folded.querySelector("summary")!.textContent).toBe("2 earlier meetings");
+    expect(titles(folded)).toEqual(["Call 4", "Call 6"]);
+    expect(titles(region("Meetings")!)).toEqual(["Call 1", "Call 2", "Call 3", "Call 5", "Call 4", "Call 6"]);
+  });
+
+  it("says at the top that a meeting has something new to read, and goes to it", () => {
+    const top = () => host.querySelector("header")!;
+    const read = (seen: boolean) => meeting({ recaps: [recap("u1", "Bring the lease.", { seen })] });
+    // Not counted as an update as well.
+    show({ updates: [update({ id: "u1" })] }, null, null, [read(false)]);
+    expect(top().textContent).toContain("Nothing needs you. There's something new about a meeting");
+    expect(host.querySelector(top().querySelector("a")!.getAttribute("href")!)).toBe(region("Meetings"));
+    show({ updates: [update({ id: "u1", seen: true })] }, null, null, [read(true)]);
+    expect(top().textContent).toContain("You're all caught up.");
+    expect(top().querySelector("a")).toBeNull();
+  });
+
+  it("isn't empty when all it has is a meeting", () => {
+    show({}, null, null, [meeting()]);
+    expect(host.textContent).not.toContain("Nothing here yet");
+    expect(region("Updates")).toBeUndefined();
+  });
+});
+
+describe("a meeting's own page", () => {
+  const open = (m: PortalMeeting, asked: PortalAsk[] = []) =>
+    act(() => root.render(<PortalMeetingView address="fenwick-doyle" firm={FIRM} meeting={m} asked={asked} now="2026-12-25T15:00:00Z" />));
+
+  it("has the recap, what's still needed, and tells the firm once the recap is read", async () => {
+    open(
+      meeting({ title: "First call", starts_at: "2026-12-18T15:00:00Z", ends_at: "2026-12-18T15:30:00Z", state: "completed", video_url: null, recaps: [recap("u2", "One more thing."), recap("u1", "Send your lease.", { seen: true })] }),
+      [ask()],
+    );
+    expect(host.querySelector("h1")!.textContent).toBe("First call");
+    expect([...host.querySelector("h1")!.parentElement!.children].map((el) => el.textContent)).toEqual(["Fri, Dec 18 · 10 – 10:30 AM EST", "First call", "Pier lease", "Zoom · 30 min · With Dana Okafor"]);
+    expect(host.textContent).toContain("Please don't forward it.");
+    expect([...region("Recap")!.querySelectorAll("li")].map((li) => [...li.querySelectorAll("p")].map((p) => p.textContent))).toEqual([
+      ["Dec 22New", "One more thing.", "Dana Okafor"],
+      ["Dec 22", "Send your lease.", "Dana Okafor"],
+    ]);
+    expect(region("What we need from you")!.querySelector("a")!.getAttribute("href")).toBe("/portal/fenwick-doyle/requests/q1");
+    expect(host.textContent).not.toContain("Add to my calendar");
+    act(() => onScreen(["u2", "u1"]));
+    await act(async () => void vi.advanceTimersByTime(1000));
+    expect(seen.mock.calls).toEqual([["fenwick-doyle", ["u2"]]]);
+  });
+
+  it("is a way in while it's still to come, and says when it was called off", () => {
+    open(meeting({ recaps: [recap("u1", "Bring the lease.")] }));
+    expect(region("Before the meeting")!.textContent).toContain("Bring the lease.");
+    expect(host.querySelector<HTMLAnchorElement>("a[target=_blank]")!.href).toBe("https://zoom.example/j/1");
+    expect(host.querySelector("a[href$='/meetings/g1/calendar']")).not.toBeNull();
+    open(meeting({ state: "canceled", video_url: null }));
+    expect(host.textContent).toContain("Canceled · Tue, Dec 29");
+    expect(host.textContent).not.toContain("Add to my calendar");
   });
 });
 

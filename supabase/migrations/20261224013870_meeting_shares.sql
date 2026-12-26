@@ -9,6 +9,21 @@
 -- 3. What shows is decided as for everything in the portal: private.portal_shows, on the meeting's own client and matter.
 --    A meeting that's filed somewhere else stops being shown. One whose client is merged stays with the kept client.
 
+-- Every busy table this touches, at once: waiting for one while holding another would block people using the app.
+do $$
+begin
+  for attempt in 1..1500 loop
+    begin
+      lock table public.meeting_sessions, public.client_updates, public.workspaces in share row exclusive mode nowait;
+      return;
+    exception when lock_not_available then
+      perform pg_sleep(0.02);
+    end;
+  end loop;
+  raise exception 'Meetings is in use. Run this migration again.' using errcode = '55P03';
+end;
+$$;
+
 -- ───────────────────────────── the tables ─────────────────────────────
 create table public.meeting_shares (
   id uuid primary key default gen_random_uuid(),
@@ -45,12 +60,14 @@ create index meeting_recaps_workspace_idx on public.meeting_recaps (workspace_id
 
 -- ───────────────────────────── what may be shared ─────────────────────────────
 -- A meeting that's filed, for whoever can open it (the policies below). Who shared it and when stay; the name and the
--- place may change; and one that ended stays ended.
+-- place may change; and one that ended stays ended. The meeting stays filed where it is until the share is in, so
+-- whoever shared it can check that's the client they meant.
 create or replace function private.check_meeting_share()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
   if tg_op = 'INSERT' then
-    if not exists (select 1 from public.meeting_sessions s where s.id = new.meeting_id and s.client_id is not null) then
+    perform 1 from public.meeting_sessions s where s.id = new.meeting_id and s.client_id is not null for share;
+    if not found then
       raise exception 'File the meeting under a client or a matter first.' using errcode = '23514', hint = 'meeting_share_unfiled';
     end if;
     new.shared_at := now();

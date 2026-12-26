@@ -1,0 +1,213 @@
+"use client";
+
+import { calendarDate, timeRange, yearDate, zoneLabel, zonedParts } from "@spector/core";
+import { lengthLabel } from "@spector/core/meetings";
+import { lastOpen } from "@spector/core/portal";
+import { clsx } from "clsx";
+import type { PortalAsk, PortalFirm } from "@/server/portal/client";
+import type { PortalMeeting } from "@/server/portal/meetings";
+import { BRAND_LINK, firmButtonClass, MUTED, outlineButtonClass, quietButtonClass } from "./firm-page";
+import { PortalFrame } from "./portal-frame";
+import { BackToPortal, Earlier, NewChip, SectionTitle, Update } from "./portal-parts";
+import { useSeen } from "./seen";
+
+/*
+ * The meetings a firm shows its client (Meetings redesign R4): on the portal's first page, the ones to come with a way
+ * to join and to keep the date, then the ones that were, each with its recap on a page of its own. Times are on the
+ * firm's clock, named, since nothing says where a client is.
+ */
+
+const placeOf = (address: string, m: PortalMeeting) => `/portal/${address}/meetings/${m.id}`;
+/** Told of it since it began: a recap, where what came before was something to read first. */
+const hasRecap = (m: PortalMeeting) => m.recaps.some((r) => Date.parse(r.sent_at) >= Date.parse(m.starts_at));
+/** Still to come, or on. A call often ends before its time does: once its recap is here, it's over. */
+const isToCome = (m: PortalMeeting, now: string) => m.state === "scheduled" && Date.parse(m.ends_at) > Date.parse(now) && !hasRecap(m);
+
+/** "Mon, Dec 28 · 10 – 10:30 AM EST": the year too, when it isn't this one. */
+function when(m: PortalMeeting, now: string, timeZone: string): string {
+  const at = new Date(m.starts_at);
+  const day = zonedParts(at, timeZone).date;
+  const weekday = at.toLocaleDateString("en-US", { weekday: "short", timeZone });
+  return `${weekday}, ${yearDate(at, new Date(now), timeZone)} · ${timeRange(m.starts_at, m.ends_at, timeZone)} ${zoneLabel(day, timeZone)}`;
+}
+
+const isNew = (m: PortalMeeting) => m.recaps.some((r) => !r.seen);
+/** What it says on the way in to a call. */
+const joinSaid = (m: PortalMeeting) => (m.how && m.how !== "Video call" ? `Join on ${m.how}` : "Join the call");
+const said = (...parts: (string | null | undefined | false)[]): string => parts.filter(Boolean).join(" · ");
+
+/** The ones that were, shown before the rest are folded away: who acts for them stands under these. */
+const SHOWN = 3;
+const ROW = "border-b border-[#dfe3ea] py-5";
+
+/**
+ * The first page's part. Nothing when the firm shows none. It stands in a narrow column beside the updates, or has the
+ * width to itself when there are none, so it goes by its own width and not the screen's. `clientName`: whose it is, for
+ * someone with several.
+ */
+export function PortalMeetings({
+  address,
+  firm,
+  meetings,
+  now,
+  clientName,
+}: {
+  address: string;
+  firm: PortalFirm;
+  meetings: PortalMeeting[];
+  now: string;
+  clientName: ((id: string) => string | null) | null;
+}) {
+  if (!meetings.length) return null;
+  // The next one first; then the latest first, as they come.
+  const next = meetings.filter((m) => isToCome(m, now)).reverse();
+  const were = meetings.filter((m) => !isToCome(m, now));
+  // One with something new to read is never folded away.
+  const shown = were.filter((m, i) => i < SHOWN || isNew(m));
+  const folded = were.filter((m) => !shown.includes(m));
+  const from = (m: PortalMeeting) => m.recaps[0]!.by ?? firm.firm;
+  const past = (m: PortalMeeting) => (
+    <li key={m.id} className={clsx(ROW, "flex items-start gap-4")}>
+      <div className="min-w-0 flex-1">
+        <h3 className="text-[17px] leading-snug font-semibold break-words">{m.title}</h3>
+        <p className={clsx("mt-1 break-words", MUTED)}>
+          {said(clientName?.(m.client_id), yearDate(new Date(m.starts_at), new Date(now), firm.time_zone), m.state === "canceled" ? "Canceled" : hasRecap(m) ? `Recap from ${from(m)}` : `With ${m.with}`)}
+        </p>
+        {isNew(m) ? (
+          <p className="mt-1.5">
+            <NewChip />
+          </p>
+        ) : null}
+      </div>
+      {m.recaps.length ? (
+        <a href={placeOf(address, m)} aria-label={`Read about ${m.title}`} className={clsx("-mt-2.5 inline-flex min-h-11 shrink-0 items-center", BRAND_LINK)}>
+          Read
+        </a>
+      ) : null}
+    </li>
+  );
+  return (
+    <section id="meetings" aria-labelledby="meetings-title" className="@container min-w-0 scroll-mt-8">
+      <h2 id="meetings-title" className="text-lg leading-snug font-semibold lg:pt-1.5 @lg:text-[clamp(24px,2.4vw,28px)] @lg:leading-tight @lg:tracking-[-0.015em]">
+        Meetings
+      </h2>
+      <div className="mt-4 border-t-2 border-[var(--brand)] @lg:mt-5">
+        {next.length ? (
+          <ul>
+            {next.map((m) => (
+              <li key={m.id} className={ROW}>
+                <h3 className="text-lg leading-snug font-semibold break-words">{m.title}</h3>
+                <p className="mt-1">{when(m, now, firm.time_zone)}</p>
+                <p className={clsx("mt-0.5 break-words", MUTED)}>{said(clientName?.(m.client_id), m.how, m.location, `With ${m.with}`)}</p>
+                <div className="mt-3 flex flex-col gap-x-5 gap-y-1 @lg:flex-row @lg:flex-wrap @lg:items-center">
+                  {m.video_url ? (
+                    <a href={m.video_url} target="_blank" rel="noopener noreferrer" aria-label={`${joinSaid(m)}: ${m.title}`} className={outlineButtonClass()}>
+                      {joinSaid(m)}
+                    </a>
+                  ) : null}
+                  {m.recaps.length ? (
+                    <a href={placeOf(address, m)} aria-label={`From ${from(m)}: ${m.title}`} className={clsx("inline-flex min-h-11 w-fit items-center gap-2", BRAND_LINK)}>
+                      {`From ${from(m)}`}
+                      {isNew(m) ? <NewChip /> : null}
+                    </a>
+                  ) : null}
+                  <a href={`${placeOf(address, m)}/calendar`} aria-label={`Add to my calendar: ${m.title}`} className={clsx("inline-flex min-h-11 w-fit items-center", BRAND_LINK)}>
+                    Add to my calendar
+                  </a>
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {shown.length ? <ul>{shown.map(past)}</ul> : null}
+        {folded.length ? (
+          <Earlier said={folded.length === 1 ? "1 earlier meeting" : `${folded.length} earlier meetings`}>
+            <ul className="border-t border-[#dfe3ea]">{folded.map(past)}</ul>
+          </Earlier>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+/** One meeting: when it is or was, what the firm said about it, and what it still needs. */
+export function PortalMeetingView({
+  address,
+  firm,
+  meeting: m,
+  asked,
+  now,
+}: {
+  address: string;
+  firm: PortalFirm;
+  meeting: PortalMeeting;
+  /** What they're asked for on its matter. */
+  asked: PortalAsk[];
+  now: string;
+}) {
+  const page = useSeen(address, m.recaps);
+  const toCome = isToCome(m, now);
+  return (
+    <PortalFrame ref={page} firm={firm} right={<BackToPortal address={address} />}>
+      <div className="flex flex-col gap-x-18 gap-y-10 lg:flex-row lg:items-start">
+        <div className="min-w-0 lg:w-[340px] lg:shrink-0">
+          <p className="mb-3 font-semibold text-[var(--brand-soft-text)]">{said(m.state === "canceled" && "Canceled", when(m, now, firm.time_zone))}</p>
+          <h1 className="text-[clamp(30px,3.6vw,42px)] leading-[1.1] font-semibold tracking-[-0.02em] text-balance break-words">{m.title}</h1>
+          {m.matter ? <p className="mt-3 text-lg leading-snug break-words text-[#3d4556]">{m.matter.name}</p> : null}
+          <p className="mt-3 text-[17px] leading-relaxed break-words text-[#3d4556]">{said(m.how, lengthLabel(m.starts_at, m.ends_at), `With ${m.with}`)}</p>
+          {m.location && toCome ? <p className="text-[17px] leading-relaxed break-words text-[#3d4556]">{m.location}</p> : null}
+          {toCome ? (
+            <div className="mt-7 flex gap-3 max-sm:flex-col sm:flex-wrap">
+              {m.video_url ? (
+                <a href={m.video_url} target="_blank" rel="noopener noreferrer" className={firmButtonClass("lg:w-full")}>
+                  {joinSaid(m)}
+                </a>
+              ) : null}
+              <a href={`${placeOf(address, m)}/calendar`} className={quietButtonClass("lg:w-full")}>
+                Add to my calendar
+              </a>
+            </div>
+          ) : null}
+        </div>
+
+        <div className="flex min-w-0 flex-1 flex-col gap-12">
+          <p className="rounded-lg bg-[var(--brand-soft)] px-5 py-4 leading-relaxed text-pretty sm:px-7">Privileged and confidential: this is between you and your lawyers. Please don&apos;t forward it.</p>
+
+          {m.recaps.length ? (
+            <section aria-labelledby="recap">
+              <SectionTitle id="recap">{hasRecap(m) ? "Recap" : "Before the meeting"}</SectionTitle>
+              <ul className="mt-5 border-t-2 border-[var(--brand)]">
+                {m.recaps.map((r, i) => (
+                  <li key={r.id} className="border-b border-[#dfe3ea]">
+                    <Update update={r} by={r.by} date={yearDate(new Date(r.sent_at), new Date(now), firm.time_zone)} latest={!i} />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+
+          {asked.length ? (
+            <section aria-labelledby="needs-you">
+              <SectionTitle id="needs-you">What we need from you</SectionTitle>
+              <ul className="mt-5 border-t-2 border-[var(--brand)]">
+                {asked.map((r) => (
+                  <li key={r.id} className={clsx(ROW, "flex gap-x-6 gap-y-3.5 max-sm:flex-col sm:items-center")}>
+                    <div className="min-w-0 flex-1">
+                      <h3 className="text-lg leading-snug font-semibold break-words">{r.what}</h3>
+                      <p className={clsx("mt-0.5", MUTED)}>{`Open until ${calendarDate(lastOpen(r.open_until), firm.time_zone)}`}</p>
+                    </div>
+                    <a href={`/portal/${address}/requests/${r.id}`} aria-label={`${r.wants === "file" ? "Add it" : "Answer"}: ${r.what}`} className={outlineButtonClass("shrink-0")}>
+                      {r.wants === "file" ? "Add it" : "Answer"}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+
+          <p className={clsx("text-[15px] leading-6", MUTED)}>You see what your lawyers share with you here. Their own notes stay with the firm.</p>
+        </div>
+      </div>
+    </PortalFrame>
+  );
+}

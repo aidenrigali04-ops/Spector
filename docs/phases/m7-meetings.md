@@ -143,7 +143,6 @@ The owner said yes to the parts that need no AI, transcription or Zoom. Those th
   Private notes never go in. A meeting that isn't filed can't make one yet, and the panel says so.
 - **Schedule the follow-up:** the meeting form, filled with "Follow-up: title", a week later at the same time, and the same matter. It makes the event with Calendar's own `createEvent`, so Calendar's rules hold: the firm's people are invited, behind the matter's wall. It then makes the event's meeting (`meeting_for_event`) and copies everyone onto it: guests from outside the firm, their roles, and the medium. It opens on the new meeting.
 - **Not offered yet:**
-  - Share a recap with the client comes with R4.
   - Post to the matter's channel waited for Messages. Channels are there now, so it can be built: it posts the meeting's link, never its notes.
   - Log time waits for time entries (M5).
   - The canvas's Ask Spector chips need Chat to read a meeting, which is live AI.
@@ -151,6 +150,21 @@ The owner said yes to the parts that need no AI, transcription or Zoom. Those th
 **Done when:** an unfiled meeting is filed from the panel and the panel says where it shows. The follow-up opens with the same matter, people and medium, and with its event. The memo opens in Docs with the notes and the privilege line.
 
 **Built** (no migration; core test `packages/core/src/meetings/panel.test.ts`; browser test `e2e/local-meetings-panel.spec.ts`).
+
+### R4: The client portal
+
+- **Share with the client,** in the panel, for anyone who can open the meeting. It waits until the meeting is filed. The dialog asks what the client sees it called. It starts from "Meeting with Dana Okafor", never from the firm's own title, which may say too much. It asks whether the video link or the place shows, when the event has one, and takes a recap.
+- **The recap** is written there. Under it are the lines of the notes shared with the matter, each with Add. A private note is never offered. Have an attorney read it first holds it, and an attorney, an admin or an owner sends it from the panel.
+- **A recap is a client update** (`client_updates`, through Portal), tied to its meeting (`meeting_recaps`). So its review, who it shows to, when it was read and the matter's timeline are what they are for any update. One that's sent can't be changed: write another.
+- **In the panel, once shared:** the name the client sees, who shared it, and where each recap stands (waiting for an attorney, sent, reached them). Change, write another, or take it out.
+- **In the portal:** a Meetings section, after what they need to do. The meetings to come are first, with Join and Add to my calendar (one event, as a calendar file). Then the ones that were. A meeting's page has its time on the firm's clock, its recap, what the firm still needs from them on that matter, and a line asking them not to forward it. A recap is read there and isn't repeated under Updates.
+- **What it never has:** the meeting's own title, notes, people or tasks.
+- **Who sees it** is decided as for everything in the portal (`private.portal_shows`), on the matter it's filed with now. Filing it somewhere else ends the share. If its client is merged, it stays with the kept client.
+- **Not built:** the canvas's box for asking the legal team a question (messages with clients), and confirming attendance.
+
+**Done when:** a call's recap, made from a shared line, reaches the client on a phone, and the panel says it did. Nothing the server sends them has the firm's title or notes. A meeting to come goes in their calendar. Taken out, it's gone, and its address says so.
+
+**Built** (migration `20261224013870_meeting_shares.sql`: `meeting_shares`, `meeting_recaps` and `public.portal_meetings`; database test `packages/db/test/meeting-shares.test.ts`; `src/server/portal/meetings.test.ts`; browser test `e2e/local-meetings-portal.spec.ts`).
 
 ### R5: Across products
 

@@ -15,21 +15,27 @@ import { useShell } from "@/components/shell/shell-context";
 import { Button, Dialog } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import type { MeetingDetail } from "@/server/meetings/queries";
+import type { MeetingSharing } from "@/server/meetings/share";
 import { MeetingForm } from "./meeting-form";
+import { ShareWithClient } from "./meeting-share";
 
 /*
  * The meeting's right panel (redesign R3): where it's filed, then what to do with it next. It opens in Docs as a
- * memo to file, and its follow-up goes on Calendar with the same people and matter. Sharing a recap with the client
- * comes with the portal (R4); posting to the matter's channel and logging time wait for Messages channels and time
- * entries, so they aren't offered. On a wide screen the panel sits beside the notes; on a narrow one, under them.
+ * memo to file, its follow-up goes on Calendar with the same people and matter, and its client sees it in their portal,
+ * recap and all, when someone shares it (R4). Posting to the matter's channel and logging time wait for Messages
+ * channels and time entries, so they aren't offered. On a wide screen the panel sits beside the notes; on a narrow
+ * one, under them.
  */
 export function MeetingPanel({
   meeting: m,
+  sharing,
   now,
   confirmMove,
   className,
 }: {
   meeting: MeetingDetail;
+  /** Null when it can't be told how it's shared: sharing isn't offered then. */
+  sharing: MeetingSharing | null;
   now: string;
   confirmMove: () => Promise<boolean>;
   className?: string;
@@ -39,6 +45,7 @@ export function MeetingPanel({
       <h2 className={HEADING}>Filed</h2>
       <Filed meeting={m} now={now} confirmMove={confirmMove} />
       <h2 className={cn(HEADING, "mt-4")}>Share and move</h2>
+      {sharing ? <ShareWithClient meeting={m} sharing={sharing} now={now} actionClass={ACTION} subClass={SUB} /> : null}
       <OpenInDocs meeting={m} />
       <FollowUp meeting={m} />
     </aside>

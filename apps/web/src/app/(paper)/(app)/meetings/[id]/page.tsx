@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { MeetingPage } from "@/components/meetings/meeting-page";
 import { firmMembers } from "@/server/crm/members";
 import { meetingDetail } from "@/server/meetings/queries";
+import { meetingSharing } from "@/server/meetings/share";
 import { getViewer } from "@/server/viewer";
 
 export const metadata: Metadata = { title: "Meeting" };
@@ -19,8 +20,8 @@ export default function MeetingDetailPage({ params }: PageProps<"/meetings/[id]"
 
 async function Meeting({ params }: Pick<PageProps<"/meetings/[id]">, "params">) {
   const [{ id }, viewer] = await Promise.all([params, getViewer()]);
-  const [meeting, members] = await Promise.all([meetingDetail(id), firmMembers()]);
+  const [meeting, sharing, members] = await Promise.all([meetingDetail(id), meetingSharing(id), firmMembers()]);
   if (!meeting) notFound();
   // The clock is read after the session, so the page isn't prerendered around it.
-  return <MeetingPage key={meeting.id} meeting={meeting} now={new Date().toISOString()} viewerId={viewer.id} members={members.map(({ id: memberId, name }) => ({ id: memberId, name }))} />;
+  return <MeetingPage key={meeting.id} meeting={meeting} sharing={sharing} now={new Date().toISOString()} viewerId={viewer.id} members={members.map(({ id: memberId, name }) => ({ id: memberId, name }))} />;
 }
