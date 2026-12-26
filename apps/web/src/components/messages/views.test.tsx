@@ -26,6 +26,8 @@ const colleagues = { openDirect: vi.fn(), setStatus: vi.fn(async () => done), se
 vi.mock("@/server/messages/people-actions", () => colleagues);
 const posting = { placesOf: vi.fn(), unscheduleMessage: vi.fn(), editMessage: vi.fn(), deleteMessage: vi.fn(), react: vi.fn(), pin: vi.fn(), setTyping: vi.fn(async () => {}), saveDraft: vi.fn(async () => {}), recordPreviews: vi.fn(async () => []) };
 vi.mock("@/server/messages/actions", () => posting);
+const sidebar = { pauseNotifications: vi.fn(async () => done) };
+vi.mock("@/server/messages/sidebar-actions", () => sidebar);
 vi.mock("@/server/messages/task-actions", () => ({}));
 vi.mock("@/app/(paper)/(app)/clients/task-actions", () => ({}));
 const router = { refresh: vi.fn(), push: vi.fn(), bfcacheId: "1" };
@@ -36,19 +38,23 @@ vi.mock("@/components/shell/shell-context", () => ({ useShell: () => shell }));
 vi.mock("@/lib/scroll-within", () => ({ scrollWithin: vi.fn() }));
 
 let arrive: (m: LiveMessage) => void;
+/** The stream says these aren't theirs to read anymore. */
+let close: (channels: string[]) => void;
 const live = {
   typing: { channel: "", people: [] },
   presence: {} as Record<string, PersonState>,
   here: "active" as PersonState["state"],
   reload: vi.fn(),
-  follow: (_: string, __: unknown, onMessage: typeof arrive) => {
+  follow: (_: string, __: unknown, onMessage: typeof arrive, onClosed: typeof close) => {
     arrive = (m) => act(() => onMessage(m));
+    close = (channels) => act(() => onClosed(channels));
     return () => {};
   },
 };
 vi.mock("./live", () => ({ useLive: () => live, typingLine: () => null }));
 
 const { ActivityScreen } = await import("./activity-screen");
+const { AskProvider } = await import("./ask");
 const { DirectScreen } = await import("./direct-screen");
 const { DraftsScreen } = await import("./drafts-screen");
 const { LaterScreen } = await import("./later-screen");
@@ -189,6 +195,14 @@ describe("Threads", () => {
     await click(button("1 more thread has new replies"));
     expect(cards()).toEqual(["#firm", "#bell"]);
     expect(text()).toContain("At noon.");
+  });
+
+  it("lets go of the threads of a conversation that isn't theirs to read anymore", async () => {
+    await show(screen([followed("b", "#firm", lunch[1]!.createdAt, { channelId: "c2" }), followed("a", "#bell", terms[1]!.createdAt)], [...terms, ...lunch.map((m) => ({ ...m, channelId: "c2" }))]));
+    expect(cards()).toEqual(["#firm", "#bell"]);
+    close(["c2"]);
+    expect(cards()).toEqual(["#bell"]);
+    expect(text()).not.toContain("At noon.");
   });
 
   it("shows more of them, and says when it can't", async () => {
@@ -417,8 +431,8 @@ describe("a new message", () => {
     { id: "jose", label: "José Álvarez", hint: "jose@marrow.example" },
     { id: "sam", label: "Sam Reyes", hint: "sam@marrow.example" },
   ];
-  const onOpenChange = vi.fn();
-  const open = () => show(<NewMessage people={firm} me="dana" open onOpenChange={onOpenChange} />);
+  const onClose = vi.fn();
+  const open = () => show(<NewMessage people={firm} me="dana" onClose={onClose} />);
   const to = () => document.querySelector<HTMLInputElement>('[role="combobox"]')!;
   const offered = () => [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent);
 
@@ -434,7 +448,7 @@ describe("a new message", () => {
     expect(colleagues.openDirect).not.toHaveBeenCalled();
     await press("Enter", to());
     expect(colleagues.openDirect).toHaveBeenCalledWith(["jose", "sam"]);
-    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(onClose).toHaveBeenCalled();
     expect(router.push).toHaveBeenCalledWith("/messages/dm-1");
     // The sidebar lists it.
     expect(router.refresh).toHaveBeenCalled();
@@ -485,7 +499,11 @@ describe("direct messages", () => {
 });
 
 describe("the rail", () => {
-  const rail = (counts = {}) => <MessagesRail me={people[0]!} counts={{ threads: 0, activity: 0, more: false, due: 0, dms: 0, ...counts }} timeZone={zone} now={now} />;
+  const rail = (counts = {}) => (
+    <AskProvider>
+      <MessagesRail me={people[0]!} counts={{ threads: 0, activity: 0, more: false, due: 0, dms: 0, ...counts }} ready timeZone={zone} now={now} />
+    </AskProvider>
+  );
   const you = () => document.querySelector<HTMLElement>('button[aria-label^="You: "]')!;
   const menu = async (item: string) => {
     await press("Enter", you());

@@ -10,8 +10,8 @@ import { MESSAGE_COLUMNS } from "./rows";
 
 /*
  * Activity: what's the signed-in person's to know, read from the messages themselves as them, so nothing here
- * outlives their access. Mentions, the latest reply in each thread they follow, reactions to what they wrote, and
- * reminders whose time has come.
+ * outlives their access. Mentions, the latest reply in each thread they follow, reactions to what they wrote, being
+ * added to a channel, and reminders whose time has come.
  */
 
 const EACH = 50;
@@ -63,6 +63,10 @@ async function found(q: Queryable, viewer: Viewer, unseen: boolean): Promise<Fou
      from public.channel_messages m join public.message_reactions r on r.message_id = m.id, seen
      where m.author_id = $1 and m.workspace_id = $2 and m.deleted_at is null and r.user_id <> $1 and m.created_at > now() - ${BACK}
      group by m.id, seen.at having max(r.created_at) > ${since}`,
+    // The channel's line about it, while they're in the channel.
+    `select 'added', m.id, m.created_at, array[(m.body ->> 'by')::uuid], null::text[], m.created_at > seen.at
+     from public.channel_messages m join public.channel_members cm on cm.channel_id = m.channel_id and cm.user_id = $1, seen
+     where m.author_id = $1 and m.workspace_id = $2 and m.kind = 'joined' and m.body ->> 'by' is not null and m.created_at > ${since}`,
     `select 'reminder', s.message_id, s.remind_at, '{}'::uuid[], null::text[], s.remind_at > seen.at
      from public.saved_messages s, seen
      where s.user_id = $1 and s.workspace_id = $2 and s.state = 'in_progress' and s.remind_at <= now()`,
@@ -103,7 +107,7 @@ export interface Badges {
   threads: number;
   /** Mentions and due reminders they haven't seen: a number on Activity. */
   activity: number;
-  /** Replies or reactions they haven't seen: a dot on it. */
+  /** Replies, reactions or channels they were added to that they haven't seen: a dot on it. */
   more: boolean;
   /** Reminders whose time has come, for Later. */
   due: number;

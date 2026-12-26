@@ -2,17 +2,21 @@
 
 import { fold, zonedTime } from "@spector/core";
 import {
+  commandsFor,
   composeMessage,
   emojiByCode,
   MESSAGE_LIMIT,
   MESSAGE_TOO_LONG,
   prefixLines,
+  readCommand,
   scheduleChoices,
   searchEmoji,
   threadIn,
   wideMention,
   withTone,
   wrapSelection,
+  type Ask,
+  type Command,
   type Mark,
   type MentionPick,
   type MessageFile,
@@ -66,17 +70,28 @@ interface Suggestion {
   key: string;
   label: string;
   hint?: string;
+  /** What it does, at the end of its line. */
+  about?: string;
   insert: string;
   pick?: MentionPick;
   emoji?: string;
 }
 
-/** The word the caret is in, to complete by what comes before the caret: @ a person, # a channel, : an emoji (after two letters). */
-export function completing(text: string, caret: number): { sign: "@" | "#" | ":"; query: string; from: number; to: number } | null {
-  const m = /(?:^|[\s([])([@#:])([\p{L}\p{M}\p{N}_+'’-]*)$/u.exec(text.slice(0, caret));
+type Sign = "@" | "#" | ":" | "/";
+
+/** The word the caret is in, to complete by what comes before the caret: @ a person, # a channel, : an emoji (after two letters), and / a command where the message begins. */
+export function completing(text: string, caret: number): { sign: Sign; query: string; from: number; to: number } | null {
+  const before = text.slice(0, caret);
+  const command = /^\s*\/([a-z]*)$/i.exec(before);
+  const m = /(?:^|[\s([])([@#:])([\p{L}\p{M}\p{N}_+'’-]*)$/u.exec(before);
+  if (command) {
+    // "/s/ Jane Doe" is a signature.
+    const rest = /^[a-z]*(?=\s|$)/i.exec(text.slice(caret));
+    return rest && { sign: "/", query: command[1]!, from: caret - command[1]!.length - 1, to: caret + rest[0].length };
+  }
   if (!m || (m[1] === ":" && m[2]!.length < 2)) return null;
   const rest = /^[\p{L}\p{M}\p{N}_+'’-]*/u.exec(text.slice(caret))![0];
-  return { sign: m[1] as "@" | "#" | ":", query: m[2]!, from: caret - m[2]!.length - 1, to: caret + rest.length };
+  return { sign: m[1] as Sign, query: m[2]!, from: caret - m[2]!.length - 1, to: caret + rest.length };
 }
 
 /** The files a paste is for. Office copies a picture of a selection beside its text; Finder, a file's name beside the file. */
@@ -100,9 +115,9 @@ const LINE_TOOLS = [
 ] as const;
 
 /**
- * The composer: markdown as you type or from the toolbar, @ # : completion, files, a kept draft, and Send or schedule.
+ * The composer: markdown as you type or from the toolbar, @ # : / completion, files, a kept draft, and Send or schedule.
  * For a thread (`thread`, its first message's id) it writes a reply, which can go to the conversation too: no times to
- * choose, no @here or @channel (they notify no one from a thread), and no word that you're typing.
+ * choose, no commands, no @here or @channel (they notify no one from a thread), and no word that you're typing.
  */
 export function Composer({
   ref,
@@ -113,6 +128,7 @@ export function Composer({
   autoFocus = true,
   onSend,
   onSchedule,
+  onCommand,
   onEditLast,
   onFocus,
 }: {
@@ -126,6 +142,8 @@ export function Composer({
   onSend: (m: Outgoing) => void;
   /** Resolves to why it was refused, or null. A message goes at once where this is left out. */
   onSchedule?: (m: Outgoing, at: string) => Promise<string | null>;
+  /** Does what a command asks for. Resolves to why it couldn't, or null. Without it, a command is a message like any other. */
+  onCommand?: (asked: Ask) => Promise<string | null>;
   onEditLast: () => void;
   /** Someone is typing here now, of the composers on the screen. */
   onFocus?: () => void;
@@ -212,7 +230,7 @@ export function Composer({
   };
 
   const word = shut ? null : completing(text, caret);
-  const suggestions: Suggestion[] = !word ? [] : suggest(word.sign, word.query, data, direct || Boolean(thread), tone);
+  const suggestions: Suggestion[] = !word ? [] : word.sign === "/" ? (onCommand ? commandsFor(word.query, direct).map(suggestCommand) : []) : suggest(word.sign, word.query, data, direct || Boolean(thread), tone);
   const active = suggestions[Math.min(at, suggestions.length - 1)];
   const choose = (s: Suggestion) => {
     if (!word) return;
@@ -247,12 +265,34 @@ export function Composer({
     put(text.slice(0, start) + s + text.slice(el?.selectionEnd ?? start), start + s.length);
   };
 
+  /** Back in the field, ahead of anything typed since, with what went wrong. */
+  const putBack = (typed: Typed, error: string) => {
+    const both = typedAfter(typed, heldDraft(key));
+    update(both.text, both.mentions);
+    setNotice(error);
+  };
+
+  /** Does what a command asks for. It leaves the field at once too, unless it has to be put another way. */
+  const command = async (asked: Ask, typed: Typed) => {
+    if (asked.does === "explain") return setNotice(asked.why);
+    update("", []);
+    const error = await onCommand!(asked);
+    if (error) putBack(typed, error);
+  };
+
   /** Sends what's typed, now or at a time. It leaves the field at once, so it can't go twice. */
   const submit = async (when: string | null = null, confirmed = false) => {
     if (when === null && up.uploading) return setNotice(STILL_UPLOADING);
     if (when === null ? !ready : !text.trim() || tooLong) return;
-    if (when !== null && up.files.length) return setNotice("A message with files can't be scheduled yet. Send it now, or take the files off.");
     const typed: Typed = { text, mentions: picks };
+    const asked = onCommand || thread ? readCommand(typed, direct, new Date(), timeZone) : null;
+    if (asked) {
+      if (thread) return setNotice("Commands go in the conversation, not in a thread.");
+      if (up.files.length) return setNotice("A command can’t have files. Take them off first.");
+      if (when !== null) return setNotice("A command can’t be scheduled.");
+      return command(asked, typed);
+    }
+    if (when !== null && up.files.length) return setNotice("A message with files can't be scheduled yet. Send it now, or take the files off.");
     const wide = confirmed || direct || (thread && !also) || channel.memberCount <= ASK_ABOVE ? null : wideMention(composeMessage(typed).body);
     if (wide) return setAsking({ wide, at: when });
     setAsking(null);
@@ -265,12 +305,8 @@ export function Composer({
     if (!scheduled) return;
     setNotice("Scheduling…");
     const error = await scheduled;
-    if (error) {
-      // Back in the field, ahead of anything typed since.
-      const both = typedAfter(typed, heldDraft(key));
-      update(both.text, both.mentions);
-    }
-    setNotice(error ?? "Scheduled. Find it in Drafts & sent.");
+    if (error) putBack(typed, error);
+    else setNotice("Scheduled. Find it in Drafts & sent.");
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -347,6 +383,7 @@ export function Composer({
             >
               <span className="truncate font-medium">{s.label}</span>
               {s.hint ? <span className="truncate text-muted">{s.hint}</span> : null}
+              {s.about ? <span className="ml-auto shrink-0 pl-3 text-muted max-md:hidden">{s.about}</span> : null}
             </li>
           ))}
         </ul>
@@ -539,7 +576,9 @@ function CustomTime({
   );
 }
 
-function suggest(sign: "@" | "#" | ":", query: string, data: Pick<ComposerData, "people" | "channels">, direct: boolean, tone: number): Suggestion[] {
+const suggestCommand = ({ name, after, about }: Command): Suggestion => ({ key: name, label: `/${name}`, hint: after || undefined, about, insert: `/${name}` });
+
+function suggest(sign: Exclude<Sign, "/">, query: string, data: Pick<ComposerData, "people" | "channels">, direct: boolean, tone: number): Suggestion[] {
   const q = fold(query);
   if (sign === ":")
     return searchEmoji(q, 8).map((e) => {

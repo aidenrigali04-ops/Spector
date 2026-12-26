@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
 /*
  * How a list of Messages was left, for Back: its tab, its filter, how far down it was. The router keeps the last pages
@@ -26,6 +26,20 @@ export function useLeft<T>(name: string, first: T) {
   const [value] = state;
   useEffect(() => void left.set(at(), value), [at, value]);
   return state;
+}
+
+/**
+ * What a list is searched for: the words, and a ref for their field. Words typed before the page was ready count too.
+ * React isn't told of those, so the list would stay whole under them.
+ */
+export function useLeftWords(name: string) {
+  const [words, setWords] = useLeft(name, "");
+  const field = useRef<HTMLInputElement>(null);
+  const takeOver = useEffectEvent(() => {
+    if (field.current && field.current.value !== words) setWords(field.current.value);
+  });
+  useLayoutEffect(() => takeOver(), []);
+  return { words, setWords, field };
 }
 
 /** For a list that scrolls in its own box, to spread on it: Back finds it as far down as it was. */

@@ -4,8 +4,8 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui";
 import type { Result } from "@/server/messages/write";
 
-/** What a panel or a dialog reads once it's open, by an id. */
-export function useLoad<T>(load: (id: string) => Promise<Result<T>>, id: string) {
+/** What a panel or a dialog reads once it's open, by an id, and again when `as` changes. */
+export function useLoad<T>(load: (id: string) => Promise<Result<T>>, id: string, as = "") {
   const [state, setState] = useState<Result<T> | null>(null);
   const [tries, setTries] = useState(0);
   useEffect(() => {
@@ -16,7 +16,7 @@ export function useLoad<T>(load: (id: string) => Promise<Result<T>>, id: string)
     return () => {
       live = false;
     };
-  }, [load, id, tries]);
+  }, [load, id, as, tries]);
   return { state, again: () => setTries((n) => n + 1) };
 }
 

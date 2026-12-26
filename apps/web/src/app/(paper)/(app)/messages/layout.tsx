@@ -1,11 +1,15 @@
+import { isDirect, waitingIn } from "@spector/core/messages";
 import { Suspense } from "react";
+import { AskProvider } from "@/components/messages/ask";
 import { Connection } from "@/components/messages/connection";
 import { LiveProvider } from "@/components/messages/live";
 import { MessagesRail, Rail } from "@/components/messages/messages-rail";
 import { SearchProvider } from "@/components/messages/search-box";
 import { MessagesSidebar } from "@/components/messages/sidebar";
+import { TitleCount } from "@/components/messages/title-count";
 import { badges } from "@/server/messages/activity";
 import { firmPeople } from "@/server/messages/people";
+import { messagePrefs } from "@/server/messages/prefs";
 import { messagesSidebar } from "@/server/messages/sidebar";
 import { getViewer } from "@/server/viewer";
 
@@ -18,20 +22,23 @@ export default function MessagesLayout({ children }: LayoutProps<"/messages">) {
   return (
     <LiveProvider>
       <SearchProvider>
-        <Suspense fallback={null}>
-          <Connection />
-        </Suspense>
-        <div className="flex min-h-0 flex-1 max-md:flex-col">
-          <Suspense fallback={<Rail />}>
-            <RailLoader />
+        <AskProvider>
+          <Suspense fallback={null}>
+            <Connection />
           </Suspense>
-          <div className="flex min-h-0 min-w-0 flex-1 max-md:overflow-clip">
-            <Suspense fallback={<SidebarSkeleton />}>
-              <SidebarLoader />
+          <TitleCount />
+          <div className="flex min-h-0 flex-1 max-md:flex-col">
+            <Suspense fallback={<Rail />}>
+              <RailLoader />
             </Suspense>
-            <div className="flex min-w-0 flex-1 flex-col">{children}</div>
+            <div className="flex min-h-0 min-w-0 flex-1 max-md:overflow-clip">
+              <Suspense fallback={<SidebarSkeleton />}>
+                <SidebarLoader />
+              </Suspense>
+              <div className="flex min-w-0 flex-1 flex-col">{children}</div>
+            </div>
           </div>
-        </div>
+        </AskProvider>
       </SearchProvider>
     </LiveProvider>
   );
@@ -39,13 +46,13 @@ export default function MessagesLayout({ children }: LayoutProps<"/messages">) {
 
 async function RailLoader() {
   const [viewer, data, counts] = await Promise.all([getViewer(), messagesSidebar(), badges()]);
-  const dms = data.direct.reduce((n, r) => n + r.unread, 0);
-  return <MessagesRail me={{ id: viewer.id, name: viewer.name }} counts={{ ...counts, dms }} timeZone={viewer.firm.timezone} now={new Date().toISOString()} />;
+  const dms = data.rows.reduce((n, r) => (isDirect(r.kind) ? n + waitingIn(r) : n), 0);
+  return <MessagesRail me={{ id: viewer.id, name: viewer.name }} counts={{ ...counts, dms }} ready={data.ready} timeZone={viewer.firm.timezone} now={new Date().toISOString()} />;
 }
 
 async function SidebarLoader() {
-  const [viewer, data, counts, people] = await Promise.all([getViewer(), messagesSidebar(), badges(), firmPeople()]);
-  return <MessagesSidebar firmName={viewer.firm.name} data={data} unreadThreads={counts.threads} due={counts.due} people={people} me={viewer.id} />;
+  const [viewer, data, prefs, counts, people] = await Promise.all([getViewer(), messagesSidebar(), messagePrefs(), badges(), firmPeople()]);
+  return <MessagesSidebar firmName={viewer.firm.name} data={data} prefs={prefs} unreadThreads={counts.threads} due={counts.due} people={people} me={viewer.id} />;
 }
 
 function SidebarSkeleton() {

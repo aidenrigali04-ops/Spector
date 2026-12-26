@@ -156,6 +156,7 @@ export function Thread({
   page,
   marked,
   again,
+  announce,
   box,
   autoFocus,
   onFocus,
@@ -170,6 +171,8 @@ export function Thread({
   marked: string | null;
   /** Goes up by one to show that reply again. */
   again: number;
+  /** Whether a screen reader says replies as they come. */
+  announce: boolean;
   box: RefObject<ComposerHandle | null>;
   autoFocus: boolean;
   onFocus: () => void;
@@ -241,7 +244,7 @@ export function Thread({
       </header>
       {/* Laid out from its foot, like the conversation. A short thread starts at the top. */}
       <div ref={scroller} onScroll={seenAtBottom} className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto [overflow-anchor:none]">
-        <div role="log" aria-label="Messages in the thread" onKeyDown={list.onKeyDown} className="mb-auto pt-2 pb-4">
+        <div role="log" aria-label="Messages in the thread" aria-live={announce ? "polite" : "off"} onKeyDown={list.onKeyDown} className="mb-auto pt-2 pb-4">
           {root ? <Message message={root} startsGroup item={list.item(root)} inThread /> : null}
           {loaded ? <Replies thread={thread} marked={marked} spot={spot} /> : problem ? null : <p className="px-5 py-3 text-sm text-muted">Loading replies…</p>}
           {problem ? (

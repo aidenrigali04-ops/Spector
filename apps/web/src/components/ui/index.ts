@@ -58,6 +58,9 @@ export {
   MenuRichItem,
   MenuRichRadioItem,
   MenuSeparator,
+  MenuSub,
+  MenuSubContent,
+  MenuSubTrigger,
   MenuTrigger,
 } from "./menu";
 export { Meter, SegmentedBar } from "./meter";

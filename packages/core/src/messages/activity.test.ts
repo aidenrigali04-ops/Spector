@@ -23,5 +23,6 @@ describe("activity", () => {
     expect(line({ kind: "reminder", who: [] })).toBe("Reminder: your message in #bellhaven");
     expect(line({ kind: "reminder", who: [] }, "priya")).toBe("Reminder: Priya Natarajan’s message in #bellhaven");
     expect(line({ who: ["gone"] })).toBe("A former member mentioned you in #bellhaven");
+    expect(line({ kind: "added" })).toBe("Sam Reyes added you to #bellhaven");
   });
 });

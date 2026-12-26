@@ -2,6 +2,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { checkStoreAllowed, navFeatures } from "@/lib/checks-server";
 import { getViewerOrNull } from "@/server/viewer";
+import { Notifier } from "../messages/notifier";
 import { WaitingMessages } from "../messages/waiting-messages";
 import { ViewerProvider } from "../viewer";
 import { Shell } from "./shell";
@@ -28,6 +29,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </Shell>
       <Suspense fallback={null}>
         <WaitingMessages />
+        <Notifier />
       </Suspense>
     </ViewerProvider>
   );

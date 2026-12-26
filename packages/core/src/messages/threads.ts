@@ -1,5 +1,6 @@
 import { changedAgo } from "../crm/changed";
 import type { MessageRow } from "./types";
+import { isNewsTo } from "./unread";
 
 /** Whether a conversation shows a message itself: it isn't a reply, or it's one that was sent there too. */
 export const inConversation = (m: MessageRow): boolean => !m.threadParentId || Boolean(m.alsoInChannel);
@@ -19,7 +20,8 @@ export const lastReplyLabel = (at: string, now: Date, timeZone: string): string 
 /** Where a thread's New line goes: its first reply after `readAt` that someone else wrote and that stands. */
 export function firstUnreadReply(replies: readonly MessageRow[], readAt: string | null, me: string): string | null {
   if (!readAt) return null;
-  return replies.find((r) => r.kind === "message" && !r.deletedAt && !r.pending && r.authorId !== me && isAfter(r.createdAt, readAt))?.id ?? null;
+  const isNews = isNewsTo(me);
+  return replies.find((r) => isNews(r) && isAfter(r.createdAt, readAt))?.id ?? null;
 }
 
 /**

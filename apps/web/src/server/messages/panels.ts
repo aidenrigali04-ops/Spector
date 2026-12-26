@@ -85,6 +85,39 @@ export async function filesIn(channelId: string): Promise<SharedFile[]> {
   );
 }
 
+export interface FileThere extends SharedFile {
+  channelId: string;
+  /** The conversation as the viewer sees it. */
+  where: string;
+}
+
+export interface FilesPage {
+  files: FileThere[];
+  more: boolean;
+}
+
+const FILES = 50;
+
+/** The files in the conversations the viewer is in, the latest first, a page at a time. */
+export async function filesForYou(after: { at: string; id: string } | null): Promise<FilesPage> {
+  return asViewer(async (q, viewer) => {
+    const found = await rows<FileThere>(
+      q,
+      `select f.id, f.name, f.mime, f.size::int as size, f.width, f.height, f.message_id as "messageId", f.channel_id as "channelId",
+              ${whereOf("$1")} as where, ${NAME} as by, m.created_at as at
+       from public.message_files f
+       join public.channel_messages m on m.id = f.message_id
+       join public.channels c on c.id = f.channel_id
+       join public.channel_members cm on cm.channel_id = f.channel_id and cm.user_id = $1
+       left join public.profiles p on p.id = f.uploaded_by
+       where f.workspace_id = $2 and m.deleted_at is null and ($3::timestamptz is null or (m.created_at, f.id) < ($3::timestamptz, $4::uuid))
+       order by m.created_at desc, f.id desc limit ${FILES + 1}`,
+      [viewer.id, viewer.firm.id, after?.at ?? null, after?.id ?? null],
+    );
+    return { files: found.slice(0, FILES), more: found.length > FILES };
+  });
+}
+
 export interface Outgoing {
   id: string;
   /** Null when the conversation isn't open to them anymore. */

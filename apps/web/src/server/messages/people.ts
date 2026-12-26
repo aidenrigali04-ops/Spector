@@ -22,6 +22,27 @@ export const firmPeople = cache(async (): Promise<Person[]> => {
   );
 });
 
+export interface Colleague {
+  id: string;
+  name: string;
+  email: string | null;
+  /** As the screen says it: Owner, Attorney. */
+  role: string;
+}
+
+/** Everyone in the firm, by name. */
+export async function directory(): Promise<Colleague[]> {
+  return asViewer(async (q, viewer) => {
+    const all = await rows<Colleague>(
+      q,
+      `select wm.user_id as id, ${NAME} as name, p.email, wm.role::text as role
+       from public.workspace_members wm left join public.profiles p on p.id = wm.user_id where wm.workspace_id = $1 order by 2, 3`,
+      [viewer.firm.id],
+    );
+    return all.map((p) => ({ ...p, role: ROLE_LABELS[p.role as FirmRole] ?? p.role }));
+  });
+}
+
 export interface PersonCard {
   id: string;
   name: string;

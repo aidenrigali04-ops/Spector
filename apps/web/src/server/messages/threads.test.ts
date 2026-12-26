@@ -293,7 +293,7 @@ describe("people", () => {
   it("a group has one name, in the sidebar, at its top and in the list, whoever joined first", async () => {
     const name = "Priya Natarajan, Sam Reyes";
     expect((await channelView(SEED_CHANNELS.group))?.title).toBe(name);
-    expect((await messagesSidebar()).direct.find((r) => r.id === SEED_CHANNELS.group)?.label).toBe(name);
+    expect((await messagesSidebar()).rows.find((r) => r.id === SEED_CHANNELS.group)?.label).toBe(name);
     expect((await directMessages()).find((r) => r.id === SEED_CHANNELS.group)?.label).toBe(name);
   });
 
@@ -308,7 +308,7 @@ describe("people", () => {
         got(await remindMe(m.id, new Date(Date.now() + 60_000).toISOString()));
         return [
           (await channelView(id))!.title,
-          (await messagesSidebar()).direct.find((r) => r.id === id)!.label,
+          (await messagesSidebar()).rows.find((r) => r.id === id)!.label,
           (await directMessages()).find((r) => r.id === id)!.label,
           (await savedForLater()).items.find((i) => i.message.id === m.id)!.where,
         ];
@@ -319,7 +319,7 @@ describe("people", () => {
     // Whoever has left may be a name no longer shared with the firm.
     const gone = new Set([...(await names(two)), ...(await names(three)).map((n) => n.replace("Priya Natarajan", "").replace(/^, |, $/, ""))]);
     expect([...gone]).toEqual([expect.stringMatching(/^(Pat Quinn|Former member)$/)]);
-    expect(await as(SAM, async () => (await messagesSidebar()).direct.filter((r) => r.label.endsWith("(you)")).map((r) => r.id))).toEqual([sams]);
+    expect(await as(SAM, async () => (await messagesSidebar()).rows.filter((r) => r.label.endsWith("(you)")).map((r) => r.id))).toEqual([sams]);
   });
 
   it("a card shows the matters its reader may open", async () => {
@@ -401,8 +401,7 @@ describe("the live stream", () => {
     expect(messagesIn(after).find((m) => m.id === answer)).toMatchObject({ threadParentId: root.id, alsoInChannel: false });
     // A reply kept to its thread counts on the badges, though its conversation is open.
     expect(after.filter((e) => e.event === "activity").map((e) => e.data)).toEqual([{ channels: [general] }]);
-    expect(first.find((e) => e.event === "reminder")!.data).toEqual({ reminders: expect.arrayContaining([expect.objectContaining({ id: kept.id, channelId: general, author: "Sam Reyes", where: "#firm-general" })]) });
-    expect(JSON.stringify(first.filter((e) => e.event === "reminder"))).not.toContain("Remember this");
+    expect(first.find((e) => e.event === "reminder")!.data).toEqual({ reminders: expect.arrayContaining([{ id: kept.id, at: expect.any(String) }]) });
     const people = (first.find((e) => e.event === "presence")!.data as { people: { id: string }[] }).people;
     expect(people.find((p) => p.id === sam)).toMatchObject({ emoji: "🏛️", text: "In court", clearsAt: null });
     expect(people.find((p) => p.id === priya)).toMatchObject({ state: "away", away: true });

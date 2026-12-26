@@ -34,6 +34,13 @@ export function dividerLabel(at: string | Date, now: Date, timeZone: string): st
   return messageDay(at, now, timeZone);
 }
 
+/** Since when something is new: "4:10 PM" today, "yesterday at 4:10 PM", "Monday, December 7th at 4:10 PM". */
+export function sinceWhen(at: string | Date, now: Date, timeZone: string): string {
+  const day = dividerLabel(at, now, timeZone);
+  const time = messageTime(at, timeZone);
+  return day === "Today" ? time : `${day === "Yesterday" ? "yesterday" : day} at ${time}`;
+}
+
 /** A message's time in a list, short: "4:10 PM" today, "Yesterday", "Dec 4", "Dec 4, 2025". */
 export function listTime(at: string | Date, now: Date, timeZone: string): string {
   const days = calendarDaysBetween(new Date(at), now, timeZone);

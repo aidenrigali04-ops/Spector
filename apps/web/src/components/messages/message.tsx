@@ -135,7 +135,8 @@ export function useList(
 /** The New line: what came after you last looked. */
 export function NewLine({ ref }: { ref?: React.Ref<HTMLDivElement> }) {
   return (
-    <div ref={ref} className="flex items-center gap-2 px-5 py-1" role="separator" aria-label="New messages">
+    // At the top of a view, it's below the day's label.
+    <div ref={ref} className="flex scroll-mt-10 items-center gap-2 px-5 py-1" role="separator" aria-label="New messages">
       <span className="h-px flex-1 bg-danger" />
       <span className="text-xs font-semibold text-danger">New</span>
     </div>
@@ -183,17 +184,6 @@ export function Message({
     const t = setTimeout(() => setSlow(true), 2000);
     return () => clearTimeout(t);
   }, [m.pending]);
-
-  if (m.kind !== "message") {
-    return (
-      <div className="px-5 py-1 text-sm text-muted">
-        <span className="font-medium text-ink-2">{m.authorKind === "system" ? "Spector" : author}</span> {m.bodyText}{" "}
-        <time dateTime={m.createdAt} title={full} className="text-xs">
-          {time}
-        </time>
-      </div>
-    );
-  }
 
   const asking = (about: Asking["about"]) => ask({ about, message: m, back, onward: item.onward });
   const nameOf = (id: string) => (id === me.id ? "You" : (names.get(id) ?? "Former member"));

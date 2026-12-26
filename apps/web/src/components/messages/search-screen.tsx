@@ -75,9 +75,7 @@ export function SearchScreen(props: SearchScreenProps) {
       {result.state === "found" ? (
         <Results {...props} first={result.found} />
       ) : (
-        <p className="px-5 py-6 text-sm text-muted">
-          {result.state === "unready" ? "Search isn’t ready yet. Try again in a few minutes." : "Look for words, a “phrase in quotes”, or a name. Add from:, in:, has: or before: to narrow it down."}
-        </p>
+        <p className="px-5 py-6 text-sm text-muted">Look for words, a “phrase in quotes”, or a name. Add from:, in:, has: or before: to narrow it down.</p>
       )}
     </ViewFrame>
   );

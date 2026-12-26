@@ -2,7 +2,6 @@ import "server-only";
 import { RETENTION_SCOPES, type RetentionScope } from "@spector/core/messages";
 import { asViewer, rows } from "@/server/sql";
 import { NAME } from "./names";
-import { recordsReady } from "./rows";
 
 /** How long one kind of conversation keeps its messages. */
 export interface Limit {
@@ -15,10 +14,9 @@ export interface Limit {
   setBy: string | null;
 }
 
-/** The firm's limits, one for each kind. Null until the database has them. */
-export async function messageLimits(): Promise<Limit[] | null> {
+/** The firm's limits, one for each kind. */
+export async function messageLimits(): Promise<Limit[]> {
   return asViewer(async (q, viewer) => {
-    if (!(await recordsReady(q))) return null;
     const set = await rows<Limit>(
       q,
       `select r.scope, r.days, r.starts_at as "startsAt", r.set_at as "setAt", case when r.set_by is not null then ${NAME} end as "setBy"

@@ -1,11 +1,10 @@
 import "server-only";
-import type { MessageRow, Typed } from "@spector/core/messages";
+import type { ChannelKind, MessageRow, Typed } from "@spector/core/messages";
 import type { Queryable } from "@spector/db";
 import { asViewer, row, rows } from "@/server/sql";
 import { authorsOf, clock, type Author } from "./history";
 import { whereOf } from "./names";
-import { MESSAGE_COLUMNS, recordsReady } from "./rows";
-import type { ChannelKind } from "./sidebar";
+import { MESSAGE_COLUMNS } from "./rows";
 import { isId } from "./write";
 
 /*
@@ -126,11 +125,10 @@ export interface FollowedThreads {
 export async function followedThreads(before: string | null = null): Promise<FollowedThreads> {
   return asViewer(async (q, viewer) => {
     const asOf = await clock(q);
-    const held = (await recordsReady(q)) ? "private.channel_held(c.id)" : "false";
     const found = await rows<FollowedThread & { unread: number; total: number }>(
       q,
       `select r.id as "rootId", r.channel_id as "channelId", true as following, f.last_read_at as "readAt", r.last_reply_at as "lastReplyAt",
-              ${whereOf("$1")} as where, c.kind, private.can_post(c.id) as "canPost", ${held} as "onHold",
+              ${whereOf("$1")} as where, c.kind, private.can_post(c.id) as "canPost", private.channel_held(c.id) as "onHold",
               (select count(*)::int from public.channel_members n where n.channel_id = c.id) as "memberCount",
               (select json_build_object('text', d.text, 'mentions', d.mentions) from public.message_drafts d where d.user_id = $1 and d.thread_parent_id = r.id) as draft,
               (select count(*)::int from public.channel_messages x where x.thread_parent_id = r.id) as total,

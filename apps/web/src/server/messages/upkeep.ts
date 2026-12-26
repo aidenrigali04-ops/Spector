@@ -2,7 +2,6 @@ import "server-only";
 import { firmDbFromEnv } from "@/lib/db";
 import { messageFileStore } from "@/lib/message-file-storage";
 import { rows } from "@/server/sql";
-import { recordsReady } from "./rows";
 
 /*
  * What Messages needs done now and then, by the server and for every firm: deleting what's past a firm's limit (hosted,
@@ -22,7 +21,7 @@ export function upkeep(): void {
 
 export async function tidy(): Promise<void> {
   const db = await firmDbFromEnv();
-  if (!db || !(await db.asServer(recordsReady))) return;
+  if (!db) return;
   await db.asServer((q) => q.query("select public.message_sweep()"));
   const store = messageFileStore();
   if (!store) return;

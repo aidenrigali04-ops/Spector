@@ -4,12 +4,14 @@ import type { MessageRow } from "@spector/core/messages";
 import { useParams, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { reportPresence } from "@/server/messages/actions";
+import { somethingCame } from "./notices";
 
 /*
  * One live stream per tab (/api/messages/live), held by Messages' layout. The conversation on screen says which one
  * to follow and from when (the Threads view, which ones); the sidebar reloads when another conversation gets a message;
- * typing, presence and statuses are shared, and reminders are told here. EventSource reconnects by itself and resumes
- * from the last cursor, so a laptop that slept gets everything it missed, once (the conversation merges by id).
+ * typing, presence and statuses are shared. EventSource reconnects by itself and resumes from the last cursor, so a
+ * laptop that slept gets everything it missed, once (the conversation merges by id). What's told outside the page is
+ * the notifier's (notices.ts), which hears from here when something came.
  *
  * Each conversation keeps its own place, because Next keeps the last few mounted but hidden: coming back to one shows
  * it as it was left, and its stream brings what changed there since, however far the others have moved on. And the
@@ -30,18 +32,11 @@ export interface PersonState {
   emoji?: string | null;
   text?: string | null;
   clearsAt?: string | null;
+  /** Their notifications are paused until then. */
+  pausedUntil?: string | null;
 }
 
 export type Presence = Record<string, PersonState>;
-
-/** A reminder whose time has come. The message's words aren't in it: a notification shows on a locked screen. */
-interface Reminder {
-  id: string;
-  at: string;
-  channelId: string;
-  author: string;
-  where: string;
-}
 
 interface Typing {
   channel: string;
@@ -54,6 +49,8 @@ interface Followed {
   /** How far the conversation has got, as a time the server gave. The stream starts there and moves it along. */
   upTo: { current: string };
   onMessage: (m: LiveMessage) => void;
+  /** These of them aren't yours to read anymore, or went into another. */
+  onClosed: (channels: string[]) => void;
 }
 
 interface LiveApi {
@@ -63,14 +60,16 @@ interface LiveApi {
   /** Whether you're here, as this tab sees it: known before anyone is told. */
   here: PersonState["state"];
   /** Brings conversations everything that changed after `upTo`, until the function it returns is called. */
-  follow: (channels: string, upTo: Followed["upTo"], onMessage: Followed["onMessage"]) => () => void;
+  follow: (channels: string, upTo: Followed["upTo"], onMessage: Followed["onMessage"], onClosed: Followed["onClosed"]) => () => void;
   /** Reads the page again, for the sidebar's and the rail's counts: once for a burst. */
   reload: () => void;
+  /** The last this window has shown, given when its page was read: then, or when a message came to what's on screen since. */
+  shownTo: (asOf: string) => string;
 }
 
 const NOBODY: Typing = { channel: "", people: [] };
 
-const LiveContext = createContext<LiveApi>({ typing: NOBODY, presence: {}, here: "active", follow: () => () => {}, reload: () => {} });
+const LiveContext = createContext<LiveApi>({ typing: NOBODY, presence: {}, here: "active", follow: () => () => {}, reload: () => {}, shownTo: (asOf) => asOf });
 
 export const useLive = () => useContext(LiveContext);
 
@@ -78,6 +77,8 @@ const AWAY_AFTER_MS = 10 * 60_000;
 const REPORT_EVERY_MS = 30_000;
 const REOPEN_AFTER_MS = 3_000;
 const REOPEN_AT_MOST_MS = 60_000;
+
+const later = (a: string, b: string | null) => (b && Date.parse(b) > Date.parse(a) ? b : a);
 
 export function LiveProvider({ children }: { children: React.ReactNode }) {
   const { channel } = useParams<{ channel?: string }>();
@@ -91,12 +92,15 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
   const listening = useRef<Followed | null>(null);
   const cursor = useRef<string | null>(null);
   const failures = useRef(0);
-  /** The due reminders this tab has heard of: each new stream names them all again. */
-  const reminded = useRef(new Set<string>());
+  /** When the newest message that came to what was on screen was sent. */
+  const newest = useRef<string | null>(null);
+  const shownTo = useCallback((asOf: string) => later(asOf, newest.current), []);
+  /** The due reminders this tab last heard of: each new stream says them again. */
+  const due = useRef("");
   const [reopened, setReopened] = useState(0);
 
-  const follow = useCallback<LiveApi["follow"]>((id, upTo, onMessage) => {
-    const mine: Followed = { channel: id, upTo, onMessage };
+  const follow = useCallback<LiveApi["follow"]>((id, upTo, onMessage, onClosed) => {
+    const mine: Followed = { channel: id, upTo, onMessage, onClosed };
     listening.current = mine;
     setFollowed(mine);
     return () => {
@@ -132,12 +136,23 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
     });
     source.addEventListener("message", (e) => {
       // Off the screen, a conversation takes nothing in: it gets this from its own place when it's back.
-      if (onScreen()) followed!.onMessage(JSON.parse(e.data) as LiveMessage);
-      else reload();
+      if (onScreen()) {
+        const came = JSON.parse(e.data) as LiveMessage;
+        followed!.onMessage(came);
+        newest.current = later(came.message.createdAt, newest.current);
+      } else reload();
       track(e);
+      somethingCame();
     });
     source.addEventListener("activity", (e) => {
       track(e);
+      reload();
+      somethingCame();
+    });
+    // A conversation's page says it isn't theirs to read anymore, or goes on to where its messages went. A view of
+    // several lets go of it at once.
+    source.addEventListener("closed", (e) => {
+      if (onScreen()) followed!.onClosed((JSON.parse(e.data) as { channels: string[] }).channels);
       reload();
     });
     source.addEventListener("typing", (e) => setTyping({ channel: followed?.channel ?? "", people: (JSON.parse(e.data) as { people: Typing["people"] }).people }));
@@ -146,13 +161,10 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
       setPresence(Object.fromEntries(people.map((p) => [p.id, p])));
     });
     source.addEventListener("reminder", (e) => {
-      const due = (JSON.parse(e.data) as { reminders: Reminder[] }).reminders.filter((r) => !reminded.current.has(reminderKey(r)));
-      if (!due.length) return;
-      for (const r of due) {
-        reminded.current.add(reminderKey(r));
-        if (firstToTell(r)) tell(r, (href) => router.push(href));
-      }
+      if (e.data === due.current) return;
+      due.current = e.data as string;
       reload();
+      somethingCame();
     });
     source.addEventListener("error", () => {
       // The browser reconnects after a drop, but gives up for good on an error page (a restart, a deploy).
@@ -197,38 +209,7 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  return <LiveContext.Provider value={{ typing, presence, here, follow, reload }}>{children}</LiveContext.Provider>;
-}
-
-const TOLD = "spector-reminded";
-
-const reminderKey = (r: Reminder) => `${r.id}@${r.at}`;
-
-/** Whether this tab is the first of the browser's to hear of a reminder: it's told of once, not by each tab. */
-function firstToTell(r: Reminder): boolean {
-  try {
-    const told = JSON.parse(localStorage.getItem(TOLD) ?? "[]") as string[];
-    if (told.includes(reminderKey(r))) return false;
-    localStorage.setItem(TOLD, JSON.stringify([...told, reminderKey(r)].slice(-100)));
-  } catch {
-    // Storage is blocked: it's told once by each tab.
-  }
-  return true;
-}
-
-/** Tells of a reminder outside the page, for someone who allowed it. Activity and Later show it either way. */
-function tell(r: Reminder, open: (href: string) => void) {
-  if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
-  try {
-    const n = new Notification("Reminder", { body: r.where.startsWith("#") ? `${r.author}’s message in ${r.where}` : `Your messages with ${r.where === "You" ? "yourself" : r.where}`, tag: `reminder-${r.id}-${r.at}` });
-    n.onclick = () => {
-      window.focus();
-      open(`/messages/${r.channelId}?m=${r.id}`);
-      n.close();
-    };
-  } catch {
-    // Some phones only notify from a service worker.
-  }
+  return <LiveContext.Provider value={{ typing, presence, here, follow, reload, shownTo }}>{children}</LiveContext.Provider>;
 }
 
 /** "Priya is typing…", "Priya and Sam are typing…", then "Several people are typing…". */

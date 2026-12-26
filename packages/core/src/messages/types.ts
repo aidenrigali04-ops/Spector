@@ -18,7 +18,8 @@ export interface MessageRow {
   channelId: string;
   authorId: string | null;
   authorKind: "member" | "spector" | "system";
-  kind: "message" | "joined" | "left" | "topic" | "renamed" | "archived" | "unarchived";
+  /** Anything but a message is a line the channel says about itself. */
+  kind: "message" | "joined" | "left" | "topic" | "described" | "renamed" | "made_private" | "archived" | "unarchived" | "merged";
   body: MessageBody;
   bodyText: string;
   clientMsgId: string | null;
@@ -75,4 +76,6 @@ export interface MessageFile {
 export interface MessageBody {
   type: "doc";
   content: unknown[];
+  /** On a channel's own line about someone: who added or removed them. */
+  by?: string;
 }
