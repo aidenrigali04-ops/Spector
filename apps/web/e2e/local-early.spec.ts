@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { copyLinkFromOutbox } from "./agreements-support";
+import { requestRow } from "./agreements-support";
 import { AUTH_STATE, expectHydrated } from "./docs-support";
 
 /*
@@ -158,7 +158,13 @@ test("what a client types or presses early on the firm's pages is kept", async (
     await dana.getByRole("button", { name: "Publish brand" }).click();
   }
   const form = (await intake.locator("code").textContent()) ?? "";
-  const sign = new URL(await copyLinkFromOutbox(dana, "Conflict waiver · Bellhaven Marine Supply Inc.", "Marcus Hale")).pathname;
+  // The seeded waiver's link has been passed on already, so it's under All.
+  await dana.goto("/agreements/outbox?show=all");
+  const copy = requestRow(dana, "Conflict waiver · Bellhaven Marine Supply Inc.", "Marcus Hale").getByRole("button", { name: "Copy link" });
+  await expectHydrated(copy);
+  await copy.click();
+  await expect(dana.getByText("Link copied. Paste it in your message to Marcus Hale.")).toBeVisible();
+  const sign = new URL(await dana.evaluate(() => navigator.clipboard.readText())).pathname;
   await dana.goto("/invoices?q=ML-2026-0143");
   await dana.getByRole("link", { name: "ML-2026-0143", exact: true }).click();
   const popup = dana.waitForEvent("popup");
