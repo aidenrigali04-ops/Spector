@@ -12,6 +12,7 @@ import { MODULES } from "@/lib/modules";
 import { useRecentChats } from "@/lib/use-recent-chats";
 import type { PaletteDoc } from "@/server/docs/record-queries";
 import { ProductLogo } from "@/components/brand/logos";
+import { useFoundMeetings } from "../meetings/finder";
 import { useFoundInMessages } from "../messages/finder";
 import { foundText, notCovered, NOT_ON_PAGE, recordHref } from "../records/record-results";
 import { askRecords, NO_ANSWER, type NoAnswer } from "../records/search-api";
@@ -23,7 +24,7 @@ import { useShell, type ShellNav } from "./shell-context";
 
 interface Command {
   id: string;
-  group: "Messages" | "Actions" | "Chats" | "Clients" | "Matters" | "Documents" | "Records" | "Go to";
+  group: "Messages" | "Actions" | "Chats" | "Clients" | "Matters" | "Meetings" | "Documents" | "Records" | "Go to";
   label: string;
   detail?: string;
   /** A product logo for places, an icon for everything else. */
@@ -32,7 +33,7 @@ interface Command {
   run: () => void;
 }
 
-/** ⌘K: one box to find a chat, a client, a matter or a page of its records, start a task, or go anywhere. In Messages, a conversation or a colleague first. */
+/** ⌘K: one box to find a chat, a client, a matter or a page of its records, a meeting, start a task, or go anywhere. In Messages, a conversation or a colleague first. */
 export function CommandPalette({
   open,
   onOpenChange,
@@ -262,6 +263,7 @@ function PaletteBody({ close }: { close: () => void }) {
   const recordsNote = !recordsOn ? null : onPages ? notCovered(onPages.unread) : typeof answer === "string" ? NO_ANSWER[answer] : null;
   const searching = recordsOn && answer === null;
 
+  const meetings = useFoundMeetings(query);
   const results = useMemo(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     const places = (inMessages ?? []).map<Command>((p) => ({ ...p, id: `messages-${p.id}`, group: "Messages" }));
@@ -297,6 +299,14 @@ function PaletteBody({ close }: { close: () => void }) {
         art: <ProductLogo product="matters" size={18} />,
         run: () => router.push(`/matters/${encodeURIComponent(m.id)}`),
       })),
+      ...meetings.map<Command>((m) => ({
+        id: `meeting-${m.id}`,
+        group: "Meetings",
+        label: m.title,
+        detail: m.detail,
+        art: <ProductLogo product="meetings" size={18} />,
+        run: () => router.push(`/meetings/${encodeURIComponent(m.id)}`),
+      })),
     ];
     const docs = (found?.q === term ? found.docs : []).map<Command>((d) => ({
       id: `doc-${d.id}`,
@@ -326,7 +336,7 @@ function PaletteBody({ close }: { close: () => void }) {
     const at = matches.findIndex((c) => c.group === "Go to");
     const files = [...docs, ...paged];
     return at < 0 ? [...recordRows, ...matches, ...files] : [...recordRows, ...matches.slice(0, at), ...files, ...matches.slice(at)];
-  }, [commands, found, inMessages, onPages, query, records, router, term]);
+  }, [commands, found, inMessages, meetings, onPages, query, records, router, term]);
 
   const index = Math.min(active, Math.max(0, results.length - 1));
   // After the records, or where they'd be: before the places to go to.
@@ -369,8 +379,8 @@ function PaletteBody({ close }: { close: () => void }) {
           aria-expanded
           aria-controls="palette-list"
           aria-activedescendant={results[index] ? `palette-${results[index].id}` : undefined}
-          aria-label={`Search ${inMessages ? "conversations, " : ""}chats, clients, matters, records and actions`}
-          placeholder={`Search ${inMessages ? "conversations, " : ""}chats, clients, matters, records, or type an action`}
+          aria-label={`Search ${inMessages ? "conversations, " : ""}chats, clients, matters, meetings, records and actions`}
+          placeholder={`Search ${inMessages ? "conversations, " : ""}chats, clients, matters, meetings, records, or type an action`}
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
