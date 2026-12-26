@@ -15,6 +15,7 @@ import {
   type TemplateCategory,
   type TemplateRole,
 } from "@spector/core/agreements";
+import type { DocJSON } from "@spector/core/docs";
 import type { Queryable } from "@spector/db";
 import { row, rows } from "../sql";
 import { AgreementInvalid, AgreementNotFound, AgreementStale, draftBodyFor, writeBody, type AgreementReader } from "./queries";
@@ -29,6 +30,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** A refusal the database leaves silent (RLS hides the row or affects none), worded for people. */
 export class LibraryForbidden extends Error {}
+
+/** The library is the firm's: only which firm matters, for Docs as for Agreements. */
+type LibraryReader = { firm: Pick<AgreementReader["firm"], "id"> };
 
 const docOf = (content: PMDoc | null, body: string): PMDoc => content ?? markupToDoc(body);
 
@@ -244,18 +248,41 @@ export interface Clause {
   source: "firm" | "spector";
   content: PMDoc;
   editable: boolean;
+  /** Saved from a document, whose own text (its numbering, tables and colors) is kept beside this one for Docs. */
+  from_docs: boolean;
   updated_at: string;
   created_by_name: string | null;
 }
 
+/** A clause's own text in Docs, and the number of the document schema it was written with. */
+export interface ClauseDocsText {
+  content: DocJSON;
+  schema: number;
+}
+
+/** Read through the row's JSON: the columns come a few minutes after the code that reads them does (handoff.md, "Going live"). */
+const DOCS_SCHEMA = "(to_jsonb(c) ->> 'doc_schema')::int";
+
+/** The clauses among these that were saved from Docs, with the text Docs has for each. */
+export async function clauseDocsTextsOn(q: Queryable, ids: readonly string[]): Promise<Map<string, ClauseDocsText>> {
+  if (!ids.length) return new Map();
+  const found = await rows<ClauseDocsText & { id: string }>(
+    q,
+    `select c.id, to_jsonb(c) -> 'doc_content' as content, ${DOCS_SCHEMA} as schema from public.agreement_clauses c
+     where c.id = any($1::uuid[]) and ${DOCS_SCHEMA} is not null`,
+    [ids],
+  );
+  return new Map(found.map(({ id, content, schema }) => [id, { content, schema }]));
+}
+
 export async function listClausesOn(
   q: Queryable,
-  reader: AgreementReader,
+  reader: LibraryReader,
   query: { q?: string; category?: ClauseCategory; limit: number },
 ): Promise<Clause[]> {
   const found = await rows<Omit<Clause, "content" | "editable"> & { content: PMDoc | null; body: string }>(
     q,
-    `select c.id, c.title, c.category, c.source, c.content, c.body, c.updated_at, coalesce(nullif(p.display_name, ''), p.email) as created_by_name
+    `select c.id, c.title, c.category, c.source, c.content, c.body, c.updated_at, ${DOCS_SCHEMA} is not null as from_docs, coalesce(nullif(p.display_name, ''), p.email) as created_by_name
      from public.agreement_clauses c left join public.profiles p on p.id = c.created_by
      where (c.workspace_id is null or c.workspace_id = $1)
        and ($2::text is null or c.search_text like private.fold($2))
@@ -268,7 +295,16 @@ export async function listClausesOn(
 
 /** The chat reads clauses as markup. */
 export async function listClausesForChatOn(q: Queryable, reader: AgreementReader, query: { q?: string; category?: ClauseCategory; limit: number }) {
-  return (await listClausesOn(q, reader, query)).map(({ content, ...c }) => ({ ...c, markup: docToMarkup(content) }));
+  return (await listClausesOn(q, reader, query)).map(({ id, title, category, source, editable, updated_at, created_by_name, content }) => ({
+    id,
+    title,
+    category,
+    source,
+    updated_at,
+    created_by_name,
+    editable,
+    markup: docToMarkup(content),
+  }));
 }
 
 export async function clauseDocOn(q: Queryable, reader: AgreementReader, id: string): Promise<PMDoc> {
@@ -284,10 +320,19 @@ export async function clauseDocOn(q: Queryable, reader: AgreementReader, id: str
 
 export async function createClauseOn(
   q: Queryable,
-  reader: AgreementReader,
-  input: { title: string; category: ClauseCategory; markup?: string; content?: unknown },
+  reader: LibraryReader,
+  input: { title: string; category: ClauseCategory; markup?: string; content?: unknown; docs?: ClauseDocsText },
 ): Promise<string> {
   const content = checkedDoc(input.content ?? markupToDoc(input.markup ?? ""));
+  if (input.docs) {
+    const kept = await row<{ id: string }>(
+      q,
+      `insert into public.agreement_clauses (workspace_id, title, category, body, content, doc_content, doc_schema, source)
+       values ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7, 'firm') returning id`,
+      [reader.firm.id, input.title, input.category, agreementText(content), JSON.stringify(content), JSON.stringify(input.docs.content), input.docs.schema],
+    );
+    return kept!.id;
+  }
   const made = await row<{ id: string }>(
     q,
     `insert into public.agreement_clauses (workspace_id, title, category, body, content, source)
@@ -347,6 +392,7 @@ export async function duplicateClauseOn(q: Queryable, reader: AgreementReader, i
     title: await freeName(q, reader, "agreement_clauses", c.title),
     category: c.category,
     content: docOf(c.content, c.body),
+    docs: (await clauseDocsTextsOn(q, [id])).get(id),
   });
 }
 

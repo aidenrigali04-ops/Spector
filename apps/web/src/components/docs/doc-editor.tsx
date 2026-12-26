@@ -48,6 +48,7 @@ import { DocDialogs, type DocDialogsHandle } from "./doc-dialogs";
 import { useDocFileActions } from "./doc-file-actions";
 import { DocMenubar } from "./doc-menubar";
 import { GoneNotice, KeptNotice, OutdatedNotice, RemovedNotice, StaleNotice } from "./doc-notices";
+import { whyNotAClause } from "./clause-dialogs";
 import { COMMENT_COLUMN } from "./comment-margin";
 import { useCommentSurface } from "./comment-surface";
 import { acceptAllSuggestions, rejectAllSuggestions } from "./extensions/suggestions";
@@ -495,6 +496,13 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
       openImageAlt: () => dialogs.current?.open("imageAlt"),
       openImageSize: () => dialogs.current?.open("imageSize"),
       openMergeField: () => dialogs.current?.open("mergeField"),
+      openClauses: () => dialogs.current?.open("clause"),
+      saveAsClause: () => {
+        if (!editor.current) return;
+        const why = whyNotAClause(editor.current);
+        if (why) notify(why, { tone: "danger" });
+        else dialogs.current?.open("saveClause");
+      },
       saveAsTemplate: () => dialogs.current?.open("saveTemplate"),
       images: {
         upload: (image) =>
@@ -1353,6 +1361,7 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
       />
       <DocDialogs
         ref={dialogs}
+        docId={doc.id}
         title={title}
         filing={filedAs}
         onCreate={files.create}

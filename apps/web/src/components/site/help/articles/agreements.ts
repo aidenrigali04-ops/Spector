@@ -150,7 +150,10 @@ export const AGREEMENTS: HelpArticle[] = [
       },
     ],
     done: { say: "It’s in the library for the whole firm. To use it, press the **Clause** button above the text of any draft.", at: button("Paying late", { begins: true }) },
-    notes: [{ title: "Straight from a draft", body: "Select the words in an agreement and press Save as clause above the text." }],
+    notes: [
+      { title: "Straight from a draft", body: "Select the words in an agreement and press Save as clause above the text." },
+      { title: "In a document too", body: "It’s one library for both. In Docs, press Insert, then Clause, to use one. Select some words and press Insert, then Save as clause, to keep them." },
+    ],
     next: ["make-our-own-agreement-template", "get-an-agreement-signed"],
   },
 ];

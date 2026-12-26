@@ -3,6 +3,7 @@
 import type { ShortcutId } from "@spector/core/docs";
 import type { Editor } from "@tiptap/react";
 import { useCallback, useImperativeHandle, useState, type Ref } from "react";
+import { ClauseDialog, SaveClauseDialog } from "./clause-dialogs";
 import { ClipboardHelp, type ClipboardRefusal } from "./clipboard-help";
 import type { DocUi } from "./commands";
 import type { DocFiling } from "./filing";
@@ -17,7 +18,8 @@ import { useWordUpload } from "./word-upload";
 
 /*
  * The dialogs File, Insert, Format and Help open from inside a document (New document and Move, which are
- * the file-under dialog; Open; Insert > Table's grid picker; Insert > Merge field; File > Save as template;
+ * the file-under dialog; Open; Insert > Table's grid picker; Insert > Merge field, Clause and Save as clause; File > Save
+ * as template;
  * Format > Image's Alt text and Size; Keyboard shortcuts; Search the menus)
  * and the Edit menu's clipboard help. Each keeps its own open state here; the editor's `ui` opens them through the handle.
  * Closing one gives the keyboard back to the text.
@@ -33,6 +35,8 @@ export type DocDialog =
   | "imageAlt"
   | "imageSize"
   | "mergeField"
+  | "clause"
+  | "saveClause"
   | "saveTemplate";
 
 export interface DocDialogsHandle {
@@ -43,6 +47,7 @@ export interface DocDialogsHandle {
 
 export function DocDialogs({
   ref,
+  docId,
   title,
   filing,
   onCreate,
@@ -55,6 +60,7 @@ export function DocDialogs({
   onReturn,
 }: {
   ref: Ref<DocDialogsHandle>;
+  docId: string;
   /** The document's title, for Move's description. */
   title: string;
   /** Where it's filed: where New document and Move start. */
@@ -83,6 +89,8 @@ export function DocDialogs({
     imageAlt: false,
     imageSize: false,
     mergeField: false,
+    clause: false,
+    saveClause: false,
     saveTemplate: false,
   });
   const [clipboardHelp, setClipboardHelp] = useState<ClipboardRefusal | null>(null);
@@ -177,6 +185,20 @@ export function DocDialogs({
         open={opened.mergeField}
         onOpenChange={setOpen("mergeField")}
         editor={editor}
+        onCloseAutoFocus={onReturn}
+      />
+      <ClauseDialog
+        open={opened.clause}
+        onOpenChange={setOpen("clause")}
+        docId={docId}
+        editor={editor}
+        onCloseAutoFocus={onReturn}
+      />
+      <SaveClauseDialog
+        open={opened.saveClause}
+        onOpenChange={setOpen("saveClause")}
+        editor={editor}
+        filing={filing}
         onCloseAutoFocus={onReturn}
       />
       <SaveTemplateDialog

@@ -975,6 +975,19 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Spector's starters use three Terms fields of their own (`Terms.Amount`, `Terms.Days`, `Terms.Term`), named from their keys ("Amount", "Days", "Term"), not from Agreements' list.
 - Remove's second click is a 4-second inline "Remove for good?". A dialog may suit it better once the gallery has more actions.
 
+### From the clause library in Docs (M4 Slice 6b, 2026-12-25)
+
+- Nobody approves a clause before others use it, in Docs or in Agreements. The blueprint calls them approved: that comes with Phase 4's versions and approval ([phase-4-templates.md](phases/phase-4-templates.md), Slice 2).
+- A clause saved from a document can't be changed as a document. Put it in one, change it, save it as a new clause and delete the old one. Editing its text on Agreements' Clauses page works, and takes away its numbering, tables and colors (the dialog says so).
+- Clauses go in the page's text only, not in a header, a footer or a footnote.
+- A clause holds no images, as templates don't.
+- A clause's own styles aren't kept: Heading 2 looks as the document it goes into draws Heading 2.
+- Chat's clause list (in an agreement) reads every clause as agreement text, those saved from a document too.
+- With the caret in a list, a clause that isn't a list of the same kind goes after the whole list, as the dialog says. In a contract that is one long numbered list, that's its end. Google Docs would put it after the item and carry the list on below it. That means splitting the list, its numbers kept, and while suggesting too.
+- A numbered clause put in between two parts of a list that goes on (Continue numbering) is counted by the second part, as any list put there is. The list below then starts later than it did.
+- A client's name is found as one run of text: with half of it bold, it stays as typed. What's saved is shown before it's kept.
+- The preview in Insert > Clause counts from 1, also where the clause will number on from a numbered heading (1.1).
+
 ### From S, Slice 18 (legal templates; 2026-12-23)
 
 **For the lawyer who reads the library.** Every template is at `/legal-templates/<slug>`. All 683 law links were opened in December 2026 except Delaware's code site and one USCIS policy page, which refuse automatic checks. The Texas, Florida, California, New York and federal figures on the linked pages were read against the law's own text.

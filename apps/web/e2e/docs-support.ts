@@ -234,6 +234,10 @@ export const templateUsesAt = (name: string) => ask<number>({ op: "uses", templa
 export const deleteTemplatesNamedLike = (prefix: string) =>
   ask({ op: "deleteTemplates", prefix }).then(() => undefined);
 
+/** Deletes the firm's own clauses whose title starts with `prefix`. */
+export const deleteClausesTitledLike = (prefix: string) =>
+  ask({ op: "deleteClauses", prefix }).then(() => undefined);
+
 /* ───────────────────────────── records ───────────────────────────── */
 
 /** A seeded client's id, by name. */

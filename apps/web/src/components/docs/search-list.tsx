@@ -2,14 +2,15 @@
 
 import { clsx } from "clsx";
 import { Search } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useEffectEvent, useId, useState } from "react";
 import { scrollWithin } from "@/lib/scroll-within";
 
 /*
  * A search field over a list, as a WAI-ARIA combobox: the keyboard stays in the field while ↑ and ↓
  * move through the list (wrapping) and Enter picks the current one; the pointer picks with a click.
  * Help > Search the menus and File > Open are made of it. An option that can't be picked now stays
- * in the list, dimmed (aria-disabled), and Enter on it does nothing.
+ * in the list, dimmed (aria-disabled), and Enter on it does nothing. Beside a preview (Insert > Clause:
+ * `onCurrent`), a click makes an option the current one to read, and a double click or Enter picks it.
  */
 
 export interface SearchOption {
@@ -29,6 +30,8 @@ export function SearchList({
   onQuery,
   options,
   onChoose,
+  onCurrent,
+  filter,
   empty,
   busy = false,
 }: {
@@ -39,9 +42,13 @@ export function SearchList({
   onQuery: (query: string) => void;
   options: SearchOption[];
   onChoose: (key: string) => void;
+  /** Hears which option is the current one, for a preview beside the list. The pointer then only picks on a double click. */
+  onCurrent?: (key: string | null) => void;
+  /** Between the field and the list: what narrows it besides the words typed. */
+  filter?: React.ReactNode;
   /** Said when nothing matches. */
   empty: string;
-  /** The options are still coming: the list says so instead of `empty`. */
+  /** The options for these words are still coming. The ones before them can't be picked: they answer something else. */
   busy?: boolean;
 }) {
   const listId = useId();
@@ -61,13 +68,16 @@ export function SearchList({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentKey]);
 
+  const tellCurrent = useEffectEvent((key: string | null) => onCurrent?.(key));
+  useEffect(() => tellCurrent(currentKey), [currentKey]);
+
   const move = (by: 1 | -1) => {
     if (!options.length) return;
     const next = options[(current + by + options.length) % options.length]!;
     setMoved({ key: next.key, query });
   };
   const choose = (option: SearchOption | undefined) => {
-    if (option && !option.disabled) onChoose(option.key);
+    if (option && !option.disabled && !busy) onChoose(option.key);
   };
 
   return (
@@ -102,6 +112,7 @@ export function SearchList({
           className="h-9 w-full rounded-md border border-line-strong bg-paper pr-3 pl-8 text-sm text-ink outline-none placeholder:text-faint focus:border-cta focus:shadow-[0_0_0_3px_var(--focus-halo)]"
         />
       </div>
+      {filter}
       <ul
         id={listId}
         role="listbox"
@@ -120,9 +131,10 @@ export function SearchList({
             // The keyboard stays in the field.
             onMouseDown={(e) => e.preventDefault()}
             onMouseMove={() => {
-              if (i !== current) setMoved({ key: option.key, query });
+              if (!onCurrent && i !== current) setMoved({ key: option.key, query });
             }}
-            onClick={() => choose(option)}
+            onClick={() => (onCurrent ? setMoved({ key: option.key, query }) : choose(option))}
+            onDoubleClick={() => onCurrent && choose(option)}
             className={clsx(
               "flex min-h-9 cursor-pointer items-center gap-3 rounded-md px-2.5 py-1.5 text-sm select-none",
               option.disabled ? "cursor-default text-faint" : "text-ink",
