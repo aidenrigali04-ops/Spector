@@ -479,7 +479,7 @@ The app and its e2e tests run on the built-in local database (PGlite, Marrow & L
 - [x] **Task 5, the sidebar.** `sidebar.tsx` with `sidebar-rows.tsx` and `sidebar-menus.tsx`; `arranged.ts` (what you changed, at once and saved after) and `use-drag.ts`; `unreads-screen.tsx`, `files-screen.tsx` and `people-screen.tsx` with their pages; More (Files, Channels, People) and + on the rail.
 - [x] **Task 6, being notified.** `preferences.tsx`, `when-dialog.tsx` (for any time that's asked for), `notices.ts` with `notifier.tsx` in the app's frame, `title-count.tsx`, and the rail's number (`waiting.ts`).
 - [x] **Task 7, commands and ⌘K.** `use-commands.tsx`; `finder.ts` and `find-places.tsx` for the palette's conversations and people inside Messages; ⌘/ for the shortcut sheet.
-- [ ] **Task 8, in the browser.** `e2e/messages-channels.spec.ts`, `messages-sidebar.spec.ts` and `messages-notices.spec.ts`, with two people where it matters, by keyboard alone, on a phone's width, and as Priya, who is walled off from a matter.
+- [x] **Task 8, in the browser.** `e2e/messages-channels.spec.ts`, `messages-sidebar.spec.ts` and `messages-notices.spec.ts`, with two people where it matters, by keyboard alone, on a phone's width, and as Priya, who is walled off from a matter.
 
 ## Slices 6 and 7 (outlined; each gets its tasks when it starts)
 

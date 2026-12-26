@@ -1235,7 +1235,6 @@ Fixed in the same change: a "case: point" list is checked point by point; a Rese
 
 ### From M1, a merge moves everything (2026-12-25)
 
-- **A merged client's channel stays with it** until Messages moves it (M3's Slice 4).
 - **There's no undoing a merge.** Restoring the merged record brings it back with its own values and without what moved, as before.
 - **The sheet counts what the person merging can see.** Someone who can't see billing isn't told that invoices or rates move, though they do.
 - **The inquiries list says a consultation isn't booked** to everyone but the attorney who takes it, when that attorney can't open the client the inquiry was merged into: the event is private to them (`server/intake.ts` reads it as the person looking). It could say one is booked, without the time.
