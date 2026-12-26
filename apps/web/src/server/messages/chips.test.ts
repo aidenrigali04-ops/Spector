@@ -258,12 +258,18 @@ describe("a card", () => {
   it("is there for each kind of record, for those who may open it", async () => {
     const event = await one<{ id: string }>("select id from public.events where title = 'Call with Ridgeway''s CFO'");
     const invoice = await one<{ id: string; number: string }>("select id, number from public.invoices where matter_id = $1 and number is not null order by number limit 1", [ridgeway]);
+    const meeting = await one<{ id: string }>(
+      `insert into public.meeting_sessions (workspace_id, title, matter_id, organizer_id, created_by, starts_at, ends_at, time_zone)
+       values ($1, 'Ridgeway closing call', $2, $3, $3, '2027-01-04T15:00:00Z', '2027-01-04T15:30:00Z', 'America/New_York') returning id`,
+      [SEED.firmId, ridgeway, DANA.userId],
+    );
     const paths = {
       client: `/clients/${SEED.clients.ridgeway}`,
       matter: `/matters/${ridgeway}`,
       document: "/docs/5eed0000-0000-4000-8000-0000000d0c05",
       event: `/calendar?event=${event.id}`,
       invoice: `/invoices/${invoice.id}`,
+      meeting: `/meetings/${meeting.id}`,
     };
     const hrefs = Object.values(paths);
     const cards = await recordPreviews(hrefs);
@@ -273,11 +279,13 @@ describe("a card", () => {
       ["document", paths.document, "Due diligence request list"],
       ["event", paths.event, "Call with Ridgeway's CFO"],
       ["invoice", paths.invoice, `Invoice ${invoice.number}`],
+      ["meeting", paths.meeting, "Ridgeway closing call"],
     ]);
-    const [, , filed, when, billed] = cards.map((c) => c.detail);
+    const [, , filed, when, billed, met] = cards.map((c) => c.detail);
     expect(filed).toContain("Ridgeway");
     expect(when).toMatch(/^Monday, \w+ \d+(, \d{4})? · 11 – 11:45 AM$/);
     expect(billed).toMatch(/^Ridgeway Holdings LLC · \$[\d,.]+ · /);
+    expect(met).toMatch(/^Monday, January 4(, 2027)? · 10 – 10:30 AM$/);
     expect(await as(PRIYA, () => recordPreviews(hrefs))).toEqual([]);
     expect(await as(null, () => recordPreviews(hrefs))).toEqual([]);
   });

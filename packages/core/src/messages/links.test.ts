@@ -117,6 +117,8 @@ describe("recordLink", () => {
     expect(recordLink(`https://spector.example/calendar?view=week&date=2026-12-28&event=${id.toUpperCase()}&at=x`)).toMatchObject({ kind: "event", id });
     expect(recordLink(`https://spector.example/calendar?date=2026-12-28`)).toBeNull();
     expect(recordLink(`https://spector.example/calendar/event/new`)).toBeNull();
+    expect(recordLink(`https://spector.example/meetings/${id}`)).toMatchObject({ kind: "meeting", id });
+    expect(recordLink(`https://spector.example/meetings/new`)).toBeNull();
     expect(recordLink(`https://spector.example/documents/${id}`)).toBeNull();
     expect(recordLink(`https://spector.example/matters/not-an-id`)).toBeNull();
     expect(recordLink("javascript:alert(1)")).toBeNull();

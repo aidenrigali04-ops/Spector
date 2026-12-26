@@ -30,6 +30,7 @@ afterEach(() => {
 const CLIENT = "5eed0000-0000-4000-8000-0000000c0001";
 const MATTER = "5eed0000-0000-4000-8000-0000000a0001";
 const CHAT = "5eed0000-0000-4000-8000-00000000c4a7";
+const MEETING = "5eed0000-0000-4000-8000-0000000ee001";
 
 const FOUND = {
   id: "5eed0000-0000-4000-8000-0000000e0001",
@@ -63,6 +64,8 @@ function stubRoutes(records: { total: number; pages: number; records: unknown[];
       if (url === "/api/crm/matters/search")
         return Response.json({ matters: [{ id: MATTER, number: "2026-0007", name: "Contract dispute", clientName: "Bellhaven Holdings" }] });
       if (url === "/api/crm/records/search") return typeof records === "function" ? records() : Response.json({ unread: { pages: 0, waiting: 0, failed: 0 }, ...records });
+      if (url === "/api/meetings/search")
+        return Response.json({ meetings: /^bell/.test(body.q) ? [{ id: MEETING, title: "Bellhaven deposition prep", detail: "Dec 18 · Contract dispute · in the notes" }] : [] });
       return Response.json({ error: "not_found" }, { status: 404 });
     }),
   );
@@ -212,6 +215,26 @@ describe("Command palette search", () => {
     await mount(FIRM);
     await type("zebra");
     expect(list()).toBe(`Records${missing}Nothing matches. Press Enter to ask Spector in a new chat.`);
+  });
+
+  it("finds meetings after the matters, and opens the one picked at its page", async () => {
+    const calls = stubRoutes();
+    await mount({ checksOn: true, history: true, chatOn: true, foundation: true });
+    await type("bell");
+    expect(calls).toContainEqual({ url: "/api/meetings/search", body: { q: "bell" } });
+    const shown = options();
+    const [matter, meeting] = ["Contract dispute2026-0007", "Bellhaven deposition prep"].map((t) => shown.findIndex((o) => o.includes(t)));
+    expect(meeting).toBe(matter! + 1);
+    expect(shown[meeting!]).toContain("Dec 18 · Contract dispute · in the notes");
+    act(() => option("Bellhaven deposition prep").click());
+    expect(push).toHaveBeenLastCalledWith(`/meetings/${MEETING}`);
+    // Signs alone look for nothing.
+    calls.length = 0;
+    act(() => root?.unmount());
+    document.body.innerHTML = "";
+    await mount({ checksOn: true, history: true, chatOn: true, foundation: true });
+    await type("?!");
+    expect(calls.map((c) => c.url)).not.toContain("/api/meetings/search");
   });
 
   it("asks nothing of the server for a visitor, or with chat and the firm database off", async () => {

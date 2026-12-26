@@ -11,9 +11,9 @@ import { asViewer, row, rows } from "@/server/sql";
 import type { Viewer } from "@/server/viewer";
 
 /*
- * The records messages name: a chip picked with @, or a link that unfolds into a card. A message holds only a record's
- * kind and id. What it's called is read as the viewer, each time the message is, so a client's or a matter's name never
- * reaches someone who may not open it, whoever wrote it down.
+ * The records messages name: a chip picked with @, or a link that unfolds into a card (an invoice or a meeting only
+ * comes this way). A message holds only a record's kind and id. What it's called is read as the viewer, each time the
+ * message is, so a client's or a matter's name never reaches someone who may not open it, whoever wrote it down.
  */
 
 /**

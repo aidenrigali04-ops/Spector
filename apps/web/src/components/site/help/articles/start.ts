@@ -70,8 +70,8 @@ export const START: HelpArticle[] = [
     from: "/dashboard",
     steps: [
       { say: "Press **Search** on the left, or **⌘K** from anywhere (Ctrl K on Windows).", at: button("Search ⌘K") },
-      { say: "Type part of a name, a number or a title.", at: picker("Search chats, clients, matters, records and actions"), type: "bellhaven" },
-      { say: "Press the one you want. Clients come first, then matters, documents and records.", at: option("Bellhaven contract dispute", { begins: true }) },
+      { say: "Type part of a name, a number or a title.", at: picker("Search chats, clients, matters, meetings, records and actions"), type: "bellhaven" },
+      { say: "Press the one you want. Clients come first, then matters, meetings, documents and records.", at: option("Bellhaven contract dispute", { begins: true }) },
     ],
     done: { say: "It opens, ready to work on.", at: heading("Bellhaven contract dispute") },
     notes: [
