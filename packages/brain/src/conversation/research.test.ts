@@ -184,8 +184,12 @@ describe("when CourtListener's request limit is reached", () => {
   it("says so, and the answer is asked to tell the member to ask again in a minute", async () => {
     const limitedSrc = sources(() => new Response("slow down", { status: 429, headers: { "retry-after": "40" } }));
     const found = await findCases(QUESTION, NY, searcher(["duty to mitigate"]), limitedSrc);
-    expect(found).toEqual({ status: "unavailable", queries: ["duty to mitigate"], cases: [], limited: true });
+    expect(found).toEqual({ status: "unavailable", queries: ["duty to mitigate"], cases: [], limited: "minute" });
     expect(focusRequest({ kind: "research", jurisdiction: null }, found)).toContain("asking again in a minute runs the search");
+    const day = await findCases(QUESTION, NY, searcher(["duty to mitigate"]), sources(() => new Response("slow down", { status: 429, headers: { "retry-after": "67949" } })));
+    expect(day).toMatchObject({ status: "unavailable", limited: "longer" });
+    expect(focusRequest({ kind: "research", jurisdiction: null }, day)).toContain("possibly not until tomorrow");
+    expect(focusRequest({ kind: "research", jurisdiction: null }, day)).not.toContain("asking again in a minute runs");
     const down = await findCases(QUESTION, NY, searcher(["duty to mitigate"]), sources(() => new Response("down", { status: 503 })));
     expect(focusRequest({ kind: "research", jurisdiction: null }, down)).not.toContain("asking again in a minute");
   });

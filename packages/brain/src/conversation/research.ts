@@ -9,7 +9,7 @@ import type { ConversationContext, FoundCases } from "./contracts";
 import { WRAPPED_TAGS } from "./prompt";
 
 /** Bump on any change to RESEARCH_SEARCH_PLAYBOOK or its turn, and add a line to VERSIONS.md. */
-export const RESEARCH_SEARCH_PROMPT_VERSION = "2026-12-27.3";
+export const RESEARCH_SEARCH_PROMPT_VERSION = "2026-12-27.4";
 
 /** The most searches one Research turn runs: CourtListener's free tier allows 5 requests a minute, shared with the checks. */
 export const RESEARCH_MAX_QUERIES = 2;
@@ -23,6 +23,8 @@ const RESEARCH_SEARCH_MAX_TOKENS = 1_000;
 export const RESEARCH_READ_CASES = 3;
 /** Fewer cases than this from the state's own courts, and the first search is run again over every court. */
 export const RESEARCH_WIDEN_BELOW = 3;
+/** A wait longer than this is not the per-minute limit. */
+const LIMIT_MINUTE_MS = 2 * 60 * 1000;
 /** The most CourtListener requests one Research turn makes (the free tier's allowance for a minute): a widened search takes one opinion read's place. */
 export const RESEARCH_MAX_REQUESTS = 5;
 /** The most places one term is looked at in an opinion, so a common word can't crowd out the rest. */
@@ -176,11 +178,15 @@ export async function findCases(
   const seen = new Set<number>();
   let answered = 0;
   let asked = 0;
-  let limited = false;
+  let limited: "minute" | "longer" | null = null;
   const search = async (query: string, within: readonly string[] | null): Promise<boolean> => {
     asked += 1;
     const res = await searchOpinions({ query, ...(within ? { courts: within } : {}) }, sources).catch(() => null);
-    if (res && !res.ok && res.reason === "rate_limited") limited = true;
+    if (res && !res.ok && res.reason === "rate_limited") {
+      // The key has a limit for a minute and one for a day; the wait says which was reached.
+      const wait = res.retryAt ? Date.parse(res.retryAt) - (sources.now ?? (() => new Date()))().getTime() : 0;
+      limited = wait > LIMIT_MINUTE_MS || limited === "longer" ? "longer" : "minute";
+    }
     if (!res?.ok) return false;
     answered += 1;
     for (const c of res.value) {
@@ -197,7 +203,7 @@ export async function findCases(
   // Too little there: the state's own cases stay first, and the rest of the country's follow.
   const inState = answered > 0;
   const widened = courts !== null && cases.length < RESEARCH_WIDEN_BELOW && !signal?.aborted && (await search(queries[0]!, null));
-  if (answered === 0) return { status: "unavailable", queries, cases: [], ...(limited ? { limited: true as const } : {}) };
+  if (answered === 0) return { status: "unavailable", queries, cases: [], ...(limited ? { limited } : {}) };
   // What is said of the search is what was run: a state search that never answered isn't claimed.
   const name = courts && inState ? stateNameOf(state) : null;
   const within = name ? { state: name, ...(widened ? { widened: true as const } : {}) } : null;

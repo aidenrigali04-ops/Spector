@@ -11,8 +11,11 @@ import type { RecordExcerpt } from "./records";
  */
 export interface FoundCases {
   status: "found" | "none" | "unavailable";
-  /** With `unavailable`: CourtListener's request limit was reached, so asking again in a minute runs the search. */
-  limited?: true;
+  /**
+   * With `unavailable`: CourtListener's request limit was reached. "minute": its limit for a minute, so asking again
+   * shortly runs the search. "longer": its allowance for the day, or a wait of more than a few minutes.
+   */
+  limited?: "minute" | "longer";
   queries: string[];
   /** `passages`: the parts of the opinion nearest the searches' words, when its text could be read (the first few cases). */
   cases: { name: string; citation: string; citations?: string[]; court: string; decided: string; snippet: string; url: string; passages?: string[] }[];

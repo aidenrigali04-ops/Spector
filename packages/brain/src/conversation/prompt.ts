@@ -274,7 +274,7 @@ const todayBlock = (today: string) => `<today>${today}</today>`;
  */
 export function focusRequest(focus: ChatFocus, found?: FoundCases | null): string {
   if (focus.kind === "research") {
-    return `The member chose Research: go deeper than a quick answer. Give the rule and the authority it comes from, the authority that cuts the other way, what is unsettled, and what to check next.${found ? ` ${FOUND_REQUEST[found.status]}${found.status === "unavailable" && found.limited ? ` ${FOUND_LIMITED}` : ""}` : ""}`;
+    return `The member chose Research: go deeper than a quick answer. Give the rule and the authority it comes from, the authority that cuts the other way, what is unsettled, and what to check next.${found ? ` ${FOUND_REQUEST[found.status]}${found.status === "unavailable" && found.limited ? ` ${FOUND_LIMITED[found.limited]}` : ""}` : ""}`;
   }
   const acting = focus.side ? ` They act for the ${focus.side}.` : "";
   const stage = focus.stage ? ` Where the matter is: ${STRATEGY_STAGE_LABELS[focus.stage].toLowerCase()}.` : "";
@@ -295,7 +295,11 @@ const FOUND_REQUEST: Record<FoundCases["status"], string> = {
 };
 
 /** Why the search could not run, when it is the request limit: the member can do something about that. */
-const FOUND_LIMITED = "The reason is CourtListener's limit on requests a minute, which the citation checks share. Say so in that first line, and that asking again in a minute runs the search.";
+const FOUND_LIMITED: Record<NonNullable<FoundCases["limited"]>, string> = {
+  minute: "The reason is CourtListener's limit on requests a minute, which the citation checks share. Say so in that first line, and that asking again in a minute runs the search.",
+  longer:
+    "The reason is that the firm's allowance of CourtListener requests is used up for now, which the citation checks share. Say so in that first line, and that the search will not run again for an hour or more, possibly not until tomorrow; do not say asking again shortly will help.",
+};
 
 /** A Research turn's case search, wrapped and escaped: the searches, then one `<found_case>` each; null when none was run or it could not be. */
 function foundBlock(ctx: ConversationContext): string | null {
