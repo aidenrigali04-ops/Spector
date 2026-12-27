@@ -14,6 +14,11 @@ export interface FoundCases {
   queries: string[];
   /** `passages`: the parts of the opinion nearest the searches' words, when its text could be read (the first few cases). */
   cases: { name: string; citation: string; citations?: string[]; court: string; decided: string; snippet: string; url: string; passages?: string[] }[];
+  /**
+   * The searches were run in one state's appellate courts and the federal courts there. `widened`: they found too
+   * little, so the first search was run again over every court. Absent: every court was searched.
+   */
+  within?: { state: string; widened?: true };
 }
 
 export interface ConversationContext {

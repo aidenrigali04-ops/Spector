@@ -11,6 +11,7 @@ import {
   resolveClusterCourt,
   searchCaseByName,
   searchOpinions,
+  courtsForState,
   type SourceDeps,
 } from "../src/index";
 
@@ -699,6 +700,21 @@ describe("searchOpinions", () => {
     absolute_url: "/opinion/11/alpha-realty-v-beta-stores/",
     opinions: [{ snippet: "a <mark>Yellowstone</mark> injunction tolls the\n cure period" }],
     ...over,
+  });
+
+  it("narrows the search to the courts given, kept apart from the same words over every court", async () => {
+    const deps = makeDeps(() => page([hit()]));
+    await searchOpinions({ query: "duty to mitigate", courts: ["nyappdiv", "ny", "ny", "bad id", "NY;drop"] }, deps);
+    await searchOpinions({ query: "duty to mitigate" }, deps);
+    await searchOpinions({ query: "duty to mitigate", courts: ["ny", "nyappdiv"] }, deps);
+    expect(deps.calls.map((c) => new URL(c.url).searchParams.get("court"))).toEqual(["ny nyappdiv", null]);
+  });
+
+  it("knows a state's courts by its full name, and nothing else", () => {
+    expect(courtsForState(" new  York ")).toEqual(["ny", "nyappdiv", "nyappterm", "ca2", "nyed", "nynd", "nysd", "nywd", "scotus"]);
+    expect(courtsForState("Virginia")).not.toContain("wva");
+    expect(courtsForState("Kansas")).not.toContain("ark");
+    for (const none of ["", null, undefined, "NY", "Second Circuit", "New York law"]) expect(courtsForState(none)).toBeNull();
   });
 
   it("searches opinions by keywords, most relevant first, and maps what it found", async () => {

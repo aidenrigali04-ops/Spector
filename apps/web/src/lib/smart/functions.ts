@@ -113,6 +113,10 @@ const RULES: readonly Rule[] = [
   rule("strategy", String.raw`(?:build|make|develop|plan|outline|map out|give me|suggest|propose|think through|come up with)\b.{0,30}\b(?:strateg(?:y|ies)|game plan)\b|strateg(?:y|ize|ise)\b`),
   rule("strategy", String.raw`what(?:'s| is) (?:our|the|my) (?:best )?(?:strategy|next move|play)\b`, { asks: true }),
   rule("research", String.raw`(?:legal )?research\b|(?:do|run|start|get)\b.{0,20}\bresearch\b|find (?:me )?(?:cases?|case law|authorit(?:y|ies)|precedents?)\b|(?:look up|pull) (?:the )?(?:law|cases?|case law|authorit(?:y|ies))\b`),
+  // The Research and Strategy tiles start the sentence, and a question written after the start is still theirs:
+  // "Research whether, under New York law, does a landlord have to re-let?"
+  rule("research", String.raw`(?:legal )?research (?:whether|if|how|what|when|why|which|who|into)\b|find (?:me )?(?:cases?|case law|authorit(?:y|ies)|precedents?)\b`, { asks: true }),
+  rule("strategy", String.raw`(?:build|develop|map out|give me|suggest|propose)\b.{0,30}\b(?:strateg(?:y|ies)|game plan)\b`, { asks: true }),
   rule("message", inA("e-?mail|message|text(?= (?:to|for)\\b)|⟨a⟩")),
   rule("draft", inA("letter|memo(?:randum)?")),
   rule("agreement", String.raw`(?:draft|write|prepare|create|make|generate|start|send|get|put together|set up)\b${MAKING}{0,40}?\b(?:engagement (?:letter|agreement)|fee agreement|retainer(?: agreement| letter)?|nda|non-?disclosure(?: agreement)?)\b(?!'s?\b| (?:clause|provision|section|summary|language|dispute|breach|template|violation)s?\b)`),
