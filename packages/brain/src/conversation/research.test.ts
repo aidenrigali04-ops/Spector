@@ -124,15 +124,28 @@ describe("reading the found opinions", () => {
     expect(searchTerms(['"Duty to Mitigate" the New York court lease', "lease abandons"])).toEqual(["duty to mitigate", "lease", "abandons"]);
   });
 
-  it("reads the first four found cases' opinions and carries their passages; one that can't be read keeps its excerpt", async () => {
+  it("never finds a term inside another word, never lets a common word crowd out the rest, and never runs past its length", () => {
+    expect(passagesOf("The parent filed a different release.", ["rent lease"])).toEqual([]);
+    expect(passagesOf("The landlord abandons nothing.", ["abandon"])).toHaveLength(1);
+    const common = `${"tenant ".repeat(6_000)}The warranty of habitability was breached. ${"tenant ".repeat(50)}`;
+    expect(passagesOf(common, ["tenant habitability"]).some((p) => p.includes("habitability"))).toBe(true);
+    const noSpaces = `${filler(30)}mitigate${"x".repeat(12_000)}`;
+    for (const p of passagesOf(noSpaces, ["mitigate"])) expect(p.length).toBeLessThanOrEqual(910);
+    for (const p of passagesOf(`${filler(30)}${"x".repeat(2_000)}mitigate${"y".repeat(2_000)} ${filler(5)}`, ["mitigate"])) {
+      expect(p.length).toBeLessThanOrEqual(910);
+      expect(p).toContain("mitigate");
+    }
+  });
+
+  it("reads the first three found cases' opinions and carries their passages; one that can't be read keeps its excerpt", async () => {
     const hits = [1, 2, 3, 4, 5].map((n) => hit(n, `Case ${n} v. Other`, `${n} N.Y.2d ${n}`));
     const src = sources(() => page(hits), (cluster) => (cluster === 2 ? null : OPINION));
     const found = await findCases(QUESTION, NY, searcher(['"duty to mitigate" commercial landlord']), src);
-    expect([...src.read].sort()).toEqual([1, 2, 3, 4]);
-    expect(found!.cases.map((c) => c.passages?.length ?? 0)).toEqual([2, 0, 2, 2, 0]);
+    expect([...src.read].sort()).toEqual([1, 2, 3]);
+    expect(found!.cases.map((c) => c.passages?.length ?? 0)).toEqual([2, 0, 2, 0, 0]);
     expect(found!.cases[0]!.passages![0]).toContain("no duty to mitigate");
     const turn = generalUserTurn(QUESTION, { ...NY, found }, "2026-12-26");
-    expect(turn.match(/<passage>… /g)).toHaveLength(6);
+    expect(turn.match(/<passage>… /g)).toHaveLength(4);
   });
 
   it("a passage that closes its own tag is escaped", () => {

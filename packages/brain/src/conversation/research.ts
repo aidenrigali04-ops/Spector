@@ -15,8 +15,13 @@ export const RESEARCH_MAX_QUERIES = 2;
 /** The most found cases the answer is shown. */
 export const RESEARCH_MAX_CASES = 8;
 const RESEARCH_SEARCH_MAX_TOKENS = 1_000;
-/** How many found cases have their opinion read for passages: one CourtListener request each, which the answer's checks then reuse (cached). */
-export const RESEARCH_READ_CASES = 4;
+/**
+ * How many found cases have their opinion read for passages: one CourtListener request each, which the answer's
+ * checks then reuse (cached). With two searches that is five requests, the free tier's allowance for a minute.
+ */
+export const RESEARCH_READ_CASES = 3;
+/** The most places one term is looked at in an opinion, so a common word can't crowd out the rest. */
+const TERM_HITS_MAX = 400;
 /** The most passages taken from one opinion, and the longest each is. */
 export const RESEARCH_PASSAGES = 2;
 export const RESEARCH_PASSAGE_CHARS = 900;
@@ -83,8 +88,18 @@ export function passagesOf(opinion: string, queries: string[]): string[] {
   const lower = body.toLowerCase();
   const hits: { at: number; term: number; weight: number }[] = [];
   searchTerms(queries).forEach((term, i) => {
-    for (let at = lower.indexOf(term); at !== -1 && hits.length < 5_000; at = lower.indexOf(term, at + term.length)) hits.push({ at, term: i, weight: term.includes(" ") ? 2 : 1 });
+    // From a word's start, so "rent" is never found in "parent"; a longer form ("abandons" for "abandon") still is.
+    const re = new RegExp(`(?<![\\p{L}\\p{N}])${term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "gu");
+    let n = 0;
+    for (const m of lower.matchAll(re)) {
+      if (++n > TERM_HITS_MAX) break;
+      hits.push({ at: m.index, term: i, weight: term.includes(" ") ? 2 : 1 });
+    }
   });
+  // A term found in few places says more about where the point is than one found everywhere.
+  const places = new Map<number, number>();
+  for (const h of hits) places.set(h.term, (places.get(h.term) ?? 0) + 1);
+  for (const h of hits) h.weight *= 1 + 1 / places.get(h.term)!;
   hits.sort((a, b) => a.at - b.at);
   const taken: { start: number; end: number }[] = [];
   for (let n = 0; n < RESEARCH_PASSAGES; n++) {
@@ -104,9 +119,12 @@ export function passagesOf(opinion: string, queries: string[]): string[] {
   return taken
     .sort((a, b) => a.start - b.start)
     .map(({ start, end }) => {
-      const from = start === 0 ? 0 : body.indexOf(" ", start) + 1;
-      const to = end >= body.length ? body.length : body.lastIndexOf(" ", end);
-      return `${from > 0 ? "… " : ""}${body.slice(from, to > from ? to : end)}${to < body.length ? " …" : ""}`;
+      // Cut at whole words where a space is near; a run with none (a table, a URL) is cut where it falls.
+      const space = start === 0 ? -1 : body.indexOf(" ", start);
+      const from = start === 0 ? 0 : space !== -1 && space - start < 60 ? space + 1 : start;
+      const back = end >= body.length ? body.length : body.lastIndexOf(" ", end);
+      const to = back > from && end - back < 60 ? back : end;
+      return `${from > 0 ? "… " : ""}${body.slice(from, to)}${to < body.length ? " …" : ""}`;
     });
 }
 
