@@ -27,7 +27,7 @@ export function FirstRunIntro({ asking = false }: { asking?: boolean }) {
     () => partOfDay(new Date().getHours()),
     () => null,
   );
-  if (asking) return <h2 className="text-center text-3xl font-semibold text-balance">{ASKING_HEADING}</h2>;
+  if (asking) return <h2 className="text-center text-3xl font-medium text-balance">{ASKING_HEADING}</h2>;
   return (
     <div className="flex flex-col items-center gap-2 text-center">
       <h2 className="flex min-h-(--text-3xl--line-height) items-center justify-center gap-3 font-serif text-3xl font-medium tracking-tight">

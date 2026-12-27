@@ -15,14 +15,14 @@ import { NOT_OPEN } from "./function-tiles";
  * the three things it can mean.
  */
 
-const VERB = "relative z-1 h-9 cursor-pointer rounded-lg text-sm font-semibold transition-colors duration-[var(--dur)] select-none";
+const VERB = "relative z-1 h-8 cursor-pointer rounded-lg text-sm font-medium transition-colors duration-[var(--dur)] select-none";
 const at = (verb: VerbId) => VERBS.findIndex((v) => v.id === verb);
 
 function Track({ verb, children, className }: { verb: VerbId; children: React.ReactNode; className?: string }) {
   return (
-    <div className={cn("relative grid shrink-0 grid-cols-4 rounded-xl bg-surface-strong/70 p-1", className)}>
-      <span aria-hidden className="pointer-events-none absolute inset-1 grid grid-cols-4">
-        <span style={{ transform: `translateX(${at(verb) * 100}%)` }} className="smart-glide rounded-lg bg-card shadow-raise forced-colors:outline-2 forced-colors:outline-[Highlight]" />
+    <div className={cn("relative grid shrink-0 grid-cols-4 rounded-xl bg-surface-strong/70 p-0.5", className)}>
+      <span aria-hidden className="pointer-events-none absolute inset-0.5 grid grid-cols-4">
+        <span style={{ transform: `translateX(${at(verb) * 100}%)` }} className="smart-glide rounded-[10px] bg-card shadow-xs forced-colors:outline-2 forced-colors:outline-[Highlight]" />
       </span>
       {children}
     </div>

@@ -1,25 +1,27 @@
 @import "tailwindcss";
 
 /*
- * Spector design tokens: ink and paper, in light and dark (the dark palette is after :root).
+ * Spector design tokens, in light (the default) and dark (the dark palette is after :root).
  *
- * The idea: a lawyer's desk. The work (chats, documents, records) sits on white paper; the
- * desk around it is a quiet cool grey; ink is a deep blue-black; and one signature blue marks
- * what to do next. Everything below follows four rules.
+ * The idea (owner, 2026-12-25; measured reference in docs/design/ui-reference-claude-perplexity.md): white, and
+ * little else. The work sits on white; the rail beside it is a near-white a shade off, parted by a hairline;
+ * anything that floats (the composer, menus, dialogs) has a fine layered shadow instead of an edge; ink is a deep
+ * blue-black; and one signature blue marks what to do next. Everything below follows four rules.
  *
  *  1. Black is for words. Ink colors text and icons. It never fills a surface or a button.
  *  2. Blue means "do this". The action blue marks the primary action, the current selection,
  *     links and focus. It is never decoration. The product logos are the one exception: they
  *     are the brand, drawn in the blue family.
- *  3. Corners are soft and few: 8px for anything you type into or pick (fields, chips, buttons,
- *     rows), 12px for anything that holds things (cards, menus, popovers, dialogs, panels), 20px
- *     for the composer and its quick actions (owner, 2026-12-14), and full for pills and avatars. Use the rounded-* tokens below, never a
- *     pixel value.
- *  4. Flat by default. One hairline (--line, or the `divider` utility) separates things that sit
- *     on the same plane, and never inside a card that already has an edge: there, space or a
- *     tinted surface does the job. Strong edges (--line-strong) are for the composer, fields with
- *     focus and warnings. Shadows mean something floats above the page: a menu, a dialog, the
- *     composer.
+ *  3. Corners are soft and few: 10px for anything you type into or pick (fields, chips, buttons,
+ *     rows), 14px for anything that holds things (cards, menus, popovers, dialogs, panels), 20px
+ *     for the composer and its quick actions, and full for pills and avatars. Use the rounded-*
+ *     tokens below, never a pixel value.
+ *  4. Flat by default. Fills are a tint of ink (3.5% quiet, 7% selected), never a second grey. One hairline
+ *     (--line, or the `divider` utility) separates things on the same plane, and never inside a card that
+ *     already has an edge. Shadows mean something floats above the page: each is a half-pixel ring, a one-pixel
+ *     bottom edge and soft drops in the ink colour, and it darkens on hover and focus without changing shape.
+ *
+ * Reading: the interface is 14px sans; an answer is 16px serif on a 26px line, as a document would read.
  *
  * Contrast is measured against white unless noted, and every text pair passes WCAG AA.
  */
@@ -28,11 +30,11 @@
 :root,
 .theme-light {
   /* Surfaces, from back to front. */
-  --desk: #f3f4f7; /* The frame the work sits on: the rail and the gutters around panels. */
-  --paper: #ffffff; /* Work surfaces: the main panel, the preview, documents. */
+  --desk: #fbfbfb; /* The frame beside the work: the rail and the gutters. A shade off white, no more. */
+  --paper: #ffffff; /* Work surfaces: the main panel, the preview, documents, fields. */
   --card: #ffffff; /* Raised things on paper: the composer, menus, cards. */
-  --surface: #f4f6f8; /* A quiet fill on paper: hover, your own messages, chips. */
-  --surface-strong: #eaedf1; /* Pressed and selected fills on --surface. */
+  --surface: #f2f3f4; /* A quiet fill on paper (ink at 3.5%): hover, your own messages, chips. */
+  --surface-strong: #e9ebed; /* Pressed and selected fills (ink at 7%). */
   --bg: var(--paper); /* Older name for paper. */
   --nav: var(--desk); /* Older name for the rail. */
   --nav-hover: rgb(
@@ -47,7 +49,7 @@
   --faint: #8a92a0; /* Placeholders and disabled text. */
 
   /* Lines. Hairlines are a tint of ink so they sit right on paper and on the desk. */
-  --line: rgb(14 20 34 / 0.065); /* The one hairline: dividers and card edges. */
+  --line: rgb(14 20 34 / 0.08); /* The one hairline: dividers and card edges. */
   --line-strong: #d6dae1; /* The edge of anything you type into. */
   --line-ink: rgb(14 20 34 / 0.16); /* An edge that must be seen, such as a dashed drop zone. */
 
@@ -60,7 +62,7 @@
   --cta-soft: #eef3ff; /* The selected row, a highlighted chip. */
   --cta-soft-hover: #e3ebff;
   --cta-line: #b9cbff; /* The edge of something selected. */
-  --focus-halo: rgb(36 87 245 / 0.18); /* The soft ring around a focused field. */
+  --focus-halo: rgb(36 87 245 / 0.14); /* The soft ring around a focused field. */
 
   /* A name, a file or a day in the chat box and in a sent message: ink on a pale blue. Amber: look at it. Red: stop. */
   --chip: #e6edff;
@@ -137,8 +139,12 @@
    * look lifted rather than smudged. Float and modal carry their own hairline ring, so menus and
    * dialogs need no border.
    */
-  --shadow-xs: 0 1px 2px rgb(14 20 34 / 0.05);
-  --shadow-raise: 0 1px 2px rgb(14 20 34 / 0.04), 0 4px 12px -2px rgb(14 20 34 / 0.06);
+  --shadow-xs:
+    0 0 0 0.5px rgb(14 20 34 / 0.05), 0 1px 0 0 rgb(14 20 34 / 0.01), 0 1px 1px 0 rgb(14 20 34 / 0.04),
+    0 2px 6px -2px rgb(14 20 34 / 0.06);
+  --shadow-raise:
+    0 0 0 0.5px rgb(14 20 34 / 0.1), 0 1px 0 0 rgb(14 20 34 / 0.02), 0 1px 1px 0 rgb(14 20 34 / 0.01),
+    0 0 2px 0 rgb(14 20 34 / 0.08), 0 2px 4px -2px rgb(14 20 34 / 0.16);
   --shadow-float:
     0 0 0 1px rgb(14 20 34 / 0.07), 0 2px 4px -1px rgb(14 20 34 / 0.06),
     0 12px 28px -6px rgb(14 20 34 / 0.16);
@@ -150,9 +156,10 @@
   --shadow-button-primary: inset 0 1px 0 rgb(255 255 255 / 0.14), 0 1px 2px rgb(26 63 209 / 0.3);
   /* A field with focus: the blue edge plus a soft halo. */
   --shadow-focus: 0 0 0 1px var(--cta), 0 0 0 4px var(--focus-halo);
-  /* The composer with focus (locked, owner 2026-12-06): its soft float plus the blue halo, no hard edge. */
+  /* The composer with focus: its own shadow a step darker, plus a faint blue halo, no hard edge. */
   --shadow-halo:
-    0 0 0 4px var(--focus-halo), 0 1px 2px rgb(14 20 34 / 0.04), 0 6px 20px rgb(14 20 34 / 0.07);
+    0 0 0 3px var(--focus-halo), 0 0 0 0.5px rgb(14 20 34 / 0.16), 0 1px 0 0 rgb(14 20 34 / 0.06),
+    0 0 2px 0 rgb(14 20 34 / 0.11), 0 2px 7px -2px rgb(14 20 34 / 0.13);
 
   /* Headlines and the greeting tighten a little more than body text. */
   --tracking-headline: -0.025em;
@@ -279,19 +286,19 @@
   --font-signature-casual: var(--font-caveat), "Bradley Hand", "Segoe Print", cursive;
 
   /*
-   * The type scale, for an app people read in all day. 13px is the interface default, 15px is
-   * the reading size for answers, 16px serif is the document size. Headings tighten as they grow.
+   * The type scale, for an app people read in all day. 14px is the interface default, 16px serif on a 26px line
+   * is the reading size for answers, 16px serif is the document size. Headings tighten as they grow.
    */
   --text-2xs: 0.6875rem; /* 11: counts, fine print. */
   --text-2xs--line-height: 1rem;
   --text-xs: 0.75rem; /* 12: metadata, status lines, kbd. */
   --text-xs--line-height: 1rem;
-  --text-sm: 0.8125rem; /* 13: the interface default: rail, menus, buttons, tables. */
+  --text-sm: 0.875rem; /* 14: the interface default: rail, menus, buttons, tables. */
   --text-sm--line-height: 1.25rem;
-  --text-base: 0.875rem; /* 14: fields and the composer. */
+  --text-base: 0.9375rem; /* 15: fields and the composer. */
   --text-base--line-height: 1.375rem;
-  --text-md: 0.9375rem; /* 15: answers, the reading size. */
-  --text-md--line-height: 1.5rem; /* 1.6 */
+  --text-md: 1rem; /* 16: answers, the reading size. */
+  --text-md--line-height: 1.625rem; /* 26 */
   --text-doc: 1rem; /* 16: documents in serif. */
   --text-doc--line-height: 1.75rem;
   --text-lg: 1.125rem; /* 18: panel and page titles, semibold. */
@@ -303,18 +310,18 @@
   --text-2xl: 1.625rem; /* 26: the home greeting. */
   --text-2xl--line-height: 2rem;
   --text-2xl--letter-spacing: -0.02em;
-  --text-3xl: 2.125rem; /* 34: sign-in and empty-state display. */
-  --text-3xl--line-height: 2.5rem;
-  --text-3xl--letter-spacing: -0.025em;
+  --text-3xl: 1.75rem; /* 28: sign-in and empty-state display. */
+  --text-3xl--line-height: 2.25rem;
+  --text-3xl--letter-spacing: -0.02em;
 
   /*
-   * The radius scale (rule 3): three steps and full. sm and md are the same 8px, so the older mix of
+   * The radius scale (rule 3): three steps and full. sm and md are the same 10px, so the older mix of
    * the two lands on one value.
    */
   --radius-xs: 4px; /* Inline marks, kbd, highlights inside text. */
-  --radius-sm: 8px; /* Chips, rows, small buttons. */
-  --radius-md: 8px; /* Buttons, fields, menu items. */
-  --radius-lg: 12px; /* Cards, menus, popovers, dialogs, panels. */
+  --radius-sm: 10px; /* Chips, rows, small buttons. */
+  --radius-md: 10px; /* Buttons, fields, menu items. */
+  --radius-lg: 14px; /* Cards, menus, popovers, dialogs, panels. */
   --radius-xl: 16px; /* The composer's tabs, and what sits inside its cards. */
   --radius-2xl: 20px; /* The composer and its quick actions. */
   --radius-3xl: 24px; /* The integrations overlay. */
@@ -322,18 +329,19 @@
 
 /*
  * Dark: a deep neutral desk (never pure black), the same brand blue, and status colours lifted until
- * each passes WCAG AA on the dark surfaces (contrast.test.ts checks them). Chosen with the `dark` class
- * on <html>, or by the device when no choice is stored (no `light` class). Keep the two blocks the same.
+ * each passes WCAG AA on the dark surfaces (contrast.test.ts checks them). Light is the default (owner,
+ * 2026-12-25). Dark is chosen with the `dark` class on <html>, or by the device when the member chose "Match
+ * device" (the `system` class). Keep the two blocks the same.
  */
 :root.dark {
   color-scheme: dark;
-  --desk: #0f1115;
-  --paper: #16181d;
-  --card: #1c1f25;
-  --surface: #22252c;
-  --surface-strong: #2b2f37;
+  --desk: #101216;
+  --paper: #15171b;
+  --card: #1b1d21;
+  --surface: #212329;
+  --surface-strong: #2a2d34;
   --nav-hover: rgb(255 255 255 / 0.06);
-  --ink: #eceef2; /* 15.3:1 on paper. */
+  --ink: #e4e7ec; /* 15.3:1 on paper. */
   --ink-2: #b6bcc7; /* 9.3:1. */
   --muted: #9aa1ad; /* 6.8:1 on paper, 5.2:1 on the strongest surface. */
   --icon: #8a919d;
@@ -402,15 +410,15 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not(.light) {
+  :root.system {
     color-scheme: dark;
-    --desk: #0f1115;
-    --paper: #16181d;
-    --card: #1c1f25;
-    --surface: #22252c;
-    --surface-strong: #2b2f37;
+    --desk: #101216;
+    --paper: #15171b;
+    --card: #1b1d21;
+    --surface: #212329;
+    --surface-strong: #2a2d34;
     --nav-hover: rgb(255 255 255 / 0.06);
-    --ink: #eceef2; /* 15.3:1 on paper. */
+    --ink: #e4e7ec; /* 15.3:1 on paper. */
     --ink-2: #b6bcc7; /* 9.3:1. */
     --muted: #9aa1ad; /* 6.8:1 on paper, 5.2:1 on the strongest surface. */
     --icon: #8a919d;
@@ -484,7 +492,7 @@
   filter: invert(1) hue-rotate(180deg);
 }
 @media (prefers-color-scheme: dark) {
-  :root:not(.light) .signature-ink {
+  :root.system .signature-ink {
     filter: invert(1) hue-rotate(180deg);
   }
 }
@@ -497,7 +505,7 @@
 /* Base rules live in a layer, so a utility on an element can always override them. */
 @layer base {
   html {
-    color-scheme: light dark;
+    color-scheme: light;
     -webkit-text-size-adjust: 100%;
     text-rendering: optimizeLegibility;
   }
@@ -537,6 +545,10 @@
 
   html.light {
     color-scheme: light;
+  }
+
+  html.system {
+    color-scheme: light dark;
   }
 
   ::selection {
@@ -626,6 +638,55 @@
   line-height: var(--text-doc--line-height);
   font-optical-sizing: auto;
   color: var(--ink);
+}
+
+/*
+ * An answer's words: the serif at 16px on a 26px line, so an answer reads as a document and the interface around it
+ * (labels, status lines, buttons) stays in the sans. Lists indent 32px; a heading inside is 18px semibold.
+ */
+/*
+ * Icons (owner, 2026-12-25): a fine 1.6px line in place of the icon set's 2px, so a row of icons reads as light
+ * as the text beside it. Only icons left at the default weight are thinned: the status marks, check marks and
+ * anything else that sets its own weight keep it.
+ */
+svg.lucide[stroke-width="2"] {
+  stroke-width: 1.6;
+}
+
+/*
+ * The rail's mark for the page you are on: a small circle of the landing page's sky (public/site), washed with the
+ * same blue and given the slight glint of the pictures under the chat box (.smart-sky in the composer's smart.css).
+ */
+.rail-sky {
+  background-color: #1f5ad6;
+  background-image:
+    radial-gradient(circle at 30% 18%, rgb(255 255 255 / 0.3), transparent 52%),
+    linear-gradient(to bottom, rgb(25 86 239 / 0.22), rgb(23 103 244 / 0.08)),
+    image-set(url("/site/sky-828.avif") type("image/avif"), url("/site/sky-828.webp") type("image/webp"));
+  background-size: auto, auto, 900% auto;
+  background-position: 0 0, 0 0, 24% 100%;
+  background-repeat: no-repeat;
+  box-shadow: inset 0 1px 0.5px rgb(255 255 255 / 0.45), inset 0 -1px 1px rgb(9 40 130 / 0.18);
+}
+
+@media (forced-colors: active) {
+  .rail-sky {
+    background-image: none;
+    forced-color-adjust: none;
+    background-color: Highlight;
+    color: HighlightText;
+  }
+}
+
+@utility prose-answer {
+  font-family: var(--font-serif);
+  font-size: var(--text-md);
+  line-height: var(--text-md--line-height);
+  color: var(--ink);
+  & strong,
+  & b {
+    font-weight: 600;
+  }
 }
 
 /* "Thinking" shimmer: a highlight sweeping across the text, only while Spector is working. */
@@ -803,7 +864,7 @@
   animation: menu-in var(--dur-menu) var(--ease-out);
 }
 
-/* The one floating surface: menus, popovers, hover cards. 12px corners; the float shadow has its own hairline ring. */
+/* The one floating surface: menus, popovers, hover cards. 14px corners; the float shadow has its own hairline ring. */
 @utility surface-menu {
   background: var(--card);
   color: var(--ink);
@@ -846,14 +907,14 @@
   }
 }
 
-/* The rail's current page (for the nav): a soft ink-tinted pill, medium weight, never blue fill. */
+/* The rail's current page (for the nav): a soft ink-tinted row (ink at 7%), medium weight, never blue fill. */
 @utility nav-pill {
-  border-radius: 9999px;
+  border-radius: var(--radius-md);
 }
 
 @utility nav-pill-active {
-  border-radius: 9999px;
-  background-color: rgb(14 20 34 / 0.07);
+  border-radius: var(--radius-md);
+  background-color: var(--surface-strong);
   color: var(--ink);
   font-weight: 500;
 }

@@ -252,7 +252,7 @@ export function ArchivedChats({ pathname }: { pathname: string | null }) {
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="flex h-7 items-center gap-1 rounded-[8px] px-2 text-left text-[11px] font-medium text-muted transition-colors duration-[120ms] ease-out hover:bg-nav-hover hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-cta motion-reduce:transition-none"
+        className="flex h-7 items-center gap-1 rounded-md px-2 text-left text-[11px] font-medium text-muted transition-colors duration-[120ms] ease-out hover:bg-nav-hover hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-cta motion-reduce:transition-none"
       >
         <ChevronRight aria-hidden className={clsx("size-3 transition-transform duration-[150ms] motion-reduce:transition-none", open && "rotate-90")} />
         Archived

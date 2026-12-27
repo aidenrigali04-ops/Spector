@@ -17,19 +17,19 @@ afterEach(() => {
 });
 
 describe("parseTheme", () => {
-  it("reads the three choices and takes anything else as system", () => {
+  it("reads the three choices and takes anything else as light, the default", () => {
     expect(parseTheme("light")).toBe("light");
     expect(parseTheme("dark")).toBe("dark");
     expect(parseTheme("system")).toBe("system");
-    expect(parseTheme(null)).toBe("system");
-    expect(parseTheme("")).toBe("system");
-    expect(parseTheme("Dark")).toBe("system");
-    expect(parseTheme("blue")).toBe("system");
+    expect(parseTheme(null)).toBe("light");
+    expect(parseTheme("")).toBe("light");
+    expect(parseTheme("Dark")).toBe("light");
+    expect(parseTheme("blue")).toBe("light");
   });
 });
 
 describe("applyTheme", () => {
-  it("puts light or dark on the root, one at a time, and leaves other classes alone", () => {
+  it("puts the choice on the root, one class at a time, and leaves other classes alone", () => {
     const root = document.documentElement;
     root.className = "h-full antialiased";
     applyTheme("dark", root);
@@ -40,7 +40,7 @@ describe("applyTheme", () => {
     expect(root.classList.contains("dark")).toBe(false);
     applyTheme("system", root);
     expect(root.classList.contains("light") || root.classList.contains("dark")).toBe(false);
-    expect(root.className).toBe("h-full antialiased");
+    expect(root.className).toBe("h-full antialiased system");
   });
 });
 
@@ -57,13 +57,17 @@ describe("THEME_BOOT_SCRIPT", () => {
     expect(document.documentElement.classList.contains("dark")).toBe(true);
   });
 
-  it("adds nothing for system, a bad value or nothing stored", () => {
+  it("adds light for a bad value or nothing stored, and system only when it was chosen", () => {
     run();
-    localStorage.setItem(THEME_KEY, "system");
-    run();
+    expect(document.documentElement.className).toBe("light");
     localStorage.setItem(THEME_KEY, "purple");
+    document.documentElement.className = "";
     run();
-    expect(document.documentElement.className).toBe("");
+    expect(document.documentElement.className).toBe("light");
+    localStorage.setItem(THEME_KEY, "system");
+    document.documentElement.className = "";
+    run();
+    expect(document.documentElement.className).toBe("system");
   });
 
   it("does not throw when storage is blocked", () => {
@@ -76,6 +80,7 @@ describe("THEME_BOOT_SCRIPT", () => {
     });
     try {
       expect(run).not.toThrow();
+      expect(document.documentElement.classList.contains("light")).toBe(true);
     } finally {
       Object.defineProperty(window, "localStorage", get);
     }
@@ -83,24 +88,25 @@ describe("THEME_BOOT_SCRIPT", () => {
 });
 
 describe("the shared store", () => {
-  it("sets, reads and clears: system removes the stored value and both classes", () => {
-    expect(readTheme()).toBe("system");
+  it("sets, reads and clears: light, the default, removes the stored value", () => {
+    expect(readTheme()).toBe("light");
     setTheme("dark");
     expect(readTheme()).toBe("dark");
     expect(localStorage.getItem(THEME_KEY)).toBe("dark");
     expect(document.documentElement.classList.contains("dark")).toBe(true);
-    setTheme("light");
-    expect(document.documentElement.classList.contains("dark")).toBe(false);
-    expect(document.documentElement.classList.contains("light")).toBe(true);
     setTheme("system");
-    expect(localStorage.getItem(THEME_KEY)).toBeNull();
-    expect(document.documentElement.className).toBe("");
+    expect(localStorage.getItem(THEME_KEY)).toBe("system");
+    expect(document.documentElement.className).toBe("system");
     expect(readTheme()).toBe("system");
+    setTheme("light");
+    expect(localStorage.getItem(THEME_KEY)).toBeNull();
+    expect(document.documentElement.className).toBe("light");
+    expect(readTheme()).toBe("light");
   });
 
-  it("reads an unknown stored value as system", () => {
+  it("reads an unknown stored value as light", () => {
     localStorage.setItem(THEME_KEY, "blue");
-    expect(readTheme()).toBe("system");
+    expect(readTheme()).toBe("light");
   });
 
   it("tells subscribers in this tab, and stops after unsubscribe", () => {

@@ -7,16 +7,28 @@ import {
   Check,
   ChevronsUpDown,
   CircleQuestionMark,
+  AudioLines,
+  Calendar,
+  FileSignature,
+  FileText,
+  FolderClosed,
   Keyboard,
+  LayoutTemplate,
   LogIn,
   LogOut,
+  Mail,
+  MessageSquare,
   PanelLeftClose,
   PanelLeftOpen,
+  Receipt,
   Search,
   Settings,
   ShieldCheck,
   SquarePen,
+  Table2,
   UserPlus,
+  Users,
+  Workflow,
   type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
@@ -24,7 +36,7 @@ import { usePathname } from "next/navigation";
 import { DropdownMenu } from "radix-ui";
 import { Suspense, useLayoutEffect, useRef, useState } from "react";
 import { useDayOfMonth } from "@/lib/use-day-of-month";
-import { ProductLogo, SpectorMark, type Product } from "@/components/brand/logos";
+import { SpectorMark, type Product } from "@/components/brand/logos";
 import { MODULES } from "@/lib/modules";
 import {
   Avatar,
@@ -232,6 +244,45 @@ function RailChats({ pathname }: { pathname: string | null }) {
   );
 }
 
+/*
+ * A product's sign in the rail (owner, 2026-12-27): a fine grey line, and on the page you are on, the same sign in
+ * white on a small circle of the landing page's sky (.rail-sky in globals.css), the one spot of colour in the rail.
+ * Both sit in one 22px place, so a row doesn't move when it becomes the current one. Calendar keeps today's date.
+ */
+const SIGN: Readonly<Record<Product, LucideIcon>> = {
+  clients: Users,
+  matters: FolderClosed,
+  docs: FileText,
+  agreements: FileSignature,
+  invoices: Receipt,
+  calendar: Calendar,
+  meetings: AudioLines,
+  messages: MessageSquare,
+  mail: Mail,
+  verify: ShieldCheck,
+  agents: Workflow,
+  tables: Table2,
+  templates: LayoutTemplate,
+};
+
+function RailSign({ product, active, day }: { product: Product; active: boolean; day: number | null }) {
+  const Sign = SIGN[product];
+  return (
+    <span
+      aria-hidden
+      className={clsx(
+        "relative -mx-[3px] flex size-[22px] shrink-0 items-center justify-center rounded-full transition-colors duration-150 ease-out motion-reduce:transition-none",
+        active ? "rail-sky text-white" : "text-icon group-hover/row:text-ink",
+      )}
+    >
+      <Sign className={active ? "size-3.5" : "size-4"} strokeWidth={active ? 2 : undefined} />
+      {product === "calendar" && day !== null ? (
+        <span className={clsx("absolute top-[9px] font-semibold tabular-nums", active ? "text-[6px] leading-[6px]" : "text-[7px] leading-[7px]")}>{day}</span>
+      ) : null}
+    </span>
+  );
+}
+
 function RailLink({
   href,
   label,
@@ -263,7 +314,7 @@ function RailLink({
       )}
     >
       {product ? (
-        <ProductLogo product={product} size={18} day={today} />
+        <RailSign product={product} active={active} day={today} />
       ) : Icon ? (
         <Icon aria-hidden />
       ) : null}

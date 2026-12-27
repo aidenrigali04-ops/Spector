@@ -30,7 +30,7 @@ import { cardOf } from "@/lib/smart/card";
 import { EMPTY_SENTENCE, flatText, sameSentence, writtenText, type Sentence, type SmartChip } from "@/lib/smart/chips";
 import { completionFor } from "@/lib/smart/complete";
 import { examplesFor, type Example } from "@/lib/smart/examples";
-import { functionOf, readFunction, sendLabel, VERBS, type FunctionId, type VerbId } from "@/lib/smart/functions";
+import { functionOf, readFunction, sendLabel, VERBS, type FunctionId, type VerbId, verbOf } from "@/lib/smart/functions";
 import { partOf } from "@/lib/smart/load";
 import { buildNames, entryOf, NO_NAMES, type About } from "@/lib/smart/names";
 import { asksFor, conflictName, needOf, type Need } from "@/lib/smart/needs";
@@ -67,7 +67,7 @@ import { useCaseChecks, useNow, useOpenedDocument, useShelves, useTimeZone } fro
 export const STOP_ANSWER_LABEL = "Stop answering";
 const NOTHING_READ: Reading = { found: [], strangers: [] };
 const NO_APPS: readonly string[] = [];
-const ICON_BUTTON = cn("tap-target inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-icon transition-colors hover:bg-surface hover:text-ink", FOCUS_RING);
+const ICON_BUTTON = cn("tap-target inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-icon transition-colors hover:bg-surface hover:text-ink", FOCUS_RING);
 /** Said once, a mark goes to the word before it: the space a chosen name leaves gives way. */
 const CLINGS = /^[,.;:!?)]$/;
 const holdMouse = (e: MouseEvent) => e.preventDefault();
@@ -656,6 +656,7 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
         <form
           ref={form}
           data-smart={firstRun ? "home" : "chat"}
+          data-running={running ? "" : undefined}
           action={() => setEarly((n) => n + 1)}
           onSubmit={(e) => {
             e.preventDefault();
@@ -668,13 +669,21 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
             focusInput();
           }}
           className={cn(
-            "@container flex cursor-text flex-col rounded-2xl border border-line-strong bg-card shadow-raise transition-[border-color,box-shadow] duration-[var(--dur)] ease-out",
+            "smart-box @container flex cursor-text flex-col rounded-2xl border border-transparent bg-card shadow-xs transition-[border-color,box-shadow] duration-[var(--dur)] ease-out",
             // The soft halo outside a --ring edge (3:1) marks focus anywhere in the box.
-            "focus-within:border-ring focus-within:shadow-halo",
+            // With focus the blue edge is drawn round the box once (.smart-box in smart.css); the halo is the soft part.
+            "focus-within:shadow-halo",
             // Forced colours drop the halo: a transparent outline, painted in the system colour, marks focus there.
             "focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-solid focus-within:outline-transparent forced-colors:focus-within:outline-[Highlight]",
           )}
         >
+          {/* The edge the box draws with focus and while an answer is made (.smart-edge in smart.css): an outline measured
+              along its own length (pathLength), so the line keeps one speed round the corners. */}
+          <svg aria-hidden className="smart-edge">
+            <rect className="smart-edge-line" width="100%" height="100%" rx="20" pathLength={1} />
+            <rect className="smart-edge-glow" width="100%" height="100%" rx="20" pathLength={1} />
+            <rect className="smart-edge-head" width="100%" height="100%" rx="20" pathLength={1} />
+          </svg>
           {box.chips.length > 0 ? (
             <div className={cn("pt-3", firstRun ? "px-4" : "px-3")}>
               <ContextChips
@@ -688,7 +697,7 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
               />
             </div>
           ) : null}
-          <div className={firstRun ? "px-6 pt-4 max-sm:px-4" : "px-4 pt-3"}>
+          <div className={firstRun ? "px-4 pt-3.5" : "px-4 pt-3"}>
             <SmartField
               ref={field}
               id={`${id}-input`}
@@ -725,11 +734,11 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
               <AppLine name={unconnected.label} logo={logoOf(unconnected.id)} writes={fn === "message"} onOpen={() => setPage(unconnected.id ?? "all")} />
             </div>
           ) : null}
-          <div className={cn("flex items-center gap-x-1 gap-y-2 @max-[40rem]:flex-wrap", firstRun ? "p-4" : "p-3 pt-2")}>
+          <div className={cn("flex items-center gap-x-1 gap-y-2 @max-[40rem]:flex-wrap", firstRun ? "p-3" : "p-3 pt-2")}>
             {firstRun ? (
-              <Glide fn={fn} pinned={pin !== null} onVerb={chooseVerb} className="w-60 @max-[40rem]:w-auto @max-[40rem]:flex-1" />
+              <Glide fn={fn} pinned={pin !== null} onVerb={chooseVerb} className="w-52 @max-[40rem]:w-auto @max-[40rem]:flex-1" />
             ) : (
-              <GlideMenus fn={fn} offered={offered} closed={closed} onPick={choose} focusInput={focusInput} className="w-60 @max-[40rem]:w-auto @max-[40rem]:flex-1" />
+              <GlideMenus fn={fn} offered={offered} closed={closed} onPick={choose} focusInput={focusInput} className="w-52 @max-[40rem]:w-auto @max-[40rem]:flex-1" />
             )}
             <ModeSelect
               value={depthOf(box)}
@@ -746,7 +755,7 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
             />
             <div className="flex flex-1 items-center justify-end gap-1 @max-[40rem]:basis-full">
               <button type="button" aria-label="Attach a file" title={sample ? "Use your own file" : FILE_KINDS_COPY} onClick={chooseFile} className={ICON_BUTTON}>
-                <Paperclip aria-hidden className="size-[18px]" />
+                <Paperclip aria-hidden className="size-4" />
               </button>
               <input
                 ref={fileInput}
@@ -760,7 +769,7 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
               />
               {able ? (
                 <button type="button" aria-label="Add a name, file or date" title="Add a name, file or date" onMouseDown={holdMouse} onClick={() => openList(null, { atCaret: true })} className={ICON_BUTTON}>
-                  <AtSign aria-hidden className="size-[18px]" />
+                  <AtSign aria-hidden className="size-4" />
                 </button>
               ) : null}
               {running && canStop ? <StopCheckButton stopping={stopping} onPress={() => setConfirmStop(true)} /> : null}
@@ -826,7 +835,7 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
               day={today}
               onPick={choose}
             />
-            <Examples examples={examples} day={today} away={typed && !lent} onPick={tryExample} />
+            <Examples examples={examples} verb={verbOf(fn)} day={today} away={typed && !lent} onPick={tryExample} />
           </>
         ) : null}
 
