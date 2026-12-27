@@ -171,6 +171,27 @@ describe("markUnfound", () => {
     return { id, type: "case", rawText: core, normalized: core, span, fullSpan: span, fullText: core, resolvesTo: null, volume: volume!, reporter: rest.join(" "), page };
   }
 
+  it("marks a case with parallel reporters once, and leaves a found case alone when the answer adds a reporter the source lacks", () => {
+    const text = "Brown v. Board, 347 U.S. 483, 74 S. Ct. 686 (1954). New 24 West v. XE, 104 A.D.3d 513, 2013 N.Y. Slip Op. 01900 (2013).";
+    const group = (cores: string[], ids: string[]) => {
+      const all = cores.map((c, i) => cite(text, c, ids[i]!));
+      const full = { start: Math.min(...all.map((c) => c.span.start)), end: Math.max(...all.map((c) => c.span.end)) };
+      return all.map((c) => ({ ...c, fullSpan: full }));
+    };
+    const cites = [...group(["347 U.S. 483", "74 S. Ct. 686"], ["a", "b"]), ...group(["104 A.D.3d 513", "2013 N.Y. Slip Op. 01900"], ["c", "d"])];
+    const out = markUnfound(text, cites, found, SEARCH_MISSED_MARK);
+    expect(out.marked).toBe(1);
+    expect(out.text).toBe(text.replace("(1954).", `(1954) ${SEARCH_MISSED_MARK}.`));
+  });
+
+  it("does not take a later case's label for an earlier case", () => {
+    const text = `Alpha v. Beta, 1 F.3d 2 (1993); Gamma v. Delta, 3 F.3d 4 (1994) ${SEARCH_MISSED_MARK}.`;
+    const out = markUnfound(text, [cite(text, "1 F.3d 2", "a"), cite(text, "3 F.3d 4", "b")], found, SEARCH_MISSED_MARK);
+    expect(out.marked).toBe(1);
+    expect(out.text).toContain(`1 F.3d 2 (1993) ${SEARCH_MISSED_MARK}; Gamma`);
+    expect(out.text.match(/not found by the search/g)).toHaveLength(2);
+  });
+
   it("marks a case the search did not return, once, after its court and year; leaves found cases and labelled ones alone", () => {
     const text = [
       "The rule is in New 24 West v. XE, 104 AD3d 513 (1st Dept 2013), also reported at 961 N.Y.S.2d 119.",

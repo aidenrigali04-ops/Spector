@@ -372,7 +372,8 @@ async function* generalTurn(
   if (signal.aborted) return;
   // A Research answer's cases the search did not return are marked, in code, whatever the answer says of them;
   // the marks move the text, so its citations are read again.
-  if (ctx.found && found) {
+  // Nothing is marked when the search could not run: no search missed anything.
+  if (ctx.found && ctx.found.status !== "unavailable" && found) {
     const marked = markUnfound(held.text, found, ctx.found, SEARCH_MISSED_MARK);
     if (marked.marked > 0) {
       held.text = marked.text;
