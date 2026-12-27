@@ -100,9 +100,9 @@ function auth(deps: SourceDeps): Auth {
 /**
  * Which requests share a remembered 429. CourtListener throttles citation lookup and the rest of the API
  * separately; the treatment check's requests are kept apart again, so its 429 never blocks the existence,
- * court and quote checks.
+ * court and quote checks. A research search's are kept apart for the same reason.
  */
-export type ClRequestGroup = "api" | "treatment";
+export type ClRequestGroup = "api" | "treatment" | "research";
 
 /** The default hourly share of CourtListener requests for the treatment check (SPECTOR_TREATMENT_HOURLY_REQUESTS). */
 export const DEFAULT_TREATMENT_HOURLY_REQUESTS = 20;
@@ -115,7 +115,9 @@ const blockKey = (url: string, group: ClRequestGroup) =>
     ? "cl:blocked-until:citation-lookup"
     : group === "treatment"
       ? "cl:blocked-until:treatment"
-      : "cl:blocked-until:api";
+      : group === "research"
+        ? "cl:blocked-until:research"
+        : "cl:blocked-until:api";
 
 /**
  * Counts one treatment request against `deps.treatmentMinuteRequests` for the current clock minute and
@@ -426,6 +428,67 @@ export async function searchCaseByName(
         absoluteUrl: r.absolute_url ?? "",
         ...(r.docket_id ? { docketId: r.docket_id } : {}),
       })),
+    );
+  });
+}
+
+/** A case a research search found: enough to cite it and to open it. */
+export interface ClFoundCase {
+  clusterId: number;
+  caseName: string;
+  /** Its first citation ("93 N.Y.2d 508"): a result with none can't be cited, so it is never returned. */
+  citation: string;
+  courtId: string;
+  /** The filing date, "YYYY-MM-DD", or "". */
+  dateFiled: string;
+  /** CourtListener's search excerpt, without its highlight marks: the only words of the opinion read here. */
+  snippet: string;
+  url: string;
+}
+
+/** The most cases one research search returns. */
+export const MAX_RESEARCH_RESULTS = 6;
+/** The longest research query sent: a query is a few keywords, never a pasted document. */
+export const MAX_RESEARCH_QUERY_CHARS = 300;
+const RESEARCH_TTL_SECONDS = 24 * 60 * 60;
+
+/**
+ * Searches CourtListener opinions by keywords, most relevant first (`/search/?type=o&highlight=on`, the request
+ * the treatment check was verified with on 2026-12-04, without its `cites:` clause). Only results that carry a
+ * citation are returned. Its 429 is remembered apart from the checks' (`research` group).
+ */
+export async function searchOpinions(
+  q: { query: string },
+  deps: SourceDeps,
+): Promise<SourceResult<ClFoundCase[]>> {
+  const a = auth(deps);
+  if (!a.ok) return a.failure;
+  const query = q.query.replace(/\s+/g, " ").trim().slice(0, MAX_RESEARCH_QUERY_CHARS);
+  if (query === "") return ok([]);
+  return cached(deps, `cl:research:${query}`, RESEARCH_TTL_SECONDS, async () => {
+    const res = await clJson(
+      searchUrl({ type: "o", q: query, highlight: "on", order_by: "score desc" }),
+      deps,
+      a.headers,
+      undefined,
+      "research",
+    );
+    if (!res.ok) return res;
+    const parsed = searchPage.safeParse(res.value);
+    if (!parsed.success) return unexpected("search response");
+    return ok(
+      parsed.data.results
+        .filter((r) => r.citation.length > 0 && (r.caseName ?? "") !== "")
+        .slice(0, MAX_RESEARCH_RESULTS)
+        .map((r) => ({
+          clusterId: r.cluster_id,
+          caseName: r.caseName ?? "",
+          citation: r.citation[0]!,
+          courtId: r.court_id ?? "",
+          dateFiled: (r.dateFiled ?? "").slice(0, 10),
+          snippet: plainSnippet(r.opinions.find((o) => o.snippet)?.snippet ?? ""),
+          url: `${CL_ORIGIN}${r.absolute_url ?? `/opinion/${r.cluster_id}/`}`,
+        })),
     );
   });
 }
