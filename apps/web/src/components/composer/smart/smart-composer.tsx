@@ -30,7 +30,7 @@ import { cardOf } from "@/lib/smart/card";
 import { EMPTY_SENTENCE, flatText, sameSentence, writtenText, type Sentence, type SmartChip } from "@/lib/smart/chips";
 import { completionFor } from "@/lib/smart/complete";
 import { examplesFor, type Example } from "@/lib/smart/examples";
-import { functionOf, readFunction, sendLabel, VERBS, type FunctionId, type VerbId, verbOf } from "@/lib/smart/functions";
+import { functionOf, readFunction, sendLabel, VERBS, type FunctionId, verbOf } from "@/lib/smart/functions";
 import { partOf } from "@/lib/smart/load";
 import { buildNames, entryOf, NO_NAMES, type About } from "@/lib/smart/names";
 import { asksFor, conflictName, needOf, type Need } from "@/lib/smart/needs";
@@ -58,7 +58,7 @@ import { ChipFace } from "./chip-face";
 import { ConflictResults, type ConflictSearch } from "./conflict-results";
 import type { Caret, ChipTone } from "./editor";
 import { Examples, FunctionTiles } from "./function-tiles";
-import { Glide, GlideMenus } from "./glide";
+import { PlusMenu } from "./plus-menu";
 import { SendButton } from "./send-button";
 import { SmartField, type FieldHandle } from "./smart-field";
 import { useAtList } from "./use-at-list";
@@ -87,6 +87,7 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
   const field = useRef<FieldHandle>(null);
   const form = useRef<HTMLFormElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const imageInput = useRef<HTMLInputElement>(null);
   const cardBox = useRef<HTMLDivElement>(null);
   const sending = useRef(false);
   /** Just after the space a chosen name left. */
@@ -359,12 +360,6 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
       lend(document && chosen === "review" ? flatText(REVIEW_THIS) : document && chosen === "citations" ? `${functionOf(chosen).starter}this document` : functionOf(chosen).starter);
     }
     focusInput();
-  }
-
-  function chooseVerb(verb: VerbId, byPointer: boolean) {
-    if (lent) field.current?.clear();
-    dispatch({ type: "pin", pin: pin && "verb" in pin && pin.verb === verb ? null : { verb } });
-    if (byPointer) focusInput();
   }
 
   const ready = (s: SmartState) => canSend(s.box) && (s.sentence.scan.trim() !== "" || s.fn === "citations" || s.fn === "review");
@@ -735,11 +730,21 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
             </div>
           ) : null}
           <div className={cn("flex items-center gap-x-1 gap-y-2 @max-[40rem]:flex-wrap", firstRun ? "p-3" : "p-3 pt-2")}>
-            {firstRun ? (
-              <Glide fn={fn} pinned={pin !== null} onVerb={chooseVerb} className="w-52 @max-[40rem]:w-auto @max-[40rem]:flex-1" />
-            ) : (
-              <GlideMenus fn={fn} offered={offered} closed={closed} onPick={choose} focusInput={focusInput} className="w-52 @max-[40rem]:w-auto @max-[40rem]:flex-1" />
-            )}
+            {/* The plus (owner, 2026-12-27) has the place of the Ask, Check, Write and Do slider: what to add, then what
+                Spector does, under those four headings. */}
+            <PlusMenu
+              fn={fn}
+              offered={offered}
+              closed={closed}
+              side={firstRun ? "bottom" : "top"}
+              onPick={choose}
+              focusInput={focusInput}
+              adds={{
+                onFile: chooseFile,
+                onImage: () => (sample ? sample.onOwnFile() : imageInput.current?.click()),
+                onName: able ? (want) => openList(want === "any" ? null : want, { atCaret: true }) : undefined,
+              }}
+            />
             <ModeSelect
               value={depthOf(box)}
               models
@@ -761,6 +766,17 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
                 ref={fileInput}
                 type="file"
                 accept={ACCEPT}
+                hidden
+                onChange={(e) => {
+                  addFiles(Array.from(e.target.files ?? []));
+                  e.target.value = "";
+                }}
+              />
+              {/* Pictures only, for the plus's "Add a photo or scan"; after the first, which is the one any file goes through. */}
+              <input
+                ref={imageInput}
+                type="file"
+                accept="image/*"
                 hidden
                 onChange={(e) => {
                   addFiles(Array.from(e.target.files ?? []));
