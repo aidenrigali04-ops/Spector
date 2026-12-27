@@ -7,12 +7,12 @@
  *   pnpm --filter @spector/db case-index status
  *
  * download: fetches the citations, opinion-clusters and dockets files of that quarter (about 8 GB) with curl,
- * resuming a partial file. load: empties the index and loads it again from those files (needs bzip2 on PATH and
- * about 3 GB of room in the folder); the checks ask the live source while it runs. load and status need
+ * resuming a partial file. load: empties the index and loads it again from those files (needs bzip2 on PATH, or lbzip2 or pbzip2
+ * to unpack on every core, and about 3 GB of room in the folder); the checks ask the live source while it runs. load and status need
  * SPECTOR_DATABASE_URL, a direct or session connection (COPY and a temporary table do not work through a
  * transaction pooler).
  */
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createReadStream, createWriteStream, existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -56,10 +56,20 @@ function run(cmd: string, argv: string[]): Promise<void> {
   });
 }
 
+/**
+ * The program that unpacks .bz2: lbzip2 or pbzip2 when installed (they use every core; unpacking is most of the
+ * load's time), else bzip2.
+ */
+let chosenUnpacker: string | undefined;
+function unpacker(): string {
+  chosenUnpacker ??= ["lbzip2", "pbzip2"].find((cmd) => spawnSync(cmd, ["--version"], { stdio: "ignore" }).error === undefined) ?? "bzip2";
+  return chosenUnpacker;
+}
+
 /** The unpacked text of a .bz2 file, as it is read. */
 async function* unpacked(path: string): AsyncIterable<string> {
   if (!existsSync(path)) throw new Error(`${path} is missing: run "case-index download" first.`);
-  const child = spawn("bzip2", ["-dc", path], { stdio: ["ignore", "pipe", "inherit"] });
+  const child = spawn(unpacker(), ["-dc", path], { stdio: ["ignore", "pipe", "inherit"] });
   const done = new Promise<number | null>((resolve, reject) => {
     child.on("error", reject);
     child.on("exit", resolve);
@@ -67,7 +77,7 @@ async function* unpacked(path: string): AsyncIterable<string> {
   child.stdout.setEncoding("utf8");
   for await (const chunk of child.stdout) yield chunk as string;
   const code = await done;
-  if (code !== 0) throw new Error(`bzip2 could not unpack ${path} (code ${code}).`);
+  if (code !== 0) throw new Error(`${unpacker()} could not unpack ${path} (code ${code}).`);
 }
 
 function workFile(path: string): WorkFile {

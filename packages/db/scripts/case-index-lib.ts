@@ -260,19 +260,27 @@ export interface CaseIndexFiles {
 
 export const STAGE_TABLE = "case_index_citations_stage";
 
+/** The index on the citations' cases (the migration's), dropped for the load and built once at its end. */
+const CLUSTER_INDEX = "case_index_citations_cluster_idx";
+
 export const BEGIN_SQL = `
 delete from public.case_index_snapshots;
 truncate public.case_index_cases, public.case_index_citations;
+drop index if exists public.${CLUSTER_INDEX};
 drop table if exists ${STAGE_TABLE};
 create temp table ${STAGE_TABLE} (reporter_key text, volume text, page text, cluster_id bigint, reporter text)`;
 
-/** Citations of cases the index holds, each once. */
+/**
+ * Citations of cases the index holds, each once, inserted in primary-key order (so the key's index is written
+ * front to back, not at random), then the index on their cases, built in one pass.
+ */
 export const FINISH_CITATIONS_SQL = `
 insert into public.case_index_citations (reporter_key, volume, page, cluster_id, reporter)
-select s.reporter_key, s.volume, s.page, s.cluster_id, s.reporter
+select distinct on (s.reporter_key, s.volume, s.page, s.cluster_id) s.reporter_key, s.volume, s.page, s.cluster_id, s.reporter
 from ${STAGE_TABLE} s
 where exists (select 1 from public.case_index_cases k where k.cluster_id = s.cluster_id)
-on conflict do nothing`;
+order by s.reporter_key, s.volume, s.page, s.cluster_id;
+create index ${CLUSTER_INDEX} on public.case_index_citations (cluster_id)`;
 
 export const snapshotSql = (date: string) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("The snapshot date must be YYYY-MM-DD.");

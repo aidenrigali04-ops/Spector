@@ -32,6 +32,16 @@ The migration (`20261227000100_case_index.sql`) must be on the database first. I
 
 Run the three commands with the new date. The old files can be deleted afterwards.
 
-## Size
+## Measured (2026-09-30 snapshot, loaded into a local Postgres 15 on 2026-12-27)
 
-See the pull request for the measured row counts, database size and load time of the 2026-09-30 snapshot.
+- 10,174,551 cases and 18,128,049 citations. Four cases have no court; none lacks a filing date.
+- About 3.7 GB in the database (cases 1.1 GB, citations 2.5 GB).
+- A look-up of 15 citations takes about 26 ms, and of 150 about 66 ms, in one statement.
+- Unpacking is most of the load's time: bzip2 uses one core, and the clusters file alone took 22 minutes to read. Install lbzip2 or pbzip2 and the loader uses it.
+- Not measured: the load into the hosted database, which is a smaller machine than the one tested on.
+
+## Known limits
+
+- Some cases have two records at one citation in CourtListener's data (for example 419 F.3d 1058). The index reports both, and the check is uncertain unless the Caselaw Access Project settles it, as with the live API.
+- Reporters are matched by their letters and digits only, so "F. 3d" finds "F.3d". A variant spelling ("F.3rd") is not found in the index and goes to the live API.
+- A case newer than the snapshot, or one CourtListener has no citation for, is not in the index and goes to the live API.
