@@ -193,6 +193,13 @@ describe("markUnfound", () => {
     expect(out).toEqual({ text, marked: 0 });
   });
 
+  it("sees the answer's own label when the finder counts it as part of the full citation", () => {
+    const text = `Holy Props. v. Kenneth Cole, 87 N.Y.2d 130 (1995) ${SEARCH_MISSED_MARK}. This binds.`;
+    const a = cite(text, "87 N.Y.2d 130", "a");
+    const out = markUnfound(text, [{ ...a, fullSpan: { start: 0, end: text.indexOf(". This binds") } }], found, SEARCH_MISSED_MARK);
+    expect(out).toEqual({ text, marked: 0 });
+  });
+
   it("does not take a later case's label for an earlier case", () => {
     const text = `Alpha v. Beta, 1 F.3d 2 (1993); Gamma v. Delta, 3 F.3d 4 (1994) ${SEARCH_MISSED_MARK}.`;
     const out = markUnfound(text, [cite(text, "1 F.3d 2", "a"), cite(text, "3 F.3d 4", "b")], found, SEARCH_MISSED_MARK);

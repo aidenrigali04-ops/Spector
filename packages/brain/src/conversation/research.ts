@@ -212,14 +212,15 @@ const LABEL_WITHIN = 160;
 export function markUnfound(text: string, citations: readonly FoundCitationRaw[], found: FoundCases, mark: string): { text: string; marked: number } {
   const known = new Set(found.cases.flatMap((c) => [c.citation, ...(c.citations ?? [])]).map(citeKey));
   // One group per full citation: parallel reporters of one case share the end of their full citation.
-  const groups = new Map<number, { start: number; keys: string[] }>();
+  const groups = new Map<number, { start: number; cited: number; keys: string[] }>();
   for (const c of citations) {
     if (c.type !== "case" || !c.volume || !c.reporter || !c.page) continue;
     const end = Math.max(c.span.end, c.fullSpan.end);
     // Where its reporter citation starts: the finder's full span can reach back over words before the case's name.
     const start = c.span.start;
-    const g = groups.get(end) ?? { start, keys: [] };
+    const g = groups.get(end) ?? { start, cited: c.span.end, keys: [] };
     g.start = Math.min(g.start, start);
+    g.cited = Math.max(g.cited, c.span.end);
     g.keys.push(citeKey(`${c.volume} ${c.reporter} ${c.page}`));
     groups.set(end, g);
   }
@@ -233,7 +234,9 @@ export function markUnfound(text: string, citations: readonly FoundCitationRaw[]
     if (repeat || g.keys.some((k) => known.has(k))) return;
     // The answer's own label counts only up to the next citation: a later case's label is not this one's.
     const next = ordered.slice(i + 1).find(([, n]) => n.start > end)?.[1].start ?? text.length;
-    if (/not found by the search/i.test(text.slice(end, Math.min(end + LABEL_WITHIN, next)))) return;
+    // Read from the end of the reporter citation: the finder counts a parenthesis after it, the answer's own label
+    // included, as part of the full citation.
+    if (/not found by the search/i.test(text.slice(g.cited, Math.min(end + LABEL_WITHIN, next)))) return;
     // After the citation's closing parenthesis (the court and year), when one follows at once.
     const paren = /^\s*\([^()\n]{0,80}\)/.exec(text.slice(end));
     const pos = end + (paren ? paren[0].length : 0);
