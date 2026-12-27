@@ -93,7 +93,8 @@ describe("composeAnswer", () => {
     const { model, requests } = recordingModel(() => ANSWER);
     await composeAnswer("Q?", context(), "thorough", model);
     await composeAnswer("Q?", context(), "quick", model);
-    expect(requests[0]!.binding).toBe(BRAIN_PROFILES["anton-3"].composer);
+    // Thorough's composer, its effort brought down to "high" for a chat answer (`chatComposer`).
+    expect(requests[0]!.binding).toEqual({ ...BRAIN_PROFILES["anton-3"].composer, effort: "high" });
     expect(profileForMode("quick")).toBe("lyxe");
     expect(requests[1]!.binding).toBe(BRAIN_PROFILES.lyxe.composer);
   });
@@ -134,29 +135,19 @@ describe("composeAnswer", () => {
     expect(prefs).toMatch(/plain/i);
   });
 
-  it("writes an answer that ran out of room once more with less thinking, and gives up after that", async () => {
-    let calls = 0;
-    const { model, requests } = recordingModel(() => {
-      if (++calls === 1) throw new BrainError("cut", "truncated");
-      return ANSWER;
-    });
-    let restarts = 0;
-    const out = await composeAnswer("Q?", context(), "thorough", model, { onText: () => undefined, onRestart: () => restarts++ });
-    expect(out.bottomLine).toBe(ANSWER.bottomLine);
-    expect(requests.map((r) => r.binding.effort)).toEqual([BRAIN_PROFILES[profileForMode("thorough")].composer.effort, "high"]);
-    expect(restarts).toBe(1);
+  it("writes a chat answer at high effort at most, and asks once", async () => {
+    const { model, requests } = recordingModel(() => ANSWER);
+    await composeAnswer("Q?", context(), "thorough", model);
+    await composeAnswer("Q?", context(), "quick", model);
+    expect(["xhigh", "max"]).toContain(BRAIN_PROFILES[profileForMode("thorough")].composer.effort);
+    expect(requests.map((r) => r.binding.effort)).toEqual(["high", BRAIN_PROFILES[profileForMode("quick")].composer.effort]);
+    expect(requests[0]!.binding.model).toBe(BRAIN_PROFILES[profileForMode("thorough")].composer.model);
 
-    const always = recordingModel(() => {
+    const cut = recordingModel(() => {
       throw new BrainError("cut", "truncated");
     });
-    await expect(composeAnswer("Q?", context(), "thorough", always.model)).rejects.toMatchObject({ code: "truncated" });
-    expect(always.requests).toHaveLength(2);
-    // Quick already thinks little: nothing to give back, so no second try.
-    const quick = recordingModel(() => {
-      throw new BrainError("cut", "truncated");
-    });
-    await expect(composeAnswer("Q?", context(), "quick", quick.model)).rejects.toMatchObject({ code: "truncated" });
-    expect(quick.requests).toHaveLength(1);
+    await expect(composeAnswer("Q?", context(), "thorough", cut.model)).rejects.toMatchObject({ code: "truncated" });
+    expect(cut.requests).toHaveLength(1);
   });
 
   it("shows an earlier answer's source checks under it, escaped, so the next answer knows which of its cases failed", async () => {
