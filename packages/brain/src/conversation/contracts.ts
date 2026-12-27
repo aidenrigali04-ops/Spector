@@ -11,6 +11,8 @@ import type { RecordExcerpt } from "./records";
  */
 export interface FoundCases {
   status: "found" | "none" | "unavailable";
+  /** With `unavailable`: CourtListener's request limit was reached, so asking again in a minute runs the search. */
+  limited?: true;
   queries: string[];
   /** `passages`: the parts of the opinion nearest the searches' words, when its text could be read (the first few cases). */
   cases: { name: string; citation: string; citations?: string[]; court: string; decided: string; snippet: string; url: string; passages?: string[] }[];

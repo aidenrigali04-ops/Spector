@@ -180,6 +180,17 @@ describe("saying where the search ran", () => {
   });
 });
 
+describe("when CourtListener's request limit is reached", () => {
+  it("says so, and the answer is asked to tell the member to ask again in a minute", async () => {
+    const limitedSrc = sources(() => new Response("slow down", { status: 429, headers: { "retry-after": "40" } }));
+    const found = await findCases(QUESTION, NY, searcher(["duty to mitigate"]), limitedSrc);
+    expect(found).toEqual({ status: "unavailable", queries: ["duty to mitigate"], cases: [], limited: true });
+    expect(focusRequest({ kind: "research", jurisdiction: null }, found)).toContain("asking again in a minute runs the search");
+    const down = await findCases(QUESTION, NY, searcher(["duty to mitigate"]), sources(() => new Response("down", { status: 503 })));
+    expect(focusRequest({ kind: "research", jurisdiction: null }, down)).not.toContain("asking again in a minute");
+  });
+});
+
 describe("reading the found opinions", () => {
   const filler = (n: number) => "The parties appeared by counsel and the motion was argued. ".repeat(n);
   const OPINION = `${filler(40)}We hold that a commercial landlord has no duty to mitigate damages when the tenant abandons the premises. ${filler(40)}The lease gave the landlord the right to re-let for the tenant's account. ${filler(10)}`;

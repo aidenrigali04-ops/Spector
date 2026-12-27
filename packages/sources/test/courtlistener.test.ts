@@ -710,6 +710,12 @@ describe("searchOpinions", () => {
     expect(deps.calls.map((c) => new URL(c.url).searchParams.get("court"))).toEqual(["ny nyappdiv", null]);
   });
 
+  it("takes the search's highlight marks out of a found case's name and citations", async () => {
+    const deps = makeDeps(() => page([hit({ caseName: "LasikPlus of <mark>Texas</mark>, P.C. v. Mattioli", citation: ["2013 <mark>Tex</mark>. App. LEXIS 14275", "418 S.W.3d 210"] })]));
+    const res = await searchOpinions({ query: "covenant not to compete Texas" }, deps);
+    expect(res.ok && res.value[0]).toMatchObject({ caseName: "LasikPlus of Texas, P.C. v. Mattioli", citation: "2013 Tex. App. LEXIS 14275", citations: ["2013 Tex. App. LEXIS 14275", "418 S.W.3d 210"] });
+  });
+
   it("knows a state's courts by its full name, and nothing else", () => {
     expect(courtsForState(" new  York ")).toEqual(["ny", "nyappdiv", "nyappterm", "ca2", "nyed", "nynd", "nysd", "nywd", "scotus"]);
     expect(courtsForState("Virginia")).not.toContain("wva");

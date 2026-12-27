@@ -459,6 +459,9 @@ const RESEARCH_TTL_SECONDS = 24 * 60 * 60;
  * the treatment check was verified with on 2026-12-04, without its `cites:` clause). Only results that carry a
  * citation are returned. Its 429 is remembered apart from the checks' (`research` group).
  */
+/** A result field without the search's highlight tags. */
+const unmarked = (s: string) => s.replace(/<\/?mark>/gi, "");
+
 export async function searchOpinions(
   q: { query: string; courts?: readonly string[] },
   deps: SourceDeps,
@@ -488,9 +491,11 @@ export async function searchOpinions(
         .slice(0, MAX_RESEARCH_RESULTS)
         .map((r) => ({
           clusterId: r.cluster_id,
-          caseName: r.caseName ?? "",
-          citation: r.citation[0]!,
-          citations: r.citation,
+          // `highlight=on` marks the search's words in the name and the citations too ("2013 <mark>Tex</mark>. App."):
+          // left in, a found case is not recognised by its citation.
+          caseName: unmarked(r.caseName ?? ""),
+          citation: unmarked(r.citation[0]!),
+          citations: r.citation.map(unmarked),
           courtId: r.court_id ?? "",
           dateFiled: (r.dateFiled ?? "").slice(0, 10),
           snippet: plainSnippet(r.opinions.find((o) => o.snippet)?.snippet ?? ""),
