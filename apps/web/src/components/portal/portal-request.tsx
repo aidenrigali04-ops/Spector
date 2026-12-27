@@ -3,16 +3,16 @@
 import { yearDate } from "@spector/core";
 import { dayRange, lastOpen, REQUEST_WORDS_MAX, type RequestNoteKind } from "@spector/core/portal";
 import { clsx } from "clsx";
-import { ChevronLeft, ChevronRight } from "lucide-react";
 import { startTransition, useActionState, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { sendAnswer } from "@/app/(paper)/(portal)/portal/[address]/actions";
 import type { PortalFirm } from "@/server/portal/client";
 import type { PortalRequest, RequestAnswer } from "@/server/portal/requests";
-import { BRAND_LINK, CARD, FIELD, FirmAlert, FirmButton, FirmField, MUTED, quietButtonClass } from "./firm-page";
+import { BRAND_LINK, CARD, FIELD, FirmAlert, FirmButton, FirmField, firmButtonClass, MUTED, quietButtonClass } from "./firm-page";
 import { ANSWER_COPY, NOTHING_SENT, type AnswerState } from "./forms";
-import { PortalAccount, useFreshOnReturn } from "./portal-account";
+import { useFreshOnReturn } from "./portal-account";
 import { PortalFiles } from "./portal-files";
-import { PortalCard, PortalFrame } from "./portal-frame";
+import { PortalFrame } from "./portal-frame";
+import { SentPages } from "./portal-pictures";
 import { SentFrom } from "./portal-sign-in";
 import { useRequestFiles } from "./request-files";
 
@@ -26,11 +26,14 @@ export function PortalRequestView({
   address,
   firm,
   request: r,
+  say = null,
   now,
 }: {
   address: string;
   firm: PortalFirm;
   request: PortalRequest;
+  /** They pressed that they don't have it, on the way here: it's open for what to say. */
+  say?: "none" | null;
   /** When it was read, so a date reads the same on the server and here. */
   now: string;
 }) {
@@ -45,42 +48,69 @@ export function PortalRequestView({
     said.current = r.notes.length;
     outcome.current?.focus();
   }, [r.notes.length]);
-  return (
-    <PortalFrame firm={firm} account={<PortalAccount address={address} email={r.email} />}>
-      <a href={`/portal/${address}`} className={clsx("-ml-1 inline-flex min-h-11 items-center gap-1 text-sm", BRAND_LINK)}>
-        <ChevronLeft aria-hidden className="size-4" />
-        Your portal
-      </a>
-      <h1 className="mt-2 text-2xl font-semibold break-words">{r.what}</h1>
-      <p className={clsx("mt-1 text-sm leading-6", MUTED)}>{[r.matter, r.open ? `Open until ${date(lastOpen(r.open_until))}` : null].filter(Boolean).join(" · ")}</p>
-      <div className="mt-6 flex flex-col gap-5">
-        <Outcome ref={outcome} request={r} firm={firm.firm} date={date} />
-        {dates || r.example ? (
-          <dl className={clsx(CARD, "flex flex-col gap-4 p-4 text-sm leading-6 sm:px-5")}>
-            {dates ? (
-              <div>
-                <dt className="font-medium">Dates it should cover</dt>
-                <dd>{dates}</dd>
-              </div>
-            ) : null}
-            {r.example ? (
-              <div>
-                <dt className="font-medium">{r.wants === "file" ? "What it should show" : "What they need to know"}</dt>
-                <dd className="whitespace-pre-line">{r.example}</dd>
-              </div>
-            ) : null}
-          </dl>
+  const guide =
+    dates || r.example ? (
+      <dl className="flex flex-col gap-5 text-[17px] leading-relaxed">
+        {dates ? (
+          <div>
+            <dt className="font-semibold">Dates it should cover</dt>
+            <dd className="mt-0.5 text-[#3d4556]">{dates}</dd>
+          </div>
         ) : null}
-        {r.wants === "file" ? <Files address={address} request={r} firm={firm.firm} date={date} /> : r.open && r.state !== "sent" ? <Answer address={address} request={r} firm={firm.firm} /> : null}
-        {r.open && r.state !== "sent" ? <Otherwise address={address} request={r} firm={firm.firm} /> : null}
-        <Earlier request={r} firm={firm.firm} date={date} />
+        {r.example ? (
+          <div>
+            <dt className="font-semibold">{r.wants === "file" ? "What it should show" : "What they need to know"}</dt>
+            <dd className="mt-0.5 break-words whitespace-pre-line text-[#3d4556]">{r.example}</dd>
+          </div>
+        ) : null}
+      </dl>
+    ) : null;
+  return (
+    <PortalFrame firm={firm} right={<BackToPortal address={address} />}>
+      <div className="flex flex-col gap-x-18 gap-y-8 lg:flex-row lg:items-start">
+        <div className="min-w-0 lg:w-[340px] lg:shrink-0">
+          {r.open ? <p className="mb-3 font-semibold text-[var(--brand-soft-text)]">Open until {date(lastOpen(r.open_until))}</p> : null}
+          <h1 className="text-[clamp(30px,3.6vw,42px)] leading-[1.1] font-semibold tracking-[-0.02em] text-balance break-words">{r.what}</h1>
+          <p className="mt-3 text-lg leading-snug break-words text-[#3d4556]">{r.matter}</p>
+          {/* Until they've answered. Then what became of it comes first, and this goes under it for as long as it's theirs to do. */}
+          {r.notes.length ? null : guide ? <div className="mt-7">{guide}</div> : null}
+        </div>
+        <div className="flex min-w-0 flex-1 flex-col gap-5">
+          <Outcome ref={outcome} address={address} request={r} firm={firm.firm} date={date} />
+          {r.notes.length && guide && r.open && r.state !== "sent" ? <div className={clsx(CARD, "p-5 sm:p-7")}>{guide}</div> : null}
+          {r.wants === "file" ? <Files address={address} request={r} firm={firm.firm} date={date} /> : r.open && r.state !== "sent" ? <Answer address={address} request={r} firm={firm.firm} /> : null}
+          {r.open && r.state !== "sent" ? <Otherwise address={address} request={r} firm={firm.firm} say={say} /> : null}
+          <Earlier request={r} firm={firm.firm} date={date} />
+        </div>
       </div>
     </PortalFrame>
   );
 }
 
+function BackToPortal({ address }: { address: string }) {
+  return (
+    <a
+      href={`/portal/${address}`}
+      className="-mr-2 inline-flex min-h-11 shrink-0 items-center rounded-md px-2 text-[15px] font-semibold underline-offset-[3px] outline-offset-[-2px] outline-current hover:underline focus-visible:outline-2"
+    >
+      Back to your portal
+    </a>
+  );
+}
+
+/** Theirs is done, on the firm's colour; sent back, in amber; anything else said, on the colour's tint. */
+const TONE: Record<RequestNoteKind, string> = {
+  files: "bg-[var(--brand)] text-[var(--brand-on)]",
+  answer: "bg-[var(--brand)] text-[var(--brand-on)]",
+  accepted: "bg-[var(--brand)] text-[var(--brand-on)]",
+  sent_back: "bg-[#fff4de]",
+  reply: "bg-[var(--brand-soft)]",
+  none: "bg-[var(--brand-soft)]",
+  help: "bg-[var(--brand-soft)]",
+};
+
 /** The last word on it, from either side; nothing while they've yet to answer. */
-function Outcome({ ref, request: r, firm, date }: { ref: React.Ref<HTMLElement>; request: PortalRequest; firm: string; date: (at: string) => string }) {
+function Outcome({ ref, address, request: r, firm, date }: { ref: React.Ref<HTMLElement>; address: string; request: PortalRequest; firm: string; date: (at: string) => string }) {
   const last = r.notes.at(-1);
   if (!last) return null;
   const said: Record<RequestNoteKind, { title: string; then: string | null }> = {
@@ -93,13 +123,26 @@ function Outcome({ ref, request: r, firm, date }: { ref: React.Ref<HTMLElement>;
     accepted: { title: `${firm} has what it needs`, then: "There's nothing more to do here." },
   };
   const { title, then } = said[last.kind];
+  const done = last.kind === "files" || last.kind === "answer" || last.kind === "accepted";
   return (
-    <section ref={ref} tabIndex={-1} aria-labelledby="outcome" className={clsx(CARD, "border-l-4 border-l-[var(--brand)] p-4 outline-none sm:px-5")}>
-      <h2 id="outcome" className="font-medium">
-        {title}
-      </h2>
-      {last.body ? <p className="mt-1 text-sm leading-6 break-words whitespace-pre-line">{last.body}</p> : null}
-      <p className={clsx("mt-1 text-sm leading-6", MUTED)}>{[date(last.at), then].filter(Boolean).join(" · ")}</p>
+    <section ref={ref} tabIndex={-1} aria-labelledby="outcome" className={clsx("flex overflow-hidden rounded-lg outline-none max-sm:flex-col", TONE[last.kind])}>
+      <div className={clsx("min-w-0 flex-1", done ? "p-6 sm:p-9" : "p-5 sm:p-7")}>
+        <h2 id="outcome" className={clsx("font-semibold text-balance break-words", done ? "text-[clamp(26px,3vw,34px)] leading-[1.14] tracking-[-0.015em]" : "text-[22px] leading-tight")}>
+          {title}
+        </h2>
+        {last.body ? <p className="mt-2 text-lg leading-relaxed break-words whitespace-pre-line">{last.body}</p> : null}
+        <p className={clsx("mt-2 text-[16px] leading-relaxed", last.kind === "sent_back" ? "text-[#5c4a22]" : done ? null : "text-[#3d4556]")}>{[date(last.at), then].filter(Boolean).join(" · ")}</p>
+        {done ? (
+          <a href={`/portal/${address}`} className={firmButtonClass("mt-6 bg-white! text-[var(--brand-soft-text)]! outline-white! hover:bg-[var(--brand-soft)]! max-sm:w-full")}>
+            Go to your portal
+          </a>
+        ) : null}
+      </div>
+      {last.kind === "files" ? (
+        <div className="flex shrink-0 items-end justify-center max-sm:h-[150px] max-sm:items-start sm:w-[230px]">
+          <SentPages className="w-[230px]" />
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -149,7 +192,7 @@ function AnswerForm({
         setHeld(why);
         if (!why) send(form);
       }}
-      className={clsx("flex flex-col gap-4", className)}
+      className={clsx("flex flex-col gap-5", className)}
     >
       <SentFrom address={address} token={null} to={id} />
       <input type="hidden" name="kind" value={kind} />
@@ -162,7 +205,7 @@ function AnswerForm({
 function Words({ label, optional, words, rows = 3 }: { label: string; optional?: boolean; words: string; rows?: number }) {
   return (
     <FirmField label={label} optional={optional}>
-      {(field) => <textarea {...field} name="words" rows={rows} maxLength={REQUEST_WORDS_MAX} defaultValue={words} className={clsx(FIELD, "py-2 leading-6")} />}
+      {(field) => <textarea {...field} name="words" rows={rows} maxLength={REQUEST_WORDS_MAX} defaultValue={words} className={clsx(FIELD, "py-3 leading-relaxed")} />}
     </FirmField>
   );
 }
@@ -179,8 +222,8 @@ function Files({ address, request: r, firm, date }: { address: string; request: 
     return again ? ANSWER_COPY.why : ANSWER_COPY.files;
   };
   return (
-    <section aria-labelledby="files" className={clsx(CARD, "p-4 sm:p-5")}>
-      <h2 id="files" className={clsx(its.files.length ? "mb-3 font-medium" : "sr-only")}>
+    <section aria-labelledby="files" className={its.files.length ? clsx(CARD, "p-5 sm:p-7") : undefined}>
+      <h2 id="files" className={clsx(its.files.length ? "mb-4 text-[22px] leading-tight font-semibold" : "sr-only")}>
         {its.files.length ? "Your files" : "Add it"}
       </h2>
       <AnswerForm key={r.notes.length} address={address} id={r.id} kind="files" check={check}>
@@ -204,7 +247,7 @@ function Files({ address, request: r, firm, date }: { address: string; request: 
 
 function Answer({ address, request: r, firm }: { address: string; request: PortalRequest; firm: string }) {
   return (
-    <section className={clsx(CARD, "p-4 sm:p-5")}>
+    <section className={clsx(CARD, "p-5 sm:p-7")}>
       <AnswerForm key={r.notes.length} address={address} id={r.id} kind="answer">
         {({ words, pending }) => (
           <>
@@ -220,12 +263,12 @@ function Answer({ address, request: r, firm }: { address: string; request: Porta
 }
 
 /** When they can't send it: each opens where it is, with what to say. */
-function Otherwise({ address, request: r, firm }: { address: string; request: PortalRequest; firm: string }) {
+function Otherwise({ address, request: r, firm, say }: { address: string; request: PortalRequest; firm: string; say: "none" | null }) {
   const none = r.wants === "file" ? "I don't have it" : "I don't know";
   return (
-    <div className="flex flex-col gap-3">
+    <div className="grid items-start gap-3 sm:not-has-[details[open]]:grid-cols-2">
       {r.state === "none" ? null : (
-        <Way title={none}>
+        <Way id="say-none" title={none} open={say === "none"}>
           <AnswerForm key={r.notes.length} address={address} id={r.id} kind="none">
             {({ words, pending }) => (
               <>
@@ -254,14 +297,13 @@ function Otherwise({ address, request: r, firm }: { address: string; request: Po
   );
 }
 
-function Way({ title, children }: { title: string; children: ReactNode }) {
+function Way({ id, title, open, children }: { id?: string; title: string; open?: boolean; children: ReactNode }) {
   return (
-    <details className={clsx(CARD, "group")}>
-      <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 rounded-lg px-4 text-sm font-medium outline-none focus-visible:shadow-[0_0_0_3px_var(--brand-soft)] sm:px-5 [&::-webkit-details-marker]:hidden">
+    <details id={id} open={open} className="rounded-md border-[1.5px] border-[#c4cad5] bg-white open:rounded-lg">
+      <summary className="flex min-h-[50px] cursor-pointer list-none items-center justify-center rounded-md px-5 font-semibold outline-offset-2 outline-[var(--brand-soft-text)] hover:bg-[#f1f3f6] focus-visible:outline-2 in-open:justify-start in-open:pt-3 in-open:text-lg in-open:hover:bg-transparent sm:in-open:px-7 [&::-webkit-details-marker]:hidden">
         {title}
-        <ChevronRight aria-hidden className={clsx("size-4 shrink-0 transition-transform group-open:rotate-90", MUTED)} />
       </summary>
-      <div className="px-4 pb-4 sm:px-5 sm:pb-5">{children}</div>
+      <div className="px-5 pt-2 pb-5 sm:px-7 sm:pb-7">{children}</div>
     </details>
   );
 }
@@ -280,9 +322,9 @@ function Earlier({ request: r, firm, date }: { request: PortalRequest; firm: str
     accepted: `${firm} accepted it`,
   };
   return (
-    <details className="text-sm">
-      <summary className={clsx("w-fit cursor-pointer py-2", BRAND_LINK)}>What was said before</summary>
-      <ol className="mt-1 flex flex-col gap-3">
+    <details>
+      <summary className={clsx("flex min-h-11 w-fit cursor-pointer items-center", BRAND_LINK)}>What was said before</summary>
+      <ol className="mt-1 flex flex-col gap-4">
         {before.map((n) => (
           <li key={`${n.kind}-${n.at}`}>
             <p className={MUTED}>
@@ -299,12 +341,14 @@ function Earlier({ request: r, firm, date }: { request: PortalRequest; firm: str
 /** Nothing there for whoever is signed in. It doesn't say why, or that there ever was. */
 export function NothingHere({ address, firm }: { address: string; firm: PortalFirm }) {
   return (
-    <PortalFrame firm={firm} narrow>
-      <PortalCard title="This isn't open to you" said={`It may have run out, been withdrawn, or be meant for someone else. Contact ${firm.firm} if you expected it.`}>
-        <a href={`/portal/${address}`} className={quietButtonClass("mt-6 w-full")}>
+    <PortalFrame firm={firm}>
+      <div className="max-w-[560px]">
+        <h1 className="text-[clamp(30px,3.6vw,42px)] leading-[1.1] font-semibold tracking-[-0.02em] text-balance">This isn&apos;t open to you</h1>
+        <p className="mt-4 text-lg leading-relaxed text-pretty text-[#3d4556]">It may have run out, been withdrawn, or be meant for someone else. Contact {firm.firm} if you expected it.</p>
+        <a href={`/portal/${address}`} className={firmButtonClass("mt-8 max-sm:w-full")}>
           Go to your portal
         </a>
-      </PortalCard>
+      </div>
     </PortalFrame>
   );
 }

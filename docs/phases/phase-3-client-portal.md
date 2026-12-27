@@ -124,3 +124,13 @@ Every page a client can meet also fits a 320-pixel phone without sideways scroll
 - An expired or forwarded link reveals nothing.
 - A poor image stays pending until staff accept it.
 - An inquiry that matches an existing client is flagged for staff, never merged automatically.
+
+## How it looks (owner, 2026-12-27)
+
+The owner asked for every client portal screen to look better, on phones and tablets too, and chose a design for each. The words and the rules above stay as they were.
+
+- **The frame** (`portal-frame.tsx`). Signed in, `PortalFrame`: the firm's bar, a page 1120px wide and the firm's contact line. At the door, `PortalDoor`: the firm and a signed letter on one side, the one thing to do on the other; above each other on a phone.
+- **The first page** (`portal-home.tsx`). What closes first is large, with its own picture and "I don't have it" beside its button; the rest are rows. What never closes is last. An update can start below the screen, so the top says "There's a new update" and goes to it: the firm is told it was read only once it has been on screen. Then each matter's latest update, and everything done in one list.
+- **One thing asked for** (`portal-request.tsx`). What's asked for on one side, the files on the other. Sent is on the firm's colour, sent back is in amber. `?say=none` opens "I don't have it".
+- **Drawings** (`portal-pictures.tsx`) are in the firm's colour, hidden from screen readers, and carry no client's name.
+- **Shared with the intake form**: the fields, buttons and cards in `firm-page.tsx`.

@@ -3,5 +3,5 @@
  * page does.
  */
 export default function PortalLayout({ children }: LayoutProps<"/">) {
-  return <div className="scroll-quiet flex h-dvh flex-col overflow-y-auto bg-[#f6f7f9]">{children}</div>;
+  return <div className="scroll-quiet flex h-dvh flex-col overflow-y-auto bg-white text-[16px] leading-[1.55]">{children}</div>;
 }

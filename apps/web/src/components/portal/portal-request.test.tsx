@@ -123,7 +123,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const show = (over: Partial<PortalRequest> = {}) => act(() => root.render(<PortalRequestView address="fenwick-doyle" firm={FIRM} request={{ ...ASKED, ...over }} now="2026-12-27T15:00:00Z" />));
+const show = (over: Partial<PortalRequest> = {}, say: "none" | null = null) => act(() => root.render(<PortalRequestView address="fenwick-doyle" firm={FIRM} request={{ ...ASKED, ...over }} say={say} now="2026-12-27T15:00:00Z" />));
 const buttons = (scope: ParentNode = host) => [...scope.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent!.trim());
 const button = (name: string) => [...host.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent!.trim()) === name)!;
 const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 5))));
@@ -151,7 +151,7 @@ describe("one thing the firm asked for", () => {
   it("says what, by when and what a good one shows, with one thing to do", () => {
     show();
     expect(host.querySelector("h1")!.textContent).toBe("Pay stubs");
-    expect(host.textContent).toContain("Pier lease · Open until Jan 8, 2027");
+    expect(host.textContent).toContain("Open until Jan 8, 2027Pay stubsPier lease");
     expect([...host.querySelectorAll("dt, dd")].map((el) => el.textContent)).toEqual([
       "Dates it should cover",
       "January 1 to March 31, 2026",
@@ -386,9 +386,11 @@ describe("what became of it", () => {
     await choose("January.pdf");
     show({ state: "sent", notes: [note("files", "The last one is on its way.")], files: [file({ id: "u1", sent_at: "2026-12-26T15:00:00Z" })] });
     const outcome = host.querySelector("[aria-labelledby=outcome]")!;
-    expect(outcome.textContent).toBe("Sent to Fenwick & DoyleThe last one is on its way.Dec 26 · They'll look at it. If anything's missing, you'll see it here.");
+    expect(outcome.textContent).toBe("Sent to Fenwick & DoyleThe last one is on its way.Dec 26 · They'll look at it. If anything's missing, you'll see it here.Go to your portal");
     expect(document.activeElement).toBe(outcome);
     expect(row()).toContain("2 pages · Sent Dec 26");
+    // What a good one shows is for whoever still has one to send.
+    expect(host.querySelector("dl")).toBeNull();
     // What's with the firm isn't taken back; there's nothing to send until there's more.
     expect(buttons(host.querySelector("[aria-labelledby=files]")!)).toEqual(["Add another photo or PDF"]);
     expect(host.querySelectorAll("summary")).toHaveLength(0);
@@ -406,6 +408,14 @@ describe("what became of it", () => {
     await press("Send to Fenwick & Doyle");
     expect(sent()).toMatchObject({ kind: "files", words: "That's how it was printed." });
     expect(host.querySelector("details ol")!.textContent).toBe("You sent files · Dec 26");
+  });
+
+  it("opens for them to say they don't have it, when that's what they pressed on the way here", () => {
+    show({}, "none");
+    expect([...host.querySelectorAll("details")].map((d) => [d.querySelector("summary")!.textContent, d.open])).toEqual([
+      ["I don't have it", true],
+      ["I need help", false],
+    ]);
   });
 
   it("can be that they don't have it, or want help, with what was typed kept when it doesn't go", async () => {
@@ -445,7 +455,7 @@ describe("what became of it", () => {
     show({ state: "accepted", open: false, notes: [note("files"), note("accepted")], files: [SENT] });
     expect(host.querySelector("#outcome")!.textContent).toBe("Fenwick & Doyle has what it needs");
     expect(host.textContent).not.toContain("Open until");
-    expect(buttons()).toEqual(["Sign out"]);
+    expect(buttons()).toEqual([]);
   });
 });
 
@@ -459,7 +469,7 @@ describe("a question", () => {
     expect(sent()).toMatchObject({ kind: "answer", words: "March 2, 2024" });
     show({ wants: "answer", state: "sent", notes: [note("answer", "March 2, 2024")] });
     expect(host.querySelector("[aria-labelledby=outcome]")!.textContent).toContain("March 2, 2024");
-    expect(buttons()).toEqual(["Sign out"]);
+    expect(buttons()).toEqual([]);
   });
 });
 

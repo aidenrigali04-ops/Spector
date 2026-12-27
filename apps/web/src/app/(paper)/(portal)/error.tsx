@@ -9,7 +9,7 @@ export default function PortalError({ retry, reset }: { error: unknown; retry?: 
       <button
         type="button"
         onClick={() => (retry ?? reset)?.()}
-        className="mt-2 h-11 rounded-md border border-[#cfd4dc] bg-white px-4 text-base font-medium outline-none hover:bg-[#f1f3f6] focus-visible:shadow-[0_0_0_3px_rgb(36_87_245/0.3)]"
+        className="mt-2 min-h-[50px] rounded-md border-[1.5px] border-[#c4cad5] bg-white px-5 text-[16px] font-semibold outline-offset-2 outline-[#161a24] hover:bg-[#f1f3f6] focus-visible:outline-2"
       >
         Try again
       </button>
