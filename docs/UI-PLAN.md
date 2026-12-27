@@ -10,6 +10,22 @@ The test for every decision: does it shorten the path from "I have a brief" to "
 
 The firm screens (clients, people, matters, pipelines, board, tasks, notes, timeline, firm settings) came from the UI engineer's shell branch and use its "ink and paper" system: tokens in `apps/web/src/app/(paper)/globals.css`, components in `apps/web/src/components/ui`, reference page `/internal/design`, intent in [phases/m1-clients-and-matters.md](phases/m1-clients-and-matters.md). The chat and check screens keep the system below (`components/ui-classic`). Each group has its own root layout, so neither stylesheet reaches the other's screens; moving from one to the other is a full page load. Bringing the chat screens into the shell's frame is an open item (docs/OPEN-ITEMS.md) because the composer and the other Phase A forms are locked.
 
+## Reference redesign (owner, 2026-12-25)
+
+The owner asked for the look to follow the measured reference in [design/ui-reference-claude-perplexity.md](design/ui-reference-claude-perplexity.md), leaning to the white, sleek one, with nothing removed. Where this section and an older line below disagree, this section wins.
+
+- **Light is the default theme.** A member with no stored choice gets light, whatever the device says. "System" and "Dark" stay in Settings; `html.system` follows the device, `html.dark` forces dark.
+- **Surfaces:** the rail and page backdrop are `--desk` `#fbfbfb`; the work surface, fields, dialogs and cards are white. Fills are ink tints (`--surface` `#f2f3f4`, `--surface-strong` `#e9ebed`). Hairlines are 8% ink.
+- **Depth:** raised things carry a layered shadow (a 0.5px ring, a 1px bottom edge, soft drops) in place of a drawn border. The composer has no idle border; its edge is the shadow, and focus adds the blue edge and halo.
+- **Radius:** 10 for controls, rows, inputs and cards (`rounded-md`); 14 for menus and dialogs (`rounded-lg`); 20 for the sent-message bubble and the composer (`rounded-2xl`).
+- **Type:** interface text is 14/20 sans (`text-sm`); `text-base` is 15/22; answer text is 16/26 in the serif (`prose-answer`), with the bottom line in serif 18 semibold. The serif is now for greetings, headlines, answers and quoted text.
+- **Icons:** 16px in rows and buttons, drawn with a 1.6px line (the set's default is 2); icon buttons are round and bare until hovered. Status marks and check marks keep their own heavier weight.
+- **The thread:** the question is a right-aligned bubble with a tint fill; follow-ups are full-width rows with a turn arrow and hairlines between them; the status line under a running answer is 14px.
+- **Home (owner, 2026-12-27):** the heading is 28px; the chat box types at 16/24; under it, three pills (a sky circle with a white sign, and the name) for what the tab in front does, then at most three example sentences for that tab. The group sits a little above the middle of the page.
+- **The chat box's edge:** idle, a faint shadow; with focus, a blue line drawn round it once with a shining white head; while an answer is made, the head keeps circling. Reduced motion gets the whole edge at once.
+- **The rail:** product rows are grey line icons; the page you are on has its icon in white on a small sky circle.
+- **Unchanged:** every control, the composer's form and behaviour, the mode menu, the greeting, and the status words, colours and icons.
+
 ## Rules for every screen
 
 Carried over from the old interface:

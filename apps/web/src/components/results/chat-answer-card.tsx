@@ -219,7 +219,7 @@ export function ChatAnswerCard({
 
   return (
     <div aria-label="Answer" role="region" data-testid="answer" className="flex flex-col">
-      <p data-testid="bottom-line" className="text-lg font-semibold tracking-headline">
+      <p data-testid="bottom-line" className="font-serif text-lg font-semibold">
         {mark("bottomLine", null, answer.bottomLine)}
       </p>
 
@@ -228,7 +228,7 @@ export function ChatAnswerCard({
           <ul data-testid="why" className="flex flex-col gap-4">
             {why.map((w, i) => (
               <li key={i} className="flex flex-col gap-2">
-                <p className="text-md">{mark("why", i, w.point)}</p>
+                <p className="prose-answer">{mark("why", i, w.point)}</p>
                 {/* A quote can't show that something is absent: its source line and badge go with the claim. */}
                 {absenceOf(w.point) === null ? (
                   <SourceLine
@@ -248,7 +248,7 @@ export function ChatAnswerCard({
         <Missing
           flags={answer.missing.map((m, i) => (
             <li key={i} className="flex flex-col gap-2">
-              <p className="text-md">{mark("missing", i, m.flag)}</p>
+              <p className="prose-answer">{mark("missing", i, m.flag)}</p>
               {m.source.kind !== "none" && absenceOf(m.flag) === null ? (
                 <SourceLine
                   source={m.source}
@@ -264,7 +264,7 @@ export function ChatAnswerCard({
 
       {answer.nextStep ? (
         <Section title="Next step">
-          <p className="text-md">{mark("nextStep", null, answer.nextStep)}</p>
+          <p className="prose-answer">{mark("nextStep", null, answer.nextStep)}</p>
         </Section>
       ) : null}
 
@@ -324,7 +324,7 @@ function GeneralAnswerText({
       <p data-testid="general-label" className="text-xs font-medium text-muted wrap-anywhere">
         {generalAnswerLabel(answer)}
       </p>
-      <div data-testid="general-text" className="whitespace-pre-wrap pt-2 text-md">
+      <div data-testid="general-text" className="prose-answer whitespace-pre-wrap pt-2">
         {marked(
           shown.text,
           mentions.filter((m) => m.field === "text"),

@@ -19,13 +19,14 @@ export function SentLine({
   question?: boolean;
   children?: ReactNode;
 }) {
-  // A question is a plain bubble (no icon), at most 80% of the column; a sent document keeps its file icon.
+  // A question is a plain bubble (no icon), at most 80% of the column, in the reading size; a sent document keeps
+  // its file icon. Both sit right, on the quiet fill, with the composer's corners.
   const Icon = question ? null : pasted ? ClipboardPaste : FileText;
   return (
     <p
       className={cn(
-        "flex items-center gap-2 self-end rounded-md bg-surface px-3 py-2 text-sm",
-        question ? "max-w-[80%]" : "max-w-full",
+        "flex items-center gap-2 self-end rounded-2xl bg-surface px-4 text-ink",
+        question ? "max-w-[80%] py-3 text-md" : "max-w-full py-2 text-sm",
       )}
     >
       {Icon ? <Icon aria-hidden className="size-4 shrink-0 text-muted" /> : null}
