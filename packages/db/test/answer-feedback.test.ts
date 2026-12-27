@@ -237,6 +237,43 @@ describe("a stored general answer", () => {
     expect(later!.history.opening).toBe("I act for Harbor Point Bakery against its landlord.");
   });
 
+  it("carries what its source checks found into the next question: what didn't verify, with the reason, and how many did", async () => {
+    const chat = idOf(await createConversation(db, samM, { matterId: null }));
+    await addMessage(db, samM, chat, "user", { text: "Does a commercial landlord have to mitigate?", slash: null, mode: "quick", document: null });
+    const cite = (rawText: string, badge: string, checks: Record<string, unknown>) => ({ type: "source", citation: { id: rawText, rawText, badge, checks } });
+    await addMessage(db, samM, chat, "assistant", {
+      kind: "answer",
+      answer: { kind: "general", text: "Yes, under Holy Properties.", general: true, citations: [], quotes: [] },
+      sources: [
+        cite("Holy Properties Ltd. v. Kenneth Cole Productions, 87 N.Y.2d 130 (1995)", "unverified", {
+          existence: { outcome: "pass", reason: "Found." },
+          proposition_support: { outcome: "fail", reason: "The court held a commercial landlord has no duty to mitigate; the answer says it does." },
+        }),
+        cite("Alpha v. Beta, 1 N.Y.2d 1 (1956)", "verified", { existence: { outcome: "pass", reason: "Found." } }),
+        // The same case again, for a second point that fails: its own check, kept.
+        { type: "mention", citation: { id: "alpha-2", rawText: "Alpha v. Beta, 1 N.Y.2d 1 (1956)", badge: "unverified", checks: { proposition_support: { outcome: "fail", reason: "The court said nothing about notice." } } } },
+        cite("Epsilon v. Zeta, 2 N.Y.2d 2 (1957)", "caution", {
+          quote_fidelity: { outcome: "not_applicable", reason: "The brief quotes nothing from this case." },
+          proposition_support: { outcome: "warn", reason: "The court held this only for residential leases." },
+        }),
+        cite("Eta v. Theta, 3 N.Y.2d 3 (1958)", "out_of_coverage", {}),
+        cite("Gamma v. Delta, 9 F.9th 9 (2099)", "unverified", { existence: { outcome: "fail", reason: "No case is reported at that page." } }),
+        { type: "text_unchecked" },
+      ] as never,
+      final: true,
+    });
+    const ctx = await buildChatContext(db, samM, chat, []);
+    expect(ctx!.history.turns[1]!.checked).toEqual([
+      "Gamma v. Delta, 9 F.9th 9 (2099): Not found. No case is reported at that page.",
+      "Holy Properties Ltd. v. Kenneth Cole Productions, 87 N.Y.2d 130 (1995): Mismatch. The court held a commercial landlord has no duty to mitigate; the answer says it does.",
+      "Alpha v. Beta, 1 N.Y.2d 1 (1956): Mismatch. The court said nothing about notice.",
+      "Epsilon v. Zeta, 2 N.Y.2d 2 (1957): Needs review. The court held this only for residential leases.",
+      "1 could not be checked.",
+      "1 other citation verified.",
+    ]);
+    expect(ctx!.history.turns[0]!.checked).toBeUndefined();
+  });
+
   it("is marked general from its stored kind; a fixed-order reply (it may quote a document) never is", async () => {
     const chat = idOf(await createConversation(db, samM, { matterId: null }));
     await addMessage(db, samM, chat, "user", { text: "When does the lease end?", slash: null, mode: "quick", document: { name: "lease.txt", sha256: "0".repeat(64) } });

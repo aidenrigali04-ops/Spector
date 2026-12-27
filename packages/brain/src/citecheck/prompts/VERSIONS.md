@@ -5,6 +5,7 @@ Each prompt carries a version constant. Change the prompt text, bump the constan
 ## Support (`support.ts`, `SUPPORT_PROMPT_VERSION`)
 
 - `2026-12-05.1`: first version. Reviews whether an opinion supports the proposition a brief cites it for. Opinion, proposition and citation are wrapped as data. Verdicts match `ClaimAudit`. The supporting quote must be copied character for character.
+- `2026-12-25.1`: rule 6 only. A reason for anything short of supported says what the opinion holds first, then how the proposition differs, and never describes the proposition's structure instead. Verdict rules unchanged. From the lawyer walkthrough of 2026-12-24 (a case holding the opposite was explained as "supports none of the three points bundled in the proposition"). Needs a live eval run before its results are relied on.
 
 ## Treatment (`treatment.ts`, `TREATMENT_PROMPT_VERSION`)
 

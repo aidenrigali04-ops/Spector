@@ -136,7 +136,10 @@ export function guardSuggestions(raw: readonly unknown[], question: string, opts
 const CITE_IN_SUGGESTION = 36;
 const named = (c: CitationView, fallback: string) => {
   const cite = c.rawText.replace(/\s+/g, " ").trim();
-  return cite && cite.length <= CITE_IN_SUGGESTION ? cite : fallback;
+  if (cite && cite.length <= CITE_IN_SUGGESTION) return cite;
+  // A full citation is too long for a suggestion: its volume, reporter and page still say which case is meant.
+  const reporter = /\b\d{1,4}\s+[A-Z][A-Za-z.\d]*(?:\s[A-Za-z.\d]+){0,2}?\s+\d{1,5}\b/.exec(cite)?.[0];
+  return reporter && reporter.length <= CITE_IN_SUGGESTION ? reporter : fallback;
 };
 const failed = (c: CitationView, kind: (typeof CHECK_KINDS)[number]) => c.checks[kind]?.outcome === "fail";
 

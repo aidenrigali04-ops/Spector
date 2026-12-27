@@ -19,6 +19,7 @@ export const WRAPPED_TAGS = [
   "memories",
   "memory",
   "history",
+  "checked",
   "opening",
   "summary",
   "turn",
@@ -201,12 +202,16 @@ export function generalPreferencesLayer(prefs: ConversationContext["preferences"
   return { name: "preferences", text: `# Preferences\n- Answer length: ${length}\n- Citation style: ${style}`, cache: false };
 }
 
-function historyBlock(history: ConversationContext["history"], turns: number): string {
+function historyBlock(history: ConversationContext["history"], turns: number, withChecks = true): string {
   const lines = ["<history>"];
   if (history.summary) lines.push(`<summary>${text(history.summary)}</summary>`);
   // The member's first message of this chat, whole, when it is older than the turns below.
   if (history.opening) lines.push(`<opening role="user" note="the member's first message in this chat; turns between it and the ones below are not shown">${text(history.opening)}</opening>`);
-  for (const t of history.turns.slice(-turns)) lines.push(`<turn role="${t.role}">${text(t.text)}</turn>`);
+  for (const t of history.turns.slice(-turns)) {
+    lines.push(`<turn role="${t.role}">${text(t.text)}</turn>`);
+    // What the source checks found on that answer, which the member saw beside it: data about the answer, not a source.
+    if (withChecks && t.checked?.length) lines.push(`<checked note="Spector's source checks on the answer above, as the member saw them">\n${t.checked.map((l) => `- ${text(l)}`).join("\n")}\n</checked>`);
+  }
   lines.push("</history>");
   return lines.join("\n");
 }
@@ -278,7 +283,8 @@ export function routeUserTurn(question: string, ctx: ConversationContext): strin
     ...ctx.documents.map((d) => `<document_name>${text(d.name)}</document_name>`),
     "</documents>",
     jurisdictionTag(ctx.jurisdiction, WRAPPED_TAGS),
-    historyBlock(ctx.history, ROUTE_HISTORY_TURNS),
+    // The router picks where a question goes; what the checks found is for whoever answers it.
+    historyBlock(ctx.history, ROUTE_HISTORY_TURNS, false),
     questionBlock(question),
     "Route the question.",
   ].join("\n");
