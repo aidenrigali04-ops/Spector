@@ -90,6 +90,7 @@ afterEach(() => {
   act(() => root.unmount());
   document.body.innerHTML = "";
   vi.clearAllMocks();
+  vi.useRealTimers();
 });
 
 describe("preferences", () => {
@@ -227,6 +228,8 @@ describe("the rail", () => {
   });
 
   it("pauses your notifications for a while, and takes that back", async () => {
+    // The rail's `now` is Dec 25, 15:00 UTC: on the clock too, so a pause ending later that day reads as a time alone.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-25T15:00:00Z") });
     await rail();
     await openMenu("You: active");
     await click(item("Pause notifications"));
