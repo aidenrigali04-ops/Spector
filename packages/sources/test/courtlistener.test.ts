@@ -719,6 +719,7 @@ describe("searchOpinions", () => {
           clusterId: 11,
           caseName: "Alpha Realty v. Beta Stores",
           citation: "93 N.Y.2d 508",
+          citations: ["93 N.Y.2d 508", "715 N.E.2d 117"],
           courtId: "ny",
           dateFiled: "1999-05-04",
           snippet: "a Yellowstone injunction tolls the cure period",

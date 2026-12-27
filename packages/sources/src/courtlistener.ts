@@ -438,6 +438,8 @@ export interface ClFoundCase {
   caseName: string;
   /** Its first citation ("93 N.Y.2d 508"): a result with none can't be cited, so it is never returned. */
   citation: string;
+  /** Every citation CourtListener lists for it, the first included (parallel reporters). */
+  citations: string[];
   courtId: string;
   /** The filing date, "YYYY-MM-DD", or "". */
   dateFiled: string;
@@ -486,6 +488,7 @@ export async function searchOpinions(
           clusterId: r.cluster_id,
           caseName: r.caseName ?? "",
           citation: r.citation[0]!,
+          citations: r.citation,
           courtId: r.court_id ?? "",
           dateFiled: (r.dateFiled ?? "").slice(0, 10),
           snippet: plainSnippet(r.opinions.find((o) => o.snippet)?.snippet ?? ""),
