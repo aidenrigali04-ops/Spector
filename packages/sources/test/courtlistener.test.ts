@@ -758,6 +758,14 @@ describe("searchOpinions", () => {
     expect((await searchCaseByName({ caseName: "Alpha v. Beta" }, deps)).ok).toBe(true);
   });
 
+  it("a query cut through a quoted phrase is sent without quotes", async () => {
+    const deps = makeDeps(() => page([]));
+    await searchOpinions({ query: `${"word ".repeat(58)}"quoted phrase that runs past the cut"` }, deps);
+    const q = new URL(deps.calls[0]!.url).searchParams.get("q")!;
+    expect(q.length).toBeLessThanOrEqual(300);
+    expect(q).not.toContain('"');
+  });
+
   it("says not configured without a token", async () => {
     const deps = makeDeps(() => page([]), { courtListenerToken: undefined });
     expect(await searchOpinions({ query: "duty to mitigate" }, deps)).toMatchObject({ ok: false, reason: "not_configured" });

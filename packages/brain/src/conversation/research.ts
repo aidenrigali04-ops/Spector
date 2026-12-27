@@ -1,4 +1,4 @@
-import { searchOpinions, type ClFoundCase, type SourceDeps } from "@spector/sources";
+import { MAX_RESEARCH_QUERY_CHARS, searchOpinions, type ClFoundCase, type SourceDeps } from "@spector/sources";
 import { z } from "zod";
 import { escapeText } from "../citecheck/prompts/escape";
 import { buildSystemLayers, jurisdictionTag } from "../prompt";
@@ -36,13 +36,21 @@ const RawQueries = z.object({ queries: z.array(z.string()) });
 
 const text = (s: string) => escapeText(s, WRAPPED_TAGS);
 
-/** A model's search as it is sent: quotes and words only, one line, never an operator or a field name. */
+/**
+ * A model's search as it is sent: quotes and words only, one line, never an operator or a field name, and no longer
+ * than the search takes (cut at a word). A hyphen stays only inside a word ("non-compete"): at a word's start it
+ * would exclude that word. "" when no word is left.
+ */
 export function cleanQuery(raw: string): string {
-  const cleaned = raw
+  let cleaned = raw
     .replace(/[^\p{L}\p{N}"'\s.\-§]/gu, " ")
     .replace(/\b(AND|OR|NOT)\b/g, " ")
+    .replace(/(^|[\s"])-+/g, "$1")
+    .replace(/-+(?=$|[\s"])/g, "")
     .replace(/\s+/g, " ")
     .trim();
+  if (cleaned.length > MAX_RESEARCH_QUERY_CHARS) cleaned = cleaned.slice(0, MAX_RESEARCH_QUERY_CHARS).replace(/\s+\S*$/, "");
+  if (!/[\p{L}\p{N}]/u.test(cleaned)) return "";
   // An unbalanced quote would change what the rest of the search means.
   return (cleaned.match(/"/g)?.length ?? 0) % 2 === 0 ? cleaned : cleaned.replace(/"/g, "");
 }

@@ -101,6 +101,12 @@ describe("cleanQuery", () => {
     expect(cleanQuery("caseName:(Brown) AND court_id:scotus OR x NOT y")).toBe("caseName Brown court id scotus x y");
     expect(cleanQuery('"Yellowstone injunction cure')).toBe("Yellowstone injunction cure");
     expect(cleanQuery("  a\n b  ")).toBe("a b");
+    expect(cleanQuery('"duty to mitigate" -landlord non-compete "-x" y- New York')).toBe('"duty to mitigate" landlord non-compete "x" y New York');
+    expect(cleanQuery("--- \" \"")).toBe("");
+    const long = cleanQuery(`${"word ".repeat(58)}"quoted phrase that runs past the end of what a search takes"`);
+    expect(long.length).toBeLessThanOrEqual(300);
+    expect(long).not.toContain('"');
+    expect(long.endsWith("word quoted")).toBe(true);
   });
 });
 

@@ -463,7 +463,9 @@ export async function searchOpinions(
 ): Promise<SourceResult<ClFoundCase[]>> {
   const a = auth(deps);
   if (!a.ok) return a.failure;
-  const query = q.query.replace(/\s+/g, " ").trim().slice(0, MAX_RESEARCH_QUERY_CHARS);
+  const cut = q.query.replace(/\s+/g, " ").trim().slice(0, MAX_RESEARCH_QUERY_CHARS);
+  // A cut through a quoted phrase would leave one quote open and change what the rest means.
+  const query = (cut.match(/"/g)?.length ?? 0) % 2 === 0 ? cut : cut.replace(/"/g, "").trim();
   if (query === "") return ok([]);
   return cached(deps, `cl:research:${query}`, RESEARCH_TTL_SECONDS, async () => {
     const res = await clJson(
