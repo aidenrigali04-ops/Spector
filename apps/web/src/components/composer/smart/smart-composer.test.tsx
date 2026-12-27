@@ -181,7 +181,11 @@ const inFront = () => options().findIndex((o) => o.getAttribute("aria-selected")
 const button = (name: string) => [...document.querySelectorAll<HTMLElement>("button")].find((b) => b.getAttribute("aria-label") === name || b.textContent?.trim() === name);
 /** By its name: the calendar's logo has the day in it. */
 const tile = (name: string) => [...document.querySelectorAll<HTMLElement>('section[aria-label="What Spector can do"] button')].find((b) => [...b.querySelectorAll("span")].some((s) => s.textContent === name));
-const verb = (name: string) => [...document.querySelectorAll<HTMLElement>("[data-verb]")].find((b) => b.textContent === name)!;
+/** The box's plus, and the things under one of its headings (Ask, Check, Write, Do) once it is open. */
+const plus = () => document.querySelector<HTMLElement>("[data-testid=composer-plus]")!;
+const under = (heading: string) => [...document.querySelectorAll<HTMLElement>(`[role=group][aria-label="${heading}"] [data-fn]`)];
+/** The heading the words are read under: the page of tiles in front. */
+const heading = () => document.querySelector('section[aria-label="What Spector can do"] ul:not([inert])')!.getAttribute("aria-label")!;
 const ghost = () => document.querySelector<HTMLElement>(".smart-ghost");
 const alert = () => document.querySelector("[role=alert]")!.textContent;
 const status = () => document.querySelector("[data-testid=composer-status]")!.textContent;
@@ -421,7 +425,7 @@ describe("a sentence the box writes out", () => {
 
   it("an example is read for itself, whatever was held for other words", async () => {
     await mount({}, { firstRun: true });
-    await click(verb("Do"));
+    await click(tile("Research"));
     await click(example(/^Email/));
     await wait(3_000 + PAUSE);
     expect(send().textContent).toBe("Write email");
@@ -986,11 +990,11 @@ describe("the tiles and the slider", () => {
     ["Remind me to file the answer Friday", ["Ask", "Do"]],
     ["Tell me about the Bellhaven contract dispute", ["Ask"]],
     ["Write an email to Marcus Hale", ["Ask", "Write"]],
-  ])("the slider turns once and stays, letter by letter: %s", async (text, turns) => {
+  ])("the tiles turn once and stay, letter by letter: %s", async (text, turns) => {
     await mount({}, { firstRun: true });
     const seen: string[] = [];
     const look = () => {
-      const on = document.querySelector("[data-verb][aria-checked=true]")!.textContent!;
+      const on = heading();
       if (seen.at(-1) !== on) seen.push(on);
     };
     for (const letter of text) {
@@ -1002,33 +1006,34 @@ describe("the tiles and the slider", () => {
     expect(seen).toEqual(turns);
   });
 
-  it("the slider holds a verb until it's pressed again", async () => {
+  it("the plus has what to add, then what Spector does under its four headings", async () => {
     await mount({}, { firstRun: true });
-    await click(verb("Write"));
-    expect(verb("Write").getAttribute("aria-checked")).toBe("true");
-    await say("The hearing moved");
-    expect(send().textContent).toBe("Draft it");
-    await click(verb("Write"));
-    expect(verb("Ask").getAttribute("aria-checked")).toBe("true");
-    expect(send().textContent).toBe("Ask");
+    act(() => plus().focus());
+    await press("Enter", plus());
+    expect([...document.querySelectorAll<HTMLElement>("[data-add]")].map((i) => i.dataset.add)).toEqual(["file", "image", "name", "matter", "time", "app"]);
+    expect(under("Ask").map((i) => i.querySelector("span span")!.textContent)).toEqual(["Answer", "Research", "Strategy"]);
+    expect(under("Write").length).toBeGreaterThan(0);
+    expect(under("Do").length).toBeGreaterThan(0);
+    // The slider it took the place of is gone.
+    expect(document.querySelector("[data-verb]")).toBeNull();
   });
 
-  it("in a chat each verb opens its three things, and choosing one starts it", async () => {
+  it("in a chat the plus lists each heading's three things, and choosing one starts it", async () => {
     await mount({ reads: true });
-    act(() => verb("Check").focus());
-    await press("Enter", verb("Check"));
-    const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    act(() => plus().focus());
+    await press("Enter", plus());
+    const items = under("Check");
     expect(items.map((i) => i.querySelector("span span")!.textContent)).toEqual(["Citations", "File review", "Conflicts"]);
     await click(items[2]);
     expect(flat()).toBe("Check for conflicts with ");
     expect(send().textContent).toBe("Choose a name");
   });
 
-  it("a chat's menu says which isn't open yet", async () => {
+  it("a chat's plus says which isn't open yet", async () => {
     await mount({ reads: true, checksOff: true });
-    act(() => verb("Check").focus());
-    await press("Enter", verb("Check"));
-    const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    act(() => plus().focus());
+    await press("Enter", plus());
+    const items = under("Check");
     expect(items[0]!.textContent).toBe("CitationsNot open yet");
     await click(items[0]);
     expect(flat()).toBe("");
@@ -1112,7 +1117,7 @@ describe("the bar", () => {
         </TooltipProvider>,
       ),
     );
-    expect(document.querySelector("[data-verb]")).toBeNull();
+    expect(document.querySelector("[data-testid=composer-plus]")).toBeNull();
     expect(document.querySelector('button[aria-label^="Integrations"]')).toBeNull();
     expect(document.querySelector('section[aria-label="What Spector can do"]')).toBeNull();
   });
