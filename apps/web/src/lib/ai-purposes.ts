@@ -6,6 +6,7 @@ const PURPOSES: Record<string, string> = {
   summarize: "Summary",
   propose_facts: "Suggesting matter facts",
   suggest_next: "Suggesting next prompts",
+  research_search: "Searching case law",
   support_audit: "Checking support",
   support_tiebreak: "Second look at support",
   treatment_classify: "Checking later treatment",

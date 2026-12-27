@@ -33,6 +33,7 @@ import type { ConversationContext } from "./contracts";
 import { generalRequest, holdQuotes, quoteSources } from "./general";
 import { enforceGrounding } from "./grounding";
 import { proposeFacts } from "./propose-facts";
+import { findCases } from "./research";
 import { routeMessage } from "./route";
 import { refersBack } from "./route-guards";
 import { checkSuggestions, guardSuggestions, suggestNext, type SuggestSituation } from "./suggest";
@@ -415,6 +416,8 @@ export function startsGeneralEarly(
 ): boolean {
   return (
     mode === "quick" &&
+    // A Research answer is written from its case search, which runs first.
+    ctx.focus?.kind !== "research" &&
     // Earlier work referred to is read first (chat recall): an answer started without it would never use it.
     recallPick.length === 0 &&
     refersBack(text) === null &&
@@ -659,6 +662,14 @@ export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGene
           return;
         }
       }
+    }
+
+    // Research: the case search runs before the answer is written, so the answer cites what was found. A text
+    // written from documents (a letter, a memo) is not a research answer and runs none.
+    if (ctx.focus?.kind === "research" && (route.intent === "general" || route.intent === "case_law_question") && writingOf(text, ctx) === null) {
+      const found = await findCases(text, ctx, model, deps.check.sources, signal);
+      if (signal.aborted) return;
+      if (found) ctx = { ...ctx, found };
     }
 
     if (route.intent === "general") {

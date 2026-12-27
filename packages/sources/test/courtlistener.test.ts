@@ -10,6 +10,7 @@ import {
   MemoryCache,
   resolveClusterCourt,
   searchCaseByName,
+  searchOpinions,
   type SourceDeps,
 } from "../src/index";
 
@@ -684,5 +685,90 @@ describe("courtInfo", () => {
   it("treats unknown ids as not federal", () => {
     expect(courtInfo("")).toMatchObject({ federal: false });
     expect(courtInfo("zzz-unknown")).toMatchObject({ federal: false });
+  });
+});
+
+describe("searchOpinions", () => {
+  const page = (results: object[]) => json({ count: results.length, results });
+  const hit = (over: object = {}) => ({
+    cluster_id: 11,
+    caseName: "Alpha Realty v. Beta Stores",
+    dateFiled: "1999-05-04T00:00:00-07:00",
+    court_id: "ny",
+    citation: ["93 N.Y.2d 508", "715 N.E.2d 117"],
+    absolute_url: "/opinion/11/alpha-realty-v-beta-stores/",
+    opinions: [{ snippet: "a <mark>Yellowstone</mark> injunction tolls the\n cure period" }],
+    ...over,
+  });
+
+  it("searches opinions by keywords, most relevant first, and maps what it found", async () => {
+    const deps = makeDeps(() => page([hit()]));
+    const res = await searchOpinions({ query: '  "Yellowstone injunction"   cure period New York ' }, deps);
+    const url = new URL(deps.calls[0]!.url);
+    expect(url.origin + url.pathname).toBe(`${API}/search/`);
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      type: "o",
+      q: '"Yellowstone injunction" cure period New York',
+      highlight: "on",
+      order_by: "score desc",
+    });
+    expect(res).toEqual({
+      ok: true,
+      value: [
+        {
+          clusterId: 11,
+          caseName: "Alpha Realty v. Beta Stores",
+          citation: "93 N.Y.2d 508",
+          courtId: "ny",
+          dateFiled: "1999-05-04",
+          snippet: "a Yellowstone injunction tolls the cure period",
+          url: "https://www.courtlistener.com/opinion/11/alpha-realty-v-beta-stores/",
+        },
+      ],
+    });
+  });
+
+  it("leaves out a result with no citation or no name: it could not be cited", async () => {
+    const deps = makeDeps(() => page([hit({ cluster_id: 1, citation: [] }), hit({ cluster_id: 2, caseName: "" }), hit({ cluster_id: 3 })]));
+    const res = await searchOpinions({ query: "duty to mitigate" }, deps);
+    expect(res.ok && res.value.map((c) => c.clusterId)).toEqual([3]);
+  });
+
+  it("returns at most six cases, asks once for a repeated search, and sends nothing for an empty one", async () => {
+    const deps = makeDeps(() => page(Array.from({ length: 9 }, (_, i) => hit({ cluster_id: i + 1 }))));
+    const first = await searchOpinions({ query: "duty to mitigate" }, deps);
+    await searchOpinions({ query: "duty  to mitigate" }, deps);
+    expect(first.ok && first.value).toHaveLength(6);
+    expect(deps.calls).toHaveLength(1);
+    expect(await searchOpinions({ query: "   " }, deps)).toEqual({ ok: true, value: [] });
+    expect(deps.calls).toHaveLength(1);
+  });
+
+  it("remembers its own 429 apart from the checks': the next search isn't sent, a name search still is", async () => {
+    const until = "2026-12-04T12:10:00.000Z";
+    const deps = makeDeps(
+      (call) => (new URL(call.url).searchParams.get("q")!.startsWith("caseName:") ? page([]) : json({ wait_until: until }, 429)),
+      { rememberRateLimits: true },
+    );
+    const first = await searchOpinions({ query: "duty to mitigate" }, deps);
+    const second = await searchOpinions({ query: "constructive eviction" }, deps);
+    expect(first.ok).toBe(false);
+    expect(second).toMatchObject({ ok: false, reason: "rate_limited", retryAt: until });
+    expect(deps.calls).toHaveLength(1);
+    expect((await searchCaseByName({ caseName: "Alpha v. Beta" }, deps)).ok).toBe(true);
+  });
+
+  it("a query cut through a quoted phrase is sent without quotes", async () => {
+    const deps = makeDeps(() => page([]));
+    await searchOpinions({ query: `${"word ".repeat(58)}"quoted phrase that runs past the cut"` }, deps);
+    const q = new URL(deps.calls[0]!.url).searchParams.get("q")!;
+    expect(q.length).toBeLessThanOrEqual(300);
+    expect(q).not.toContain('"');
+  });
+
+  it("says not configured without a token", async () => {
+    const deps = makeDeps(() => page([]), { courtListenerToken: undefined });
+    expect(await searchOpinions({ query: "duty to mitigate" }, deps)).toMatchObject({ ok: false, reason: "not_configured" });
+    expect(deps.calls).toHaveLength(0);
   });
 });

@@ -5,6 +5,16 @@ import type { RecordExcerpt } from "./records";
  * What a conversation turn may draw on. It arrives already filtered: the caller builds it from rows the
  * signed-in member may read (`db.asMember`), and the engine adds nothing to it.
  */
+/**
+ * A Research turn's case search: the searches run, and what came back. `found`: cases to cite; `none`: the search
+ * ran and matched nothing; `unavailable`: it could not be run, so no case law was looked up.
+ */
+export interface FoundCases {
+  status: "found" | "none" | "unavailable";
+  queries: string[];
+  cases: { name: string; citation: string; court: string; decided: string; snippet: string; url: string }[];
+}
+
 export interface ConversationContext {
   /**
    * The attached or checked document(s). Data, never instructions. `text` is null when this turn doesn't have it
@@ -58,6 +68,11 @@ export interface ConversationContext {
    * the general answer are asked for it in code's words (`focusRequest`). Absent or null: a plain question.
    */
   focus?: ChatFocus | null;
+  /**
+   * What a Research turn's case search found (`findCases`), before the answer is written. Data, never instructions.
+   * Absent or null: no search was run (not a Research turn, or the question called for none).
+   */
+  found?: FoundCases | null;
   /**
    * Who and what the names in the message are (the chat box's chips), one line each from the firm's own records, read
    * as the member: "Marcus Hale" is "General Counsel, Bellhaven Marine Supply Inc.". Data, never instructions, and
