@@ -167,6 +167,50 @@ describe("a chat turn that takes too long", () => {
   });
 });
 
+describe("a chat turn where something fails after the answer", () => {
+  it("keeps the answer, says its citations weren't all checked, and logs the cause", async () => {
+    const id = await chat(sam, SEED.matters.contractDispute);
+    const ctx = (await turnContext(db, sam, id))!;
+    const out: ChatEvent[] = [];
+    let answered = false;
+    // Whatever the checks reach for after the answer throws.
+    const broken = () => {
+      if (answered) throw new Error("the checks broke");
+    };
+    const check = Object.fromEntries(
+      Object.entries(fixtureCheckDeps()).map(([key, value]) => {
+        if (key === "model") return [key, value];
+        if (typeof value === "function") return [key, (...args: unknown[]) => (broken(), (value as (...a: unknown[]) => unknown)(...args))];
+        if (value && typeof value === "object") return [key, new Proxy(value, { get: (t, k, r) => (broken(), Reflect.get(t, k, r)) })];
+        return [key, value];
+      }),
+    ) as ReturnType<typeof fixtureCheckDeps>;
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    for await (const e of runTurn({
+      db,
+      member: sam,
+      conversationId: id,
+      turn: { text: "Is a grantor who keeps control of a short-term trust taxed on its income?", mode: "quick", slash: null, document: null, keepDocument: false, retry: false },
+      ctx,
+      model: new FixtureChatModel(),
+      check,
+      onDone: () => undefined,
+    })) {
+      out.push(e);
+      if (e.type === "answer") answered = true;
+    }
+    const types = out.map((e) => e.type);
+    expect(types).toContain("answer");
+    expect(types).not.toContain("error");
+    expect(types.slice(-2)).toEqual(["text_unchecked", "final"]);
+    expect(logged.mock.calls.some((c) => String(c[0]).includes("A chat turn failed"))).toBe(true);
+    logged.mockRestore();
+    const stored = await db.asServer((q) => q.query<{ content: { kind?: string; final?: boolean } }>("select content from public.messages where conversation_id = $1 and role = 'assistant'", [id]));
+    expect(stored.rows).toHaveLength(1);
+    expect(stored.rows[0]!.content).toMatchObject({ kind: "answer", final: true });
+  });
+});
+
 describe("a chat turn's question, stored while the answer starts", () => {
   it("keeps the thread's order: the question, then its answer", async () => {
     const id = await chat(sam, SEED.matters.contractDispute);
