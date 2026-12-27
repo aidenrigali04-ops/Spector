@@ -3,12 +3,13 @@ import { z } from "zod";
 import { escapeText } from "../citecheck/prompts/escape";
 import { buildSystemLayers, jurisdictionTag } from "../prompt";
 import { FIXED_ROLES } from "../profiles";
+import type { FoundCitationRaw } from "../citecheck/types";
 import type { StructuredModel } from "../providers/types";
 import type { ConversationContext, FoundCases } from "./contracts";
 import { WRAPPED_TAGS } from "./prompt";
 
 /** Bump on any change to RESEARCH_SEARCH_PLAYBOOK or its turn, and add a line to VERSIONS.md. */
-export const RESEARCH_SEARCH_PROMPT_VERSION = "2026-12-26.2";
+export const RESEARCH_SEARCH_PROMPT_VERSION = "2026-12-27.1";
 
 /** The most searches one Research turn runs: CourtListener's free tier allows 5 requests a minute, shared with the checks. */
 export const RESEARCH_MAX_QUERIES = 2;
@@ -186,6 +187,7 @@ export async function findCases(
   const found = kept.map((c, i) => ({
     name: c.caseName,
     citation: c.citation,
+    citations: c.citations,
     court: c.courtId,
     decided: c.dateFiled,
     snippet: c.snippet,
@@ -193,4 +195,50 @@ export async function findCases(
     ...(read[i]!.length > 0 ? { passages: read[i]! } : {}),
   }));
   return { status: found.length > 0 ? "found" : "none", queries, cases: found };
+}
+
+/** A reporter citation as it is compared: letters and digits only, lower case ("104 A.D.3d 513" and "104 AD3d 513" are one). */
+const citeKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/** How far after a citation the answer's own "not found by the search" counts as its label. */
+const LABEL_WITHIN = 160;
+
+/**
+ * Code's last word on a Research answer's cases: every full case citation in `text` that the search did not
+ * return, and that the answer did not itself mark, gets `mark` written after it, once per case (its first
+ * mention). `citations` is what the citation finder read in `text`. Returns the text, and how many marks were
+ * added (0: the text is unchanged, and `citations` still describes it).
+ */
+export function markUnfound(text: string, citations: readonly FoundCitationRaw[], found: FoundCases, mark: string): { text: string; marked: number } {
+  const known = new Set(found.cases.flatMap((c) => [c.citation, ...(c.citations ?? [])]).map(citeKey));
+  // One group per full citation: parallel reporters of one case share the end of their full citation.
+  const groups = new Map<number, { start: number; keys: string[] }>();
+  for (const c of citations) {
+    if (c.type !== "case" || !c.volume || !c.reporter || !c.page) continue;
+    const end = Math.max(c.span.end, c.fullSpan.end);
+    const start = Math.min(c.span.start, c.fullSpan.start);
+    const g = groups.get(end) ?? { start, keys: [] };
+    g.start = Math.min(g.start, start);
+    g.keys.push(citeKey(`${c.volume} ${c.reporter} ${c.page}`));
+    groups.set(end, g);
+  }
+  const ordered = [...groups.entries()].sort((x, y) => x[0] - y[0]);
+  const seen = new Set<string>();
+  const at: number[] = [];
+  ordered.forEach(([end, g], i) => {
+    // Found when any of its reporters is one the search returned; an answer may add a parallel reporter the source lacks.
+    const repeat = g.keys.some((k) => seen.has(k));
+    for (const k of g.keys) seen.add(k);
+    if (repeat || g.keys.some((k) => known.has(k))) return;
+    // The answer's own label counts only up to the next citation: a later case's label is not this one's.
+    const next = ordered[i + 1]?.[1].start ?? text.length;
+    const until = Math.max(end, Math.min(end + LABEL_WITHIN, next));
+    if (/not found by the search/i.test(text.slice(end, until))) return;
+    // After the citation's closing parenthesis (the court and year), when one follows at once.
+    const paren = /^\s*\([^()\n]{0,80}\)/.exec(text.slice(end));
+    at.push(end + (paren ? paren[0].length : 0));
+  });
+  let out = text;
+  for (const pos of at.sort((a, b) => b - a)) out = `${out.slice(0, pos)} ${mark}${out.slice(pos)}`;
+  return { text: out, marked: at.length };
 }

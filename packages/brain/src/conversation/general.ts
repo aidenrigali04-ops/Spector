@@ -180,14 +180,21 @@ const holds = (source: string, parts: readonly string[]) => {
 
 /**
  * What a general answer may quote: the member's own words. Their message, their earlier messages and their
- * notes; never a document (a general answer is sent none) and never Spector's own past answers.
+ * notes; never a document (a general answer is sent none) and never Spector's own past answers. A Research answer may
+ * also quote what its case search read (`ctx.found`).
  *
  * A text written from documents (`writingOf`) may quote those too, by their words where this turn holds them, and
  * their names. One that changes an earlier text may keep the quotations that were found when it was written, so they
  * still count once the document is gone or its text isn't held (a reload).
  */
 export function quoteSources(question: string, ctx: ConversationContext): string[] {
-  const own = [question, ...ctx.memories, ...ctx.history.turns.filter((t) => t.role === "user").map((t) => t.text)];
+  const own = [
+    question,
+    ...ctx.memories,
+    ...ctx.history.turns.filter((t) => t.role === "user").map((t) => t.text),
+    // A Research answer may quote what its case search read: the searches, and each found case's name, excerpt and passages.
+    ...(ctx.found ? [...ctx.found.queries, ...ctx.found.cases.flatMap((c) => [c.name, c.snippet, ...(c.passages ?? [])])] : []),
+  ];
   const writing = writingOf(question, ctx);
   if (!writing) return own;
   return [...own, ...ctx.documents.flatMap((d) => [d.name, ...(d.text === null ? [] : [d.text])]), ...writing.drafts.flatMap((t) => foundQuotes(t.text))];

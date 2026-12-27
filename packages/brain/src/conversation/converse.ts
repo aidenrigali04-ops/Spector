@@ -9,6 +9,7 @@ import {
   OUT_OF_SCOPE_SUGGESTIONS,
   recallAmbiguousCopy,
   recallNoneCopy,
+  SEARCH_MISSED_MARK,
   SUGGESTION_MAX_CHARS,
   type Answer,
   type ChatAnswer,
@@ -33,7 +34,7 @@ import type { ConversationContext } from "./contracts";
 import { generalRequest, holdQuotes, quoteSources } from "./general";
 import { enforceGrounding } from "./grounding";
 import { proposeFacts } from "./propose-facts";
-import { findCases } from "./research";
+import { findCases, markUnfound } from "./research";
 import { routeMessage } from "./route";
 import { refersBack } from "./route-guards";
 import { checkSuggestions, guardSuggestions, suggestNext, type SuggestSituation } from "./suggest";
@@ -367,8 +368,19 @@ async function* generalTurn(
   }
   if (signal.aborted || written === undefined) return;
   const held = holdQuotes(dropEchoedLabel(scrubIdentityLeaks(written.trim(), self)), quoteSources(text, ctx));
-  const found = await findTextCitations(held.text, check.verify, signal);
+  let found = await findTextCitations(held.text, check.verify, signal);
   if (signal.aborted) return;
+  // A Research answer's cases the search did not return are marked, in code, whatever the answer says of them;
+  // the marks move the text, so its citations are read again.
+  // Nothing is marked when the search could not run: no search missed anything.
+  if (ctx.found && ctx.found.status !== "unavailable" && found) {
+    const marked = markUnfound(held.text, found, ctx.found, SEARCH_MISSED_MARK);
+    if (marked.marked > 0) {
+      held.text = marked.text;
+      found = await findTextCitations(held.text, check.verify, signal);
+      if (signal.aborted) return;
+    }
+  }
   const from = writingOf(text, ctx)?.from;
   const answer: GeneralAnswer = {
     kind: "general",
@@ -377,6 +389,7 @@ async function* generalTurn(
     citations: (found ?? []).map((c) => c.fullText || c.rawText),
     quotes: held.quotes,
     ...(from ? { writtenFrom: from } : {}),
+    ...(ctx.found && ctx.found.status !== "unavailable" ? { searched: { queries: ctx.found.queries, found: ctx.found.cases.length } } : {}),
   };
   yield { type: "answer", messageId, answer };
   const suggesting = startSuggesting(text, answer, from?.length ? "written" : "general", ctx, model, signal, suggestTimeoutMs);

@@ -1,13 +1,16 @@
 import { MemoryCache, type SourceDeps } from "@spector/sources";
 import { describe, expect, it } from "vitest";
-import { fixtureCheckDeps } from "../../test/conversation-sources";
+import { CLIFFORD, FAKE, fixtureCheckDeps } from "../../test/conversation-sources";
 import { userText, type StructuredModel, type StructuredRequest, type TextRequest } from "../providers/types";
 import type { ChatEvent } from "@spector/core";
 import type { ConversationContext } from "./contracts";
 import { converse, startsGeneralEarly, type TurnInput } from "./converse";
 import { FixtureChatModel } from "./fixture";
 import { focusRequest, generalUserTurn } from "./prompt";
-import { cleanQuery, findCases, passagesOf, searchTerms } from "./research";
+import { generalAnswerLabel, SEARCH_MISSED_MARK, type GeneralAnswer } from "@spector/core";
+import type { FoundCitationRaw } from "../citecheck/types";
+import { quoteSources } from "./general";
+import { cleanQuery, findCases, markUnfound, passagesOf, searchTerms } from "./research";
 import { context } from "./test-support";
 
 /** Research: the case search runs before the answer, and the answer is asked to cite only what it found. */
@@ -70,7 +73,7 @@ describe("findCases", () => {
     expect(src.asked).toEqual(['"Yellowstone injunction" cure period New York', "commercial lease default cure tolling"]);
     expect(found).toMatchObject({ status: "found", queries: src.asked });
     expect(found!.cases.map((c) => c.citation)).toEqual(["93 N.Y.2d 508", "70 N.Y.2d 19", "12 A.D.3d 400"]);
-    expect(found!.cases[0]).toEqual({ name: "Alpha Realty v. Beta Stores", citation: "93 N.Y.2d 508", court: "ny", decided: "1999-05-04", snippet: "the cure period is tolled", url: "https://www.courtlistener.com/opinion/1/x/" });
+    expect(found!.cases[0]).toEqual({ name: "Alpha Realty v. Beta Stores", citation: "93 N.Y.2d 508", citations: ["93 N.Y.2d 508"], court: "ny", decided: "1999-05-04", snippet: "the cure period is tolled", url: "https://www.courtlistener.com/opinion/1/x/" });
     const req = model.requests[0]!;
     expect(req.context).toEqual({ purpose: "research_search" });
     expect(userText(req.user)).toContain("<jurisdiction>New York</jurisdiction>");
@@ -157,6 +160,83 @@ describe("reading the found opinions", () => {
 });
 
 
+describe("markUnfound", () => {
+  const found = { status: "found" as const, queries: ["q words"], cases: [{ name: "New 24 West v. XE", citation: "104 A.D.3d 513", citations: ["104 A.D.3d 513", "961 N.Y.S.2d 119"], court: "nyappdiv", decided: "2013-03-21", snippet: "s", url: "u" }] };
+  /** A full case citation as the finder reports it: where its reporter cite stands in `text`. */
+  function cite(text: string, core: string, id: string): FoundCitationRaw {
+    const start = text.indexOf(core);
+    const [volume, ...rest] = core.split(" ");
+    const page = rest.pop()!;
+    const span = { start, end: start + core.length };
+    return { id, type: "case", rawText: core, normalized: core, span, fullSpan: span, fullText: core, resolvesTo: null, volume: volume!, reporter: rest.join(" "), page };
+  }
+
+  it("marks a case with parallel reporters once, and leaves a found case alone when the answer adds a reporter the source lacks", () => {
+    const text = "Brown v. Board, 347 U.S. 483, 74 S. Ct. 686 (1954). New 24 West v. XE, 104 A.D.3d 513, 2013 N.Y. Slip Op. 01900 (2013).";
+    const group = (cores: string[], ids: string[]) => {
+      const all = cores.map((c, i) => cite(text, c, ids[i]!));
+      const full = { start: Math.min(...all.map((c) => c.span.start)), end: Math.max(...all.map((c) => c.span.end)) };
+      return all.map((c) => ({ ...c, fullSpan: full }));
+    };
+    const cites = [...group(["347 U.S. 483", "74 S. Ct. 686"], ["a", "b"]), ...group(["104 A.D.3d 513", "2013 N.Y. Slip Op. 01900"], ["c", "d"])];
+    const out = markUnfound(text, cites, found, SEARCH_MISSED_MARK);
+    expect(out.marked).toBe(1);
+    expect(out.text).toBe(text.replace("(1954).", `(1954) ${SEARCH_MISSED_MARK}.`));
+  });
+
+  it("does not take a later case's label for an earlier case", () => {
+    const text = `Alpha v. Beta, 1 F.3d 2 (1993); Gamma v. Delta, 3 F.3d 4 (1994) ${SEARCH_MISSED_MARK}.`;
+    const out = markUnfound(text, [cite(text, "1 F.3d 2", "a"), cite(text, "3 F.3d 4", "b")], found, SEARCH_MISSED_MARK);
+    expect(out.marked).toBe(1);
+    expect(out.text).toContain(`1 F.3d 2 (1993) ${SEARCH_MISSED_MARK}; Gamma`);
+    expect(out.text.match(/not found by the search/g)).toHaveLength(2);
+  });
+
+  it("marks a case the search did not return, once, after its court and year; leaves found cases and labelled ones alone", () => {
+    const text = [
+      "The rule is in New 24 West v. XE, 104 AD3d 513 (1st Dept 2013), also reported at 961 N.Y.S.2d 119.",
+      "It follows Holy Props. v. Kenneth Cole, 87 N.Y.2d 130 (1995) (not found by the search; confirm before relying on it).",
+      "See also Made Up v. Case, 55 N.Y.2d 77 (1982). Later, 55 N.Y.2d 77 again.",
+    ].join("\n");
+    const cites = [cite(text, "104 AD3d 513", "c0"), cite(text, "961 N.Y.S.2d 119", "c1"), cite(text, "87 N.Y.2d 130", "c2"), cite(text, "55 N.Y.2d 77", "c3"), { ...cite(text, "55 N.Y.2d 77", "c4"), span: { start: text.lastIndexOf("55 N.Y.2d 77"), end: text.lastIndexOf("55 N.Y.2d 77") + 12 }, fullSpan: { start: text.lastIndexOf("55 N.Y.2d 77"), end: text.lastIndexOf("55 N.Y.2d 77") + 12 } }];
+    const out = markUnfound(text, cites, found, SEARCH_MISSED_MARK);
+    expect(out.marked).toBe(1);
+    expect(out.text).toContain(`55 N.Y.2d 77 (1982) ${SEARCH_MISSED_MARK}. Later, 55 N.Y.2d 77 again.`);
+    expect(out.text.match(/not found by the search/g)).toHaveLength(2);
+  });
+
+  it("changes nothing when every case was found, and skips statutes and short forms", () => {
+    const text = "New 24 West v. XE, 104 A.D.3d 513, applies. Id. at 514. See RPL § 227-e.";
+    const cites: FoundCitationRaw[] = [cite(text, "104 A.D.3d 513", "c0"), { ...cite(text, "104 A.D.3d 513", "c1"), type: "id" }, { ...cite(text, "104 A.D.3d 513", "c2"), type: "law", volume: undefined }];
+    expect(markUnfound(text, cites, found, SEARCH_MISSED_MARK)).toEqual({ text, marked: 0 });
+  });
+
+  it("with nothing found, every unlabelled case is marked", () => {
+    const text = "Made Up v. Case, 55 N.Y.2d 77 (1982), says so.";
+    const out = markUnfound(text, [cite(text, "55 N.Y.2d 77", "c0")], { status: "none", queries: ["q"], cases: [] }, SEARCH_MISSED_MARK);
+    expect(out.text).toBe(`Made Up v. Case, 55 N.Y.2d 77 (1982) ${SEARCH_MISSED_MARK}, says so.`);
+  });
+});
+
+describe("a Research answer's label and quotations", () => {
+  const base: GeneralAnswer = { kind: "general", text: "t", general: true, citations: [], quotes: [] };
+
+  it("says what the answer stands on", () => {
+    expect(generalAnswerLabel(base)).toBe("General answer, not checked against sources");
+    expect(generalAnswerLabel({ ...base, searched: { queries: ["q"], found: 7 } })).toBe("Research answer from a case search: 7 cases found, every citation checked");
+    expect(generalAnswerLabel({ ...base, searched: { queries: ["q"], found: 1 } })).toContain("1 case found");
+    expect(generalAnswerLabel({ ...base, searched: { queries: ["q"], found: 0 } })).toContain("found nothing");
+    expect(generalAnswerLabel({ ...base, writtenFrom: ["Lease.pdf"], searched: { queries: ["q"], found: 3 } })).toContain("Written from Lease.pdf");
+  });
+
+  it("may quote what the search read: passages, excerpts and case names, and nothing else new", () => {
+    const found = { status: "found" as const, queries: ['"duty to mitigate"'], cases: [{ name: "A v. B", citation: "1 N.Y.2d 1", court: "ny", decided: "", snippet: "an excerpt", url: "u", passages: ["… no duty to mitigate damages …"] }] };
+    const sources = quoteSources(QUESTION, { ...NY, found });
+    expect(sources).toEqual(expect.arrayContaining(["… no duty to mitigate damages …", "an excerpt", "A v. B"]));
+    expect(quoteSources(QUESTION, NY)).not.toContain("an excerpt");
+  });
+});
+
 describe("cleanQuery", () => {
   it("keeps words and quoted terms, and drops operators, field names' colons and an unbalanced quote", () => {
     expect(cleanQuery('"duty to mitigate" commercial lease')).toBe('"duty to mitigate" commercial lease');
@@ -182,7 +262,7 @@ describe("the Research request", () => {
     expect(turn.match(/<found_case /g)).toHaveLength(1);
     expect(turn.match(/<\/found_case>/g)).toHaveLength(1);
     expect(turn).toContain("Cite a found case with its name and citation exactly as given there");
-    expect(turn).toContain("not found by the search; confirm before relying on it");
+    expect(turn).toContain(SEARCH_MISSED_MARK);
     expect(turn.indexOf("<found_cases")).toBeLessThan(turn.indexOf("<question>"));
   });
 
@@ -238,6 +318,21 @@ describe("converse: Research", () => {
     const sent = userText(texts[0]!.user);
     expect(sent).toContain('<found_case name="Alpha Realty v. Beta Stores" citation="93 N.Y.2d 508"');
     expect(sent).toContain("Cite a found case with its name and citation exactly as given there");
+  });
+
+  it("marks a case the search did not return, in code, and the answer says what it stands on", async () => {
+    const m = new FixtureChatModel([{ key: QUESTION.toLowerCase(), route: { intent: "general", missing: null }, answer: null, text: `The rule is in ${CLIFFORD}. See also ${FAKE}.` }]);
+    const generate = m.generate.bind(m);
+    m.generate = (async (req: StructuredRequest<unknown>) =>
+      req.context?.purpose === "research_search" ? { data: req.schema.parse({ queries: ["grantor trust income"] }), usage, servedByFallback: false } : generate(req)) as typeof m.generate;
+    const events = await run(turn(), m, sources(() => page([hit(1, "Helvering v. Clifford", "309 U.S. 331")])));
+    const answer = events.find((e) => e.type === "answer")!;
+    expect(answer.type === "answer" && answer.answer).toMatchObject({
+      kind: "general",
+      text: `The rule is in ${CLIFFORD}. See also ${FAKE} ${SEARCH_MISSED_MARK}.`,
+      searched: { queries: ["grantor trust income"], found: 1 },
+    });
+    expect(events.filter((e) => e.type === "mention")).toHaveLength(2);
   });
 
   it("never starts the answer before the search: no early general answer on a Research turn", () => {

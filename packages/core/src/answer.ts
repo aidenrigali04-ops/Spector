@@ -105,6 +105,8 @@ export const GeneralAnswer = z.object({
   citations: z.array(z.string()),
   quotes: z.array(QuotedPassage),
   writtenFrom: z.array(z.string()).optional(),
+  /** Set on a Research answer written after a case search: the searches run and how many cases they found. */
+  searched: z.object({ queries: z.array(z.string()), found: z.number().int().min(0) }).optional(),
 });
 export type GeneralAnswer = z.infer<typeof GeneralAnswer>;
 
@@ -337,8 +339,19 @@ export function writtenFromLabel(names: readonly string[]): string {
   return `Written from ${listed}, not checked against ${names.length === 1 ? "it" : "them"}`;
 }
 /** What a general answer is shown under, from what it was made of, whatever it says of itself. */
-export const generalAnswerLabel = (a: Pick<GeneralAnswer, "writtenFrom">): string =>
-  a.writtenFrom && a.writtenFrom.length > 0 ? writtenFromLabel(a.writtenFrom) : GENERAL_ANSWER_LABEL;
+export const generalAnswerLabel = (a: Pick<GeneralAnswer, "writtenFrom" | "searched">): string =>
+  a.writtenFrom && a.writtenFrom.length > 0 ? writtenFromLabel(a.writtenFrom) : a.searched ? researchAnswerLabel(a.searched.found) : GENERAL_ANSWER_LABEL;
+/** Shown with a Research answer written after a case search: what it stands on, and that each citation gets its own check. */
+export function researchAnswerLabel(found: number): string {
+  return found > 0
+    ? `Research answer from a case search: ${found} ${found === 1 ? "case" : "cases"} found, every citation checked`
+    : "Research answer: the case search found nothing, so this is general knowledge; every citation checked";
+}
+/**
+ * Written in a Research answer after a case its search did not find: by the answer itself when it names a leading
+ * case from memory, and by code after any other case the search did not return (`markUnfound`).
+ */
+export const SEARCH_MISSED_MARK = "(not found by the search; confirm before relying on it)";
 /** Written after a general answer's quotation that neither the member's own words nor a document it was written from holds. */
 export const UNVERIFIED_QUOTE_MARK = "[quote not checked]";
 /**
