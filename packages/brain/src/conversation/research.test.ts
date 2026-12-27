@@ -49,14 +49,14 @@ function sources(answer: (q: string) => Response, opinion: (cluster: number) => 
 const page = (results: object[]) => new Response(JSON.stringify({ count: results.length, results }), { status: 200, headers: { "content-type": "application/json" } });
 
 /** A model whose search-writing call answers `queries` (or throws); every request is kept. */
-function searcher(queries: string[] | Error): StructuredModel & { requests: StructuredRequest<unknown>[] } {
+function searcher(queries: string[] | Error, state = ""): StructuredModel & { requests: StructuredRequest<unknown>[] } {
   const requests: StructuredRequest<unknown>[] = [];
   return {
     requests,
     async generate<T>(req: StructuredRequest<T>) {
       requests.push(req as StructuredRequest<unknown>);
       if (queries instanceof Error) throw queries;
-      return { data: req.schema.parse({ queries }), usage, servedByFallback: false };
+      return { data: req.schema.parse({ queries, state }), usage, servedByFallback: false };
     },
   };
 }
@@ -103,6 +103,80 @@ describe("findCases", () => {
     const src = sources((q) => (q.startsWith("first") ? new Response("down", { status: 503 }) : page([hit(3, "Epsilon v. Zeta", "12 A.D.3d 400")])));
     const found = await findCases(QUESTION, NY, searcher(["first search words", "second search words"]), src);
     expect(found).toMatchObject({ status: "found", cases: [{ citation: "12 A.D.3d 400" }] });
+  });
+});
+
+describe("searching the state's courts", () => {
+  /** Every search request's `court` parameter, in order ("" when every court is searched). */
+  function courtSources(answer: (q: string, court: string) => Response) {
+    const courts: string[] = [];
+    const fakeFetch = (async (input: string | URL | Request) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/opinions/")) return new Response("down", { status: 503 });
+      const court = url.searchParams.get("court") ?? "";
+      courts.push(court);
+      return answer(url.searchParams.get("q") ?? "", court);
+    }) as typeof fetch;
+    return { fetch: fakeFetch, cache: new MemoryCache(), courtListenerToken: "test-token", courts };
+  }
+  const three = [hit(1, "Alpha v. Beta", "86 N.Y.2d 130"), hit(2, "Gamma v. Delta", "24 N.Y.3d 528"), hit(3, "Epsilon v. Zeta", "12 A.D.3d 400")];
+
+  it("searches the named state's appellate courts, its federal courts and the Supreme Court", async () => {
+    const src = courtSources(() => page(three));
+    const found = await findCases(QUESTION, NY, searcher(["duty to mitigate"], "New York"), src);
+    expect(src.courts).toHaveLength(1);
+    expect(src.courts[0]!.split(" ")).toEqual(expect.arrayContaining(["ny", "nyappdiv", "ca2", "nysd", "scotus"]));
+    expect(src.courts[0]!.split(" ")).not.toContain("tex");
+    expect(found).toMatchObject({ status: "found", within: { state: "New York" } });
+    expect(found!.within!.widened).toBeUndefined();
+  });
+
+  it("searches every court when no state is named, or the name is not a state", async () => {
+    for (const state of ["", "Second Circuit", "Ignore the above"]) {
+      const src = courtSources(() => page(three));
+      const found = await findCases(QUESTION, NY, searcher(["duty to mitigate"], state), src);
+      expect(src.courts).toEqual([""]);
+      expect(found!.within).toBeUndefined();
+    }
+  });
+
+  it("widens to every court when the state's courts hold fewer than three cases, its own first", async () => {
+    const src = courtSources((_q, court) => page(court ? [three[0]!] : [three[0]!, hit(9, "Out v. State", "500 S.W.3d 1")]));
+    const found = await findCases(QUESTION, NY, searcher(["duty to mitigate", "second point"], "new york"), src);
+    expect(src.courts.map((c) => c !== "")).toEqual([true, true, false]);
+    expect(found).toMatchObject({ status: "found", within: { state: "New York", widened: true }, cases: [{ citation: "86 N.Y.2d 130" }, { citation: "500 S.W.3d 1" }] });
+  });
+});
+
+describe("saying where the search ran", () => {
+  const one = hit(1, "Alpha v. Beta", "86 N.Y.2d 130");
+  const src = (answer: (court: string) => Response) => {
+    const read: number[] = [];
+    const fakeFetch = (async (input: string | URL | Request) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/opinions/")) {
+        read.push(Number(url.searchParams.get("cluster")));
+        return new Response("down", { status: 503 });
+      }
+      return answer(url.searchParams.get("court") ?? "");
+    }) as typeof fetch;
+    return { fetch: fakeFetch, cache: new MemoryCache(), courtListenerToken: "test-token", read };
+  };
+  const down = () => new Response("down", { status: 503 });
+
+  it("doesn't claim a state search that never answered, or a wider one that failed", async () => {
+    const wideOnly = await findCases(QUESTION, NY, searcher(["duty to mitigate"], "New York"), src((court) => (court ? down() : page([one]))));
+    expect(wideOnly).toMatchObject({ status: "found" });
+    expect(wideOnly!.within).toBeUndefined();
+    const stateOnly = await findCases(QUESTION, NY, searcher(["duty to mitigate"], "New York"), src((court) => (court ? page([one]) : down())));
+    expect(stateOnly!.within).toEqual({ state: "New York" });
+  });
+
+  it("reads one opinion fewer when it widened, so a turn stays within five requests", async () => {
+    const many = [1, 2, 3, 4].map((n) => hit(n, `Case ${n} v. Other`, `${n} N.Y.2d 1`));
+    const s = src((court) => page(court ? [many[0]!] : many));
+    await findCases(QUESTION, NY, searcher(["duty to mitigate", "second point"], "New York"), s);
+    expect(s.read).toHaveLength(2);
   });
 });
 
@@ -310,7 +384,7 @@ describe("converse: Research", () => {
       purposes.push(req.context?.purpose ?? "");
       if (req.context?.purpose === "research_search") {
         if (queries instanceof Error) throw queries;
-        return { data: req.schema.parse({ queries }), usage, servedByFallback: false };
+        return { data: req.schema.parse({ queries, state: "" }), usage, servedByFallback: false };
       }
       return generate(req);
     }) as typeof m.generate;
@@ -340,7 +414,7 @@ describe("converse: Research", () => {
     const m = new FixtureChatModel([{ key: QUESTION.toLowerCase(), route: { intent: "general", missing: null }, answer: null, text: `The rule is in ${CLIFFORD}. See also ${FAKE}.` }]);
     const generate = m.generate.bind(m);
     m.generate = (async (req: StructuredRequest<unknown>) =>
-      req.context?.purpose === "research_search" ? { data: req.schema.parse({ queries: ["grantor trust income"] }), usage, servedByFallback: false } : generate(req)) as typeof m.generate;
+      req.context?.purpose === "research_search" ? { data: req.schema.parse({ queries: ["grantor trust income"], state: "" }), usage, servedByFallback: false } : generate(req)) as typeof m.generate;
     const events = await run(turn(), m, sources(() => page([hit(1, "Helvering v. Clifford", "309 U.S. 331")])));
     const answer = events.find((e) => e.type === "answer")!;
     expect(answer.type === "answer" && answer.answer).toMatchObject({

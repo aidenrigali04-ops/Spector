@@ -460,7 +460,7 @@ const RESEARCH_TTL_SECONDS = 24 * 60 * 60;
  * citation are returned. Its 429 is remembered apart from the checks' (`research` group).
  */
 export async function searchOpinions(
-  q: { query: string },
+  q: { query: string; courts?: readonly string[] },
   deps: SourceDeps,
 ): Promise<SourceResult<ClFoundCase[]>> {
   const a = auth(deps);
@@ -469,9 +469,11 @@ export async function searchOpinions(
   // A cut through a quoted phrase would leave one quote open and change what the rest means.
   const query = (cut.match(/"/g)?.length ?? 0) % 2 === 0 ? cut : cut.replace(/"/g, "").trim();
   if (query === "") return ok([]);
-  return cached(deps, `cl:research:${query}`, RESEARCH_TTL_SECONDS, async () => {
+  // Only these courts' opinions (`court=ny nyappdiv`, checked on a live search 2026-12-27). An id that isn't one is dropped.
+  const courts = [...new Set((q.courts ?? []).filter((c) => /^[a-z0-9]+$/.test(c)))].sort().join(" ");
+  return cached(deps, `cl:research:${courts ? `${courts}:` : ""}${query}`, RESEARCH_TTL_SECONDS, async () => {
     const res = await clJson(
-      searchUrl({ type: "o", q: query, highlight: "on", order_by: "score desc" }),
+      searchUrl({ type: "o", q: query, highlight: "on", order_by: "score desc", ...(courts ? { court: courts } : {}) }),
       deps,
       a.headers,
       undefined,
