@@ -15,6 +15,8 @@ export const WORK_PURPOSES = [
   "propose_facts",
   /** Suggesting the next prompts under a chat answer. */
   "suggest_next",
+  /** Writing the case searches a Research answer is built on. */
+  "research_search",
   /** The auditor's reading of whether a case supports a proposition. */
   "support_audit",
   /** The tie-breaker's reading of the same. */

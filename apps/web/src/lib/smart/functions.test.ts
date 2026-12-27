@@ -172,6 +172,21 @@ describe("what a sentence asks for", () => {
     expect(sendLabel("event", sentence("Meet [p]"))).toBe("Book it");
   });
 
+  it("keeps a question written after the Research or Strategy start as theirs", () => {
+    for (const [text, fn] of [
+      ["Research whether, under New York law, does a commercial landlord have to re-let after a tenant leaves?", "research"],
+      ["Research what notice a landlord owes before ending a lease?", "research"],
+      ["Find cases on tolling for a minor?", "research"],
+      ["Build a strategy for the Ridgeway lease dispute?", "strategy"],
+      ["Does research show the clause holds?", "ask"],
+      ["Research shows the clause fails, doesn't it?", "ask"],
+      ["Find case numbers for [m]?", "ask"],
+      ["Give me a summary of their strategy memo?", "ask"],
+      ["Suggest edits to the strategy memo?", "ask"],
+    ])
+      expect([text, read(text!)]).toEqual([text, fn]);
+  });
+
   it("reads what each tile starts the sentence with as that tile, and a verb on its own", () => {
     for (const f of FUNCTIONS) expect([f.starter, readFunction({ scan: f.starter, chips: [] })]).toEqual([f.starter, f.id]);
     for (const [words, fn] of [["Email", "message"], ["Call", "event"], ["Bill", "invoice"], ["Review", "review"], ["Review the", "review"], ["Review my ", "review"], ["Draft", "draft"], ["Call me crazy", "ask"], ["Text", "message"], ["Remind m", "ask"], ["Remind me", "event"], ["Tell m", "ask"], ["Remind Marcus", "message"]] as const)
