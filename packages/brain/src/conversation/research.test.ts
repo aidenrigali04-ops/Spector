@@ -184,6 +184,15 @@ describe("markUnfound", () => {
     expect(out.text).toBe(text.replace("(1954).", `(1954) ${SEARCH_MISSED_MARK}.`));
   });
 
+  it("adds no second label after the answer's own, even when the next citation's full span reaches back over it", () => {
+    const text = `Holy Props. v. Kenneth Cole, 87 N.Y.2d 130 (1995) ${SEARCH_MISSED_MARK}. This binds. Fifty States v. Pioneer, 46 N.Y.2d 573 (1979) ${SEARCH_MISSED_MARK}.`;
+    const a = cite(text, "87 N.Y.2d 130", "a");
+    const b = cite(text, "46 N.Y.2d 573", "b");
+    const cites = [{ ...a, fullSpan: { start: 0, end: text.indexOf("(1995)") + 6 } }, { ...b, fullSpan: { start: a.span.end, end: text.indexOf("(1979)") + 6 } }];
+    const out = markUnfound(text, cites, found, SEARCH_MISSED_MARK);
+    expect(out).toEqual({ text, marked: 0 });
+  });
+
   it("does not take a later case's label for an earlier case", () => {
     const text = `Alpha v. Beta, 1 F.3d 2 (1993); Gamma v. Delta, 3 F.3d 4 (1994) ${SEARCH_MISSED_MARK}.`;
     const out = markUnfound(text, [cite(text, "1 F.3d 2", "a"), cite(text, "3 F.3d 4", "b")], found, SEARCH_MISSED_MARK);

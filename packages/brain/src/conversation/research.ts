@@ -216,7 +216,8 @@ export function markUnfound(text: string, citations: readonly FoundCitationRaw[]
   for (const c of citations) {
     if (c.type !== "case" || !c.volume || !c.reporter || !c.page) continue;
     const end = Math.max(c.span.end, c.fullSpan.end);
-    const start = Math.min(c.span.start, c.fullSpan.start);
+    // Where its reporter citation starts: the finder's full span can reach back over words before the case's name.
+    const start = c.span.start;
     const g = groups.get(end) ?? { start, keys: [] };
     g.start = Math.min(g.start, start);
     g.keys.push(citeKey(`${c.volume} ${c.reporter} ${c.page}`));
@@ -231,12 +232,14 @@ export function markUnfound(text: string, citations: readonly FoundCitationRaw[]
     for (const k of g.keys) seen.add(k);
     if (repeat || g.keys.some((k) => known.has(k))) return;
     // The answer's own label counts only up to the next citation: a later case's label is not this one's.
-    const next = ordered[i + 1]?.[1].start ?? text.length;
-    const until = Math.max(end, Math.min(end + LABEL_WITHIN, next));
-    if (/not found by the search/i.test(text.slice(end, until))) return;
+    const next = ordered.slice(i + 1).find(([, n]) => n.start > end)?.[1].start ?? text.length;
+    if (/not found by the search/i.test(text.slice(end, Math.min(end + LABEL_WITHIN, next)))) return;
     // After the citation's closing parenthesis (the court and year), when one follows at once.
     const paren = /^\s*\([^()\n]{0,80}\)/.exec(text.slice(end));
-    at.push(end + (paren ? paren[0].length : 0));
+    const pos = end + (paren ? paren[0].length : 0);
+    // Never a second label straight after the answer's own, whatever the spans say.
+    if (/^\s*\(not found by the search/i.test(text.slice(pos))) return;
+    at.push(pos);
   });
   let out = text;
   for (const pos of at.sort((a, b) => b - a)) out = `${out.slice(0, pos)} ${mark}${out.slice(pos)}`;
