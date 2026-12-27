@@ -404,6 +404,13 @@ async function* generalTurn(
   if (offered && !signal.aborted) yield offered;
 }
 
+/** An error's name, its code when it is ours, and the two frames it came from. Never its message. */
+function whatFailed(err: unknown): string {
+  if (!(err instanceof Error)) return "unknown";
+  const frames = (err.stack ?? "").split("\n").filter((l) => /^\s+at /.test(l)).slice(0, 2).map((l) => l.trim());
+  return [err.name, err instanceof BrainError ? err.code : "", ...frames].filter(Boolean).join(" | ");
+}
+
 /**
  * Whether a general answer is started alongside the router, before the route is known (`converse`): a Quick
  * question with nothing attached, short, naming no case. Such a message is most often answered in general, so the
@@ -714,6 +721,9 @@ export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGene
     yield* asTheyArrive([offerSuggestions(text, checks, suggesting), ...(proposed ? [proposed] : [])], signal);
   } catch (err) {
     if (signal.aborted) return;
+    // What failed and where, never its message (it can carry the member's words): the reader is told only that
+    // something went wrong, so this line is the one place the cause can be read.
+    console.error("A conversation turn failed", whatFailed(err));
     yield { type: "error", message: publicErrorMessage(err) };
   } finally {
     clearTimeout(budgetTimer);
