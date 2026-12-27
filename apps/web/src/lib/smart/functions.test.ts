@@ -180,6 +180,9 @@ describe("what a sentence asks for", () => {
       ["Build a strategy for the Ridgeway lease dispute?", "strategy"],
       ["Does research show the clause holds?", "ask"],
       ["Research shows the clause fails, doesn't it?", "ask"],
+      ["Find case numbers for [m]?", "ask"],
+      ["Give me a summary of their strategy memo?", "ask"],
+      ["Suggest edits to the strategy memo?", "ask"],
     ])
       expect([text, read(text!)]).toEqual([text, fn]);
   });

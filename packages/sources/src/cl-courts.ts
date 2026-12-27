@@ -62,6 +62,14 @@ const STATE_COURTS: Readonly<Record<string, readonly [string, string]>> = {
 
 /** "State of New York", "new york law", "N.Y." are not read here: the name is the state's full name, any case. */
 export function courtsForState(state: string | null | undefined): string[] | null {
-  const hit = STATE_COURTS[(state ?? "").trim().toLowerCase().replace(/\s+/g, " ")];
+  const hit = STATE_COURTS[keyOf(state)];
   return hit ? [...hit[0].split(" "), ...hit[1].split(" "), SCOTUS] : null;
+}
+
+const keyOf = (state: string | null | undefined) => (state ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+
+/** The state's name as it is written ("New York", "District of Columbia"), or null when it isn't one. */
+export function stateNameOf(state: string | null | undefined): string | null {
+  const key = keyOf(state);
+  return key in STATE_COURTS ? key.replace(/\b[a-z]/g, (c) => c.toUpperCase()).replace(" Of ", " of ") : null;
 }

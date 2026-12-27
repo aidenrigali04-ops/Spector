@@ -144,7 +144,39 @@ describe("searching the state's courts", () => {
     const src = courtSources((_q, court) => page(court ? [three[0]!] : [three[0]!, hit(9, "Out v. State", "500 S.W.3d 1")]));
     const found = await findCases(QUESTION, NY, searcher(["duty to mitigate", "second point"], "new york"), src);
     expect(src.courts.map((c) => c !== "")).toEqual([true, true, false]);
-    expect(found).toMatchObject({ status: "found", within: { state: "new york", widened: true }, cases: [{ citation: "86 N.Y.2d 130" }, { citation: "500 S.W.3d 1" }] });
+    expect(found).toMatchObject({ status: "found", within: { state: "New York", widened: true }, cases: [{ citation: "86 N.Y.2d 130" }, { citation: "500 S.W.3d 1" }] });
+  });
+});
+
+describe("saying where the search ran", () => {
+  const one = hit(1, "Alpha v. Beta", "86 N.Y.2d 130");
+  const src = (answer: (court: string) => Response) => {
+    const read: number[] = [];
+    const fakeFetch = (async (input: string | URL | Request) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/opinions/")) {
+        read.push(Number(url.searchParams.get("cluster")));
+        return new Response("down", { status: 503 });
+      }
+      return answer(url.searchParams.get("court") ?? "");
+    }) as typeof fetch;
+    return { fetch: fakeFetch, cache: new MemoryCache(), courtListenerToken: "test-token", read };
+  };
+  const down = () => new Response("down", { status: 503 });
+
+  it("doesn't claim a state search that never answered, or a wider one that failed", async () => {
+    const wideOnly = await findCases(QUESTION, NY, searcher(["duty to mitigate"], "New York"), src((court) => (court ? down() : page([one]))));
+    expect(wideOnly).toMatchObject({ status: "found" });
+    expect(wideOnly!.within).toBeUndefined();
+    const stateOnly = await findCases(QUESTION, NY, searcher(["duty to mitigate"], "New York"), src((court) => (court ? page([one]) : down())));
+    expect(stateOnly!.within).toEqual({ state: "New York" });
+  });
+
+  it("reads one opinion fewer when it widened, so a turn stays within five requests", async () => {
+    const many = [1, 2, 3, 4].map((n) => hit(n, `Case ${n} v. Other`, `${n} N.Y.2d 1`));
+    const s = src((court) => page(court ? [many[0]!] : many));
+    await findCases(QUESTION, NY, searcher(["duty to mitigate", "second point"], "New York"), s);
+    expect(s.read).toHaveLength(2);
   });
 });
 

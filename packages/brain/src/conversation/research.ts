@@ -1,4 +1,4 @@
-import { courtsForState, getClOpinionText, MAX_RESEARCH_QUERY_CHARS, searchOpinions, type ClFoundCase, type SourceDeps } from "@spector/sources";
+import { courtsForState, getClOpinionText, stateNameOf, MAX_RESEARCH_QUERY_CHARS, searchOpinions, type ClFoundCase, type SourceDeps } from "@spector/sources";
 import { z } from "zod";
 import { escapeText } from "../citecheck/prompts/escape";
 import { buildSystemLayers, jurisdictionTag } from "../prompt";
@@ -23,6 +23,8 @@ const RESEARCH_SEARCH_MAX_TOKENS = 1_000;
 export const RESEARCH_READ_CASES = 3;
 /** Fewer cases than this from the state's own courts, and the first search is run again over every court. */
 export const RESEARCH_WIDEN_BELOW = 3;
+/** The most CourtListener requests one Research turn makes (the free tier's allowance for a minute): a widened search takes one opinion read's place. */
+export const RESEARCH_MAX_REQUESTS = 5;
 /** The most places one term is looked at in an opinion, so a common word can't crowd out the rest. */
 const TERM_HITS_MAX = 400;
 /** The most passages taken from one opinion, and the longest each is. */
@@ -173,30 +175,36 @@ export async function findCases(
   const cases: ClFoundCase[] = [];
   const seen = new Set<number>();
   let answered = 0;
-  const search = async (query: string, within: readonly string[] | null) => {
+  let asked = 0;
+  const search = async (query: string, within: readonly string[] | null): Promise<boolean> => {
+    asked += 1;
     const res = await searchOpinions({ query, ...(within ? { courts: within } : {}) }, sources).catch(() => null);
-    if (!res?.ok) return;
+    if (!res?.ok) return false;
     answered += 1;
     for (const c of res.value) {
       if (seen.has(c.clusterId)) continue;
       seen.add(c.clusterId);
       cases.push(c);
     }
+    return true;
   };
   for (const query of queries) {
     if (signal?.aborted) break;
     await search(query, courts);
   }
   // Too little there: the state's own cases stay first, and the rest of the country's follow.
-  const widened = courts !== null && cases.length < RESEARCH_WIDEN_BELOW && !signal?.aborted;
-  if (widened) await search(queries[0]!, null);
+  const inState = answered > 0;
+  const widened = courts !== null && cases.length < RESEARCH_WIDEN_BELOW && !signal?.aborted && (await search(queries[0]!, null));
   if (answered === 0) return { status: "unavailable", queries, cases: [] };
-  const within = courts ? { state, ...(widened ? { widened: true as const } : {}) } : null;
+  // What is said of the search is what was run: a state search that never answered isn't claimed.
+  const name = courts && inState ? stateNameOf(state) : null;
+  const within = name ? { state: name, ...(widened ? { widened: true as const } : {}) } : null;
+  const reads = Math.min(RESEARCH_READ_CASES, RESEARCH_MAX_REQUESTS - asked);
   const kept = cases.slice(0, RESEARCH_MAX_CASES);
   // The opinions are read together; one that can't be read keeps its excerpt alone.
   const read = await Promise.all(
     kept.map(async (c, i) => {
-      if (i >= RESEARCH_READ_CASES || signal?.aborted) return [];
+      if (i >= reads || signal?.aborted) return [];
       const res = await getClOpinionText(c.clusterId, sources, { group: "research" }).catch(() => null);
       return res?.ok ? passagesOf(res.value.text, queries) : [];
     }),
