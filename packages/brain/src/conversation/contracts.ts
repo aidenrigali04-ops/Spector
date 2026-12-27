@@ -12,7 +12,8 @@ import type { RecordExcerpt } from "./records";
 export interface FoundCases {
   status: "found" | "none" | "unavailable";
   queries: string[];
-  cases: { name: string; citation: string; court: string; decided: string; snippet: string; url: string }[];
+  /** `passages`: the parts of the opinion nearest the searches' words, when its text could be read (the first few cases). */
+  cases: { name: string; citation: string; court: string; decided: string; snippet: string; url: string; passages?: string[] }[];
 }
 
 export interface ConversationContext {
