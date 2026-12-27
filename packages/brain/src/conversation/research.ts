@@ -1,4 +1,4 @@
-import { MAX_RESEARCH_QUERY_CHARS, searchOpinions, type ClFoundCase, type SourceDeps } from "@spector/sources";
+import { getClOpinionText, MAX_RESEARCH_QUERY_CHARS, searchOpinions, type ClFoundCase, type SourceDeps } from "@spector/sources";
 import { z } from "zod";
 import { escapeText } from "../citecheck/prompts/escape";
 import { buildSystemLayers, jurisdictionTag } from "../prompt";
@@ -8,13 +8,18 @@ import type { ConversationContext, FoundCases } from "./contracts";
 import { WRAPPED_TAGS } from "./prompt";
 
 /** Bump on any change to RESEARCH_SEARCH_PLAYBOOK or its turn, and add a line to VERSIONS.md. */
-export const RESEARCH_SEARCH_PROMPT_VERSION = "2026-12-26.1";
+export const RESEARCH_SEARCH_PROMPT_VERSION = "2026-12-26.2";
 
 /** The most searches one Research turn runs: CourtListener's free tier allows 5 requests a minute, shared with the checks. */
 export const RESEARCH_MAX_QUERIES = 2;
 /** The most found cases the answer is shown. */
 export const RESEARCH_MAX_CASES = 8;
 const RESEARCH_SEARCH_MAX_TOKENS = 1_000;
+/** How many found cases have their opinion read for passages: one CourtListener request each, which the answer's checks then reuse (cached). */
+export const RESEARCH_READ_CASES = 4;
+/** The most passages taken from one opinion, and the longest each is. */
+export const RESEARCH_PASSAGES = 2;
+export const RESEARCH_PASSAGE_CHARS = 900;
 
 export const RESEARCH_SEARCH_PLAYBOOK = `# Role: Case search terms (prompt v${RESEARCH_SEARCH_PROMPT_VERSION})
 Read a lawyer's research question and write the searches to run in a database of United States court opinions, so the answer can cite cases that were actually found.
@@ -55,10 +60,61 @@ export function cleanQuery(raw: string): string {
   return (cleaned.match(/"/g)?.length ?? 0) % 2 === 0 ? cleaned : cleaned.replace(/"/g, "");
 }
 
+/** Words too common to place a passage by. */
+const STOP = new Set(["that", "this", "with", "from", "have", "been", "were", "which", "their", "there", "would", "shall", "such", "under", "upon", "into", "when", "what", "after", "before", "court", "case", "cases", "state", "york", "united", "states"]);
+
+/** What a passage is placed by: the searches' quoted phrases, then their words of four letters or more, lower case. */
+export function searchTerms(queries: string[]): string[] {
+  const terms: string[] = [];
+  for (const q of queries) {
+    for (const m of q.matchAll(/"([^"]+)"/g)) terms.push(m[1]!.toLowerCase().trim());
+    for (const w of q.replace(/"[^"]*"/g, " ").toLowerCase().split(/\s+/)) if (w.length >= 4 && !STOP.has(w)) terms.push(w);
+  }
+  return [...new Set(terms.filter((t) => t !== ""))];
+}
+
+/**
+ * The parts of an opinion nearest the searches' words: at most RESEARCH_PASSAGES stretches of RESEARCH_PASSAGE_CHARS,
+ * each the stretch holding the most different terms (a phrase counts double), cut at whole words, in the opinion's
+ * order, never overlapping. None when no term is in the text.
+ */
+export function passagesOf(opinion: string, queries: string[]): string[] {
+  const body = opinion.replace(/\s+/g, " ").trim();
+  const lower = body.toLowerCase();
+  const hits: { at: number; term: number; weight: number }[] = [];
+  searchTerms(queries).forEach((term, i) => {
+    for (let at = lower.indexOf(term); at !== -1 && hits.length < 5_000; at = lower.indexOf(term, at + term.length)) hits.push({ at, term: i, weight: term.includes(" ") ? 2 : 1 });
+  });
+  hits.sort((a, b) => a.at - b.at);
+  const taken: { start: number; end: number }[] = [];
+  for (let n = 0; n < RESEARCH_PASSAGES; n++) {
+    let best: { start: number; score: number } | null = null;
+    for (const h of hits) {
+      const start = Math.max(0, h.at - 150);
+      const end = start + RESEARCH_PASSAGE_CHARS;
+      if (taken.some((t) => start < t.end && end > t.start)) continue;
+      const inside = new Map<number, number>();
+      for (const o of hits) if (o.at >= start && o.at < end) inside.set(o.term, o.weight);
+      const score = [...inside.values()].reduce((a, b) => a + b, 0);
+      if (!best || score > best.score) best = { start, score };
+    }
+    if (!best) break;
+    taken.push({ start: best.start, end: Math.min(body.length, best.start + RESEARCH_PASSAGE_CHARS) });
+  }
+  return taken
+    .sort((a, b) => a.start - b.start)
+    .map(({ start, end }) => {
+      const from = start === 0 ? 0 : body.indexOf(" ", start) + 1;
+      const to = end >= body.length ? body.length : body.lastIndexOf(" ", end);
+      return `${from > 0 ? "… " : ""}${body.slice(from, to > from ? to : end)}${to < body.length ? " …" : ""}`;
+    });
+}
+
 /**
  * The case search a Research turn runs before its answer is written: one small call writes at most
  * RESEARCH_MAX_QUERIES searches, each is run on CourtListener, and the cases found (deduplicated, at most
- * RESEARCH_MAX_CASES) go to whoever writes the answer. Never throws: a failed call or a search that can't be run
+ * RESEARCH_MAX_CASES) go to whoever writes the answer; the first RESEARCH_READ_CASES have their opinion read, for
+ * the passages nearest the searches' words. Never throws: a failed call or a search that can't be run
  * is `unavailable`, so the answer says no case law was looked up. Null: the question called for no search.
  */
 export async function findCases(
@@ -100,14 +156,23 @@ export async function findCases(
     }
   }
   if (answered === 0) return { status: "unavailable", queries, cases: [] };
-  // Each search's best results first, in turn, so a second search isn't crowded out by the first.
-  const found = cases.slice(0, RESEARCH_MAX_CASES).map((c) => ({
+  const kept = cases.slice(0, RESEARCH_MAX_CASES);
+  // The opinions are read together; one that can't be read keeps its excerpt alone.
+  const read = await Promise.all(
+    kept.map(async (c, i) => {
+      if (i >= RESEARCH_READ_CASES || signal?.aborted) return [];
+      const res = await getClOpinionText(c.clusterId, sources, { group: "research" }).catch(() => null);
+      return res?.ok ? passagesOf(res.value.text, queries) : [];
+    }),
+  );
+  const found = kept.map((c, i) => ({
     name: c.caseName,
     citation: c.citation,
     court: c.courtId,
     decided: c.dateFiled,
     snippet: c.snippet,
     url: c.url,
+    ...(read[i]!.length > 0 ? { passages: read[i]! } : {}),
   }));
   return { status: found.length > 0 ? "found" : "none", queries, cases: found };
 }
