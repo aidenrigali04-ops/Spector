@@ -1,4 +1,5 @@
 import { after, connection } from "next/server";
+import { firmContext } from "@/server/chat/firm-context";
 import {
   profileForMode,
   publicErrorMessage,
@@ -99,7 +100,10 @@ export async function POST(request: Request, ctx: RouteContext<"/api/chats/[id]/
   ]);
   if (!built.ok) return error(503, built.message);
   const { check } = built;
-  const context = withDocuments(readable, [...documents, ...names.documents], { named: names.named, writes: turn.writes });
+  // What the firm's own records say about the clients and matters the question is about (chat actions, slice 1):
+  // read as the member, never written to, and never reaching a `/remember`.
+  const firm = remember ? [] : await firmContext(db, member, { matterId: readable.matterId ?? null, chips: turn.chips ?? [], question: turn.text, timezone: readable.timezone });
+  const context = withDocuments(readable, [...documents, ...names.documents], { named: [...names.named, ...firm], writes: turn.writes });
 
   // A long chat's summarizing is scheduled now, inside the request, and runs once the turn has ended:
   // never delaying the answer.

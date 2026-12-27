@@ -1228,3 +1228,11 @@ Fixed in the same change: a "case: point" list is checked point by point; a Rese
 - **The inquiries list says a consultation isn't booked** to everyone but the attorney who takes it, when that attorney can't open the client the inquiry was merged into: the event is private to them (`server/intake.ts` reads it as the person looking). It could say one is booked, without the time.
 - **The conflict search doesn't read other names.** Only a matter's conflicts recheck does. A merged client is found by its old name while it's in Recently deleted, and by a recheck after that. The search should read `name_aliases` too, and say which name matched.
 - **Something saved on a matter at the very moment its client is merged can land under the merged client.** The save waits for the merge, then keeps the client it read before it. A trigger that reads the matter's client again after the wait would close it (`portal_invite` does this).
+
+### From chat reads the firm's records, slice 1 (2026-12-27)
+
+- **A chat reads records only for a client or matter it can tell the question is about**: the chat's own matter, one chosen in the box, or one written out by name (`server/chat/firm-context.ts`). "What's on my calendar this week" names none, so it gets nothing yet. It needs a read of the member's own week.
+- **Invoices and messages aren't read**: `readScoped` has no reader for either.
+- **The records go to the brain in the `named` block**, whose prompt wording is about names in the message. A block of its own is a prompt change, so it needs an eval run.
+- **A name is found by its capital letters.** "reschedule with tim" finds nothing.
+- **Never tested live**: the tests cover what is read and that nothing is written, not what the model answers with it.
