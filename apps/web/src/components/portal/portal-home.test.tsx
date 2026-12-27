@@ -101,20 +101,25 @@ afterEach(() => {
 
 const show = (home: Partial<PortalHome> = {}, notice: "link" | "agreement" | null = null) =>
   act(() => root.render(<PortalHomeView address="fenwick-doyle" firm={FIRM} home={{ ...HOME, ...home }} now="2026-12-25T15:00:00Z" notice={notice} />));
-const region = (name: string) => [...host.querySelectorAll("section")].find((s) => s.querySelector("h2")?.textContent === name);
+const region = (name: string) => [...host.querySelectorAll("section")].find((s) => (s.getAttribute("aria-label") ?? s.querySelector("h2")?.textContent) === name);
+/** The first thing to do: what's above its name, its name, what's under it, and what there is to press. */
+const first = () => [...region("Needs you")!.querySelector("li")!.querySelectorAll("p, h2, a")].map((el) => el.textContent);
+/** Everything after it, or anything that's done: its name, its facts and what there is to press. */
+const rows = (name: string) =>
+  [...region(name)!.querySelectorAll("li")].slice(name === "Needs you" ? 1 : 0).map((li) => [li.querySelector("h2, h3")!.textContent, li.querySelector("p")!.textContent, li.querySelector("a")!.textContent]);
 
 describe("a client's portal", () => {
   it("says there's nothing yet, and what will be here", () => {
     show();
-    expect(host.querySelector("h1")!.textContent).toBe("Welcome, Ada");
+    expect(host.querySelector("h1")!.textContent).toBe("Hello, Ada");
     expect(host.textContent).toContain("Harbor Supply Inc.");
     expect(host.textContent).toContain("When Fenwick & Doyle sends you something to sign, asks you for something or has an update, you'll find it here.");
   });
 
   it("says to ask for a new link when their sign-in opens nothing any more", () => {
     show({ clients: [] });
-    expect(host.querySelector("h1")!.textContent).toBe("Welcome");
-    expect(host.textContent).toContain("You need a new link from Fenwick & Doyle to see your agreements and updates here.");
+    expect(host.querySelector("h1")!.textContent).toBe("Hello");
+    expect(host.textContent).toContain("You need a new linkAsk Fenwick & Doyle for one to see your agreements and updates here");
     expect(host.textContent).not.toContain("Nothing here yet");
   });
 
@@ -128,49 +133,73 @@ describe("a client's portal", () => {
         agreement({ id: "r5", title: "Side letter", state: "completed", role: "cc", completed_at: "2026-12-19T15:00:00Z" }),
       ],
     });
-    const rows = (name: string) => [...region(name)!.querySelectorAll("li")].map((li) => [li.querySelector("h3")!.textContent, li.querySelector("p")!.textContent, li.querySelector("a")!.textContent]);
-    expect(rows("Needs you")).toEqual([
-      ["Engagement letter", "Sent Dec 20 · Open until Jan 5, 2027", "Review and sign"],
-      ["Conflict waiver", "Sent Dec 20", "Review and approve"],
-    ]);
-    expect(rows("Agreements")).toEqual([
+    expect(host.querySelector("header")!.textContent).toContain("Two things need you.");
+    expect(first()).toEqual(["Open until Jan 5, 2027", "Engagement letter", "Ready for you to read and sign.", "Review and sign"]);
+    expect(rows("Needs you")).toEqual([["Conflict waiver", "Sent Dec 20", "Review and approve"]]);
+    expect(rows("Your documents")).toEqual([
       ["Fee schedule", "You signed it. Others still have to.", "View"],
-      ["Mutual NDA", "Signed by everyone on Dec 21", "Signed copy"],
-      ["Side letter", "Signed by everyone on Dec 19", "Signed copy"],
+      ["Mutual NDA", "Signed by everyone on Dec 21", "Open signed copy"],
+      ["Side letter", "Signed by everyone on Dec 19", "Open signed copy"],
     ]);
     const links = [...host.querySelectorAll("a")].map((a) => a.getAttribute("href"));
     expect(links).toContain("/portal/fenwick-doyle/agreements/r1");
     expect(host.innerHTML).not.toMatch(/\/(sign|copy)\//);
   });
 
-  it("has what the firm asked for beside it, and what they answered apart", () => {
+  it("has what the firm asked for beside it, the first to close first, and what they answered apart", () => {
     show({
       agreements: [agreement()],
       requests: [
+        ask({ id: "q2", what: "When did you start at Harbor?", wants: "answer", from: null, to: null, sent_back: true, open_until: "2027-01-15T05:00:00Z" }),
         ask(),
-        ask({ id: "q2", what: "When did you start at Harbor?", wants: "answer", from: null, to: null, sent_back: true }),
         ask({ id: "q3", what: "Bank statements", state: "sent" }),
         ask({ id: "q4", what: "Lease", state: "none" }),
-        ask({ id: "q5", what: "Photo ID", state: "help" }),
+        ask({ id: "q5", what: "Your start date", wants: "answer", state: "help" }),
         ask({ id: "q6", what: "Tax return", state: "accepted" }),
       ],
     });
-    const rows = (name: string) => [...region(name)!.querySelectorAll("li")].map((li) => [li.querySelector("h3")!.textContent, li.querySelector("p")!.textContent, li.querySelector("a")!.textContent]);
-    expect(rows("Needs you")).toEqual([
-      ["Engagement letter", "Sent Dec 20", "Review and sign"],
-      ["Pay stubs", "Pier lease · January 1 to March 31, 2026 · Open until Jan 8, 2027", "Add it"],
-      ["When did you start at Harbor?", "Pier lease · Open until Jan 8, 2027", "Answer"],
+    expect(first()).toEqual([
+      "Open until Jan 8, 2027",
+      "Pay stubs",
+      "Fenwick & Doyle needs this for Pier lease. It should cover January 1 to March 31, 2026. Photos from your phone are fine.",
+      "Add a photo or PDF",
+      "I don't have it",
     ]);
-    expect(region("Needs you")!.querySelectorAll("li")[2]!.textContent).toContain("Sent back to you, with a reason");
-    expect(rows("You've answered").map((r) => r.slice(0, 2))).toEqual([
+    expect([...region("Needs you")!.querySelector("li")!.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual([
+      "/portal/fenwick-doyle/requests/q1",
+      "/portal/fenwick-doyle/requests/q1?say=none#say-none",
+    ]);
+    // What never closes is last.
+    expect(rows("Needs you")).toEqual([
+      ["When did you start at Harbor?", "Pier lease · Open until Jan 14, 2027", "See what they need"],
+      ["Engagement letter", "Sent Dec 20", "Review and sign"],
+    ]);
+    expect(region("Needs you")!.querySelectorAll("li")[1]!.textContent).toContain("Sent back to you, with a reason");
+    expect(rows("Your documents and answers").map((r) => r.slice(0, 2))).toEqual([
       ["Bank statements", "Pier lease · Sent. The firm is looking at it"],
       ["Lease", "Pier lease · You said you don't have it"],
-      ["Photo ID", "Pier lease · You asked for help"],
+      ["Your start date", "Pier lease · You asked for help"],
       ["Tax return", "Pier lease · Done: the firm has what it needs"],
     ]);
-    expect(region("Needs you")!.querySelector("[aria-label='Add it: Pay stubs']")!.getAttribute("href")).toBe("/portal/fenwick-doyle/requests/q1");
     // Each is named by the words on it, for whoever asks for it aloud.
     for (const a of host.querySelectorAll("a[aria-label]")) expect(a.getAttribute("aria-label")).toContain(a.textContent);
+  });
+
+  it("says so when nothing needs them", () => {
+    show({ agreements: [agreement({ state: "completed", completed_at: "2026-12-21T15:00:00Z" })] });
+    expect(host.querySelector("header")!.textContent).toContain("You're all caught up.");
+    expect(region("Nothing needs you right now")).toBeDefined();
+    expect(region("Needs you")).toBeUndefined();
+  });
+
+  it("says whose each thing is, for someone at two clients", () => {
+    show({
+      clients: [HARBOR, { id: "c2", name: "Moss Family Trust", as: "Ada Moss" }],
+      agreements: [agreement({ expires_at: "2027-01-05T15:00:00Z" }), agreement({ id: "r2", title: "Trust deed", client_id: "c2" })],
+    });
+    expect(host.querySelector("header")!.textContent).toContain("Harbor Supply Inc. · Moss Family Trust");
+    expect(first()).toContain("For Harbor Supply Inc.");
+    expect(rows("Needs you")).toEqual([["Trust deed", "Moss Family Trust · Sent Dec 20", "Review and sign"]]);
   });
 
   it("has the latest on each matter, with what was said before under it", () => {
@@ -183,11 +212,23 @@ describe("a client's portal", () => {
       ],
     });
     const items = [...region("Updates")!.querySelectorAll(":scope > ul > li")];
-    expect(items.map((li) => li.querySelector("h3")!.textContent)).toEqual(["Pier lease", "Moss Family Trust"]);
+    expect(items.map((li) => li.querySelector("h2")!.textContent)).toEqual(["Pier lease", "Moss Family Trust"]);
     expect(items[0]!.textContent).toContain("The hearing is on March 3.");
     expect(items[0]!.querySelector("summary")!.textContent).toBe("1 earlier update");
     expect(items[0]!.querySelector("details")!.textContent).toContain("We filed the answer.");
     expect([...host.querySelectorAll("[data-update]")].map((el) => el.textContent!.includes("New"))).toEqual([true, false, false]);
+  });
+
+  it("says at the top that there's something new to read, and goes to it", () => {
+    const top = () => host.querySelector("header")!;
+    show({ agreements: [agreement()], updates: [update(), update({ id: "u2", seen: true })] });
+    expect(top().textContent).toContain("One thing needs you. There's a new update");
+    expect(host.querySelector(top().querySelector("a")!.getAttribute("href")!)).toBe(region("Updates"));
+    show({ updates: [update(), update({ id: "u2" })] });
+    expect(top().textContent).toContain("Nothing needs you. There are 2 new updates");
+    show({ updates: [update({ seen: true })] });
+    expect(top().textContent).toContain("You're all caught up.");
+    expect(top().querySelector("a")).toBeNull();
   });
 
   it("tells the firm once what was on screen long enough to read, and that they looked", async () => {

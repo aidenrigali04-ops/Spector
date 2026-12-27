@@ -86,7 +86,7 @@ test("a client sees their own, and nothing of another client's or of the firm's 
     await signInHere(page, me.email, me.password);
     await expect(page.getByRole("heading", { level: 1, name: said.asked[first(me)] })).toBeVisible();
     await page.goto(home);
-    await expect(page.getByRole("heading", { level: 1, name: `Welcome, ${first(me)}` })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: `Hello, ${first(me)}` })).toBeVisible();
     await expect(page.getByRole("region", { name: "Needs you" })).toContainText(said.asked[first(me)]);
     await expect(page.getByRole("region", { name: "Updates" })).toContainText(said.told[first(me)]);
     await sent.without([...about(other), ...FIRMS_OWN]);
@@ -146,7 +146,7 @@ test("a link that's passed on says nothing about who it's for, or what about", a
   await signInHere(elena, ELENA.email, "a-new-one-for-this-51");
   await expect(elena.getByText("This link was made for a different email address.")).toBeVisible();
   await elena.goto(home);
-  await expect(elena.getByRole("heading", { level: 1, name: "Welcome, Elena" })).toBeVisible();
+  await expect(elena.getByRole("heading", { level: 1, name: "Hello, Elena" })).toBeVisible();
   await hers.without([...about(MARCUS), jordan.name, jordan.email, ...FIRMS_OWN]);
   await elena.close();
 });
@@ -174,7 +174,7 @@ test("once it's used or has run out, a link opens nothing, and neither does what
   await elena.goto(request.Elena);
   await expect(elena.getByRole("heading", { level: 1, name: "This isn't open to you" })).toBeVisible();
   await elena.getByRole("link", { name: "Go to your portal" }).click();
-  await expect(elena.getByRole("heading", { level: 1, name: "Welcome, Elena" })).toBeVisible();
+  await expect(elena.getByRole("heading", { level: 1, name: "Hello, Elena" })).toBeVisible();
   await expect(elena.getByRole("region", { name: "Updates" })).toContainText(said.told.Elena);
   await hers.without([said.asked.Elena, said.example.Elena]);
   await elena.close();
@@ -307,7 +307,7 @@ test("every page a client can meet fits the narrowest phone, with nothing axe ca
   const page = await browsers.Marcus.newPage();
   await page.setViewportSize(small);
   for (const [path, title] of [
-    [home, "Welcome, Marcus"],
+    [home, "Hello, Marcus"],
     [again.request, /^Bank statements/],
     [request.Marcus, said.asked.Marcus],
     [request.Elena, "This isn't open to you"],

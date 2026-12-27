@@ -91,13 +91,13 @@ export function IntakeFormView({ address, form }: { address: string; form: Intak
             <h1 id="intake-title" className="text-xl font-semibold">
               Contact {form.firm}
             </h1>
-            <p className={clsx("mt-1.5 text-sm leading-6", MUTED)}>
+            <p className={clsx("mt-1.5 text-[16px] leading-6", MUTED)}>
               Tell the firm a little about what you need. Please don&apos;t include anything confidential yet: they&apos;ll check they can help
               first.
             </p>
 
             <fieldset className="mt-6">
-              <legend className="text-sm font-medium">Who is this for?</legend>
+              <legend className="text-[16px] font-semibold">Who is this for?</legend>
               <div className="mt-2 grid grid-cols-2 gap-2">
                 {(
                   [

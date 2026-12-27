@@ -4,12 +4,12 @@ import { useEffect } from "react";
 import { signOut } from "@/app/(paper)/(portal)/portal/[address]/actions";
 
 /** Who's signed in, in the firm's bar, and the way out. */
-export function PortalAccount({ address, email }: { address: string; email: string }) {
+export function PortalAccount({ address, who }: { address: string; /** Their name, or their email address. */ who: string }) {
   return (
-    <div className="flex min-w-0 shrink items-center gap-3 text-sm">
-      <span className="truncate max-sm:sr-only">{email}</span>
+    <div className="flex min-w-0 shrink items-center gap-2 text-[15px]">
+      <span className="truncate max-sm:sr-only">{who}</span>
       <form action={signOut.bind(null, address)} className="shrink-0">
-        <button type="submit" className="min-h-11 rounded-md px-2 font-medium underline-offset-[3px] outline-offset-[-2px] outline-current hover:underline focus-visible:outline-2">
+        <button type="submit" className="-mr-2 min-h-11 rounded-md px-2 font-semibold underline-offset-[3px] outline-offset-[-2px] outline-current hover:underline focus-visible:outline-2">
           Sign out
         </button>
       </form>
