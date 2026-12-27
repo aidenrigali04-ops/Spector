@@ -274,7 +274,7 @@ const todayBlock = (today: string) => `<today>${today}</today>`;
  */
 export function focusRequest(focus: ChatFocus, found?: FoundCases | null): string {
   if (focus.kind === "research") {
-    return `The member chose Research: go deeper than a quick answer. Give the rule and the authority it comes from, the authority that cuts the other way, what is unsettled, and what to check next.${found ? ` ${FOUND_REQUEST[found.status]}` : ""}`;
+    return `The member chose Research: go deeper than a quick answer. Give the rule and the authority it comes from, the authority that cuts the other way, what is unsettled, and what to check next.${found ? ` ${FOUND_REQUEST[found.status]}${found.status === "unavailable" && found.limited ? ` ${FOUND_LIMITED}` : ""}` : ""}`;
   }
   const acting = focus.side ? ` They act for the ${focus.side}.` : "";
   const stage = focus.stage ? ` Where the matter is: ${STRATEGY_STAGE_LABELS[focus.stage].toLowerCase()}.` : "";
@@ -293,6 +293,9 @@ const FOUND_REQUEST: Record<FoundCases["status"], string> = {
   unavailable:
     "Spector could not search case law for this question just now. Start with one line saying no case law was looked up. Give the rule as general knowledge, marked as not looked up, and name a case only when you are sure it exists, saying it was not looked up.",
 };
+
+/** Why the search could not run, when it is the request limit: the member can do something about that. */
+const FOUND_LIMITED = "The reason is CourtListener's limit on requests a minute, which the citation checks share. Say so in that first line, and that asking again in a minute runs the search.";
 
 /** A Research turn's case search, wrapped and escaped: the searches, then one `<found_case>` each; null when none was run or it could not be. */
 function foundBlock(ctx: ConversationContext): string | null {

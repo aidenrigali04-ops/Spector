@@ -9,7 +9,7 @@ import type { ConversationContext, FoundCases } from "./contracts";
 import { WRAPPED_TAGS } from "./prompt";
 
 /** Bump on any change to RESEARCH_SEARCH_PLAYBOOK or its turn, and add a line to VERSIONS.md. */
-export const RESEARCH_SEARCH_PROMPT_VERSION = "2026-12-27.2";
+export const RESEARCH_SEARCH_PROMPT_VERSION = "2026-12-27.3";
 
 /** The most searches one Research turn runs: CourtListener's free tier allows 5 requests a minute, shared with the checks. */
 export const RESEARCH_MAX_QUERIES = 2;
@@ -176,9 +176,11 @@ export async function findCases(
   const seen = new Set<number>();
   let answered = 0;
   let asked = 0;
+  let limited = false;
   const search = async (query: string, within: readonly string[] | null): Promise<boolean> => {
     asked += 1;
     const res = await searchOpinions({ query, ...(within ? { courts: within } : {}) }, sources).catch(() => null);
+    if (res && !res.ok && res.reason === "rate_limited") limited = true;
     if (!res?.ok) return false;
     answered += 1;
     for (const c of res.value) {
@@ -195,7 +197,7 @@ export async function findCases(
   // Too little there: the state's own cases stay first, and the rest of the country's follow.
   const inState = answered > 0;
   const widened = courts !== null && cases.length < RESEARCH_WIDEN_BELOW && !signal?.aborted && (await search(queries[0]!, null));
-  if (answered === 0) return { status: "unavailable", queries, cases: [] };
+  if (answered === 0) return { status: "unavailable", queries, cases: [], ...(limited ? { limited: true as const } : {}) };
   // What is said of the search is what was run: a state search that never answered isn't claimed.
   const name = courts && inState ? stateNameOf(state) : null;
   const within = name ? { state: name, ...(widened ? { widened: true as const } : {}) } : null;
