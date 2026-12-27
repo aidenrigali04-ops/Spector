@@ -134,6 +134,37 @@ function clStateFor(c: FoundCitation, lookup: SourceResult<ClLookup>): ClState {
   }
 }
 
+/**
+ * What the case index (`deps.caseIndex`: CourtListener's bulk files in our database) holds for each citation, as
+ * the state CourtListener's own answer would give: one case is found (with its court, so no docket request
+ * follows), several are ambiguous. A citation the index does not hold has no entry: the index is a snapshot, so
+ * a miss is never "absent" and the live API is asked. No index, or one that cannot answer: no entries.
+ */
+async function indexStates(cites: FoundCitation[], deps: SourceDeps): Promise<Map<string, ClState>> {
+  const states = new Map<string, ClState>();
+  const index = deps.caseIndex;
+  if (!index) return states;
+  const asked = cites.filter((c) => c.volume?.trim() && c.reporter?.trim() && c.page?.trim());
+  if (asked.length === 0) return states;
+  const found = await index
+    .lookup(asked.map((c) => ({ reporter: c.reporter!, volume: c.volume!, page: c.page! })))
+    .catch(() => null);
+  if (!found) return states;
+  asked.forEach((c, i) => {
+    const clusters: ClCluster[] = (found[i] ?? []).map((k) => ({
+      id: k.clusterId,
+      caseName: k.caseName,
+      dateFiled: k.dateFiled,
+      courtId: k.courtId,
+      citations: k.citations,
+      absoluteUrl: `/opinion/${k.clusterId}/-/`,
+    }));
+    if (clusters.length === 1) states.set(c.id, { kind: "found", cluster: clusters[0]! });
+    else if (clusters.length > 1) states.set(c.id, { kind: "ambiguous", clusters });
+  });
+  return states;
+}
+
 // ---------------------------------------------------------------------------------------------
 // CAP
 
@@ -401,10 +432,19 @@ export async function lookUpAll(
   const out: Record<string, LookupOutcome> = {};
 
   if (fullCites.length > 0) {
+    // The case index first: a citation it holds is settled there and is blanked out of the text sent on, so
+    // CourtListener's live API is asked only about the rest (and not at all when the index held every one).
+    const indexed = await indexStates(fullCites, deps);
+    let liveText = text;
+    for (const c of fullCites) {
+      if (indexed.has(c.id)) liveText = liveText.slice(0, c.span.start) + " ".repeat(c.span.end - c.span.start) + liveText.slice(c.span.end);
+    }
     const [lookup, volumes] = await Promise.all([
       // One space for each whitespace character, so offsets are unchanged. CourtListener's citation
       // finder misses a citation broken across lines (`12 F.4th\n345`).
-      lookupCitations(text.replace(/\s/g, " "), deps),
+      indexed.size === fullCites.length
+        ? Promise.resolve<SourceResult<ClLookup>>({ ok: true, value: { hits: [], unansweredFrom: null, retryAt: null } })
+        : lookupCitations(liveText.replace(/\s/g, " "), deps),
       loadCapVolumes(fullCites, deps),
     ]);
     const courts = new Map<number, Promise<ClCluster>>();
@@ -432,7 +472,7 @@ export async function lookUpAll(
     const searchFor = (c: FoundCitation) => nameSearch(c, rawSearch);
 
     for (const c of fullCites) {
-      out[c.id] = await decide(c, clStateFor(c, lookup), capStateFor(c, volumes), {
+      out[c.id] = await decide(c, indexed.get(c.id) ?? clStateFor(c, lookup), capStateFor(c, volumes), {
         courtOf,
         searchFor,
       });

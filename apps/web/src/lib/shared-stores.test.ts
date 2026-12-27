@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { meteredCall, PROVIDER_MODELS, processSpendStore, SpendCapReached, SpendLedger, chooseProcessSpendStore } from "@spector/brain";
-import { PostgresDailyRunCounter, PostgresSpendLedger, type Queryable } from "@spector/db";
+import { PostgresCaseIndex, PostgresDailyRunCounter, PostgresSpendLedger, type Queryable } from "@spector/db";
 import { LayeredCache, MemoryCache } from "@spector/sources";
 import { localDbFromEnv } from "./local-db";
 import {
+  appCaseIndex,
   appRunCounter,
   runCounterFor,
   sourceCacheFor,
@@ -93,6 +94,12 @@ describe("runCounterFor and sourceCacheFor", () => {
     expect(sourceCacheQueryable({ NODE_ENV: "development" })).toBeNull();
     expect(sourceCacheQueryable({ ...OFF, SPECTOR_SOURCE_CACHE: "database" })).toBeNull();
     expect(sourceCacheQueryable({ NODE_ENV: "development", SPECTOR_SOURCE_CACHE: "database" })).not.toBeNull();
+  });
+
+  it("the case index sits in the source cache's database, and there is none without it", () => {
+    expect(appCaseIndex({ NODE_ENV: "development" })).toBeNull();
+    expect(appCaseIndex({ ...OFF, SPECTOR_SOURCE_CACHE: "database" })).toBeNull();
+    expect(appCaseIndex({ NODE_ENV: "development", SPECTOR_SOURCE_CACHE: "database" })).toBeInstanceOf(PostgresCaseIndex);
   });
 
   it("with the firm database off, the app's run counter is the in-memory one", async () => {
