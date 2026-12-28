@@ -33,3 +33,4 @@ export {
   type CaseIndexCiteRow,
   type CaseIndexSnapshot,
 } from "./case-index";
+export { PostgresConnectorLinks, type ConnectorLink, type ConnectorLinkKind } from "./connector-links";
