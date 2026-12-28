@@ -7,7 +7,9 @@ const moveEvent = vi.fn();
 vi.mock("@/app/(paper)/(app)/calendar/actions", () => ({ moveEvent: (...a: unknown[]) => moveEvent(...a) }));
 const confirmDocumentEdit = vi.fn();
 const confirmAgreementChange = vi.fn();
+const confirmFieldChange = vi.fn();
 vi.mock("@/server/chat/change-actions", () => ({
+  confirmFieldChange: (...a: unknown[]) => confirmFieldChange(...a),
   confirmDocumentEdit: (...a: unknown[]) => confirmDocumentEdit(...a),
   confirmAgreementChange: (...a: unknown[]) => confirmAgreementChange(...a),
 }));
@@ -42,6 +44,7 @@ afterEach(() => {
   moveEvent.mockReset();
   confirmDocumentEdit.mockReset();
   confirmAgreementChange.mockReset();
+  confirmFieldChange.mockReset();
 });
 
 const edit = { kind: "edit_document" as const, documentId: "22222222-2222-4222-8222-222222222222", title: "Bellhaven letter", find: "within 30 days", replace: "within 45 days" };
@@ -133,5 +136,37 @@ describe("a change to confirm under a chat answer", () => {
     expect(parseChatLine(JSON.stringify({ type: "changes", proposals: [{ ...proposal, eventId: "nope" }] }))).toBeNull();
     const turn = applyChatEvent({ id: "t", question: "q", document: null, reply: { kind: "pending" }, error: null } as never, e!);
     expect((turn as { changeProposals?: unknown[] }).changeProposals).toEqual([proposal]);
+  });
+});
+
+describe("a client's field to confirm", () => {
+  const field = {
+    kind: "set_field" as const,
+    object: "client" as const,
+    recordId: "44444444-4444-4444-8444-444444444444",
+    title: "Bellhaven Marine",
+    property: "phone",
+    label: "Phone",
+    was: null,
+    value: "415-555-0199",
+  };
+
+  it("shows what the field holds and would hold, changes it on Confirm, links to the client, and Undo puts it back", async () => {
+    confirmFieldChange.mockResolvedValue({ ok: true, href: `/clients/${field.recordId}` });
+    render(<ChangeProposals proposals={[field]} />);
+    expect(says("Change phone of Bellhaven Marine")).toBe(true);
+    expect(says("(empty)")).toBe(true);
+    expect(says("415-555-0199")).toBe(true);
+    expect(confirmFieldChange).not.toHaveBeenCalled();
+
+    await press("Confirm");
+    expect(confirmFieldChange).toHaveBeenLastCalledWith(field, false);
+    expect(says("Changed.")).toBe(true);
+    expect(document.querySelector(`a[href="/clients/${field.recordId}"]`)).not.toBeNull();
+
+    await press("Undo");
+    expect(confirmFieldChange).toHaveBeenLastCalledWith(field, true);
+    expect(says("Changed back.")).toBe(true);
+    expect(parseChatLine(JSON.stringify({ type: "changes", proposals: [field] }))).toMatchObject({ type: "changes", proposals: [{ kind: "set_field" }] });
   });
 });

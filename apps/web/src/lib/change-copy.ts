@@ -29,6 +29,10 @@ export const SUGGESTED_COPY = "Added as a suggestion.";
 export const AGREEMENT_CHANGED_COPY = "Changed.";
 export const OPEN_DOCUMENT_COPY = "Open the document to accept or reject it";
 export const OPEN_AGREEMENT_COPY = "Open the agreement";
+export const FIELD_CHANGED_COPY = "Changed.";
+export const FIELD_UNDONE_COPY = "Changed back.";
+export const OPEN_CLIENT_COPY = "Open the client";
+export const OPEN_MATTER_COPY = "Open the matter";
 export const EDIT_NOTE = "It goes in as a suggestion: nothing in the document changes until someone accepts it there.";
 
 /** Text as a card quotes it: on one line, cut with … when it is long. */
@@ -42,6 +46,7 @@ export function changeTitle(p: ChangeProposal): string {
   const name = p.title.trim();
   if (p.kind === "move_event") return `Move ${name || "this event"}`;
   if (p.kind === "edit_document") return `Suggest a change to ${name || "this document"}`;
+  if (p.kind === "set_field") return `Change ${p.label.toLowerCase()} of ${name || `this ${p.object}`}`;
   if (p.change.action === "rename") return `Rename ${name || "this agreement"}`;
   if (p.change.action === "set_variable") return `Change ${p.change.key} in ${name || "this agreement"}`;
   return `Add a passage to ${name || "this agreement"}`;
@@ -50,6 +55,7 @@ export function changeTitle(p: ChangeProposal): string {
 /** A card's before and after, as two labelled lines. */
 export function changeLines(p: ChangeProposal, timeZone?: string): { label: string; text: string }[] {
   if (p.kind === "move_event") return [{ label: "From", text: spanLine(p.from, timeZone) }, { label: "To", text: spanLine(p.to, timeZone) }];
+  if (p.kind === "set_field") return [{ label: "Now", text: p.was ? quoted(p.was) : "(empty)" }, { label: "New", text: quoted(p.value) }];
   if (p.kind === "edit_document") return [{ label: "Now", text: quoted(p.find) }, { label: "Suggested", text: p.replace ? quoted(p.replace) : "(taken out)" }];
   const c = p.change;
   if (c.action === "rename") return [{ label: "Now", text: quoted(p.title) }, { label: "New", text: quoted(c.title) }];

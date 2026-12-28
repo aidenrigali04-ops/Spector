@@ -202,6 +202,17 @@ export const ChangeProposal = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("move_event"), eventId: z.string().uuid(), title: z.string().max(300), from: Span, to: Span }),
   z.object({ kind: z.literal("edit_document"), documentId: z.string().uuid(), title: z.string().max(300), find: z.string().min(1).max(2000), replace: z.string().max(4000) }),
   z.object({ kind: z.literal("change_agreement"), agreementId: z.string().uuid(), title: z.string().max(300), change: AgreementChange }),
+  // One field of a client or a matter: what it holds now (null when empty) and what it would hold.
+  z.object({
+    kind: z.literal("set_field"),
+    object: z.enum(["client", "matter"]),
+    recordId: z.string().uuid(),
+    title: z.string().max(300),
+    property: z.string().min(1).max(60),
+    label: z.string().min(1).max(60),
+    was: z.string().max(300).nullable(),
+    value: z.string().trim().min(1).max(300),
+  }),
 ]);
 export type ChangeProposal = z.infer<typeof ChangeProposal>;
 /** The most changes proposed under one answer. */
