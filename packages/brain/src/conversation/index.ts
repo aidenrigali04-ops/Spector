@@ -15,3 +15,4 @@ export { SUMMARY_MAX, SUMMARY_PROMPT_VERSION, summarizeTurns } from "./summarize
 export * from "./treatment-question";
 export { locateQuote, recordExcerpts, RECORD_EXCERPT_CHARS, RECORD_EXCERPTS_MAX, type RecordExcerpt } from "./records";
 export { checkRecordSupport, RECORD_SUPPORT_PROMPT_VERSION, type RecordSupportInput } from "./record-support";
+export * from "./matter-facts";

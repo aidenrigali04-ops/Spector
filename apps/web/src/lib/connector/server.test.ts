@@ -4,6 +4,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { connectorFindings, emptyRunView } from "@spector/core";
 import type { ConnectorLink } from "@spector/db";
 import type { LinkState } from "./links";
+import type { DocumentAnswer } from "./document-check";
 import type { MatterAnswer } from "./matter-context";
 import type { ConnectorAnswer } from "./runs";
 import { buildConnectorServer, demoEndedCopy, memberEndedCopy, type ConnectorServerDeps } from "./server";
@@ -138,6 +139,13 @@ describe("the connector's tools", () => {
     expect((unsaved.structuredContent as { reportUrl?: string }).reportUrl).toBeUndefined();
   });
 
+  it("a report names the version of the text it covers and says to check again after a change", async () => {
+    const { client } = await connect({ check: vi.fn(async (): Promise<ConnectorAnswer> => ({ kind: "findings", runId: "wrun_1", findings: FINDINGS, version: "3f9a1c2b7d10" })) });
+    const result = await client.callTool({ name: "check_draft", arguments: { text: DRAFT } });
+    expect(text(result)).toContain("This report covers version 3f9a1c2b7d10 of the text, and only that version. After any change to the draft, check it again.");
+    expect((result.structuredContent as { version?: string }).version).toBe("3f9a1c2b7d10");
+  });
+
   it("logs each tool call by name and whether it answered, never what was sent", async () => {
     const { client, deps } = await connect();
     await client.callTool({ name: "check_draft", arguments: { text: DRAFT } });
@@ -157,6 +165,23 @@ describe("the connector's tools", () => {
     // A log that can't be written never fails the call.
     const deaf = await connect({ log: vi.fn(async () => Promise.reject(new Error("db down"))) });
     expect((await deaf.client.callTool({ name: "check_draft", arguments: { text: DRAFT } })).isError).toBeFalsy();
+  });
+
+  it("check_document answers the citations and, after them, the facts compared with the matter", async () => {
+    const facts = { matter: "Pier 4 lease", sample: false, result: { status: "checked" as const, conflicts: [{ draftQuote: "five years", sourceId: "S1", sourceLabel: "Fact sheet: Term", sourceQuote: "three years", reason: "The term differs." }], dropped: 0, sourcesRead: 4, partial: false } };
+    const document = vi.fn(async (): Promise<DocumentAnswer> => ({ kind: "document", check: { kind: "findings", runId: "wrun_1", findings: FINDINGS, version: "3f9a1c2b7d10" }, facts }));
+    const { client, deps } = await connect({ document });
+    expect((await client.listTools()).tools.map((t) => t.name)).toEqual(["check_draft", "get_check", "check_document"]);
+    const result = await client.callTool({ name: "check_document", arguments: { text: DRAFT, matter: "Pier 4" } });
+    expect(document).toHaveBeenCalledWith(LINK, DRAFT, "Pier 4");
+    const said = text(result);
+    expect(said.indexOf("Spector cite check")).toBeLessThan(said.indexOf("Facts against the matter: Pier 4 lease"));
+    expect(said).toContain('The matter says (Fact sheet: Term): "three years"');
+    expect(result.structuredContent).toMatchObject({ id: "wrun_1", version: "3f9a1c2b7d10", facts: { matter: "Pier 4 lease", status: "checked", sourcesRead: 4 } });
+    expect(deps.log).toHaveBeenCalledWith(LINK, "check_document", true);
+
+    const plain = await connect({ document: vi.fn(async (): Promise<DocumentAnswer> => ({ kind: "document", check: { kind: "findings", runId: "wrun_1", findings: FINDINGS } })) });
+    expect(text(await plain.client.callTool({ name: "check_document", arguments: { text: DRAFT } }))).not.toContain("Facts against the matter");
   });
 
   it("offers get_matter_context only where a matter can be opened, and marks it read-only", async () => {

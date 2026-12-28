@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { RunEvent, RunEventInput } from "@spector/core";
 import type { ConnectorLink } from "@spector/db";
-import { DEMO_CAP_COPY, EMPTY_DRAFT_COPY, LINK_CAP_COPY, NOT_FOUND_COPY, readConnectorCheck, startConnectorCheck, TOO_LONG_COPY, type RunsDeps } from "./runs";
+import { DEMO_CAP_COPY, draftName, EMPTY_DRAFT_COPY, LINK_CAP_COPY, NOT_FOUND_COPY, readConnectorCheck, startConnectorCheck, TOO_LONG_COPY, versionOf, type RunsDeps } from "./runs";
 
 const LINK: ConnectorLink = {
   id: "11111111-1111-4111-8111-111111111111",
@@ -48,11 +48,30 @@ function fake(over: Partial<RunsDeps> = {}) {
   return { deps, owned };
 }
 
+describe("the version a report covers", () => {
+  it("is twelve hex characters of the text's hash: the same text the same version, one character changed another", () => {
+    expect(versionOf(DRAFT)).toMatch(/^[0-9a-f]{12}$/);
+    expect(versionOf(DRAFT)).toBe(versionOf(DRAFT));
+    expect(versionOf(`${DRAFT}.`)).not.toBe(versionOf(DRAFT));
+  });
+  it("travels with the run, so a check read later still names it; an older run has none", async () => {
+    const version = versionOf(DRAFT);
+    const named: RunEventInput[] = [{ type: "run_started", task: "t", spectorModel: "auto", documentName: draftName(version) }, ...FINISHED.slice(1)];
+    const { deps } = fake({ runs: { status: vi.fn(async () => "completed"), events: vi.fn(async () => events(named)) } });
+    const answer = await startConnectorCheck(deps, MEMBER, DRAFT);
+    expect(answer).toMatchObject({ kind: "findings", version });
+    expect(deps.save).toHaveBeenCalledWith({ userId: "u1", firmId: "f1" }, expect.objectContaining({ name: draftName(version) }));
+    expect(await readConnectorCheck(deps, MEMBER, "wrun_1")).toMatchObject({ kind: "findings", version });
+    const old = await startConnectorCheck(fake().deps, LINK, DRAFT);
+    expect(old.kind === "findings" && old.version).toBeUndefined();
+  });
+});
+
 describe("startConnectorCheck", () => {
   it("starts a quick check on the text and answers its findings", async () => {
     const { deps } = fake();
     const answer = await startConnectorCheck(deps, LINK, `  ${DRAFT}  `);
-    expect(deps.start).toHaveBeenCalledWith({ text: DRAFT, mode: "quick" });
+    expect(deps.start).toHaveBeenCalledWith({ text: DRAFT, mode: "quick", name: draftName(versionOf(DRAFT)) });
     expect(deps.store.addRun).toHaveBeenCalledWith(LINK.id, "wrun_1", expect.any(Date));
     if (answer.kind !== "findings") throw new Error("expected findings");
     expect(answer.runId).toBe("wrun_1");
@@ -106,7 +125,7 @@ describe("startConnectorCheck", () => {
     const answer = await startConnectorCheck(deps, MEMBER, DRAFT);
     // Counted under the person, not the link: five links, or a link remade, are still one day's checks.
     expect(counter).toHaveBeenCalledWith("member:u1", 50);
-    expect(deps.save).toHaveBeenCalledWith({ userId: "u1", firmId: "f1" }, { runId: "wrun_1", startedAt: expect.any(Date) });
+    expect(deps.save).toHaveBeenCalledWith({ userId: "u1", firmId: "f1" }, { runId: "wrun_1", startedAt: expect.any(Date), name: draftName(versionOf(DRAFT)) });
     if (answer.kind !== "findings") throw new Error("expected findings");
     expect(answer.reportUrl).toBe("https://spector.example/checks/wrun_1/report");
     const read = await readConnectorCheck(deps, MEMBER, "wrun_1");

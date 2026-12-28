@@ -233,6 +233,43 @@ matter (the readers that exist do not give them to an actor yet); matter matchin
 filler-word or non-Latin handling; a repeating event shows the day it starts; a note's mark and the pinned
 client note's role are not shown.
 
+## Slice 2c as built: `check_document` and the version id (2026-12-28)
+
+- **A report covers one version.** Every check started through the connector (`check_draft` too) is given the
+  first twelve hex characters of the text's SHA-256 as its version. It rides in the run's document name
+  ("Draft from your assistant (version 3f9a1c2b7d10)"), so it is in the saved report and the member's history
+  with no new table, and `get_check` still names it later. The answer ends: "This report covers version X of
+  the text, and only that version. After any change to the draft, check it again."
+- **`check_document({ text, matter? })`.** Without a matter it is `check_draft`. With one, the matter is opened
+  first (as `get_matter_context` does; a demo link gets the sample matter). A name that is not one matter
+  answers the pick list and starts nothing. Otherwise the citation check starts, under the same daily caps,
+  and beside it the draft's statements of fact are compared with the matter's sources.
+- **The comparison** (`checkMatterFacts`, `packages/brain/src/conversation/matter-facts.ts`, prompt
+  `2026-12-28.1`). The sources are the matter's details, summary, parties, fact sheet, agreement terms, dates,
+  notes and the record pages that share the draft's words, each labelled as a lawyer would name it. One
+  reviewer (`FIXED_ROLES.auditor`, purpose `matter_fact_check`) names each statement a source contradicts,
+  with the draft's words and the source's words copied exactly. Code finds both where they are said to be and
+  drops any conflict whose words are not there. It reads at most 60,000 characters of draft and 40,000 of
+  sources, and says when part was left out.
+- **What it says.** Each conflict shows both wordings and what differs, and tells the assistant to show the
+  lawyer and not pick a side. No conflict is "not proof the facts are right". A failure, a spend refusal, a
+  timeout (75 seconds) or fixture mode is "could not compare", never a clean result; the citations still come
+  back.
+- **Spend and privacy.** One model call per `check_document` with a matter, on Spector's server, metered by the
+  spend ledger and written to the AI work log as the member (ids and purpose only). A check that is refused
+  makes no call.
+- **Migration** `20261228000400_work_log_matter_fact_check.sql` lets the work log take the new purpose. Until
+  it is pushed the call still runs and is metered, and its log row is refused. The same migration allows
+  `propose_changes`, which the product has named since chat change cards but the database never allowed.
+- **The record search** uses the draft's first 4,000 characters, so a long draft's later pages do not pick
+  record passages.
+
+Not done, and said here so nobody assumes it: the comparison has **no eval set yet**, so no accuracy number
+may be published for it (the seeded wrong-fact cases are slice 5's). Its result is in the tool's answer only:
+it is not in the saved report, and `get_check` returns the citations alone. Flagged items are not sorted
+first. The sample matter still has no amendment or contradicting meeting note; cross-source contradictions
+(source against source, with no draft) are not looked for.
+
 ## Roadmap after slice 1 (2026-12-28)
 
 Source: market research the owner commissioned and pasted into the build chat on 2026-12-28 (what other
