@@ -1,4 +1,5 @@
 import { after, connection } from "next/server";
+import { proposedChanges } from "@/server/chat/change-proposals";
 import { firmContext } from "@/server/chat/firm-context";
 import {
   profileForMode,
@@ -116,6 +117,8 @@ export async function POST(request: Request, ctx: RouteContext<"/api/chats/[id]/
     ctx: context,
     documentGone,
     model,
+    // A change the member asks for (moving an event) is proposed on a card and made only when they confirm it.
+    changes: (logged) => proposedChanges(turn.text, readable.timezone, logged),
     check,
     signal: request.signal,
     onDone,

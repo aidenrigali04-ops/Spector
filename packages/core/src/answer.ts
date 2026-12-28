@@ -185,6 +185,21 @@ export const FactProposal = z.object({ kind: FactKind, label: z.string(), value:
 export type FactProposal = z.infer<typeof FactProposal>;
 
 /**
+ * A change to the firm's records that Spector proposes under a chat answer (chat actions, slice 2). Nothing changes
+ * until the member confirms it on its card. `move_event`: an event to another time, both as ISO instants.
+ */
+export const ChangeProposal = z.object({
+  kind: z.literal("move_event"),
+  eventId: z.string().uuid(),
+  title: z.string().max(300),
+  from: z.object({ startsAt: z.string().datetime(), endsAt: z.string().datetime() }),
+  to: z.object({ startsAt: z.string().datetime(), endsAt: z.string().datetime() }),
+});
+export type ChangeProposal = z.infer<typeof ChangeProposal>;
+/** The most changes proposed under one answer. */
+export const MAX_CHANGE_PROPOSALS = 3;
+
+/**
  * Earlier work a member referred to ("the landlord agreement from last chat", "the clause you wrote earlier", or a
  * chat picked with @): where it came from, shown as "Using: {title} · {date}". `at` is the recalled answer's time.
  */
@@ -309,6 +324,8 @@ export type ChatEvent =
   | { type: "suggestions"; suggestions: string[] }
   /** After `final`, in a matter chat only, when Spector has facts to propose: "Add to the fact sheet?". */
   | { type: "facts"; proposals: FactProposal[] }
+  /** After `final`, when the member asked for a change Spector can propose: a card to confirm each. Never stored. */
+  | { type: "changes"; proposals: ChangeProposal[] }
   | { type: "error"; message: string };
 
 export const NOT_IN_RECORD_COPY = "Not from the record";

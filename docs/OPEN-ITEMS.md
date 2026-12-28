@@ -1236,3 +1236,13 @@ Fixed in the same change: a "case: point" list is checked point by point; a Rese
 - **The records go to the brain in the `named` block**, whose prompt wording is about names in the message. A block of its own is a prompt change, so it needs an eval run.
 - **A name is found by its capital letters.** "reschedule with tim" finds nothing.
 - **Never tested live**: the tests cover what is read and that nothing is written, not what the model answers with it.
+
+### From chat changes with a confirm card, slice 2: moving an event (2026-12-28)
+
+- **Never tested live.** The call that picks the event and the new time (`propose_changes`) has no recorded reply and no eval cases, so local runs propose nothing. It needs cases (the right event, "Friday" from today, no guess when two events fit) and a live run.
+- **The answer's own words don't know about the card.** A general answer may say Spector can't change the calendar while the card sits under it. Telling the answer is a prompt change, so it waits for that eval run.
+- **Only a timed, one-off event that isn't a deadline is proposed.** A repeating event, an all-day one and a deadline are left to the calendar.
+- **The card is gone after a reload**, as fact proposals are. A confirmed move stays; its Undo doesn't.
+- **A move is asked for by its verb** (reschedule, move, push, postpone, shift, delay, bump). "Can we do the Tim call Friday instead" proposes nothing.
+- **The card's times are on the reader's own clock**, named with its zone; the calendar draws on the member's chosen zone.
+- **Document and agreement changes aren't built**: slice 2's other two cards.
