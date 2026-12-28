@@ -127,6 +127,14 @@ const show = (over: Partial<PortalRequest> = {}, say: "none" | null = null) => a
 const buttons = (scope: ParentNode = host) => [...scope.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent!.trim());
 const button = (name: string) => [...host.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent!.trim()) === name)!;
 const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 5))));
+/**
+ * Waits until what is shown says `text`, then checks it does. An upload goes through several awaited steps, and on a
+ * slow machine one turn of the loop isn't always enough for all of them (seen on CI, 2026-12-28).
+ */
+async function shows(read: () => string, text: string) {
+  for (let i = 0; i < 200 && !read().includes(text); i++) await settle();
+  expect(read()).toContain(text);
+}
 const press = async (name: string) => {
   await act(async () => button(name).click());
   await settle();
@@ -257,18 +265,18 @@ describe("one thing the firm asked for", () => {
     show();
     await choose("January.pdf");
     await act(async () => puts[0]!.onerror!());
-    expect(row()).toContain(TROUBLE.offline);
+    await shows(row, TROUBLE.offline);
     await press("Send to Fenwick & Doyle");
     expect(host.querySelector("[role=alert]")!.textContent).toBe(ANSWER_COPY.stuck);
     through = true;
     await press("Try again");
-    expect(row()).toContain("1 page · Not sent yet");
+    await shows(row, "1 page · Not sent yet");
     // Arrived before, and only the answer was lost: storage has it already.
     through = false;
     await choose("February.pdf");
     await act(async () => puts.at(-1)!.arrive(409));
     await settle();
-    expect(row(1)).toContain("1 page · Not sent yet");
+    await shows(() => row(1), "1 page · Not sent yet");
   });
 
   it("tries again when only what was found didn't get back: it's there, and the same file isn't a second one", async () => {
@@ -280,16 +288,16 @@ describe("one thing the firm asked for", () => {
     offline = true;
     await act(async () => puts[0]!.arrive());
     await settle();
-    expect(row()).toContain(TROUBLE.offline);
+    await shows(row, TROUBLE.offline);
     offline = false;
     place = { ok: true, id: "u1", looked: { pages: 1, checks: [] } };
     await press("Try again");
     expect(rows()).toHaveLength(1);
-    expect(row()).toContain("January.pdf1 page · Not sent yet");
+    await shows(row, "January.pdf1 page · Not sent yet");
     expect(puts).toHaveLength(1);
     // Chosen again, that one is the same.
     await choose("January.pdf");
-    expect(row(1)).toContain(TROUBLE.copy);
+    await shows(() => row(1), TROUBLE.copy);
     await press("Remove January.pdf");
     expect(calls.at(-1)).toBe("DELETE files/u1");
   });
