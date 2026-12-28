@@ -50,7 +50,7 @@ What `push` does:
 
 - Deletes the snapshot row and empties the two tables, so the checks ask the live API until it ends.
 - Sends the cases, then the citations, as insert statements of at most 2.4 MB, one at a time, and waits 25 seconds after each (`--pause-seconds`).
-- Before every statement it reads the database's size plus its write-ahead log and whether the database is read-only. It stops, with a non-zero exit, if the database is read-only, if the size cannot be read twice in a row, or if the size is over 6.5 GB (`--limit-gb`).
+- Before every statement it reads the database's size plus its write-ahead log and whether the database is read-only. It stops, with a non-zero exit, if the database is read-only, if the size cannot be read twice in a row, or if the size is over 6 GB (`--limit-gb`; below the 6.4 GB at which /api/health reports the disk as high).
 - Keeps its place in `prepared-<date>/push-state.json`. Run the same command again and it goes on from the next batch. Delete that file only to start again from an empty index.
 - Last, it counts the cases, then the citations (two statements), and writes the snapshot row with those counts.
 

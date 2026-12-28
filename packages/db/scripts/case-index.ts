@@ -6,7 +6,7 @@
  *   pnpm --filter @spector/db case-index load --dir <folder> [--date 2026-09-30]     needs CASE_INDEX_LOAD_CONFIRMED=yes
  *   pnpm --filter @spector/db case-index status
  *   pnpm --filter @spector/db case-index prepare --dir <folder> [--date 2026-09-30]
- *   pnpm --filter @spector/db case-index push --dir <folder> [--date 2026-09-30] [--pause-seconds 25] [--limit-gb 6.5]
+ *   pnpm --filter @spector/db case-index push --dir <folder> [--date 2026-09-30] [--pause-seconds 25] [--limit-gb 6]
  *                                                                                    needs CASE_INDEX_LOAD_CONFIRMED=yes
  *
  * download: fetches the citations, opinion-clusters and dockets files of that quarter (about 8 GB) with curl,

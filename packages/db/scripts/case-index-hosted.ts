@@ -222,7 +222,9 @@ export const GUARD_SQL =
   "select (pg_database_size(current_database()) + (select sum(size) from pg_ls_waldir()))::text as used, current_setting('default_transaction_read_only') as ro";
 
 export const GB = 1_000_000_000;
-export const DEFAULT_LIMIT_BYTES = 6.5 * GB;
+/** The share of citation lines that may repeat an earlier line's key (the 2026-09-30 files: 1,213 of 18.1 million). */
+export const CITATION_DUPLICATE_ALLOWANCE = 0.001;
+export const DEFAULT_LIMIT_BYTES = 6 * GB;
 
 /** What one guard reading said; null when the query failed or its answer could not be read. */
 export interface GuardReading {
@@ -407,6 +409,7 @@ export async function pushCaseIndex(o: PushOptions): Promise<{ cases: number; ci
     await send("delete from public.case_index_snapshots", "deleting the snapshot row");
   }
 
+  const fileRows: Record<string, number> = {};
   for (const spec of PUSH_TABLES) {
     const done = state.sent[spec.key];
     let rows = 0;
@@ -421,6 +424,7 @@ export async function pushCaseIndex(o: PushOptions): Promise<{ cases: number; ci
       log(`${spec.key}: batch ${batch.index} sent, ${rows} rows so far; database and log ${gb(lastUsed)} before it.`);
       await o.sleep(pauseMs);
     }
+    fileRows[spec.table] = rows;
     if (batches < done) throw new Error(`The ${spec.key} file has ${batches} batches, but the state file says ${done} were sent: it is not the file that push read.`);
   }
 
@@ -433,6 +437,17 @@ export async function pushCaseIndex(o: PushOptions): Promise<{ cases: number; ci
   const cases = await count("public.case_index_cases");
   const citations = await count("public.case_index_citations");
   if (cases === 0 || citations === 0) throw new PushStopped("Stopped: the index is empty after the push, so no snapshot row was written.");
+  // The tables must hold what the files held: a state file can say batches were sent to tables emptied since.
+  // Every case line is its own row; citation lines repeat a key now and then (about 1 in 15,000), so a little less.
+  const short = (table: string, loaded: number, least: number) =>
+    new PushStopped(
+      `Stopped: ${table} holds ${loaded} rows, but the prepared file has ${fileRows[table] ?? 0} (at least ${least} expected), so no snapshot row was written. Delete the state file and push again.`,
+    );
+  const caseLines = fileRows["public.case_index_cases"] ?? 0;
+  const citationLines = fileRows["public.case_index_citations"] ?? 0;
+  if (cases !== caseLines) throw short("public.case_index_cases", cases, caseLines);
+  const leastCitations = Math.floor(citationLines * (1 - CITATION_DUPLICATE_ALLOWANCE));
+  if (citations > citationLines || citations < leastCitations) throw short("public.case_index_citations", citations, leastCitations);
   await send(
     `insert into public.case_index_snapshots (snapshot_date, cases, citations) values ('${o.date}', ${cases}, ${citations})`,
     "writing the snapshot row",

@@ -132,8 +132,8 @@ describe("the guard", () => {
 
   it("stops for a read-only database, a size over the limit, or two failed readings in a row", () => {
     expect(guardDecision({ usedBytes: 4 * GB, readOnly: false }, 0, DEFAULT_LIMIT_BYTES)).toEqual({ stop: null, failures: 0 });
-    expect(guardDecision({ usedBytes: 6.5 * GB, readOnly: false }, 0, DEFAULT_LIMIT_BYTES).stop).toBeNull();
-    expect(guardDecision({ usedBytes: 6.5 * GB + 1, readOnly: false }, 0, DEFAULT_LIMIT_BYTES).stop).toMatch(/6\.50 GB, over the limit of 6\.50 GB/);
+    expect(guardDecision({ usedBytes: 6 * GB, readOnly: false }, 0, DEFAULT_LIMIT_BYTES).stop).toBeNull();
+    expect(guardDecision({ usedBytes: 6 * GB + 1, readOnly: false }, 0, DEFAULT_LIMIT_BYTES).stop).toMatch(/6\.00 GB, over the limit of 6\.00 GB/);
     expect(guardDecision({ usedBytes: 1, readOnly: true }, 0, DEFAULT_LIMIT_BYTES).stop).toMatch(/read-only/);
     expect(guardDecision(null, 0, DEFAULT_LIMIT_BYTES)).toEqual({ stop: null, failures: 1 });
     expect(guardDecision(null, 1, DEFAULT_LIMIT_BYTES).stop).toMatch(/twice in a row/);
@@ -272,6 +272,12 @@ describe("pushCaseIndex", () => {
     await expect(pushCaseIndex(empty.options)).rejects.toThrow(/empty after the push/);
     for (const h of [unread, empty]) expect(h.sent.some((s) => s.startsWith("insert into public.case_index_snapshots"))).toBe(false);
     await expect(pushCaseIndex(harness(undefined, { ...newPushState("2026-09-30", BATCH), finished: true }).options)).rejects.toThrow(/finished/);
+  });
+
+  it("writes no snapshot row when the tables hold fewer rows than the files (a state file over emptied tables)", async () => {
+    const partial = harness((sql) => (sql.startsWith("select count(*)") ? ok('[{"n": "5"}]') : undefined));
+    await expect(pushCaseIndex(partial.options)).rejects.toThrow(/holds 5 rows, but the prepared file has/);
+    expect(partial.sent.some((s) => s.startsWith("insert into public.case_index_snapshots"))).toBe(false);
   });
 
   describe("against a database", () => {
