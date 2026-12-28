@@ -336,6 +336,12 @@ describe("getCapOpinionByCitations", () => {
     const res = await getCapOpinionByCitations(["12 F.4th 345", "347 U.S. 483"], deps, { year: "1954" });
     expect(res.ok && res.value.sourceLabel).toBe("Caselaw Access Project");
     expect(res.ok && res.value.pages?.[0]?.page).toBe(483);
+    // The opinion starts after the head matter (the syllabus and counsel), at the court's own first words.
+    const from = res.ok ? (res.value.opinionFrom ?? 0) : 0;
+    expect(from).toBeGreaterThan(0);
+    expect(res.ok && res.value.text.slice(0, from)).toContain("Thurgood Marshall");
+    expect(res.ok && res.value.text.slice(from, from + 400)).toMatch(/Chief Justice Warren/i);
+    expect(res.ok && res.value.text.slice(from)).not.toContain("argued the cause");
     expect(deps.calls.every((u) => u.startsWith("https://static.case.law/us/347/"))).toBe(true);
   });
 

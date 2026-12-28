@@ -143,8 +143,8 @@ const PROBE_CHARS = 48;
 
 /**
  * The printed page or pages a passage is on ("512", "512-513"): where its opening words are found on exactly one
- * page, and its closing words on that page or a later one. Null when the opening can't be placed (the text has
- * no pages, or the words are on two pages): a page is never guessed.
+ * page, and its closing words on that page or the next. Null when the opening can't be placed (the text has no
+ * pages, or the words run across a page break) or the closing words are anywhere else: a page is never guessed.
  */
 export function pagesOfPassage(passage: string, pages: readonly OpinionPage[] | null): string | null {
   if (!pages || pages.length === 0) return null;
@@ -156,11 +156,13 @@ export function pagesOfPassage(passage: string, pages: readonly OpinionPage[] | 
     const on = pages.filter((_, i) => texts[i]!.includes(words));
     return on.length === 1 ? on[0]!.page : null;
   };
-  // The opening words can straddle a page break; the words just after them say the same page or the next.
-  const first = pageOf(core.slice(0, PROBE_CHARS)) ?? pageOf(core.slice(PROBE_CHARS, 2 * PROBE_CHARS));
+  const first = pageOf(core.slice(0, PROBE_CHARS));
   if (first === null) return null;
   const last = pageOf(core.slice(-PROBE_CHARS));
-  return last !== null && last > first ? `${first}-${last}` : String(first);
+  if (last === null || last === first) return String(first);
+  // A passage is a few hundred words: it ends on its own page or the next. Anything else is body text running
+  // into the footnotes printed after it (which sit on the pages that cite them), and has no one place.
+  return last === first + 1 ? `${first}-${last}` : null;
 }
 
 /**
@@ -171,11 +173,12 @@ export function pagesOfPassage(passage: string, pages: readonly OpinionPage[] | 
 async function freeOpinion(c: ClFoundCase, sources: SourceDeps): Promise<{ text: string; pages: OpinionPage[] | null } | null> {
   const year = c.dateFiled.slice(0, 4);
   const own = await getCapOpinionByCitations([c.citation], sources, { year });
-  if (own.ok) return { text: own.value.text, pages: own.value.pages };
+  // Only the court's own words: the head matter before the opinion (counsel's arguments, the syllabus) is left out.
+  if (own.ok) return { text: own.value.text.slice(own.value.opinionFrom ?? 0), pages: own.value.pages };
   const others = c.citations.filter((x) => x !== c.citation);
   if (others.length === 0) return null;
   const parallel = await getCapOpinionByCitations(others, sources, { year });
-  return parallel.ok ? { text: parallel.value.text, pages: null } : null;
+  return parallel.ok ? { text: parallel.value.text.slice(parallel.value.opinionFrom ?? 0), pages: null } : null;
 }
 
 /** How long the unmetered source's files are waited for before a case falls back to CourtListener's text. */
@@ -253,17 +256,20 @@ export async function findCases(
   const within = name ? { state: name, ...(widened ? { widened: true as const } : {}) } : null;
   const kept = cases.slice(0, RESEARCH_MAX_CASES);
   // The unmetered source first, for every case: a case it holds costs no CourtListener request and keeps its pages.
-  const late = new Promise<null>((resolve) => setTimeout(() => resolve(null), FREE_READ_MS));
+  // Waited for FREE_READ_MS at most, and not at all once the turn is stopped.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let stopNow: (() => void) | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), FREE_READ_MS);
+    stopNow = () => resolve(null);
+    signal?.addEventListener("abort", stopNow, { once: true });
+  });
   const free = await Promise.all(
-    kept.map((c) =>
-      signal?.aborted
-        ? null
-        : Promise.race([
-            freeOpinion(c, sources).catch(() => null),
-            late,
-          ]),
-    ),
-  );
+    kept.map((c) => (signal?.aborted ? null : Promise.race([freeOpinion(c, sources).catch(() => null), late]))),
+  ).finally(() => {
+    clearTimeout(timer);
+    if (stopNow) signal?.removeEventListener("abort", stopNow);
+  });
   // CourtListener reads the rest, within the turn's requests; one that can't be read keeps its excerpt alone.
   let left = Math.min(RESEARCH_READ_CASES, RESEARCH_MAX_REQUESTS - asked);
   const read = await Promise.all(

@@ -56,6 +56,12 @@ export interface OpinionText {
   pages: OpinionPage[] | null;
   /** Each page's body, notes and word continuation. Absent for text that has no page breaks or was cached before this existed. */
   layout?: PageLayout[];
+  /**
+   * Where the court's opinion begins in `text`, after the reporter's head matter (the syllabus, counsel's names
+   * and, in some reporters, a summary of their arguments): none of that is the court's words. Absent when the
+   * source does not mark it, or for text cached before this existed.
+   */
+  opinionFrom?: number;
   truncated: boolean;
 }
 
@@ -327,7 +333,11 @@ async function loadCapOpinion(meta: CapCaseMeta, deps: SourceDeps): Promise<Sour
 
   const { pages, footnotes } = parseCap(res.value, meta.firstPage);
   // Pages can break mid-word, so join the raw bodies with no separator, then append footnotes.
-  const bodyText = htmlToText(pages.map((p) => p.body).join("")).trim();
+  const raw = pages.map((p) => p.body).join("");
+  const bodyText = htmlToText(raw).trim();
+  // The first opinion's tag. What precedes it is head matter; its length as text is where the opinion starts.
+  const article = raw.search(/<article\b[^>]*\bclass="opinion"/i);
+  const opinionFrom = article > 0 ? Math.min(bodyText.length, htmlToText(raw.slice(0, article)).trim().length) : 0;
   const notes = pages.flatMap((p) =>
     p.footnoteIds.map((id) => footnotes.get(id)).filter((t): t is string => !!t),
   );
@@ -341,6 +351,7 @@ async function loadCapOpinion(meta: CapCaseMeta, deps: SourceDeps): Promise<Sour
     text,
     pages: pages.map((p) => ({ page: p.page, text: pageText(p, footnotes) })),
     layout: pages.map((p) => layoutOf(p, footnotes)),
+    ...(opinionFrom > 0 ? { opinionFrom } : {}),
     truncated: false,
   };
   return ok(value);

@@ -518,6 +518,9 @@ describe("reading opinions from the unmetered source first", () => {
     ];
     expect(pagesOfPassage("… A Yellowstone injunction tolls the cure period while the dispute is decided …", pages)).toBe("11");
     expect(pagesOfPassage("The tenant must cure within the period the lease allows, and no longer than that period. A Yellowstone injunction tolls the cure period while the dispute is decided by the court.", pages)).toBe("10-11");
+    // Body text that runs into a footnote printed on an earlier page has no one place.
+    const noted = [...pages, { page: 12, text: "The order is affirmed in every respect, with costs to the respondent on this appeal." }];
+    expect(pagesOfPassage("The order is affirmed in every respect, with costs to the respondent on this appeal. The tenant must cure within the period the lease allows, and no longer than that period.", noted)).toBeNull();
     expect(pagesOfPassage("Words that are printed on no page of this opinion at all, anywhere.", pages)).toBeNull();
     expect(pagesOfPassage("The tenant must cure within the period", null)).toBeNull();
   });
