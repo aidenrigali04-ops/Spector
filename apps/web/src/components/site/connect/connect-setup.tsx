@@ -139,7 +139,7 @@ export function ConnectSetup() {
         </h2>
         <p className="mt-3 max-w-[52ch] text-[16px] leading-[1.6] text-ink-2">Sign in to keep Spector in your assistant. Your assistant will say the same thing the next time it tries to check a draft.</p>
         <div className="mt-6 flex flex-wrap gap-3">
-          <Link href={SITE_LINKS.signIn} className={siteButton("primary")}>
+          <Link href="/settings/assistants" className={siteButton("primary")}>
             Sign in to keep going
           </Link>
           <Link href={SITE_LINKS.startFree} className={siteButton("secondary")}>
@@ -184,6 +184,13 @@ export function ConnectSetup() {
           )}
           <p className="mt-3 text-[14.5px] text-muted">
             {link?.state === "live" ? `${days(link.daysLeft)}. It is yours alone: anyone who has it can use your checks.` : "Works for 7 days. No account."}
+          </p>
+          <p className="mt-2 text-[14.5px] text-muted">
+            Have a Spector account?{" "}
+            <Link href="/settings/assistants" className="font-medium text-cta-ink underline decoration-[#9db2e8] underline-offset-4 hover:decoration-cta">
+              Make a link that doesn&rsquo;t end
+            </Link>
+            , with every check saved to your history.
           </p>
           {error ? (
             <p role="alert" className="mt-3 text-[15px] text-[#a4262c]">

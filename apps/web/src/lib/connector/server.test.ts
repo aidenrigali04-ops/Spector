@@ -5,7 +5,7 @@ import { connectorFindings, emptyRunView } from "@spector/core";
 import type { ConnectorLink } from "@spector/db";
 import type { LinkState } from "./links";
 import type { ConnectorAnswer } from "./runs";
-import { buildConnectorServer, demoEndedCopy, type ConnectorServerDeps } from "./server";
+import { buildConnectorServer, demoEndedCopy, memberEndedCopy, type ConnectorServerDeps } from "./server";
 
 vi.mock("server-only", () => ({}));
 
@@ -34,6 +34,8 @@ async function connect(over: Partial<ConnectorServerDeps> = {}) {
     check: vi.fn(async (): Promise<ConnectorAnswer> => ({ kind: "findings", runId: "wrun_1", findings: FINDINGS })),
     read: vi.fn(async (): Promise<ConnectorAnswer> => ({ kind: "findings", runId: "wrun_1", findings: FINDINGS })),
     connectUrl: "https://spector.example/connect",
+    settingsUrl: "https://spector.example/settings/assistants",
+    log: vi.fn(async () => undefined),
     ...over,
   };
   const [a, b] = InMemoryTransport.createLinkedPair();
@@ -111,6 +113,49 @@ describe("the connector's tools", () => {
     expect(deps.check).toHaveBeenCalledTimes(1);
     expect(deps.read).not.toHaveBeenCalled();
     expect(demoEndedCopy("https://spector.example/connect")).toBe("Your 7-day Spector demo has ended. Sign in at Spector to keep checking: https://spector.example/connect");
+  });
+
+  it("a member's link that was turned off says where to make a new one", async () => {
+    const { client, deps } = await connect({ link: vi.fn(async (): Promise<LinkState> => ({ ok: false, why: "ended", kind: "member" })) });
+    const result = await client.callTool({ name: "check_draft", arguments: { text: DRAFT } });
+    expect(text(result)).toBe("This Spector link was turned off. Make a new one in Spector, under Settings, then Assistants: https://spector.example/settings/assistants");
+    expect(text(result)).toBe(memberEndedCopy("https://spector.example/settings/assistants"));
+    expect(deps.check).not.toHaveBeenCalled();
+  });
+
+  it("a member's finished check ends with its saved report, and a demo's with the sign-in line", async () => {
+    const url = "https://spector.example/checks/wrun_1/report";
+    const member = await connect({ check: vi.fn(async (): Promise<ConnectorAnswer> => ({ kind: "findings", runId: "wrun_1", findings: FINDINGS, reportUrl: url })) });
+    const saved = await member.client.callTool({ name: "check_draft", arguments: { text: DRAFT } });
+    expect(text(saved)).toContain(`The full report is saved in Spector: ${url}`);
+    expect(text(saved)).not.toContain("Sign in at Spector");
+    expect((saved.structuredContent as { reportUrl?: string }).reportUrl).toBe(url);
+
+    const demo = await connect();
+    const unsaved = await demo.client.callTool({ name: "check_draft", arguments: { text: DRAFT } });
+    expect(text(unsaved)).toContain("Sign in at Spector to save a report of this check.");
+    expect((unsaved.structuredContent as { reportUrl?: string }).reportUrl).toBeUndefined();
+  });
+
+  it("logs each tool call by name and whether it answered, never what was sent", async () => {
+    const { client, deps } = await connect();
+    await client.callTool({ name: "check_draft", arguments: { text: DRAFT } });
+    await client.callTool({ name: "get_check", arguments: { id: "wrun_1" } });
+    expect(deps.log).toHaveBeenNthCalledWith(1, LINK, "check_draft", true);
+    expect(deps.log).toHaveBeenNthCalledWith(2, LINK, "get_check", true);
+    expect(JSON.stringify(vi.mocked(deps.log!).mock.calls.map((c) => c.slice(1)))).not.toContain("PRIVILEGED");
+
+    // A refusal (a cap, a check that could not start) is a call that did not answer.
+    const refused = await connect({ check: vi.fn(async (): Promise<ConnectorAnswer> => ({ kind: "message", text: "This link has reached today's checks." })) });
+    await refused.client.callTool({ name: "check_draft", arguments: { text: DRAFT } });
+    expect(refused.deps.log).toHaveBeenCalledWith(LINK, "check_draft", false);
+
+    const failing = await connect({ check: vi.fn(async () => Promise.reject(new Error("boom"))) });
+    await failing.client.callTool({ name: "check_draft", arguments: { text: DRAFT } });
+    expect(failing.deps.log).toHaveBeenCalledWith(LINK, "check_draft", false);
+    // A log that can't be written never fails the call.
+    const deaf = await connect({ log: vi.fn(async () => Promise.reject(new Error("db down"))) });
+    expect((await deaf.client.callTool({ name: "check_draft", arguments: { text: DRAFT } })).isError).toBeFalsy();
   });
 
   it("a failure answers one plain sentence, never the error's text or the draft", async () => {

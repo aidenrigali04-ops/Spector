@@ -7,11 +7,13 @@ const LINK: ConnectorLink = {
   id: "11111111-1111-4111-8111-111111111111",
   kind: "demo",
   ownerId: null,
+  firmId: null,
   issuedAt: new Date("2026-12-27T12:00:00Z"),
   expiresAt: new Date("2027-01-03T12:00:00Z"),
   revokedAt: null,
   lastUsedAt: null,
 };
+const MEMBER: ConnectorLink = { ...LINK, kind: "member", ownerId: "u1", firmId: "f1", expiresAt: null };
 const DRAFT = "The court held otherwise. See Brown v. Board of Education, 347 U.S. 483 (1954). PRIVILEGED-DRAFT-MARKER";
 
 const events = (inputs: RunEventInput[]): RunEvent[] =>
@@ -26,7 +28,9 @@ function fake(over: Partial<RunsDeps> = {}) {
   const owned = new Set<string>();
   let clock = 0;
   const deps: RunsDeps = {
-    settings: { demoDailyRuns: 5, demoTotalDailyRuns: 20, waitSeconds: 40 },
+    settings: { demoDailyRuns: 5, memberDailyRuns: 50, demoTotalDailyRuns: 20, waitSeconds: 40 },
+    save: vi.fn(async () => undefined),
+    reportUrl: (runId: string) => `https://spector.example/checks/${runId}/report`,
     demoCounter: () => ({ tryStart: vi.fn(async () => true) }),
     maxBytes: 1000,
     counter: () => ({ tryStart: vi.fn(async () => true) }),
@@ -91,9 +95,38 @@ describe("startConnectorCheck", () => {
   it("a member's link is not counted against the demo cap", async () => {
     const demoCounter = vi.fn(() => ({ tryStart: async () => false }));
     const { deps } = fake({ demoCounter });
-    const answer = await startConnectorCheck(deps, { ...LINK, kind: "member", ownerId: "u1", expiresAt: null }, DRAFT);
+    const answer = await startConnectorCheck(deps, MEMBER, DRAFT);
     expect(answer.kind).toBe("findings");
     expect(demoCounter).not.toHaveBeenCalled();
+  });
+
+  it("a member's link has the member cap, lands in their history, and answers with the saved report", async () => {
+    const counter = vi.fn(() => ({ tryStart: async () => true }));
+    const { deps } = fake({ counter });
+    const answer = await startConnectorCheck(deps, MEMBER, DRAFT);
+    // Counted under the person, not the link: five links, or a link remade, are still one day's checks.
+    expect(counter).toHaveBeenCalledWith("member:u1", 50);
+    expect(deps.save).toHaveBeenCalledWith({ userId: "u1", firmId: "f1" }, { runId: "wrun_1", startedAt: expect.any(Date) });
+    if (answer.kind !== "findings") throw new Error("expected findings");
+    expect(answer.reportUrl).toBe("https://spector.example/checks/wrun_1/report");
+    const read = await readConnectorCheck(deps, MEMBER, "wrun_1");
+    expect(read).toMatchObject({ kind: "findings", reportUrl: "https://spector.example/checks/wrun_1/report" });
+  });
+
+  it("a demo link saves nothing to a history and has no report", async () => {
+    const { deps } = fake();
+    const answer = await startConnectorCheck(deps, LINK, DRAFT);
+    expect(deps.save).not.toHaveBeenCalled();
+    if (answer.kind !== "findings") throw new Error("expected findings");
+    expect(answer.reportUrl).toBeUndefined();
+  });
+
+  it("a member's check that can't be saved to their history is cancelled", async () => {
+    const { deps } = fake({ save: vi.fn(async () => Promise.reject(new Error(`db down: ${DRAFT}`))) });
+    const answer = await startConnectorCheck(deps, MEMBER, DRAFT);
+    expect(deps.cancel).toHaveBeenCalledWith("wrun_1");
+    expect(JSON.stringify(answer)).not.toContain("PRIVILEGED-DRAFT-MARKER");
+    expect(answer.kind).toBe("message");
   });
 
   it("counts under the link, with the configured cap", async () => {

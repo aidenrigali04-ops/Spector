@@ -2,6 +2,7 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { connection } from "next/server";
 import { schedulePurge } from "@/lib/check-retention";
 import { linkDepsFromEnv, peekLink, type LinkState } from "@/lib/connector/links";
+import { isFirmMember, withMembership } from "@/lib/connector/member-links";
 import { readConnectorCheck, runsDepsFromEnv, startConnectorCheck } from "@/lib/connector/runs";
 import { buildConnectorServer } from "@/lib/connector/server";
 import { connectorOn, requestOrigin } from "@/lib/connector/settings";
@@ -32,17 +33,26 @@ export async function POST(request: Request, ctx: RouteContext<"/mcp/[token]">) 
   }
   if (!state.ok && state.why === "unknown") return NOT_FOUND();
 
-  const runs = runsDepsFromEnv(env);
+  const origin = requestOrigin(request, env);
+  const runs = runsDepsFromEnv(env, origin);
   const server = buildConnectorServer({
     // Asked once per tool call: that is a use of the link (the setup page's "first check came through"), where
     // an assistant merely connecting or listing the tools is not.
     link: async () => {
-      if (state.ok) await links.links.touch(state.link.id).catch(() => undefined);
-      return state;
+      // A member's link works only while they are a member of its firm, asked on every call.
+      const now = await withMembership(
+        state,
+        (userId, firmId) => isFirmMember(env, userId, firmId),
+        (linkId) => links.links.revoke(linkId),
+      );
+      if (now.ok) await links.links.touch(now.link.id).catch(() => undefined);
+      return now;
     },
     check: (link, text) => startConnectorCheck(runs, link, text),
     read: (link, runId) => readConnectorCheck(runs, link, runId),
-    connectUrl: `${requestOrigin(request, env)}/connect`,
+    connectUrl: `${origin}/connect`,
+    settingsUrl: `${origin}/settings/assistants`,
+    log: (link, tool, ok) => links.links.logCall(link.id, tool, ok),
   });
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   await server.connect(transport);

@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
-import { PostgresAttemptLimiter, PostgresConnectorLinks, serverQueryable, type AttemptLimit, type ConnectorLink } from "@spector/db";
+import { PostgresAttemptLimiter, PostgresConnectorLinks, serverQueryable, type AttemptLimit, type ConnectorLink, type ConnectorLinkKind } from "@spector/db";
 import { addressKey, authHash, clientIp } from "@/lib/auth-limits";
 import { firmDbFromEnv } from "@/lib/db";
 import { DEMO_DAYS } from "./settings";
@@ -23,13 +23,14 @@ export function tokenHash(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
-export type LinkState = { ok: true; link: ConnectorLink } | { ok: false; why: "unknown" | "ended" };
+/** An ended link still says which kind it was, so its owner is told the right way back. */
+export type LinkState = { ok: true; link: ConnectorLink } | { ok: false; why: "unknown" | "ended"; kind?: ConnectorLinkKind };
 
 /** A link that was revoked, or whose last second has passed, has ended. */
 export function linkState(link: ConnectorLink | null, now: Date): LinkState {
   if (!link) return { ok: false, why: "unknown" };
-  if (link.revokedAt !== null) return { ok: false, why: "ended" };
-  if (link.expiresAt !== null && link.expiresAt.getTime() <= now.getTime()) return { ok: false, why: "ended" };
+  if (link.revokedAt !== null) return { ok: false, why: "ended", kind: link.kind };
+  if (link.expiresAt !== null && link.expiresAt.getTime() <= now.getTime()) return { ok: false, why: "ended", kind: link.kind };
   return { ok: true, link };
 }
 
@@ -37,7 +38,7 @@ export function linkState(link: ConnectorLink | null, now: Date): LinkState {
 export const CONNECTOR_LINK_LIMIT: AttemptLimit = { max: 3, windowSeconds: 86_400 };
 
 export interface LinkDeps {
-  links: Pick<PostgresConnectorLinks, "issue" | "byTokenHash" | "touch">;
+  links: Pick<PostgresConnectorLinks, "issue" | "byTokenHash" | "touch" | "logCall" | "revoke">;
   /** Counts an attempt in `bucket`; false at the limit. Throws when the limiter can't be reached. */
   tryAttempt(bucket: string, limit: AttemptLimit, now: Date): Promise<boolean>;
   /** The address a request came from (`clientIp`). */
