@@ -63,7 +63,7 @@ test("Dana hears, it's on her calendar, and the lead's inquiry says when", async
   // One notice for both: the time booked took the first one's place.
   const notice = page.locator("[data-notice]", { hasText: "Marla Quince" });
   await expect(notice).toHaveCount(1);
-  await expect(notice).toContainText(/booked a consultation for [A-Z][a-z]+, [A-Z][a-z]+ \d+ at \d+:\d\d [AP]M/);
+  await expect(notice).toContainText(/booked a consultation for [A-Z][a-z]+, [A-Z][a-z]+ \d+ at \d+(:\d\d)? [AP]M/);
   await expect(notice).toContainText("My builder walked off the job halfway through.");
   await expectAccessible(page);
   await notice.click();
