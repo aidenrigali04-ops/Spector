@@ -181,6 +181,25 @@ async function freeOpinion(c: ClFoundCase, sources: SourceDeps): Promise<{ text:
   return parallel.ok ? { text: parallel.value.text.slice(parallel.value.opinionFrom ?? 0), pages: null } : null;
 }
 
+/** How long our own opinion text is waited for, a search or a read, before the live source is asked instead. */
+const OWN_TEXT_MS = 4000;
+
+/** What the store answered, or null once it has taken too long or the turn is stopped. */
+function soon<T>(work: Promise<T> | undefined, signal: AbortSignal | undefined): Promise<T | null> {
+  if (!work || signal?.aborted) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const done = (v: T | null) => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", stop);
+      resolve(v);
+    };
+    const stop = () => done(null);
+    const timer = setTimeout(stop, OWN_TEXT_MS);
+    signal?.addEventListener("abort", stop, { once: true });
+    work.then(done, stop);
+  });
+}
+
 /** How long the unmetered source's files are waited for before a case falls back to CourtListener's text. */
 const FREE_READ_MS = 8000;
 
@@ -387,7 +406,7 @@ export async function findCases(
   const search = async (query: string, within: readonly string[] | null): Promise<boolean> => {
     // Our own copy of the opinions first: a search it answers costs CourtListener no request. One it finds
     // nothing for still goes to the live search, which reads newer cases and matches more loosely.
-    const own = await sources.caseText?.search({ query, ...(within ? { courts: within } : {}), limit: MAX_RESEARCH_RESULTS }).catch(() => null);
+    const own = await soon(sources.caseText?.search({ query, ...(within ? { courts: within } : {}), limit: MAX_RESEARCH_RESULTS }), signal);
     const held = (own ?? []).flatMap((h) => foundFromText(h) ?? []);
     if (held.length > 0) {
       answered += 1;
@@ -459,7 +478,7 @@ export async function findCases(
       }
       if (signal?.aborted) return { passages: [], pages: [] };
       // Our own copy of the text next: no request, though no page numbers either.
-      const own = await sources.caseText?.read(c.clusterId).catch(() => null);
+      const own = await soon(sources.caseText?.read(c.clusterId), signal);
       if (own) {
         const passages = passagesOf(own, queries);
         return { passages, pages: passages.map(() => null) };

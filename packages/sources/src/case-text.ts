@@ -29,7 +29,8 @@ export interface CaseText {
 }
 
 /** Reporters that reprint a decision: a case is cited to its official reporter first when it has one. */
-const REPRINT = /^(?:N\.E\.|N\.W\.|S\.E\.|S\.W\.|So\.|A\.|P\.|S\. ?Ct\.|L\. ?Ed\.|N\.Y\.S\.|Cal\. ?Rptr\.|F\. ?Supp\.|B\.R\.|WL\b|LEXIS\b)/;
+const REPRINT =
+  /^(?:N\.E\.|N\.W\.|S\.E\.|S\.W\.|So\.|A\.(?=[23]d|\s)|P\.(?=[23]d|\s)|S\. ?Ct\.|L\. ?Ed\.|N\.Y\.S\.|Cal\. ?Rptr\.|F\. ?Supp\.|B\.R\.|WL\b|LEXIS\b)|Slip Op/;
 
 /** The citation to lead with: the first from an official reporter, or the first there is. */
 export function leadCitation(citations: readonly string[]): string {

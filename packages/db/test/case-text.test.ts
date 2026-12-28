@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { PostgresCaseText, serverQueryable, type Queryable } from "../src";
+import { CASE_TEXT_SEARCH_SQL, PostgresCaseText, serverQueryable, type Queryable } from "../src";
 import { asAnon, asUser, createTestDb, createUser, type TestPg, testSpectorDb } from "./harness";
 
 /** Opinion text beside the case index (migration 20261228000410): public case law, the server's alone. */
@@ -103,6 +103,9 @@ describe("PostgresCaseText", () => {
     expect(await text.search({ query: '"abandoned tenant"' })).toEqual([]);
     expect((await text.search({ query: '"tenant abandoned the store"' }))!.map((h) => h.clusterId)).toEqual([2]);
     expect((await text.search({ query: "mitigate -apartment", courts: ["nj"] }))!).toEqual([]);
+    // Leaving a phrase out keeps an opinion that holds its words apart (New Jersey's: "mitigate damages by ...").
+    expect((await text.search({ query: 'landlord -"duty to mitigate"' }))!).toEqual([]);
+    expect((await text.search({ query: 'landlord -"mitigate reasonable"' }))!.map((h) => h.clusterId)).toContain(3);
     expect((await text.search({ query: "salvage or re-let" }))!.map((h) => h.clusterId)).toEqual([3]);
   });
 
@@ -134,6 +137,19 @@ describe("PostgresCaseText", () => {
       "select indexdef from pg_indexes where indexname = 'case_index_opinions_words_idx'",
     );
     expect(rows[0]?.indexdef).toContain("to_tsvector('english'::regconfig, \"left\"(body, 500000))");
+    // The search's own statement, planned with table scans off: it must reach the opinions through that index.
+    let plan = "";
+    await pg
+      .transaction(async (tx) => {
+        await tx.exec("set local enable_seqscan = off");
+        const res = await tx.query<Record<string, string>>(`explain ${CASE_TEXT_SEARCH_SQL}`, ["duty mitigate", null, 6]);
+        plan = res.rows.map((r) => Object.values(r)[0]).join("\n");
+        throw ROLLBACK;
+      })
+      .catch((e: unknown) => {
+        if (e !== ROLLBACK) throw e;
+      });
+    expect(plan).toContain("case_index_opinions_words_idx");
   });
 });
 

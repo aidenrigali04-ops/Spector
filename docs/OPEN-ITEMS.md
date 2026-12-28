@@ -1278,3 +1278,15 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - The index is refreshed by hand each quarter. Recommended: a scheduled reminder, not an automatic load.
 - **`/api/health` reports disk pressure, but nothing watches it (2026-12-27).** It answers `disk: "high"` and 503 once the database and its write-ahead log fill 80% of the disk (`SPECTOR_DB_DISK_GB`, 8 by default). Production has no SMTP settings and no `CRON_SECRET`, so the app cannot alert anyone itself. Owner: point an outside uptime monitor at `/api/health` and have it alert on a 503. Not confirmed on production: the reading needs the app's database role to be allowed `pg_ls_waldir()`; without that it stays `unknown`, which does not degrade.
 - From its review (2026-12-27): fixed, a span that does not hold its citation is no longer blanked; lines ending "\r\n" read correctly across pieces; one load at a time (an advisory lock). Left: the index keeps no docket id, so the four cases whose docket names no court stay without one (the live path would have asked for the docket).
+
+### From the opinion text store (our own copy of CourtListener's opinions; 2026-12-28)
+
+- **Nothing is loaded.** The bulk opinions file is about 12 million opinions and 118 GB of plain text (measured from six samples). It does not fit the firm database's 8 GB disk and cannot be loaded there without a database password; it needs a second database. The owner decides where. Until then the store answers nothing and Research uses CourtListener as before.
+- **No loader in the repo yet.** A streaming extractor exists outside the repo from the case-index prototype; port it once the database is chosen.
+- **Search picks its 200 candidates by citation count alone, and a store answer skips CourtListener's relevance search.** A much-cited long opinion that holds every word somewhere can crowd out the case in point. Not measured. Before the store is loaded: run the Research questions against a loaded copy, and compare a RUM index (relevance order from the index; hosted Supabase offers `rum`).
+- **A common-word search may read far more text than the 200 candidates.** If the match list outgrows `work_mem`, Postgres re-reads every opinion on the affected pages. Check with `EXPLAIN (ANALYZE, BUFFERS)` on a loaded copy and set `work_mem` and a statement timeout for the store's connection. Research already stops waiting after 4 seconds, but the statement keeps running.
+- **Small words are not searchable**, so "no duty to mitigate" and "a duty to mitigate" match the same opinions; the passages the model reads tell them apart.
+- **Only the first 500,000 characters of an opinion are searchable**; a longer one is still read whole.
+- **Up to eight opinions are read from the store in one turn**, each of any length, where three were read from the live API. Passages sent to the model are capped as before.
+- **The treatment check still uses the live API** (three or four requests a case). It needs the citation map (78 million rows) beside the text; a later slice.
+

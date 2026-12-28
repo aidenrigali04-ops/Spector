@@ -6,6 +6,9 @@ describe("leadCitation", () => {
     expect(leadCitation(["661 N.E.2d 694", "637 N.Y.S.2d 964", "87 N.Y.2d 130"])).toBe("87 N.Y.2d 130");
     expect(leadCitation(["74 S. Ct. 686", "98 L. Ed. 873", "347 U.S. 483"])).toBe("347 U.S. 483");
     expect(leadCitation(["500 F.3d 1"])).toBe("500 F.3d 1");
+    // New York's Appellate Division reports are official; the Atlantic and Pacific reporters are not.
+    expect(leadCitation(["2013 N.Y. Slip Op. 1234", "961 N.Y.S.2d 81", "104 A.D.3d 513"])).toBe("104 A.D.3d 513");
+    expect(leadCitation(["100 A.2d 5", "200 A. 7", "50 P.3d 9", "10 Conn. 1"])).toBe("10 Conn. 1");
   });
 
   it("falls back to the first citation when every one is a reprint, and to nothing when there is none", () => {

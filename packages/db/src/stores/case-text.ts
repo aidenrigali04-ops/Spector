@@ -40,7 +40,8 @@ export interface CaseTextSnapshot {
  * A search in two steps, so no step reads more text than it must.
  *
  * `hits`: every opinion holding all of the query's words, straight from the words index (phrases are loosened
- * to their words here, because a phrase would make Postgres re-read each match's text), keeping the
+ * to their words here, because a phrase would make Postgres re-read each match's text; a query that leaves
+ * words out is used as written, since loosening a phrase it leaves out would drop matches), keeping the
  * CASE_TEXT_CANDIDATES most cited. `scored`: only those are read, checked against the query as written
  * (phrases included) and scored by how closely the words sit, weighted by how often the case is cited.
  * A case with no citation in the case index cannot be cited and is left out.
@@ -48,7 +49,7 @@ export interface CaseTextSnapshot {
 export const CASE_TEXT_SEARCH_SQL = `
 with s as (select exists (select 1 from public.case_index_text_snapshots) as loaded),
 q as (
-  select w.phrased, case when numnode(w.phrased) = 0 then w.phrased
+  select w.phrased, case when numnode(w.phrased) = 0 or w.phrased::text like '%!%' then w.phrased
                          else regexp_replace(w.phrased::text, '<[0-9-]+>', '&', 'g')::tsquery end as words
   from (select websearch_to_tsquery('english', $1) as phrased) w
 ),
