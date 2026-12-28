@@ -1248,3 +1248,16 @@ Fixed in the same change: a "case: point" list is checked point by point; a Rese
 - **A move is asked for by its verb** (reschedule, move, push, postpone, shift, delay, bump). "Can we do the Tim call Friday instead" proposes nothing.
 - **The card's times are on the reader's own clock**, named with its zone; the calendar draws on the member's chosen zone.
 - **Document and agreement changes aren't built**: slice 2's other two cards.
+
+### From the case index (CourtListener's bulk data in our database; 2026-12-27)
+
+Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`), and the cite check reading the index before CourtListener's live API. See [runbooks/case-index.md](runbooks/case-index.md).
+
+- **Research reads opinions from the Caselaw Access Project first (2026-12-27).** A found case it holds costs no CourtListener request and its passages carry printed pages; only the searches (two or three requests a turn) and cases it lacks (roughly 2019 on, and reporters it does not publish) use the live API. A search's results are kept three days. Left: the search itself has no downloaded substitute, so with the day's allowance used up Research still looks nothing up; a full-text index of our own would need the opinions file (55 GB packed). From its review (2026-12-27): fixed, a passage running from the body into a footnote, or opening across a page break, gets no page; the wait for the files ends with the turn. Left: a case the Caselaw Access Project lacks has its volume list asked for again each turn (a miss is not remembered), and its requests are not cancelled when a turn is stopped; a passage from a dissent is not told apart from the majority.
+- **Not loaded on the hosted database yet.** The migration reaches it once merged; the load is a separate owner command (about 3.7 GB of the plan's 8 GB). Until then every citation goes to the live API as before.
+- A fabricated citation still needs the live API: the index's silence is never "not found". Recommended next: treat a miss as absent when the cited volume is fully held in the index.
+- Quote checks and treatment still call the Caselaw Access Project and the live API. Recommended next: the citation map (0.5 GB packed) for treatment, then opinion text for the Deep-coverage courts only.
+- The name search for citations CourtListener cannot read (Westlaw and neutral cites) still uses the live API.
+- The live eval (`pnpm evals:live`) does not use the index, and its estimate of CourtListener requests does not count on it. A replay would need the index's answers recorded.
+- The index is refreshed by hand each quarter. Recommended: a scheduled reminder, not an automatic load.
+- From its review (2026-12-27): fixed, a span that does not hold its citation is no longer blanked; lines ending "\r\n" read correctly across pieces; one load at a time (an advisory lock). Left: the index keeps no docket id, so the four cases whose docket names no court stay without one (the live path would have asked for the docket).

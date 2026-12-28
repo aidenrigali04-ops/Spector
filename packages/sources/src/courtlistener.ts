@@ -452,7 +452,8 @@ export interface ClFoundCase {
 export const MAX_RESEARCH_RESULTS = 6;
 /** The longest research query sent: a query is a few keywords, never a pasted document. */
 export const MAX_RESEARCH_QUERY_CHARS = 300;
-const RESEARCH_TTL_SECONDS = 24 * 60 * 60;
+/** Three days: the same search asked again costs no request, and a decision newer than that is rarely the leading one. */
+const RESEARCH_TTL_SECONDS = 3 * 24 * 60 * 60;
 
 /**
  * Searches CourtListener opinions by keywords, most relevant first (`/search/?type=o&highlight=on`, the request

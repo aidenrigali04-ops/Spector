@@ -24,3 +24,12 @@ export {
   type AttemptLimit,
   type AuthAttemptStep,
 } from "./attempt-limiter";
+export {
+  CASE_INDEX_LOOKUP_BATCH,
+  CASE_INDEX_LOOKUP_SQL,
+  caseIndexReporterKey,
+  PostgresCaseIndex,
+  type CaseIndexCaseRow,
+  type CaseIndexCiteRow,
+  type CaseIndexSnapshot,
+} from "./case-index";
