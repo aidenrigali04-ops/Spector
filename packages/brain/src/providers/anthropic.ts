@@ -206,8 +206,10 @@ export class AnthropicModel implements StructuredModel, TextModel {
     const maxTokens = req.maxTokens ?? 16000;
     // Each web search puts its results into the input and carries a fee: both are reserved at their most.
     const searches = Math.max(0, Math.floor(req.webSearch?.maxUses ?? 0));
+    // The prompt is read again after each search, and each search's results by every pass after it.
     const inputTokens =
-      estimateInputTokens({ system: req.system, user: req.user, schema: z.string() }) + searches * WEB_SEARCH_RESULT_TOKENS;
+      estimateInputTokens({ system: req.system, user: req.user, schema: z.string() }) * (searches + 1) +
+      ((searches * (searches + 1)) / 2) * WEB_SEARCH_RESULT_TOKENS;
     const used = new StreamUsage(inputTokens, writesCache(req), maxTokens);
     used.streaming = true;
     let message;
@@ -264,9 +266,12 @@ export class AnthropicModel implements StructuredModel, TextModel {
     if (message.stop_reason === "refusal") throw new BrainError("Model declined the request", "refusal");
     if (message.stop_reason === "max_tokens") throw new BrainError("Model output was truncated", "truncated");
     // A turn the server paused mid-search (`pause_turn`) is not resumed: its text so far is the answer.
-    const lastFallback = message.content.map((b) => b.type).lastIndexOf("fallback");
+    const types: string[] = message.content.map((b) => b.type);
+    // After a web search, only what was written once the last results were read: a line before a search
+    // ("I'll look for…") is not part of the answer.
+    const lastResult = searches > 0 ? types.lastIndexOf("web_search_tool_result") : -1;
     const text = message.content
-      .slice(lastFallback + 1)
+      .slice(Math.max(types.lastIndexOf("fallback"), lastResult) + 1)
       .flatMap((b) => (b.type === "text" ? [b.text] : []))
       .join("");
     return {

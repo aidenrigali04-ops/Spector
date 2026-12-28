@@ -383,7 +383,7 @@ describe("finding cases on the web when CourtListener's search can't be run", ()
   });
 
   it("keeps only a candidate the index holds at that citation under that name, with the index's own details", async () => {
-    const model = finder(["Holy Properties v. Kenneth Cole Productions | 87 N.Y.2d 130", "Made Up v. Nobody | 99 N.Y.2d 999", "Wrong Name v. Other Party | 88 N.Y.2d 1", "not a line"].join("\n"));
+    const model = finder(["Holy Properties v. Kenneth Cole Productions | 87 N.Y.2d 130 | 1995", "Made Up v. Nobody | 99 N.Y.2d 999 | 2001", "Wrong Name v. Other Party | 88 N.Y.2d 1 | 1996", "not a line"].join("\n"));
     const caseIndex = indexOf({ "87 N.Y.2d 130": [held], "88 N.Y.2d 1": [{ ...held, clusterId: 5, caseName: "Smith v. Jones" }] });
     const found = await findCases(QUESTION, NY, model, { ...limited(), caseIndex });
     expect(found).toEqual({
@@ -394,8 +394,17 @@ describe("finding cases on the web when CourtListener's search can't be run", ()
     });
     expect(model.texts).toHaveLength(1);
     expect(model.texts[0]!.webSearch).toEqual({ maxUses: 2 });
-    // The member's question is data in the turn; no party name is asked for in a search by the playbook.
-    expect(userText(model.texts[0]!.user)).toContain("<question>");
+    // The call gets the searches written for the database, never the member's message.
+    const turn = userText(model.texts[0]!.user);
+    expect(turn).toContain("<search>duty to mitigate lease</search>");
+    expect(turn).not.toContain("Yellowstone");
+    expect(turn).not.toContain("<question>");
+  });
+
+  it("drops a candidate whose year is not the indexed case's year", async () => {
+    const caseIndex = indexOf({ "87 N.Y.2d 130": [held] });
+    expect(await findCases(QUESTION, NY, finder("Holy Properties v. Kenneth Cole | 87 N.Y.2d 130 | 1987"), { ...limited(), caseIndex })).toMatchObject({ status: "unavailable" });
+    expect(await findCases(QUESTION, NY, finder("Holy Properties v. Kenneth Cole | 87 N.Y.2d 130 (N.Y. 1995) | 1995"), { ...limited(), caseIndex })).toMatchObject({ status: "found", discovery: "web" });
   });
 
   it("drops a citation two cases share, and stays unavailable when nothing survives or it can't be done", async () => {
@@ -429,8 +438,11 @@ describe("finding cases on the web when CourtListener's search can't be run", ()
 
   it("reads candidates only from lines of a name and a reporter citation", () => {
     expect(webCandidates("1. Alpha v. Beta | 93 N.Y.2d 508\n- Gamma v. Delta | 12 F.4th 345\nAlpha v. Beta | 93 NY2d 508\nNONE\nX v. Y | see 12 F.3d 3 | more\nA v. B | 2013 WL 12345")).toEqual([
-      { name: "Alpha v. Beta", volume: "93", reporter: "N.Y.2d", page: "508" },
-      { name: "Gamma v. Delta", volume: "12", reporter: "F.4th", page: "345" },
+      { name: "Alpha v. Beta", volume: "93", reporter: "N.Y.2d", page: "508", year: "" },
+      { name: "Gamma v. Delta", volume: "12", reporter: "F.4th", page: "345", year: "" },
+    ]);
+    expect(webCandidates("Miranda v. Arizona | 384 U.S. 436 (1966) | 1966\nA v. B | 1 U.S. 1 | 1801 | extra")).toEqual([
+      { name: "Miranda v. Arizona", volume: "384", reporter: "U.S.", page: "436", year: "1966" },
     ]);
   });
 
@@ -441,6 +453,14 @@ describe("finding cases on the web when CourtListener's search can't be run", ()
     expect(sameCaseName("People v. Smith", "People v. Jones")).toBe(false);
     expect(sameCaseName("In re Marriage of Carney", "In Re Marriage of Carney")).toBe(true);
     expect(sameCaseName("State v. County", "State v. County")).toBe(false);
+    // A government party is boilerplate: it must be there whole, and the other side must match.
+    expect(sameCaseName("United States v. Lopez", "United States v. Lopez")).toBe(true);
+    expect(sameCaseName("People v. Smith", "People v. Smith")).toBe(true);
+    expect(sameCaseName("People v. Smith", "State v. Smith")).toBe(false);
+    expect(sameCaseName("United States v. Lopez", "United States v. Morrison")).toBe(false);
+    // No "v.": one or two words must all be there.
+    expect(sameCaseName("In re Smith", "In re Smithfield Estate")).toBe(false);
+    expect(sameCaseName("Matter of Jones", "Matter of Jones")).toBe(true);
   });
 });
 

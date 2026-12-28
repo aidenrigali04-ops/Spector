@@ -54,4 +54,21 @@ describe("a free-text call with web search", () => {
     expect(a!.usd).toBeCloseTo(b!.usd, 9);
     expect(text).toBe("A v. B | 1 U.S. 1");
   });
+
+  it("returns only the text written after the last search's results", async () => {
+    const message = {
+      stop_reason: "end_turn",
+      content: [
+        { type: "text", text: "I'll look for Roe v. Wade first. " },
+        { type: "server_tool_use", id: "s1", name: "web_search", input: {} },
+        { type: "web_search_tool_result", tool_use_id: "s1", content: [] },
+        { type: "text", text: "A v. B | 1 U.S. 1 | 1801" },
+      ],
+      usage: { input_tokens: 1000, output_tokens: 100, iterations: [], server_tool_use: { web_search_requests: 1 } },
+    };
+    const stream = vi.fn().mockReturnValue({ on: vi.fn(), finalMessage: vi.fn().mockResolvedValue(message) });
+    const client = { beta: { messages: { parse: vi.fn(), stream } } } as unknown as ConstructorParameters<typeof AnthropicModel>[0];
+    const { text } = await new AnthropicModel(client, spend()).generateText({ binding: FIXED_ROLES.extractor, system, user: "q", webSearch: { maxUses: 2 } });
+    expect(text).toBe("A v. B | 1 U.S. 1 | 1801");
+  });
 });
