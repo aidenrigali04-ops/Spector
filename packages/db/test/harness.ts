@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
 import { vector } from "@electric-sql/pglite-pgvector";
-import type { Sql, TransactionSql } from "postgres";
+import type { Sql } from "postgres";
 import { databaseTarget, sameDatabase, type DatabaseTarget } from "../src/connection-url";
 import { hostedSql, spectorDbOverSql } from "../src/hosted";
 import { applyMigrations, supabaseShimPath } from "../src/migrate";
@@ -72,7 +72,7 @@ type RealPg = TestPg & { [REAL]: Sql };
 
 const WRITES = new Set(["INSERT", "UPDATE", "DELETE", "MERGE"]);
 
-function txOf(sql: Sql | TransactionSql): TestTx {
+function txOf(sql: Pick<Sql, "unsafe">): TestTx {
   return {
     async query<T>(text: string, params: unknown[] = []) {
       const r = await sql.unsafe(text, params as never[]);
@@ -87,7 +87,24 @@ function txOf(sql: Sql | TransactionSql): TestTx {
 function realPg(sql: Sql): RealPg {
   return {
     ...txOf(sql),
-    transaction: <T>(fn: (tx: TestTx) => Promise<T>) => sql.begin((tx) => fn(txOf(tx))) as Promise<T>,
+    // Not `sql.begin`: it rejects at commit with any query error from inside it, even one the test caught and rolled
+    // back to a savepoint (as PGlite allows, and as the tests of refusals do). One reserved connection, by hand.
+    transaction: async <T>(fn: (tx: TestTx) => Promise<T>): Promise<T> => {
+      const conn = await sql.reserve();
+      try {
+        await conn.unsafe("begin");
+        try {
+          const result = await fn(txOf(conn));
+          await conn.unsafe("commit");
+          return result;
+        } catch (err) {
+          await conn.unsafe("rollback").catch(() => undefined);
+          throw err;
+        }
+      } finally {
+        conn.release();
+      }
+    },
     [REAL]: sql,
   };
 }

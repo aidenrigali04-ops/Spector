@@ -244,7 +244,7 @@ describe("what a merge of two people moves", () => {
 });
 
 describe("the names a merge leaves behind", () => {
-  const known = async (id: string) => (await pg.query<{ v: string }>("select alias as v from public.name_aliases where client_id = $1 or person_id = $1 order by 1", [id])).rows.map((r) => r.v);
+  const known = async (id: string) => (await pg.query<{ v: string }>("select alias as v from public.name_aliases where client_id = $1 or person_id = $1 order by alias collate \"C\"", [id])).rows.map((r) => r.v);
   const named = (name: string) => one<string>("insert into public.clients (workspace_id, kind, name, status, created_by) values ($1, 'organization', $2, 'client', $3) returning id as v", [firm, name, dana]);
 
   it("are the kept client's other names, each once", async () => {
