@@ -285,7 +285,7 @@ Six checks per citation, each with evidence; the badge is the worst result:
 
 Record cites ("R. at 14") use the same engine against uploaded exhibits and transcripts.
 
-**The connector.** The same engine is reachable from inside ChatGPT, Claude and Cursor through a personal link (`/connect` to get one, `/mcp/<link>` to use it): the assistant sends its draft, and gets back each citation's status, the evidence and exact fixes for misquotes. It starts runs by the site's own path (same gates, daily cap and spend ledger) and adds no model call. Design: [superpowers/specs/2026-12-27-spector-connector-design.md](superpowers/specs/2026-12-27-spector-connector-design.md).
+**The connector.** The same engine is reachable from inside ChatGPT, Claude and Cursor through a personal link (`/connect` to get one, `/mcp/<link>` to use it): the assistant sends its draft, and gets back each citation's status, the evidence and exact fixes for misquotes. It starts runs by the site's own path (same gates, daily cap and spend ledger) and adds no model call. Its public page is `/connect`. Next (awaiting the owner's approval, 2026-12-28): one workflow of five tools inside the assistant (open a matter, find authority for and against, draft, check every citation and fact, download Word with tracked changes), then a measured demo test. Design and roadmap: [superpowers/specs/2026-12-27-spector-connector-design.md](superpowers/specs/2026-12-27-spector-connector-design.md).
 
 ---
 

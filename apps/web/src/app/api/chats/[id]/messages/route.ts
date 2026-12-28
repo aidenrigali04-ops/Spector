@@ -1,5 +1,5 @@
 import { after, connection } from "next/server";
-import { proposedChanges } from "@/server/chat/change-proposals";
+import { changeNote, proposedChanges } from "@/server/chat/change-proposals";
 import { firmLinesForChat } from "@/server/chat/firm-context";
 import {
   profileForMode,
@@ -107,7 +107,9 @@ export async function POST(request: Request, ctx: RouteContext<"/api/chats/[id]/
   const firm = remember
     ? []
     : await firmLinesForChat(db, member, id, { matterId: readable.matterId ?? null, chips: turn.chips ?? [], question: turn.text, timezone: readable.timezone });
-  const context = withDocuments(readable, [...documents, ...names.documents], { named: [...names.named, ...firm], writes: turn.writes });
+  // A change asked for is offered on a card under the answer: the answer is told so, or it says Spector can't.
+  const note = remember ? null : changeNote(turn.text);
+  const context = withDocuments(readable, [...documents, ...names.documents], { named: [...names.named, ...firm, ...(note ? [note] : [])], writes: turn.writes });
 
   // A long chat's summarizing is scheduled now, inside the request, and runs once the turn has ended:
   // never delaying the answer.
