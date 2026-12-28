@@ -1,6 +1,6 @@
 import "server-only";
 import type { ReaderName, ReadRow, ReadScope, ScopedRead } from "@spector/core";
-import { readScoped, type Actor, type SpectorDb } from "@spector/db";
+import { noteConversationReads, readScoped, type Actor, type SpectorDb } from "@spector/db";
 import { composerNamesOn } from "@/server/composer/names";
 
 /*
@@ -13,10 +13,17 @@ import { composerNamesOn } from "@/server/composer/names";
  * instructions and never a legal source.
  *
  * Nothing here calls a model, and nothing here changes a record. A read that fails costs the answer those lines,
- * never the turn.
+ * never the turn. What the lines are of is given with them (`read`), for the chat to record before they are used
+ * (`noteConversationReads`): a chat shared with someone is read by them only while they can read all of it.
  */
 
 type Named = { name: string; is: string }[];
+
+/** The firm's lines for an answer, and the clients and matters they are of. */
+export interface FirmContext {
+  lines: Named;
+  read: { clients: string[]; matters: string[] };
+}
 
 /** The sections read, in the order they are said. A matter's record pages have their own search (`withRecords`). */
 const READERS: readonly ReaderName[] = ["client", "matter", "calendar", "tasks", "agreements", "docs", "activity"];
@@ -159,9 +166,10 @@ export interface FirmAsk {
 
 /**
  * The firm's records on what the question is about, as `named` lines. At most `SCOPES_MAX` clients and matters:
- * the chat's matter, then those chosen, then those written out.
+ * the chat's matter, then those chosen, then those written out. `read` names each client and matter a line is of: a
+ * matter read's matter; a client read's client and the matters it lists.
  */
-export async function firmContext(db: SpectorDb, member: Actor, ask: FirmAsk, now: () => Date = () => new Date()): Promise<Named> {
+export async function firmContext(db: SpectorDb, member: Actor, ask: FirmAsk, now: () => Date = () => new Date()): Promise<FirmContext> {
   const zone = ask.timezone ?? "UTC";
   const scopes = new Map<string, { scope: ReadScope; label: string | null }>();
   const add = (kind: "client" | "matter", id: string, label: string | null) => {
@@ -190,6 +198,9 @@ export async function firmContext(db: SpectorDb, member: Actor, ask: FirmAsk, no
   }
 
   const out: Named = [];
+  const clients = new Set<string>();
+  const matters = new Set<string>();
+  const done = (): FirmContext => ({ lines: out, read: { clients: [...clients], matters: [...matters] } });
   let size = 0;
   for (const { scope } of scopes.values()) {
     let read: ScopedRead;
@@ -200,13 +211,43 @@ export async function firmContext(db: SpectorDb, member: Actor, ask: FirmAsk, no
       continue;
     }
     if (read.status === "not_found") continue;
-    for (const line of scopedLines(read, labelOf(read), zone)) {
+    const lines = scopedLines(read, labelOf(read), zone);
+    if (lines.length === 0) continue;
+    for (const id of readOf(read)) (id.kind === "client" ? clients : matters).add(id.id);
+    for (const line of lines) {
       size += line.name.length + line.is.length;
-      if (size > FIRM_CONTEXT_MAX) return out;
+      if (size > FIRM_CONTEXT_MAX) return done();
       out.push(line);
     }
   }
-  return out;
+  return done();
+}
+
+/**
+ * The firm's lines for an answer in chat `conversationId`, given only once what they are of is recorded with the chat
+ * (`noteConversationReads`). When it can't be recorded the answer goes without them: a chat shared with someone must
+ * never show them what it read that they can't read.
+ */
+export async function firmLinesForChat(db: SpectorDb, member: Actor, conversationId: string, ask: FirmAsk, now?: () => Date): Promise<Named> {
+  const { lines, read } = await firmContext(db, member, ask, now);
+  if (lines.length === 0) return [];
+  try {
+    await noteConversationReads(db, member, conversationId, read);
+  } catch (err) {
+    console.error("A chat couldn't record what its answer read", err instanceof Error ? err.message : "unknown");
+    return [];
+  }
+  return lines;
+}
+
+/** The clients and matters a read's lines are of: a matter read's matter; a client read's client and the matters it lists. */
+export function readOf(read: Exclude<ScopedRead, { status: "not_found" }>): { kind: "client" | "matter"; id: string }[] {
+  if (read.scope.kind === "matter") return read.scope.matterId ? [{ kind: "matter", id: read.scope.matterId }] : [];
+  const listed = read.sections.matter;
+  return [
+    { kind: "client", id: read.scope.clientId },
+    ...(listed && listed.status === "ok" ? listed.rows.map((r) => ({ kind: "matter" as const, id: r.source.id })) : []),
+  ];
 }
 
 /** What a read is of, by its own name: "Matter 2026-0001 Bellhaven contract dispute", "Client Bellhaven Marine Supply Inc.". */
