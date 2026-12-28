@@ -11,8 +11,12 @@ import type { Queryable } from "../types";
 /** The expression the words index is built on; a search that writes it any other way cannot use the index. */
 const WORDS = "to_tsvector('english', left(o.body, 500000))";
 
-/** The most matches a search weighs: the most cited ones, picked from the table's small rows. */
-export const CASE_TEXT_CANDIDATES = 200;
+/**
+ * The most matches a search weighs: the most cited ones, picked from the table's small rows. Weighing a match
+ * means reading its text and listing its words again, about 10 ms an opinion (measured 2026-12-28 on 54,000
+ * real opinions: 200 took 1.2 to 3.5 seconds), so the number is kept small.
+ */
+export const CASE_TEXT_CANDIDATES = 40;
 /** The most cases one search returns. */
 export const CASE_TEXT_MAX_RESULTS = 20;
 
@@ -93,9 +97,12 @@ hits as materialized (
 ),
 scored as (
   select distinct on (o.cluster_id) o.cluster_id, o.opinion_id, o.cite_count, o.court_id, o.date_filed,
-    ts_rank_cd(${WORDS}, q.phrased, 1) * ln(o.cite_count + 2) as score
-  from hits h join public.case_index_opinions o on o.opinion_id = h.opinion_id, q
-  where ${WORDS} @@ q.phrased
+    ts_rank_cd(v.words, q.phrased, 1) * ln(o.cite_count + 2) as score
+  from hits h join public.case_index_opinions o on o.opinion_id = h.opinion_id
+  cross join q
+  -- Each candidate's words are listed once (offset 0 keeps Postgres from writing the expression in twice).
+  cross join lateral (select ${WORDS} as words offset 0) v
+  where v.words @@ q.phrased
   order by o.cluster_id, score desc, o.opinion_id
 ),
 top as (
