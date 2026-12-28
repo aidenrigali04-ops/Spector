@@ -10,7 +10,8 @@ import { focusRequest, generalUserTurn } from "./prompt";
 import { generalAnswerLabel, SEARCH_MISSED_MARK, type GeneralAnswer } from "@spector/core";
 import type { FoundCitationRaw } from "../citecheck/types";
 import { quoteSources } from "./general";
-import { cleanQuery, findCases, markUnfound, passagesOf, searchTerms } from "./research";
+import { readFileSync } from "node:fs";
+import { cleanQuery, findCases, markUnfound, pagesOfPassage, passagesOf, searchTerms } from "./research";
 import { context } from "./test-support";
 
 /** Research: the case search runs before the answer, and the answer is asked to cite only what it found. */
@@ -34,6 +35,8 @@ function sources(answer: (q: string) => Response, opinion: (cluster: number) => 
   const read: number[] = [];
   const fakeFetch = (async (input: string | URL | Request) => {
     const url = new URL(String(input));
+    // The Caselaw Access Project holds none of these cases unless a test says so.
+    if (url.hostname === "static.case.law") return new Response("not found", { status: 404 });
     if (url.pathname.endsWith("/opinions/")) {
       const cluster = Number(url.searchParams.get("cluster"));
       read.push(cluster);
@@ -112,6 +115,7 @@ describe("searching the state's courts", () => {
     const courts: string[] = [];
     const fakeFetch = (async (input: string | URL | Request) => {
       const url = new URL(String(input));
+      if (url.hostname === "static.case.law") return new Response("not found", { status: 404 });
       if (url.pathname.endsWith("/opinions/")) return new Response("down", { status: 503 });
       const court = url.searchParams.get("court") ?? "";
       courts.push(court);
@@ -154,6 +158,7 @@ describe("saying where the search ran", () => {
     const read: number[] = [];
     const fakeFetch = (async (input: string | URL | Request) => {
       const url = new URL(String(input));
+      if (url.hostname === "static.case.law") return new Response("not found", { status: 404 });
       if (url.pathname.endsWith("/opinions/")) {
         read.push(Number(url.searchParams.get("cluster")));
         return new Response("down", { status: 503 });
@@ -461,5 +466,62 @@ describe("converse: Research", () => {
       expect(purposes).not.toContain("research_search");
       expect(src.asked).toEqual([]);
     }
+  });
+});
+
+describe("reading opinions from the unmetered source first", () => {
+  const capFile = (name: string) => readFileSync(new URL(`../../../sources/test/fixtures/cap/${name}`, import.meta.url), "utf8");
+  const CAP: Record<string, string> = {
+    "/us/347/CasesMetadata.json": capFile("us-347-CasesMetadata.json"),
+    "/us/347/html/0483-01.html": capFile("us-347-0483-01.html"),
+  };
+  const brown = { ...hit(1, "Brown v. Board of Education", "347 U.S. 483"), dateFiled: "1954-05-17", court_id: "scotus" };
+  const recent = { ...hit(2, "Newer v. Case", "999 F.4th 1"), dateFiled: "2025-01-02", court_id: "ca2" };
+  function hybrid() {
+    const cl: number[] = [];
+    const fakeFetch = (async (input: string | URL | Request) => {
+      const url = new URL(String(input));
+      if (url.hostname === "static.case.law") {
+        const body = CAP[url.pathname];
+        return body ? new Response(body) : new Response("not found", { status: 404 });
+      }
+      if (url.pathname.endsWith("/opinions/")) {
+        const cluster = Number(url.searchParams.get("cluster"));
+        cl.push(cluster);
+        return new Response(JSON.stringify({ results: [{ id: cluster, plain_text: "Segregation in public education was held unequal by the panel." }] }), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      return page([brown, recent]);
+    }) as typeof fetch;
+    return { fetch: fakeFetch, cache: new MemoryCache(), courtListenerToken: "test-token", cl };
+  }
+
+  it("reads a case the Caselaw Access Project holds there, with the page of each passage, and asks CourtListener only for the rest", async () => {
+    const src = hybrid();
+    const found = await findCases(QUESTION, context(), searcher(["segregation public education"]), src);
+    const [first, second] = found!.cases;
+    expect(src.cl).toEqual([2]);
+    expect(first!.passages!.length).toBeGreaterThan(0);
+    expect(first!.passagePages!.length).toBe(first!.passages!.length);
+    for (const p of first!.passagePages!) expect(p === null || /^4[89]\d(-4[89]\d)?$/.test(p)).toBe(true);
+    expect(first!.passagePages!.some((p) => p !== null)).toBe(true);
+    expect(second!.passages).toEqual(["Segregation in public education was held unequal by the panel."]);
+    expect(second!.passagePages).toBeUndefined();
+    const turn = userText(generalUserTurn(QUESTION, context({ found: found! }), "research"));
+    expect(turn).toMatch(/<passage page="4[89]\d/);
+    expect(turn).toContain("\n<passage>Segregation in public education");
+  });
+
+  it("places a passage on its page only when its opening words are on exactly one", () => {
+    const pages = [
+      { page: 10, text: "The tenant must cure within the period the lease allows, and no longer than that period." },
+      { page: 11, text: "A Yellowstone injunction tolls the cure period while the dispute is decided by the court." },
+    ];
+    expect(pagesOfPassage("… A Yellowstone injunction tolls the cure period while the dispute is decided …", pages)).toBe("11");
+    expect(pagesOfPassage("The tenant must cure within the period the lease allows, and no longer than that period. A Yellowstone injunction tolls the cure period while the dispute is decided by the court.", pages)).toBe("10-11");
+    // Body text that runs into a footnote printed on an earlier page has no one place.
+    const noted = [...pages, { page: 12, text: "The order is affirmed in every respect, with costs to the respondent on this appeal." }];
+    expect(pagesOfPassage("The order is affirmed in every respect, with costs to the respondent on this appeal. The tenant must cure within the period the lease allows, and no longer than that period.", noted)).toBeNull();
+    expect(pagesOfPassage("Words that are printed on no page of this opinion at all, anywhere.", pages)).toBeNull();
+    expect(pagesOfPassage("The tenant must cure within the period", null)).toBeNull();
   });
 });

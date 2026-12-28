@@ -7,7 +7,7 @@ import {
   type SpendStatus,
   type SpendStore,
 } from "@spector/brain";
-import { PostgresDailyRunCounter, PostgresSourceCache, PostgresSpendLedger, serverQueryable, type Queryable } from "@spector/db";
+import { PostgresCaseIndex, PostgresDailyRunCounter, PostgresSourceCache, PostgresSpendLedger, serverQueryable, type Queryable } from "@spector/db";
 import { LayeredCache, SOURCE_CACHE_SCHEMA, type SourceCache } from "@spector/sources";
 import { chatLiveConfigured, isProductionDeployment, memoryDailyRunCounter, type DailyRunCounter } from "./checks-server";
 import { firmDbFromEnv } from "./db";
@@ -149,6 +149,15 @@ export function sourceCacheFor(q: Queryable | null, front: () => SourceCache, lo
  */
 export function sourceCacheQueryable(env: Env = process.env): Queryable | null {
   return hostedDbAsked(env) || env.SPECTOR_SOURCE_CACHE?.trim() === "database" ? firmQueryable(env) : null;
+}
+
+/**
+ * The case index (CourtListener's bulk files, `case_index_*`) for the checks: in the same database as the source
+ * cache, or none. An index that is not loaded answers nothing and every citation goes to the live API as before.
+ */
+export function appCaseIndex(env: Env = process.env): PostgresCaseIndex | null {
+  const q = sourceCacheQueryable(env);
+  return q ? new PostgresCaseIndex(q) : null;
 }
 
 // ---------------------------------------------------------------------------------------------

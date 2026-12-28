@@ -10,7 +10,7 @@ export const ROUTE_PROMPT_VERSION = "2026-12-09.2";
  * Bump on any change to ANSWER_PLAYBOOK, GENERAL_PLAYBOOK, either preferences layer or either answer turn, and add
  * a line to VERSIONS.md.
  */
-export const ANSWER_PROMPT_VERSION = "2026-12-27.2";
+export const ANSWER_PROMPT_VERSION = "2026-12-27.3";
 /** Bump on any change to WRITING_PLAYBOOK or the writing turn, and add a line to VERSIONS.md. */
 export const WRITING_PROMPT_VERSION = "2026-12-24.1";
 
@@ -287,7 +287,7 @@ export function focusRequest(focus: ChatFocus, found?: FoundCases | null): strin
  */
 const FOUND_REQUEST: Record<FoundCases["status"], string> = {
   found:
-    "Spector searched CourtListener for this question before you were asked; <found_cases> holds what it found, and its searches. Start with one line saying what was searched, in which courts (the searched attribute), and how many cases were found. Cite a found case with its name and citation exactly as given there. A found case carries the search's excerpt and, where its opinion was read, one or two <passage> stretches of it: rest a point on what a passage says, quote it only word for word, and where a case has no passage say the opinion needs to be read to confirm the point. Leave out a found case that is not on point. Where no found case covers a point, give the rule as general knowledge and say plainly that the search found no case for it. A leading case the search missed may be named only when you are sure of its name and citation, each time followed by the words \"(not found by the search; confirm before relying on it)\"; never present such a case as found, and never invent one.",
+    "Spector searched CourtListener for this question before you were asked; <found_cases> holds what it found, and its searches. Start with one line saying what was searched, in which courts (the searched attribute), and how many cases were found. Cite a found case with its name and citation exactly as given there. A found case carries the search's excerpt and, where its opinion was read, one or two <passage> stretches of it: rest a point on what a passage says, quote it only word for word, and where a case has no passage say the opinion needs to be read to confirm the point. A passage with a page attribute is on that printed page of the case's citation: give it as the pin cite for what the passage says (\"at 512\"), and never give a page for anything else. Leave out a found case that is not on point. Where no found case covers a point, give the rule as general knowledge and say plainly that the search found no case for it. A leading case the search missed may be named only when you are sure of its name and citation, each time followed by the words \"(not found by the search; confirm before relying on it)\"; never present such a case as found, and never invent one.",
   none:
     "Spector searched CourtListener for this question before you were asked and found no case; <found_cases> holds the searches. Start with one line saying so. Give the rule as general knowledge, marked as not looked up. A leading case may be named only when you are sure of its name and citation, each time followed by the words \"(not found by the search; confirm before relying on it)\"; never invent one. Say what to search for next.",
   unavailable:
@@ -314,7 +314,7 @@ function foundBlock(ctx: ConversationContext): string | null {
     ...f.queries.map((q) => `<search>${text(q)}</search>`),
     ...f.cases.map(
       (c) =>
-        `<found_case name="${escapeAttr(c.name)}" citation="${escapeAttr(c.citation)}" court="${escapeAttr(c.court)}" decided="${escapeAttr(c.decided)}">${text(c.snippet)}${(c.passages ?? []).map((p) => `\n<passage>${text(p)}</passage>`).join("")}</found_case>`,
+        `<found_case name="${escapeAttr(c.name)}" citation="${escapeAttr(c.citation)}" court="${escapeAttr(c.court)}" decided="${escapeAttr(c.decided)}">${text(c.snippet)}${(c.passages ?? []).map((p, i) => `\n<passage${c.passagePages?.[i] ? ` page="${escapeAttr(c.passagePages[i]!)}"` : ""}>${text(p)}</passage>`).join("")}</found_case>`,
     ),
     "</found_cases>",
   ].join("\n");

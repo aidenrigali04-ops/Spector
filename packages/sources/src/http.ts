@@ -1,10 +1,16 @@
 import type { SourceCache } from "./cache";
+import type { CaseIndex } from "./case-index";
 import { fail, ok, type SourceResult } from "./result";
 
 export interface SourceDeps {
   fetch: typeof fetch;
   cache: SourceCache;
   courtListenerToken?: string;
+  /**
+   * The case index (CourtListener's bulk files in our database). When set, a citation it holds is answered from
+   * it and never sent to CourtListener's live API. Absent: every citation goes to the live API.
+   */
+  caseIndex?: CaseIndex;
   /**
    * Remember a CourtListener 429 in `cache` and answer later requests `rate_limited` until its retry time,
    * without asking. Off by default: a caller that waits out 429s itself (the eval recorder) must see each one.

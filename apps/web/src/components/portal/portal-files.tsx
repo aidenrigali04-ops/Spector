@@ -2,9 +2,10 @@
 
 import { asksWhatItCovers, checkWords, dayRange, type DaySpan } from "@spector/core/portal";
 import { clsx } from "clsx";
-import { CircleAlert, FileText, Plus, TriangleAlert, X } from "lucide-react";
+import { CircleAlert, FileText, TriangleAlert, X } from "lucide-react";
 import { useRef, useState, useSyncExternalStore } from "react";
 import { BRAND_LINK, firmButtonClass, MUTED, quietButtonClass } from "./firm-page";
+import { PagesToAdd } from "./portal-pictures";
 import type { FileEntry, RequestFiles } from "./request-files";
 import { TROUBLE, worthTrying } from "./upload";
 
@@ -70,7 +71,7 @@ export function PortalFiles({
       }}
     >
       {some ? (
-        <ul className="divide-y divide-[#e3e6ec] rounded-md border border-[#e3e6ec]">
+        <ul className="divide-y divide-[#dfe3ea] border-y border-[#dfe3ea]">
           {its.files.map((f) => (
             <FileRow key={f.key} file={f} its={its} asked={asked} canRemove={open && (f.sentAt === null || canTakeBack)} date={date} onPick={pick} />
           ))}
@@ -79,17 +80,16 @@ export function PortalFiles({
       {open ? (
         <div
           className={clsx(
-            some ? "mt-3" : "rounded-md border border-dashed px-4 py-8 text-center",
-            some ? null : over ? "border-[var(--brand)] bg-[var(--brand-soft)]" : "border-[#cfd4dc]",
-            some && over && "rounded-md bg-[var(--brand-soft)]",
+            some ? "mt-4" : "flex flex-col items-center rounded-lg border-2 border-dashed border-[var(--brand-soft-text)] bg-[var(--brand-soft)] px-5 py-9 text-center sm:py-12",
+            over && (some ? "rounded-md bg-[var(--brand-soft)]" : "border-solid"),
           )}
         >
-          <button type="button" disabled={!loaded} onClick={() => pick({ what: "file" })} className={some ? quietButtonClass() : firmButtonClass()}>
-            <Plus aria-hidden className="size-4" />
+          {some ? null : <PagesToAdd />}
+          <button type="button" disabled={!loaded} onClick={() => pick({ what: "file" })} className={some ? quietButtonClass("max-sm:w-full") : firmButtonClass("mt-5 max-sm:w-full")}>
             {some ? "Add another photo or PDF" : "Add a photo or PDF"}
           </button>
           {some ? null : (
-            <p className={clsx("mt-3 text-sm leading-6", MUTED)}>
+            <p className="mt-4 max-w-[40ch] leading-relaxed text-balance text-[#3d4556]">
               Lay each page flat, in good light. <span className="pointer-coarse:hidden">You can drop files here too.</span>
             </p>
           )}
@@ -132,21 +132,21 @@ function FileRow({
   const settled = f.step === "ready" && f.sentAt === null;
   const checks = settled ? (f.looked?.checks ?? []) : [];
   return (
-    <li className="p-4">
+    <li className="py-4">
       <div className="flex items-start gap-3">
         <FileText aria-hidden className={clsx("mt-0.5 size-5 shrink-0", MUTED)} />
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium break-words">{f.name}</p>
-          <p className={clsx("mt-0.5 text-xs leading-5", MUTED)}>{standing(f, date)}</p>
+          <p className="text-[17px] leading-snug font-semibold break-words">{f.name}</p>
+          <p className={clsx("mt-0.5", MUTED)}>{standing(f, date)}</p>
         </div>
         {canRemove && f.step !== "removing" ? (
-          <button type="button" onClick={() => its.remove(f.key)} aria-label={`Remove ${f.name}`} className={clsx("-my-2 shrink-0 py-2 text-sm", BRAND_LINK)}>
+          <button type="button" onClick={() => its.remove(f.key)} aria-label={`Remove ${f.name}`} className={clsx("-my-2.5 min-h-11 shrink-0", BRAND_LINK)}>
             Remove
           </button>
         ) : null}
       </div>
       {f.step === "sending" ? (
-        <div role="progressbar" aria-label={`Adding ${f.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(f.part * 100)} className="mt-3 h-1.5 overflow-hidden rounded-full bg-[#e3e6ec]">
+        <div role="progressbar" aria-label={`Adding ${f.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(f.part * 100)} className="mt-3 h-2 overflow-hidden rounded-full bg-[#dfe3ea]">
           <div className="h-full rounded-full bg-[var(--brand)] transition-[width]" style={{ width: `${f.part * 100}%` }} />
         </div>
       ) : null}
@@ -214,8 +214,8 @@ function standing(f: FileEntry, date: (at: string) => string): string {
 function Found({ bad = false, children }: { bad?: boolean; children: React.ReactNode }) {
   const Icon = bad ? CircleAlert : TriangleAlert;
   return (
-    <div className={clsx("mt-3 flex items-start gap-2 rounded-md px-3 py-2 text-sm leading-6", bad ? "bg-[#fdf0f2] text-[#a3172f]" : "bg-[#fdf6e7] text-[#6f4a06]")}>
-      <Icon aria-hidden className="mt-1 size-4 shrink-0" />
+    <div className={clsx("mt-3 flex items-start gap-2.5 rounded-md px-4 py-3 leading-relaxed", bad ? "bg-[#fdf0f2] text-[#a3172f]" : "bg-[#fff4de] text-[#5c4a22]")}>
+      <Icon aria-hidden className="mt-1 size-4.5 shrink-0" />
       <div className="min-w-0">{children}</div>
     </div>
   );
@@ -225,19 +225,19 @@ function Found({ bad = false, children }: { bad?: boolean; children: React.React
 function Pages({ file: f, its, onPick }: { file: FileEntry; its: RequestFiles; onPick: (what: Picking) => void }) {
   const still = f.step === "ready" || f.step === "failed";
   return (
-    <ul aria-label={`Pages of ${f.name}`} className="mt-3 flex flex-wrap gap-3">
+    <ul aria-label={`Pages of ${f.name}`} className="mt-4 flex flex-wrap gap-4">
       {f.photos!.map((p, i) => (
         <li key={p.src} className="relative">
           {/* eslint-disable-next-line @next/next/no-img-element -- the photo they just took, held by this page */}
-          <img src={p.src} alt={`Page ${i + 1}`} className="h-24 w-20 rounded-md border border-[#e3e6ec] bg-[#f6f7f9] object-cover" />
+          <img src={p.src} alt={`Page ${i + 1}`} className="h-[136px] w-[104px] rounded-md border border-[#dfe3ea] bg-[#eceef2] object-cover" />
           {still && f.photos!.length > 1 ? (
             <button
               type="button"
               aria-label={`Remove page ${i + 1}`}
               onClick={() => its.dropPage(f.key, i)}
-              className="absolute -top-2 -right-2 flex size-7 items-center justify-center rounded-full border border-[#cfd4dc] bg-white outline-none hover:bg-[#f1f3f6] focus-visible:shadow-[0_0_0_3px_var(--brand-soft)]"
+              className="absolute -top-2.5 -right-2.5 flex size-8 items-center justify-center rounded-full border border-[#c4cad5] bg-white outline-[var(--brand-soft-text)] before:absolute before:-inset-1.5 hover:bg-[#f1f3f6] focus-visible:outline-2"
             >
-              <X aria-hidden className="size-3.5" />
+              <X aria-hidden className="size-4" />
             </button>
           ) : null}
         </li>
@@ -247,12 +247,8 @@ function Pages({ file: f, its, onPick }: { file: FileEntry; its: RequestFiles; o
           <button
             type="button"
             onClick={() => onPick({ what: "page", key: f.key })}
-            className={clsx(
-              "flex h-24 w-20 flex-col items-center justify-center gap-1 rounded-md border border-dashed border-[#cfd4dc] text-xs font-medium outline-none hover:bg-[#f1f3f6] focus-visible:shadow-[0_0_0_3px_var(--brand-soft)]",
-              MUTED,
-            )}
+            className="flex h-[136px] w-[104px] items-center justify-center rounded-md border-2 border-dashed border-[var(--brand-soft-text)] px-2 text-center leading-snug font-semibold text-[var(--brand-soft-text)] outline-offset-2 outline-[var(--brand-soft-text)] hover:bg-[var(--brand-soft)] focus-visible:outline-2"
           >
-            <Plus aria-hidden className="size-4" />
             Add a page
           </button>
         </li>
@@ -264,12 +260,12 @@ function Pages({ file: f, its, onPick }: { file: FileEntry; its: RequestFiles; o
 /** Asked when nothing read in a file says it's for the dates asked for. It can be left. */
 function Covers({ id, asked }: { id: string; asked: DaySpan }) {
   return (
-    <fieldset className="mt-3 text-sm">
-      <legend className="font-medium">Does it cover {dayRange(asked.from, asked.to)}?</legend>
+    <fieldset className="mt-4">
+      <legend className="font-semibold">Does it cover {dayRange(asked.from, asked.to)}?</legend>
       <div className="mt-1 flex flex-wrap gap-x-6">
         {(["all", "part"] as const).map((v) => (
           <label key={v} className="flex min-h-11 items-center gap-2">
-            <input type="radio" name={`covers:${id}`} value={v} className="size-4 accent-[var(--brand)]" />
+            <input type="radio" name={`covers:${id}`} value={v} className="size-5 accent-[var(--brand)]" />
             {v === "all" ? "All of it" : "Part of it"}
           </label>
         ))}

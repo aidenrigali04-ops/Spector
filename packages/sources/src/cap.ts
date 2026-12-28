@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { cached } from "./cached";
 import { fetchJson, fetchText, type SourceDeps } from "./http";
-import { capReporterSlug } from "./reporters";
+import { capReporterSlug, reporterIsInCap } from "./reporters";
 import { fail, ok, type SourceResult } from "./result";
 
 const CAP_BASE = "https://static.case.law";
@@ -56,6 +56,12 @@ export interface OpinionText {
   pages: OpinionPage[] | null;
   /** Each page's body, notes and word continuation. Absent for text that has no page breaks or was cached before this existed. */
   layout?: PageLayout[];
+  /**
+   * Where the court's opinion begins in `text`, after the reporter's head matter (the syllabus, counsel's names
+   * and, in some reporters, a summary of their arguments): none of that is the court's words. Absent when the
+   * source does not mark it, or for text cached before this existed.
+   */
+  opinionFrom?: number;
   truncated: boolean;
 }
 
@@ -327,7 +333,11 @@ async function loadCapOpinion(meta: CapCaseMeta, deps: SourceDeps): Promise<Sour
 
   const { pages, footnotes } = parseCap(res.value, meta.firstPage);
   // Pages can break mid-word, so join the raw bodies with no separator, then append footnotes.
-  const bodyText = htmlToText(pages.map((p) => p.body).join("")).trim();
+  const raw = pages.map((p) => p.body).join("");
+  const bodyText = htmlToText(raw).trim();
+  // The first opinion's tag. What precedes it is head matter; its length as text is where the opinion starts.
+  const article = raw.search(/<article\b[^>]*\bclass="opinion"/i);
+  const opinionFrom = article > 0 ? Math.min(bodyText.length, htmlToText(raw.slice(0, article)).trim().length) : 0;
   const notes = pages.flatMap((p) =>
     p.footnoteIds.map((id) => footnotes.get(id)).filter((t): t is string => !!t),
   );
@@ -341,7 +351,33 @@ async function loadCapOpinion(meta: CapCaseMeta, deps: SourceDeps): Promise<Sour
     text,
     pages: pages.map((p) => ({ page: p.page, text: pageText(p, footnotes) })),
     layout: pages.map((p) => layoutOf(p, footnotes)),
+    ...(opinionFrom > 0 ? { opinionFrom } : {}),
     truncated: false,
   };
   return ok(value);
+}
+
+/**
+ * The opinion of a case known by its citations ("93 N.Y.2d 508", parallel ones included), from CAP's static files:
+ * no request limit, and the text keeps its printed pages. Each citation in a reporter CAP publishes is tried in
+ * turn; the first that names exactly one case starting on that page is read. `year` (the year the case was
+ * decided, when known) must match CAP's, so a citation that lands on another case is never read as this one.
+ * `not_found` when CAP holds none of them (a newer case, a reporter it does not publish).
+ */
+export async function getCapOpinionByCitations(
+  citations: readonly string[],
+  deps: SourceDeps,
+  opts: { year?: string } = {},
+): Promise<SourceResult<OpinionText>> {
+  for (const cite of citations) {
+    const m = /^(\d+)\s+(.+?)\s+(\d+)$/.exec(cite.replace(/\s+/g, " ").trim());
+    if (!m || !reporterIsInCap(m[2]!, m[1]!)) continue;
+    const meta = await findCapCase(m[2]!, m[1]!, Number(m[3]), deps);
+    if (!meta.ok) continue;
+    const year = /^\d{4}/.exec(meta.value.decisionDate)?.[0];
+    if (opts.year && year && opts.year !== year) continue;
+    const opinion = await getCapOpinion(meta.value, deps);
+    if (opinion.ok) return opinion;
+  }
+  return fail("not_found", "CAP holds no opinion for these citations");
 }

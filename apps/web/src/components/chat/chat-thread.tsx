@@ -14,6 +14,7 @@ import { ChatColumn } from "@/components/shell/chat-column";
 import { useAgreementStarter } from "@/components/agreements/start-agreement";
 import { AddToClient } from "./add-to-client";
 import { AnswerFeedback } from "./answer-feedback";
+import { ChangeProposals } from "./change-proposals";
 import { FactProposals } from "./fact-proposals";
 import { NextPrompts } from "./next-prompts";
 import {
@@ -528,6 +529,7 @@ export function ChatTurn({
       {matterId && reply.kind === "answer" && turn.factProposals?.length ? (
         <FactProposals matterId={matterId} proposals={turn.factProposals} />
       ) : null}
+      {turn.changeProposals?.length ? <ChangeProposals proposals={turn.changeProposals} /> : null}
       {turn.error ? (
         <div role="alert" className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
           <p>{turn.error}</p>

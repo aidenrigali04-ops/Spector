@@ -162,9 +162,9 @@ test("Marcus signs in on a phone, takes a photo again when it can't be read, and
   await expect(outcome).toBeFocused();
   await shot(page, "53-sent", true);
   await expectAccessible(page);
-  await page.getByRole("link", { name: "Your portal" }).click();
-  await expect(page.getByRole("region", { name: "You've answered" })).toContainText(WHAT);
-  await expect(page.getByRole("region", { name: "You've answered" })).toContainText("Sent. The firm is looking at it");
+  await page.getByRole("link", { name: "Go to your portal" }).click();
+  await expect(page.getByRole("region", { name: "Your documents" })).toContainText(WHAT);
+  await expect(page.getByRole("region", { name: "Your documents" })).toContainText("Sent. The firm is looking at it");
   await shot(page, "54-home", true);
   await expectAccessible(page);
 });

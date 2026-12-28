@@ -1,7 +1,7 @@
 import { brandTheme, type BrandFontId } from "@spector/core";
 import { clsx } from "clsx";
 import { CircleAlert, Loader2 } from "lucide-react";
-import { useId, type ComponentProps, type CSSProperties, type ReactNode } from "react";
+import { useId, type ComponentProps, type CSSProperties, type ReactNode, type Ref } from "react";
 import { BRAND_FONT_VARIABLES } from "@/lib/brand-fonts";
 
 /*
@@ -11,14 +11,14 @@ import { BRAND_FONT_VARIABLES } from "@/lib/brand-fonts";
  */
 
 export const INK = "text-[#161a24]";
-export const MUTED = "text-[#5d6575]";
-export const CARD = "rounded-lg border border-[#e3e6ec] bg-white shadow-[0_1px_2px_rgb(14_20_34/0.06)]";
+export const MUTED = "text-[#545d6e]";
+export const CARD = "rounded-lg border border-[#dfe3ea] bg-white";
 export const FIELD =
-  "w-full rounded-md border border-[#cfd4dc] bg-white px-3 text-base text-[#161a24] shadow-[0_1px_1px_rgb(14_20_34/0.04)] outline-none placeholder:text-[#8a91a0] focus-visible:border-[var(--brand)] focus-visible:shadow-[0_0_0_3px_var(--brand-soft)] aria-invalid:border-[#c41d3a]";
-const BUTTON =
-  "inline-flex h-11 items-center justify-center gap-2 rounded-md bg-[var(--brand)] px-4 text-base font-medium text-[var(--brand-on)] hover:bg-[var(--brand-hover)] focus-visible:shadow-[0_0_0_3px_var(--brand-soft)] focus-visible:outline-none aria-disabled:opacity-70";
+  "w-full rounded-md border-[1.5px] border-[#8a93a3] bg-white px-4 text-[17px] text-[#161a24] outline-none placeholder:text-[#6b7484] focus-visible:border-[var(--brand)] focus-visible:shadow-[0_0_0_3px_var(--brand-soft)] aria-invalid:border-[#c41d3a]";
+const FOCUS = "outline-offset-2 outline-[var(--brand-soft-text)] focus-visible:outline-2";
+const BUTTON = `inline-flex min-h-[54px] items-center justify-center gap-2 rounded-md bg-[var(--brand)] px-6 text-center text-[17px] font-semibold text-[var(--brand-on)] hover:bg-[var(--brand-hover)] aria-disabled:opacity-70 ${FOCUS}`;
 /** The shade kept for text on the brand's own tint, so it reads on white whatever the colour. */
-export const BRAND_LINK = "rounded-sm font-medium text-[var(--brand-soft-text)] underline-offset-[3px] hover:underline focus-visible:shadow-[0_0_0_3px_var(--brand-soft)] focus-visible:outline-none";
+export const BRAND_LINK = "rounded-sm font-semibold text-[var(--brand-soft-text)] underline-offset-[3px] hover:underline focus-visible:shadow-[0_0_0_3px_var(--brand-soft)] focus-visible:outline-none";
 
 /** The brand a firm's page is drawn in. */
 export interface FirmBrand {
@@ -32,10 +32,10 @@ export interface FirmBrand {
 }
 
 /** The firm's colour and typeface, on everything inside. */
-export function FirmTheme({ brand, children }: { brand: FirmBrand; children: ReactNode }) {
+export function FirmTheme({ brand, ref, children }: { brand: FirmBrand; ref?: Ref<HTMLDivElement>; children: ReactNode }) {
   const theme = { ...brandTheme(brand), fontFamily: "var(--brand-font)" } as CSSProperties;
   return (
-    <div style={theme} className={clsx("flex flex-1 flex-col", BRAND_FONT_VARIABLES, INK)}>
+    <div ref={ref} style={theme} className={clsx("flex flex-1 flex-col", BRAND_FONT_VARIABLES, INK)}>
       {children}
     </div>
   );
@@ -51,7 +51,7 @@ export function FirmMark({ brand }: { brand: FirmBrand }) {
 
 export function FirmFooter({ brand, className = "max-w-xl" }: { brand: FirmBrand; className?: string }) {
   return (
-    <footer className={clsx("mx-auto w-full px-5 pb-8 text-xs leading-5", className, MUTED)}>
+    <footer className={clsx("mx-auto w-full px-5 pb-8 text-[15px] leading-6", className, MUTED)}>
       {brand.footer ? <p className="whitespace-pre-line">{brand.footer}</p> : null}
       {brand.privacy_url ? (
         <a href={brand.privacy_url} target="_blank" rel="noopener noreferrer" className="mt-1 inline-block underline underline-offset-2">
@@ -80,15 +80,15 @@ export function FirmField({
   const noteId = `${id}-note`;
   const note = error ?? hint;
   return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-sm font-medium">
+    <div className="flex flex-col gap-2">
+      <label htmlFor={id} className="text-[16px] font-semibold">
         {label}
         {optional ? <span className={clsx("ml-0.5 font-normal", MUTED)}> Optional</span> : null}
       </label>
       {children({ id, "aria-invalid": error ? true : undefined, "aria-describedby": note ? noteId : undefined })}
       {note ? (
-        <p id={noteId} className={clsx("flex items-start gap-1.5 text-xs leading-5", error ? "text-[#a3172f]" : MUTED)}>
-          {error ? <CircleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" /> : null}
+        <p id={noteId} className={clsx("flex items-start gap-1.5 text-[15px] leading-6", error ? "text-[#a3172f]" : MUTED)}>
+          {error ? <CircleAlert aria-hidden className="mt-1 size-4 shrink-0" /> : null}
           {note}
         </p>
       ) : null}
@@ -99,8 +99,8 @@ export function FirmField({
 /** What went wrong with the whole form. */
 export function FirmAlert({ children }: { children: ReactNode }) {
   return (
-    <p role="alert" className="flex items-start gap-2 rounded-md bg-[#fdf0f2] px-3 py-2.5 text-sm text-[#a3172f]">
-      <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+    <p role="alert" className="flex items-start gap-2 rounded-md bg-[#fdf0f2] px-4 py-3 text-[16px] text-[#a3172f]">
+      <CircleAlert aria-hidden className="mt-1 size-4 shrink-0" />
       {children}
     </p>
   );
@@ -118,9 +118,17 @@ export function FirmButton({ busy = false, className, children, ...props }: { bu
 
 /** The same, for somewhere to go. */
 export const firmButtonClass = (className?: string) => clsx(BUTTON, className);
+/** Somewhere to go that isn't the first thing to do: outlined in the firm's colour. */
+export const outlineButtonClass = (className?: string) =>
+  clsx(
+    "inline-flex min-h-[50px] items-center justify-center gap-2 rounded-md border-[1.5px] border-[var(--brand-soft-text)] bg-white px-5 text-center text-[16px] font-semibold text-[var(--brand-soft-text)] hover:bg-[var(--brand-soft)]",
+    FOCUS,
+    className,
+  );
 /** A button beside it, for what isn't the next thing to do. */
 export const quietButtonClass = (className?: string) =>
   clsx(
-    "inline-flex h-11 items-center justify-center gap-2 rounded-md border border-[#cfd4dc] bg-white px-4 text-base font-medium outline-none hover:bg-[#f1f3f6] focus-visible:shadow-[0_0_0_3px_var(--brand-soft)] aria-disabled:opacity-70",
+    "inline-flex min-h-[50px] items-center justify-center gap-2 rounded-md border-[1.5px] border-[#c4cad5] bg-white px-5 text-center text-[16px] font-semibold hover:bg-[#f1f3f6] aria-disabled:opacity-70",
+    FOCUS,
     className,
   );

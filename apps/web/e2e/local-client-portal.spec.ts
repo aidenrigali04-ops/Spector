@@ -105,7 +105,7 @@ test("Jordan chooses a password, and finds the agreement waiting for them", asyn
   await send.click();
 
   await expect(page).toHaveURL(new RegExp(`${home}$`));
-  await expect(page.getByRole("heading", { level: 1, name: "Welcome, Jordan" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Hello, Jordan" })).toBeVisible();
   const waiting = page.getByRole("region", { name: "Needs you" });
   await expect(waiting.getByRole("listitem")).toHaveCount(1);
   await expect(waiting).toContainText(FEES);
@@ -120,7 +120,7 @@ test("Jordan chooses a password, and finds the agreement waiting for them", asyn
   await shot(page, "13-sign");
   await expectAccessible(page);
   await back.click();
-  await expect(page.getByRole("heading", { level: 1, name: "Welcome, Jordan" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Hello, Jordan" })).toBeVisible();
 
   // The link has done its work.
   await page.goto(link);
@@ -159,6 +159,10 @@ test("an update Dana sends through the portal reaches Jordan, and she sees that 
   await expectAccessible(theirs);
   await theirs.setViewportSize({ width: 1280, height: 720 });
 
+  // What's to do comes first, so the top says there's something new, and goes to it.
+  await theirs.getByRole("link", { name: "There's a new update" }).click();
+  await expect(update).toBeInViewport();
+
   // It was on their screen: the firm has it as delivered, and knows they were there.
   await expect(async () => {
     await page.reload();
@@ -192,7 +196,7 @@ test("a link from another lawyer takes a new password, chosen before the page's 
   await shot(page, "26-new-password-used");
   await set(SECOND);
   await expect(page).toHaveURL(new RegExp(`${home}$`));
-  await expect(page.getByRole("heading", { level: 1, name: "Welcome, Jordan" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Hello, Jordan" })).toBeVisible();
   // What Dana's link showed is still there, on the matter Sam can't open too.
   await expect(page.getByRole("region", { name: "Needs you" })).toContainText(FEES);
   await expect(page.getByText(said)).toBeVisible();
@@ -206,7 +210,7 @@ test("Jordan signs out and in again; once Dana turns it off, nothing opens", asy
   await signIn(slow, "not-the-password");
   await expect(slow.getByText("That email and password don't match.")).toBeVisible();
   await signIn(slow, SECOND);
-  await expect(slow.getByRole("heading", { level: 1, name: "Welcome, Jordan" })).toBeVisible();
+  await expect(slow.getByRole("heading", { level: 1, name: "Hello, Jordan" })).toBeVisible();
 
   const page = await jordan.newPage();
   await page.goto(home);
@@ -220,7 +224,7 @@ test("Jordan signs out and in again; once Dana turns it off, nothing opens", asy
   await expect(page.getByText("That email and password don't match.")).toBeVisible();
   await shot(page, "31-sign-in-wrong");
   await signIn(page, SECOND);
-  await expect(page.getByRole("heading", { level: 1, name: "Welcome, Jordan" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Hello, Jordan" })).toBeVisible();
 
   const dana = await staffPage(browser, "dana");
   await openClient(dana, BELLHAVEN);

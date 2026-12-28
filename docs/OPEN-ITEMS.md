@@ -1239,3 +1239,34 @@ Fixed in the same change: a "case: point" list is checked point by point; a Rese
 - **The inquiries list says a consultation isn't booked** to everyone but the attorney who takes it, when that attorney can't open the client the inquiry was merged into: the event is private to them (`server/intake.ts` reads it as the person looking). It could say one is booked, without the time.
 - **The conflict search doesn't read other names.** Only a matter's conflicts recheck does. A merged client is found by its old name while it's in Recently deleted, and by a recheck after that. The search should read `name_aliases` too, and say which name matched.
 - **Something saved on a matter at the very moment its client is merged can land under the merged client.** The save waits for the merge, then keeps the client it read before it. A trigger that reads the matter's client again after the wait would close it (`portal_invite` does this).
+
+### From chat reads the firm's records, slice 1 (2026-12-27)
+
+- **A chat reads records only for a client or matter it can tell the question is about**: the chat's own matter, one chosen in the box, or one written out by name (`server/chat/firm-context.ts`). "What's on my calendar this week" names none, so it gets nothing yet. It needs a read of the member's own week.
+- **Invoices and messages aren't read**: `readScoped` has no reader for either.
+- **The records go to the brain in the `named` block**, whose prompt wording is about names in the message. A block of its own is a prompt change, so it needs an eval run.
+- **A name is found by its capital letters.** "reschedule with tim" finds nothing.
+- **Never tested live**: the tests cover what is read and that nothing is written, not what the model answers with it.
+
+### From chat changes with a confirm card, slice 2: moving an event (2026-12-28)
+
+- **Never tested live.** The call that picks the event and the new time (`propose_changes`) has no recorded reply and no eval cases, so local runs propose nothing. It needs cases (the right event, "Friday" from today, no guess when two events fit) and a live run.
+- **The answer's own words don't know about the card.** A general answer may say Spector can't change the calendar while the card sits under it. Telling the answer is a prompt change, so it waits for that eval run.
+- **Only a timed, one-off event that isn't a deadline is proposed.** A repeating event, an all-day one and a deadline are left to the calendar.
+- **The card is gone after a reload**, as fact proposals are. A confirmed move stays; its Undo doesn't.
+- **A move is asked for by its verb** (reschedule, move, push, postpone, shift, delay, bump). "Can we do the Tim call Friday instead" proposes nothing.
+- **The card's times are on the reader's own clock**, named with its zone; the calendar draws on the member's chosen zone.
+- **Document and agreement changes aren't built**: slice 2's other two cards.
+
+### From the case index (CourtListener's bulk data in our database; 2026-12-27)
+
+Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`), and the cite check reading the index before CourtListener's live API. See [runbooks/case-index.md](runbooks/case-index.md).
+
+- **Research reads opinions from the Caselaw Access Project first (2026-12-27).** A found case it holds costs no CourtListener request and its passages carry printed pages; only the searches (two or three requests a turn) and cases it lacks (roughly 2019 on, and reporters it does not publish) use the live API. A search's results are kept three days. Left: the search itself has no downloaded substitute, so with the day's allowance used up Research still looks nothing up; a full-text index of our own would need the opinions file (55 GB packed). From its review (2026-12-27): fixed, a passage running from the body into a footnote, or opening across a page break, gets no page; the wait for the files ends with the turn. Left: a case the Caselaw Access Project lacks has its volume list asked for again each turn (a miss is not remembered), and its requests are not cancelled when a turn is stopped; a passage from a dissent is not told apart from the majority.
+- **Not loaded on the hosted database yet.** The migration reaches it once merged; the load is a separate owner command (about 3.7 GB of the plan's 8 GB). Until then every citation goes to the live API as before.
+- A fabricated citation still needs the live API: the index's silence is never "not found". Recommended next: treat a miss as absent when the cited volume is fully held in the index.
+- Quote checks and treatment still call the Caselaw Access Project and the live API. Recommended next: the citation map (0.5 GB packed) for treatment, then opinion text for the Deep-coverage courts only.
+- The name search for citations CourtListener cannot read (Westlaw and neutral cites) still uses the live API.
+- The live eval (`pnpm evals:live`) does not use the index, and its estimate of CourtListener requests does not count on it. A replay would need the index's answers recorded.
+- The index is refreshed by hand each quarter. Recommended: a scheduled reminder, not an automatic load.
+- From its review (2026-12-27): fixed, a span that does not hold its citation is no longer blanked; lines ending "\r\n" read correctly across pieces; one load at a time (an advisory lock). Left: the index keeps no docket id, so the four cases whose docket names no court stay without one (the live path would have asked for the docket).

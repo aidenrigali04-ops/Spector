@@ -13,6 +13,8 @@ export const WORK_PURPOSES = [
   "summarize",
   /** Proposing facts for a matter's fact sheet. */
   "propose_facts",
+  /** Proposing a change to the firm's records that the member asked for in chat. */
+  "propose_changes",
   /** Suggesting the next prompts under a chat answer. */
   "suggest_next",
   /** Writing the case searches a Research answer is built on. */

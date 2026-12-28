@@ -1222,6 +1222,13 @@ describe("calendar settings", () => {
   });
 
   it("Find a time reads the day on the member's zone", async () => {
+    // Sam is busy at 5 PM in New York on Dec 16, which is the morning of Dec 17 in Tokyo. The test makes its own
+    // event: it once leaned on what earlier tests left around today, and failed once today had passed Dec 16.
+    const [busy] = await q<{ id: string }>(
+      `insert into public.events (workspace_id, kind, title, all_day, starts_at, ends_at, time_zone, organizer_id, created_by)
+       values ($1, 'meeting', 'Find a time: Sam is busy', false, '2026-12-16T22:00:00Z', '2026-12-16T23:00:00Z', 'America/New_York', $2, $2) returning id`,
+      [SEED.firmId, sam],
+    );
     await actions.saveCalendarPrefs({ weekStart: 0, clock: "12", timeZone: "Asia/Tokyo", secondTimeZone: null });
     const tokyo = await actions.findTime("2026-12-16", [sam]);
     await actions.saveCalendarPrefs({ weekStart: 0, clock: "12", timeZone: null, secondTimeZone: null });
@@ -1230,5 +1237,8 @@ describe("calendar settings", () => {
     // Sam's 9 to 5 in New York is the evening of Dec 16 to the morning of Dec 17 in Tokyo: only its start is on Tokyo's Dec 16.
     expect(tokyo.ok && tokyo.people[0]!.hours.timeZone).toBe("America/New_York");
     expect(JSON.stringify(tokyo)).not.toEqual(JSON.stringify(ny));
+    expect(ny.ok && ny.people[0]!.busy.some((b) => b.from === "2026-12-16T22:00:00.000Z")).toBe(true);
+    expect(tokyo.ok && tokyo.people[0]!.busy.some((b) => b.from === "2026-12-16T22:00:00.000Z")).toBe(false);
+    await q("delete from public.events where id = $1", [busy!.id]);
   });
 });

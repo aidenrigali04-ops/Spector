@@ -139,6 +139,43 @@ describe("flushWorkLog", () => {
   });
 });
 
+describe("a chat turn that asks for a change", () => {
+  it("shows the change to confirm straight after the answer is final, and none when there is none or it fails", async () => {
+    const proposal = {
+      kind: "move_event" as const,
+      eventId: "11111111-1111-4111-8111-111111111111",
+      title: "Call",
+      from: { startsAt: "2026-12-29T19:00:00.000Z", endsAt: "2026-12-29T19:30:00.000Z" },
+      to: { startsAt: "2027-01-01T20:00:00.000Z", endsAt: "2027-01-01T20:30:00.000Z" },
+    };
+    const types = async (changes: () => Promise<(typeof proposal)[]>) => {
+      const id = await chat(sam, SEED.matters.ridgewayAcquisition);
+      const ctx = (await turnContext(db, sam, id))!;
+      const out: ChatEvent[] = [];
+      for await (const e of runTurn({
+        db,
+        member: sam,
+        conversationId: id,
+        turn: { text: "Is a grantor who keeps control of a short-term trust taxed on its income?", mode: "quick", slash: null, document: null, keepDocument: false, retry: false },
+        ctx,
+        model: new FixtureChatModel(),
+        changes,
+        check: fixtureCheckDeps(),
+        onDone: () => undefined,
+      })) out.push(e);
+      return out;
+    };
+    const out = await types(async () => [proposal]);
+    const final = out.findIndex((e) => e.type === "final");
+    expect(final).toBeGreaterThan(-1);
+    expect(out[final + 1]).toEqual({ type: "changes", proposals: [proposal] });
+    expect((await types(async () => [])).some((e) => e.type === "changes")).toBe(false);
+    const failed = await types(() => Promise.reject(new Error("down")));
+    expect(failed.some((e) => e.type === "final")).toBe(true);
+    expect(failed.some((e) => e.type === "changes" || e.type === "error")).toBe(false);
+  });
+});
+
 describe("a chat turn that takes too long", () => {
   it("says so, stores that as the reply, and stops waiting on the model", async () => {
     const id = await chat(sam, SEED.matters.contractDispute);
