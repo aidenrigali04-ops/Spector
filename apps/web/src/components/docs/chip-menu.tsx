@@ -4,7 +4,8 @@ import { fold } from "@spector/core";
 import type { Editor } from "@tiptap/core";
 import type { SuggestionOptions, SuggestionProps } from "@tiptap/suggestion";
 import { clsx } from "clsx";
-import { Briefcase, Building2, Calendar, FileText, type LucideIcon } from "lucide-react";
+import { Calendar } from "lucide-react";
+import { RecordIcon } from "../brand/record-icon";
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { scrollWithin } from "@/lib/scroll-within";
@@ -36,13 +37,6 @@ const GROUPS: { kind: ChipKind; label: string }[] = [
   { kind: "document", label: "Documents" },
   { kind: "date", label: "Dates" },
 ];
-
-const ICON: Record<Exclude<ChipKind, "person">, LucideIcon> = {
-  client: Building2,
-  matter: Briefcase,
-  document: FileText,
-  date: Calendar,
-};
 
 /** Why the search didn't answer: the person's session ended, or anything else. */
 export type SearchFailure = "signed-out" | "failed";
@@ -333,7 +327,6 @@ function ChipList({
               {g.label}
             </div>
             {g.options.map((o) => {
-              const Icon = o.kind === "person" ? null : ICON[o.kind];
               return (
                 <div
                   key={o.key}
@@ -354,8 +347,10 @@ function ChipList({
                     o.key === currentKey && "bg-surface",
                   )}
                 >
-                  {Icon ? (
-                    <Icon aria-hidden className="size-4 shrink-0 text-icon" />
+                  {o.kind === "date" ? (
+                    <Calendar aria-hidden className="size-4 shrink-0 text-icon" />
+                  ) : o.kind !== "person" ? (
+                    <RecordIcon kind={o.kind} />
                   ) : (
                     <Avatar name={o.label} size="xs" />
                   )}

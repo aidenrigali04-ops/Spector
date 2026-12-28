@@ -42,7 +42,7 @@ export function FromLibrary() {
 
   return (
     <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto w-full max-w-[720px] px-4 py-12 md:px-8 md:py-20">
+      <div className="mx-auto w-full max-w-[720px] px-4 py-8 md:px-8 md:py-12">
         {state === "adding" ? (
           <div role="status">
             <h1 className="text-xl font-semibold text-ink">Adding it to your templates</h1>

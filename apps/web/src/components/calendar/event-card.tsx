@@ -23,7 +23,6 @@ import {
   Bell,
   BookOpen,
   Briefcase,
-  Building2,
   CalendarClock,
   Check,
   CircleCheck,
@@ -43,6 +42,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import { RecordIcon } from "../brand/record-icon";
 import { Popover as RadixPopover } from "radix-ui";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useShell, type ContextRef } from "@/components/shell/shell-context";
@@ -373,7 +373,6 @@ function EventBody({
         <Row icon={Briefcase}>
           <span className="flex flex-wrap gap-1.5">
             {records.map((ref) => {
-              const Icon = ref.kind === "matter" ? Briefcase : Building2;
               return (
                 <button
                   key={`${ref.kind}:${ref.id}`}
@@ -385,7 +384,7 @@ function EventBody({
                   }}
                   className={cn(PILL_BASE, FOCUS_RING, "border-line bg-card text-ink hover:bg-surface")}
                 >
-                  <Icon aria-hidden className="size-3.5 shrink-0 text-icon" />
+                  <RecordIcon kind={ref.kind} size={14} />
                   <span className="truncate">{ref.label}</span>
                 </button>
               );

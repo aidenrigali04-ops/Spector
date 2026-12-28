@@ -127,7 +127,7 @@ export function MyTasks({
 function OpenTasks({ tasks, matters, viewerId, timeZone, now }: { tasks: MyTask[]; matters: Matters; viewerId: string; timeZone: string; now: Date }) {
   const checks = useTaskChecks(tasks, false);
   if (!checks.rows.length) {
-    return <p className="mx-auto max-w-sm py-16 text-center text-sm text-muted">No open tasks. Tasks assigned to you on any client show here.</p>;
+    return <p className="mx-auto max-w-sm py-10 text-center text-sm text-muted">No open tasks. Tasks assigned to you on any client show here.</p>;
   }
   return (
     <div data-tasks-root tabIndex={-1} className="flex flex-col gap-6 pt-5 outline-none">
@@ -163,7 +163,7 @@ function OpenTasks({ tasks, matters, viewerId, timeZone, now }: { tasks: MyTask[
 
 function CompletedTasks({ tasks, matters, viewerId, timeZone, now }: { tasks: MyTask[]; matters: Matters; viewerId: string; timeZone: string; now: Date }) {
   const checks = useTaskChecks(tasks, true);
-  if (!checks.rows.length) return <p className="mx-auto max-w-sm py-16 text-center text-sm text-muted">No completed tasks yet.</p>;
+  if (!checks.rows.length) return <p className="mx-auto max-w-sm py-10 text-center text-sm text-muted">No completed tasks yet.</p>;
   return (
     <div data-tasks-root tabIndex={-1} className="pt-5 outline-none">
       <ul className="divide-y divide-line rounded-md border border-line">
@@ -301,7 +301,7 @@ function Queue({
 
   if (!task) {
     return (
-      <div className="mx-auto flex max-w-sm flex-col items-center py-16 text-center">
+      <div className="mx-auto flex max-w-sm flex-col items-center py-10 text-center">
         <CircleCheck aria-hidden className="size-8 text-ok-mark" />
         <h2 ref={heading} tabIndex={-1} className="mt-3 text-lg font-semibold text-ink outline-none">
           {skipped ? "That's the last one." : "All caught up."}

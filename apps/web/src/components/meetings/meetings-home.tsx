@@ -30,7 +30,7 @@ export function MeetingsHome({ data, folder, q }: { data: MeetingsHomeData; fold
       <MeetingsSidebar folder={folder} q={q} matters={data.folders.matters} unfiled={data.folders.unfiled} />
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-[760px] px-4 pt-5 pb-32 md:px-10 md:pt-7">
+          <div className="mx-auto w-full max-w-[760px] px-4 pt-5 pb-24 md:px-10 md:pt-7">
             <PhoneFolders folder={folder} q={q} unfiled={data.folders.unfiled} />
             <header className="flex items-center gap-3">
               <h1 className="min-w-0 flex-1 truncate text-xl font-semibold text-ink">{title}</h1>

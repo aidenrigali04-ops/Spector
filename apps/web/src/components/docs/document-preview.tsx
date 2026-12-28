@@ -1,6 +1,6 @@
 "use client";
 
-import { FileText } from "lucide-react";
+import { ProductLogo } from "../brand/logos";
 import Link from "next/link";
 import type { DocumentChip } from "@/server/docs/mentions";
 import { Block, Empty, PreviewLoad } from "../crm/preview-parts";
@@ -43,7 +43,7 @@ function Summary({ doc }: { doc: DocumentChip }) {
       <div>
         <header className="flex items-center gap-3">
           <span className="flex size-10 shrink-0 items-center justify-center rounded-md bg-surface text-icon">
-            <FileText aria-hidden className="size-5" />
+            <ProductLogo product="docs" size={22} />
           </span>
           <h2 className="min-w-0 flex-1 text-lg leading-tight font-semibold break-words text-ink">
             {doc.title}

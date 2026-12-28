@@ -71,7 +71,7 @@ export function WaitingListView({
           </p>
         ) : null}
         {count === 0 ? (
-          <p className="mx-auto max-w-sm py-16 text-center text-sm text-muted">{EMPTY[tab]}</p>
+          <p className="mx-auto max-w-sm py-10 text-center text-sm text-muted">{EMPTY[tab]}</p>
         ) : tab === "promises" ? (
           <ul className="mt-4 flex flex-col divide-y divide-line rounded-md border border-line">
             {list.promises.map((p) => (

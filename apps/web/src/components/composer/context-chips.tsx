@@ -4,7 +4,7 @@ import { ProductLogo } from "@/components/brand/logos";
 import { Chip } from "@/components/ui";
 import { PASTED_NAME } from "@/lib/check-session";
 import { isScopeChip, type ComposerChip } from "@/lib/composer-state";
-import { Briefcase, Building2, ClipboardPaste, FileText } from "lucide-react";
+import { ClipboardPaste, FileText } from "lucide-react";
 import { useRef } from "react";
 
 /**
@@ -53,9 +53,9 @@ export function ContextChips({
               ) : chip.kind === "record" ? (
                 <ProductLogo product="docs" size={14} />
               ) : chip.kind === "matter" ? (
-                <Briefcase />
+                <ProductLogo product="matters" size={14} />
               ) : chip.kind === "client" ? (
-                <Building2 />
+                <ProductLogo product="clients" size={14} />
               ) : (
                 <ClipboardPaste />
               )
