@@ -2,7 +2,8 @@
 import { act, useRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import { clientFacts, matterFacts, personFacts, useOverflowEdges } from "./phone-list";
+import { clientFacts, matterFacts, personFacts } from "./phone-list";
+import { useOverflowEdges } from "./use-strip";
 
 /*
  * The phone list (M1 Slice 7, Task 46): under each name, two facts that say who it is, and a row that scrolls

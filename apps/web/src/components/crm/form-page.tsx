@@ -69,7 +69,7 @@ export function FormPage({ form, brand, timeZone, now }: { form: FormToEdit; bra
           </div>
         ) : null}
       </header>
-      <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto bg-surface px-4 py-6 md:px-6 md:py-7">
+      <div tabIndex={0} role="group" aria-label={`${form.name} form`} className="scroll-quiet min-h-0 flex-1 overflow-y-auto bg-surface px-4 py-6 -outline-offset-2 md:px-6 md:py-7">
         <div className="mx-auto flex max-w-[640px] flex-col gap-4">
           {wrong ? <Callout tone="danger">{wrong}</Callout> : null}
           {form.live && !form.address ? (

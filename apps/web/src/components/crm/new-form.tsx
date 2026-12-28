@@ -89,7 +89,7 @@ export function NewForm({ areas, brand, hasGeneral }: { areas: PracticeAreaId[];
             </div>
           ))}
         </div>
-        <section ref={preview} aria-label={`${chosen.name} form`} className="scroll-quiet min-h-0 min-w-0 flex-1 overflow-y-auto bg-surface px-4 py-6 md:px-6 md:py-7">
+        <section ref={preview} tabIndex={0} aria-label={`${chosen.name} form`} className="-outline-offset-2 scroll-quiet min-h-0 min-w-0 flex-1 overflow-y-auto bg-surface px-4 py-6 md:px-6 md:py-7">
           <div className="mx-auto max-w-[640px]">
             <FormLook brand={brand} name={chosen.name} form={chosen} />
             <p className="px-1 pt-3.5 text-sm text-pretty text-ink-2">Using it makes a draft. Check that the questions fit your practice and your state before you publish.</p>
