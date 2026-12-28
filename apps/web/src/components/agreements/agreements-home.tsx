@@ -134,7 +134,7 @@ export function AgreementsHome(props: DeskProps) {
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-[1120px] flex-col gap-7 px-4 pt-5 pb-12 md:px-6">
+        <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-7 px-4 pt-5 pb-12 md:px-6">
           {narrowed ? null : <StartAnAgreement viewerId={reader.id} templates={templates} onStart={(template) => setCreating({ template })} />}
           {props.intake ? <IntakeQueueSection queue={props.intake} /> : null}
           {waiting ? (
@@ -203,9 +203,7 @@ export function AgreementsHome(props: DeskProps) {
 
             <div className={clsx("mt-3 transition-opacity", pending && "opacity-60")} aria-busy={pending}>
               {agreements.length === 0 ? (
-                <div className="rounded-lg border border-dashed border-line-ink">
-                  <Nothing query={query} firmHasAny={firmHasAny} onWholeFirm={wholeFirm} onClear={clear} />
-                </div>
+                <Nothing query={query} firmHasAny={firmHasAny} onWholeFirm={wholeFirm} onClear={clear} />
               ) : query.layout === "list" ? (
                 <AgreementTable agreements={agreements} now={now} timeZone={timeZone} />
               ) : (
@@ -357,7 +355,7 @@ export function AgreementsHomeSkeleton() {
         <Skeleton className="mx-auto h-10 w-full max-w-[560px] rounded-lg max-md:hidden" />
         <Skeleton className="h-8 w-40 max-md:ml-auto" />
       </div>
-      <div className="mx-auto flex w-full max-w-[1120px] flex-col gap-7 overflow-hidden px-4 pt-5 md:px-6">
+      <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-7 overflow-hidden px-4 pt-5 md:px-6">
         <div>
           <Skeleton className="h-5 w-36" />
           <div className="mt-4 flex gap-4 overflow-hidden">
@@ -388,7 +386,7 @@ export function AgreementsHomeSkeleton() {
 
 export function AgreementsHomeError() {
   return (
-    <div className="mx-auto w-full max-w-[1120px] px-4 pt-6 md:px-6">
+    <div className="mx-auto w-full max-w-[1100px] px-4 pt-6 md:px-6">
       <Callout tone="danger" title="Agreements didn't load">
         Reload the page. If it keeps happening, the firm database may be unreachable.
       </Callout>

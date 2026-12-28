@@ -26,7 +26,7 @@ import { BillingNav } from "./billing-nav";
 import { MoneyBar } from "./money-bar";
 import { Badge, Button, Callout, Chip, Dialog, EmptyState, Field, FOCUS_RING, Input, Popover, Select, Table, TBody, TD, TH, THead } from "../ui";
 
-const FRAME = "mx-auto flex w-full max-w-[1120px] flex-col gap-4 px-4 py-6 md:px-6";
+const FRAME = "mx-auto flex w-full max-w-[1100px] flex-col gap-4 px-4 py-6 md:px-6";
 const LINK = `rounded-sm hover:underline ${FOCUS_RING}`;
 const ALL = "all";
 
@@ -538,7 +538,7 @@ export function InvoicesClosed() {
 
 export function InvoicesError() {
   return (
-    <div className="mx-auto w-full max-w-[1120px] px-4 pt-6 md:px-6">
+    <div className="mx-auto w-full max-w-[1100px] px-4 pt-6 md:px-6">
       <Callout tone="danger" title="Invoices didn't load">
         Something went wrong reading them. Reload the page to try again.
       </Callout>

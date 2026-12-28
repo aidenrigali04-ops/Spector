@@ -1,6 +1,5 @@
 "use client";
 
-import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { parseCheckRecord, type CheckRecord } from "./check-record";
 
@@ -32,14 +31,13 @@ export async function fetchChecks(limit: number, signal?: AbortSignal): Promise<
 
 /**
  * The latest checks from the store (`GET /api/checks?limit=8`), for the sidebar's Recent list. Fetched
- * again when the page changes and when `refresh` changes (the run on screen starts or settles). `enabled`
+ * again when `refresh` changes (the run on screen starts or settles). `enabled`
  * false (no store) fetches nothing. A failed load keeps the list it had and sets `failed`.
  */
 export function useRecentChecks(
   limit: number = RECENT_LIMIT,
   { enabled = true, refresh }: { enabled?: boolean; refresh?: string } = {},
 ): RecentChecks {
-  const pathname = usePathname();
   const [state, setState] = useState<RecentChecks>({ checks: [], ready: false, failed: false });
   const [changed, setChanged] = useState(0);
   useEffect(() => {
@@ -62,7 +60,7 @@ export function useRecentChecks(
         if (!controller.signal.aborted) setState((prev) => ({ ...prev, ready: true, failed: true }));
       });
     return () => controller.abort();
-  }, [enabled, limit, pathname, refresh, changed]);
+  }, [enabled, limit, refresh, changed]);
 
   return state;
 }

@@ -30,7 +30,7 @@ export function SetupFrame({
 }) {
   const step = progress.steps.find((s) => s.id === current)!;
   return (
-    <div className="mx-auto flex w-full max-w-[1120px] gap-10 px-4 pt-6 pb-16 max-md:flex-col max-md:gap-6 md:px-8">
+    <div className="mx-auto flex w-full max-w-[1100px] gap-10 px-4 pt-6 pb-16 max-md:flex-col max-md:gap-6 md:px-8">
       <MarkSetupStarted started={started} />
       <SetupRail firmName={firmName} progress={progress} current={current} />
       <div className="min-w-0 flex-1">

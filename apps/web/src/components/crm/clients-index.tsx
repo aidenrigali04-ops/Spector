@@ -26,7 +26,6 @@ import { useRouter } from "next/navigation";
 import { DropdownMenu } from "radix-ui";
 import { useEffect, useMemo, useState } from "react";
 import type { ClientRow, Option } from "@/server/crm/clients";
-import { ProductLogo } from "../brand/logos";
 import { useShell } from "../shell/shell-context";
 import { Avatar, Button, EmptyState, floating, menuItem, menuSeparator, Monogram } from "../ui";
 import { ImportButton } from "./import-sheet";
@@ -369,7 +368,6 @@ function ClientsEmpty({
   if (firmIsEmpty) {
     return (
       <EmptyState
-        art={<ProductLogo product="clients" size={40} />}
         title="No clients yet"
         action={
           <>

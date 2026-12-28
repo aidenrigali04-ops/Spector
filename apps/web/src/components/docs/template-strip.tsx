@@ -42,7 +42,7 @@ export function TemplateStrip({
   const tiles = useId();
   return (
     <section aria-labelledby={heading} className="border-b border-line bg-surface">
-      <div className="mx-auto w-full max-w-[1040px] px-4 pt-3.5 pb-5 md:px-6">
+      <div className="mx-auto w-full max-w-[1100px] px-4 pt-3.5 pb-5 md:px-6">
         <div className="flex min-h-8 items-center gap-1">
           <h2 id={heading} className="mr-auto text-[15px] font-medium text-ink">
             Start a new document

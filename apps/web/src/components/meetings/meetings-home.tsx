@@ -7,7 +7,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { openMeetingForEvent, startQuickNote } from "@/app/(paper)/(app)/meetings/actions";
-import { ProductLogo } from "@/components/brand/logos";
 import { useShell } from "@/components/shell/shell-context";
 import { Badge, Button, buttonClass, EmptyState, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui";
 import { cn } from "@/lib/cn";
@@ -31,17 +30,17 @@ export function MeetingsHome({ data, folder, q }: { data: MeetingsHomeData; fold
       <MeetingsSidebar folder={folder} q={q} matters={data.folders.matters} unfiled={data.folders.unfiled} />
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-[780px] px-4 pt-5 pb-32 md:px-10 md:pt-7">
+          <div className="mx-auto w-full max-w-[760px] px-4 pt-5 pb-32 md:px-10 md:pt-7">
             <PhoneFolders folder={folder} q={q} unfiled={data.folders.unfiled} />
             <header className="flex items-center gap-3">
-              <h1 className="min-w-0 flex-1 truncate text-2xl font-semibold tracking-tight text-ink">{title}</h1>
+              <h1 className="min-w-0 flex-1 truncate text-xl font-semibold text-ink">{title}</h1>
               <QuickNote />
             </header>
             {home ? <ComingUpCard items={data.comingUp} timeZone={timeZone} /> : null}
             {groups.length === 0 ? (
               home ? null : (
-                <div className="mt-6 rounded-lg border border-dashed border-line">
-                  <EmptyState art={<ProductLogo product="meetings" size={40} />} title={q ? "No meetings match." : "Nothing here yet."}>
+                <div className="mt-6">
+                  <EmptyState title={q ? "No meetings match." : "Nothing here yet."}>
                     {q ? "Search looks through meeting titles and the notes you can read." : folderEmpty(folder)}
                   </EmptyState>
                 </div>

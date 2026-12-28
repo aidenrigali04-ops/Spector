@@ -8,7 +8,7 @@ export default function SettingsLayout({ children }: LayoutProps<"/settings">) {
       <Suspense fallback={null}>
         <SettingsScrollReset />
       </Suspense>
-      <div className="mx-auto flex w-full max-w-[1120px] gap-10 px-4 pt-6 pb-16 max-md:flex-col max-md:gap-5 md:px-8">
+      <div className="mx-auto flex w-full max-w-[1100px] gap-10 px-4 pt-6 pb-16 max-md:flex-col max-md:gap-5 md:px-8">
         <aside className="w-44 shrink-0 max-md:w-full">
           <p className="px-2 text-xs font-medium text-muted">Settings</p>
           <Suspense fallback={<SettingsNavList pathname={null} />}>

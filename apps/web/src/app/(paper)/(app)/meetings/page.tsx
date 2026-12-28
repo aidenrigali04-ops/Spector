@@ -28,7 +28,7 @@ function MeetingsFallback() {
   return (
     <div className="flex min-h-0 flex-1" aria-busy>
       <div className="hidden w-60 shrink-0 border-r border-line md:block" />
-      <div className="mx-auto w-full max-w-[780px] px-4 pt-7 md:px-10">
+      <div className="mx-auto w-full max-w-[760px] px-4 pt-7 md:px-10">
         <div className="h-8 w-40 animate-pulse rounded bg-surface-strong" />
         <div className="mt-5 h-48 animate-pulse rounded-xl bg-surface" />
       </div>

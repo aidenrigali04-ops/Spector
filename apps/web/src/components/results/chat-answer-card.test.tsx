@@ -450,7 +450,7 @@ describe("the working mark", () => {
     expect(line.textContent).toBe(ANSWERING_COPY);
     // Decorative: the words are the accessible name.
     expect(line.querySelector("[data-working-mark]")!.getAttribute("aria-hidden")).toBe("true");
-    expect(line.querySelector("img")!.getAttribute("alt")).toBe("");
+    expect(line.querySelector("[data-spector-mark]")!.getAttribute("aria-hidden")).toBe("true");
   });
 
   it("turns while the sources are checked, and names the check", () => {

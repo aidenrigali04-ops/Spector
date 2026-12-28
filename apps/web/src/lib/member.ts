@@ -3,6 +3,7 @@ import { firmsOf, memberOf, type MemberRow, type SpectorDb } from "@spector/db";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
+import { cache } from "react";
 import { firmDbFromEnv, firmDbOn } from "./db";
 import { localDataDir, localDbFromEnv, localDbOn } from "./local-db";
 import { readSession, SESSION_COOKIE, sessionSecret } from "./session";
@@ -41,8 +42,8 @@ export async function memberFromToken(
  */
 export type SignedIn = { kind: "signed-out" } | { kind: "no-firm" } | { kind: "member"; member: Member };
 
-/** Real sign-in's answer for this request (Supabase Auth, mapped to a firm membership in the hosted database). */
-export async function signedIn(env: Env = process.env): Promise<SignedIn> {
+/** Real sign-in's answer (Supabase Auth, mapped to a firm membership in the hosted database), read afresh. */
+async function readSignedIn(env: Env): Promise<SignedIn> {
   // Request-time before any answer (see `currentMember`).
   await connection();
   if (!supabaseAuthOn(env)) return { kind: "signed-out" };
@@ -54,8 +55,20 @@ export async function signedIn(env: Env = process.env): Promise<SignedIn> {
   return member ? { kind: "member", member } : { kind: "no-firm" };
 }
 
-/** The signed-in member, or null (signed out, no firm, or no firm database). */
-export async function currentMember(): Promise<Member | null> {
+const signedInOnce = cache(readSignedIn);
+
+/**
+ * Real sign-in's answer for this request. One read per request, however many layouts, pages and data reads ask:
+ * each read is a token check and a database transaction, and every page asked several times over.
+ */
+export function signedIn(env: Env = process.env): Promise<SignedIn> {
+  return signedInOnce(env);
+}
+
+/** The signed-in member, or null (signed out, no firm, or no firm database). One read per request (see `signedIn`). */
+export const currentMember = cache(readCurrentMember);
+
+async function readCurrentMember(): Promise<Member | null> {
   const env = process.env;
   // Request-time before any answer, even "nobody": decided while prerendering (where the build may lack the
   // database settings), a "nobody" was baked into the page as a fixed redirect to /sign-in that the CDN then served
