@@ -69,6 +69,8 @@ jobs:
       # after `supabase link`). Raise it when the hosted project is upgraded.
       - run: mkdir -p supabase/.temp && echo "17.12.0.002" > supabase/.temp/postgres-version
       - run: supabase db start
+      # The rows the migrations insert, copied aside before anything else writes: the database tests put them back after each reset.
+      - run: docker exec -i "$(docker ps --filter name=supabase_db_ --format '{{.Names}}' | head -n 1)" psql -U postgres -X -q -v ON_ERROR_STOP=1 < supabase/tests/keep-test-seed.sql
       - run: supabase db lint --local --level error --fail-on error
       # Two real connections race on the client-name lock (PGlite has only one connection).
       - run: bash supabase/tests/client-name-race.sh
