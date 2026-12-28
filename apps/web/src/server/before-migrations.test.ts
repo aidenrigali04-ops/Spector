@@ -21,6 +21,8 @@ vi.mock("@/lib/member", () => ({ currentMember: async () => DANA, requireMember:
 
 const { getViewerOrNull } = await import("./viewer");
 const { inquiriesForClient } = await import("./intake");
+const { formChoices, formsAt, moreAnswers } = await import("./intake-forms");
+const { answerIntakeLink, clientIntake, openIntakeLink, sendIntakeForm } = await import("./intake-links");
 const { matterFollowThrough, waitingList } = await import("./crm/follow-through");
 const { inbox, unreadCount } = await import("./notifications");
 const { reviewPart } = await import("@/app/(paper)/(app)/clients/follow-through-actions");
@@ -47,6 +49,61 @@ afterAll(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+/** The firm's database as it is until `name`'s migration is pushed: only the ones before it. */
+async function before(name: string): Promise<SpectorDb> {
+  const files = readdirSync(MIGRATIONS).filter((f) => f.endsWith(".sql")).sort();
+  const at = files.findIndex((f) => f.endsWith(`_${name}.sql`));
+  expect(at).toBeGreaterThan(0);
+  const older = join(dir, `before-${name}`);
+  mkdirSync(older);
+  for (const f of files.slice(0, at)) copyFileSync(join(MIGRATIONS, f), join(older, f));
+  const opened = await openLocalDb(join(dir, name), older);
+  await seedLocalFirm(opened);
+  return opened;
+}
+
+// First, on the database as it is: the next one takes a column away.
+describe("the intake form on either side of the firm's own forms", () => {
+  /** A client sent the form who answers it, and someone new who fills it in at the firm's link. */
+  async function throughIntake() {
+    const { ridgeway } = SEED.clients;
+    await server("delete from public.brand_kits where workspace_id = $1", [SEED.firmId]);
+    await server("insert into public.brand_kits (workspace_id, stage, color, font, portal_address, sender_name, updated_by) values ($1, 'published', '#2457f5', 'inter', 'marrow-lisle', 'Marrow & Lisle LLP', $2)", [SEED.firmId, SEED.people.dana]);
+    const sent = await sendIntakeForm(ridgeway);
+    if (!sent.ok) throw new Error(sent.message);
+    const token = sent.link.path.split("/").at(-1)!;
+    const said = async () => {
+      const { waiting, ...rest } = (await clientIntake(ridgeway))!;
+      return { ...rest, waiting: waiting && { by: waiting.by, form: waiting.form } };
+    };
+    const waiting = await said();
+    const opened = (await openIntakeLink("marrow-lisle", token))!;
+    const more = (await moreAnswers("marrow-lisle", { version: null, others: [{ name: "Tidewater Freight", role: "Their carrier" }] }, ["Tidewater Freight"]))!;
+    const answered = await answerIntakeLink("marrow-lisle", token, { id: "00000000-0000-4000-8000-0000000be4a1", summary: "A late shipment.", otherParties: ["Tidewater Freight"] }, more);
+    const [inquiry] = await inquiriesForClient(ridgeway);
+    // Not left for the tests after this one to find.
+    await server("delete from public.notifications where kind = 'inquiry'");
+    return { choices: await formChoices(), forms: await formsAt("marrow-lisle"), waiting, name: "name" in opened && opened.name, answered: answered.ok, after: await said(), kept: { summary: inquiry!.summary, form: inquiry!.form, answers: inquiry!.answers }, roles: inquiry!.partyRoles };
+  }
+
+  it("is sent, answered and read the same before them", async () => {
+    const after = await throughIntake();
+    expect(after).toMatchObject({ choices: [], forms: [], waiting: { open: true, forms: [], waiting: { form: null } }, answered: true, after: { waiting: null }, kept: { summary: "A late shipment.", form: null, answers: [] } });
+    expect(after.roles).toEqual({ "Tidewater Freight": "Their carrier" });
+    const now = db!;
+    const older = await before("intake_forms");
+    try {
+      db = older;
+      expect((await server("select to_regclass('public.intake_forms') as forms")).rows).toEqual([{ forms: null }]);
+      // All but who each person is, which has nowhere to go yet.
+      expect(await throughIntake()).toEqual({ ...after, roles: {} });
+    } finally {
+      db = now;
+      await older.close();
+    }
+  }, 120_000);
+});
+
 describe("the workspace on either side of the site's migrations", () => {
   it("after them: the trial's days and where an inquiry came from", async () => {
     expect(await getViewerOrNull()).toMatchObject({ id: SEED.people.dana, firm: { id: SEED.firmId }, trialDaysLeft: 7 });
@@ -62,19 +119,6 @@ describe("the workspace on either side of the site's migrations", () => {
 });
 
 describe("a matter on either side of the client portal's requests", () => {
-  /** The firm's database as it is until `name`'s migration is pushed: only the ones before it. */
-  async function before(name: string): Promise<SpectorDb> {
-    const files = readdirSync(MIGRATIONS).filter((f) => f.endsWith(".sql")).sort();
-    const at = files.findIndex((f) => f.endsWith(`_${name}.sql`));
-    expect(at).toBeGreaterThan(0);
-    const older = join(dir, `before-${name}`);
-    mkdirSync(older);
-    for (const f of files.slice(0, at)) copyFileSync(join(MIGRATIONS, f), join(older, f));
-    const opened = await openLocalDb(join(dir, name), older);
-    await seedLocalFirm(opened);
-    return opened;
-  }
-
   /** Something asked for and received, then accepted: what the matter, the waiting list and the notices say throughout. */
   async function throughReview() {
     const { contractDispute } = SEED.matters;

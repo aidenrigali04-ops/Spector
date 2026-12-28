@@ -64,21 +64,21 @@ export async function clientIntake(clientId: string): Promise<ClientIntake | nul
   if (!UUID.test(clientId)) return null;
   const [forms, found] = await Promise.all([formChoices(), linkOf(clientId)]);
   if (!found) return null;
-  const { by, at, until, form, role, ...rest } = found;
-  return { ...rest, forms, canSend: canSend(role), canPublish: administers(role), waiting: at && until ? { by, at, until, form } : null };
+  const { link, by, at, until, role, ...rest } = found;
+  // A firm with forms has the column that says which one a link opens: they come with the same migration.
+  const sent = link && forms.length ? await asViewer((q) => row<{ form: string | null }>(q, "select form_id as form from public.intake_links where id = $1", [link])) : null;
+  return { ...rest, forms, canSend: canSend(role), canPublish: administers(role), waiting: at && until ? { by, at, until, form: sent?.form ?? null } : null };
 }
 
 function linkOf(clientId: string) {
   return asViewer(async (q, viewer) => {
-    const found = await row<{ open: boolean; practiceArea: string | null; by: string | null; at: string | null; until: string | null; form: string | null }>(
+    const found = await row<{ open: boolean; practiceArea: string | null; link: string | null; by: string | null; at: string | null; until: string | null }>(
       q,
       `select exists (select 1 from public.brand_kits k where k.workspace_id = c.workspace_id and k.stage = 'published') as open,
-              c.practice_area as "practiceArea", l.form, l.by, to_jsonb(l.created_at) #>> '{}' as at, to_jsonb(l.expires_at) #>> '{}' as until
+              c.practice_area as "practiceArea", l.id as link, l.by, to_jsonb(l.created_at) #>> '{}' as at, to_jsonb(l.expires_at) #>> '{}' as until
        from public.clients c
        left join lateral (
-         select coalesce(nullif(p.display_name, ''), p.email) as by, x.created_at, x.expires_at,
-                -- Off the row as JSON: a merge is live before its migrations (20261228000320).
-                to_jsonb(x) ->> 'form_id' as form
+         select x.id, coalesce(nullif(p.display_name, ''), p.email) as by, x.created_at, x.expires_at
          from public.intake_links x left join public.profiles p on p.id = x.sent_by
          where x.client_id = c.id and x.answered_at is null and x.expires_at > now()
          order by x.created_at desc, x.id limit 1
