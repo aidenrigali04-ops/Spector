@@ -12,13 +12,23 @@ function alive(pid: number): boolean {
   }
 }
 
-function heldBy(path: string): number | null {
+/** The file's text, or null when there is no file. */
+function textOf(path: string): string | null {
   try {
-    const pid = Number.parseInt(readFileSync(path, "utf8").trim(), 10);
-    return Number.isInteger(pid) && pid > 0 ? pid : null;
+    return readFileSync(path, "utf8");
   } catch {
     return null;
   }
+}
+
+function pidIn(text: string): number | null {
+  const pid = Number.parseInt(text.trim(), 10);
+  return Number.isInteger(pid) && pid > 0 ? pid : null;
+}
+
+function heldBy(path: string): number | null {
+  const text = textOf(path);
+  return text === null ? null : pidIn(text);
 }
 
 function code(err: unknown): string | undefined {
@@ -112,8 +122,15 @@ export function acquireLock(lockPath: string): () => void {
     // Stale (or gone since we looked). Only the takeover holder removes it.
     if (createExclusive(takeover)) {
       try {
-        const again = heldBy(lockPath);
-        if (again === null || !alive(again)) removeIfThere(lockPath);
+// Remove only a file read here: a dead holder's, or one with no pid in it. Neither can change or go
+        // while we hold the takeover (a lock is never written in place, and a holder releases only its own).
+        // When the file has already gone there is nothing to remove, and a remove here could take the lock
+        // another process created a moment after we looked: two would then win.
+        const text = textOf(lockPath);
+        if (text !== null) {
+          const again = pidIn(text);
+          if (again === null || !alive(again)) removeIfThere(lockPath);
+        }
       } finally {
         removeIfThere(takeover);
       }
