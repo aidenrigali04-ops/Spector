@@ -23,6 +23,7 @@ import { runWorkLog } from "./work-log";
 import { ChecksEnv } from "./env";
 import { localDataDir } from "./local-db";
 import {
+  appCaseIndex,
   chooseAppSpendStore,
   productionLiveRefusal,
   pruneSharedSourceCache,
@@ -259,12 +260,14 @@ export function treatmentMinuteRequests(env: Env = process.env): number {
   return TreatmentShares.parse(env).SPECTOR_TREATMENT_MINUTE_REQUESTS;
 }
 
-/** Live sources: the shared cache, remembered 429s, and treatment's own per-minute and hourly shares. */
+/** Live sources: the shared cache, the case index beside it, remembered 429s, and treatment's own per-minute and hourly shares. */
 export function liveSourceDeps(env: Env = process.env): SourceDeps {
   const token = env.COURTLISTENER_API_TOKEN?.trim();
+  const caseIndex = appCaseIndex(env);
   return {
     fetch,
     cache: liveSourceCache(env),
+    ...(caseIndex ? { caseIndex } : {}),
     rememberRateLimits: true,
     treatmentHourlyRequests: treatmentHourlyRequests(env),
     treatmentMinuteRequests: treatmentMinuteRequests(env),

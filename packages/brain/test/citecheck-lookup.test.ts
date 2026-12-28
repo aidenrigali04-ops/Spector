@@ -712,3 +712,119 @@ describe("lookUpAll: short forms and non-cases", () => {
     expect(deps.calls.filter((c) => c === `GET ${CAP_F3D_925}`).length).toBe(1);
   });
 });
+
+describe("lookUpAll: the case index (CourtListener's bulk files in our database)", () => {
+  const stateText = "The rule is settled. See Doe v. Roe, 123 N.Y.2d 45 (2014).";
+  const state = (over: Partial<FoundCitation> = {}) =>
+    cite(stateText, "123 N.Y.2d 45", { id: "n0", caseName: "Doe v. Roe", year: "2014", ...over });
+  const doe = { clusterId: 77, caseName: "Doe v. Roe", dateFiled: "2014-03-04", courtId: "ny", citations: ["123 N.Y.2d 45"] };
+  type Index = NonNullable<SourceDeps["caseIndex"]>;
+  const indexOf = (answer: (key: string) => Awaited<ReturnType<Index["lookup"]>> extends (infer R)[] | null ? R : never) => {
+    const asked: string[][] = [];
+    const caseIndex: Index = {
+      lookup: async (cites) => {
+        const keys = cites.map((c) => `${c.volume} ${c.reporter} ${c.page}`);
+        asked.push(keys);
+        return keys.map(answer);
+      },
+    };
+    return { caseIndex, asked };
+  };
+  const posts = (deps: { calls: string[] }) => deps.calls.filter((c) => c.startsWith("POST"));
+
+  it("finds a case the index holds, with its court, and sends CourtListener nothing", async () => {
+    const { caseIndex, asked } = indexOf((k) => (k === "123 N.Y.2d 45" ? [doe] : []));
+    const deps = { ...makeDeps({}), caseIndex };
+    const out = await lookUpAll(stateText, [state({ court: "N.Y." })], deps);
+    expect(out.n0).toMatchObject({
+      kind: "found",
+      via: "courtlistener",
+      case: { sourceId: "cl:77", courtId: "ny", clusterId: 77, decisionDate: "2014-03-04", citations: ["123 N.Y.2d 45"] },
+    });
+    expect(asked).toEqual([["123 N.Y.2d 45"]]);
+    expect(deps.calls.filter((c) => c.includes("courtlistener.com"))).toEqual([]);
+  });
+
+  it("never calls a citation absent on the index's word: one it does not hold goes to CourtListener as before", async () => {
+    const { caseIndex } = indexOf(() => []);
+    const deps = { ...makeDeps({ ...lookupRoute, ...cap }), caseIndex };
+    const out = await lookUpAll(TEXT, [fake()], deps);
+    expect(out.c1).toMatchObject({ kind: "absent", asked: BOTH_ASKED });
+    expect(posts(deps)).toHaveLength(1);
+
+    // With CourtListener down and CAP not covering the volume, the index's silence settles nothing.
+    const down = { ...makeDeps({ [LOOKUP_URL]: () => json("no", 500) }), caseIndex };
+    expect((await lookUpAll(stateText, [state()], down)).n0).toMatchObject({ kind: "uncertain" });
+  });
+
+  it("blanks the citations the index settled out of the text CourtListener is sent, offsets unchanged", async () => {
+    let sent = "";
+    const { caseIndex } = indexOf((k) =>
+      k === "347 U.S. 483"
+        ? [{ clusterId: 105221, caseName: "Brown v. Board of Education", dateFiled: "1954-05-17", courtId: "scotus", citations: ["347 U.S. 483"] }]
+        : [],
+    );
+    const deps = {
+      ...makeDeps(
+        { ...cap },
+        {
+          extra: (url, init) => {
+            if (url !== LOOKUP_URL) return undefined;
+            sent = new URLSearchParams(String(init?.body)).get("text") ?? "";
+            return json(LOOKUP);
+          },
+        },
+      ),
+      caseIndex,
+    };
+    const out = await lookUpAll(TEXT, [brown(), fake()], deps);
+    expect(sent).toHaveLength(TEXT.length);
+    expect(sent).not.toContain("347 U.S. 483");
+    expect(sent).toContain("925 F.3d 1339");
+    expect(sent.indexOf("925 F.3d 1339")).toBe(TEXT.indexOf("925 F.3d 1339"));
+    expect(out.c0).toMatchObject({ kind: "found" });
+    expect(out.c1).toMatchObject({ kind: "absent" });
+  });
+
+  it("blanks nothing where a span does not hold the citation's own text, so a neighbour is never cut", async () => {
+    let sent = "";
+    const { caseIndex } = indexOf((k) =>
+      k === "347 U.S. 483" ? [{ clusterId: 105221, caseName: "Brown v. Board of Education", dateFiled: "1954-05-17", courtId: "scotus", citations: ["347 U.S. 483"] }] : [],
+    );
+    const deps = {
+      ...makeDeps(
+        { ...cap },
+        {
+          extra: (url, init) => {
+            if (url !== LOOKUP_URL) return undefined;
+            sent = new URLSearchParams(String(init?.body)).get("text") ?? "";
+            return json(LOOKUP);
+          },
+        },
+      ),
+      caseIndex,
+    };
+    const b = brown();
+    const shifted = { ...b, span: { start: b.span.start - 3, end: b.span.end - 3 } };
+    const out = await lookUpAll(TEXT, [shifted, fake()], deps);
+    expect(sent).toBe(TEXT.replace(/\s/g, " "));
+    expect(out.c0).toMatchObject({ kind: "found" });
+    expect(out.c1).toMatchObject({ kind: "absent" });
+  });
+
+  it("is uncertain, not found, when the index holds two cases at one citation", async () => {
+    const { caseIndex } = indexOf(() => [doe, { ...doe, clusterId: 78 }]);
+    const deps = { ...makeDeps({}), caseIndex };
+    expect((await lookUpAll(stateText, [state()], deps)).n0).toMatchObject({ kind: "uncertain" });
+    expect(posts(deps)).toEqual([]);
+  });
+
+  it("asks CourtListener for everything when the index cannot answer (not loaded, or it fails)", async () => {
+    for (const lookup of [async () => null, async () => Promise.reject(new Error("down"))] as Index["lookup"][]) {
+      const deps = { ...makeDeps({ ...lookupRoute, ...cap }), caseIndex: { lookup } };
+      const out = await lookUpAll(TEXT, [brown()], deps);
+      expect(out.c0).toMatchObject({ kind: "found", via: "cap" });
+      expect(posts(deps)).toHaveLength(1);
+    }
+  });
+});
