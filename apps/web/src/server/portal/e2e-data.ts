@@ -26,6 +26,8 @@ export const portalE2eOp = z.discriminatedUnion("op", [
   z.object({ op: z.literal("update"), matter: some, channel: z.enum(["portal", "email"]), status: z.enum(["draft", "sent"]), body: some, by }),
   /** A note only the firm reads. */
   z.object({ op: z.literal("note"), matter: some, body: some, by }),
+  /** Whether a matter's engagement is signed: the firm acts for the client from then. */
+  z.object({ op: z.literal("engaged"), matter: some, signed: z.boolean() }),
   z.object({ op: z.literal("runOut"), path: some }),
   /** Everyone's access at a client, turned off. */
   z.object({ op: z.literal("turnOff"), client: some, by }),
@@ -84,6 +86,11 @@ export async function runPortalE2eOp(db: SpectorDb, op: Op): Promise<unknown> {
       await db.asMember(people[op.by], (q) =>
         q.query("insert into public.activities (workspace_id, kind, client_id, matter_id, body) values ($1, 'note', $2, $3, $4)", [firmId, matter.client_id, matter.id, op.body]),
       );
+      return null;
+    }
+    case "engaged": {
+      const matter = await matterOf(op.matter);
+      await server("update public.matters set engagement_status = $2::public.engagement_status where id = $1", [matter.id, op.signed ? "signed" : "not_sent"]);
       return null;
     }
     case "runOut": {

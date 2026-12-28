@@ -201,8 +201,8 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Portal Slice 4: one missing item (#226, migration `20261224012760`). "Ask the client" on a matter asks one person there for one document or answer, which the matter then waits for. They answer in the portal, and an attorney accepts it into Records or sends it back. The waiting list's rows can now come from a client (`waiting_item_parts.received_through`): accepting or sending one back names the last thing the page showed (`reviewPart`'s `seen`), and an item with something sent on it can't be cancelled until an attorney has looked.
 - ✅ Portal Slice 5: acceptance (#227, no migration). Phase 3's done-when list, walked as two clients and a stranger in `apps/web/e2e/local-portal-acceptance.spec.ts`. What proves each line is under Slice 5 in [phase-3-client-portal.md](phase-3-client-portal.md).
 - ✅ Portal redesign, part 1 (#247, no migration): signing in, every way of using a link, the portal's first page and sending what was asked for, on desktop, tablet and phone. How it's put together is under "How it looks" in [phase-3-client-portal.md](phase-3-client-portal.md).
-  - ⬜ Next: "Your lawyer" on the first page (needs `portal_home` to say who, so a migration). "Coming up" comes with M7's R4, whose branch changes the old first page: its meetings go beside the updates.
-  - ⬜ Then: the intake form's redesign, sending it from Create client, and the firm's own forms.
+  - ✅ Part 2, "Your lawyer" on the first page (migration `20261228000060`): who acts for them, the firm's phone, and the lawyer's email when their published profile shows it. "Coming up" comes with M7's R4, whose branch changes the old first page: its meetings go above "Your lawyer", beside the updates.
+  - ⬜ Next: the intake form's redesign and an alert for a new lead. Then sending it from Create client, and the firm's own forms.
 - 🔒 Fee tables and payments. Wait on M5.
 - 🔒 AI edits you keep or undo. Needs AI tool use, and the owner's yes to paid test runs.
 
