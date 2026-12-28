@@ -190,6 +190,8 @@ const ServerEnv = z.object({
   /** This site's https address, for the sign-in email's link (`siteUrl`). */
   // Checked with the rest of the environment in readServerEnv (`siteUrl`).
   SPECTOR_SITE_URL: z.preprocess(unsetIfBlank, z.string().optional()).catch(undefined),
+  /** The hosted database's disk, in GB (8 when unset): /api/health is degraded once the database and its log fill 80% of it. */
+  SPECTOR_DB_DISK_GB: z.preprocess(unsetIfBlank, z.coerce.number().positive().optional()).catch(undefined),
   ...ChecksEnv.shape,
   ...ChatEnv.shape,
 });
