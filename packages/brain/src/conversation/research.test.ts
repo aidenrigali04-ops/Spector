@@ -655,8 +655,8 @@ describe("finding cases in our own copy of the opinions", () => {
     expect(found?.cases.map((c) => [c.name, c.citation, c.url])).toEqual([[holy.caseName, "87 N.Y.2d 130", "https://www.courtlistener.com/opinion/77/-/"]]);
     expect(found?.cases[0]?.citations).toEqual(["87 N.Y.2d 130", "661 N.E.2d 694"]);
     expect(found?.discovery).toBeUndefined();
-    // The state's courts were asked for, and its text was read from the store: no request left the building.
-    expect(own.searched[0]?.courts?.length).toBeGreaterThan(0);
+    // The search and the text both came from the store: no request went to CourtListener.
+    expect(own.searched.map((q) => q.query)).toEqual(["duty to mitigate lease"]);
     expect(own.read).toEqual([77]);
     expect(live.asked).toEqual([]);
     expect(live.read).toEqual([]);
