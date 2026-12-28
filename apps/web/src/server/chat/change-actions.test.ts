@@ -6,11 +6,18 @@ const getDocumentOn = vi.fn();
 vi.mock("@/server/docs/queries", () => ({ getDocumentOn: (...a: unknown[]) => getDocumentOn(...a) }));
 const saveDocumentText = vi.fn();
 vi.mock("@/server/docs/save", () => ({ saveDocumentText: (...a: unknown[]) => saveDocumentText(...a) }));
-vi.mock("@/server/sql", () => ({ asViewer: (fn: (q: unknown, v: unknown) => unknown) => fn({}, { id: "u1", name: "Dana" }) }));
+/** The member's draft in the channel, as the drafts table holds it. */
+let draft: string | null = null;
+vi.mock("@/server/sql", () => ({
+  asViewer: (fn: (q: unknown, v: unknown) => unknown) => fn({}, { id: "u1", name: "Dana" }),
+  rows: async () => (draft === null ? [] : [{ text: draft }]),
+}));
+const saveDraft = vi.fn();
+vi.mock("@/server/messages/actions", () => ({ saveDraft: (...a: unknown[]) => saveDraft(...a) }));
 vi.mock("@/server/viewer", () => ({ getViewer: async () => ({ id: "u1", name: "Dana Ortiz" }) }));
 const saveProperty = vi.fn();
 vi.mock("@/app/(paper)/(app)/clients/property-actions", () => ({ saveProperty: (...a: unknown[]) => saveProperty(...a) }));
-const { confirmAgreementChange, confirmDocumentEdit, confirmFieldChange } = await import("./change-actions");
+const { confirmAgreementChange, confirmDocumentEdit, confirmFieldChange, confirmMessageDraft } = await import("./change-actions");
 
 const DOC = "22222222-2222-4222-8222-222222222222";
 const AGR = "33333333-3333-4333-8333-333333333333";
@@ -30,6 +37,9 @@ beforeEach(() => {
   getDocumentOn.mockReset();
   saveDocumentText.mockReset();
   saveProperty.mockReset();
+  draft = null;
+  // The real save keeps the text, or forgets the draft when it is empty.
+  saveDraft.mockReset().mockImplementation(async (_channel: string, typed: { text: string }) => void (draft = typed.text || null));
 });
 
 describe("confirming a document edit from chat", () => {
@@ -117,5 +127,34 @@ describe("confirming a field change from chat", () => {
     expect(await confirmFieldChange({ ...change, object: "person" })).toMatchObject({ ok: false });
     expect(await confirmFieldChange({ ...change, value: "" })).toMatchObject({ ok: false });
     expect(saveProperty).not.toHaveBeenCalled();
+  });
+});
+
+describe("confirming a message draft from chat", () => {
+  const CHANNEL = "66666666-6666-4666-8666-666666666666";
+  const message = { kind: "draft_message", channelId: CHANNEL, title: "Bellhaven Marine", text: "The lease is signed." };
+
+  it("saves the text as the member's draft, with no one mentioned, and Undo removes it", async () => {
+    expect(await confirmMessageDraft(message)).toEqual({ ok: true, href: `/messages/${CHANNEL}` });
+    expect(saveDraft).toHaveBeenLastCalledWith(CHANNEL, { text: "The lease is signed.", mentions: [] });
+    expect(draft).toBe("The lease is signed.");
+    expect(await confirmMessageDraft(message, true)).toEqual({ ok: true, href: `/messages/${CHANNEL}` });
+    expect(draft).toBeNull();
+  });
+
+  it("never replaces a draft the member already has there, and never removes one they have edited", async () => {
+    draft = "Mine, half written";
+    expect(await confirmMessageDraft(message)).toEqual({ ok: false, message: "You already have an unsent draft in that channel. Send or clear it first." });
+    expect(await confirmMessageDraft(message, true)).toMatchObject({ ok: false });
+    expect(saveDraft).not.toHaveBeenCalled();
+    expect(draft).toBe("Mine, half written");
+  });
+
+  it("says so when the save was refused, and saves nothing for a malformed draft", async () => {
+    saveDraft.mockImplementation(async () => undefined);
+    expect(await confirmMessageDraft(message)).toEqual({ ok: false, message: "Couldn't save the draft. That channel may not be open to you." });
+    saveDraft.mockClear();
+    expect(await confirmMessageDraft({ ...message, text: " " })).toMatchObject({ ok: false });
+    expect(saveDraft).not.toHaveBeenCalled();
   });
 });

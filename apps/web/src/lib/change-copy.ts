@@ -32,6 +32,10 @@ export const OPEN_AGREEMENT_COPY = "Open the agreement";
 export const FIELD_CHANGED_COPY = "Changed.";
 export const FIELD_UNDONE_COPY = "Changed back.";
 export const OPEN_CLIENT_COPY = "Open the client";
+export const DRAFT_SAVED_COPY = "Saved as your draft.";
+export const DRAFT_REMOVED_COPY = "Draft removed.";
+export const OPEN_CHANNEL_COPY = "Open the channel to send it";
+export const DRAFT_NOTE = "Saved as your unsent draft in the firm's channel. Nothing is posted until you send it.";
 export const OPEN_MATTER_COPY = "Open the matter";
 export const EDIT_NOTE = "It goes in as a suggestion: nothing in the document changes until someone accepts it there.";
 
@@ -46,6 +50,7 @@ export function changeTitle(p: ChangeProposal): string {
   const name = p.title.trim();
   if (p.kind === "move_event") return `Move ${name || "this event"}`;
   if (p.kind === "edit_document") return `Suggest a change to ${name || "this document"}`;
+  if (p.kind === "draft_message") return `Draft a message in the ${name || "firm"} channel`;
   if (p.kind === "set_field") return `Change ${p.label.toLowerCase()} of ${name || `this ${p.object}`}`;
   if (p.change.action === "rename") return `Rename ${name || "this agreement"}`;
   if (p.change.action === "set_variable") return `Change ${p.change.key} in ${name || "this agreement"}`;
@@ -55,6 +60,7 @@ export function changeTitle(p: ChangeProposal): string {
 /** A card's before and after, as two labelled lines. */
 export function changeLines(p: ChangeProposal, timeZone?: string): { label: string; text: string }[] {
   if (p.kind === "move_event") return [{ label: "From", text: spanLine(p.from, timeZone) }, { label: "To", text: spanLine(p.to, timeZone) }];
+  if (p.kind === "draft_message") return [{ label: "Channel", text: quoted(p.title) }, { label: "Message", text: quoted(p.text, 1200) }];
   if (p.kind === "set_field") return [{ label: "Now", text: p.was ? quoted(p.was) : "(empty)" }, { label: "New", text: quoted(p.value) }];
   if (p.kind === "edit_document") return [{ label: "Now", text: quoted(p.find) }, { label: "Suggested", text: p.replace ? quoted(p.replace) : "(taken out)" }];
   const c = p.change;

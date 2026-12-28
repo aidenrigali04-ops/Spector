@@ -6,8 +6,9 @@ import { DOC_SCHEMA, newSuggestionId, suggestReplace } from "@spector/core/docs"
 import { saveProperty } from "@/app/(paper)/(app)/clients/property-actions";
 import { runAgreementAction } from "@/server/agreements/run";
 import { getDocumentOn } from "@/server/docs/queries";
+import { saveDraft } from "@/server/messages/actions";
 import { saveDocumentText } from "@/server/docs/save";
-import { asViewer } from "@/server/sql";
+import { asViewer, rows } from "@/server/sql";
 import { getViewer } from "@/server/viewer";
 
 /*
@@ -69,4 +70,33 @@ export async function confirmFieldChange(raw: unknown, back = false): Promise<Ch
   if (saved.ok) return { ok: true, href: `/${p.object === "client" ? "clients" : "matters"}/${p.recordId}` };
   if (saved.reason === "changed") return { ok: false, message: `${p.label} was changed${saved.by ? ` by ${saved.by}` : ""} since Spector read it. Open the record to see it.` };
   return { ok: false, message: saved.message };
+}
+
+/** The member's own unsent draft in a channel (not in a thread), or null. Their own row, by row-level security. */
+const draftIn = (channelId: string): Promise<string | null> =>
+  asViewer(async (q) => {
+    const [d] = await rows<{ text: string }>(q, "select text from public.message_drafts where channel_id = $1 and user_id = (select auth.uid()) and thread_parent_id is null", [channelId]);
+    return d?.text ?? null;
+  });
+
+/**
+ * Saves the message as the member's unsent draft in the channel, through the messages' own save; nothing is posted.
+ * A draft the member already has there is never replaced. `back` removes the draft, while it is still as it was saved.
+ */
+export async function confirmMessageDraft(raw: unknown, back = false): Promise<ChangeResult> {
+  const parsed = ChangeProposal.safeParse(raw);
+  if (!parsed.success || parsed.data.kind !== "draft_message") return { ok: false, message: "Couldn't save the draft. Try again." };
+  const p = parsed.data;
+  const href = `/messages/${p.channelId}`;
+  const now = await draftIn(p.channelId);
+  if (back) {
+    if (now === null) return { ok: true, href };
+    if (now !== p.text) return { ok: false, message: "The draft was edited since. Open the channel to change or remove it." };
+    await saveDraft(p.channelId, { text: "", mentions: [] });
+    return (await draftIn(p.channelId)) === null ? { ok: true, href } : { ok: false, message: "Couldn't remove the draft. Open the channel to remove it." };
+  }
+  if (now !== null && now !== p.text) return { ok: false, message: "You already have an unsent draft in that channel. Send or clear it first." };
+  await saveDraft(p.channelId, { text: p.text, mentions: [] });
+  // The save says nothing when it is refused: the draft is read back.
+  return (await draftIn(p.channelId)) === p.text ? { ok: true, href } : { ok: false, message: "Couldn't save the draft. That channel may not be open to you." };
 }

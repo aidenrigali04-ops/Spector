@@ -4,6 +4,8 @@ import {
   proposeChanges,
   proposeDocumentEdits,
   proposeFieldChanges,
+  proposeMessageDrafts,
+  type MessageChannel,
   type ChangeableRecord,
   type ChangeableAgreement,
   type EditableDocument,
@@ -31,7 +33,7 @@ import { searchEvents, type FoundEvent } from "@/server/calendar/search";
 import { listClients, type ClientRow } from "@/server/crm/clients";
 import { listMatters, type MatterRow } from "@/server/crm/matters";
 import { getDocumentOn, listRecentDocumentsOn, type EditorDoc } from "@/server/docs/queries";
-import { asViewer } from "@/server/sql";
+import { asViewer, rows } from "@/server/sql";
 
 /*
  * The changes a member asks for in chat, as proposals to confirm (chat actions, slice 2; owner, 2026-12-27: every
@@ -239,9 +241,9 @@ const MATTER_FIELDS: readonly { name: string; label: string; of: (r: MatterRow) 
   { name: "fee_terms", label: "Fee terms", of: (r) => r.feeTerms, options: FEE_TERMS.map((f) => f.value) },
 ];
 
-/** The clients and matters the question could mean, as the member sees them, with the fields chat can change. */
-export async function changeableRecords(question: string): Promise<ChangeableRecord[]> {
-  const words = namingWords(question).filter((w) => !FIELD_PLAIN.has(w) && !/[@.]/.test(w));
+/** The clients and matters a question's words could mean, as the member sees them: a few of each. */
+async function recordsMeant(question: string, plain: ReadonlySet<string>): Promise<{ clients: Map<string, ClientRow>; matters: Map<string, MatterRow> }> {
+  const words = namingWords(question).filter((w) => !plain.has(w) && !/[@.]/.test(w));
   const clients = new Map<string, ClientRow>();
   const matters = new Map<string, MatterRow>();
   for (const word of words) {
@@ -249,6 +251,12 @@ export async function changeableRecords(question: string): Promise<ChangeableRec
     for (const r of c.rows) if (clients.size < RECORDS_MAX) clients.set(r.id, r);
     for (const r of m.rows) if (matters.size < RECORDS_MAX) matters.set(r.id, r);
   }
+  return { clients, matters };
+}
+
+/** The clients and matters the question could mean, as the member sees them, with the fields chat can change. */
+export async function changeableRecords(question: string): Promise<ChangeableRecord[]> {
+  const { clients, matters } = await recordsMeant(question, FIELD_PLAIN);
   const field = <R,>(r: R) => (f: { name: string; label: string; of: (r: R) => string | null; options?: readonly string[] }) => ({ name: f.name, label: f.label, value: f.of(r), ...(f.options ? { options: f.options } : {}) });
   return [
     ...[...clients.values()].map((r): ChangeableRecord => ({ id: r.id, kind: "client", name: r.name, fields: CLIENT_FIELDS.map(field(r)) })),
@@ -272,16 +280,62 @@ async function proposedFieldChanges(question: string, model: StructuredModel): P
   });
 }
 
+/* ───────────────────────── a message for a firm channel (slice 3) ───────────────────────── */
+
+/**
+ * The words that ask for a message, and those that say it is for the firm's own people. Messages in Spector are
+ * the firm's own: a client's and a matter's channel is read by the firm, never by the client. Without both, nothing
+ * is looked up.
+ */
+const MESSAGES = /\b(messag\w*|post\w*|tell|notify|ping|remind|let\b.{0,24}\bknow|write\s+to|updat\w+\s+the\s+team)\b/i;
+const FIRM_WORDS = /\b(team|channel|firm|colleagues?|everyone|associates?|paralegals?|staff)\b/i;
+export const asksToMessage = (question: string): boolean => MESSAGES.test(question) && FIRM_WORDS.test(question);
+
+const MESSAGE_PLAIN = new Set(
+  "message messages post tell notify ping remind know write team channel firm colleague colleagues everyone associate associates paralegal paralegals staff client clients matter matters about saying says draft".split(" "),
+);
+
+/** The channels the firm keeps for the clients and matters the question could mean, as the member may read them. */
+export async function messageChannels(question: string): Promise<(MessageChannel & { name: string })[]> {
+  const { clients, matters } = await recordsMeant(question, MESSAGE_PLAIN);
+  if (clients.size + matters.size === 0) return [];
+  const found = await asViewer((q, viewer) =>
+    rows<{ id: string; client_id: string | null; matter_id: string | null }>(
+      q,
+      `select id, client_id, matter_id from public.channels
+       where workspace_id = $1 and archived_at is null and (client_id = any($2::uuid[]) or matter_id = any($3::uuid[]))`,
+      [viewer.firm.id, [...clients.keys()], [...matters.keys()]],
+    ),
+  );
+  return found.flatMap((c) => {
+    const client = c.client_id ? clients.get(c.client_id) : undefined;
+    const matter = c.matter_id ? matters.get(c.matter_id) : undefined;
+    if (matter) return [{ id: c.id, name: matter.name, about: `matter ${matter.name} (${matter.clientName})` }];
+    return client ? [{ id: c.id, name: client.name, about: `client ${client.name}` }] : [];
+  });
+}
+
+async function proposedMessages(question: string, model: StructuredModel): Promise<ChangeProposal[]> {
+  if (!asksToMessage(question)) return [];
+  const channels = await messageChannels(question);
+  if (channels.length === 0) return [];
+  const drafts = await proposeMessageDrafts(question, channels, model);
+  return drafts.flatMap((d): ChangeProposal[] => {
+    const channel = channels.find((c) => c.id === d.id);
+    return channel ? [{ kind: "draft_message", channelId: channel.id, title: channel.name.slice(0, 300), text: d.text }] : [];
+  });
+}
+
 /**
  * What the answer is told when the question asks for a change, so it doesn't say Spector can't make one (seen live,
  * 2026-12-28: "Spector does not edit documents", over the card that offered the edit). It promises no card: one is
  * shown only when the event, document or draft agreement is found.
  */
 export function changeNote(question: string): { name: string; is: string } | null {
-  if (!asksToMove(question) && !asksToEditDocument(question) && !asksToEditAgreement(question) && !asksToSetField(question)) return null;
+  if (!asksToMove(question) && !asksToEditDocument(question) && !asksToEditAgreement(question) && !asksToSetField(question) && !asksToMessage(question)) return null;
   return {
     name: "Changes in Spector",
-    is: "Spector can move a calendar event, suggest an edit to a firm document (as a tracked suggestion), change a draft agreement, and change a client's or matter's contact details, status, jurisdiction or fee terms. It never does so by itself: when it finds the event, document, draft or record the member means, a card under this answer shows the change for the member to confirm. Do not say Spector cannot make such a change, and do not tell the member to make it by hand. Say in a sentence what the change would be, and that a card to confirm it appears below when the item was found.",
+    is: "Spector can move a calendar event, suggest an edit to a firm document (as a tracked suggestion), change a draft agreement, change a client's or matter's contact details, status, jurisdiction or fee terms, and write a message to the firm's own channel for a client or matter (saved as the member's unsent draft; these channels are never read by the client). It never does so by itself: when it finds the event, document, draft, record or channel the member means, a card under this answer shows the change for the member to confirm. Do not say Spector cannot make such a change, and do not tell the member to make it by hand. Say in a sentence what the change would be, and that a card to confirm it appears below when the item was found.",
   };
 }
 
@@ -295,11 +349,12 @@ export async function proposedChanges(question: string, zone: string | null, mod
     console.error(`A chat couldn't propose ${what}`, err instanceof Error ? err.name : "unknown");
     return [];
   };
-  const [moves, agreements, edits, fields] = await Promise.all([
+  const [moves, agreements, edits, fields, messages] = await Promise.all([
     proposedMoves(question, zone, model, now).catch(quiet("a move")),
     proposedAgreementChanges(question, model).catch(quiet("an agreement change")),
     proposedEdits(question, model).catch(quiet("a document edit")),
     proposedFieldChanges(question, model).catch(quiet("a record change")),
+    proposedMessages(question, model).catch(quiet("a message")),
   ]);
-  return [...moves, ...fields, ...agreements, ...edits].slice(0, MAX_CHANGE_PROPOSALS);
+  return [...moves, ...fields, ...messages, ...agreements, ...edits].slice(0, MAX_CHANGE_PROPOSALS);
 }
