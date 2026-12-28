@@ -207,12 +207,13 @@ A third tool, read-only (`readOnlyHint`), with two optional inputs: `matter` (a 
 said it) and `question` (what the task needs).
 
 - **Picking the matter.** No name lists the most recent matters (eight at most). A number or exact name wins;
-  otherwise every word asked for must be in the matter's name, number or client. Several matches answer a short
+  otherwise every word asked for must be a whole word of the matter's name, number or client. Several matches answer a short
   pick list and read nothing. One match is read.
 - **A member's link** reads their firm as that member (`listMatterNames`, `readScoped`, `listFacts`,
   `searchRecordPages`), so row-level security and the matter walls decide what is there. It returns the matter's
   details, the fact sheet (each fact with how it is classed and the words it came from), document and record
-  titles, agreements, dates in the next 62 days, notes, and, when a question is asked, up to five record pages
+  titles, agreements, dates in the next 62 days (timed ones in the event's own time zone, done deadlines left
+  out), notes, and, when a question is asked, up to five record pages
   that match it.
 - **A demo link** opens the sample matter only (Bellhaven v. Coastline Freight, the one `/try` is built around),
   whatever was asked for, and says first that it is made up. A question returns the paragraphs of the sample's
@@ -221,15 +222,16 @@ said it) and `question` (what the task needs).
   tool does not read yet for a member's matter (parties and opposing counsel, meeting notes, the text of
   documents). It then tells the assistant to use only what is there, show both sides where sources disagree, and
   never fill in the rest.
-- **Size.** Long text is cut at 600 characters with a mark; lists are 25 rows at most. No whole document is
+- **Size.** Long text is cut at 600 characters with a mark; lists are 25 rows at most, the fact sheet 40 facts. No whole document is
   returned.
 - **No model call, so no daily cap.** Calls are logged by tool name only (`connector_calls`), never the matter
   or the question.
 
 Left for 2c: the pass that finds where the papers contradict each other, and the sample's amendment and
 contradicting meeting note that show it. Deferred: parties, meeting notes and document passages for a member's
-matter (the readers that exist do not give them to an actor yet); matter matching is by words, with no
-misspelling tolerance; the member source has no test against a database (its mapping is tested, its wiring was
+matter (the readers that exist do not give them to an actor yet); matter matching is by whole words over the 500 most recent matters, with no misspelling tolerance and no
+filler-word or non-Latin handling; a repeating event shows the day it starts; a note's mark and the pinned
+client note's role are not shown; the member source has no test against a database (its mapping is tested, its wiring was
 checked by hand).
 
 ## Roadmap after slice 1 (2026-12-28)

@@ -13,6 +13,10 @@ import { clip, type MatterChoice, type MatterContext, type MatterContextDeps, ty
 export const SAMPLE_MATTER_ID = "coastline";
 const PASSAGE_MAX = 5;
 const ROWS = 25;
+/** The most facts returned: a fact sheet can be long, and the answer has to fit in an assistant's result. */
+const FACTS_MAX = 40;
+/** The most matters a name is matched against. */
+const MATTERS_MAX = 500;
 /** How far ahead dates are read (the calendar reader's most). */
 const DAYS_AHEAD = 62;
 
@@ -23,6 +27,21 @@ const DOC_TEXT_GAP = "The text of documents: only titles are listed. Ask the law
 type Value = Record<string, unknown>;
 const str = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
 const day = (v: unknown): string | null => str(v)?.slice(0, 10) ?? null;
+
+/** A timed event's day and time where it happens: an evening hearing is not on the next day. */
+function when(startsAt: unknown, timeZone: unknown): { on: string; time: string } | null {
+  const at = str(startsAt) ? new Date(str(startsAt)!) : null;
+  if (!at || Number.isNaN(at.getTime())) return null;
+  const zone = (z: string) => {
+    const part = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-CA", { timeZone: z, ...o }).format(at);
+    return { on: part({ year: "numeric", month: "2-digit", day: "2-digit" }), time: `${part({ hour: "2-digit", minute: "2-digit", hourCycle: "h23" })} ${z}` };
+  };
+  try {
+    return zone(str(timeZone) ?? "UTC");
+  } catch {
+    return zone("UTC");
+  }
+}
 
 const READER_WORDS: Partial<Record<ReaderName, string>> = { activity: "Notes", calendar: "Dates", agreements: "Agreements", records: "Records", docs: "Documents" };
 const READERS = Object.keys(READER_WORDS) as ReaderName[];
@@ -47,6 +66,7 @@ export function memberContext(
     return s.rows.map((r) => r.value);
   };
   if (facts === null) gaps.push("Fact sheet: could not be read right now.");
+  else if (facts.length > FACTS_MAX) gaps.push(`Fact sheet: there are ${facts.length} facts; the first ${FACTS_MAX} are listed here.`);
   if (hits === null) gaps.push("The record: could not be searched right now.");
 
   const records = rows("records").map((v) => ({
@@ -64,7 +84,7 @@ export function memberContext(
     sample: false,
     matter: { id: matter.id, name: matter.name, number: matter.number, clientName: matter.clientName, status: matter.status, practiceArea: matter.practiceArea, jurisdiction: matter.jurisdiction, summary: null },
     parties: [],
-    facts: (facts ?? []).map((f) => ({
+    facts: (facts ?? []).slice(0, FACTS_MAX).map((f) => ({
       label: f.label,
       value: f.value,
       source: [f.classification.replace(/_/g, " "), f.sourceQuote ? `"${clip(f.sourceQuote, 240)}"` : `approved by ${f.approvedByName}`].join("; "),
@@ -76,13 +96,17 @@ export function memberContext(
       terms: [],
     })),
     dates: rows("calendar")
-      .filter((v) => v.busyOnly !== true)
-      .map((v) => ({
-        on: day(v.startDate) ?? day(v.startsAt) ?? "",
-        title: String(v.title ?? "Event"),
-        kind: String(v.kind ?? "event"),
-        note: [v.doneAt ? "done" : null, v.recurrence ? "repeats" : null, str(v.location)].filter(Boolean).join(", ") || null,
-      }))
+      // A deadline already marked done is not ahead.
+      .filter((v) => v.busyOnly !== true && !v.doneAt)
+      .map((v) => {
+        const timed = v.allDay === true || day(v.startDate) ? null : when(v.startsAt, v.timeZone);
+        return {
+          on: day(v.startDate) ?? timed?.on ?? day(v.startsAt) ?? "",
+          title: String(v.title ?? "Event"),
+          kind: String(v.kind ?? "event"),
+          note: [timed?.time, v.recurrence ? "repeats from this day" : null, str(v.location)].filter(Boolean).join(", ") || null,
+        };
+      })
       .sort((a, b) => a.on.localeCompare(b.on)),
     notes: rows("activity").map((v) => ({ on: day(v.occurredAt) ?? "", title: str(v.title) ?? String(v.kind ?? "note"), text: clip(String(v.body ?? "")) })),
     passages: (hits ?? []).slice(0, PASSAGE_MAX).map((h) => ({ file: h.fileName, page: h.pageNo, text: clip(h.text) })),
@@ -98,10 +122,10 @@ export function memberMatterSource(env: Env, member: { userId: string; firmId: s
     return db;
   };
   return {
-    list: async () => (await listMatterNames(await open(), member)).map(({ id, name, number, clientName, status }) => ({ id, name, number, clientName, status })),
+    list: async () => (await listMatterNames(await open(), member, MATTERS_MAX)).map(({ id, name, number, clientName, status }) => ({ id, name, number, clientName, status })),
     read: async (id, question) => {
       const db = await open();
-      const matter = (await listMatterNames(db, member)).find((m) => m.id === id);
+      const matter = (await listMatterNames(db, member, MATTERS_MAX)).find((m) => m.id === id);
       if (!matter) return null;
       const read = await readScoped(db, member, { matterId: id }, { readers: READERS, limit: ROWS, days: DAYS_AHEAD });
       if (read.status === "not_found") return null;

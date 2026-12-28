@@ -19,7 +19,8 @@ const READ: Exclude<ScopedRead, { status: "not_found" }> = {
     activity: ok([{ kind: "call", title: null, body: "Coastline never answered the demand.", occurredAt: "2026-12-27T15:00:00Z" }]),
     calendar: ok([
       { busyOnly: true, memberName: "Sam" },
-      { busyOnly: false, kind: "hearing", title: "Scheduling conference", startsAt: "2027-01-05T14:30:00Z", location: "Courtroom 2", doneAt: null, recurrence: null },
+      { busyOnly: false, kind: "hearing", title: "Scheduling conference", startsAt: "2027-01-06T01:30:00Z", timeZone: "America/New_York", location: "Courtroom 2", doneAt: null, recurrence: null },
+      { busyOnly: false, kind: "deadline", title: "Answer filed", startDate: "2026-12-29", doneAt: "2026-12-28T10:00:00Z", recurrence: null },
       { busyOnly: false, kind: "deadline", title: "Opposition due", startDate: "2026-12-31", doneAt: null, recurrence: null },
     ]),
     agreements: { status: "unavailable", reason: "failed", retrievedAt: AT },
@@ -45,7 +46,7 @@ describe("a member's matter as context", () => {
     ]);
     expect(c.dates).toEqual([
       { on: "2026-12-31", title: "Opposition due", kind: "deadline", note: null },
-      { on: "2027-01-05", title: "Scheduling conference", kind: "hearing", note: "Courtroom 2" },
+      { on: "2027-01-05", title: "Scheduling conference", kind: "hearing", note: "20:30 America/New_York, Courtroom 2" },
     ]);
     expect(c.notes).toEqual([{ on: "2026-12-27", title: "call", text: "Coastline never answered the demand." }]);
   });
@@ -57,6 +58,11 @@ describe("a member's matter as context", () => {
     const down = memberContext(MATTER, READ, null, null);
     expect(down.gaps).toContain("Fact sheet: could not be read right now.");
     expect(down.gaps).toContain("The record: could not be searched right now.");
+  });
+  it("lists forty facts at most and says how many there are", () => {
+    const many = memberContext(MATTER, READ, Array.from({ length: 55 }, () => FACT), []);
+    expect(many.facts).toHaveLength(40);
+    expect(many.gaps).toContain("Fact sheet: there are 55 facts; the first 40 are listed here.");
   });
 });
 

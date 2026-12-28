@@ -63,8 +63,8 @@ const TEXT_MAX = 600;
 const fold = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
 /**
- * The matters `asked` names. A number matches whole ("2026-0014", or its digits); a name matches when every word
- * asked for is in the matter's name or its client's. An exact name or number wins over a partial one.
+ * The matters `asked` names. An exact name or number wins. Otherwise every word asked for must be a whole word of
+ * the matter's name, number or client ("Smith" is not "Smithson"): the wrong matter opened is worse than a question.
  */
 export function matchMatters(all: MatterChoice[], asked: string): MatterChoice[] {
   const want = fold(asked);
@@ -74,7 +74,7 @@ export function matchMatters(all: MatterChoice[], asked: string): MatterChoice[]
   const words = want.split(" ");
   return all.filter((m) => {
     const hay = ` ${fold(`${m.name} ${m.clientName} ${m.number ?? ""}`)} `;
-    return words.every((w) => hay.includes(` ${w}`));
+    return words.every((w) => hay.includes(` ${w} `));
   });
 }
 

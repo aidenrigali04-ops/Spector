@@ -52,6 +52,11 @@ describe("matching a matter by what the lawyer called it", () => {
     expect(matchMatters(ALL, "northgate")).toEqual([]);
     expect(matchMatters(ALL, "  ")).toEqual([]);
   });
+  it("matches whole words only: part of a word never opens a matter", () => {
+    expect(matchMatters(ALL, "coast")).toEqual([]);
+    expect(matchMatters(ALL, "pier")).toHaveLength(1);
+    expect(matchMatters(ALL, "0021")).toHaveLength(1);
+  });
 });
 
 describe("opening a matter", () => {
