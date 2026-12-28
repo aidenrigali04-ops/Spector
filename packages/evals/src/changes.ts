@@ -14,8 +14,8 @@ import { LabelBasis } from "./schema";
  * The chat change proposers (`propose_changes`: a move, a document edit, an agreement change, a record's field, a
  * message draft), each on constructed cases: what the web layer would hand the call, and what it should propose, or
  * that it should propose nothing. On fixtures there is nothing to measure but the code, which the brain's own tests
- * cover, so these cases run only live (`scripts/run-changes.ts`, with the owner's yes). The cases are constructed
- * and not yet confirmed by `build-datasets.ts`, so what they show is provisional and gates nothing.
+ * cover, so these cases run only live (`scripts/run-changes.ts`, with the owner's yes). The cases are built and
+ * confirmed by construction in `scripts/build-datasets.ts` (`-- --changes`). No gate is set on them yet.
  */
 export const CHANGES_DATASET = "changes.seed.jsonl";
 
@@ -188,7 +188,7 @@ export function renderChangesMarkdown(outcomes: readonly ChangeOutcome[], info: 
   return [
     "# Chat change proposers: live run",
     "",
-    `Prompt ${info.promptVersion}, run ${info.ranAt}, cost $${info.usd.toFixed(4)}. ${outcomes.length} constructed cases, not yet confirmed: provisional, and no gate.`,
+    `Prompt ${info.promptVersion}, run ${info.ranAt}, cost $${info.usd.toFixed(4)}. ${outcomes.length} constructed cases, confirmed by construction. No gate is set on them.`,
     "",
     "| Kind | Right proposal | Nothing where none was asked |",
     "|---|---|---|",
