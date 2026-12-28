@@ -6,6 +6,7 @@ import { firmDbFromEnv } from "@/lib/db";
 import { canSend } from "./agreements/queries";
 import { isPortalAddress } from "./intake";
 import { keepAnswers, NO_MORE, type MoreAnswers } from "./intake-answers";
+import { formChoices, type FormChoice } from "./intake-forms";
 import { asViewer, call, row } from "./sql";
 import { administers } from "./viewer";
 
@@ -30,8 +31,12 @@ export interface ClientIntake {
   canSend: boolean;
   /** Owners and admins publish the brand. */
   canPublish: boolean;
-  /** The newest link that still opens: who made it (null once they've left), when, and until when it works. */
-  waiting: { by: string | null; at: string; until: string } | null;
+  /** What there is to send; empty for a firm with only Spector's own form. */
+  forms: FormChoice[];
+  /** The client's practice area: its form is the one to send unless someone picks another. */
+  practiceArea: string | null;
+  /** The newest link that still opens: who made it (null once they've left), when, until when it works, and the firm's form it opens (null for Spector's own). */
+  waiting: { by: string | null; at: string; until: string; form: string | null } | null;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -57,14 +62,23 @@ export async function sendIntakeForm(clientId: string, form: string | null = nul
 /** Null for a client the reader can't see. */
 export async function clientIntake(clientId: string): Promise<ClientIntake | null> {
   if (!UUID.test(clientId)) return null;
+  const [forms, found] = await Promise.all([formChoices(), linkOf(clientId)]);
+  if (!found) return null;
+  const { by, at, until, form, role, ...rest } = found;
+  return { ...rest, forms, canSend: canSend(role), canPublish: administers(role), waiting: at && until ? { by, at, until, form } : null };
+}
+
+function linkOf(clientId: string) {
   return asViewer(async (q, viewer) => {
-    const found = await row<{ open: boolean; by: string | null; at: string | null; until: string | null }>(
+    const found = await row<{ open: boolean; practiceArea: string | null; by: string | null; at: string | null; until: string | null; form: string | null }>(
       q,
       `select exists (select 1 from public.brand_kits k where k.workspace_id = c.workspace_id and k.stage = 'published') as open,
-              l.by, to_jsonb(l.created_at) #>> '{}' as at, to_jsonb(l.expires_at) #>> '{}' as until
+              c.practice_area as "practiceArea", l.form, l.by, to_jsonb(l.created_at) #>> '{}' as at, to_jsonb(l.expires_at) #>> '{}' as until
        from public.clients c
        left join lateral (
-         select coalesce(nullif(p.display_name, ''), p.email) as by, x.created_at, x.expires_at
+         select coalesce(nullif(p.display_name, ''), p.email) as by, x.created_at, x.expires_at,
+                -- Off the row as JSON: a merge is live before its migrations (20261228000320).
+                to_jsonb(x) ->> 'form_id' as form
          from public.intake_links x left join public.profiles p on p.id = x.sent_by
          where x.client_id = c.id and x.answered_at is null and x.expires_at > now()
          order by x.created_at desc, x.id limit 1
@@ -72,13 +86,7 @@ export async function clientIntake(clientId: string): Promise<ClientIntake | nul
        where c.id = $1 and c.workspace_id = $2 and c.deleted_at is null`,
       [clientId, viewer.firm.id],
     );
-    if (!found) return null;
-    return {
-      open: found.open,
-      canSend: canSend(viewer.role),
-      canPublish: administers(viewer.role),
-      waiting: found.at && found.until ? { by: found.by, at: found.at, until: found.until } : null,
-    };
+    return found && { ...found, role: viewer.role };
   });
 }
 

@@ -94,7 +94,7 @@ describe("the first client, from File it under", () => {
         <ViewerProvider viewer={Promise.resolve(VIEWER)}>
           <ShellContext value={shell}>
             <CreateClientProvider
-              options={Promise.resolve({ attorneys: [], practices: [], viewerId: VIEWER.id, form: "ready" })}
+              options={Promise.resolve({ attorneys: [], practices: [], viewerId: VIEWER.id, form: "ready", forms: [] })}
             >
               <FileUnderDialog
                 open

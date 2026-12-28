@@ -4,6 +4,8 @@ import { AREA_COVERS, FORM_NAME_MAX, FORM_TEMPLATES, GENERAL_FORM, parseAnswers,
 import type { Queryable } from "@spector/db";
 import { unstable_rethrow } from "next/navigation";
 import { firmDbFromEnv } from "@/lib/db";
+import type { FirmBrand } from "@/components/portal/firm-page";
+import { brandKit, isFirmWorkspace } from "./brand-kit";
 import { profileAreas } from "./firm-profile";
 import { isPortalAddress } from "./intake";
 import type { MoreAnswers } from "./intake-answers";
@@ -51,6 +53,8 @@ export interface FirmForms {
   address: string | null;
   /** Owners and admins make and change forms. */
   canEdit: boolean;
+  /** False in a personal workspace, which has no brand and so no forms. */
+  isFirm: boolean;
   /** The firm's practice areas with a ready-made form and none of its own. */
   offers: { area: PracticeAreaId; name: string }[];
 }
@@ -80,11 +84,12 @@ const FORMS = `select f.id, f.name, f.practice_area, f.general, f.draft, f.live_
   order by f.general desc, lower(f.name)`;
 
 export async function firmForms(): Promise<FirmForms> {
-  const [{ list, address, canEdit }, areas] = await Promise.all([
+  const [{ list, address, canEdit, isFirm }, areas] = await Promise.all([
     asViewer(async (q, viewer) => ({
       list: await rows<FormRow>(q, FORMS, [viewer.firm.id]),
       address: (await row<{ portal_address: string }>(q, "select portal_address from public.brand_kits where workspace_id = $1 and stage = 'published'", [viewer.firm.id]))?.portal_address ?? null,
       canEdit: administers(viewer.role),
+      isFirm: await isFirmWorkspace(q, viewer.firm.id),
     })),
     profileAreas(),
   ]);
@@ -104,7 +109,8 @@ export async function firmForms(): Promise<FirmForms> {
     hasGeneral: list.some((f) => f.general),
     address,
     canEdit,
-    offers: canEdit ? areas.filter((a) => !has.has(LABEL.get(a)!.toLowerCase())).map((area) => ({ area, name: LABEL.get(area)! })) : [],
+    isFirm,
+    offers: canEdit && isFirm ? areas.filter((a) => !has.has(LABEL.get(a)!.toLowerCase())).map((area) => ({ area, name: LABEL.get(area)! })) : [],
   };
 }
 
@@ -117,21 +123,23 @@ export interface FormToEdit {
   live: boolean;
   changed: boolean;
   publishedAt: string | null;
+  /** How many inquiries the reader can see that answered it. */
+  answers: number;
   /** When it was last saved, to the microsecond: a save or a publish says what it saw. */
   seen: string;
   canEdit: boolean;
   address: string | null;
-  firm: string;
 }
 
 /** Null for a form that isn't there, or isn't this firm's. */
 export async function formToEdit(id: string): Promise<FormToEdit | null> {
   if (!UUID.test(id)) return null;
   return asViewer(async (q, viewer) => {
-    const f = await row<Omit<FormToEdit, "canEdit" | "publishedAt" | "firm"> & { published_at: string | null }>(
+    const f = await row<Omit<FormToEdit, "canEdit" | "publishedAt"> & { published_at: string | null }>(
       q,
       `select f.id, f.name, f.general, f.draft, f.live_id is not null as live, coalesce(v.content <> f.draft or v.name <> f.name, false) as changed,
               to_jsonb(v.published_at) #>> '{}' as published_at, to_jsonb(f.updated_at) #>> '{}' as seen,
+              (select count(*)::int from public.intake_inquiries i join public.intake_form_versions x on x.id = i.form_version_id where x.form_id = f.id) as answers,
               (select k.portal_address from public.brand_kits k where k.workspace_id = f.workspace_id and k.stage = 'published') as address
        from public.intake_forms f left join public.intake_form_versions v on v.id = f.live_id
        where f.id = $1 and f.workspace_id = $2 and f.deleted_at is null`,
@@ -139,8 +147,15 @@ export async function formToEdit(id: string): Promise<FormToEdit | null> {
     );
     if (!f) return null;
     const { published_at, ...form } = f;
-    return { ...form, publishedAt: published_at, canEdit: administers(viewer.role), firm: viewer.firm.name };
+    return { ...form, publishedAt: published_at, canEdit: administers(viewer.role) };
   });
+}
+
+/** The brand a form is looked over in: the published one, or what the firm has so far. */
+export async function formBrand(): Promise<FirmBrand> {
+  const { published, draft, firmName } = await brandKit();
+  const kit = published ?? draft;
+  return { firm: firmName, color: kit.color, font: kit.font, footer: "", privacy_url: null, logo: null };
 }
 
 export type FormResult<T = object> = ({ ok: true } & T) | { ok: false; message: string; problems?: FormProblem[] };
@@ -248,23 +263,26 @@ async function change(id: string, sql: string, doing: string): Promise<FormResul
 export const turnOffForm = (id: string) => change(id, "select public.unpublish_intake_form($1)", "turn off");
 export const deleteForm = (id: string) => change(id, "select public.delete_intake_form($1)", "delete");
 
-/** The firm's live forms, to choose which one a client is sent. */
-export interface LiveForm {
-  id: string;
+/** A form a client can be sent: Spector's own has no id. */
+export interface FormChoice {
+  id: string | null;
   name: string;
   practiceArea: string | null;
-  general: boolean;
 }
 
-export async function liveForms(): Promise<LiveForm[]> {
+/** What there is to send a client, the general one last. A firm with no live form has none to choose: Spector's own goes. */
+export async function formChoices(): Promise<FormChoice[]> {
   try {
-    return await asViewer((q, viewer) =>
-      rows<LiveForm>(
+    const live = await asViewer((q, viewer) =>
+      rows<FormChoice & { general: boolean }>(
         q,
-        `select id, name, practice_area as "practiceArea", general from public.intake_forms where workspace_id = $1 and live_id is not null and deleted_at is null order by general desc, lower(name)`,
+        `select f.id, v.name, f.practice_area as "practiceArea", f.general from public.intake_forms f join public.intake_form_versions v on v.id = f.live_id
+         where f.workspace_id = $1 order by f.general, lower(v.name)`,
         [viewer.firm.id],
       ),
     );
+    const choices: FormChoice[] = live.map(({ id, name, practiceArea }) => ({ id, name, practiceArea }));
+    return live.length && !live.some((f) => f.general) ? [...choices, { id: null, name: GENERAL_FORM.name, practiceArea: null }] : choices;
   } catch (err) {
     unstable_rethrow(err);
     // A client is still added, and sent Spector's own form, without them.
