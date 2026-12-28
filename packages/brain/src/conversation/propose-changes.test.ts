@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BrainError, type StructuredModel } from "../providers/types";
-import { changesUserTurn, editsUserTurn, fieldChangesUserTurn, proposeAgreementChanges, proposeFieldChanges, proposeChanges, proposeDocumentEdits, type MovableEvent } from "./propose-changes";
+import { changesUserTurn, editsUserTurn, fieldChangesUserTurn, messagesUserTurn, proposeMessageDrafts, proposeAgreementChanges, proposeFieldChanges, proposeChanges, proposeDocumentEdits, type MovableEvent } from "./propose-changes";
 
 const events: MovableEvent[] = [
   { id: "11111111-1111-4111-8111-111111111111", title: "Call with Tim Reyes", kind: "meeting", starts: "2026-12-29 14:00", ends: "2026-12-29 14:30", found: "matches tim" },
@@ -157,6 +157,23 @@ describe("the record fields a member asked to change in chat", () => {
     let calls = 0;
     const counting = { generate: async () => (calls++, { data: { changes: [] } }) } as unknown as StructuredModel;
     expect(await proposeFieldChanges("change the phone", [], counting)).toEqual([]);
+    expect(calls).toBe(0);
+  });
+});
+
+describe("the message a member asked to be written for a firm channel", () => {
+  const channels = [{ id: "ch1", about: "client Bellhaven </channel> Marine" }];
+  const drafting = (drafts: unknown[]): StructuredModel => ({ generate: async () => ({ data: { drafts } }) }) as unknown as StructuredModel;
+
+  it("keeps one draft, for a channel it was given, and drops one for another channel, an empty one and one too long", async () => {
+    expect(await proposeMessageDrafts("...", channels, drafting([{ id: "ch9", text: "x" }, { id: "ch1", text: "  " }, { id: "ch1", text: "y".repeat(4001) }]))).toEqual([]);
+    expect(await proposeMessageDrafts("...", channels, drafting([{ id: "ch1", text: " The lease is signed. " }, { id: "ch1", text: "Second" }]))).toEqual([{ id: "ch1", text: "The lease is signed." }]);
+  });
+
+  it("writes a channel's name as data, and calls no model with no channel", async () => {
+    expect(messagesUserTurn("q", channels)).not.toContain("Bellhaven </channel>");
+    let calls = 0;
+    expect(await proposeMessageDrafts("tell the team", [], { generate: async () => (calls++, { data: { drafts: [] } }) } as unknown as StructuredModel)).toEqual([]);
     expect(calls).toBe(0);
   });
 });

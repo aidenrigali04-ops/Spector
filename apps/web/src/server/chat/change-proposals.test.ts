@@ -18,8 +18,12 @@ const listClients = vi.fn();
 const listMatters = vi.fn();
 vi.mock("@/server/crm/clients", () => ({ listClients: (...a: unknown[]) => listClients(...a) }));
 vi.mock("@/server/crm/matters", () => ({ listMatters: (...a: unknown[]) => listMatters(...a) }));
-vi.mock("@/server/sql", () => ({ asViewer: (fn: (q: unknown, v: unknown) => unknown) => fn({}, { id: "u1", name: "Dana" }) }));
-const { changeNote, asksToSetField, asksToEditAgreement, asksToEditDocument, asksToMove, findingWords, moveOf, movableEvents, namingWords, proposedChanges } = await import("./change-proposals");
+const sqlRows = vi.fn();
+vi.mock("@/server/sql", () => ({
+  asViewer: (fn: (q: unknown, v: unknown) => unknown) => fn({}, { id: "u1", name: "Dana", firm: { id: "f1" } }),
+  rows: (...a: unknown[]) => sqlRows(...a),
+}));
+const { changeNote, asksToMessage, asksToSetField, asksToEditAgreement, asksToEditDocument, asksToMove, findingWords, moveOf, movableEvents, namingWords, proposedChanges } = await import("./change-proposals");
 
 const ID = "11111111-1111-4111-8111-111111111111";
 const event = (over: Record<string, unknown> = {}) => ({
@@ -54,6 +58,7 @@ beforeEach(() => {
   runAgreementAction.mockReset();
   listRecentDocumentsOn.mockReset();
   getDocumentOn.mockReset();
+  sqlRows.mockReset().mockResolvedValue([]);
   listClients.mockReset().mockResolvedValue({ rows: [], total: 0, page: 1 });
   listMatters.mockReset().mockResolvedValue({ rows: [], total: 0, page: 1 });
 });
@@ -277,6 +282,36 @@ describe("a change to a client's or a matter's field, asked for in chat", () => 
   it("calls no model when no client or matter is found", async () => {
     const calls = { n: 0 };
     expect(await proposedChanges("change Bellhaven's phone to 415-555-0199", null, replies({}, calls), NOW)).toEqual([]);
+    expect(calls.n).toBe(0);
+  });
+});
+
+describe("a message for a firm channel, asked for in chat", () => {
+  const CLIENT = "44444444-4444-4444-8444-444444444444";
+  const CHANNEL = "66666666-6666-4666-8666-666666666666";
+  const client = { id: CLIENT, name: "Bellhaven Marine", email: null, phone: null, address: null, domain: null, industry: null, status: "client" };
+  const drafts = [{ id: CHANNEL, text: "The lease is signed." }];
+
+  it("is looked for only when a message to the firm's own people is asked for", () => {
+    expect(asksToMessage("tell the Bellhaven team the lease is signed")).toBe(true);
+    expect(asksToMessage("post in the Bellhaven channel that the lease is signed")).toBe(true);
+    expect(asksToMessage("message Bellhaven that the lease is signed")).toBe(false);
+    expect(asksToMessage("what did the team say about Bellhaven")).toBe(false);
+  });
+
+  it("proposes the draft for the channel of a client found by the question's words, and saves nothing", async () => {
+    listClients.mockResolvedValue({ rows: [client], total: 1, page: 1 });
+    sqlRows.mockResolvedValue([{ id: CHANNEL, client_id: CLIENT, matter_id: null }]);
+    const got = await proposedChanges("tell the Bellhaven team the lease is signed", null, replies({ drafts }), NOW);
+    expect(got).toEqual([{ kind: "draft_message", channelId: CHANNEL, title: "Bellhaven Marine", text: "The lease is signed." }]);
+    expect(String(sqlRows.mock.calls[0]![1])).toMatch(/^select id, client_id, matter_id from public\.channels/);
+  });
+
+  it("calls no model when no client or matter is found, or when it has no channel the member can read", async () => {
+    const calls = { n: 0 };
+    expect(await proposedChanges("tell the Bellhaven team the lease is signed", null, replies({ drafts }, calls), NOW)).toEqual([]);
+    listClients.mockResolvedValue({ rows: [client], total: 1, page: 1 });
+    expect(await proposedChanges("tell the Bellhaven team the lease is signed", null, replies({ drafts }, calls), NOW)).toEqual([]);
     expect(calls.n).toBe(0);
   });
 });

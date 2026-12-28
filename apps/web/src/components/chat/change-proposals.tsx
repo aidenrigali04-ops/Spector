@@ -13,7 +13,11 @@ import {
   changeTitle,
   CONFIRM_CHANGE_COPY,
   DISMISS_CHANGE_COPY,
+  DRAFT_NOTE,
+  DRAFT_REMOVED_COPY,
+  DRAFT_SAVED_COPY,
   EDIT_NOTE,
+  OPEN_CHANNEL_COPY,
   FIELD_CHANGED_COPY,
   FIELD_UNDONE_COPY,
   OPEN_CLIENT_COPY,
@@ -23,7 +27,7 @@ import {
   SUGGESTED_COPY,
   UNDO_CHANGE_COPY,
 } from "@/lib/change-copy";
-import { confirmAgreementChange, confirmDocumentEdit, confirmFieldChange } from "@/server/chat/change-actions";
+import { confirmAgreementChange, confirmDocumentEdit, confirmFieldChange, confirmMessageDraft } from "@/server/chat/change-actions";
 import type { ChangeProposal } from "@spector/core";
 import { Check } from "lucide-react";
 import Link from "next/link";
@@ -46,6 +50,7 @@ async function apply(p: ChangeProposal, back: boolean): Promise<Outcome> {
     return r.ok ? { ok: true } : { ok: false, message: r.message };
   }
   if (p.kind === "set_field") return confirmFieldChange(p, back);
+  if (p.kind === "draft_message") return confirmMessageDraft(p, back);
   return p.kind === "edit_document" ? confirmDocumentEdit(p) : confirmAgreementChange(p);
 }
 
@@ -64,12 +69,12 @@ export function ChangeProposals({ proposals }: { proposals: readonly ChangePropo
 
   const set = (i: number, next: ItemState) => setItems((all) => all.map((s, j) => (j === i ? next : s)));
   const doneCopy = (p: ChangeProposal) =>
-    p.kind === "move_event" ? CHANGE_DONE_COPY : p.kind === "edit_document" ? SUGGESTED_COPY : p.kind === "set_field" ? FIELD_CHANGED_COPY : AGREEMENT_CHANGED_COPY;
-  const undoneCopy = (p: ChangeProposal) => (p.kind === "set_field" ? FIELD_UNDONE_COPY : CHANGE_UNDONE_COPY);
+    p.kind === "move_event" ? CHANGE_DONE_COPY : p.kind === "edit_document" ? SUGGESTED_COPY : p.kind === "set_field" ? FIELD_CHANGED_COPY : p.kind === "draft_message" ? DRAFT_SAVED_COPY : AGREEMENT_CHANGED_COPY;
+  const undoneCopy = (p: ChangeProposal) => (p.kind === "set_field" ? FIELD_UNDONE_COPY : p.kind === "draft_message" ? DRAFT_REMOVED_COPY : CHANGE_UNDONE_COPY);
   /** What Undo can take back: a move and a field, each through the same action with the old value. */
-  const undoable = (p: ChangeProposal) => p.kind === "move_event" || p.kind === "set_field";
+  const undoable = (p: ChangeProposal) => p.kind === "move_event" || p.kind === "set_field" || p.kind === "draft_message";
   const openCopy = (p: ChangeProposal) =>
-    p.kind === "edit_document" ? OPEN_DOCUMENT_COPY : p.kind === "set_field" ? (p.object === "client" ? OPEN_CLIENT_COPY : OPEN_MATTER_COPY) : OPEN_AGREEMENT_COPY;
+    p.kind === "edit_document" ? OPEN_DOCUMENT_COPY : p.kind === "draft_message" ? OPEN_CHANNEL_COPY : p.kind === "set_field" ? (p.object === "client" ? OPEN_CLIENT_COPY : OPEN_MATTER_COPY) : OPEN_AGREEMENT_COPY;
 
   async function run(i: number, back: boolean) {
     const proposal = proposals[i];
@@ -110,7 +115,7 @@ export function ChangeProposals({ proposals }: { proposals: readonly ChangePropo
                   <p className="text-sm font-medium break-words">{changeTitle(p)}</p>
                   <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
                     <dt className="text-muted">{was!.label}</dt>
-                    <dd className={`break-words ${s.state === "done" && undoable(p) ? "line-through" : ""}`}>{was!.text}</dd>
+                    <dd className={`break-words ${s.state === "done" && (p.kind === "move_event" || p.kind === "set_field") ? "line-through" : ""}`}>{was!.text}</dd>
                     <dt className="text-muted">{will!.label}</dt>
                     <dd className={`break-words whitespace-pre-wrap ${s.state === "undone" ? "line-through" : ""}`}>{will!.text}</dd>
                   </dl>
@@ -145,7 +150,7 @@ export function ChangeProposals({ proposals }: { proposals: readonly ChangePropo
                           <Button variant="ghost" size="sm" disabled={busy} aria-label={`${DISMISS_CHANGE_COPY}: ${changeTitle(p)}`} onClick={() => set(i, { state: "dismissed" })}>
                             {DISMISS_CHANGE_COPY}
                           </Button>
-                          <span className="text-xs text-muted">{p.kind === "edit_document" ? EDIT_NOTE : CHANGE_NOTE}</span>
+                          <span className="text-xs text-muted">{p.kind === "edit_document" ? EDIT_NOTE : p.kind === "draft_message" ? DRAFT_NOTE : CHANGE_NOTE}</span>
                         </>
                       )}
                     </div>

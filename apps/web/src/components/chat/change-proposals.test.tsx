@@ -8,7 +8,9 @@ vi.mock("@/app/(paper)/(app)/calendar/actions", () => ({ moveEvent: (...a: unkno
 const confirmDocumentEdit = vi.fn();
 const confirmAgreementChange = vi.fn();
 const confirmFieldChange = vi.fn();
+const confirmMessageDraft = vi.fn();
 vi.mock("@/server/chat/change-actions", () => ({
+  confirmMessageDraft: (...a: unknown[]) => confirmMessageDraft(...a),
   confirmFieldChange: (...a: unknown[]) => confirmFieldChange(...a),
   confirmDocumentEdit: (...a: unknown[]) => confirmDocumentEdit(...a),
   confirmAgreementChange: (...a: unknown[]) => confirmAgreementChange(...a),
@@ -45,6 +47,7 @@ afterEach(() => {
   confirmDocumentEdit.mockReset();
   confirmAgreementChange.mockReset();
   confirmFieldChange.mockReset();
+  confirmMessageDraft.mockReset();
 });
 
 const edit = { kind: "edit_document" as const, documentId: "22222222-2222-4222-8222-222222222222", title: "Bellhaven letter", find: "within 30 days", replace: "within 45 days" };
@@ -168,5 +171,28 @@ describe("a client's field to confirm", () => {
     expect(confirmFieldChange).toHaveBeenLastCalledWith(field, true);
     expect(says("Changed back.")).toBe(true);
     expect(parseChatLine(JSON.stringify({ type: "changes", proposals: [field] }))).toMatchObject({ type: "changes", proposals: [{ kind: "set_field" }] });
+  });
+});
+
+describe("a message draft to confirm", () => {
+  const message = { kind: "draft_message" as const, channelId: "66666666-6666-4666-8666-666666666666", title: "Bellhaven Marine", text: "The lease is signed." };
+
+  it("shows the channel and the message, saves it as a draft on Confirm, links to the channel, and Undo removes it", async () => {
+    confirmMessageDraft.mockResolvedValue({ ok: true, href: `/messages/${message.channelId}` });
+    render(<ChangeProposals proposals={[message]} />);
+    expect(says("Draft a message in the Bellhaven Marine channel")).toBe(true);
+    expect(says("The lease is signed.")).toBe(true);
+    expect(says("Nothing is posted until you send it.")).toBe(true);
+    expect(confirmMessageDraft).not.toHaveBeenCalled();
+
+    await press("Confirm");
+    expect(confirmMessageDraft).toHaveBeenLastCalledWith(message, false);
+    expect(says("Saved as your draft.")).toBe(true);
+    expect(document.querySelector(`a[href="/messages/${message.channelId}"]`)).not.toBeNull();
+
+    await press("Undo");
+    expect(confirmMessageDraft).toHaveBeenLastCalledWith(message, true);
+    expect(says("Draft removed.")).toBe(true);
+    expect(parseChatLine(JSON.stringify({ type: "changes", proposals: [message] }))).toMatchObject({ type: "changes", proposals: [{ kind: "draft_message" }] });
   });
 });
