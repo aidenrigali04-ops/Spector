@@ -25,6 +25,19 @@ const count = (min: number, max: number, fallback: number) =>
     .catch(fallback);
 
 /**
+ * The Spector connector (the personal link a lawyer adds to their AI assistant). Off unless SPECTOR_CONNECTOR is
+ * exactly "true" and checks are on (lib/connector/settings' `connectorOn`).
+ */
+export const ConnectorEnv = z.object({
+  SPECTOR_CONNECTOR: flag,
+  /** Checks one demo link may start per day, on top of the site's daily cap. */
+  SPECTOR_CONNECTOR_DEMO_DAILY_RUNS: count(0, 1000, 5),
+  /** How long `check_draft` waits for a check before answering with what is done so far. Assistants time out slow tools. */
+  SPECTOR_CONNECTOR_WAIT_SECONDS: count(5, 55, 40),
+});
+export type ConnectorEnv = z.infer<typeof ConnectorEnv>;
+
+/**
  * Cite-check settings (Task 11). Checks are off by default: the routes answer 404 and the UI keeps the
  * sample run. They also stay off in a production deployment until a durable run counter exists (Task 15;
  * see `checksEnabled`). Fixture mode (development only) runs checks on the eval fixtures and the fixture
