@@ -127,6 +127,49 @@ test("on a phone Dana adds and changes a question in a sheet, and people get it 
   await context.close();
 });
 
+/** The same as `drag`, with a finger: the browser's own touch events. */
+async function swipe(page: Page, from: { x: number; y: number }, to: { x: number; y: number }) {
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", at?: { x: number; y: number }) =>
+    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: at ? [at] : [] });
+  await touch("touchStart", from);
+  for (let i = 1; i <= 8; i++) await touch("touchMove", { x: from.x + ((to.x - from.x) * i) / 8, y: from.y + ((to.y - from.y) * i) / 8 });
+  await expect(page.locator("[data-landing], ol[aria-label=Questions] .border-cta")).toHaveCount(1);
+  await touch("touchEnd");
+  await cdp.detach();
+}
+
+test("with a finger Dana moves a question on a phone, and drags one in on a tablet", async ({ browser }) => {
+  const context = await browser.newContext({ storageState: AUTH_STATE.dana, viewport: { width: 390, height: 844 }, hasTouch: true });
+  const page = await context.newPage();
+  await page.goto("/clients/forms");
+  await page.getByRole("link", { name: NAME }).click();
+  await expectHydrated(page.getByRole("button", { name: "Add a question" }));
+  const questions = page.getByRole("list", { name: "Questions" }).locator("[data-question]");
+  await expect(questions).toHaveCount(4);
+  await expect(questions.last()).toContainText("Who insures the building?");
+  const grip = questions.last().getByTitle("Drag to move");
+  await grip.scrollIntoViewIfNeeded();
+  const above = (await questions.nth(2).boundingBox())!;
+  await swipe(page, await middle(page, grip), { x: above.x + above.width / 2, y: above.y + 6 });
+  await expect(questions.nth(2)).toContainText("Who insures the building?");
+  await expect(page.getByText("Saved. People still get the version you published.")).toBeVisible();
+
+  await page.setViewportSize({ width: 1180, height: 820 });
+  const kind = page.getByRole("complementary", { name: "Add a question" }).getByRole("button", { name: "Date" });
+  await expect(kind).toBeVisible();
+  const first = (await questions.first().boundingBox())!;
+  await swipe(page, await middle(page, kind), { x: first.x + first.width / 2, y: first.y + 6 });
+  await expect(questions).toHaveCount(5);
+  await page.getByLabel("Question", { exact: true }).fill("When was the roof put on?");
+  await expect(questions.first().getByLabel("Question", { exact: true })).toHaveValue("When was the roof put on?");
+  await expect(page.getByText("Saved. People still get the version you published.")).toBeVisible();
+  await page.reload();
+  await expect(questions.first()).toContainText("When was the roof put on?");
+  await expect(questions.nth(3)).toContainText("Who insures the building?");
+  await context.close();
+});
+
 /** The firm's one link, as its Forms page has it. */
 async function address(page: Page): Promise<string> {
   const other = await page.context().newPage();
