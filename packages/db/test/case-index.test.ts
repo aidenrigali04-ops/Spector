@@ -104,6 +104,39 @@ describe("PostgresCaseIndex", () => {
   });
 });
 
+describe("PostgresCaseIndex.holdsAround", () => {
+  beforeAll(async () => {
+    await pg.query(`insert into public.case_index_cases (cluster_id, case_name, date_filed, court_id) values
+      (301, 'A v. B', '1990-01-02', 'ca2'), (302, 'C v. D', '1991-01-02', 'ca2'), (303, 'E v. F', null, 'ca2'),
+      (311, 'G v. H', '2025-01-02', 'ca9'), (312, 'I v. J', '2026-06-01', 'ca9')`);
+    await pg.query(`insert into public.case_index_citations (reporter_key, volume, page, cluster_id, reporter) values
+      ('f3d', '500', '100', 301, 'F.3d'), ('f3d', '500', '300', 302, 'F.3d'), ('f3d', '500', 'xii', 302, 'F.3d'),
+      ('f3d', '501', '100', 301, 'F.3d'), ('f3d', '501', '300', 303, 'F.3d'),
+      ('f4th', '90', '100', 311, 'F.4th'), ('f4th', '90', '300', 312, 'F.4th')`);
+  });
+  const ask = (reporter: string, volume: string, page: string) => ({ reporter, volume, page });
+
+  it("is true only between a lower page and a higher page whose case was filed over a year before the snapshot", async () => {
+    expect(
+      await index.holdsAround([
+        ask("F. 3d", "500", "200"), // between two old cases
+        ask("F.3d", "500", "50"), // nothing below
+        ask("F.3d", "500", "400"), // nothing above
+        ask("F.3d", "501", "200"), // the case above has no filing date
+        ask("F.4th", "90", "200"), // the case above was filed within a year of the snapshot
+        ask("F.3d", "999", "200"), // a volume the index does not hold
+        ask("F.3d", "500", "12a"), // not a whole-number page
+      ]),
+    ).toEqual([true, false, false, false, false, false, false]);
+  });
+
+  it("answers an empty question with an empty list, and null when the database fails", async () => {
+    expect(await index.holdsAround([])).toEqual([]);
+    const broken = new PostgresCaseIndex({ query: () => Promise.reject(new Error("down")) });
+    expect(await broken.holdsAround([ask("F.3d", "500", "200")])).toBeNull();
+  });
+});
+
 describe("who can touch the case index", () => {
   it("row-level security is on for every table, and no policy names them", async () => {
     const { rows } = await pg.query<{ relname: string; relrowsecurity: boolean }>(

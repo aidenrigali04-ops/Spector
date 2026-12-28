@@ -30,6 +30,13 @@ export interface CaseIndex {
    * Null when the index cannot answer at all (not loaded, being reloaded, or the database failed).
    */
   lookup(cites: readonly CaseIndexCite[]): Promise<CaseIndexCase[][] | null>;
+  /**
+   * For each citation (a whole-number page), in the order asked: true when the index holds its reporter volume
+   * on both sides of the page, with a case starting on a lower page and a case starting on a higher page that
+   * was filed over a year before the snapshot. Such a volume was complete in CourtListener when the snapshot
+   * was taken, so a case missing from it there is missing from CourtListener. Null when the index cannot answer.
+   */
+  holdsAround?(cites: readonly CaseIndexCite[]): Promise<boolean[] | null>;
 }
 
 /** The key a reporter is stored and looked up under: lower case, letters and digits only. */
