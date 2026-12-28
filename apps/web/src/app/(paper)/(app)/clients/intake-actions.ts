@@ -9,7 +9,7 @@ export async function reviewIntake(inquiryId: string, review: unknown): Promise<
   return reviewInquiry(String(inquiryId), review);
 }
 
-/** A link to the firm's intake form for one client, to pass on. The database decides who may make one; nothing is sent. */
-export async function makeFormLink(clientId: string): Promise<FormLinkResult> {
-  return sendIntakeForm(String(clientId));
+/** A link to an intake form for one client, to pass on: one of the firm's own, or Spector's (null). The database decides who may make one; nothing is sent. */
+export async function makeFormLink(clientId: string, form: string | null = null): Promise<FormLinkResult> {
+  return sendIntakeForm(String(clientId), form === null ? null : String(form));
 }

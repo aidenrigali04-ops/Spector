@@ -2,15 +2,16 @@
 
 import { yearDate } from "@spector/core";
 import type { InquiryKind } from "@spector/core/intake";
-import { Copy, Mail, Send } from "lucide-react";
+import { ChevronDown, Copy, Mail, Send } from "lucide-react";
 import Link from "next/link";
 import { useId, useState } from "react";
 import { makeFormLink } from "@/app/(paper)/(app)/clients/intake-actions";
+import type { FormChoice } from "@/server/intake-forms";
 import type { ClientIntake, FormLinkResult } from "@/server/intake-links";
 import { mailLink, openMail } from "../portal/mail-link";
 import { firstName } from "../portal/names";
 import { useShell } from "../shell/shell-context";
-import { Button } from "../ui";
+import { Button, Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger } from "../ui";
 import { useViewerOrNull } from "../viewer";
 import { summaryStore } from "./summary-store";
 
@@ -19,7 +20,8 @@ import { summaryStore } from "./summary-store";
  * a link and copies it, and the lawyer pastes it wherever they already talk to the client, or sends the email Create client
  * opens in their own mail app. Until it's answered, the
  * client's page says it's waiting. The link is shown only in the tab that made it, since the firm keeps its hash alone;
- * anywhere else, another can be made, and the ones already passed on keep working.
+ * anywhere else, another can be made, and the ones already passed on keep working. A firm with forms of its own sends the
+ * one for the client's practice area, unless the lawyer picks another.
  */
 
 type Client = { id: string; name: string; kind: InquiryKind; email: string | null };
@@ -37,11 +39,15 @@ async function copy(url: string): Promise<boolean> {
   }
 }
 
+/** The form for a practice area; without one, the general form, which is last. */
+export const formFor = (forms: readonly FormChoice[], practiceArea: string | null | undefined): FormChoice | null =>
+  forms.find((f) => f.practiceArea && f.practiceArea.toLowerCase() === practiceArea?.trim().toLowerCase()) ?? forms.at(-1) ?? null;
+
 export type FormSent = { ok: true; url: string; copied: boolean } | { ok: false; message: string };
 
-/** Makes a link for a client and copies it; `copied` is false where the browser wouldn't let it. */
-async function sendForm(clientId: string): Promise<FormSent> {
-  const r = await makeFormLink(clientId).catch((): FormLinkResult => ({ ok: false, message: "Couldn't reach Spector. Check your connection and try again." }));
+/** Makes a link for a client and copies it; `copied` is false where the browser wouldn't let it. `form`: null for Spector's own. */
+async function sendForm(clientId: string, form: string | null): Promise<FormSent> {
+  const r = await makeFormLink(clientId, form).catch((): FormLinkResult => ({ ok: false, message: "Couldn't reach Spector. Check your connection and try again." }));
   if (!r.ok) return r;
   const url = `${window.location.origin}${r.link.path}`;
   const copied = await copy(url);
@@ -60,8 +66,8 @@ const formMail = (client: Client, url: string, firm = "us") =>
   });
 
 /** Makes a client's link, as `sendForm`, and opens an email to them with it in the lawyer's mail app. */
-export async function mailForm(client: Client, firm: string | undefined): Promise<FormSent> {
-  const sent = await sendForm(client.id);
+export async function mailForm(client: Client, form: string | null, firm: string | undefined): Promise<FormSent> {
+  const sent = await sendForm(client.id, form);
   if (!sent.ok) return sent;
   made.set(client.id, { url: sent.url, copied: sent.copied, mailed: true });
   openMail(formMail(client, sent.url, firm));
@@ -74,9 +80,9 @@ const called = (c: Client) => (c.kind === "person" ? firstName(c.name) : c.name)
 function useSend(client: Client) {
   const { notify } = useShell();
   const [busy, setBusy] = useState(false);
-  const send = async () => {
+  const send = async (form: string | null) => {
     setBusy(true);
-    const r = await sendForm(client.id);
+    const r = await sendForm(client.id, form);
     setBusy(false);
     if (!r.ok) notify(r.message, { tone: "danger" });
     else if (r.copied) notify("Form link copied");
@@ -95,11 +101,33 @@ export function SendFormButton({ client, nonce }: { client: Client; nonce: numbe
   const found = intakes.useSummary(client.id, nonce);
   const { busy, send } = useSend(client);
   if (found?.state !== "found" || !found.summary.open || !found.summary.canSend || found.summary.waiting) return null;
+  const { forms, practiceArea } = found.summary;
+  const suggested = formFor(forms, practiceArea);
+  if (forms.length < 2)
+    return (
+      <Button size="sm" loading={busy} onClick={() => void send(suggested?.id ?? null)}>
+        <Send aria-hidden />
+        Send form
+      </Button>
+    );
   return (
-    <Button size="sm" loading={busy} onClick={() => void send()}>
-      <Send aria-hidden />
-      Send form
-    </Button>
+    <Menu>
+      <MenuTrigger asChild>
+        <Button size="sm" loading={busy}>
+          <Send aria-hidden />
+          Send form
+          <ChevronDown aria-hidden />
+        </Button>
+      </MenuTrigger>
+      <MenuContent>
+        <MenuLabel>Copies a link to</MenuLabel>
+        {[suggested!, ...forms.filter((f) => f !== suggested)].map((f) => (
+          <MenuItem key={f.id ?? "general"} onSelect={() => void send(f.id)}>
+            {f.name}
+          </MenuItem>
+        ))}
+      </MenuContent>
+    </Menu>
   );
 }
 
@@ -113,6 +141,8 @@ export function FormWaiting({ client, nonce, timeZone, readOnly = false, classNa
   const waiting = found?.state === "found" ? found.summary.waiting : null;
   if (found?.state !== "found" || !waiting) return null;
 
+  const { forms, practiceArea } = found.summary;
+  const theirs = waiting.form ? forms.find((f) => f.id === waiting.form) : undefined;
   const who = called(client);
   const day = (at: string) => yearDate(new Date(at), new Date(), timeZone);
   const until = day(waiting.until);
@@ -130,7 +160,10 @@ export function FormWaiting({ client, nonce, timeZone, readOnly = false, classNa
         Waiting for {who}&apos;s answers
       </h3>
       <p className="mt-0.5 text-sm text-pretty text-ink-2">
-        {link ? toPass(link, who) : `${waiting.by ?? "Someone who has left the firm"} made a link to the intake form on ${day(waiting.at)}.`} It works until {until}.
+        {link
+          ? toPass(link, who)
+          : `${waiting.by ?? "Someone who has left the firm"} made a link to the ${theirs ? `${theirs.name} form` : "intake form"} on ${day(waiting.at)}.`}{" "}
+        It works until {until}.
       </p>
       {readOnly ? null : link ? (
         <div className="mt-3 flex flex-wrap gap-2">
@@ -148,7 +181,7 @@ export function FormWaiting({ client, nonce, timeZone, readOnly = false, classNa
           </Button>
         </div>
       ) : found.summary.canSend && found.summary.open ? (
-        <Button size="sm" className="mt-3" loading={busy} onClick={() => void send()}>
+        <Button size="sm" className="mt-3" loading={busy} onClick={() => void send((theirs ?? formFor(forms, practiceArea))?.id ?? null)}>
           <Copy aria-hidden />
           Copy a new link
         </Button>

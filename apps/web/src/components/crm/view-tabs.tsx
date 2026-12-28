@@ -12,7 +12,7 @@ import type { RecordObject } from "@/server/crm/filters";
 import type { SavedView } from "@/server/crm/views";
 import { useShell } from "../shell/shell-context";
 import { Button, Dialog, DialogClose, Field, floating, IconButton, Input, menuItem, menuItemDanger, menuSeparator, Radios } from "../ui";
-import { useOverflowEdges } from "./phone-list";
+import { useCurrentInView, useOverflowEdges } from "./use-strip";
 import { opensElsewhere, useIndexState } from "./record-index";
 
 /*
@@ -297,16 +297,7 @@ export function ViewTabs<Q extends IndexQuery>({ index, counts }: { index: ViewI
   // is brought into view when it changes.
   const strip = useRef<HTMLUListElement>(null);
   useOverflowEdges(strip);
-  useEffect(() => {
-    const box = strip.current;
-    const tab = box?.querySelector('[aria-current="page"]')?.closest("li");
-    if (!box || !tab) return;
-    // This strip alone moves, never the page around it.
-    const r = tab.getBoundingClientRect();
-    const b = box.getBoundingClientRect();
-    if (r.left < b.left) box.scrollLeft += r.left - b.left - 24;
-    else if (r.right > b.right) box.scrollLeft += r.right - b.right + 24;
-  }, [current]);
+  useCurrentInView(strip, current);
 
   // Dragging a tab moves it among the others as it goes; it's kept where it's let go.
   const [dragged, setDragged] = useState<string | null>(null);

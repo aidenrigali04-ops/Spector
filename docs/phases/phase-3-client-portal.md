@@ -67,6 +67,34 @@ The owner asked for the intake form to be sent from the adding step itself. Once
 
 **Tests:** db: `intake-links.test.ts`, `merge-moves.test.ts`. web: `create-client-dialog.test.tsx`, `intake-form.test.tsx`, `server/intake-links.test.ts`. e2e: `e2e/local-intake-send.spec.ts`.
 
+## The firm's own forms (built)
+
+The owner asked for forms a firm makes itself, starting from ready-made ones for each kind of law. They're in Clients, on the Forms tab. New clients still open one link: they pick what they need help with, then answer that form's questions. Database: [20261228000320_intake_forms.sql](../../supabase/migrations/20261228000320_intake_forms.sql). The rules and the thirteen templates are in `packages/core/src/intake` (`forms.ts`, `templates.ts`); the server's side is `apps/web/src/server/intake-forms.ts`; the pages are `components/crm/forms-index.tsx`, `new-form.tsx` and `form-page.tsx`.
+
+- *Every form asks what it's about, who else is involved and how to reach them.* The conflict check needs those, so a form can only word the first. Its own questions come before it on the same step.
+- *Seven kinds of question:* choose one, choose any, yes or no, a short or long answer, a date, and a note to read. A question can be asked only after one answer to an earlier one. A form has at most 20.
+- *The templates are a start, not advice.* They're short, and ask what shows a deadline. Family law starts with a note on safety and asks how it's safe to reach them. **An attorney hasn't read them:** the pages tell the firm to check them against its practice and its state before publishing.
+- *Owners and admins make, publish, turn off and delete forms;* everyone at the firm sees them. A form is a draft until it's published.
+- *What's published is kept as it was.* Someone partway through a form when the firm changes it, turns it off or deletes it still sends what they were asked. Their answers are kept with each question as it was worded, and show on the lead.
+- *A new lead* gets the practice area of the form it answered. A client the firm already had keeps what the firm put.
+- *"Something else"* gets the firm's General form if it has one live, and otherwise Spector's short form, which is also what a firm with no live form has.
+- *Sending one to a client:* Create client, once its box is ticked, and the client's page suggest the form for their practice area, and the lawyer can pick another. If that form is turned off before the client opens the link, the link asks Spector's short form.
+- *Before the migration is applied,* everything outside the Forms tab works as it did.
+
+**Tests:** core: `intake/forms.test.ts`. db: `intake-forms.test.ts`, `intake-links.test.ts`. web: `components/crm/forms.test.tsx`, `intake-form.test.tsx`, `inquiry-panel.test.tsx`, `create-client-dialog.test.tsx`. e2e: `e2e/local-intake-forms.spec.ts`.
+
+### The builder (built)
+
+A form's page, for owners and admins, is the form as clients see it, changed where it stands: `components/crm/form-builder.tsx`, with `question-editor.tsx`, `use-question-drag.ts` and `use-form-saves.ts`. How a form can change is in `packages/core/src/intake/edit.ts`.
+
+- *Questions are dragged in from the side, or pressed.* Each is moved by its grip or with buttons, so everything works from a keyboard. The drag follows the pointer, so a finger works too. On a phone a question opens in a sheet.
+- *A follow-up stays on its answer* as that's reworded. When the question it hangs on is moved below it, deleted, or loses that answer, everybody is asked the follow-up, and the page says so.
+- *What's typed is kept as it's typed;* people go on getting the version published last until "Publish changes". A form can be left half written. Publishing says what's missing, on its question.
+- *Two people at once:* the second to save is told the form changed, and nothing is written over.
+- *Preview* is the form to try, follow-ups and all. Nothing typed there is kept.
+
+**Tests:** core: `intake/edit.test.ts`. web: `components/crm/form-builder.test.tsx`. e2e: `e2e/local-intake-builder.spec.ts`.
+
 ## Slice 3: Client accounts (built)
 
 A lawyer gives someone at a client a sign-in from the client's record and passes the link on. The client chooses a password, and finds the agreements sent to them and what the firm has told them about each matter, in the firm's brand. Database: [20261224012660_portal_accounts.sql](../../supabase/migrations/20261224012660_portal_accounts.sql). The client's side is `apps/web/src/server/portal/client.ts` and `components/portal`; the firm's is `server/portal/people.ts` and `components/portal/client-portal.tsx`.
