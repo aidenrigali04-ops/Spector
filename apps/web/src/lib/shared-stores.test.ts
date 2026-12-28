@@ -103,7 +103,8 @@ describe("runCounterFor and sourceCacheFor", () => {
     expect(appCaseIndex({ NODE_ENV: "development", SPECTOR_SOURCE_CACHE: "database" })).toBeInstanceOf(PostgresCaseIndex);
     expect(appCaseText({ NODE_ENV: "development" })).toBeNull();
     expect(appCaseText({ NODE_ENV: "development", SPECTOR_SOURCE_CACHE: "database" })).not.toBeNull();
-    // Its own database when one is named (nothing connects until a search is run); a URL that cannot be used is none.
+    // Its own database when one is named (nothing connects until a search is run). A URL that cannot be used
+    // falls back to the case index's database, which is none here.
     expect(appCaseText({ NODE_ENV: "development", SPECTOR_CASE_TEXT_DATABASE_URL: "postgres://u:p@127.0.0.1:5999/caselaw" })).not.toBeNull();
     expect(appCaseText({ NODE_ENV: "development", SPECTOR_CASE_TEXT_DATABASE_URL: "not a url" })).toBeNull();
   });

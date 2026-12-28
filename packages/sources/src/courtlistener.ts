@@ -691,7 +691,11 @@ async function loadNegativeTreatment(
 // ---------------------------------------------------------------------------------------------
 // Citing opinions and subsequent history (the treatment check's reading list)
 
-/** Words a later opinion uses when it treats a case negatively or with caution. */
+/**
+ * Words a later opinion uses when it treats a case negatively or with caution. Our own copy of the opinions marks
+ * each one that holds these (NEGATIVE_WORDS and HISTORY_WORDS in packages/db/scripts/case-text-lib.ts): change
+ * both together, and load the text again.
+ */
 const CITING_TERMS =
   "(overruled OR overrule OR abrogated OR reversed OR vacated OR disapproved OR superseded OR repudiated OR " +
   '"no longer good law" OR "called into doubt" OR "called into question" OR questioned OR criticized OR ' +
@@ -764,13 +768,19 @@ async function citingSearch(
  * path makes three or four. That search failing fails the read, as any live failure does, so a case is never
  * called unquestioned on a stale map alone.
  */
+/** How far before the snapshot date the live top-up search starts. */
+const TOP_UP_OVERLAP_DAYS = 120;
+
 async function citingFromOwn(
   clusterId: number,
   own: CaseTextCiting,
   deps: SourceDeps,
   headers: Record<string, string>,
 ): Promise<SourceResult<CitingOpinions>> {
-  const q = `cites:(${own.opinionIds.join(" OR ")}) AND ${CITING_TERMS} AND dateFiled:[${own.through}T00:00:00Z TO *]`;
+  // From some months before the snapshot: an opinion filed then may have reached CourtListener, or its citation
+  // map, only after the file was cut. A case found both ways is read once.
+  const since = new Date(Date.parse(`${own.through}T00:00:00Z`) - TOP_UP_OVERLAP_DAYS * 86_400_000).toISOString().slice(0, 10);
+  const q = `cites:(${own.opinionIds.join(" OR ")}) AND ${CITING_TERMS} AND dateFiled:[${since}T00:00:00Z TO *]`;
   const later = await citingSearch({ type: "o", q, highlight: "on", order_by: "dateFiled desc" }, deps, headers);
   if (!later.ok) return later;
 
@@ -792,11 +802,14 @@ async function citingFromOwn(
     from,
   });
   for (const c of own.history.slice(0, MAX_HISTORY_OPINIONS)) take(held(c, "history"));
-  // What came after the snapshot is the newest there is, so it is read before the map's own.
-  for (const r of later.value.results) take(toCiting(r, "citing"));
-  for (let i = 0; i < Math.max(own.recent.length, own.cited.length); i++) {
-    const r1 = own.recent[i];
-    const r2 = own.cited[i];
+  // In turn: the newest since the snapshot, the map's most recent, the map's most cited. The most cited come
+  // early because an overruling is usually a much-cited opinion, and recent ones alone would crowd it out.
+  const fresh = later.value.results;
+  for (let i = 0; i < Math.max(fresh.length, own.recent.length, own.cited.length); i++) {
+    const r0 = fresh[i];
+    const r1 = own.cited[i];
+    const r2 = own.recent[i];
+    if (r0) take(toCiting(r0, "citing"));
     if (r1) take(held(r1, "citing"));
     if (r2) take(held(r2, "citing"));
   }

@@ -25,7 +25,8 @@ create table public.case_index_opinions (
   -- ("overruled", "questioned"), 2 for an appeal's words ("reversed", "vacated"), 3 for both. The treatment
   -- check picks a case's later opinions by it from these small rows, then reads the few it picked.
   signals smallint not null default 0 check (signals between 0 and 3),
-  -- Plain text, markup removed.
+  -- Plain text, markup removed; '' for an opinion CourtListener holds no text of (the row is kept so a case's
+  -- opinion ids are complete: the citation map is keyed by them).
   body text not null
 );
 
@@ -44,6 +45,16 @@ create table public.case_index_cites (
   primary key (cited_opinion_id, citing_opinion_id)
 );
 
+-- Which slices of the bulk opinions file are loaded. The file is read in slices; the store may answer for citing
+-- opinions only when every slice of one file is here, because a missing slice is missing opinions, and a
+-- missing citing opinion would read as "nothing treats this case negatively".
+create table public.case_index_text_slices (
+  n integer primary key check (n >= 0),
+  -- How many slices the file has, and the date in its name: the same on every row.
+  of integer not null check (of > 0),
+  snapshot_date date not null
+);
+
 create table public.case_index_text_snapshots (
   -- One row at most.
   id boolean primary key default true check (id),
@@ -58,7 +69,8 @@ create table public.case_index_text_snapshots (
 
 alter table public.case_index_opinions enable row level security;
 alter table public.case_index_cites enable row level security;
+alter table public.case_index_text_slices enable row level security;
 alter table public.case_index_text_snapshots enable row level security;
 
-revoke all on table public.case_index_opinions, public.case_index_cites, public.case_index_text_snapshots
-  from anon, authenticated;
+revoke all on table public.case_index_opinions, public.case_index_cites, public.case_index_text_slices,
+  public.case_index_text_snapshots from anon, authenticated;

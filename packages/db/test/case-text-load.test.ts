@@ -72,13 +72,29 @@ describe("signalsOf", () => {
     expect(signalsOf("The judgment is reversed and the order vacated.")).toBe(3);
     // "Reversed" is both an appeal's word and one of the negative search's words.
     expect(signalsOf("Reversal is required.")).toBe(3);
-    expect(signalsOf("The question presented is whether the vacation home was abandoned.")).toBe(0);
+    expect(signalsOf("The issue is whether the vacation home was abandoned.")).toBe(0);
+    // No narrower than the live search, which stems its words: "question" and "reversible" count.
+    expect(signalsOf("We question whether Smith survives.")).toBe(1);
+    expect(signalsOf("That was reversible error.")).toBe(3);
   });
 });
 
 describe("plainOpinion and page marks", () => {
   it("drops footnote reference links and page markers, which are not the court's words", () => {
     expect(plainOpinion('<p>The rule is settled<a class="footnote" href="#fn1">1</a> and <span class="star-pagination">*12</span>plain<page-number citation-index="1" label="232">*232</page-number>.</p>')).toBe("The rule is settled and plain.");
+  });
+});
+
+describe("OpinionRows and markup", () => {
+  it("passes over a column that is markup alone, and keeps table cells apart", () => {
+    const text =
+      line({ id: "21", type: "010combined", cluster_id: "9", html_with_citations: "<p> </p><div></div>", html: "<p>The words are here.</p>" }) +
+      line({ id: "22", type: "010combined", cluster_id: "9", html_with_citations: "<table><tr><td>reversed</td><td>and remanded</td></tr></table>" });
+    const got = feedAll(new OpinionRows({ fromStart: true }), text, 50);
+    expect(got.map((r) => [r.body, r.signals])).toEqual([
+      ["The words are here.", 0],
+      ["reversed and remanded", 3],
+    ]);
   });
 });
 

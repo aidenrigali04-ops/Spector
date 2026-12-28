@@ -1,15 +1,16 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { CASE_TEXT_SEARCH_SQL, PostgresCaseText, serverQueryable, type Queryable } from "../src";
-import { BEGIN_CITES_SQL, CITES_STAGE, FINISH_CITES_SQL, finishTextSql } from "../scripts/case-text-lib";
+import { BEGIN_CITES_SQL, CITES_STAGE, FINISH_CITES_SQL, finishTextSql, MERGE_SLICE_SQL, RESTART_TEXT_SQL, sliceDoneSql, STAGE, STAGE_SQL } from "../scripts/case-text-lib";
 import { asAnon, asUser, createTestDb, createUser, type TestPg, testSpectorDb } from "./harness";
 
 /** Opinion text beside the case index (migration 20261228000410): public case law, the server's alone. */
 
-const TABLES = ["case_index_opinions", "case_index_cites", "case_index_text_snapshots"] as const;
+const TABLES = ["case_index_opinions", "case_index_cites", "case_index_text_slices", "case_index_text_snapshots"] as const;
 const USER = "0000ee13-0000-4000-8000-000000000001";
 const INSERTS: Record<(typeof TABLES)[number], string> = {
   case_index_opinions: "insert into public.case_index_opinions (opinion_id, cluster_id, body) values (999, 999, 'x')",
   case_index_cites: "insert into public.case_index_cites (cited_opinion_id, citing_opinion_id) values (998, 999)",
+  case_index_text_slices: "insert into public.case_index_text_slices (n, of, snapshot_date) values (999, 1000, '2026-01-01')",
   case_index_text_snapshots: "insert into public.case_index_text_snapshots (snapshot_date, opinions) values ('2026-01-01', 0)",
 };
 const ROLLBACK = new Error("rollback");
@@ -45,6 +46,7 @@ async function load() {
     (51, 5, '010combined', 1, 'ny', null, 'An opinion about maritime salvage and nothing else.')`,
     [MITIGATE],
   );
+  await pg.query("insert into public.case_index_text_slices (n, of, snapshot_date) values (0, 2, '2026-09-30')");
 }
 
 beforeAll(async () => {
@@ -234,11 +236,33 @@ describe("who can touch the opinion text", () => {
   });
 });
 
-describe("the loader's closing statements", () => {
-  it("writes each pair of the map once, counts the opinions citing each case, and records the map in the snapshot", async () => {
+describe("the loader's statements", () => {
+  it("merges a slice once per opinion, keeps an opinion with no text, and takes the court and date from the case index", async () => {
+    await pg.exec(STAGE_SQL);
+    await pg.query(`insert into ${STAGE} (opinion_id, cluster_id, kind, signals, body) values
+      (61, 3, '030concurrence', 1, 'I concur, though the rule is questioned.'), (61, 3, '030concurrence', 1, 'I concur, though the rule is questioned.'),
+      (62, 3, '040dissent', 0, ''), (11, 1, '020lead', 0, 'a second copy of an opinion already loaded')`);
+    await pg.exec(MERGE_SLICE_SQL);
+    const got = await pg.query<{ opinion_id: number; court_id: string; date_filed: string; signals: number; len: number }>(
+      "select opinion_id, court_id, date_filed::text as date_filed, signals, length(body) as len from public.case_index_opinions where opinion_id in (11, 61, 62) order by opinion_id",
+    );
+    expect(got.rows.map((r) => [Number(r.opinion_id), r.court_id, r.date_filed, Number(r.signals), Number(r.len) > 0])).toEqual([
+      [11, "ny", "1995-12-20", 0, true],
+      [61, "nj", "1977-06-29", 1, true],
+      [62, "nj", "1977-06-29", 0, false],
+    ]);
+    // The opinion loaded before keeps its text, and the stage is empty for the next slice.
+    expect(await text.read(1)).toContain("under no duty to mitigate");
+    expect((await pg.query(`select 1 from ${STAGE}`)).rows).toEqual([]);
+    // The case's opinion ids are complete, text or none; a read leaves the empty one out.
+    expect((await text.citing(3, { history: false }))?.opinionIds).toEqual([31, 61, 62]);
+    expect(await text.read(3)).not.toMatch(/\n\n$/);
+  });
+
+  it("writes each pair of the map once, counts the opinions citing each case, and stops the store answering meanwhile", async () => {
     await pg.exec(BEGIN_CITES_SQL);
-    // While the map is replaced the store does not answer for citing opinions.
-    expect(await text.citing(1, { history: false })).toBeNull();
+    expect(await text.snapshot()).toBeNull();
+    expect(await text.search({ query: "duty mitigate" })).toBeNull();
     await pg.query(`insert into ${CITES_STAGE} (cited_opinion_id, citing_opinion_id) values (11, 21), (11, 21), (12, 21), (11, 31), (21, 31)`);
     await pg.exec(FINISH_CITES_SQL);
     const counts = await pg.query<{ opinion_id: number; cite_count: number }>(
@@ -246,10 +270,29 @@ describe("the loader's closing statements", () => {
     );
     // Case 1 (opinions 11 and 12) is cited by opinions 21 and 31; case 2 (opinion 21) by 31; case 5 by none.
     expect(counts.rows.map((r) => Number(r.cite_count))).toEqual([2, 2, 1, 1]);
+  });
+
+  it("lets the store answer which opinions cite a case only when every slice of the file is loaded", async () => {
+    // One of two slices is recorded: searches and reads answer, citing opinions do not.
     await pg.exec(finishTextSql("2026-09-30"));
-    expect(await text.snapshot()).toMatchObject({ snapshotDate: "2026-09-30", opinions: 6, cites: 4 });
+    expect(await text.snapshot()).toMatchObject({ snapshotDate: "2026-09-30", opinions: 8, cites: 0 });
+    expect(await text.search({ query: "duty mitigate" })).not.toBeNull();
+    expect(await text.citing(1, { history: false })).toBeNull();
+    // The second slice arrives: now the map counts.
+    await pg.exec(sliceDoneSql(1, 2, "2026-09-30"));
+    await pg.exec(finishTextSql("2026-09-30"));
+    expect(await text.snapshot()).toMatchObject({ cites: 4 });
     expect((await text.citing(1, { history: false }))?.found).toBe(2);
+    // Slices of another file's date do not count for this one.
+    await pg.exec(finishTextSql("2026-12-31"));
+    expect(await text.citing(1, { history: false })).toBeNull();
     expect(() => finishTextSql("soon")).toThrow();
+    expect(() => sliceDoneSql(1.5, 2, "2026-09-30")).toThrow();
+  });
+
+  it("a restart empties the text and the record of slices", async () => {
+    await pg.exec(RESTART_TEXT_SQL);
+    const left = await pg.query<{ o: number; s: number }>("select (select count(*) from public.case_index_opinions)::int as o, (select count(*) from public.case_index_text_slices)::int as s");
+    expect(left.rows[0]).toEqual({ o: 0, s: 0 });
   });
 });
-

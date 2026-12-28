@@ -31,13 +31,14 @@ describe("findCitingOpinions with our own citation map", () => {
     const got = await findCitingOpinions(7, deps, { history: true });
     expect(got.ok).toBe(true);
     if (!got.ok) return;
-    // History first, then most recent and most cited in turn, each case once.
-    expect(got.value.opinions.map((o) => [o.clusterId, o.from])).toEqual([[9, "history"], [1, "citing"], [3, "citing"], [2, "citing"]]);
-    expect(got.value.opinions[1]).toMatchObject({ caseName: "Case 1", citation: "1 Conn. 5", url: "https://www.courtlistener.com/opinion/1/", snippet: "" });
+    // History first, then most cited and most recent in turn, each case once.
+    expect(got.value.opinions.map((o) => [o.clusterId, o.from])).toEqual([[9, "history"], [3, "citing"], [1, "citing"], [2, "citing"]]);
+    expect(got.value.opinions[2]).toMatchObject({ caseName: "Case 1", citation: "1 Conn. 5", url: "https://www.courtlistener.com/opinion/1/", snippet: "" });
     expect(got.value.found).toBe(4);
     expect(urls).toHaveLength(1);
     expect(urls[0]).toContain("cites:(70 OR 71)");
-    expect(urls[0]).toContain("dateFiled:[2026-09-30T00:00:00Z TO *]");
+    // The search starts 120 days before the snapshot, for opinions that reached CourtListener after the file was cut.
+    expect(urls[0]).toContain("dateFiled:[2026-06-02T00:00:00Z TO *]");
     expect(urls[0]).not.toContain("/clusters/");
   });
 
@@ -45,8 +46,16 @@ describe("findCitingOpinions with our own citation map", () => {
     const fresh = { cluster_id: 50, caseName: "New v. Case", citation: ["600 U.S. 1"], dateFiled: "2026-11-02", court_id: "scotus", absolute_url: "/opinion/50/new-v-case/", opinions: [{ snippet: "Case 7 is overruled." }] };
     const { deps } = setup({ citing: async () => map({ history: [] }) }, () => json({ count: 1, results: [fresh] }));
     const got = await findCitingOpinions(7, deps, { history: false });
-    expect(got.ok && got.value.opinions.map((o) => o.clusterId)).toEqual([50, 1, 3, 2]);
+    expect(got.ok && got.value.opinions.map((o) => o.clusterId)).toEqual([50, 3, 1, 2]);
     expect(got.ok && got.value.found).toBe(5);
+  });
+
+  it("keeps the map's most cited opinion on the list however many were filed since the snapshot", async () => {
+    const fresh = Array.from({ length: 20 }, (_, i) => ({ cluster_id: 100 + i, caseName: `Recent ${i}`, citation: [`${i} F.4th 1`], dateFiled: "2026-11-02", court_id: "ca2", absolute_url: `/opinion/${100 + i}/x/`, opinions: [{ snippet: "reversed" }] }));
+    const { deps } = setup({ citing: async () => map() }, () => json({ count: 20, results: fresh }));
+    const got = await findCitingOpinions(7, deps, { history: true });
+    // History, then in turn: newest since the snapshot, the map's most cited (3), the map's most recent (1).
+    expect(got.ok && got.value.opinions.map((o) => o.clusterId)).toEqual([9, 100, 3, 1, 101, 2]);
   });
 
   it("fails the read when that one search fails, so a stale map alone never clears a case", async () => {

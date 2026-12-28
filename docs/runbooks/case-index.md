@@ -101,7 +101,8 @@ SPECTOR_DATABASE_URL="$SPECTOR_CASE_TEXT_DATABASE_URL" CASE_INDEX_LOAD_CONFIRMED
 CASE_TEXT_LOAD_CONFIRMED=yes pnpm --filter @spector/db case-text load --dir <work folder> --workers 2
 
 # 4. The citation map (which opinion cites which; 78 million rows), read straight from CourtListener, and how
-#    often each case is cited. Run it after the text: the counts are written onto the opinions.
+#    often each case is cited. Run it after the text: the counts are written onto the opinions. It drops the
+#    words index and the snapshot row first, so the store answers nothing until step 5 has run again.
 CASE_TEXT_LOAD_CONFIRMED=yes pnpm --filter @spector/db case-text cites
 
 # 5. The words index and the snapshot row. Until this ends the store answers nothing.
@@ -110,7 +111,9 @@ CASE_TEXT_LOAD_CONFIRMED=yes pnpm --filter @spector/db case-text finish
 pnpm --filter @spector/db case-text status
 ```
 
-- `load` keeps a state file in the work folder and goes on from it when run again. It stops when the database passes `--limit-gb` (140 by default).
+- `load` records each finished slice in the database (`case_index_text_slices`) and goes on from there when run again, from any machine or folder. `--restart` empties the text and starts over; a new `--date` needs it. It stops when the database passes `--limit-gb` (140 by default). Two loads cannot run at once (an advisory lock).
+- A slice fails, and is read again on the next run, if unpacking fails or more than two of its rows cannot be read. An opinion with no text in any column is kept with an empty body, so the citation map can still name it.
+- `finish` counts the citation map as loaded only when every slice of the snapshot is recorded. After a part load the store can search and read, but the treatment check keeps using CourtListener: a part copy would miss citing opinions.
 - Slices overlap by 8 MB so a row cut at a slice's end is whole in the next; an opinion is kept once. A single row over 8 MB packed would be lost (none seen).
 - Unpacking is the slow part: about 7 MB of packed file a second on one core. More `--workers` use more cores and about 500 MB of memory each.
 - The loader has run end to end on one slice only (2026-12-28, a throwaway local Postgres 15): 16,603 opinions and 151 MB of text became an 85 MB table and a 26 MB words index, and a three-word search read 652 matches through the index in 5 ms. By that ratio the whole file is about 66 GB of table and 20 GB of index. Its first full run is the first load.

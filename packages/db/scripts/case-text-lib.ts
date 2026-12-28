@@ -42,7 +42,9 @@ export function plainOpinion(html: string): string {
     .replace(/<a\b[^>]*\bclass="footnote"[^>]*>[\s\S]*?<\/a>/gi, "")
     .replace(/<span\b[^>]*\bclass="star-pagination"[^>]*>[\s\S]*?<\/span>/gi, "")
     .replace(/<page-number\b[^>]*>[\s\S]*?<\/page-number>/gi, "")
-    .replace(/<\/(p|div|h\d|blockquote|li|tr|center|pre)>|<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|h\d|blockquote|li|tr|center|pre|table|ul|ol|dl|dd|dt|section|article|header|footer)>|<(br|hr)\s*\/?>/gi, "\n")
+    // A table cell ends a word; an inline tag (<em>, <a>) may sit inside one.
+    .replace(/<\/(td|th)>/gi, " ")
     .replace(/<[^>]*>/g, "")
     .replace(/&#(\d+);/g, (m, n: string) => codePoint(m, Number(n)))
     .replace(/&#x([0-9a-f]+);/gi, (m, n: string) => codePoint(m, parseInt(n, 16)))
@@ -54,12 +56,15 @@ export function plainOpinion(html: string): string {
 }
 
 /**
- * The words the treatment check looks for in a later opinion (the live search's terms, in every form of each
- * word): negative treatment or caution, and an appeal's disposition.
+ * The words the treatment check looks for in a later opinion: negative treatment or caution, and an appeal's
+ * disposition. They are the live search's terms (CITING_TERMS and HISTORY_TERMS in
+ * packages/sources/src/courtlistener.ts; change both together) in every form of each word, and no narrower:
+ * the live search stems its words, so "questioned" there also finds "question". An opinion this misses is never
+ * listed for the check, so when in doubt a form is included.
  */
 const NEGATIVE_WORDS =
-  /\b(?:overrul(?:e|ed|es|ing)|abrogat\w*|revers(?:e|ed|es|ing|al)|vacat(?:e|ed|es|ing|ur)|disapprov\w*|supersed\w*|repudiat\w*|no longer good law|called into (?:doubt|question)|question(?:ed|ing)|criticiz\w*|limited to its facts|declin\w+ to follow|undermin\w*)\b/i;
-const HISTORY_WORDS = /\b(?:revers(?:e|ed|es|ing|al)|vacat(?:e|ed|es|ing|ur))\b/i;
+  /\b(?:overrul\w*|abrogat\w*|revers(?:e|ed|es|ing|al|als|ible)|vacat(?:e|ed|es|ing|ur)|disapprov\w*|supersed\w*|repudiat\w*|no longer good law|called into (?:doubt|question)|question\w*|criticiz\w*|criticis\w*|limited to its facts|declin\w+ to follow|undermin\w*)\b/i;
+const HISTORY_WORDS = /\b(?:revers(?:e|ed|es|ing|al|als|ible)|vacat(?:e|ed|es|ing|ur))\b/i;
 
 /** 1 when the text holds a word of negative treatment, 2 for an appeal's word, 3 for both, else 0. */
 export const signalsOf = (body: string): number => (NEGATIVE_WORDS.test(body) ? 1 : 0) | (HISTORY_WORDS.test(body) ? 2 : 0);
@@ -167,9 +172,13 @@ export class OpinionRows {
       this.bad += 1;
     } else {
       this.rows += 1;
-      const source = SOURCES.find((c) => this.#ends[c]! > this.#starts[c]!);
-      const raw = source === undefined ? "" : this.#field(source);
-      const body = source === PLAIN ? raw.trim() : plainOpinion(raw);
+      // The first column that holds words: one that is markup alone (no text once its tags go) is passed over.
+      let body = "";
+      for (const c of SOURCES) {
+        if (this.#ends[c]! <= this.#starts[c]!) continue;
+        body = c === PLAIN ? this.#field(c).trim() : plainOpinion(this.#field(c));
+        if (body) break;
+      }
       row = { opinionId, clusterId, kind: this.#field(TYPE), body, signals: signalsOf(body) };
     }
     this.#len = 0;
@@ -207,32 +216,52 @@ export function slicesOf(size: number, step: number, overlap: number): { from: n
 export const STAGE = "case_index_opinions_stage";
 export const WORDS_INDEX = "case_index_opinions_words_idx";
 
-/** Before the first slice: nothing reads a store that is being loaded, and the words index is built once at the end. */
+/** Whenever a load runs: nothing reads a store that is being loaded, and the words index is built once at the end. */
 export const BEGIN_TEXT_SQL = `
 delete from public.case_index_text_snapshots;
 drop index if exists public.${WORDS_INDEX}`;
 
+/** A fresh start: every opinion and the record of slices go (the citation map is replaced by "cites"). */
+export const RESTART_TEXT_SQL = `truncate public.case_index_opinions, public.case_index_text_slices`;
+
+/** Records slice `n` of `of` as loaded. Run after its merge, on the same connection. */
+export const sliceDoneSql = (n: number, of: number, date: string) => {
+  if (!Number.isInteger(n) || !Number.isInteger(of) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("A slice is a whole number and a date is YYYY-MM-DD.");
+  return `insert into public.case_index_text_slices (n, of, snapshot_date) values (${n}, ${of}, '${date}') on conflict (n) do nothing`;
+};
+
 export const STAGE_SQL = `create temp table if not exists ${STAGE} (opinion_id bigint, cluster_id bigint, kind text, signals smallint, body text)`;
 export const STAGE_COLUMNS = ["opinion_id", "cluster_id", "kind", "signals", "body"] as const;
 
-/** A slice's opinions, each once (slices overlap), with the court and date of its case from the case index. */
+/**
+ * A slice's opinions, each once (slices overlap), with the court and date of its case from the case index. An
+ * opinion with no text is kept too: a case's opinion ids must be complete for the citation map.
+ */
 export const MERGE_SLICE_SQL = `
 insert into public.case_index_opinions (opinion_id, cluster_id, kind, court_id, date_filed, signals, body)
 select distinct on (s.opinion_id) s.opinion_id, s.cluster_id, s.kind, coalesce(k.court_id, ''), k.date_filed, s.signals, s.body
 from ${STAGE} s left join public.case_index_cases k on k.cluster_id = s.cluster_id
-where s.body <> ''
 order by s.opinion_id
 on conflict (opinion_id) do nothing;
 truncate ${STAGE}`;
 
+/** True when every slice of the file dated `date` is recorded. */
+export const COMPLETE_SQL = (date: string) =>
+  `(select count(*) > 0 and count(*) = max(of) and bool_and(snapshot_date = '${date}') from public.case_index_text_slices)`;
+
 export const CITES_STAGE = "case_index_cites_stage";
 
-/** Before the citation map is read: the store stops answering for citing opinions, and the old map goes. */
+/**
+ * Before the citation map is read: the store stops answering (the snapshot row goes), the old map goes, and so
+ * does the words index, because the counts written afterwards touch every cited opinion's row and would have
+ * each one's words indexed again. "finish" builds it back. The stage table is this connection's alone.
+ */
 export const BEGIN_CITES_SQL = `
-update public.case_index_text_snapshots set cites = 0;
+delete from public.case_index_text_snapshots;
+drop index if exists public.${WORDS_INDEX};
 truncate public.case_index_cites;
 drop table if exists ${CITES_STAGE};
-create unlogged table ${CITES_STAGE} (cited_opinion_id bigint, citing_opinion_id bigint)`;
+create temp table ${CITES_STAGE} (cited_opinion_id bigint, citing_opinion_id bigint)`;
 
 /**
  * The map, each pair once, written in key order (so the key's index fills front to back); then how often each
@@ -251,7 +280,9 @@ where o.cluster_id = c.cluster_id and o.cite_count <> c.n`;
 
 /**
  * After the last slice and the citation map: the words index, fresh statistics, and the row that lets the store
- * answer (with the map's size: zero means the store does not answer for citing opinions).
+ * answer. The row counts the citation map only when every slice of the file is loaded and the map is too;
+ * otherwise it counts zero and the store does not answer for citing opinions (a trial load, or a load that
+ * stopped early, can be searched and read but never clears a case).
  */
 export const finishTextSql = (date: string) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("The snapshot date must be YYYY-MM-DD.");
@@ -260,5 +291,6 @@ create index if not exists ${WORDS_INDEX} on public.case_index_opinions using gi
 analyze public.case_index_opinions;
 delete from public.case_index_text_snapshots;
 insert into public.case_index_text_snapshots (snapshot_date, opinions, cites)
-select '${date}', (select count(*) from public.case_index_opinions), (select count(*) from public.case_index_cites)`;
+select '${date}', (select count(*) from public.case_index_opinions),
+  case when ${COMPLETE_SQL(date)} then (select count(*) from public.case_index_cites) else 0 end`;
 };
