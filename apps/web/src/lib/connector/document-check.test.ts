@@ -55,7 +55,7 @@ describe("check_document", () => {
   it("with a matter compares the draft with that matter's sources, beside the check, logged as the member", async () => {
     const { deps, source, generate, factModel, done } = setup();
     const answer = await checkDocument(deps, MEMBER, `  ${DRAFT} `, "2026-0014");
-    expect(source.read).toHaveBeenCalledWith("m1", DRAFT.slice(0, 500));
+    expect(source.read).toHaveBeenCalledWith("m1", DRAFT);
     expect(factModel).toHaveBeenCalledWith({ userId: "u1", firmId: "f1" }, "m1");
     expect((generate.mock.calls[0] as unknown as [{ context: unknown }])[0].context).toEqual({ firmId: "f1", memberId: "u1", matterId: "m1", purpose: "matter_fact_check" });
     expect(done).toHaveBeenCalled();
@@ -88,6 +88,26 @@ describe("check_document", () => {
     expect(await checkDocument(setup({ model: null }).deps, MEMBER, DRAFT, "2026-0014")).toMatchObject({ facts: { result: { status: "unavailable" } } });
     const slow = setup({ model: { generate: () => new Promise(() => undefined) } as unknown as StructuredModel, timeoutMs: 20 });
     expect(await checkDocument(slow.deps, MEMBER, DRAFT, "2026-0014")).toMatchObject({ facts: { result: { status: "unavailable" } } });
+  });
+
+  it("searches the record with the draft's opening pages, not its first lines alone", async () => {
+    const { deps, source } = setup();
+    const long = `${DRAFT} ${"fact ".repeat(2000)}`.trim();
+    await checkDocument(deps, MEMBER, long, "2026-0014");
+    expect(vi.mocked(source.read).mock.calls[0]![1]).toHaveLength(4000);
+  });
+
+  it("stops the comparison when the check cannot be read after it started", async () => {
+    let signal: AbortSignal | undefined;
+    const hanging = { generate: (req: { signal?: AbortSignal }) => ((signal = req.signal), new Promise(() => undefined)) } as unknown as StructuredModel;
+    const { deps } = setup({ model: hanging });
+    start.mockImplementation(async (_d, _l, _t, onStarted) => {
+      onStarted?.();
+      await new Promise((r) => setTimeout(r, 10));
+      return { kind: "message", text: "Spector couldn't run this check right now." };
+    });
+    expect((await checkDocument(deps, MEMBER, DRAFT, "2026-0014")).kind).toBe("message");
+    expect(signal?.aborted).toBe(true);
   });
 
   it("no comparison model exists in fixture mode: nothing is paid for there", async () => {

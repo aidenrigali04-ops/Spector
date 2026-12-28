@@ -4,7 +4,7 @@ import type { ConnectorLink } from "@spector/db";
 import { fixtureModeEnabled } from "@/lib/checks-server";
 import { firmDbFromEnv } from "@/lib/db";
 import { chooseAppSpendStore, productionLiveRefusal } from "@/lib/shared-stores";
-import { workLogged } from "@/lib/work-log";
+import { flushWorkLog, workLogged } from "@/lib/work-log";
 import { matterContext, type MatterAnswer, type MatterChoice, type MatterContext, type MatterContextDeps } from "./matter-context";
 import { startConnectorCheck, type ConnectorAnswer, type RunsDeps } from "./runs";
 
@@ -61,26 +61,32 @@ export function factSources(c: MatterContext): MatterFactSource[] {
   return out;
 }
 
+/** How much of the draft the record is searched with. */
+export const DRAFT_QUERY_CHARS = 4000;
+
 const UNAVAILABLE: MatterFactsResult = { status: "unavailable" };
 
 /** The comparison, never throwing and never running past its time: a failure is `unavailable`, not a clean result. */
-async function compare(deps: DocumentDeps, link: ConnectorLink, context: MatterContext, draft: string): Promise<MatterFactsResult> {
-  const stop = new AbortController();
+async function compare(deps: DocumentDeps, link: ConnectorLink, context: MatterContext, draft: string, stop: AbortController): Promise<MatterFactsResult> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const member = link.kind === "member" && link.ownerId && link.firmId ? { userId: link.ownerId, firmId: link.firmId } : null;
-    const made = await deps.factModel(member, context.matter.id);
-    if (!made) return UNAVAILABLE;
+    // The time allowed covers getting the model too.
     const late = new Promise<MatterFactsResult>((resolve) => {
       timer = setTimeout(() => {
         stop.abort();
         resolve(UNAVAILABLE);
       }, deps.factsTimeoutMs);
     });
-    const ids = member && !context.sample ? { firmId: member.firmId, memberId: member.userId, matterId: context.matter.id } : {};
-    const result = await Promise.race([checkMatterFacts({ draft, sources: factSources(context), context: ids, signal: stop.signal }, made.model), late]);
-    await made.done().catch(() => undefined);
-    return result;
+    const member = link.kind === "member" && link.ownerId && link.firmId ? { userId: link.ownerId, firmId: link.firmId } : null;
+    const run = async (): Promise<MatterFactsResult> => {
+      const made = await deps.factModel(member, context.matter.id);
+      if (!made || stop.signal.aborted) return UNAVAILABLE;
+      const ids = member && !context.sample ? { firmId: member.firmId, memberId: member.userId, matterId: context.matter.id } : {};
+      const result = await checkMatterFacts({ draft, sources: factSources(context), context: ids, signal: stop.signal }, made.model);
+      await made.done().catch(() => undefined);
+      return result;
+    };
+    return await Promise.race([run().catch(() => UNAVAILABLE), late]);
   } catch {
     return UNAVAILABLE;
   } finally {
@@ -93,14 +99,19 @@ export async function checkDocument(deps: DocumentDeps, link: ConnectorLink, tex
   let context: MatterContext | null = null;
   if (typeof matter === "string" && matter.trim() && draft) {
     // The draft is the question: the record pages that share its words are among the sources.
-    const opened = await matterContext(deps.matters, link, matter, draft);
+    const opened = await matterContext(deps.matters, link, matter, draft, DRAFT_QUERY_CHARS);
     if (opened.kind === "message") return opened;
     if (opened.kind === "choose") return { kind: "choose", pick: opened };
     context = opened.context;
   }
   let facts: Promise<MatterFactsResult> | undefined;
-  const check = await startConnectorCheck(deps.runs, link, text, context ? () => void (facts = compare(deps, link, context, draft)) : undefined);
-  if (check.kind === "message") return check;
+  const stop = new AbortController();
+  const check = await startConnectorCheck(deps.runs, link, text, context ? () => void (facts = compare(deps, link, context, draft, stop)) : undefined);
+  if (check.kind === "message") {
+    // The check could not be read after it started: the comparison is stopped, not left running unseen.
+    stop.abort();
+    return check;
+  }
   if (!context) return { kind: "document", check };
   return { kind: "document", check, facts: { matter: context.matter.name, sample: context.sample, result: facts ? await facts : UNAVAILABLE } };
 }
@@ -141,7 +152,8 @@ export function factModelFromEnv(env: Env): DocumentDeps["factModel"] {
     const db = member ? await firmDbFromEnv(env) : null;
     if (member && db) {
       const logged = workLogged(new ModelRouter(), db, { firmId: member.firmId, memberId: member.userId, matterId });
-      return { model: logged, done: () => logged.flush() };
+      // Bounded: a stalled log write never holds the answer.
+      return { model: logged, done: () => flushWorkLog(logged) };
     }
     return { model: new ModelRouter(), done: async () => undefined };
   };

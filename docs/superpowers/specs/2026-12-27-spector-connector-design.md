@@ -258,6 +258,11 @@ client note's role are not shown.
 - **Spend and privacy.** One model call per `check_document` with a matter, on Spector's server, metered by the
   spend ledger and written to the AI work log as the member (ids and purpose only). A check that is refused
   makes no call.
+- **Migration** `20261228000400_work_log_matter_fact_check.sql` lets the work log take the new purpose. Until
+  it is pushed the call still runs and is metered, and its log row is refused. The same migration allows
+  `propose_changes`, which the product has named since chat change cards but the database never allowed.
+- **The record search** uses the draft's first 4,000 characters, so a long draft's later pages do not pick
+  record passages.
 
 Not done, and said here so nobody assumes it: the comparison has **no eval set yet**, so no accuracy number
 may be published for it (the seeded wrong-fact cases are slice 5's). Its result is in the tool's answer only:

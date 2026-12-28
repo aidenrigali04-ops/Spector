@@ -81,7 +81,7 @@ export type MatterFactsResult =
   | {
       status: "checked";
       conflicts: MatterFactConflict[];
-      /** Conflicts the reviewer named whose words code could not find: never shown. */
+      /** Conflicts the reviewer named that are not shown: words code could not find, repeats, and any past the most shown. */
       dropped: number;
       sourcesRead: number;
       /** The draft or the sources were longer than one review reads. */
@@ -104,6 +104,8 @@ export function matterFactsUserTurn(draft: string, sources: readonly MatterFactS
   ].join("\n");
 }
 
+/** The reason is the one text here that code cannot check against a source: it is kept short. */
+const REASON_MAX = 300;
 const flat = (s: string) => s.replace(/\s+/g, " ").trim();
 /** `quote` as it stands in `text`, spaces aside; null when it is not there. */
 function found(text: string, quote: string): string | null {
@@ -157,10 +159,10 @@ export async function checkMatterFacts(
       // The same words on both sides are no conflict, whatever the reviewer said.
       if (!source || !draftQuote || !sourceQuote || draftQuote === sourceQuote || seen.has(key)) continue;
       seen.add(key);
-      conflicts.push({ draftQuote, sourceId: source.id, sourceLabel: source.label, sourceQuote, reason: scrubIdentityLeaks(flat(c.reason), "auto") });
+      conflicts.push({ draftQuote, sourceId: source.id, sourceLabel: source.label, sourceQuote, reason: scrubIdentityLeaks(flat(c.reason), "auto").slice(0, REASON_MAX) });
     }
     const shown = conflicts.slice(0, MATTER_FACTS_MAX_CONFLICTS);
-    return { status: "checked", conflicts: shown, dropped: named.length - conflicts.length, sourcesRead: kept.length, partial: cut || input.draft.length > draft.length };
+    return { status: "checked", conflicts: shown, dropped: named.length - conflicts.length + (conflicts.length - shown.length), sourcesRead: kept.length, partial: cut || input.draft.length > draft.length };
   } catch (err) {
     if (err instanceof RunStoppedError) throw err;
     return { status: "unavailable" };

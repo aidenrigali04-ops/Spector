@@ -84,11 +84,18 @@ const sourceOf = (link: ConnectorLink, deps: MatterContextDeps): MatterSource | 
 };
 
 /** Opens the matter `asked` names, or says which to pick from. A failure answers one plain sentence. */
-export async function matterContext(deps: MatterContextDeps, link: ConnectorLink, asked: string | undefined, question: string | undefined): Promise<MatterAnswer> {
+export async function matterContext(
+  deps: MatterContextDeps,
+  link: ConnectorLink,
+  asked: string | undefined,
+  question: string | undefined,
+  /** The most of the question that is used: a sentence from an assistant, or a draft's opening pages. */
+  questionMax = 500,
+): Promise<MatterAnswer> {
   const source = sourceOf(link, deps);
   if (!source) return { kind: "message", text: MATTER_UNAVAILABLE_COPY };
   const name = typeof asked === "string" ? asked.trim().slice(0, 200) : "";
-  const about = typeof question === "string" && question.trim() ? question.trim().slice(0, 500) : null;
+  const about = typeof question === "string" && question.trim() ? question.trim().slice(0, questionMax) : null;
   try {
     const all = await source.list();
     if (all.length === 0) return { kind: "message", text: NO_MATTERS_COPY };
