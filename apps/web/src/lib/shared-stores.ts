@@ -135,6 +135,31 @@ export function chatTurnCounter(member: { userId: string }, cap: number, env: En
   return q ? new PostgresDailyRunCounter(q, { cap, scope: chatTurnScope(member.userId) }) : refusingRunCounter;
 }
 
+/** The scope one connector link's checks are counted under in `daily_run_counts`. */
+export const linkRunScope = (linkId: string): string => `connector:${linkId}`;
+
+/**
+ * One connector link's daily checks, on top of the site's cap: the firm database's counter, scoped to the link.
+ * Never in memory, and refusing where `chatTurnCounter` refuses.
+ */
+export function connectorRunCounter(linkId: string, cap: number, env: Env = process.env): DailyRunCounter {
+  return scopedRunCounter(linkRunScope(linkId), cap, env);
+}
+
+/** The scope every demo link's checks are counted under together. */
+export const DEMO_RUN_SCOPE = "connector:demo";
+
+/** All demo links' daily checks together, so the free demo can never use up the site's daily cap. */
+export function connectorDemoCounter(cap: number, env: Env = process.env): DailyRunCounter {
+  return scopedRunCounter(DEMO_RUN_SCOPE, cap, env);
+}
+
+function scopedRunCounter(scope: string, cap: number, env: Env): DailyRunCounter {
+  if (isProductionDeployment(env) && !hostedDbConfigured(env)) return refusingRunCounter;
+  const q = firmQueryable(env);
+  return q ? new PostgresDailyRunCounter(q, { cap, scope }) : refusingRunCounter;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Source cache
 

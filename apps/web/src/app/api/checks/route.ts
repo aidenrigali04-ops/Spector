@@ -1,6 +1,6 @@
 import { connection } from "next/server";
-import { getRun, start } from "workflow/api";
-import { publicErrorMessage, validateCiteCheckDeps } from "@spector/brain";
+import { getRun } from "workflow/api";
+import { publicErrorMessage } from "@spector/brain";
 import type { RunMode } from "@spector/core";
 import { listLimit, publicRecord } from "@/lib/check-record";
 import { reconcile, workflowRuns } from "@/lib/check-history";
@@ -13,36 +13,21 @@ import {
   type CheckAccess,
 } from "@/lib/check-viewer";
 import { schedulePurge } from "@/lib/check-retention";
-import { assertChecksConfigured, verifyClientFromEnv } from "@/lib/checks-deps";
+import { checkSettings, countAndStart } from "@/lib/check-start";
+import { verifyClientFromEnv } from "@/lib/checks-deps";
 import {
   checksEnabled,
   checkStoreAllowed,
-  DAILY_CAP_COPY,
   NOT_FOUND_COPY,
   parseCheckRequest,
   PASTED_TEXT_NAME,
   SIGN_IN_TO_CHECK_COPY,
   STOP_REASON,
-  type DailyRunCounter,
 } from "@/lib/checks-server";
-import { ChecksEnv } from "@/lib/env";
-import { appRunCounter, productionLiveRefusal } from "@/lib/shared-stores";
+import { productionLiveRefusal } from "@/lib/shared-stores";
 import { startVisitor } from "@/lib/visitor";
-import { citeCheckWorkflow } from "@/workflows/cite-check";
 
 const error = (status: number, message: string) => Response.json({ error: message }, { status });
-
-/**
- * The daily run cap, `appRunCounter`: the firm database's count (the hosted database's, shared by every
- * instance), otherwise an in-memory count per server instance. The in-memory count is never relied on in
- * production: `checksEnabled` keeps checks off there until the hosted counter is configured, and
- * `appRunCounter` refuses there without it.
- */
-let counter: { cap: number; counter: DailyRunCounter } | undefined;
-function dailyRuns(cap: number): DailyRunCounter {
-  if (!counter || counter.cap !== cap) counter = { cap, counter: appRunCounter(cap) };
-  return counter.counter;
-}
 
 /**
  * Starts a cite check. JSON `{ text, mode? }` or a form upload `{ file, mode? }` (`mode`: "quick" or "thorough"; the old `spectorModel` is still read) (up to
@@ -58,18 +43,9 @@ export async function POST(request: Request) {
   const access = await routeCheckAccess(process.env);
   if (!access) return error(503, CHECKS_UNAVAILABLE_COPY);
 
-  let settings: ChecksEnv;
-  try {
-    settings = ChecksEnv.parse(process.env);
-    validateCiteCheckDeps({
-      maxCitations: settings.SPECTOR_MAX_CITATIONS_PER_RUN,
-      treatmentWaitCapSeconds: settings.SPECTOR_TREATMENT_WAIT_CAP_SECONDS,
-      treatmentMaxCases: settings.SPECTOR_TREATMENT_MAX_CASES,
-    });
-    assertChecksConfigured(process.env);
-  } catch (err) {
-    return error(503, publicErrorMessage(err));
-  }
+  const ready = checkSettings(process.env);
+  if (!ready.ok) return error(ready.status, ready.message);
+  const { settings } = ready;
   // A member's or visitor's check is reached only through its history row: with no store for them, refuse before a
   // run starts or the day's slot is spent. A visitor where no local store can exist (a deployment: members' checks
   // are in the hosted database) is asked to sign in.
@@ -87,33 +63,23 @@ export async function POST(request: Request) {
   });
   if (!parsed.ok) return error(parsed.status, parsed.message);
 
-  // A run counter that can't be reached refuses the run, with the same answer as any other store failure.
-  const started = await dailyRuns(settings.SPECTOR_DAILY_RUN_CAP)
-    .tryStart()
-    .catch(() => null);
-  if (started === null) return error(503, CHECKS_UNAVAILABLE_COPY);
-  if (!started) return error(429, DAILY_CAP_COPY);
-
+  // A visitor's first check sets their visitor cookie. The id goes to the store only, never into the run.
+  let ownerId: string | null;
   try {
-    // A visitor's first check sets their visitor cookie. The id goes to the store only, never into the run.
-    const ownerId =
+    ownerId =
       access.kind === "open"
         ? null
         : access.kind === "member"
           ? access.member.userId
           : (access.viewer?.memberId ?? (await startVisitor(process.env)));
-    const run = await start(citeCheckWorkflow, [
-      {
-        documentName: parsed.documentName,
-        text: parsed.text,
-        mode: parsed.mode,
-        spectorModel: parsed.spectorModel,
-        maxCitations: settings.SPECTOR_MAX_CITATIONS_PER_RUN,
-        treatmentWaitCapSeconds: settings.SPECTOR_TREATMENT_WAIT_CAP_SECONDS,
-        treatmentMaxCases: settings.SPECTOR_TREATMENT_MAX_CASES,
-        today: new Date().toISOString().slice(0, 10),
-      },
-    ]);
+  } catch (err) {
+    return error(500, publicErrorMessage(err));
+  }
+
+  const run = await countAndStart(settings, { documentName: parsed.documentName, text: parsed.text, mode: parsed.mode });
+  if (!run.ok) return error(run.status, run.message);
+
+  try {
     try {
       await recordStart(access, store, {
         id: run.runId,
