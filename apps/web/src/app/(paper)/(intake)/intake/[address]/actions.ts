@@ -1,8 +1,9 @@
 "use server";
 
-import { parseInquiry } from "@spector/core/intake";
+import { parseAnswer, parseInquiry } from "@spector/core/intake";
 import { cookies } from "next/headers";
 import { bookConsultation, bookingOptions, submitInquiryForToken, type BookingOptions, type BookResult, type SubmitResult } from "@/server/intake";
+import { answerIntakeLink, type AnswerResult } from "@/server/intake-links";
 
 /*
  * The intake form's actions. Whoever sends it has no account: the inquiry is checked here, then by the database,
@@ -17,23 +18,40 @@ const WEEK = 7 * 86_400;
 
 export async function sendInquiry(address: string, raw: unknown): Promise<SubmitResult> {
   // A field people can't see, that form-filling robots do: answered as if taken, and nothing kept.
-  if (raw && typeof raw === "object" && typeof (raw as { website?: unknown }).website === "string" && (raw as { website: string }).website.trim()) {
-    return { ok: true };
-  }
+  if (robot(raw)) return { ok: true };
   const parsed = parseInquiry(raw);
   if (!parsed.ok) return { ok: false, error: "invalid" };
   const result = await submitInquiryForToken(String(address), parsed.inquiry);
   if (!result.ok) return result;
-  if (result.token) {
-    (await cookies()).set(COOKIE, result.token, {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
-      path: `/intake/${String(address)}`,
-      maxAge: WEEK,
-    });
-  }
+  await keep(address, result.token);
   return { ok: true };
+}
+
+/** What a client answered on a form the firm sent them, by the link they opened. */
+export async function sendAnswer(address: string, token: string, raw: unknown): Promise<{ ok: true } | Extract<AnswerResult, { ok: false }>> {
+  if (robot(raw)) return { ok: true };
+  const parsed = parseAnswer(raw);
+  if (!parsed.ok) return { ok: false, error: "invalid" };
+  const result = await answerIntakeLink(String(address), String(token), parsed.answer);
+  if (!result.ok) return result;
+  await keep(address, result.booking);
+  return { ok: true };
+}
+
+const robot = (raw: unknown): boolean => {
+  const website = raw && typeof raw === "object" ? (raw as { website?: unknown }).website : null;
+  return typeof website === "string" && website.trim() !== "";
+};
+
+async function keep(address: string, booking: string | null): Promise<void> {
+  if (!booking) return;
+  (await cookies()).set(COOKIE, booking, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: `/intake/${String(address)}`,
+    maxAge: WEEK,
+  });
 }
 
 async function token(): Promise<string> {

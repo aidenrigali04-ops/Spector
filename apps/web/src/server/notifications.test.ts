@@ -449,7 +449,7 @@ describe("the intake form", () => {
     expect(rest).toEqual([]);
     expect(sent).toMatchObject({
       key: { kind: "inquiry", object: inquiry, actor: null },
-      inquiry: { from: "Theo Marsh", about: "My landlord changed the locks.", booked: null },
+      inquiry: { from: "Theo Marsh", sent: false, about: "My landlord changed the locks.", booked: null },
       href: `/clients/${lead}`,
       read: false,
     });

@@ -6,6 +6,7 @@ import type { ClientSummary } from "@/server/crm/client-record";
 import { useShell } from "../shell/shell-context";
 import { Avatar, Badge, Button, Monogram } from "../ui";
 import { EmptyCell, TimeCell } from "./cells";
+import { FormWaiting, SendFormButton } from "./intake-form-link";
 import { ActivityProvider, itemKey, useActivityActions } from "./log-sheets";
 import { Consent, ContactLines, dateOnly, KIND_LABEL, MATTER_STATUS, PersonValue, Prop, ROLE_LABEL, STATUS_WORD, UpcomingTasks } from "./record-parts";
 import { TaskProvider, useTaskActions, type TaskContext } from "./task-sheet";
@@ -26,12 +27,12 @@ export function ClientPreview({ id, nonce }: { id: string; nonce: number }) {
   const current = clients.useSummary(id, nonce);
   return (
     <PreviewLoad current={current} what="client" onRetry={() => clients.retry(id)}>
-      {(summary) => <Summary summary={summary} />}
+      {(summary) => <Summary summary={summary} nonce={nonce} />}
     </PreviewLoad>
   );
 }
 
-function Summary({ summary }: { summary: ClientSummary }) {
+function Summary({ summary, nonce }: { summary: ClientSummary; nonce: number }) {
   const { client } = summary;
   return (
     <ActivityProvider
@@ -43,13 +44,13 @@ function Summary({ summary }: { summary: ClientSummary }) {
       onChanged={() => clients.reread(client.id)}
     >
       <TaskProvider members={summary.choices.members} viewerId={summary.choices.viewerId} timeZone={summary.timeZone} onChanged={() => clients.reread(client.id)}>
-        <SummaryBody summary={summary} />
+        <SummaryBody summary={summary} nonce={nonce} />
       </TaskProvider>
     </ActivityProvider>
   );
 }
 
-function SummaryBody({ summary }: { summary: ClientSummary }) {
+function SummaryBody({ summary, nonce }: { summary: ClientSummary; nonce: number }) {
   const { startChat } = useShell();
   const actions = useActivityActions();
   const tasks = useTaskActions();
@@ -78,6 +79,7 @@ function SummaryBody({ summary }: { summary: ClientSummary }) {
         <ContactLines domain={client.domain} email={client.email} phone={client.phone} className="mt-3" />
         <div className="mt-4 flex flex-wrap gap-2">
           <OpenRecordLink href={record} />
+          <SendFormButton client={client} nonce={nonce} />
           <Button size="sm" onClick={(e) => actions?.log("note", e.currentTarget)}>
             <NotebookPen aria-hidden />
             Note
@@ -96,6 +98,8 @@ function SummaryBody({ summary }: { summary: ClientSummary }) {
           </Button>
         </div>
       </div>
+
+      <FormWaiting client={client} nonce={nonce} timeZone={timeZone} />
 
       <dl className="grid grid-cols-2 gap-x-4 gap-y-3 border-t border-line pt-4">
         <Prop label="Responsible attorney">

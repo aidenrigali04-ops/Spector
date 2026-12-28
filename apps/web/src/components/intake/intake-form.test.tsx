@@ -5,11 +5,13 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { PortalFirm } from "@/server/portal/client";
 
 const sendInquiry = vi.fn();
+const sendAnswer = vi.fn();
 // After sending, the booking step reads the open times (booking-step.test.tsx covers it): none here.
-vi.mock("@/app/(paper)/(intake)/intake/[address]/actions", () => ({ sendInquiry, loadBooking: async () => null, bookTime: async () => ({ ok: false, error: "link" }) }));
+vi.mock("@/app/(paper)/(intake)/intake/[address]/actions", () => ({ sendInquiry, sendAnswer, loadBooking: async () => null, bookTime: async () => ({ ok: false, error: "link" }) }));
 vi.mock("@/lib/brand-fonts", () => ({ BRAND_FONT_VARIABLES: "" }));
 
 const { IntakeFormView } = await import("./intake-form");
+type SentTo = import("./intake-form").SentTo;
 
 // An invented firm.
 const FORM: PortalFirm = {
@@ -37,14 +39,15 @@ afterEach(() => {
   root = null;
   host?.remove();
   sendInquiry.mockReset();
+  sendAnswer.mockReset();
   window.history.replaceState(null, "");
 });
 
-function render() {
+function render(sent?: SentTo) {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  act(() => root!.render(<IntakeFormView address="fenwick-doyle" form={FORM} phone={PHONE} />));
+  act(() => root!.render(<IntakeFormView address="fenwick-doyle" form={FORM} phone={PHONE} sent={sent} />));
 }
 
 function field(label: string): HTMLInputElement | HTMLTextAreaElement {
@@ -163,5 +166,52 @@ describe("the intake form", () => {
     await next();
     expect(host.querySelector("[role=alert]")?.textContent).toContain("a lot of messages");
     expect(field("Your name").value).toBe("Theo Barnes");
+  });
+});
+
+describe("the form a firm sent to a client", () => {
+  const TOKEN = "a".repeat(64);
+  const LEAH: SentTo = { token: TOKEN, name: "Leah Brandt", kind: "person", lead: true };
+
+  it("asks what happened and who else is involved, never who they are, and sends it by their link", async () => {
+    sendAnswer.mockResolvedValue({ ok: true });
+    render(LEAH);
+    expect(title()).toBe("Hello, Leah");
+    expect(where()).toBe("Step 1 of 3");
+    expect(host.textContent).not.toContain("Who is this for?");
+    await next();
+    expect(host.textContent).toContain("Tell the firm briefly what you need help with");
+    type(field("What do you need help with?"), "The heat has been off since December.");
+    await next();
+    expect(title()).toBe("Who else is involved?");
+    expect(host.textContent).toContain("doesn't make you a client yet");
+    type(field("Person or business"), "Brightwater Apartments LLC");
+    await next();
+    expect(sendInquiry).not.toHaveBeenCalled();
+    expect(sendAnswer).toHaveBeenCalledWith("fenwick-doyle", TOKEN, expect.objectContaining({ summary: "The heat has been off since December.", otherParties: "Brightwater Apartments LLC" }));
+    expect(title()).toBe("Thank you, Leah");
+    expect(host.textContent).toContain("checks that it can take your case");
+  });
+
+  it("says nothing of becoming a client to someone who is one, and greets a business by its name", async () => {
+    sendAnswer.mockResolvedValue({ ok: true });
+    render({ ...LEAH, name: "Harbor Holdings", kind: "organization", lead: false });
+    expect(title()).toBe("Hello, Harbor Holdings");
+    type(field("What do you need help with?"), "A new lease.");
+    await next();
+    expect(host.textContent).not.toContain("doesn't make you a client yet");
+    await next();
+    expect(host.textContent).toContain("gets in touch if they need anything else");
+  });
+
+  it("says when the link has run out, or was answered meanwhile, and keeps what they wrote", async () => {
+    sendAnswer.mockResolvedValueOnce({ ok: false, error: "link" }).mockResolvedValueOnce({ ok: false, error: "answered" });
+    render(LEAH);
+    type(field("What do you need help with?"), "The heat has been off.");
+    await next();
+    await next();
+    expect(host.querySelector("[role=alert]")?.textContent).toBe("This link has run out. Ask the firm for a new one.");
+    await next();
+    expect(host.querySelector("[role=alert]")?.textContent).toContain("answered already");
   });
 });

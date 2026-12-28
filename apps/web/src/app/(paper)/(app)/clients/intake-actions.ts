@@ -1,9 +1,15 @@
 "use server";
 
 import { reviewInquiry, type ReviewResult } from "@/server/intake";
+import { sendIntakeForm, type FormLinkResult } from "@/server/intake-links";
 
 /** Staff's answer to an inquiry's conflict check, as the signed-in member: the database decides who may clear it. */
 export async function reviewIntake(inquiryId: string, review: unknown): Promise<ReviewResult> {
   if (review !== "clear" && review !== "conflict") return { ok: false, error: "not_found" };
   return reviewInquiry(String(inquiryId), review);
+}
+
+/** A link to the firm's intake form for one client, to pass on. The database decides who may make one; nothing is sent. */
+export async function makeFormLink(clientId: string): Promise<FormLinkResult> {
+  return sendIntakeForm(String(clientId));
 }

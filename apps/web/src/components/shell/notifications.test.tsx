@@ -405,12 +405,15 @@ describe("an approval to send", () => {
 
   it("an intake form is from whoever sent it, with what they wrote and any time they booked, and opens the lead", async () => {
     const sent = (booked: { at: string; timeZone: string } | null) =>
-      notice({ actor: "", kind: "inquiry", object: "client", recordId: "c9", recordName: "Theo Marsh (web inquiry)", href: "/clients/c9", inquiry: { from: "Theo Marsh", about: "My landlord changed the locks.", booked } });
+      notice({ actor: "", kind: "inquiry", object: "client", recordId: "c9", recordName: "Theo Marsh (web inquiry)", href: "/clients/c9", inquiry: { from: "Theo Marsh", sent: false, about: "My landlord changed the locks.", booked } });
     const say = (n: Notice) => `${noticeBy(n)} ${noticeText(n)}`;
     expect(say(sent(null))).toBe("Theo Marsh sent your intake form");
     expect(say(sent({ at: "2027-01-05T14:30:00Z", timeZone: "America/New_York" }))).toBe("Theo Marsh sent your intake form and booked a consultation for Tue, Jan 5 at 9:30 AM");
 
-    reminders = [sent(null)];
+    const asked = sent(null);
+    expect(say({ ...asked, inquiry: { ...asked.inquiry!, sent: true } })).toBe("Theo Marsh answered your intake form");
+
+    reminders = [asked];
     await render();
     await click(row());
     const [first] = items();

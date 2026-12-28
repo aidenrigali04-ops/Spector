@@ -41,7 +41,23 @@ function dayParts(date: string): { weekday: string; month: string; number: strin
   return { weekday, month, number };
 }
 
-export function AfterSending({ address, firm, phone, thanks }: { address: string; firm: PortalFirm; phone: string | null; thanks: string }) {
+export function AfterSending({
+  address,
+  firm,
+  phone,
+  thanks,
+  of = STEPS,
+  next = `${firm.firm} checks that it can take your case, then someone gets in touch using the details you gave.`,
+}: {
+  address: string;
+  firm: PortalFirm;
+  phone: string | null;
+  thanks: string;
+  /** How many steps the form had, this one with them. */
+  of?: number;
+  /** What the firm does now. */
+  next?: string;
+}) {
   // undefined while reading; null when there's nothing to book (no key, or it ran out).
   const [options, setOptions] = useState<BookingOptions | null | undefined>(undefined);
   const [pickedDay, setPickedDay] = useState<string | null>(null);
@@ -89,7 +105,7 @@ export function AfterSending({ address, firm, phone, thanks }: { address: string
 
   if (options === undefined) {
     return (
-      <IntakeFrame firm={firm} step={STEPS} at="reading" arrived title={thanks} said={`${firm.firm} has your message.`}>
+      <IntakeFrame firm={firm} step={of} of={of} at="reading" arrived title={thanks} said={`${firm.firm} has your message.`}>
         <p aria-busy="true" className={clsx("flex items-center gap-2.5 text-[17px]", MUTED)}>
           <Loader2 aria-hidden className="size-5 animate-spin" />
           Finding open times…
@@ -129,7 +145,7 @@ export function AfterSending({ address, firm, phone, thanks }: { address: string
           {error ? <FirmAlert>{error}</FirmAlert> : null}
           <h2 className="text-2xl leading-tight font-semibold tracking-[-0.015em]">What happens next</h2>
           <p className="max-w-[56ch] text-lg text-pretty">
-            {firm.firm} checks that it can take your case, then someone gets in touch using the details you gave.
+            {next}
             {options && !skipped ? " No times are open in the next two weeks, so they'll find one with you." : null} You can close this page.
           </p>
           {options && skipped ? (
@@ -147,7 +163,8 @@ export function AfterSending({ address, firm, phone, thanks }: { address: string
   return (
     <IntakeFrame
       firm={firm}
-      step={STEPS}
+      step={of}
+      of={of}
       at="pick"
       arrived
       title={`${thanks}. Pick a time to talk`}
@@ -198,11 +215,11 @@ export function AfterSending({ address, firm, phone, thanks }: { address: string
 }
 
 /** The firm's own number, when it has one anyone can find. */
-function Call({ phone, className }: { phone: string | null; className?: string }) {
+export function Call({ phone, ask = "Need to add something?", className }: { phone: string | null; ask?: string; className?: string }) {
   if (!phone) return null;
   return (
     <p className={clsx("text-lg", className)}>
-      Need to add something? Call{" "}
+      {ask} Call{" "}
       <a href={`tel:${dialled(phone)}`} className={clsx("whitespace-nowrap", BRAND_LINK)}>
         {phone}
       </a>

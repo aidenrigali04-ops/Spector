@@ -59,6 +59,7 @@ const PLANT: Record<string, (c: string, m: string) => Promise<unknown>> = {
   expenses: (c, m) => pg.query("insert into public.expenses (workspace_id, client_id, matter_id, spent_by, incurred_on, description, unit_cents, created_by) values ($1, $2, $3, $4, '2026-12-01', 'Filing fee', 40000, $4)", [firm, c, m, dana]),
   intake_assumptions: (c, m) => pg.query("insert into public.intake_assumptions (workspace_id, client_id, matter_id, question, state) values ($1, $2, $3, 'Is there a lease?', 'unknown')", [firm, c, m]),
   intake_inquiries: (c) => pg.query("insert into public.intake_inquiries (id, workspace_id, client_id, kind, name, summary, possible_conflict, matches_client) values (gen_random_uuid(), $1, $2, 'organization', 'Them', 'They need help', true, true)", [firm, c]),
+  intake_links: (c) => pg.query("insert into public.intake_links (workspace_id, client_id, token_hash, sent_by) values ($1, $2, gen_random_uuid()::text, $3)", [firm, c, dana]),
   intake_reviews: (c, m) => pg.query("insert into public.intake_reviews (workspace_id, client_id, matter_id, milestone, snapshot) values ($1, $2, $3, 'engagement', '[]')", [firm, c, m]),
   invoices: (c, m) => pg.query("insert into public.invoices (workspace_id, client_id, matter_id, created_by) values ($1, $2, $3, $4)", [firm, c, m, dana]),
   mail_threads: async (c) => {
@@ -795,7 +796,9 @@ describe("a merge made before this migration", () => {
     const [gone, keep, last, back, into] = [await client("Gone"), await client("Kept"), await client("Last"), await client("Back"), await client("Into")];
     const theirs = await matter(gone);
     await matter(last);
-    for (const [t, plant] of Object.entries(PLANT)) await plant(gone, theirs).catch((e: Error) => { throw new Error(`${t}: ${e.message}`); });
+    // Those there were then: a table made since held nothing for it to leave behind.
+    const then = new Set((await pointing("clients")).map((p) => p.t));
+    for (const [t, plant] of Object.entries(PLANT)) if (then.has(t)) await plant(gone, theirs).catch((e: Error) => { throw new Error(`${t}: ${e.message}`); });
     const paid = await one<Record<string, unknown> & { id: string }>("select to_jsonb(i) as v from public.invoices i where i.status = 'paid' and i.client_id = $1 limit 1", [SEED.clients.bellhaven]);
     const [kay, kaye] = [await person("Kay", last), await person("Kaye", last)];
     await as(dana, "insert into public.client_promises (workspace_id, client_id, words, due_on, audience_id) values ($1, $2, 'We will call Kay', current_date + 3, $3) returning id as v", [firm, last, kaye]);

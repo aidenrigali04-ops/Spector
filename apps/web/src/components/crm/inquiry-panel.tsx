@@ -13,13 +13,19 @@ import { ConflictHitItem } from "./conflict-hits";
  * The inquiry that made this lead (Phase 3, Slice 1): what the inquirer wrote, and the conflict search on every name
  * they gave, run as the reader so their walls apply. Staff answer no conflict or a conflict. A match is a flag, never
  * a merge: the lead stays its own record until someone decides. A consultation the inquirer booked (Slice 2) shows
- * with a link to its day on Calendar.
+ * with a link to its day on Calendar. What a client answered on a form the firm sent them shows the same way.
  */
 
 const REVIEW_BADGE = {
   pending: { tone: "warn", label: "Conflict check to review" },
   clear: { tone: "ok", label: "No conflict" },
   conflict: { tone: "danger", label: "Conflict found" },
+} as const;
+
+const HEADING = {
+  form: "Inquiry from the intake form",
+  profile: "Consultation request from your Spector page",
+  sent: "Answers to the intake form",
 } as const;
 
 const REVIEW_ERROR = {
@@ -49,6 +55,8 @@ export function InquiryPanel({
   const [error, setError] = useState<string | null>(null);
   const heading = useId();
   const badge = REVIEW_BADGE[inquiry.review];
+  // A form the firm sent was to someone it has already.
+  const who = inquiry.source === "sent" ? "client" : "inquirer";
   const hitCount = inquiry.searches.reduce((n, s) => n + s.hits.length, 0);
 
   async function answer(review: "clear" | "conflict") {
@@ -69,7 +77,7 @@ export function InquiryPanel({
     <section aria-labelledby={heading} className="mb-6 rounded-lg border border-line bg-paper p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id={heading} className="text-sm font-semibold text-ink">
-          {inquiry.source === "profile" ? "Consultation request from your Spector page" : "Inquiry from the intake form"}
+          {HEADING[inquiry.source]}
         </h2>
         <Badge tone={badge.tone}>{badge.label}</Badge>
       </div>
@@ -108,7 +116,7 @@ export function InquiryPanel({
             <p className="text-sm text-ink">
               <span className="font-medium">{s.query}</span>
               <span className="text-muted">
-                {s.query === inquiry.name ? " · the inquirer" : " · named by the inquirer"} ·{" "}
+                {s.query === inquiry.name ? ` · the ${who}` : ` · named by the ${who}`} ·{" "}
                 {s.hits.length === 0 ? "no matches you can see" : `${s.hits.length} ${s.hits.length === 1 ? "match" : "matches"}`}
               </span>
             </p>

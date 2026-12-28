@@ -371,7 +371,7 @@ function ClientsEmpty({
         title="No clients yet"
         action={
           <>
-            <CreateClientButton />
+            <CreateClientButton sending />
             <ImportButton object="client" />
           </>
         }
@@ -470,7 +470,7 @@ export function ClientActions() {
     <>
       <IndexMenu duplicates="/clients/duplicates" />
       <ImportButton object="client" />
-      <CreateClientButton />
+      <CreateClientButton sending />
     </>
   );
 }
