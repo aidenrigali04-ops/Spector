@@ -48,6 +48,8 @@ export const MENUS: Menu[] = [
         label: "Working on a case",
         items: [
           { href: PRODUCT_PAGES.verify.path, title: "Verify", body: "Check every citation", logo: logo("verify") },
+          // The connector: Spector inside the assistant a lawyer already uses. It carries Spector's own mark.
+          { href: SITE_LINKS.connect, title: "AI connector", body: "In ChatGPT and Claude", logo: <SpectorMark size={22} /> },
           { href: PRODUCT_PAGES.docs.path, title: "Docs", body: "Draft and review", logo: logo("docs") },
           { href: PRODUCT_PAGES.agreements.path, title: "Agreements", body: "Send and sign", logo: logo("agreements") },
           { href: PRODUCT_PAGES.meetings.path, title: "Meetings", body: "Notes and promises", logo: logo("meetings") },
