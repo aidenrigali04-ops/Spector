@@ -125,7 +125,7 @@ describe("Create client", () => {
     const forms = [
       { id: "00000000-0000-4000-8000-0000000006f1", name: "Family law", practiceArea: "Family law" },
       { id: "00000000-0000-4000-8000-0000000006f2", name: "Leases", practiceArea: null },
-      { id: null, name: "General", practiceArea: null },
+      { id: null, name: "Spector's short form", practiceArea: null },
     ];
     await open("ready", true, forms);
     await type("Name", "Leah Brandt");

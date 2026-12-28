@@ -74,7 +74,7 @@ describe("sending the intake form", () => {
     const draft = (await formToEdit(id))!;
     expect(draft).toMatchObject({ name: "Family law", live: false, answers: 0, canEdit: true });
     expect(await publishForm(id, draft.seen)).toMatchObject({ ok: true });
-    const general = { id: null, name: "General", practiceArea: null };
+    const general = { id: null, name: "Spector's short form", practiceArea: null };
     expect(await formChoices()).toEqual([{ id, name: "Family law", practiceArea: "Family law" }, general]);
 
     const sent = await sendIntakeForm(bellhaven, id);

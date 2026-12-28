@@ -238,6 +238,7 @@ create index intake_inquiries_form_version_idx on public.intake_inquiries (form_
 -- Called by the server right after submit_intake or answer_intake_link, in the same transaction: the answers it checked
 -- against that version, and who each person is. An inquiry takes them once, as it's made. A version still counts after
 -- the firm publishes another, turns the form off or deletes it: whoever had it open sends what they were asked.
+-- A lead it made is for that form's kind of law; a client the firm already had keeps what the firm put.
 create function public.keep_intake_answers(p_inquiry uuid, p_version uuid, p_answers jsonb, p_roles jsonb)
 returns void language plpgsql security definer set search_path = '' as $$
 declare
@@ -257,6 +258,10 @@ begin
   if not found then
     raise exception 'answers are kept as an inquiry is made' using errcode = '22023', hint = 'intake_invalid';
   end if;
+  update public.clients c set practice_area = f.practice_area
+  from public.intake_inquiries i, public.intake_forms f
+  where i.id = p_inquiry and c.id = i.client_id and f.id = v.form_id
+    and c.created_at = now() and c.practice_area is null and f.practice_area is not null;
 end;
 $$;
 revoke all on function public.keep_intake_answers(uuid, uuid, jsonb, jsonb) from public, anon;

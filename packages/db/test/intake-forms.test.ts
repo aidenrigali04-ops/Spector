@@ -143,6 +143,23 @@ describe("what they answered", () => {
     expect((await asUser(db, RIVAL, (tx) => tx.query(kept, [id]))).rows).toHaveLength(0);
   });
 
+  it("gives the lead it made the form's kind of law, and changes nothing on a client the firm already had", async () => {
+    const f = await make("Divorce");
+    await db.query("update public.intake_forms set practice_area = 'Family law' where id = $1", [f.id]);
+    const version = await publish({ ...f, seen: (await one<Form>(`select ${SEEN} from public.intake_forms where id = $1`, [f.id])).seen });
+    const area = "select c.practice_area from public.clients c join public.intake_inquiries i on i.client_id = c.id where i.id = $1";
+    expect(await one(area, [await inquire(version, answers)])).toEqual({ practice_area: "Family law" });
+    expect(await one(area, [await inquire(null)])).toEqual({ practice_area: null });
+    const had = (await one<{ id: string }>("insert into public.clients (workspace_id, kind, name, created_by) values ($1, 'person', 'Cleo Dane', $2) returning id", [firm, OWNER])).id;
+    const { token } = (await commitAs<{ r: { token: string } }>(OWNER, "select public.send_intake_form($1, $2) as r", [had, f.id])).r;
+    await db.transaction(async (tx) => {
+      const id = randomUUID();
+      await tx.query("select public.answer_intake_link('fenwick-doyle', $1, $2, 'The heat is off.', '{}')", [token, id]);
+      await tx.query("select public.keep_intake_answers($1, $2, $3, '{}')", [id, version, JSON.stringify(answers)]);
+    });
+    expect(await one("select practice_area from public.clients where id = $1", [had])).toEqual({ practice_area: null });
+  });
+
   it("is taken once, as the inquiry is made, and from the server alone", async () => {
     const plain = await inquire(null, answers, {});
     expect(await one("select form_name, answers from public.intake_inquiries where id = $1", [plain])).toEqual({ form_name: null, answers: [] });

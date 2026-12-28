@@ -29,16 +29,23 @@ export function useOverflowEdges(ref: RefObject<HTMLElement | null>) {
   });
 }
 
-/** Brings the page you're on into the strip's sight. The strip alone moves, never the page around it. */
+/** Keeps the page you're on in the strip's sight, as it opens and as its room changes. The strip alone moves, never the page around it. */
 export function useCurrentInView(ref: RefObject<HTMLElement | null>, current: string) {
   useEffect(() => {
     const box = ref.current;
-    const here = box?.querySelector('[aria-current="page"]');
-    const tab = here?.closest("li") ?? here;
-    if (!box || !tab) return;
-    const r = tab.getBoundingClientRect();
-    const b = box.getBoundingClientRect();
-    if (r.left < b.left) box.scrollLeft += r.left - b.left - 24;
-    else if (r.right > b.right) box.scrollLeft += r.right - b.right + 24;
+    if (!box) return;
+    const show = () => {
+      const here = box.querySelector('[aria-current="page"]');
+      const tab = here?.closest("li") ?? here;
+      if (!tab) return;
+      const r = tab.getBoundingClientRect();
+      const b = box.getBoundingClientRect();
+      if (r.left < b.left) box.scrollLeft += r.left - b.left - 24;
+      else if (r.right > b.right) box.scrollLeft += r.right - b.right + 24;
+    };
+    show();
+    const resized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(show);
+    resized?.observe(box);
+    return () => resized?.disconnect();
   }, [ref, current]);
 }

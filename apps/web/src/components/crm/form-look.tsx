@@ -23,6 +23,7 @@ export function askedIf(questions: readonly Question[], at: number): string | nu
 }
 
 const BOX = "rounded-md border-[1.5px] border-[#aab1bd] bg-white px-3 py-2 text-[#646d7c]";
+const HELP = "text-[15px] leading-6 text-pretty break-words text-[#545d6e]";
 
 /** One question, as it's asked. */
 export function QuestionLook({ question: q }: { question: Question }) {
@@ -34,7 +35,8 @@ export function QuestionLook({ question: q }: { question: Question }) {
         {q.label}
         {q.required ? null : <span className="font-normal text-[#545d6e]"> Optional</span>}
       </p>
-      {q.help ? <p className="mt-0.5 text-[15px] leading-6 text-pretty break-words text-[#545d6e]">{q.help}</p> : null}
+      {/* Where a client reads it: over what they choose from, and under what they type in. */}
+      {q.help && choices.length ? <p className={clsx(HELP, "mt-0.5")}>{q.help}</p> : null}
       {choices.length ? (
         <ul className="mt-2.5 flex flex-wrap gap-2">
           {choices.map((c, i) => (
@@ -48,6 +50,7 @@ export function QuestionLook({ question: q }: { question: Question }) {
           {q.type === "date" ? "Month, day, year" : null}
         </div>
       )}
+      {q.help && !choices.length ? <p className={clsx(HELP, "mt-1.5")}>{q.help}</p> : null}
     </>
   );
 }

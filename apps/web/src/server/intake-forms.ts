@@ -27,6 +27,8 @@ const LABEL = new Map<PracticeAreaId, string>(PRACTICE_AREAS.map((a) => [a.id, a
 
 /** Spector's own form: what every form asks, and nothing else. */
 const PLAIN: FormContent = { ask: GENERAL_FORM.ask, questions: [] };
+/** What it's called beside the firm's own, one of which may be a General form it hasn't published. */
+const SHORT_FORM = "Spector's short form";
 
 // ───────────────────────────── the firm's side ─────────────────────────────
 
@@ -282,7 +284,7 @@ export async function formChoices(): Promise<FormChoice[]> {
       ),
     );
     const choices: FormChoice[] = live.map(({ id, name, practiceArea }) => ({ id, name, practiceArea }));
-    return live.length && !live.some((f) => f.general) ? [...choices, { id: null, name: GENERAL_FORM.name, practiceArea: null }] : choices;
+    return live.length && !live.some((f) => f.general) ? [...choices, { id: null, name: SHORT_FORM, practiceArea: null }] : choices;
   } catch (err) {
     unstable_rethrow(err);
     // A client is still added, and sent Spector's own form, without them.

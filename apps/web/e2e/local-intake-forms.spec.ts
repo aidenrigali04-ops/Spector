@@ -106,6 +106,7 @@ test("what they said is on their lead, and the form can be sent to the next clie
   await expect(inquiry).toContainText("Custody or visits, Child support");
   await expect(inquiry).toContainText("Text only, after 6");
   await expect(inquiry).toContainText("named by the inquirer as “My husband”");
+  await expect(page.getByText("Practice areaFamily law", { exact: true })).toBeVisible();
   await expectAccessible(page);
 
   await page.goto("/clients");
