@@ -3,6 +3,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { ConnectorFinding, ConnectorFindings } from "@spector/core";
 import type { ConnectorLink } from "@spector/db";
+import { factsText, pickText, type DocumentAnswer } from "./document-check";
 import type { LinkState } from "./links";
 import { MATTER_UNAVAILABLE_COPY, matterText, type MatterAnswer } from "./matter-context";
 import type { ConnectorAnswer } from "./runs";
@@ -18,6 +19,8 @@ export interface ConnectorServerDeps {
   link(): Promise<LinkState>;
   check(link: ConnectorLink, text: string): Promise<ConnectorAnswer>;
   read(link: ConnectorLink, runId: string): Promise<ConnectorAnswer>;
+  /** `check_draft`, with the draft's facts compared against a matter when one is named; left out, not offered. */
+  document?(link: ConnectorLink, text: string, matter: string | undefined): Promise<DocumentAnswer>;
   /** Opens a matter by name or number; left out, the tool is not offered. */
   matter?(link: ConnectorLink, matter: string | undefined, question: string | undefined): Promise<MatterAnswer>;
   /** The setup page's address, where an ended link's owner signs in. */
@@ -31,6 +34,8 @@ export interface ConnectorServerDeps {
 export const CHECK_DRAFT_DESCRIPTION =
   "Check a legal draft with Spector before you present it. Send the full text of any draft that cites cases, statutes or the record. Returns each citation's status, the evidence, and exact fixes for misquotes. If the result says the check is still running, call get_check with its id.";
 export const GET_CHECK_DESCRIPTION = "Get the findings for a Spector check that was still running.";
+export const CHECK_DOCUMENT_DESCRIPTION =
+  "Check a legal draft or an opposing filing with Spector. Send its full text. Returns each citation's status, the evidence and exact fixes for misquotes, and names the version of the text the report covers. Give the matter's name or number to also compare the draft's statements of fact with that matter's own facts, agreements, dates, notes and record. If the result says the check is still running, call get_check with its id.";
 export const GET_MATTER_CONTEXT_DESCRIPTION =
   "Open a matter in Spector before you draft or answer about it. Give the matter's name or number; leave it out to see which matters there are. Returns the matter's parties, approved facts, documents, agreements, dates ahead and notes, each with where it came from. Add a question to get the passages of the record that bear on it. Nothing is changed.";
 export const FAILED_COPY = "Spector couldn't run this check right now. Please try again.";
@@ -65,6 +70,17 @@ function matterResult(answer: MatterAnswer): ToolResult {
   const text = matterText(answer);
   if (answer.kind === "message") return say(text);
   return { content: [{ type: "text", text }], structuredContent: answer.kind === "context" ? { ...answer.context } : { choose: answer.why, matters: answer.matters } };
+}
+
+function documentResult(answer: DocumentAnswer): ToolResult {
+  if (answer.kind === "message") return say(answer.text);
+  if (answer.kind === "choose") return { content: [{ type: "text", text: pickText(answer.pick) }], structuredContent: { choose: answer.pick.why, matters: answer.pick.matters } };
+  const base = resultOf(answer.check);
+  if (!answer.facts) return base;
+  return {
+    content: [{ type: "text", text: `${base.content[0]!.text}\n\n${factsText(answer.facts)}` }],
+    structuredContent: { ...base.structuredContent, facts: { matter: answer.facts.matter, sample: answer.facts.sample, ...answer.facts.result } },
+  };
 }
 
 function resultOf(answer: ConnectorAnswer): ToolResult {
@@ -123,6 +139,23 @@ export function buildConnectorServer(deps: ConnectorServerDeps): McpServer {
     },
     ({ id }) => guarded("get_check", (link) => deps.read(link, id), resultOf),
   );
+
+  const checkDocument = deps.document;
+  if (checkDocument) {
+    server.registerTool(
+      "check_document",
+      {
+        title: "Check a document with Spector",
+        description: CHECK_DOCUMENT_DESCRIPTION,
+        inputSchema: {
+          text: z.string().describe("The document's full text, with its citations and quotes exactly as written."),
+          matter: z.string().max(200).optional().describe("The matter's name or number, to compare the document's facts with that matter."),
+        },
+        annotations: { readOnlyHint: true, openWorldHint: true },
+      },
+      ({ text, matter }) => guarded("check_document", (link) => checkDocument(link, text, matter), documentResult),
+    );
+  }
 
   const openMatter = deps.matter;
   if (openMatter) {

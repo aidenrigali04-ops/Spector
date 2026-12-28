@@ -27,6 +27,8 @@ export const WORK_PURPOSES = [
   "treatment_classify",
   /** Transcribing a scanned page of a matter's record (OCR). */
   "read_record_page",
+  /** Comparing a draft's statements of fact with a matter's own sources. */
+  "matter_fact_check",
   /** A call whose caller named no purpose. */
   "unspecified",
 ] as const;

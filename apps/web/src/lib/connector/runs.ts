@@ -120,8 +120,10 @@ async function findingsOf(deps: Pick<RunsDeps, "runs" | "now" | "reportUrl">, li
 /**
  * Starts a quick check on `text` for `link` and waits, at most the configured seconds, for it to finish. Answers
  * the findings as they stand: a check still going comes back as running, to be read again with its id.
+ * `onStarted` is called once the run is counted, started and recorded: work that belongs beside the check, under
+ * the same caps, starts there.
  */
-export async function startConnectorCheck(deps: RunsDeps, link: ConnectorLink, text: string): Promise<ConnectorAnswer> {
+export async function startConnectorCheck(deps: RunsDeps, link: ConnectorLink, text: string, onStarted?: () => void): Promise<ConnectorAnswer> {
   const draft = typeof text === "string" ? text.trim() : "";
   if (!draft) return message(EMPTY_DRAFT_COPY);
   if (new TextEncoder().encode(draft).byteLength > deps.maxBytes) return message(TOO_LONG_COPY);
@@ -155,6 +157,7 @@ export async function startConnectorCheck(deps: RunsDeps, link: ConnectorLink, t
   }
 
   try {
+    onStarted?.();
     const until = deps.now().getTime() + deps.settings.waitSeconds * 1000;
     for (;;) {
       const status = await deps.runs.status(runId);
