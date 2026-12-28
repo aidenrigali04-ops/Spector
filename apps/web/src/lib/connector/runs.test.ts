@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { RunEvent, RunEventInput } from "@spector/core";
 import type { ConnectorLink } from "@spector/db";
-import { EMPTY_DRAFT_COPY, LINK_CAP_COPY, NOT_FOUND_COPY, readConnectorCheck, startConnectorCheck, TOO_LONG_COPY, type RunsDeps } from "./runs";
+import { DEMO_CAP_COPY, EMPTY_DRAFT_COPY, LINK_CAP_COPY, NOT_FOUND_COPY, readConnectorCheck, startConnectorCheck, TOO_LONG_COPY, type RunsDeps } from "./runs";
 
 const LINK: ConnectorLink = {
   id: "11111111-1111-4111-8111-111111111111",
@@ -26,7 +26,8 @@ function fake(over: Partial<RunsDeps> = {}) {
   const owned = new Set<string>();
   let clock = 0;
   const deps: RunsDeps = {
-    settings: { demoDailyRuns: 5, waitSeconds: 40 },
+    settings: { demoDailyRuns: 5, demoTotalDailyRuns: 20, waitSeconds: 40 },
+    demoCounter: () => ({ tryStart: vi.fn(async () => true) }),
     maxBytes: 1000,
     counter: () => ({ tryStart: vi.fn(async () => true) }),
     start: vi.fn(async () => ({ ok: true as const, runId: "wrun_1" })),
@@ -77,6 +78,22 @@ describe("startConnectorCheck", () => {
     const { deps } = fake({ counter: () => ({ tryStart: async () => false }) });
     expect(await startConnectorCheck(deps, LINK, DRAFT)).toEqual({ kind: "message", text: LINK_CAP_COPY });
     expect(deps.start).not.toHaveBeenCalled();
+  });
+
+  it("all demo links together have their own daily cap, below the site's, so a demo can't use up members' checks", async () => {
+    const demoCounter = vi.fn(() => ({ tryStart: async () => false }));
+    const { deps } = fake({ demoCounter });
+    expect(await startConnectorCheck(deps, LINK, DRAFT)).toEqual({ kind: "message", text: DEMO_CAP_COPY });
+    expect(demoCounter).toHaveBeenCalledWith(20);
+    expect(deps.start).not.toHaveBeenCalled();
+  });
+
+  it("a member's link is not counted against the demo cap", async () => {
+    const demoCounter = vi.fn(() => ({ tryStart: async () => false }));
+    const { deps } = fake({ demoCounter });
+    const answer = await startConnectorCheck(deps, { ...LINK, kind: "member", ownerId: "u1", expiresAt: null }, DRAFT);
+    expect(answer.kind).toBe("findings");
+    expect(demoCounter).not.toHaveBeenCalled();
   });
 
   it("counts under the link, with the configured cap", async () => {

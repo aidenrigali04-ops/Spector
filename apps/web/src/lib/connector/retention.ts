@@ -1,5 +1,16 @@
 import "server-only";
 import type { PostgresConnectorLinks } from "@spector/db";
+import { firmDbOn } from "@/lib/db";
+
+type Env = Record<string, string | undefined>;
+
+/**
+ * Whether this server purges connector checks: wherever there is a firm database, whether or not the connector is
+ * on. Turning the connector off must not keep the drafts already sent past their window.
+ */
+export function connectorPurgeWanted(env: Env): boolean {
+  return firmDbOn(env);
+}
 
 /**
  * Retention for checks started through a connector link: a run's saved data holds the draft's text, so it goes

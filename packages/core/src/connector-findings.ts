@@ -8,7 +8,8 @@ import { CHECK_LABELS, citationStatusWord, decidingReason, displayCitations, typ
  * A check's findings as the Spector connector hands them to an AI assistant: every citation with its status
  * word, each check's result and evidence, and a fix where the run's own data proves one.
  *
- * The only fix is a misquote's: the quote check failed and holds the source's exact text. Nothing else is
+ * The only fix is a misquote's: the quote check failed and holds the source's nearest passage, and the quote
+ * carries no omission or bracket. Nothing else is
  * rewritten: a wrong citation or an unsupported point comes back with its reason and evidence. A citation the
  * engine has not decided is "Not finished", never verified.
  */
@@ -35,7 +36,7 @@ export interface ConnectorFindings {
 }
 
 export const CONNECTOR_INSTRUCTION =
-  "Apply each fix exactly as given. Mark every citation that is not Verified as not verified, with its reason. Do not describe the draft as checked beyond what these findings say. Spector does not rewrite argument: where a source does not support a point, tell the lawyer and show the evidence.";
+  "Apply each fix, and show the lawyer the old and the new wording of every quote you change. Mark every citation that is not Verified as not verified, with its reason. Do not describe the draft as checked beyond what these findings say. Spector does not rewrite argument: where a source does not support a point, tell the lawyer and show the evidence.";
 
 const RESULT_WORD: Record<CheckOutcome, string> = {
   pass: "passed",
@@ -45,6 +46,9 @@ const RESULT_WORD: Record<CheckOutcome, string> = {
   fail: "failed",
   out_of_coverage: "unchecked",
 };
+
+/** An ellipsis (… or three dots, spaced or not) or a bracket: the marks of a deliberate alteration. */
+const ALTERED = /…|\.\s?\.\s?\.|\[|\]/;
 
 function findingOf(c: CitationView): ConnectorFinding {
   const checks: ConnectorFinding["checks"] = [];
@@ -60,8 +64,10 @@ function findingOf(c: CitationView): ConnectorFinding {
   }
   const quote = c.checks.quote_fidelity;
   const quoted = quote?.quotedText ?? c.quotedText;
+  // The source text is the nearest passage the quote check found. For a quote the lawyer altered on purpose
+  // (an omission, a bracket) it would undo the alteration, so there the evidence is shown and no fix is offered.
   const fix =
-    quote?.outcome === "fail" && quote.evidenceText && quoted
+    quote?.outcome === "fail" && quote.evidenceText && quoted && !ALTERED.test(quoted)
       ? { kind: "quote" as const, replace: quoted, replaceWith: quote.evidenceText }
       : undefined;
   return {

@@ -85,7 +85,8 @@ export function ConnectSetup() {
   const [link, setLink] = useState<SetupLink | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [making, setMaking] = useState(false);
-  const [gaveUp, setGaveUp] = useState(false);
+  /** The link the page stopped waiting on; a new link starts the wait again. */
+  const [gaveUpOn, setGaveUpOn] = useState<string | null>(null);
   const [copied, copy] = useCopy();
 
   // This browser's link, if it already has one: it is shown again, never made twice.
@@ -101,15 +102,15 @@ export function ConnectSetup() {
 
   const url = link?.state === "live" ? link.url : null;
   const connected = link?.state === "live" && link.connected;
+  const gaveUp = url !== null && gaveUpOn === url;
 
   // Waits for the first check to come through the link.
   useEffect(() => {
     if (!url || connected) return;
-    setGaveUp(false);
     const started = Date.now();
     const timer = window.setInterval(async () => {
       if (Date.now() - started > GIVE_UP_MS) {
-        setGaveUp(true);
+        setGaveUpOn(url);
         window.clearInterval(timer);
         return;
       }

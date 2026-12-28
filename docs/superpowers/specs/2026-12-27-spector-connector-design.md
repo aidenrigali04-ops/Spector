@@ -158,6 +158,18 @@ one data file so they can be corrected without touching the page.
 - **BotID is not installed in the app yet.** Demo-link issue is limited per address in slice 1; BotID joins
   when the public checker adds it.
 
+## Amendments from the branch review (2026-12-28)
+
+- **A quote fix is offered only for an unaltered quote.** The "source text" is the nearest passage the quote
+  check found. For a quote with an ellipsis or a bracket it would undo the lawyer's alteration, so the
+  evidence is shown and no fix is offered. The assistant is told to show the lawyer the old and new wording
+  of every quote it changes.
+- **All demo links share a daily total** (`SPECTOR_CONNECTOR_DEMO_TOTAL_DAILY_RUNS`, default 20), below the
+  site's daily cap, so the free demo cannot use up members' checks.
+- **Retention does not depend on the connector being on.** Drafts already sent are deleted on time even
+  after the connector is switched off.
+- **"Connected" means a check ran.** An assistant connecting or listing the tools does not count.
+
 ## Slices (each a PR to main)
 
 1. Connector endpoint, `check_draft`, `get_check`, demo links, public setup page.

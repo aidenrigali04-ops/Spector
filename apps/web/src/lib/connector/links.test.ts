@@ -122,8 +122,10 @@ describe("connector settings", () => {
   });
 
   it("has conservative defaults and bounded values", () => {
-    expect(connectorSettings({})).toEqual({ demoDailyRuns: 5, waitSeconds: 40 });
-    expect(connectorSettings({ SPECTOR_CONNECTOR_DEMO_DAILY_RUNS: "2", SPECTOR_CONNECTOR_WAIT_SECONDS: "10" })).toEqual({ demoDailyRuns: 2, waitSeconds: 10 });
+    expect(connectorSettings({})).toEqual({ demoDailyRuns: 5, demoTotalDailyRuns: 20, waitSeconds: 40 });
+    expect(connectorSettings({ SPECTOR_CONNECTOR_DEMO_DAILY_RUNS: "2", SPECTOR_CONNECTOR_WAIT_SECONDS: "10" })).toEqual({ demoDailyRuns: 2, demoTotalDailyRuns: 20, waitSeconds: 10 });
+    // The wait stays well inside the route's 60 seconds.
+    expect(connectorSettings({ SPECTOR_CONNECTOR_WAIT_SECONDS: "50" }).waitSeconds).toBe(40);
     // An odd value falls back, as every other count in env.ts does: it never breaks the server.
     expect(connectorSettings({ SPECTOR_CONNECTOR_WAIT_SECONDS: "300" }).waitSeconds).toBe(40);
   });

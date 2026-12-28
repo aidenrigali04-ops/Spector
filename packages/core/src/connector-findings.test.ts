@@ -50,6 +50,23 @@ describe("connectorFindings", () => {
     expect(connectorFindings(view("done", [misquoted()]), AT).findings[0]!.fix).toBeUndefined();
   });
 
+  it("offers no fix for a quote the lawyer altered on purpose (an omission or a bracket): the nearest passage would undo it", () => {
+    const source = "It is emphatically the province and duty of the judicial department to say what the law is.";
+    for (const quoted of ["It is … the duty of the judicial department", "It is ... the duty", "[I]t is the duty of the judicial department", "the duty . . . to say"]) {
+      const c = misquoted(source);
+      c.quotedText = quoted;
+      c.checks.quote_fidelity!.quotedText = quoted;
+      const f = connectorFindings(view("done", [c]), AT).findings[0]!;
+      expect(f.fix).toBeUndefined();
+      expect(f.checks.find((k) => k.check === "Quote matches")!.evidence).toBe(source);
+    }
+  });
+
+  it("tells the assistant to show the lawyer every quote it changes", () => {
+    expect(CONNECTOR_INSTRUCTION).toContain("show the lawyer the old and the new wording");
+    expect(CONNECTOR_INSTRUCTION).not.toContain("exactly as given");
+  });
+
   it("never reads as verified before the engine decides: a citation with no badge is Not finished", () => {
     const pending: CitationView = { id: "c3", rawText: "Roe v. Wade, 410 U.S. 113 (1973)", checks: { existence: pass } };
     const out = connectorFindings(view("running", [verified, pending]), AT);

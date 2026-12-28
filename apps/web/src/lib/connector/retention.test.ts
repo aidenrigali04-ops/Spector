@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { purgeConnectorRuns, type ConnectorPurgeDeps } from "./retention";
+import { connectorPurgeWanted, purgeConnectorRuns, type ConnectorPurgeDeps } from "./retention";
 
 vi.mock("server-only", () => ({}));
 
@@ -48,5 +48,13 @@ describe("purgeConnectorRuns", () => {
     const { deps } = fake({});
     const broken = { ...deps, store: { ...deps.store, runsStartedBefore: async () => Promise.reject(new Error("down")) } };
     expect(await purgeConnectorRuns(broken, NOW)).toBe(0);
+  });
+});
+
+describe("connectorPurgeWanted", () => {
+  it("does not depend on the connector being on: drafts already sent still go on time", () => {
+    expect(connectorPurgeWanted({ SPECTOR_DATABASE_URL: "postgresql://db.invalid:6543/postgres" })).toBe(true);
+    expect(connectorPurgeWanted({ SPECTOR_DATABASE_URL: "postgresql://db.invalid:6543/postgres", SPECTOR_CONNECTOR: "false" })).toBe(true);
+    expect(connectorPurgeWanted({ NODE_ENV: "production", VERCEL: "1", VERCEL_ENV: "production" })).toBe(false);
   });
 });

@@ -1,12 +1,12 @@
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { connection } from "next/server";
 import { schedulePurge } from "@/lib/check-retention";
-import { linkDepsFromEnv, resolveLink, type LinkState } from "@/lib/connector/links";
+import { linkDepsFromEnv, peekLink, type LinkState } from "@/lib/connector/links";
 import { readConnectorCheck, runsDepsFromEnv, startConnectorCheck } from "@/lib/connector/runs";
 import { buildConnectorServer } from "@/lib/connector/server";
 import { connectorOn, requestOrigin } from "@/lib/connector/settings";
 
-/** `check_draft` waits up to SPECTOR_CONNECTOR_WAIT_SECONDS (55 at most) for a check. */
+/** `check_draft` waits up to SPECTOR_CONNECTOR_WAIT_SECONDS (45 at most) for a check. */
 export const maxDuration = 60;
 
 const NOT_FOUND = () => Response.json({ error: "Not found." }, { status: 404 });
@@ -23,9 +23,10 @@ export async function POST(request: Request, ctx: RouteContext<"/mcp/[token]">) 
   if (!connectorOn(env)) return NOT_FOUND();
 
   const { token } = await ctx.params;
+  const links = linkDepsFromEnv(env);
   let state: LinkState;
   try {
-    state = await resolveLink(linkDepsFromEnv(env), token);
+    state = await peekLink(links, token);
   } catch {
     return Response.json({ error: "Spector's connector couldn't be reached right now. Please try again." }, { status: 503 });
   }
@@ -33,7 +34,12 @@ export async function POST(request: Request, ctx: RouteContext<"/mcp/[token]">) 
 
   const runs = runsDepsFromEnv(env);
   const server = buildConnectorServer({
-    link: async () => state,
+    // Asked once per tool call: that is a use of the link (the setup page's "first check came through"), where
+    // an assistant merely connecting or listing the tools is not.
+    link: async () => {
+      if (state.ok) await links.links.touch(state.link.id).catch(() => undefined);
+      return state;
+    },
     check: (link, text) => startConnectorCheck(runs, link, text),
     read: (link, runId) => readConnectorCheck(runs, link, runId),
     connectUrl: `${requestOrigin(request, env)}/connect`,

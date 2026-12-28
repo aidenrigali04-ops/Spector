@@ -13,12 +13,14 @@ export function connectorOn(env: Env): boolean {
 
 export interface ConnectorSettings {
   demoDailyRuns: number;
+  /** All demo links together, per day. */
+  demoTotalDailyRuns: number;
   waitSeconds: number;
 }
 
 export function connectorSettings(env: Env): ConnectorSettings {
   const parsed = ConnectorEnv.parse(env);
-  return { demoDailyRuns: parsed.SPECTOR_CONNECTOR_DEMO_DAILY_RUNS, waitSeconds: parsed.SPECTOR_CONNECTOR_WAIT_SECONDS };
+  return { demoDailyRuns: parsed.SPECTOR_CONNECTOR_DEMO_DAILY_RUNS, demoTotalDailyRuns: parsed.SPECTOR_CONNECTOR_DEMO_TOTAL_DAILY_RUNS, waitSeconds: parsed.SPECTOR_CONNECTOR_WAIT_SECONDS };
 }
 
 /**

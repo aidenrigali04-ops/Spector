@@ -7,7 +7,7 @@ import { startCheckRun, type StartRefusal } from "@/lib/check-start";
 import { CHECKS_UNAVAILABLE_COPY } from "@/lib/check-viewer";
 import { STOP_REASON, UPLOAD_LIMIT_BYTES, type DailyRunCounter } from "@/lib/checks-server";
 import { firmDbFromEnv } from "@/lib/db";
-import { connectorRunCounter } from "@/lib/shared-stores";
+import { connectorDemoCounter, connectorRunCounter } from "@/lib/shared-stores";
 import { connectorSettings, type ConnectorSettings } from "./settings";
 
 type Env = Record<string, string | undefined>;
@@ -19,7 +19,8 @@ type Env = Record<string, string | undefined>;
  */
 export const DRAFT_NAME = "Draft from your assistant";
 export const EMPTY_DRAFT_COPY = "There was no text to check. Send the draft's full text.";
-export const TOO_LONG_COPY = "This draft is over Spector's 4 MB limit. Send it in parts.";
+export const TOO_LONG_COPY = `This draft is over Spector's ${Math.round(UPLOAD_LIMIT_BYTES / (1024 * 1024))} MB limit. Send it in parts.`;
+export const DEMO_CAP_COPY = "Spector's free demo has reached today's checks. Try again tomorrow, or sign in at Spector to keep going.";
 export const LINK_CAP_COPY = "This link has reached today's checks. It resets tomorrow.";
 export const NOT_FOUND_COPY = "This check wasn't found.";
 
@@ -33,6 +34,8 @@ export interface RunsDeps {
   /** The largest draft, in bytes: the site's own limit for pasted text. */
   maxBytes: number;
   counter(linkId: string, cap: number): DailyRunCounter;
+  /** All demo links together (`connectorDemoCounter`). */
+  demoCounter(cap: number): DailyRunCounter;
   start(c: { text: string; mode: RunMode }): Promise<{ ok: true; runId: string } | StartRefusal>;
   cancel(runId: string): Promise<void>;
   store: Pick<PostgresConnectorLinks, "addRun" | "ownsRun">;
@@ -46,6 +49,7 @@ export function runsDepsFromEnv(env: Env = process.env): RunsDeps {
     settings: connectorSettings(env),
     maxBytes: UPLOAD_LIMIT_BYTES,
     counter: (linkId, cap) => connectorRunCounter(linkId, cap, env),
+    demoCounter: (cap) => connectorDemoCounter(cap, env),
     start: (c) => startCheckRun(env, { documentName: DRAFT_NAME, text: c.text, mode: c.mode }),
     cancel: async (runId) => {
       await getRun(runId).cancel({ cancelReason: STOP_REASON });
@@ -93,6 +97,8 @@ export async function startConnectorCheck(deps: RunsDeps, link: ConnectorLink, t
   let runId: string;
   try {
     if (!(await deps.counter(link.id, deps.settings.demoDailyRuns).tryStart())) return message(LINK_CAP_COPY);
+    // The free demo has its own daily total, below the site's: it can never use up members' checks.
+    if (link.kind === "demo" && !(await deps.demoCounter(deps.settings.demoTotalDailyRuns).tryStart())) return message(DEMO_CAP_COPY);
     const started = await deps.start({ text: draft, mode: "quick" });
     if (!started.ok) return message(started.message);
     runId = started.runId;

@@ -143,9 +143,21 @@ export const linkRunScope = (linkId: string): string => `connector:${linkId}`;
  * Never in memory, and refusing where `chatTurnCounter` refuses.
  */
 export function connectorRunCounter(linkId: string, cap: number, env: Env = process.env): DailyRunCounter {
+  return scopedRunCounter(linkRunScope(linkId), cap, env);
+}
+
+/** The scope every demo link's checks are counted under together. */
+export const DEMO_RUN_SCOPE = "connector:demo";
+
+/** All demo links' daily checks together, so the free demo can never use up the site's daily cap. */
+export function connectorDemoCounter(cap: number, env: Env = process.env): DailyRunCounter {
+  return scopedRunCounter(DEMO_RUN_SCOPE, cap, env);
+}
+
+function scopedRunCounter(scope: string, cap: number, env: Env): DailyRunCounter {
   if (isProductionDeployment(env) && !hostedDbConfigured(env)) return refusingRunCounter;
   const q = firmQueryable(env);
-  return q ? new PostgresDailyRunCounter(q, { cap, scope: linkRunScope(linkId) }) : refusingRunCounter;
+  return q ? new PostgresDailyRunCounter(q, { cap, scope }) : refusingRunCounter;
 }
 
 // ---------------------------------------------------------------------------------------------
