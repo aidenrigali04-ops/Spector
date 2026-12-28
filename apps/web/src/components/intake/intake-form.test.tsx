@@ -12,6 +12,7 @@ vi.mock("@/lib/brand-fonts", () => ({ BRAND_FONT_VARIABLES: "" }));
 
 const { IntakeFormView } = await import("./intake-form");
 type SentTo = import("./intake-form").SentTo;
+type PublicForm = import("@/server/intake-forms").PublicForm;
 
 // An invented firm.
 const FORM: PortalFirm = {
@@ -43,11 +44,11 @@ afterEach(() => {
   window.history.replaceState(null, "");
 });
 
-function render(sent?: SentTo) {
+function render(sent?: SentTo, forms?: PublicForm[]) {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  act(() => root!.render(<IntakeFormView address="fenwick-doyle" form={FORM} phone={PHONE} sent={sent} />));
+  act(() => root!.render(<IntakeFormView address="fenwick-doyle" form={FORM} forms={forms} phone={PHONE} sent={sent} />));
 }
 
 function field(label: string): HTMLInputElement | HTMLTextAreaElement {
@@ -213,5 +214,135 @@ describe("the form a firm sent to a client", () => {
     expect(host.querySelector("[role=alert]")?.textContent).toBe("This link has run out. Ask the firm for a new one.");
     await next();
     expect(host.querySelector("[role=alert]")?.textContent).toContain("answered already");
+  });
+});
+
+// Two of the firm's own, and what it asks someone who picks neither.
+const RENTING: PublicForm = {
+  version: "11111111-1111-4111-8111-111111111111",
+  id: "21111111-1111-4111-8111-111111111111",
+  name: "Real estate",
+  covers: "Renting, buying, neighbors",
+  general: false,
+  ask: { label: "What happened?", help: "A few sentences is plenty." },
+  questions: [
+    { id: "note", type: "note", label: "Keep every notice you get." },
+    { id: "about", type: "one", label: "What is it about?", options: ["Renting", "A neighbor", "Something else"], required: true },
+    { id: "side", type: "one", label: "Are you the tenant or the landlord?", options: ["Tenant", "Landlord"], required: true, when: { question: "about", is: "Renting" } },
+    { id: "need", type: "many", label: "What do you want?", options: ["Repairs", "My deposit", "To move out"] },
+  ],
+};
+const FAMILY: PublicForm = { ...RENTING, version: "12222222-2222-4222-8222-222222222222", id: "22222222-2222-4222-8222-222222222222", name: "Family law", covers: null, questions: [] };
+const GENERAL: PublicForm = {
+  ...RENTING,
+  version: "13333333-3333-4333-8333-333333333333",
+  id: "23333333-3333-4333-8333-333333333333",
+  name: "General",
+  covers: null,
+  general: true,
+  ask: { label: "What do you need help with?", help: "" },
+  questions: [{ id: "due", type: "yesno", label: "Is there a deadline?" }],
+};
+
+/** The choice under a question, by what each says. */
+const choice = (question: string, answer: string) => {
+  const set = [...host.querySelectorAll("fieldset")].find((f) => f.querySelector("legend")?.textContent?.startsWith(question));
+  const found = [...(set?.querySelectorAll("label") ?? [])].find((l) => l.textContent?.startsWith(answer));
+  if (!found) throw new Error(`No ${answer} under ${question}`);
+  return found.querySelector("input")!;
+};
+const choose = (question: string, answer: string) => act(async () => choice(question, answer).click());
+
+describe("a firm's own forms", () => {
+  it("asks what they need first, then that form's questions, and sends what they said with the version they had open", async () => {
+    sendInquiry.mockResolvedValue({ ok: true });
+    render(undefined, [RENTING, FAMILY, GENERAL]);
+    expect(where()).toBe("Step 1 of 5");
+    expect(title()).toBe("What do you need help with?");
+    // The general one isn't a choice: it's what "Something else" gets.
+    expect([...host.querySelectorAll("fieldset label")].map((l) => l.querySelector("span")!.textContent)).toEqual(["Real estate", "Family law", "Something else"]);
+    await next();
+    expect(host.textContent).toContain("Pick the closest one");
+    expect(document.activeElement?.closest("fieldset")).toBeTruthy();
+    await choose("What do you need", "Real estate");
+    expect(host.querySelector("fieldset")!.getAttribute("aria-invalid")).toBeNull();
+    await next();
+    expect(title()).toBe("Tell us what's going on");
+    expect(host.textContent).toContain("Keep every notice you get.");
+    expect(host.textContent).not.toContain("tenant or the landlord");
+    await choose("What is it about?", "Renting");
+    await choose("Are you the tenant", "Tenant");
+    await choose("What do you want?", "My deposit");
+    await choose("What do you want?", "Repairs");
+    type(field("What happened?"), "The landlord kept it.");
+    await next();
+    type(field("Person or business"), "Granite Lettings");
+    type(field("Who they are"), "My landlord");
+    await next();
+    type(field("Your name"), "Theo Barnes");
+    type(field("Email"), "theo@example.com");
+    await next();
+    expect(sendInquiry.mock.calls[0]![1]).toMatchObject({
+      version: RENTING.version,
+      answers: { about: "Renting", side: "Tenant", need: ["My deposit", "Repairs"] },
+      summary: "The landlord kept it.",
+      otherParties: "Granite Lettings",
+      others: [{ name: "Granite Lettings", role: "My landlord" }],
+    });
+    expect(title()).toBe("Thank you, Theo");
+  });
+
+  it("says which question needs an answer, and goes to it", async () => {
+    render(undefined, [RENTING]);
+    await choose("What do you need", "Real estate");
+    await next();
+    type(field("What happened?"), "It leaks.");
+    await next();
+    expect(title()).toBe("Tell us what's going on");
+    expect(host.textContent).toContain("Choose an answer");
+    await act(() => new Promise<void>((r) => requestAnimationFrame(() => r())));
+    expect(document.activeElement).toBe(choice("What is it about?", "Renting"));
+    // Answering it opens the one that hangs on it, which is needed too.
+    await choose("What is it about?", "Renting");
+    expect(host.textContent).not.toContain("Choose an answer");
+    await next();
+    expect(host.textContent).toContain("Choose an answer");
+    await choose("What is it about?", "A neighbor");
+    expect(host.textContent).not.toContain("tenant or the landlord");
+    await next();
+    expect(title()).toBe("Who else is involved?");
+  });
+
+  it("keeps each form's answers when they change their mind, and asks the general one for something else", async () => {
+    render(undefined, [RENTING, GENERAL]);
+    await choose("What do you need", "Something else");
+    await next();
+    await choose("Is there a deadline?", "Yes");
+    const back = () => act(() => new Promise<void>((done) => (window.addEventListener("popstate", () => done(), { once: true }), window.history.back())));
+    await back();
+    await choose("What do you need", "Real estate");
+    await next();
+    expect(host.textContent).not.toContain("Is there a deadline?");
+    await choose("What is it about?", "A neighbor");
+    await back();
+    await choose("What do you need", "Something else");
+    await next();
+    expect(choice("Is there a deadline?", "Yes").checked).toBe(true);
+  });
+
+  it("doesn't ask what they need when there's only the general one, or for the client a form was sent to", async () => {
+    render(undefined, [GENERAL]);
+    expect(where()).toBe("Step 1 of 4");
+    expect(host.textContent).toContain("Is there a deadline?");
+    act(() => root?.unmount());
+    host.remove();
+    sendAnswer.mockResolvedValue({ ok: true });
+    render({ token: "a-token", name: "Leah Brandt", kind: "person", lead: true }, [RENTING]);
+    expect(title()).toBe("Hello, Leah");
+    await choose("What is it about?", "A neighbor");
+    type(field("What happened?"), "Noise.");
+    await next();
+    await next();
+    expect(sendAnswer.mock.calls[0]![2]).toMatchObject({ version: RENTING.version, answers: { about: "A neighbor" } });
   });
 });

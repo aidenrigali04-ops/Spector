@@ -1,6 +1,7 @@
 "use client";
 
 import { Copy, ExternalLink } from "lucide-react";
+import Link from "next/link";
 import { useId, type ReactNode } from "react";
 import { useShell } from "@/components/shell/shell-context";
 import { Button } from "@/components/ui";
@@ -47,7 +48,11 @@ function PublicLink({ title, path, copied, open, children }: { title: string; pa
 /** The public intake form (Phase 3, Slice 1). */
 export const IntakeLink = ({ address }: { address: string }) => (
   <PublicLink title="Intake form" path={`/intake/${address}`} copied="Intake form link copied" open="Open form">
-    A public form in your brand. Each inquiry becomes a lead in Clients, with a conflict search on every name given for you to review.
+    A public form in your brand. Each inquiry becomes a lead in Clients, with a conflict search on every name given for you to review. Choose what it asks in{" "}
+    <Link href="/clients/forms" className="font-medium text-cta-ink underline-offset-2 hover:underline">
+      Forms
+    </Link>
+    .
   </PublicLink>
 );
 

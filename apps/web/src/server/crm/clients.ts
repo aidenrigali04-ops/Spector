@@ -5,6 +5,7 @@ import type { Queryable } from "@spector/db";
 import { cache } from "react";
 import { asViewer, rows } from "@/server/sql";
 import { withProfileAreas } from "@/server/firm-profile";
+import { formChoices, type FormChoice } from "../intake-forms";
 import { formReady, type FormReady } from "@/server/intake-links";
 import { getViewer, type Viewer } from "@/server/viewer";
 import { customOrderSql, shownCustomSql } from "./custom-properties";
@@ -269,6 +270,8 @@ export interface CreateClientOptions {
   viewerId: string;
   /** Whether the firm's intake form can be sent from here. */
   form: FormReady;
+  /** What there is to send; empty for a firm with only Spector's own form. */
+  forms: FormChoice[];
 }
 
 /**
@@ -277,11 +280,11 @@ export interface CreateClientOptions {
  */
 export async function createClientOptions(): Promise<CreateClientOptions> {
   try {
-    const [{ attorneys, practices }, viewer, form] = await Promise.all([clientFacets(), getViewer(), formReady()]);
-    return { attorneys, practices: await withProfileAreas(practices), viewerId: viewer.id, form };
+    const [{ attorneys, practices }, viewer, form, forms] = await Promise.all([clientFacets(), getViewer(), formReady(), formChoices()]);
+    return { attorneys, practices: await withProfileAreas(practices), viewerId: viewer.id, form, forms };
   } catch (err) {
     unstable_rethrow(err);
     console.error("[spector] Couldn't read Create client's choices", err);
-    return { attorneys: [], practices: [], viewerId: "", form: "unpublished" };
+    return { attorneys: [], practices: [], viewerId: "", form: "unpublished", forms: [] };
   }
 }

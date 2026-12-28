@@ -20,6 +20,7 @@ vi.mock("@/server/viewer", () => ({
 
 const { answerIntakeLink, clientIntake, formReady, openIntakeLink, sendIntakeForm } = await import("./intake-links");
 const { inquiriesForClient } = await import("./intake");
+const { firmForms, formChoices, formsAt, formToEdit, makeForms, moreAnswers, publishForm, turnOffForm } = await import("./intake-forms");
 
 const MIGRATIONS = fileURLToPath(new URL("../../../../supabase/migrations/", import.meta.url));
 const { bellhaven } = SEED.clients;
@@ -39,7 +40,7 @@ describe("sending the intake form", () => {
   it("waits for the firm's brand, then makes a link whose answers go beside the client", async () => {
     await db!.asServer((q) => q.query("delete from public.brand_kits where workspace_id = $1", [SEED.firmId]));
     expect(await formReady()).toBe("publish");
-    expect(await clientIntake(bellhaven)).toEqual({ open: false, canSend: true, canPublish: true, waiting: null });
+    expect(await clientIntake(bellhaven)).toEqual({ open: false, canSend: true, canPublish: true, forms: [], practiceArea: null, waiting: null });
     expect(await sendIntakeForm(bellhaven)).toEqual({ ok: false, message: "Publish your firm's brand first: it gives the intake form its address." });
     await db!.asServer((q) =>
       q.query("insert into public.brand_kits (workspace_id, stage, color, font, portal_address, sender_name, updated_by) values ($1, 'published', '#2457f5', 'inter', 'marrow-lisle', 'Marrow & Lisle LLP', $2)", [SEED.firmId, dana]),
@@ -62,6 +63,42 @@ describe("sending the intake form", () => {
     expect(await openIntakeLink(address, token)).toEqual({ answered: true });
     expect((await clientIntake(bellhaven))!.waiting).toBeNull();
     expect((await inquiriesForClient(bellhaven))[0]).toMatchObject({ id, source: "sent", summary: "They stopped paying us.", matchesClient: false, review: "pending" });
+  });
+
+  it("opens the firm's form it was sent, and keeps what was answered with each question as it was asked", async () => {
+    const made = await makeForms(["family"]);
+    if (!made.ok) throw new Error(made.message);
+    const id = made.ids[0]!;
+    expect(await formChoices()).toEqual([]);
+    expect(await sendIntakeForm(bellhaven, id)).toEqual({ ok: false, message: "That form isn't live any more. Choose another." });
+    const draft = (await formToEdit(id))!;
+    expect(draft).toMatchObject({ name: "Family law", live: false, answers: 0, canEdit: true });
+    expect(await publishForm(id, draft.seen)).toMatchObject({ ok: true });
+    const general = { id: null, name: "Spector's short form", practiceArea: null };
+    expect(await formChoices()).toEqual([{ id, name: "Family law", practiceArea: "Family law" }, general]);
+
+    const sent = await sendIntakeForm(bellhaven, id);
+    if (!sent.ok) throw new Error(sent.message);
+    const token = sent.link.path.split("/").at(-1)!;
+    expect(await clientIntake(bellhaven)).toMatchObject({ forms: [{ id }, general], waiting: { form: id } });
+    expect(await openIntakeLink("marrow-lisle", token)).toMatchObject({ answered: false, form: id });
+    const [open] = await formsAt("marrow-lisle");
+    expect(open).toMatchObject({ id, name: "Family law", covers: expect.any(String), general: false });
+    // What it needs isn't there yet, and a version that isn't this firm's is nothing.
+    expect(await moreAnswers("marrow-lisle", { version: open!.version, answers: {} }, [])).toBeNull();
+    expect(await moreAnswers("marrow-lisle", { version: randomUUID(), answers: {} }, [])).toBeNull();
+    const more = await moreAnswers("marrow-lisle", { version: open!.version, answers: { safe: "Yes", about: ["Adoption", "Custody or visits"], how: "never asked" } }, []);
+    // Turned off while they had it open: they still send what they were asked.
+    expect(await turnOffForm(id)).toEqual({ ok: true });
+    expect(await answerIntakeLink("marrow-lisle", token, { id: randomUUID(), summary: "A step-parent adoption.", otherParties: [] }, more!)).toMatchObject({ ok: true });
+    expect((await inquiriesForClient(bellhaven)).find((i) => i.summary === "A step-parent adoption.")).toMatchObject({
+      form: "Family law",
+      answers: [
+        { id: "safe", question: "Is it safe for us to call, text or email you?", answer: ["Yes"] },
+        { id: "about", answer: ["Custody or visits", "Adoption"] },
+      ],
+    });
+    expect(await firmForms()).toMatchObject({ forms: [{ id, live: false, answers: 1 }], isFirm: true, canEdit: true });
   });
 
   it("opens nothing for a link that isn't one, and nothing of a client the reader can't see", async () => {

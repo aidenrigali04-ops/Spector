@@ -20,6 +20,9 @@ const BASE: InquiryView = {
   phone: null,
   summary: "A dispute with my builder.",
   otherParties: ["Stonecraft Builders"],
+  partyRoles: {},
+  form: null,
+  answers: [],
   possibleConflict: true,
   matchesClient: true,
   review: "pending",
@@ -75,6 +78,24 @@ describe("the inquiry on a lead's record", () => {
     expect(host.textContent).toContain("Marla Quince · the inquirer · 1 match");
     expect(host.textContent).toContain("Stonecraft Builders · named by the inquirer · no matches you can see");
     expect(host.textContent).toContain("Conflict check to review");
+  });
+
+  it("lists what they answered on the firm's own form, and who they said each name is", () => {
+    render({
+      ...BASE,
+      form: "Construction",
+      partyRoles: { "Stonecraft Builders": "My builder" },
+      answers: [
+        { id: "kind", type: "many", question: "What went wrong?", answer: ["Delays", "Unfinished work"] },
+        { id: "date", type: "date", question: "When did work stop?", answer: ["2026-11-01"] },
+      ],
+    });
+    expect(host.textContent).toContain("Construction form");
+    expect([...host.querySelectorAll("dt")].map((d) => [d.textContent, d.nextElementSibling?.textContent])).toEqual([
+      ["What went wrong?", "Delays, Unfinished work"],
+      ["When did work stop?", "November 1, 2026"],
+    ]);
+    expect(host.textContent).toContain("Stonecraft Builders · named by the inquirer as “My builder” · no matches you can see");
   });
 
   it("answers the check and reads the record again", async () => {

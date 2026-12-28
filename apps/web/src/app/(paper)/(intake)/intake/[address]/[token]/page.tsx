@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { FormAnswered, FormLinkOver, IntakeFormView, IntakeSkeleton, NoIntakeForm } from "@/components/intake/intake-form";
 import { intakePhone } from "@/server/intake";
+import { formsAt } from "@/server/intake-forms";
 import { openIntakeLink } from "@/server/intake-links";
 import { portalFirm } from "@/server/portal/client";
 
@@ -33,9 +34,11 @@ export default function SentIntakePage({ params }: PageProps<"/intake/[address]/
 async function Loader({ params }: Pick<PageProps<"/intake/[address]/[token]">, "params">) {
   const { address, token } = await params;
   await connection();
-  const [form, phone, link] = await Promise.all([portalFirm(address), intakePhone(address), openIntakeLink(address, token)]);
+  const [form, phone, link, forms] = await Promise.all([portalFirm(address), intakePhone(address), openIntakeLink(address, token), formsAt(address)]);
   if (!form) return <NoIntakeForm />;
   if (!link) return <FormLinkOver firm={form} phone={phone} />;
   if (link.answered) return <FormAnswered firm={form} phone={phone} />;
-  return <IntakeFormView address={address} form={form} phone={phone} sent={{ token, name: link.name, kind: link.kind, lead: link.lead }} />;
+  // The one they were sent, while it's live; the general one, or Spector's own, once it isn't.
+  const theirs = forms.find((f) => f.id === link.form) ?? forms.find((f) => f.general);
+  return <IntakeFormView address={address} form={form} forms={theirs ? [theirs] : undefined} phone={phone} sent={{ token, name: link.name, kind: link.kind, lead: link.lead }} />;
 }

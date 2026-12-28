@@ -52,11 +52,11 @@ afterEach(() => {
 
 const button = (name: string) => [...document.querySelectorAll("button")].filter((b) => b.textContent === name).at(-1);
 
-async function open(form: CreateClientOptions["form"], sending = true) {
+async function open(form: CreateClientOptions["form"], sending = true, forms: CreateClientOptions["forms"] = []) {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  const options = Promise.resolve({ attorneys: [], practices: [], viewerId: "", form });
+  const options = Promise.resolve({ attorneys: [], practices: [], viewerId: "", form, forms });
   await act(async () => {
     root!.render(
       <TooltipProvider>
@@ -109,7 +109,7 @@ describe("Create client", () => {
     await press(box()!);
     await create();
     expect(createClient).toHaveBeenCalledTimes(1);
-    expect(makeFormLink).toHaveBeenCalledWith(ID);
+    expect(makeFormLink).toHaveBeenCalledWith(ID, null);
     const link = `${window.location.origin}/intake/fenwick-doyle/${"a".repeat(64)}`;
     expect(writeText).toHaveBeenCalledWith(link);
     const mail = new URL(openMail.mock.calls[0]![0]);
@@ -119,6 +119,31 @@ describe("Create client", () => {
     expect(mail.searchParams.get("body")).toContain(link);
     expect(notify).toHaveBeenCalledWith("Client created. Press send in your mail app.");
     expect(openRecord).toHaveBeenCalledWith({ kind: "client", id: ID, label: "Leah Brandt" });
+  });
+
+  it("sends the form for the practice area typed, and the general one otherwise", async () => {
+    const forms = [
+      { id: "00000000-0000-4000-8000-0000000006f1", name: "Family law", practiceArea: "Family law" },
+      { id: "00000000-0000-4000-8000-0000000006f2", name: "Leases", practiceArea: null },
+      { id: null, name: "Spector's short form", practiceArea: null },
+    ];
+    await open("ready", true, forms);
+    await type("Name", "Leah Brandt");
+    await type("Email", "leah@brandt.example");
+    expect(document.body.textContent).not.toContain("Form to send");
+    await press(box()!);
+    expect(document.body.textContent).toContain("Form to send");
+    await type("Practice area", "family LAW ");
+    await create();
+    expect(makeFormLink).toHaveBeenLastCalledWith(ID, forms[0]!.id);
+    act(() => root?.unmount());
+    document.body.innerHTML = "";
+    await open("ready", true, forms);
+    await type("Name", "Leah Brandt");
+    await type("Email", "leah@brandt.example");
+    await press(box()!);
+    await create();
+    expect(makeFormLink).toHaveBeenLastCalledWith(ID, null);
   });
 
   it("doesn't greet a company by its first word", async () => {

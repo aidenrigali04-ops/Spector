@@ -1,32 +1,43 @@
 "use client";
 
-import { INQUIRY_PARTIES_MAX, INQUIRY_SUMMARY_MAX, parseAnswer, parseInquiry, type InquiryField, type InquiryKind } from "@spector/core/intake";
+import { INQUIRY_PARTIES_MAX, INQUIRY_SUMMARY_MAX, PARTY_ROLE_MAX, parseAnswer, parseAnswers, parseInquiry, type Given, type InquiryField, type InquiryKind } from "@spector/core/intake";
 import { clsx } from "clsx";
-import { Plus, X } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { CircleAlert, Plus, X } from "lucide-react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { sendAnswer, sendInquiry } from "@/app/(paper)/(intake)/intake/[address]/actions";
+import type { PublicForm } from "@/server/intake-forms";
 import type { PortalFirm } from "@/server/portal/client";
 import { BRAND_LINK, FIELD, FirmAlert, FirmButton, FirmField } from "../portal/firm-page";
 import { firstName } from "../portal/names";
 import { PlainPage } from "../portal/portal-frame";
 import { AfterSending, Call } from "./booking-step";
+import { CaseQuestions } from "./case-questions";
 import { IntakeFrame, PICK } from "./intake-frame";
 
 /*
  * The public intake form (Phase 3, Slice 1), in the firm's published brand: what they need, who else is involved, and
  * how to reach them, one at a time. Sending it says thank you and nothing else, whatever the firm's records hold, then
  * offers the open times for a consultation (Slice 2). Sent to a client the firm has, it asks only what the firm can't
- * answer itself: not who they are, or how to reach them.
+ * answer itself: not who they are, or how to reach them. A firm with forms of its own has them pick what they need
+ * first, and asks that form's questions with what every form asks.
  */
 
-type Values = { kind: InquiryKind; name: string; email: string; phone: string; summary: string; others: string[]; website: string };
-const EMPTY: Values = { kind: "person", name: "", email: "", phone: "", summary: "", others: [""], website: "" };
+/** Someone else involved, and who they are to whoever is answering. */
+type Other = { name: string; role: string };
+const NOBODY: Other = { name: "", role: "" };
+type Values = { kind: InquiryKind; name: string; email: string; phone: string; summary: string; others: Other[]; website: string };
+const EMPTY: Values = { kind: "person", name: "", email: "", phone: "", summary: "", others: [NOBODY], website: "" };
 type Errors = Partial<Record<InquiryField, string>>;
+/** What they pick when none of the firm's forms is close. */
+const ELSE = "else";
+
+const NONE: PublicForm[] = [];
 
 /** What each step asks: it's checked as they leave it. */
-const ASKS = { need: ["kind", "summary"], who: ["otherParties"], reach: ["name", "email", "phone"] } satisfies Record<string, InquiryField[]>;
+const ASKS = { pick: [], need: ["kind", "summary"], who: ["otherParties"], reach: ["name", "email", "phone"] } satisfies Record<string, InquiryField[]>;
 type Step = keyof typeof ASKS;
 const PUBLIC: Step[] = ["need", "who", "reach"];
+const CHOOSING: Step[] = ["pick", ...PUBLIC];
 const SENT: Step[] = ["need", "who"];
 
 /** The client a firm sent the form to, and the link they opened it with. */
@@ -47,8 +58,22 @@ const SEND_ERROR = {
   answered: "These questions have been answered already. Contact the firm if you'd like to add something.",
 } as const;
 
-export function IntakeFormView({ address, form, phone, sent: to }: { address: string; form: PortalFirm; phone: string | null; sent?: SentTo }) {
-  const steps = to ? SENT : PUBLIC;
+export function IntakeFormView({
+  address,
+  form,
+  forms = NONE,
+  phone,
+  sent: to,
+}: {
+  address: string;
+  form: PortalFirm;
+  /** The firm's live forms, or the one a client was sent; none asks only what every form does. */
+  forms?: PublicForm[];
+  phone: string | null;
+  sent?: SentTo;
+}) {
+  const choices = to ? NONE : forms.filter((f) => !f.general);
+  const steps = to ? SENT : choices.length ? CHOOSING : PUBLIC;
   const last = steps.length;
   // The questions, then a time to talk.
   const of = last + 1;
@@ -56,12 +81,18 @@ export function IntakeFormView({ address, form, phone, sent: to }: { address: st
   const [id] = useState(() => crypto.randomUUID());
   const [values, setValues] = useState<Values>(EMPTY);
   const [errors, setErrors] = useState<Errors>({});
+  const [picked, setPicked] = useState<string | null>(null);
+  // By form: two forms may give a question the same id.
+  const [answers, setAnswers] = useState<Record<string, Given>>({});
+  const [unanswered, setUnanswered] = useState<Record<string, string>>({});
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
   const { step, arrived, go } = useSteps(last);
   const asked = steps[step - 1]!;
+  const theirs = (to ? forms[0] : (choices.find((f) => f.version === picked) ?? forms.find((f) => f.general))) ?? null;
+  const given = (theirs && answers[theirs.version]) ?? {};
 
   const set = <K extends keyof Values>(field: K, value: Values[K]) => {
     setValues((v) => ({ ...v, [field]: value }));
@@ -69,27 +100,36 @@ export function IntakeFormView({ address, form, phone, sent: to }: { address: st
     // "An email or a phone number" is answered by either.
     if (said) setErrors((e) => ({ ...e, [said]: undefined, ...(said === "phone" ? { email: undefined } : null) }));
   };
-  const inquiry = { ...values, id, otherParties: values.others.join("\n") };
+  const inquiry = { ...values, id, otherParties: values.others.map((o) => o.name).join("\n") };
 
   /** What's wrong, of what these steps ask; the first of them takes the focus. */
-  function wrong(fields: InquiryField[]): boolean {
+  function wrong(at: Step): boolean {
+    const fields: InquiryField[] = ASKS[at];
     const parsed = to ? parseAnswer(inquiry) : parseInquiry(inquiry);
     const found = parsed.ok ? {} : (Object.fromEntries(Object.entries(parsed.errors).filter(([f]) => fields.includes(f as InquiryField))) as Errors);
     setErrors(found);
-    if (!Object.keys(found).length) return false;
-    requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus());
+    const checked = at === "need" && theirs ? parseAnswers(theirs.questions, given) : null;
+    const missing: Record<string, string> = checked && !checked.ok ? checked.errors : at === "pick" && !picked ? { [ELSE]: "Pick the closest one" } : {};
+    setUnanswered(missing);
+    if (!Object.keys(found).length && !Object.keys(missing).length) return false;
+    requestAnimationFrame(() => {
+      const first = formRef.current?.querySelector<HTMLElement>("[aria-invalid=true]");
+      // Several to pick from are wrong together: the first of them takes the focus.
+      (first?.matches("fieldset") ? first.querySelector<HTMLElement>("input") : first)?.focus();
+    });
     return true;
   }
 
   async function submit() {
-    if (wrong(ASKS[asked])) return;
+    if (wrong(asked)) return;
     if (step < last) return go(step + 1);
     // Back and Forward can pass a step by: what it asks is still asked.
-    for (let s = 1; s < last; s++) if (wrong(ASKS[steps[s - 1]!])) return go(s);
+    for (let s = 1; s < last; s++) if (wrong(steps[s - 1]!)) return go(s);
     setSending(true);
     setSendError(null);
     try {
-      const result = to ? await sendAnswer(address, to.token, inquiry) : await sendInquiry(address, inquiry);
+      const whole = { ...inquiry, version: theirs?.version ?? null, answers: given };
+      const result = to ? await sendAnswer(address, to.token, whole) : await sendInquiry(address, whole);
       if (result.ok) setSent(true);
       else setSendError(SEND_ERROR[result.error]);
     } catch {
@@ -114,10 +154,12 @@ export function IntakeFormView({ address, form, phone, sent: to }: { address: st
   }
 
   const business = values.kind === "organization";
+  const quick = "It only takes a few minutes. Leave out anything you'd want kept private for now: they'll check they can help first.";
   const [title, said] = {
+    pick: ["What do you need help with?", `Pick the closest one, and ${form.firm} asks only what matters for it.`],
     need: to
       ? [kind === "person" ? `Hello, ${firstName(name)}` : `Hello, ${name}`, `${form.firm} has a few questions for you. They only take a few minutes.`]
-      : [`Contact ${form.firm}`, "It only takes a few minutes. Leave out anything you'd want kept private for now: they'll check they can help first."],
+      : [choices.length ? "Tell us what's going on" : `Contact ${form.firm}`, quick],
     who: ["Who else is involved?", `The other side, a business, a family member. ${form.firm} checks that it isn't already working for any of them. If there's nobody, go on.`],
     reach: ["How can we reach you?", `Someone from ${form.firm} will use these to get back to you.`],
   }[asked] as [string, string];
@@ -133,10 +175,23 @@ export function IntakeFormView({ address, form, phone, sent: to }: { address: st
         }}
       >
         <div className="flex flex-col gap-7">
-          {asked === "need" ? (
+          {asked === "pick" ? (
+            <PickForm forms={choices} picked={picked} error={unanswered[ELSE]} onPick={(version) => (setPicked(version), setUnanswered({}))} />
+          ) : asked === "need" ? (
             <>
               {to ? null : <WhoFor kind={values.kind} onChange={(kind) => set("kind", kind)} />}
-              <FirmField label="What do you need help with?" error={errors.summary} hint="A few sentences is plenty.">
+              {theirs ? (
+                <CaseQuestions
+                  questions={theirs.questions}
+                  given={given}
+                  errors={unanswered}
+                  onAnswer={(question, answer) => {
+                    setAnswers((a) => ({ ...a, [theirs.version]: { ...a[theirs.version], [question]: answer } }));
+                    setUnanswered((u) => Object.fromEntries(Object.entries(u).filter(([q]) => q !== question)));
+                  }}
+                />
+              ) : null}
+              <FirmField label={theirs?.ask.label ?? "What do you need help with?"} error={errors.summary} hint={theirs ? theirs.ask.help : "A few sentences is plenty."}>
                 {(field) => (
                   <textarea
                     {...field}
@@ -151,7 +206,7 @@ export function IntakeFormView({ address, form, phone, sent: to }: { address: st
             </>
           ) : asked === "who" ? (
             <>
-              <Others names={values.others} error={errors.otherParties} onChange={(names) => set("others", names)} />
+              <Others others={values.others} error={errors.otherParties} onChange={(others) => set("others", others)} />
               {to?.lead ? <NotYet firm={form.firm} /> : null}
             </>
           ) : (
@@ -255,55 +310,49 @@ function NotYet({ firm }: { firm: string }) {
   );
 }
 
-/** Everyone else involved, a name each: the firm checks every one of them. */
-function Others({ names, error, onChange }: { names: string[]; error?: string; onChange: (names: string[]) => void }) {
+/** Everyone else involved, a name each and who they are: the firm checks every one of them. */
+function Others({ others, error, onChange }: { others: Other[]; error?: string; onChange: (others: Other[]) => void }) {
   const list = useRef<HTMLDivElement>(null);
-  const focus = (n: number) => requestAnimationFrame(() => list.current?.querySelectorAll("input")[n]?.focus());
+  const focus = (n: number) => requestAnimationFrame(() => list.current?.querySelectorAll<HTMLInputElement>("input[data-name]")[n]?.focus());
+  const change = (i: number, next: Partial<Other>) => onChange(others.map((o, k) => (k === i ? { ...o, ...next } : o)));
   return (
-    <div ref={list} className="flex flex-col gap-4.5">
-      {names.map((name, i) => (
-        <FirmField
-          key={i}
-          label={
-            <>
-              Person or business
-              {i ? <span className="sr-only"> {i + 1}</span> : null}
-            </>
-          }
-          error={i === 0 ? error : undefined}
-        >
-          {(field) => (
-            <div className="flex gap-2">
-              <input
-                {...field}
-                value={name}
-                autoComplete="off"
-                onChange={(e) => onChange(names.map((n, k) => (k === i ? e.target.value : n)))}
-                className={clsx(FIELD, "h-[54px] min-w-0 flex-1")}
-              />
-              {names.length > 1 ? (
-                <button
-                  type="button"
-                  aria-label={name.trim() ? `Remove ${name.trim()}` : `Remove person or business ${i + 1}`}
-                  onClick={() => {
-                    onChange(names.filter((_, k) => k !== i));
-                    focus(Math.max(0, i - 1));
-                  }}
-                  className="inline-flex size-[54px] shrink-0 items-center justify-center rounded-md text-[#545d6e] outline-offset-2 outline-[var(--brand-soft-text)] hover:bg-[#f1f3f6] focus-visible:outline-2"
-                >
-                  <X aria-hidden className="size-5" />
-                </button>
-              ) : null}
-            </div>
-          )}
-        </FirmField>
-      ))}
-      {names.length < INQUIRY_PARTIES_MAX ? (
+    <div ref={list} className="flex flex-col gap-6">
+      {others.map((other, i) => {
+        const which = i ? <span className="sr-only"> {i + 1}</span> : null;
+        return (
+          <div key={i} className="grid gap-x-3.5 gap-y-4 sm:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+            <FirmField label={<>Person or business{which}</>} error={i === 0 ? error : undefined}>
+              {(field) => <input {...field} data-name value={other.name} autoComplete="off" onChange={(e) => change(i, { name: e.target.value })} className={clsx(FIELD, "h-[54px]")} />}
+            </FirmField>
+            <FirmField label={<>Who they are{which}</>} optional>
+              {(field) => (
+                <div className="flex gap-2">
+                  <input {...field} value={other.role} maxLength={PARTY_ROLE_MAX} autoComplete="off" onChange={(e) => change(i, { role: e.target.value })} className={clsx(FIELD, "h-[54px] min-w-0 flex-1")} />
+                  {others.length > 1 ? (
+                    <button
+                      type="button"
+                      aria-label={other.name.trim() ? `Remove ${other.name.trim()}` : `Remove person or business ${i + 1}`}
+                      onClick={() => {
+                        onChange(others.filter((_, k) => k !== i));
+                        focus(Math.max(0, i - 1));
+                      }}
+                      className="inline-flex size-[54px] shrink-0 items-center justify-center rounded-md text-[#545d6e] outline-offset-2 outline-[var(--brand-soft-text)] hover:bg-[#f1f3f6] focus-visible:outline-2"
+                    >
+                      <X aria-hidden className="size-5" />
+                    </button>
+                  ) : null}
+                </div>
+              )}
+            </FirmField>
+          </div>
+        );
+      })}
+      {others.length < INQUIRY_PARTIES_MAX ? (
         <button
           type="button"
           onClick={() => {
-            onChange([...names, ""]);
-            focus(names.length);
+            onChange([...others, NOBODY]);
+            focus(others.length);
           }}
           className="inline-flex min-h-[54px] items-center justify-center gap-2 rounded-md border-2 border-dashed border-[var(--brand-soft-text)] font-semibold text-[var(--brand-soft-text)] outline-offset-2 outline-[var(--brand-soft-text)] hover:bg-[var(--brand-soft)] focus-visible:outline-2"
         >
@@ -312,6 +361,32 @@ function Others({ names, error, onChange }: { names: string[]; error?: string; o
         </button>
       ) : null}
     </div>
+  );
+}
+
+/** What they need, of what the firm has a form for: in everyday words, with a way out for anything else. */
+function PickForm({ forms, picked, error, onPick }: { forms: PublicForm[]; picked: string | null; error?: string; onPick: (version: string) => void }) {
+  const note = useId();
+  const all = [...forms.map((f) => ({ value: f.version, name: f.name, covers: f.covers })), { value: ELSE, name: "Something else", covers: "Tell us in your own words" }];
+  return (
+    <fieldset role="radiogroup" aria-invalid={error ? true : undefined} aria-describedby={error ? note : undefined}>
+      <legend className="sr-only">What do you need help with?</legend>
+      <div className="grid gap-3.5 sm:grid-cols-2">
+        {all.map((f) => (
+          <label key={f.value} className={clsx(PICK, "flex min-h-[84px] cursor-pointer flex-col justify-center px-5 py-3.5")}>
+            <input type="radio" name={note} value={f.value} checked={picked === f.value} onChange={() => onPick(f.value)} className="sr-only" />
+            <span className="text-[19px] leading-snug">{f.name}</span>
+            {f.covers ? <span className="mt-0.5 leading-snug font-normal text-[#545d6e]">{f.covers}</span> : null}
+          </label>
+        ))}
+      </div>
+      {error ? (
+        <p id={note} className="mt-3 flex items-start gap-1.5 text-[15px] leading-6 text-[#a3172f]">
+          <CircleAlert aria-hidden className="mt-1 size-4 shrink-0" />
+          {error}
+        </p>
+      ) : null}
+    </fieldset>
   );
 }
 

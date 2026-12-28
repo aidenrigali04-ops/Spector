@@ -31,7 +31,7 @@ import {
 } from "../ui";
 import { useViewerOrNull } from "../viewer";
 import { ConflictHitItem } from "./conflict-hits";
-import { FormNotOpen, mailForm, type FormSent } from "./intake-form-link";
+import { FormNotOpen, formFor, mailForm, type FormSent } from "./intake-form-link";
 import { STATUS_WORD } from "./record-parts";
 
 /*
@@ -41,7 +41,8 @@ import { STATUS_WORD } from "./record-parts";
  * saved name in the audit log as evidence. The lawyer sees the check before the client exists: sent
  * before the name's check is back, the form runs it at once and saves only if it's clear. Saved,
  * the client opens beside the list. Once an email is typed, it can also send them the firm's intake
- * form: an email with their link opens in the lawyer's own mail app.
+ * form, the one for the practice area typed unless another is picked: an email with their link opens
+ * in the lawyer's own mail app.
  */
 
 /** How long typing has to pause before the name is checked. */
@@ -123,7 +124,7 @@ function CreateClientForm({
   /** `sent`: how sending the intake form went, when that was asked for. */
   onCreated: (client: { id: string; name: string }, sent?: FormSent) => void;
 }) {
-  const { attorneys, practices, viewerId, form: formReady } = use(options);
+  const { attorneys, practices, viewerId, form: formReady, forms } = use(options);
   const [kind, setKind] = useState<"organization" | "person">("organization");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -136,6 +137,9 @@ function CreateClientForm({
   const [ticked, setTicked] = useState(false);
   /** Who the form can go to: nobody until there's an address. */
   const to = sending && EMAIL.test(email.trim()) ? email.trim() : null;
+  /** The form picked by hand; without one, the practice area's goes. */
+  const [picked, setPicked] = useState<string | null>(null);
+  const toSend = (picked && forms.find((f) => (f.id ?? NONE) === picked)) || formFor(forms, practice);
   const [errors, setErrors] = useState<Partial<Record<CreateClientField, string>>>({});
   const [failed, setFailed] = useState<string | null>(null);
   const viewer = useViewerOrNull();
@@ -192,7 +196,7 @@ function CreateClientForm({
       });
       if ("id" in result) {
         const client = { id: result.id, name: name.trim(), kind, email: to };
-        onCreated(client, ticked && to && formReady === "ready" ? await mailForm(client, viewer?.firm.name) : undefined);
+        onCreated(client, ticked && to && formReady === "ready" ? await mailForm(client, toSend?.id ?? null, viewer?.firm.name) : undefined);
       }
       else if (result.field) show(result.field, result.error);
       else setFailed(result.error);
@@ -252,7 +256,21 @@ function CreateClientForm({
           )}
         </Field>
         {!to ? null : formReady === "ready" ? (
-          <SendForm to={to} on={ticked} onChange={setTicked} />
+          <SendForm to={to} on={ticked} onChange={setTicked}>
+            {forms.length > 1 ? (
+              <Field label="Form to send">
+                {(ids) => (
+                  <Select
+                    id={ids.id}
+                    aria-describedby={ids.describedBy}
+                    value={toSend?.id ?? NONE}
+                    onValueChange={setPicked}
+                    options={forms.map((f) => ({ value: f.id ?? NONE, label: f.name }))}
+                  />
+                )}
+              </Field>
+            ) : null}
+          </SendForm>
         ) : (
           <FormNotOpen canPublish={formReady === "publish"} />
         )}
@@ -322,19 +340,20 @@ function CreateClientForm({
   );
 }
 
-/** Sends the new client the firm's intake form as they're created. */
-function SendForm({ to, on, onChange }: { to: string; on: boolean; onChange: (on: boolean) => void }) {
+/** Sends the new client the firm's intake form as they're created. Ticked, a firm with several says which. */
+function SendForm({ to, on, onChange, children }: { to: string; on: boolean; onChange: (on: boolean) => void; children: React.ReactNode }) {
   const id = useId();
   return (
     <div className="flex items-start gap-2.5 text-sm">
       <Checkbox id={id} className="mt-0.5" checked={on} onCheckedChange={(now) => onChange(now === true)} aria-describedby={`${id}-how`} />
-      <div className="min-w-0">
+      <div className="min-w-0 flex-1">
         <label htmlFor={id} className="block font-medium break-words text-ink">
           Send the intake form to {to}
         </label>
         <p id={`${id}-how`} className="text-muted">
           An email with their link opens in your mail app.
         </p>
+        {on && children ? <div className="mt-3">{children}</div> : null}
       </div>
     </div>
   );
