@@ -31,9 +31,9 @@ export function NewForm({ areas, brand, hasGeneral }: { areas: PracticeAreaId[];
   const [on, setOn] = useState(() => idOf(mine[0] ?? rest[0]!));
   const preview = useRef<HTMLElement>(null);
   const chosen = all.find((t) => idOf(t) === on) ?? all[0]!;
-  const use = () =>
+  const make = (from: string) =>
     startTransition(async () => {
-      const r = await newForms([on]).catch(() => OFFLINE);
+      const r = await newForms([from]).catch(() => OFFLINE);
       if (!r.ok) return notify(r.message, { tone: "danger" });
       router.push(`/clients/forms/${r.ids[0]}`);
     });
@@ -46,9 +46,14 @@ export function NewForm({ areas, brand, hasGeneral }: { areas: PracticeAreaId[];
       logo={<ProductLogo product="clients" size={28} />}
       title="New form"
       actions={
-        <Button variant="primary" loading={busy} onClick={use}>
-          Use this template
-        </Button>
+        <>
+          <Button disabled={busy} onClick={() => make("blank")}>
+            Start with a blank form
+          </Button>
+          <Button variant="primary" loading={busy} onClick={() => make(on)}>
+            Use this template
+          </Button>
+        </>
       }
     >
       <div className="mt-4 flex min-h-0 flex-1 flex-col border-t border-line md:flex-row">
@@ -92,7 +97,7 @@ export function NewForm({ areas, brand, hasGeneral }: { areas: PracticeAreaId[];
         <section ref={preview} tabIndex={0} aria-label={`${chosen.name} form`} className="-outline-offset-2 scroll-quiet min-h-0 min-w-0 flex-1 overflow-y-auto bg-surface px-4 py-6 md:px-6 md:py-7">
           <div className="mx-auto max-w-[640px]">
             <FormLook brand={brand} name={chosen.name} form={chosen} />
-            <p className="px-1 pt-3.5 text-sm text-pretty text-ink-2">Using it makes a draft. Check that the questions fit your practice and your state before you publish.</p>
+            <p className="px-1 pt-3.5 text-sm text-pretty text-ink-2">You can change any of it next. Check that the questions fit your practice and your state before you publish.</p>
           </div>
         </section>
       </div>

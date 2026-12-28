@@ -67,7 +67,7 @@ The owner asked for the intake form to be sent from the adding step itself. Once
 
 **Tests:** db: `intake-links.test.ts`, `merge-moves.test.ts`. web: `create-client-dialog.test.tsx`, `intake-form.test.tsx`, `server/intake-links.test.ts`. e2e: `e2e/local-intake-send.spec.ts`.
 
-## The firm's own forms (built, except the builder)
+## The firm's own forms (built)
 
 The owner asked for forms a firm makes itself, starting from ready-made ones for each kind of law. They're in Clients, on the Forms tab. New clients still open one link: they pick what they need help with, then answer that form's questions. Database: [20261228000320_intake_forms.sql](../../supabase/migrations/20261228000320_intake_forms.sql). The rules and the thirteen templates are in `packages/core/src/intake` (`forms.ts`, `templates.ts`); the server's side is `apps/web/src/server/intake-forms.ts`; the pages are `components/crm/forms-index.tsx`, `new-form.tsx` and `form-page.tsx`.
 
@@ -83,7 +83,17 @@ The owner asked for forms a firm makes itself, starting from ready-made ones for
 
 **Tests:** core: `intake/forms.test.ts`. db: `intake-forms.test.ts`, `intake-links.test.ts`. web: `components/crm/forms.test.tsx`, `intake-form.test.tsx`, `inquiry-panel.test.tsx`, `create-client-dialog.test.tsx`. e2e: `e2e/local-intake-forms.spec.ts`.
 
-**Next:** the builder, where a firm changes a form by dragging questions in.
+### The builder (built)
+
+A form's page, for owners and admins, is the form as clients see it, changed where it stands: `components/crm/form-builder.tsx`, with `question-editor.tsx`, `use-question-drag.ts` and `use-form-saves.ts`. How a form can change is in `packages/core/src/intake/edit.ts`.
+
+- *Questions are dragged in from the side, or pressed.* Each is moved by its grip or with buttons, so everything works from a keyboard. The drag follows the pointer, so a finger works too. On a phone a question opens in a sheet.
+- *A follow-up stays on its answer* as that's reworded. When the question it hangs on is moved below it, deleted, or loses that answer, everybody is asked the follow-up, and the page says so.
+- *What's typed is kept as it's typed;* people go on getting the version published last until "Publish changes". A form can be left half written. Publishing says what's missing, on its question.
+- *Two people at once:* the second to save is told the form changed, and nothing is written over.
+- *Preview* is the form to try, follow-ups and all. Nothing typed there is kept.
+
+**Tests:** core: `intake/edit.test.ts`. web: `components/crm/form-builder.test.tsx`. e2e: `e2e/local-intake-builder.spec.ts`.
 
 ## Slice 3: Client accounts (built)
 

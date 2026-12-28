@@ -12,13 +12,14 @@ import type { FirmForm, FirmForms, FormToEdit } from "@/server/intake-forms";
 const newForms = vi.fn();
 const duplicateForm = vi.fn();
 const publish = vi.fn();
+const save = vi.fn();
 const turnOff = vi.fn();
 const removeForm = vi.fn();
 const notify = vi.fn();
 const push = vi.fn();
 const refresh = vi.fn();
 const writeText = vi.fn();
-vi.mock("@/app/(paper)/(app)/clients/form-actions", () => ({ newForms, duplicateForm, publish, turnOff, removeForm }));
+vi.mock("@/app/(paper)/(app)/clients/form-actions", () => ({ newForms, duplicateForm, publish, save, turnOff, removeForm }));
 vi.mock("../shell/shell-context", () => ({ useShell: () => ({ notify }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push, refresh, bfcacheId: "1" }), usePathname: () => "/clients/forms" }));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: ReactNode }) => <a href={href}>{children}</a> }));
@@ -61,7 +62,7 @@ afterEach(() => {
   act(() => root?.unmount());
   root = null;
   document.body.innerHTML = "";
-  for (const f of [newForms, duplicateForm, publish, turnOff, removeForm, notify, push, refresh, writeText]) f.mockReset();
+  for (const f of [newForms, duplicateForm, publish, save, turnOff, removeForm, notify, push, refresh, writeText]) f.mockReset();
 });
 
 function render(what: ReactNode) {
@@ -147,6 +148,13 @@ describe("a new form", () => {
     expect(push).toHaveBeenCalledWith("/clients/forms/00000000-0000-4000-8000-0000000007b1");
   });
 
+  it("starts from nothing too", async () => {
+    newForms.mockResolvedValue({ ok: true, ids: ["00000000-0000-4000-8000-0000000007b2"] });
+    render(<NewForm areas={[]} brand={BRAND} hasGeneral={false} />);
+    await press("Start with a blank form");
+    expect(newForms).toHaveBeenCalledWith(["blank"]);
+  });
+
   it("doesn't offer a second general form", () => {
     render(<NewForm areas={[]} brand={BRAND} hasGeneral />);
     expect([...host.querySelectorAll("input[type=radio]")].map((r) => r.parentElement!.textContent)).not.toContainEqual(expect.stringMatching(/^General/));
@@ -180,20 +188,14 @@ describe("a form's page", () => {
   };
   const page = (form: Partial<FormToEdit> = {}) => <FormPage form={{ ...FORM, ...form }} brand={BRAND} timeZone="America/New_York" now="2026-12-27T15:00:00.000Z" />;
 
-  it("publishes what's on screen, and says what stops it", async () => {
-    publish.mockResolvedValueOnce({ ok: false, message: "Finish the questions marked below, then publish.", problems: [{ question: "kids", message: "Write the question" }] });
-    render(page());
-    expect(host.textContent).toContain("Only your firm sees this until you publish it");
-    await press("Publish");
-    expect(publish).toHaveBeenCalledWith(FORM.id, FORM.seen);
-    expect(host.textContent).toContain("Write the question.");
-    publish.mockResolvedValueOnce({ ok: true });
-    await press("Publish");
-    expect(notify).toHaveBeenCalledWith("Form published");
-    expect(host.textContent).not.toContain("Write the question.");
+  it("is there to read for someone who can't change it", () => {
+    render(page({ canEdit: false, live: true, changed: true }));
+    expect(host.textContent).toContain("Any children?");
+    expect(host.textContent).toContain("Changes not published");
+    expect(host.querySelectorAll("button, input")).toHaveLength(0);
   });
 
-  it("has nothing to publish once it's live as it is, and says when nobody can open it", () => {
+  it("is the builder for an owner or an admin, and says when nobody can open it", () => {
     render(page({ live: true, publishedAt: "2026-12-20T15:00:00.000Z", address: null }));
     expect(button("Publish")).toBeUndefined();
     expect(host.textContent).toContain("Published Dec 20");
