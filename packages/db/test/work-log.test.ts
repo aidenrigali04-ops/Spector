@@ -145,6 +145,10 @@ describe("recording", () => {
     await expect(recordWork(db, entry({ purpose: "suggest_next", tier: "small" }))).resolves.toBeUndefined();
   });
 
+  it("records a Research answer's case-search call under its own purpose", async () => {
+    await expect(recordWork(db, entry({ purpose: "research_search", tier: "small" }))).resolves.toBeUndefined();
+  });
+
   it("records a discarded call (an early answer the route didn't use), and still refuses an unknown outcome", async () => {
     await recordWork(db, entry({ outcome: "discarded" }));
     expect(await refused(recordWork(db, entry({ outcome: "thrown_away" as never })))).toBe("23514");

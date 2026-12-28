@@ -2,9 +2,10 @@ import { Answer, normalizeAnswer, SourceRef, type RunMode } from "@spector/core"
 import { z } from "zod";
 import { buildSystemLayers, type SystemLayer } from "../prompt";
 import { BRAIN_PROFILES, profileForMode } from "../profiles";
-import { BrainError, type StructuredModel } from "../providers/types";
+import type { StructuredModel } from "../providers/types";
 import { APP_HELP } from "./app-help";
 import type { ConversationContext } from "./contracts";
+import { chatComposer } from "./general";
 import { ANSWER_PLAYBOOK, answerUserTurn, preferencesLayer, todayIn } from "./prompt";
 
 export { ANSWER_PLAYBOOK, ANSWER_PROMPT_VERSION } from "./prompt";
@@ -53,25 +54,15 @@ export async function composeAnswer(
   live: { onText: (delta: string) => void; onRestart: () => void } | null = null,
 ): Promise<Answer> {
   const profile = BRAIN_PROFILES[profileForMode(mode)];
-  const write = (binding: typeof profile.composer) =>
-    model.generate({
-      // Shown as it is written: the answer's JSON streams to `live` (its bottom line is read out of it as it arrives).
-      ...(live ? { stream: true, onText: live.onText, onRestart: live.onRestart } : {}),
-      binding,
-      system: answerSystemLayers(ctx, mode),
-      user: answerUserTurn(text, ctx, todayIn(ctx.timezone)),
-      schema: AnswerAsWritten,
-      maxTokens: profile.composerMaxTokens,
-      context: { purpose: "compose" },
-    });
-  try {
-    return normalizeAnswer((await write(profile.composer)).data);
-  } catch (err) {
-    // Thinking and the answer share one budget. An answer that ran out of it at a high effort is written once more
-    // with less thinking, from the start; at "high" or below there is nothing to give back.
-    const lighter = profile.composer.effort === "max" || profile.composer.effort === "xhigh";
-    if (!(err instanceof BrainError && err.code === "truncated") || !lighter) throw err;
-    live?.onRestart();
-    return normalizeAnswer((await write({ ...profile.composer, effort: "high" })).data);
-  }
+  const { data } = await model.generate({
+    // Shown as it is written: the answer's JSON streams to `live` (its bottom line is read out of it as it arrives).
+    ...(live ? { stream: true, onText: live.onText, onRestart: live.onRestart } : {}),
+    binding: chatComposer(profile.composer),
+    system: answerSystemLayers(ctx, mode),
+    user: answerUserTurn(text, ctx, todayIn(ctx.timezone)),
+    schema: AnswerAsWritten,
+    maxTokens: profile.composerMaxTokens,
+    context: { purpose: "compose" },
+  });
+  return normalizeAnswer(data);
 }

@@ -7,10 +7,10 @@ export const THEME_LABELS: Record<ThemeChoice, string> = { system: "System", lig
 
 /**
  * The theme choice and the theme showing, for Settings and the account menu: both follow a change made in
- * either place, in another tab, or (for System) on the device. The server renders System.
+ * either place, in another tab, or (for System) on the device. The server renders Light, the default.
  */
 export function useTheme(): { choice: ThemeChoice; shown: "light" | "dark"; choose: (c: ThemeChoice) => void } {
-  const choice = useSyncExternalStore(subscribeTheme, readTheme, () => "system" as const);
+  const choice = useSyncExternalStore(subscribeTheme, readTheme, () => "light" as const);
   const shown = useSyncExternalStore(subscribeTheme, () => effectiveTheme(readTheme()), () => "light" as const);
   return { choice, shown, choose: setTheme };
 }

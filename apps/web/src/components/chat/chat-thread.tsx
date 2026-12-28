@@ -480,7 +480,7 @@ export function ChatTurn({
           />
         </AddToClient>
       ) : reply.kind === "clarify" ? (
-        <p className="max-w-prose text-base">{reply.question}</p>
+        <p className="prose-answer max-w-prose">{reply.question}</p>
       ) : reply.kind === "start_check" ? (
         <div className="flex flex-col items-start gap-2">
           {document ? (
@@ -493,13 +493,13 @@ export function ChatTurn({
               Check the citations in {document.name}
             </Button>
           ) : (
-            <p className="max-w-prose text-base">{CHECK_NEEDS_DOCUMENT_COPY}</p>
+            <p className="prose-answer max-w-prose">{CHECK_NEEDS_DOCUMENT_COPY}</p>
           )}
         </div>
       ) : busy && !turn.error ? (
         // The same working line the answer shows under its text (mark, size and words), so when the answer
         // arrives the line only moves below it: nothing changes size or flashes.
-        <p data-testid="answering" className="flex items-center gap-1.5 text-xs text-muted" aria-live="polite">
+        <p data-testid="answering" className="flex items-center gap-1.5 text-sm text-muted" aria-live="polite">
           <WorkingMark size={14} />
           {ANSWERING_COPY}
         </p>

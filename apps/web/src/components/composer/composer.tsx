@@ -166,7 +166,7 @@ function CheckComposer({ onStart, starting, running, stopping = false, onStop, c
             className={cn(
               // 12px inside on every side; chips, the input text and the control row all start on that edge.
               // One edge only: the shell's field border, with a soft lift that has no ring of its own.
-              "flex flex-col gap-2 rounded-2xl border border-line-strong bg-card p-3 shadow-raise transition-[border-color,box-shadow] duration-[var(--dur)] ease-out",
+              "flex flex-col gap-2 rounded-2xl border border-transparent bg-card p-3 shadow-raise transition-[border-color,box-shadow] duration-[var(--dur)] ease-out",
               // The soft halo outside a --ring edge (3:1) marks focus anywhere in the bar.
               "focus-within:border-ring focus-within:shadow-halo",
               // Forced colours drop the halo: a transparent outline, painted in the system colour, marks focus there.

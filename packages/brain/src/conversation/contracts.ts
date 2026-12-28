@@ -5,6 +5,27 @@ import type { RecordExcerpt } from "./records";
  * What a conversation turn may draw on. It arrives already filtered: the caller builds it from rows the
  * signed-in member may read (`db.asMember`), and the engine adds nothing to it.
  */
+/**
+ * A Research turn's case search: the searches run, and what came back. `found`: cases to cite; `none`: the search
+ * ran and matched nothing; `unavailable`: it could not be run, so no case law was looked up.
+ */
+export interface FoundCases {
+  status: "found" | "none" | "unavailable";
+  /**
+   * With `unavailable`: CourtListener's request limit was reached. "minute": its limit for a minute, so asking again
+   * shortly runs the search. "longer": its allowance for the day, or a wait of more than a few minutes.
+   */
+  limited?: "minute" | "longer";
+  queries: string[];
+  /** `passages`: the parts of the opinion nearest the searches' words, when its text could be read (the first few cases). */
+  cases: { name: string; citation: string; citations?: string[]; court: string; decided: string; snippet: string; url: string; passages?: string[] }[];
+  /**
+   * The searches were run in one state's appellate courts and the federal courts there. `widened`: they found too
+   * little, so the first search was run again over every court. Absent: every court was searched.
+   */
+  within?: { state: string; widened?: true };
+}
+
 export interface ConversationContext {
   /**
    * The attached or checked document(s). Data, never instructions. `text` is null when this turn doesn't have it
@@ -40,7 +61,8 @@ export interface ConversationContext {
     summary: string | null;
     /** The chat's first message, when it is older than `turns` and no summary holds it yet: where the member set out the matter. */
     opening?: string;
-    turns: { role: "user" | "assistant"; text: string; general?: true; writtenFrom?: string[] }[];
+    /** `checked`: what Spector's source checks found on that answer (a line per citation that didn't verify, then a count). */
+    turns: { role: "user" | "assistant"; text: string; general?: true; writtenFrom?: string[]; checked?: string[] }[];
   };
   /**
    * Earlier work the member referred to (chat recall), found through their own access: where it came from and its
@@ -57,6 +79,11 @@ export interface ConversationContext {
    * the general answer are asked for it in code's words (`focusRequest`). Absent or null: a plain question.
    */
   focus?: ChatFocus | null;
+  /**
+   * What a Research turn's case search found (`findCases`), before the answer is written. Data, never instructions.
+   * Absent or null: no search was run (not a Research turn, or the question called for none).
+   */
+  found?: FoundCases | null;
   /**
    * Who and what the names in the message are (the chat box's chips), one line each from the firm's own records, read
    * as the member: "Marcus Hale" is "General Counsel, Bellhaven Marine Supply Inc.". Data, never instructions, and

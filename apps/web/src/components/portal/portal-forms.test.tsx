@@ -72,10 +72,10 @@ describe("signing in to a firm's portal", () => {
 
   it("is in the firm's name and colour, and says what to do with no password", () => {
     show();
-    expect(heading()).toBe("Sign in");
+    expect(heading()).toBe("Sign in to your portal");
     expect((host.firstElementChild as HTMLElement).style.getPropertyValue("--brand")).toBe("#0f766e");
-    expect(host.textContent).toContain("See your agreements and updates from Fenwick & Doyle.");
-    expect(host.textContent).toContain("Ask the firm for a link");
+    expect(host.textContent).toContain("Use the email address Fenwick & Doyle has for you.");
+    expect(host.textContent).toContain("Ask Fenwick & Doyle for a link");
     expect([field("Email").autocomplete, field("Password").autocomplete]).toEqual(["username", "current-password"]);
   });
 
@@ -130,7 +130,7 @@ describe("a link the firm passed on", () => {
     signIn.mockResolvedValue(EMPTY_FORM);
     show("open");
     await press("I already have a password here");
-    expect(heading()).toBe("Sign in");
+    expect(heading()).toBe("Sign in to your portal");
     await press("Sign in");
     expect(sent(signIn)).toMatchObject({ address: "fenwick-doyle", token: TOKEN });
     await press("I don't have a password yet");
@@ -171,7 +171,7 @@ describe("a link the firm passed on", () => {
   it("says it's no good any more, and where to sign in", async () => {
     show(null);
     expect(heading()).toBe("This link doesn't open any more");
-    expect(host.textContent).toContain("Ask Fenwick & Doyle for a new one.");
+    expect(host.textContent).toContain("Need a new link?Ask Fenwick & Doyle for one.");
     expect(host.querySelector<HTMLAnchorElement>("a[href='/portal/fenwick-doyle']")!.textContent).toBe("Sign in");
   });
 

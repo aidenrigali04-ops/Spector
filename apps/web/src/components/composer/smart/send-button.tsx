@@ -29,10 +29,10 @@ export function SendButton({ words, ready, busy, describedBy }: { words: string;
       aria-busy={busy || undefined}
       aria-describedby={describedBy}
       className={cn(
-        "tap-target inline-flex h-11 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full bg-cta pr-3.5 pl-5 text-base font-semibold whitespace-nowrap text-cta-fg shadow-button-primary transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-out select-none hover:bg-cta-hover motion-safe:active:scale-[0.98]",
+        "tap-target inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full bg-cta pr-3 pl-4 text-sm font-medium whitespace-nowrap text-cta-fg shadow-button-primary transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-out select-none hover:bg-cta-hover motion-safe:active:scale-[0.98]",
         // On a phone the longest words are set a little smaller; the narrowest has room for the arrow alone, and they are still said.
-        "@max-[22rem]:gap-1.5 @max-[22rem]:pr-3 @max-[22rem]:pl-4 @max-[22rem]:text-sm @max-[19rem]:w-11 @max-[19rem]:px-0",
-        "aria-disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:size-[18px] [&_svg]:shrink-0",
+        "@max-[22rem]:gap-1.5 @max-[22rem]:pr-3 @max-[22rem]:pl-4 @max-[22rem]:text-sm @max-[19rem]:w-9 @max-[19rem]:px-0",
+        "aria-disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
         FOCUS_RING,
         // Nothing to send: a solid quiet fill, not a faded blue. The reason is in aria-describedby.
         !ready && "bg-surface text-muted shadow-none hover:bg-surface",

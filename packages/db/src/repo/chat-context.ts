@@ -1,3 +1,4 @@
+import { CHECK_KINDS, citationStatusWord, type CitationView } from "@spector/core";
 import type { Actor } from "./errors";
 import type { Queryable, SpectorDb } from "../types";
 import { isUuid } from "./clients";
@@ -33,7 +34,7 @@ export interface ConversationContext {
     summary: string | null;
     /** The chat's first message, when it is older than `turns` and no summary holds it yet: where the member set out the matter. */
     opening?: string;
-    turns: { role: "user" | "assistant"; text: string; general?: true; writtenFrom?: string[] }[];
+    turns: { role: "user" | "assistant"; text: string; general?: true; writtenFrom?: string[]; checked?: string[] }[];
   };
 }
 
@@ -210,8 +211,55 @@ const turnOf = (row: TurnRow): ConversationContext["history"]["turns"][number] =
     text: assistantText(row.content as AssistantMessageContent),
     ...(holdsNoDocument(row, answer) ? { general: true as const } : {}),
     ...(from ? { writtenFrom: from } : {}),
+    ...checkedOf(row.content),
   };
 };
+
+/** The most check lines a turn carries, and the longest one. */
+const CHECKED_MAX = 8;
+const CHECKED_LINE_MAX = 320;
+
+/**
+ * What Spector's own checks found on a stored answer, for the next question: each citation that didn't verify, with
+ * the word the member saw and the reason, then how many did. Without it the chat can't say which of its own cases
+ * failed, or fix it when asked to. Nothing when the answer cited nothing or isn't settled.
+ */
+function checkedOf(content: unknown): { checked?: string[] } {
+  if (!isObject(content) || !Array.isArray(content.sources)) return {};
+  const found: { rank: number; line: string }[] = [];
+  let verified = 0;
+  let unchecked = 0;
+  // Each citation once, by its own id: the same case cited for two points is checked twice and can fail once.
+  const seen = new Set<string>();
+  for (const e of content.sources as unknown[]) {
+    if (!isObject(e) || (e.type !== "source" && e.type !== "mention") || !isObject(e.citation)) continue;
+    const c = e.citation as unknown as CitationView;
+    if (typeof c.rawText !== "string" || !isObject(c.checks)) continue;
+    const key = typeof c.id === "string" && c.id !== "" ? c.id : c.rawText;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const word = citationStatusWord(c);
+    if (word === null) continue;
+    if (word === "Verified") verified++;
+    else if (word === "Unchecked") unchecked++;
+    else {
+      // The check that failed; for a citation to review, the one that neither passed nor had nothing to look at.
+      const views = CHECK_KINDS.map((k) => c.checks[k]).filter((v): v is NonNullable<typeof v> => isObject(v));
+      const decided = views.find((v) => v.outcome === "fail") ?? views.find((v) => v.outcome !== "pass" && v.outcome !== "not_applicable");
+      const reason = typeof decided?.reason === "string" ? decided.reason.replace(/\s+/g, " ").trim() : "";
+      const line = `${c.rawText.replace(/\s+/g, " ").trim()}: ${word}${reason ? `. ${reason}` : ""}`.slice(0, CHECKED_LINE_MAX);
+      if (!found.some((f) => f.line === line)) found.push({ rank: word === "Not found" ? 0 : word === "Mismatch" ? 1 : 2, line });
+    }
+  }
+  if (found.length === 0 && verified === 0 && unchecked === 0) return {};
+  // Worst first, so the cap never hides a case that doesn't exist behind ones to review.
+  const lines = found.sort((a, b) => a.rank - b.rank).map((f) => f.line);
+  const shown = lines.slice(0, CHECKED_MAX);
+  if (lines.length > shown.length) shown.push(`${lines.length - shown.length} more did not verify.`);
+  if (unchecked > 0) shown.push(`${unchecked} could not be checked.`);
+  if (verified > 0) shown.push(`${verified} ${found.length + unchecked > 0 ? "other " : ""}${verified === 1 ? "citation" : "citations"} verified.`);
+  return { checked: shown };
+}
 
 /** Turns to fold into a conversation's summary: the summary so far, the turns, and the last one's time. */
 export interface SummaryDue {

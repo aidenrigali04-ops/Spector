@@ -54,21 +54,25 @@ describe("the account menu's theme switch", () => {
     expect(item().textContent).toBe(LIGHT_THEME_LABEL);
     act(() => item().click());
     expect(document.documentElement.classList.contains("light")).toBe(true);
-    expect(localStorage.getItem(THEME_KEY)).toBe("light");
+    // Light is the default (owner, 2026-12-25), so choosing it clears the stored value.
+    expect(localStorage.getItem(THEME_KEY)).toBeNull();
   });
 });
 
 describe("Settings, Theme", () => {
-  it("offers System, Light and Dark, System by default, and a choice made in the menu shows here", () => {
+  it("offers System, Light and Dark, Light by default, and a choice made in the menu shows here", () => {
     render(<SettingsForm />);
     const set = Array.from(document.querySelectorAll("fieldset")).find((f) => f.querySelector("legend")?.textContent === "Theme")!;
     const radios = Array.from(set.querySelectorAll<HTMLElement>("[role=radio]"));
     expect(radios.map((r) => r.textContent?.split(/(?=[A-Z])/)[0])).toEqual(["System", "Light", "Dark"]);
-    expect(radios[0]!.getAttribute("aria-checked")).toBe("true");
+    expect(radios[1]!.getAttribute("aria-checked")).toBe("true");
     act(() => radios[2]!.click());
     expect(document.documentElement.classList.contains("dark")).toBe(true);
     expect(radios[2]!.getAttribute("aria-checked")).toBe("true");
     act(() => radios[0]!.click());
+    expect(localStorage.getItem(THEME_KEY)).toBe("system");
+    expect(radios[0]!.getAttribute("aria-checked")).toBe("true");
+    act(() => radios[1]!.click());
     expect(localStorage.getItem(THEME_KEY)).toBeNull();
     expect(document.documentElement.classList.contains("dark")).toBe(false);
   });

@@ -4,9 +4,9 @@ import { clsx } from "clsx";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { signIn } from "@/app/(paper)/(portal)/portal/[address]/actions";
 import type { PortalFirm } from "@/server/portal/client";
-import { FIELD, FirmAlert, FirmButton, FirmField, MUTED } from "./firm-page";
+import { FIELD, FirmAlert, FirmButton, FirmField } from "./firm-page";
 import { EMPTY_FORM, type PortalFormState } from "./forms";
-import { PortalCard, PortalFrame } from "./portal-frame";
+import { DoorHelp, PortalDoor } from "./portal-frame";
 
 /*
  * Signing in to a firm's client portal: the email address the firm has for them and the password they chose. Nothing is
@@ -15,20 +15,20 @@ import { PortalCard, PortalFrame } from "./portal-frame";
 
 export function PortalSignIn({ address, firm, to = null, used = false }: { address: string; firm: PortalFirm; to?: string | null; /** They came by a link that doesn't open any more. */ used?: boolean }) {
   return (
-    <PortalFrame firm={firm} narrow>
-      <PortalCard
-        title="Sign in"
-        said={
-          used
-            ? `That link has been used, or has run out. Sign in with the password you chose, or ask ${firm.firm} for a new link.`
-            : to
-              ? `See what ${firm.firm} asked you for.`
-              : `See your agreements and updates from ${firm.firm}.`
-        }
-      >
-        <SignInForm address={address} token={null} to={to} />
-      </PortalCard>
-    </PortalFrame>
+    <PortalDoor
+      firm={firm}
+      title="Sign in to your portal"
+      said={
+        used
+          ? `That link has been used, or has run out. Sign in with the password you chose, or ask ${firm.firm} for a new link.`
+          : to
+            ? `See what ${firm.firm} asked you for.`
+            : `Use the email address ${firm.firm} has for you.`
+      }
+    >
+      <SignInForm address={address} token={null} to={to} />
+      <DoorHelp title="First time here, or forgot your password?">Ask {firm.firm} for a link: you choose a password with it.</DoorHelp>
+    </PortalDoor>
   );
 }
 
@@ -39,9 +39,6 @@ export function SignInForm({ address, token, to }: { address: string; token: str
     <PortalForm from={{ address, token, to }} state={state} action={action} pending={pending} send="Sign in" sending="Signing in…">
       <EmailField state={state} />
       <PasswordField label="Password" autoComplete="current-password" state={state} />
-      <p className={clsx("text-xs leading-5", MUTED)}>
-        First time here, or forgot your password? Ask the firm for a link: you choose a password with it.
-      </p>
     </PortalForm>
   );
 }
@@ -94,12 +91,12 @@ export function PortalForm({
       onSubmit={(e) => {
         if (pending) e.preventDefault();
       }}
-      className="mt-6 flex flex-col gap-5"
+      className="mt-8 flex flex-col gap-5.5"
     >
       <SentFrom {...from} />
       {state.error && !state.error.field ? <FirmAlert>{state.error.message}</FirmAlert> : null}
       {children}
-      <FirmButton type="submit" busy={pending}>
+      <FirmButton type="submit" busy={pending} className="mt-1.5">
         {pending ? sending : send}
       </FirmButton>
     </form>
@@ -123,7 +120,7 @@ export function EmailField({ state, hint }: { state: PortalFormState; hint?: str
           spellCheck={false}
           defaultValue={state.email}
           maxLength={320}
-          className={clsx(FIELD, "h-11")}
+          className={clsx(FIELD, "h-[52px]")}
         />
       )}
     </FirmField>
@@ -146,12 +143,12 @@ export function PasswordField({
     <FirmField label={label} error={errorOn(state, "password")} hint={hint}>
       {(field) => (
         <div className="relative">
-          <input {...field} type={shown ? "text" : "password"} name="password" autoComplete={autoComplete} className={clsx(FIELD, "h-11 pr-16")} />
+          <input {...field} type={shown ? "text" : "password"} name="password" autoComplete={autoComplete} className={clsx(FIELD, "h-[52px] pr-20")} />
           <button
             type="button"
             aria-label={shown ? "Hide password" : "Show password"}
             onClick={() => setShown((now) => !now)}
-            className={clsx("absolute inset-y-0 right-0 rounded-md px-3 text-sm font-medium outline-none hover:underline focus-visible:shadow-[0_0_0_3px_var(--brand-soft)]", MUTED)}
+            className="absolute inset-y-1 right-1 rounded-md px-3.5 text-[16px] font-semibold text-[var(--brand-soft-text)] outline-[var(--brand-soft-text)] hover:underline hover:underline-offset-[3px] focus-visible:outline-2"
           >
             {shown ? "Hide" : "Show"}
           </button>

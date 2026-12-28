@@ -95,11 +95,12 @@ export function ChatColumn({
         className={cn(
           "flex flex-col items-center px-4 md:px-6",
           // The first screen keeps its heading's full height: when what's under it is tall, the page scrolls.
-          // 46rem: the bar over the page, the heading, and a box with what it can do under it.
-          !empty ? "relative min-h-0 flex-1 overflow-y-auto" : steady ? "pt-[max(2rem,calc((100dvh-46rem)/2))] pb-8" : "flex-1 justify-end pt-8 pb-8",
+          // 30rem: the bar over the page, the heading, and a box with what it can do under it; the group sits a little
+          // above the middle (owner, 2026-12-27).
+          !empty ? "relative min-h-0 flex-1 overflow-y-auto" : steady ? "pt-[max(2rem,calc((100dvh-30rem)*0.42))] pb-8" : "flex-1 justify-end pt-8 pb-8",
         )}
       >
-        <div className={cn("flex w-full max-w-[760px] flex-col", empty ? "" : "gap-6 py-6")}>
+        <div className={cn("flex w-full max-w-[720px] flex-col", empty ? "" : "gap-6 py-6")}>
           {empty && intro ? (
             intro
           ) : empty ? (
@@ -120,7 +121,7 @@ export function ChatColumn({
         <div
           ref={dock}
           data-composer-dock=""
-          className="flex w-full max-w-[760px] flex-col gap-2"
+          className="flex w-full max-w-[720px] flex-col gap-2"
           // Where the centred composer is as it is used: a send from here starts the conversation.
           onKeyDownCapture={remember}
           onPointerDownCapture={remember}
@@ -130,7 +131,7 @@ export function ChatColumn({
             {notice}
           </div>
         </div>
-        {empty && below ? <div className="w-full max-w-[760px]">{below}</div> : null}
+        {empty && below ? <div className="w-full max-w-[720px]">{below}</div> : null}
       </div>
     </div>
   );

@@ -43,11 +43,8 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  // The desk, in each theme (globals.css --desk).
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f3f4f7" },
-    { media: "(prefers-color-scheme: dark)", color: "#0f1115" },
-  ],
+  // The page (globals.css --desk). Light is the default, so the browser frame is light until a member picks dark.
+  themeColor: "#fbfbfb",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

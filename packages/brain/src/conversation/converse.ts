@@ -9,6 +9,7 @@ import {
   OUT_OF_SCOPE_SUGGESTIONS,
   recallAmbiguousCopy,
   recallNoneCopy,
+  SEARCH_MISSED_MARK,
   SUGGESTION_MAX_CHARS,
   type Answer,
   type ChatAnswer,
@@ -33,6 +34,7 @@ import type { ConversationContext } from "./contracts";
 import { generalRequest, holdQuotes, quoteSources } from "./general";
 import { enforceGrounding } from "./grounding";
 import { proposeFacts } from "./propose-facts";
+import { findCases, markUnfound } from "./research";
 import { routeMessage } from "./route";
 import { refersBack } from "./route-guards";
 import { checkSuggestions, guardSuggestions, suggestNext, type SuggestSituation } from "./suggest";
@@ -366,8 +368,19 @@ async function* generalTurn(
   }
   if (signal.aborted || written === undefined) return;
   const held = holdQuotes(dropEchoedLabel(scrubIdentityLeaks(written.trim(), self)), quoteSources(text, ctx));
-  const found = await findTextCitations(held.text, check.verify, signal);
+  let found = await findTextCitations(held.text, check.verify, signal);
   if (signal.aborted) return;
+  // A Research answer's cases the search did not return are marked, in code, whatever the answer says of them;
+  // the marks move the text, so its citations are read again.
+  // Nothing is marked when the search could not run: no search missed anything.
+  if (ctx.found && ctx.found.status !== "unavailable" && found) {
+    const marked = markUnfound(held.text, found, ctx.found, SEARCH_MISSED_MARK);
+    if (marked.marked > 0) {
+      held.text = marked.text;
+      found = await findTextCitations(held.text, check.verify, signal);
+      if (signal.aborted) return;
+    }
+  }
   const from = writingOf(text, ctx)?.from;
   const answer: GeneralAnswer = {
     kind: "general",
@@ -376,6 +389,7 @@ async function* generalTurn(
     citations: (found ?? []).map((c) => c.fullText || c.rawText),
     quotes: held.quotes,
     ...(from ? { writtenFrom: from } : {}),
+    ...(ctx.found && ctx.found.status !== "unavailable" ? { searched: { queries: ctx.found.queries, found: ctx.found.cases.length } } : {}),
   };
   yield { type: "answer", messageId, answer };
   const suggesting = startSuggesting(text, answer, from?.length ? "written" : "general", ctx, model, signal, suggestTimeoutMs);
@@ -388,6 +402,13 @@ async function* generalTurn(
   yield { type: "final", messageId };
   const offered = await offerSuggestions(text, checks, suggesting);
   if (offered && !signal.aborted) yield offered;
+}
+
+/** An error's name, its code when it is ours, and the two frames it came from. Never its message. */
+function whatFailed(err: unknown): string {
+  if (!(err instanceof Error)) return "unknown";
+  const frames = (err.stack ?? "").split("\n").filter((l) => /^\s+at /.test(l)).slice(0, 2).map((l) => l.trim());
+  return [err.name, err instanceof BrainError ? err.code : "", ...frames].filter(Boolean).join(" | ");
 }
 
 /**
@@ -415,6 +436,8 @@ export function startsGeneralEarly(
 ): boolean {
   return (
     mode === "quick" &&
+    // A Research answer is written from its case search, which runs first.
+    ctx.focus?.kind !== "research" &&
     // Earlier work referred to is read first (chat recall): an answer started without it would never use it.
     recallPick.length === 0 &&
     refersBack(text) === null &&
@@ -661,6 +684,14 @@ export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGene
       }
     }
 
+    // Research: the case search runs before the answer is written, so the answer cites what was found. A text
+    // written from documents (a letter, a memo) is not a research answer and runs none.
+    if (ctx.focus?.kind === "research" && (route.intent === "general" || route.intent === "case_law_question") && writingOf(text, ctx) === null) {
+      const found = await findCases(text, ctx, model, deps.check.sources, signal);
+      if (signal.aborted) return;
+      if (found) ctx = { ...ctx, found };
+    }
+
     if (route.intent === "general") {
       const again = () => startGeneral(text, ctx, mode, model, signal, { again: true });
       yield* generalTurn(text, ctx, mode, messageId, earlyWriting ?? startGeneral(text, ctx, mode, model, signal), deps.check, model, signal, deadline, suggestTimeout, earlyWriting ? again : null);
@@ -690,6 +721,9 @@ export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGene
     yield* asTheyArrive([offerSuggestions(text, checks, suggesting), ...(proposed ? [proposed] : [])], signal);
   } catch (err) {
     if (signal.aborted) return;
+    // What failed and where, never its message (it can carry the member's words): the reader is told only that
+    // something went wrong, so this line is the one place the cause can be read.
+    console.error("A conversation turn failed", whatFailed(err));
     yield { type: "error", message: publicErrorMessage(err) };
   } finally {
     clearTimeout(budgetTimer);

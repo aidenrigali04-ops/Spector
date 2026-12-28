@@ -139,7 +139,7 @@ export function IconButton({
         type={type}
         aria-label={label}
         className={clsx(
-          "inline-flex shrink-0 items-center justify-center rounded-md text-icon transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-out motion-safe:active:scale-[0.98] hover:text-ink disabled:pointer-events-none disabled:opacity-50 aria-pressed:bg-surface-strong aria-pressed:text-ink data-[state=open]:bg-surface data-[state=open]:text-ink [&_svg]:shrink-0",
+          "inline-flex shrink-0 items-center justify-center rounded-full text-icon transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-out motion-safe:active:scale-[0.98] hover:text-ink disabled:pointer-events-none disabled:opacity-50 aria-pressed:bg-surface-strong aria-pressed:text-ink data-[state=open]:bg-surface data-[state=open]:text-ink [&_svg]:shrink-0",
           variant === "ghost"
             ? "hover:bg-surface active:bg-surface-strong"
             : "border border-line-strong bg-card shadow-button hover:bg-surface",

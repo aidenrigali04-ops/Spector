@@ -38,13 +38,13 @@ The product is built as modules, each modeled on a product people already know. 
 
 ## Where each module stands
 
-Last brought up to date on Dec 25 by Merge desk, after #229 merged, when the newest migration on `main` was `20261224012910_merges_move_everything.sql` (M1's merges). Since the Dec 23 update, these merged: the public site (S1 to S27), the chat box, M3's Slices 1, 2, 3 and 5, M1's Firm setup Slice 4 and merges, M6's Slices 25 and 27, and the client portal's Slices 3 to 5. On Dec 25 the owner gave the unowned work to the sessions that had finished their own: see "Who's on what" below. Unfinished work is on the 🌿 branches and 🔄 pull requests below, each with what's left to do. The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
+Last brought up to date on Dec 27 by Merge desk, after #247 merged, when the newest migration on `main` was `20261224013000_work_log_research_search.sql`. Since the Dec 23 update, these merged: chat and Research work and the app's new look (#232 to #245), the portal redesign's first part (#247), the public site (S1 to S27), the chat box, M3's Slices 1, 2, 3 and 5, M1's Firm setup Slice 4 and merges, M6's Slices 25 and 27, and the client portal's Slices 3 to 5. On Dec 25 the owner gave the unowned work to the sessions that had finished their own: see "Who's on what" below. Unfinished work is on the 🌿 branches and 🔄 pull requests below, each with what's left to do. The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
 
-**At a glance (Dec 25):**
+**At a glance (Dec 27):**
 
 | Module | Status | Next |
 | --- | --- | --- |
-| **M0. Chat and Verify** | ✅ D1 to D8 and F1 to F3 merged | Nothing open. AI slices wait for the owner. |
+| **M0. Chat and Verify** | ✅ D1 to D8, F1 to F3, the chat box, Research's case search and the new look merged | 🔄 #246 (chat reads the firm's records) is held. AI slices wait for the owner. |
 | **M1. Clients and matters** | Mostly merged, with Firm setup Slice 4 (#217) and merges (#229) | 🌿 Ten more, as one stack of pull requests: O5, Firm setup Slice 5 and eight follow-ups |
 | **M2. Calendar** | ✅ Every slice merged | Nothing open |
 | **M3. Messages** | ✅ Slices 1 to 3, and 5 (live channels; the composer; threads, direct messages, Activity, Later and tasks; search, history and holds) | Slice 4, then 7. 6 is AI |
@@ -59,10 +59,11 @@ Open issues: #192 (two calendar tests in `apps/web` fail on some days of the mon
 
 **Key:** ✅ merged · 🔄 open pull request · 🌿 branch with work, no pull request yet (a few are still only on the owner's computer; those say so) · ⬜ not started · 🔒 waits on something
 
-**Who's on what (owner, Dec 25).** A session that finishes its own list takes the next unowned work; no new session starts for it.
+**Who's on what (owner, Dec 25; Dec 27).** A session that finishes its own list takes the next unowned work; no new session starts for it. The M3 and M6 owner sessions closed on Dec 25 at safe points, and pick up from their notes when restarted.
 
 - **The M3 owner session:** Messages Slice 4, then Slice 7, then S28, then M7's R5, then R4.
 - **The M6 owner session:** M1's stack (O5, Firm setup Slice 5 and eight follow-ups), then M4's Slice 6b and Slice 9, then the small issues put off during Docs Slice 3, then what's left of M3's list.
+- **The client onboarding session (owner, Dec 27):** the portal redesign. Part 1 merged (#247); then "Your lawyer" (migration `20261224013260`), the intake form's redesign, sending it from Create client, and the firm's own forms.
 - **Held for the owner, not assigned:** M5's Slices 4, 5 and 7, fee tables, About, Firm setup's read-only Viewer level, the AI slices, and opening the articles to Google.
 
 ### M0. Chat and Verify
@@ -82,6 +83,10 @@ Open issues: #192 (two calendar tests in `apps/web` fail on some days of the mon
 - ✅ The chat box, "The glide" with smart chips (#208, no migration): names, files, dates, cases and apps turn into chips as they're typed, and the button follows the sentence. Home's setup section is gone with it. What was built and what was decided is in [m0-chat-box.md](m0-chat-box.md); its open items are in OPEN-ITEMS under "From M0, the chat box".
 - ✅ Fixes from a lawyer's walkthrough of the chat (#215, no migration): each case in a "case: point" list is checked against its own point; Research writes an answer again with less thinking when it runs out of room, and says so after 270 seconds with no reply; a long chat keeps its first message in view. The Thorough composer's effort went from `max` to `xhigh`, same model.
 - ✅ Emails and letters written from the file they name (#210, no migration): a text says which documents it was written from, and its quotations are looked for in them. A question sent with a document is answered as before. What was built is in [m0-chat-box.md](m0-chat-box.md), "Writing from a file".
+- ✅ Chat and Research, Dec 25 to 27 (#232 to #242; one migration, `20261224013000_work_log_research_search.sql`, for the work log's new purpose). A Research turn now searches case law on CourtListener first (in the state's own courts when the question is about one), reads the first four opinions found, cites only what was found, and says so when a limit stopped the search; a case it names that wasn't found is marked by code. An answer's citation checks carry into the next question, general answers give the authority behind each rule and the dates of a time limit, chat answers run at `high` effort at most, and a finished answer is kept when a later step fails. Prompt versions are in `packages/brain/src/conversation/VERSIONS.md`; open items in OPEN-ITEMS.
+- ✅ The app's new look (#244, no migration): light by default, the measured reference in `docs/design/ui-reference-claude-perplexity.md`, questions as right-aligned bubbles, answers in the serif, and a smaller Home. The rules are in `docs/UI-PLAN.md`.
+- ✅ The plus menu (#245, no migration): one round plus button replaces the Ask, Check, Write, Do slider in the chat box. It adds files, photos, records, matters, dates and apps, and lists what Spector does under the same four headings.
+- 🔄 Chat reads the firm's records on the clients and matters a question is about (#246): held by Merge desk for a question on its PR before gates.
 - Every slice on M0's D and F lists has merged. The three F switches (`SPECTOR_WORKFLOW_READERS`, `SPECTOR_WORKFLOW_REVIEW`, `SPECTOR_WORKFLOW_EVENTS`) are unset on the hosted site.
 
 ### M1. Clients and matters, firm operations, intake and firm setup
@@ -101,7 +106,7 @@ Open issues: #192 (two calendar tests in `apps/web` fail on some days of the mon
 - ✅ Firm setup Slices 1 to 3: the firm profile, the brand kit (#64) and guided setup (#68). Their small deferred items are at the end of [phase-1-brand-kit.md](phase-1-brand-kit.md) and [phase-1-guided-setup.md](phase-1-guided-setup.md).
 - ✅ Firm setup Slice 4: shares and access requests (#217, migration `20261224012310_access_shares.sql`, renamed from `005810` to sort after main's newest when it merged). Matter and client shares with end days, Ask for access from a matter's link or a conflict result, one-click approve or decline, and Settings → Access (requests, your shares, and the owner's and admins' "Who can see what" review). Deferred to a Slice 4b: the read-only Viewer level (needs write rules on other modules' tables) and notifying the lead of a request.
 - 🌿 Firm setup Slice 5: documents and search. Next in the same stack (migrations `20261224013110` and `20261224013210`).
-- 🌿 Eight follow-ups on top of them, in the same stack, with migrations up to `20261224013910`. The stack merges from the bottom, one pull request at a time, each migration pushed before the next merges.
+- 🌿 Eight follow-ups on top of them, in the same stack, with migrations up to `20261224013910`. The stack merges from the bottom, one pull request at a time, each migration pushed before the next merges. It was built on Messages Slice 4's old versions: when it's rebased, every one of its migrations is renumbered after Slice 4's (`013130`, `013131`) and the portal's `013260`.
 
 ### M2. Calendar
 
@@ -194,6 +199,9 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Portal Slice 3: client accounts (#225, migration `20261224012660`). A lawyer gives someone at a client a sign-in from the client's record and passes the link on. They choose a password, and find their agreements and the updates sent through Portal. On each client, a sign-in shows only what someone whose link they used there can open. To show a client something new (M7's R4, M5's invoices), read "For other modules" under Slice 3 in [phase-3-client-portal.md](phase-3-client-portal.md).
 - ✅ Portal Slice 4: one missing item (#226, migration `20261224012760`). "Ask the client" on a matter asks one person there for one document or answer, which the matter then waits for. They answer in the portal, and an attorney accepts it into Records or sends it back. The waiting list's rows can now come from a client (`waiting_item_parts.received_through`): accepting or sending one back names the last thing the page showed (`reviewPart`'s `seen`), and an item with something sent on it can't be cancelled until an attorney has looked.
 - ✅ Portal Slice 5: acceptance (#227, no migration). Phase 3's done-when list, walked as two clients and a stranger in `apps/web/e2e/local-portal-acceptance.spec.ts`. What proves each line is under Slice 5 in [phase-3-client-portal.md](phase-3-client-portal.md).
+- ✅ Portal redesign, part 1 (#247, no migration): signing in, every way of using a link, the portal's first page and sending what was asked for, on desktop, tablet and phone. How it's put together is under "How it looks" in [phase-3-client-portal.md](phase-3-client-portal.md).
+  - ⬜ Next: "Your lawyer" on the first page (needs `portal_home` to say who, so a migration). "Coming up" comes with M7's R4, whose branch changes the old first page: its meetings go beside the updates.
+  - ⬜ Then: the intake form's redesign, sending it from Create client, and the firm's own forms.
 - 🔒 Fee tables and payments. Wait on M5.
 - 🔒 AI edits you keep or undo. Needs AI tool use, and the owner's yes to paid test runs.
 

@@ -29,14 +29,14 @@ export default function RequestPage({ params, searchParams }: Props) {
 }
 
 async function Loader({ params, searchParams }: Props) {
-  const [{ address, id }, { link }] = await Promise.all([params, searchParams]);
+  const [{ address, id }, { link, say }] = await Promise.all([params, searchParams]);
   await connection();
   const session = await readPortalSession();
   const [firm, request] = await Promise.all([portalFirm(address), portalRequest(address, session, id)]);
   if (!firm) return <NoPortal />;
   if (request) {
     after(() => requestOpened(address, session, id));
-    return <PortalRequestView address={address} firm={firm} request={request} now={new Date().toISOString()} />;
+    return <PortalRequestView address={address} firm={firm} request={request} say={say === "none" ? say : null} now={new Date().toISOString()} />;
   }
   return (await portalHome(address, session)) ? <NothingHere address={address} firm={firm} /> : <PortalSignIn address={address} firm={firm} to={id} used={link === "used"} />;
 }

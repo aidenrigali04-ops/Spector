@@ -1,6 +1,7 @@
 import { UNVERIFIED_QUOTE_MARK, type QuotedPassage, type RunMode } from "@spector/core";
 import { buildSystemLayers, type SystemLayer } from "../prompt";
 import { BRAIN_PROFILES, profileForMode } from "../profiles";
+import type { ModelBinding } from "../profiles";
 import type { TextRequest } from "../providers/types";
 import type { ConversationContext } from "./contracts";
 import { MIN_QUOTE_WORDS } from "./grounding";
@@ -19,6 +20,16 @@ export function generalSystemLayers(ctx: ConversationContext, mode: RunMode, rol
 }
 
 /**
+ * The composer for a chat turn. A member is waiting on the answer and the request has a fixed time limit, so the
+ * two highest effort levels come down to "high": above it the model thinks for much longer, for a gain nobody has
+ * measured on these answers, and an answer that runs out of time or budget is worth nothing. The citation check's
+ * own roles keep their profile's effort.
+ */
+export function chatComposer(binding: ModelBinding): ModelBinding {
+  return binding.effort === "xhigh" || binding.effort === "max" ? { ...binding, effort: "high" } : binding;
+}
+
+/**
  * The free-text request for a general answer, with the mode's composer. The caller adds the stream callbacks.
  * A text the member asked for that has documents to be written from (`writingOf`) gets them, and its own playbook. No
  * document goes with any other, whatever the context holds. With `partial` (the answer so far, stopped at the output
@@ -30,7 +41,7 @@ export function generalRequest(question: string, ctx: ConversationContext, mode:
   const writing = writingOf(question, ctx);
   const own: ConversationContext = { ...ctx, documents: [] };
   return {
-    binding: profile.composer,
+    binding: chatComposer(profile.composer),
     ...(writing && writing.from.length > 0
       ? { system: generalSystemLayers(ctx, mode, WRITING_PLAYBOOK), user: writingUserTurn(question, ctx, today, writing.drafts, partial) }
       : { system: generalSystemLayers(own, mode), user: generalUserTurn(question, own, today, partial) }),
@@ -169,14 +180,21 @@ const holds = (source: string, parts: readonly string[]) => {
 
 /**
  * What a general answer may quote: the member's own words. Their message, their earlier messages and their
- * notes; never a document (a general answer is sent none) and never Spector's own past answers.
+ * notes; never a document (a general answer is sent none) and never Spector's own past answers. A Research answer may
+ * also quote what its case search read (`ctx.found`).
  *
  * A text written from documents (`writingOf`) may quote those too, by their words where this turn holds them, and
  * their names. One that changes an earlier text may keep the quotations that were found when it was written, so they
  * still count once the document is gone or its text isn't held (a reload).
  */
 export function quoteSources(question: string, ctx: ConversationContext): string[] {
-  const own = [question, ...ctx.memories, ...ctx.history.turns.filter((t) => t.role === "user").map((t) => t.text)];
+  const own = [
+    question,
+    ...ctx.memories,
+    ...ctx.history.turns.filter((t) => t.role === "user").map((t) => t.text),
+    // A Research answer may quote what its case search read: the searches, and each found case's name, excerpt and passages.
+    ...(ctx.found ? [...ctx.found.queries, ...ctx.found.cases.flatMap((c) => [c.name, c.snippet, ...(c.passages ?? [])])] : []),
+  ];
   const writing = writingOf(question, ctx);
   if (!writing) return own;
   return [...own, ...ctx.documents.flatMap((d) => [d.name, ...(d.text === null ? [] : [d.text])]), ...writing.drafts.flatMap((t) => foundQuotes(t.text))];

@@ -81,6 +81,10 @@ describe("checkSuggestions", () => {
     ]);
     expect(checkSuggestions([{ type: "source", item: "why", index: 0, citation: cite("410 U.S. 113", "verified"), quote: null }])).toEqual([]);
   });
+  it("names a long citation by its volume, reporter and page, never as 'the mismatched case'", () => {
+    const long = cite("Graubard Mollen Horowitz Pomeranz & Shapiro v. 600 Third Ave. Assocs., 93 N.Y.2d 508, 715 N.E.2d 117 (1999)", "unverified", ["proposition_support"]);
+    expect(checkSuggestions([{ type: "source", item: "why", index: 0, citation: long, quote: null }])).toEqual(["Correct the citation for 93 N.Y.2d 508"]);
+  });
 });
 
 describe("converse offers suggestions", () => {

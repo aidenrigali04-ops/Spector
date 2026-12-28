@@ -675,6 +675,18 @@ export async function* runTurn(opts: {
   const tooLate = new AbortController();
   const turnSignal = opts.signal ? AbortSignal.any([opts.signal, tooLate.signal]) : tooLate.signal;
   let closeSteps: (() => void) | null = null;
+  /**
+   * The answer is stored and on the screen, and what failed came after it (its checks). It stays, with the results
+   * that did arrive and the note that its citations weren't all checked: never replaced by an error.
+   */
+  async function* keepAnswer(id: string): AsyncGenerator<ChatEvent> {
+    const unchecked: CheckResult = { type: "text_unchecked" };
+    checked.push(unchecked);
+    await settleAnswer(db, member, id, checked).catch((e: unknown) => console.error("Settling an answer after a failed turn failed", errorSummary(e)));
+    finished = true;
+    yield unchecked;
+    yield { type: "final", messageId: id };
+  }
   try {
     const withScope = await withRecords(db, member, ctx, turn.text);
     const recordScope = withScope.scope;
@@ -759,6 +771,12 @@ export async function* runTurn(opts: {
           yield e;
           break;
         case "error":
+          if (answerId && !finished) {
+            // Something after the answer failed (its checks): the answer stays, as below.
+            console.error("A chat turn failed after its answer was stored", e.message);
+            yield* keepAnswer(answerId);
+            return;
+          }
           await addMessage(db, member, conversationId, "assistant", { kind: "error", message: e.message }).catch(() => undefined);
           yield e;
           return;
@@ -793,6 +811,12 @@ export async function* runTurn(opts: {
     if (!stored) await asked;
   } catch (err) {
     if (opts.signal?.aborted) return;
+    // Never lost: this was the only place the cause could be read (production, 2026-12-27).
+    console.error("A chat turn failed", answerId ? "after its answer was stored" : "before an answer", errorSummary(err));
+    if (answerId && !finished) {
+      yield* keepAnswer(answerId);
+      return;
+    }
     yield { type: "error", message: publicErrorMessage(err) };
   } finally {
     closeSteps?.();
