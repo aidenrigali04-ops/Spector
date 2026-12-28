@@ -7,7 +7,8 @@ import {
   type SpendStatus,
   type SpendStore,
 } from "@spector/brain";
-import { PostgresCaseIndex, PostgresDailyRunCounter, PostgresSourceCache, PostgresSpendLedger, serverQueryable, type Queryable } from "@spector/db";
+import { PostgresCaseIndex,
+  PostgresCaseText, PostgresDailyRunCounter, PostgresSourceCache, PostgresSpendLedger, serverQueryable, type Queryable } from "@spector/db";
 import { LayeredCache, SOURCE_CACHE_SCHEMA, type SourceCache } from "@spector/sources";
 import { chatLiveConfigured, isProductionDeployment, memoryDailyRunCounter, type DailyRunCounter } from "./checks-server";
 import { firmDbFromEnv } from "./db";
@@ -183,6 +184,15 @@ export function sourceCacheQueryable(env: Env = process.env): Queryable | null {
 export function appCaseIndex(env: Env = process.env): PostgresCaseIndex | null {
   const q = sourceCacheQueryable(env);
   return q ? new PostgresCaseIndex(q) : null;
+}
+
+/**
+ * Opinion text (`case_index_opinions`) for Research, in the same database as the case index, or none. A store
+ * that is not loaded answers nothing and every search goes to the live API as before.
+ */
+export function appCaseText(env: Env = process.env): PostgresCaseText | null {
+  const q = sourceCacheQueryable(env);
+  return q ? new PostgresCaseText(q) : null;
 }
 
 // ---------------------------------------------------------------------------------------------

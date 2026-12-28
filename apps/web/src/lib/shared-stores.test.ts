@@ -5,6 +5,7 @@ import { LayeredCache, MemoryCache } from "@spector/sources";
 import { localDbFromEnv } from "./local-db";
 import {
   appCaseIndex,
+  appCaseText,
   appRunCounter,
   runCounterFor,
   sourceCacheFor,
@@ -100,6 +101,8 @@ describe("runCounterFor and sourceCacheFor", () => {
     expect(appCaseIndex({ NODE_ENV: "development" })).toBeNull();
     expect(appCaseIndex({ ...OFF, SPECTOR_SOURCE_CACHE: "database" })).toBeNull();
     expect(appCaseIndex({ NODE_ENV: "development", SPECTOR_SOURCE_CACHE: "database" })).toBeInstanceOf(PostgresCaseIndex);
+    expect(appCaseText({ NODE_ENV: "development" })).toBeNull();
+    expect(appCaseText({ NODE_ENV: "development", SPECTOR_SOURCE_CACHE: "database" })).not.toBeNull();
   });
 
   it("with the firm database off, the app's run counter is the in-memory one", async () => {

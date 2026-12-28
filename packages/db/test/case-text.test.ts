@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { PostgresCaseText, serverQueryable, type Queryable } from "../src";
 import { asAnon, asUser, createTestDb, createUser, type TestPg, testSpectorDb } from "./harness";
 
-/** Opinion text beside the case index (migration 20261228000250): public case law, the server's alone. */
+/** Opinion text beside the case index (migration 20261228000410): public case law, the server's alone. */
 
 const TABLES = ["case_index_opinions", "case_index_text_snapshots"] as const;
 const USER = "0000ee13-0000-4000-8000-000000000001";
