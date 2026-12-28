@@ -62,12 +62,12 @@ test("Dana builds a form from nothing and publishes it", async ({ browser }) => 
   const first = (await list.locator("[data-question]").first().boundingBox())!;
   await drag(page, await middle(page, kinds.getByRole("button", { name: "Choose one" })), { x: first.x + first.width / 2, y: first.y + 6 });
   await page.getByLabel("Question", { exact: true }).fill("What kind of roof is it?");
-  await page.getByLabel("Answer 1").fill("Shingle");
-  await page.getByLabel("Answer 1").press("Enter");
-  await page.getByLabel("Answer 2").fill("Tile");
-  await page.getByLabel("Answer 2").press("Enter");
-  await page.getByLabel("Answer 3").fill("Metal");
-  await page.getByLabel("Answer 3").press("Escape");
+  await page.getByLabel("Answer 1", { exact: true }).fill("Shingle");
+  await page.getByLabel("Answer 1", { exact: true }).press("Enter");
+  await page.getByLabel("Answer 2", { exact: true }).fill("Tile");
+  await page.getByLabel("Answer 2", { exact: true }).press("Enter");
+  await page.getByLabel("Answer 3", { exact: true }).fill("Metal");
+  await page.getByLabel("Answer 3", { exact: true }).press("Escape");
   await expect(list.getByRole("button", { name: "Change “What kind of roof is it?”" })).toBeFocused();
   const last = (await list.locator("[data-question]").last().boundingBox())!;
   await drag(page, await middle(page, list.getByTitle("Drag to move").first()), { x: last.x + last.width / 2, y: last.y + last.height - 4 });
