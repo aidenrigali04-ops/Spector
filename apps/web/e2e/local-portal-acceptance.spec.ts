@@ -31,6 +31,8 @@ type Client = typeof MARCUS | typeof ELENA;
 /** What each was told and asked, and what the firm wrote about their matter that isn't for them. */
 const said = {
   told: { Marcus: `The judge set the hearing for March 3 (${run}).`, Elena: `The seller answered the first round of questions (${run}).` },
+  /** Who leads each one's matter. */
+  lawyer: { Marcus: "Sam Reyes", Elena: "Dana Okafor" },
   asked: { Marcus: `Pay stubs ${run}`, Elena: `Board minutes ${run}` },
   example: { Marcus: `One for each time you were paid (${run})`, Elena: `Signed by the secretary (${run})` },
   notes: { Marcus: `Marcus sounded unsure of the delivery dates (${run})`, Elena: `Elena may walk away over the indemnity (${run})` },
@@ -62,6 +64,7 @@ test.beforeAll(async ({ browser }) => {
     await plant({ op: "update", matter: c.matter.number, channel: "portal", status: "draft", body: said.drafts[who] });
     await plant({ op: "update", matter: c.matter.number, channel: "email", status: "sent", body: said.emailed[who] });
     await plant({ op: "note", matter: c.matter.number, body: said.notes[who] });
+    await plant({ op: "engaged", matter: c.matter.number, signed: true });
     browsers[who] = await browser.newContext(who === "Marcus" ? PHONE : {});
   }
 });
@@ -69,6 +72,7 @@ test.afterAll(async () => {
   await Promise.all(Object.values(browsers).map((b) => b.close()));
   // The seeded firm is shared by every spec: nobody has the portal when this one is done, and Records has nothing of it.
   for (const client of [BELLHAVEN, RIDGEWAY]) await plant({ op: "turnOff", client });
+  for (const c of [MARCUS, ELENA]) await plant({ op: "engaged", matter: c.matter.number, signed: false });
   await unfile(said.asked.Marcus);
 });
 
@@ -89,7 +93,9 @@ test("a client sees their own, and nothing of another client's or of the firm's 
     await expect(page.getByRole("heading", { level: 1, name: `Hello, ${first(me)}` })).toBeVisible();
     await expect(page.getByRole("region", { name: "Needs you" })).toContainText(said.asked[first(me)]);
     await expect(page.getByRole("region", { name: "Updates" })).toContainText(said.told[first(me)]);
-    await sent.without([...about(other), ...FIRMS_OWN]);
+    // Who acts for them: nobody else's lawyer, and no email the lawyer hasn't made public.
+    await expect(page.getByRole("region", { name: "Your lawyer" }).getByRole("listitem")).toHaveText([said.lawyer[first(me)]]);
+    await sent.without([...about(other), said.lawyer[first(other)], "sam@example.com", "dana@example.com", ...FIRMS_OWN]);
 
     // Nor by the address of what's theirs: a request, and an agreement.
     await page.goto(request[first(other)]);

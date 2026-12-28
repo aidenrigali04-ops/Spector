@@ -5,7 +5,8 @@ import { dayRange, lastOpen } from "@spector/core/portal";
 import { clsx } from "clsx";
 import { useEffect, useRef } from "react";
 import { seen } from "@/app/(paper)/(portal)/portal/[address]/actions";
-import type { PortalAgreement, PortalAsk, PortalFirm, PortalHome, PortalUpdate } from "@/server/portal/client";
+import { initialsOf } from "@/components/ui/display";
+import type { PortalAgreement, PortalAsk, PortalFirm, PortalHome, PortalLawyers, PortalUpdate } from "@/server/portal/client";
 import { BRAND_LINK, CARD, firmButtonClass, MUTED, outlineButtonClass } from "./firm-page";
 import { firstName } from "./names";
 import { PortalAccount, useFreshOnReturn } from "./portal-account";
@@ -14,8 +15,8 @@ import { OnFile, TodoPicture } from "./portal-pictures";
 
 /*
  * What a client sees once they're signed in: the one thing to do next, large, and whatever else is waiting for them (to
- * sign, or asked for); where each matter stands (the last thing the firm told them, with what it said before); and
- * what's done. Nothing else of the firm's. An agreement opens through a plain link, asked for when it's pressed: the
+ * sign, or asked for); where each matter stands (the last thing the firm told them, with what it said before); who acts
+ * for them; and what's done. Nothing else of the firm's. An agreement opens through a plain link, asked for when it's pressed: the
  * page never holds a signing link, and nothing fetches one ahead.
  */
 
@@ -27,12 +28,14 @@ export function PortalHomeView({
   address,
   firm,
   home,
+  lawyers,
   now,
   notice,
 }: {
   address: string;
   firm: PortalFirm;
   home: PortalHome;
+  lawyers: PortalLawyers | null;
   /** When it was read, so a date reads the same on the server and here. */
   now: string;
   /** A link made for someone else, or an agreement that isn't theirs to open any more. */
@@ -90,32 +93,37 @@ export function PortalHomeView({
           {waiting.length ? <NeedsYou waiting={waiting} /> : <Quiet firm={firm.firm} home={home} />}
         </div>
 
-        {home.updates.length ? (
-          <section id="updates" aria-label="Updates" className="scroll-mt-8">
-            <ul className="flex flex-col gap-14">
-              {byMatter(home.updates).map(({ key, latest, earlier }) => (
-                <li key={key}>
-                  <SectionTitle>{latest.matter?.name ?? clientName(latest.client_id) ?? firm.firm}</SectionTitle>
-                  {several && latest.matter ? <p className={clsx("mt-1", MUTED)}>{clientName(latest.client_id)}</p> : null}
-                  <div className="mt-5 border-t-2 border-[var(--brand)]">
-                    <Update update={latest} date={date(latest.sent_at)} latest />
-                  </div>
-                  {earlier.length ? (
-                    <details>
-                      <summary className={clsx("flex min-h-11 w-fit cursor-pointer items-center", BRAND_LINK)}>
-                        {earlier.length === 1 ? "1 earlier update" : `${earlier.length} earlier updates`}
-                      </summary>
-                      {earlier.map((u) => (
-                        <div key={u.id} className="border-t border-[#dfe3ea]">
-                          <Update update={u} date={date(u.sent_at)} />
-                        </div>
-                      ))}
-                    </details>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          </section>
+        {home.updates.length || lawyers?.lawyers.length ? (
+          <div className="flex gap-x-16 gap-y-14 max-lg:flex-col xl:gap-x-18">
+            {home.updates.length ? (
+              <section id="updates" aria-label="Updates" className="min-w-0 scroll-mt-8 lg:flex-1">
+                <ul className="flex flex-col gap-14">
+                  {byMatter(home.updates).map(({ key, latest, earlier }) => (
+                    <li key={key}>
+                      <SectionTitle>{latest.matter?.name ?? clientName(latest.client_id) ?? firm.firm}</SectionTitle>
+                      {several && latest.matter ? <p className={clsx("mt-1", MUTED)}>{clientName(latest.client_id)}</p> : null}
+                      <div className="mt-5 border-t-2 border-[var(--brand)]">
+                        <Update update={latest} date={date(latest.sent_at)} latest />
+                      </div>
+                      {earlier.length ? (
+                        <details>
+                          <summary className={clsx("flex min-h-11 w-fit cursor-pointer items-center", BRAND_LINK)}>
+                            {earlier.length === 1 ? "1 earlier update" : `${earlier.length} earlier updates`}
+                          </summary>
+                          {earlier.map((u) => (
+                            <div key={u.id} className="border-t border-[#dfe3ea]">
+                              <Update update={u} date={date(u.sent_at)} />
+                            </div>
+                          ))}
+                        </details>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
+            {lawyers?.lawyers.length ? <YourLawyer {...lawyers} whose={(ids) => (several ? said(...ids.map(clientName)) : null)} /> : null}
+          </div>
         ) : null}
 
         {done.length ? (
@@ -285,6 +293,54 @@ function Quiet({ firm, home }: { firm: string; home: PortalHome }) {
     </section>
   );
 }
+
+// ───────────────────────────── who acts for them ─────────────────────────────
+
+/** The number is the firm's: beside the one lawyer, or once under several. */
+function YourLawyer({ lawyers, phone, whose }: PortalLawyers & { whose: (clients: string[]) => string | null }) {
+  const alone = lawyers.length === 1;
+  const call = phone ? (
+    <a href={`tel:${dialled(phone)}`} className={clsx("inline-flex min-h-10 w-fit items-center", BRAND_LINK)}>
+      {phone}
+    </a>
+  ) : null;
+  return (
+    <section aria-labelledby="lawyer" className="min-w-0 lg:w-[290px] lg:shrink-0">
+      <h2 id="lawyer" className="text-lg leading-snug font-semibold lg:pt-1.5">
+        {alone ? "Your lawyer" : "Your lawyers"}
+      </h2>
+      <ul className="mt-4 flex flex-col gap-6">
+        {lawyers.map((l) => {
+          const clients = whose(l.clients);
+          return (
+            <li key={`${l.name} ${l.clients.join(" ")}`} className="flex items-center gap-4.5">
+              {/* Drawn, not written: "DO" beside a name is nothing to read out or copy. */}
+              <span
+                aria-hidden
+                data-initials={initialsOf(l.name)}
+                className="flex size-[76px] shrink-0 items-center justify-center rounded-full bg-[var(--brand)] text-2xl font-semibold text-[var(--brand-on)] before:content-[attr(data-initials)]"
+              />
+              <div className="flex min-w-0 flex-col">
+                <p className="mb-0.5 font-semibold break-words">{l.name}</p>
+                {clients ? <p className={clsx("break-words", MUTED)}>For {clients}</p> : null}
+                {alone ? call : null}
+                {l.email ? (
+                  <a href={`mailto:${l.email}`} aria-label={`Email ${l.name}`} className={clsx("inline-flex min-h-10 w-fit items-center", BRAND_LINK)}>
+                    Email {firstName(l.name)}
+                  </a>
+                ) : null}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      {alone ? null : <div className="mt-3">{call}</div>}
+    </section>
+  );
+}
+
+/** What a phone dials: the first number of "(212) 555-0142 x12" or "555-0142 / 555-0143". */
+const dialled = (phone: string): string => phone.split(/[x/]/)[0]!.replace(/[^\d+]/g, "");
 
 // ───────────────────────────── what's done ─────────────────────────────
 
