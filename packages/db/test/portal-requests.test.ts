@@ -61,7 +61,8 @@ const as = async <T>(who: string, sql: string, params: unknown[] = []) =>
 const refusal = (p: Promise<unknown>) =>
   p.then(
     () => "ok",
-    (err: { hint?: string; code?: string }) => err.hint ?? err.code,
+    // Supabase's image adds its own hint to a permission error ("Grant the required privileges…"): that one is read by its code.
+    (err: { hint?: string; code?: string }) => (err.code === "42501" && err.hint?.startsWith("Grant the required privileges") ? err.code : (err.hint ?? err.code)),
   );
 
 const day = (offset: number) => one<string>("select ((now() at time zone w.timezone)::date + $2::integer)::text as v from public.workspaces w where w.id = $1", [firmId, offset]);

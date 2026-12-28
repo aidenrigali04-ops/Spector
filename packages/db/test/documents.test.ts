@@ -847,7 +847,7 @@ describe("documents", () => {
       `select p.oid::regprocedure::text as fn, has_function_privilege('authenticated', p.oid, 'execute') as member,
               has_function_privilege('anon', p.oid, 'execute') as anon, p.prosecdef as definer
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-       where n.nspname = 'public' and p.proname like 'document\\_%' order by 1`,
+       where n.nspname = 'public' and p.proname like 'document\\_%' order by p.oid::regprocedure::text collate "C"`,
     );
     expect(fns.rows.map((r) => r.fn)).toEqual([
       "document_comment_add(uuid,jsonb,text,uuid[],uuid)",

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
 import { vector } from "@electric-sql/pglite-pgvector";
-import type { Sql, TransactionSql } from "postgres";
+import type { Sql } from "postgres";
 import { databaseTarget, sameDatabase, type DatabaseTarget } from "../src/connection-url";
 import { hostedSql, spectorDbOverSql } from "../src/hosted";
 import { applyMigrations, supabaseShimPath } from "../src/migrate";
@@ -72,7 +72,7 @@ type RealPg = TestPg & { [REAL]: Sql };
 
 const WRITES = new Set(["INSERT", "UPDATE", "DELETE", "MERGE"]);
 
-function txOf(sql: Sql | TransactionSql): TestTx {
+function txOf(sql: Pick<Sql, "unsafe">): TestTx {
   return {
     async query<T>(text: string, params: unknown[] = []) {
       const r = await sql.unsafe(text, params as never[]);
@@ -87,7 +87,24 @@ function txOf(sql: Sql | TransactionSql): TestTx {
 function realPg(sql: Sql): RealPg {
   return {
     ...txOf(sql),
-    transaction: <T>(fn: (tx: TestTx) => Promise<T>) => sql.begin((tx) => fn(txOf(tx))) as Promise<T>,
+    // Not `sql.begin`: it rejects at commit with any query error from inside it, even one the test caught and rolled
+    // back to a savepoint (as PGlite allows, and as the tests of refusals do). One reserved connection, by hand.
+    transaction: async <T>(fn: (tx: TestTx) => Promise<T>): Promise<T> => {
+      const conn = await sql.reserve();
+      try {
+        await conn.unsafe("begin");
+        try {
+          const result = await fn(txOf(conn));
+          await conn.unsafe("commit");
+          return result;
+        } catch (err) {
+          await conn.unsafe("rollback").catch(() => undefined);
+          throw err;
+        }
+      } finally {
+        conn.release();
+      }
+    },
     [REAL]: sql,
   };
 }
@@ -120,10 +137,20 @@ async function prepareSchema(pg: RealPg): Promise<void> {
  * a fresh database would. The append-only tables refuse TRUNCATE by trigger; the reset turns those triggers off for
  * its own transaction only.
  */
+/**
+ * What the migrations themselves insert (starter templates, settings rows), copied aside once, before the first reset:
+ * PGlite's saved copy has those rows in every file, so the real database is given them back after each reset.
+ */
+const KEEP_SEED_SQL = readFileSync(join(MIGRATIONS_DIR, "..", "tests", "keep-test-seed.sql"), "utf8");
+
 const RESET_SQL = `do $$
 declare
   t record;
   names text;
+  cols text;
+  seq text;
+  has boolean;
+  waiting boolean;
 begin
   select string_agg(format('%I.%I', schemaname, tablename), ', ') into names
     from pg_tables where schemaname in ('public', 'private');
@@ -132,6 +159,40 @@ begin
     execute format('alter table %I.%I disable trigger user', t.schemaname, t.tablename);
   end loop;
   execute 'truncate ' || names || ' restart identity cascade';
+  -- The migrations' own rows, back as they were. A table that waits on another's rows is tried again.
+  if to_regnamespace('spector_test_seed') is not null then
+    for round in 1..8 loop
+      waiting := false;
+      for t in
+        select c.relname as seed, split_part(c.relname, '__', 1) as sch, substr(c.relname, length(split_part(c.relname, '__', 1)) + 3) as tbl
+        from pg_class c join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'spector_test_seed' and c.relkind = 'r'
+      loop
+        if to_regclass(format('%I.%I', t.sch, t.tbl)) is null then continue; end if;
+        execute format('select exists (select 1 from %I.%I)', t.sch, t.tbl) into has;
+        if has then continue; end if;
+        select string_agg(quote_ident(a.attname), ', ' order by a.attnum) into cols
+          from pg_attribute a
+          where a.attrelid = to_regclass(format('%I.%I', t.sch, t.tbl)) and a.attnum > 0 and not a.attisdropped and a.attgenerated = ''
+            and exists (select 1 from pg_attribute k where k.attrelid = format('spector_test_seed.%I', t.seed)::regclass and k.attname = a.attname and not k.attisdropped);
+        begin
+          execute format('insert into %I.%I (%s) overriding system value select %s from spector_test_seed.%I', t.sch, t.tbl, cols, cols, t.seed);
+        exception when foreign_key_violation then
+          waiting := true;
+        end;
+      end loop;
+      exit when not waiting;
+    end loop;
+    -- A counter starts after the rows put back.
+    for t in
+      select a.attrelid::regclass::text as tab, a.attname as col, pg_get_serial_sequence(a.attrelid::regclass::text, a.attname) as seq
+      from pg_attribute a join pg_class c on c.oid = a.attrelid join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname in ('public', 'private') and c.relkind = 'r' and a.attnum > 0 and not a.attisdropped
+        and pg_get_serial_sequence(a.attrelid::regclass::text, a.attname) is not null
+    loop
+      execute format('select setval(%L, (select max(%I) from %s)) where exists (select 1 from %s)', t.seq, t.col, t.tab, t.tab);
+    end loop;
+  end if;
   for t in select schemaname, tablename from pg_tables where schemaname in ('public', 'private') loop
     execute format('alter table %I.%I enable trigger user', t.schemaname, t.tablename);
   end loop;
@@ -145,6 +206,7 @@ export async function createTestDb(): Promise<TestPg> {
     const pg = realPg(hostedSql(REAL_URL, { max: 1 }));
     schemaReady ??= prepareSchema(pg);
     await schemaReady;
+    await pg.transaction((tx) => tx.exec(KEEP_SEED_SQL));
     await pg.transaction((tx) => tx.exec(RESET_SQL));
     return pg;
   }
