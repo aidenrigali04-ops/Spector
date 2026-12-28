@@ -49,11 +49,14 @@ function findingLines(f: ConnectorFinding, n: number): string[] {
 }
 
 /** The findings in words, for an assistant that reads text and not the structured result. */
-export function findingsText(id: string, f: ConnectorFindings, reportUrl?: string): string {
+export const versionLine = (version: string) => `This report covers version ${version} of the text, and only that version. After any change to the draft, check it again.`;
+
+export function findingsText(id: string, f: ConnectorFindings, reportUrl?: string, version?: string): string {
   const lines: string[] = ["Spector cite check", f.summary];
   if (f.state === "running") lines.push(`This check is still running. Call get_check with id "${id}" to get the rest. Nothing below is final.`);
   f.findings.forEach((finding, i) => lines.push("", ...findingLines(finding, i + 1)));
   lines.push("", f.notice, f.instruction);
+  if (version) lines.push(versionLine(version));
   if (f.state !== "running") lines.push(reportUrl ? `The full report is saved in Spector: ${reportUrl}` : "Sign in at Spector to save a report of this check.");
   return lines.filter((l, i) => l !== "" || lines[i - 1] !== "").join("\n");
 }
@@ -67,8 +70,8 @@ function matterResult(answer: MatterAnswer): ToolResult {
 function resultOf(answer: ConnectorAnswer): ToolResult {
   if (answer.kind === "message") return say(answer.text);
   return {
-    content: [{ type: "text", text: findingsText(answer.runId, answer.findings, answer.reportUrl) }],
-    structuredContent: { id: answer.runId, ...answer.findings, ...(answer.reportUrl ? { reportUrl: answer.reportUrl } : {}) },
+    content: [{ type: "text", text: findingsText(answer.runId, answer.findings, answer.reportUrl, answer.version) }],
+    structuredContent: { id: answer.runId, ...answer.findings, ...(answer.version ? { version: answer.version } : {}), ...(answer.reportUrl ? { reportUrl: answer.reportUrl } : {}) },
   };
 }
 

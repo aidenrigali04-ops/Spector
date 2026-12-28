@@ -138,6 +138,13 @@ describe("the connector's tools", () => {
     expect((unsaved.structuredContent as { reportUrl?: string }).reportUrl).toBeUndefined();
   });
 
+  it("a report names the version of the text it covers and says to check again after a change", async () => {
+    const { client } = await connect({ check: vi.fn(async (): Promise<ConnectorAnswer> => ({ kind: "findings", runId: "wrun_1", findings: FINDINGS, version: "3f9a1c2b7d10" })) });
+    const result = await client.callTool({ name: "check_draft", arguments: { text: DRAFT } });
+    expect(text(result)).toContain("This report covers version 3f9a1c2b7d10 of the text, and only that version. After any change to the draft, check it again.");
+    expect((result.structuredContent as { version?: string }).version).toBe("3f9a1c2b7d10");
+  });
+
   it("logs each tool call by name and whether it answered, never what was sent", async () => {
     const { client, deps } = await connect();
     await client.callTool({ name: "check_draft", arguments: { text: DRAFT } });
