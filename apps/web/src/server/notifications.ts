@@ -129,7 +129,7 @@ export function keyOfCursor(cursor: string): NoticeKey | null {
  * The group a row belongs to, and the panel's order: newest first, then by kind, record kind and person, so
  * that groups made at one moment have an order too. Every row of a group shares these, so a row comes after a
  * group exactly when its group does. A client's reply and an inquiry are read out of the whole row: until
- * 20261224012760 and 20261228000120 are applied, `notifications` has no column for them, and no such row.
+ * 20261224012760 and 20261228000140 are applied, `notifications` has no column for them, and no such row.
  */
 const GROUP_OBJECT = "(case when n.kind = 'task' then null when n.kind in ('deadline', 'deadline_review', 'invite', 'rsvp') then n.event_id::text when n.kind = 'comment' then n.document_comment_id::text when n.kind in ('request', 'request_answer') then n.request_id::text when n.kind = 'bar_check' then n.admission_id::text when n.kind = 'client_reply' then to_jsonb(n) ->> 'portal_request_id' when n.kind = 'inquiry' then to_jsonb(n) ->> 'inquiry_id' else n.object end)";
 const ORDER = `n.created_at desc, n.kind, coalesce(${GROUP_OBJECT}, ''), coalesce(n.actor_id::text, '')`;

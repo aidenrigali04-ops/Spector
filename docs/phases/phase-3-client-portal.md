@@ -42,7 +42,7 @@ After sending the intake form, the inquirer picks an open time from the attorney
 
 ## The firm hears of a new lead (built)
 
-Someone who sends the intake form shows up in the bell, not only in Clients. Database: [20261228000120_inquiry_notices.sql](../../supabase/migrations/20261228000120_inquiry_notices.sql).
+Someone who sends the intake form shows up in the bell, not only in Clients. Database: [20261228000140_inquiry_notices.sql](../../supabase/migrations/20261228000140_inquiry_notices.sql).
 
 - *Who hears:* the firm's owners and admins, and the attorney who takes consultations. When a time is booked, that attorney hears again with the day and time, in place of the first notice.
 - *What it says:* who sent it and the start of what they wrote, never who else is involved. It opens the lead.
