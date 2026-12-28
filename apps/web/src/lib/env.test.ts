@@ -18,6 +18,12 @@ const PRODUCTION = {
 };
 
 describe("the server's settings", () => {
+  it("reads the database's disk size as a number, and an odd or blank one as unset", () => {
+    expect(readServerEnv({ SPECTOR_DB_DISK_GB: "16" }).SPECTOR_DB_DISK_GB).toBe(16);
+    for (const odd of ["", "  ", "big", "0", "-8"]) expect(readServerEnv({ SPECTOR_DB_DISK_GB: odd }).SPECTOR_DB_DISK_GB, odd).toBeUndefined();
+    expect(readServerEnv({}).SPECTOR_DB_DISK_GB).toBeUndefined();
+  });
+
   it("production with every required value is missing nothing", () => {
     expect(missingProductionEnv(readServerEnv(PRODUCTION))).toEqual([]);
   });

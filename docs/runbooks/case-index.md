@@ -28,9 +28,47 @@ The load empties the index, reads the three files, and writes the snapshot row l
 
 The migration (`20261227000100_case_index.sql`) must be on the database first. It reaches the hosted database only once it is on `main`.
 
+## Loading the hosted database (no database password)
+
+The hosted database's password cannot be retrieved, so `load` (which needs `SPECTOR_DATABASE_URL` and COPY) does not reach it. The way in is the Supabase CLI, signed in and linked to the project: `supabase db query --linked -f file.sql`, one statement of up to about 3 MB at a time. `prepare` and `push` load the index that way.
+
+```sh
+# 1. Download, as above.
+pnpm --filter @spector/db case-index download --dir ~/spector-bulk --date 2026-09-30
+
+# 2. Prepare: the bulk files become ~/spector-bulk/prepared-2026-09-30/cases.tsv and citations.tsv. No database.
+#    Needs bzip2 (or lbzip2/pbzip2) and sort, and about 3 GB of room in the folder.
+pnpm --filter @spector/db case-index prepare --dir ~/spector-bulk --date 2026-09-30
+
+# 3. Push. Needs the Supabase CLI linked to the project. Takes many hours; leave it running.
+CASE_INDEX_LOAD_CONFIRMED=yes pnpm --filter @spector/db case-index push --dir ~/spector-bulk --date 2026-09-30
+
+# 4. Check: /api/health answers disk "ok", and a cite check of a well-known case makes no CourtListener request.
+```
+
+What `push` does:
+
+- Deletes the snapshot row and empties the two tables, so the checks ask the live API until it ends.
+- Sends the cases, then the citations, as insert statements of at most 2.4 MB, one at a time, and waits 25 seconds after each (`--pause-seconds`).
+- Before every statement it reads the database's size plus its write-ahead log and whether the database is read-only. It stops, with a non-zero exit, if the database is read-only, if the size cannot be read twice in a row, or if the size is over 6 GB (`--limit-gb`; below the 6.4 GB at which /api/health reports the disk as high).
+- Keeps its place in `prepared-<date>/push-state.json`. Run the same command again and it goes on from the next batch. Delete that file only to start again from an empty index.
+- Last, it counts the cases, then the citations (two statements), and writes the snapshot row with those counts.
+
+If it stops on the size limit, wait: the write-ahead log shrinks as it is archived. Run the command again once the size has fallen. If the database is read-only, the disk is full or nearly so; free space or raise the disk in the Supabase dashboard before anything else.
+
+### What the first hosted load taught (2026-12-27)
+
+- **One stream, with pauses.** Three streams at once grew the write-ahead log to 3.4 GB on the 8 GB disk, faster than it was archived. One stream with a 25 second pause after each 2.4 MB batch held it steady.
+- **A full disk turns production read-only.** An earlier attempt did that. The database alone (about 3.6 GB) fits; the database plus a large log does not.
+- **Watch size and read-only together.** `pg_database_size(current_database()) + (select sum(size) from pg_ls_waldir())` and `current_setting('default_transaction_read_only')`. `push` reads both before every statement.
+- **One count a statement.** The database restarted after both tables were counted in one statement. `push` counts them one after the other.
+- **One session loads at a time.** `push` refuses a second run from the same folder, but it cannot see a load started from another folder or another computer. Do not start one while another is running.
+
 ## Each quarter
 
-Run the three commands with the new date. The old files can be deleted afterwards.
+On a database you hold the password for: run `download`, `load` and `status` with the new date. The old files can be deleted afterwards.
+
+On the hosted database: run `download`, `prepare` and `push` with the new date. `push` empties the index before it sends the new rows, because the old index and the new one do not fit in 8 GB together. Until it ends, every citation goes to the live API (125 requests a day), so pick a quiet day.
 
 ## Measured (2026-09-30 snapshot, loaded into a local Postgres 15 on 2026-12-27)
 
@@ -38,7 +76,7 @@ Run the three commands with the new date. The old files can be deleted afterward
 - About 3.7 GB in the database (cases 1.1 GB, citations 2.5 GB).
 - A look-up of 15 citations takes about 26 ms, and of 150 about 66 ms, in one statement.
 - Unpacking is most of the load's time: bzip2 uses one core, and the clusters file alone took 22 minutes to read. Install lbzip2 or pbzip2 and the loader uses it.
-- Not measured: the load into the hosted database, which is a smaller machine than the one tested on.
+- The hosted database holds the same snapshot in about 3.6 GB of its 8 GB disk. It was loaded with one-off scripts that `prepare` and `push` replace; `push` itself has run only in tests, against a stand-in for the CLI.
 
 ## Known limits
 
