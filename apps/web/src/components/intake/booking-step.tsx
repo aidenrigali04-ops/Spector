@@ -162,7 +162,6 @@ export function AfterSending({ address, firm, phone, thanks }: { address: string
               <button
                 key={d.day}
                 type="button"
-                aria-label={longDay(d.day)}
                 aria-pressed={d.day === pickedDay}
                 onClick={() => {
                   setPickedDay(d.day);
