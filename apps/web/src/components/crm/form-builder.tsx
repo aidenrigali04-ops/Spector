@@ -222,7 +222,7 @@ export function FormBuilder({ form, brand, timeZone, now }: { form: FormToEdit; 
           aria-describedby={nameWrong ? nameNote : undefined}
           onChange={(e) => rename(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-          className="h-9 max-w-full min-w-0 rounded-md border border-transparent bg-transparent px-2 text-xl font-semibold text-ink outline-none field-sizing-content hover:bg-surface focus:border-cta focus:bg-paper focus:shadow-focus aria-invalid:border-danger max-md:w-full md:-ml-2 md:min-w-40"
+          className="h-9 max-w-full min-w-0 rounded-md border border-transparent bg-transparent px-2 text-xl font-semibold text-ink outline-none field-sizing-content hover:bg-surface focus:border-cta focus:bg-paper focus:shadow-focus aria-invalid:border-danger -ml-2 max-md:w-[calc(100%+1rem)] max-md:max-w-none md:min-w-40"
         />
         <Badge tone={form.live ? "ok" : "neutral"}>{form.live ? "Live" : "Draft"}</Badge>
         {/* What went wrong with a save, said once and beside the way to try again; otherwise how it stands. */}

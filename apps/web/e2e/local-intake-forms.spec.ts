@@ -48,7 +48,7 @@ test("Dana publishes a ready-made form", async ({ browser }) => {
   await page.getByRole("button", { name: "Use this template" }).click();
 
   await expect(page.getByRole("heading", { level: 1, name: "Family law" })).toBeVisible();
-  await expect(page.getByText("Only your firm sees this until you publish it.")).toBeVisible();
+  await expect(page.getByText("Only your firm sees it.")).toBeVisible();
   await expectAccessible(page);
   await page.getByRole("button", { name: "Publish", exact: true }).click();
   await expect(page.getByText("Form published")).toBeVisible();
