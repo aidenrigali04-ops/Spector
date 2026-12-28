@@ -150,8 +150,14 @@ test.describe("live delivery", () => {
   test("messages arrive again after the stream met an error page", async ({ browser }) => {
     const dana = await pageAs(browser, "dana");
     const sam = await pageAs(browser, "sam");
+    const streams: string[] = [];
+    dana.on("request", (r) => void (r.url().includes("/api/messages/live") && streams.push(r.url())));
     await dana.goto("/messages", { waitUntil: "commit" });
     await openChannel(dana, CHANNELS.general);
+    // The channel's stream opens after the page answers keys: on a busy machine, after openChannel returns. It must
+    // have been asked for before the next one is made to fail, or the 500 meant for the client channel's goes to it.
+    const general = new URL(dana.url()).pathname.split("/").pop()!;
+    await expect.poll(() => streams.some((u) => new URL(u).searchParams.get("channel") === general)).toBe(true);
     // The conversation's own stream answers 500, as a server restarting does: the browser won't try that one again.
     const asked: string[] = [];
     await dana.route("**/api/messages/live*", (route) => (asked.push(route.request().url()) > 1 ? route.fallback() : route.fulfill({ status: 500, body: "" })));
