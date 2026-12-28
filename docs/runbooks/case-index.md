@@ -5,7 +5,7 @@ The case index is CourtListener's quarterly bulk data in our own database: which
 ## What it changes
 
 - A citation the index holds is settled from the index: existence, name, year and court. No citation lookup and no docket request go to CourtListener for it.
-- A citation the index does not hold still goes to the live API. The index is a snapshot, so a miss is never shown as "not found".
+- A citation the index does not hold still goes to the live API, with one exception. The index is a snapshot, so a miss alone is never shown as "not found". The exception: the Caselaw Access Project read the volume and no case starts on the cited page. Then a page inside one case is looked up in the index by that case's first page, and a page no case covers is "not found" when the index holds the volume on both sides of it (a case on a lower page, and one on a higher page filed over a year before the snapshot).
 - Opinion text (quote checks) and treatment searches still use the Caselaw Access Project and the live API. The opinions file is 55 GB packed and is not loaded.
 - With no snapshot loaded, or the database down, every citation goes to the live API as before.
 

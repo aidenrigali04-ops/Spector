@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { MemoryCache, type SourceDeps } from "@spector/sources";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { lookUpAll, type LookupOutcome } from "../src/citecheck/lookup";
 import type { FoundCitation } from "../src/citecheck/types";
 
@@ -755,6 +755,66 @@ describe("lookUpAll: the case index (CourtListener's bulk files in our database)
     // With CourtListener down and CAP not covering the volume, the index's silence settles nothing.
     const down = { ...makeDeps({ [LOOKUP_URL]: () => json("no", 500) }), caseIndex };
     expect((await lookUpAll(stateText, [state()], down)).n0).toMatchObject({ kind: "uncertain" });
+  });
+
+  describe("a citation the index does not hold, settled without CourtListener", () => {
+    const brownCase = { clusterId: 105221, caseName: "Brown v. Board of Education", dateFiled: "1954-05-17", courtId: "scotus", citations: ["347 U.S. 483"] };
+
+    it("is absent when CAP shows no case on or across the page and the index holds the volume around it", async () => {
+      const around: string[][] = [];
+      const { caseIndex } = indexOf(() => []);
+      caseIndex.holdsAround = async (cites) => {
+        around.push(cites.map((c) => `${c.volume} ${c.reporter} ${c.page}`));
+        return cites.map(() => true);
+      };
+      const deps = { ...makeDeps({ ...cap }), caseIndex };
+      const out = await lookUpAll(TEXT, [fake()], deps);
+      expect(out.c1).toMatchObject({ kind: "absent", asked: BOTH_ASKED });
+      expect(around).toEqual([["925 F.3d 1339"]]);
+      expect(deps.calls.filter((c) => c.includes("courtlistener.com"))).toEqual([]);
+    });
+
+    it("still asks CourtListener when the index does not hold the volume around the page, or cannot say", async () => {
+      for (const answer of [false, null]) {
+        const { caseIndex } = indexOf(() => []);
+        caseIndex.holdsAround = async (cites) => (answer === null ? null : cites.map(() => answer));
+        const deps = { ...makeDeps({ ...lookupRoute, ...cap }), caseIndex };
+        expect((await lookUpAll(TEXT, [fake()], deps)).c1).toMatchObject({ kind: "absent", asked: BOTH_ASKED });
+        expect(posts(deps)).toHaveLength(1);
+      }
+    });
+
+    it("never asks about the volume when CAP did not read it: the live API settles it", async () => {
+      const { caseIndex } = indexOf(() => []);
+      const holdsAround = vi.fn(async (cites: readonly unknown[]) => cites.map(() => true));
+      caseIndex.holdsAround = holdsAround;
+      const down = { ...makeDeps({ [LOOKUP_URL]: () => json("no", 500) }), caseIndex };
+      expect((await lookUpAll(stateText, [state()], down)).n0).toMatchObject({ kind: "uncertain" });
+      expect(holdsAround).not.toHaveBeenCalled();
+    });
+
+    it("finds the case whose pages run across the cited page, by that case's own first page", async () => {
+      const inside = TEXT.replace("347 U.S. 483", "347 U.S. 485");
+      const { caseIndex, asked } = indexOf((k) => (k === "347 U.S. 483" ? [brownCase] : []));
+      const deps = { ...makeDeps({ ...cap }), caseIndex };
+      const out = await lookUpAll(inside, [cite(inside, "347 U.S. 485", { id: "c0", caseName: "Smith v. Jones" })], deps);
+      expect(out.c0).toMatchObject({
+        kind: "found",
+        via: "courtlistener",
+        case: { sourceId: "cl:105221", firstPage: 483, lastPage: 496 },
+      });
+      expect(asked).toEqual([["347 U.S. 485"], ["347 U.S. 483"]]);
+      expect(deps.calls.filter((c) => c.includes("courtlistener.com"))).toEqual([]);
+    });
+
+    it("leaves a page inside a case to CourtListener when the index does not hold that case either", async () => {
+      const inside = TEXT.replace("347 U.S. 483", "347 U.S. 485");
+      const { caseIndex } = indexOf(() => []);
+      caseIndex.holdsAround = async (cites) => cites.map(() => true);
+      const deps = { ...makeDeps({ ...lookupRoute, ...cap }), caseIndex };
+      await lookUpAll(inside, [cite(inside, "347 U.S. 485", { id: "c0", caseName: "Smith v. Jones" })], deps);
+      expect(posts(deps)).toHaveLength(1);
+    });
   });
 
   it("blanks the citations the index settled out of the text CourtListener is sent, offsets unchanged", async () => {
