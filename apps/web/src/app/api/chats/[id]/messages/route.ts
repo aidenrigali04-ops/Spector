@@ -1,6 +1,6 @@
 import { after, connection } from "next/server";
 import { proposedChanges } from "@/server/chat/change-proposals";
-import { firmContext } from "@/server/chat/firm-context";
+import { firmLinesForChat } from "@/server/chat/firm-context";
 import {
   profileForMode,
   publicErrorMessage,
@@ -102,8 +102,11 @@ export async function POST(request: Request, ctx: RouteContext<"/api/chats/[id]/
   if (!built.ok) return error(503, built.message);
   const { check } = built;
   // What the firm's own records say about the clients and matters the question is about (chat actions, slice 1):
-  // read as the member, never written to, and never reaching a `/remember`.
-  const firm = remember ? [] : await firmContext(db, member, { matterId: readable.matterId ?? null, chips: turn.chips ?? [], question: turn.text, timezone: readable.timezone });
+  // read as the member, never written to, and never reaching a `/remember`. What they are of is recorded with the
+  // chat first, so a shared chat stays behind the walls of everything it read.
+  const firm = remember
+    ? []
+    : await firmLinesForChat(db, member, id, { matterId: readable.matterId ?? null, chips: turn.chips ?? [], question: turn.text, timezone: readable.timezone });
   const context = withDocuments(readable, [...documents, ...names.documents], { named: [...names.named, ...firm], writes: turn.writes });
 
   // A long chat's summarizing is scheduled now, inside the request, and runs once the turn has ended:
