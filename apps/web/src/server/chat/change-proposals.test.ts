@@ -4,7 +4,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 const searchEvents = vi.fn();
 vi.mock("@/server/calendar/search", () => ({ searchEvents: (...a: unknown[]) => searchEvents(...a) }));
-const { asksToMove, findingWords, moveOf, movableEvents, proposedChanges } = await import("./change-proposals");
+const runAgreementAction = vi.fn();
+vi.mock("@/server/agreements/run", () => ({ runAgreementAction: (...a: unknown[]) => runAgreementAction(...a) }));
+const listRecentDocumentsOn = vi.fn();
+const getDocumentOn = vi.fn();
+vi.mock("@/server/docs/queries", () => ({
+  listRecentDocumentsOn: (...a: unknown[]) => listRecentDocumentsOn(...a),
+  getDocumentOn: (...a: unknown[]) => getDocumentOn(...a),
+}));
+vi.mock("@/server/sql", () => ({ asViewer: (fn: (q: unknown, v: unknown) => unknown) => fn({}, { id: "u1", name: "Dana" }) }));
+const { asksToEditAgreement, asksToEditDocument, asksToMove, findingWords, moveOf, movableEvents, namingWords, proposedChanges } = await import("./change-proposals");
 
 const ID = "11111111-1111-4111-8111-111111111111";
 const event = (over: Record<string, unknown> = {}) => ({
@@ -35,6 +44,9 @@ const NOW = new Date("2026-12-28T15:00:00Z");
 
 beforeEach(() => {
   searchEvents.mockReset();
+  runAgreementAction.mockReset();
+  listRecentDocumentsOn.mockReset();
+  getDocumentOn.mockReset();
 });
 
 describe("a change asked for in chat", () => {
@@ -77,7 +89,7 @@ describe("a change asked for in chat", () => {
     searchEvents.mockResolvedValue(found([event()]));
     const got = await proposedChanges("reschedule my call with tim to friday at 3", "America/New_York", model([{ id: ID, date: "2027-01-01", time: "15:00", endTime: "" }]), NOW);
     expect(got).toHaveLength(1);
-    expect(got[0]!.to.startsAt).toBe("2027-01-01T20:00:00.000Z");
+    expect(got[0]).toMatchObject({ kind: "move_event", to: { startsAt: "2027-01-01T20:00:00.000Z" } });
   });
 
   it("looks nothing up and calls no model unless a move is asked for, and calls no model when no event is found", async () => {
@@ -97,5 +109,97 @@ describe("a change asked for in chat", () => {
     const failing = { generate: async () => Promise.reject(new Error("model")) } as unknown as StructuredModel;
     expect(await proposedChanges("move my call with tim", null, failing, NOW)).toEqual([]);
     quiet.mockRestore();
+  });
+});
+
+const DOC = "22222222-2222-4222-8222-222222222222";
+const AGR = "33333333-3333-4333-8333-333333333333";
+const doc = (over: Record<string, unknown> = {}) => ({
+  id: DOC,
+  title: "Bellhaven engagement letter",
+  content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Fees are due within 30 days. Fees are final." }] }] },
+  revision: 4,
+  removed: false,
+  role: "editor",
+  ...over,
+});
+const replies = (data: Record<string, unknown>, calls = { n: 0 }): StructuredModel =>
+  ({ generate: async () => (calls.n++, { data: { moves: [], edits: [], changes: [], ...data } }) }) as unknown as StructuredModel;
+
+describe("a change to a document's words, asked for in chat", () => {
+  it("is looked for only when a change to a text is asked for, by the words that name it", () => {
+    expect(asksToEditDocument("change 30 days to 45 days in the Bellhaven letter")).toBe(true);
+    expect(asksToEditDocument("what does the Bellhaven letter say")).toBe(false);
+    expect(asksToEditAgreement("rename the Ridgeway NDA")).toBe(true);
+    expect(asksToEditAgreement("change the Bellhaven letter")).toBe(false);
+    expect(namingWords("change 30 days to 45 days in the Bellhaven letter")).toContain("bellhaven");
+    expect(namingWords("change the Bellhaven letter")).not.toContain("letter");
+  });
+
+  it("proposes an edit of words the document holds once, in a document the member may edit", async () => {
+    listRecentDocumentsOn.mockResolvedValue({ docs: [{ id: DOC }] });
+    getDocumentOn.mockResolvedValue(doc());
+    const got = await proposedChanges("change 30 days to 45 days in the Bellhaven letter", null, replies({ edits: [{ id: DOC, find: "within 30 days", replace: "within 45 days" }] }), NOW);
+    expect(got).toEqual([{ kind: "edit_document", documentId: DOC, title: "Bellhaven engagement letter", find: "within 30 days", replace: "within 45 days" }]);
+  });
+
+  it("drops an edit whose words are in the document twice or not at all", async () => {
+    listRecentDocumentsOn.mockResolvedValue({ docs: [{ id: DOC }] });
+    getDocumentOn.mockResolvedValue(doc());
+    const edits = [
+      { id: DOC, find: "Fees", replace: "Costs" },
+      { id: DOC, find: "within 60 days", replace: "within 45 days" },
+    ];
+    expect(await proposedChanges("change the fees in the Bellhaven letter", null, replies({ edits }), NOW)).toEqual([]);
+  });
+
+  it("calls no model for a document the member can only read, or one that was removed", async () => {
+    const calls = { n: 0 };
+    listRecentDocumentsOn.mockResolvedValue({ docs: [{ id: DOC }] });
+    getDocumentOn.mockResolvedValueOnce(doc({ role: "viewer" }));
+    expect(await proposedChanges("change the Bellhaven letter to say 45 days", null, replies({}, calls), NOW)).toEqual([]);
+    getDocumentOn.mockResolvedValueOnce(doc({ removed: true }));
+    expect(await proposedChanges("change the Bellhaven letter to say 45 days", null, replies({}, calls), NOW)).toEqual([]);
+    expect(calls.n).toBe(0);
+  });
+});
+
+describe("a change to a draft agreement, asked for in chat", () => {
+  const detail = (over: Record<string, unknown> = {}) => ({ id: AGR, title: "Ridgeway NDA", status: "draft", body_text: "The parties agree.\nTerm: two years.", variables: { client_name: "Ridgeway" }, ...over });
+  const agreements = (d: unknown) =>
+    runAgreementAction.mockImplementation(async (name: string) =>
+      name === "list_agreements" ? { ok: true, data: { agreements: [{ id: AGR }] } } : name === "get_agreement" ? { ok: true, data: d } : { ok: false, error: "x", message: "no" },
+    );
+
+  it("proposes a rename and a variable with what it holds now, and changes nothing", async () => {
+    agreements(detail());
+    listRecentDocumentsOn.mockResolvedValue({ docs: [] });
+    const changes = [
+      { id: AGR, action: "rename", title: "Ridgeway mutual NDA", key: "", value: "", markup: "", after: "" },
+      { id: AGR, action: "set_variable", title: "", key: "client_name", value: "Ridgeway Holdings", markup: "", after: "" },
+    ];
+    const got = await proposedChanges("rename the Ridgeway NDA and set the client name to Ridgeway Holdings", null, replies({ changes }), NOW);
+    expect(got).toEqual([
+      { kind: "change_agreement", agreementId: AGR, title: "Ridgeway NDA", change: { action: "rename", title: "Ridgeway mutual NDA" } },
+      { kind: "change_agreement", agreementId: AGR, title: "Ridgeway NDA", change: { action: "set_variable", key: "client_name", value: "Ridgeway Holdings", was: "Ridgeway" } },
+    ]);
+    expect(runAgreementAction.mock.calls.every(([name]) => name === "list_agreements" || name === "get_agreement")).toBe(true);
+    expect(runAgreementAction.mock.calls.every(([, , by]) => by === "chat")).toBe(true);
+  });
+
+  it("calls no model for an agreement that is no longer a draft", async () => {
+    const calls = { n: 0 };
+    agreements(detail({ status: "sent" }));
+    listRecentDocumentsOn.mockResolvedValue({ docs: [] });
+    expect(await proposedChanges("rename the Ridgeway NDA", null, replies({}, calls), NOW)).toEqual([]);
+    expect(calls.n).toBe(0);
+  });
+
+  it("still proposes the other kinds when one lookup fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    agreements(detail());
+    listRecentDocumentsOn.mockRejectedValue(new Error("down"));
+    const got = await proposedChanges("rename the Ridgeway NDA", null, replies({ changes: [{ id: AGR, action: "rename", title: "Ridgeway mutual NDA", key: "", value: "", markup: "", after: "" }] }), NOW);
+    expect(got).toHaveLength(1);
   });
 });

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { claimDeadFile } from "../src/lock";
+import { acquireLock, claimDeadFile } from "../src/lock";
 
 /**
  * The start-up lock is one atomic step: several servers starting in the same instant (separate processes,
@@ -71,6 +71,20 @@ describe("acquireLock across processes", () => {
     const outs = await race(lockPath);
     expect(outs).toEqual(["won", ...Array(CONTENDERS - 1).fill("refused")].sort());
   }, 30_000);
+});
+
+describe("acquireLock over a lock left behind", () => {
+  it("takes over a dead holder's lock, and one with no pid in it", () => {
+    for (const left of ["2147483646", "not a pid"]) {
+      const lockPath = lockPathInTemp();
+      writeFileSync(lockPath, left);
+      const release = acquireLock(lockPath);
+      expect(readFileSync(lockPath, "utf8")).toBe(String(process.pid));
+      expect(() => acquireLock(lockPath)).toThrow(/Another Spector server/);
+      release();
+      expect(existsSync(lockPath)).toBe(false);
+    }
+  });
 });
 
 describe("claimDeadFile", () => {
