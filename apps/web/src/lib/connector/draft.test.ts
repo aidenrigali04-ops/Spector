@@ -172,7 +172,7 @@ describe("readDraft", () => {
 describe("draftText", () => {
   it("gives the draft, where each paragraph's facts come from, what is left open, and that nothing is verified", async () => {
     const answer = await readDraft(setup().deps, MEMBER, "wrun_d1");
-    if (answer.kind !== "draft") throw new Error("expected a draft");
+    if (answer.kind !== "draft" || answer.state !== "done") throw new Error("expected a draft");
     const text = draftText(answer);
     expect(text).toContain("Spector draft: Demand letter");
     expect(text).toContain(DRAFTED.text);
