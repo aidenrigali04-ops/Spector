@@ -1,8 +1,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { PostgresConnectorLinks, serverQueryable, type Queryable } from "../src";
-import { asAnon, asUser, createTestDb, createUser, testSpectorDb, type TestPg } from "./harness";
+import { PostgresConnectorLinks, SEED, serverQueryable, type Queryable } from "../src";
+import { asAnon, asUser, createTestDb, createUser, seedTestFirm, testSpectorDb, type TestPg } from "./harness";
 
-/** Connector links and their runs (migration 20261228000100): server-only. */
+/** Connector links, their runs and their calls (migrations 20261228000100, 20261228000150): server-only. */
 
 const USER = "0000c0ec-0000-4000-8000-000000000001";
 const hash = (c: string) => c.repeat(64);
@@ -14,6 +14,7 @@ let links: PostgresConnectorLinks;
 beforeAll(async () => {
   pg = await createTestDb();
   await createUser(pg, USER, "connector@example.com");
+  await seedTestFirm(pg);
   q = serverQueryable(testSpectorDb(pg));
   links = new PostgresConnectorLinks(q);
 }, 180_000);
@@ -44,11 +45,12 @@ describe("PostgresConnectorLinks", () => {
   });
 
   it("records the last use and a revoke", async () => {
-    const made = await links.issue({ tokenHash: hash("b"), kind: "member", ownerId: USER, expiresAt: null });
+    const made = await links.issue({ tokenHash: hash("b"), kind: "member", ownerId: USER, firmId: SEED.firmId, expiresAt: null });
     await links.touch(made.id, new Date("2026-12-28T09:00:00Z"));
     await links.revoke(made.id, new Date("2026-12-28T10:00:00Z"));
     const found = await links.byTokenHash(hash("b"));
     expect(found?.ownerId).toBe(USER);
+    expect(found?.firmId).toBe(SEED.firmId);
     expect(found?.lastUsedAt?.toISOString()).toBe("2026-12-28T09:00:00.000Z");
     expect(found?.revokedAt?.toISOString()).toBe("2026-12-28T10:00:00.000Z");
   });
@@ -67,8 +69,42 @@ describe("PostgresConnectorLinks", () => {
     expect(await links.ownsRun(one.id, "wrun_new")).toBe(true);
   });
 
+  it("a member's link must name its firm, and a demo link must not", async () => {
+    await expect(links.issue({ tokenHash: hash("1"), kind: "member", ownerId: USER, expiresAt: null })).rejects.toMatchObject({ code: "23514" });
+    await expect(links.issue({ tokenHash: hash("2"), kind: "demo", ownerId: null, firmId: SEED.firmId, expiresAt: null })).rejects.toMatchObject({ code: "23514" });
+    expect((await links.issue({ tokenHash: hash("3"), kind: "demo", ownerId: null, expiresAt: null })).firmId).toBeNull();
+  });
+
+  it("lists a member's own live links in a firm, newest first, and turns off only their own", async () => {
+    const other = SEED.people.dana;
+    const old = await links.issue({ tokenHash: hash("4"), kind: "member", ownerId: USER, firmId: SEED.firmId, expiresAt: null, issuedAt: new Date("2026-12-01T00:00:00Z") });
+    const recent = await links.issue({ tokenHash: hash("5"), kind: "member", ownerId: USER, firmId: SEED.firmId, expiresAt: null, issuedAt: new Date("2026-12-20T00:00:00Z") });
+    const theirs = await links.issue({ tokenHash: hash("6"), kind: "member", ownerId: other, firmId: SEED.firmId, expiresAt: null });
+    expect((await links.listOwned(USER, SEED.firmId)).map((l) => l.id)).toEqual([recent.id, old.id]);
+    expect(await links.listOwned(USER, "00000000-0000-4000-8000-00000000dead")).toEqual([]);
+
+    expect(await links.revokeOwned(theirs.id, USER)).toBe(false);
+    expect((await links.byTokenHash(hash("6")))?.revokedAt).toBeNull();
+    expect(await links.revokeOwned(old.id, USER, new Date("2026-12-28T10:00:00Z"))).toBe(true);
+    expect((await links.listOwned(USER, SEED.firmId)).map((l) => l.id)).toEqual([recent.id]);
+  });
+
+  it("logs which tool a link called, and nothing a tool was sent", async () => {
+    const link = await links.issue({ tokenHash: hash("7"), kind: "demo", ownerId: null, expiresAt: null });
+    await links.logCall(link.id, "check_draft", true, new Date("2026-12-28T10:00:00Z"));
+    await links.logCall(link.id, "get_check", false, new Date("2026-12-28T10:01:00Z"));
+    const { rows } = await q.query<{ tool: string; ok: boolean }>("select tool, ok from public.connector_calls where link_id = $1 order by called_at", [link.id]);
+    expect(rows).toEqual([
+      { tool: "check_draft", ok: true },
+      { tool: "get_check", ok: false },
+    ]);
+    await expect(links.logCall(link.id, "Brown v. Board, 347 U.S. 483", true)).rejects.toMatchObject({ code: "23514" });
+    const cols = await q.query<{ column_name: string }>("select column_name from information_schema.columns where table_schema = 'public' and table_name = 'connector_calls' order by column_name");
+    expect(cols.rows.map((c) => c.column_name)).toEqual(["called_at", "id", "link_id", "ok", "tool"]);
+  });
+
   it("is closed to signed-in and anonymous roles", async () => {
-    for (const table of ["connector_links", "connector_runs"]) {
+    for (const table of ["connector_links", "connector_runs", "connector_calls"]) {
       expect(await asUser(pg, USER, (tx) => code(tx.query(`select * from public.${table}`)))).toBe("42501");
       expect(await asAnon(pg, (tx) => code(tx.query(`select * from public.${table}`)))).toBe("42501");
     }

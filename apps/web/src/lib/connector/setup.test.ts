@@ -16,12 +16,13 @@ function fakeDeps() {
   const deps: LinkDeps = {
     links: {
       issue: async (l) => {
-        const made: ConnectorLink = { id: `id-${rows.size}`, kind: l.kind, ownerId: l.ownerId, issuedAt: NOW, expiresAt: l.expiresAt, revokedAt: null, lastUsedAt: null };
+        const made: ConnectorLink = { id: `id-${rows.size}`, kind: l.kind, ownerId: l.ownerId, firmId: null, issuedAt: NOW, expiresAt: l.expiresAt, revokedAt: null, lastUsedAt: null };
         rows.set(l.tokenHash, made);
         return made;
       },
       byTokenHash: async (h) => rows.get(h) ?? null,
       touch: async () => undefined,
+      logCall: async () => undefined,
     },
     tryAttempt: async () => true,
     address: () => "203.0.113.7",

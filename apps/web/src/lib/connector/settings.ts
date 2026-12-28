@@ -13,6 +13,8 @@ export function connectorOn(env: Env): boolean {
 
 export interface ConnectorSettings {
   demoDailyRuns: number;
+  /** Checks a member's link may start per day. */
+  memberDailyRuns: number;
   /** All demo links together, per day. */
   demoTotalDailyRuns: number;
   waitSeconds: number;
@@ -20,7 +22,16 @@ export interface ConnectorSettings {
 
 export function connectorSettings(env: Env): ConnectorSettings {
   const parsed = ConnectorEnv.parse(env);
-  return { demoDailyRuns: parsed.SPECTOR_CONNECTOR_DEMO_DAILY_RUNS, demoTotalDailyRuns: parsed.SPECTOR_CONNECTOR_DEMO_TOTAL_DAILY_RUNS, waitSeconds: parsed.SPECTOR_CONNECTOR_WAIT_SECONDS };
+  return { demoDailyRuns: parsed.SPECTOR_CONNECTOR_DEMO_DAILY_RUNS, memberDailyRuns: parsed.SPECTOR_CONNECTOR_MEMBER_DAILY_RUNS, demoTotalDailyRuns: parsed.SPECTOR_CONNECTOR_DEMO_TOTAL_DAILY_RUNS, waitSeconds: parsed.SPECTOR_CONNECTOR_WAIT_SECONDS };
+}
+
+/** This site's address for a server action, which has the request's headers and no URL: SPECTOR_SITE_URL when set, else the host the browser asked for. */
+export function originOf(headers: Headers, env: Env): string {
+  const site = siteUrl(env);
+  if (site) return site.replace(/\/+$/, "");
+  const host = headers.get("x-forwarded-host") ?? headers.get("host") ?? "localhost";
+  const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host);
+  return `${headers.get("x-forwarded-proto") ?? (local ? "http" : "https")}://${host}`;
 }
 
 /**

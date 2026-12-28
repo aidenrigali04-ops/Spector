@@ -32,6 +32,8 @@ export const ConnectorEnv = z.object({
   SPECTOR_CONNECTOR: flag,
   /** Checks one demo link may start per day, on top of the site's daily cap. */
   SPECTOR_CONNECTOR_DEMO_DAILY_RUNS: count(0, 1000, 5),
+  /** Checks one member's link may start per day, on top of the site's daily cap. */
+  SPECTOR_CONNECTOR_MEMBER_DAILY_RUNS: count(0, 1000, 50),
   /** How long `check_draft` waits for a check before answering with what is done so far. Assistants time out slow tools. */
   SPECTOR_CONNECTOR_WAIT_SECONDS: count(1, 45, 40),
   /** Checks all demo links together may start per day: below SPECTOR_DAILY_RUN_CAP, so a demo never uses up members' checks. */

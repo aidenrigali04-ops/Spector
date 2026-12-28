@@ -1,7 +1,7 @@
 import "server-only";
 import { getRun } from "workflow/api";
 import { connectorFindings, reduceRun, type ConnectorFindings, type RunMode, type RunView } from "@spector/core";
-import { PostgresConnectorLinks, serverQueryable, type ConnectorLink } from "@spector/db";
+import { addCheckRun, PostgresConnectorLinks, serverQueryable, type ConnectorLink } from "@spector/db";
 import { workflowRuns, type RunLookup } from "@/lib/check-history";
 import { startCheckRun, type StartRefusal } from "@/lib/check-start";
 import { CHECKS_UNAVAILABLE_COPY } from "@/lib/check-viewer";
@@ -25,7 +25,7 @@ export const LINK_CAP_COPY = "This link has reached today's checks. It resets to
 export const NOT_FOUND_COPY = "This check wasn't found.";
 
 /** What a connector tool answers: a check's findings, or one plain sentence. */
-export type ConnectorAnswer = { kind: "findings"; runId: string; findings: ConnectorFindings } | { kind: "message"; text: string };
+export type ConnectorAnswer = { kind: "findings"; runId: string; findings: ConnectorFindings; /** A member's saved report. */ reportUrl?: string } | { kind: "message"; text: string };
 
 const message = (text: string): ConnectorAnswer => ({ kind: "message", text });
 
@@ -39,12 +39,16 @@ export interface RunsDeps {
   start(c: { text: string; mode: RunMode }): Promise<{ ok: true; runId: string } | StartRefusal>;
   cancel(runId: string): Promise<void>;
   store: Pick<PostgresConnectorLinks, "addRun" | "ownsRun">;
+  /** Adds a member's check to their history (`verification_runs`), as that member. Never the draft's text. */
+  save(member: { userId: string; firmId: string }, c: { runId: string; startedAt: Date }): Promise<void>;
+  /** The saved report's address. */
+  reportUrl(runId: string): string;
   runs: Pick<RunLookup, "status" | "events">;
   now(): Date;
   sleep(ms: number): Promise<void>;
 }
 
-export function runsDepsFromEnv(env: Env = process.env): RunsDeps {
+export function runsDepsFromEnv(env: Env = process.env, origin: string = ""): RunsDeps {
   return {
     settings: connectorSettings(env),
     maxBytes: UPLOAD_LIMIT_BYTES,
@@ -55,6 +59,12 @@ export function runsDepsFromEnv(env: Env = process.env): RunsDeps {
       await getRun(runId).cancel({ cancelReason: STOP_REASON });
     },
     store: new PostgresConnectorLinks(serverQueryable(() => firmDbFromEnv(env))),
+    save: async (member, c) => {
+      const db = await firmDbFromEnv(env);
+      if (!db) throw new Error("No firm database");
+      await addCheckRun(db, member, { runRef: c.runId, documentName: DRAFT_NAME, pasted: true, mode: "quick", startedAt: c.startedAt.toISOString() });
+    },
+    reportUrl: (runId) => `${origin}/checks/${runId}/report`,
     runs: workflowRuns,
     now: () => new Date(),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -79,10 +89,14 @@ async function viewOf(deps: Pick<RunsDeps, "runs">, runId: string): Promise<RunV
   return { ...view, status: status === "cancelled" ? "stopped" : "failed" };
 }
 
-async function findingsOf(deps: Pick<RunsDeps, "runs" | "now">, runId: string): Promise<ConnectorAnswer> {
+/** The member a member's link acts as; null for a demo link. */
+const memberOfLink = (link: ConnectorLink) => (link.kind === "member" && link.ownerId && link.firmId ? { userId: link.ownerId, firmId: link.firmId } : null);
+
+async function findingsOf(deps: Pick<RunsDeps, "runs" | "now" | "reportUrl">, link: ConnectorLink, runId: string): Promise<ConnectorAnswer> {
   const view = await viewOf(deps, runId);
   if (!view) return message(NOT_FOUND_COPY);
-  return { kind: "findings", runId, findings: connectorFindings(view, deps.now().toISOString()) };
+  const findings = connectorFindings(view, deps.now().toISOString());
+  return memberOfLink(link) ? { kind: "findings", runId, findings, reportUrl: deps.reportUrl(runId) } : { kind: "findings", runId, findings };
 }
 
 /**
@@ -96,7 +110,8 @@ export async function startConnectorCheck(deps: RunsDeps, link: ConnectorLink, t
 
   let runId: string;
   try {
-    if (!(await deps.counter(link.id, deps.settings.demoDailyRuns).tryStart())) return message(LINK_CAP_COPY);
+    const member = memberOfLink(link);
+    if (!(await deps.counter(link.id, member ? deps.settings.memberDailyRuns : deps.settings.demoDailyRuns).tryStart())) return message(LINK_CAP_COPY);
     // The free demo has its own daily total, below the site's: it can never use up members' checks.
     if (link.kind === "demo" && !(await deps.demoCounter(deps.settings.demoTotalDailyRuns).tryStart())) return message(DEMO_CAP_COPY);
     const started = await deps.start({ text: draft, mode: "quick" });
@@ -109,6 +124,9 @@ export async function startConnectorCheck(deps: RunsDeps, link: ConnectorLink, t
 
   try {
     await deps.store.addRun(link.id, runId, deps.now());
+    // A member's check lands in their history, where its report is.
+    const member = memberOfLink(link);
+    if (member) await deps.save(member, { runId, startedAt: deps.now() });
   } catch {
     // A run its link could never read is cancelled, as the site cancels a check it could not record.
     await deps.cancel(runId).catch(() => console.error(`Spector could not cancel unrecorded connector check ${runId}.`));
@@ -124,18 +142,18 @@ export async function startConnectorCheck(deps: RunsDeps, link: ConnectorLink, t
       if (left <= 0) break;
       await deps.sleep(Math.min(POLL_MS, left));
     }
-    return await findingsOf(deps, runId);
+    return await findingsOf(deps, link, runId);
   } catch {
     return message(CHECKS_UNAVAILABLE_COPY);
   }
 }
 
 /** The findings of a check this link started. Another link's run, or an unknown id, reads as not found. */
-export async function readConnectorCheck(deps: Pick<RunsDeps, "store" | "runs" | "now">, link: ConnectorLink, runId: string): Promise<ConnectorAnswer> {
+export async function readConnectorCheck(deps: Pick<RunsDeps, "store" | "runs" | "now" | "reportUrl">, link: ConnectorLink, runId: string): Promise<ConnectorAnswer> {
   if (typeof runId !== "string" || !RUN_ID.test(runId)) return message(NOT_FOUND_COPY);
   try {
     if (!(await deps.store.ownsRun(link.id, runId))) return message(NOT_FOUND_COPY);
-    return await findingsOf(deps, runId);
+    return await findingsOf(deps, link, runId);
   } catch {
     return message(CHECKS_UNAVAILABLE_COPY);
   }

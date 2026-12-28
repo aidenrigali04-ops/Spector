@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ConnectorLink } from "@spector/db";
-import { connectorOn, connectorSettings, DEMO_DAYS, requestOrigin } from "./settings";
+import { connectorOn, connectorSettings, DEMO_DAYS, originOf, requestOrigin } from "./settings";
 import { connectorLinkBucket, issueDemoLink, linkRunScope, linkState, newToken, resolveLink, tokenHash, type LinkDeps } from "./links";
 
 const NOW = new Date("2026-12-27T12:00:00Z");
@@ -8,6 +8,7 @@ const link = (over: Partial<ConnectorLink> = {}): ConnectorLink => ({
   id: "11111111-1111-4111-8111-111111111111",
   kind: "demo",
   ownerId: null,
+  firmId: null,
   issuedAt: NOW,
   expiresAt: new Date(NOW.getTime() + 7 * 86_400_000),
   revokedAt: null,
@@ -28,6 +29,7 @@ function fakeDeps(max = 3) {
       },
       byTokenHash: async (h) => rows.get(h) ?? null,
       touch: async (id) => void touched.push(id),
+      logCall: async () => undefined,
     },
     tryAttempt: async (bucket) => {
       const n = attempts.get(bucket) ?? 0;
@@ -54,9 +56,9 @@ describe("connector link tokens", () => {
 describe("linkState", () => {
   it("unknown, ended (revoked or past its last second) or ok", () => {
     expect(linkState(null, NOW)).toEqual({ ok: false, why: "unknown" });
-    expect(linkState(link({ revokedAt: NOW }), NOW)).toEqual({ ok: false, why: "ended" });
-    expect(linkState(link({ expiresAt: new Date(NOW.getTime() - 1000) }), NOW)).toEqual({ ok: false, why: "ended" });
-    expect(linkState(link({ expiresAt: NOW }), NOW)).toEqual({ ok: false, why: "ended" });
+    expect(linkState(link({ revokedAt: NOW }), NOW)).toEqual({ ok: false, why: "ended", kind: "demo" });
+    expect(linkState(link({ expiresAt: new Date(NOW.getTime() - 1000) }), NOW)).toEqual({ ok: false, why: "ended", kind: "demo" });
+    expect(linkState(link({ expiresAt: NOW }), NOW)).toEqual({ ok: false, why: "ended", kind: "demo" });
     expect(linkState(link({ expiresAt: new Date(NOW.getTime() + 1000) }), NOW).ok).toBe(true);
     expect(linkState(link({ kind: "member", ownerId: "u", expiresAt: null }), NOW).ok).toBe(true);
   });
@@ -108,7 +110,7 @@ describe("resolveLink", () => {
     const made = await issueDemoLink(deps, new Headers(), NOW);
     if (typeof made === "string") throw new Error(made);
     const later = new Date(NOW.getTime() + 7 * 86_400_000);
-    expect(await resolveLink(deps, made.token, later)).toEqual({ ok: false, why: "ended" });
+    expect(await resolveLink(deps, made.token, later)).toEqual({ ok: false, why: "ended", kind: "demo" });
     expect(touched).toHaveLength(0);
   });
 });
@@ -121,9 +123,16 @@ describe("connector settings", () => {
     expect(connectorOn({ SPECTOR_CONNECTOR: "yes", SPECTOR_CHECKS_ENABLED: "true" })).toBe(false);
   });
 
+  it("a server action's origin is the site's address, else the host the browser asked for", () => {
+    expect(originOf(new Headers({ host: "internal:3000" }), { SPECTOR_SITE_URL: "https://spector.example/" })).toBe("https://spector.example");
+    expect(originOf(new Headers({ host: "app.spector.example" }), {})).toBe("https://app.spector.example");
+    expect(originOf(new Headers({ host: "internal", "x-forwarded-host": "app.spector.example", "x-forwarded-proto": "https" }), {})).toBe("https://app.spector.example");
+    expect(originOf(new Headers({ host: "127.0.0.1:3310" }), {})).toBe("http://127.0.0.1:3310");
+  });
+
   it("has conservative defaults and bounded values", () => {
-    expect(connectorSettings({})).toEqual({ demoDailyRuns: 5, demoTotalDailyRuns: 20, waitSeconds: 40 });
-    expect(connectorSettings({ SPECTOR_CONNECTOR_DEMO_DAILY_RUNS: "2", SPECTOR_CONNECTOR_WAIT_SECONDS: "10" })).toEqual({ demoDailyRuns: 2, demoTotalDailyRuns: 20, waitSeconds: 10 });
+    expect(connectorSettings({})).toEqual({ demoDailyRuns: 5, memberDailyRuns: 50, demoTotalDailyRuns: 20, waitSeconds: 40 });
+    expect(connectorSettings({ SPECTOR_CONNECTOR_DEMO_DAILY_RUNS: "2", SPECTOR_CONNECTOR_WAIT_SECONDS: "10" })).toEqual({ demoDailyRuns: 2, memberDailyRuns: 50, demoTotalDailyRuns: 20, waitSeconds: 10 });
     // The wait stays well inside the route's 60 seconds.
     expect(connectorSettings({ SPECTOR_CONNECTOR_WAIT_SECONDS: "50" }).waitSeconds).toBe(40);
     // An odd value falls back, as every other count in env.ts does: it never breaks the server.

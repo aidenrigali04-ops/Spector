@@ -18,6 +18,7 @@ export const SECTIONS = [
   { href: "/settings/audit", label: "Audit log" },
   { href: "/settings/answers", label: "Answer preferences" },
   { href: "/settings/notifications", label: "Notifications" },
+  { href: "/settings/assistants", label: "Assistants" },
 ] as const;
 
 /** The sections with the current one marked. The address is read here, inside its own boundary. */

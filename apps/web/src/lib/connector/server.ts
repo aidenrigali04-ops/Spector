@@ -19,12 +19,17 @@ export interface ConnectorServerDeps {
   read(link: ConnectorLink, runId: string): Promise<ConnectorAnswer>;
   /** The setup page's address, where an ended link's owner signs in. */
   connectUrl: string;
+  /** Where a member makes a new link. */
+  settingsUrl: string;
+  /** Records which tool was called and whether it answered (`connector_calls`). Never what was sent. */
+  log?(link: ConnectorLink, tool: string, ok: boolean): Promise<void>;
 }
 
 export const CHECK_DRAFT_DESCRIPTION =
   "Check a legal draft with Spector before you present it. Send the full text of any draft that cites cases, statutes or the record. Returns each citation's status, the evidence, and exact fixes for misquotes. If the result says the check is still running, call get_check with its id.";
 export const GET_CHECK_DESCRIPTION = "Get the findings for a Spector check that was still running.";
 export const FAILED_COPY = "Spector couldn't run this check right now. Please try again.";
+export const memberEndedCopy = (settingsUrl: string) => `This Spector link was turned off. Make a new one in Spector, under Settings, then Assistants: ${settingsUrl}`;
 export const demoEndedCopy = (connectUrl: string) => `Your ${DEMO_DAYS}-day Spector demo has ended. Sign in at Spector to keep checking: ${connectUrl}`;
 
 type ToolResult = { content: { type: "text"; text: string }[]; structuredContent?: Record<string, unknown>; isError?: boolean };
@@ -39,33 +44,40 @@ function findingLines(f: ConnectorFinding, n: number): string[] {
 }
 
 /** The findings in words, for an assistant that reads text and not the structured result. */
-export function findingsText(id: string, f: ConnectorFindings): string {
+export function findingsText(id: string, f: ConnectorFindings, reportUrl?: string): string {
   const lines: string[] = ["Spector cite check", f.summary];
   if (f.state === "running") lines.push(`This check is still running. Call get_check with id "${id}" to get the rest. Nothing below is final.`);
   f.findings.forEach((finding, i) => lines.push("", ...findingLines(finding, i + 1)));
   lines.push("", f.notice, f.instruction);
-  if (f.state !== "running") lines.push("Sign in at Spector to save a report of this check.");
+  if (f.state !== "running") lines.push(reportUrl ? `The full report is saved in Spector: ${reportUrl}` : "Sign in at Spector to save a report of this check.");
   return lines.filter((l, i) => l !== "" || lines[i - 1] !== "").join("\n");
 }
 
 function resultOf(answer: ConnectorAnswer): ToolResult {
   if (answer.kind === "message") return say(answer.text);
   return {
-    content: [{ type: "text", text: findingsText(answer.runId, answer.findings) }],
-    structuredContent: { id: answer.runId, ...answer.findings },
+    content: [{ type: "text", text: findingsText(answer.runId, answer.findings, answer.reportUrl) }],
+    structuredContent: { id: answer.runId, ...answer.findings, ...(answer.reportUrl ? { reportUrl: answer.reportUrl } : {}) },
   };
 }
 
 export function buildConnectorServer(deps: ConnectorServerDeps): McpServer {
   const server = new McpServer({ name: "spector", title: "Spector", version: "1.0.0" });
 
-  const guarded = async (run: (link: ConnectorLink) => Promise<ConnectorAnswer>): Promise<ToolResult> => {
+  const guarded = async (tool: string, run: (link: ConnectorLink) => Promise<ConnectorAnswer>): Promise<ToolResult> => {
+    let link: ConnectorLink | null = null;
+    // A log that can't be written never fails the call.
+    const log = async (ok: boolean) => void (link && (await deps.log?.(link, tool, ok).catch(() => undefined)));
     try {
       const state = await deps.link();
       // An unknown link never gets this far (the route answers 404); if it does, it reads as ended.
-      if (!state.ok) return say(demoEndedCopy(deps.connectUrl));
-      return resultOf(await run(state.link));
+      if (!state.ok) return say(state.kind === "member" ? memberEndedCopy(deps.settingsUrl) : demoEndedCopy(deps.connectUrl));
+      link = state.link;
+      const result = resultOf(await run(state.link));
+      await log(true);
+      return result;
     } catch {
+      await log(false);
       return { ...say(FAILED_COPY), isError: true };
     }
   };
@@ -78,7 +90,7 @@ export function buildConnectorServer(deps: ConnectorServerDeps): McpServer {
       inputSchema: { text: z.string().describe("The draft's full text, with its citations and quotes exactly as written.") },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    ({ text }) => guarded((link) => deps.check(link, text)),
+    ({ text }) => guarded("check_draft", (link) => deps.check(link, text)),
   );
 
   server.registerTool(
@@ -89,7 +101,7 @@ export function buildConnectorServer(deps: ConnectorServerDeps): McpServer {
       inputSchema: { id: z.string().describe("The id a running check answered with.") },
       annotations: { readOnlyHint: true },
     },
-    ({ id }) => guarded((link) => deps.read(link, id)),
+    ({ id }) => guarded("get_check", (link) => deps.read(link, id)),
   );
 
   return server;

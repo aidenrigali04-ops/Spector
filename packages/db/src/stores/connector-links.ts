@@ -1,7 +1,7 @@
 import type { Queryable } from "../types";
 
 /**
- * Connector links (`connector_links`, `connector_runs`; migration 20261228000100): the personal link a lawyer
+ * Connector links (`connector_links`, `connector_runs`, `connector_calls`; migrations 20261228000100, 20261228000150): the personal link a lawyer
  * adds to their AI assistant, and the checks started through it. Server-only tables. The link's secret is never
  * stored or read here: callers pass its SHA-256 (64 hex characters).
  */
@@ -12,6 +12,8 @@ export interface ConnectorLink {
   kind: ConnectorLinkKind;
   /** The member a member's link acts as; null for a demo link. */
   ownerId: string | null;
+  /** The firm a member's link reads and saves in; null for a demo link. */
+  firmId: string | null;
   issuedAt: Date;
   /** Null: no expiry (a member's link). */
   expiresAt: Date | null;
@@ -23,13 +25,16 @@ interface Row {
   id: string;
   kind: ConnectorLinkKind;
   owner_id: string | null;
+  firm_id: string | null;
   issued_at: string | Date;
   expires_at: string | Date | null;
   revoked_at: string | Date | null;
   last_used_at: string | Date | null;
 }
 
-const COLUMNS = "id, kind, owner_id, issued_at, expires_at, revoked_at, last_used_at";
+// The firm is read off the row as JSON, not by its column's name, so a link still answers on a database that hasn't
+// got the column yet (20261228000150): a merge is live before its migrations.
+const COLUMNS = "id, kind, owner_id, to_jsonb(connector_links) ->> 'firm_id' as firm_id, issued_at, expires_at, revoked_at, last_used_at";
 const date = (v: string | Date | null): Date | null => (v === null ? null : new Date(v));
 
 function linkOf(r: Row): ConnectorLink {
@@ -37,6 +42,7 @@ function linkOf(r: Row): ConnectorLink {
     id: r.id,
     kind: r.kind,
     ownerId: r.owner_id,
+    firmId: r.firm_id ?? null,
     issuedAt: new Date(r.issued_at),
     expiresAt: date(r.expires_at),
     revokedAt: date(r.revoked_at),
@@ -51,13 +57,39 @@ export class PostgresConnectorLinks {
     this.#q = q;
   }
 
-  async issue(l: { tokenHash: string; kind: ConnectorLinkKind; ownerId: string | null; expiresAt: Date | null; issuedAt?: Date }): Promise<ConnectorLink> {
+  async issue(l: { tokenHash: string; kind: ConnectorLinkKind; ownerId: string | null; firmId?: string | null; expiresAt: Date | null; issuedAt?: Date }): Promise<ConnectorLink> {
+    // A demo link never names the firm column, so it is still made on a database without it.
+    const member = l.firmId != null;
     const { rows } = await this.#q.query<Row>(
-      `insert into public.connector_links (token_hash, kind, owner_id, expires_at, issued_at)
-       values ($1, $2, $3, $4, coalesce($5::timestamptz, now())) returning ${COLUMNS}`,
-      [l.tokenHash, l.kind, l.ownerId, l.expiresAt?.toISOString() ?? null, l.issuedAt?.toISOString() ?? null],
+      `insert into public.connector_links (token_hash, kind, owner_id, expires_at, issued_at${member ? ", firm_id" : ""})
+       values ($1, $2, $3, $4, coalesce($5::timestamptz, now())${member ? ", $6" : ""}) returning ${COLUMNS}`,
+      [l.tokenHash, l.kind, l.ownerId, l.expiresAt?.toISOString() ?? null, l.issuedAt?.toISOString() ?? null, ...(member ? [l.firmId] : [])],
     );
     return linkOf(rows[0]!);
+  }
+
+  /** A member's links in one firm that were not turned off, newest first. */
+  async listOwned(ownerId: string, firmId: string): Promise<ConnectorLink[]> {
+    const { rows } = await this.#q.query<Row>(
+      `select ${COLUMNS} from public.connector_links
+       where kind = 'member' and owner_id = $1 and firm_id = $2 and revoked_at is null order by issued_at desc, id`,
+      [ownerId, firmId],
+    );
+    return rows.map(linkOf);
+  }
+
+  /** Turns off one of the member's own links. False when it is not theirs (or not there): nothing changes. */
+  async revokeOwned(id: string, ownerId: string, now: Date = new Date()): Promise<boolean> {
+    const { rows } = await this.#q.query<{ id: string }>(
+      "update public.connector_links set revoked_at = coalesce(revoked_at, $3) where id = $1 and kind = 'member' and owner_id = $2 returning id",
+      [id, ownerId, now.toISOString()],
+    );
+    return rows.length > 0;
+  }
+
+  /** Which tool a link called and whether it answered. Never what was sent or given back. */
+  async logCall(linkId: string, tool: string, ok: boolean, now: Date = new Date()): Promise<void> {
+    await this.#q.query("insert into public.connector_calls (link_id, tool, ok, called_at) values ($1, $2, $3, $4)", [linkId, tool, ok, now.toISOString()]);
   }
 
   async byTokenHash(tokenHash: string): Promise<ConnectorLink | null> {
