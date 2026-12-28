@@ -109,6 +109,7 @@ pnpm --filter @spector/db case-text status
 - `load` keeps a state file in the work folder and goes on from it when run again. It stops when the database passes `--limit-gb` (140 by default).
 - Slices overlap by 8 MB so a row cut at a slice's end is whole in the next; an opinion is kept once. A single row over 8 MB packed would be lost (none seen).
 - Unpacking is the slow part: about 7 MB of packed file a second on one core. More `--workers` use more cores and about 500 MB of memory each.
-- The loader has run only in tests of its reader. Its first full run is the first load.
+- The loader has run end to end on one slice only (2026-12-28, a throwaway local Postgres 15): 16,603 opinions and 151 MB of text became an 85 MB table and a 26 MB words index, and a three-word search read 652 matches through the index in 5 ms. By that ratio the whole file is about 66 GB of table and 20 GB of index. Its first full run is the first load.
+- `--max-slices n` reads only the file's first n slices, for a trial.
 - Not yet filled: `cite_count` (how often a case is cited), which the search ranks by. It comes with the citation map, in the next slice; until then a search weighs its 200 newest matches rather than its 200 most cited, so the store should not serve users before that slice.
 

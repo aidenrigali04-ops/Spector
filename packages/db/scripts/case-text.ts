@@ -6,7 +6,7 @@
  *
  *   pnpm --filter @spector/db case-text status
  *   pnpm --filter @spector/db case-text schema
- *   pnpm --filter @spector/db case-text load --dir <folder> [--date 2026-09-30] [--workers 2] [--limit-gb 140]
+ *   pnpm --filter @spector/db case-text load --dir <folder> [--date 2026-09-30] [--workers 2] [--limit-gb 140] [--max-slices n]
  *                                                                              needs CASE_TEXT_LOAD_CONFIRMED=yes
  *   pnpm --filter @spector/db case-text finish [--date 2026-09-30]             needs CASE_TEXT_LOAD_CONFIRMED=yes
  *
@@ -172,7 +172,8 @@ async function main(): Promise<void> {
     const workers = Math.min(8, Math.floor(numberArg("--workers", 2)));
     const limitBytes = numberArg("--limit-gb", 140) * 1024 * MB;
     const url = `${BULK}/opinions-${date}.csv.bz2`;
-    const slices = slicesOf(await fileSize(url), STEP, OVERLAP);
+    // --max-slices: a trial run that reads only the file's first slices.
+    const slices = slicesOf(await fileSize(url), STEP, OVERLAP).slice(0, Math.floor(numberArg("--max-slices", Number.MAX_SAFE_INTEGER)));
     const stateFile = join(dir, `case-text-${date}.state.json`);
     const done = new Set<number>(existsSync(stateFile) ? (JSON.parse(readFileSync(stateFile, "utf8")) as { done: number[] }).done : []);
     const started = Date.now();
