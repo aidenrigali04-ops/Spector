@@ -8,11 +8,12 @@ import { EFFECTIVE } from "@/components/site/legal/facts";
 import { ARTICLES as HELP } from "@/components/site/help/articles";
 import { helpPath, picturesOf } from "@/components/site/help/cards";
 import { PRODUCT_PAGES, PRODUCT_SLUGS } from "@/components/site/product/pages";
-import { SITE_PAGE_LIST } from "@/components/site/site-pages";
+import { SITE_PAGE_LIST, SITE_PAGES } from "@/components/site/site-pages";
 import { openLibrary, templatePath, type Template } from "@/components/site/templates/catalog";
 import { SHELVES } from "@/components/site/templates/library";
 import { RELEASES } from "@/components/site/templates/releases";
 import { TOOL_LIST } from "@/components/site/tools/tools";
+import { connectorOn } from "@/lib/connector/settings";
 import { articlesIndexed, searchEnginesAllowed, siteUrl } from "@/lib/site-url";
 import { lawyerSlugs, listedAreasAndStates } from "@/server/directory";
 import { publicFirmSlugs } from "@/server/firm-page";
@@ -37,7 +38,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ...PRODUCT_SLUGS.map((s) => ({ url: new URL(PRODUCT_PAGES[s].path, base).toString(), changeFrequency: "monthly" as const, priority: 0.9 })),
     ...AI_SLUGS.map((s) => ({ url: new URL(AI_PAGES[s].path, base).toString(), changeFrequency: "monthly" as const, priority: 0.9 })),
     ...TOOL_LIST.map((t) => ({ url: new URL(t.path, base).toString(), changeFrequency: "monthly" as const, priority: 0.8 })),
-    ...SITE_PAGE_LIST.map((p) => ({ url: new URL(p.path, base).toString(), changeFrequency: "monthly" as const, priority: p.priority })),
+    // The connector's page is a 404 while the connector is off.
+    ...SITE_PAGE_LIST.filter((p) => p.path !== SITE_PAGES.connect.path || connectorOn(process.env)).map((p) => ({ url: new URL(p.path, base).toString(), changeFrequency: "monthly" as const, priority: p.priority })),
     { url: new URL("/claim", base).toString(), changeFrequency: "monthly", priority: 0.8 },
     { url: new URL("/claim/interns", base).toString(), changeFrequency: "monthly", priority: 0.7 },
     { url: new URL("/lawyers", base).toString(), changeFrequency: "daily", priority: 0.9 },

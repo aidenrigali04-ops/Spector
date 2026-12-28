@@ -48,12 +48,12 @@ function useCopy(): [string | null, (key: string, text: string) => Promise<void>
 function Step({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
   return (
     <li className="grid gap-x-8 gap-y-3 border-b border-line-strong py-7 last:border-b-0 md:grid-cols-[minmax(0,4fr)_minmax(0,8fr)] md:py-8">
-      <h2 className="flex items-baseline gap-3 text-[22px] leading-[1.25] font-medium tracking-[-0.028em] text-ink md:text-[24px]">
+      <h3 className="flex items-baseline gap-3 text-[22px] leading-[1.25] font-medium tracking-[-0.028em] text-ink md:text-[24px]">
         <span aria-hidden="true" className="grid size-7 shrink-0 translate-y-[-2px] place-items-center rounded-full bg-ink text-[13px] font-semibold text-paper">
           {n}
         </span>
         {title}
-      </h2>
+      </h3>
       <div className="min-w-0 text-[16px] leading-[1.6] text-ink-2">{children}</div>
     </li>
   );
@@ -151,7 +151,7 @@ export function ConnectSetup() {
   }
 
   return (
-    <section aria-label="Set up the connector" className={clsx(FRAME, FRAME_SHADOW, "mt-12 px-6 md:mt-16 md:px-10")}>
+    <section aria-label="Set up the connector" className={clsx(FRAME, FRAME_SHADOW, "mt-10 px-6 md:mt-12 md:px-10")}>
       <ol>
         <Step n={1} title="Pick your assistant">
           <div role="radiogroup" aria-label="Your assistant" className="flex flex-wrap gap-2">
