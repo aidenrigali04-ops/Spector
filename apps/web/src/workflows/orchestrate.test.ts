@@ -234,3 +234,66 @@ describe("the terminal event is never dropped", () => {
     expect(h.failCalls).toBe(1);
   });
 });
+
+describe("a look-up a source was limiting", () => {
+  const T0 = Date.parse("2026-12-06T10:00:00.000Z");
+  const work = [[{}], [{}]] as unknown as CitationWork[][];
+  /** Every look-up reports `retry` until `settleOn`, then nothing to retry. Attempts are stamped into events. */
+  const limited = (retryAt: string, settleOn: number, sleeps: Date[], calls: number[]) => {
+    let clock = T0;
+    return harness({
+      now: () => clock,
+      sleep: async (until) => {
+        sleeps.push(until);
+        clock = until.getTime();
+      },
+      lookUp: async (_ctx, seq) => {
+        calls.push(seq);
+        const retry = calls.length < settleOn ? { retryAt, citations: 2 } : null;
+        return ok(seq, events(seq, 2, calls.length), { batches: work, retry });
+      },
+    });
+  };
+
+  it("waits, asks again, and writes only the attempt it keeps", async () => {
+    const sleeps: Date[] = [];
+    const calls: number[] = [];
+    const h = limited("2026-12-06T10:01:00.000Z", 2, sleeps, calls);
+    expect(await runCiteCheckSteps(INPUT, "wrun_1", h.steps)).toEqual({ status: "completed" });
+    const all = await read(h.stream);
+    expect(sleeps.map((d) => d.toISOString())).toEqual(["2026-12-06T10:01:00.000Z"]);
+    expect(all.find((e) => e.type === "source_waiting")).toMatchObject({ until: "2026-12-06T10:01:00.000Z", citations: 2 });
+    // The dropped attempt's events (stamped 1 ms) never reach the stream; the kept one's (2 ms) do, once.
+    const lookUps = all.filter((e) => e.type === "step_completed" && e.step === "look_up" && e.at.startsWith("2026-12-06T10:00:0"));
+    expect(lookUps.filter((e) => e.type === "step_completed" && e.durationMs === 1)).toEqual([]);
+    expect(all.map((e) => e.seq)).toEqual(all.map((_, i) => i));
+    expect(calls).toHaveLength(2);
+  });
+
+  it("stops asking after three attempts and goes on with what it has", async () => {
+    const sleeps: Date[] = [];
+    const calls: number[] = [];
+    const h = limited("2026-12-06T10:00:30.000Z", 99, sleeps, calls);
+    expect(await runCiteCheckSteps(INPUT, "wrun_1", h.steps)).toEqual({ status: "completed" });
+    expect(calls).toHaveLength(3);
+    const all = await read(h.stream);
+    expect(all.map((e) => e.seq)).toEqual(all.map((_, i) => i));
+    expect(all.at(-1)?.type).toBe("run_completed");
+  });
+
+  it("does not wait when the source is limiting past the cap", async () => {
+    const sleeps: Date[] = [];
+    const calls: number[] = [];
+    const h = limited("2026-12-06T11:00:00.000Z", 99, sleeps, calls);
+    expect(await runCiteCheckSteps(INPUT, "wrun_1", h.steps)).toEqual({ status: "completed" });
+    expect(sleeps).toEqual([]);
+    expect(calls).toHaveLength(1);
+    expect((await read(h.stream)).some((e) => e.type === "source_waiting")).toBe(false);
+  });
+
+  it("replays a look-up recorded by an older deploy (a bare list) as nothing to retry", async () => {
+    const h = harness();
+    expect(await runCiteCheckSteps(INPUT, "wrun_1", h.steps)).toEqual({ status: "completed" });
+    expect(h.checkBatchCarry).toHaveLength(2);
+  });
+});

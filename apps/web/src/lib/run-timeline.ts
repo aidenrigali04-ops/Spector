@@ -106,7 +106,8 @@ export function buildTimeline(events: readonly RunEvent[], view: RunView, phase:
     });
     steps = [...known, ...steps.filter((s) => !CITE_CHECK_STEPS.includes(s.id as PipelineStep))];
     const lookedUp = started.get("look_up")?.endAt;
-    const firstWait = sorted.find((e) => e.type === "source_waiting");
+    // A wait before the look-up ended is the look-up asking again, not the overruled-or-questioned stage.
+    const firstWait = sorted.find((e) => e.type === "source_waiting" && lookedUp !== undefined && ms(e.at) >= ms(lookedUp));
     const badges = sorted.flatMap((e) => (e.type === "badge_assigned" ? [{ at: e.at, id: e.citationId }] : []));
     const lastBadgeAt = badges.at(-1)?.at;
     const allBadged = total > 0 && view.counts.pending === 0;
