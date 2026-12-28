@@ -18,6 +18,8 @@ const WIDTH = "mx-auto w-full max-w-[820px]";
 export function IntakeFrame({
   firm,
   step,
+  of = STEPS,
+  eyebrow = step ? `Step ${step} of ${of}` : "All done",
   at,
   arrived,
   title,
@@ -25,8 +27,11 @@ export function IntakeFrame({
   children,
 }: {
   firm: PortalFirm;
-  /** 1 to 4, or null once there's nothing left to do. */
+  /** From 1, or null once there's nothing left to do. */
   step: number | null;
+  of?: number;
+  /** Said beside the firm's name instead of how far along they are; null for nothing. */
+  eyebrow?: string | null;
   /** Which page of the form this is: the reader is brought to its top as it changes. */
   at: string;
   /** They came here from another step, not by opening the form. */
@@ -48,11 +53,11 @@ export function IntakeFrame({
         <div className={WIDTH}>
           <div className="flex min-h-[76px] items-center justify-between gap-4 py-2">
             <FirmName firm={firm} className="line-clamp-2 min-w-0 text-lg leading-tight sm:text-xl" />
-            <p className="shrink-0">{step ? `Step ${step} of ${STEPS}` : "All done"}</p>
+            {eyebrow ? <p className="shrink-0">{eyebrow}</p> : null}
           </div>
-          <div aria-hidden className="flex gap-1.5">
-            {Array.from({ length: STEPS }, (_, i) => (
-              <span key={i} className={clsx("h-[5px] flex-1 rounded-full bg-[var(--brand-on)]", i < (step ?? STEPS) ? null : "opacity-30")} />
+          <div aria-hidden className={clsx("flex gap-1.5", eyebrow === null && "invisible")}>
+            {Array.from({ length: of }, (_, i) => (
+              <span key={i} className={clsx("h-[5px] flex-1 rounded-full bg-[var(--brand-on)]", i < (step ?? of) ? null : "opacity-30")} />
             ))}
           </div>
           <h1 ref={heading} tabIndex={-1} className="mt-9 text-[clamp(32px,4.2vw,46px)] leading-[1.08] font-semibold tracking-[-0.02em] text-balance break-words outline-none md:mt-11">

@@ -22,6 +22,7 @@ import { Avatar, Badge, Button, EmptyState, IconButton, Monogram, TBody, TD, TH,
 import { DateCell, EmptyCell, StatusCell, TimeCell } from "./cells";
 import { ConflictHitItem } from "./conflict-hits";
 import { InquiryPanel } from "./inquiry-panel";
+import { FormWaiting, SendFormButton } from "./intake-form-link";
 import { TextEditor, useInlineSave } from "./inline-edit";
 import { useClientListHref } from "./list-memory";
 import { ActivityProvider, useActivityActions } from "./log-sheets";
@@ -157,6 +158,12 @@ export function ClientRecordView({
         ]}
       >
         <TabPanel value="overview" className="pt-5">
+          <FormWaiting client={client} nonce={0} timeZone={timeZone} readOnly={readOnly} className="mb-6" />
+          {readOnly || inquiries.length ? null : (
+            <div className="mb-4 empty:hidden">
+              <SendFormButton client={client} nonce={0} />
+            </div>
+          )}
           {inquiries.map((i) => (
             <InquiryPanel key={i.id} inquiry={i} timeZone={timeZone} readOnly={readOnly} onChanged={reread} />
           ))}

@@ -6,7 +6,7 @@ import { Copy, Mail } from "lucide-react";
 import { useRef, useState } from "react";
 import type { AskLink } from "@/server/portal/asks";
 import { Button, Dialog, DialogClose, Input } from "../ui";
-import { firstName } from "./names";
+import { mailLink } from "./mail-link";
 
 /*
  * A link for a client, for whoever made it to pass on: Spector sends nothing. They copy it, or open a message with it in
@@ -36,9 +36,6 @@ export function PassOnDialog({
   const field = useRef<HTMLInputElement>(null);
   const copy = useRef<HTMLButtonElement>(null);
   const url = `${window.location.origin}${path}`;
-  const first = firstName(to.name);
-  const body = [`Hello${first ? ` ${first}` : ""},`, message, url].join("\n\n");
-  const mail = `mailto:${encodeURIComponent(to.email).replace(/%40/g, "@")}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
   return (
     <Dialog
       open
@@ -80,7 +77,7 @@ export function PassOnDialog({
             Copy link
           </Button>
           <Button asChild>
-            <a href={mail}>
+            <a href={mailLink({ to, subject, message, url })}>
               <Mail aria-hidden />
               Open in my mail app
             </a>

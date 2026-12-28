@@ -19,6 +19,7 @@ import { useShell } from "../shell/shell-context";
 import {
   Button,
   Callout,
+  Checkbox,
   DialogClose,
   Field,
   Input,
@@ -28,7 +29,9 @@ import {
   Skeleton,
   Spinner,
 } from "../ui";
+import { useViewerOrNull } from "../viewer";
 import { ConflictHitItem } from "./conflict-hits";
+import { FormNotOpen, mailForm, type FormSent } from "./intake-form-link";
 import { STATUS_WORD } from "./record-parts";
 
 /*
@@ -37,11 +40,14 @@ import { STATUS_WORD } from "./record-parts";
  * it. Hits don't block saving; the lawyer decides, and the database keeps the search it ran on the
  * saved name in the audit log as evidence. The lawyer sees the check before the client exists: sent
  * before the name's check is back, the form runs it at once and saves only if it's clear. Saved,
- * the client opens beside the list.
+ * the client opens beside the list. Once an email is typed, it can also send them the firm's intake
+ * form: an email with their link opens in the lawyer's own mail app.
  */
 
 /** How long typing has to pause before the name is checked. */
 const DEBOUNCE_MS = 250;
+/** An address the save takes too. */
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const NONE = "none";
 
 const OptionsContext = createContext<Promise<CreateClientOptions> | null>(null);
@@ -57,7 +63,8 @@ export function CreateClientProvider({
   return <OptionsContext value={options}>{children}</OptionsContext>;
 }
 
-export function CreateClientButton() {
+/** `sending`: offers to send the new client the intake form too, where the page goes on to the client. */
+export function CreateClientButton({ sending = false }: { sending?: boolean }) {
   const options = useContext(OptionsContext);
   if (!options)
     throw new Error("Create client reads the firm's choices from a CreateClientProvider.");
@@ -88,10 +95,12 @@ export function CreateClientButton() {
         <CreateClientForm
           id={formId}
           options={options}
+          sending={sending}
           onSaving={setSaving}
-          onCreated={(client) => {
+          onCreated={(client, sent) => {
             setOpen(false);
-            notify("Client created");
+            if (sent && !sent.ok) notify("Client created, but the intake form wasn't sent. To try again, press Send form on their page.", { tone: "danger" });
+            else notify(sent ? "Client created. Press send in your mail app." : "Client created");
             openRecord({ kind: "client", id: client.id, label: client.name });
           }}
         />
@@ -103,15 +112,18 @@ export function CreateClientButton() {
 function CreateClientForm({
   id,
   options,
+  sending,
   onSaving,
   onCreated,
 }: {
   id: string;
   options: Promise<CreateClientOptions>;
+  sending: boolean;
   onSaving: (saving: boolean) => void;
-  onCreated: (client: { id: string; name: string }) => void;
+  /** `sent`: how sending the intake form went, when that was asked for. */
+  onCreated: (client: { id: string; name: string }, sent?: FormSent) => void;
 }) {
-  const { attorneys, practices, viewerId } = use(options);
+  const { attorneys, practices, viewerId, form: formReady } = use(options);
   const [kind, setKind] = useState<"organization" | "person">("organization");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -121,8 +133,12 @@ function CreateClientForm({
     attorneys.some((a) => a.value === viewerId) ? viewerId : NONE,
   );
   const [practice, setPractice] = useState("");
+  const [ticked, setTicked] = useState(false);
+  /** Who the form can go to: nobody until there's an address. */
+  const to = sending && EMAIL.test(email.trim()) ? email.trim() : null;
   const [errors, setErrors] = useState<Partial<Record<CreateClientField, string>>>({});
   const [failed, setFailed] = useState<string | null>(null);
+  const viewer = useViewerOrNull();
   const search = useConflictSearch(name);
   /** The check that stopped a save: hits, or a check that didn't run, not yet seen when it was sent. */
   const [stoppedOn, setStoppedOn] = useState<Found | null>(null);
@@ -174,7 +190,10 @@ function CreateClientForm({
         responsibleId: responsible === NONE ? null : responsible,
         practiceArea: practice,
       });
-      if ("id" in result) onCreated({ id: result.id, name: name.trim() });
+      if ("id" in result) {
+        const client = { id: result.id, name: name.trim(), kind, email: to };
+        onCreated(client, ticked && to && formReady === "ready" ? await mailForm(client, viewer?.firm.name) : undefined);
+      }
       else if (result.field) show(result.field, result.error);
       else setFailed(result.error);
     } catch {
@@ -217,20 +236,27 @@ function CreateClientForm({
         <ConflictCheck search={search} stopped={stoppedOn !== null && stoppedOn === search.current} />
       </div>
 
-      <Field label="Email" optional error={errors.email}>
-        {(ids) => (
-          <Input
-            ref={ref("email")}
-            id={ids.id}
-            type="email"
-            aria-describedby={ids.describedBy}
-            aria-invalid={ids.invalid || undefined}
-            value={email}
-            onChange={edit("email", setEmail)}
-            autoComplete="off"
-          />
+      <div className="flex flex-col gap-3">
+        <Field label="Email" optional error={errors.email}>
+          {(ids) => (
+            <Input
+              ref={ref("email")}
+              id={ids.id}
+              type="email"
+              aria-describedby={ids.describedBy}
+              aria-invalid={ids.invalid || undefined}
+              value={email}
+              onChange={edit("email", setEmail)}
+              autoComplete="off"
+            />
+          )}
+        </Field>
+        {!to ? null : formReady === "ready" ? (
+          <SendForm to={to} on={ticked} onChange={setTicked} />
+        ) : (
+          <FormNotOpen canPublish={formReady === "publish"} />
         )}
-      </Field>
+      </div>
       <Field label="Phone" optional error={errors.phone}>
         {(ids) => (
           <Input
@@ -293,6 +319,24 @@ function CreateClientForm({
 
       {failed ? <Callout tone="danger">{failed}</Callout> : null}
     </form>
+  );
+}
+
+/** Sends the new client the firm's intake form as they're created. */
+function SendForm({ to, on, onChange }: { to: string; on: boolean; onChange: (on: boolean) => void }) {
+  const id = useId();
+  return (
+    <div className="flex items-start gap-2.5 text-sm">
+      <Checkbox id={id} className="mt-0.5" checked={on} onCheckedChange={(now) => onChange(now === true)} aria-describedby={`${id}-how`} />
+      <div className="min-w-0">
+        <label htmlFor={id} className="block font-medium break-words text-ink">
+          Send the intake form to {to}
+        </label>
+        <p id={`${id}-how`} className="text-muted">
+          An email with their link opens in your mail app.
+        </p>
+      </div>
+    </div>
   );
 }
 

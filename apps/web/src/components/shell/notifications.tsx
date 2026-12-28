@@ -139,10 +139,11 @@ export function noticeText(n: Notice): string {
     }
     case "inquiry": {
       const booked = n.inquiry?.booked;
-      if (!booked) return "sent your intake form";
+      const did = `${n.inquiry?.sent ? "answered" : "sent"} your intake form`;
+      if (!booked) return did;
       const { date, time } = zonedParts(new Date(booked.at), booked.timeZone);
       const [h, m] = time.split(":").map(Number) as [number, number];
-      return `sent your intake form and booked a consultation for ${shortDay(date)} at ${clockLabel(h * 60 + m)}`;
+      return `${did} and booked a consultation for ${shortDay(date)} at ${clockLabel(h * 60 + m)}`;
     }
     case "agreement_expired":
       return n.count > 1 ? `${n.count} agreements expired before they were finished` : `Expired before it was finished: ${n.ending?.title ?? "an agreement"}`;

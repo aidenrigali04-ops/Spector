@@ -180,8 +180,8 @@ export type IntakeReview = "pending" | "clear" | "conflict";
 /** An inquiry as staff see it on the lead's record. */
 export interface InquiryView {
   id: string;
-  /** The firm's own intake form, or the lawyer's published page. */
-  source: "form" | "profile";
+  /** The firm's own intake form, the lawyer's published page, or a form the firm sent to a client it had. */
+  source: "form" | "profile" | "sent";
   kind: InquiryKind;
   /** The name exactly as the inquirer gave it (the lead's may carry a mark when the name was taken). */
   name: string;
@@ -205,7 +205,7 @@ export interface InquiryView {
 
 interface InquiryRow {
   id: string;
-  source: "form" | "profile";
+  source: "form" | "profile" | "sent";
   kind: InquiryKind;
   name: string;
   email: string | null;

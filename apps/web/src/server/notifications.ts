@@ -87,10 +87,10 @@ export interface Notice {
    */
   reply: { from: string; what: string; wants: "file" | "answer"; kind: "files" | "answer" | "none" | "help"; words: string | null } | null;
   /**
-   * Someone sent the firm's intake form, by the name they gave: what they wrote, and the consultation they booked since,
-   * while it's on.
+   * Someone sent the firm's intake form, by the name they gave, or answered one the firm `sent` them: what they wrote, and
+   * the consultation they booked since, while it's on.
    */
-  inquiry: { from: string; about: string; booked: { at: string; timeZone: string } | null } | null;
+  inquiry: { from: string; sent: boolean; about: string; booked: { at: string; timeZone: string } | null } | null;
   /** When it happened, exactly. */
   at: string;
   read: boolean;
@@ -192,6 +192,7 @@ type Row = {
   document_title: string | null;
   inquiry_from: string | null;
   inquiry_about: string | null;
+  inquiry_source: string | null;
   booked_at: string | null;
   booked_zone: string | null;
 };
@@ -313,7 +314,7 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
            pq.kind as request_kind, pq.status as request_status, to_jsonb(pq.chosen_time) #>> '{}' as request_time,
            ba.status as bar_status, ba.note as bar_note,
            dc.body as comment_body, coalesce(dc.thread_id, dc.id) as comment_thread, d.id as document_id, d.title as document_title,
-           iq.name as inquiry_from, iq.summary as inquiry_about, to_jsonb(be.starts_at) #>> '{}' as booked_at, be.time_zone as booked_zone
+           iq.name as inquiry_from, iq.summary as inquiry_about, to_jsonb(iq) ->> 'source' as inquiry_source, to_jsonb(be.starts_at) #>> '{}' as booked_at, be.time_zone as booked_zone
          from g
          left join public.clients c on g.object = 'client' and c.id = g.record_id
          left join public.people p on g.object = 'person' and p.id = g.record_id
@@ -403,6 +404,7 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
       r.kind === "inquiry"
         ? {
             from: r.inquiry_from ?? "Someone",
+            sent: r.inquiry_source === "sent",
             about: excerptOf(r.inquiry_about, null),
             booked: r.booked_at && r.booked_zone ? { at: r.booked_at, timeZone: r.booked_zone } : null,
           }

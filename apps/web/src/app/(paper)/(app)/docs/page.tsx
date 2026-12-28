@@ -39,7 +39,7 @@ export default function DocsPage({ searchParams }: PageProps<"/docs">) {
 }
 
 /** Create client's choices where the home won't offer it: nothing to read. */
-const NO_CREATE_CLIENT: CreateClientOptions = { attorneys: [], practices: [], viewerId: "" };
+const NO_CREATE_CLIENT: CreateClientOptions = { attorneys: [], practices: [], viewerId: "", form: "unpublished" };
 
 async function DocsHomeLoader({ searchParams }: Pick<PageProps<"/docs">, "searchParams">) {
   const query = parseDocsHomeQuery(toSearchParams(await searchParams));

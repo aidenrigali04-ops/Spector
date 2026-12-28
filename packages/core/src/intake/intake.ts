@@ -47,6 +47,32 @@ export function splitParties(text: string): string[] {
   return out;
 }
 
+/** What it's about and who else is involved: what every form asks. */
+function parseCase(r: Record<string, unknown>, errors: Partial<Record<InquiryField, string>>): { summary: string; parties: string[] } {
+  const summary = str(r.summary);
+  if (!summary) errors.summary = "Tell the firm briefly what you need help with";
+  else if (chars(summary) > INQUIRY_SUMMARY_MAX) errors.summary = `Keep this to ${INQUIRY_SUMMARY_MAX} characters`;
+
+  const parties = splitParties(typeof r.otherParties === "string" ? r.otherParties : "");
+  if (parties.length > INQUIRY_PARTIES_MAX) errors.otherParties = `List up to ${INQUIRY_PARTIES_MAX} people or businesses`;
+  else if (parties.some((p) => chars(p) > INQUIRY_NAME_MAX)) errors.otherParties = `Keep each name to ${INQUIRY_NAME_MAX} characters`;
+  return { summary, parties };
+}
+
+/** What a client answers on a form the firm sent them, which knows who they are. */
+export type Answer = Pick<Inquiry, "id" | "summary" | "otherParties">;
+
+/** A client's answer, checked as an inquiry is. */
+export function parseAnswer(raw: unknown): { ok: true; answer: Answer } | { ok: false; errors: Partial<Record<InquiryField, string>> } {
+  if (!raw || typeof raw !== "object") return { ok: false, errors: {} };
+  const r = raw as Record<string, unknown>;
+  const errors: Partial<Record<InquiryField, string>> = {};
+  const { summary, parties } = parseCase(r, errors);
+  const id = str(r.id);
+  if (Object.keys(errors).length > 0 || !UUID.test(id)) return { ok: false, errors };
+  return { ok: true, answer: { id: id.toLowerCase(), summary, otherParties: parties } };
+}
+
 /** What the form sent, checked. Each error is said as the form shows it, under its field. */
 export function parseInquiry(raw: unknown): { ok: true; inquiry: Inquiry } | { ok: false; errors: Partial<Record<InquiryField, string>> } {
   if (!raw || typeof raw !== "object") return { ok: false, errors: {} };
@@ -67,13 +93,7 @@ export function parseInquiry(raw: unknown): { ok: true; inquiry: Inquiry } | { o
   if (phone && (chars(phone) > INQUIRY_PHONE_MAX || !/\d/.test(phone))) errors.phone = "Enter a phone number";
   if (!email && !phone) errors.email = "Add an email or a phone number so the firm can reach you";
 
-  const summary = str(r.summary);
-  if (!summary) errors.summary = "Tell the firm briefly what you need help with";
-  else if (chars(summary) > INQUIRY_SUMMARY_MAX) errors.summary = `Keep this to ${INQUIRY_SUMMARY_MAX} characters`;
-
-  const parties = splitParties(typeof r.otherParties === "string" ? r.otherParties : "");
-  if (parties.length > INQUIRY_PARTIES_MAX) errors.otherParties = `List up to ${INQUIRY_PARTIES_MAX} people or businesses`;
-  else if (parties.some((p) => chars(p) > INQUIRY_NAME_MAX)) errors.otherParties = `Keep each name to ${INQUIRY_NAME_MAX} characters`;
+  const { summary, parties } = parseCase(r, errors);
 
   if (Object.keys(errors).length > 0 || !kind) return { ok: false, errors };
   // A missing or broken id is the page's fault, not the inquirer's: refused without a field to point at.
