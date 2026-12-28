@@ -1,4 +1,5 @@
 import "server-only";
+import { CHANGE_OFFERED_COPY } from "@/lib/change-copy";
 import { createHash } from "node:crypto";
 import {
   chatFileStoreFromEnv,
@@ -772,10 +773,15 @@ export async function* runTurn(opts: {
           checked.push(publicChatEvent(e) as CheckResult);
           yield e;
           break;
-        case "clarify":
-          ({ id: replyId } = await addMessage(db, member, conversationId, "assistant", { kind: "clarify", question: e.question }));
-          yield e;
+        case "clarify": {
+          // A question back ("Which document?") over a card that already offers the change asked for reads as if
+          // nothing was found (seen live, 2026-12-28): when there is a card, the reply points to it instead.
+          const offered = changing ? (await changing).length > 0 : false;
+          const question = offered ? CHANGE_OFFERED_COPY : e.question;
+          ({ id: replyId } = await addMessage(db, member, conversationId, "assistant", { kind: "clarify", question }));
+          yield offered ? { ...e, question } : e;
           break;
+        }
         case "error":
           if (answerId && !finished) {
             // Something after the answer failed (its checks): the answer stays, as below.
