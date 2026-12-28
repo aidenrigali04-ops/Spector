@@ -310,7 +310,7 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 
 ### Hosted database and sign-in (2026-12-07)
 
-- **Supabase image crash (2026-12-07).** On the Supabase Postgres 17 image, calling any function the caller may not execute crashes the server (signal 11): plain sql or plpgsql, member or anonymous (`supabase/tests/record-work-crash-probe.sh`, probes E-G). Our side is fixed: `private.record_work` is executable by members and refuses them itself (20261207500000); no other function of ours is denied to members. Still open: Supabase's own `public.rls_auto_enable()` is on the Data API with EXECUTE revoked (our hardening), so an anonymous request may crash the hosted database. Turn off the Data API on the hosted project, and report the crash to Supabase privately. Hosted migrations are all applied as of 2026-12-07.
+- **Supabase image crash (2026-12-07): gone on the hosted version (checked 2026-12-28).** On the Supabase Postgres image 17.6.1.106, which the CLI started in CI by default, calling any function the caller may not execute crashed the server (signal 11). On 17.12.0.002, the hosted database's version, the same probes (`supabase/tests/record-work-crash-probe.sh`, A to G) leave the server alive, and CI now starts that version (`.github/workflows/ci.yml`). When the hosted project is upgraded, raise the version there too. `private.record_work` stays executable by members and refuses them itself (20261207500000).
 - Members' checks are stored in the hosted database, and the retention purge reads it (2026-12-07). On a deployment, visitors (no account) are asked to sign in before a check; History there is members-only.
 - With SPECTOR_DATABASE_URL set on a computer (not only when deployed), a member's checks go to the hosted database. The local check history is not imported there, so it seems to disappear until the URL is unset.
 - The daily question count is used up by a turn that fails after it is counted (for example a 503 from a misconfigured check setup), and a Retry counts again.
@@ -1247,6 +1247,8 @@ Fixed in the same change: a "case: point" list is checked point by point; a Rese
 - **The records go to the brain in the `named` block**, whose prompt wording is about names in the message. A block of its own is a prompt change, so it needs an eval run.
 - **A name is found by its capital letters.** "reschedule with tim" finds nothing.
 - **Never tested live**: the tests cover what is read and that nothing is written, not what the model answers with it.
+- **Answers given before `20261228000001_shared_chat_reads` recorded nothing they read.** A chat from Dec 27 that is shared now is read under its own matter's wall alone. The hosted site had no shared chats when it went live.
+- **A shared chat is hidden whole** from someone walled off from one thing it read, never shown with that answer left out. The list doesn't say why.
 
 ### From chat changes with a confirm card, slice 2: moving an event (2026-12-28)
 

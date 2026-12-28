@@ -44,7 +44,7 @@ Last brought up to date on Dec 27 by Merge desk, after #247 merged, when the new
 
 | Module | Status | Next |
 | --- | --- | --- |
-| **M0. Chat and Verify** | ✅ D1 to D8, F1 to F3, the chat box, Research's case search and the new look merged | 🔄 #246 (chat reads the firm's records) is held. AI slices wait for the owner. |
+| **M0. Chat and Verify** | ✅ D1 to D8, F1 to F3, the chat box, Research's case search and the new look merged | Chat reads the firm's records (#246) and proposes moving an event (#248). A shared chat now stays behind the walls of what it read (#250). AI slices wait for the owner. |
 | **M1. Clients and matters** | Mostly merged, with Firm setup Slice 4 (#217) and merges (#229) | 🌿 Ten more, as one stack of pull requests: O5, Firm setup Slice 5 and eight follow-ups |
 | **M2. Calendar** | ✅ Every slice merged | Nothing open |
 | **M3. Messages** | ✅ Slices 1 to 5 (live channels; the composer; threads, direct messages, Activity, Later and tasks; search, history and holds; channels and the sidebar) | Slice 7. 6 is AI |
@@ -86,7 +86,8 @@ Open issues: #192 (two calendar tests in `apps/web` fail on some days of the mon
 - ✅ Chat and Research, Dec 25 to 27 (#232 to #242; one migration, `20261224013000_work_log_research_search.sql`, for the work log's new purpose). A Research turn now searches case law on CourtListener first (in the state's own courts when the question is about one), reads the first four opinions found, cites only what was found, and says so when a limit stopped the search; a case it names that wasn't found is marked by code. An answer's citation checks carry into the next question, general answers give the authority behind each rule and the dates of a time limit, chat answers run at `high` effort at most, and a finished answer is kept when a later step fails. Prompt versions are in `packages/brain/src/conversation/VERSIONS.md`; open items in OPEN-ITEMS.
 - ✅ The app's new look (#244, no migration): light by default, the measured reference in `docs/design/ui-reference-claude-perplexity.md`, questions as right-aligned bubbles, answers in the serif, and a smaller Home. The rules are in `docs/UI-PLAN.md`.
 - ✅ The plus menu (#245, no migration): one round plus button replaces the Ask, Check, Write, Do slider in the chat box. It adds files, photos, records, matters, dates and apps, and lists what Spector does under the same four headings.
-- 🔄 Chat reads the firm's records on the clients and matters a question is about (#246): held by Merge desk for a question on its PR before gates.
+- ✅ Chat reads the firm's records on the clients and matters a question is about (#246, no migration), and proposes moving an event on a confirm card (#248, no migration).
+- ✅ A shared chat stays behind the walls of what it read (#250, `20261228000001_shared_chat_reads.sql`): each answer records the clients and matters its firm lines were of (`conversation_reads`) before it is given, and a member reads a chat shared with them only while they can read all of them. Lines that can't be recorded are left out of the answer.
 - Every slice on M0's D and F lists has merged. The three F switches (`SPECTOR_WORKFLOW_READERS`, `SPECTOR_WORKFLOW_REVIEW`, `SPECTOR_WORKFLOW_EVENTS`) are unset on the hosted site.
 
 ### M1. Clients and matters, firm operations, intake and firm setup
@@ -210,8 +211,8 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Portal Slice 4: one missing item (#226, migration `20261224012760`). "Ask the client" on a matter asks one person there for one document or answer, which the matter then waits for. They answer in the portal, and an attorney accepts it into Records or sends it back. The waiting list's rows can now come from a client (`waiting_item_parts.received_through`): accepting or sending one back names the last thing the page showed (`reviewPart`'s `seen`), and an item with something sent on it can't be cancelled until an attorney has looked.
 - ✅ Portal Slice 5: acceptance (#227, no migration). Phase 3's done-when list, walked as two clients and a stranger in `apps/web/e2e/local-portal-acceptance.spec.ts`. What proves each line is under Slice 5 in [phase-3-client-portal.md](phase-3-client-portal.md).
 - ✅ Portal redesign, part 1 (#247, no migration): signing in, every way of using a link, the portal's first page and sending what was asked for, on desktop, tablet and phone. How it's put together is under "How it looks" in [phase-3-client-portal.md](phase-3-client-portal.md).
-  - ⬜ Next: "Your lawyer" on the first page (needs `portal_home` to say who, so a migration). "Coming up" comes with M7's R4, whose branch changes the old first page: its meetings go beside the updates.
-  - ⬜ Then: the intake form's redesign, sending it from Create client, and the firm's own forms.
+  - ✅ Part 2, "Your lawyer" on the first page (migration `20261228000060`): who acts for them, the firm's phone, and the lawyer's email when their published profile shows it. "Coming up" comes with M7's R4, whose branch changes the old first page: its meetings go above "Your lawyer", beside the updates.
+  - ⬜ Next: the intake form's redesign and an alert for a new lead. Then sending it from Create client, and the firm's own forms.
 - 🔒 Fee tables and payments. Wait on M5.
 - 🔒 AI edits you keep or undo. Needs AI tool use, and the owner's yes to paid test runs.
 

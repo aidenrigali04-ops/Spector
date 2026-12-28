@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { PortalAgreement, PortalAsk, PortalFirm, PortalHome, PortalUpdate } from "@/server/portal/client";
+import type { PortalAgreement, PortalAsk, PortalFirm, PortalHome, PortalLawyers, PortalUpdate } from "@/server/portal/client";
 
 const seen = vi.fn<(address: string, ids: string[]) => Promise<void>>();
 vi.mock("@/app/(paper)/(portal)/portal/[address]/actions", () => ({ seen, signOut: vi.fn() }));
@@ -99,8 +99,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const show = (home: Partial<PortalHome> = {}, notice: "link" | "agreement" | null = null) =>
-  act(() => root.render(<PortalHomeView address="fenwick-doyle" firm={FIRM} home={{ ...HOME, ...home }} now="2026-12-25T15:00:00Z" notice={notice} />));
+const show = (home: Partial<PortalHome> = {}, notice: "link" | "agreement" | null = null, lawyers: PortalLawyers | null = null) =>
+  act(() => root.render(<PortalHomeView address="fenwick-doyle" firm={FIRM} home={{ ...HOME, ...home }} lawyers={lawyers} now="2026-12-25T15:00:00Z" notice={notice} />));
 const region = (name: string) => [...host.querySelectorAll("section")].find((s) => (s.getAttribute("aria-label") ?? s.querySelector("h2")?.textContent) === name);
 /** The first thing to do: what's above its name, its name, what's under it, and what there is to press. */
 const first = () => [...region("Needs you")!.querySelector("li")!.querySelectorAll("p, h2, a")].map((el) => el.textContent);
@@ -250,5 +250,46 @@ describe("a client's portal", () => {
     expect(host.querySelector("[role=status]")!.textContent).toContain("That link was made for a different email address");
     show({}, "agreement");
     expect(host.querySelector("[role=status]")!.textContent).toContain("That agreement isn't open to you any more.");
+  });
+});
+
+describe("your lawyer", () => {
+  const dana = { name: "Dana Okafor", clients: ["c1"], email: "dana@example.com" };
+  const links = (name: string) => [...region(name)!.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")]);
+
+  it("is there with nothing else on the page: the firm's number, and their email", () => {
+    show({}, null, { phone: "(212) 555-0142 x12", lawyers: [dana] });
+    expect(region("Your lawyer")!.textContent).toContain("Dana Okafor");
+    expect(links("Your lawyer")).toEqual([
+      ["(212) 555-0142 x12", "tel:2125550142"],
+      ["Email Dana", "mailto:dana@example.com"],
+    ]);
+  });
+
+  it("is only a name when nothing else is public", () => {
+    show({ updates: [update()] }, null, { phone: null, lawyers: [{ ...dana, email: null }] });
+    expect(region("Your lawyer")!.querySelector("p")!.textContent).toBe("Dana Okafor");
+    expect(links("Your lawyer")).toEqual([]);
+  });
+
+  it("is each of them when there are several, by client, with the firm's number once", () => {
+    const pier = { id: "c2", name: "Pier Holdings", as: "Ada Moss" };
+    show({ clients: [HARBOR, pier] }, null, { phone: "212-555-0142", lawyers: [dana, { name: "Sam Reyes", clients: ["c1", "c2"], email: null }] });
+    expect([...region("Your lawyers")!.querySelectorAll("li")].map((li) => [...li.querySelectorAll("p")].map((p) => p.textContent))).toEqual([
+      ["Dana Okafor", "For Harbor Supply Inc."],
+      ["Sam Reyes", "For Harbor Supply Inc. · Pier Holdings"],
+    ]);
+    expect(links("Your lawyers")).toEqual([
+      ["Email Dana", "mailto:dana@example.com"],
+      ["212-555-0142", "tel:2125550142"],
+    ]);
+  });
+
+  it("isn't there when nobody acts for them yet, or it couldn't be read", () => {
+    show({ updates: [update()] }, null, { phone: "212-555-0142", lawyers: [] });
+    expect(region("Your lawyer")).toBeUndefined();
+    show({ updates: [update()] }, null, null);
+    expect(region("Your lawyer")).toBeUndefined();
+    expect(region("Updates")).toBeDefined();
   });
 });

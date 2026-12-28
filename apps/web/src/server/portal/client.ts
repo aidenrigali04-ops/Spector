@@ -71,6 +71,14 @@ export interface PortalHome {
   updates: PortalUpdate[];
 }
 
+/** Who acts for them, and how to reach them: only what the firm and the lawyer have made public. */
+export interface PortalLawyers {
+  /** The firm's own. */
+  phone: string | null;
+  /** `clients` are the ones of theirs this lawyer acts for. */
+  lawyers: { name: string; clients: string[]; email: string | null }[];
+}
+
 const KEY = /^[0-9a-f]{64}$/;
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -90,6 +98,17 @@ export const portalFirm = cache(async (address: string): Promise<PortalFirm | nu
 export async function portalHome(address: string, session: string | null): Promise<PortalHome | null> {
   if (!isPortalAddress(address) || !session) return null;
   return asServer((q) => call<PortalHome | null>(q, "public.portal_home($1, $2)", [address, session]));
+}
+
+/** Null when nobody is signed in, and when it couldn't be read: the first page is whole without it. */
+export async function portalLawyers(address: string, session: string | null): Promise<PortalLawyers | null> {
+  if (!isPortalAddress(address) || !session) return null;
+  try {
+    return await asServer((q) => call<PortalLawyers | null>(q, "public.portal_lawyers($1, $2)", [address, session]));
+  } catch (err) {
+    console.error("[portal] couldn't read who acts for a client", err);
+    return null;
+  }
 }
 
 /**

@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { NoPortal, PortalSkeleton } from "@/components/portal/portal-frame";
 import { PortalHomeView } from "@/components/portal/portal-home";
 import { PortalSignIn } from "@/components/portal/portal-sign-in";
-import { portalFirm, portalHome } from "@/server/portal/client";
+import { portalFirm, portalHome, portalLawyers } from "@/server/portal/client";
 import { readPortalSession } from "@/server/portal/cookie";
 
 /*
@@ -34,7 +34,8 @@ export default function PortalPage({ params, searchParams }: PageProps<"/portal/
 async function Loader({ params, searchParams }: Pick<PageProps<"/portal/[address]">, "params" | "searchParams">) {
   const [{ address }, { link, agreement }] = await Promise.all([params, searchParams]);
   await connection();
-  const [firm, home] = await Promise.all([portalFirm(address), portalHome(address, await readPortalSession())]);
+  const session = await readPortalSession();
+  const [firm, home, lawyers] = await Promise.all([portalFirm(address), portalHome(address, session), portalLawyers(address, session)]);
   if (!firm) return <NoPortal />;
   if (!home) return <PortalSignIn address={address} firm={firm} />;
   return (
@@ -42,6 +43,7 @@ async function Loader({ params, searchParams }: Pick<PageProps<"/portal/[address
       address={address}
       firm={firm}
       home={home}
+      lawyers={lawyers}
       now={new Date().toISOString()}
       notice={link === "other" ? "link" : agreement === "gone" ? "agreement" : null}
     />

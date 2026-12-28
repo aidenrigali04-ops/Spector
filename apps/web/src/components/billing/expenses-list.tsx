@@ -21,7 +21,7 @@ import { STATE_TONES } from "./time-sheet";
  * receipt can still be attached.
  */
 
-const FRAME = "mx-auto flex w-full max-w-[1120px] flex-col gap-5 px-4 py-6 md:px-6";
+const FRAME = "mx-auto flex w-full max-w-[1100px] flex-col gap-5 px-4 py-6 md:px-6";
 const ACCEPT = "application/pdf,image/png,image/jpeg,image/heic,image/webp";
 
 export function ExpensesList({

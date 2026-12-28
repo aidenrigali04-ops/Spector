@@ -35,7 +35,7 @@ export function ReportsPage({ report }: { report: AgreementReport }) {
   const firm = report.firm;
   return (
     <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto w-full max-w-[1120px] px-4 pt-4 pb-12 md:px-8">
+      <div className="mx-auto w-full max-w-[1100px] px-4 pt-4 pb-12 md:px-8">
         <Link href="/agreements" className="inline-flex items-center gap-1 text-sm text-muted hover:text-ink">
           <ChevronLeft aria-hidden className="size-4" />
           Agreements
@@ -187,7 +187,7 @@ function Breakdown({ title, first, lines }: { title: string; first: string; line
 
 export function ReportsPageSkeleton() {
   return (
-    <div className="mx-auto w-full max-w-[1120px] px-4 pt-4 md:px-8" role="status" aria-busy aria-label="Loading the reports">
+    <div className="mx-auto w-full max-w-[1100px] px-4 pt-4 md:px-8" role="status" aria-busy aria-label="Loading the reports">
       <Skeleton className="h-7 w-32" />
       <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[0, 1, 2, 3].map((i) => (

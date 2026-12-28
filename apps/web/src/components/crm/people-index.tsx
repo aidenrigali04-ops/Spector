@@ -23,7 +23,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useMemo } from "react";
 import type { PersonRow } from "@/server/crm/people";
-import { ProductLogo } from "../brand/logos";
 import { useShell } from "../shell/shell-context";
 import { Avatar, Button, EmptyState, Monogram } from "../ui";
 import { ImportButton } from "./import-sheet";
@@ -307,7 +306,7 @@ function RolesCell({ row }: { row: PersonRow }) {
 export function PeopleEmpty({ firmHasNoOne, query, onClear }: { firmHasNoOne: boolean; query: PersonQuery; onClear: () => void }) {
   if (firmHasNoOne) {
     return (
-      <EmptyState art={<ProductLogo product="clients" size={40} />} title="No people yet" action={<ImportButton object="person" />}>
+      <EmptyState title="No people yet" action={<ImportButton object="person" />}>
         The people at your clients join this list as you add them to a client, under People on its record, or bring
         them in from a spreadsheet.
       </EmptyState>

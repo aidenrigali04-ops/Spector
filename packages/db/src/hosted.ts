@@ -89,8 +89,12 @@ function queryable(tx: TransactionSql): Queryable {
   };
 }
 
-/** The claims `auth.uid()` and `auth.role()` read, as PostgREST sets them for a signed-in request. */
-const MEMBER_SETTINGS = `select set_config('request.jwt.claims', $2, true),
+/**
+ * The role and the claims `auth.uid()` and `auth.role()` read, as PostgREST sets them for a signed-in request, in
+ * one statement: `set_config('role', ..., true)` is `set local role`, without a round trip of its own.
+ */
+const MEMBER_SETTINGS = `select set_config('role', 'authenticated', true),
+       set_config('request.jwt.claims', $2, true),
        set_config('request.jwt.claim.sub', $1, true),
        set_config('request.jwt.claim.role', 'authenticated', true)`;
 
@@ -99,7 +103,6 @@ export function spectorDbOverSql(sql: Sql): SpectorDb {
   return {
     asMember<T>(userId: string, fn: (q: Queryable) => Promise<T>): Promise<T> {
       return sql.begin(async (tx) => {
-        await tx.unsafe("set local role authenticated");
         await tx.unsafe(MEMBER_SETTINGS, [userId, JSON.stringify({ sub: userId, role: "authenticated" })]);
         return fn(queryable(tx));
       }) as Promise<T>;

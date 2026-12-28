@@ -283,7 +283,7 @@ describe("First-run intro", () => {
     );
     const heading = document.querySelector("h2")!;
     expect(heading.className).toContain("font-serif");
-    expect(heading.querySelector("img")?.getAttribute("alt")).toBe("");
+    expect(heading.querySelector("[data-spector-mark]")?.getAttribute("aria-hidden")).toBe("true");
     expect(heading.textContent).toBe(partOfDay(new Date().getHours()));
     expect(document.body.textContent).toContain(
       "Paste a brief or add a file to check its citations.",
