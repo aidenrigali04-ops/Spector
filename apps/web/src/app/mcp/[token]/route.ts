@@ -2,6 +2,8 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { connection } from "next/server";
 import { schedulePurge } from "@/lib/check-retention";
 import { linkDepsFromEnv, peekLink, type LinkState } from "@/lib/connector/links";
+import { matterContext } from "@/lib/connector/matter-context";
+import { matterContextDepsFromEnv } from "@/lib/connector/matter-sources";
 import { isFirmMember, withMembership } from "@/lib/connector/member-links";
 import { readConnectorCheck, runsDepsFromEnv, startConnectorCheck } from "@/lib/connector/runs";
 import { buildConnectorServer } from "@/lib/connector/server";
@@ -50,6 +52,7 @@ export async function POST(request: Request, ctx: RouteContext<"/mcp/[token]">) 
     },
     check: (link, text) => startConnectorCheck(runs, link, text),
     read: (link, runId) => readConnectorCheck(runs, link, runId),
+    matter: (link, matter, question) => matterContext(matterContextDepsFromEnv(env), link, matter, question),
     connectUrl: `${origin}/connect`,
     settingsUrl: `${origin}/settings/assistants`,
     log: (link, tool, ok) => links.links.logCall(link.id, tool, ok),

@@ -4,6 +4,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { connectorFindings, emptyRunView } from "@spector/core";
 import type { ConnectorLink } from "@spector/db";
 import type { LinkState } from "./links";
+import type { MatterAnswer } from "./matter-context";
 import type { ConnectorAnswer } from "./runs";
 import { buildConnectorServer, demoEndedCopy, memberEndedCopy, type ConnectorServerDeps } from "./server";
 
@@ -156,6 +157,37 @@ describe("the connector's tools", () => {
     // A log that can't be written never fails the call.
     const deaf = await connect({ log: vi.fn(async () => Promise.reject(new Error("db down"))) });
     expect((await deaf.client.callTool({ name: "check_draft", arguments: { text: DRAFT } })).isError).toBeFalsy();
+  });
+
+  it("offers get_matter_context only where a matter can be opened, and marks it read-only", async () => {
+    const { client } = await connect({ matter: vi.fn(async (): Promise<MatterAnswer> => ({ kind: "message", text: "x" })) });
+    const { tools } = await client.listTools();
+    expect(tools.map((t) => t.name)).toEqual(["check_draft", "get_check", "get_matter_context"]);
+    expect(tools[2]!.annotations?.readOnlyHint).toBe(true);
+    expect(tools[2]!.inputSchema.required ?? []).toEqual([]);
+  });
+
+  it("get_matter_context hands on the matter and the question, and answers as data and as words", async () => {
+    const choose: MatterAnswer = { kind: "choose", why: "none_named", asked: null, matters: [{ id: "m1", name: "Pier 4 lease", number: "2026-0021", clientName: "Bellhaven", status: "open" }] };
+    const matter = vi.fn(async (): Promise<MatterAnswer> => choose);
+    const { client, deps } = await connect({ matter });
+    const result = await client.callTool({ name: "get_matter_context", arguments: { matter: "Pier 4", question: "When does it end?" } });
+    expect(matter).toHaveBeenCalledWith(LINK, "Pier 4", "When does it end?");
+    expect(text(result)).toContain("- Pier 4 lease (2026-0021), Bellhaven");
+    expect(result.structuredContent).toEqual({ choose: "none_named", matters: choose.matters });
+    expect(deps.log).toHaveBeenCalledWith(LINK, "get_matter_context", true);
+    expect(JSON.stringify(vi.mocked(deps.log!).mock.calls.map((c) => c.slice(1)))).not.toContain("Pier 4");
+  });
+
+  it("get_matter_context on an ended link answers the ended sentence, and a failure its own plain sentence", async () => {
+    const matter = vi.fn(async (): Promise<MatterAnswer> => Promise.reject(new Error("Bellhaven secret")));
+    const ended = await connect({ matter, link: async () => ({ ok: false, why: "expired", kind: "demo" }) as LinkState });
+    expect(text(await ended.client.callTool({ name: "get_matter_context", arguments: {} }))).toBe(demoEndedCopy("https://spector.example/connect"));
+    expect(matter).not.toHaveBeenCalled();
+    const failing = await connect({ matter });
+    const result = await failing.client.callTool({ name: "get_matter_context", arguments: { matter: "x" } });
+    expect(result.isError).toBe(true);
+    expect(text(result)).toBe("Spector couldn't read this matter right now. Please try again.");
   });
 
   it("a failure answers one plain sentence, never the error's text or the draft", async () => {

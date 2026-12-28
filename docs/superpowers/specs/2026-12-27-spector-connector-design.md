@@ -172,7 +172,7 @@ one data file so they can be corrected without touching the page.
   after the connector is switched off.
 - **"Connected" means a check ran.** An assistant connecting or listing the tools does not count.
 
-## Slice 2a as built: member links (2026-12-28)
+## Slice 2a as built: member links (2026-12-28, live)
 
 Slice 2 ships as three PRs: 2a member links, 2b `get_matter_context` and the sample matter, 2c record facts
 in `check_document`.
@@ -200,6 +200,37 @@ Deferred from the review (minor): a history save that fails still spends the day
 limit is counted then inserted, so two requests at once can pass it; with `SPECTOR_SITE_URL` unset the
 link shown in Settings is built from the request's host; a removed member's link says it was "turned off";
 no route-level or action-level tests.
+
+## Slice 2b as built: `get_matter_context` (2026-12-28)
+
+A third tool, read-only (`readOnlyHint`), with two optional inputs: `matter` (a name or number, as the lawyer
+said it) and `question` (what the task needs).
+
+- **Picking the matter.** No name lists the most recent matters (eight at most). A number or exact name wins;
+  otherwise every word asked for must be in the matter's name, number or client. Several matches answer a short
+  pick list and read nothing. One match is read.
+- **A member's link** reads their firm as that member (`listMatterNames`, `readScoped`, `listFacts`,
+  `searchRecordPages`), so row-level security and the matter walls decide what is there. It returns the matter's
+  details, the fact sheet (each fact with how it is classed and the words it came from), document and record
+  titles, agreements, dates in the next 62 days, notes, and, when a question is asked, up to five record pages
+  that match it.
+- **A demo link** opens the sample matter only (Bellhaven v. Coastline Freight, the one `/try` is built around),
+  whatever was asked for, and says first that it is made up. A question returns the paragraphs of the sample's
+  documents that share the most words with it. A note's private part (`only`) is never read.
+- **Honest gaps.** The answer ends with a "Not read" list: any reader that failed or was cut short, and what this
+  tool does not read yet for a member's matter (parties and opposing counsel, meeting notes, the text of
+  documents). It then tells the assistant to use only what is there, show both sides where sources disagree, and
+  never fill in the rest.
+- **Size.** Long text is cut at 600 characters with a mark; lists are 25 rows at most. No whole document is
+  returned.
+- **No model call, so no daily cap.** Calls are logged by tool name only (`connector_calls`), never the matter
+  or the question.
+
+Left for 2c: the pass that finds where the papers contradict each other, and the sample's amendment and
+contradicting meeting note that show it. Deferred: parties, meeting notes and document passages for a member's
+matter (the readers that exist do not give them to an actor yet); matter matching is by words, with no
+misspelling tolerance; the member source has no test against a database (its mapping is tested, its wiring was
+checked by hand).
 
 ## Roadmap after slice 1 (2026-12-28)
 

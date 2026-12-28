@@ -4,12 +4,13 @@ import { z } from "zod";
 import type { ConnectorFinding, ConnectorFindings } from "@spector/core";
 import type { ConnectorLink } from "@spector/db";
 import type { LinkState } from "./links";
+import { MATTER_UNAVAILABLE_COPY, matterText, type MatterAnswer } from "./matter-context";
 import type { ConnectorAnswer } from "./runs";
 import { DEMO_DAYS } from "./settings";
 
 /**
- * The Spector connector's tools, as an AI assistant sees them. Two tools: check a draft, and read a check that
- * was still running. Every call asks for the link's state first, so a link that ends between two calls stops at
+ * The Spector connector's tools, as an AI assistant sees them: check a draft, read a check that was still
+ * running, and open a matter. Every call asks for the link's state first, so a link that ends between two calls stops at
  * once. A failure answers one fixed sentence: an error's own text could carry the draft.
  */
 export interface ConnectorServerDeps {
@@ -17,6 +18,8 @@ export interface ConnectorServerDeps {
   link(): Promise<LinkState>;
   check(link: ConnectorLink, text: string): Promise<ConnectorAnswer>;
   read(link: ConnectorLink, runId: string): Promise<ConnectorAnswer>;
+  /** Opens a matter by name or number; left out, the tool is not offered. */
+  matter?(link: ConnectorLink, matter: string | undefined, question: string | undefined): Promise<MatterAnswer>;
   /** The setup page's address, where an ended link's owner signs in. */
   connectUrl: string;
   /** Where a member makes a new link. */
@@ -28,6 +31,8 @@ export interface ConnectorServerDeps {
 export const CHECK_DRAFT_DESCRIPTION =
   "Check a legal draft with Spector before you present it. Send the full text of any draft that cites cases, statutes or the record. Returns each citation's status, the evidence, and exact fixes for misquotes. If the result says the check is still running, call get_check with its id.";
 export const GET_CHECK_DESCRIPTION = "Get the findings for a Spector check that was still running.";
+export const GET_MATTER_CONTEXT_DESCRIPTION =
+  "Open a matter in Spector before you draft or answer about it. Give the matter's name or number; leave it out to see which matters there are. Returns the matter's parties, approved facts, documents, agreements, dates ahead and notes, each with where it came from. Add a question to get the passages of the record that bear on it. Nothing is changed.";
 export const FAILED_COPY = "Spector couldn't run this check right now. Please try again.";
 export const memberEndedCopy = (settingsUrl: string) => `This Spector link was turned off. Make a new one in Spector, under Settings, then Assistants: ${settingsUrl}`;
 export const demoEndedCopy = (connectUrl: string) => `Your ${DEMO_DAYS}-day Spector demo has ended. Sign in at Spector to keep checking: ${connectUrl}`;
@@ -53,6 +58,12 @@ export function findingsText(id: string, f: ConnectorFindings, reportUrl?: strin
   return lines.filter((l, i) => l !== "" || lines[i - 1] !== "").join("\n");
 }
 
+function matterResult(answer: MatterAnswer): ToolResult {
+  const text = matterText(answer);
+  if (answer.kind === "message") return say(text);
+  return { content: [{ type: "text", text }], structuredContent: answer.kind === "context" ? { ...answer.context } : { choose: answer.why, matters: answer.matters } };
+}
+
 function resultOf(answer: ConnectorAnswer): ToolResult {
   if (answer.kind === "message") return say(answer.text);
   return {
@@ -64,7 +75,12 @@ function resultOf(answer: ConnectorAnswer): ToolResult {
 export function buildConnectorServer(deps: ConnectorServerDeps): McpServer {
   const server = new McpServer({ name: "spector", title: "Spector", version: "1.0.0" });
 
-  const guarded = async (tool: string, run: (link: ConnectorLink) => Promise<ConnectorAnswer>): Promise<ToolResult> => {
+  const guarded = async <A extends { kind: string }>(
+    tool: string,
+    run: (link: ConnectorLink) => Promise<A>,
+    result: (answer: A) => ToolResult,
+    failed = FAILED_COPY,
+  ): Promise<ToolResult> => {
     let link: ConnectorLink | null = null;
     // A log that can't be written never fails the call.
     const log = async (ok: boolean) => void (link && (await deps.log?.(link, tool, ok).catch(() => undefined)));
@@ -75,11 +91,11 @@ export function buildConnectorServer(deps: ConnectorServerDeps): McpServer {
       link = state.link;
       const answer = await run(state.link);
       // A refusal (a cap, a check that could not start) is a call that did not answer.
-      await log(answer.kind === "findings");
-      return resultOf(answer);
+      await log(answer.kind !== "message");
+      return result(answer);
     } catch {
       await log(false);
-      return { ...say(FAILED_COPY), isError: true };
+      return { ...say(failed), isError: true };
     }
   };
 
@@ -91,7 +107,7 @@ export function buildConnectorServer(deps: ConnectorServerDeps): McpServer {
       inputSchema: { text: z.string().describe("The draft's full text, with its citations and quotes exactly as written.") },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    ({ text }) => guarded("check_draft", (link) => deps.check(link, text)),
+    ({ text }) => guarded("check_draft", (link) => deps.check(link, text), resultOf),
   );
 
   server.registerTool(
@@ -102,8 +118,25 @@ export function buildConnectorServer(deps: ConnectorServerDeps): McpServer {
       inputSchema: { id: z.string().describe("The id a running check answered with.") },
       annotations: { readOnlyHint: true },
     },
-    ({ id }) => guarded("get_check", (link) => deps.read(link, id)),
+    ({ id }) => guarded("get_check", (link) => deps.read(link, id), resultOf),
   );
+
+  const openMatter = deps.matter;
+  if (openMatter) {
+    server.registerTool(
+      "get_matter_context",
+      {
+        title: "Open a matter in Spector",
+        description: GET_MATTER_CONTEXT_DESCRIPTION,
+        inputSchema: {
+          matter: z.string().max(200).optional().describe("The matter's name or number, as the lawyer said it."),
+          question: z.string().max(500).optional().describe("What the task needs from the matter, in a sentence."),
+        },
+        annotations: { readOnlyHint: true },
+      },
+      ({ matter, question }) => guarded("get_matter_context", (link) => openMatter(link, matter, question), matterResult, MATTER_UNAVAILABLE_COPY),
+    );
+  }
 
   return server;
 }
