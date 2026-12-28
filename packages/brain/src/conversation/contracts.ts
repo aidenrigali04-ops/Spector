@@ -28,6 +28,11 @@ export interface FoundCases {
    * little, so the first search was run again over every court. Absent: every court was searched.
    */
   within?: { state: string; widened?: true };
+  /**
+   * "web": CourtListener's search could not be run, so the cases were found by a web search and each was then
+   * confirmed in the case index (it exists at that citation under that name). `queries` is empty then.
+   */
+  discovery?: "web";
 }
 
 export interface ConversationContext {

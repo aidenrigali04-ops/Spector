@@ -1,7 +1,7 @@
 import Anthropic, { NotFoundError, toFile } from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
-import { FIXED_ROLES, PROVIDER_MODELS } from "../profiles";
+import { FIXED_ROLES, PROVIDER_MODELS, WEB_SEARCH_USD_PER_REQUEST } from "../profiles";
 import { estimateInputTokens, FALLBACK_HOPS, meteredCall, meteredFetch, StreamUsage, type AttemptUsage } from "../spend/meter";
 import type { SpendLedger } from "../spend/ledger";
 import type { DocumentFileStore } from "./files";
@@ -73,6 +73,9 @@ function userContent(user: UserContent): string | Anthropic.Beta.Messages.BetaCo
 function writesCache(req: Pick<StructuredRequest<unknown>, "system" | "user">): boolean {
   return req.system.some((l) => l.cache) || (typeof req.user !== "string" && req.user.some((b) => b.cache === true));
 }
+
+/** Input tokens reserved for one web search's results (they are added to the input the model reads). */
+const WEB_SEARCH_RESULT_TOKENS = 30_000;
 
 /** The usage a result reports. */
 function resultUsage(u: ParsedResponse["usage"]) {
@@ -201,7 +204,12 @@ export class AnthropicModel implements StructuredModel, TextModel {
     if (binding.provider !== "anthropic") throw new BrainError("Wrong provider for AnthropicModel", "config");
     const useFallbacks = FALLBACK_MODELS.has(binding.model);
     const maxTokens = req.maxTokens ?? 16000;
-    const inputTokens = estimateInputTokens({ system: req.system, user: req.user, schema: z.string() });
+    // Each web search puts its results into the input and carries a fee: both are reserved at their most.
+    const searches = Math.max(0, Math.floor(req.webSearch?.maxUses ?? 0));
+    // The prompt is read again after each search, and each search's results by every pass after it.
+    const inputTokens =
+      estimateInputTokens({ system: req.system, user: req.user, schema: z.string() }) * (searches + 1) +
+      ((searches * (searches + 1)) / 2) * WEB_SEARCH_RESULT_TOKENS;
     const used = new StreamUsage(inputTokens, writesCache(req), maxTokens);
     used.streaming = true;
     let message;
@@ -215,10 +223,12 @@ export class AnthropicModel implements StructuredModel, TextModel {
             outputTokens: maxTokens,
             cacheWrite: writesCache(req),
             fallbackAttempts: useFallbacks ? FALLBACK_HOPS : 0,
+            ...(searches > 0 ? { extraUsd: searches * WEB_SEARCH_USD_PER_REQUEST } : {}),
           },
           ...(req.signal ? { signal: req.signal } : {}),
           sendTracked: this.#sendTracked,
-          usedSoFar: () => used.soFar(),
+          // A stopped call with searches allowed keeps the worst case: the searches already run are not counted here.
+          usedSoFar: () => (searches > 0 ? null : used.soFar()),
         },
         () => {
           const stream = this.#stream(
@@ -229,6 +239,7 @@ export class AnthropicModel implements StructuredModel, TextModel {
               messages: [{ role: "user", content: userContent(req.user) }],
               thinking: { type: "adaptive" },
               output_config: { effort: binding.effort },
+              ...(searches > 0 ? { tools: [{ type: "web_search_20260318" as const, name: "web_search" as const, max_uses: searches }] } : {}),
               ...(useFallbacks ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
             },
             { signal: req.signal },
@@ -240,7 +251,12 @@ export class AnthropicModel implements StructuredModel, TextModel {
           });
           return stream.finalMessage();
         },
-        anthropicUsage,
+        (response) => {
+          const parts = anthropicUsage(response);
+          const ran = response.usage.server_tool_use?.web_search_requests ?? 0;
+          if (ran > 0 && parts[0]) parts[0] = { ...parts[0], extraUsd: ran * WEB_SEARCH_USD_PER_REQUEST };
+          return parts;
+        },
       );
     } catch (err) {
       if (err instanceof BrainError) throw err;
@@ -249,9 +265,13 @@ export class AnthropicModel implements StructuredModel, TextModel {
 
     if (message.stop_reason === "refusal") throw new BrainError("Model declined the request", "refusal");
     if (message.stop_reason === "max_tokens") throw new BrainError("Model output was truncated", "truncated");
-    const lastFallback = message.content.map((b) => b.type).lastIndexOf("fallback");
+    // A turn the server paused mid-search (`pause_turn`) is not resumed: its text so far is the answer.
+    const types: string[] = message.content.map((b) => b.type);
+    // After a web search, only what was written once the last results were read: a line before a search
+    // ("I'll look for…") is not part of the answer.
+    const lastResult = searches > 0 ? types.lastIndexOf("web_search_tool_result") : -1;
     const text = message.content
-      .slice(lastFallback + 1)
+      .slice(Math.max(types.lastIndexOf("fallback"), lastResult) + 1)
       .flatMap((b) => (b.type === "text" ? [b.text] : []))
       .join("");
     return {
