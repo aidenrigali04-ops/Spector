@@ -85,6 +85,11 @@ export interface TextRequest {
   onText?: (delta: string) => void;
   /** Called when the text so far is void and the answer starts again (a refusal handed to a fallback model). */
   onRestart?: () => void;
+  /**
+   * Lets the model search the web (the provider's own search tool, run on its servers), at most `maxUses` times.
+   * What it finds is unverified: the caller checks it against a source of record before using it.
+   */
+  webSearch?: { maxUses: number };
 }
 
 export interface TextResult {

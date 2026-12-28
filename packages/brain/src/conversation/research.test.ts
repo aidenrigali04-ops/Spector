@@ -11,7 +11,7 @@ import { generalAnswerLabel, SEARCH_MISSED_MARK, type GeneralAnswer } from "@spe
 import type { FoundCitationRaw } from "../citecheck/types";
 import { quoteSources } from "./general";
 import { readFileSync } from "node:fs";
-import { cleanQuery, findCases, markUnfound, pagesOfPassage, passagesOf, searchTerms } from "./research";
+import { cleanQuery, findCases, markUnfound, pagesOfPassage, passagesOf, sameCaseName, searchTerms, webCandidates } from "./research";
 import { context } from "./test-support";
 
 /** Research: the case search runs before the answer, and the answer is asked to cite only what it found. */
@@ -359,6 +359,108 @@ describe("cleanQuery", () => {
     expect(long.length).toBeLessThanOrEqual(300);
     expect(long).not.toContain('"');
     expect(long.endsWith("word quoted")).toBe(true);
+  });
+});
+
+describe("finding cases on the web when CourtListener's search can't be run", () => {
+  const limited = () => sources(() => new Response("slow down", { status: 429, headers: { "retry-after": "67949" } }));
+  const held = { clusterId: 77, caseName: "Holy Properties Ltd. v. Kenneth Cole Productions, Inc.", dateFiled: "1995-12-07", courtId: "ny", citations: ["87 N.Y.2d 130", "637 N.Y.S.2d 964"] };
+  /** A search-writing model that can also write free text with a web search; every free-text request is kept. */
+  const finder = (lines: string | Error) => {
+    const texts: TextRequest[] = [];
+    return {
+      ...searcher(["duty to mitigate lease"]),
+      texts,
+      async generateText(req: TextRequest) {
+        texts.push(req);
+        if (lines instanceof Error) throw lines;
+        return { text: lines, usage, servedByFallback: false };
+      },
+    };
+  };
+  const indexOf = (at: Record<string, object[]>) => ({
+    lookup: async (cites: readonly { volume: string; reporter: string; page: string }[]) => cites.map((c) => (at[`${c.volume} ${c.reporter} ${c.page}`] ?? []) as never),
+  });
+
+  it("keeps only a candidate the index holds at that citation under that name, with the index's own details", async () => {
+    const model = finder(["Holy Properties v. Kenneth Cole Productions | 87 N.Y.2d 130 | 1995", "Made Up v. Nobody | 99 N.Y.2d 999 | 2001", "Wrong Name v. Other Party | 88 N.Y.2d 1 | 1996", "not a line"].join("\n"));
+    const caseIndex = indexOf({ "87 N.Y.2d 130": [held], "88 N.Y.2d 1": [{ ...held, clusterId: 5, caseName: "Smith v. Jones" }] });
+    const found = await findCases(QUESTION, NY, model, { ...limited(), caseIndex });
+    expect(found).toEqual({
+      status: "found",
+      queries: [],
+      discovery: "web",
+      cases: [{ name: held.caseName, citation: "87 N.Y.2d 130", citations: held.citations, court: "ny", decided: "1995-12-07", snippet: "", url: "https://www.courtlistener.com/opinion/77/-/" }],
+    });
+    expect(model.texts).toHaveLength(1);
+    expect(model.texts[0]!.webSearch).toEqual({ maxUses: 2 });
+    // The call gets the searches written for the database, never the member's message.
+    const turn = userText(model.texts[0]!.user);
+    expect(turn).toContain("<search>duty to mitigate lease</search>");
+    expect(turn).not.toContain("Yellowstone");
+    expect(turn).not.toContain("<question>");
+  });
+
+  it("drops a candidate whose year is not the indexed case's year", async () => {
+    const caseIndex = indexOf({ "87 N.Y.2d 130": [held] });
+    expect(await findCases(QUESTION, NY, finder("Holy Properties v. Kenneth Cole | 87 N.Y.2d 130 | 1987"), { ...limited(), caseIndex })).toMatchObject({ status: "unavailable" });
+    expect(await findCases(QUESTION, NY, finder("Holy Properties v. Kenneth Cole | 87 N.Y.2d 130 (N.Y. 1995) | 1995"), { ...limited(), caseIndex })).toMatchObject({ status: "found", discovery: "web" });
+  });
+
+  it("drops a citation two cases share, and stays unavailable when nothing survives or it can't be done", async () => {
+    const lines = "Holy Properties v. Kenneth Cole | 87 N.Y.2d 130";
+    const two = indexOf({ "87 N.Y.2d 130": [held, { ...held, clusterId: 78 }] });
+    expect(await findCases(QUESTION, NY, finder(lines), { ...limited(), caseIndex: two })).toMatchObject({ status: "unavailable", limited: "longer" });
+    // No index, a model that can't write free text, a failed call, an index that can't answer: no web cases.
+    expect(await findCases(QUESTION, NY, finder(lines), limited())).toMatchObject({ status: "unavailable" });
+    expect(await findCases(QUESTION, NY, searcher(["q words"]), { ...limited(), caseIndex: indexOf({ "87 N.Y.2d 130": [held] }) })).toMatchObject({ status: "unavailable" });
+    expect(await findCases(QUESTION, NY, finder(new Error("down")), { ...limited(), caseIndex: indexOf({ "87 N.Y.2d 130": [held] }) })).toMatchObject({ status: "unavailable" });
+    expect(await findCases(QUESTION, NY, finder(lines), { ...limited(), caseIndex: { lookup: async () => null } })).toMatchObject({ status: "unavailable" });
+  });
+
+  it("is never run when CourtListener answered a search", async () => {
+    const model = finder("Holy Properties v. Kenneth Cole | 87 N.Y.2d 130");
+    const found = await findCases(QUESTION, NY, model, { ...sources(() => page([hit(1, "Alpha v. Beta", "93 N.Y.2d 508")])), caseIndex: indexOf({}) });
+    expect(found).toMatchObject({ status: "found" });
+    expect(found?.discovery).toBeUndefined();
+    expect(model.texts).toHaveLength(0);
+  });
+
+  it("tells the answer the cases came from a web search and were only confirmed to exist", () => {
+    const found = { status: "found" as const, queries: [], discovery: "web" as const, cases: [{ name: "Alpha v. Beta", citation: "93 N.Y.2d 508", court: "ny", decided: "1999-05-04", snippet: "", url: "u", passages: ["the landlord had no duty"], passagePages: ["512"] }] };
+    const turn = generalUserTurn(QUESTION, { ...NY, found }, "2026-12-28");
+    expect(turn).toContain("came from a web search and were confirmed to exist");
+    expect(turn).toContain('<found_cases source="a web search, each case then confirmed in Spector\'s case index"');
+    expect(turn).toContain('<passage page="512">the landlord had no duty</passage>');
+    expect(turn).not.toContain("<search>");
+    expect(turn).not.toContain("Spector searched CourtListener");
+  });
+
+  it("reads candidates only from lines of a name and a reporter citation", () => {
+    expect(webCandidates("1. Alpha v. Beta | 93 N.Y.2d 508\n- Gamma v. Delta | 12 F.4th 345\nAlpha v. Beta | 93 NY2d 508\nNONE\nX v. Y | see 12 F.3d 3 | more\nA v. B | 2013 WL 12345")).toEqual([
+      { name: "Alpha v. Beta", volume: "93", reporter: "N.Y.2d", page: "508", year: "" },
+      { name: "Gamma v. Delta", volume: "12", reporter: "F.4th", page: "345", year: "" },
+    ]);
+    expect(webCandidates("Miranda v. Arizona | 384 U.S. 436 (1966) | 1966\nA v. B | 1 U.S. 1 | 1801 | extra")).toEqual([
+      { name: "Miranda v. Arizona", volume: "384", reporter: "U.S.", page: "436", year: "1966" },
+    ]);
+  });
+
+  it("matches a web name to the indexed name by a word on each side of the v.", () => {
+    expect(sameCaseName("Holy Properties v. Kenneth Cole", "Holy Properties Ltd. v. Kenneth Cole Productions, Inc.")).toBe(true);
+    expect(sameCaseName("Brown v. Board of Education", "Brown v. Board of Education of Topeka")).toBe(true);
+    expect(sameCaseName("Brown v. Board of Education", "Brown v. Allen")).toBe(false);
+    expect(sameCaseName("People v. Smith", "People v. Jones")).toBe(false);
+    expect(sameCaseName("In re Marriage of Carney", "In Re Marriage of Carney")).toBe(true);
+    expect(sameCaseName("State v. County", "State v. County")).toBe(false);
+    // A government party is boilerplate: it must be there whole, and the other side must match.
+    expect(sameCaseName("United States v. Lopez", "United States v. Lopez")).toBe(true);
+    expect(sameCaseName("People v. Smith", "People v. Smith")).toBe(true);
+    expect(sameCaseName("People v. Smith", "State v. Smith")).toBe(false);
+    expect(sameCaseName("United States v. Lopez", "United States v. Morrison")).toBe(false);
+    // No "v.": one or two words must all be there.
+    expect(sameCaseName("In re Smith", "In re Smithfield Estate")).toBe(false);
+    expect(sameCaseName("Matter of Jones", "Matter of Jones")).toBe(true);
   });
 });
 

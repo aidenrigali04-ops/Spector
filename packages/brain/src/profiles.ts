@@ -46,6 +46,8 @@ export const MODEL_PRICES = {
 /** Cache reads at 10% of the input price, cache writes (5-minute ephemeral cache) at 125%. */
 export const CACHE_READ_PRICE_FACTOR = 0.1;
 export const CACHE_WRITE_PRICE_FACTOR = 1.25;
+/** What the provider's web search tool charges for one search, beside the tokens its results add ($10 per 1,000). */
+export const WEB_SEARCH_USD_PER_REQUEST = 0.01;
 
 /**
  * Resolved GEMINI_AUDITOR_MODEL ids the auditor price above was quoted for. The price is keyed on the env

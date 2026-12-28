@@ -25,7 +25,11 @@ const INPUT_OVERHEAD_TOKENS = 1_000;
  * Usage of one attempt. `model`: the served model when the provider names it; null for a fallback step that
  * names none (priced at the highest listed price); absent for the requested model's own attempt.
  */
-export type AttemptUsage = SpendTokens & { model?: string | null | undefined };
+export type AttemptUsage = SpendTokens & {
+  model?: string | null | undefined;
+  /** Dollars the attempt cost beside its tokens (a server tool's fee for each use). */
+  extraUsd?: number;
+};
 
 const attemptPrice = (p: AttemptUsage, requested: ModelPrice): ModelPrice =>
   p.model === null ? highestModelPrice() : p.model ? (priceForServedModel(p.model) ?? highestModelPrice()) : requested;
@@ -41,6 +45,8 @@ export interface CallEstimate {
   /** Price all input as a cache write (125%): the request marks layers for caching. */
   cacheWrite: boolean;
   fallbackAttempts: number;
+  /** Dollars beside the tokens, at most (a server tool's fee for each use allowed). */
+  extraUsd?: number;
 }
 
 /** An over-estimate of a request's input tokens: system, user turn and output schema at 2 characters a token. */
@@ -81,7 +87,7 @@ const certainlyNotBilled = (err: unknown) => {
 
 /** The reservation for one call: the requested attempt plus every fallback attempt at the highest price. */
 export function worstCaseUsd(price: ModelPrice, e: CallEstimate): number {
-  return worstCase(price, e) + e.fallbackAttempts * worstCase(highestModelPrice(), e);
+  return worstCase(price, e) + e.fallbackAttempts * worstCase(highestModelPrice(), e) + (e.extraUsd ?? 0);
 }
 
 /** What the choke point settled for one call: the ledger key and the dollars it recorded (0 when released). */
@@ -195,7 +201,7 @@ export async function meteredCall<R>(
 function priced(parts: AttemptUsage[], price: ModelPrice) {
   return {
     key: price.ledgerKey,
-    usd: parts.reduce((n, p) => n + usageCost(attemptPrice(p, price), p), 0),
+    usd: parts.reduce((n, p) => n + usageCost(attemptPrice(p, price), p) + (p.extraUsd ?? 0), 0),
     inputTokens: parts.reduce((n, p) => n + p.inputTokens, 0),
     outputTokens: parts.reduce((n, p) => n + p.outputTokens, 0),
     cacheReadTokens: parts.reduce((n, p) => n + p.cacheReadTokens, 0),
