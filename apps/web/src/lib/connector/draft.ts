@@ -164,7 +164,7 @@ export function draftText(a: Extract<DraftAnswer, { kind: "draft" }>): string {
   const d = a.draft;
   const lines = [`Spector draft: ${d.title}`, `Matter: ${a.matter}${a.sample ? " (Spector's sample matter; it is made up)" : ""}`, "", d.text, ""];
   const sourced = d.paragraphs.map((p, i) => ({ n: i + 1, sources: p.sources })).filter((p) => p.sources.length);
-  if (sourced.length) lines.push("Where each paragraph's facts come from:", ...sourced.map((p) => `Paragraph ${p.n}: ${p.sources.map((s) => s.label).join("; ")}`), "");
+  if (sourced.length) lines.push("Where each paragraph's facts come from:", ...sourced.map((p) => `Paragraph ${p.n}: ${[...new Set(p.sources.map((s) => s.label))].join("; ")}`), "");
   if (d.gaps.length) lines.push(`Left open for the lawyer (${d.blanks} ${d.blanks === 1 ? "blank" : "blanks"} marked in the text):`, ...d.gaps.map((g, i) => `${i + 1}. ${g}`), "");
   if (d.partial) lines.push("The matter's file was too long to read whole, so part of it was not used.");
   lines.push(DRAFT_NOT_VERIFIED, `This is version ${a.version} of the draft. Show the lawyer the open items; do not fill a blank yourself.`);

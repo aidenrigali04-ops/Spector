@@ -179,6 +179,9 @@ describe("draftText", () => {
     expect(text).toContain("Paragraph 2: Fact sheet: Crates delivered");
     expect(text).toContain("Left open for the lawyer (1 blank marked in the text):\n1. The delivery date.");
     expect(text).toContain(DRAFT_NOT_VERIFIED);
+    // Two sources with one label (two parties, say) are named once.
+    const twice = { ...answer, draft: { ...answer.draft, paragraphs: [{ text: "x", sources: [{ id: "S1", label: "Parties" }, { id: "S2", label: "Parties" }, { id: "S3", label: "Matter details" }] }] } };
+    expect(draftText(twice)).toContain("Paragraph 1: Parties; Matter details\n");
     expect(draftText({ kind: "draft", id: "wrun_d1", state: "running" })).toContain('get_draft with id "wrun_d1"');
   });
 });

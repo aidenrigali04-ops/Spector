@@ -60,6 +60,15 @@ describe("draftFromMatter", () => {
     });
   });
 
+  it("ends an over-long open item at a whole word and marks it as cut", async () => {
+    const long = `${"word ".repeat(200)}end`;
+    const result = await draftFromMatter({ kind: "Demand letter", instructions: "", sources: SOURCES }, writing({ ...DRAFT, gaps: [long, "Short."] }).model);
+    if (result.status !== "drafted") throw new Error("expected a draft");
+    expect(result.gaps[0]!.length).toBeLessThanOrEqual(601);
+    expect(result.gaps[0]).toMatch(/word…$/);
+    expect(result.gaps[1]).toBe("Short.");
+  });
+
   it("says when the matter's file was longer than one draft reads", async () => {
     const long: MatterFactSource[] = [...SOURCES, { id: "S3", label: "Record", text: "x".repeat(50_000) }];
     const result = await draftFromMatter({ kind: "Chronology", instructions: "", sources: long }, writing(DRAFT).model);
