@@ -81,7 +81,7 @@ create index intake_forms_updated_by_idx on public.intake_forms (updated_by);
 create table public.intake_form_versions (
   id uuid primary key default gen_random_uuid(),
   form_id uuid not null,
-  workspace_id uuid not null,
+  workspace_id uuid not null references public.workspaces (id) on delete cascade,
   name text not null,
   content jsonb not null check (private.intake_form_ok(content, true)),
   published_by uuid references public.profiles (id) on delete set null,
@@ -90,7 +90,7 @@ create table public.intake_form_versions (
   unique (id, workspace_id),
   foreign key (form_id, workspace_id) references public.intake_forms (id, workspace_id) on delete cascade
 );
-create index intake_form_versions_form_idx on public.intake_form_versions (form_id, published_at desc);
+create index intake_form_versions_form_idx on public.intake_form_versions (form_id, workspace_id);
 create index intake_form_versions_workspace_idx on public.intake_form_versions (workspace_id);
 create index intake_form_versions_published_by_idx on public.intake_form_versions (published_by);
 alter table public.intake_forms add constraint intake_forms_live foreign key (live_id, id) references public.intake_form_versions (id, form_id);
