@@ -145,6 +145,11 @@ describe("the connector's tools", () => {
     expect(deps.log).toHaveBeenNthCalledWith(2, LINK, "get_check", true);
     expect(JSON.stringify(vi.mocked(deps.log!).mock.calls.map((c) => c.slice(1)))).not.toContain("PRIVILEGED");
 
+    // A refusal (a cap, a check that could not start) is a call that did not answer.
+    const refused = await connect({ check: vi.fn(async (): Promise<ConnectorAnswer> => ({ kind: "message", text: "This link has reached today's checks." })) });
+    await refused.client.callTool({ name: "check_draft", arguments: { text: DRAFT } });
+    expect(refused.deps.log).toHaveBeenCalledWith(LINK, "check_draft", false);
+
     const failing = await connect({ check: vi.fn(async () => Promise.reject(new Error("boom"))) });
     await failing.client.callTool({ name: "check_draft", arguments: { text: DRAFT } });
     expect(failing.deps.log).toHaveBeenCalledWith(LINK, "check_draft", false);

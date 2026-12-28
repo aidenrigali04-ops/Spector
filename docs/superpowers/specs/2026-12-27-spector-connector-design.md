@@ -177,7 +177,7 @@ one data file so they can be corrected without touching the page.
 Slice 2 ships as three PRs: 2a member links, 2b `get_matter_context` and the sample matter, 2c record facts
 in `check_document`.
 
-- **A member's link names its firm** (`connector_links.firm_id`, migration 20261228000150). It acts as that
+- **A member's link names its firm** (`connector_links.firm_id`, migration 20261228000230). It acts as that
   member in that firm, and works only while they are a member of it: membership is looked up on every tool
   call, so someone who leaves the firm has a link that has ended whether or not anyone turned it off.
 - **Made and turned off in Settings, Assistants.** At most 5 live links a person per firm. The address is
@@ -185,12 +185,21 @@ in `check_document`.
 - **A member's check lands in their history** (`verification_runs`, written as the member, so row-level
   security decides who reads it) and the result ends with the saved report's address. A check that cannot
   be saved is cancelled.
-- **Its own daily cap** (`SPECTOR_CONNECTOR_MEMBER_DAILY_RUNS`, default 50), and no share of the demo total.
+- **Its own daily cap** (`SPECTOR_CONNECTOR_MEMBER_DAILY_RUNS`, default 50), counted for the person across
+  all their links, and no share of the demo total.
+- **A link whose owner has left the firm is turned off for good** the first time it is used after that, so
+  rejoining never revives an old link.
 - **Every tool call is logged** (`connector_calls`: link, tool name, answered or not, when). Never the draft,
-  a matter's name or anything a tool was sent or gave back. No screen reads it yet.
+  a matter's name or anything a tool was sent or gave back. No screen reads it yet. A refusal (a cap, a check
+  that could not start) is logged as not answered.
 - **Live before its migration.** The code reads `firm_id` off the row as JSON and a demo link never names
   the column, so demo links keep working between the merge and the migration push. The call log's write is
-  allowed to fail.
+  allowed to fail, and Settings, Assistants says it is not turned on yet.
+
+Deferred from the review (minor): a history save that fails still spends the day's slot; the five-link
+limit is counted then inserted, so two requests at once can pass it; with `SPECTOR_SITE_URL` unset the
+link shown in Settings is built from the request's host; a removed member's link says it was "turned off";
+no route-level or action-level tests.
 
 ## Roadmap after slice 1 (2026-12-28)
 

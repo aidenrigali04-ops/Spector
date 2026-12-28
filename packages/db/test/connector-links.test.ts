@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { PostgresConnectorLinks, SEED, serverQueryable, type Queryable } from "../src";
 import { asAnon, asUser, createTestDb, createUser, seedTestFirm, testSpectorDb, type TestPg } from "./harness";
 
-/** Connector links, their runs and their calls (migrations 20261228000100, 20261228000150): server-only. */
+/** Connector links, their runs and their calls (migrations 20261228000100, 20261228000230): server-only. */
 
 const USER = "0000c0ec-0000-4000-8000-000000000001";
 const hash = (c: string) => c.repeat(64);

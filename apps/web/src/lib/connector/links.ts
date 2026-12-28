@@ -38,7 +38,7 @@ export function linkState(link: ConnectorLink | null, now: Date): LinkState {
 export const CONNECTOR_LINK_LIMIT: AttemptLimit = { max: 3, windowSeconds: 86_400 };
 
 export interface LinkDeps {
-  links: Pick<PostgresConnectorLinks, "issue" | "byTokenHash" | "touch" | "logCall">;
+  links: Pick<PostgresConnectorLinks, "issue" | "byTokenHash" | "touch" | "logCall" | "revoke">;
   /** Counts an attempt in `bucket`; false at the limit. Throws when the limiter can't be reached. */
   tryAttempt(bucket: string, limit: AttemptLimit, now: Date): Promise<boolean>;
   /** The address a request came from (`clientIp`). */

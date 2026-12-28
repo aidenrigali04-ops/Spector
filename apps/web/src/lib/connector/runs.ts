@@ -33,7 +33,8 @@ export interface RunsDeps {
   settings: ConnectorSettings;
   /** The largest draft, in bytes: the site's own limit for pasted text. */
   maxBytes: number;
-  counter(linkId: string, cap: number): DailyRunCounter;
+  /** A day's checks under `key`: a demo link's id, or `member:<user id>`. */
+  counter(key: string, cap: number): DailyRunCounter;
   /** All demo links together (`connectorDemoCounter`). */
   demoCounter(cap: number): DailyRunCounter;
   start(c: { text: string; mode: RunMode }): Promise<{ ok: true; runId: string } | StartRefusal>;
@@ -111,7 +112,9 @@ export async function startConnectorCheck(deps: RunsDeps, link: ConnectorLink, t
   let runId: string;
   try {
     const member = memberOfLink(link);
-    if (!(await deps.counter(link.id, member ? deps.settings.memberDailyRuns : deps.settings.demoDailyRuns).tryStart())) return message(LINK_CAP_COPY);
+    // A member is counted as a person: five links, or a link turned off and remade, are still one day's checks.
+    const counted = member ? deps.counter(`member:${member.userId}`, deps.settings.memberDailyRuns) : deps.counter(link.id, deps.settings.demoDailyRuns);
+    if (!(await counted.tryStart())) return message(LINK_CAP_COPY);
     // The free demo has its own daily total, below the site's: it can never use up members' checks.
     if (link.kind === "demo" && !(await deps.demoCounter(deps.settings.demoTotalDailyRuns).tryStart())) return message(DEMO_CAP_COPY);
     const started = await deps.start({ text: draft, mode: "quick" });

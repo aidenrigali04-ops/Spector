@@ -57,9 +57,15 @@ export async function isFirmMember(env: Env, userId: string, firmId: string): Pr
  * A member's link works only while they are a member of its firm: someone who left the firm has a link that has
  * ended, whether or not anyone turned it off. A demo link, or one already ended, is passed through.
  */
-export async function withMembership(state: LinkState, isMember: (userId: string, firmId: string) => Promise<boolean>): Promise<LinkState> {
+export async function withMembership(
+  state: LinkState,
+  isMember: (userId: string, firmId: string) => Promise<boolean>,
+  /** Turns the link off for good, so rejoining the firm never revives it (a new link is made in Settings). */
+  end?: (linkId: string) => Promise<void>,
+): Promise<LinkState> {
   if (!state.ok || state.link.kind !== "member") return state;
   const { ownerId, firmId } = state.link;
   if (ownerId && firmId && (await isMember(ownerId, firmId))) return state;
+  await end?.(state.link.id).catch(() => undefined);
   return { ok: false, why: "ended", kind: "member" };
 }

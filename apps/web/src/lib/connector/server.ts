@@ -73,9 +73,10 @@ export function buildConnectorServer(deps: ConnectorServerDeps): McpServer {
       // An unknown link never gets this far (the route answers 404); if it does, it reads as ended.
       if (!state.ok) return say(state.kind === "member" ? memberEndedCopy(deps.settingsUrl) : demoEndedCopy(deps.connectUrl));
       link = state.link;
-      const result = resultOf(await run(state.link));
-      await log(true);
-      return result;
+      const answer = await run(state.link);
+      // A refusal (a cap, a check that could not start) is a call that did not answer.
+      await log(answer.kind === "findings");
+      return resultOf(answer);
     } catch {
       await log(false);
       return { ...say(FAILED_COPY), isError: true };

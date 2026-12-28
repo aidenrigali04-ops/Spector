@@ -23,6 +23,7 @@ function fakeDeps() {
       byTokenHash: async (h) => rows.get(h) ?? null,
       touch: async () => undefined,
       logCall: async () => undefined,
+      revoke: async () => undefined,
     },
     tryAttempt: async () => true,
     address: () => "203.0.113.7",

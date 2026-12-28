@@ -30,6 +30,7 @@ function fakeDeps(max = 3) {
       byTokenHash: async (h) => rows.get(h) ?? null,
       touch: async (id) => void touched.push(id),
       logCall: async () => undefined,
+      revoke: async () => undefined,
     },
     tryAttempt: async (bucket) => {
       const n = attempts.get(bucket) ?? 0;

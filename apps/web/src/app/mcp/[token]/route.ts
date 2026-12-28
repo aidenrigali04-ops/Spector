@@ -40,7 +40,11 @@ export async function POST(request: Request, ctx: RouteContext<"/mcp/[token]">) 
     // an assistant merely connecting or listing the tools is not.
     link: async () => {
       // A member's link works only while they are a member of its firm, asked on every call.
-      const now = await withMembership(state, (userId, firmId) => isFirmMember(env, userId, firmId));
+      const now = await withMembership(
+        state,
+        (userId, firmId) => isFirmMember(env, userId, firmId),
+        (linkId) => links.links.revoke(linkId),
+      );
       if (now.ok) await links.links.touch(now.link.id).catch(() => undefined);
       return now;
     },

@@ -69,6 +69,16 @@ describe("withMembership", () => {
     expect(await withMembership(live, async () => false)).toEqual({ ok: false, why: "ended", kind: "member" });
   });
 
+  it("turns the link off for good once its owner is not a member, so rejoining the firm never revives it", async () => {
+    const end = vi.fn(async () => undefined);
+    await withMembership(live, async () => true, end);
+    expect(end).not.toHaveBeenCalled();
+    await withMembership(live, async () => false, end);
+    expect(end).toHaveBeenCalledWith("l1");
+    // A link that can't be turned off right now has still ended for this call.
+    expect(await withMembership(live, async () => false, async () => Promise.reject(new Error("db down")))).toEqual({ ok: false, why: "ended", kind: "member" });
+  });
+
   it("a member's link with no firm on it has ended", async () => {
     expect(await withMembership({ ok: true, link: { ...member, firmId: null } }, async () => true)).toEqual({ ok: false, why: "ended", kind: "member" });
   });

@@ -104,7 +104,8 @@ describe("startConnectorCheck", () => {
     const counter = vi.fn(() => ({ tryStart: async () => true }));
     const { deps } = fake({ counter });
     const answer = await startConnectorCheck(deps, MEMBER, DRAFT);
-    expect(counter).toHaveBeenCalledWith(MEMBER.id, 50);
+    // Counted under the person, not the link: five links, or a link remade, are still one day's checks.
+    expect(counter).toHaveBeenCalledWith("member:u1", 50);
     expect(deps.save).toHaveBeenCalledWith({ userId: "u1", firmId: "f1" }, { runId: "wrun_1", startedAt: expect.any(Date) });
     if (answer.kind !== "findings") throw new Error("expected findings");
     expect(answer.reportUrl).toBe("https://spector.example/checks/wrun_1/report");
