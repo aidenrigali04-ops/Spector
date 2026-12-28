@@ -40,6 +40,18 @@ After sending the intake form, the inquirer picks an open time from the attorney
 - web: the booking step, the panel line, the settings
 - e2e: `e2e/local-intake-booking.spec.ts`. Dana sets 45 minutes. An inquirer sends the form and books a time. It's on Dana's calendar, and the lead's inquiry says when.
 
+## The firm hears of a new lead (built)
+
+Someone who sends the intake form shows up in the bell, not only in Clients. Database: [20261228000140_inquiry_notices.sql](../../supabase/migrations/20261228000140_inquiry_notices.sql).
+
+- *Who hears:* the firm's owners and admins, and the attorney who takes consultations. When a time is booked, that attorney hears again with the day and time, in place of the first notice.
+- *What it says:* who sent it and the start of what they wrote, never who else is involved. It opens the lead.
+- *When it goes away:* reviewing the inquiry marks it read for everyone.
+- *The switch* is "New leads and requests" in notification settings, the one that covered requests.
+- *A consultation asked for through a lawyer's page* keeps the notice it already had; it doesn't make a second one when it's added to Clients.
+
+**Tests:** db: `intake-booking.test.ts`. web: `server/notifications.test.ts`, `components/shell/notifications.test.tsx`. e2e: `e2e/local-intake-booking.spec.ts`.
+
 ## Slice 3: Client accounts (built)
 
 A lawyer gives someone at a client a sign-in from the client's record and passes the link on. The client chooses a password, and finds the agreements sent to them and what the firm has told them about each matter, in the firm's brand. Database: [20261224012660_portal_accounts.sql](../../supabase/migrations/20261224012660_portal_accounts.sql). The client's side is `apps/web/src/server/portal/client.ts` and `components/portal`; the firm's is `server/portal/people.ts` and `components/portal/client-portal.tsx`.

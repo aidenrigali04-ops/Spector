@@ -53,12 +53,21 @@ test("an inquirer sends the form, picks an open time and books it", async ({ bro
   await context.close();
 });
 
-test("it's on Dana's calendar, and the lead's inquiry says when", async ({ browser }) => {
+test("Dana hears, it's on her calendar, and the lead's inquiry says when", async ({ browser }) => {
   const context = await browser.newContext({ storageState: AUTH_STATE.dana });
   const page = await context.newPage();
   await page.goto("/clients");
-  const lead = page.getByRole("link", { name: "Marla Quince", exact: true });
-  await page.goto((await lead.getAttribute("href"))!);
+  const bell = page.getByRole("button", { name: /^Notifications/ });
+  await expectHydrated(bell);
+  await bell.click();
+  // One notice for both: the time booked took the first one's place.
+  const notice = page.locator("[data-notice]", { hasText: "Marla Quince" });
+  await expect(notice).toHaveCount(1);
+  await expect(notice).toContainText(/booked a consultation for [A-Z][a-z]+, [A-Z][a-z]+ \d+ at \d+(:\d\d)? [AP]M/);
+  await expect(notice).toContainText("My builder walked off the job halfway through.");
+  await expectAccessible(page);
+  await notice.click();
+  await expect(page.getByRole("heading", { level: 1, name: "Marla Quince" })).toBeVisible();
   const panel = page.getByRole("region", { name: "Inquiry from the intake form" });
   const line = panel.locator("[data-booked]");
   await expect(line).toContainText("Consultation booked from the form:");

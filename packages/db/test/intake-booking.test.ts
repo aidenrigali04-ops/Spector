@@ -173,3 +173,61 @@ describe("settings", () => {
     }
   });
 });
+
+describe("telling the firm", () => {
+  const notices = async (inquirer: string) =>
+    (
+      await db.query<{ user_id: string; read: boolean; object: string; opens: boolean }>(
+        `select n.user_id, n.read_at is not null as read, n.object, n.record_id = i.client_id as opens
+         from public.notifications n join public.intake_inquiries i on i.id = n.inquiry_id
+         where n.kind = 'inquiry' and i.name = $1 order by n.user_id`,
+        [inquirer],
+      )
+    ).rows;
+  const told = (user_id: string, read = false) => ({ user_id, read, object: "client", opens: true });
+
+  it("tells its owners and admins and whoever takes consultations, and nobody else", async () => {
+    await inquire("Gil Hart");
+    expect(await notices("Gil Hart")).toEqual([told(OWNER), told(LAWYER)]);
+    // Each reads only their own.
+    for (const [who, n] of [[OWNER, 1], [LAWYER, 1], [STAFF, 0], [RIVAL, 0]] as const) {
+      const seen = await asUser(db, who, (tx) =>
+        tx.query("select 1 from public.notifications n join public.intake_inquiries i on i.id = n.inquiry_id where i.name = 'Gil Hart'"),
+      );
+      expect(seen.rows).toHaveLength(n);
+    }
+  });
+
+  it("tells the attorney again once a time is booked, in place of the first", async () => {
+    const token = await inquire("Hana Ives");
+    await db.query("update public.notifications set read_at = now() where kind = 'inquiry'");
+    await book(token, tomorrowAt("13:00"));
+    expect(await notices("Hana Ives")).toEqual([told(OWNER, true), told(LAWYER)]);
+  });
+
+  it("asks nobody to look any more once someone has reviewed the lead", async () => {
+    await inquire("Ida Joss");
+    await db.query("update public.intake_inquiries set review = 'conflict', reviewed_at = now() where name = 'Ida Joss'");
+    expect(await notices("Ida Joss")).toEqual([told(OWNER, true), told(LAWYER, true)]);
+  });
+
+  it("says nothing to someone who turned requests off, or about a lead a lawyer added from their own page", async () => {
+    await db.query("insert into public.notification_preferences (workspace_id, user_id, requests) values ($1, $2, false)", [firm, OWNER]);
+    await inquire("Kay Lund");
+    expect(await notices("Kay Lund")).toEqual([told(LAWYER)]);
+    await db.query("delete from public.notification_preferences where user_id = $1", [OWNER]);
+    await db.query(
+      `insert into public.intake_inquiries (id, workspace_id, client_id, kind, name, summary, possible_conflict, matches_client, source)
+       select gen_random_uuid(), workspace_id, client_id, kind, 'Lee Moss', summary, false, false, 'profile' from public.intake_inquiries where name = 'Kay Lund'`,
+    );
+    expect(await notices("Lee Moss")).toEqual([]);
+  });
+
+  it("keeps an inquiry on its own kind of notice, and an inquiry's notice on an inquiry", async () => {
+    const add = (kind: string, inquiry: string | null) =>
+      db.query("insert into public.notifications (workspace_id, user_id, kind, object, record_id, inquiry_id) select workspace_id, $1, $2, 'client', client_id, $3 from public.intake_inquiries limit 1", [OWNER, kind, inquiry]);
+    const id = (await db.query<{ id: string }>("select id from public.intake_inquiries limit 1")).rows[0]!.id;
+    await expect(add("inquiry", null)).rejects.toThrow(/notifications_inquiry_pair/);
+    await expect(add("team", id)).rejects.toThrow(/notifications_/);
+  });
+});

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -429,6 +430,48 @@ describe("invitations and answers", () => {
     });
     const notices = await as(sam, () => inbox({ unread: true }));
     expect(notices.map((n) => n.event?.title).sort()).toEqual(["Board call", "Hearing prep"]);
+  });
+});
+
+describe("the intake form", () => {
+  it("someone who sends it is a notice from them, with what they wrote and the time they booked, and opens their lead", async () => {
+    const lead = randomUUID();
+    const inquiry = randomUUID();
+    await db!.asServer(async (q) => {
+      await q.query("insert into public.clients (id, workspace_id, kind, name, status, source, created_by) values ($1, $2, 'person', 'Theo Marsh (web inquiry)', 'lead', 'Intake form', $3)", [lead, SEED.firmId, dana]);
+      await q.query(
+        `insert into public.intake_inquiries (id, workspace_id, client_id, kind, name, email, summary, possible_conflict, matches_client)
+         values ($1, $2, $3, 'person', 'Theo Marsh', 'theo@example.com', E'My landlord changed the locks.\nI have photos.', false, false)`,
+        [inquiry, SEED.firmId, lead],
+      );
+    });
+    const [sent, ...rest] = await inbox({ unread: true });
+    expect(rest).toEqual([]);
+    expect(sent).toMatchObject({
+      key: { kind: "inquiry", object: inquiry, actor: null },
+      inquiry: { from: "Theo Marsh", about: "My landlord changed the locks.", booked: null },
+      href: `/clients/${lead}`,
+      read: false,
+    });
+
+    // Booked with Dana: the same notice, unread again, with the time; gone from it once the consultation is called off.
+    await actions.markRead(sent!.key);
+    expect(await unreadCount()).toBe(0);
+    const event = randomUUID();
+    await db!.asServer(async (q) => {
+      await q.query(
+        `insert into public.events (id, workspace_id, kind, title, client_id, organizer_id, created_by, starts_at, ends_at, time_zone)
+         values ($1, $2, 'consultation', 'Consultation: Theo Marsh', $3, $4, $4, '2027-01-05T14:30:00Z', '2027-01-05T15:00:00Z', 'America/New_York')`,
+        [event, SEED.firmId, lead, dana],
+      );
+      await q.query("update public.intake_inquiries set event_id = $1 where id = $2", [event, inquiry]);
+    });
+    const [booked, ...others] = await inbox({ unread: true });
+    expect(others).toEqual([]);
+    expect(booked!.inquiry!.booked!.timeZone).toBe("America/New_York");
+    expect(Date.parse(booked!.inquiry!.booked!.at)).toBe(Date.parse("2027-01-05T14:30:00Z"));
+    await db!.asServer((q) => q.query("update public.events set deleted_at = now() where id = $1", [event]));
+    expect((await inbox({ unread: true }))[0]!.inquiry!.booked).toBeNull();
   });
 });
 
