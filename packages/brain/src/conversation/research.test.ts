@@ -409,8 +409,12 @@ describe("finding cases on the web when CourtListener's search can't be run", ()
 
   it("drops a citation two cases share, and stays unavailable when nothing survives or it can't be done", async () => {
     const lines = "Holy Properties v. Kenneth Cole | 87 N.Y.2d 130";
-    const two = indexOf({ "87 N.Y.2d 130": [held, { ...held, clusterId: 78 }] });
+    const two = indexOf({ "87 N.Y.2d 130": [held, { ...held, clusterId: 78, caseName: "Smith v. Jones" }] });
     expect(await findCases(QUESTION, NY, finder(lines), { ...limited(), caseIndex: two })).toMatchObject({ status: "unavailable", limited: "longer" });
+    // Two records of the same case (the same name and year) are that case: the first is kept.
+    const twice = indexOf({ "87 N.Y.2d 130": [held, { ...held, clusterId: 78 }] });
+    const kept = await findCases(QUESTION, NY, finder(`${lines} | 1995`), { ...limited(), caseIndex: twice });
+    expect(kept?.cases.map((c) => c.url)).toEqual(["https://www.courtlistener.com/opinion/77/-/"]);
     // No index, a model that can't write free text, a failed call, an index that can't answer: no web cases.
     expect(await findCases(QUESTION, NY, finder(lines), limited())).toMatchObject({ status: "unavailable" });
     expect(await findCases(QUESTION, NY, searcher(["q words"]), { ...limited(), caseIndex: indexOf({ "87 N.Y.2d 130": [held] }) })).toMatchObject({ status: "unavailable" });
