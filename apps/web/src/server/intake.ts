@@ -1,9 +1,10 @@
 import "server-only";
 import { defaultHours, type BrandFontId, type WorkingHours } from "@spector/core";
-import { BOOKING_DAYS, openSlots, type BookingDay, type Inquiry, type InquiryKind } from "@spector/core/intake";
+import { BOOKING_DAYS, openSlots, type BookingDay, type FormAnswer, type Inquiry, type InquiryKind } from "@spector/core/intake";
 import type { Queryable } from "@spector/db";
 import { unstable_rethrow } from "next/navigation";
 import { firmDbFromEnv } from "@/lib/db";
+import { keepAnswers, NO_MORE, type MoreAnswers } from "./intake-answers";
 import { busyOccurrences, instantsOf } from "./calendar/series";
 import { toConflictHit, type ConflictHit, type ConflictRow } from "./crm/conflicts";
 import { asViewer, call, pgDetail, row, rows } from "./sql";
@@ -69,11 +70,11 @@ export type SubmitResult = { ok: true } | { ok: false; error: "not_found" | "bus
  * Sends an inquiry, with the booking token the first send gets (null for a resend of the same form). The token is
  * for the server alone: the action keeps it in a cookie the page's scripts can't read.
  */
-export async function submitInquiryForToken(address: string, inquiry: Inquiry): Promise<(SubmitResult & { ok: false }) | { ok: true; token: string | null }> {
+export async function submitInquiryForToken(address: string, inquiry: Inquiry, more: MoreAnswers = NO_MORE): Promise<(SubmitResult & { ok: false }) | { ok: true; token: string | null }> {
   if (!isPortalAddress(address)) return { ok: false, error: "not_found" };
   try {
-    const token = await asServer((q) =>
-      call<string | null>(q, "public.submit_intake($1, $2, $3, $4, $5, $6, $7, $8)", [
+    const token = await asServer(async (q) => {
+      const made = await call<string | null>(q, "public.submit_intake($1, $2, $3, $4, $5, $6, $7, $8)", [
         address,
         inquiry.id,
         inquiry.kind,
@@ -82,8 +83,11 @@ export async function submitInquiryForToken(address: string, inquiry: Inquiry): 
         inquiry.phone,
         inquiry.summary,
         inquiry.otherParties,
-      ]),
-    );
+      ]);
+      // Null for the same form sent twice: what it answered is kept already.
+      if (made) await keepAnswers(q, inquiry.id, more);
+      return made;
+    });
     return { ok: true, token };
   } catch (err) {
     return { ok: false, error: submitError(err) };
@@ -189,6 +193,12 @@ export interface InquiryView {
   phone: string | null;
   summary: string;
   otherParties: string[];
+  /** Who each of them is to the inquirer, by name, where they said. */
+  partyRoles: Record<string, string>;
+  /** The firm's form they answered, by its name then; null for Spector's own. */
+  form: string | null;
+  /** What they answered on it, each with the question as it was asked. */
+  answers: FormAnswer[];
   possibleConflict: boolean;
   matchesClient: boolean;
   review: IntakeReview;
@@ -212,6 +222,9 @@ interface InquiryRow {
   phone: string | null;
   summary: string;
   other_parties: string[];
+  party_roles: Record<string, string>;
+  form_name: string | null;
+  answers: FormAnswer[];
   possible_conflict: boolean;
   matches_client: boolean;
   review: IntakeReview;
@@ -231,10 +244,11 @@ interface InquiryRow {
 export async function inquiriesForClient(clientId: string): Promise<InquiryView[]> {
   return asViewer(async (q) => {
     // `source` is read off the row as JSON, so a client's record still opens on a database without the column yet
-    // (20261224011390): a merge is live before its migrations.
+    // (20261224011390): a merge is live before its migrations. The same for what they answered (20261228000320).
     const inquiries = await rows<InquiryRow>(
       q,
-      `select i.id, coalesce(to_jsonb(i) ->> 'source', 'form') as source, i.kind, i.name, i.email, i.phone, i.summary, i.other_parties, i.possible_conflict, i.matches_client,
+      `select i.id, coalesce(to_jsonb(i) ->> 'source', 'form') as source, i.kind, i.name, i.email, i.phone, i.summary, i.other_parties,
+              coalesce(to_jsonb(i) -> 'party_roles', '{}') as party_roles, to_jsonb(i) ->> 'form_name' as form_name, coalesce(to_jsonb(i) -> 'answers', '[]') as answers, i.possible_conflict, i.matches_client,
               i.review, coalesce(nullif(p.display_name, ''), p.email) as reviewed_by, i.reviewed_at, i.created_at,
               public.intake_hidden_hits(i.id) as hidden,
               e.starts_at as booked_starts_at, e.ends_at as booked_ends_at, e.time_zone as booked_zone
@@ -265,6 +279,9 @@ async function viewOf(q: Queryable, inq: InquiryRow): Promise<InquiryView> {
     phone: inq.phone,
     summary: inq.summary,
     otherParties: inq.other_parties,
+    partyRoles: inq.party_roles,
+    form: inq.form_name,
+    answers: inq.answers,
     possibleConflict: inq.possible_conflict,
     matchesClient: inq.matches_client,
     review: inq.review,

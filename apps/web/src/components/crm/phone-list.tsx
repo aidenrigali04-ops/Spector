@@ -1,8 +1,9 @@
 "use client";
 
 import { INDIVIDUAL_STATUS_NAMES, type ClientStatus } from "@spector/core";
-import { useLayoutEffect, useRef, type RefObject } from "react";
+import { useRef } from "react";
 import { STATUS_LABELS } from "./cells";
+import { useOverflowEdges } from "./use-strip";
 
 /*
  * The phone list (M1 Slice 7, Task 46), as HubSpot's mobile list: under 640 pixels the index shows each row's name
@@ -33,31 +34,6 @@ export function PhoneFacts({ children }: { children: string }) {
       {children}
     </span>
   );
-}
-
-/**
- * Marks a sideways scroller's edges with more past them (`data-more-start`, `data-more-end`), so `edge-fade` fades
- * just those. Rechecked as it scrolls and as it or its contents change size.
- */
-export function useOverflowEdges(ref: RefObject<HTMLElement | null>) {
-  useLayoutEffect(() => {
-    const box = ref.current;
-    if (!box) return;
-    const mark = () => {
-      const more = box.scrollWidth - box.clientWidth;
-      box.toggleAttribute("data-more-start", more > 1 && box.scrollLeft > 1);
-      box.toggleAttribute("data-more-end", more > 1 && box.scrollLeft < more - 1);
-    };
-    mark();
-    box.addEventListener("scroll", mark, { passive: true });
-    const resized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(mark);
-    resized?.observe(box);
-    for (const child of box.children) resized?.observe(child);
-    return () => {
-      box.removeEventListener("scroll", mark);
-      resized?.disconnect();
-    };
-  });
 }
 
 /**

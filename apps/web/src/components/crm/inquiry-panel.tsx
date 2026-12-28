@@ -1,6 +1,7 @@
 "use client";
 
 import { shortDay, timeRange, zonedParts } from "@spector/core";
+import type { FormAnswer } from "@spector/core/intake";
 import { CalendarCheck } from "lucide-react";
 import Link from "next/link";
 import { useId, useState } from "react";
@@ -13,7 +14,8 @@ import { ConflictHitItem } from "./conflict-hits";
  * The inquiry that made this lead (Phase 3, Slice 1): what the inquirer wrote, and the conflict search on every name
  * they gave, run as the reader so their walls apply. Staff answer no conflict or a conflict. A match is a flag, never
  * a merge: the lead stays its own record until someone decides. A consultation the inquirer booked (Slice 2) shows
- * with a link to its day on Calendar. What a client answered on a form the firm sent them shows the same way.
+ * with a link to its day on Calendar. What a client answered on a form the firm sent them shows the same way. What they
+ * answered on a form of the firm's own is listed under each question as it was asked, whatever the form says now.
  */
 
 const REVIEW_BADGE = {
@@ -40,6 +42,12 @@ function when(iso: string, timeZone: string): string {
   );
 }
 
+/** An answer as it's read: a day in words, several on one line. */
+function said({ type, answer }: FormAnswer): string {
+  if (type !== "date") return answer.join(", ");
+  return new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }).format(new Date(`${answer[0]}T00:00:00Z`));
+}
+
 export function InquiryPanel({
   inquiry,
   timeZone,
@@ -57,6 +65,7 @@ export function InquiryPanel({
   const badge = REVIEW_BADGE[inquiry.review];
   // A form the firm sent was to someone it has already.
   const who = inquiry.source === "sent" ? "client" : "inquirer";
+  const roleOf = (name: string) => (Object.hasOwn(inquiry.partyRoles, name) ? inquiry.partyRoles[name] : null);
   const hitCount = inquiry.searches.reduce((n, s) => n + s.hits.length, 0);
 
   async function answer(review: "clear" | "conflict") {
@@ -83,12 +92,24 @@ export function InquiryPanel({
       </div>
       <p className="mt-0.5 text-xs text-muted">
         Sent {when(inquiry.createdAt, timeZone)} by {inquiry.name}
+        {inquiry.form ? ` · ${inquiry.form} form` : null}
         {inquiry.reviewedAt && inquiry.review !== "pending"
           ? ` · Answered by ${inquiry.reviewedBy ?? "a former member"}, ${when(inquiry.reviewedAt, timeZone)}`
           : null}
       </p>
 
       <p className="mt-3 text-sm leading-6 whitespace-pre-line text-ink">{inquiry.summary}</p>
+
+      {inquiry.answers.length ? (
+        <dl className="mt-3 grid gap-x-6 gap-y-2.5 border-t border-line pt-3 sm:grid-cols-2">
+          {inquiry.answers.map((a) => (
+            <div key={a.id} className={a.type === "long" ? "sm:col-span-2" : undefined}>
+              <dt className="text-xs text-muted">{a.question}</dt>
+              <dd className="mt-0.5 text-sm whitespace-pre-line text-ink">{said(a)}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
 
       {inquiry.booked ? (
         <p className="mt-3 flex items-center gap-2 text-sm text-ink" data-booked>
@@ -116,7 +137,7 @@ export function InquiryPanel({
             <p className="text-sm text-ink">
               <span className="font-medium">{s.query}</span>
               <span className="text-muted">
-                {s.query === inquiry.name ? ` · the ${who}` : ` · named by the ${who}`} ·{" "}
+                {s.query === inquiry.name ? ` · the ${who}` : ` · named by the ${who}${roleOf(s.query) ? ` as “${roleOf(s.query)}”` : ""}`} ·{" "}
                 {s.hits.length === 0 ? "no matches you can see" : `${s.hits.length} ${s.hits.length === 1 ? "match" : "matches"}`}
               </span>
             </p>

@@ -110,7 +110,7 @@ describe("opening one", () => {
   it("says who it's for at the firm's address, and nothing anywhere else, once it has run out, or for a deleted client", async () => {
     const rosa = await client("Rosa Stein", { status: "client" });
     const { token } = await send(rosa);
-    expect(await open(token)).toEqual({ answered: false, name: "Rosa Stein", kind: "person", lead: false });
+    expect(await open(token)).toEqual({ answered: false, name: "Rosa Stein", kind: "person", lead: false, form: null });
     expect(await open(token, "brook-legal")).toBeNull();
     expect(await open("0".repeat(64))).toBeNull();
     await db.query("update public.clients set deleted_at = now() where id = $1", [rosa]);
