@@ -12,7 +12,7 @@ import {
 import { asAnon, asUser, createTestDb, seedTestFirm, testSpectorDb, type TestPg } from "./harness";
 
 /**
- * What a chat's answers read (20261227000101): a chat shared inside the firm is read by the people it's shared with
+ * What a chat's answers read (20261228000001): a chat shared inside the firm is read by the people it's shared with
  * only while they can read every client and matter it read. Priya is walled off from Ridgeway (its matter, and so its
  * client), so an unfiled chat whose answer read Ridgeway stays hidden from her, shared or not; one that read only
  * Bellhaven reaches her.

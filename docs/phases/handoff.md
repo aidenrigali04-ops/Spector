@@ -63,7 +63,7 @@ Open issues: #192 (two calendar tests in `apps/web` fail on some days of the mon
 
 - **The M3 owner session:** Messages Slice 4, then Slice 7, then S28, then M7's R5, then R4.
 - **The M6 owner session:** M1's stack (O5, Firm setup Slice 5 and eight follow-ups), then M4's Slice 6b and Slice 9, then the small issues put off during Docs Slice 3, then what's left of M3's list.
-- **The client onboarding session (owner, Dec 27):** the portal redesign. Part 1 merged (#247); then "Your lawyer" (migration `20261227000160`), the intake form's redesign, sending it from Create client, and the firm's own forms.
+- **The client onboarding session (owner, Dec 27):** the portal redesign. Part 1 merged (#247); then "Your lawyer" (migration `20261228000060`), the intake form's redesign, sending it from Create client, and the firm's own forms.
 - **Held for the owner, not assigned:** M5's Slices 4, 5 and 7, fee tables, About, Firm setup's read-only Viewer level, the AI slices, and opening the articles to Google.
 
 ### M0. Chat and Verify
@@ -87,7 +87,7 @@ Open issues: #192 (two calendar tests in `apps/web` fail on some days of the mon
 - ✅ The app's new look (#244, no migration): light by default, the measured reference in `docs/design/ui-reference-claude-perplexity.md`, questions as right-aligned bubbles, answers in the serif, and a smaller Home. The rules are in `docs/UI-PLAN.md`.
 - ✅ The plus menu (#245, no migration): one round plus button replaces the Ask, Check, Write, Do slider in the chat box. It adds files, photos, records, matters, dates and apps, and lists what Spector does under the same four headings.
 - ✅ Chat reads the firm's records on the clients and matters a question is about (#246, no migration), and proposes moving an event on a confirm card (#248, no migration).
-- ✅ A shared chat stays behind the walls of what it read (#250, `20261227000101_shared_chat_reads.sql`): each answer records the clients and matters its firm lines were of (`conversation_reads`) before it is given, and a member reads a chat shared with them only while they can read all of them. Lines that can't be recorded are left out of the answer.
+- ✅ A shared chat stays behind the walls of what it read (#250, `20261228000001_shared_chat_reads.sql`): each answer records the clients and matters its firm lines were of (`conversation_reads`) before it is given, and a member reads a chat shared with them only while they can read all of them. Lines that can't be recorded are left out of the answer.
 - Every slice on M0's D and F lists has merged. The three F switches (`SPECTOR_WORKFLOW_READERS`, `SPECTOR_WORKFLOW_REVIEW`, `SPECTOR_WORKFLOW_EVENTS`) are unset on the hosted site.
 
 ### M1. Clients and matters, firm operations, intake and firm setup
@@ -107,7 +107,7 @@ Open issues: #192 (two calendar tests in `apps/web` fail on some days of the mon
 - ✅ Firm setup Slices 1 to 3: the firm profile, the brand kit (#64) and guided setup (#68). Their small deferred items are at the end of [phase-1-brand-kit.md](phase-1-brand-kit.md) and [phase-1-guided-setup.md](phase-1-guided-setup.md).
 - ✅ Firm setup Slice 4: shares and access requests (#217, migration `20261224012310_access_shares.sql`, renamed from `005810` to sort after main's newest when it merged). Matter and client shares with end days, Ask for access from a matter's link or a conflict result, one-click approve or decline, and Settings → Access (requests, your shares, and the owner's and admins' "Who can see what" review). Deferred to a Slice 4b: the read-only Viewer level (needs write rules on other modules' tables) and notifying the lead of a request.
 - 🌿 Firm setup Slice 5: documents and search. Next in the same stack (migrations `20261224013110` and `20261224013210`).
-- 🌿 Eight follow-ups on top of them, in the same stack, with migrations up to `20261224013910`. The stack merges from the bottom, one pull request at a time, each migration pushed before the next merges. It was built on Messages Slice 4's old versions: when it's rebased, every one of its migrations is renumbered after main's newest then (Slice 4's are to be `20261227000130` and `000131`, the portal's `20261227000160`).
+- 🌿 Eight follow-ups on top of them, in the same stack, with migrations up to `20261224013910`. The stack merges from the bottom, one pull request at a time, each migration pushed before the next merges. It was built on Messages Slice 4's old versions: when it's rebased, every one of its migrations is renumbered after main's newest then (Slice 4's are to be `20261228000030` and `000031`, the portal's `20261228000060`).
 
 ### M2. Calendar
 
