@@ -88,9 +88,9 @@ export function runsDepsFromEnv(env: Env = process.env, origin: string = ""): Ru
   };
 }
 
-const RUN_ID = /^[A-Za-z0-9_-]{1,128}$/;
-const ENDED = new Set(["completed", "failed", "cancelled"]);
-const POLL_MS = 1000;
+export const RUN_ID = /^[A-Za-z0-9_-]{1,128}$/;
+export const ENDED = new Set(["completed", "failed", "cancelled"]);
+export const POLL_MS = 1000;
 
 /**
  * The run as it stands. The world's word settles a run whose events stop short: a cancelled run reads as stopped
@@ -108,7 +108,7 @@ async function viewOf(deps: Pick<RunsDeps, "runs">, runId: string): Promise<{ vi
 }
 
 /** The member a member's link acts as; null for a demo link. */
-const memberOfLink = (link: ConnectorLink) => (link.kind === "member" && link.ownerId && link.firmId ? { userId: link.ownerId, firmId: link.firmId } : null);
+export const memberOfLink = (link: ConnectorLink) => (link.kind === "member" && link.ownerId && link.firmId ? { userId: link.ownerId, firmId: link.firmId } : null);
 
 async function findingsOf(deps: Pick<RunsDeps, "runs" | "now" | "reportUrl">, link: ConnectorLink, runId: string): Promise<ConnectorAnswer> {
   const run = await viewOf(deps, runId);

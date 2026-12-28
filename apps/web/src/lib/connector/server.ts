@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { ConnectorFinding, ConnectorFindings } from "@spector/core";
 import type { ConnectorLink } from "@spector/db";
 import { factsText, pickText, type DocumentAnswer } from "./document-check";
+import { DRAFT_UNAVAILABLE_COPY, draftText, type DraftAnswer } from "./draft";
 import type { LinkState } from "./links";
 import { MATTER_UNAVAILABLE_COPY, matterText, type MatterAnswer } from "./matter-context";
 import type { ConnectorAnswer } from "./runs";
@@ -23,6 +24,10 @@ export interface ConnectorServerDeps {
   document?(link: ConnectorLink, text: string, matter: string | undefined): Promise<DocumentAnswer>;
   /** Opens a matter by name or number; left out, the tool is not offered. */
   matter?(link: ConnectorLink, matter: string | undefined, question: string | undefined): Promise<MatterAnswer>;
+  /** Starts a first draft of a document from a matter's file; left out, `draft_document` and `get_draft` are not offered. */
+  draft?(link: ConnectorLink, asked: { matter: string | undefined; kind: string; instructions: string | undefined }): Promise<DraftAnswer>;
+  /** A draft that was still being written. */
+  readDraft?(link: ConnectorLink, id: string): Promise<DraftAnswer>;
   /** The setup page's address, where an ended link's owner signs in. */
   connectUrl: string;
   /** Where a member makes a new link. */
@@ -38,6 +43,9 @@ export const CHECK_DOCUMENT_DESCRIPTION =
   "Check a legal draft or an opposing filing with Spector. Send its full text. Returns each citation's status, the evidence and exact fixes for misquotes, and names the version of the text the report covers. Give the matter's name or number to also compare the draft's statements of fact with that matter's own facts, agreements, dates, notes and record. If the result says the check is still running, call get_check with its id.";
 export const GET_MATTER_CONTEXT_DESCRIPTION =
   "Open a matter in Spector before you draft or answer about it. Give the matter's name or number; leave it out to see which matters there are. Returns the matter's parties, approved facts, documents, agreements, dates ahead and notes, each with where it came from. Add a question to get the passages of the record that bear on it. Nothing is changed.";
+export const DRAFT_DOCUMENT_DESCRIPTION =
+  "Have Spector write a first draft of a document from a matter's own file. Give the matter's name or number, the kind of document (a demand letter, a status update to the client, a chronology) and what it should do. Spector writes only from the matter's facts, agreements, dates, notes and record, marks what the file does not give as a blank, and adds no case law of its own. If the result says the draft is still being written, call get_draft with its id. Run the final text through check_document before it is used.";
+export const GET_DRAFT_DESCRIPTION = "Collect a Spector draft that was still being written.";
 export const FAILED_COPY = "Spector couldn't run this check right now. Please try again.";
 export const memberEndedCopy = (settingsUrl: string) => `This Spector link was turned off. Make a new one in Spector, under Settings, then Assistants: ${settingsUrl}`;
 export const demoEndedCopy = (connectUrl: string) => `Your ${DEMO_DAYS}-day Spector demo has ended. Sign in at Spector to keep checking: ${connectUrl}`;
@@ -81,6 +89,14 @@ function documentResult(answer: DocumentAnswer): ToolResult {
     content: [{ type: "text", text: `${base.content[0]!.text}\n\n${factsText(answer.facts)}` }],
     structuredContent: { ...base.structuredContent, facts: { matter: answer.facts.matter, sample: answer.facts.sample, ...answer.facts.result } },
   };
+}
+
+function draftResult(answer: DraftAnswer): ToolResult {
+  if (answer.kind === "message") return say(answer.text);
+  if (answer.kind === "choose") return { content: [{ type: "text", text: pickText(answer.pick) }], structuredContent: { choose: answer.pick.why, matters: answer.pick.matters } };
+  const text = draftText(answer);
+  if (answer.state === "running") return { content: [{ type: "text", text }], structuredContent: { id: answer.id, state: "running" } };
+  return { content: [{ type: "text", text }], structuredContent: { id: answer.id, state: "done", matter: answer.matter, sample: answer.sample, version: answer.version, ...answer.draft } };
 }
 
 function resultOf(answer: ConnectorAnswer): ToolResult {
@@ -171,6 +187,36 @@ export function buildConnectorServer(deps: ConnectorServerDeps): McpServer {
         annotations: { readOnlyHint: true },
       },
       ({ matter, question }) => guarded("get_matter_context", (link) => openMatter(link, matter, question), matterResult, MATTER_UNAVAILABLE_COPY),
+    );
+  }
+
+  const draft = deps.draft;
+  const readDraft = deps.readDraft;
+  if (draft && readDraft) {
+    server.registerTool(
+      "draft_document",
+      {
+        title: "Draft a document with Spector",
+        description: DRAFT_DOCUMENT_DESCRIPTION,
+        inputSchema: {
+          matter: z.string().max(200).optional().describe("The matter's name or number, as the lawyer said it."),
+          kind: z.string().max(120).describe("The kind of document, for example a demand letter."),
+          instructions: z.string().max(4000).optional().describe("What the document should do: who it is to, what it must cover, the tone."),
+        },
+        // It writes nothing to the firm's records: the draft comes back to the assistant and is saved nowhere else.
+        annotations: { readOnlyHint: true },
+      },
+      ({ matter, kind, instructions }) => guarded("draft_document", (link) => draft(link, { matter, kind, instructions }), draftResult, DRAFT_UNAVAILABLE_COPY),
+    );
+    server.registerTool(
+      "get_draft",
+      {
+        title: "Get a Spector draft",
+        description: GET_DRAFT_DESCRIPTION,
+        inputSchema: { id: z.string().describe("The id a draft still being written answered with.") },
+        annotations: { readOnlyHint: true },
+      },
+      ({ id }) => guarded("get_draft", (link) => readDraft(link, id), draftResult, DRAFT_UNAVAILABLE_COPY),
     );
   }
 

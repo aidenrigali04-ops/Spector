@@ -378,3 +378,31 @@ tools; they are copy on `/connect` and in the tool descriptions, not new tools.
   connector requirements.
 - The bounded wait in `check_draft` and the per-link caps (start conservative; env-configurable).
 - Setup page layout, within the existing shell look.
+
+## Slice 3a as built (2026-12-28)
+
+`draft_document` and `get_draft`. `find_authorities` is not in this slice: it waits for our own copy of the
+opinions to be loaded (PR #278).
+
+- **What it does.** The assistant names a matter, a kind of document and what it should do. Spector opens the
+  matter as the person the link belongs to (the same read as `get_matter_context`), and one writer drafts from
+  that file alone (`draftFromMatter`, `packages/brain/src/conversation/matter-draft.ts`).
+- **What keeps it honest.** Each paragraph names the sources its facts came from, and code keeps only ids that
+  were given. A fact the file lacks is a marked blank (`[NEEDED: …]`), authority no source names is
+  `[AUTHORITY NEEDED: …]`, and both are listed for the lawyer. The writer adds no case law. The answer says
+  nothing in it has been verified and to run the final text through `check_document`.
+- **A job.** The draft is a second workflow (`apps/web/src/workflows/draft-document.ts`). The call waits the
+  connector's usual seconds and then answers an id for `get_draft`. A run is recorded in `connector_runs`, so
+  only its link reads it and the retention purge removes its data (the matter's sources in, the draft out).
+- **Caps.** A draft counts as one of the day's runs, under the same member and demo caps as a check.
+- **Where it cannot run.** In fixture mode, or where production's spend store is not ready, the tool says it
+  can't write a draft; it never returns a canned one.
+- **Demo links** draft from the sample matter only.
+
+Not done, and known:
+
+- No eval set, so no quality number may be published for drafts.
+- The draft is not saved as a Spector document, and there is no Word file (slice 4).
+- "In the firm's style" is not built: the writer sees the matter's file, not the firm's past documents.
+- It does not take authorities from `find_authorities` yet; a draft that needs law leaves a marked blank.
+- A draft's sources are cut at the same 40,000 characters as the fact comparison; the answer says when.

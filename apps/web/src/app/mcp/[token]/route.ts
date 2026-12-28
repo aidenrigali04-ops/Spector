@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { schedulePurge } from "@/lib/check-retention";
 import { linkDepsFromEnv, peekLink, type LinkState } from "@/lib/connector/links";
 import { checkDocument, factModelFromEnv } from "@/lib/connector/document-check";
+import { draftDepsFromEnv, readDraft, startDraft } from "@/lib/connector/draft";
 import { matterContext } from "@/lib/connector/matter-context";
 import { matterContextDepsFromEnv } from "@/lib/connector/matter-sources";
 import { isFirmMember, withMembership } from "@/lib/connector/member-links";
@@ -43,6 +44,7 @@ export async function POST(request: Request, ctx: RouteContext<"/mcp/[token]">) 
   const origin = requestOrigin(request, env);
   const runs = runsDepsFromEnv(env, origin);
   const matters = matterContextDepsFromEnv(env);
+  const drafts = draftDepsFromEnv(env, runs, matters);
   const server = buildConnectorServer({
     // Asked once per tool call: that is a use of the link (the setup page's "first check came through"), where
     // an assistant merely connecting or listing the tools is not.
@@ -60,6 +62,8 @@ export async function POST(request: Request, ctx: RouteContext<"/mcp/[token]">) 
     read: (link, runId) => readConnectorCheck(runs, link, runId),
     matter: (link, matter, question) => matterContext(matters, link, matter, question),
     document: (link, text, matter) => checkDocument({ runs, matters, factModel: factModelFromEnv(env), factsTimeoutMs: FACTS_TIMEOUT_MS }, link, text, matter),
+    draft: (link, asked) => startDraft(drafts, link, asked),
+    readDraft: (link, id) => readDraft(drafts, link, id),
     connectUrl: `${origin}/connect`,
     settingsUrl: `${origin}/settings/assistants`,
     log: (link, tool, ok) => links.links.logCall(link.id, tool, ok),

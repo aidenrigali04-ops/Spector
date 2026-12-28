@@ -221,4 +221,28 @@ describe("the connector's tools", () => {
     expect(result.isError).toBe(true);
     expect(text(result)).toBe("Spector couldn't run this check right now. Please try again.");
   });
+  it("draft_document and get_draft are offered together, read-only, and answer the draft or how to collect it", async () => {
+    const done = { kind: "draft" as const, id: "wrun_d1", state: "done" as const, matter: "Pier 4 lease", sample: false, version: "3f9a1c2b7d10", draft: { status: "drafted" as const, title: "Demand letter", text: "Dear Counsel:", paragraphs: [{ text: "Dear Counsel:", sources: [] }], gaps: [], blanks: 0, sourcesRead: 3, partial: false } };
+    const draft = vi.fn(async () => ({ kind: "draft" as const, id: "wrun_d1", state: "running" as const }));
+    const readDraft = vi.fn(async () => done);
+    // One without the other offers neither.
+    expect((await (await connect({ draft })).client.listTools()).tools.map((t) => t.name)).toEqual(["check_draft", "get_check"]);
+    const { client, deps } = await connect({ draft, readDraft });
+    const { tools } = await client.listTools();
+    expect(tools.map((t) => t.name)).toEqual(["check_draft", "get_check", "draft_document", "get_draft"]);
+    expect(tools[2]!.inputSchema.required).toEqual(["kind"]);
+    expect(tools[2]!.annotations?.readOnlyHint).toBe(true);
+
+    const started = await client.callTool({ name: "draft_document", arguments: { matter: "Pier 4", kind: "Demand letter", instructions: "To the landlord." } });
+    expect(draft).toHaveBeenCalledWith(LINK, { matter: "Pier 4", kind: "Demand letter", instructions: "To the landlord." });
+    expect(text(started)).toContain('get_draft with id "wrun_d1"');
+    expect(started.structuredContent).toEqual({ id: "wrun_d1", state: "running" });
+
+    const got = await client.callTool({ name: "get_draft", arguments: { id: "wrun_d1" } });
+    expect(readDraft).toHaveBeenCalledWith(LINK, "wrun_d1");
+    expect(text(got)).toContain("Spector draft: Demand letter");
+    expect(got.structuredContent).toMatchObject({ id: "wrun_d1", state: "done", version: "3f9a1c2b7d10", title: "Demand letter" });
+    expect(deps.log).toHaveBeenCalledWith(LINK, "draft_document", true);
+    expect(deps.log).toHaveBeenCalledWith(LINK, "get_draft", true);
+  });
 });
