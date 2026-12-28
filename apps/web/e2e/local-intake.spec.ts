@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { AUTH_STATE, expectAccessible, expectHydrated } from "./docs-support";
+import { sendIntake } from "./intake-steps";
 
 /*
  * The intake form (Phase 3, Slice 1), on local mode's seeded firm. Dana publishes the brand, which opens the form at
@@ -37,20 +38,24 @@ test("an inquirer sends the form and learns nothing about the firm's clients", a
   await page.goto(formPath);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^Contact /);
   await expectAccessible(page);
-  const send = page.getByRole("button", { name: "Send to the firm" });
-  await expectHydrated(send);
+  const next = page.getByRole("button", { name: "Continue" });
+  await expectHydrated(next);
 
-  await send.click();
-  await expect(page.getByText("Add your name")).toBeVisible();
+  await next.click();
+  await expect(page.getByText("Tell the firm briefly what you need help with")).toBeVisible();
 
-  await page.getByText("A business", { exact: true }).click();
-  await expect(page.getByLabel("A business")).toBeChecked();
-  await page.getByLabel("Business name").fill("Bellhaven Marine Supply Inc.");
-  await page.getByLabel("Email").fill("office@bellhaven.example");
-  await page.getByLabel("What do you need help with?").fill("A supplier stopped paying our invoices.");
-  await page.getByLabel("Anyone else involved").fill("Tidewater Freight");
-  await send.click();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/has your message\.$/);
+  // The phone's Back is the question before, with what they wrote.
+  await page.getByLabel("What do you need help with?").fill("A supplier stopped paying.");
+  await next.click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Who else is involved?");
+  await page.goBack();
+  await expect(page.getByLabel("What do you need help with?")).toHaveValue("A supplier stopped paying.");
+
+  await sendIntake(
+    page,
+    { business: true, help: "A supplier stopped paying our invoices.", others: ["Tidewater Freight"], name: "Bellhaven Marine Supply Inc.", email: "office@bellhaven.example" },
+    { check: true },
+  );
   await expect(page.getByText("Bellhaven", { exact: false })).toHaveCount(0);
   await expectAccessible(page);
   await context.close();

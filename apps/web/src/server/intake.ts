@@ -44,6 +44,25 @@ export async function intakeForm(address: string): Promise<IntakeForm | null> {
   return asServer((q) => call<IntakeForm | null>(q, "public.intake_form($1)", [address]));
 }
 
+/** The firm's own phone, for someone who has just written to it: while its public page is published, as anyone finds it there. */
+export async function intakePhone(address: string): Promise<string | null> {
+  if (!isPortalAddress(address)) return null;
+  try {
+    return await asServer(async (q) => {
+      const found = await q.query<{ phone: string | null }>(
+        `select f.phone from public.brand_kits k join public.firm_pages f on f.workspace_id = k.workspace_id
+         where k.stage = 'published' and k.portal_address = $1 and f.published`,
+        [address],
+      );
+      return found.rows[0]?.phone ?? null;
+    });
+  } catch (err) {
+    // The form is whole without it.
+    console.error("[spector] The firm's phone couldn't be read for its intake form", err);
+    return null;
+  }
+}
+
 export type SubmitResult = { ok: true } | { ok: false; error: "not_found" | "busy" | "invalid" | "unavailable" };
 
 /**

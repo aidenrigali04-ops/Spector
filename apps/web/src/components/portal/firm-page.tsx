@@ -70,7 +70,7 @@ export function FirmField({
   optional,
   children,
 }: {
-  label: string;
+  label: ReactNode;
   error?: string;
   hint?: ReactNode;
   optional?: boolean;

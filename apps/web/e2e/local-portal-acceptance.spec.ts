@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { ACQUISITION, BELLHAVEN, CONTRACT, expectAccessible, expectHydrated, matterIdByNumber, RIDGEWAY } from "./docs-support";
+import { sendIntake } from "./intake-steps";
 import { checkerRunning, choose, PHONE, plant, sentTo, sidewaysScroll, signInHere, staffPage, stubPhoto, unfile } from "./portal-support";
 
 /*
@@ -242,14 +243,7 @@ test("an inquiry in a client's name is flagged for the firm, and changes nothing
   const words = `Our supplier stopped paying us (${run}).`;
   const page = await strangerPage(browser);
   await page.goto(home.replace("/portal/", "/intake/"));
-  const send = page.getByRole("button", { name: "Send to the firm" });
-  await expectHydrated(send);
-  await page.getByText("A business", { exact: true }).click();
-  await page.getByLabel("Business name").fill(BELLHAVEN);
-  await page.getByLabel("Email").fill(MARCUS.email);
-  await page.getByLabel("What do you need help with?").fill(words);
-  await send.click();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/has your message\.$/);
+  await sendIntake(page, { business: true, help: words, name: BELLHAVEN, email: MARCUS.email });
   await page.context().close();
 
   const dana = await staffPage(browser, "dana");
