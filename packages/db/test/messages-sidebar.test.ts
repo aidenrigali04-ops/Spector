@@ -481,7 +481,7 @@ describe("two clients merged", () => {
     await db.exec("alter table public.record_merges enable trigger record_merges_move_messages");
     expect(await finds("reed: between Dev and Rachel")).toHaveLength(4);
 
-    const sql = readFileSync(join(MIGRATIONS_DIR, "20261224013131_messages_channels.sql"), "utf8");
+    const sql = readFileSync(join(MIGRATIONS_DIR, "20261227000131_messages_channels.sql"), "utf8");
     const from = sql.indexOf("do $$", sql.indexOf("-- Clients merged before this:"));
     await db.exec(sql.slice(from, sql.indexOf("$$;", from) + 3));
 
