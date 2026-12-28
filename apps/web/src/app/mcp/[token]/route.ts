@@ -4,6 +4,7 @@ import { schedulePurge } from "@/lib/check-retention";
 import { linkDepsFromEnv, peekLink, type LinkState } from "@/lib/connector/links";
 import { checkDocument, factModelFromEnv } from "@/lib/connector/document-check";
 import { draftDepsFromEnv, readDraft, startDraft } from "@/lib/connector/draft";
+import { draftWordLink } from "@/lib/connector/draft-word";
 import { matterContext } from "@/lib/connector/matter-context";
 import { matterContextDepsFromEnv } from "@/lib/connector/matter-sources";
 import { isFirmMember, withMembership } from "@/lib/connector/member-links";
@@ -64,6 +65,7 @@ export async function POST(request: Request, ctx: RouteContext<"/mcp/[token]">) 
     document: (link, text, matter) => checkDocument({ runs, matters, factModel: factModelFromEnv(env), factsTimeoutMs: FACTS_TIMEOUT_MS }, link, text, matter),
     draft: (link, asked) => startDraft(drafts, link, asked),
     readDraft: (link, id) => readDraft(drafts, link, id),
+    word: (link, id) => draftWordLink(drafts, link, id, origin),
     connectUrl: `${origin}/connect`,
     settingsUrl: `${origin}/settings/assistants`,
     log: (link, tool, ok) => links.links.logCall(link.id, tool, ok),

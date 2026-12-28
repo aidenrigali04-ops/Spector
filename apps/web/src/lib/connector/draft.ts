@@ -146,7 +146,7 @@ export async function startDraft(deps: DraftDeps, link: ConnectorLink, asked: { 
 }
 
 /** A draft this link started. Another link's run, a check's id, or an unknown id reads as not found. */
-export async function readDraft(deps: Pick<DraftDeps, "runs" | "output" | "isDraft">, link: ConnectorLink, runId: string): Promise<DraftAnswer> {
+export async function readDraft(deps: Pick<DraftDeps, "runs" | "output" | "isDraft">, link: Pick<ConnectorLink, "id">, runId: string): Promise<DraftAnswer> {
   if (typeof runId !== "string" || !RUN_ID.test(runId)) return message(DRAFT_NOT_FOUND_COPY);
   try {
     if (!(await deps.runs.store.ownsRun(link.id, runId))) return message(DRAFT_NOT_FOUND_COPY);
