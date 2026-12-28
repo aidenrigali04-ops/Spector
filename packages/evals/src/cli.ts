@@ -32,6 +32,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { MemoryCache } from "@spector/sources";
 import { loadAll } from "./datasets";
 import { loadFixtureStore } from "./fixture-fetch";
+import { liveCaseIndex } from "./live-case-index";
 import { estimateLiveCost, liveRunAllowed, perCaseEstimate, spendStopBefore } from "./cost";
 import { caseRecord, liveReport, renderLiveMarkdown, type Issue } from "./live-report";
 import { formatPreflight, preflight, realPreflightDeps } from "./preflight";
@@ -251,9 +252,28 @@ if (mode === "live") {
   }
   recorder = new SourceRecorder(run.sourcesDir, fetch);
   const token = process.env.COURTLISTENER_API_TOKEN?.trim();
+  // Production reads the case index before CourtListener's live API. A run without it is still valid, but it
+  // is slower than production and asks CourtListener about citations production settles itself.
+  const caseIndex = liveCaseIndex();
+  if (caseIndex) {
+    const loaded = await caseIndex.snapshot();
+    if (!loaded) {
+      console.error("\nRefusing to start the live run: EVALS_CASE_INDEX_URL is set, but no case index is loaded there (or it could not be read).");
+      process.exit(1);
+    }
+    console.log(`Case index: snapshot ${loaded.snapshotDate}, ${loaded.cases} cases, ${loaded.citations} citations. Its answers are not recorded, so this run cannot be replayed without it.`);
+    process.on("beforeExit", () => void caseIndex.close().catch(() => undefined));
+  } else {
+    console.log("Case index: not used (EVALS_CASE_INDEX_URL is unset). Every citation goes to CourtListener, unlike production.");
+  }
   live = {
     model: new ModelRouter({ anthropic: new AnthropicModel(undefined, ledger), google: new GeminiModel(undefined, ledger) }),
-    sources: { fetch: recorder.fetch, cache: new MemoryCache(), ...(token ? { courtListenerToken: token } : {}) },
+    sources: {
+      fetch: recorder.fetch,
+      cache: new MemoryCache(),
+      ...(token ? { courtListenerToken: token } : {}),
+      ...(caseIndex ? { caseIndex: caseIndex.index } : {}),
+    },
   };
 }
 
