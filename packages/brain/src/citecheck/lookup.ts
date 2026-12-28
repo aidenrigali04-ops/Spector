@@ -436,8 +436,13 @@ export async function lookUpAll(
     // CourtListener's live API is asked only about the rest (and not at all when the index held every one).
     const indexed = await indexStates(fullCites, deps);
     let liveText = text;
+    // Blanked only where the span holds the citation's own text: a span that is off (offsets counted another way)
+    // must not blank a neighbour, so that citation is sent as well and the index's answer still stands.
     for (const c of fullCites) {
-      if (indexed.has(c.id)) liveText = liveText.slice(0, c.span.start) + " ".repeat(c.span.end - c.span.start) + liveText.slice(c.span.end);
+      const { start, end } = c.span;
+      if (indexed.has(c.id) && end > start && text.slice(start, end) === c.rawText) {
+        liveText = liveText.slice(0, start) + " ".repeat(end - start) + liveText.slice(end);
+      }
     }
     const [lookup, volumes] = await Promise.all([
       // One space for each whitespace character, so offsets are unchanged. CourtListener's citation

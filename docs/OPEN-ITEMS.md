@@ -1257,4 +1257,4 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - The name search for citations CourtListener cannot read (Westlaw and neutral cites) still uses the live API.
 - The live eval (`pnpm evals:live`) does not use the index, and its estimate of CourtListener requests does not count on it. A replay would need the index's answers recorded.
 - The index is refreshed by hand each quarter. Recommended: a scheduled reminder, not an automatic load.
-
+- From its review (2026-12-27): fixed, a span that does not hold its citation is no longer blanked; lines ending "\r\n" read correctly across pieces; one load at a time (an advisory lock). Left: the index keeps no docket id, so the four cases whose docket names no court stay without one (the live path would have asked for the docket).

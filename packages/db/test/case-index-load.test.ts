@@ -47,6 +47,16 @@ describe("parseCsv (a PostgreSQL CSV export)", () => {
     }
   });
 
+  it("reads lines that end \\r\\n the same way, wherever the text is cut", async () => {
+    const crlf = 'id,name,note\r\n"1","a",\r\n"2","b","c"\r\n';
+    for (const size of [1, 2, 3, 5, 1000]) {
+      expect(await rowsOf(crlf, size, ["id", "name", "note"]), `pieces of ${size}`).toEqual([
+        ["1", "a", null],
+        ["2", "b", "c"],
+      ]);
+    }
+  });
+
   it("returns only the picked columns, in the order asked", async () => {
     expect(await rowsOf(CSV, 5, ["extra", "id"])).toEqual([
       ["x", "1"],

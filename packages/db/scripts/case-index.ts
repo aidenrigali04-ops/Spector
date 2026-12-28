@@ -23,6 +23,8 @@ import { loadCaseIndex, type CaseIndexSink, type WorkFile } from "./case-index-l
 const BULK = "https://com-courtlistener-storage.s3-us-west-2.amazonaws.com/bulk-data";
 const DEFAULT_DATE = "2026-09-30";
 const KINDS = ["citations", "opinion-clusters", "dockets"] as const;
+/** The advisory lock a load holds for its connection's life. */
+const LOAD_LOCK = 2026122700;
 
 const env = process.env;
 const [command, ...args] = process.argv.slice(2);
@@ -177,6 +179,9 @@ async function main(): Promise<void> {
       const work = join(dir, `cases-${date}.work.tsv`);
       const started = Date.now();
       await sql.unsafe("set statement_timeout = 0");
+      // One load at a time: a second would empty the tables under the first, which would then mark them loaded.
+      const lock = await sql.unsafe(`select pg_try_advisory_lock(${LOAD_LOCK}) as held`);
+      if ((lock[0] as unknown as { held: boolean }).held !== true) throw new Error("Another case-index load is running on this database.");
       await loadCaseIndex(
         {
           citations: () => unpacked(fileOf(dir, "citations", date)),

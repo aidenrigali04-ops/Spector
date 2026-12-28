@@ -786,6 +786,32 @@ describe("lookUpAll: the case index (CourtListener's bulk files in our database)
     expect(out.c1).toMatchObject({ kind: "absent" });
   });
 
+  it("blanks nothing where a span does not hold the citation's own text, so a neighbour is never cut", async () => {
+    let sent = "";
+    const { caseIndex } = indexOf((k) =>
+      k === "347 U.S. 483" ? [{ clusterId: 105221, caseName: "Brown v. Board of Education", dateFiled: "1954-05-17", courtId: "scotus", citations: ["347 U.S. 483"] }] : [],
+    );
+    const deps = {
+      ...makeDeps(
+        { ...cap },
+        {
+          extra: (url, init) => {
+            if (url !== LOOKUP_URL) return undefined;
+            sent = new URLSearchParams(String(init?.body)).get("text") ?? "";
+            return json(LOOKUP);
+          },
+        },
+      ),
+      caseIndex,
+    };
+    const b = brown();
+    const shifted = { ...b, span: { start: b.span.start - 3, end: b.span.end - 3 } };
+    const out = await lookUpAll(TEXT, [shifted, fake()], deps);
+    expect(sent).toBe(TEXT.replace(/\s/g, " "));
+    expect(out.c0).toMatchObject({ kind: "found" });
+    expect(out.c1).toMatchObject({ kind: "absent" });
+  });
+
   it("is uncertain, not found, when the index holds two cases at one citation", async () => {
     const { caseIndex } = indexOf(() => [doe, { ...doe, clusterId: 78 }]);
     const deps = { ...makeDeps({}), caseIndex };

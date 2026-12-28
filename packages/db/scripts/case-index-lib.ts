@@ -74,8 +74,12 @@ export async function parseCsv(
           i++;
         }
         if (i >= len && !end) return -1;
+        // A line may end "\r\n": the "\r" is not part of the value, and one at the end of the text so far may be
+        // the first half of a line end.
+        const last = i > p && buf.charCodeAt(i - 1) === CARRIAGE_RETURN ? i - 1 : i;
+        if (last < i && i >= len && !end) return -1;
         // An unquoted value is a NULL (empty) or, in the header row, a column name.
-        if (slot >= 0 && i > p) value = buf.slice(p, buf.charCodeAt(i - 1) === CARRIAGE_RETURN ? i - 1 : i);
+        if (slot >= 0 && last > p) value = buf.slice(p, last);
         p = i;
       }
       if (slot >= 0) out[slot] = value;
@@ -89,7 +93,11 @@ export async function parseCsv(
         p++;
         continue;
       }
-      if (c === CARRIAGE_RETURN && p + 1 < len && buf.charCodeAt(p + 1) === NEWLINE) p++;
+      if (c === CARRIAGE_RETURN) {
+        // "\r\n" after a quoted value; with the "\n" not here yet, wait for it.
+        if (p + 1 >= len && !end) return -1;
+        if (p + 1 < len && buf.charCodeAt(p + 1) === NEWLINE) p++;
+      }
       p++;
       break;
     }
