@@ -187,6 +187,12 @@ export function VerifySection() {
           <Link href="/product/verify" className="ml-5 text-[15px] font-medium text-cta-ink underline decoration-[#9db2e8] underline-offset-4 hover:decoration-cta">
             See all six checks
           </Link>
+          <p className="mt-4 text-[15px]">
+            Drafting in ChatGPT or Claude?{" "}
+            <Link href={SITE_LINKS.connect} className="font-medium text-cta-ink underline decoration-[#9db2e8] underline-offset-4 hover:decoration-cta">
+              Add Spector to it
+            </Link>
+          </p>
         </SectionHead>
 
         <Bezel className="mt-10 md:mt-12" inner="grid grid-cols-1 lg:grid-cols-[minmax(0,1.18fr)_minmax(0,1fr)]">

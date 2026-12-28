@@ -1258,7 +1258,7 @@ Fixed in the same change: a "case: point" list is checked point by point; a Rese
 - **The card is gone after a reload**, as fact proposals are. A confirmed move stays; its Undo doesn't.
 - **A move is asked for by its verb** (reschedule, move, push, postpone, shift, delay, bump). "Can we do the Tim call Friday instead" proposes nothing.
 - **The card's times are on the reader's own clock**, named with its zone; the calendar draws on the member's chosen zone.
-- **Document and agreement changes aren't built**: slice 2's other two cards.
+- **Document and agreement cards (2026-12-28)**: built on the same card. A document edit is saved as a tracked suggestion (one run of text, found exactly once; no Undo on the card, it is rejected in the document). An agreement change is a rename, a variable or an added passage on a draft; it has no Undo and can't replace or delete existing agreement text. Not yet done: an edit across two paragraphs or across formatting, more than three candidate texts per question, and any live-model test of either proposer (no eval cases, no recorded replies). The trigger words are broad ("set", "make", "add" with "draft" or "notice"), so some questions pay for a model call that proposes nothing.
 
 ### From the case index (CourtListener's bulk data in our database; 2026-12-27)
 

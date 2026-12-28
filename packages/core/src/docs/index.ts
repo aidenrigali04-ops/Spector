@@ -1,5 +1,6 @@
 export * from "./build";
 export * from "./comments";
+export * from "./suggest-replace";
 export * from "./suggestions";
 export * from "./templates";
 export * from "./compare";

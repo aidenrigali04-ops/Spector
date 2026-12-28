@@ -1,0 +1,57 @@
+"use server";
+
+import { randomUUID } from "node:crypto";
+import { ChangeProposal } from "@spector/core";
+import { DOC_SCHEMA, newSuggestionId, suggestReplace } from "@spector/core/docs";
+import { runAgreementAction } from "@/server/agreements/run";
+import { getDocumentOn } from "@/server/docs/queries";
+import { saveDocumentText } from "@/server/docs/save";
+import { asViewer } from "@/server/sql";
+import { getViewer } from "@/server/viewer";
+
+/*
+ * What a change card's Confirm does for a document and an agreement (chat actions, slice 2). Each runs as the
+ * signed-in member through the section's own code, so its permissions and checks apply: a document edit is saved
+ * into the document as a suggestion (nothing is changed outright), and an agreement change is one of the
+ * agreement's own actions on a draft. An event's move goes through the calendar's action from the card itself.
+ */
+
+export type ChangeResult = { ok: true; href: string } | { ok: false; message: string };
+
+const DOC_GONE = "That document can't be found.";
+const DOC_FAILED = "Couldn't add the suggestion. Try again.";
+
+/** Writes the edit into the document as a suggestion by the member, for whoever edits it to accept or reject. */
+export async function confirmDocumentEdit(raw: unknown): Promise<ChangeResult> {
+  const parsed = ChangeProposal.safeParse(raw);
+  if (!parsed.success || parsed.data.kind !== "edit_document") return { ok: false, message: DOC_FAILED };
+  const p = parsed.data;
+  const viewer = await getViewer();
+  const doc = await asViewer((q, v) => getDocumentOn(q, v, p.documentId));
+  if (!doc || doc.removed) return { ok: false, message: DOC_GONE };
+  if (doc.role !== "editor") return { ok: false, message: "You can read this document but not edit it." };
+  const content = suggestReplace(doc.content, p.find, p.replace, { id: newSuggestionId(), by: viewer.id, name: viewer.name });
+  if (!content) return { ok: false, message: "Those words aren't in the document as they were. Open it to make the change." };
+  const saved = await saveDocumentText(doc.id, { schema: DOC_SCHEMA, revision: doc.revision, attempt: randomUUID(), content }, { userId: viewer.id });
+  if ("revision" in saved) return { ok: true, href: `/docs/${doc.id}` };
+  if ("locked" in saved) return { ok: false, message: `${saved.locked.holder_name ?? "Someone"} is editing this document. Try again when they're done.` };
+  if ("stale" in saved) return { ok: false, message: "The document just changed. Try again." };
+  if ("removed" in saved) return { ok: false, message: DOC_GONE };
+  if ("error" in saved && saved.error === "read_only") return { ok: false, message: "This document can't be edited right now." };
+  if ("error" in saved && saved.error === "missing") return { ok: false, message: DOC_GONE };
+  return { ok: false, message: DOC_FAILED };
+}
+
+/** Makes the change to the draft agreement, as the member. */
+export async function confirmAgreementChange(raw: unknown): Promise<ChangeResult> {
+  const parsed = ChangeProposal.safeParse(raw);
+  if (!parsed.success || parsed.data.kind !== "change_agreement") return { ok: false, message: "Couldn't change the agreement. Try again." };
+  const { agreementId, change } = parsed.data;
+  const result =
+    change.action === "rename"
+      ? await runAgreementAction("rename_agreement", { agreement_id: agreementId, title: change.title }, "chat")
+      : change.action === "set_variable"
+        ? await runAgreementAction("set_agreement_variables", { agreement_id: agreementId, values: { [change.key]: change.value } }, "chat")
+        : await runAgreementAction("add_agreement_text", { agreement_id: agreementId, markup: change.markup, ...(change.after ? { after: change.after } : {}) }, "chat");
+  return result.ok ? { ok: true, href: `/agreements/${agreementId}` } : { ok: false, message: result.message };
+}

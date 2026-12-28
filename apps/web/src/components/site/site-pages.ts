@@ -53,6 +53,13 @@ export const SITE_PAGES = {
     description: "Type a citation or paste a whole brief, and see whose case is printed on that page. Free, no account, and your brief never leaves your browser.",
     priority: 0.9,
   },
+  connect: {
+    name: "Spector in your AI assistant",
+    path: "/connect",
+    title: "Check what ChatGPT, Claude or Cursor writes: Spector for your AI assistant",
+    description: "Add Spector to ChatGPT, Claude or Cursor. It checks every citation your assistant writes, fixes misquotes and marks what it can’t confirm. Free for 7 days, no account.",
+    priority: 0.9,
+  },
   help: {
     name: "Help",
     path: "/help",

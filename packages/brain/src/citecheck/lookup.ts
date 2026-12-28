@@ -489,6 +489,9 @@ export async function lookUpAll(
     // CAP's volume lists are read alongside (free, and kept), since they settle some of the index's misses.
     // With no index the live lookup starts at once, alongside CAP, as it always did.
     const early = deps.caseIndex ? null : lookupCitations(text.replace(/\s/g, " "), deps);
+    // Awaited further down, where a failure is still thrown. Until then it must not count as a rejection
+    // nobody handles: one that lands while the index and CAP are still being read would end the process.
+    early?.catch(() => {});
     const [{ states: indexed, answered }, volumes] = await Promise.all([
       indexStates(fullCites, deps),
       loadCapVolumes(fullCites, deps),

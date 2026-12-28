@@ -135,6 +135,10 @@ async function shows(read: () => string, text: string) {
   for (let i = 0; i < 200 && !read().includes(text); i++) await settle();
   expect(read()).toContain(text);
 }
+/** The last upload's body, once it is this: a slow machine can still be building the file when a press returns. */
+async function lastPut(body: string) {
+  for (let i = 0; i < 200 && puts.at(-1)?.body !== body; i++) await settle();
+}
 const press = async (name: string) => {
   await act(async () => button(name).click());
   await settle();
@@ -189,10 +193,12 @@ describe("one thing the firm asked for", () => {
     expect([...host.querySelectorAll("img")].map((i) => i.alt)).toEqual(["Page 1", "Page 2"]);
     await press("Add a page");
     await choose("IMG_3.jpg");
+    await lastPut("IMG_1.jpg+IMG_2.jpg+IMG_3.jpg");
     expect(puts.at(-1)!.body).toBe("IMG_1.jpg+IMG_2.jpg+IMG_3.jpg");
     // The new one is there before the old one goes.
     expect(calls.slice(2)).toEqual(["POST requests/it/files", "POST files/u2", "DELETE files/u1"]);
     await press("Remove page 1");
+    await lastPut("IMG_2.jpg+IMG_3.jpg");
     expect(puts.at(-1)!.body).toBe("IMG_2.jpg+IMG_3.jpg");
     expect(rows()).toHaveLength(1);
     // Another set of photos is another file.
@@ -209,6 +215,7 @@ describe("one thing the firm asked for", () => {
     looked = { pages: 2, checks: [] };
     await press("Take page 2 again");
     await choose("IMG_3.jpg");
+    await lastPut("IMG_1.jpg+IMG_3.jpg");
     expect(puts.at(-1)!.body).toBe("IMG_1.jpg+IMG_3.jpg");
     expect(row()).not.toContain("too blurred");
   });
