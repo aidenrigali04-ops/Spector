@@ -545,6 +545,24 @@ describe("a question that names the firm's own records", () => {
     expect((await questions(named))[0]).not.toHaveProperty("reads");
   }, 60_000);
 
+  it("records with the chat the clients and matters the firm's records were read for, before the answer", async () => {
+    const reads = async (id: string) =>
+      (
+        await db.asServer((q) =>
+          q.query<{ client: string | null; matter: string | null }>(
+            "select client_id::text as client, matter_id::text as matter from public.conversation_reads where conversation_id = $1",
+            [id],
+          ),
+        )
+      ).rows;
+    const named = await newChat();
+    await events(await send(named, { text: "What is coming up for Bellhaven Marine?", mode: "quick" }));
+    expect(await reads(named)).toContainEqual({ client: SEED.clients.bellhaven, matter: null });
+    const onMatter = await matterChat();
+    await events(await send(onMatter, { text: "Where are we?", mode: "quick" }));
+    expect(await reads(onMatter)).toContainEqual({ client: null, matter: SEED.matters.contractDispute });
+  }, 60_000);
+
   it("a document the member can't open refuses the question before it's counted or kept, and says only that", async () => {
     member = priya;
     const id = await newChat();

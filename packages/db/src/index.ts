@@ -101,6 +101,7 @@ export {
   latestAgreementChat,
   listConversations,
   markConversation,
+  noteConversationReads,
   renameConversation,
   setConversationShares,
   type ChatListRow,

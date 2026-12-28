@@ -578,3 +578,22 @@ export async function setConversationShares(
     throw err;
   }
 }
+
+/**
+ * Records the clients and matters a chat's answer read (20261224013100), before the answer is given: a chat shared
+ * with someone is read by them only while they can read all of these too. The chat's owner only; ids in another firm,
+ * or that the owner can't read, are left out. Throws when it can't be recorded: the caller then leaves out what was read.
+ */
+export async function noteConversationReads(
+  db: SpectorDb,
+  m: Actor,
+  id: string,
+  read: { clients: readonly string[]; matters: readonly string[] },
+): Promise<void> {
+  const clients = [...new Set(read.clients)].filter(isUuid);
+  const matters = [...new Set(read.matters)].filter(isUuid);
+  if (clients.length === 0 && matters.length === 0) return;
+  await db.asMember(m.userId, (q) =>
+    q.query("select public.conversation_note_reads($1::uuid, $2::uuid[], $3::uuid[])", [id, clients, matters]),
+  );
+}

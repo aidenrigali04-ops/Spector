@@ -2,7 +2,7 @@ import type { ReadRow, ScopedRead } from "@spector/core";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-const { namesWritten, rowLine, scopedLines } = await import("./firm-context");
+const { namesWritten, readOf, rowLine, scopedLines } = await import("./firm-context");
 
 const row = (value: Record<string, unknown>): ReadRow => ({ source: { kind: "event", id: "e1", href: "/calendar" } as ReadRow["source"], revision: "1", value });
 const at = "2026-12-28T22:00:00.000Z";
@@ -47,6 +47,19 @@ describe("what the firm's records say, as lines for a chat answer", () => {
     expect(lines[0]!.name).toBe("Matter 2026-0001 Bellhaven contract dispute, documents");
     expect(lines[0]!.is).toBe("Doc 1; Doc 2; Doc 3; Doc 4; Doc 5; Doc 6; Doc 7; Doc 8; and more not listed here");
     expect(scopedLines({ status: "not_found" }, "x", "UTC")).toEqual([]);
+  });
+
+  it("names what a read's lines are of: a matter read's matter, a client read's client and the matters it lists", () => {
+    const base = { status: "ok" as const, gaps: [], retrievedAt: at };
+    expect(readOf({ ...base, scope: { kind: "matter", clientId: "c", matterId: "m" }, sections: {} })).toEqual([{ kind: "matter", id: "m" }]);
+    const listed = [row({ name: "One" }), row({ name: "Two" })].map((r, i) => ({ ...r, source: { kind: "matter" as const, id: `m${i + 1}`, href: null } }));
+    expect(
+      readOf({ ...base, scope: { kind: "client", clientId: "c", matterId: null }, sections: { matter: { status: "ok", rows: listed, nextCursor: null, truncated: false, retrievedAt: at } } }),
+    ).toEqual([
+      { kind: "client", id: "c" },
+      { kind: "matter", id: "m1" },
+      { kind: "matter", id: "m2" },
+    ]);
   });
 
   it("finds the names written out in a question, and not the words that only start it", () => {

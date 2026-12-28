@@ -44,7 +44,7 @@ Last brought up to date on Dec 27 by Merge desk, after #247 merged, when the new
 
 | Module | Status | Next |
 | --- | --- | --- |
-| **M0. Chat and Verify** | ✅ D1 to D8, F1 to F3, the chat box, Research's case search and the new look merged | 🔄 #246 (chat reads the firm's records) is held. AI slices wait for the owner. |
+| **M0. Chat and Verify** | ✅ D1 to D8, F1 to F3, the chat box, Research's case search and the new look merged | Chat reads the firm's records (#246) and proposes moving an event (#248). A shared chat now stays behind the walls of what it read (PR_NUM). AI slices wait for the owner. |
 | **M1. Clients and matters** | Mostly merged, with Firm setup Slice 4 (#217) and merges (#229) | 🌿 Ten more, as one stack of pull requests: O5, Firm setup Slice 5 and eight follow-ups |
 | **M2. Calendar** | ✅ Every slice merged | Nothing open |
 | **M3. Messages** | ✅ Slices 1 to 3, and 5 (live channels; the composer; threads, direct messages, Activity, Later and tasks; search, history and holds) | Slice 4, then 7. 6 is AI |
@@ -86,7 +86,8 @@ Open issues: #192 (two calendar tests in `apps/web` fail on some days of the mon
 - ✅ Chat and Research, Dec 25 to 27 (#232 to #242; one migration, `20261224013000_work_log_research_search.sql`, for the work log's new purpose). A Research turn now searches case law on CourtListener first (in the state's own courts when the question is about one), reads the first four opinions found, cites only what was found, and says so when a limit stopped the search; a case it names that wasn't found is marked by code. An answer's citation checks carry into the next question, general answers give the authority behind each rule and the dates of a time limit, chat answers run at `high` effort at most, and a finished answer is kept when a later step fails. Prompt versions are in `packages/brain/src/conversation/VERSIONS.md`; open items in OPEN-ITEMS.
 - ✅ The app's new look (#244, no migration): light by default, the measured reference in `docs/design/ui-reference-claude-perplexity.md`, questions as right-aligned bubbles, answers in the serif, and a smaller Home. The rules are in `docs/UI-PLAN.md`.
 - ✅ The plus menu (#245, no migration): one round plus button replaces the Ask, Check, Write, Do slider in the chat box. It adds files, photos, records, matters, dates and apps, and lists what Spector does under the same four headings.
-- 🔄 Chat reads the firm's records on the clients and matters a question is about (#246): held by Merge desk for a question on its PR before gates.
+- ✅ Chat reads the firm's records on the clients and matters a question is about (#246, no migration), and proposes moving an event on a confirm card (#248, no migration).
+- ✅ A shared chat stays behind the walls of what it read (PR_NUM, `20261224013100_shared_chat_reads.sql`): each answer records the clients and matters its firm lines were of (`conversation_reads`) before it is given, and a member reads a chat shared with them only while they can read all of them. Lines that can't be recorded are left out of the answer.
 - Every slice on M0's D and F lists has merged. The three F switches (`SPECTOR_WORKFLOW_READERS`, `SPECTOR_WORKFLOW_REVIEW`, `SPECTOR_WORKFLOW_EVENTS`) are unset on the hosted site.
 
 ### M1. Clients and matters, firm operations, intake and firm setup
