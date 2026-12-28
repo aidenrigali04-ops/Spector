@@ -62,6 +62,32 @@ export function mergeCarried(carried: CarriedTreatment, settled: CarriedTreatmen
 }
 
 // ---------------------------------------------------------------------------------------------
+// Look-up waits
+
+/** Look-up attempts at most, the first included. The last one's result is kept whatever it says. */
+export const MAX_LOOKUP_ATTEMPTS = 3;
+
+/**
+ * Whether to look the citations up again, and when (ms since the epoch; now or later). Null keeps the
+ * attempt just made: no source asked to be tried again, this was the last attempt, or the source's time is
+ * at or past the wait cap counted from when waiting started (it has said it will still be limiting when
+ * the cap runs out, so the run goes on with those citations unchecked instead of holding for the whole cap).
+ * A time that is past or unreadable is due now.
+ */
+export function planLookupRetry(input: {
+  retryAt: string | null;
+  now: number;
+  waitStartedAt: number;
+  capSeconds: number;
+  attempt: number;
+}): number | null {
+  if (input.retryAt === null || input.attempt >= MAX_LOOKUP_ATTEMPTS) return null;
+  const t = Date.parse(input.retryAt);
+  const at = Number.isFinite(t) ? Math.max(t, input.now) : input.now;
+  return at >= input.waitStartedAt + input.capSeconds * 1000 ? null : at;
+}
+
+// ---------------------------------------------------------------------------------------------
 // Treatment waits
 
 export interface TreatmentRetryPlan {

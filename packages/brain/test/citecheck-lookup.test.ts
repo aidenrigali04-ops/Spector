@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { MemoryCache, type SourceDeps } from "@spector/sources";
 import { describe, expect, it, vi } from "vitest";
-import { lookUpAll, type LookupOutcome } from "../src/citecheck/lookup";
+import { lookUpAll, lookupRetry, type LookupOutcome } from "../src/citecheck/lookup";
 import type { FoundCitation } from "../src/citecheck/types";
 
 const fixture = (dir: string, name: string) =>
@@ -426,6 +426,22 @@ describe("lookUpAll: absent and uncertain", () => {
     const deps = makeDeps({ [LOOKUP_URL]: () => json(THROTTLED, 429), ...cap });
     const out = await lookUpAll(TEXT, [fake()], deps);
     expect(out.c1).toMatchObject({ kind: "uncertain" });
+    // The source's "ask again at" travels with the outcome, so the run can ask again instead of giving up.
+    const retry = lookupRetry(out);
+    expect(retry?.citations).toBe(1);
+    expect(out.c1).toMatchObject({ retryAt: expect.any(String) });
+    expect(Number.isFinite(Date.parse(retry!.retryAt))).toBe(true);
+  });
+
+  it("lookupRetry: nothing to ask again when no citation is waiting on a limit, else the earliest time", () => {
+    expect(lookupRetry({ a: { kind: "uncertain", reason: "More than one case matches this citation." } })).toBeNull();
+    expect(
+      lookupRetry({
+        a: { kind: "uncertain", reason: "r", retryAt: "2026-12-06T10:02:00.000Z" },
+        b: { kind: "uncertain", reason: "r", retryAt: "2026-12-06T10:01:00.000Z" },
+        c: { kind: "absent", asked: ["CourtListener"], unpublishedHint: false },
+      }),
+    ).toEqual({ retryAt: "2026-12-06T10:01:00.000Z", citations: 2 });
   });
 
   it("is uncertain when CourtListener answers 300 and CAP has nothing", async () => {

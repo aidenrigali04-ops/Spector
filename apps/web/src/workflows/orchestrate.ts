@@ -1,6 +1,6 @@
 import type { CitationWork, FoundCitation, PendingTreatment } from "@spector/brain";
 import type { RunEvent, RunMode, SpectorModelId } from "@spector/core";
-import { mergeCarried, planTreatmentRetry, type CarriedTreatment } from "./plan";
+import { mergeCarried, planLookupRetry, planTreatmentRetry, type CarriedTreatment } from "./plan";
 
 /**
  * The cite-check run's order of steps, as a plain function over its steps, so it can be tested with a fake
@@ -53,6 +53,23 @@ export type CiteCheckOutcome = { status: "completed" | "failed" };
 export type StepResult<T> =
   { ok: true; nextSeq: number; events: RunEvent[]; value: T } | { ok: false; error: string };
 
+/**
+ * The look-up step's result: the work for the batch steps, and, when citations were left unchecked only
+ * because a source was limiting requests, the earliest time it said to ask again and how many they are.
+ */
+export interface LookUpResult {
+  batches: CitationWork[][];
+  retry: { retryAt: string; citations: number } | null;
+  /** How many citations this attempt left unchecked, for any reason: a later attempt is kept only if it leaves fewer. */
+  unchecked: number;
+}
+
+/** A recorded result as if its step had started `by` seqs later: the waiting events written since took those seqs. */
+function shifted<T>(result: StepResult<T>, by: number): StepResult<T> {
+  if (!result.ok || by === 0) return result;
+  return { ...result, nextSeq: result.nextSeq + by, events: result.events.map((e) => ({ ...e, seq: e.seq + by })) };
+}
+
 export interface BatchResult {
   pendingTreatment: PendingTreatment[];
   /** Treatment outcomes this step settled, to carry into later steps (R33). Never a rate-limited one. */
@@ -71,7 +88,8 @@ export interface CiteCheckSteps {
     seq: number,
     text: string,
     citations: FoundCitation[],
-  ): Promise<StepResult<CitationWork[][]>>;
+    // The bare list is what a run started by an older deploy recorded: it replays as "nothing to retry".
+  ): Promise<StepResult<LookUpResult | CitationWork[][]>>;
   checkBatch(
     ctx: RunContext,
     seq: number,
@@ -98,8 +116,11 @@ export interface CiteCheckSteps {
 class StageFailed extends Error {}
 
 /**
- * start → find → look up → batches of four → while treatment is rate limited and the total wait is under
- * the cap: sleep until the earliest retryAt, then the treatment step (the last attempt final) → finish.
+ * start → find → look up (again, up to three times in all, while a source is limiting requests and says to
+ * ask again within the wait cap; an attempt that leaves no fewer citations unchecked ends the asking, and the
+ * best attempt is the one kept) → batches of four → while treatment is rate limited and the total wait is
+ * under the cap: sleep until the earliest retryAt, then the treatment step (the last attempt final) → finish.
+ * The look-up and treatment waits each have the cap to themselves.
  *
  * A failure ends the run with one `run_failed`. If ending it fails too (the fail step or its emit throws),
  * that error is thrown and the run fails; the stream route then answers reconnects with 204.
@@ -137,7 +158,47 @@ export async function runCiteCheckSteps(
   try {
     const { startedAt } = await take(await start(ctx, seq, input.documentName));
     const found = await take(await find(ctx, seq, input.text));
-    const batches = await take(await lookUp(ctx, seq, input.text, found));
+    // Only one look-up attempt is written, the one that left the fewest citations unchecked: an attempt's
+    // events are not written until it is kept, so every citation is reported once. A later attempt can be
+    // worse (a source that was limiting may now be unreachable), so it replaces the kept one only when it
+    // leaves fewer unchecked, and one that does not ends the asking: waiting again would not help either.
+    // Asking again sends the citation look-up again (it is not kept) for the citations the case index does
+    // not hold; name searches and courts already settled are kept.
+    const lookUpWaitStartedAt = now();
+    let looked = await lookUp(ctx, seq, input.text, found);
+    let lookedAtSeq = seq;
+    for (let attempt = 1; looked.ok && !Array.isArray(looked.value) && looked.value.retry; attempt++) {
+      const waitFrom = now();
+      const until = planLookupRetry({
+        retryAt: looked.value.retry.retryAt,
+        now: waitFrom,
+        waitStartedAt: lookUpWaitStartedAt,
+        capSeconds: ctx.treatmentWaitCapSeconds,
+        attempt,
+      });
+      if (until === null) break;
+      if (until > waitFrom) {
+        await emit([
+          {
+            runId,
+            seq,
+            at: new Date(waitFrom).toISOString(),
+            type: "source_waiting",
+            until: new Date(until).toISOString(),
+            citations: looked.value.retry.citations,
+          },
+        ]);
+        seq += 1;
+        await sleep(new Date(until));
+      }
+      const again = await lookUp(ctx, seq, input.text, found);
+      const better = again.ok && !Array.isArray(again.value) && again.value.unchecked < looked.value.unchecked;
+      if (!better) break;
+      looked = again;
+      lookedAtSeq = seq;
+    }
+    const lookedUp = await take(shifted(looked, seq - lookedAtSeq));
+    const batches = Array.isArray(lookedUp) ? lookedUp : lookedUp.batches;
 
     let carried: CarriedTreatment = {};
     let pending: PendingTreatment[] = [];

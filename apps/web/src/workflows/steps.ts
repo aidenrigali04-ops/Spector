@@ -4,6 +4,7 @@ import {
   citationWork,
   treatmentCaseCap,
   createRunMemo,
+  lookupRetry,
   MemorySink,
   publicErrorMessage,
   RunEmitter,
@@ -22,7 +23,7 @@ import type { RunEvent } from "@spector/core";
 import { getStepMetadata, getWritable } from "workflow";
 import { citeCheckDeps, runStopped } from "@/lib/checks-deps";
 import { flushWorkLog } from "@/lib/work-log";
-import type { BatchResult, RunContext, StepResult } from "./orchestrate";
+import type { BatchResult, LookUpResult, RunContext, StepResult } from "./orchestrate";
 import { batchChunk, carriedStore, chunk, type CarriedTreatment } from "./plan";
 
 /**
@@ -119,14 +120,18 @@ export async function lookUpStep(
   seq: number,
   text: string,
   citations: FoundCitation[],
-): Promise<StepResult<CitationWork[][]>> {
+): Promise<StepResult<LookUpResult>> {
   "use step";
   return runStage(ctx, seq, async (emitter, deps) => {
     const lookups = await stageLookUp(emitter, text, citations, deps);
-    return chunk(
-      citationWork(citations, lookups, deps.maxCitations, treatmentCaseCap(deps)),
-      CHECK_BATCH_SIZE,
-    );
+    return {
+      batches: chunk(
+        citationWork(citations, lookups, deps.maxCitations, treatmentCaseCap(deps)),
+        CHECK_BATCH_SIZE,
+      ),
+      retry: lookupRetry(lookups),
+      unchecked: Object.values(lookups).filter((o) => o.kind === "uncertain").length,
+    };
   });
 }
 
