@@ -20,7 +20,7 @@ vi.mock("@/server/viewer", () => ({
 
 const { answerIntakeLink, clientIntake, formReady, openIntakeLink, sendIntakeForm } = await import("./intake-links");
 const { inquiriesForClient } = await import("./intake");
-const { firmForms, formChoices, formsAt, formToEdit, makeForms, moreAnswers, publishForm, turnOffForm } = await import("./intake-forms");
+const { firmForms, formChoices, formsAt, formToEdit, makeForms, moreAnswers, publishForm, saveForm, turnOffForm } = await import("./intake-forms");
 
 const MIGRATIONS = fileURLToPath(new URL("../../../../supabase/migrations/", import.meta.url));
 const { bellhaven } = SEED.clients;
@@ -99,6 +99,39 @@ describe("sending the intake form", () => {
       ],
     });
     expect(await firmForms()).toMatchObject({ forms: [{ id, live: false, answers: 1 }], isFirm: true, canEdit: true });
+  });
+
+  it("keeps a form as it's written, never over someone else's changes, and tidies what it publishes", async () => {
+    const made = await makeForms(["blank"]);
+    if (!made.ok) throw new Error(made.message);
+    const id = made.ids[0]!;
+    const first = (await formToEdit(id))!;
+    const half = { ask: { label: " What went wrong? ", help: "" }, questions: [{ id: "q-1", type: "one", label: "", options: ["Shingle ", ""] }] };
+    const one = await saveForm(id, first.seen, { name: "  Roof   claims ", draft: half });
+    if (!one.ok) throw new Error(one.message);
+    expect(await formToEdit(id)).toMatchObject({ name: "Roof claims", draft: half, seen: one.seen });
+    expect(await saveForm(id, first.seen, { name: "Mine", draft: half })).toMatchObject({ ok: false, changed: true });
+    expect(await saveForm(id, one.seen, { name: "family LAW", draft: half })).toMatchObject({ ok: false, field: "name" });
+    expect(await saveForm(id, one.seen, { name: "", draft: half })).toMatchObject({ ok: false, field: "name" });
+    expect(await saveForm(id, one.seen, { name: "Roof claims", draft: { questions: "no" } })).toMatchObject({ ok: false });
+    expect(await publishForm(id, one.seen)).toMatchObject({ ok: false, problems: [{ question: "q-1", message: "Write the question" }, { question: "q-1" }] });
+
+    const whole = { ...half, questions: [{ ...half.questions[0]!, label: "What kind of roof? ", options: ["Shingle ", "Tile", " "] }] };
+    const two = await saveForm(id, one.seen, { name: "Roof claims", draft: whole });
+    if (!two.ok) throw new Error(two.message);
+    expect(await publishForm(id, one.seen)).toMatchObject({ ok: false, changed: true });
+    const out = await publishForm(id, two.seen);
+    if (!out.ok) throw new Error(out.message);
+    expect(await formToEdit(id)).toMatchObject({ live: true, changed: false, seen: out.seen, draft: { ask: { label: "What went wrong?" }, questions: [{ label: "What kind of roof?", options: ["Shingle", "Tile"] }] } });
+    // Kept again after it's out: the firm sees it, and people don't until it's published.
+    const three = await saveForm(id, out.seen, { name: "Roofs", draft: whole });
+    expect(three.ok).toBe(true);
+    expect(await formToEdit(id)).toMatchObject({ name: "Roofs", live: true, changed: true });
+    expect((await formsAt("marrow-lisle")).map((f) => f.name)).toContain("Roof claims");
+    role = "attorney";
+    expect(await saveForm(id, out.seen, { name: "Roofs", draft: whole })).toEqual({ ok: false, message: "An owner or an admin changes the firm's forms." });
+    role = "owner";
+    expect(await turnOffForm(id)).toEqual({ ok: true });
   });
 
   it("opens nothing for a link that isn't one, and nothing of a client the reader can't see", async () => {
