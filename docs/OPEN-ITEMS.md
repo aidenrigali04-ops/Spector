@@ -1236,7 +1236,7 @@ Fixed in the same change: a "case: point" list is checked point by point; a Rese
 - **The records go to the brain in the `named` block**, whose prompt wording is about names in the message. A block of its own is a prompt change, so it needs an eval run.
 - **A name is found by its capital letters.** "reschedule with tim" finds nothing.
 - **Never tested live**: the tests cover what is read and that nothing is written, not what the model answers with it.
-- **Answers given before `20261224013100_shared_chat_reads` recorded nothing they read.** A chat from Dec 27 that is shared now is read under its own matter's wall alone. The hosted site had no shared chats when it went live.
+- **Answers given before `20261227000101_shared_chat_reads` recorded nothing they read.** A chat from Dec 27 that is shared now is read under its own matter's wall alone. The hosted site had no shared chats when it went live.
 - **A shared chat is hidden whole** from someone walled off from one thing it read, never shown with that answer left out. The list doesn't say why.
 
 ### From chat changes with a confirm card, slice 2: moving an event (2026-12-28)

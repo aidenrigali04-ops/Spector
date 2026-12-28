@@ -580,7 +580,7 @@ export async function setConversationShares(
 }
 
 /**
- * Records the clients and matters a chat's answer read (20261224013100), before the answer is given: a chat shared
+ * Records the clients and matters a chat's answer read (20261227000101), before the answer is given: a chat shared
  * with someone is read by them only while they can read all of these too. The chat's owner only; ids in another firm,
  * or that the owner can't read, are left out. Throws when it can't be recorded: the caller then leaves out what was read.
  */
