@@ -83,3 +83,32 @@ On the hosted database: run `download`, `prepare` and `push` with the new date. 
 - Some cases have two records at one citation in CourtListener's data (for example 419 F.3d 1058). The index reports both, and the check is uncertain unless the Caselaw Access Project settles it, as with the live API.
 - Reporters are matched by their letters and digits only, so "F. 3d" finds "F.3d". A variant spelling ("F.3rd") is not found in the index and goes to the live API.
 - A case newer than the snapshot, or one CourtListener has no citation for, is not in the index and goes to the live API.
+
+## Opinion text (its own database)
+
+The opinions file is 55 GB packed, about 12 million opinions and 118 GB as plain text. It does not fit the firm database, so it lives in a second database, named by `SPECTOR_CASE_TEXT_DATABASE_URL`. Research searches and reads it before CourtListener's live API. It holds public case law only.
+
+That database needs the case index too, because a search joins it for names and citations.
+
+```
+# 1. Tables. Refuses the firm database.
+pnpm --filter @spector/db case-text schema
+
+# 2. The case index, into the same database (download first if the files are not on disk; see above).
+SPECTOR_DATABASE_URL="$SPECTOR_CASE_TEXT_DATABASE_URL" CASE_INDEX_LOAD_CONFIRMED=yes pnpm --filter @spector/db case-index load --dir <folder>
+
+# 3. The text. Reads the file from CourtListener in slices and never keeps it; needs curl, bzip2 and bzip2recover.
+CASE_TEXT_LOAD_CONFIRMED=yes pnpm --filter @spector/db case-text load --dir <work folder> --workers 2
+
+# 4. The words index and the snapshot row. Until this ends the store answers nothing.
+CASE_TEXT_LOAD_CONFIRMED=yes pnpm --filter @spector/db case-text finish
+
+pnpm --filter @spector/db case-text status
+```
+
+- `load` keeps a state file in the work folder and goes on from it when run again. It stops when the database passes `--limit-gb` (140 by default).
+- Slices overlap by 8 MB so a row cut at a slice's end is whole in the next; an opinion is kept once. A single row over 8 MB packed would be lost (none seen).
+- Unpacking is the slow part: about 7 MB of packed file a second on one core. More `--workers` use more cores and about 500 MB of memory each.
+- The loader has run only in tests of its reader. Its first full run is the first load.
+- Not yet filled: `cite_count` (how often a case is cited), which the search ranks by. It comes with the citation map, in the next slice; until then a search weighs its 200 newest matches rather than its 200 most cited, so the store should not serve users before that slice.
+

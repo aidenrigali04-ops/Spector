@@ -1,0 +1,208 @@
+/**
+ * Reads CourtListener's bulk opinions file (CSV: every field quoted, a backslash before a quote or a backslash
+ * inside one, new lines inside fields) as it streams, one row in memory at a time, and turns each opinion into
+ * plain text. No database and no files here: `case-text.ts` feeds it and sends what it returns.
+ *
+ * The file is 55 GB packed and is read in slices that start and end inside a row, so the reader first finds a
+ * row start and drops the row a slice ends in; slices overlap and the load keeps each opinion once.
+ */
+
+/** The opinions file's columns, in its order. */
+export const OPINION_COLUMNS = [
+  "id", "date_created", "date_modified", "author_str", "per_curiam", "joined_by_str", "type", "sha1", "page_count",
+  "download_url", "local_path", "plain_text", "html", "html_lawbox", "html_columbia", "html_anon_2020", "xml_harvard",
+  "xml_scan", "html_with_citations", "extracted_by_ocr", "author_id", "cluster_id",
+] as const;
+const NCOL = OPINION_COLUMNS.length;
+const at = (name: (typeof OPINION_COLUMNS)[number]) => OPINION_COLUMNS.indexOf(name);
+const ID = at("id");
+const TYPE = at("type");
+const CLUSTER = at("cluster_id");
+const PLAIN = at("plain_text");
+/** Where an opinion's words are, best first: CourtListener's own merged text, then each source it came from. */
+const SOURCES = [at("html_with_citations"), PLAIN, at("html"), at("html_lawbox"), at("html_columbia"), at("xml_harvard"), at("html_anon_2020")];
+
+const ENTITIES: Record<string, string> = {
+  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", sect: "§", para: "¶", mdash: "—", ndash: "–",
+  ldquo: "“", rdquo: "”", lsquo: "‘", rsquo: "’", hellip: "…",
+};
+const codePoint = (whole: string, n: number) => {
+  try {
+    return String.fromCodePoint(n);
+  } catch {
+    return whole;
+  }
+};
+
+/** An opinion's markup as plain text: block ends become new lines, tags go, entities become their characters. */
+export function plainOpinion(html: string): string {
+  return html
+    .replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<\/(p|div|h\d|blockquote|li|tr|center|pre)>|<br\s*\/?>/gi, "\n")
+    .replace(/<[^>]*>/g, "")
+    .replace(/&#(\d+);/g, (m, n: string) => codePoint(m, Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (m, n: string) => codePoint(m, parseInt(n, 16)))
+    .replace(/&([a-z]+);/gi, (m, n: string) => ENTITIES[n.toLowerCase()] ?? m)
+    .replace(/[ \t\f\v ]+/g, " ")
+    .replace(/ ?\n ?/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+export interface OpinionRow {
+  opinionId: number;
+  clusterId: number;
+  /** CourtListener's opinion type ("020lead"). */
+  kind: string;
+  /** Plain text; "" when the row holds no text in any column. */
+  body: string;
+}
+
+/** A row start: a new line, a quoted id, then the quoted creation time. */
+const ROW_START = /\n"\d+","\d{4}-\d{2}-\d{2} \d{2}:/;
+/** The most bytes read looking for the first row start before the slice is called unreadable. */
+const SYNC_LIMIT = 256 << 20;
+
+export class OpinionRows {
+  #row = Buffer.allocUnsafe(1 << 20);
+  #len = 0;
+  #starts = new Int32Array(NCOL + 1);
+  #ends = new Int32Array(NCOL + 1);
+  #col = 0;
+  #quoted = false;
+  #escaped = false;
+  #synced: boolean;
+  #head: Buffer[] = [];
+  /** Rows read whole, and rows dropped for the wrong number of columns (the one a slice ends in included). */
+  rows = 0;
+  bad = 0;
+
+  /** `fromStart`: the bytes begin at a row (the file's first slice, header included); else a row start is found first. */
+  constructor(opts: { fromStart?: boolean } = {}) {
+    this.#synced = opts.fromStart === true;
+  }
+
+  /** The opinions that end inside `chunk`. */
+  feed(chunk: Buffer): OpinionRow[] {
+    const out: OpinionRow[] = [];
+    if (!this.#synced) {
+      this.#head.push(chunk);
+      const all = Buffer.concat(this.#head);
+      const m = ROW_START.exec(all.toString("latin1"));
+      if (!m) {
+        if (all.length > SYNC_LIMIT) throw new Error("No row start in the first 256 MB of the slice.");
+        this.#head = [all];
+        return out;
+      }
+      this.#synced = true;
+      this.#head = [];
+      this.#scan(all, m.index + 1, out);
+      return out;
+    }
+    this.#scan(chunk, 0, out);
+    return out;
+  }
+
+  /** Call when the bytes end: a row left open is the one the slice ends in, and is dropped. */
+  end(): void {
+    if (this.#len > 0) this.bad += 1;
+    this.#len = 0;
+  }
+
+  #scan(buf: Buffer, from: number, out: OpinionRow[]): void {
+    for (let i = from; i < buf.length; i++) {
+      const b = buf[i]!;
+      if (this.#len === this.#row.length) {
+        const grown = Buffer.allocUnsafe(this.#row.length * 2);
+        this.#row.copy(grown, 0, 0, this.#len);
+        this.#row = grown;
+      }
+      this.#row[this.#len++] = b;
+      if (this.#quoted) {
+        if (this.#escaped) this.#escaped = false;
+        else if (b === 0x5c) this.#escaped = true;
+        else if (b === 0x22) {
+          this.#quoted = false;
+          if (this.#col <= NCOL) this.#ends[this.#col] = this.#len - 1;
+        }
+      } else if (b === 0x2c) {
+        if (this.#col < NCOL) this.#col++;
+      } else if (b === 0x0a) {
+        const row = this.#take();
+        if (row) out.push(row);
+      } else if (b === 0x22) {
+        this.#quoted = true;
+        if (this.#col <= NCOL) this.#starts[this.#col] = this.#len;
+      }
+    }
+  }
+
+  #field(c: number): string {
+    return this.#row.toString("utf8", this.#starts[c], this.#ends[c]).replace(/\\([\s\S])/g, "$1");
+  }
+
+  #take(): OpinionRow | null {
+    let row: OpinionRow | null = null;
+    const opinionId = Number(this.#row.toString("latin1", this.#starts[ID], this.#ends[ID]));
+    const clusterId = Number(this.#row.toString("latin1", this.#starts[CLUSTER], this.#ends[CLUSTER]));
+    // The header line and a row cut by a slice edge have no whole-number ids.
+    if (this.#col !== NCOL - 1 || !Number.isInteger(opinionId) || !Number.isInteger(clusterId) || opinionId <= 0 || clusterId <= 0) {
+      this.bad += 1;
+    } else {
+      this.rows += 1;
+      const source = SOURCES.find((c) => this.#ends[c]! > this.#starts[c]!);
+      const raw = source === undefined ? "" : this.#field(source);
+      row = { opinionId, clusterId, kind: this.#field(TYPE), body: source === PLAIN ? raw.trim() : plainOpinion(raw) };
+    }
+    this.#len = 0;
+    this.#col = 0;
+    this.#starts.fill(0);
+    this.#ends.fill(0);
+    return row;
+  }
+}
+
+const copyText = (s: string) => s.replace(/\\/g, "\\\\").replace(/\t/g, "\\t").replace(/\n/g, "\\n").replace(/\r/g, "\\r").replace(/\0/g, "");
+
+/** One opinion as a line of COPY text: opinion id, cluster id, kind, body. */
+export const opinionCopyLine = (r: OpinionRow): string => `${r.opinionId}\t${r.clusterId}\t${copyText(r.kind)}\t${copyText(r.body)}\n`;
+
+/** The slices a file of `size` bytes is read in: each `step` bytes on from the last and `overlap` bytes longer. */
+export function slicesOf(size: number, step: number, overlap: number): { from: number; to: number }[] {
+  const out: { from: number; to: number }[] = [];
+  for (let from = 0; from < size; from += step) out.push({ from, to: Math.min(size, from + step + overlap) - 1 });
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Statements
+
+export const STAGE = "case_index_opinions_stage";
+export const WORDS_INDEX = "case_index_opinions_words_idx";
+
+/** Before the first slice: nothing reads a store that is being loaded, and the words index is built once at the end. */
+export const BEGIN_TEXT_SQL = `
+delete from public.case_index_text_snapshots;
+drop index if exists public.${WORDS_INDEX}`;
+
+export const STAGE_SQL = `create temp table if not exists ${STAGE} (opinion_id bigint, cluster_id bigint, kind text, body text)`;
+
+/** A slice's opinions, each once (slices overlap), with the court and date of its case from the case index. */
+export const MERGE_SLICE_SQL = `
+insert into public.case_index_opinions (opinion_id, cluster_id, kind, court_id, date_filed, body)
+select distinct on (s.opinion_id) s.opinion_id, s.cluster_id, s.kind, coalesce(k.court_id, ''), k.date_filed, s.body
+from ${STAGE} s left join public.case_index_cases k on k.cluster_id = s.cluster_id
+where s.body <> ''
+order by s.opinion_id
+on conflict (opinion_id) do nothing;
+truncate ${STAGE}`;
+
+/** After the last slice: the words index, fresh statistics, and the row that lets the store answer. */
+export const finishTextSql = (date: string) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("The snapshot date must be YYYY-MM-DD.");
+  return `
+create index if not exists ${WORDS_INDEX} on public.case_index_opinions using gin (to_tsvector('english', left(body, 500000)));
+analyze public.case_index_opinions;
+insert into public.case_index_text_snapshots (snapshot_date, opinions)
+select '${date}', (select count(*) from public.case_index_opinions)`;
+};

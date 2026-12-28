@@ -8,7 +8,7 @@ import {
   type SpendStore,
 } from "@spector/brain";
 import { PostgresCaseIndex,
-  PostgresCaseText, PostgresDailyRunCounter, PostgresSourceCache, PostgresSpendLedger, serverQueryable, type Queryable } from "@spector/db";
+  hostedSql, PostgresCaseText, PostgresDailyRunCounter, PostgresSourceCache, PostgresSpendLedger, serverQueryable, type Queryable } from "@spector/db";
 import { LayeredCache, SOURCE_CACHE_SCHEMA, type SourceCache } from "@spector/sources";
 import { chatLiveConfigured, isProductionDeployment, memoryDailyRunCounter, type DailyRunCounter } from "./checks-server";
 import { firmDbFromEnv } from "./db";
@@ -186,12 +186,38 @@ export function appCaseIndex(env: Env = process.env): PostgresCaseIndex | null {
   return q ? new PostgresCaseIndex(q) : null;
 }
 
+/** The case-law database's pool, kept for the life of the process (one per URL). */
+let caseTextPool: { url: string; q: Queryable } | undefined;
+
+/** The case-law database (SPECTOR_CASE_TEXT_DATABASE_URL: public case law only, no firm data), or null when unset or unusable. */
+function caseTextQueryable(env: Env): Queryable | null {
+  const url = env.SPECTOR_CASE_TEXT_DATABASE_URL?.trim();
+  if (!url) return null;
+  if (caseTextPool?.url !== url) {
+    try {
+      const sql = hostedSql(url, { max: 2 });
+      caseTextPool = {
+        url,
+        q: {
+          async query<T>(text: string, params: unknown[] = []) {
+            return { rows: (await sql.unsafe(text, params as never[])) as unknown as T[] };
+          },
+        },
+      };
+    } catch {
+      return null;
+    }
+  }
+  return caseTextPool.q;
+}
+
 /**
- * Opinion text (`case_index_opinions`) for Research, in the same database as the case index, or none. A store
- * that is not loaded answers nothing and every search goes to the live API as before.
+ * Opinion text (`case_index_opinions`) for Research: in the case-law database when SPECTOR_CASE_TEXT_DATABASE_URL
+ * names one (the text is too large for the firm database), else in the same database as the case index, or none.
+ * A store that is not loaded answers nothing and every search goes to the live API as before.
  */
 export function appCaseText(env: Env = process.env): PostgresCaseText | null {
-  const q = sourceCacheQueryable(env);
+  const q = caseTextQueryable(env) ?? sourceCacheQueryable(env);
   return q ? new PostgresCaseText(q) : null;
 }
 
