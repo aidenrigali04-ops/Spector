@@ -35,10 +35,14 @@ export {
 } from "./case-index";
 export {
   CASE_TEXT_CANDIDATES,
+  CASE_TEXT_CITERS,
+  CASE_TEXT_CITING_SQL,
   CASE_TEXT_MAX_RESULTS,
   CASE_TEXT_READ_SQL,
   CASE_TEXT_SEARCH_SQL,
   PostgresCaseText,
+  type CaseTextCiter,
+  type CaseTextCiting,
   type CaseTextHit,
   type CaseTextSnapshot,
 } from "./case-text";

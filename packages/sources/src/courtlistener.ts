@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { htmlToText, type OpinionText } from "./cap";
 import { cached } from "./cached";
+import { leadCitation, type CaseTextCiter, type CaseTextCiting } from "./case-text";
 import { fetchJson, type RequestOptions, type SourceDeps } from "./http";
 import { fail, ok, type SourceResult } from "./result";
 
@@ -540,6 +541,13 @@ export async function getClOpinionText(
   deps: SourceDeps,
   opts: { group?: ClRequestGroup } = {},
 ): Promise<SourceResult<OpinionText>> {
+  // The treatment check reads later opinions from our own copy of the text when it holds them: no request.
+  if (opts.group === "treatment") {
+    const own = await deps.caseText?.read(clusterId).catch(() => null);
+    if (own) {
+      return ok({ sourceId: `cl:${clusterId}`, sourceLabel: "CourtListener", url: `${CL_ORIGIN}/opinion/${clusterId}/`, text: own, pages: null, truncated: false });
+    }
+  }
   const a = auth(deps);
   if (!a.ok) return a.failure;
   return cached(deps, `cl:opinion:${clusterId}`, OPINION_TTL_SECONDS, () =>
@@ -751,6 +759,51 @@ async function citingSearch(
 }
 
 /**
+ * The treatment check's reading list from our own citation map, plus one live search for what was filed after
+ * the map's snapshot (a case overruled last month is not in a quarterly file): one request where the live
+ * path makes three or four. That search failing fails the read, as any live failure does, so a case is never
+ * called unquestioned on a stale map alone.
+ */
+async function citingFromOwn(
+  clusterId: number,
+  own: CaseTextCiting,
+  deps: SourceDeps,
+  headers: Record<string, string>,
+): Promise<SourceResult<CitingOpinions>> {
+  const q = `cites:(${own.opinionIds.join(" OR ")}) AND ${CITING_TERMS} AND dateFiled:[${own.through}T00:00:00Z TO *]`;
+  const later = await citingSearch({ type: "o", q, highlight: "on", order_by: "dateFiled desc" }, deps, headers);
+  if (!later.ok) return later;
+
+  const picked: CitingOpinion[] = [];
+  const seen = new Set<number>([clusterId]);
+  const take = (c: CitingOpinion) => {
+    if (picked.length >= MAX_CITING_OPINIONS || seen.has(c.clusterId)) return;
+    seen.add(c.clusterId);
+    picked.push(c);
+  };
+  const held = (c: CaseTextCiter, from: CitingOpinion["from"]): CitingOpinion => ({
+    clusterId: c.clusterId,
+    caseName: c.caseName,
+    citation: leadCitation(c.citations),
+    dateFiled: c.dateFiled,
+    courtId: c.courtId,
+    url: `${CL_ORIGIN}/opinion/${c.clusterId}/`,
+    snippet: "",
+    from,
+  });
+  for (const c of own.history.slice(0, MAX_HISTORY_OPINIONS)) take(held(c, "history"));
+  // What came after the snapshot is the newest there is, so it is read before the map's own.
+  for (const r of later.value.results) take(toCiting(r, "citing"));
+  for (let i = 0; i < Math.max(own.recent.length, own.cited.length); i++) {
+    const r1 = own.recent[i];
+    const r2 = own.cited[i];
+    if (r1) take(held(r1, "citing"));
+    if (r2) take(held(r2, "citing"));
+  }
+  return ok({ opinions: picked, found: own.found + later.value.count, cap: MAX_CITING_OPINIONS });
+}
+
+/**
  * The later opinions the treatment check reads for one case: those that cite it (by its opinion ids, see
  * `findNegativeTreatment`) and use negative-treatment words, asked twice, most recent first and most cited
  * first; and, with `history`, those that cite it with an appeal's words, oldest first. At most
@@ -766,6 +819,9 @@ export async function findCitingOpinions(
 ): Promise<SourceResult<CitingOpinions>> {
   const a = auth(deps);
   if (!a.ok) return a.failure;
+  // Our own citation map first. A case it holds no opinion of (one newer than the snapshot) is asked live.
+  const own = await deps.caseText?.citing?.(clusterId, opts).catch(() => null);
+  if (own && own.opinionIds.length > 0) return citingFromOwn(clusterId, own, deps, a.headers);
   const ids = await opinionIds(clusterId, deps, a.headers, "treatment");
   if (!ids.ok) return ids;
   const cites = `cites:(${ids.value.join(" OR ")})`;

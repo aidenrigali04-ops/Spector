@@ -1288,5 +1288,7 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - **Small words are not searchable**, so "no duty to mitigate" and "a duty to mitigate" match the same opinions; the passages the model reads tell them apart.
 - **Only the first 500,000 characters of an opinion are searchable**; a longer one is still read whole.
 - **Up to eight opinions are read from the store in one turn**, each of any length, where three were read from the live API. Passages sent to the model are capped as before.
-- **The treatment check still uses the live API** (three or four requests a case). It needs the citation map (78 million rows) beside the text; a later slice.
+- **The treatment check still makes one live request a case** (down from three or four, once the store is loaded): the search for citing opinions filed after the snapshot. A daily top-up of new opinions into the store would remove it. Its date clause, `dateFiled:[<date>T00:00:00Z TO *]` inside the search's `q`, is written from CourtListener's query syntax and has not been sent to the live API yet: confirm it with one request before the store serves users.
+- **The quote check still reads opinion text from the live API** when the Caselaw Access Project does not hold the case. The store's text is converted from the same markup by our own code, so a quote could match one and not the other; switch it only with an eval run.
+- **Counts only grow on a reload of the citation map**: a case the new map no longer shows as cited keeps its old count. Reload the text first, as the runbook says, and the counts start from zero.
 

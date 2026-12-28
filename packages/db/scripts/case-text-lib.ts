@@ -38,6 +38,10 @@ const codePoint = (whole: string, n: number) => {
 export function plainOpinion(html: string): string {
   return html
     .replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ")
+    // Footnote reference links and page markers are not the court's words, and would break a quote that runs past one.
+    .replace(/<a\b[^>]*\bclass="footnote"[^>]*>[\s\S]*?<\/a>/gi, "")
+    .replace(/<span\b[^>]*\bclass="star-pagination"[^>]*>[\s\S]*?<\/span>/gi, "")
+    .replace(/<page-number\b[^>]*>[\s\S]*?<\/page-number>/gi, "")
     .replace(/<\/(p|div|h\d|blockquote|li|tr|center|pre)>|<br\s*\/?>/gi, "\n")
     .replace(/<[^>]*>/g, "")
     .replace(/&#(\d+);/g, (m, n: string) => codePoint(m, Number(n)))
@@ -49,6 +53,17 @@ export function plainOpinion(html: string): string {
     .trim();
 }
 
+/**
+ * The words the treatment check looks for in a later opinion (the live search's terms, in every form of each
+ * word): negative treatment or caution, and an appeal's disposition.
+ */
+const NEGATIVE_WORDS =
+  /\b(?:overrul(?:e|ed|es|ing)|abrogat\w*|revers(?:e|ed|es|ing|al)|vacat(?:e|ed|es|ing|ur)|disapprov\w*|supersed\w*|repudiat\w*|no longer good law|called into (?:doubt|question)|question(?:ed|ing)|criticiz\w*|limited to its facts|declin\w+ to follow|undermin\w*)\b/i;
+const HISTORY_WORDS = /\b(?:revers(?:e|ed|es|ing|al)|vacat(?:e|ed|es|ing|ur))\b/i;
+
+/** 1 when the text holds a word of negative treatment, 2 for an appeal's word, 3 for both, else 0. */
+export const signalsOf = (body: string): number => (NEGATIVE_WORDS.test(body) ? 1 : 0) | (HISTORY_WORDS.test(body) ? 2 : 0);
+
 export interface OpinionRow {
   opinionId: number;
   clusterId: number;
@@ -56,6 +71,8 @@ export interface OpinionRow {
   kind: string;
   /** Plain text; "" when the row holds no text in any column. */
   body: string;
+  /** Which treatment words the text holds (`signalsOf`). */
+  signals: number;
 }
 
 /** A row start: a new line, a quoted id, then the quoted creation time. */
@@ -152,7 +169,8 @@ export class OpinionRows {
       this.rows += 1;
       const source = SOURCES.find((c) => this.#ends[c]! > this.#starts[c]!);
       const raw = source === undefined ? "" : this.#field(source);
-      row = { opinionId, clusterId, kind: this.#field(TYPE), body: source === PLAIN ? raw.trim() : plainOpinion(raw) };
+      const body = source === PLAIN ? raw.trim() : plainOpinion(raw);
+      row = { opinionId, clusterId, kind: this.#field(TYPE), body, signals: signalsOf(body) };
     }
     this.#len = 0;
     this.#col = 0;
@@ -164,8 +182,17 @@ export class OpinionRows {
 
 const copyText = (s: string) => s.replace(/\\/g, "\\\\").replace(/\t/g, "\\t").replace(/\n/g, "\\n").replace(/\r/g, "\\r").replace(/\0/g, "");
 
-/** One opinion as a line of COPY text: opinion id, cluster id, kind, body. */
-export const opinionCopyLine = (r: OpinionRow): string => `${r.opinionId}\t${r.clusterId}\t${copyText(r.kind)}\t${copyText(r.body)}\n`;
+/** One opinion as a line of COPY text: opinion id, cluster id, kind, signals, body. */
+export const opinionCopyLine = (r: OpinionRow): string => `${r.opinionId}\t${r.clusterId}\t${copyText(r.kind)}\t${r.signals}\t${copyText(r.body)}\n`;
+
+/** One line of the citation map file (id, depth, cited opinion, citing opinion; quoted or not) as COPY text, or null for the header or a damaged line. */
+export function citeCopyLine(line: string): string | null {
+  const f = line.replace(/"/g, "").trim().split(",");
+  if (f.length !== 4) return null;
+  const cited = Number(f[2]);
+  const citing = Number(f[3]);
+  return Number.isInteger(cited) && Number.isInteger(citing) && cited > 0 && citing > 0 && cited !== citing ? `${cited}\t${citing}\n` : null;
+}
 
 /** The slices a file of `size` bytes is read in: each `step` bytes on from the last and `overlap` bytes longer. */
 export function slicesOf(size: number, step: number, overlap: number): { from: number; to: number }[] {
@@ -185,24 +212,53 @@ export const BEGIN_TEXT_SQL = `
 delete from public.case_index_text_snapshots;
 drop index if exists public.${WORDS_INDEX}`;
 
-export const STAGE_SQL = `create temp table if not exists ${STAGE} (opinion_id bigint, cluster_id bigint, kind text, body text)`;
+export const STAGE_SQL = `create temp table if not exists ${STAGE} (opinion_id bigint, cluster_id bigint, kind text, signals smallint, body text)`;
+export const STAGE_COLUMNS = ["opinion_id", "cluster_id", "kind", "signals", "body"] as const;
 
 /** A slice's opinions, each once (slices overlap), with the court and date of its case from the case index. */
 export const MERGE_SLICE_SQL = `
-insert into public.case_index_opinions (opinion_id, cluster_id, kind, court_id, date_filed, body)
-select distinct on (s.opinion_id) s.opinion_id, s.cluster_id, s.kind, coalesce(k.court_id, ''), k.date_filed, s.body
+insert into public.case_index_opinions (opinion_id, cluster_id, kind, court_id, date_filed, signals, body)
+select distinct on (s.opinion_id) s.opinion_id, s.cluster_id, s.kind, coalesce(k.court_id, ''), k.date_filed, s.signals, s.body
 from ${STAGE} s left join public.case_index_cases k on k.cluster_id = s.cluster_id
 where s.body <> ''
 order by s.opinion_id
 on conflict (opinion_id) do nothing;
 truncate ${STAGE}`;
 
-/** After the last slice: the words index, fresh statistics, and the row that lets the store answer. */
+export const CITES_STAGE = "case_index_cites_stage";
+
+/** Before the citation map is read: the store stops answering for citing opinions, and the old map goes. */
+export const BEGIN_CITES_SQL = `
+update public.case_index_text_snapshots set cites = 0;
+truncate public.case_index_cites;
+drop table if exists ${CITES_STAGE};
+create unlogged table ${CITES_STAGE} (cited_opinion_id bigint, citing_opinion_id bigint)`;
+
+/**
+ * The map, each pair once, written in key order (so the key's index fills front to back); then how often each
+ * case is cited: the opinions that cite any opinion of the case, counted once each.
+ */
+export const FINISH_CITES_SQL = `
+insert into public.case_index_cites (cited_opinion_id, citing_opinion_id)
+select distinct s.cited_opinion_id, s.citing_opinion_id from ${CITES_STAGE} s order by 1, 2;
+drop table ${CITES_STAGE};
+analyze public.case_index_cites;
+update public.case_index_opinions o set cite_count = c.n
+from (select t.cluster_id, count(distinct m.citing_opinion_id)::int as n
+        from public.case_index_cites m join public.case_index_opinions t on t.opinion_id = m.cited_opinion_id
+       group by t.cluster_id) c
+where o.cluster_id = c.cluster_id and o.cite_count <> c.n`;
+
+/**
+ * After the last slice and the citation map: the words index, fresh statistics, and the row that lets the store
+ * answer (with the map's size: zero means the store does not answer for citing opinions).
+ */
 export const finishTextSql = (date: string) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("The snapshot date must be YYYY-MM-DD.");
   return `
 create index if not exists ${WORDS_INDEX} on public.case_index_opinions using gin (to_tsvector('english', left(body, 500000)));
 analyze public.case_index_opinions;
-insert into public.case_index_text_snapshots (snapshot_date, opinions)
-select '${date}', (select count(*) from public.case_index_opinions)`;
+delete from public.case_index_text_snapshots;
+insert into public.case_index_text_snapshots (snapshot_date, opinions, cites)
+select '${date}', (select count(*) from public.case_index_opinions), (select count(*) from public.case_index_cites)`;
 };

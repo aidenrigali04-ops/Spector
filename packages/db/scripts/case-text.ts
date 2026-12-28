@@ -8,6 +8,7 @@
  *   pnpm --filter @spector/db case-text schema
  *   pnpm --filter @spector/db case-text load --dir <folder> [--date 2026-09-30] [--workers 2] [--limit-gb 140] [--max-slices n]
  *                                                                              needs CASE_TEXT_LOAD_CONFIRMED=yes
+ *   pnpm --filter @spector/db case-text cites [--date 2026-09-30]              needs CASE_TEXT_LOAD_CONFIRMED=yes
  *   pnpm --filter @spector/db case-text finish [--date 2026-09-30]             needs CASE_TEXT_LOAD_CONFIRMED=yes
  *
  * schema: creates the case index and opinion text tables in that database when they are missing (it refuses the
@@ -19,6 +20,9 @@
  * 150 MB each) and a state file; a stopped load goes on from it when the same command is run again. It stops
  * when the database passes --limit-gb.
  *
+ * cites: after load, reads the citation map (0.5 GB packed, 78 million rows) straight from CourtListener, replaces
+ * the map, and counts how often each case is cited.
+ *
  * finish: builds the words index and writes the snapshot row; until then the store answers nothing.
  * See docs/runbooks/case-index.md.
  */
@@ -29,7 +33,8 @@ import { finished } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import { hostedSql } from "../src/hosted";
 import { databaseTarget, sameDatabase } from "../src/connection-url";
-import { BEGIN_TEXT_SQL, finishTextSql, MERGE_SLICE_SQL, opinionCopyLine, OpinionRows, slicesOf, STAGE, STAGE_SQL } from "./case-text-lib";
+import { createInterface } from "node:readline";
+import { BEGIN_CITES_SQL, BEGIN_TEXT_SQL, citeCopyLine, CITES_STAGE, FINISH_CITES_SQL, finishTextSql, MERGE_SLICE_SQL, opinionCopyLine, OpinionRows, slicesOf, STAGE, STAGE_COLUMNS, STAGE_SQL } from "./case-text-lib";
 
 const BULK = "https://com-courtlistener-storage.s3-us-west-2.amazonaws.com/bulk-data";
 const DEFAULT_DATE = "2026-09-30";
@@ -106,7 +111,7 @@ async function loadSlice(sql: Sql, url: string, slice: { from: number; to: numbe
   if (blocks.length === 0) throw new Error(`No bzip2 block in the slice at byte ${slice.from}.`);
 
   await sql.unsafe(STAGE_SQL);
-  const copy = await sql.unsafe(`copy ${STAGE} (opinion_id, cluster_id, kind, body) from stdin`).writable();
+  const copy = await sql.unsafe(`copy ${STAGE} (${STAGE_COLUMNS.join(", ")}) from stdin`).writable();
   const rows = new OpinionRows({ fromStart: first });
   for (const [i, block] of blocks.entries()) {
     const child = spawn("bzip2", ["-dc", join(work, block)], { stdio: ["ignore", "pipe", "ignore"] });
@@ -218,6 +223,46 @@ async function main(): Promise<void> {
     }
     return;
   }
+  if (command === "cites") {
+    confirmed();
+    const url = `${BULK}/citation-map-${dateArg()}.csv.bz2`;
+    const started = Date.now();
+    const sql = connect();
+    try {
+      await sql.unsafe("set statement_timeout = 0");
+      const lock = await sql.unsafe(`select pg_try_advisory_lock(${LOAD_LOCK}) as held`);
+      if ((lock[0] as unknown as { held: boolean }).held !== true) throw new Error("Another case-text load is running on this database.");
+      await sql.unsafe(BEGIN_CITES_SQL);
+      const copy = await sql.unsafe(`copy ${CITES_STAGE} (cited_opinion_id, citing_opinion_id) from stdin`).writable();
+      // curl into bzip2: the file is never kept.
+      const download = spawn("curl", ["-sS", "--fail", "--retry", "5", url], { stdio: ["ignore", "pipe", "inherit"] });
+      const unpack = spawn("bzip2", ["-dc"], { stdio: ["pipe", "pipe", "inherit"] });
+      download.stdout.pipe(unpack.stdin);
+      const ended = Promise.all([download, unpack].map((c) => new Promise<number>((resolve, reject) => (c.on("error", reject), c.on("exit", (code) => resolve(code ?? 1))))));
+      let rows = 0;
+      let pending = "";
+      for await (const line of createInterface({ input: unpack.stdout, crlfDelay: Infinity })) {
+        const out = citeCopyLine(line);
+        if (!out) continue;
+        pending += out;
+        if (++rows % 5000 === 0) {
+          if (!copy.write(pending)) await new Promise<void>((resolve) => copy.once("drain", resolve));
+          pending = "";
+          if (rows % 10_000_000 === 0) console.log(`[${Math.round((Date.now() - started) / 1000)}s] ${rows} rows read.`);
+        }
+      }
+      if (pending) copy.write(pending);
+      copy.end();
+      await finished(copy);
+      if ((await ended).some((code) => code !== 0)) throw new Error("The citation map could not be downloaded or unpacked whole; run the command again.");
+      console.log(`[${Math.round((Date.now() - started) / 1000)}s] ${rows} rows read; writing the map and counting citations.`);
+      await sql.unsafe(FINISH_CITES_SQL);
+      console.log(`[${Math.round((Date.now() - started) / 1000)}s] Done. Run "case-text finish" so the store answers with the map.`);
+    } finally {
+      await sql.end({ timeout: 5 });
+    }
+    return;
+  }
   if (command === "finish") {
     confirmed();
     const sql = connect();
@@ -231,7 +276,7 @@ async function main(): Promise<void> {
     }
     return;
   }
-  throw new Error("Usage: case-text status|schema|load|finish (see the top of scripts/case-text.ts).");
+  throw new Error("Usage: case-text status|schema|load|cites|finish (see the top of scripts/case-text.ts).");
 }
 
 main().catch((err: unknown) => {

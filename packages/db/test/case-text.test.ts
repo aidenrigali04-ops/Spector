@@ -1,13 +1,15 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { CASE_TEXT_SEARCH_SQL, PostgresCaseText, serverQueryable, type Queryable } from "../src";
+import { BEGIN_CITES_SQL, CITES_STAGE, FINISH_CITES_SQL, finishTextSql } from "../scripts/case-text-lib";
 import { asAnon, asUser, createTestDb, createUser, type TestPg, testSpectorDb } from "./harness";
 
 /** Opinion text beside the case index (migration 20261228000410): public case law, the server's alone. */
 
-const TABLES = ["case_index_opinions", "case_index_text_snapshots"] as const;
+const TABLES = ["case_index_opinions", "case_index_cites", "case_index_text_snapshots"] as const;
 const USER = "0000ee13-0000-4000-8000-000000000001";
 const INSERTS: Record<(typeof TABLES)[number], string> = {
   case_index_opinions: "insert into public.case_index_opinions (opinion_id, cluster_id, body) values (999, 999, 'x')",
+  case_index_cites: "insert into public.case_index_cites (cited_opinion_id, citing_opinion_id) values (998, 999)",
   case_index_text_snapshots: "insert into public.case_index_text_snapshots (snapshot_date, opinions) values ('2026-01-01', 0)",
 };
 const ROLLBACK = new Error("rollback");
@@ -153,6 +155,45 @@ describe("PostgresCaseText", () => {
   });
 });
 
+describe("PostgresCaseText.citing", () => {
+  // Case 1 (opinions 11, 12) is cited by 21 (caution words), 31 (an appeal's words too), 41 (both, most cited) and 51 (none).
+  beforeAll(async () => {
+    await pg.query("update public.case_index_opinions set signals = 1 where opinion_id = 21");
+    await pg.query("update public.case_index_opinions set signals = 3 where opinion_id in (31, 41)");
+    await pg.query("insert into public.case_index_cites (cited_opinion_id, citing_opinion_id) values (11, 21), (12, 21), (11, 31), (12, 41), (11, 51), (21, 31)");
+  });
+
+  it("answers null while the snapshot counts no citation map, so an empty map is never read as nothing cites it", async () => {
+    expect((await text.snapshot())?.cites).toBe(0);
+    expect(await text.citing(1, { history: true })).toBeNull();
+  });
+
+  it("lists the later cases holding treatment words, most recent and most cited, with the case's opinion ids", async () => {
+    await pg.query("update public.case_index_text_snapshots set cites = 6");
+    const got = (await text.citing(1, { history: false }))!;
+    expect(got.through).toBe("2026-09-30");
+    expect(got.opinionIds).toEqual([11, 12]);
+    // By date: 4 (2010), 2 (2001), 3 (1977). By citations: 4 (5000), 3 (400), 2 (3). Case 5 holds no such word.
+    expect(got.recent.map((c) => c.clusterId)).toEqual([4, 2, 3]);
+    expect(got.cited.map((c) => c.clusterId)).toEqual([4, 3, 2]);
+    expect(got.history).toEqual([]);
+    expect(got.found).toBe(3);
+    expect(got.recent[1]).toEqual({ clusterId: 2, caseName: "Lesser v. Minor", dateFiled: "2001-03-01", courtId: "nyappdiv", citations: ["281 A.D.2d 100"] });
+  });
+
+  it("adds the cases with an appeal's words, oldest first, when asked", async () => {
+    const got = (await text.citing(1, { history: true }))!;
+    expect(got.history.map((c) => c.clusterId)).toEqual([3, 4]);
+    expect(got.found).toBe(5);
+  });
+
+  it("answers empty lists for a case nothing cites, and null when the database fails", async () => {
+    expect(await text.citing(5, { history: true })).toMatchObject({ opinionIds: [51], recent: [], cited: [], history: [], found: 0 });
+    expect(await text.citing(777, { history: false })).toMatchObject({ opinionIds: [], found: 0 });
+    expect(await new PostgresCaseText({ query: () => Promise.reject(new Error("down")) }).citing(1, { history: false })).toBeNull();
+  });
+});
+
 describe("who can touch the opinion text", () => {
   it("row-level security is on for every table, and no policy names them", async () => {
     const { rows } = await pg.query<{ relname: string; relrowsecurity: boolean }>(
@@ -192,3 +233,23 @@ describe("who can touch the opinion text", () => {
     }
   });
 });
+
+describe("the loader's closing statements", () => {
+  it("writes each pair of the map once, counts the opinions citing each case, and records the map in the snapshot", async () => {
+    await pg.exec(BEGIN_CITES_SQL);
+    // While the map is replaced the store does not answer for citing opinions.
+    expect(await text.citing(1, { history: false })).toBeNull();
+    await pg.query(`insert into ${CITES_STAGE} (cited_opinion_id, citing_opinion_id) values (11, 21), (11, 21), (12, 21), (11, 31), (21, 31)`);
+    await pg.exec(FINISH_CITES_SQL);
+    const counts = await pg.query<{ opinion_id: number; cite_count: number }>(
+      "select opinion_id, cite_count from public.case_index_opinions where opinion_id in (11, 12, 21, 51) order by opinion_id",
+    );
+    // Case 1 (opinions 11 and 12) is cited by opinions 21 and 31; case 2 (opinion 21) by 31; case 5 by none.
+    expect(counts.rows.map((r) => Number(r.cite_count))).toEqual([2, 2, 1, 1]);
+    await pg.exec(finishTextSql("2026-09-30"));
+    expect(await text.snapshot()).toMatchObject({ snapshotDate: "2026-09-30", opinions: 6, cites: 4 });
+    expect((await text.citing(1, { history: false }))?.found).toBe(2);
+    expect(() => finishTextSql("soon")).toThrow();
+  });
+});
+

@@ -100,7 +100,11 @@ SPECTOR_DATABASE_URL="$SPECTOR_CASE_TEXT_DATABASE_URL" CASE_INDEX_LOAD_CONFIRMED
 # 3. The text. Reads the file from CourtListener in slices and never keeps it; needs curl, bzip2 and bzip2recover.
 CASE_TEXT_LOAD_CONFIRMED=yes pnpm --filter @spector/db case-text load --dir <work folder> --workers 2
 
-# 4. The words index and the snapshot row. Until this ends the store answers nothing.
+# 4. The citation map (which opinion cites which; 78 million rows), read straight from CourtListener, and how
+#    often each case is cited. Run it after the text: the counts are written onto the opinions.
+CASE_TEXT_LOAD_CONFIRMED=yes pnpm --filter @spector/db case-text cites
+
+# 5. The words index and the snapshot row. Until this ends the store answers nothing.
 CASE_TEXT_LOAD_CONFIRMED=yes pnpm --filter @spector/db case-text finish
 
 pnpm --filter @spector/db case-text status
@@ -111,5 +115,7 @@ pnpm --filter @spector/db case-text status
 - Unpacking is the slow part: about 7 MB of packed file a second on one core. More `--workers` use more cores and about 500 MB of memory each.
 - The loader has run end to end on one slice only (2026-12-28, a throwaway local Postgres 15): 16,603 opinions and 151 MB of text became an 85 MB table and a 26 MB words index, and a three-word search read 652 matches through the index in 5 ms. By that ratio the whole file is about 66 GB of table and 20 GB of index. Its first full run is the first load.
 - `--max-slices n` reads only the file's first n slices, for a trial.
-- Not yet filled: `cite_count` (how often a case is cited), which the search ranks by. It comes with the citation map, in the next slice; until then a search weighs its 200 newest matches rather than its 200 most cited, so the store should not serve users before that slice.
+- `cites` has run only in tests of its statements, against a few rows. Its first full run is the first load.
+- The treatment check reads a case's later opinions from the map and their text from the store, then asks CourtListener once for opinions filed after the snapshot date (a quarterly file cannot show last month's overruling). That one search failing fails the read, as before.
+- Each opinion carries `signals`, set by the loader from its text: whether it holds a word of negative treatment or an appeal's word. If the word lists in `case-text-lib.ts` change, the text must be loaded again for the change to reach rows already loaded.
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { OPINION_COLUMNS, OpinionRows, opinionCopyLine, plainOpinion, slicesOf } from "../scripts/case-text-lib";
+import { citeCopyLine, OPINION_COLUMNS, OpinionRows, opinionCopyLine, plainOpinion, signalsOf, slicesOf } from "../scripts/case-text-lib";
 
 /** One row of the opinions file: every field quoted, a backslash before a quote or backslash inside one. */
 function line(fields: Partial<Record<(typeof OPINION_COLUMNS)[number], string>>): string {
@@ -41,10 +41,10 @@ describe("OpinionRows", () => {
     for (const size of [1, 7, 64, 1 << 20]) {
       const rows = new OpinionRows({ fromStart: true });
       expect(feedAll(rows, text, size), `pieces of ${size}`).toEqual([
-        { opinionId: 11, clusterId: 1, kind: "020lead", body: 'He said \\ "no", then\nleft.' },
-        { opinionId: 12, clusterId: 1, kind: "040dissent", body: "I dissent, respectfully.\nJ." },
-        { opinionId: 13, clusterId: 2, kind: "010combined", body: "From Harvard, with a comma, here." },
-        { opinionId: 14, clusterId: 3, kind: "010combined", body: "" },
+        { opinionId: 11, clusterId: 1, kind: "020lead", body: 'He said \\ "no", then\nleft.', signals: 0 },
+        { opinionId: 12, clusterId: 1, kind: "040dissent", body: "I dissent, respectfully.\nJ.", signals: 0 },
+        { opinionId: 13, clusterId: 2, kind: "010combined", body: "From Harvard, with a comma, here.", signals: 0 },
+        { opinionId: 14, clusterId: 3, kind: "010combined", body: "", signals: 0 },
       ]);
       expect(rows.rows).toBe(4);
       expect(rows.bad).toBe(1);
@@ -60,7 +60,35 @@ describe("OpinionRows", () => {
   });
 
   it("writes an opinion as one line of COPY text", () => {
-    expect(opinionCopyLine({ opinionId: 11, clusterId: 1, kind: "020lead", body: "a\\b\tc\nd" })).toBe("11\t1\t020lead\ta\\\\b\\tc\\nd\n");
+    expect(opinionCopyLine({ opinionId: 11, clusterId: 1, kind: "020lead", body: "a\\b\tc\nd", signals: 3 })).toBe("11\t1\t020lead\t3\ta\\\\b\\tc\\nd\n");
+  });
+});
+
+describe("signalsOf", () => {
+  it("marks words of negative treatment or caution, and an appeal's words, in any form", () => {
+    expect(signalsOf("We affirm the judgment below.")).toBe(0);
+    expect(signalsOf("That holding has been questioned, and we decline to follow it.")).toBe(1);
+    expect(signalsOf("Smith is OVERRULED.")).toBe(1);
+    expect(signalsOf("The judgment is reversed and the order vacated.")).toBe(3);
+    // "Reversed" is both an appeal's word and one of the negative search's words.
+    expect(signalsOf("Reversal is required.")).toBe(3);
+    expect(signalsOf("The question presented is whether the vacation home was abandoned.")).toBe(0);
+  });
+});
+
+describe("plainOpinion and page marks", () => {
+  it("drops footnote reference links and page markers, which are not the court's words", () => {
+    expect(plainOpinion('<p>The rule is settled<a class="footnote" href="#fn1">1</a> and <span class="star-pagination">*12</span>plain<page-number citation-index="1" label="232">*232</page-number>.</p>')).toBe("The rule is settled and plain.");
+  });
+});
+
+describe("citeCopyLine", () => {
+  it("reads a line of the citation map, quoted or not, and skips the header and damaged lines", () => {
+    expect(citeCopyLine('"5","2","100","200"')).toBe("100\t200\n");
+    expect(citeCopyLine("5,2,100,200")).toBe("100\t200\n");
+    expect(citeCopyLine("id,depth,cited_opinion_id,citing_opinion_id")).toBeNull();
+    expect(citeCopyLine("5,2,100")).toBeNull();
+    expect(citeCopyLine("5,2,100,100")).toBeNull();
   });
 });
 

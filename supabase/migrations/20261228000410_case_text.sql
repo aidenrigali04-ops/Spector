@@ -21,6 +21,10 @@ create table public.case_index_opinions (
   cite_count integer not null default 0 check (cite_count >= 0),
   court_id text not null default '',
   date_filed date,
+  -- Which treatment words the text holds, set by the loader: 1 for words of negative treatment or caution
+  -- ("overruled", "questioned"), 2 for an appeal's words ("reversed", "vacated"), 3 for both. The treatment
+  -- check picks a case's later opinions by it from these small rows, then reads the few it picked.
+  signals smallint not null default 0 check (signals between 0 and 3),
   -- Plain text, markup removed.
   body text not null
 );
@@ -32,16 +36,29 @@ create index case_index_opinions_cluster_idx on public.case_index_opinions (clus
 create index case_index_opinions_words_idx on public.case_index_opinions
   using gin (to_tsvector('english', left(body, 500000)));
 
+-- CourtListener's citation map: which opinion cites which. The treatment check reads a case's later opinions
+-- from it, and `cite_count` above is counted from it.
+create table public.case_index_cites (
+  cited_opinion_id bigint not null,
+  citing_opinion_id bigint not null,
+  primary key (cited_opinion_id, citing_opinion_id)
+);
+
 create table public.case_index_text_snapshots (
   -- One row at most.
   id boolean primary key default true check (id),
   -- The date in the bulk file's name: the store holds the opinions CourtListener held that day.
   snapshot_date date not null,
   opinions bigint not null check (opinions >= 0),
+  -- Rows of the citation map. Zero: the text can be searched and read, but which opinions cite a case is not
+  -- known here, and the treatment check must ask the live source.
+  cites bigint not null default 0 check (cites >= 0),
   loaded_at timestamptz not null default now()
 );
 
 alter table public.case_index_opinions enable row level security;
+alter table public.case_index_cites enable row level security;
 alter table public.case_index_text_snapshots enable row level security;
 
-revoke all on table public.case_index_opinions, public.case_index_text_snapshots from anon, authenticated;
+revoke all on table public.case_index_opinions, public.case_index_cites, public.case_index_text_snapshots
+  from anon, authenticated;

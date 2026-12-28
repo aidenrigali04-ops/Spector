@@ -26,6 +26,34 @@ export interface CaseText {
   search(q: { query: string; courts?: readonly string[]; limit?: number }): Promise<CaseTextHit[] | null>;
   /** A case's opinions as plain text, lead first; "" when the store holds none for it; null when it cannot answer. */
   read(clusterId: number): Promise<string | null>;
+  /**
+   * The later cases that cite a case with treatment words, from the citation map: empty lists when none does.
+   * Nothing filed after `through` is in it, so the caller still asks the live source for what came later.
+   * Null when the store cannot answer (not loaded, or no citation map).
+   */
+  citing?(clusterId: number, opts: { history: boolean }): Promise<CaseTextCiting | null>;
+}
+
+/** A later case that cites the one asked about. */
+export interface CaseTextCiter {
+  clusterId: number;
+  caseName: string;
+  dateFiled: string;
+  courtId: string;
+  citations: string[];
+}
+
+export interface CaseTextCiting {
+  /** The snapshot's date, "YYYY-MM-DD". */
+  through: string;
+  /** The opinion ids of the case asked about. */
+  opinionIds: number[];
+  /** With words of negative treatment or caution: most recent first, and most cited first. */
+  recent: CaseTextCiter[];
+  cited: CaseTextCiter[];
+  /** With an appeal's words, oldest first; empty unless asked for. */
+  history: CaseTextCiter[];
+  found: number;
 }
 
 /** Reporters that reprint a decision: a case is cited to its official reporter first when it has one. */
