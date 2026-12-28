@@ -231,8 +231,7 @@ Left for 2c: the pass that finds where the papers contradict each other, and the
 contradicting meeting note that show it. Deferred: parties, meeting notes and document passages for a member's
 matter (the readers that exist do not give them to an actor yet); matter matching is by whole words over the 500 most recent matters, with no misspelling tolerance and no
 filler-word or non-Latin handling; a repeating event shows the day it starts; a note's mark and the pinned
-client note's role are not shown; the member source has no test against a database (its mapping is tested, its wiring was
-checked by hand).
+client note's role are not shown.
 
 ## Roadmap after slice 1 (2026-12-28)
 

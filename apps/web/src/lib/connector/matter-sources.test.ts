@@ -80,6 +80,8 @@ describe("the sample matter", () => {
     expect(c.dates.map((d) => d.title)).toContain("Opposition to motion to dismiss due");
     expect(c.notes.some((n) => n.text.includes("Coastline never answered the demand email"))).toBe(true);
     expect(c.passages).toEqual([]);
+    expect(c.agreements[0]!.terms).toContain("Fee.Retainer: $10,000");
+    expect(c.agreements[0]!.terms.some((t) => t.startsWith("Firm.") || t.startsWith("Date."))).toBe(false);
   });
   it("never reads what a note's writer keeps from everyone else", () => {
     expect(JSON.stringify(sampleContext(TODAY, "settlement offer lost orders"))).not.toContain("undersell");

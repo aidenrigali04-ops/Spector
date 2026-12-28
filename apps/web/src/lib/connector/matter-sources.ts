@@ -21,6 +21,8 @@ const MATTERS_MAX = 500;
 /** How far ahead dates are read (the calendar reader's most). */
 const DAYS_AHEAD = 62;
 
+/** An agreement's terms worth returning: what was agreed, not the names and dates the matter already gives. */
+const TERM_KEYS = /^(Fee|Engagement|Nda|Terms)\./;
 const PARTIES_GAP = "Parties and opposing counsel: not read by this tool yet. Ask the lawyer.";
 const MEETINGS_GAP = "Meeting notes: not read by this tool yet.";
 const DOC_TEXT_GAP = "The text of documents: only titles are listed. Ask the lawyer to paste the part you need.";
@@ -173,7 +175,7 @@ export function sampleContext(today: string, question: string | null): MatterCon
     documents: d.docs.filter((x) => x.matter === m.id).map((x) => ({ title: x.title, detail: `${x.kind}, ${x.status.toLowerCase()}, updated ${x.updated}` })),
     agreements: d.agreements
       .filter((a) => a.matter === m.id)
-      .map((a) => ({ title: a.name, detail: `${a.status}, updated ${a.updated}`, terms: Object.entries(a.terms).map(([k, v]) => `${k}: ${v}`) })),
+      .map((a) => ({ title: a.name, detail: `${a.status}, updated ${a.updated}`, terms: Object.entries(a.terms).filter(([k]) => TERM_KEYS.test(k)).map(([k, v]) => `${k}: ${v}`) })),
     dates: d.events
       .filter((e) => e.matter === m.id && e.day >= today && !e.done)
       .map((e) => ({ on: e.day, title: e.title, kind: e.kind, note: [e.where, e.notes].filter(Boolean).join(". ") || null }))
