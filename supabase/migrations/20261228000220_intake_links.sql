@@ -169,7 +169,7 @@ revoke all on function public.answer_intake_link(text, text, uuid, text, text[])
 grant execute on function public.answer_intake_link(text, text, uuid, text, text[]) to authenticated, service_role;
 
 -- ───────────────────────────── 3. who hears ─────────────────────────────
--- As 20261228000120's, and for a form the firm sent: whoever sent it and the client's responsible attorney, rather than
+-- As 20261228000140's, and for a form the firm sent: whoever sent it and the client's responsible attorney, rather than
 -- the firm's owners and admins.
 create or replace function private.notify_inquiry()
 returns trigger language plpgsql security definer set search_path = '' as $$
