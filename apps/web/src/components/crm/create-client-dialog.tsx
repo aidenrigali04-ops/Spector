@@ -81,8 +81,9 @@ export function CreateClientButton({ sending = false }: { sending?: boolean }) {
       description="Spector checks the name for conflicts as you type."
       footer={
         <>
+          {/* A phone has room for the two ways to create; the corner × leaves. */}
           <DialogClose asChild>
-            <Button>Cancel</Button>
+            <Button className="max-sm:hidden">Cancel</Button>
           </DialogClose>
           <Suspense fallback={<Button variant="primary" disabled>Create client</Button>}>
             <SaveButtons options={options} formId={formId} sending={sending} saving={saving} />
