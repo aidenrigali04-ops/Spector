@@ -1,9 +1,11 @@
 import "server-only";
 import type { Answer, InquiryKind } from "@spector/core/intake";
+import type { Queryable } from "@spector/db";
 import { unstable_rethrow } from "next/navigation";
 import { firmDbFromEnv } from "@/lib/db";
 import { canSend } from "./agreements/queries";
 import { isPortalAddress } from "./intake";
+import { keepAnswers, NO_MORE, type MoreAnswers } from "./intake-answers";
 import { asViewer, call, row } from "./sql";
 import { administers } from "./viewer";
 
@@ -35,10 +37,12 @@ export interface ClientIntake {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TOKEN = /^[0-9a-f]{64}$/;
 
-export async function sendIntakeForm(clientId: string): Promise<FormLinkResult> {
+/** `form`: one of the firm's live forms, or null for Spector's own. */
+export async function sendIntakeForm(clientId: string, form: string | null = null): Promise<FormLinkResult> {
+  if (form !== null && !UUID.test(form)) return { ok: false, message: "That form isn't live any more. Choose another." };
   if (!UUID.test(clientId)) return { ok: false, message: "That client isn't there any more." };
   try {
-    const l = await asViewer((q) => call<{ address: string; token: string; expires_at: string }>(q, "public.send_intake_form($1)", [clientId]));
+    const l = await asViewer((q) => call<{ address: string; token: string; expires_at: string }>(q, form ? "public.send_intake_form($1, $2)" : "public.send_intake_form($1)", form ? [clientId, form] : [clientId]));
     return { ok: true, link: { path: `/intake/${l.address}/${l.token}`, expiresAt: new Date(l.expires_at).toISOString() } };
   } catch (err) {
     unstable_rethrow(err);
@@ -90,19 +94,19 @@ export async function formReady(): Promise<FormReady> {
 
 // ───────────────────────────── the client's side ─────────────────────────────
 
-/** Who a link is for, to greet them by; that it's been answered; or null when it opens nothing. */
-export type OpenLink = { answered: true } | { answered: false; name: string; kind: InquiryKind; lead: boolean };
+/** Who a link is for, to greet them by, and which of the firm's forms it opens (null for Spector's own); that it's been answered; or null when it opens nothing. */
+export type OpenLink = { answered: true } | { answered: false; name: string; kind: InquiryKind; lead: boolean; form?: string | null };
 
-async function asServer<T>(sql: string, params: unknown[]): Promise<T> {
+async function server<T>(fn: (q: Queryable) => Promise<T>): Promise<T> {
   const db = await firmDbFromEnv();
   if (!db) throw new Error("There is no firm database (set SPECTOR_DATABASE_URL).");
-  return db.asServer((q) => call<T>(q, sql, params));
+  return db.asServer(fn);
 }
 
 const shaped = (address: string, token: string) => isPortalAddress(address) && TOKEN.test(token);
 
 export async function openIntakeLink(address: string, token: string): Promise<OpenLink | null> {
-  return shaped(address, token) ? asServer<OpenLink | null>("public.intake_link($1, $2)", [address, token]) : null;
+  return shaped(address, token) ? server((q) => call<OpenLink | null>(q, "public.intake_link($1, $2)", [address, token])) : null;
 }
 
 export type AnswerResult = { ok: true; booking: string | null } | { ok: false; error: "link" | "answered" | "invalid" | "unavailable" };
@@ -110,10 +114,14 @@ export type AnswerResult = { ok: true; booking: string | null } | { ok: false; e
 const REFUSED: Record<string, "link" | "answered" | "invalid"> = { intake_link: "link", intake_answered: "answered", intake_invalid: "invalid" };
 
 /** What they answered, with the token they book a consultation with (null for the same answer sent again). */
-export async function answerIntakeLink(address: string, token: string, answer: Answer): Promise<AnswerResult> {
+export async function answerIntakeLink(address: string, token: string, answer: Answer, more: MoreAnswers = NO_MORE): Promise<AnswerResult> {
   if (!shaped(address, token)) return { ok: false, error: "link" };
   try {
-    const booking = await asServer<string | null>("public.answer_intake_link($1, $2, $3, $4, $5)", [address, token, answer.id, answer.summary, answer.otherParties]);
+    const booking = await server(async (q) => {
+      const made = await call<string | null>(q, "public.answer_intake_link($1, $2, $3, $4, $5)", [address, token, answer.id, answer.summary, answer.otherParties]);
+      if (made) await keepAnswers(q, answer.id, more);
+      return made;
+    });
     return { ok: true, booking };
   } catch (err) {
     const known = REFUSED[String((err as { hint?: unknown } | null)?.hint)];

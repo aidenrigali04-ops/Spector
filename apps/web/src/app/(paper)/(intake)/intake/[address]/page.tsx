@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { IntakeFormView, IntakeSkeleton, NoIntakeForm } from "@/components/intake/intake-form";
 import { intakePhone } from "@/server/intake";
+import { formsAt } from "@/server/intake-forms";
 import { portalFirm } from "@/server/portal/client";
 
 /*
@@ -32,7 +33,7 @@ async function Loader({ params }: Pick<PageProps<"/intake/[address]">, "params">
   const { address } = await params;
   // A firm may publish or change its brand at any time: read fresh, never prerendered.
   await connection();
-  const [form, phone] = await Promise.all([portalFirm(address), intakePhone(address)]);
+  const [form, forms, phone] = await Promise.all([portalFirm(address), formsAt(address), intakePhone(address)]);
   if (!form) return <NoIntakeForm />;
-  return <IntakeFormView address={address} form={form} phone={phone} />;
+  return <IntakeFormView address={address} form={form} forms={forms} phone={phone} />;
 }

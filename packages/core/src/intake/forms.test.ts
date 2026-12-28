@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PRACTICE_AREAS } from "../firm/profile";
-import { FORM_TEMPLATES, GENERAL_FORM, parseAnswers, parseForm, questionCount, questionsAsked, type Question } from "./index";
+import { FORM_TEMPLATES, GENERAL_FORM, parseAnswers, parseForm, questionCount, questionsAsked, rolesOf, type Question } from "./index";
 
 const ask = { label: "What happened?", help: "" };
 const rent: Question[] = [
@@ -100,5 +100,14 @@ describe("what someone is asked, and what they said", () => {
     expect(parseAnswers(any, { m: ["C", "A"] })).toMatchObject({ ok: true, answers: [{ answer: ["A", "C"] }] });
     expect(parseAnswers(any, null)).toEqual({ ok: true, answers: [] });
     expect(parseAnswers(any, { m: ["A", "Z"] })).toMatchObject({ ok: false });
+  });
+});
+
+describe("who each person is", () => {
+  it("goes with the name as it's kept, once, and only where they said", () => {
+    const names = ["Brightwater LLC", "Tom Brandt"];
+    expect(rolesOf([{ name: " brightwater llc ", role: " My  landlord " }, { name: "Tom Brandt", role: "" }, { name: "Nobody", role: "x" }, { name: "Brightwater LLC", role: "Again" }, null], names)).toEqual({ "Brightwater LLC": "My landlord" });
+    expect(rolesOf([{ name: "Tom Brandt", role: "r".repeat(300) }], names)["Tom Brandt"]).toHaveLength(100);
+    expect(rolesOf("x", names)).toEqual({});
   });
 });

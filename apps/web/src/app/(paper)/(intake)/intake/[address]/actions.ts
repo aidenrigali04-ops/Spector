@@ -3,6 +3,7 @@
 import { parseAnswer, parseInquiry } from "@spector/core/intake";
 import { cookies } from "next/headers";
 import { bookConsultation, bookingOptions, submitInquiryForToken, type BookingOptions, type BookResult, type SubmitResult } from "@/server/intake";
+import { moreAnswers } from "@/server/intake-forms";
 import { answerIntakeLink, type AnswerResult } from "@/server/intake-links";
 
 /*
@@ -21,7 +22,9 @@ export async function sendInquiry(address: string, raw: unknown): Promise<Submit
   if (robot(raw)) return { ok: true };
   const parsed = parseInquiry(raw);
   if (!parsed.ok) return { ok: false, error: "invalid" };
-  const result = await submitInquiryForToken(String(address), parsed.inquiry);
+  const more = await moreAnswers(String(address), raw, parsed.inquiry.otherParties);
+  if (!more) return { ok: false, error: "invalid" };
+  const result = await submitInquiryForToken(String(address), parsed.inquiry, more);
   if (!result.ok) return result;
   await keep(address, result.token);
   return { ok: true };
@@ -32,7 +35,9 @@ export async function sendAnswer(address: string, token: string, raw: unknown): 
   if (robot(raw)) return { ok: true };
   const parsed = parseAnswer(raw);
   if (!parsed.ok) return { ok: false, error: "invalid" };
-  const result = await answerIntakeLink(String(address), String(token), parsed.answer);
+  const more = await moreAnswers(String(address), raw, parsed.answer.otherParties);
+  if (!more) return { ok: false, error: "invalid" };
+  const result = await answerIntakeLink(String(address), String(token), parsed.answer, more);
   if (!result.ok) return result;
   await keep(address, result.booking);
   return { ok: true };

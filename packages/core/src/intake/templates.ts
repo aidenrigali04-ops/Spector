@@ -179,3 +179,19 @@ export const FORM_TEMPLATES: readonly FormTemplate[] = [
 
 /** What someone gets who picks "Something else", and the whole form of a firm that has made none. */
 export const GENERAL_FORM: FormTemplate = FORM_TEMPLATES[0]!;
+
+/** What a practice area covers, for someone who doesn't know its name: under the form's own name where they pick. */
+export const AREA_COVERS: Record<PracticeAreaId, string> = {
+  bankruptcy: "Debts, foreclosure, wages being taken",
+  business: "Starting up, contracts, partners",
+  criminal_defense: "An arrest, a charge, a court date",
+  employment: "Pay, firing, how you were treated",
+  estate_planning: "A will, a trust, or after a death",
+  family: "Divorce, custody, support",
+  immigration: "Visas, green cards, citizenship",
+  intellectual_property: "Trademarks, copyright, patents",
+  litigation: "A lawsuit, or a dispute heading to one",
+  personal_injury: "A crash, a fall, medical care",
+  real_estate: "Renting, buying or selling, repairs",
+  tax: "IRS letters, money owed, audits",
+};

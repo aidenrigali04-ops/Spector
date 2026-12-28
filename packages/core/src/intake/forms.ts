@@ -181,3 +181,18 @@ export function parseAnswers(questions: readonly Question[], raw: unknown): { ok
   }
   return Object.keys(errors).length ? { ok: false, errors } : { ok: true, answers };
 }
+
+export const PARTY_ROLE_MAX = 100;
+
+/** Who each person someone named is to them, where they said: by the name as it's kept, a line each. */
+export function rolesOf(raw: unknown, names: readonly string[]): Record<string, string> {
+  const roles: Record<string, string> = {};
+  for (const item of Array.isArray(raw) ? raw.slice(0, 50) : []) {
+    const p = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
+    const name = typeof p.name === "string" ? p.name.trim().toLowerCase() : "";
+    const role = [...str(p.role)].slice(0, PARTY_ROLE_MAX).join("");
+    const kept = names.find((n) => n.toLowerCase() === name);
+    if (kept && role && !Object.hasOwn(roles, kept)) roles[kept] = role;
+  }
+  return roles;
+}
