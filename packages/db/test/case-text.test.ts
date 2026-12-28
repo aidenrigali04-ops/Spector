@@ -96,9 +96,11 @@ describe("PostgresCaseText", () => {
   });
 
   it("holds a quoted phrase to its exact words, and reads or and a leading minus as a web search does", async () => {
-    // Both New York opinions hold all four words; only one holds them side by side. (Small words such as "no" and
-    // "to" are not searchable, so "no duty to mitigate" and "a duty to mitigate" match alike: the reader tells them apart.)
-    expect((await text.search({ query: "tenant abandoned the store" }))!.map((h) => h.clusterId).sort()).toEqual([1, 2]);
+    // Both New York opinions hold both words; a phrase must hold them side by side, in order. (Small words such as
+    // "no" and "to" are not searchable, so "no duty to mitigate" and "a duty to mitigate" match alike: the reader
+    // tells them apart.)
+    expect((await text.search({ query: "abandoned tenant" }))!.map((h) => h.clusterId).sort()).toEqual([1, 2]);
+    expect(await text.search({ query: '"abandoned tenant"' })).toEqual([]);
     expect((await text.search({ query: '"tenant abandoned the store"' }))!.map((h) => h.clusterId)).toEqual([2]);
     expect((await text.search({ query: "mitigate -apartment", courts: ["nj"] }))!).toEqual([]);
     expect((await text.search({ query: "salvage or re-let" }))!.map((h) => h.clusterId)).toEqual([3]);
