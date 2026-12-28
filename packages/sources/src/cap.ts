@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { cached } from "./cached";
 import { fetchJson, fetchText, type SourceDeps } from "./http";
-import { capReporterSlug } from "./reporters";
+import { capReporterSlug, reporterIsInCap } from "./reporters";
 import { fail, ok, type SourceResult } from "./result";
 
 const CAP_BASE = "https://static.case.law";
@@ -344,4 +344,29 @@ async function loadCapOpinion(meta: CapCaseMeta, deps: SourceDeps): Promise<Sour
     truncated: false,
   };
   return ok(value);
+}
+
+/**
+ * The opinion of a case known by its citations ("93 N.Y.2d 508", parallel ones included), from CAP's static files:
+ * no request limit, and the text keeps its printed pages. Each citation in a reporter CAP publishes is tried in
+ * turn; the first that names exactly one case starting on that page is read. `year` (the year the case was
+ * decided, when known) must match CAP's, so a citation that lands on another case is never read as this one.
+ * `not_found` when CAP holds none of them (a newer case, a reporter it does not publish).
+ */
+export async function getCapOpinionByCitations(
+  citations: readonly string[],
+  deps: SourceDeps,
+  opts: { year?: string } = {},
+): Promise<SourceResult<OpinionText>> {
+  for (const cite of citations) {
+    const m = /^(\d+)\s+(.+?)\s+(\d+)$/.exec(cite.replace(/\s+/g, " ").trim());
+    if (!m || !reporterIsInCap(m[2]!, m[1]!)) continue;
+    const meta = await findCapCase(m[2]!, m[1]!, Number(m[3]), deps);
+    if (!meta.ok) continue;
+    const year = /^\d{4}/.exec(meta.value.decisionDate)?.[0];
+    if (opts.year && year && opts.year !== year) continue;
+    const opinion = await getCapOpinion(meta.value, deps);
+    if (opinion.ok) return opinion;
+  }
+  return fail("not_found", "CAP holds no opinion for these citations");
 }

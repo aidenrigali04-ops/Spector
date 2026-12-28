@@ -1,4 +1,4 @@
-import { courtsForState, getClOpinionText, stateNameOf, MAX_RESEARCH_QUERY_CHARS, searchOpinions, type ClFoundCase, type SourceDeps } from "@spector/sources";
+import { courtsForState, getCapOpinionByCitations, getClOpinionText, stateNameOf, MAX_RESEARCH_QUERY_CHARS, searchOpinions, type ClFoundCase, type OpinionPage, type SourceDeps } from "@spector/sources";
 import { z } from "zod";
 import { escapeText } from "../citecheck/prompts/escape";
 import { buildSystemLayers, jurisdictionTag } from "../prompt";
@@ -138,11 +138,55 @@ export function passagesOf(opinion: string, queries: string[]): string[] {
     });
 }
 
+const oneSpace = (s: string) => s.replace(/\s+/g, " ");
+const PROBE_CHARS = 48;
+
+/**
+ * The printed page or pages a passage is on ("512", "512-513"): where its opening words are found on exactly one
+ * page, and its closing words on that page or a later one. Null when the opening can't be placed (the text has
+ * no pages, or the words are on two pages): a page is never guessed.
+ */
+export function pagesOfPassage(passage: string, pages: readonly OpinionPage[] | null): string | null {
+  if (!pages || pages.length === 0) return null;
+  const core = passage.replace(/^… /, "").replace(/ …$/, "");
+  const texts = pages.map((p) => oneSpace(p.text));
+  const pageOf = (probe: string): number | null => {
+    const words = probe.trim();
+    if (words.length < PROBE_CHARS / 2) return null;
+    const on = pages.filter((_, i) => texts[i]!.includes(words));
+    return on.length === 1 ? on[0]!.page : null;
+  };
+  // The opening words can straddle a page break; the words just after them say the same page or the next.
+  const first = pageOf(core.slice(0, PROBE_CHARS)) ?? pageOf(core.slice(PROBE_CHARS, 2 * PROBE_CHARS));
+  if (first === null) return null;
+  const last = pageOf(core.slice(-PROBE_CHARS));
+  return last !== null && last > first ? `${first}-${last}` : String(first);
+}
+
+/**
+ * A found case's opinion from the Caselaw Access Project, or null when it holds none. Pages are kept only when the
+ * text is the first citation's own reporter: a parallel reporter prints the same words on other pages, and the
+ * answer cites the first.
+ */
+async function freeOpinion(c: ClFoundCase, sources: SourceDeps): Promise<{ text: string; pages: OpinionPage[] | null } | null> {
+  const year = c.dateFiled.slice(0, 4);
+  const own = await getCapOpinionByCitations([c.citation], sources, { year });
+  if (own.ok) return { text: own.value.text, pages: own.value.pages };
+  const others = c.citations.filter((x) => x !== c.citation);
+  if (others.length === 0) return null;
+  const parallel = await getCapOpinionByCitations(others, sources, { year });
+  return parallel.ok ? { text: parallel.value.text, pages: null } : null;
+}
+
+/** How long the unmetered source's files are waited for before a case falls back to CourtListener's text. */
+const FREE_READ_MS = 8000;
+
 /**
  * The case search a Research turn runs before its answer is written: one small call writes at most
  * RESEARCH_MAX_QUERIES searches, each is run on CourtListener, and the cases found (deduplicated, at most
- * RESEARCH_MAX_CASES) go to whoever writes the answer; the first RESEARCH_READ_CASES have their opinion read, for
- * the passages nearest the searches' words. Never throws: a failed call or a search that can't be run
+ * RESEARCH_MAX_CASES) go to whoever writes the answer; every case the Caselaw Access Project holds has its opinion read from
+ * there (no request limit, and its pages are kept), and of the rest the first RESEARCH_READ_CASES are read on
+ * CourtListener, for the passages nearest the searches' words. Never throws: a failed call or a search that can't be run
  * is `unavailable`, so the answer says no case law was looked up. Null: the question called for no search.
  */
 export async function findCases(
@@ -207,14 +251,33 @@ export async function findCases(
   // What is said of the search is what was run: a state search that never answered isn't claimed.
   const name = courts && inState ? stateNameOf(state) : null;
   const within = name ? { state: name, ...(widened ? { widened: true as const } : {}) } : null;
-  const reads = Math.min(RESEARCH_READ_CASES, RESEARCH_MAX_REQUESTS - asked);
   const kept = cases.slice(0, RESEARCH_MAX_CASES);
-  // The opinions are read together; one that can't be read keeps its excerpt alone.
+  // The unmetered source first, for every case: a case it holds costs no CourtListener request and keeps its pages.
+  const late = new Promise<null>((resolve) => setTimeout(() => resolve(null), FREE_READ_MS));
+  const free = await Promise.all(
+    kept.map((c) =>
+      signal?.aborted
+        ? null
+        : Promise.race([
+            freeOpinion(c, sources).catch(() => null),
+            late,
+          ]),
+    ),
+  );
+  // CourtListener reads the rest, within the turn's requests; one that can't be read keeps its excerpt alone.
+  let left = Math.min(RESEARCH_READ_CASES, RESEARCH_MAX_REQUESTS - asked);
   const read = await Promise.all(
-    kept.map(async (c, i) => {
-      if (i >= reads || signal?.aborted) return [];
+    kept.map(async (c, i): Promise<{ passages: string[]; pages: (string | null)[] }> => {
+      const held = free[i];
+      if (held) {
+        const passages = passagesOf(held.text, queries);
+        return { passages, pages: passages.map((p) => pagesOfPassage(p, held.pages)) };
+      }
+      if (left <= 0 || signal?.aborted) return { passages: [], pages: [] };
+      left -= 1;
       const res = await getClOpinionText(c.clusterId, sources, { group: "research" }).catch(() => null);
-      return res?.ok ? passagesOf(res.value.text, queries) : [];
+      const passages = res?.ok ? passagesOf(res.value.text, queries) : [];
+      return { passages, pages: passages.map(() => null) };
     }),
   );
   const found = kept.map((c, i) => ({
@@ -225,7 +288,8 @@ export async function findCases(
     decided: c.dateFiled,
     snippet: c.snippet,
     url: c.url,
-    ...(read[i]!.length > 0 ? { passages: read[i]! } : {}),
+    ...(read[i]!.passages.length > 0 ? { passages: read[i]!.passages } : {}),
+    ...(read[i]!.pages.some((p) => p !== null) ? { passagePages: read[i]!.pages } : {}),
   }));
   return { status: found.length > 0 ? "found" : "none", queries, cases: found, ...(within ? { within } : {}) };
 }

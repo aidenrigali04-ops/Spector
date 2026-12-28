@@ -5,6 +5,7 @@ import {
   fetchJson,
   findCapCase,
   getCapOpinion,
+  getCapOpinionByCitations,
   getCapVolume,
   MemoryCache,
   parseCapHtml,
@@ -326,5 +327,21 @@ describe("getCapOpinion", () => {
       ok: false,
       reason: "unavailable",
     });
+  });
+});
+
+describe("getCapOpinionByCitations", () => {
+  it("reads the opinion at a citation CAP holds, with its pages, and skips a reporter it does not publish without a request", async () => {
+    const deps = makeDeps();
+    const res = await getCapOpinionByCitations(["12 F.4th 345", "347 U.S. 483"], deps, { year: "1954" });
+    expect(res.ok && res.value.sourceLabel).toBe("Caselaw Access Project");
+    expect(res.ok && res.value.pages?.[0]?.page).toBe(483);
+    expect(deps.calls.every((u) => u.startsWith("https://static.case.law/us/347/"))).toBe(true);
+  });
+
+  it("does not read a case decided in another year as this one, or one CAP lacks", async () => {
+    const deps = makeDeps();
+    expect((await getCapOpinionByCitations(["347 U.S. 483"], deps, { year: "1999" })).ok).toBe(false);
+    expect((await getCapOpinionByCitations(["999 U.S. 1", "not a citation"], deps)).ok).toBe(false);
   });
 });
