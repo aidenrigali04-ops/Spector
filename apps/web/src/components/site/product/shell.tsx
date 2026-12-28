@@ -52,12 +52,15 @@ export function HeroActions({ sample, sampleHref, center = false, className }: {
 }
 
 /** Where to read next, each page by its own place. */
-export function MoreOfSpector({ current }: { current: ProductSlug }) {
+/** `pages` and `title` are for a page that is not itself one of the product pages. */
+export function MoreOfSpector({ current, pages = PRODUCT_PAGES[current].next, title }: { current: ProductSlug; pages?: readonly ProductSlug[]; title?: ReactNode }) {
   return (
     <section aria-labelledby="more-title" className={SECTION_Y}>
       <Shell>
         <h2 id="more-title" className={H2}>
-          {PRODUCT_PAGES[current].path.startsWith("/for/") ? (
+          {title ? (
+            title
+          ) : PRODUCT_PAGES[current].path.startsWith("/for/") ? (
             <>
               A closer look <Soft>at the parts you&rsquo;d use.</Soft>
             </>
@@ -68,7 +71,7 @@ export function MoreOfSpector({ current }: { current: ProductSlug }) {
           )}
         </h2>
         <ul className="mt-9 grid gap-4 md:grid-cols-3">
-          {PRODUCT_PAGES[current].next.map((s) => (
+          {pages.map((s) => (
             <li key={s}>
               <Link href={PRODUCT_PAGES[s].path} className="group block rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cta">
                 <span className="block aspect-[16/10] overflow-hidden rounded-lg bg-[#0a4fdc]">
