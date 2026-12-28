@@ -29,6 +29,8 @@ export const WORK_PURPOSES = [
   "read_record_page",
   /** Comparing a draft's statements of fact with a matter's own sources. */
   "matter_fact_check",
+  /** Writing a first draft of a document from a matter's own sources. */
+  "matter_draft",
   /** A call whose caller named no purpose. */
   "unspecified",
 ] as const;

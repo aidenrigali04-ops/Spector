@@ -154,6 +154,7 @@ describe("recording", () => {
     const source = readFileSync(join(MIGRATIONS_DIR, "..", "..", "packages", "brain", "src", "worklog", "purposes.ts"), "utf8");
     const purposes = [...source.slice(0, source.indexOf("] as const")).matchAll(/^\s+"([a-z_]+)",$/gm)].map((m) => m[1]!);
     expect(purposes).toContain("matter_fact_check");
+    expect(purposes).toContain("matter_draft");
     expect(purposes.length).toBeGreaterThanOrEqual(14);
     for (const purpose of purposes) await expect(recordWork(db, entry({ purpose }))).resolves.toBeUndefined();
     expect(await refused(recordWork(db, entry({ purpose: "made_up" as never })))).toBe("23514");

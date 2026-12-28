@@ -1,10 +1,7 @@
 import "server-only";
-import { checkMatterFacts, ModelRouter, type MatterFactSource, type MatterFactsResult, type StructuredModel } from "@spector/brain";
+import { checkMatterFacts, type MatterFactSource, type MatterFactsResult } from "@spector/brain";
 import type { ConnectorLink } from "@spector/db";
-import { fixtureModeEnabled } from "@/lib/checks-server";
-import { firmDbFromEnv } from "@/lib/db";
-import { chooseAppSpendStore, productionLiveRefusal } from "@/lib/shared-stores";
-import { flushWorkLog, workLogged } from "@/lib/work-log";
+import { liveModelFromEnv, type LiveModel } from "./live-model";
 import { matterContext, type MatterAnswer, type MatterChoice, type MatterContext, type MatterContextDeps } from "./matter-context";
 import { startConnectorCheck, type ConnectorAnswer, type RunsDeps } from "./runs";
 
@@ -30,11 +27,7 @@ export type DocumentAnswer =
   | { kind: "choose"; pick: Extract<MatterAnswer, { kind: "choose" }> }
   | { kind: "document"; check: Extract<ConnectorAnswer, { kind: "findings" }>; facts?: FactsAnswer };
 
-export interface FactModel {
-  model: StructuredModel;
-  /** Waits for the call's work log row, where there is one. */
-  done(): Promise<void>;
-}
+export type FactModel = LiveModel;
 
 export interface DocumentDeps {
   runs: RunsDeps;
@@ -144,17 +137,4 @@ export function factsText(f: FactsAnswer): string {
 }
 
 /** The live comparison model: none in fixture mode (nothing is paid for there) or where production is not ready. */
-export function factModelFromEnv(env: Env): DocumentDeps["factModel"] {
-  return async (member, matterId) => {
-    if (fixtureModeEnabled(env)) return null;
-    if ((await productionLiveRefusal(env)) !== null) return null;
-    chooseAppSpendStore(env);
-    const db = member ? await firmDbFromEnv(env) : null;
-    if (member && db) {
-      const logged = workLogged(new ModelRouter(), db, { firmId: member.firmId, memberId: member.userId, matterId });
-      // Bounded: a stalled log write never holds the answer.
-      return { model: logged, done: () => flushWorkLog(logged) };
-    }
-    return { model: new ModelRouter(), done: async () => undefined };
-  };
-}
+export const factModelFromEnv: (env: Env) => DocumentDeps["factModel"] = liveModelFromEnv;
