@@ -177,7 +177,7 @@ describe("metadataCheck", () => {
       outcome: "fail",
       performedBy: "code",
       reason:
-        "The brief gives the court as ca9. The source says Supreme Court of the United States",
+        "The brief gives the court as Court of Appeals for the Ninth Circuit. The source says Supreme Court of the United States",
     });
   });
 
@@ -200,7 +200,7 @@ describe("metadataCheck", () => {
     const r = metadataCheck(cite({ year: "1955", court: "ca9" }), BROWN);
     expect(r.outcome).toBe("fail");
     expect(r.reason).toBe(
-      "The brief gives the year as 1955. The source says 1954. The brief gives the court as ca9. The source says Supreme Court of the United States",
+      "The brief gives the year as 1955. The source says 1954. The brief gives the court as Court of Appeals for the Ninth Circuit. The source says Supreme Court of the United States",
     );
   });
 
@@ -527,7 +527,7 @@ describe("metadataCheck", () => {
         kind: "metadata",
         outcome: "fail",
         performedBy: "code",
-        reason: `The brief gives the court as ca4. The source says ${NINTH}`,
+        reason: `The brief gives the court as Court of Appeals for the Fourth Circuit. The source says ${NINTH}`,
       });
       expect(metadataCheck(brief("ca9"), cap(NINTH))).toMatchObject({ outcome: "pass" });
       expect(metadataCheck(brief("ca9"), cap(NINTH)).reason).toBe("The year and court match the source");
@@ -581,7 +581,7 @@ describe("metadataCheck", () => {
       const state = cap("Supreme Court of California", { federal: false });
       expect(metadataCheck(brief("ca9"), state)).toMatchObject({
         outcome: "fail",
-        reason: "The brief gives the court as ca9. The source says Supreme Court of California",
+        reason: "The brief gives the court as Court of Appeals for the Ninth Circuit. The source says Supreme Court of California",
       });
     });
 

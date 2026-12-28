@@ -9,6 +9,7 @@ import { initialsOf } from "@/components/ui/display";
 import type { PortalAgreement, PortalAsk, PortalFirm, PortalHome, PortalLawyers, PortalUpdate } from "@/server/portal/client";
 import { BRAND_LINK, CARD, firmButtonClass, MUTED, outlineButtonClass } from "./firm-page";
 import { firstName } from "./names";
+import { dialled } from "./phone";
 import { PortalAccount, useFreshOnReturn } from "./portal-account";
 import { PortalFrame } from "./portal-frame";
 import { OnFile, TodoPicture } from "./portal-pictures";
@@ -338,9 +339,6 @@ function YourLawyer({ lawyers, phone, whose }: PortalLawyers & { whose: (clients
     </section>
   );
 }
-
-/** What a phone dials: the first number of "(212) 555-0142 x12" or "555-0142 / 555-0143". */
-const dialled = (phone: string): string => phone.split(/[x/]/)[0]!.replace(/[^\d+]/g, "");
 
 // ───────────────────────────── what's done ─────────────────────────────
 

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { AUTH_STATE, expectAccessible, expectHydrated } from "./docs-support";
+import { sendIntake } from "./intake-steps";
 
 /*
  * Booking a consultation (Phase 3, Slice 2), on local mode's seeded firm. Dana publishes the brand and sets the
@@ -36,26 +37,18 @@ test("an inquirer sends the form, picks an open time and books it", async ({ bro
   const context = await browser.newContext();
   const page = await context.newPage();
   await page.goto(formPath);
-  const send = page.getByRole("button", { name: "Send to the firm" });
-  await expectHydrated(send);
-  await page.getByLabel("Your name").fill("Marla Quince");
-  await page.getByLabel("Email").fill("marla@quince.example");
-  await page.getByLabel("What do you need help with?").fill("My builder walked off the job halfway through.");
-  await send.click();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/has your message\.$/);
-
-  const step = page.getByRole("region", { name: "Book a consultation" });
-  await expect(step).toContainText("Pick a time for a 45-minute consultation.");
-  const times = step.getByRole("group", { name: /^Times on / });
+  await sendIntake(page, { help: "My builder walked off the job halfway through.", name: "Marla Quince", email: "marla@quince.example" });
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Thank you, Marla. Pick a time to talk");
+  await expect(page.getByText(/This is a 45-minute consultation/)).toBeVisible();
+  const times = page.getByRole("group", { name: /^Times on / });
   await times.getByRole("button").first().click();
-  const book = step.getByRole("button", { name: /^Book / });
+  const book = page.getByRole("button", { name: /^Book / });
   await expect(book).toHaveAttribute("aria-disabled", "false");
   await expectAccessible(page);
   await book.click();
 
-  const booked = page.getByRole("region", { name: "Your consultation is booked" });
-  await expect(booked).toBeVisible();
-  expect((await booked.locator("p").first().textContent()) ?? "").toMatch(/^[A-Z][a-z]+day, [A-Z][a-z]+ \d+, /);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("You're booked");
+  await expect(page.locator("[data-booked]").getByRole("heading", { level: 2 })).toHaveText(/^[A-Z][a-z]+day, [A-Z][a-z]+ \d+, /);
   await expectAccessible(page);
   await context.close();
 });

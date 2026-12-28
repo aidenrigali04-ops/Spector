@@ -76,7 +76,8 @@ export function metadataCheck(c: FoundCitation, rc: ResolvedCase): CheckResult {
     if (same === true) matched.push("court");
     else if (same === false) {
       problems.push(
-        `The brief gives the court as ${c.court || c.courtText}. The source says ${rc.courtName || rc.courtId}`,
+        // The court's name, not our id for it ("ca5" means nothing to a reader).
+        `The brief gives the court as ${c.court ? courtInfo(c.court).name : c.courtText}. The source says ${rc.courtName || rc.courtId}`,
       );
     }
   }

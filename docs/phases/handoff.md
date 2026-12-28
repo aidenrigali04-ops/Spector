@@ -212,7 +212,8 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Portal Slice 5: acceptance (#227, no migration). Phase 3's done-when list, walked as two clients and a stranger in `apps/web/e2e/local-portal-acceptance.spec.ts`. What proves each line is under Slice 5 in [phase-3-client-portal.md](phase-3-client-portal.md).
 - ✅ Portal redesign, part 1 (#247, no migration): signing in, every way of using a link, the portal's first page and sending what was asked for, on desktop, tablet and phone. How it's put together is under "How it looks" in [phase-3-client-portal.md](phase-3-client-portal.md).
   - ✅ Part 2, "Your lawyer" on the first page (migration `20261228000060`): who acts for them, the firm's phone, and the lawyer's email when their published profile shows it. "Coming up" comes with M7's R4, whose branch changes the old first page: its meetings go above "Your lawyer", beside the updates.
-  - ⬜ Next: the intake form's redesign and an alert for a new lead. Then sending it from Create client, and the firm's own forms.
+  - ✅ Part 3, the intake form (#258, no migration): one question at a time, on desktop, tablet and phone, then a time to talk. It asks and saves what it did before. How it's put together is under "How it looks" in [phase-3-client-portal.md](phase-3-client-portal.md).
+  - ⬜ Next: an alert for a new lead (migration `20261228000120`). Then sending the form from Create client (`20261228000220`), and the firm's own forms, which bring the questions for each kind of case.
 - 🔒 Fee tables and payments. Wait on M5.
 - 🔒 AI edits you keep or undo. Needs AI tool use, and the owner's yes to paid test runs.
 

@@ -10,7 +10,7 @@ import { SignedLetter } from "./portal-pictures";
  * the other, or above each other on a phone.
  */
 
-const EDGES = "px-5 md:px-10";
+export const EDGES = "px-5 md:px-10";
 const WIDTH = "mx-auto w-full max-w-[1120px]";
 
 export function PortalFrame({
@@ -83,7 +83,7 @@ export function DoorHelp({ title, children }: { title: string; children: ReactNo
   );
 }
 
-function FirmName({ firm, className }: { firm: PortalFirm; className: string }) {
+export function FirmName({ firm, className }: { firm: PortalFirm; className: string }) {
   if (firm.logo_on_brand) {
     // eslint-disable-next-line @next/next/no-img-element -- a data URL from the firm's published kit
     return <img src={firm.logo_on_brand} alt={firm.firm} className="h-10 w-auto max-w-[220px] min-w-0 self-start object-contain object-left" />;
@@ -92,7 +92,7 @@ function FirmName({ firm, className }: { firm: PortalFirm; className: string }) 
 }
 
 /** The firm's own words, and its privacy policy. */
-function PortalFooter({ firm, named = true, className, width = WIDTH }: { firm: PortalFirm; named?: boolean; className: string; width?: string }) {
+export function PortalFooter({ firm, named = true, className, width = WIDTH }: { firm: PortalFirm; named?: boolean; className: string; width?: string }) {
   if (!named && !firm.footer && !firm.privacy_url) return null;
   return (
     <footer className={clsx("text-[15px] leading-6", MUTED, className)}>
