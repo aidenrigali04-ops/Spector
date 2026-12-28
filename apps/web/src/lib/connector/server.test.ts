@@ -181,7 +181,7 @@ describe("the connector's tools", () => {
 
   it("get_matter_context on an ended link answers the ended sentence, and a failure its own plain sentence", async () => {
     const matter = vi.fn(async (): Promise<MatterAnswer> => Promise.reject(new Error("Bellhaven secret")));
-    const ended = await connect({ matter, link: async () => ({ ok: false, why: "expired", kind: "demo" }) as LinkState });
+    const ended = await connect({ matter, link: async (): Promise<LinkState> => ({ ok: false, why: "ended", kind: "demo" }) });
     expect(text(await ended.client.callTool({ name: "get_matter_context", arguments: {} }))).toBe(demoEndedCopy("https://spector.example/connect"));
     expect(matter).not.toHaveBeenCalled();
     const failing = await connect({ matter });

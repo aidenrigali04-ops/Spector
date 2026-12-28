@@ -6,8 +6,9 @@ import { memberName } from "@/components/try/data/people";
 import { docText } from "@/components/try/markup";
 import type { Demo } from "@/components/try/types";
 import { firmDbFromEnv } from "@/lib/db";
-import type { Env } from "@/lib/env";
 import { clip, type MatterChoice, type MatterContext, type MatterContextDeps, type MatterSource } from "./matter-context";
+
+type Env = Record<string, string | undefined>;
 
 /** The sample matter a demo link opens: the one `/try` is built around. */
 export const SAMPLE_MATTER_ID = "coastline";
