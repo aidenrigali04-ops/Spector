@@ -60,6 +60,14 @@ export type StepResult<T> =
 export interface LookUpResult {
   batches: CitationWork[][];
   retry: { retryAt: string; citations: number } | null;
+  /** How many citations this attempt left unchecked, for any reason: a later attempt is kept only if it leaves fewer. */
+  unchecked: number;
+}
+
+/** A recorded result as if its step had started `by` seqs later: the waiting events written since took those seqs. */
+function shifted<T>(result: StepResult<T>, by: number): StepResult<T> {
+  if (!result.ok || by === 0) return result;
+  return { ...result, nextSeq: result.nextSeq + by, events: result.events.map((e) => ({ ...e, seq: e.seq + by })) };
 }
 
 export interface BatchResult {
@@ -109,7 +117,8 @@ class StageFailed extends Error {}
 
 /**
  * start → find → look up (again, up to three times in all, while a source is limiting requests and says to
- * ask again within the wait cap) → batches of four → while treatment is rate limited and the total wait is
+ * ask again within the wait cap; an attempt that leaves no fewer citations unchecked ends the asking, and the
+ * best attempt is the one kept) → batches of four → while treatment is rate limited and the total wait is
  * under the cap: sleep until the earliest retryAt, then the treatment step (the last attempt final) → finish.
  * The look-up and treatment waits each have the cap to themselves.
  *
@@ -149,11 +158,15 @@ export async function runCiteCheckSteps(
   try {
     const { startedAt } = await take(await start(ctx, seq, input.documentName));
     const found = await take(await find(ctx, seq, input.text));
-    // A look-up attempt that will be made again is dropped whole: its events were never written, so the
-    // next attempt reports every citation once. Asking again sends the citation look-up again (it is not
-    // kept) for the citations the case index does not hold; name searches and courts it settled are kept.
+    // Only one look-up attempt is written, the one that left the fewest citations unchecked: an attempt's
+    // events are not written until it is kept, so every citation is reported once. A later attempt can be
+    // worse (a source that was limiting may now be unreachable), so it replaces the kept one only when it
+    // leaves fewer unchecked, and one that does not ends the asking: waiting again would not help either.
+    // Asking again sends the citation look-up again (it is not kept) for the citations the case index does
+    // not hold; name searches and courts already settled are kept.
     const lookUpWaitStartedAt = now();
     let looked = await lookUp(ctx, seq, input.text, found);
+    let lookedAtSeq = seq;
     for (let attempt = 1; looked.ok && !Array.isArray(looked.value) && looked.value.retry; attempt++) {
       const waitFrom = now();
       const until = planLookupRetry({
@@ -178,9 +191,13 @@ export async function runCiteCheckSteps(
         seq += 1;
         await sleep(new Date(until));
       }
-      looked = await lookUp(ctx, seq, input.text, found);
+      const again = await lookUp(ctx, seq, input.text, found);
+      const better = again.ok && !Array.isArray(again.value) && again.value.unchecked < looked.value.unchecked;
+      if (!better) break;
+      looked = again;
+      lookedAtSeq = seq;
     }
-    const lookedUp = await take(looked);
+    const lookedUp = await take(shifted(looked, seq - lookedAtSeq));
     const batches = Array.isArray(lookedUp) ? lookedUp : lookedUp.batches;
 
     let carried: CarriedTreatment = {};

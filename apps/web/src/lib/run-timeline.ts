@@ -106,8 +106,10 @@ export function buildTimeline(events: readonly RunEvent[], view: RunView, phase:
     });
     steps = [...known, ...steps.filter((s) => !CITE_CHECK_STEPS.includes(s.id as PipelineStep))];
     const lookedUp = started.get("look_up")?.endAt;
-    // A wait before the look-up ended is the look-up asking again, not the overruled-or-questioned stage.
-    const firstWait = sorted.find((e) => e.type === "source_waiting" && lookedUp !== undefined && ms(e.at) >= ms(lookedUp));
+    // A wait written before the look-up's own events is the look-up asking again, not the
+    // overruled-or-questioned stage. By seq, not time: a kept earlier attempt carries its own, earlier, times.
+    const lookedUpSeq = sorted.find((e) => e.type === "step_completed" && e.step === "look_up")?.seq;
+    const firstWait = sorted.find((e) => e.type === "source_waiting" && lookedUpSeq !== undefined && e.seq > lookedUpSeq);
     const badges = sorted.flatMap((e) => (e.type === "badge_assigned" ? [{ at: e.at, id: e.citationId }] : []));
     const lastBadgeAt = badges.at(-1)?.at;
     const allBadged = total > 0 && view.counts.pending === 0;

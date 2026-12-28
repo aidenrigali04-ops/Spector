@@ -239,7 +239,7 @@ describe("a look-up a source was limiting", () => {
   const T0 = Date.parse("2026-12-06T10:00:00.000Z");
   const work = [[{}], [{}]] as unknown as CitationWork[][];
   /** Every look-up reports `retry` until `settleOn`, then nothing to retry. Attempts are stamped into events. */
-  const limited = (retryAt: string, settleOn: number, sleeps: Date[], calls: number[]) => {
+  const limited = (retryAt: string, settleOn: number, sleeps: Date[], calls: number[], unchecked?: number[]) => {
     let clock = T0;
     return harness({
       now: () => clock,
@@ -250,10 +250,39 @@ describe("a look-up a source was limiting", () => {
       lookUp: async (_ctx, seq) => {
         calls.push(seq);
         const retry = calls.length < settleOn ? { retryAt, citations: 2 } : null;
-        return ok(seq, events(seq, 2, calls.length), { batches: work, retry });
+        // Each attempt leaves one fewer unchecked, unless `unchecked` says otherwise.
+        const left = unchecked?.[calls.length - 1] ?? Math.max(0, 5 - calls.length);
+        return ok(seq, events(seq, 2, calls.length), { batches: work, retry, unchecked: left });
       },
     });
   };
+
+  it("keeps the first attempt, renumbered past the waiting event, when asking again left no fewer unchecked", async () => {
+    const sleeps: Date[] = [];
+    const calls: number[] = [];
+    const h = limited("2026-12-06T10:01:00.000Z", 99, sleeps, calls, [3, 3, 0]);
+    expect(await runCiteCheckSteps(INPUT, "wrun_1", h.steps)).toEqual({ status: "completed" });
+    // The second attempt was no better, so there is no third, and the first attempt's events are the ones written.
+    expect(calls).toHaveLength(2);
+    const all = await read(h.stream);
+    expect(all.map((e) => e.seq)).toEqual(all.map((_, i) => i));
+    const lookUps = all.filter((e) => e.type === "step_completed" && e.step === "look_up" && e.durationMs <= 2 && e.at.endsWith(":01.000Z"));
+    expect(lookUps).toHaveLength(2);
+    expect(all.findIndex((e) => e.type === "source_waiting")).toBeLessThan(all.indexOf(lookUps[0]!));
+  });
+
+  it("keeps the first attempt when asking again fails outright", async () => {
+    let n = 0;
+    const h = harness({
+      lookUp: async (_ctx, seq) => {
+        n += 1;
+        if (n > 1) return { ok: false, error: "The look-up failed." };
+        return ok(seq, events(seq, 2, 1), { batches: work, retry: { retryAt: "2026-12-06T09:00:00.000Z", citations: 1 }, unchecked: 1 });
+      },
+    });
+    expect(await runCiteCheckSteps(INPUT, "wrun_1", h.steps)).toEqual({ status: "completed" });
+    expect(h.failCalls).toBe(0);
+  });
 
   it("waits, asks again, and writes only the attempt it keeps", async () => {
     const sleeps: Date[] = [];

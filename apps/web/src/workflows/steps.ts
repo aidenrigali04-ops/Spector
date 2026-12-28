@@ -130,6 +130,7 @@ export async function lookUpStep(
         CHECK_BATCH_SIZE,
       ),
       retry: lookupRetry(lookups),
+      unchecked: Object.values(lookups).filter((o) => o.kind === "uncertain").length,
     };
   });
 }
