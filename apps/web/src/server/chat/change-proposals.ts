@@ -1,7 +1,20 @@
 import "server-only";
-import { proposeChanges, type MovableEvent, type StructuredModel } from "@spector/brain";
+import {
+  proposeAgreementChanges,
+  proposeChanges,
+  proposeDocumentEdits,
+  type ChangeableAgreement,
+  type EditableDocument,
+  type MovableEvent,
+  type StructuredModel,
+} from "@spector/brain";
 import { MAX_CHANGE_PROPOSALS, NO_SEARCH, searchWords, zonedParts, zonedTime, type ChangeProposal } from "@spector/core";
+import { bodyText, timesInDocument } from "@spector/core/docs";
+import { runAgreementAction } from "@/server/agreements/run";
+import type { AgreementDetail, AgreementRow } from "@/server/agreements/queries";
 import { searchEvents, type FoundEvent } from "@/server/calendar/search";
+import { getDocumentOn, listRecentDocumentsOn, type EditorDoc } from "@/server/docs/queries";
+import { asViewer } from "@/server/sql";
 
 /*
  * The changes a member asks for in chat, as proposals to confirm (chat actions, slice 2; owner, 2026-12-27: every
@@ -52,7 +65,7 @@ export async function movableEvents(question: string): Promise<{ event: Found; f
 }
 
 /** A proposed move as instants, or null when it is no change or ends before it starts. */
-export function moveOf(event: Found, move: { date: string; time: string; endTime: string | null }, zone: string): ChangeProposal | null {
+export function moveOf(event: Found, move: { date: string; time: string; endTime: string | null }, zone: string): Extract<ChangeProposal, { kind: "move_event" }> | null {
   const startsAt = zonedTime(move.date, move.time, zone);
   const length = Date.parse(event.endsAt) - Date.parse(event.startsAt);
   const endsAt = move.endTime ? zonedTime(move.date, move.endTime, zone) : new Date(Date.parse(startsAt) + length).toISOString();
@@ -62,30 +75,131 @@ export function moveOf(event: Found, move: { date: string; time: string; endTime
   return { kind: "move_event", eventId: event.id, title: event.title.slice(0, 300), from, to: { startsAt, endsAt } };
 }
 
+/** The moves to confirm under an answer. None unless the question asks for one and an event could be meant. */
+async function proposedMoves(question: string, zone: string | null, model: StructuredModel, now: Date): Promise<ChangeProposal[]> {
+  if (!asksToMove(question)) return [];
+  const timeZone = zone ?? "UTC";
+  const found = await movableEvents(question);
+  if (found.length === 0) return [];
+  const events: MovableEvent[] = found.map(({ event, found: how }) => ({
+    id: event.id,
+    title: event.title,
+    kind: event.kind.replaceAll("_", " "),
+    starts: clock(event.startsAt, timeZone),
+    ends: clock(event.endsAt, timeZone),
+    found: how,
+  }));
+  const today = new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone }).format(now);
+  const moves = await proposeChanges(question, events, `${clock(now.toISOString(), timeZone)}, ${today}`, model);
+  const byId = new Map(found.map((f) => [f.event.id, f.event]));
+  return moves.flatMap((m) => moveOf(byId.get(m.id)!, m, timeZone) ?? []);
+}
+
+/* ───────────────────────── words in a document, and a draft agreement ───────────────────────── */
+
+/** The words that ask for a text to be changed, and the kinds of text. Without both, nothing is looked up. */
+const EDITS = /\b(chang\w*|edit\w*|updat\w*|revis\w*|rewrit\w*|rewrote|replac\w*|fix\w*|correct\w*|amend\w*|add\w*|insert\w*|remov\w*|delet\w*|strik\w*|renam\w*|set|make|fill\w*|shorten\w*|tighten\w*)\b/i;
+const AGREEMENT_WORDS = /\b(agreements?|contracts?|engagement|retainers?|nda|ndas|waivers?|consents?|addend\w+)\b/i;
+const DOCUMENT_WORDS = /\b(docs?|documents?|letters?|memos?|memorand\w+|briefs?|motions?|drafts?|complaints?|notices?|pleadings?)\b/i;
+export const asksToEditAgreement = (question: string): boolean => EDITS.test(question) && AGREEMENT_WORDS.test(question);
+export const asksToEditDocument = (question: string): boolean => EDITS.test(question) && (DOCUMENT_WORDS.test(question) || AGREEMENT_WORDS.test(question));
+
+/** Words that name a kind of text or ask for a change, not a text. */
+const EDIT_PLAIN = new Set(
+  "change changes changed edit edits update updates revise rewrite replace fix correct amend add adds insert remove delete strike rename set make fill shorten tighten doc docs document documents letter letters memo memos brief briefs motion motions draft drafts agreement agreements contract contracts clause clauses section sections paragraph paragraphs sentence sentences word words text title say says read reads instead into from with for the and that this our his her their your mine please can could would should will".split(" "),
+);
+const TEXTS_MAX = 3;
+const TEXT_MAX = 24_000;
+
+/** The words of a question that could name a document or an agreement: "bellhaven", "engagement". */
+export function namingWords(question: string): string[] {
+  return searchWords(question)
+    .filter((w) => w.length >= 3 && !EDIT_PLAIN.has(w) && !PLAIN.has(w) && !/^[\d$]/.test(w))
+    .slice(0, WORDS_MAX);
+}
+
+/** The documents the question could mean, as the member may edit them: found by its words, in its title or its text. */
+export async function editableDocuments(question: string): Promise<EditorDoc[]> {
+  return asViewer(async (q, viewer) => {
+    const ids: string[] = [];
+    for (const word of namingWords(question)) {
+      const { docs } = await listRecentDocumentsOn(q, viewer, { q: word, client: null, matter: null, owner: "anyone", sort: "modified", layout: "list" });
+      for (const d of docs.slice(0, TEXTS_MAX)) if (!ids.includes(d.id)) ids.push(d.id);
+    }
+    const out: EditorDoc[] = [];
+    for (const id of ids) {
+      if (out.length === TEXTS_MAX) break;
+      const doc = await getDocumentOn(q, viewer, id);
+      if (doc && !doc.removed && doc.role === "editor") out.push(doc);
+    }
+    return out;
+  });
+}
+
+async function proposedEdits(question: string, model: StructuredModel): Promise<ChangeProposal[]> {
+  if (!asksToEditDocument(question)) return [];
+  const found = await editableDocuments(question);
+  if (found.length === 0) return [];
+  const docs: EditableDocument[] = found.map((d) => ({ id: d.id, title: d.title, text: bodyText(d.content).slice(0, TEXT_MAX) }));
+  const byId = new Map(found.map((d) => [d.id, d]));
+  const edits = await proposeDocumentEdits(question, docs, model);
+  return edits.flatMap((e): ChangeProposal[] => {
+    const doc = byId.get(e.id)!;
+    // The words as the document holds them, in one run of text and once only: what Confirm will be able to mark.
+    if (timesInDocument(doc.content, e.find) !== 1) return [];
+    return [{ kind: "edit_document", documentId: doc.id, title: doc.title.slice(0, 300), find: e.find, replace: e.replace }];
+  });
+}
+
+/** The draft agreements the question could mean: found by its words, drafts only (a sent agreement's text is fixed). */
+export async function changeableAgreements(question: string): Promise<AgreementDetail[]> {
+  const ids: string[] = [];
+  for (const word of namingWords(question)) {
+    const listed = await runAgreementAction("list_agreements", { status: "draft", q: word, limit: TEXTS_MAX }, "chat");
+    if (!listed.ok) continue;
+    for (const a of (listed.data as { agreements: AgreementRow[] }).agreements) if (!ids.includes(a.id)) ids.push(a.id);
+  }
+  const out: AgreementDetail[] = [];
+  for (const id of ids.slice(0, TEXTS_MAX)) {
+    const got = await runAgreementAction("get_agreement", { agreement_id: id }, "chat");
+    if (got.ok && (got.data as AgreementDetail).status === "draft") out.push(got.data as AgreementDetail);
+  }
+  return out;
+}
+
+async function proposedAgreementChanges(question: string, model: StructuredModel): Promise<ChangeProposal[]> {
+  if (!asksToEditAgreement(question)) return [];
+  const found = await changeableAgreements(question);
+  if (found.length === 0) return [];
+  const drafts: ChangeableAgreement[] = found.map((a) => ({ id: a.id, title: a.title, text: a.body_text.slice(0, TEXT_MAX), variables: a.variables }));
+  const byId = new Map(found.map((a) => [a.id, a]));
+  const changes = await proposeAgreementChanges(question, drafts, model);
+  return changes.map((c): ChangeProposal => {
+    const a = byId.get(c.id)!;
+    const change =
+      c.action === "rename"
+        ? { action: "rename" as const, title: c.title }
+        : c.action === "set_variable"
+          ? { action: "set_variable" as const, key: c.key, value: c.value, was: a.variables[c.key] ?? null }
+          : { action: "add_text" as const, markup: c.markup, after: c.after };
+    return { kind: "change_agreement", agreementId: a.id, title: a.title.slice(0, 300), change };
+  });
+}
+
 /**
- * The moves to confirm under an answer. None unless the question asks for one and an event could be meant. A failure
- * is logged and proposes nothing: it never costs the answer.
+ * The changes to confirm under an answer: an event moved, a document's words changed (as a suggestion), a draft
+ * agreement changed. Each kind is looked for only when the question asks for it, and each failure is logged and
+ * proposes nothing: it never costs the answer or the other kinds.
  */
 export async function proposedChanges(question: string, zone: string | null, model: StructuredModel, now: Date = new Date()): Promise<ChangeProposal[]> {
-  if (!asksToMove(question)) return [];
-  try {
-    const timeZone = zone ?? "UTC";
-    const found = await movableEvents(question);
-    if (found.length === 0) return [];
-    const events: MovableEvent[] = found.map(({ event, found: how }) => ({
-      id: event.id,
-      title: event.title,
-      kind: event.kind.replaceAll("_", " "),
-      starts: clock(event.startsAt, timeZone),
-      ends: clock(event.endsAt, timeZone),
-      found: how,
-    }));
-    const today = new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone }).format(now);
-    const moves = await proposeChanges(question, events, `${clock(now.toISOString(), timeZone)}, ${today}`, model);
-    const byId = new Map(found.map((f) => [f.event.id, f.event]));
-    return moves.flatMap((m) => moveOf(byId.get(m.id)!, m, timeZone) ?? []).slice(0, MAX_CHANGE_PROPOSALS);
-  } catch (err) {
-    console.error("A chat couldn't propose a change", err instanceof Error ? err.name : "unknown");
+  const quiet = (what: string) => (err: unknown): ChangeProposal[] => {
+    console.error(`A chat couldn't propose ${what}`, err instanceof Error ? err.name : "unknown");
     return [];
-  }
+  };
+  const [moves, agreements, edits] = await Promise.all([
+    proposedMoves(question, zone, model, now).catch(quiet("a move")),
+    proposedAgreementChanges(question, model).catch(quiet("an agreement change")),
+    proposedEdits(question, model).catch(quiet("a document edit")),
+  ]);
+  return [...moves, ...agreements, ...edits].slice(0, MAX_CHANGE_PROPOSALS);
 }

@@ -186,15 +186,23 @@ export type FactProposal = z.infer<typeof FactProposal>;
 
 /**
  * A change to the firm's records that Spector proposes under a chat answer (chat actions, slice 2). Nothing changes
- * until the member confirms it on its card. `move_event`: an event to another time, both as ISO instants.
+ * until the member confirms it on its card.
+ * - `move_event`: an event to another time, both as ISO instants.
+ * - `edit_document`: words in a document replaced by others, written into it as a suggestion to accept or reject.
+ * - `change_agreement`: a draft agreement renamed, given a passage, or a variable filled.
  */
-export const ChangeProposal = z.object({
-  kind: z.literal("move_event"),
-  eventId: z.string().uuid(),
-  title: z.string().max(300),
-  from: z.object({ startsAt: z.string().datetime(), endsAt: z.string().datetime() }),
-  to: z.object({ startsAt: z.string().datetime(), endsAt: z.string().datetime() }),
-});
+const Span = z.object({ startsAt: z.string().datetime(), endsAt: z.string().datetime() });
+export const AgreementChange = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("rename"), title: z.string().trim().min(1).max(200) }),
+  z.object({ action: z.literal("add_text"), markup: z.string().trim().min(1).max(8000), after: z.string().trim().min(1).max(200).nullable() }),
+  z.object({ action: z.literal("set_variable"), key: z.string().min(1).max(120), value: z.string().max(2000), was: z.string().max(2000).nullable() }),
+]);
+export type AgreementChange = z.infer<typeof AgreementChange>;
+export const ChangeProposal = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("move_event"), eventId: z.string().uuid(), title: z.string().max(300), from: Span, to: Span }),
+  z.object({ kind: z.literal("edit_document"), documentId: z.string().uuid(), title: z.string().max(300), find: z.string().min(1).max(2000), replace: z.string().max(4000) }),
+  z.object({ kind: z.literal("change_agreement"), agreementId: z.string().uuid(), title: z.string().max(300), change: AgreementChange }),
+]);
 export type ChangeProposal = z.infer<typeof ChangeProposal>;
 /** The most changes proposed under one answer. */
 export const MAX_CHANGE_PROPOSALS = 3;

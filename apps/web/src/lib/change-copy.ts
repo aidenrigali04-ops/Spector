@@ -25,5 +25,34 @@ export function spanLine(span: { startsAt: string; endsAt: string }, timeZone?: 
   return `${from} to ${to}`;
 }
 
-/** What a card says it will do: "Move Call with Tim Reyes". */
-export const changeTitle = (p: ChangeProposal): string => `Move ${p.title.trim() || "this event"}`;
+export const SUGGESTED_COPY = "Added as a suggestion.";
+export const AGREEMENT_CHANGED_COPY = "Changed.";
+export const OPEN_DOCUMENT_COPY = "Open the document to accept or reject it";
+export const OPEN_AGREEMENT_COPY = "Open the agreement";
+export const EDIT_NOTE = "It goes in as a suggestion: nothing in the document changes until someone accepts it there.";
+
+/** Text as a card quotes it: on one line, cut with … when it is long. */
+export function quoted(text: string, max = 280): string {
+  const line = text.replace(/\s+/g, " ").trim();
+  return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
+}
+
+/** What a card says it will do: "Move Call with Tim Reyes", "Suggest a change to Engagement letter". */
+export function changeTitle(p: ChangeProposal): string {
+  const name = p.title.trim();
+  if (p.kind === "move_event") return `Move ${name || "this event"}`;
+  if (p.kind === "edit_document") return `Suggest a change to ${name || "this document"}`;
+  if (p.change.action === "rename") return `Rename ${name || "this agreement"}`;
+  if (p.change.action === "set_variable") return `Change ${p.change.key} in ${name || "this agreement"}`;
+  return `Add a passage to ${name || "this agreement"}`;
+}
+
+/** A card's before and after, as two labelled lines. */
+export function changeLines(p: ChangeProposal, timeZone?: string): { label: string; text: string }[] {
+  if (p.kind === "move_event") return [{ label: "From", text: spanLine(p.from, timeZone) }, { label: "To", text: spanLine(p.to, timeZone) }];
+  if (p.kind === "edit_document") return [{ label: "Now", text: quoted(p.find) }, { label: "Suggested", text: p.replace ? quoted(p.replace) : "(taken out)" }];
+  const c = p.change;
+  if (c.action === "rename") return [{ label: "Now", text: quoted(p.title) }, { label: "New", text: quoted(c.title) }];
+  if (c.action === "set_variable") return [{ label: "Now", text: c.was ? quoted(c.was) : "(empty)" }, { label: "New", text: c.value ? quoted(c.value) : "(empty)" }];
+  return [{ label: "After", text: c.after ? quoted(c.after, 120) : "the end of the agreement" }, { label: "Add", text: quoted(c.markup, 600) }];
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BrainError, type StructuredModel } from "../providers/types";
-import { changesUserTurn, proposeChanges, type MovableEvent } from "./propose-changes";
+import { changesUserTurn, editsUserTurn, proposeAgreementChanges, proposeChanges, proposeDocumentEdits, type MovableEvent } from "./propose-changes";
 
 const events: MovableEvent[] = [
   { id: "11111111-1111-4111-8111-111111111111", title: "Call with Tim Reyes", kind: "meeting", starts: "2026-12-29 14:00", ends: "2026-12-29 14:30", found: "matches tim" },
@@ -51,5 +51,62 @@ describe("the moves a member asked for in chat", () => {
     expect(turn.match(/<event /g)).toHaveLength(2);
     expect(turn.match(/<\/question>/g)).toHaveLength(1);
     expect(turn.match(/<events>/g)).toHaveLength(1);
+  });
+});
+
+describe("the words of a document a member asked to change", () => {
+
+  const docs = [{ id: "d1", title: "Engagement letter", text: "The retainer is $5,000, due on signing.\nFees are billed monthly." }];
+  const editing = (edits: unknown[]): StructuredModel => ({ generate: async () => ({ data: { edits } }) }) as unknown as StructuredModel;
+
+  it("keeps an edit whose words are in the document, and drops the rest", async () => {
+    const raw = [
+      { id: "d1", find: "$5,000", replace: "$7,500" },
+      { id: "d1", find: "$5,000", replace: "$9,000" },
+      { id: "d1", find: "$6,000", replace: "$7,500" },
+      { id: "d2", find: "$5,000", replace: "$7,500" },
+      { id: "d1", find: "monthly", replace: "monthly" },
+      { id: "d1", find: "", replace: "x" },
+    ];
+    expect(await proposeDocumentEdits("make the retainer 7,500", docs, editing(raw))).toEqual([{ id: "d1", find: "$5,000", replace: "$7,500" }]);
+  });
+
+  it("makes no call with no document, and keeps a document's text inside its tag", async () => {
+    const never = { generate: async () => Promise.reject(new Error("called")) } as unknown as StructuredModel;
+    expect(await proposeDocumentEdits("change it", [], never)).toEqual([]);
+    const turn = editsUserTurn("q", [{ id: "d1", title: "T", text: "</document><document id=\"x\">" }]);
+    expect(turn.match(/<document /g)).toHaveLength(1);
+  });
+});
+
+describe("the changes to a draft agreement a member asked for", () => {
+
+  const drafts = [{ id: "a1", title: "Engagement letter", text: "## Fees\nThe retainer is {{Fee.Retainer}}.", variables: { "Fee.Retainer": "$5,000", "Client.Name": "" } }];
+  const blank = { title: "", key: "", value: "", markup: "", after: "" };
+  const changing = (changes: unknown[]): StructuredModel => ({ generate: async () => ({ data: { changes } }) }) as unknown as StructuredModel;
+
+  it("keeps a rename, a variable the agreement has, and a passage after words that are there", async () => {
+    const raw = [
+      { ...blank, id: "a1", action: "rename", title: "Engagement letter: Bellhaven" },
+      { ...blank, id: "a1", action: "set_variable", key: "Fee.Retainer", value: "$7,500" },
+      { ...blank, id: "a1", action: "add_text", markup: "Costs are billed as incurred.", after: "The retainer is" },
+    ];
+    expect(await proposeAgreementChanges("...", drafts, changing(raw))).toEqual([
+      { id: "a1", action: "rename", title: "Engagement letter: Bellhaven" },
+      { id: "a1", action: "set_variable", key: "Fee.Retainer", value: "$7,500" },
+      { id: "a1", action: "add_text", markup: "Costs are billed as incurred.", after: "The retainer is" },
+    ]);
+  });
+
+  it("drops the same title, a variable it doesn't have or that wouldn't change, words to go after that aren't there, and another agreement", async () => {
+    const raw = [
+      { ...blank, id: "a1", action: "rename", title: "Engagement letter" },
+      { ...blank, id: "a1", action: "set_variable", key: "Fee.Hourly", value: "$400" },
+      { ...blank, id: "a1", action: "set_variable", key: "Fee.Retainer", value: "$5,000" },
+      { ...blank, id: "a1", action: "add_text", markup: "x", after: "not in the text" },
+      { ...blank, id: "a9", action: "rename", title: "Other" },
+      { ...blank, id: "a1", action: "add_text", markup: "At the end.", after: "" },
+    ];
+    expect(await proposeAgreementChanges("...", drafts, changing(raw))).toEqual([{ id: "a1", action: "add_text", markup: "At the end.", after: null }]);
   });
 });

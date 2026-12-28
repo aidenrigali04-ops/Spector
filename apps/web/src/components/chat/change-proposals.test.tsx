@@ -5,6 +5,12 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 const moveEvent = vi.fn();
 vi.mock("@/app/(paper)/(app)/calendar/actions", () => ({ moveEvent: (...a: unknown[]) => moveEvent(...a) }));
+const confirmDocumentEdit = vi.fn();
+const confirmAgreementChange = vi.fn();
+vi.mock("@/server/chat/change-actions", () => ({
+  confirmDocumentEdit: (...a: unknown[]) => confirmDocumentEdit(...a),
+  confirmAgreementChange: (...a: unknown[]) => confirmAgreementChange(...a),
+}));
 const { ChangeProposals } = await import("./change-proposals");
 const { applyChatEvent } = await import("@/lib/chat-turns");
 const { parseChatLine } = await import("@/lib/chat-stream-client");
@@ -34,6 +40,56 @@ afterEach(() => {
   root = undefined;
   document.body.innerHTML = "";
   moveEvent.mockReset();
+  confirmDocumentEdit.mockReset();
+  confirmAgreementChange.mockReset();
+});
+
+const edit = { kind: "edit_document" as const, documentId: "22222222-2222-4222-8222-222222222222", title: "Bellhaven letter", find: "within 30 days", replace: "within 45 days" };
+const fill = {
+  kind: "change_agreement" as const,
+  agreementId: "33333333-3333-4333-8333-333333333333",
+  title: "Ridgeway NDA",
+  change: { action: "set_variable" as const, key: "client_name", value: "Ridgeway Holdings", was: "Ridgeway" },
+};
+
+describe("a document edit and an agreement change to confirm", () => {
+  it("shows a document's words as they are and as suggested, adds the suggestion on Confirm, and links to the document with no Undo", async () => {
+    confirmDocumentEdit.mockResolvedValue({ ok: true, href: `/docs/${edit.documentId}` });
+    render(<ChangeProposals proposals={[edit]} />);
+    expect(says("Suggest a change to Bellhaven letter")).toBe(true);
+    expect(says("within 30 days")).toBe(true);
+    expect(says("within 45 days")).toBe(true);
+    expect(says("nothing in the document changes until someone accepts it")).toBe(true);
+    expect(confirmDocumentEdit).not.toHaveBeenCalled();
+
+    await press("Confirm");
+    expect(confirmDocumentEdit).toHaveBeenCalledWith(edit);
+    expect(says("Added as a suggestion.")).toBe(true);
+    expect(document.querySelector(`a[href="/docs/${edit.documentId}"]`)).not.toBeNull();
+    expect(button("Undo")).toBeUndefined();
+    expect(moveEvent).not.toHaveBeenCalled();
+  });
+
+  it("shows an agreement's value before and after, changes it on Confirm, and says why when it is refused", async () => {
+    confirmAgreementChange.mockResolvedValueOnce({ ok: false, message: "Only a draft can be changed." });
+    render(<ChangeProposals proposals={[fill]} />);
+    expect(says("Change client_name in Ridgeway NDA")).toBe(true);
+    expect(says("Ridgeway Holdings")).toBe(true);
+    await press("Confirm");
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe("Only a draft can be changed.");
+
+    confirmAgreementChange.mockResolvedValueOnce({ ok: true, href: `/agreements/${fill.agreementId}` });
+    await press("Confirm");
+    expect(confirmAgreementChange).toHaveBeenLastCalledWith(fill);
+    expect(says("Changed.")).toBe(true);
+    expect(document.querySelector(`a[href="/agreements/${fill.agreementId}"]`)).not.toBeNull();
+  });
+
+  it("carries the new kinds through the stream", () => {
+    const line = JSON.stringify({ type: "changes", proposals: [edit, fill] });
+    const event = parseChatLine(line);
+    expect(event).toMatchObject({ type: "changes", proposals: [{ kind: "edit_document" }, { kind: "change_agreement" }] });
+  });
 });
 
 describe("a change to confirm under a chat answer", () => {
