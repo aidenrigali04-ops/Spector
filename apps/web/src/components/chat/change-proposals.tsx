@@ -14,12 +14,16 @@ import {
   CONFIRM_CHANGE_COPY,
   DISMISS_CHANGE_COPY,
   EDIT_NOTE,
+  FIELD_CHANGED_COPY,
+  FIELD_UNDONE_COPY,
+  OPEN_CLIENT_COPY,
+  OPEN_MATTER_COPY,
   OPEN_AGREEMENT_COPY,
   OPEN_DOCUMENT_COPY,
   SUGGESTED_COPY,
   UNDO_CHANGE_COPY,
 } from "@/lib/change-copy";
-import { confirmAgreementChange, confirmDocumentEdit } from "@/server/chat/change-actions";
+import { confirmAgreementChange, confirmDocumentEdit, confirmFieldChange } from "@/server/chat/change-actions";
 import type { ChangeProposal } from "@spector/core";
 import { Check } from "lucide-react";
 import Link from "next/link";
@@ -41,13 +45,14 @@ async function apply(p: ChangeProposal, back: boolean): Promise<Outcome> {
     const r = await moveEvent(p.eventId, back ? p.from : p.to);
     return r.ok ? { ok: true } : { ok: false, message: r.message };
   }
+  if (p.kind === "set_field") return confirmFieldChange(p, back);
   return p.kind === "edit_document" ? confirmDocumentEdit(p) : confirmAgreementChange(p);
 }
 
 /**
  * Changes Spector proposes under a chat answer (chat actions, slice 2): what it would change, as it is and as it
  * would be, with Confirm and Dismiss. Nothing changes until a person presses Confirm. A move goes through the
- * calendar's own action and can be undone here; a document's edit goes into the document as a suggestion, to accept
+ * calendar's own action and can be undone here, as can a client's or matter's field; a document's edit goes into the document as a suggestion, to accept
  * or reject there; an agreement's change is made to the draft. The cards are gone after a reload.
  */
 export function ChangeProposals({ proposals }: { proposals: readonly ChangeProposal[] }) {
@@ -58,7 +63,13 @@ export function ChangeProposals({ proposals }: { proposals: readonly ChangePropo
   const headingId = useId();
 
   const set = (i: number, next: ItemState) => setItems((all) => all.map((s, j) => (j === i ? next : s)));
-  const doneCopy = (p: ChangeProposal) => (p.kind === "move_event" ? CHANGE_DONE_COPY : p.kind === "edit_document" ? SUGGESTED_COPY : AGREEMENT_CHANGED_COPY);
+  const doneCopy = (p: ChangeProposal) =>
+    p.kind === "move_event" ? CHANGE_DONE_COPY : p.kind === "edit_document" ? SUGGESTED_COPY : p.kind === "set_field" ? FIELD_CHANGED_COPY : AGREEMENT_CHANGED_COPY;
+  const undoneCopy = (p: ChangeProposal) => (p.kind === "set_field" ? FIELD_UNDONE_COPY : CHANGE_UNDONE_COPY);
+  /** What Undo can take back: a move and a field, each through the same action with the old value. */
+  const undoable = (p: ChangeProposal) => p.kind === "move_event" || p.kind === "set_field";
+  const openCopy = (p: ChangeProposal) =>
+    p.kind === "edit_document" ? OPEN_DOCUMENT_COPY : p.kind === "set_field" ? (p.object === "client" ? OPEN_CLIENT_COPY : OPEN_MATTER_COPY) : OPEN_AGREEMENT_COPY;
 
   async function run(i: number, back: boolean) {
     const proposal = proposals[i];
@@ -74,7 +85,7 @@ export function ChangeProposals({ proposals }: { proposals: readonly ChangePropo
     inFlight.current.delete(i);
     if (result.ok) {
       set(i, back ? { state: "undone" } : { state: "done", ...(result.href ? { href: result.href } : {}) });
-      setAnnouncement(back ? CHANGE_UNDONE_COPY : doneCopy(proposal));
+      setAnnouncement(back ? undoneCopy(proposal) : doneCopy(proposal));
     } else {
       set(i, { state: "failed", error: result.message, undoing: back });
     }
@@ -99,7 +110,7 @@ export function ChangeProposals({ proposals }: { proposals: readonly ChangePropo
                   <p className="text-sm font-medium break-words">{changeTitle(p)}</p>
                   <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
                     <dt className="text-muted">{was!.label}</dt>
-                    <dd className={`break-words ${s.state === "done" && p.kind === "move_event" ? "line-through" : ""}`}>{was!.text}</dd>
+                    <dd className={`break-words ${s.state === "done" && undoable(p) ? "line-through" : ""}`}>{was!.text}</dd>
                     <dt className="text-muted">{will!.label}</dt>
                     <dd className={`break-words whitespace-pre-wrap ${s.state === "undone" ? "line-through" : ""}`}>{will!.text}</dd>
                   </dl>
@@ -107,16 +118,16 @@ export function ChangeProposals({ proposals }: { proposals: readonly ChangePropo
                     <div className="flex flex-wrap items-center gap-3">
                       <p className="inline-flex items-center gap-1.5 text-xs text-muted">
                         <Check aria-hidden className="size-3.5" />
-                        {s.state === "done" ? doneCopy(p) : CHANGE_UNDONE_COPY}
+                        {s.state === "done" ? doneCopy(p) : undoneCopy(p)}
                       </p>
-                      {s.state === "done" && p.kind === "move_event" ? (
+                      {s.state === "done" && undoable(p) ? (
                         <Button variant="ghost" size="sm" aria-label={`${UNDO_CHANGE_COPY}: ${changeTitle(p)}`} onClick={() => void run(i, true)}>
                           {UNDO_CHANGE_COPY}
                         </Button>
                       ) : null}
                       {s.state === "done" && s.href ? (
                         <Link href={s.href} className="text-sm underline decoration-current/40 underline-offset-4">
-                          {p.kind === "edit_document" ? OPEN_DOCUMENT_COPY : OPEN_AGREEMENT_COPY}
+                          {openCopy(p)}
                         </Link>
                       ) : null}
                     </div>

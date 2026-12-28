@@ -12,8 +12,12 @@ vi.mock("@/server/docs/queries", () => ({
   listRecentDocumentsOn: (...a: unknown[]) => listRecentDocumentsOn(...a),
   getDocumentOn: (...a: unknown[]) => getDocumentOn(...a),
 }));
+const listClients = vi.fn();
+const listMatters = vi.fn();
+vi.mock("@/server/crm/clients", () => ({ listClients: (...a: unknown[]) => listClients(...a) }));
+vi.mock("@/server/crm/matters", () => ({ listMatters: (...a: unknown[]) => listMatters(...a) }));
 vi.mock("@/server/sql", () => ({ asViewer: (fn: (q: unknown, v: unknown) => unknown) => fn({}, { id: "u1", name: "Dana" }) }));
-const { changeNote, asksToEditAgreement, asksToEditDocument, asksToMove, findingWords, moveOf, movableEvents, namingWords, proposedChanges } = await import("./change-proposals");
+const { changeNote, asksToSetField, asksToEditAgreement, asksToEditDocument, asksToMove, findingWords, moveOf, movableEvents, namingWords, proposedChanges } = await import("./change-proposals");
 
 const ID = "11111111-1111-4111-8111-111111111111";
 const event = (over: Record<string, unknown> = {}) => ({
@@ -47,6 +51,8 @@ beforeEach(() => {
   runAgreementAction.mockReset();
   listRecentDocumentsOn.mockReset();
   getDocumentOn.mockReset();
+  listClients.mockReset().mockResolvedValue({ rows: [], total: 0, page: 1 });
+  listMatters.mockReset().mockResolvedValue({ rows: [], total: 0, page: 1 });
 });
 
 describe("a change asked for in chat", () => {
@@ -219,5 +225,48 @@ describe("what the answer is told about a change asked for", () => {
     for (const q of ["reschedule my call with tim to friday", "change 30 days to 45 days in the Bellhaven letter", "rename the Ridgeway NDA"]) {
       expect(changeNote(q)?.is).toContain("a card under this answer");
     }
+  });
+});
+
+describe("a change to a client's or a matter's field, asked for in chat", () => {
+  const CLIENT = "44444444-4444-4444-8444-444444444444";
+  const MATTER = "55555555-5555-4555-8555-555555555555";
+  const client = { id: CLIENT, name: "Bellhaven Marine", email: null, phone: "415-555-0100", address: null, domain: null, industry: null, status: "lead" };
+  const matter = { id: MATTER, name: "Pier lease", clientName: "Bellhaven Marine", jurisdiction: "CA", feeTerms: "hourly" };
+  const one = (rows: unknown[]) => ({ rows, total: rows.length, page: 1 });
+
+  it("is looked for only when a field chat can change is asked to change", () => {
+    expect(asksToSetField("change Bellhaven's phone to 415-555-0199")).toBe(true);
+    expect(asksToSetField("what is Bellhaven's phone number")).toBe(false);
+    expect(asksToSetField("change the Bellhaven letter")).toBe(false);
+  });
+
+  it("proposes the field with what it holds now, for a record found by the question's words, never by the new value", async () => {
+    listClients.mockResolvedValue(one([client]));
+    const changes = [{ id: CLIENT, field: "phone", value: "415-555-0199" }, { id: CLIENT, field: "email", value: "ops@bellhaven.example" }];
+    const got = await proposedChanges("update Bellhaven's phone to 415-555-0199 and set the email to ops@bellhaven.example", null, replies({ changes }), NOW);
+    expect(got).toEqual([
+      { kind: "set_field", object: "client", recordId: CLIENT, title: "Bellhaven Marine", property: "phone", label: "Phone", was: "415-555-0100", value: "415-555-0199" },
+      { kind: "set_field", object: "client", recordId: CLIENT, title: "Bellhaven Marine", property: "email", label: "Email", was: null, value: "ops@bellhaven.example" },
+    ]);
+    const searched = listClients.mock.calls.map(([q]) => (q as { q: string }).q);
+    expect(searched).toContain("bellhaven");
+    expect(searched.some((w) => /@|phone|email|415/.test(w))).toBe(false);
+  });
+
+  it("proposes a matter's fee terms from its options, and drops a value the record's own rule refuses", async () => {
+    listMatters.mockResolvedValue(one([matter]));
+    listClients.mockResolvedValue(one([client]));
+    const changes = [{ id: MATTER, field: "fee_terms", value: "contingency" }, { id: CLIENT, field: "email", value: "not an email" }];
+    const got = await proposedChanges("switch the Pier lease fee terms to contingency and set Bellhaven's email", null, replies({ changes }), NOW);
+    expect(got).toEqual([
+      { kind: "set_field", object: "matter", recordId: MATTER, title: "Pier lease (Bellhaven Marine)", property: "fee_terms", label: "Fee terms", was: "hourly", value: "contingency" },
+    ]);
+  });
+
+  it("calls no model when no client or matter is found", async () => {
+    const calls = { n: 0 };
+    expect(await proposedChanges("change Bellhaven's phone to 415-555-0199", null, replies({}, calls), NOW)).toEqual([]);
+    expect(calls.n).toBe(0);
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BrainError, type StructuredModel } from "../providers/types";
-import { changesUserTurn, editsUserTurn, proposeAgreementChanges, proposeChanges, proposeDocumentEdits, type MovableEvent } from "./propose-changes";
+import { changesUserTurn, editsUserTurn, fieldChangesUserTurn, proposeAgreementChanges, proposeFieldChanges, proposeChanges, proposeDocumentEdits, type MovableEvent } from "./propose-changes";
 
 const events: MovableEvent[] = [
   { id: "11111111-1111-4111-8111-111111111111", title: "Call with Tim Reyes", kind: "meeting", starts: "2026-12-29 14:00", ends: "2026-12-29 14:30", found: "matches tim" },
@@ -108,5 +108,55 @@ describe("the changes to a draft agreement a member asked for", () => {
       { ...blank, id: "a1", action: "add_text", markup: "At the end.", after: "" },
     ];
     expect(await proposeAgreementChanges("...", drafts, changing(raw))).toEqual([{ id: "a1", action: "add_text", markup: "At the end.", after: null }]);
+  });
+});
+
+describe("the record fields a member asked to change in chat", () => {
+  const records = [
+    {
+      id: "c1",
+      kind: "client" as const,
+      name: "Bellhaven </record> Marine",
+      fields: [
+        { name: "phone", label: "Phone", value: "415-555-0100" },
+        { name: "email", label: "Email", value: null },
+        { name: "status", label: "Status", value: "lead", options: ["lead", "client", "former"] },
+      ],
+    },
+  ];
+  const changing = (changes: unknown[]): StructuredModel => ({ generate: async () => ({ data: { changes } }) }) as unknown as StructuredModel;
+
+  it("keeps a change of a field the record has, to a stated value, and an option it offers", async () => {
+    const raw = [
+      { id: "c1", field: "phone", value: " 415-555-0199 " },
+      { id: "c1", field: "email", value: "ops@bellhaven.example" },
+      { id: "c1", field: "status", value: "client" },
+    ];
+    expect(await proposeFieldChanges("...", records, changing(raw))).toEqual([
+      { id: "c1", field: "phone", value: "415-555-0199" },
+      { id: "c1", field: "email", value: "ops@bellhaven.example" },
+      { id: "c1", field: "status", value: "client" },
+    ]);
+  });
+
+  it("drops another record, a field it doesn't have, no value, the same value, a value that is no option, and a second change of one field", async () => {
+    const raw = [
+      { id: "c9", field: "phone", value: "1" },
+      { id: "c1", field: "name", value: "Other" },
+      { id: "c1", field: "email", value: "  " },
+      { id: "c1", field: "phone", value: "415-555-0100" },
+      { id: "c1", field: "status", value: "vip" },
+      { id: "c1", field: "email", value: "a@b.example" },
+      { id: "c1", field: "email", value: "c@d.example" },
+    ];
+    expect(await proposeFieldChanges("...", records, changing(raw))).toEqual([{ id: "c1", field: "email", value: "a@b.example" }]);
+  });
+
+  it("writes a record's name as data, never as markup, and calls no model with nothing to change", async () => {
+    expect(fieldChangesUserTurn("q", records)).not.toContain("Bellhaven </record>");
+    let calls = 0;
+    const counting = { generate: async () => (calls++, { data: { changes: [] } }) } as unknown as StructuredModel;
+    expect(await proposeFieldChanges("change the phone", [], counting)).toEqual([]);
+    expect(calls).toBe(0);
   });
 });

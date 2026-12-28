@@ -3,6 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { ChangeProposal } from "@spector/core";
 import { DOC_SCHEMA, newSuggestionId, suggestReplace } from "@spector/core/docs";
+import { saveProperty } from "@/app/(paper)/(app)/clients/property-actions";
 import { runAgreementAction } from "@/server/agreements/run";
 import { getDocumentOn } from "@/server/docs/queries";
 import { saveDocumentText } from "@/server/docs/save";
@@ -54,4 +55,18 @@ export async function confirmAgreementChange(raw: unknown): Promise<ChangeResult
         ? await runAgreementAction("set_agreement_variables", { agreement_id: agreementId, values: { [change.key]: change.value } }, "chat")
         : await runAgreementAction("add_agreement_text", { agreement_id: agreementId, markup: change.markup, ...(change.after ? { after: change.after } : {}) }, "chat");
   return result.ok ? { ok: true, href: `/agreements/${agreementId}` } : { ok: false, message: result.message };
+}
+
+/**
+ * Sets the field of the client or the matter, as the member, through the record's own save: it goes through only
+ * while the field still holds what the card showed. `back` puts back what it held, on the same terms.
+ */
+export async function confirmFieldChange(raw: unknown, back = false): Promise<ChangeResult> {
+  const parsed = ChangeProposal.safeParse(raw);
+  if (!parsed.success || parsed.data.kind !== "set_field") return { ok: false, message: "Couldn't change the record. Try again." };
+  const p = parsed.data;
+  const saved = await saveProperty({ object: p.object, id: p.recordId, property: p.property, expected: back ? p.value : p.was, value: back ? p.was : p.value });
+  if (saved.ok) return { ok: true, href: `/${p.object === "client" ? "clients" : "matters"}/${p.recordId}` };
+  if (saved.reason === "changed") return { ok: false, message: `${p.label} was changed${saved.by ? ` by ${saved.by}` : ""} since Spector read it. Open the record to see it.` };
+  return { ok: false, message: saved.message };
 }

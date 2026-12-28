@@ -8,7 +8,9 @@ const saveDocumentText = vi.fn();
 vi.mock("@/server/docs/save", () => ({ saveDocumentText: (...a: unknown[]) => saveDocumentText(...a) }));
 vi.mock("@/server/sql", () => ({ asViewer: (fn: (q: unknown, v: unknown) => unknown) => fn({}, { id: "u1", name: "Dana" }) }));
 vi.mock("@/server/viewer", () => ({ getViewer: async () => ({ id: "u1", name: "Dana Ortiz" }) }));
-const { confirmAgreementChange, confirmDocumentEdit } = await import("./change-actions");
+const saveProperty = vi.fn();
+vi.mock("@/app/(paper)/(app)/clients/property-actions", () => ({ saveProperty: (...a: unknown[]) => saveProperty(...a) }));
+const { confirmAgreementChange, confirmDocumentEdit, confirmFieldChange } = await import("./change-actions");
 
 const DOC = "22222222-2222-4222-8222-222222222222";
 const AGR = "33333333-3333-4333-8333-333333333333";
@@ -27,6 +29,7 @@ beforeEach(() => {
   runAgreementAction.mockReset();
   getDocumentOn.mockReset();
   saveDocumentText.mockReset();
+  saveProperty.mockReset();
 });
 
 describe("confirming a document edit from chat", () => {
@@ -89,5 +92,30 @@ describe("confirming an agreement change from chat", () => {
     runAgreementAction.mockClear();
     expect(await confirmAgreementChange({ ...base, change: { action: "send" } })).toMatchObject({ ok: false });
     expect(runAgreementAction).not.toHaveBeenCalled();
+  });
+});
+
+describe("confirming a field change from chat", () => {
+  const CLIENT = "44444444-4444-4444-8444-444444444444";
+  const change = { kind: "set_field", object: "client", recordId: CLIENT, title: "Bellhaven Marine", property: "phone", label: "Phone", was: "415-555-0100", value: "415-555-0199" };
+
+  it("saves the new value only while the field holds what the card showed, and Undo puts the old one back the same way", async () => {
+    saveProperty.mockResolvedValue({ ok: true, value: "x" });
+    expect(await confirmFieldChange(change)).toEqual({ ok: true, href: `/clients/${CLIENT}` });
+    expect(saveProperty).toHaveBeenLastCalledWith({ object: "client", id: CLIENT, property: "phone", expected: "415-555-0100", value: "415-555-0199" });
+    await confirmFieldChange(change, true);
+    expect(saveProperty).toHaveBeenLastCalledWith({ object: "client", id: CLIENT, property: "phone", expected: "415-555-0199", value: "415-555-0100" });
+    expect(await confirmFieldChange({ ...change, object: "matter" })).toEqual({ ok: true, href: `/matters/${CLIENT}` });
+  });
+
+  it("says the field changed since it was read, passes on a refusal, and saves nothing for a malformed change", async () => {
+    saveProperty.mockResolvedValueOnce({ ok: false, reason: "changed", value: "1", by: "Priya", at: null });
+    expect(await confirmFieldChange(change)).toEqual({ ok: false, message: "Phone was changed by Priya since Spector read it. Open the record to see it." });
+    saveProperty.mockResolvedValueOnce({ ok: false, reason: "invalid", message: "Keep the phone number under 40 characters." });
+    expect(await confirmFieldChange(change)).toEqual({ ok: false, message: "Keep the phone number under 40 characters." });
+    saveProperty.mockClear();
+    expect(await confirmFieldChange({ ...change, object: "person" })).toMatchObject({ ok: false });
+    expect(await confirmFieldChange({ ...change, value: "" })).toMatchObject({ ok: false });
+    expect(saveProperty).not.toHaveBeenCalled();
   });
 });
