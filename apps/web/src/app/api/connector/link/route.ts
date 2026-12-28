@@ -2,16 +2,15 @@ import { cookies } from "next/headers";
 import { connection } from "next/server";
 import { authCookieOptions } from "@/lib/auth-cookies";
 import { linkDepsFromEnv } from "@/lib/connector/links";
-import { connectorOn } from "@/lib/connector/settings";
+import { connectorOn, requestOrigin } from "@/lib/connector/settings";
 import { CONNECTOR_COOKIE, ensureSetupLink, setupLink } from "@/lib/connector/setup";
-import { siteUrl } from "@/lib/env";
 
 const error = (status: number, message: string) => Response.json({ error: message }, { status });
 const NOT_FOUND_COPY = "Not found.";
 export const LIMITED_COPY = "This connection has made its links for today. Try again tomorrow, or sign in.";
 export const UNAVAILABLE_COPY = "Your link couldn't be made right now. Please try again.";
 
-const originOf = (request: Request) => siteUrl(process.env) ?? new URL(request.url).origin;
+const originOf = (request: Request) => requestOrigin(request, process.env);
 
 /**
  * This browser's connector link, for the setup page. `{ link }`: `{ state: "live", url, daysLeft, connected }`,

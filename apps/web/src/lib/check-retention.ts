@@ -1,7 +1,11 @@
 import "server-only";
 import { getRun } from "workflow/api";
 import { after } from "next/server";
+import { PostgresConnectorLinks, serverQueryable } from "@spector/db";
 import { reconcile, workflowRuns, type RunLookup } from "@/lib/check-history";
+import { purgeConnectorRuns } from "@/lib/connector/retention";
+import { connectorOn } from "@/lib/connector/settings";
+import { firmDbFromEnv } from "@/lib/db";
 import { checkStoreFromEnv, firmOwnsRun, serverCheckStore, visibleTo, type CheckStore, type CheckViewer } from "@/lib/check-store";
 
 type Env = Record<string, string | undefined>;
@@ -212,5 +216,20 @@ export async function purgeExpiredFromEnv(env: Env): Promise<void> {
     if (firm) await purgeExpired({ store: firm, runs: workflowCheckRuns, retentionDays: days });
   } catch {
     // Retention never fails a request.
+  }  await purgeConnectorRunsFromEnv(env, days);
+}
+
+let lastConnectorPurge = 0;
+
+/** Connector checks past the window (lib/connector/retention), at most once an hour, where the connector is on. */
+async function purgeConnectorRunsFromEnv(env: Env, days: number, now: Date = new Date()): Promise<void> {
+  if (!connectorOn(env) || now.getTime() - lastConnectorPurge < PURGE_EVERY_MS) return;
+  lastConnectorPurge = now.getTime();
+  try {
+    const store = new PostgresConnectorLinks(serverQueryable(() => firmDbFromEnv(env)));
+    await purgeConnectorRuns({ store, runs: workflowRunData, retentionDays: days }, now);
+  } catch {
+    // Retention never fails a request.
   }
 }
+

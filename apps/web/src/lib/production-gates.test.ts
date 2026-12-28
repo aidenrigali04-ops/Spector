@@ -186,3 +186,17 @@ describe("live chat and its daily limit", () => {
     expect(await liveChatRefusal({ NODE_ENV: "development", SPECTOR_DATABASE_URL: HOSTED, SPECTOR_SPEND_CAP_USD: "25", ...LIVE })).toBeNull();
   });
 });
+
+describe("the connector in production", () => {
+  it("is off without its own flag, and without the hosted run counter even when asked for", async () => {
+    const { connectorOn } = await import("./connector/settings");
+    expect(connectorOn(PROD_HOSTED)).toBe(false);
+    expect(connectorOn({ ...PROD, SPECTOR_CONNECTOR: "true" })).toBe(false);
+    expect(connectorOn({ ...PROD_HOSTED, SPECTOR_CONNECTOR: "true" })).toBe(true);
+  });
+
+  it("a link's daily counter refuses without the hosted database: never an in-memory count", async () => {
+    const { connectorRunCounter } = await import("./shared-stores");
+    await expect(connectorRunCounter("l1", 5, { ...PROD, SPECTOR_CONNECTOR: "true" }).tryStart()).rejects.toThrow();
+  });
+});

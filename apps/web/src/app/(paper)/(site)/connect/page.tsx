@@ -11,6 +11,9 @@ export const metadata: Metadata = {
   alternates: { canonical: "/connect" },
 };
 
+/** Waits for the request: whether the connector is on decides between this page and a 404, before anything is sent. */
+export const instant = false;
+
 /** The connector's setup page: pick an assistant, copy a link, paste it. Not there while the connector is off. */
 export default async function Page() {
   await connection();

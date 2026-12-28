@@ -2,8 +2,8 @@ import { H2, Shell, Soft } from "../heading";
 import { SiteFooter } from "../site-footer";
 import { SiteHeader } from "../site-header";
 import { SiteTheme } from "../site-theme";
-import "../site.css";
 import { ConnectSetup } from "./connect-setup";
+import "../site.css";
 
 /** What a lawyer wants to know before pasting a link into their assistant, each in a sentence or two. */
 const notes = (keptDays: number) => [

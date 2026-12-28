@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ConnectorLink } from "@spector/db";
-import { connectorOn, connectorSettings, DEMO_DAYS } from "./settings";
+import { connectorOn, connectorSettings, DEMO_DAYS, requestOrigin } from "./settings";
 import { connectorLinkBucket, issueDemoLink, linkRunScope, linkState, newToken, resolveLink, tokenHash, type LinkDeps } from "./links";
 
 const NOW = new Date("2026-12-27T12:00:00Z");
@@ -126,6 +126,13 @@ describe("connector settings", () => {
     expect(connectorSettings({ SPECTOR_CONNECTOR_DEMO_DAILY_RUNS: "2", SPECTOR_CONNECTOR_WAIT_SECONDS: "10" })).toEqual({ demoDailyRuns: 2, waitSeconds: 10 });
     // An odd value falls back, as every other count in env.ts does: it never breaks the server.
     expect(connectorSettings({ SPECTOR_CONNECTOR_WAIT_SECONDS: "300" }).waitSeconds).toBe(40);
+  });
+
+  it("names the site by SPECTOR_SITE_URL, else by the request's Host header", () => {
+    const request = new Request("http://localhost:3000/api/connector/link", { headers: { host: "127.0.0.1:3000" } });
+    expect(requestOrigin(request, {})).toBe("http://127.0.0.1:3000");
+    expect(requestOrigin(request, { SPECTOR_SITE_URL: "https://spector.example/" })).toBe("https://spector.example");
+    expect(requestOrigin(new Request("https://spector.example/x"), {})).toBe("https://spector.example");
   });
 
   it("counts a link's runs in its own scope", () => {

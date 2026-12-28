@@ -4,8 +4,7 @@ import { schedulePurge } from "@/lib/check-retention";
 import { linkDepsFromEnv, resolveLink, type LinkState } from "@/lib/connector/links";
 import { readConnectorCheck, runsDepsFromEnv, startConnectorCheck } from "@/lib/connector/runs";
 import { buildConnectorServer } from "@/lib/connector/server";
-import { connectorOn } from "@/lib/connector/settings";
-import { siteUrl } from "@/lib/env";
+import { connectorOn, requestOrigin } from "@/lib/connector/settings";
 
 /** `check_draft` waits up to SPECTOR_CONNECTOR_WAIT_SECONDS (55 at most) for a check. */
 export const maxDuration = 60;
@@ -37,7 +36,7 @@ export async function POST(request: Request, ctx: RouteContext<"/mcp/[token]">) 
     link: async () => state,
     check: (link, text) => startConnectorCheck(runs, link, text),
     read: (link, runId) => readConnectorCheck(runs, link, runId),
-    connectUrl: `${siteUrl(env) ?? new URL(request.url).origin}/connect`,
+    connectUrl: `${requestOrigin(request, env)}/connect`,
   });
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   await server.connect(transport);
