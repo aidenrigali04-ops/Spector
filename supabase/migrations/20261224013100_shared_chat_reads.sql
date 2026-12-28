@@ -26,8 +26,9 @@ create table public.conversation_reads (
   created_at timestamptz not null default now(),
   constraint conversation_reads_one check (num_nonnulls(client_id, matter_id) = 1)
 );
-create unique index conversation_reads_client_key on public.conversation_reads (conversation_id, client_id) where client_id is not null;
-create unique index conversation_reads_matter_key on public.conversation_reads (conversation_id, matter_id) where matter_id is not null;
+-- Whole (not partial) unique indexes: a null never conflicts, and both serve the view rule's lookup by chat.
+create unique index conversation_reads_client_key on public.conversation_reads (conversation_id, client_id);
+create unique index conversation_reads_matter_key on public.conversation_reads (conversation_id, matter_id);
 create index conversation_reads_workspace_idx on public.conversation_reads (workspace_id);
 
 alter table public.conversation_reads enable row level security;
@@ -56,14 +57,14 @@ begin
   insert into public.conversation_reads (workspace_id, conversation_id, client_id)
   select ws, c, k.id from public.clients k
   where k.id = any (coalesce(client_ids, '{}')) and k.workspace_id = ws and private.can_read_client(k.id)
-  on conflict (conversation_id, client_id) where client_id is not null do nothing;
+  on conflict (conversation_id, client_id) do nothing;
   get diagnostics n = row_count;
   added := added + n;
 
   insert into public.conversation_reads (workspace_id, conversation_id, matter_id)
   select ws, c, m.id from public.matters m
   where m.id = any (coalesce(matter_ids, '{}')) and m.workspace_id = ws and private.can_read_matter(m.id)
-  on conflict (conversation_id, matter_id) where matter_id is not null do nothing;
+  on conflict (conversation_id, matter_id) do nothing;
   get diagnostics n = row_count;
   return added + n;
 end;
