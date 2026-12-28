@@ -189,7 +189,11 @@ export const WEB_DISCOVERY_PROMPT_VERSION = "2026-12-28.2";
 /** Web searches one discovery may run, and the candidates it may name. */
 export const WEB_DISCOVERY_SEARCHES = 2;
 export const WEB_DISCOVERY_CANDIDATES = 10;
-const WEB_DISCOVERY_MAX_TOKENS = 1_500;
+/**
+ * The call's output budget. Its thinking and the search tool's own filtering count against it, beside the short
+ * list: a live call at 1,500 was cut off before it wrote a line (2026-12-28).
+ */
+const WEB_DISCOVERY_MAX_TOKENS = 8_000;
 
 export const WEB_DISCOVERY_PLAYBOOK = `# Role: Case finder (prompt v${WEB_DISCOVERY_PROMPT_VERSION})
 Search the web for United States court decisions on a point of law, and list them. Your list is only a set of leads: each one is checked against a database of court opinions afterwards, and any that is not there under that name is dropped.
