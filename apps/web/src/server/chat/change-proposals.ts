@@ -26,6 +26,7 @@ import {
 import { bodyText, timesInDocument } from "@spector/core/docs";
 import { runAgreementAction } from "@/server/agreements/run";
 import type { AgreementDetail, AgreementRow } from "@/server/agreements/queries";
+import { calendarPreferences } from "@/server/calendar/preferences";
 import { searchEvents, type FoundEvent } from "@/server/calendar/search";
 import { listClients, type ClientRow } from "@/server/crm/clients";
 import { listMatters, type MatterRow } from "@/server/crm/matters";
@@ -94,9 +95,15 @@ export function moveOf(event: Found, move: { date: string; time: string; endTime
 /** The moves to confirm under an answer. None unless the question asks for one and an event could be meant. */
 async function proposedMoves(question: string, zone: string | null, model: StructuredModel, now: Date): Promise<ChangeProposal[]> {
   if (!asksToMove(question)) return [];
-  const timeZone = zone ?? "UTC";
   const found = await movableEvents(question);
   if (found.length === 0) return [];
+  // "At 11" is 11 on the clock the member's calendar shows: their own time zone when they set one, else the firm's
+  // (seen live, 2026-12-28: a member on Pacific time asked for 11 and was offered 8, the firm being on Eastern).
+  const own = await calendarPreferences().then(
+    (p) => p.timeZone,
+    () => null,
+  );
+  const timeZone = own ?? zone ?? "UTC";
   const events: MovableEvent[] = found.map(({ event, found: how }) => ({
     id: event.id,
     title: event.title,

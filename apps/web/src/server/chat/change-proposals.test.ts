@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 const searchEvents = vi.fn();
 vi.mock("@/server/calendar/search", () => ({ searchEvents: (...a: unknown[]) => searchEvents(...a) }));
+const calendarPreferences = vi.fn();
+vi.mock("@/server/calendar/preferences", () => ({ calendarPreferences: () => calendarPreferences() }));
 const runAgreementAction = vi.fn();
 vi.mock("@/server/agreements/run", () => ({ runAgreementAction: (...a: unknown[]) => runAgreementAction(...a) }));
 const listRecentDocumentsOn = vi.fn();
@@ -48,6 +50,7 @@ const NOW = new Date("2026-12-28T15:00:00Z");
 
 beforeEach(() => {
   searchEvents.mockReset();
+  calendarPreferences.mockReset().mockRejectedValue(new Error("no preferences"));
   runAgreementAction.mockReset();
   listRecentDocumentsOn.mockReset();
   getDocumentOn.mockReset();
@@ -96,6 +99,13 @@ describe("a change asked for in chat", () => {
     const got = await proposedChanges("reschedule my call with tim to friday at 3", "America/New_York", model([{ id: ID, date: "2027-01-01", time: "15:00", endTime: "" }]), NOW);
     expect(got).toHaveLength(1);
     expect(got[0]).toMatchObject({ kind: "move_event", to: { startsAt: "2027-01-01T20:00:00.000Z" } });
+  });
+
+  it("reads a time on the member's own clock when they set one, not the firm's", async () => {
+    searchEvents.mockResolvedValue(found([event()]));
+    calendarPreferences.mockResolvedValue({ timeZone: "America/Los_Angeles" });
+    const got = await proposedChanges("reschedule my call with tim to friday at 3", "America/New_York", model([{ id: ID, date: "2027-01-01", time: "15:00", endTime: "" }]), NOW);
+    expect(got[0]).toMatchObject({ kind: "move_event", to: { startsAt: "2027-01-01T23:00:00.000Z" } });
   });
 
   it("looks nothing up and calls no model unless a move is asked for, and calls no model when no event is found", async () => {
