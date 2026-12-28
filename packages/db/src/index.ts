@@ -84,6 +84,8 @@ export {
   type MatterTeamMember,
   type MatterTeamRole,
   type TeamChange,
+  listMatterNames,
+  type MatterName,
 } from "./repo/matters";
 export { listActivity, type ActivityRow, type AuditAction } from "./repo/activity";
 export { LAST_LEAD_COPY, type Actor } from "./repo/errors";

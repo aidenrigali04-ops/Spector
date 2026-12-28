@@ -47,6 +47,36 @@ export async function listMatters(db: SpectorDb, m: Actor, opts: { clientId?: st
   return r.rows;
 }
 
+/** A matter as it is picked by name or number: enough to tell two apart. */
+export interface MatterName {
+  id: string;
+  name: string;
+  number: string | null;
+  clientName: string;
+  status: string;
+  practiceArea: string | null;
+  jurisdiction: string | null;
+}
+
+/**
+ * The matters the person can read, most recently opened first, for picking one by name or number. Read through
+ * the matter index as the member, so a walled or deleted matter is not there, the same as on the Matters page.
+ */
+export async function listMatterNames(db: SpectorDb, m: Actor, limit = 200): Promise<MatterName[]> {
+  const r = await db.asMember(m.userId, (q) =>
+    q.query<MatterName>(
+      `select x.id::text as id, x.name, x.number, x.client_name as "clientName", x.status::text as status,
+              x.practice_area as "practiceArea", x.jurisdiction
+       from public.matter_index x
+       where x.workspace_id = $1
+       order by x.opened_on desc nulls last, x.sort_name, x.id
+       limit $2`,
+      [m.firmId, Math.max(1, Math.min(limit, 500))],
+    ),
+  );
+  return r.rows;
+}
+
 async function readTeam(q: Queryable, matterId: string): Promise<MatterTeamMember[]> {
   const r = await q.query<MatterTeamMember>(
     `select t.user_id::text as "userId", coalesce(p.display_name, '') as name,
