@@ -16,6 +16,7 @@
     "datasets:build": "tsx scripts/build-datasets.ts",
     "record:cl": "tsx --conditions=react-server scripts/record-cl.ts",
     "record:support": "tsx --conditions=react-server scripts/record-support.ts",
+    "evals:changes": "tsx --conditions=react-server scripts/run-changes.ts",
     "record:cost": "tsx --conditions=react-server scripts/record-cost.ts",
     "lint": "tsc -p tsconfig.json --noEmit",
     "spend:status": "tsx --conditions=react-server scripts/spend.ts status",

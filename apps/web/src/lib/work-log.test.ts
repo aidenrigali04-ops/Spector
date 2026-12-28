@@ -174,6 +174,35 @@ describe("a chat turn that asks for a change", () => {
     expect(failed.some((e) => e.type === "final")).toBe(true);
     expect(failed.some((e) => e.type === "changes" || e.type === "error")).toBe(false);
   });
+
+  it("points to the card, in place of a question back, when a card offers the change; the question stands when none does", async () => {
+    const proposal = { kind: "draft_message" as const, channelId: "66666666-6666-4666-8666-666666666666", title: "Bellhaven", text: "The lease is signed." };
+    const asked = async (changes: () => Promise<(typeof proposal)[]>) => {
+      const id = await chat(sam, SEED.matters.ridgewayAcquisition);
+      const ctx = (await turnContext(db, sam, id))!;
+      const out: ChatEvent[] = [];
+      // A document that is gone is answered with a question back, with no model call.
+      for await (const e of runTurn({
+        db,
+        member: sam,
+        conversationId: id,
+        turn: { text: "Tell the Bellhaven team the lease is signed", mode: "quick", slash: null, document: null, keepDocument: false, retry: false },
+        ctx,
+        documentGone: true,
+        model: new FixtureChatModel(),
+        changes,
+        check: fixtureCheckDeps(),
+        onDone: () => undefined,
+      })) out.push(e);
+      return out;
+    };
+    const withCard = await asked(async () => [proposal]);
+    const clarify = withCard.find((e) => e.type === "clarify");
+    expect(clarify).toMatchObject({ question: "The change is on the card below. Nothing changes until you confirm it." });
+    expect(withCard.some((e) => e.type === "changes")).toBe(true);
+    const without = (await asked(async () => [])).find((e) => e.type === "clarify");
+    expect(without && "question" in without ? without.question : "").not.toContain("card below");
+  });
 });
 
 describe("a chat turn that takes too long", () => {
