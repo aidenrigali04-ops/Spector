@@ -2,22 +2,22 @@
 
 import { longDay, shortDay, timeRange, zoneCity, zonedParts } from "@spector/core";
 import { clsx } from "clsx";
-import { CalendarCheck, CircleAlert, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { bookTime, loadBooking } from "@/app/(paper)/(intake)/intake/[address]/actions";
 import type { Booked, BookingOptions } from "@/server/intake";
+import type { PortalFirm } from "@/server/portal/client";
+import { BRAND_LINK, FirmAlert, FirmButton, MUTED } from "../portal/firm-page";
+import { dialled } from "../portal/phone";
+import { IntakeFrame, PICK, STEPS } from "./intake-frame";
 
 /*
- * Booking a consultation (Phase 3, Slice 2), after the intake form is sent. The inquirer sees only open times, on
- * the attorney's clock, from their hours and free of what they're busy with: never what the attorney is doing. A
- * time is booked once; one taken a moment ago is refused and the times are read again. The booking is the
- * inquirer's alone: the key is a cookie for this form's address, good for seven days and for one booking.
+ * After the intake form is sent: a time to talk, then what happens next. Booking a consultation (Phase 3, Slice 2), the
+ * inquirer sees only open times, on the attorney's clock, from their hours and free of what they're busy with: never
+ * what the attorney is doing. A time is booked once; one taken a moment ago is refused and the times are read again.
+ * The booking is the inquirer's alone: the key is a cookie for this form's address, good for seven days and for one
+ * booking.
  */
-
-const MUTED = "text-[#5d6575]";
-const CARD = "mt-4 rounded-lg border border-[#e3e6ec] bg-white p-6 shadow-[0_1px_2px_rgb(14_20_34/0.06)]";
-const PICK =
-  "rounded-md border px-3 text-sm font-medium focus-visible:shadow-[0_0_0_3px_var(--brand-soft)] focus-visible:outline-none aria-pressed:border-[var(--brand)] aria-pressed:bg-[var(--brand-soft)] aria-pressed:text-[#161a24]";
 
 const BOOK_ERROR = {
   taken: "Someone booked that time a moment ago. Pick another.",
@@ -32,11 +32,16 @@ function clock(at: string, timeZone: string): string {
   return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
 }
 
-function day(at: string, timeZone: string): string {
-  return zonedParts(new Date(at), timeZone).date;
+const day = (at: string, timeZone: string): string => zonedParts(new Date(at), timeZone).date;
+
+/** "Tue, Dec 22", in its three parts. */
+function dayParts(date: string): { weekday: string; month: string; number: string } {
+  const [weekday, rest] = shortDay(date).split(", ") as [string, string];
+  const [month, number] = rest.split(" ") as [string, string];
+  return { weekday, month, number };
 }
 
-export function BookingStep({ address }: { address: string }) {
+export function AfterSending({ address, firm, phone, thanks }: { address: string; firm: PortalFirm; phone: string | null; thanks: string }) {
   // undefined while reading; null when there's nothing to book (no key, or it ran out).
   const [options, setOptions] = useState<BookingOptions | null | undefined>(undefined);
   const [pickedDay, setPickedDay] = useState<string | null>(null);
@@ -44,6 +49,7 @@ export function BookingStep({ address }: { address: string }) {
   const [booking, setBooking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [booked, setBooked] = useState<Booked | null>(null);
+  const [skipped, setSkipped] = useState(false);
 
   const read = async () => {
     const got = await loadBooking(address).catch(() => null);
@@ -83,57 +89,76 @@ export function BookingStep({ address }: { address: string }) {
 
   if (options === undefined) {
     return (
-      <section aria-busy="true" aria-label="Open times" className={CARD}>
-        <p className={clsx("flex items-center gap-2 text-sm", MUTED)}>
-          <Loader2 aria-hidden className="size-4 animate-spin" />
+      <IntakeFrame firm={firm} step={STEPS} at="reading" arrived title={thanks} said={`${firm.firm} has your message.`}>
+        <p aria-busy="true" className={clsx("flex items-center gap-2.5 text-[17px]", MUTED)}>
+          <Loader2 aria-hidden className="size-5 animate-spin" />
           Finding open times…
         </p>
-      </section>
+      </IntakeFrame>
     );
   }
 
   const done = booked ?? options?.booked ?? null;
   if (done) {
+    const on = day(done.startsAt, done.timeZone);
+    const { weekday, month, number } = dayParts(on);
     return (
-      <section aria-labelledby="booked-title" aria-live="polite" className={CARD} data-booked>
-        <CalendarCheck aria-hidden className="size-6 text-[var(--brand)]" />
-        <h2 id="booked-title" className="mt-3 text-lg font-semibold">
-          Your consultation is booked
-        </h2>
-        <p className="mt-1 text-base">
-          {longDay(day(done.startsAt, done.timeZone))}, {timeRange(done.startsAt, done.endsAt, done.timeZone)}{" "}
-          <span className={MUTED}>({zoneCity(done.timeZone)} time)</span>
-        </p>
-        <p className={clsx("mt-2 text-sm leading-6", MUTED)}>The firm will contact you before then with how you&apos;ll meet. Keep this page if you&apos;d like a note of the time.</p>
-      </section>
+      <IntakeFrame firm={firm} step={null} at="booked" arrived title="You're booked" said="The firm will contact you before then with how you'll meet.">
+        <div data-booked className="flex flex-wrap items-center gap-x-9 gap-y-6">
+          <div aria-hidden className="w-[132px] shrink-0 overflow-hidden rounded-lg bg-[var(--brand-soft)] text-center leading-tight">
+            <p className="bg-[var(--brand)] py-2 text-[17px] font-semibold text-[var(--brand-on)]">{month}</p>
+            <p className="pt-2.5 text-[60px] leading-[1.1] font-semibold text-[var(--brand-soft-text)]">{number}</p>
+            <p className="pb-3 text-[17px]">{weekday}</p>
+          </div>
+          <div className="min-w-0 flex-[1_1_300px]">
+            <h2 className="text-[clamp(24px,3vw,30px)] leading-[1.15] font-semibold tracking-[-0.015em] text-balance">
+              {longDay(on)}, {timeRange(done.startsAt, done.endsAt, done.timeZone)}
+            </h2>
+            <p className={clsx("mt-2 text-lg", MUTED)}>{zoneCity(done.timeZone)} time</p>
+          </div>
+        </div>
+        <Call phone={phone} className="mt-7 border-t border-[#dfe3ea] pt-6" />
+      </IntakeFrame>
     );
   }
 
-  if (!options) {
-    return error ? (
-      <p role="alert" className="mt-4 flex items-start gap-2 rounded-md bg-[#fdf0f2] px-3 py-2.5 text-sm text-[#a3172f]">
-        <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-        {error}
-      </p>
-    ) : null;
+  if (!options || skipped || options.days.length === 0) {
+    return (
+      <IntakeFrame firm={firm} step={null} at="next" arrived title={thanks} said={`${firm.firm} has your message.`}>
+        <div className="flex flex-col gap-4">
+          {error ? <FirmAlert>{error}</FirmAlert> : null}
+          <h2 className="text-2xl leading-tight font-semibold tracking-[-0.015em]">What happens next</h2>
+          <p className="max-w-[56ch] text-lg text-pretty">
+            {firm.firm} checks that it can take your case, then someone gets in touch using the details you gave.
+            {options && !skipped ? " No times are open in the next two weeks, so they'll find one with you." : null} You can close this page.
+          </p>
+          {options && skipped ? (
+            <button type="button" onClick={() => setSkipped(false)} className={clsx("min-h-11 w-fit text-[17px]", BRAND_LINK)}>
+              Pick a time after all
+            </button>
+          ) : null}
+          <Call phone={phone} />
+        </div>
+      </IntakeFrame>
+    );
   }
 
-  const zone = zoneCity(options.timeZone);
   const slots = options.days.find((d) => d.day === pickedDay)?.slots ?? [];
   return (
-    <section aria-labelledby="book-title" className={CARD}>
-      <h2 id="book-title" className="text-lg font-semibold">
-        Book a consultation
-      </h2>
-      {options.days.length === 0 ? (
-        <p className={clsx("mt-1.5 text-sm leading-6", MUTED)}>No times are open in the next two weeks. The firm will be in touch to find one.</p>
-      ) : (
-        <>
-          <p className={clsx("mt-1.5 text-sm leading-6", MUTED)}>
-            Pick a time for a {options.minutes}-minute consultation. Times are in {zone} time.
-          </p>
-          <div role="group" aria-label="Day" className="mt-4 flex gap-2 overflow-x-auto pb-1">
-            {options.days.map((d) => (
+    <IntakeFrame
+      firm={firm}
+      step={STEPS}
+      at="pick"
+      arrived
+      title={`${thanks}. Pick a time to talk`}
+      said={`${firm.firm} has your message. This is a ${options.minutes}-minute consultation, and times are in ${zoneCity(options.timeZone)} time.`}
+    >
+      <div className="flex flex-col gap-6">
+        {/* A row to swipe on a phone, where two weeks would push the times off the screen. */}
+        <div role="group" aria-label="Day" className="flex gap-2.5 max-sm:-mx-5 max-sm:snap-x max-sm:scroll-px-5 max-sm:overflow-x-auto max-sm:px-5 max-sm:py-1 sm:grid sm:grid-cols-5">
+          {options.days.map((d) => {
+            const { weekday, month, number } = dayParts(d.day);
+            return (
               <button
                 key={d.day}
                 type="button"
@@ -142,36 +167,45 @@ export function BookingStep({ address }: { address: string }) {
                   setPickedDay(d.day);
                   setPicked(null);
                 }}
-                className={clsx(PICK, "h-11 shrink-0 border-[#cfd4dc] bg-white")}
+                className={clsx(PICK, "flex shrink-0 snap-start flex-col items-center px-1 pt-2.5 pb-3 leading-tight max-sm:w-[84px]")}
               >
-                {shortDay(d.day)}
+                <span className={clsx("font-normal", MUTED)}>{weekday}</span>
+                <span className="text-[30px] leading-[1.15]">{number}</span>
+                <span className={clsx("font-normal", MUTED)}>{month}</span>
               </button>
-            ))}
-          </div>
-          <div role="group" aria-label={pickedDay ? `Times on ${longDay(pickedDay)}` : "Times"} className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-4">
-            {slots.map((s) => (
-              <button key={s} type="button" aria-pressed={s === picked} onClick={() => setPicked(s)} className={clsx(PICK, "h-11 border-[#cfd4dc] bg-white tabular-nums")}>
-                {clock(s, options.timeZone)}
-              </button>
-            ))}
-          </div>
-          {error ? (
-            <p role="alert" className="mt-4 flex items-start gap-2 rounded-md bg-[#fdf0f2] px-3 py-2.5 text-sm text-[#a3172f]">
-              <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-              {error}
-            </p>
-          ) : null}
-          <button
-            type="button"
-            aria-disabled={!picked || booking}
-            onClick={() => void book()}
-            className="mt-5 inline-flex h-11 w-full items-center justify-center gap-2 rounded-md bg-[var(--brand)] px-4 text-base font-medium text-[var(--brand-on)] hover:bg-[var(--brand-hover)] focus-visible:shadow-[0_0_0_3px_var(--brand-soft)] focus-visible:outline-none aria-disabled:opacity-60 sm:w-auto"
-          >
-            {booking ? <Loader2 aria-hidden className="size-4 animate-spin" /> : null}
-            {picked ? `Book ${shortDay(day(picked, options.timeZone))} at ${clock(picked, options.timeZone)}` : "Pick a time"}
-          </button>
-        </>
-      )}
-    </section>
+            );
+          })}
+        </div>
+        <div role="group" aria-label={pickedDay ? `Times on ${longDay(pickedDay)}` : "Times"} className="grid grid-cols-[repeat(auto-fill,minmax(118px,1fr))] gap-2.5">
+          {slots.map((s) => (
+            <button key={s} type="button" aria-pressed={s === picked} onClick={() => setPicked(s)} className={clsx(PICK, "min-h-[54px] px-2 text-[17px] tabular-nums")}>
+              {clock(s, options.timeZone)}
+            </button>
+          ))}
+        </div>
+        {error ? <FirmAlert>{error}</FirmAlert> : null}
+      </div>
+      <div className="mt-8 flex flex-wrap-reverse items-center justify-between gap-x-4 gap-y-2">
+        <button type="button" onClick={() => setSkipped(true)} className={clsx("min-h-[54px] px-1 text-[17px]", BRAND_LINK)}>
+          Skip this for now
+        </button>
+        <FirmButton type="button" busy={booking} aria-disabled={!picked || booking} onClick={() => void book()} className="ml-auto max-sm:w-full">
+          {picked ? `Book ${shortDay(day(picked, options.timeZone))} at ${clock(picked, options.timeZone)}` : "Pick a time"}
+        </FirmButton>
+      </div>
+    </IntakeFrame>
+  );
+}
+
+/** The firm's own number, when it has one anyone can find. */
+function Call({ phone, className }: { phone: string | null; className?: string }) {
+  if (!phone) return null;
+  return (
+    <p className={clsx("text-lg", className)}>
+      Need to add something? Call{" "}
+      <a href={`tel:${dialled(phone)}`} className={clsx("whitespace-nowrap", BRAND_LINK)}>
+        {phone}
+      </a>
+    </p>
   );
 }
