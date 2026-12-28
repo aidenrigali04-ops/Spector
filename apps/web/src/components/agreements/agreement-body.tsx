@@ -10,7 +10,7 @@ import {
   type VariableValues,
 } from "@spector/core/agreements";
 import { clsx } from "clsx";
-import { ChevronDown } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
 import { Fragment } from "react";
 import { signatureFont } from "./signing/signature-style";
 
@@ -307,7 +307,7 @@ export function FilledValue({
     return (
       <span role="img" aria-label={`${label}: ${on ? "ticked" : "not ticked"} by ${who}`} className="my-1 inline-flex items-center gap-1.5 align-middle text-ink">
         <span aria-hidden className="inline-flex size-4 items-center justify-center rounded-[3px] border text-[11px] leading-none" style={{ borderColor: edge }}>
-          {on ? "✓" : ""}
+          {on ? <Check className="size-3" strokeWidth={3} /> : null}
         </span>
       </span>
     );

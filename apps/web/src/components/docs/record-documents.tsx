@@ -2,6 +2,7 @@
 
 import { docsHomeHref, parseDocsHomeQuery } from "@spector/core/docs";
 import { Plus } from "lucide-react";
+import { ProductLogo } from "../brand/logos";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -129,9 +130,10 @@ export function RecordDocuments({ kind, id }: { kind: "client" | "matter"; id: s
               <li key={d.id} className="py-1.5">
                 <Link
                   href={`/docs/${d.id}`}
-                  className="block truncate rounded-sm text-sm font-medium text-ink hover:text-cta-ink hover:underline hover:underline-offset-2"
+                  className="flex min-w-0 items-center gap-2 rounded-sm text-sm font-medium text-ink hover:text-cta-ink hover:underline hover:underline-offset-2"
                 >
-                  {d.title}
+                  <ProductLogo product="docs" size={16} />
+                  <span className="truncate">{d.title}</span>
                 </Link>
                 <p className="flex gap-1.5 text-xs text-muted">
                   <span className="truncate">{d.owner}</span>

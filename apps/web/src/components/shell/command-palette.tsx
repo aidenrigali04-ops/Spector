@@ -2,7 +2,7 @@
 
 import { scrollWithin } from "@/lib/scroll-within";
 import { clsx } from "clsx";
-import { CircleQuestionMark, CornerDownLeft, FileText, Keyboard, MessageSquare, PenLine, Scale, Search, SquarePen } from "lucide-react";
+import { CircleQuestionMark, CornerDownLeft, Keyboard, MessageSquare, PenLine, Scale, Search, SquarePen } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Dialog } from "radix-ui";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
@@ -267,7 +267,7 @@ function PaletteBody({ close }: { close: () => void }) {
       group: "Documents",
       label: d.title,
       detail: d.filing,
-      art: <FileText />,
+      art: <ProductLogo product="docs" size={18} />,
       run: () => router.push(`/docs/${d.id}`),
     }));
     // Documents sit before the places to go to.
