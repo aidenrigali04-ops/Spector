@@ -117,10 +117,12 @@ test("what they said is on their lead, and the form can be sent to the next clie
   await sheet.getByRole("radio", { name: "Person" }).click();
   await sheet.getByLabel("Name").fill("Tomas Lindqvist");
   await expect(sheet.getByText("No matches in clients, former clients or parties")).toBeVisible();
+  await sheet.getByLabel("Email").fill("tomas@lindqvist.example");
+  await sheet.getByRole("checkbox", { name: "Send the intake form to tomas@lindqvist.example" }).click();
   await sheet.getByLabel("Practice area").fill("Family law");
   await expect(sheet.getByRole("combobox", { name: "Form to send" })).toContainText("Family law");
   await expectAccessible(page);
-  await sheet.getByRole("button", { name: "Create and send form" }).click();
+  await sheet.getByRole("button", { name: "Create client" }).click();
   await expect(page.getByRole("region", { name: "Waiting for Tomas's answers" })).toBeVisible();
   const link = await page.evaluate(() => navigator.clipboard.readText());
 

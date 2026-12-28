@@ -78,7 +78,7 @@ The owner asked for forms a firm makes itself, starting from ready-made ones for
 - *What's published is kept as it was.* Someone partway through a form when the firm changes it, turns it off or deletes it still sends what they were asked. Their answers are kept with each question as it was worded, and show on the lead.
 - *A new lead* gets the practice area of the form it answered. A client the firm already had keeps what the firm put.
 - *"Something else"* gets the firm's General form if it has one live, and otherwise Spector's short form, which is also what a firm with no live form has.
-- *Sending one to a client:* Create client and the client's page suggest the form for their practice area, and the lawyer can pick another. If that form is turned off before the client opens the link, the link asks Spector's short form.
+- *Sending one to a client:* Create client, once its box is ticked, and the client's page suggest the form for their practice area, and the lawyer can pick another. If that form is turned off before the client opens the link, the link asks Spector's short form.
 - *Before the migration is applied,* everything outside the Forms tab works as it did.
 
 **Tests:** core: `intake/forms.test.ts`. db: `intake-forms.test.ts`, `intake-links.test.ts`. web: `components/crm/forms.test.tsx`, `intake-form.test.tsx`, `inquiry-panel.test.tsx`, `create-client-dialog.test.tsx`. e2e: `e2e/local-intake-forms.spec.ts`.
