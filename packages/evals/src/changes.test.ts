@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { loadChangeCases, scoreChangeCase, tallyChanges, type ChangeCase } from "./changes";
+import { buildChangeCases } from "../scripts/build-datasets";
+import { ChangeCase, loadChangeCases, scoreChangeCase, tallyChanges } from "./changes";
 
 const cases = loadChangeCases();
 const byId = (id: string) => cases.find((c) => c.id === id) as ChangeCase;
@@ -14,11 +15,13 @@ describe("the change proposer cases", () => {
     }
   });
 
-  it("are constructed and not yet confirmed, so they count toward nothing", () => {
+  it("are confirmed by construction, and the file is what the build script writes", () => {
     for (const c of cases) {
       expect(c.labelBasis).toBe("constructed");
-      expect(c.reviewed).toBe(false);
+      expect(c.reviewed).toBe(true);
+      expect(c.reviewer).toMatch(/^construction-verified:[a-z+-]+$/);
     }
+    expect(cases).toEqual(buildChangeCases().map((c) => ChangeCase.parse(c)));
   });
 
   it("an edit case's excluded words are in the document before the edit", () => {

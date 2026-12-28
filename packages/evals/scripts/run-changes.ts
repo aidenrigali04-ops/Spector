@@ -5,8 +5,7 @@
  *
  *   EVALS_LIVE_CONFIRMED=yes SPECTOR_SPEND_CAP_USD=1 pnpm --filter @spector/evals evals:changes
  *
- * The cases are not yet confirmed, so the report is provisional and gates nothing. Re-run it after a change to the
- * proposers' prompts (CHANGES_PROMPT_VERSION).
+ * No gate is set on the result. Re-run it after a change to the proposers' prompts (CHANGES_PROMPT_VERSION).
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
