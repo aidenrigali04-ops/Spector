@@ -215,8 +215,8 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
   - ✅ Part 3, the intake form (#258, no migration): one question at a time, on desktop, tablet and phone, then a time to talk. It asks and saves what it did before. How it's put together is under "How it looks" in [phase-3-client-portal.md](phase-3-client-portal.md).
   - ✅ Part 4, the firm hears of a new lead (#268, migration `20261228000140`): owners, admins and whoever takes consultations get a notice that opens the lead, and that attorney gets it again when a time is booked. The rules are in [phase-3-client-portal.md](phase-3-client-portal.md).
   - ✅ Part 5, sending the form from Create client (#270, migration `20261228000220`): once an email is typed, a box sends the form: it makes the client and their link, and opens an email with it in the lawyer's mail app. What they answer lands on that client. The rules are in [phase-3-client-portal.md](phase-3-client-portal.md).
-  - 🔄 Part 6, the firm's own forms (migration `20261228000320`): the Forms tab in Clients, thirteen ready-made forms, and one link where new clients pick what they need. The rules are under "The firm's own forms" in [phase-3-client-portal.md](phase-3-client-portal.md).
-  - ⬜ Next: the builder, where a firm changes a form by dragging questions in. An attorney still has to read the templates.
+  - ✅ Part 6, the firm's own forms (#273, migration `20261228000320`): the Forms tab in Clients, thirteen ready-made forms, and one link where new clients pick what they need. The rules are under "The firm's own forms" in [phase-3-client-portal.md](phase-3-client-portal.md).
+  - 🔄 Part 7, the builder (no migration): a form is changed where it stands, by dragging questions in and moving them. An attorney still has to read the thirteen templates.
 - 🔒 Fee tables and payments. Wait on M5.
 - 🔒 AI edits you keep or undo. Needs AI tool use, and the owner's yes to paid test runs.
 

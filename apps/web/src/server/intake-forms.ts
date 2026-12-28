@@ -1,6 +1,6 @@
 import "server-only";
 import { PRACTICE_AREAS, type PracticeAreaId } from "@spector/core";
-import { AREA_COVERS, FORM_NAME_MAX, FORM_TEMPLATES, GENERAL_FORM, parseAnswers, parseForm, questionCount, rolesOf, type FormContent, type FormProblem } from "@spector/core/intake";
+import { AREA_COVERS, draftOf, FORM_NAME_MAX, FORM_TEMPLATES, GENERAL_FORM, parseAnswers, parseForm, questionCount, rolesOf, type FormContent, type FormProblem } from "@spector/core/intake";
 import type { Queryable } from "@spector/db";
 import { unstable_rethrow } from "next/navigation";
 import { firmDbFromEnv } from "@/lib/db";
@@ -160,15 +160,16 @@ export async function formBrand(): Promise<FirmBrand> {
   return { firm: firmName, color: kit.color, font: kit.font, footer: "", privacy_url: null, logo: null };
 }
 
-export type FormResult<T = object> = ({ ok: true } & T) | { ok: false; message: string; problems?: FormProblem[] };
+/** `problems`: what's unfinished, by question. `field`: it's about the form's name. `changed`: someone else saved it since. */
+export type FormResult<T = object> = ({ ok: true } & T) | { ok: false; message: string; problems?: FormProblem[]; field?: "name"; changed?: true };
 
 /** The database's refusals are written for people; the rest is logged and said plainly. */
-function refusal(err: unknown, doing: string): { ok: false; message: string } {
+function refusal(err: unknown, doing: string): { ok: false; message: string; field?: "name"; changed?: true } {
   unstable_rethrow(err);
   const e = err as { hint?: unknown; message?: unknown } | null;
-  if (typeof e?.hint === "string" && e.hint.startsWith("form_") && typeof e.message === "string") return { ok: false, message: e.message };
+  if (typeof e?.hint === "string" && e.hint.startsWith("form_") && typeof e.message === "string") return { ok: false, message: e.message, ...(e.hint === "form_changed" ? { changed: true as const } : null) };
   if (pgCode(err) === "42501") return { ok: false, message: "An owner or an admin changes the firm's forms." };
-  if (pgCode(err) === "23505") return { ok: false, message: "Your firm has a form with that name. Choose another." };
+  if (pgCode(err) === "23505") return { ok: false, message: "Your firm has a form with that name. Choose another.", field: "name" };
   console.error(`[spector] Couldn't ${doing} an intake form`, err);
   return { ok: false, message: "That didn't work. Try again." };
 }
@@ -237,16 +238,51 @@ export async function copyForm(id: string): Promise<FormResult<{ ids: string[] }
   }
 }
 
-/** Publishes what the page last saw saved. What's wrong with it is said on its questions. */
-export async function publishForm(id: string, seen: string): Promise<FormResult> {
+const SAVED_SINCE = { ok: false, message: "Someone else changed this form. Reload it to see what's there now.", changed: true } as const;
+
+/** Keeps a form as it's being written, over what this page last saw kept. `seen`: when it's now kept as of. */
+export async function saveForm(id: string, seen: string, raw: unknown): Promise<FormResult<{ seen: string }>> {
+  const sent = (raw && typeof raw === "object" ? raw : {}) as { name?: unknown; draft?: unknown };
+  const name = typeof sent.name === "string" ? sent.name.replace(/\s+/g, " ").trim() : "";
+  const draft = draftOf(sent.draft);
+  if (!UUID.test(id) || !draft) return { ok: false, message: "That couldn't be saved. Reload the page and try again." };
+  if (!name || [...name].length > FORM_NAME_MAX) return { ok: false, message: name ? `Keep the name to ${FORM_NAME_MAX} characters.` : "Give the form a name.", field: "name" };
+  try {
+    return await asViewer(async (q, viewer): Promise<FormResult<{ seen: string }>> => {
+      if (!administers(viewer.role)) return { ok: false, message: "An owner or an admin changes the firm's forms." };
+      const kept = await row<{ seen: string }>(
+        q,
+        `update public.intake_forms set name = $3, draft = $4 where id = $1 and workspace_id = $5 and deleted_at is null and updated_at = $2::timestamptz
+         returning to_jsonb(updated_at) #>> '{}' as seen`,
+        [id, seen, name, JSON.stringify(draft), viewer.firm.id],
+      );
+      if (kept) return { ok: true, seen: kept.seen };
+      const there = await row(q, "select 1 from public.intake_forms where id = $1 and workspace_id = $2 and deleted_at is null", [id, viewer.firm.id]);
+      return there ? SAVED_SINCE : { ok: false, message: "That form isn't there any more." };
+    });
+  } catch (err) {
+    return refusal(err, "save");
+  }
+}
+
+/** Publishes what the page last saw saved, tidied. What's wrong with it is said on its questions. */
+export async function publishForm(id: string, seen: string): Promise<FormResult<{ seen: string }>> {
   if (!UUID.test(id)) return { ok: false, message: "That form isn't there any more." };
   try {
-    return await asViewer(async (q): Promise<FormResult> => {
+    return await asViewer(async (q): Promise<FormResult<{ seen: string }>> => {
       const f = await row<{ draft: unknown }>(q, "select draft from public.intake_forms where id = $1 and deleted_at is null", [id]);
       const checked = f ? parseForm(f.draft) : null;
-      if (checked && !checked.ok) return { ok: false, message: "Finish the questions marked below, then publish.", problems: checked.problems };
-      await call(q, "public.publish_intake_form($1, $2)", [id, seen]);
-      return { ok: true };
+      if (checked && !checked.ok) return { ok: false, message: "Finish what's marked, then publish.", problems: checked.problems };
+      const tidy = checked
+        ? await row<{ seen: string }>(q, "update public.intake_forms set draft = $3 where id = $1 and deleted_at is null and updated_at = $2::timestamptz returning to_jsonb(updated_at) #>> '{}' as seen", [
+            id,
+            seen,
+            JSON.stringify(checked.form),
+          ])
+        : null;
+      // Without it (someone else saved it, or it isn't theirs to change), the database says why.
+      await call(q, "public.publish_intake_form($1, $2)", [id, tidy?.seen ?? seen]);
+      return { ok: true, seen: tidy?.seen ?? seen };
     });
   } catch (err) {
     return refusal(err, "publish");
