@@ -13,7 +13,7 @@ vi.mock("@/server/docs/queries", () => ({
   getDocumentOn: (...a: unknown[]) => getDocumentOn(...a),
 }));
 vi.mock("@/server/sql", () => ({ asViewer: (fn: (q: unknown, v: unknown) => unknown) => fn({}, { id: "u1", name: "Dana" }) }));
-const { asksToEditAgreement, asksToEditDocument, asksToMove, findingWords, moveOf, movableEvents, namingWords, proposedChanges } = await import("./change-proposals");
+const { changeNote, asksToEditAgreement, asksToEditDocument, asksToMove, findingWords, moveOf, movableEvents, namingWords, proposedChanges } = await import("./change-proposals");
 
 const ID = "11111111-1111-4111-8111-111111111111";
 const event = (over: Record<string, unknown> = {}) => ({
@@ -187,6 +187,15 @@ describe("a change to a draft agreement, asked for in chat", () => {
     expect(runAgreementAction.mock.calls.every(([, , by]) => by === "chat")).toBe(true);
   });
 
+  it("proposes filling in a variable the agreement uses but has no value for yet", async () => {
+    agreements(detail({ variables: {}, usedVariables: ["Contact.Name"] }));
+    listRecentDocumentsOn.mockResolvedValue({ docs: [] });
+    const changes = [{ id: AGR, action: "set_variable", title: "", key: "Contact.Name", value: "Ridgeway Holdings", markup: "", after: "" }];
+    expect(await proposedChanges("set the contact name in the Ridgeway NDA to Ridgeway Holdings", null, replies({ changes }), NOW)).toEqual([
+      { kind: "change_agreement", agreementId: AGR, title: "Ridgeway NDA", change: { action: "set_variable", key: "Contact.Name", value: "Ridgeway Holdings", was: null } },
+    ]);
+  });
+
   it("calls no model for an agreement that is no longer a draft", async () => {
     const calls = { n: 0 };
     agreements(detail({ status: "sent" }));
@@ -201,5 +210,14 @@ describe("a change to a draft agreement, asked for in chat", () => {
     listRecentDocumentsOn.mockRejectedValue(new Error("down"));
     const got = await proposedChanges("rename the Ridgeway NDA", null, replies({ changes: [{ id: AGR, action: "rename", title: "Ridgeway mutual NDA", key: "", value: "", markup: "", after: "" }] }), NOW);
     expect(got).toHaveLength(1);
+  });
+});
+
+describe("what the answer is told about a change asked for", () => {
+  it("is told that a card offers the change, only when a change is asked for", () => {
+    expect(changeNote("what is on my calendar")).toBeNull();
+    for (const q of ["reschedule my call with tim to friday", "change 30 days to 45 days in the Bellhaven letter", "rename the Ridgeway NDA"]) {
+      expect(changeNote(q)?.is).toContain("a card under this answer");
+    }
   });
 });

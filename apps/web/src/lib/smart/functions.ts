@@ -124,12 +124,18 @@ const RULES: readonly Rule[] = [
   rule("invoice", String.raw`(?:bill|invoice|charge)$|bill (?:the )?⟨[cmp]⟩|bill (?:my|our|the) (?:client|time|hours)|(?:draft|write|prepare|create|make|generate|start|send|issue)\b${MAKING}{0,30}?\b(?:invoice|bill)\b(?! of)`),
   rule("invoice", String.raw`(?:invoice|charge) (?!(?:is|was|says?|said|shows?|lists?|has|had|of|terms?|dates?|dated|due|amounts?|totals?|from|numbers?|no|nos|against|that|which|stemming|under|with|in|on|at|sheets?|conferences?|factoring|discounting|fraud|disputes?|processing|cards?|accounts?)\b|#|for the|the jury)`, { aside: true }),
   rule("debrief", String.raw`debrief\b|(?:write|draft|prepare|create|make|do)\b.{0,20}\bdebrief\b|(?:recap|summari[sz]e|write up)\b.{0,20}\b(?:call|meeting|consult(?:ation)?|deposition|hearing|conversation|notes)\b|(?:my |our )?notes (?:from|on|of) (?:my |our |the |a |today's |yesterday's )?(?:call|meeting|consult(?:ation)?|deposition|hearing|conversation)\b.{0,80}?:`),
+  // An event that exists is moved in chat, on a card to confirm (chat actions, slice 2): "Reschedule my call with ⟨p⟩ to
+  // Friday" books no new one.
+  rule(
+    "ask",
+    String.raw`reschedule\b|(?:move|push|postpone|bump|delay|shift)\b(?: back| out| up)? (?:(?:my|our|the|this|that|today's|tomorrow's|(?:mon|tues|wednes|thurs|fri|satur|sun)day's|⟨[pc]⟩(?:'s)?) )+.{0,60}?\b(?:calls?|meetings?|consult(?:ation)?s?|depositions?|hearings?|appointments?|lunch|coffee|zoom|events?)\b`,
+  ),
   rule(
     "event",
     [
       // "Schedule A to the lease", "Book value", "Calendar days" are things; "Schedule 2 calls" is what to do.
       String.raw`schedule\b(?! of\b| (?:[b-z]|\d{1,2}(?! ?(?:calls?|meetings?|hours?|minutes?|mins?|hrs?|sessions?|slots?|days?|half|blocks?)\b)|[ivx]{1,4}|k-1)\b| a (?:to|of|is|was|are|has|lists?|shows?|says?|and|in|under|attached|must|should|does|which)\b)`,
-      String.raw`(?:reschedule|book(?! (?:value|of|by|review)\b)|calendar(?! (?:days?|years?|months?|quarters?|weeks?|calls?|is|was|of|control)\b)|arrange(?! (?:the|these|those|my|our) (?:exhibits?|documents?|files?|arguments?|clauses?|sections?)\b))\b`,
+      String.raw`(?:book(?! (?:value|of|by|review)\b)|calendar(?! (?:days?|years?|months?|quarters?|weeks?|calls?|is|was|of|control)\b)|arrange(?! (?:the|these|those|my|our) (?:exhibits?|documents?|files?|arguments?|clauses?|sections?)\b))\b`,
       String.raw`block (?:off |out )?(?:⟨d⟩|(?:(?:my|the|some|an?|this|next|all|\d+) )?(?:time|day|hours?|morning|afternoon|week|calendar|today|tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b)`,
       String.raw`(?:call|meet)$|set up\b.{0,24}\b(?:call|meeting|time|consult(?:ation)?|zoom|lunch|coffee|deposition|appointment)\b|mark (?:my|the|our) calendars?\b`,
       String.raw`(?:call|meet|ring|phone|see)(?: up)?(?: with)? (?:⟨[pcm]⟩|with\b)|(?:add|put)\b.{0,60}\b(?:calendar|on my schedule)\b`,
