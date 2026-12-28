@@ -139,25 +139,28 @@ function clStateFor(c: FoundCitation, lookup: SourceResult<ClLookup>): ClState {
  * What the case index (`deps.caseIndex`: CourtListener's bulk files in our database) holds for each citation, as
  * the state CourtListener's own answer would give: one case is found (with its court, so no docket request
  * follows), several are ambiguous. A citation the index does not hold has no entry here: the index is a
- * snapshot, so a miss alone is never "absent" (`settleIndexMisses` settles the ones it can). No index, or one
- * that cannot answer: no entries.
+ * snapshot, so a miss alone is never "absent" (`settleIndexMisses` settles the ones it can). `answered` is
+ * false with no index, or one that could not answer: then no citation is a miss, and nothing is settled on it.
  */
-async function indexStates(cites: FoundCitation[], deps: SourceDeps): Promise<Map<string, ClState>> {
+async function indexStates(
+  cites: FoundCitation[],
+  deps: SourceDeps,
+): Promise<{ states: Map<string, ClState>; answered: boolean }> {
   const states = new Map<string, ClState>();
   const index = deps.caseIndex;
-  if (!index) return states;
+  if (!index) return { states, answered: false };
   const asked = cites.filter((c) => c.volume?.trim() && c.reporter?.trim() && c.page?.trim());
-  if (asked.length === 0) return states;
+  if (asked.length === 0) return { states, answered: false };
   const found = await index
     .lookup(asked.map((c) => ({ reporter: c.reporter!, volume: c.volume!, page: c.page! })))
     .catch(() => null);
-  if (!found) return states;
+  if (!found) return { states, answered: false };
   asked.forEach((c, i) => {
     const clusters = indexClusters(found[i] ?? []);
     if (clusters.length === 1) states.set(c.id, { kind: "found", cluster: clusters[0]! });
     else if (clusters.length > 1) states.set(c.id, { kind: "ambiguous", clusters });
   });
-  return states;
+  return { states, answered: true };
 }
 
 const indexClusters = (found: readonly CaseIndexCase[]): ClCluster[] =>
@@ -174,7 +177,8 @@ const indexClusters = (found: readonly CaseIndexCase[]): ClCluster[] =>
  * Settles, without the live API, the citations the index does not hold, where CAP read the volume and no case
  * starts on the cited page. Two cases, both as CourtListener's own answer would read:
  * - One case's pages run across the cited page (CAP's range): the index is asked for that case by its own first
- *   page, and what it holds there is the answer (a page inside a case resolves to that case).
+ *   page, and the one case it holds there is the answer (a page inside a case resolves to that case). Two
+ *   records there could be two cases, so they are left for the live API.
  * - No case's pages run across it, and the index holds the volume on both sides of the page (`holdsAround`):
  *   CourtListener has no case there, so it is absent.
  * Everything else is left for the live API: a volume CAP does not hold or could not read, two cases across one
@@ -206,7 +210,6 @@ async function settleIndexMisses(
   inside.forEach(({ c }, i) => {
     const clusters = indexClusters(contained?.[i] ?? []);
     if (clusters.length === 1) states.set(c.id, { kind: "found", cluster: clusters[0]! });
-    else if (clusters.length > 1) states.set(c.id, { kind: "ambiguous", clusters });
   });
   nowhere.forEach((c, i) => {
     if (around?.[i] === true) states.set(c.id, { kind: "absent" });
@@ -484,13 +487,20 @@ export async function lookUpAll(
     // The case index first: a citation it holds is settled there and is blanked out of the text sent on, so
     // CourtListener's live API is asked only about the rest (and not at all when the index held every one).
     // CAP's volume lists are read alongside (free, and kept), since they settle some of the index's misses.
-    const [indexed, volumes] = await Promise.all([indexStates(fullCites, deps), loadCapVolumes(fullCites, deps)]);
-    await settleIndexMisses(
-      fullCites.filter((c) => !indexed.has(c.id)),
-      volumes,
-      deps,
-      indexed,
-    );
+    // With no index the live lookup starts at once, alongside CAP, as it always did.
+    const early = deps.caseIndex ? null : lookupCitations(text.replace(/\s/g, " "), deps);
+    const [{ states: indexed, answered }, volumes] = await Promise.all([
+      indexStates(fullCites, deps),
+      loadCapVolumes(fullCites, deps),
+    ]);
+    if (answered) {
+      await settleIndexMisses(
+        fullCites.filter((c) => !indexed.has(c.id)),
+        volumes,
+        deps,
+        indexed,
+      );
+    }
     let liveText = text;
     // Blanked only where the span holds the citation's own text: a span that is off (offsets counted another way)
     // must not blank a neighbour, so that citation is sent as well and the index's answer still stands.
@@ -502,8 +512,9 @@ export async function lookUpAll(
     }
     // One space for each whitespace character, so offsets are unchanged. CourtListener's citation
     // finder misses a citation broken across lines (`12 F.4th\n345`).
-    const lookup: SourceResult<ClLookup> =
-      indexed.size === fullCites.length
+    const lookup: SourceResult<ClLookup> = early
+      ? await early
+      : indexed.size === fullCites.length
         ? { ok: true, value: { hits: [], unansweredFrom: null, retryAt: null } }
         : await lookupCitations(liveText.replace(/\s/g, " "), deps);
     const courts = new Map<number, Promise<ClCluster>>();

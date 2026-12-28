@@ -807,6 +807,22 @@ describe("lookUpAll: the case index (CourtListener's bulk files in our database)
       expect(deps.calls.filter((c) => c.includes("courtlistener.com"))).toEqual([]);
     });
 
+    it("settles nothing when the index could not answer the look-up, whatever it says about the volume", async () => {
+      const caseIndex: Index = { lookup: async () => null, holdsAround: vi.fn(async (cites) => cites.map(() => true)) };
+      const deps = { ...makeDeps({ ...lookupRoute, ...cap }), caseIndex };
+      expect((await lookUpAll(TEXT, [fake()], deps)).c1).toMatchObject({ kind: "absent", asked: BOTH_ASKED });
+      expect(posts(deps)).toHaveLength(1);
+      expect(caseIndex.holdsAround).not.toHaveBeenCalled();
+    });
+
+    it("leaves a page inside a case to CourtListener when the index holds two records on that case's first page", async () => {
+      const inside = TEXT.replace("347 U.S. 483", "347 U.S. 485");
+      const { caseIndex } = indexOf((k) => (k === "347 U.S. 483" ? [brownCase, { ...brownCase, clusterId: 9 }] : []));
+      const deps = { ...makeDeps({ ...lookupRoute, ...cap }), caseIndex };
+      await lookUpAll(inside, [cite(inside, "347 U.S. 485", { id: "c0", caseName: "Smith v. Jones" })], deps);
+      expect(posts(deps)).toHaveLength(1);
+    });
+
     it("leaves a page inside a case to CourtListener when the index does not hold that case either", async () => {
       const inside = TEXT.replace("347 U.S. 483", "347 U.S. 485");
       const { caseIndex } = indexOf(() => []);
