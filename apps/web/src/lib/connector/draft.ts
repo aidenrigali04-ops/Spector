@@ -1,7 +1,10 @@
 import "server-only";
 import { getRun, start } from "workflow/api";
-import { MATTER_DRAFT_INSTRUCTION_CHARS, MATTER_DRAFT_KIND_CHARS, type MatterDraftResult } from "@spector/brain";
+import { fitSources, MATTER_DRAFT_INSTRUCTION_CHARS, MATTER_DRAFT_KIND_CHARS, type MatterDraftResult } from "@spector/brain";
 import type { ConnectorLink } from "@spector/db";
+import { checkSettings } from "@/lib/check-start";
+import { checksEnabled, DAILY_CAP_COPY } from "@/lib/checks-server";
+import { appRunCounter } from "@/lib/shared-stores";
 import { draftDocumentWorkflow, type DraftDocumentInput, type DraftDocumentOutput } from "@/workflows/draft-document";
 import { factSources } from "./document-check";
 import { liveModelAvailable } from "./live-model";
@@ -31,12 +34,18 @@ export type DraftAnswer =
   | { kind: "draft"; id: string; state: "done"; matter: string; sample: boolean; version: string; draft: Extract<MatterDraftResult, { status: "drafted" }> };
 
 const message = (text: string): DraftAnswer => ({ kind: "message", text });
+/** `factSources`' labels for what every matter has, whatever is on file. */
+const HEADER_LABELS = new Set(["Matter details", "Matter summary", "Parties"]);
 
 export interface DraftDeps {
   runs: Pick<RunsDeps, "settings" | "counter" | "demoCounter" | "store" | "cancel" | "runs" | "now" | "sleep">;
   matters: MatterContextDeps;
-  /** Whether a draft can be written here at all. */
+  /** Whether a draft can be written here at all: checks are on and configured, and a live model call can run. */
   available(): Promise<boolean>;
+  /** Counts the draft against the site's own daily runs, as a check is. False at the cap. */
+  countSite(): Promise<boolean>;
+  /** Whether the run is a draft's, and not a check this link started. */
+  isDraft(runId: string): Promise<boolean>;
   /** Starts the draft's run and answers its id. */
   start(input: DraftDocumentInput): Promise<string>;
   /** A completed run's answer; null when it is not a draft's. */
@@ -47,7 +56,12 @@ export function draftDepsFromEnv(env: Env, runs: RunsDeps, matters: MatterContex
   return {
     runs,
     matters,
-    available: () => liveModelAvailable(env),
+    available: async () => checksEnabled(env) && checkSettings(env).ok && (await liveModelAvailable(env)),
+    countSite: async () => {
+      const ready = checkSettings(env);
+      return ready.ok && (await appRunCounter(ready.settings.SPECTOR_DAILY_RUN_CAP).tryStart());
+    },
+    isDraft: async (runId) => (await getRun(runId).workflowName).endsWith("draftDocumentWorkflow"),
     start: async (input) => (await start(draftDocumentWorkflow, [input])).runId,
     output: async (runId) => {
       const value = (await getRun(runId).returnValue) as Partial<DraftDocumentOutput> | null | undefined;
@@ -56,9 +70,10 @@ export function draftDepsFromEnv(env: Env, runs: RunsDeps, matters: MatterContex
   };
 }
 
-async function read(deps: Pick<DraftDeps, "runs" | "output">, runId: string): Promise<DraftAnswer> {
+async function read(deps: Pick<DraftDeps, "runs" | "output" | "isDraft">, runId: string): Promise<DraftAnswer> {
   const status = await deps.runs.runs.status(runId);
-  if (status === null) return message(DRAFT_NOT_FOUND_COPY);
+  // A check's id is not a draft, running or ended.
+  if (status === null || !(await deps.isDraft(runId))) return message(DRAFT_NOT_FOUND_COPY);
   if (!ENDED.has(status)) return { kind: "draft", id: runId, state: "running" };
   if (status !== "completed") return message(DRAFT_FAILED_COPY);
   const out = await deps.output(runId);
@@ -86,9 +101,10 @@ export async function startDraft(deps: DraftDeps, link: ConnectorLink, asked: { 
   const opened = await matterContext(deps.matters, link, asked.matter, `${kind}. ${instructions}`, MATTER_DRAFT_INSTRUCTION_CHARS + MATTER_DRAFT_KIND_CHARS + 2);
   if (opened.kind === "message") return message(opened.text);
   if (opened.kind === "choose") return { kind: "choose", pick: opened };
-  const sources = factSources(opened.context);
-  // Matter details alone are not a file to draft from.
-  if (sources.length <= 1) return message(NO_MATTER_FILE_COPY);
+  // Only what one draft reads leaves the firm's database for the run's input.
+  const { kept: sources } = fitSources(factSources(opened.context));
+  // The matter's name, summary and parties alone are not a file to draft from.
+  if (!sources.some((s) => !HEADER_LABELS.has(s.label))) return message(NO_MATTER_FILE_COPY);
 
   const member = memberOfLink(link);
   let runId: string;
@@ -96,6 +112,7 @@ export async function startDraft(deps: DraftDeps, link: ConnectorLink, asked: { 
     const counted = member ? deps.runs.counter(`member:${member.userId}`, deps.runs.settings.memberDailyRuns) : deps.runs.counter(link.id, deps.runs.settings.demoDailyRuns);
     if (!(await counted.tryStart())) return message(LINK_CAP_COPY);
     if (link.kind === "demo" && !(await deps.runs.demoCounter(deps.runs.settings.demoTotalDailyRuns).tryStart())) return message(DEMO_CAP_COPY);
+    if (!(await deps.countSite())) return message(DAILY_CAP_COPY);
     runId = await deps.start({ kind, instructions, matterId: opened.context.matter.id, matterName: opened.context.matter.name, sample: opened.context.sample, sources, member });
   } catch {
     // Never the error's own text: it could carry the matter's file.
@@ -110,24 +127,26 @@ export async function startDraft(deps: DraftDeps, link: ConnectorLink, asked: { 
     return message(DRAFT_UNAVAILABLE_COPY);
   }
 
+  let ended = false;
   try {
     const until = deps.runs.now().getTime() + deps.runs.settings.waitSeconds * 1000;
     for (;;) {
       const status = await deps.runs.runs.status(runId);
-      if (status === null || ENDED.has(status)) break;
+      ended = status === null || ENDED.has(status);
+      if (ended) break;
       const left = until - deps.runs.now().getTime();
       if (left <= 0) break;
       await deps.runs.sleep(Math.min(POLL_MS, left));
     }
     return await read(deps, runId);
   } catch {
-    // The draft is still being written; its id collects it.
-    return { kind: "draft", id: runId, state: "running" };
+    // A draft still being written is collected with its id; one that ended and could not be read is not.
+    return ended ? message(DRAFT_UNAVAILABLE_COPY) : { kind: "draft", id: runId, state: "running" };
   }
 }
 
 /** A draft this link started. Another link's run, a check's id, or an unknown id reads as not found. */
-export async function readDraft(deps: Pick<DraftDeps, "runs" | "output">, link: ConnectorLink, runId: string): Promise<DraftAnswer> {
+export async function readDraft(deps: Pick<DraftDeps, "runs" | "output" | "isDraft">, link: ConnectorLink, runId: string): Promise<DraftAnswer> {
   if (typeof runId !== "string" || !RUN_ID.test(runId)) return message(DRAFT_NOT_FOUND_COPY);
   try {
     if (!(await deps.runs.store.ownsRun(link.id, runId))) return message(DRAFT_NOT_FOUND_COPY);

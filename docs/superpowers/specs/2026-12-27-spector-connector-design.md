@@ -406,3 +406,10 @@ Not done, and known:
 - "In the firm's style" is not built: the writer sees the matter's file, not the firm's past documents.
 - It does not take authorities from `find_authorities` yet; a draft that needs law leaves a marked blank.
 - A draft's sources are cut at the same 40,000 characters as the fact comparison; the answer says when.
+
+From the review of this slice (2026-12-28), fixed: the writer's step is never retried and has a time limit, so a
+draft is paid for once; a draft is refused where checks are off and counts against the site's daily runs; only
+the sources one draft reads go into the run's input; `get_draft` on a check's id reads as not found; a matter
+with only its name, summary and parties is not drafted from. Left for later: `get_check` on a draft's id reads
+as a check that did not finish (the run's kind is not stored in `connector_runs`); the run's input still holds
+the matter's sources for the retention window, where re-reading them in the step would hold only ids.

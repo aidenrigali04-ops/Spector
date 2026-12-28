@@ -7,11 +7,14 @@ import type { MatterContext, MatterContextDeps, MatterSource } from "./matter-co
 vi.mock("server-only", () => ({}));
 vi.mock("workflow/api", () => ({ getRun: vi.fn(), start: vi.fn() }));
 vi.mock("@/workflows/draft-document", () => ({ draftDocumentWorkflow: async () => undefined }));
+vi.mock("@/lib/check-start", () => ({ checkSettings: () => ({ ok: true, settings: { SPECTOR_DAILY_RUN_CAP: 100 } }) }));
 vi.mock("@/lib/db", () => ({ firmDbFromEnv: async () => null, firmDbOn: () => false }));
 vi.mock("@/lib/shared-stores", () => ({ chooseAppSpendStore: () => undefined, productionLiveRefusal: async () => null, connectorRunCounter: vi.fn(), connectorDemoCounter: vi.fn(), appRunCounter: vi.fn() }));
 
 const { DEMO_CAP_COPY, LINK_CAP_COPY } = await import("./runs");
-const { DRAFT_FAILED_COPY, DRAFT_NOT_FOUND_COPY, DRAFT_NOT_VERIFIED, DRAFT_UNAVAILABLE_COPY, draftText, NO_KIND_COPY, NO_MATTER_FILE_COPY, readDraft, startDraft } = await import("./draft");
+const { DAILY_CAP_COPY } = await import("@/lib/checks-server");
+const { getRun } = await import("workflow/api");
+const { draftDepsFromEnv, DRAFT_FAILED_COPY, DRAFT_NOT_FOUND_COPY, DRAFT_NOT_VERIFIED, DRAFT_UNAVAILABLE_COPY, draftText, NO_KIND_COPY, NO_MATTER_FILE_COPY, readDraft, startDraft } = await import("./draft");
 
 const CONTEXT: MatterContext = {
   sample: false,
@@ -43,7 +46,7 @@ const DRAFTED = {
 };
 const OUTPUT: DraftDocumentOutput = { kind: "draft", matter: CONTEXT.matter.name, sample: false, result: DRAFTED };
 
-function setup(over: { statuses?: (string | null)[]; output?: DraftDocumentOutput | null; available?: boolean; list?: MatterSource["list"]; context?: MatterContext; cap?: boolean; demoCap?: boolean; owns?: boolean } = {}) {
+function setup(over: { statuses?: (string | null)[]; output?: DraftDocumentOutput | null; available?: boolean; list?: MatterSource["list"]; context?: MatterContext; cap?: boolean; demoCap?: boolean; siteCap?: boolean; owns?: boolean; isDraft?: boolean } = {}) {
   const source: MatterSource = { list: over.list ?? (async () => [CHOICE]), read: vi.fn(async () => over.context ?? CONTEXT) };
   const matters: MatterContextDeps = { member: () => source, sample: () => source };
   const statuses = [...(over.statuses ?? ["completed"])];
@@ -67,6 +70,8 @@ function setup(over: { statuses?: (string | null)[]; output?: DraftDocumentOutpu
     },
     matters,
     available: vi.fn(async () => over.available ?? true),
+    countSite: vi.fn(async () => over.siteCap ?? true),
+    isDraft: vi.fn(async () => over.isDraft ?? true),
     start,
     output: vi.fn(async () => (over.output === undefined ? OUTPUT : over.output)),
   } as unknown as DraftDeps;
@@ -103,8 +108,14 @@ describe("startDraft", () => {
     for (const s of [none, off, two]) expect(s.start).not.toHaveBeenCalled();
   });
 
+  it("answers that a draft which ended and could not be read is unavailable, not still being written", async () => {
+    const { deps } = setup();
+    vi.mocked(deps.output).mockRejectedValueOnce(new Error("gone"));
+    expect(await startDraft(deps, MEMBER, ASK)).toEqual({ kind: "message", text: DRAFT_UNAVAILABLE_COPY });
+  });
+
   it("does not draft from a matter with nothing on file", async () => {
-    const { deps, start } = setup({ context: { ...CONTEXT, facts: [] } });
+    const { deps, start } = setup({ context: { ...CONTEXT, facts: [], parties: [{ name: "Coastline Freight", role: "Defendant" }], matter: { ...CONTEXT.matter, summary: "A supply dispute." } } as MatterContext });
     expect(await startDraft(deps, MEMBER, ASK)).toEqual({ kind: "message", text: NO_MATTER_FILE_COPY });
     expect(start).not.toHaveBeenCalled();
   });
@@ -115,8 +126,9 @@ describe("startDraft", () => {
     const demo = setup({ demoCap: false });
     expect(await startDraft(demo.deps, DEMO, ASK)).toEqual({ kind: "message", text: DEMO_CAP_COPY });
     expect(demo.counter).toHaveBeenCalledWith("l2", 5);
-    expect(capped.start).not.toHaveBeenCalled();
-    expect(demo.start).not.toHaveBeenCalled();
+    const site = setup({ siteCap: false });
+    expect(await startDraft(site.deps, MEMBER, ASK)).toEqual({ kind: "message", text: DAILY_CAP_COPY });
+    for (const s of [capped, demo, site]) expect(s.start).not.toHaveBeenCalled();
   });
 
   it("cancels a draft it could not record, and never answers with an error's own text", async () => {
@@ -133,6 +145,21 @@ describe("readDraft", () => {
     expect(await readDraft(setup({ owns: false }).deps, MEMBER, "wrun_d1")).toEqual({ kind: "message", text: DRAFT_NOT_FOUND_COPY });
     expect(await readDraft(setup().deps, MEMBER, "not an id!")).toEqual({ kind: "message", text: DRAFT_NOT_FOUND_COPY });
     expect(await readDraft(setup({ statuses: [null] }).deps, MEMBER, "wrun_d1")).toEqual({ kind: "message", text: DRAFT_NOT_FOUND_COPY });
+  });
+
+  it("reads this link's check, running or ended, as not found", async () => {
+    expect(await readDraft(setup({ isDraft: false, statuses: ["running"] }).deps, MEMBER, "wrun_c1")).toEqual({ kind: "message", text: DRAFT_NOT_FOUND_COPY });
+    expect(await readDraft(setup({ isDraft: false, statuses: ["failed"] }).deps, MEMBER, "wrun_c1")).toEqual({ kind: "message", text: DRAFT_NOT_FOUND_COPY });
+  });
+
+  it("takes only a draft's answer from a finished run", async () => {
+    const deps = draftDepsFromEnv({}, {} as never, {} as never);
+    vi.mocked(getRun).mockReturnValue({ returnValue: Promise.resolve({ status: "finished", citations: [] }), workflowName: Promise.resolve("workflow//src/workflows/cite-check.ts//citeCheckWorkflow") } as never);
+    expect(await deps.output("wrun_c1")).toBeNull();
+    expect(await deps.isDraft("wrun_c1")).toBe(false);
+    vi.mocked(getRun).mockReturnValue({ returnValue: Promise.resolve(OUTPUT), workflowName: Promise.resolve("workflow//src/workflows/draft-document.ts//draftDocumentWorkflow") } as never);
+    expect(await deps.output("wrun_d1")).toEqual(OUTPUT);
+    expect(await deps.isDraft("wrun_d1")).toBe(true);
   });
 
   it("reads a check's id as not found, and a run that failed or wrote nothing as not finished", async () => {

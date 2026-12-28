@@ -16,16 +16,23 @@ export interface DraftDocumentInput {
   member: { userId: string; firmId: string } | null;
 }
 
-/** The one model call. Never throws for a tooling problem: that is `unavailable`, and a retry would pay again. */
+/** The longest the writer may take. Past it the draft is given up on, inside the step's own time. */
+export const DRAFT_TIMEOUT_MS = 200_000;
+
+/**
+ * The one model call. Never throws for a tooling problem: that is `unavailable`. It is never tried twice (see
+ * `maxRetries` below): a second attempt would pay for the draft again and count it once.
+ */
 export async function draftStep(input: DraftDocumentInput): Promise<MatterDraftResult> {
   "use step";
   const live = await liveModelFromEnv(process.env)(input.member, input.matterId).catch(() => null);
   if (!live) return { status: "unavailable" };
   try {
-    return await draftFromMatter({ kind: input.kind, instructions: input.instructions, sources: input.sources }, live.model);
+    return await draftFromMatter({ kind: input.kind, instructions: input.instructions, sources: input.sources, signal: AbortSignal.timeout(DRAFT_TIMEOUT_MS) }, live.model);
   } catch {
     return { status: "unavailable" };
   } finally {
     await live.done().catch(() => undefined);
   }
 }
+draftStep.maxRetries = 0;
