@@ -28,6 +28,7 @@ const COLUMNS = [
     links: [
       { href: SITE_LINKS.templates, label: "Legal templates" },
       { href: SITE_LINKS.citations, label: "Citation checker" },
+      { href: SITE_LINKS.connect, label: "Spector in ChatGPT and Claude" },
       { href: SITE_LINKS.blog, label: "Blog" },
       { href: SITE_LINKS.contact, label: "Contact" },
       { href: SITE_LINKS.help, label: "Help" },

@@ -24,6 +24,8 @@ export const SITE_LINKS = {
   templates: "/legal-templates",
   /** One citation, or a whole brief, against the page it names (S21). */
   citations: "/citation-checker",
+  /** Spector inside the assistant a lawyer already uses: the setup and what it checks. */
+  connect: "/connect",
   terms: "/terms",
   privacy: "/privacy",
 } as const;

@@ -25,6 +25,7 @@ const PAGES = {
   ...Object.fromEntries(FIND.map((s) => [`find-${s}`, `/find-a-lawyer/${s}`])),
   templates: "/legal-templates",
   citations: "/citation-checker",
+  connect: "/connect",
   help: "/help",
   ...Object.fromEntries(SHELVES.map((s) => [`templates-${s}`, `/legal-templates/${s}`])),
   ...Object.fromEntries(["contract-review", "contract-drafting", "legal-assistant", "document-review"].map((s) => [`ai-${s}`, `/features/ai-${s === "document-review" ? "legal-document-review" : s}`])),

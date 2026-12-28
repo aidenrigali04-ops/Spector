@@ -127,6 +127,7 @@ export const MENUS: Menu[] = [
         items: [
           { href: SITE_LINKS.templates, title: "Legal templates" },
           { href: SITE_LINKS.citations, title: "Citation checker" },
+          { href: SITE_LINKS.connect, title: "Spector in ChatGPT and Claude" },
           { href: TOOLS["billable-hours"].path, title: TOOLS["billable-hours"].short },
           { href: SITE_LINKS.demo, title: "Sample firm" },
         ],
