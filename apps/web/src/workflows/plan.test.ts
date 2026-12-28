@@ -1,6 +1,6 @@
 import type { CheckResult } from "@spector/core";
 import { describe, expect, it } from "vitest";
-import { carriedStore, chunk, mergeCarried, planTreatmentRetry, type CarriedTreatment } from "./plan";
+import { carriedStore, chunk, mergeCarried, planLookupRetry, planTreatmentRetry, type CarriedTreatment } from "./plan";
 
 const result = (outcome: CheckResult["outcome"]): CheckResult => ({
   kind: "treatment",
@@ -100,5 +100,27 @@ describe("planTreatmentRetry", () => {
       attempt: 1,
     });
     expect(plan).toEqual({ sleepUntil: T0, finalAttempt: false, due: ["a", "b"] });
+  });
+});
+
+describe("planLookupRetry", () => {
+  const T0 = Date.parse("2026-12-06T10:00:00.000Z");
+  const at = (seconds: number) => new Date(T0 + seconds * 1000).toISOString();
+  const plan = (retryAt: string | null, attempt = 1, now = T0) =>
+    planLookupRetry({ retryAt, now, waitStartedAt: T0, capSeconds: 600, attempt });
+
+  it("asks again at the source's time", () => {
+    expect(plan(at(60))).toBe(T0 + 60_000);
+  });
+  it("asks again now when the time is past or unreadable", () => {
+    expect(plan(at(-5))).toBe(T0);
+    expect(plan("soon")).toBe(T0);
+  });
+  it("keeps the attempt when nothing asked to be tried again, on the third attempt, or at the cap", () => {
+    expect(plan(null)).toBeNull();
+    expect(plan(at(60), 3)).toBeNull();
+    expect(plan(at(600))).toBeNull();
+    // The cap counts from when waiting started, not from each attempt.
+    expect(plan(at(700), 2, T0 + 500_000)).toBeNull();
   });
 });

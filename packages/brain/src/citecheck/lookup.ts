@@ -53,7 +53,33 @@ export type LookupOutcome =
       /** True when the citation is one no published-reporter source could settle, so it may be unpublished. */
       unpublishedHint: boolean;
     }
-  | { kind: "uncertain"; reason: string };
+  | {
+      kind: "uncertain";
+      reason: string;
+      /**
+       * Set only when a source was limiting requests and said when to ask again (ISO-8601): asking again
+       * after it may settle the citation. See `lookupRetry`.
+       */
+      retryAt?: string;
+    };
+
+/** A source's "ask again at", when it gave one that reads as a time. */
+const retryField = (retryAt?: string | null): { retryAt?: string } =>
+  retryAt && Number.isFinite(Date.parse(retryAt)) ? { retryAt } : {};
+
+/**
+ * The citations left uncertain only because a source was limiting requests, and the earliest time one of
+ * those sources said to ask again. Null when no citation is waiting on a limit, so asking again cannot help.
+ */
+export function lookupRetry(
+  lookups: Readonly<Record<string, LookupOutcome>>,
+): { retryAt: string; citations: number } | null {
+  const times = Object.values(lookups).flatMap((o) =>
+    o.kind === "uncertain" && o.retryAt ? [Date.parse(o.retryAt)] : [],
+  );
+  if (times.length === 0) return null;
+  return { retryAt: new Date(Math.min(...times)).toISOString(), citations: times.length };
+}
 
 // ---------------------------------------------------------------------------------------------
 // What each source said about one citation
@@ -66,7 +92,7 @@ type ClState =
   | { kind: "absent" }
   /** CourtListener did not read the citation: no entry in its answer (an unreadable reporter), or status 400. */
   | { kind: "unreadable" }
-  | { kind: "unavailable"; reason: string };
+  | { kind: "unavailable"; reason: string; retryAt?: string };
 
 type CapState =
   | { kind: "found"; meta: CapCaseMeta }
@@ -78,12 +104,12 @@ type CapState =
   | { kind: "absent"; container: CapCaseMeta | null; inside: number }
   /** CAP does not hold this reporter or volume (a volume 404 included): not asked, so not an absence. */
   | { kind: "not_covered" }
-  | { kind: "unavailable"; reason: string };
+  | { kind: "unavailable"; reason: string; retryAt?: string };
 
 const waitNote = (retryAt?: string | null) => (retryAt ? ` Try again after ${retryAt}.` : "");
 
 function clUnavailable(reason: string, retryAt?: string | null): ClState {
-  return { kind: "unavailable", reason: `${reason}${waitNote(retryAt)}` };
+  return { kind: "unavailable", reason: `${reason}${waitNote(retryAt)}`, ...retryField(retryAt) };
 }
 
 function overlaps(a: Span, b: { start: number; end: number }): boolean {
@@ -264,6 +290,7 @@ function capStateFor(
     return {
       kind: "unavailable",
       reason: `The Caselaw Access Project could not be read.${waitNote(volume.retryAt)}`,
+      ...retryField(volume.retryAt),
     };
   }
   const page = Number(c.page!.trim());
@@ -378,7 +405,7 @@ function nameTokens(name: string): Set<string> {
 type NameSearch =
   | { kind: "found"; cluster: ClCluster }
   | { kind: "none" }
-  | { kind: "uncertain"; reason: string };
+  | { kind: "uncertain"; reason: string; retryAt?: string };
 
 /** The cited volume, reporter and page as letters and digits, to compare with a cluster's citations. */
 function citeKey(c: FoundCitation): string {
@@ -410,7 +437,11 @@ async function nameSearch(
   const { name, year } = ny;
   const res = await search({ caseName: name, ...(year ? { year } : {}) });
   if (!res.ok) {
-    return { kind: "uncertain", reason: "CourtListener could not be searched by case name." };
+    return {
+      kind: "uncertain",
+      reason: "CourtListener could not be searched by case name.",
+      ...(res.reason === "rate_limited" ? retryField(res.retryAt) : {}),
+    };
   }
   if (res.value.length === 0) return { kind: "none" };
 
@@ -645,8 +676,8 @@ async function decide(
           : "More than one case starts on this page of the reporter.",
     };
   }
-  if (cl.kind === "unavailable") return { kind: "uncertain", reason: cl.reason };
-  if (cap.kind === "unavailable") return { kind: "uncertain", reason: cap.reason };
+  if (cl.kind === "unavailable") return { kind: "uncertain", reason: cl.reason, ...retryField(cl.retryAt) };
+  if (cap.kind === "unavailable") return { kind: "uncertain", reason: cap.reason, ...retryField(cap.retryAt) };
 
   // Nothing found the case and no source failed, so CourtListener said 404 or did not read the cite.
   const asked: Array<"CourtListener" | "the Caselaw Access Project"> = [];
@@ -663,7 +694,9 @@ async function decide(
       };
     }
     const search = await io.searchFor(c);
-    if (search.kind === "uncertain") return { kind: "uncertain", reason: search.reason };
+    if (search.kind === "uncertain") {
+      return { kind: "uncertain", reason: search.reason, ...retryField(search.retryAt) };
+    }
     if (search.kind === "found") {
       return {
         kind: "found",
