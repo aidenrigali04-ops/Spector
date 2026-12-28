@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { clsx } from "clsx";
 import { ASSISTANTS, AUTOMATIC_INSTRUCTION, TRY_PROMPT, type AssistantSetup } from "@/lib/connector/assistants";
 import { siteButton } from "../buttons";
-import { FRAME, FRAME_SHADOW } from "../frame";
+import { Bezel } from "../frame";
 import { SITE_LINKS } from "../links";
 
 type SetupLink = { state: "live"; url: string; daysLeft: number; connected: boolean } | { state: "ended" } | { state: "none" };
@@ -49,7 +49,7 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
   return (
     <li className="grid gap-x-8 gap-y-3 border-b border-line-strong py-7 last:border-b-0 md:grid-cols-[minmax(0,4fr)_minmax(0,8fr)] md:py-8">
       <h3 className="flex items-baseline gap-3 text-[22px] leading-[1.25] font-medium tracking-[-0.028em] text-ink md:text-[24px]">
-        <span aria-hidden="true" className="grid size-7 shrink-0 translate-y-[-2px] place-items-center rounded-full bg-ink text-[13px] font-semibold text-paper">
+        <span aria-hidden="true" className="grid size-[30px] shrink-0 translate-y-[-2px] place-items-center rounded-[9px] bg-cta-soft text-[13.5px] font-semibold text-cta-ink">
           {n}
         </span>
         {title}
@@ -133,7 +133,8 @@ export function ConnectSetup() {
 
   if (link?.state === "ended") {
     return (
-      <section aria-labelledby="ended-title" className={clsx(FRAME, FRAME_SHADOW, "mt-12 max-w-[820px] p-7 md:mt-16 md:p-10")}>
+      <Bezel className="mt-10 max-w-[820px] md:mt-12" inner="p-7 md:p-10">
+       <section aria-labelledby="ended-title">
         <h2 id="ended-title" className="text-[26px] leading-[1.2] font-medium tracking-[-0.03em] text-ink md:text-[30px]">
           Your 7 days are up.
         </h2>
@@ -146,13 +147,14 @@ export function ConnectSetup() {
             Create an account
           </Link>
         </div>
-      </section>
+       </section>
+      </Bezel>
     );
   }
 
   return (
-    <section aria-label="Set up the connector" className={clsx(FRAME, FRAME_SHADOW, "mt-10 px-6 md:mt-12 md:px-10")}>
-      <ol>
+    <Bezel className="mt-10 md:mt-12" inner="px-6 md:px-10">
+      <ol aria-label="Set up the connector">
         <Step n={1} title="Pick your assistant">
           <div role="radiogroup" aria-label="Your assistant" className="flex flex-wrap gap-2">
             {ASSISTANTS.map((a) => (
@@ -245,6 +247,6 @@ export function ConnectSetup() {
           <CopyBox id="auto" text={AUTOMATIC_INSTRUCTION} label="Copy" copied={copied} onCopy={copy} />
         </Step>
       </ol>
-    </section>
+    </Bezel>
   );
 }

@@ -1,12 +1,16 @@
 import { clsx } from "clsx";
+import { BookOpenText, CircleAlert, History, Landmark, Quote, Scale, SearchCheck, type LucideIcon } from "lucide-react";
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { siteButton } from "../buttons";
 import { ClosingCard } from "../closing";
-import { FRAME } from "../frame";
-import { H2, LEDE, SECTION_Y, SampleNote, Shell, Soft } from "../heading";
+import { FRAME, IconTile } from "../frame";
+import { SECTION_Y, SampleNote, SectionHead, Shell, Soft } from "../heading";
 import { HeroPage } from "../hero-page";
 import { SITE_LINKS, START_TRIAL, TRIAL_NOTE } from "../links";
-import { H1, HERO_LEDE, Turn } from "../product/shell";
+import { PRODUCT_PAGES } from "../product/pages";
+import { H1, HERO_LEDE, MoreOfSpector, Turn } from "../product/shell";
+import { FaqSection } from "../sections";
 import { breadcrumbs, faqPage, jsonLd, SITE_PAGES } from "../site-pages";
 import { Clouds } from "../sky";
 import { ConnectSample } from "./connect-sample";
@@ -14,21 +18,70 @@ import { ConnectSetup } from "./connect-setup";
 import "./connect.css";
 
 /** The six things asked of every citation, in the order Spector asks them. */
-const CHECKS = [
-  { q: "Is the case real?", a: "Spector looks the citation up. A case no court ever decided is marked Not found, however real it sounds." },
-  { q: "Right name, court and year?", a: "The name, the court and the year in the draft are compared with the case that is printed there." },
-  { q: "Right page?", a: "It opens the opinion and looks for the passage on the page the draft cites." },
-  { q: "Quoted word for word?", a: "Every quotation is compared with the opinion’s own words. One changed word is caught." },
-  { q: "Does it support the point?", a: "It reads what the draft says the case stands for, and shows you the passage that does or doesn’t say so." },
-  { q: "How was it treated later?", a: "It notes negative treatment it finds in later opinions. It is not a citator, so run yours too." },
-] as const;
+const CHECKS: { Icon: LucideIcon; q: string; a: string }[] = [
+  { Icon: SearchCheck, q: "Is the case real?", a: "Spector looks the citation up. A case no court ever decided is marked Not found, however real it sounds." },
+  { Icon: Landmark, q: "Right name, court and year?", a: "The name, the court and the year in the draft are compared with the case that is printed there." },
+  { Icon: BookOpenText, q: "Right page?", a: "It opens the opinion and looks for the passage on the page the draft cites." },
+  { Icon: Quote, q: "Quoted word for word?", a: "Every quotation is compared with the opinion’s own words. One changed word is caught." },
+  { Icon: Scale, q: "Does it support the point?", a: "It reads what the draft says the case stands for, and shows you the passage that does or doesn’t say so." },
+  { Icon: History, q: "How was it treated later?", a: "It notes negative treatment it finds in later opinions. It is not a citator, so run yours too." },
+];
 
-/** What happens to what it finds. */
-const OUTCOMES = [
-  { q: "A misquote is corrected", a: "Your assistant puts the opinion’s words back, and shows you the old wording beside the new." },
-  { q: "What can’t be confirmed is marked", a: "A case that isn’t found, or a name or page that doesn’t match, is marked as not verified, with the reason." },
-  { q: "Your argument stays yours", a: "Where a case doesn’t support the point, you’re told and shown the passage. Spector never rewrites the argument." },
-] as const;
+/** A small sheet inside a card's picture. */
+const SHEET = "site-lift w-full max-w-[330px] rounded-[14px] bg-paper p-4 text-left text-[13.5px] leading-[1.5] text-ink";
+
+/** What happens to what it finds, each with what the lawyer sees. The cases are the hero sample's. */
+const OUTCOMES: { q: string; a: string; alt: string; picture: ReactNode }[] = [
+  {
+    q: "A misquote is corrected",
+    a: "Your assistant puts the opinion’s words back, and shows you the old wording beside the new.",
+    alt: "The draft’s wording struck out, and the opinion’s own words in its place.",
+    picture: (
+      <div className={SHEET}>
+        <p className="flex items-center justify-between text-[12px] text-muted">
+          <span>Brown, 347 U.S. at 495</span>
+          <span className="font-medium text-warn">Quote fixed</span>
+        </p>
+        <p className="mt-2.5 font-serif text-[15.5px] leading-[1.55]">
+          &ldquo;separate <s className="text-danger">schools</s> <b className="rounded-[4px] bg-ok-soft px-1 font-normal text-ok">educational facilities</b> are inherently unequal&rdquo;
+        </p>
+      </div>
+    ),
+  },
+  {
+    q: "What can’t be confirmed is marked",
+    a: "A case that isn’t found, or a name or page that doesn’t match, is marked as not verified, with the reason.",
+    alt: "A citation marked Not found, with the reason under it.",
+    picture: (
+      <div className={SHEET}>
+        <p className="flex items-start gap-2.5">
+          <CircleAlert className="mt-0.5 size-4 shrink-0 text-danger-mark" aria-hidden="true" />
+          <span className="min-w-0 flex-1">
+            <b className="block font-medium">Varghese v. China Southern Airlines</b>
+            <span className="block text-[12.5px] text-ink-2">925 F.3d 1339 (11th Cir. 2019)</span>
+          </span>
+          <span className="shrink-0 text-[12px] font-medium text-danger">Not found</span>
+        </p>
+        <p className="mt-3 border-t border-line pt-2.5 text-[12.5px] text-ink-2">No opinion matches this citation. Not verified.</p>
+      </div>
+    ),
+  },
+  {
+    q: "Your argument stays yours",
+    a: "Where a case doesn’t support the point, you’re told and shown the passage. Spector never rewrites the argument.",
+    alt: "The passage a case was cited for, shown beside the draft’s point, with the decision left to the lawyer.",
+    picture: (
+      <div className={SHEET}>
+        <p className="text-[12px] text-muted">The draft says Plessy was overruled in full</p>
+        <p className="mt-2 border-l-2 border-[#c3cddc] pl-3 font-serif text-[14.5px] leading-[1.55] text-ink-2">The passage Spector found speaks only to public education.</p>
+        <p className="mt-3 flex items-center justify-between border-t border-line pt-2.5 text-[12.5px]">
+          <span className="font-medium text-warn">Doesn&rsquo;t say so</span>
+          <span className="text-ink-2">Your call</span>
+        </p>
+      </div>
+    ),
+  },
+];
 
 /** Also the questions search engines are given. */
 const questions = (keptDays: number, dailyChecks: number) => [
@@ -106,33 +159,49 @@ export function ConnectPage({ keptDays, dailyChecks }: { /** Days a check is kep
         </section>
       }
     >
-      <section id="setup" aria-labelledby="setup-title" className={clsx("scroll-mt-16", SECTION_Y)}>
+      <section id="setup" aria-labelledby="setup-title" className={clsx("scroll-mt-20", SECTION_Y)}>
         <Shell>
-          <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between lg:gap-12">
-            <h2 id="setup-title" className={clsx(H2, "max-w-[16ch]")}>
-              Five steps. <Soft>Nothing to install.</Soft>
-            </h2>
-            <p className={clsx(LEDE, "max-w-[42ch] lg:pb-1")}>Copy a link that is yours alone and paste it into your assistant&rsquo;s settings. This page tells you the moment your first check comes through.</p>
-          </div>
+          <SectionHead
+            id="setup-title"
+            label="Set up"
+            title={
+              <>
+                Five steps. <Soft>Nothing to install.</Soft>
+              </>
+            }
+          >
+            Copy a link that is yours alone and paste it into your assistant&rsquo;s settings. This page tells you the moment your first check comes through.
+          </SectionHead>
           <ConnectSetup />
         </Shell>
       </section>
 
-      <section id="checks" aria-labelledby="checks-title" className={clsx("scroll-mt-16", SECTION_Y)}>
+      <section id="checks" aria-labelledby="checks-title" className={clsx("scroll-mt-20", SECTION_Y)}>
         <Shell>
-          <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between lg:gap-12">
-            <h2 id="checks-title" className={clsx(H2, "max-w-[17ch]")}>
-              Six questions, <Soft>asked of every citation.</Soft>
-            </h2>
-            <p className={clsx(LEDE, "max-w-[42ch] lg:pb-1")}>The same check Spector runs on a brief in its own workspace. It goes to the opinion each time and never takes the assistant&rsquo;s word for it.</p>
-          </div>
+          <SectionHead
+            id="checks-title"
+            label="What it checks"
+            title={
+              <>
+                Six questions, <Soft>asked of every citation.</Soft>
+              </>
+            }
+            more={{ href: PRODUCT_PAGES.verify.path, label: "See all six checks" }}
+          >
+            The same check Spector runs on a brief in its own workspace. It goes to the opinion each time and never takes the assistant&rsquo;s word for it.
+          </SectionHead>
           <ol className="mt-10 grid gap-4 sm:grid-cols-2 md:mt-12 lg:grid-cols-3">
             {CHECKS.map((c, i) => (
-              <li key={c.q} className="site-lift rounded-[18px] bg-paper p-6 md:p-7">
-                <span aria-hidden="true" className="grid size-7 place-items-center rounded-full bg-cta-soft text-[13px] font-semibold text-cta-ink">
-                  {i + 1}
-                </span>
-                <h3 className="mt-4 text-[19px] leading-[1.25] font-medium tracking-[-0.02em] text-ink">{c.q}</h3>
+              <li key={c.q} className="site-card rounded-[22px] p-6 md:p-7">
+                <p className="flex items-center justify-between">
+                  <IconTile>
+                    <c.Icon />
+                  </IconTile>
+                  <span aria-hidden="true" className="text-[13px] font-medium text-muted">
+                    {i + 1} of {CHECKS.length}
+                  </span>
+                </p>
+                <h3 className="mt-5 text-[19px] leading-[1.25] font-medium tracking-[-0.02em] text-ink">{c.q}</h3>
                 <p className="mt-2 text-[15.5px] leading-[1.6] text-pretty text-ink-2">{c.a}</p>
               </li>
             ))}
@@ -142,38 +211,54 @@ export function ConnectPage({ keptDays, dailyChecks }: { /** Days a check is kep
 
       <section aria-labelledby="found-title" className={SECTION_Y}>
         <Shell>
-          <h2 id="found-title" className={clsx(H2, "max-w-[18ch]")}>
-            It fixes the quote. <Soft>It marks the rest.</Soft>
-          </h2>
-          <dl className="mt-9 border-t border-line-strong md:mt-12">
+          <SectionHead
+            id="found-title"
+            label="What comes back"
+            title={
+              <>
+                It fixes the quote. <Soft>It marks the rest.</Soft>
+              </>
+            }
+          >
+            Every finding comes back to your assistant with its reason, so the draft you read already shows what changed and what still needs you.
+          </SectionHead>
+          <ul className="mt-10 grid gap-4 md:mt-12 lg:grid-cols-3">
             {OUTCOMES.map((n) => (
-              <div key={n.q} className="grid gap-x-12 gap-y-2 border-b border-line-strong py-7 md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] md:py-8">
-                <dt className="text-[22px] leading-[1.25] font-medium tracking-[-0.028em] text-ink md:text-[26px]">{n.q}</dt>
-                <dd className="max-w-[60ch] text-[16px] leading-[1.65] text-ink-2">{n.a}</dd>
-              </div>
+              <li key={n.q} className="site-card flex min-w-0 flex-col rounded-[22px] p-[9px]">
+                <div role="img" aria-label={n.alt} className="site-well grid h-[212px] place-items-center overflow-hidden rounded-[14px] px-5">
+                  {n.picture}
+                </div>
+                <div className="px-4 pt-5 pb-5">
+                  <h3 className="text-[19px] leading-[1.25] font-medium tracking-[-0.02em] text-ink">{n.q}</h3>
+                  <p className="mt-2 text-[15.5px] leading-[1.6] text-pretty text-ink-2">{n.a}</p>
+                </div>
+              </li>
             ))}
-          </dl>
+          </ul>
+          <SampleNote>Samples. Brown and Plessy are real cases. Varghese is the one a chatbot made up for a court filing in 2023.</SampleNote>
         </Shell>
       </section>
 
-      <section id="questions" aria-labelledby="questions-title" className={clsx("scroll-mt-16", SECTION_Y)}>
-        <Shell>
-          <h2 id="questions-title" className={clsx(H2, "max-w-[18ch]")}>
+      <FaqSection
+        questions={asked}
+        title={
+          <>
             Before you <Soft>paste it.</Soft>
-          </h2>
-          <dl className="mt-10 grid gap-x-14 gap-y-9 border-t border-line-strong pt-9 md:grid-cols-2 lg:grid-cols-3 lg:gap-y-11">
-            {asked.map(({ q, a }) => (
-              <div key={q}>
-                <dt className="text-[17.5px] leading-6 font-semibold tracking-[-0.012em] text-pretty text-ink">{q}</dt>
-                <dd className="mt-2 text-[16px] leading-[1.6] text-pretty text-ink-2">{a}</dd>
-              </div>
-            ))}
-          </dl>
-          <SampleNote className="mt-10">
-            In the sample above, Brown and Plessy are real cases. Varghese is the one a chatbot made up for a court filing in 2023.
-          </SampleNote>
-        </Shell>
-      </section>
+          </>
+        }
+        lead="What Spector sees, what a check covers, and what a “Verified” does and doesn’t mean."
+        prompt={{ title: "Ready to try it?", body: "Free for 7 days, no account", href: "#setup", action: "Get my free link" }}
+      />
+
+      <MoreOfSpector
+        current="verify"
+        pages={["verify", "docs", "security"]}
+        title={
+          <>
+            The same check, <Soft>in its own workspace.</Soft>
+          </>
+        }
+      />
 
       <ClosingCard
         titleId="closing-title"
