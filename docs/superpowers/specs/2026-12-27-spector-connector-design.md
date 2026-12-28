@@ -177,7 +177,7 @@ one data file so they can be corrected without touching the page.
 Slice 2 ships as three PRs: 2a member links, 2b `get_matter_context` and the sample matter, 2c record facts
 in `check_document`.
 
-- **A member's link names its firm** (`connector_links.firm_id`, migration 20261228000230). It acts as that
+- **A member's link names its firm** (`connector_links.firm_id`, migration 20261228000330). It acts as that
   member in that firm, and works only while they are a member of it: membership is looked up on every tool
   call, so someone who leaves the firm has a link that has ended whether or not anyone turned it off.
 - **Made and turned off in Settings, Assistants.** At most 5 live links a person per firm. The address is

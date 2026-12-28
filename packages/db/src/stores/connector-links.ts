@@ -1,7 +1,7 @@
 import type { Queryable } from "../types";
 
 /**
- * Connector links (`connector_links`, `connector_runs`, `connector_calls`; migrations 20261228000100, 20261228000230): the personal link a lawyer
+ * Connector links (`connector_links`, `connector_runs`, `connector_calls`; migrations 20261228000100, 20261228000330): the personal link a lawyer
  * adds to their AI assistant, and the checks started through it. Server-only tables. The link's secret is never
  * stored or read here: callers pass its SHA-256 (64 hex characters).
  */
@@ -33,7 +33,7 @@ interface Row {
 }
 
 // The firm is read off the row as JSON, not by its column's name, so a link still answers on a database that hasn't
-// got the column yet (20261228000230): a merge is live before its migrations.
+// got the column yet (20261228000330): a merge is live before its migrations.
 const COLUMNS = "id, kind, owner_id, to_jsonb(connector_links) ->> 'firm_id' as firm_id, issued_at, expires_at, revoked_at, last_used_at";
 const date = (v: string | Date | null): Date | null => (v === null ? null : new Date(v));
 

@@ -27,7 +27,7 @@ async function Links() {
   const viewer = await getViewer();
   const off = <p className="rounded-lg border border-line bg-card px-4 py-3.5 text-sm text-muted">Spector for assistants isn&rsquo;t turned on here yet.</p>;
   if (!connectorOn(process.env)) return off;
-  // On a database that hasn't got the member-link column yet (20261228000230; a merge is live before its migrations)
+  // On a database that hasn't got the member-link column yet (20261228000330; a merge is live before its migrations)
   // the read fails: the page says so plainly, and no link can be made until the column is there.
   const links = await memberLinks(memberLinkDepsFromEnv(), { userId: viewer.id, firmId: viewer.firm.id }).catch(() => null);
   if (!links) return off;
