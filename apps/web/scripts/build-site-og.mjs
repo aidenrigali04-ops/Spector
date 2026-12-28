@@ -3,6 +3,7 @@
  * running site after changing a hero: `node scripts/build-site-og.mjs http://127.0.0.1:3210 [page ...]`.
  */
 import { mkdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 
 /** The find pages, by their slug in components/site/find/areas.ts. */
@@ -36,7 +37,8 @@ const PAGES = {
 const base = process.argv[2] ?? "http://127.0.0.1:3000";
 /** Name pages after the address to take only those. */
 const only = process.argv.slice(3);
-const out = new URL("../public/site/og/", import.meta.url).pathname;
+// Not `.pathname`: a folder with a space in its name would come back as %20, and the pictures land somewhere else.
+const out = fileURLToPath(new URL("../public/site/og/", import.meta.url));
 mkdirSync(out, { recursive: true });
 const browser = await chromium.launch();
 await Promise.all(
