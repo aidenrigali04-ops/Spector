@@ -122,6 +122,9 @@ describe("what a sentence asks for", () => {
 
   it("books what is told, and answers when a question goes with it", () => {
     expect(read("Hearing [d]")).toBe("event");
+    // An event that exists is moved in chat, on a card to confirm: it books no new one.
+    for (const text of ["Reschedule my call with [p] to [d]", "Move my call with [p] to [d]", "Push the deposition to [d]", "Can you postpone tomorrow's hearing?", "Move [c]'s consultation to [d]"]) expect(read(text), text).toBe("ask");
+    expect(read("Move for summary judgment")).not.toBe("event");
     expect(read("Hearing [d]. What do I file before then?")).toBe("ask");
     // Said outright, it is booked all the same.
     expect(read("Schedule a call with [p] [d]. What should I ask?")).toBe("event");

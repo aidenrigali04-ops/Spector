@@ -171,7 +171,9 @@ async function proposedAgreementChanges(question: string, model: StructuredModel
   if (!asksToEditAgreement(question)) return [];
   const found = await changeableAgreements(question);
   if (found.length === 0) return [];
-  const drafts: ChangeableAgreement[] = found.map((a) => ({ id: a.id, title: a.title, text: a.body_text.slice(0, TEXT_MAX), variables: a.variables }));
+  // Every variable the body uses, the unfilled ones as empty: filling one in is the commonest change asked for.
+  const variablesOf = (a: AgreementDetail): Record<string, string> => ({ ...Object.fromEntries((a.usedVariables ?? []).map((k) => [k, ""])), ...a.variables });
+  const drafts: ChangeableAgreement[] = found.map((a) => ({ id: a.id, title: a.title, text: a.body_text.slice(0, TEXT_MAX), variables: variablesOf(a) }));
   const byId = new Map(found.map((a) => [a.id, a]));
   const changes = await proposeAgreementChanges(question, drafts, model);
   return changes.map((c): ChangeProposal => {
@@ -180,10 +182,23 @@ async function proposedAgreementChanges(question: string, model: StructuredModel
       c.action === "rename"
         ? { action: "rename" as const, title: c.title }
         : c.action === "set_variable"
-          ? { action: "set_variable" as const, key: c.key, value: c.value, was: a.variables[c.key] ?? null }
+          ? { action: "set_variable" as const, key: c.key, value: c.value, was: a.variables[c.key]?.trim() ? a.variables[c.key]! : null }
           : { action: "add_text" as const, markup: c.markup, after: c.after };
     return { kind: "change_agreement", agreementId: a.id, title: a.title.slice(0, 300), change };
   });
+}
+
+/**
+ * What the answer is told when the question asks for a change, so it doesn't say Spector can't make one (seen live,
+ * 2026-12-28: "Spector does not edit documents", over the card that offered the edit). It promises no card: one is
+ * shown only when the event, document or draft agreement is found.
+ */
+export function changeNote(question: string): { name: string; is: string } | null {
+  if (!asksToMove(question) && !asksToEditDocument(question) && !asksToEditAgreement(question)) return null;
+  return {
+    name: "Changes in Spector",
+    is: "Spector can move a calendar event, suggest an edit to a firm document (as a tracked suggestion) and change a draft agreement. It never does so by itself: when it finds the event, document or draft the member means, a card under this answer shows the change for the member to confirm. Do not say Spector cannot make such a change, and do not tell the member to make it by hand. Say in a sentence what the change would be, and that a card to confirm it appears below when the item was found.",
+  };
 }
 
 /**
