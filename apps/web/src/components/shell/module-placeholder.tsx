@@ -27,7 +27,7 @@ export function ModulePlaceholder({ line }: { line: string }) {
     <PageBody>
       <div
         data-module-placeholder=""
-        className="flex flex-col items-center gap-2 rounded-md border border-dashed border-line px-4 py-12 text-center"
+        className="flex flex-col items-center gap-2 px-4 py-12 text-center"
       >
         <p className="text-sm font-medium">{line}</p>
         <p className="text-sm text-muted">Not built yet.</p>

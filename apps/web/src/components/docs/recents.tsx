@@ -293,7 +293,7 @@ export function Recents({
   return (
     <section
       aria-labelledby={heading}
-      className="@container/recents mx-auto w-full max-w-[1040px] px-4 pb-14 md:px-6"
+      className="@container/recents mx-auto w-full max-w-[1100px] px-4 pb-14 md:px-6"
     >
       <div className="flex flex-wrap items-center gap-2 pt-5 pb-3">
         <h2 id={heading} className="mr-auto text-[15px] font-medium text-ink">

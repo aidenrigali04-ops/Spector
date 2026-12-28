@@ -20,7 +20,7 @@ export function ReviewTablesHome({
   timeZone: string;
 }) {
   return (
-    <div className="mx-auto flex w-full max-w-[1120px] flex-col gap-4 px-4 py-6 md:px-6">
+    <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-4 px-4 py-6 md:px-6">
       <div className="flex flex-wrap items-center gap-3">
         <p className="mr-auto text-sm text-muted">Ask the same questions across a matter&apos;s documents and answer each one.</p>
         <NewTable matters={matters} />
@@ -137,7 +137,7 @@ function NewTable({ matters }: { matters: MatterChoice[] }) {
 
 export function ReviewTablesError() {
   return (
-    <div className="mx-auto w-full max-w-[1120px] px-4 pt-6 md:px-6">
+    <div className="mx-auto w-full max-w-[1100px] px-4 pt-6 md:px-6">
       <Callout tone="danger" title="Review tables didn't load">
         Something went wrong reading them. Reload the page to try again.
       </Callout>

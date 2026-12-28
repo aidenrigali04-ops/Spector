@@ -345,7 +345,7 @@ export function DocsHomeSkeleton() {
         <Skeleton className="h-8 w-20" />
       </div>
       <div className="border-b border-line bg-surface">
-        <div className="mx-auto w-full max-w-[1040px] px-4 pt-3.5 pb-5 md:px-6">
+        <div className="mx-auto w-full max-w-[1100px] px-4 pt-3.5 pb-5 md:px-6">
           <Skeleton className="h-5 w-44" />
           <div className="mt-4 flex gap-4 overflow-hidden">
             {Array.from({ length: 7 }, (_, i) => (
@@ -365,7 +365,7 @@ export function DocsHomeSkeleton() {
 /** The recents while they load. */
 export function RecentsSkeleton() {
   return (
-    <div aria-hidden className="mx-auto w-full max-w-[1040px] px-4 md:px-6">
+    <div aria-hidden className="mx-auto w-full max-w-[1100px] px-4 md:px-6">
       <div className="flex items-center gap-2 pt-5 pb-3">
         <Skeleton className="mr-auto h-5 w-40" />
         <Skeleton className="h-8 w-20 rounded-full" />

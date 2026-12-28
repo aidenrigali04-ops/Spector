@@ -1,6 +1,5 @@
 "use client";
 
-import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { RecentChat } from "@/components/shell/rail-recent";
 
@@ -24,14 +23,13 @@ export async function fetchChats(
 }
 
 /**
- * The member's latest chats for Recent (C4), fetched again when the page changes or `refresh` does. Nothing
+ * The member's latest chats for Recent (C4), fetched again when `refresh` changes (a chat starts, settles or is renamed), not on every page. Nothing
  * is fetched while chat is off. A failed load keeps the list it had: Recent's checks still show.
  */
 export function useRecentChats(
   limit: number,
   { enabled, refresh, archived = false }: { enabled: boolean; refresh?: string; archived?: boolean },
 ): RecentChat[] {
-  const pathname = usePathname();
   const [chats, setChats] = useState<RecentChat[]>([]);
   useEffect(() => {
     if (!enabled) return;
@@ -42,6 +40,6 @@ export function useRecentChats(
       })
       .catch(() => undefined);
     return () => controller.abort();
-  }, [enabled, limit, pathname, refresh, archived]);
+  }, [enabled, limit, refresh, archived]);
   return enabled ? chats : [];
 }

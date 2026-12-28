@@ -22,7 +22,9 @@ function hostedDb(url: string): SpectorDb {
   const held = cache[CACHE];
   if (held?.url === url) return held.db;
   if (held) void held.db.close().catch(() => undefined);
-  const db = openHostedDb(url);
+  // A page starts around ten reads at once, each its own transaction; the package's default of three made them
+  // queue. The transaction pooler shares its server connections, so ten here is still few.
+  const db = openHostedDb(url, { max: 10 });
   cache[CACHE] = { url, db };
   return db;
 }

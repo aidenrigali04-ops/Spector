@@ -4,7 +4,6 @@ import { US_STATES, exactTime, relativeTime, shortDay } from "@spector/core";
 import { clsx } from "clsx";
 import { BadgeCheck, Bell, Circle, CircleCheck, Flag, Hourglass, Settings } from "lucide-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { Popover as RadixPopover } from "radix-ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { markAllRead, markRead, markUnread } from "@/app/(paper)/(app)/notification-actions";
@@ -160,7 +159,6 @@ function unreadNow(): Promise<number | null> {
 
 export function NotificationsRow({ narrow }: { narrow: boolean }) {
   const viewer = useViewerOrNull();
-  const pathname = usePathname();
   const { notify } = useShell();
   const timeZone = viewer?.firm.timezone ?? DEFAULT_ZONE;
 
@@ -186,12 +184,12 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
     });
   }, []);
 
-  // As the rail mounts and on each page, when the window comes back, and every minute: for a member only. A visitor
+  // As the rail mounts, when the window comes back, and every minute: for a member only. A visitor
   // has no notices, and the route would only refuse them.
   const member = viewer !== null;
   useEffect(() => {
     if (member) fetchCount();
-  }, [member, pathname, fetchCount]);
+  }, [member, fetchCount]);
   useEffect(() => {
     if (!member) return;
     window.addEventListener("focus", fetchCount);

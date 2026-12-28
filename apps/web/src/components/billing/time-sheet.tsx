@@ -32,7 +32,7 @@ import { TIMER_EVENT } from "./timer-control";
  * top, the week as a grid of matters by day, then each entry. Work on an invoice is shown as such and can't change.
  */
 
-const FRAME = "mx-auto flex w-full max-w-[1120px] flex-col gap-5 px-4 py-6 md:px-6";
+const FRAME = "mx-auto flex w-full max-w-[1100px] flex-col gap-5 px-4 py-6 md:px-6";
 const DOW = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 export const STATE_TONES = { unbilled: "neutral", on_draft: "blue", billed: "ok" } as const;

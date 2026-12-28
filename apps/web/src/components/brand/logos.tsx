@@ -1,3 +1,4 @@
+import { cn } from "@/lib/cn";
 import { clsx } from "clsx";
 import { useId } from "react";
 
@@ -78,19 +79,20 @@ function Frame({ size = 20, className, title, children }: LogoProps & { children
 }
 
 /**
- * Spector's own mark: the white hexagon logo on a blue hexagon of the same shape
- * (public/brand/spector-logo-badge.png), the same art as the browser-tab and home-screen icons.
+ * Spector's own mark: the hexagon logo alone, in the brand blue, with nothing behind it. It is drawn
+ * from the logo's shape (`.spector-mark` in globals.css) and filled with the text colour, so a caller on
+ * a dark surface passes `text-white` and print passes `text-ink`. The blue tile version
+ * (public/brand/spector-logo-badge.png) stays for the browser-tab and home-screen icons only.
  */
 export function SpectorMark({ size = 24, className, title }: LogoProps) {
   return (
-    // eslint-disable-next-line @next/next/no-img-element -- a fixed-size brand mark; no optimisation needed.
-    <img
-      src="/brand/spector-logo-badge.png"
-      width={size}
-      height={size}
-      alt={title ?? ""}
+    <span
+      role={title ? "img" : undefined}
+      aria-label={title}
       aria-hidden={title ? undefined : true}
-      className={clsx("shrink-0", className)}
+      data-spector-mark=""
+      className={cn("spector-mark inline-block shrink-0 text-cta", className)}
+      style={{ width: size, height: size }}
     />
   );
 }

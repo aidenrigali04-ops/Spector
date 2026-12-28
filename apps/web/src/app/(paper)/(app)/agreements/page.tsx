@@ -31,6 +31,9 @@ export default function AgreementsPage({ searchParams }: PageProps<"/agreements"
 async function Loader({ searchParams }: Pick<PageProps<"/agreements">, "searchParams">) {
   const query = parseAgreementsQuery(toSearchParams(await searchParams));
   const narrowed = isNarrowed(query);
+  // Started now, so it loads beside the list rather than after it. A failure waits for its await below.
+  const queue = narrowed ? Promise.resolve([]) : intakeQueue();
+  queue.catch(() => undefined);
   await sweepAgreements();
   let loaded;
   try {
@@ -77,7 +80,7 @@ async function Loader({ searchParams }: Pick<PageProps<"/agreements">, "searchPa
     console.error("Couldn't load Agreements:", error);
     return <AgreementsHomeError />;
   }
-  const queued = narrowed ? [] : await intakeQueue();
+  const queued = await queue;
   const intake = queued.length ? { items: queued, options: await createMatterOptions() } : null;
   return <AgreementsHome query={query} {...loaded} intake={intake} />;
 }

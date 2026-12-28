@@ -30,7 +30,6 @@ import { DropdownMenu } from "radix-ui";
 import { useEffect, useMemo, useState } from "react";
 import type { Option } from "@/server/crm/clients";
 import type { MatterRow, PipelineChoice } from "@/server/crm/matters";
-import { ProductLogo } from "../brand/logos";
 import { useShell } from "../shell/shell-context";
 import { Avatar, Button, EmptyState, floating, menuItem, menuLabel, Monogram, Segmented, Skeleton, Tip } from "../ui";
 import { DateCell, EmptyCell, TextCell, TimeCell } from "./cells";
@@ -454,7 +453,7 @@ export function MattersTable({
 function MattersEmpty({ firmIsEmpty, query, onClear }: { firmIsEmpty: boolean; query: MatterQuery; onClear: () => void }) {
   if (firmIsEmpty) {
     return (
-      <EmptyState art={<ProductLogo product="matters" size={40} />} title="No matters yet" action={<CreateMatterButton />}>
+      <EmptyState title="No matters yet" action={<CreateMatterButton />}>
         Open the firm&apos;s first matter for one of its clients. It starts in intake, as a new lead.
       </EmptyState>
     );

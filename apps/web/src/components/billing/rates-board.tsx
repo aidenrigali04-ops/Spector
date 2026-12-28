@@ -19,7 +19,7 @@ import { NativeSelect } from "./native-select";
  * started applies. Raising a rate from January is one new row, and entries already made keep theirs.
  */
 
-const FRAME = "mx-auto flex w-full max-w-[1120px] flex-col gap-5 px-4 py-6 md:px-6";
+const FRAME = "mx-auto flex w-full max-w-[1100px] flex-col gap-5 px-4 py-6 md:px-6";
 type Scope = RateRow["scope"];
 const SCOPE_LABEL: Record<Scope, string> = { default: "Standard", client: "Client", matter: "Matter" };
 

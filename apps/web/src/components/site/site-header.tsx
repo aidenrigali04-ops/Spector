@@ -69,18 +69,8 @@ export function SiteHeader({ overHero = true }: { overHero?: boolean }) {
     >
       <div className="mx-auto grid h-16 max-w-[1240px] grid-cols-[1fr_auto] items-center gap-6 px-5 md:px-8 lg:grid-cols-[1fr_auto_1fr]">
         <Link href="/" className="flex w-fit items-center gap-2 text-[19px] font-semibold tracking-[-0.02em]" aria-label="Spector home">
-          {/* Over the sky, the white logo alone; once scrolled, the blue hexagon. Both stay loaded so they cross-fade. */}
-          <span className="relative size-7 shrink-0">
-            {/* eslint-disable-next-line @next/next/no-img-element -- a fixed-size brand mark; no optimisation needed. */}
-            <img
-              src="/brand/spector-logo-white-112.png"
-              alt=""
-              width={28}
-              height={28}
-              className={clsx("absolute inset-0 transition-opacity duration-[var(--dur)]", light ? "opacity-100" : "opacity-0")}
-            />
-            <SpectorMark size={28} className={clsx("absolute inset-0 transition-opacity duration-[var(--dur)]", light ? "opacity-0" : "opacity-100")} />
-          </span>
+          {/* Over the sky the mark is white; once scrolled it takes the brand blue. */}
+          <SpectorMark size={28} className={clsx("transition-colors duration-[var(--dur)]", light && "text-white")} />
           Spector
         </Link>
 

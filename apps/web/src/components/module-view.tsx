@@ -2,7 +2,6 @@
 
 import { moduleBySlug } from "@/lib/modules";
 import { useShell } from "./shell/shell-context";
-import { ProductLogo } from "./brand/logos";
 import { Button, EmptyState } from "./ui";
 
 /** A workspace page that isn't built yet: it explains what arrives there. Clients and Matters have their own indexes. */
@@ -10,9 +9,8 @@ export function ModuleView({ slug }: { slug: string }) {
   const mod = moduleBySlug(slug)!;
   return (
     <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto w-full max-w-[1040px] px-4 pt-4 pb-12 md:px-8">
-        <header className="flex items-center gap-3.5">
-          <ProductLogo product={mod.product} size={32} />
+      <div className="mx-auto w-full max-w-[1100px] px-4 pt-4 pb-12 md:px-8">
+        <header>
           <div className="min-w-0">
             <h1 className="text-xl font-semibold text-ink">{mod.label}</h1>
             <p className="mt-0.5 text-sm text-muted">{mod.blurb}</p>
@@ -30,9 +28,8 @@ function Empty({ slug }: { slug: string }) {
   const { startChat } = useShell();
   const mod = moduleBySlug(slug)!;
   return (
-    <div className="rounded-lg border border-dashed border-line-ink">
+    <div>
       <EmptyState
-        art={<ProductLogo product={mod.product} size={44} />}
         title={`Nothing in ${mod.label} yet`}
         action={
           mod.start ? (

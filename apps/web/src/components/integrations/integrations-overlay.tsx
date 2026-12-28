@@ -412,7 +412,7 @@ function Banner({ tool }: { tool: Integration }) {
         <span className="size-1.5 rounded-full bg-logo-mid" />
         <span className="size-1.5 rounded-full bg-logo-base" />
       </span>
-      <SpectorMark size={76} className="relative drop-shadow-lg" />
+      <SpectorMark size={76} className="relative" />
     </div>
   );
 }
