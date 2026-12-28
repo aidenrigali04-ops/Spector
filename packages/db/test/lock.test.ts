@@ -1,9 +1,8 @@
-import { execFile } from "node:child_process";
+import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 import { claimDeadFile } from "../src/lock";
 
@@ -11,7 +10,6 @@ import { claimDeadFile } from "../src/lock";
  * The start-up lock is one atomic step: several servers starting in the same instant (separate processes,
  * as in life) and exactly one gets in, with or without a stale lock left behind.
  */
-const run = promisify(execFile);
 const CHILD = fileURLToPath(new URL("./lock-race-child.mjs", import.meta.url));
 const LOCK_MODULE = new URL("../src/lock.ts", import.meta.url).href;
 const CONTENDERS = 8;
@@ -21,12 +19,38 @@ afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
+/**
+ * Every contender tries once at the same instant. The winner keeps the lock until all of them have reported: a
+ * fixed hold let a contender that started late on a slow machine win after the first had let go.
+ */
 async function race(lockPath: string): Promise<string[]> {
   const startAt = String(Date.now() + 1500);
+  const kids = Array.from({ length: CONTENDERS }, () => spawn(process.execPath, [CHILD, LOCK_MODULE, lockPath, startAt], { stdio: ["pipe", "pipe", "inherit"] }));
   const outs = await Promise.all(
-    Array.from({ length: CONTENDERS }, () => run(process.execPath, [CHILD, LOCK_MODULE, lockPath, startAt])),
+    kids.map(
+      (kid) =>
+        new Promise<string>((resolve, reject) => {
+          let out = "";
+          kid.stdout.on("data", (chunk: Buffer) => {
+            out += chunk.toString();
+            resolve(out.trim());
+          });
+          kid.on("error", reject);
+          kid.on("exit", () => resolve(out.trim()));
+        }),
+    ),
   );
-  return outs.map((o) => o.stdout.trim()).sort();
+  await Promise.all(
+    kids.map(
+      (kid) =>
+        new Promise<void>((done) => {
+          if (kid.exitCode !== null) return done();
+          kid.on("exit", () => done());
+          kid.stdin.end();
+        }),
+    ),
+  );
+  return outs.sort();
 }
 
 function lockPathInTemp(): string {
