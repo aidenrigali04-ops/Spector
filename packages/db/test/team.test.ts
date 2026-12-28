@@ -469,7 +469,7 @@ describe("roles and removal", () => {
     );
     // Only what's the member's own goes with them: their calendar list, calendar settings and working hours, their
     // seats in channels (their messages stay), follows, whether they're active, their status, their settings for
-    // Messages, notices and notification choices, and the threads they follow.
+    // Messages, notices and notification choices, their own sections of Messages' sidebar, and the threads they follow.
     expect(left.rows.map((r) => r.tbl)).toEqual([
       "calendar_list",
       "calendar_preferences",
@@ -481,6 +481,7 @@ describe("roles and removal", () => {
       "message_prefs",
       "notification_preferences",
       "notifications",
+      "sidebar_sections",
       "thread_follows",
     ]);
   });

@@ -1,11 +1,15 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { ChannelScreen } from "@/components/messages/channel-screen";
 import { channelView } from "@/server/messages/channel";
-import { messagesAround, messagesBefore, placeOf } from "@/server/messages/history";
+import { movedTo } from "@/server/messages/channels";
+import { messagesAround, messagesBefore, placeOf, unreadIn } from "@/server/messages/history";
 import { composerData } from "@/server/messages/panels";
+import { messagePrefs } from "@/server/messages/prefs";
+import { mySections } from "@/server/messages/sidebar";
 import { threadPage } from "@/server/messages/threads";
+import { isId } from "@/server/messages/write";
 import { administers, getViewer } from "@/server/viewer";
 
 export const metadata: Metadata = { title: "Messages" };
@@ -20,19 +24,32 @@ export default function ChannelPage({ params, searchParams }: PageProps<"/messag
 }
 
 async function Channel({ params, searchParams }: PageProps<"/messages/[channel]">) {
-  const [{ channel: id }, { m, thread: asked }] = await Promise.all([params, searchParams]);
-  const [viewer, channel] = await Promise.all([getViewer(), channelView(id)]);
-  if (!channel) notFound();
-  // A copied link opens at its message, in its thread when it's a reply. `thread` opens one beside the latest messages.
-  // What isn't here, or isn't the viewer's to read, leaves the conversation as it would open by itself.
+  const [{ channel: id }, { m, thread: asked, new: since, at }] = await Promise.all([params, searchParams]);
   const linked = typeof m === "string" ? m : null;
-  const place = linked ? await placeOf(channel.id, linked) : null;
-  const [around, composer] = await Promise.all([place ? messagesAround(channel.id, place.at) : null, composerData(channel.id)]);
+  const [viewer, channel, prefs, sections] = await Promise.all([getViewer(), channelView(id), messagePrefs(), mySections()]);
+  if (!channel) {
+    // A merged client's messages went to another's channel: a link to its old one leads on to them.
+    const to = await movedTo(id);
+    if (!to) notFound();
+    const query = new URLSearchParams({ ...(linked && { m: linked }), ...(typeof asked === "string" && { thread: asked }) });
+    redirect(`/messages/${to}${query.size ? `?${query}` : ""}`);
+  }
+  // A copied link opens at its message, in its thread when it's a reply. `new` opens it at what was new, and so does the
+  // preference to start where you left off, unless the latest is asked for. `thread` opens one beside the messages.
+  // What isn't here, or isn't the viewer's to read, leaves the conversation as it would open by itself.
+  const [place, unread] = await Promise.all([linked ? placeOf(channel.id, linked) : null, unreadIn(channel.id)]);
+  const start = place ? null : typeof since === "string" && isId(since) ? since : prefs.reading === "left_off" && at !== "latest" ? (unread?.id ?? null) : null;
+  const from = place?.at ?? start;
+  const [around, composer] = await Promise.all([from ? messagesAround(channel.id, from) : null, composerData(channel.id)]);
   const initial = around ?? (await messagesBefore(channel.id, null));
   // Read after the messages, so whatever changes in it meanwhile is the live stream's to bring.
   const rootId = place ? place.thread : typeof asked === "string" ? asked : null;
   const found = rootId ? await threadPage(rootId, linked) : null;
-  const opened = { message: around && place ? { id: linked!, at: place.at } : null, thread: found?.channelId === channel.id ? found : null };
+  const opened = {
+    message: around && place ? { id: linked!, at: place.at } : null,
+    start: around && start,
+    thread: found?.channelId === channel.id ? found : null,
+  };
   // The clock is read after the session, so the page isn't prerendered around it.
   const now = new Date().toISOString();
   return (
@@ -42,8 +59,11 @@ async function Channel({ params, searchParams }: PageProps<"/messages/[channel]"
       initial={initial}
       composer={composer}
       opened={opened}
+      unread={unread}
       me={{ id: viewer.id, name: viewer.name }}
       canModerate={administers(viewer.role)}
+      prefs={prefs}
+      sections={sections}
       timeZone={viewer.firm.timezone}
       now={now}
     />

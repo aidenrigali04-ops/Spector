@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { CHANNELS, choose, composer, expectAccessible, log, MESSAGES_AUTH, openChannel, send, sidebar } from "./messages-support";
+import { CHANNELS, choose, composer, expectAccessible, log, MESSAGES_AUTH, openChannel, pageAs, send, sidebar } from "./messages-support";
 
 test.use({ storageState: MESSAGES_AUTH.dana });
 
@@ -13,6 +13,17 @@ const write = async (page: Page, text: string) => {
 const shown = (page: Page, text: string) => log(page).getByRole("article").filter({ hasText: text });
 /** On screen as the database has it. */
 const stored = (page: Page, text: string) => log(page).locator('[role="article"]:not([data-message-id^="pending-"])').filter({ hasText: text });
+/**
+ * Empties the field and waits for the server to keep that. The server keeps what's typed, so a test that leaves before
+ * the emptied draft is saved hands what it typed to the next one, which finds it in the field with the caret before it.
+ */
+const clearDraft = async (page: Page) => {
+  const saved = page.waitForResponse(
+    (r) => r.request().method() === "POST" && !!r.request().headers()["next-action"] && !!r.request().postData()?.includes('"text":""'),
+  );
+  await composer(page).fill("");
+  await saved;
+};
 /** What this browser still has to send. */
 const waiting = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter((k) => k.includes(":unsent/")));
 
@@ -150,7 +161,45 @@ test.describe("post, edit and delete", () => {
     await context.setOffline(false);
     await openChannel(page, CHANNELS.general);
     await openChannel(page, CHANNELS.client);
-    await composer(page).fill("");
+    await clearDraft(page);
+  });
+
+  test("a connection that goes while the page is being refreshed leaves it open, with what's typed on it", async ({ page, context, browser }) => {
+    const sam = await pageAs(browser, "sam");
+    await sam.goto("/messages", { waitUntil: "commit" });
+    await openChannel(sam, CHANNELS.client);
+    /** The router's own requests, and not those for pages that may be opened later. */
+    const forPage = (r: { url: () => string; headers: () => Record<string, string> }) => new URL(r.url()).searchParams.has("_rsc") && !r.headers()["next-router-prefetch"];
+    const asked = Promise.withResolvers<void>();
+    const gone = Promise.withResolvers<void>();
+    let lost = 0;
+    await page.route(
+      (url) => url.searchParams.has("_rsc"),
+      async (route) => {
+        if (lost || !forPage(route.request())) return route.continue();
+        lost += 1;
+        asked.resolve();
+        await gone.promise;
+        await route.abort("internetdisconnected");
+      },
+    );
+    // What Sam writes is read as it comes, and the page refreshed for that.
+    await send(sam, `are you in today ${Date.now()}`);
+    await asked.promise;
+    await composer(page).pressSequentially("on my way to c");
+    await context.setOffline(true);
+    gone.resolve();
+    await expect(page.getByText("You’re offline. Messages you write go out when you’re back.")).toBeVisible();
+    // Long enough for the browser to have gone to its own page.
+    await page.waitForTimeout(1_000);
+    await composer(page).pressSequentially("ourt");
+    await expect(composer(page)).toHaveValue("on my way to court");
+    const refreshed = page.waitForResponse((r) => forPage(r.request()) && r.ok());
+    await context.setOffline(false);
+    await refreshed;
+    await expect(composer(page)).toHaveValue("on my way to court");
+    await clearDraft(page);
+    await sam.context().close();
   });
 
   test("a send whose answer is lost shows once, as sent, with nothing left to send", async ({ page }) => {
@@ -176,6 +225,7 @@ test.describe("post, edit and delete", () => {
     await openChannel(page, CHANNELS.general);
     await openChannel(page, CHANNELS.client);
     await expect(composer(page)).toHaveValue("half a thought");
+    await clearDraft(page);
   });
 
   test("past 40,000 characters Send is off and the field says why", async ({ page }) => {

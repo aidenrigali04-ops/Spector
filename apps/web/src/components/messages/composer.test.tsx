@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { MessageFile } from "@spector/core/messages";
+import type { Ask, MessageFile } from "@spector/core/messages";
 import { Activity, act, createRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -75,6 +75,7 @@ let n = 0;
 let root: Root;
 const onSend = vi.fn();
 const onSchedule = vi.fn<(m: unknown, at: string) => Promise<string | null>>();
+const onCommand = vi.fn<(asked: Ask) => Promise<string | null>>();
 
 const handle = createRef<ComposerHandle>();
 /** In a conversation or, with `thread`, in one of its threads. */
@@ -91,6 +92,7 @@ const show = ({ hidden = false, memberCount = 3, thread = null as string | null 
             timeZone="America/New_York"
             onSend={onSend}
             onSchedule={thread ? undefined : onSchedule}
+            onCommand={thread ? undefined : onCommand}
             onEditLast={() => {}}
           />
         </Activity>
@@ -103,6 +105,7 @@ const type = (value: string, caret = value.length) =>
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field(), value);
     field().setSelectionRange(caret, caret);
     field().dispatchEvent(new Event("input", { bubbles: true }));
+    field().dispatchEvent(new KeyboardEvent("keyup", { bubbles: true }));
   });
 /** Presses a key in the field. True when the browser is left to do what it does with it. */
 const press = (key: string, more: KeyboardEventInit & { keyCode?: number } = {}) => {
@@ -147,6 +150,7 @@ beforeEach(() => {
   channelId = `c${n++}`;
   uploads = [];
   onSchedule.mockReset().mockResolvedValue(null);
+  onCommand.mockReset().mockResolvedValue(null);
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -445,5 +449,68 @@ describe("a reply in a thread", () => {
     vi.useRealTimers();
     show();
     expect(field().value).toBe("");
+  });
+});
+
+describe("a command", () => {
+  const said = () => document.querySelector('span[role="status"]')?.textContent;
+  const settle = () => act(() => new Promise<void>((r) => setTimeout(r, 0)));
+
+  it("is completed where the message begins, and done instead of sent", async () => {
+    show();
+    type("/");
+    expect(options()[0]).toBe("/remindme to … tomorrow at 9Get a reminder");
+    type("/mu");
+    expect(options()).toEqual(["/muteMute the conversation, or unmute it"]);
+    press("Enter");
+    expect(field().value).toBe("/mute ");
+    expect(onCommand).not.toHaveBeenCalled();
+    press("Enter");
+    await settle();
+    expect(onCommand).toHaveBeenCalledWith({ does: "mute" });
+    expect(onSend).not.toHaveBeenCalled();
+    expect(field().value).toBe("");
+  });
+
+  it("comes back with why it wasn't done, ahead of what's been typed since", async () => {
+    let answer: (error: string | null) => void = () => {};
+    onCommand.mockReturnValue(new Promise((r) => (answer = r)));
+    show();
+    type("/topic Closes Friday");
+    press("Enter");
+    type("meanwhile");
+    await act(async () => answer("This channel is archived."));
+    expect(field().value).toBe("/topic Closes Friday\nmeanwhile");
+    expect(said()).toBe("This channel is archived.");
+  });
+
+  it("stays in the field when it has to be put another way", () => {
+    show();
+    type("/remind me to call the clerk");
+    press("Enter");
+    expect(onCommand).not.toHaveBeenCalled();
+    expect(field().value).toBe("/remind me to call the clerk");
+    expect(said()).toBe("Say when, like “tomorrow at 9” or “in 20 minutes”.");
+    type("/remind me to call the clerk tomorrow");
+    expect(said()).toBeUndefined();
+  });
+
+  it("isn't for a time, for files or for a thread, and nothing else that begins with a slash is one", async () => {
+    show();
+    type("/leave");
+    await later();
+    expect(said()).toBe("A command can’t be scheduled.");
+    expect(onSchedule).not.toHaveBeenCalled();
+    type("/s/ Jane Doe");
+    press("Enter");
+    expect(onSend).toHaveBeenLastCalledWith(expect.objectContaining({ typed: { text: "/s/ Jane Doe", mentions: [] } }));
+    show({ thread: "t1" });
+    type("/");
+    expect(options()).toEqual([]);
+    type("/leave");
+    press("Enter");
+    expect(said()).toBe("Commands go in the conversation, not in a thread.");
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(onCommand).not.toHaveBeenCalled();
   });
 });

@@ -1,5 +1,6 @@
 import { expect, type Browser, type Locator, type Page } from "@playwright/test";
 
+import AxeBuilder from "@axe-core/playwright";
 import { expectHydrated } from "./docs-support";
 
 export { expectAccessible, signInAs } from "./docs-support";
@@ -63,6 +64,16 @@ export async function openDirect(page: Page, name: string): Promise<void> {
   await sidebar(page).getByRole("link", { name: new RegExp(`^${name}\\s*, (active|away)`) }).click();
   await expect(page.getByRole("heading", { level: 1, name, exact: true })).toBeVisible();
   await ready(page);
+}
+
+/**
+ * No WCAG 2.2 A or AA violations axe can find in the menu that's open. The page behind it is left out: it's hidden from
+ * screen readers while the menu keeps the keyboard, and axe takes the links there for ones that can still be reached.
+ */
+export async function expectMenuAccessible(page: Page): Promise<void> {
+  await expect(page.getByRole("menu")).toBeVisible();
+  const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).include('[role="menu"]').analyze();
+  expect(violations.flatMap((v) => v.nodes.map((n) => `${v.id}: ${v.help}\n    ${n.html.slice(0, 240)}`))).toEqual([]);
 }
 
 /** Sends a message from the composer and waits for it to be stored (its row loses the pending style). */

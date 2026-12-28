@@ -18,7 +18,9 @@ const search = async (page: Page, text: string) => {
   await box(page).fill(text);
   await expect(option(page, `Search for ${text}`)).toHaveAttribute("aria-selected", "true");
   await box(page).press("Enter");
-  await expect(page).toHaveURL(/\/messages\/search\?q=/);
+  // This search's own address: after an earlier search, any /messages/search?q= is already there, and a tab picked
+  // before this one has opened is put on the address of the one before it.
+  await expect(page).toHaveURL((url) => url.pathname === "/messages/search" && url.searchParams.get("q") === text);
 };
 
 test.describe("search", () => {

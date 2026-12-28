@@ -2,11 +2,11 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { Zip, ZipDeflate, ZipPassThrough } from "fflate";
 import { zonedParts } from "@spector/core";
+import { channelLine, type MessageRow } from "@spector/core/messages";
 import { firmDbFromEnv } from "@/lib/db";
 import { messageFileStore, type MessageFileStore } from "@/lib/message-file-storage";
 import { row, rows, tryAsViewer } from "@/server/sql";
 import { NAME } from "./names";
-import { recordsReady } from "./rows";
 import { filesCsv, matterLabel, transcriptHtml, transcriptJson, type Exported, type ExportedFile, type ExportedMessage } from "./transcript";
 import { refusal } from "./write";
 
@@ -26,7 +26,6 @@ export type MatterExport = { ok: true; name: string; messages: number; files: nu
 
 export async function exportMatter(matterId: string): Promise<MatterExport> {
   const read = await tryAsViewer(async (q, viewer) => {
-    if (!(await recordsReady(q))) return null;
     // First, because it refuses whoever may not export.
     const files = await rows<StoredFile>(
       q,
@@ -52,9 +51,10 @@ export async function exportMatter(matterId: string): Promise<MatterExport> {
       [matterId],
     );
     // One statement, so every message is as it was at one moment.
-    const messages = await rows<ExportedMessage>(
+    const found = await rows<ExportedMessage & { authorKind: MessageRow["authorKind"]; by: string | null }>(
       q,
-      `select m.id, m.created_at as at, m.kind, m.author_id as "authorId", case when m.author_id is null then 'Spector' else ${NAME} end as author,
+      `select m.id, m.created_at as at, m.kind, m.author_kind as "authorKind", (select ${NAME} from public.profiles p where p.id = (m.body->>'by')::uuid) as by,
+              m.author_id as "authorId", case when m.author_id is null then 'Spector' else ${NAME} end as author,
               m.body_text as text, m.body, m.thread_parent_id as "threadParentId", m.also_in_channel as "alsoInChannel",
               m.edited_at as "editedAt", m.deleted_at as "deletedAt",
               case when m.deleted_by is not null then coalesce((select ${NAME} from public.profiles p where p.id = m.deleted_by), 'Former member') end as "deletedBy",
@@ -67,6 +67,13 @@ export async function exportMatter(matterId: string): Promise<MatterExport> {
        where m.channel_id = $1 order by m.created_at, m.id`,
       [channel.id],
     );
+    const messages = found.map(({ authorKind, by, ...m }): ExportedMessage => {
+      if (m.kind === "message") return m;
+      // What the channel says about itself reads as it does there: "Sam Reyes was added by Dana Okafor".
+      const names = new Map([[m.authorId, m.author], [m.body.by, by]].filter((p): p is [string, string] => Boolean(p[0] && p[1])));
+      const line = channelLine([{ ...m, authorKind, bodyText: m.text }], names, "");
+      return { ...m, text: line.who ? `${line.who} ${line.text}` : line.text };
+    });
     const { days, ...rest } = channel;
     const exported: Exported = {
       at: new Date().toISOString(),
@@ -82,7 +89,7 @@ export async function exportMatter(matterId: string): Promise<MatterExport> {
     return { exported, files, viewer };
   });
   if (read.error) return { ok: false, error: refusal(read.error) };
-  if (!read.data) return { ok: false, error: "Exports aren't ready yet. Try again in a few minutes." };
+  if (!read.data) return { ok: false, error: "That matter isn't open to you." };
   const { exported, files, viewer } = read.data;
   if (files.length > MOST_FILES || files.reduce((n, f) => n + f.size, 0) > MOST_BYTES) return { ok: false, error: "This channel's files come to more than 4 GB, which is more than an export can hold." };
 

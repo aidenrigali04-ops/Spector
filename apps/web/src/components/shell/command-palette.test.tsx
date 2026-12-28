@@ -12,6 +12,7 @@ vi.mock("./shell-context", () => ({ useShell: () => ({ startChat: () => {}, open
 
 const { CommandPalette } = await import("./command-palette");
 const { ViewerProvider } = await import("../viewer");
+const { offerFinder } = await import("../messages/finder");
 
 /*
  * ⌘K searches Documents through the server for a signed-in member only: a visitor has no documents, and the
@@ -103,5 +104,28 @@ describe("the command palette's actions", () => {
     act(() => option!.click());
     expect(open).toHaveBeenCalledExactlyOnceWith("/help", "_blank", "noopener");
     open.mockRestore();
+  });
+});
+
+describe("the command palette in Messages", () => {
+  const options = () => [...document.querySelectorAll("[role=option]")].map((o) => o.textContent);
+
+  it("lists conversations first, and those it had to ask for after them", async () => {
+    const run = vi.fn();
+    const more = vi.fn(async () => [{ id: "c2", label: "lease-questions", detail: "You aren’t in it", art: null, run: vi.fn() }]);
+    offerFinder({ here: (typed) => (typed === "lease" ? [{ id: "c1", label: "bellhaven-lease-renewal", detail: "Unread", art: null, run }] : []), more });
+    await typeInto(MEMBER, "lease");
+    expect(document.querySelector("input")!.getAttribute("aria-label")).toBe("Search conversations, chats, clients, matters and actions");
+    expect(options().slice(0, 2)).toEqual([expect.stringMatching(/^bellhaven-lease-renewal.*Unread/), expect.stringMatching(/^lease-questions.*You aren’t in it/)]);
+    expect(more).toHaveBeenCalledExactlyOnceWith("lease");
+    act(() => document.querySelector<HTMLElement>("[role=option]")!.click());
+    expect(run).toHaveBeenCalledTimes(1);
+    offerFinder(null);
+  });
+
+  it("says nothing of conversations on any other page", async () => {
+    await typeInto(MEMBER, "lease");
+    expect(document.querySelector("input")!.getAttribute("aria-label")).toBe("Search chats, clients, matters and actions");
+    expect(options().join()).not.toContain("lease-questions");
   });
 });

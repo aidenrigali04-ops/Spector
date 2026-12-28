@@ -50,5 +50,5 @@ export async function previewLimit(scope: RetentionScope, days: number): Promise
 export async function setLimit(scope: RetentionScope, days: number | null): Promise<Result<Limit[]>> {
   if (days !== null && !Number.isInteger(days)) return { ok: false, error: "Choose how long to keep them." };
   const r = await asResult(async (q, viewer) => void (await q.query("select public.message_set_retention($1, $2, $3)", [viewer.firm.id, scope, days])));
-  return r.ok ? { ok: true, data: (await messageLimits()) ?? [] } : r;
+  return r.ok ? { ok: true, data: await messageLimits() } : r;
 }

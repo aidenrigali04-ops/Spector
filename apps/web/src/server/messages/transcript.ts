@@ -14,6 +14,7 @@ export interface ExportedMessage {
   kind: MessageRow["kind"];
   authorId: string | null;
   author: string;
+  /** What it says; for one of the channel's own lines, all of it, with who. */
   text: string;
   body: MessageBody;
   threadParentId: string | null;
@@ -76,7 +77,7 @@ export function transcriptHtml(x: Exported, files: readonly ExportedFile[]): str
   const message = (m: ExportedMessage, inThread: boolean): string => {
     // A reply can be days after the message it answers, so in a thread each has its date.
     const time = inThread ? when(m.at) : `<time datetime="${esc(m.at)}">${esc(messageTime(m.at, x.timeZone))}</time>`;
-    if (m.kind !== "message") return `<div class="m" id="${esc(m.id)}"><p class="by"><span>${esc(m.author)} ${esc(m.text)}</span> ${time}</p></div>`;
+    if (m.kind !== "message") return `<div class="m" id="${esc(m.id)}"><p class="by"><span>${esc(m.text)}</span> ${time}</p></div>`;
     const last = m.deletedAt ? m.earlier.at(-1) : null;
     const before = m.deletedAt ? m.earlier.slice(0, -1) : m.earlier;
     const notes = [

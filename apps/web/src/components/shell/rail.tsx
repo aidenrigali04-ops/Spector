@@ -38,6 +38,7 @@ import { Suspense, useLayoutEffect, useRef, useState } from "react";
 import { useDayOfMonth } from "@/lib/use-day-of-month";
 import { SpectorMark, type Product } from "@/components/brand/logos";
 import { MODULES } from "@/lib/modules";
+import { useWaiting, waitingText } from "../messages/waiting";
 import {
   Avatar,
   IconButton,
@@ -169,6 +170,7 @@ function RailNav({ narrow }: { narrow: boolean }) {
 
 function RailList({ narrow, pathname }: { narrow: boolean; pathname: string | null }) {
   const listRef = useRef<HTMLDivElement>(null);
+  const messages = useWaiting();
   const [key, setKey] = useState<{ top: number; height: number; ready: boolean } | null>(null);
 
   useLayoutEffect(() => {
@@ -210,6 +212,7 @@ function RailList({ narrow, pathname }: { narrow: boolean; pathname: string | nu
           narrow={narrow}
           active={at(`/${slug}`) || alsoAt.some(at)}
           dot={attention}
+          count={slug === "messages" ? messages : 0}
         />
       ))}
 
@@ -291,6 +294,7 @@ function RailLink({
   narrow,
   active,
   dot,
+  count = 0,
 }: {
   href: string;
   label: string;
@@ -299,6 +303,8 @@ function RailLink({
   narrow: boolean;
   active: boolean;
   dot?: boolean;
+  /** How much in it waits for the reader. */
+  count?: number;
 }) {
   // The Calendar logo shows today's date (the reader's own), never a sample one.
   const today = useDayOfMonth();
@@ -331,6 +337,20 @@ function RailLink({
             narrow && "absolute top-1 right-1",
           )}
         />
+      ) : null}
+      {count ? (
+        <span
+          className={clsx(
+            "shrink-0 rounded-full bg-cta text-center font-semibold text-cta-fg",
+            narrow
+              ? "absolute -top-0.5 -right-1 min-w-4 px-1 text-[10px] leading-4 ring-2 ring-desk"
+              : "min-w-5 px-1.5 text-xs",
+          )}
+        >
+          <span className="sr-only">, </span>
+          {waitingText(count)}
+          <span className="sr-only"> waiting for you</span>
+        </span>
       ) : null}
     </Link>
   );

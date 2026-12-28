@@ -48,7 +48,8 @@ vi.mock("@/lib/db", () => ({ firmDbOn: () => true, firmDbFromEnv: async () => db
 vi.mock("@/lib/member", () => ({ currentMember: async () => me, requireMember: async () => me }));
 vi.mock("@/lib/message-file-storage", () => ({ messageFileStore: () => store }));
 
-const { deleteMessage, editMessage, pin, postMessage, react, startUploads } = await import("./actions");
+const { deleteMessage, editMessage, pin, postMessage, react, setTopic, startUploads } = await import("./actions");
+const { joinChannel, removePerson } = await import("./channel-actions");
 const { channelView } = await import("./channel");
 const { loadMatterRecords, loadVersions, placeHold, previewLimit, releaseHold, setLimit } = await import("./records-actions");
 const { activeHolds } = await import("./holds");
@@ -236,6 +237,16 @@ describe("an export", () => {
     expect(line!.summary).toMatch(/^Exported the messages of /);
     got(await releaseHold(dispute));
   }, 60_000);
+
+  it("has what the channel says about itself, as it says it", async () => {
+    got(await setTopic(inDispute, "Mediation on the 9th"));
+    got(await removePerson(inDispute, PRIYA.userId));
+    await as(PRIYA, async () => got(await joinChannel(inDispute)));
+    const zip = unzipSync(new Uint8Array(await (await ask(dispute)).arrayBuffer()));
+    const said = (JSON.parse(strFromU8(zip["messages.json"]!)) as { messages: { kind: string; text: string }[] }).messages.filter((m) => m.kind !== "message").map((m) => m.text);
+    expect(said.slice(-3)).toEqual([expect.stringMatching(/^Dana Okafor .*Mediation on the 9th/), "Priya Natarajan was removed by Dana Okafor", "Priya Natarajan joined"]);
+    expect(strFromU8(zip["transcript.html"]!)).toContain("<span>Priya Natarajan was removed by Dana Okafor</span>");
+  });
 
   it("is an owner's or admin's, for a matter they can open, and leaves no line when it's refused", async () => {
     const lines = async () => (await server<{ n: number }>("select count(*)::int as n from public.audit_events where action = 'messages.exported'"))[0]!.n;

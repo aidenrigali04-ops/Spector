@@ -21,6 +21,5 @@ export default function MessagesSettingsPage() {
 
 async function Records() {
   const [viewer, limits, holds] = await Promise.all([getViewer(), messageLimits(), activeHolds()]);
-  if (!limits) return <p className="text-sm text-muted">These settings aren&apos;t ready yet. Try again in a few minutes.</p>;
   return <RecordsSettings limits={limits} holds={holds} manage={administers(viewer.role)} timeZone={viewer.firm.timezone} now={new Date().toISOString()} />;
 }

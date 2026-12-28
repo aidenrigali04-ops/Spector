@@ -10,6 +10,7 @@ import { MODULES } from "@/lib/modules";
 import { useRecentChats } from "@/lib/use-recent-chats";
 import type { PaletteDoc } from "@/server/docs/record-queries";
 import { ProductLogo } from "@/components/brand/logos";
+import { useFoundInMessages } from "../messages/finder";
 import { Kbd } from "../ui";
 import { useViewerOrNull } from "../viewer";
 import { helpHref } from "./help-link";
@@ -18,7 +19,7 @@ import { useShell, type ShellNav } from "./shell-context";
 
 interface Command {
   id: string;
-  group: "Actions" | "Chats" | "Clients" | "Matters" | "Documents" | "Go to";
+  group: "Messages" | "Actions" | "Chats" | "Clients" | "Matters" | "Documents" | "Go to";
   label: string;
   detail?: string;
   /** A product logo for places, an icon for everything else. */
@@ -27,7 +28,7 @@ interface Command {
   run: () => void;
 }
 
-/** ⌘K: one box to find a chat, a client or a matter, start a task, or go anywhere. */
+/** ⌘K: one box to find a chat, a client or a matter, start a task, or go anywhere. In Messages, a conversation or a colleague first. */
 export function CommandPalette({
   open,
   onOpenChange,
@@ -223,16 +224,19 @@ function PaletteBody({ close }: { close: () => void }) {
     };
   }, [term, signedIn]);
 
+  const inMessages = useFoundInMessages(query);
   const results = useMemo(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+    const places = (inMessages ?? []).map<Command>((p) => ({ ...p, id: `messages-${p.id}`, group: "Messages" }));
     if (!words.length)
-      return commands.filter((c) => c.group !== "Clients" && c.group !== "Matters");
+      return [...places, ...commands.filter((c) => c.group !== "Clients" && c.group !== "Matters")];
     const matches = commands.filter((c) => {
       const hay = `${c.label} ${c.detail ?? ""} ${c.group}`.toLowerCase();
       return words.every((w) => hay.includes(w));
     });
     // What the server found already matched (a client by a matter number too); they go first.
     const recordRows: Command[] = [
+      ...places,
       ...records.chats.map<Command>((c) => ({
         id: `chat-${c.id}`,
         group: "Chats",
@@ -271,7 +275,7 @@ function PaletteBody({ close }: { close: () => void }) {
     return at < 0
       ? [...recordRows, ...matches, ...docs]
       : [...recordRows, ...matches.slice(0, at), ...docs, ...matches.slice(at)];
-  }, [commands, found, query, records, router, term]);
+  }, [commands, found, inMessages, query, records, router, term]);
 
   const index = Math.min(active, Math.max(0, results.length - 1));
 
@@ -302,8 +306,8 @@ function PaletteBody({ close }: { close: () => void }) {
           aria-expanded
           aria-controls="palette-list"
           aria-activedescendant={results[index] ? `palette-${results[index].id}` : undefined}
-          aria-label="Search chats, clients, matters and actions"
-          placeholder="Search chats, clients, matters, or type an action"
+          aria-label={`Search ${inMessages ? "conversations, " : ""}chats, clients, matters and actions`}
+          placeholder={`Search ${inMessages ? "conversations, " : ""}chats, clients, matters, or type an action`}
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);

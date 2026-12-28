@@ -47,7 +47,7 @@ Last brought up to date on Dec 27 by Merge desk, after #247 merged, when the new
 | **M0. Chat and Verify** | ✅ D1 to D8, F1 to F3, the chat box, Research's case search and the new look merged | Chat reads the firm's records (#246) and proposes moving an event (#248). A shared chat now stays behind the walls of what it read (#250). AI slices wait for the owner. |
 | **M1. Clients and matters** | Mostly merged, with Firm setup Slice 4 (#217) and merges (#229) | 🌿 Ten more, as one stack of pull requests: O5, Firm setup Slice 5 and eight follow-ups |
 | **M2. Calendar** | ✅ Every slice merged | Nothing open |
-| **M3. Messages** | ✅ Slices 1 to 3, and 5 (live channels; the composer; threads, direct messages, Activity, Later and tasks; search, history and holds) | Slice 4, then 7. 6 is AI |
+| **M3. Messages** | ✅ Slices 1 to 5 (live channels; the composer; threads, direct messages, Activity, Later and tasks; search, history and holds; channels and the sidebar) | Slice 7. 6 is AI |
 | **M4. Docs** | Slices 1 to 6a and 7 merged | Slice 6b, then Slice 9 |
 | **M5. Invoicing** | ✅ Slices 1 to 3 merged (what the owner asked for first) | Slices 4, 5 and 7 are held; Slice 6 (AI) waits. Email needs a mail provider. |
 | **M6. Agreements and the portal** | ✅ Slices 1 to 27 and the client portal merged | Fee tables and payments |
@@ -107,7 +107,7 @@ Open issues: #192 (two calendar tests in `apps/web` fail on some days of the mon
 - ✅ Firm setup Slices 1 to 3: the firm profile, the brand kit (#64) and guided setup (#68). Their small deferred items are at the end of [phase-1-brand-kit.md](phase-1-brand-kit.md) and [phase-1-guided-setup.md](phase-1-guided-setup.md).
 - ✅ Firm setup Slice 4: shares and access requests (#217, migration `20261224012310_access_shares.sql`, renamed from `005810` to sort after main's newest when it merged). Matter and client shares with end days, Ask for access from a matter's link or a conflict result, one-click approve or decline, and Settings → Access (requests, your shares, and the owner's and admins' "Who can see what" review). Deferred to a Slice 4b: the read-only Viewer level (needs write rules on other modules' tables) and notifying the lead of a request.
 - 🌿 Firm setup Slice 5: documents and search. Next in the same stack (migrations `20261224013110` and `20261224013210`).
-- 🌿 Eight follow-ups on top of them, in the same stack, with migrations up to `20261224013910`. The stack merges from the bottom, one pull request at a time, each migration pushed before the next merges. It was built on Messages Slice 4's old versions: when it's rebased, every one of its migrations is renumbered after main's newest then (Slice 4's are to be `20261228000030` and `000031`, the portal's `20261228000060`).
+- 🌿 Eight follow-ups on top of them, in the same stack, with migrations up to `20261224013910`. The stack merges from the bottom, one pull request at a time, each migration pushed before the next merges. It was built on Messages Slice 4's old versions: when it's rebased, every one of its migrations is renumbered after main's newest then (Slice 4's are `20261228000130` and `000131`).
 
 ### M2. Calendar
 
@@ -158,8 +158,18 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
   - A `router.refresh()` drops the pages Next was holding, so a list you came back to had lost its tab, its filter and its place. `useLeft` and `useLeftAt` (`left.ts`) keep them by step of the browser's history. A new list should use both.
   - What hides when the keyboard leaves has to wait for the click that took it (`useWriting` in `phone.tsx`): the composer's formatting tools moved the list between the press and the click, which missed.
   - A word is found from its beginning, without case or accents, and in the plural or the singular (`searchQuery` in core). There's no stemming: "agreed" doesn't find "agreement". `private.search_words` and `wordsIn` split a text into the same words, and have to go on doing so.
-- ⬜ Slice 4: channels and the sidebar (next; then 7). It also moves a merged client's messages into the kept client's channel, agreed with M6: see the plan.
-- ⬜ Slice 7: acceptance
+- ✅ Slice 4: channels and the sidebar (`messages/slice4-channels`). Migrations `20261228000130_messages_line_kinds.sql` and `20261228000131_messages_channels.sql` (renamed from `012930` and `012931`, contents unchanged, to sort after main's `20261228000060` when it merged). Creating, finding, joining, leaving and looking after channels; the sidebar in your own sections, with muting and Unreads; desktop notifications on any page of Spector, with levels, pausing and quiet hours; Preferences; seven commands; conversations and people in ⌘K; and a merged client's messages in the kept client's channel. What was decided on the way is in [m3-messages.md](m3-messages.md), under Slice 4. Worth knowing for the next slices:
+  - What a channel says about itself (joined, renamed, archived) is a row in `channel_messages` too, with a `kind` other than `message`. A query for what someone wrote has to keep `kind = 'message'`.
+  - Someone added to `matter_team` is in the matter's channel from then on (`private.follow_matter_team`). Nothing else has to add them, and nothing says so in the channel.
+  - A row in `record_merges` moves the merged client's messages (`private.merge_client_channels`), so it has to be inserted while both clients are still open to whoever could open them, as `merge_records` does. It asks `private.merge_readers` (M1) who opens each. Where someone would come to read what they couldn't before, the channel closes instead: private, archived, with the people who could read it. `channels.from_record` marks one that was a client's, and `private.channel_scope` keeps it for as long as clients' channels are kept. `channel_redirects` leads the old channel's links to the new one.
+  - Whatever writes to a channel locks its row first, then a thread's first message (`for no key update`), so it neither misses a merge nor waits on one in a circle.
+  - Who may change a channel is `private.can_manage_channel`, and never someone who can't open it.
+  - What Spector tells you of outside the page is decided in `server/messages/notices.ts`, as you. Another module with something to tell can add its own `Notice` there. `notifier.tsx` asks for them from the app's frame, outside the shell's context, in one tab at a time.
+  - Dialogs that open from several places in Messages (New message, Create a channel, Details, Preferences, a status) are asked for with `useAsk` (`ask.tsx`), which also remembers where the keyboard goes back to.
+  - ⌘K finds what the open page offers it: `offerFinder` (`finder.ts`). Another module can offer its own.
+  - Times in words ("tomorrow at 9", "Jan 5 at 2pm") are read by `findWhen` in core's `messages/when.ts`.
+  - A matter is opened and closed by its stage, and the database sets `matters.status` from it. A trigger `after update of status` never fires for that: compare `old` and `new` in its `when`, as `matters_follow_channel` does. Until this slice, a matter closed from its page kept its channel open.
+- ⬜ Slice 7: acceptance (next). 6 is AI, and waits for a live key.
 
 ### M4. Docs
 

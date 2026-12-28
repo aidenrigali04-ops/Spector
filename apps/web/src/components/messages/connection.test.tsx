@@ -161,6 +161,65 @@ describe("a link followed without a connection", () => {
   });
 });
 
+describe("a page asked for as the connection goes", () => {
+  const forPage = { headers: { rsc: "1" } };
+  const lost = () => Promise.reject(new TypeError("Failed to fetch"));
+  /** Whether it's still waited for, and what came. */
+  const watch = (asked: Promise<unknown>) => {
+    const seen: { came?: unknown; failed?: boolean } = {};
+    asked.then(
+      (came) => (seen.came = came),
+      () => (seen.failed = true),
+    );
+    return seen;
+  };
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it("is asked for again until it comes, and Messages says it can't reach Spector meanwhile", async () => {
+    const fetching = vi.fn<(...a: unknown[]) => Promise<unknown>>(lost);
+    vi.stubGlobal("fetch", fetching);
+    await show(<Connection />);
+    const page = watch(window.fetch("/messages/x", forPage));
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    expect(fetching).toHaveBeenCalledTimes(1);
+    expect(says()).toBe("");
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect(fetching).toHaveBeenCalledTimes(2);
+    expect(says()).toBe("Can’t reach Spector. Messages you write go out once it answers.Try now");
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(page).toEqual({});
+    // The browser says there's a connection again: it isn't waited for any longer.
+    const before = fetching.mock.calls.length;
+    fetching.mockResolvedValue("the page");
+    await online(true);
+    expect(fetching).toHaveBeenCalledTimes(before + 1);
+    expect(page).toEqual({ came: "the page" });
+    expect(says()).toBe("");
+  });
+
+  it("is let go by whoever asked, and nothing else that's fetched is asked for twice", async () => {
+    const fetching = vi.fn(lost);
+    vi.stubGlobal("fetch", fetching);
+    await show(<Connection />);
+    const stop = new AbortController();
+    stop.abort();
+    const asked = [
+      window.fetch("/messages/x", { ...forPage, signal: stop.signal }),
+      // A page that may be opened later, a server action, and what Messages sends itself.
+      window.fetch("/messages/x", { headers: { rsc: "1", "next-router-prefetch": "1" } }),
+      window.fetch("/messages/x", { method: "POST", headers: { "next-action": "4029" }, body: "[]" }),
+      window.fetch("/api/messages/post", { method: "POST" }),
+      window.fetch(new URL("https://spector.test/api/health")),
+    ].map(watch);
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(asked).toEqual(asked.map(() => ({ failed: true })));
+    expect(fetching).toHaveBeenCalledTimes(asked.length);
+    await show(null);
+    expect(window.fetch).toBe(fetching);
+  });
+});
+
 describe("what waited, on another page of Spector", () => {
   it("goes out from there", async () => {
     const fetching = answering(200, { ok: true, data: row("stored") });

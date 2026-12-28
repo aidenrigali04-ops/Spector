@@ -1,11 +1,12 @@
 "use server";
 
 import type { MessageRow } from "@spector/core/messages";
-import { tryAsViewer } from "@/server/sql";
+import { randomUUID } from "node:crypto";
+import { call, tryAsViewer } from "@/server/sql";
 import type { LaterState } from "./later";
 import { composerData, type ComposerData } from "./panels";
 import { followedThreads, repliesBefore, threadPage, type FollowedThreads, type RepliesPage, type ThreadPage } from "./threads";
-import { asLoaded, asResult, GONE, isId, readRow, type Result } from "./write";
+import { asLoaded, asResult, compose, GONE, isId, readRow, wrongWith, type Result } from "./write";
 
 /*
  * Threads, what's kept for later and what's been looked at: the reads a screen makes after it opened, and the writes.
@@ -71,6 +72,20 @@ export async function remindMe(messageId: string, at: string | null): Promise<Re
   return asResult(async (q) => {
     await q.query("select public.message_remind($1, $2)", [messageId, at && new Date(at).toISOString()]);
     return readRow(q, messageId);
+  });
+}
+
+/** Writes the caller a note, in their conversation with themselves, and reminds them of it at a time. */
+export async function remindOfNote(text: string, at: string): Promise<Result<null>> {
+  const note = { text, mentions: [] };
+  const wrong = wrongWith(note) ?? (Number.isNaN(Date.parse(at)) ? "Pick a time for the reminder." : null);
+  if (wrong) return { ok: false, error: wrong };
+  return asResult(async (q, viewer) => {
+    const mine = await call<string>(q, "public.channel_open_dm($1, '{}'::uuid[])", [viewer.firm.id]);
+    const { body, bodyText } = await compose(q, viewer.firm.id, note);
+    const id = await call<string>(q, "(public.message_post($1, $2::jsonb, $3, $4)).id", [mine, JSON.stringify(body), bodyText, randomUUID()]);
+    await q.query("select public.message_remind($1, $2)", [id, new Date(at).toISOString()]);
+    return null;
   });
 }
 

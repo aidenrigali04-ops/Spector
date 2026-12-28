@@ -4,19 +4,19 @@ import { fold } from "@spector/core";
 import { SquarePen, Users } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
 import { Avatar, Button, Input } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import type { Person } from "@/server/messages/panels";
 import type { DirectRow } from "@/server/messages/people";
-import { useLeft, useLeftAt } from "./left";
-import { NewMessage } from "./new-message";
+import { useAsk } from "./ask";
+import { useLeftAt, useLeftWords } from "./left";
 import { PresenceDot, usePersonState } from "./presence";
 import { useClock } from "./use-clock";
 import { ViewFrame, When } from "./view-frame";
 
 export interface DirectScreenProps {
   rows: DirectRow[];
+  /** Everyone in the firm, for who wrote last. */
   people: Person[];
   me: string;
   timeZone: string;
@@ -31,9 +31,9 @@ export function DirectScreen(props: DirectScreenProps) {
 
 function Screen({ rows, people, me, timeZone, now: loadedAt }: DirectScreenProps) {
   const now = useClock(loadedAt);
-  const [query, setQuery] = useLeft("direct", "");
+  const { words: query, setWords: setQuery, field } = useLeftWords("direct");
   const scroll = useLeftAt<HTMLUListElement>();
-  const [writing, setWriting] = useState(false);
+  const { ask } = useAsk();
   const words = fold(query.trim());
   const list = rows.filter((r) => fold(r.label).includes(words));
   const names = new Map(people.map((p) => [p.id, p.label]));
@@ -41,7 +41,7 @@ function Screen({ rows, people, me, timeZone, now: loadedAt }: DirectScreenProps
     <ViewFrame
       title="Direct messages"
       action={
-        <Button size="sm" onClick={() => setWriting(true)}>
+        <Button size="sm" onClick={(e) => ask({ what: "message" }, e.currentTarget)}>
           <SquarePen aria-hidden />
           New message
         </Button>
@@ -49,7 +49,7 @@ function Screen({ rows, people, me, timeZone, now: loadedAt }: DirectScreenProps
     >
       {rows.length ? (
         <div className="shrink-0 border-b border-line px-5 py-2">
-          <Input aria-label="Find a direct message" placeholder="Find a direct message" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <Input ref={field} aria-label="Find a direct message" placeholder="Find a direct message" value={query} onChange={(e) => setQuery(e.target.value)} />
         </div>
       ) : null}
       {list.length ? (
@@ -61,7 +61,6 @@ function Screen({ rows, people, me, timeZone, now: loadedAt }: DirectScreenProps
       ) : (
         <p className="px-5 py-6 text-sm text-muted">{rows.length ? "No one by that name." : "No direct messages yet. Start one with New message."}</p>
       )}
-      <NewMessage people={people} me={me} open={writing} onOpenChange={setWriting} />
     </ViewFrame>
   );
 }

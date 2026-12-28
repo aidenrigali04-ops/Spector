@@ -12,6 +12,14 @@ describe("completing", () => {
     expect(at("see #bell-h")).toEqual({ sign: "#", query: "bell-h", from: 4, to: 11 });
     expect(at("ok :ta")).toEqual({ sign: ":", query: "ta", from: 3, to: 6 });
   });
+  it("offers commands where the message begins, and stays out of signatures and paths", () => {
+    expect(at("/re")).toEqual({ sign: "/", query: "re", from: 0, to: 3 });
+    expect(at("  /")).toEqual({ sign: "/", query: "", from: 2, to: 3 });
+    expect(completing("/remind me", 3)).toEqual({ sign: "/", query: "re", from: 0, to: 7 });
+    for (const s of ["see /remind", "/s/", "/s/ Jane Doe", "and/or", "/remind ", "one\n/remind"]) expect(at(s)).toBeNull();
+    // The caret back in a signature.
+    expect(completing("/s/ Jane Doe", 2)).toBeNull();
+  });
   it("stays out of emails, times, one-letter emoji and finished words", () => {
     expect(at("dana@marrow")).toBeNull();
     expect(at("at 4:10")).toBeNull();

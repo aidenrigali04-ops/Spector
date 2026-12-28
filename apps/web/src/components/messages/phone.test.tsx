@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui";
 import type { ChannelView } from "@/server/messages/channel";
+import type { MessagePrefs } from "@/server/messages/prefs";
 
 /* Messages on a phone: the tabs, Home, the way back, and what the keyboard does there. */
 
@@ -16,7 +17,9 @@ const followed = vi.fn<(href: string | null) => void>();
 vi.mock("@/components/shell/shell-context", () => ({ useShell: () => ({ notify: vi.fn() }) }));
 vi.mock("@/server/messages/actions", () => ({ saveDraft: vi.fn(async () => {}), setTyping: vi.fn(async () => {}) }));
 vi.mock("@/server/messages/people-actions", () => ({ setStatus: vi.fn(), setAway: vi.fn(), openDirect: vi.fn() }));
-vi.mock("./live", () => ({ useLive: () => ({ presence: {}, here: "active" }) }));
+vi.mock("@/server/messages/sidebar-actions", () => ({}));
+vi.mock("@/server/messages/channel-actions", () => ({}));
+vi.mock("./live", () => ({ useLive: () => ({ presence: {}, here: "active", reload: vi.fn() }) }));
 vi.mock("./search-box", () => ({ useSearch: () => ({ open: vi.fn() }) }));
 
 const { Composer } = await import("./composer");
@@ -285,10 +288,14 @@ describe("what folds away when the keyboard leaves", () => {
 });
 
 describe("Home", () => {
+  const general = { id: "c1", kind: "general", label: "firm-general", isPrivate: false, unread: 0, mentions: 0, muted: false, notify: null, sectionId: null, lastMessageAt: null, peerId: null, alone: false } as const;
+  const prefs = { notify: "mentions", threads: true, previews: true, sort: "name", unreadsOnly: false, shut: [], reading: "newest", announce: true } satisfies MessagePrefs;
+  const data = { rows: [general], sections: [], ready: true, asOf: "2026-12-25T15:30:00Z" };
   const sidebar = (due = 0) => (
     <MessagesSidebar
       firmName="Marrow & Lisle LLP"
-      data={{ channels: [{ id: "c1", kind: "general", label: "firm-general", isPrivate: false, unread: 0, mentions: 0, peerId: null }], direct: [] } as unknown as React.ComponentProps<typeof MessagesSidebar>["data"]}
+      data={data}
+      prefs={prefs}
       unreadThreads={0}
       due={due}
       people={[]}
@@ -326,7 +333,7 @@ describe("Home", () => {
   });
 
   it("is the tab for what's opened from it", async () => {
-    const rail = () => <MessagesRail me={{ id: "dana", name: "Dana Okafor" }} counts={{ threads: 0, activity: 0, more: false, due: 0, dms: 0 }} timeZone="America/New_York" now="2026-12-22T16:00:00.000Z" />;
+    const rail = () => <MessagesRail me={{ id: "dana", name: "Dana Okafor" }} counts={{ threads: 0, activity: 0, more: false, due: 0, dms: 0 }} ready timeZone="America/New_York" now="2026-12-22T16:00:00.000Z" />;
     // The second Home is the phone's.
     const marked = () => link("Home", 1).getAttribute("aria-current");
     for (const [at, home] of [["home", "page"], ["later", "page"], ["threads", "page"], ["dms", null], ["activity", null]] as const) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dividerLabel, listTime, messageDay, messageFullTime, messageTime } from "./time";
+import { dividerLabel, listTime, messageDay, messageFullTime, messageTime, sinceWhen } from "./time";
 
 const NY = "America/New_York";
 
@@ -25,5 +25,10 @@ describe("message times", () => {
   it("is short in a list", () => {
     const now = new Date("2026-12-20T17:00:00Z");
     expect(["2026-12-20T14:10:00Z", "2026-12-19T23:00:00Z", "2026-12-04T17:00:00Z", "2025-12-04T17:00:00Z"].map((at) => listTime(at, now, NY))).toEqual(["9:10 AM", "Yesterday", "Dec 4", "Dec 4, 2025"]);
+  });
+
+  it("says since when something is new, with its day unless that's today", () => {
+    const now = new Date("2026-12-20T17:00:00Z");
+    expect(["2026-12-20T14:10:00Z", "2026-12-19T23:00:00Z", "2026-12-07T21:10:00Z"].map((at) => sinceWhen(at, now, NY))).toEqual(["9:10 AM", "yesterday at 6:00 PM", "Monday, December 7th at 4:10 PM"]);
   });
 });

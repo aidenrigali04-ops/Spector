@@ -1,16 +1,16 @@
 "use client";
 
-import { whenDue } from "@spector/core/messages";
+import { untilText, whenDue } from "@spector/core/messages";
 import { Briefcase, Mail, MessageCircle } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useShell } from "@/components/shell/shell-context";
 import { Avatar, Button, Popover } from "@/components/ui";
-import { openDirect, person } from "@/server/messages/people-actions";
+import { person } from "@/server/messages/people-actions";
 import type { PersonCard as Details } from "@/server/messages/people";
 import type { Result } from "@/server/messages/write";
 import { PresenceDot, usePersonState } from "./presence";
 import { offline, useMessages } from "./use-messages";
+import { useWriteTo } from "./use-write-to";
 
 /** A colleague's card, from their name: whether they're here, their status, their role, the matters they're on, and a way to write to them. */
 export function PersonCard({ id, name, children }: { id: string; name: string; children: React.ReactNode }) {
@@ -25,11 +25,9 @@ export function PersonCard({ id, name, children }: { id: string; name: string; c
 function Card({ id, name }: { id: string; name: string }) {
   const { me, now, timeZone } = useMessages();
   const { openRecord } = useShell();
-  const router = useRouter();
-  const { state, emoji, text, clearsAt } = usePersonState(id);
+  const { state, emoji, text, clearsAt, pausedUntil } = usePersonState(id);
   const [got, setGot] = useState<Result<Details> | null>(null);
-  const [opening, setOpening] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
+  const { opening, problem, write } = useWriteTo(me.id);
   useEffect(() => {
     let here = true;
     void person(id)
@@ -39,15 +37,6 @@ function Card({ id, name }: { id: string; name: string }) {
       here = false;
     };
   }, [id]);
-  const write = async () => {
-    setOpening(true);
-    const r = await openDirect(id === me.id ? [] : [id]).catch(offline("The conversation wasn't opened."));
-    setOpening(false);
-    if (!r.ok) return setProblem(r.error);
-    router.push(`/messages/${r.data}`);
-    // Lists it in the sidebar: a layout isn't drawn again by going to a page.
-    router.refresh();
-  };
   const details = got?.ok ? got.data : null;
   return (
     <div className="flex flex-col gap-3">
@@ -68,6 +57,7 @@ function Card({ id, name }: { id: string; name: string }) {
           {clearsAt ? <span className="text-muted">, until {whenDue(clearsAt, now, timeZone)}</span> : null}
         </p>
       ) : null}
+      {pausedUntil ? <p className="text-sm text-muted">Notifications paused {untilText(pausedUntil, now, timeZone)}</p> : null}
       {details?.email ? (
         <a href={`mailto:${details.email}`} className="flex items-center gap-2 truncate rounded-sm text-sm text-cta-ink outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">
           <Mail aria-hidden className="size-4 shrink-0 text-muted" />
@@ -100,7 +90,7 @@ function Card({ id, name }: { id: string; name: string }) {
         </p>
       ) : null}
       {details ? (
-        <Button loading={opening} onClick={() => void write()} className="self-start">
+        <Button loading={opening !== null} onClick={() => void write(id)} className="self-start">
           <MessageCircle aria-hidden />
           {id === me.id ? "Write a note to yourself" : "Message"}
         </Button>

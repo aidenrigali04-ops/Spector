@@ -8,7 +8,7 @@ import { messageFileStore } from "@/lib/message-file-storage";
 import { call, pgCode, row, rows, tryAsMember, tryAsViewer } from "@/server/sql";
 import { LAST_CHANNEL_COOKIE } from "./channel";
 import { messagesBefore, type HistoryPage } from "./history";
-import { filesIn, pinnedIn, placeNames, type PinnedPage, type SharedFile } from "./panels";
+import { filesForYou, filesIn, pinnedIn, placeNames, type FilesPage, type PinnedPage, type SharedFile } from "./panels";
 import { asLoaded, asResult, CLOSED, compose, GONE, isId, passing, picksOf, postOnce, readRow, refusal, wrongWith, type ReplyTo, type Result, type Sent } from "./write";
 
 /*
@@ -303,4 +303,9 @@ export async function channelPins(channelId: string): Promise<Result<PinnedPage>
 
 export async function channelFiles(channelId: string): Promise<Result<SharedFile[]>> {
   return asLoaded(async () => (isId(channelId) ? filesIn(channelId) : null), "Couldn't load the files.");
+}
+
+/** The next page of the files in your conversations, after one of them. */
+export async function moreFiles(after: { at: string; id: string }): Promise<Result<FilesPage>> {
+  return asLoaded(async () => (isId(after?.id) && !Number.isNaN(Date.parse(after.at)) ? filesForYou({ at: after.at, id: after.id }) : null), "Couldn't load more files.");
 }

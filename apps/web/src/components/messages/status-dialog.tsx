@@ -10,7 +10,7 @@ import type { PersonState } from "./live";
 import { offline } from "./use-messages";
 
 /** What a status shows with when only words were typed. */
-const WORDS_ALONE = "💬";
+export const WORDS_ALONE = "💬";
 
 /** What colleagues see beside your name: an emoji, a few words, and when it clears by itself. */
 export function StatusDialog({ current, timeZone, onClose, onCloseAutoFocus }: { current: PersonState; timeZone: string; onClose: () => void; onCloseAutoFocus: (e: Event) => void }) {

@@ -41,7 +41,7 @@ function Screen(props: ThreadsScreenProps) {
   const [shown, setShown] = useState(props.threads);
   const places = useMemo(() => [...new Map(shown.map((t) => [t.channelId, placeOf(t)])).values()], [shown]);
   return (
-    <MessagesProvider {...props} places={places} onOpenThread={() => undefined}>
+    <MessagesProvider {...props} places={places} onOpenThread={() => undefined} onClosed={(gone) => setShown((all) => all.filter((t) => !gone.includes(t.channelId)))}>
       <List {...props} shown={shown} onShow={setShown} />
     </MessagesProvider>
   );
