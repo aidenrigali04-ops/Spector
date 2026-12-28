@@ -1,6 +1,6 @@
 "use client";
 
-import { US_STATES, exactTime, relativeTime, shortDay } from "@spector/core";
+import { US_STATES, clockLabel, exactTime, relativeTime, shortDay, zonedParts } from "@spector/core";
 import { clsx } from "clsx";
 import { BadgeCheck, Bell, Circle, CircleCheck, Flag, Hourglass, Settings } from "lucide-react";
 import Link from "next/link";
@@ -22,7 +22,8 @@ import { useShell } from "./shell-context";
  * Slice 3) comes from no one: it reads as the deadline and how far off it is, with its matter under it. An
  * invitation and a guest's answer (Slice 4a) name the event, and an answer quotes its note. How an agreement ended
  * names who signed last or who declined, quoting why; one that expired, which no one did, reads as a deadline does. What
- * a client sent for something they were asked for (client portal, Slice 4) is from them, with its matter under it.
+ * a client sent for something they were asked for (client portal, Slice 4) is from them, with its matter under it. An
+ * intake form is from whoever sent it, with what they wrote, and opens the lead it made.
  */
 
 type Tab = "unread" | "all";
@@ -58,7 +59,7 @@ const ANSWERED = { yes: "accepted", no: "declined", maybe: "said maybe" } as con
 
 /** Who a notice is from: whoever did it, whoever signed just before or ended the agreement (a client, often), or the client who answered. */
 export function noticeBy(n: Notice): string {
-  return (n.kind === "sign" ? n.agreement?.after : (n.ending?.by ?? n.request?.from ?? n.reply?.from)) ?? n.actorName;
+  return (n.kind === "sign" ? n.agreement?.after : (n.ending?.by ?? n.request?.from ?? n.reply?.from ?? n.inquiry?.from)) ?? n.actorName;
 }
 
 /** A notice no one sent: a deadline's reminder, an agreement that expired. It reads on its own, with its record under it. */
@@ -135,6 +136,13 @@ export function noticeText(n: Notice): string {
         default:
           return `sent files: ${what}`;
       }
+    }
+    case "inquiry": {
+      const booked = n.inquiry?.booked;
+      if (!booked) return "sent your intake form";
+      const { date, time } = zonedParts(new Date(booked.at), booked.timeZone);
+      const [h, m] = time.split(":").map(Number) as [number, number];
+      return `sent your intake form and booked a consultation for ${shortDay(date)} at ${clockLabel(h * 60 + m)}`;
     }
     case "agreement_expired":
       return n.count > 1 ? `${n.count} agreements expired before they were finished` : `Expired before it was finished: ${n.ending?.title ?? "an agreement"}`;
@@ -423,6 +431,11 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
                             “{n.reply.words}”
                           </span>
                         ) : null}
+                        {n.inquiry?.about ? (
+                          <span data-notice-note className="line-clamp-2 text-xs text-muted">
+                            “{n.inquiry.about}”
+                          </span>
+                        ) : null}
                         {n.activity?.excerpt && (n.kind === "mention" || n.kind === "activity") ? (
                           <span className="line-clamp-2 text-xs text-muted">“{n.activity.excerpt}”</span>
                         ) : null}
@@ -471,7 +484,7 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
               </ul>
             ) : tab === "unread" ? (
               <EmptyState title="You're all caught up." className="py-10">
-                New mentions, assignments, invitations, deadline reminders, signed agreements, clients&apos; replies and changes to records you follow show up here.
+                New mentions, assignments, invitations, deadline reminders, signed agreements, new leads, clients&apos; replies and changes to records you follow show up here.
               </EmptyState>
             ) : (
               <EmptyState title="No notifications yet." className="py-10">

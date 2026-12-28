@@ -18,7 +18,7 @@ import { asViewer, rows } from "@/server/sql";
  */
 
 export type OutcomeKind = "agreement_signed" | "agreement_declined" | "agreement_expired";
-export type NoticeKind = "mention" | "assigned" | "team" | "task" | "activity" | "stage" | "deadline" | "deadline_review" | "invite" | "rsvp" | "sign" | "approval" | "conflicts" | "comment" | "request" | "request_answer" | "bar_check" | "client_reply" | OutcomeKind;
+export type NoticeKind = "mention" | "assigned" | "team" | "task" | "activity" | "stage" | "deadline" | "deadline_review" | "invite" | "rsvp" | "sign" | "approval" | "conflicts" | "comment" | "request" | "request_answer" | "bar_check" | "client_reply" | "inquiry" | OutcomeKind;
 export type NoticeObject = "client" | "person" | "matter";
 
 /** A notice's group: what marking it and paging past it name, instead of every row it stands for. */
@@ -26,7 +26,7 @@ export interface NoticeKey {
   kind: NoticeKind;
   /**
    * The kind of record; the event's id for a deadline's reminder, an invitation or an answer; the comment's for a
-   * mention in a document's comment; the request's for what a client sent; null for tasks.
+   * mention in a document's comment; the request's for what a client sent; the inquiry's for a form sent; null for tasks.
    */
   object: NoticeObject | string | null;
   actor: string | null;
@@ -86,6 +86,11 @@ export interface Notice {
    * whether files or an answer were wanted, and their own words, if any.
    */
   reply: { from: string; what: string; wants: "file" | "answer"; kind: "files" | "answer" | "none" | "help"; words: string | null } | null;
+  /**
+   * Someone sent the firm's intake form, by the name they gave: what they wrote, and the consultation they booked since,
+   * while it's on.
+   */
+  inquiry: { from: string; about: string; booked: { at: string; timeZone: string } | null } | null;
   /** When it happened, exactly. */
   at: string;
   read: boolean;
@@ -99,7 +104,7 @@ const WINDOW = "interval '90 days'";
 const EXCERPT = 140;
 
 export const NoticeKeySchema = z.object({
-  kind: z.enum(["mention", "assigned", "team", "task", "activity", "stage", "deadline", "deadline_review", "invite", "rsvp", "sign", "approval", "agreement_signed", "agreement_declined", "agreement_expired", "conflicts", "comment", "request", "request_answer", "bar_check", "client_reply"]),
+  kind: z.enum(["mention", "assigned", "team", "task", "activity", "stage", "deadline", "deadline_review", "invite", "rsvp", "sign", "approval", "agreement_signed", "agreement_declined", "agreement_expired", "conflicts", "comment", "request", "request_answer", "bar_check", "client_reply", "inquiry"]),
   object: z.union([z.enum(["client", "person", "matter"]), z.uuid()]).nullable(),
   actor: z.uuid().nullable(),
   at: z.iso.datetime({ offset: true }),
@@ -123,10 +128,10 @@ export function keyOfCursor(cursor: string): NoticeKey | null {
 /*
  * The group a row belongs to, and the panel's order: newest first, then by kind, record kind and person, so
  * that groups made at one moment have an order too. Every row of a group shares these, so a row comes after a
- * group exactly when its group does. A client's reply is read out of the whole row: until 20261224012760 is applied,
- * `notifications` has no column for it, and no such row.
+ * group exactly when its group does. A client's reply and an inquiry are read out of the whole row: until
+ * 20261224012760 and 20261228000120 are applied, `notifications` has no column for them, and no such row.
  */
-const GROUP_OBJECT = "(case when n.kind = 'task' then null when n.kind in ('deadline', 'deadline_review', 'invite', 'rsvp') then n.event_id::text when n.kind = 'comment' then n.document_comment_id::text when n.kind in ('request', 'request_answer') then n.request_id::text when n.kind = 'bar_check' then n.admission_id::text when n.kind = 'client_reply' then to_jsonb(n) ->> 'portal_request_id' else n.object end)";
+const GROUP_OBJECT = "(case when n.kind = 'task' then null when n.kind in ('deadline', 'deadline_review', 'invite', 'rsvp') then n.event_id::text when n.kind = 'comment' then n.document_comment_id::text when n.kind in ('request', 'request_answer') then n.request_id::text when n.kind = 'bar_check' then n.admission_id::text when n.kind = 'client_reply' then to_jsonb(n) ->> 'portal_request_id' when n.kind = 'inquiry' then to_jsonb(n) ->> 'inquiry_id' else n.object end)";
 const ORDER = `n.created_at desc, n.kind, coalesce(${GROUP_OBJECT}, ''), coalesce(n.actor_id::text, '')`;
 
 /** Rows in the window, of groups after the one whose key is at $p…$p+3 (all four null: from the start). */
@@ -185,6 +190,10 @@ type Row = {
   comment_thread: string | null;
   document_id: string | null;
   document_title: string | null;
+  inquiry_from: string | null;
+  inquiry_about: string | null;
+  booked_at: string | null;
+  booked_zone: string | null;
 };
 
 /** How each ending reads as a status: where several at once (a sweep's expiries) open. */
@@ -303,7 +312,8 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
            ended.role as ended_role, ended.reason as ended_reason,
            pq.kind as request_kind, pq.status as request_status, to_jsonb(pq.chosen_time) #>> '{}' as request_time,
            ba.status as bar_status, ba.note as bar_note,
-           dc.body as comment_body, coalesce(dc.thread_id, dc.id) as comment_thread, d.id as document_id, d.title as document_title
+           dc.body as comment_body, coalesce(dc.thread_id, dc.id) as comment_thread, d.id as document_id, d.title as document_title,
+           iq.name as inquiry_from, iq.summary as inquiry_about, to_jsonb(be.starts_at) #>> '{}' as booked_at, be.time_zone as booked_zone
          from g
          left join public.clients c on g.object = 'client' and c.id = g.record_id
          left join public.people p on g.object = 'person' and p.id = g.record_id
@@ -319,6 +329,8 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
          left join public.bar_admissions ba on ba.id = g.admission_id
          left join public.document_comments dc on dc.id = g.document_comment_id
          left join public.documents d on d.id = dc.document_id
+         left join public.intake_inquiries iq on iq.id = case when g.kind = 'inquiry' then g.grp::uuid end
+         left join public.events be on be.id = iq.event_id and be.deleted_at is null
          -- The step that ended it, on the trail at the same moment: who, as what, and why.
          left join lateral (
            select case when v.kind = 'approved' then 'approver' else r.role end as role, v.details ->> 'reason' as reason
@@ -387,6 +399,14 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
         ? { document: r.document_title ?? "a document", excerpt: excerptOf(r.comment_body, null) }
         : null,
     reply: replyOf(r, replyTo(r)),
+    inquiry:
+      r.kind === "inquiry"
+        ? {
+            from: r.inquiry_from ?? "Someone",
+            about: excerptOf(r.inquiry_about, null),
+            booked: r.booked_at && r.booked_zone ? { at: r.booked_at, timeZone: r.booked_zone } : null,
+          }
+        : null,
     at: r.at,
     read: r.read,
     href: hrefOf(r, replyTo(r)?.item),

@@ -48,6 +48,7 @@ const notice = ({ actor, ...n }: Partial<Omit<Notice, "key">> & Pick<Notice, "ki
     bar: null,
     comment: null,
     reply: null,
+    inquiry: null,
     at: "2026-12-08T14:55:00.123456+00:00",
     read: false,
     href: "/matters/m1",
@@ -401,6 +402,21 @@ describe("an approval to send", () => {
       approval: { title: "Engagement letter", outcome },
       href: "/agreements/a1",
     });
+
+  it("an intake form is from whoever sent it, with what they wrote and any time they booked, and opens the lead", async () => {
+    const sent = (booked: { at: string; timeZone: string } | null) =>
+      notice({ actor: "", kind: "inquiry", object: "client", recordId: "c9", recordName: "Theo Marsh (web inquiry)", href: "/clients/c9", inquiry: { from: "Theo Marsh", about: "My landlord changed the locks.", booked } });
+    const say = (n: Notice) => `${noticeBy(n)} ${noticeText(n)}`;
+    expect(say(sent(null))).toBe("Theo Marsh sent your intake form");
+    expect(say(sent({ at: "2027-01-05T14:30:00Z", timeZone: "America/New_York" }))).toBe("Theo Marsh sent your intake form and booked a consultation for Tue, Jan 5 at 9:30 AM");
+
+    reminders = [sent(null)];
+    await render();
+    await click(row());
+    const [first] = items();
+    expect(first!.textContent).toContain("“My landlord changed the locks.”");
+    expect(first!.getAttribute("href")).toBe("/clients/c9");
+  });
 
   it("say who asked through the person's page, how a student answered, and what the bar check found", () => {
     const say = (n: Notice) => `${noticeBy(n)} ${noticeText(n)}`;

@@ -27,8 +27,8 @@ const KINDS: { kind: Kind; label: string; description: string }[] = [
   },
   {
     kind: "requests",
-    label: "Requests from your page",
-    description: "Someone asks you for a consultation or invites you to interview, or a student answers your invitation.",
+    label: "New leads and requests",
+    description: "Someone sends your firm's intake form, or books a consultation from it: owners, admins and the attorney who takes consultations hear. Or someone asks you for a consultation on your page or invites you to interview, or a student answers your invitation.",
   },
   {
     kind: "follows",
