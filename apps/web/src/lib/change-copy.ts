@@ -35,7 +35,7 @@ export const OPEN_CLIENT_COPY = "Open the client";
 export const DRAFT_SAVED_COPY = "Saved as your draft.";
 export const DRAFT_REMOVED_COPY = "Draft removed.";
 export const OPEN_CHANNEL_COPY = "Open the channel to send it";
-export const DRAFT_NOTE = "Saved as your unsent draft in the firm's channel. Nothing is posted until you send it.";
+export const DRAFT_NOTE = "It goes in as your unsent draft in the firm's channel. Nothing is posted until you send it.";
 export const OPEN_MATTER_COPY = "Open the matter";
 export const EDIT_NOTE = "It goes in as a suggestion: nothing in the document changes until someone accepts it there.";
 
