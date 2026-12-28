@@ -1,6 +1,7 @@
 # Spector connector (MCP) — design
 
-2026-12-27. Status: awaiting owner approval.
+2026-12-27. Status: slice 1 is live in production (2026-12-27); `/connect` is its public page (2026-12-28).
+The roadmap after slice 1 (below, 2026-12-28) awaits owner approval.
 
 ## Intent
 
@@ -73,8 +74,9 @@ and last-used display.
 |---|---|---|
 | `check_draft` | Starts a Cite Check on the text. Waits a bounded time; returns findings if finished, otherwise the run id and what is done so far. | demo, member |
 | `get_check` | Findings for a run id (poll until finished). Includes the report link. | demo, member |
-| `check_record_cites` | Checks "R. at 14" cites and quotes against a matter's uploaded records. | member (slice 2) |
-| `find_authority` | Verified case law for a proposition. | slice 3, see Constraints |
+
+The tools after these two are in "Roadmap after slice 1". `check_record_cites` and `find_authority`, first
+listed here, became part of `check_document` and `find_authorities` there.
 
 A finding, per citation: the badge, the six check results with evidence, the fix where one is proven, and a
 link to the source. The result ends with a fixed line telling the assistant to apply the fixes, to mark
@@ -170,11 +172,107 @@ one data file so they can be corrected without touching the page.
   after the connector is switched off.
 - **"Connected" means a check ran.** An assistant connecting or listing the tools does not count.
 
-## Slices (each a PR to main)
+## Roadmap after slice 1 (2026-12-28)
 
-1. Connector endpoint, `check_draft`, `get_check`, demo links, public setup page.
-2. Member links in settings, `check_record_cites`.
-3. `find_authority` (after the quota decision); OAuth sign-in.
+Source: market research the owner commissioned and pasted into the build chat on 2026-12-28 (what other
+legal connectors offer, what lawyers say about them, a ranked feature list, and what Claude and ChatGPT
+allow). Its claims about other vendors, user comments, benchmarks and bar rules were **not re-verified** by
+the builder. Any of them that reaches product copy (a competitor comparison, a statute, a disclosure line)
+is checked against its source first.
+
+### What the research changes
+
+Slice 1 put one step, the citation check, inside the assistant. The research's finding is that search and
+document access are already offered by others (CourtListener, Midpage, Clio, Harvey, NetDocuments, Everlaw),
+and that the opening is **one connected workflow that shows the lawyer exactly what was verified**. That is
+the core in PLAN.md §0, so the direction is adopted:
+
+> The lawyer opens a matter, finds controlling and adverse authority, drafts a response, checks every
+> citation and fact, and downloads a Word document with tracked changes. Five tools, one workflow.
+
+The assistant's own model does the conversation. Spector's advantage is the data, the checks and the matter
+around it, so each tool is a door onto a part of Spector that already exists, as slice 1 was.
+
+### The five demo tools
+
+| Tool | Does | Builds on (in the repo today) | New work |
+|---|---|---|---|
+| `check_document` | One call checks a draft or an opposing filing: each authority exists, name and court match, quotes and pin cites are exact, the source supports the point, and statements of fact match the matter's record. Returns a report saved against that exact version of the text. | `check_draft` and `get_check` (live); Cite Check; the record checks in `packages/brain/src/conversation/record-support.ts` | Record facts through the connector; a version id (a hash of the checked text) on every report; the saved report link for members; flagged items first |
+| `get_matter_context` | Opens a matter by name or number and returns what the task needs: forum, parties, facts with sources, controlling agreement terms, timeline, open issues, and where the papers contradict each other. Ambiguous name: a short list to pick from. | Matters, Docs, Agreements, Meetings and Calendar in the workspace, each already behind the firm's row-level security | The joined read; the contradictions pass; member links |
+| `find_authorities` | Authority for and against a proposition, for the matter's jurisdiction, each with its passage and pin cite. | The Researcher (`conversation/research.ts`), the case index, CAP opinion text | A source with search headroom (owner decision 1) |
+| `draft_document` | Drafts from the matter's context and the authorities found, in the firm's style, as a job the assistant collects. | `conversation/draft.ts`, `writing.ts`, firm templates | Running it as a job; style from the firm's own past documents |
+| `export_word` | The draft, or the checked draft with Spector's corrections as tracked changes, as a .docx behind a signed-in download link. | `apps/web/src/server/docs/word/write-docx.ts` | Tracked changes (the writer has none today); the download link |
+
+`check_draft` stays as it is for links already in use; `check_document` is the same check with a matter.
+
+### Rules every new tool follows
+
+These come from the research's client constraints and from slice 1's own lessons.
+
+- **Start, then collect.** Claude ends a tool call at about 240 seconds and cuts a result at about 150,000
+  characters. Every tool that can run long returns a job id at once. Results carry ids, short passages and
+  links, never whole documents.
+- **Files come from Spector.** A connector added by link cannot receive a file from Claude. Matter papers
+  are uploaded in Spector's workspace; a draft is sent as text; a finished file comes back as a link.
+- **Read tools are marked read-only** (`readOnlyHint`), or ChatGPT asks the lawyer to approve each call.
+  Anything that saves, sends or changes a calendar is its own tool, proposes first, and saves only after the
+  lawyer says yes, and not at all if the document changed since it was shown.
+- **A report covers one version.** The assistant can add a citation after the check returns. Each report
+  names the version it checked, and the result tells the assistant to check again after any change.
+- **Least text out.** What a tool returns enters the assistant's conversation. Return what the task needs,
+  check the caller's permission on every call, and let a firm choose which assistants may connect.
+- **Spector's model calls stay on Spector's server** (Claude offers no sampling), through
+  `packages/brain/src/providers/anthropic.ts`, counted on the spend ledger.
+- **An aid, never a guarantee.** The report helps the lawyer's own review; it ends with what is left for
+  them to read. Unchanged from the anti-goals above.
+- **Always a text answer.** A review panel may sit on top (below), but the same findings come back as text
+  for an assistant that cannot show it.
+
+### Slices (each a PR to main)
+
+1. **Done.** Connector endpoint, `check_draft`, `get_check`, demo links, the `/connect` page.
+2. **Matters.** Member links in Settings (signed in, no 7-day end). A sample matter for demo links: a
+   made-up contract dispute citing real public opinions, with a contract, an amendment and a meeting note
+   that contradicts them. `get_matter_context`. `check_document` with record facts, the version id and the
+   saved report.
+3. **Research and drafting.** `find_authorities`, after owner decision 1. `draft_document` as a job.
+4. **Word and the review panel.** `export_word` with tracked changes. One review panel on the document
+   check (an MCP App: problems first, the draft beside the source passage, accept a fix or mark as read).
+5. **The demo test.** The whole workflow in Claude and in ChatGPT on the sample matter, seeded with a
+   made-up case, a real case cited for the wrong point, an altered quote and a wrong fact. Compared with
+   the plain assistant and with CourtListener's own connector. Recorded: errors missed, false alarms, time
+   to finish. The seeded cases follow the eval rules in CLAUDE.md (`labelBasis: "constructed"`).
+
+The check's speed (the open proposals of 2026-12-27: results before treatment finishes, larger batches,
+kept opinion text) is done before slice 5, since the test measures time.
+
+**Before real client matters go through an assistant at scale:** sign-in from inside the assistant (OAuth,
+tested separately in Claude and ChatGPT), a per-firm switch for which assistants may connect, an audit log
+of every tool call, and a commercial CourtListener agreement.
+
+### Later
+
+| Phase | Tools | Notes |
+|---|---|---|
+| 2: daily matter work | `extract_deadlines`, `prepare_meeting`, `review_agreement` | Calendar's deadline rules, Meetings and Agreements exist; each tool proposes and the lawyer approves in the review panel |
+| 3: firm-wide | `prepare_deposition`, `get_matter_updates`, `submit_for_review` | Also where Clio, NetDocuments, iManage and Everlaw connections belong, so firms need not move files |
+
+Role-based starting prompts ("Check this brief before filing") and practice-area templates ride on the same
+tools; they are copy on `/connect` and in the tool descriptions, not new tools.
+
+### Owner decisions
+
+1. **The search source for `find_authorities`.** The CourtListener key (5 requests a minute, 125 a day,
+   shared with production) cannot carry search. Builder's recommendation: ask Free Law Project for a
+   commercial agreement now, since it gates slice 3 and real use alike.
+2. **What a no-sign-in link may do.** Builder's recommendation: all five tools, on the sample matter only,
+   under small daily caps. A lawyer's own matters need sign-in. Drafting and research spend model money,
+   which a checks-only demo did not.
+3. **The review panel in the demo, or after it.** Builder's recommendation: after the five tools work as
+   text (slice 4), since text has to work everywhere first.
+4. **An AI-use disclosure line in the report.** The research cites California SB 574 (effective
+   2027-01-01). Builder's recommendation: offer the line only after an attorney confirms the rule's text
+   and wording.
 
 ## Left to the builder
 
