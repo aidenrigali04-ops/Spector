@@ -118,7 +118,7 @@ pnpm --filter @spector/db case-text status
 - Unpacking is the slow part: about 7 MB of packed file a second on one core. More `--workers` use more cores and about 500 MB of memory each.
 - The loader has run end to end on one slice only (2026-12-28, a throwaway local Postgres 15): 16,603 opinions and 151 MB of text became an 85 MB table and a 26 MB words index, and a three-word search read 652 matches through the index in 5 ms. By that ratio the whole file is about 66 GB of table and 20 GB of index. Its first full run is the first load.
 - `--max-slices n` reads only the file's first n slices, for a trial.
-- `cites` has run only in tests of its statements, against a few rows. Its first full run is the first load.
+- `cites` has run once on the whole real file (2026-12-28, a throwaway local Postgres 15, beside one slice of text): 78,404,647 rows read in 6 minutes and written in 10 more; the map is 5.7 GB with its key. Of that slice's 16,603 opinions, 11,700 are cited at least once. After it, `finish` on a part load left the snapshot's citation count at zero, as it should.
 - The treatment check reads a case's later opinions from the map and their text from the store, then asks CourtListener once for opinions filed after the snapshot date (a quarterly file cannot show last month's overruling). That one search failing fails the read, as before.
 - Each opinion carries `signals`, set by the loader from its text: whether it holds a word of negative treatment or an appeal's word. If the word lists in `case-text-lib.ts` change, the text must be loaded again for the change to reach rows already loaded.
 
