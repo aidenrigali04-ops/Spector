@@ -13,6 +13,17 @@ const write = async (page: Page, text: string) => {
 const shown = (page: Page, text: string) => log(page).getByRole("article").filter({ hasText: text });
 /** On screen as the database has it. */
 const stored = (page: Page, text: string) => log(page).locator('[role="article"]:not([data-message-id^="pending-"])').filter({ hasText: text });
+/**
+ * Empties the field and waits for the server to keep that. The server keeps what's typed, so a test that leaves before
+ * the emptied draft is saved hands what it typed to the next one, which finds it in the field with the caret before it.
+ */
+const clearDraft = async (page: Page) => {
+  const saved = page.waitForResponse(
+    (r) => r.request().method() === "POST" && !!r.request().headers()["next-action"] && !!r.request().postData()?.includes('"text":""'),
+  );
+  await composer(page).fill("");
+  await saved;
+};
 /** What this browser still has to send. */
 const waiting = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter((k) => k.includes(":unsent/")));
 
@@ -150,7 +161,7 @@ test.describe("post, edit and delete", () => {
     await context.setOffline(false);
     await openChannel(page, CHANNELS.general);
     await openChannel(page, CHANNELS.client);
-    await composer(page).fill("");
+    await clearDraft(page);
   });
 
   test("a connection that goes while the page is being refreshed leaves it open, with what's typed on it", async ({ page, context, browser }) => {
@@ -187,7 +198,7 @@ test.describe("post, edit and delete", () => {
     await context.setOffline(false);
     await refreshed;
     await expect(composer(page)).toHaveValue("on my way to court");
-    await composer(page).fill("");
+    await clearDraft(page);
     await sam.context().close();
   });
 
@@ -214,7 +225,7 @@ test.describe("post, edit and delete", () => {
     await openChannel(page, CHANNELS.general);
     await openChannel(page, CHANNELS.client);
     await expect(composer(page)).toHaveValue("half a thought");
-    await composer(page).fill("");
+    await clearDraft(page);
   });
 
   test("past 40,000 characters Send is off and the field says why", async ({ page }) => {
