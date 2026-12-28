@@ -17,7 +17,7 @@ import {
   type StructuredModel,
   recordExcerpts,
 } from "@spector/brain";
-import { ChatFocus, RunMode, type ChatEvent, type RecallSource, type RecordScope } from "@spector/core";
+import { ChatFocus, RunMode, type ChangeProposal, type ChatEvent, type RecallSource, type RecordScope } from "@spector/core";
 import {
   addMemory,
   addMessage,
@@ -624,6 +624,11 @@ export async function* runTurn(opts: {
   /** A kept stored document turned out to be gone (`turnDocuments`): the turn asks for it again. */
   documentGone?: boolean;
   model: ConversationModel;
+  /**
+   * The changes the member asked for, to confirm under the answer (`proposedChanges`); given the turn's work-logged
+   * model. It runs alongside the answer, changes nothing, and never fails the turn.
+   */
+  changes?: (model: ConversationModel) => Promise<ChangeProposal[]>;
   check: CiteCheckDeps;
   signal?: AbortSignal;
   /** Called once when the turn ends, with whether it finished (`scheduleSummary`'s callback). */
@@ -647,6 +652,7 @@ export async function* runTurn(opts: {
     }
     return;
   }
+  const changing = opts.changes ? opts.changes(model).catch((): ChangeProposal[] => []) : null;
   let finished = false;
   let answerId: string | null = null;
   let replyId: string | null = null;
@@ -786,6 +792,11 @@ export async function* runTurn(opts: {
           // The answer is complete: its summary is scheduled now, never held by the next prompts or the facts.
           opts.onDone?.(true);
           yield { type: "final", messageId: replyId ?? "none" };
+          if (changing) {
+            // What the member asked to change, as cards to confirm: shown, never stored, and nothing is changed here.
+            const proposals = await changing;
+            if (proposals.length > 0 && !opts.signal?.aborted) yield publicChatEvent({ type: "changes", proposals });
+          }
           break;
         case "suggestions": {
           // Next prompts after the answer: passed on, and stored with it so a reload shows them.

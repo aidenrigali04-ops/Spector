@@ -1,4 +1,4 @@
-import { ChatAnswer, isGeneralAnswer, RecallSource, RunMode, type RecordScope, type AnswerField, type ChatEvent, type CheckResult, type CitationView, type FactProposal, type QuoteResult } from "@spector/core";
+import { ChatAnswer, isGeneralAnswer, RecallSource, RunMode, type RecordScope, type AnswerField, type ChangeProposal, type ChatEvent, type CheckResult, type CitationView, type FactProposal, type QuoteResult } from "@spector/core";
 import { parseChatLine, STREAM_ERROR_COPY } from "./chat-stream-client";
 import { sentWith, type SentWith } from "./smart/sent";
 
@@ -59,6 +59,8 @@ export interface Turn extends SentWith {
   error: string | null;
   /** Facts Spector proposes under the answer, in a matter chat ("Add to the fact sheet?"). Never stored. */
   factProposals?: FactProposal[];
+  /** Changes Spector proposes under the answer, each for the member to confirm. Never stored. */
+  changeProposals?: ChangeProposal[];
   /** Next prompts offered under the answer, sent as the next message with one click. Stored with the answer. */
   suggestions?: string[];
   /** Earlier work the answer uses (chat recall): the "Using:" chip above it. Stored with the answer. */
@@ -156,6 +158,8 @@ export function applyChatEvent(turn: Turn, e: ChatEvent): Turn {
       return { ...turn, reply: { kind: "start_check" } };
     case "facts":
       return { ...turn, factProposals: e.proposals };
+    case "changes":
+      return { ...turn, changeProposals: e.proposals };
     case "suggestions":
       return { ...turn, suggestions: e.suggestions };
     case "error":

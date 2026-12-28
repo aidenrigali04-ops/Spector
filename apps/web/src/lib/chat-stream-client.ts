@@ -1,4 +1,4 @@
-import { Badge, ChatAnswer, CheckResult, FactProposal, Intent, RecallSource, Suggestions, type ChatEvent } from "@spector/core";
+import { Badge, ChangeProposal, ChatAnswer, CheckResult, FactProposal, Intent, RecallSource, Suggestions, type ChatEvent } from "@spector/core";
 import { z } from "zod";
 
 /**
@@ -61,6 +61,7 @@ export const ChatEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("final"), messageId: z.string() }),
   z.object({ type: z.literal("suggestions"), suggestions: Suggestions }),
   z.object({ type: z.literal("facts"), proposals: z.array(FactProposal).max(3) }),
+  z.object({ type: z.literal("changes"), proposals: z.array(ChangeProposal).max(3) }),
   z.object({ type: z.literal("error"), message: z.string() }),
 ]);
 
@@ -77,7 +78,7 @@ export function parseChatLine(line: string): ChatEvent | null {
 /** The events that end a turn. `final` ends the answer; `suggestions` and `facts` (in a matter chat) may still follow it. */
 const ENDS = new Set<ChatEvent["type"]>(["error", "start_check"]);
 /** What may come after `final`, in either order. Anything else ends the read, unread. */
-const AFTER_FINAL = new Set<ChatEvent["type"]>(["suggestions", "facts"]);
+const AFTER_FINAL = new Set<ChatEvent["type"]>(["suggestions", "facts", "changes"]);
 
 /**
  * Calls `on` with each event of a turn's stream, in order. A refused request (an error status) gives one

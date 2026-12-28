@@ -9,6 +9,7 @@ export * from "./fixture";
 export * from "./files";
 export * from "./check-answer";
 export * from "./converse";
+export * from "./propose-changes";
 export * from "./propose-facts";
 export { SUMMARY_MAX, SUMMARY_PROMPT_VERSION, summarizeTurns } from "./summarize";
 export * from "./treatment-question";
