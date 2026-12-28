@@ -6,8 +6,8 @@ import { TooltipProvider } from "@/components/ui";
 import type { CreateClientOptions } from "@/server/crm/clients";
 
 /*
- * Create client's two ways to save: the client alone, or with a link to the firm's intake form made and copied. The
- * conflict check and the fields are walked in e2e/clients-create.spec.ts.
+ * Create client sends the firm's intake form too, once there's an email to send it to: it makes the client, then their
+ * link, and opens an email with it in the lawyer's mail app. The conflict check and the fields are walked in e2e/clients-create.spec.ts.
  */
 
 const createClient = vi.fn();
@@ -15,9 +15,11 @@ const makeFormLink = vi.fn();
 const notify = vi.fn();
 const openRecord = vi.fn();
 const writeText = vi.fn();
+const openMail = vi.fn();
 vi.mock("@/app/(paper)/(app)/clients/actions", () => ({ createClient }));
 vi.mock("@/app/(paper)/(app)/clients/intake-actions", () => ({ makeFormLink }));
 vi.mock("../shell/shell-context", () => ({ useShell: () => ({ notify, openRecord }) }));
+vi.mock("../portal/mail-link", async (real) => ({ ...(await real<object>()), openMail }));
 vi.mock("../viewer", () => ({ useViewerOrNull: () => ({ firm: { name: "Fenwick & Doyle" } }) }));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
 
@@ -45,7 +47,7 @@ afterEach(() => {
   host?.remove();
   document.body.innerHTML = "";
   vi.unstubAllGlobals();
-  for (const f of [createClient, makeFormLink, notify, openRecord, writeText]) f.mockReset();
+  for (const f of [createClient, makeFormLink, notify, openRecord, writeText, openMail]) f.mockReset();
 });
 
 const button = (name: string) => [...document.querySelectorAll("button")].filter((b) => b.textContent === name).at(-1);
@@ -69,59 +71,109 @@ async function open(form: CreateClientOptions["form"], sending = true) {
   await act(async () => button("Create client")!.click());
 }
 
-async function name(value: string) {
-  const input = document.querySelector<HTMLInputElement>("form input")!;
+async function type(label: string, value: string) {
+  const input = [...document.querySelectorAll("label")].find((l) => l.textContent!.startsWith(label))!.control as HTMLInputElement;
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
+const box = () => document.querySelector<HTMLButtonElement>("[role=checkbox]");
+const press = (el: HTMLElement) => act(async () => el.click());
+const create = () => press(button("Create client")!);
 
 describe("Create client", () => {
-  it("and send form: makes the client, then their link, copies it and opens them", async () => {
+  it("offers to send the form only while there's an email to send it to", async () => {
     await open("ready");
-    await name("Leah Brandt");
-    await act(async () => button("Create and send form")!.click());
+    await type("Name", "Leah Brandt");
+    expect(document.body.textContent).not.toContain("intake form");
+    await type("Email", "leah@brandt");
+    expect(box()).toBeNull();
+    await type("Email", " leah@brandt.example ");
+    expect(document.querySelector(`label[for="${box()!.id}"]`)!.textContent).toBe("Send the intake form to leah@brandt.example");
+    expect(box()!.ariaChecked ?? box()!.getAttribute("aria-checked")).toBe("false");
+    await press(box()!);
+    await type("Email", "");
+    expect(box()).toBeNull();
+    await create();
     expect(createClient).toHaveBeenCalledTimes(1);
-    expect(makeFormLink).toHaveBeenCalledWith(ID);
-    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/intake/fenwick-doyle/${"a".repeat(64)}`);
-    expect(notify).toHaveBeenCalledWith("Client created and form link copied");
-    expect(openRecord).toHaveBeenCalledWith({ kind: "client", id: ID, label: "Leah Brandt" });
-  });
-
-  it("alone sends nothing", async () => {
-    await open("ready");
-    await name("Leah Brandt");
-    await act(async () => button("Create client")!.click());
     expect(makeFormLink).not.toHaveBeenCalled();
     expect(notify).toHaveBeenCalledWith("Client created");
   });
 
-  it("keeps the client when the link can't be made, and says so", async () => {
+  it("makes the client, then their link, and opens an email to them with it", async () => {
+    await open("ready");
+    await press([...document.querySelectorAll<HTMLElement>("[role=radio]")].find((r) => r.textContent === "Person")!);
+    await type("Name", "Leah Brandt");
+    await type("Email", "leah@brandt.example");
+    await press(box()!);
+    await create();
+    expect(createClient).toHaveBeenCalledTimes(1);
+    expect(makeFormLink).toHaveBeenCalledWith(ID);
+    const link = `${window.location.origin}/intake/fenwick-doyle/${"a".repeat(64)}`;
+    expect(writeText).toHaveBeenCalledWith(link);
+    const mail = new URL(openMail.mock.calls[0]![0]);
+    expect(mail.protocol + mail.pathname).toBe("mailto:leah@brandt.example");
+    expect(mail.searchParams.get("subject")).toBe("A few questions from Fenwick & Doyle");
+    expect(mail.searchParams.get("body")).toMatch(/^Hello Leah,\n/);
+    expect(mail.searchParams.get("body")).toContain(link);
+    expect(notify).toHaveBeenCalledWith("Client created. Press send in your mail app.");
+    expect(openRecord).toHaveBeenCalledWith({ kind: "client", id: ID, label: "Leah Brandt" });
+  });
+
+  it("doesn't greet a company by its first word", async () => {
+    await open("ready");
+    await type("Name", "Brightwater Apartments LLC");
+    await type("Email", "office@brightwater.example");
+    await press(box()!);
+    await create();
+    expect(new URL(openMail.mock.calls[0]![0]).searchParams.get("body")).toMatch(/^Hello,\n/);
+  });
+
+  it("with the box left alone sends nothing", async () => {
+    await open("ready");
+    await type("Name", "Leah Brandt");
+    await type("Email", "leah@brandt.example");
+    await create();
+    expect(makeFormLink).not.toHaveBeenCalled();
+    expect(openMail).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledWith("Client created");
+  });
+
+  it("keeps the client when the form can't be sent, says so, and where to send it again", async () => {
     makeFormLink.mockResolvedValue({ ok: false, message: "The link couldn't be made. Try again." });
     await open("ready");
-    await name("Leah Brandt");
-    await act(async () => button("Create and send form")!.click());
-    expect(notify).toHaveBeenCalledWith("Client created, but the form link wasn't. The link couldn't be made. Try again.", { tone: "danger" });
+    await type("Name", "Leah Brandt");
+    await type("Email", "leah@brandt.example");
+    await press(box()!);
+    await create();
+    expect(openMail).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledWith("Client created, but the intake form wasn't sent. To try again, press Send form on their page.", { tone: "danger" });
     expect(openRecord).toHaveBeenCalledTimes(1);
   });
 
-  it("names the button pressed when a possible conflict stops it", async () => {
+  it("sends nothing while a possible conflict waits to be seen", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ hits: [{ kind: "client", id: "c1", name: "Leah Brandt", status: "client", role: null, matter: null, deleted: false, removed: false }] }), { status: 200 })));
     await open("ready");
-    await name("Leah Brandt");
-    await act(async () => button("Create and send form")!.click());
+    await type("Name", "Leah Brandt");
+    await type("Email", "leah@brandt.example");
+    await press(box()!);
+    await create();
     expect(createClient).not.toHaveBeenCalled();
-    expect(document.querySelector("[role=alert]")?.textContent).toBe("Not saved yet. Review the possible conflicts, then press Create and send form to save.");
+    expect(makeFormLink).not.toHaveBeenCalled();
+    expect(document.querySelector("[role=alert]")?.textContent).toBe("Not saved yet. Review the possible conflicts, then press Create client to save.");
   });
 
   it("says how to open the form where the brand isn't published, and never offers it where the page doesn't go on to the client", async () => {
     await open("publish");
-    expect(button("Create and send form")).toBeUndefined();
+    expect(document.body.textContent).not.toContain("publish your firm's brand first");
+    await type("Email", "leah@brandt.example");
+    expect(box()).toBeNull();
     expect(document.body.textContent).toContain("publish your firm's brand first");
     act(() => root?.unmount());
     document.body.innerHTML = "";
     await open("ready", false);
-    expect(button("Create and send form")).toBeUndefined();
+    await type("Email", "leah@brandt.example");
+    expect(box()).toBeNull();
   });
 });

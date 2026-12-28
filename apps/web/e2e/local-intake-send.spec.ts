@@ -2,8 +2,8 @@ import { expect, test } from "@playwright/test";
 import { AUTH_STATE, expectAccessible, expectHydrated } from "./docs-support";
 
 /*
- * Create and send form (Phase 3), on local mode's seeded firm. Dana adds a client and sends the intake form in one go: the
- * link is copied, and the client's page waits for the answer. The client opens it with no account and is asked only what
+ * Sending the intake form from Create client (Phase 3), on local mode's seeded firm. Dana adds a client with an email and
+ * ticks to send the form: an email with the link opens in her mail app, and the client's page waits for the answer. The client opens it with no account and is asked only what
  * the firm doesn't know. Their answer is on the same client, and Dana hears.
  */
 
@@ -34,13 +34,16 @@ test("Dana creates a client and sends the form", async ({ browser }) => {
   await sheet.getByRole("radio", { name: "Person" }).click();
   await sheet.getByLabel("Name").fill(NAME);
   await expect(sheet.getByText("No matches in clients, former clients or parties")).toBeVisible();
+  await expect(sheet.getByText(/intake form/)).toHaveCount(0);
+  await sheet.getByLabel("Email").fill("leah@brandt.example");
+  await sheet.getByRole("checkbox", { name: "Send the intake form to leah@brandt.example" }).click();
   await expectAccessible(page);
-  await sheet.getByRole("button", { name: "Create and send form" }).click();
+  await sheet.getByRole("button", { name: "Create client" }).click();
   await expect(sheet).toBeHidden();
 
   const waiting = page.getByRole("region", { name: "Waiting for Leah's answers" });
-  await expect(waiting).toContainText("The form link is copied. Paste it in a text or an email to Leah.");
-  await expect(waiting.getByRole("link", { name: "Open in my mail app" })).toHaveAttribute("href", /^mailto:\?subject=.*intake/);
+  await expect(waiting).toContainText("An email to Leah with the form link is in your mail app. Press send there.");
+  await expect(waiting.getByRole("link", { name: "Open in my mail app" })).toHaveAttribute("href", /^mailto:leah@brandt\.example\?subject=.*intake/);
   link = await page.evaluate(() => navigator.clipboard.readText());
   expect(new URL(link).pathname).toMatch(/^\/intake\/[a-z0-9-]+\/[0-9a-f]{64}$/);
   await expectAccessible(page);

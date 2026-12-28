@@ -7,7 +7,7 @@ import Link from "next/link";
 import { useId, useState } from "react";
 import { makeFormLink } from "@/app/(paper)/(app)/clients/intake-actions";
 import type { ClientIntake, FormLinkResult } from "@/server/intake-links";
-import { mailLink } from "../portal/mail-link";
+import { mailLink, openMail } from "../portal/mail-link";
 import { firstName } from "../portal/names";
 import { useShell } from "../shell/shell-context";
 import { Button } from "../ui";
@@ -16,7 +16,8 @@ import { summaryStore } from "./summary-store";
 
 /*
  * The firm's intake form, sent to a client from Create client or from their page (Phase 3). Spector sends nothing: it makes
- * a link and copies it, and the lawyer pastes it wherever they already talk to the client. Until it's answered, the
+ * a link and copies it, and the lawyer pastes it wherever they already talk to the client, or sends the email Create client
+ * opens in their own mail app. Until it's answered, the
  * client's page says it's waiting. The link is shown only in the tab that made it, since the firm keeps its hash alone;
  * anywhere else, another can be made, and the ones already passed on keep working.
  */
@@ -25,7 +26,7 @@ type Client = { id: string; name: string; kind: InquiryKind; email: string | nul
 
 const intakes = summaryStore<ClientIntake>((id) => `/api/crm/clients/${encodeURIComponent(id)}/intake`);
 /** The links made in this tab, by client. Signing out reloads the page, which clears them. */
-const made = new Map<string, { url: string; copied: boolean }>();
+const made = new Map<string, { url: string; copied: boolean; mailed?: boolean }>();
 
 async function copy(url: string): Promise<boolean> {
   try {
@@ -36,15 +37,35 @@ async function copy(url: string): Promise<boolean> {
   }
 }
 
+export type FormSent = { ok: true; url: string; copied: boolean } | { ok: false; message: string };
+
 /** Makes a link for a client and copies it; `copied` is false where the browser wouldn't let it. */
-export async function sendForm(clientId: string): Promise<{ ok: true; copied: boolean } | { ok: false; message: string }> {
+async function sendForm(clientId: string): Promise<FormSent> {
   const r = await makeFormLink(clientId).catch((): FormLinkResult => ({ ok: false, message: "Couldn't reach Spector. Check your connection and try again." }));
   if (!r.ok) return r;
   const url = `${window.location.origin}${r.link.path}`;
   const copied = await copy(url);
   made.set(clientId, { url, copied });
   intakes.reread(clientId);
-  return { ok: true, copied };
+  return { ok: true, url, copied };
+}
+
+/** The email a link goes in, to a person by their first name. */
+const formMail = (client: Client, url: string, firm = "us") =>
+  mailLink({
+    to: { name: client.kind === "person" ? client.name : "", email: client.email },
+    subject: `A few questions from ${firm}`,
+    message: `Please answer a few questions for ${firm} before we talk. They take a few minutes, and the link works for two weeks:`,
+    url,
+  });
+
+/** Makes a client's link, as `sendForm`, and opens an email to them with it in the lawyer's mail app. */
+export async function mailForm(client: Client, firm: string | undefined): Promise<FormSent> {
+  const sent = await sendForm(client.id);
+  if (!sent.ok) return sent;
+  made.set(client.id, { url: sent.url, copied: sent.copied, mailed: true });
+  openMail(formMail(client, sent.url, firm));
+  return sent;
 }
 
 /** How the client is spoken of: a person by their first name. */
@@ -61,6 +82,12 @@ function useSend(client: Client) {
     else if (r.copied) notify("Form link copied");
   };
   return { busy, send };
+}
+
+/** What's left to do with a link made in this tab. */
+function toPass(link: { copied: boolean; mailed?: boolean }, who: string): string {
+  if (link.mailed) return `An email to ${who} with the form link is in your mail app. Press send there. If it didn't open, open it here or copy the link.`;
+  return `${link.copied ? "The form link is copied. Paste it" : "Copy the form link and paste it"} in a text or an email to ${who}.`;
 }
 
 /** Send form, where the form can be sent and isn't out already. */
@@ -90,7 +117,6 @@ export function FormWaiting({ client, nonce, timeZone, readOnly = false, classNa
   const day = (at: string) => yearDate(new Date(at), new Date(), timeZone);
   const until = day(waiting.until);
   const link = made.get(client.id);
-  const firm = viewer?.firm.name ?? "us";
   const again = async () => {
     if (!link) return;
     if (await copy(link.url)) {
@@ -104,9 +130,7 @@ export function FormWaiting({ client, nonce, timeZone, readOnly = false, classNa
         Waiting for {who}&apos;s answers
       </h3>
       <p className="mt-0.5 text-sm text-pretty text-ink-2">
-        {link
-          ? `${link.copied ? "The form link is copied. Paste it" : "Copy the form link and paste it"} in a text or an email to ${who}. It works until ${until}.`
-          : `${waiting.by ?? "Someone who has left the firm"} made a link to the intake form on ${day(waiting.at)}. It works until ${until}.`}
+        {link ? toPass(link, who) : `${waiting.by ?? "Someone who has left the firm"} made a link to the intake form on ${day(waiting.at)}.`} It works until {until}.
       </p>
       {readOnly ? null : link ? (
         <div className="mt-3 flex flex-wrap gap-2">
@@ -116,12 +140,7 @@ export function FormWaiting({ client, nonce, timeZone, readOnly = false, classNa
           </Button>
           <Button size="sm" asChild>
             <a
-              href={mailLink({
-                to: client,
-                subject: `A few questions from ${firm}`,
-                message: `Please answer a few questions for ${firm} before we talk. They take a few minutes, and the link works until ${until}:`,
-                url: link.url,
-              })}
+              href={formMail(client, link.url, viewer?.firm.name)}
             >
               <Mail aria-hidden />
               Open in my mail app

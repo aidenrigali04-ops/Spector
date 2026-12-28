@@ -54,11 +54,12 @@ Someone who sends the intake form shows up in the bell, not only in Clients. Dat
 
 ## Sending the form to a client you add (built)
 
-The owner asked for the intake form to be sent from the adding step itself. "Create and send form" in Create client makes the client, makes a link to the firm's form and copies it. The client's page then says "Waiting for Leah's answers" until they answer. Database: [20261228000220_intake_links.sql](../../supabase/migrations/20261228000220_intake_links.sql). The server's side is `apps/web/src/server/intake-links.ts`; the firm's is `components/crm/intake-form-link.tsx`.
+The owner asked for the intake form to be sent from the adding step itself. Once an email is typed in Create client, "Send the intake form to leah@…" can be ticked. Create client then makes the client and a link to the firm's form, and opens an email to them with it in the lawyer's own mail app. With no email, or half of one, nothing about sending is shown. The client's page then says "Waiting for Leah's answers" until they answer. Database: [20261228000220_intake_links.sql](../../supabase/migrations/20261228000220_intake_links.sql). The server's side is `apps/web/src/server/intake-links.ts`; the firm's is `components/crm/intake-form-link.tsx`.
 
-- *Spector sends nothing.* It copies the link, and "Open in my mail app" starts an email. The lawyer passes it on where they already talk to the client.
+- *Spector sends nothing.* The lawyer presses send in their mail app, and the page says so rather than "sent". The link is copied too, to paste wherever they already talk to the client. Once a mail provider is set (`SPECTOR_SMTP_URL`, an open question for the owner), Spector could send it itself, as it does invoices.
+- *If the client is made but the link isn't,* the message says so, and Send form is on the client's page.
 - *A link is for one client,* works for 14 days and once, and is kept as its hash, so it's shown only in the tab that made it. Another can be made from the client's page; the ones already passed on keep working. Answering one closes them all.
-- *Who can send it:* whoever can add a client. The firm's brand has to be published first, since that gives the form its address. Until then Create client says so in place of the button.
+- *Who can send it:* whoever can add a client. The firm's brand has to be published first, since that gives the form its address. Until then Create client says so in place of the box.
 - *The client signs in to nothing* and is asked only what the firm doesn't know: what they need and who else is involved. Then they can book a time, as anyone who sends the form can.
 - *What they write is an inquiry on that client,* never a new lead, with the conflict search on every name but their own. Whoever sent the form and the client's responsible attorney hear.
 - *A link that has run out* and one that was never real read the same. One that's been answered says so, and shows nothing that was written.

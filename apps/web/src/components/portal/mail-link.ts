@@ -6,3 +6,8 @@ export function mailLink({ to, subject, message, url }: { to: { name: string; em
   const body = [`Hello${first ? ` ${first}` : ""},`, message, url].join("\n\n");
   return `mailto:${encodeURIComponent(to.email ?? "").replace(/%40/g, "@")}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
+
+/** Opens that message in the mail app, once what it says is ready: a page can't press its own link for them. */
+export function openMail(href: string) {
+  window.location.assign(href);
+}
