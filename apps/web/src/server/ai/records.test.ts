@@ -14,12 +14,12 @@ let db: LocalDb;
 let dir: string;
 const { dana, priya, sam } = SEED.people;
 const { bellhaven, ridgeway } = SEED.clients;
-const { contractDispute, leaseRenewal } = SEED.matters;
+const { contractDispute, leaseRenewal, ridgewayAcquisition } = SEED.matters;
 const read = (who: string, ask: Partial<RecordsAsk> = {}) => firmRecords(db, { userId: who, firmId: SEED.firmId }, { scopes: [{ matterId: contractDispute }], words: "What do they owe us?", ...ask });
 const kinds = (got: FirmRecords) => new Set(got.records.map((r) => r.kind));
 const one = (got: FirmRecords, title: string) => got.records.find((r) => r.title.startsWith(title));
 const all = (got: FirmRecords) => JSON.stringify(got);
-const server = (sql: string, params: unknown[] = []) => db.asServer((q) => q.query(sql, params));
+const server = (sql: string, params: unknown[] = []) => db.asServer((q) => q.query<{ id: string }>(sql, params));
 
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "spector-ai-records-"));
@@ -137,6 +137,41 @@ describe("names in the words", () => {
     expect((await read(dana, { words: "And when is it due?", earlier: ["What does Bellhaven owe?"] })).notRead).toEqual([]);
     expect((await read(dana, { words: "What does Bellhaven Holdings owe?" })).clientIds).toHaveLength(2);
     await server("delete from public.clients where name = 'Bellhaven Holdings'");
+  });
+});
+
+describe("documents they brought in", () => {
+  const make = async (client: string, matter: string | null, title: string, text: string) =>
+    (
+      await server("insert into public.documents (workspace_id, client_id, matter_id, title, content, body_text, owner_id, created_by) values ($1, $2, $3, $4, '{\"type\":\"doc\"}', $5, $6, $6) returning id::text as id", [
+        SEED.firmId, client, matter, title, text, dana,
+      ])
+    ).rows[0]!.id;
+
+  it("are read first, whoever's they are, and nothing else of that client is for it", async () => {
+    const id = await make(ridgeway, ridgewayAcquisition, "Ridgeway term sheet", "The price is $2,400,000.");
+    const got = await read(dana, { documents: [id] });
+    expect(got.records[0]).toMatchObject({ kind: "document", title: "Ridgeway term sheet", href: `/docs/${id}`, text: expect.stringContaining("The price is $2,400,000.") });
+    expect(got.records[0]!.of).toMatch(/^Matter .*Ridgeway/);
+    expect(got.records.filter((r) => /ridgeway/i.test(r.of))).toHaveLength(1);
+    expect(got.clientIds.sort()).toEqual([bellhaven, ridgeway].sort());
+    // One that's filed here is read once.
+    const own = await make(bellhaven, contractDispute, "Our outline", "Points for the reply.");
+    expect((await read(dana, { documents: [own] })).records.filter((r) => r.title === "Our outline")).toHaveLength(1);
+  });
+
+  it("aren't, behind a wall, in the trash or of a client who declined AI use", async () => {
+    const id = await make(ridgeway, ridgewayAcquisition, "Ridgeway side letter", "Do not circulate.");
+    const walled = await read(priya, { documents: [id] });
+    const missing = await read(priya, { documents: ["0badc0de-0000-4000-8000-000000000000"] });
+    expect(walled).toEqual(missing);
+    expect(walled.notRead).toEqual(["A document you brought in isn't available any more, so it wasn't read."]);
+    await server("update public.clients set ai_consent = false where id = $1", [ridgeway]);
+    const declined = await read(dana, { scopes: [], words: "Hello", documents: [id] });
+    expect(declined).toMatchObject({ records: [], clientIds: [], notRead: [expect.stringMatching(/^Ridgeway.* declined AI use/)] });
+    await server("update public.clients set ai_consent = null where id = $1", [ridgeway]);
+    await server("update public.documents set deleted_at = now() where id = $1", [id]);
+    expect((await read(dana, { documents: [id] })).notRead).toEqual(missing.notRead);
   });
 });
 

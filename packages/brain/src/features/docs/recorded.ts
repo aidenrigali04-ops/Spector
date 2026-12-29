@@ -36,7 +36,7 @@ function passagesIn(user: string): { n: number; heading: boolean; text: string }
 
 /** The firm's records in a turn, by the numbers the prompt gave them. */
 const recordsIn = (user: string) =>
-  [...user.slice(user.lastIndexOf("</document>")).matchAll(/^<record n="(\d+)" kind="\w+" title="([^"]*)" of="[^"]*">([\s\S]*?)<\/record>$/gm)].map((m) => ({ n: Number(m[1]), text: `${m[2]} ${m[3]}` }));
+  [...user.slice(Math.max(0, user.lastIndexOf("</document>"))).matchAll(/^<record n="(\d+)" kind="\w+" title="([^"]*)" of="[^"]*">([\s\S]*?)<\/record>$/gm)].map((m) => ({ n: Number(m[1]), text: `${m[2]} ${m[3]}` }));
 
 export function recordedReadings(recordings: readonly RecordedReading[]): { docs_ask: RecordedReply; docs_summarize: RecordedReply } {
   const reply = (user: string, question: string | null): RawReading | null => {

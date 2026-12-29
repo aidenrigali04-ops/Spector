@@ -29,6 +29,8 @@ export interface RecordsAsk {
   words: string;
   /** The questions before it, the oldest first: "And when is it due?" names nobody, and means the client just asked about. */
   earlier?: readonly string[];
+  /** Documents they brought in themselves (@), wherever they're filed: read first, and more of each. */
+  documents?: readonly string[];
   /** What the person already has open: it isn't read as a record too. */
   except?: string;
 }
@@ -48,6 +50,7 @@ export const RECORD_SCOPES_MAX = 6;
 export const RECORDS_MAX = 28_000;
 const AGREEMENTS_MAX = 9_000;
 const DOCUMENTS_MAX = 7_000;
+const PICKED_MAX = 12_000;
 const MEETINGS_MAX = 4_000;
 const NOTE_MAX = 700;
 const PAGE_MAX = 900;
@@ -164,6 +167,31 @@ async function scopesOf(db: SpectorDb, member: Actor, ask: RecordsAsk): Promise<
   });
 }
 
+interface Picked {
+  id: string;
+  clientId: string;
+  client: string;
+  of: string;
+  title: string;
+  updated: string;
+  text: string;
+}
+
+/** The documents they brought in, of those they can open. */
+async function pickedDocuments(db: SpectorDb, member: Actor, ids: readonly string[]): Promise<Picked[]> {
+  if (!ids.length) return [];
+  return db.asMember(member.userId, (q) =>
+    rows<Picked>(
+      q,
+      `select d.id::text as id, d.client_id::text as "clientId", c.name as client, d.title, d.updated_at::text as updated, left(d.body_text, ${TEXT_READ}) as text,
+              case when m.id is null then 'Client ' || c.name else concat_ws(' ', 'Matter', m.number, m.name) end as of
+       from public.documents d join public.clients c on c.id = d.client_id left join public.matters m on m.id = d.matter_id
+       where d.workspace_id = $1 and d.deleted_at is null and d.id = any($2::uuid[]) order by array_position($2::uuid[], d.id)`,
+      [member.firmId, ids],
+    ),
+  );
+}
+
 /** The firm's records that `ask` is about. A read that fails is named in `notRead`, and the rest still answer. */
 export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk): Promise<FirmRecords> {
   const { scopes: found, unclear, zone } = await scopesOf(db, member, ask);
@@ -171,10 +199,14 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
   const today = new Intl.DateTimeFormat("en-US", { dateStyle: "full", timeZone: zone }).format(new Date());
   const notRead = new Set<string>();
   for (const name of unclear) notRead.add(`More than one client or matter is called “${name}”. Say which one to read its records.`);
-  const declined = await clientsWhoDeclinedAi(db, member.firmId, found.map((s) => s.clientId));
-  for (const s of found) if (declined.has(s.clientId)) notRead.add(`${s.client} declined AI use, so Spector didn't read their records.`);
+  // A document they brought in is read whoever's it is; the rest of that client's file isn't, for that.
+  const picked = await pickedDocuments(db, member, (ask.documents ?? []).filter((id) => id !== ask.except));
+  if (picked.length < new Set((ask.documents ?? []).filter((id) => id !== ask.except)).size) notRead.add("A document you brought in isn't available any more, so it wasn't read.");
+  const declined = await clientsWhoDeclinedAi(db, member.firmId, [...found, ...picked].map((s) => s.clientId));
+  for (const s of [...found, ...picked]) if (declined.has(s.clientId)) notRead.add(`${s.client} declined AI use, so Spector didn't read their records.`);
   const scopes = found.filter((s) => !declined.has(s.clientId));
-  if (!scopes.length) return { records: [], notRead: [...notRead], clientIds: [], today };
+  const brought = picked.filter((d) => !declined.has(d.clientId));
+  if (!scopes.length && !brought.length) return { records: [], notRead: [...notRead], clientIds: [], today };
 
   const matters = scopes.filter((s) => s.kind === "matter");
   const clients = scopes.filter((s) => s.kind === "client");
@@ -184,7 +216,7 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
   const filed = (t: string) => `${t}.workspace_id = $1 and (${t}.matter_id = any($2::uuid[]) or (${t}.matter_id is null and ${t}.client_id = any($3::uuid[])))`;
 
   const records: AiRecord[] = [];
-  const add = (kind: AiRecordKind, scope: Scope | undefined, title: string, href: string, text: string) => {
+  const add = (kind: AiRecordKind, scope: Pick<Scope, "label"> | undefined, title: string, href: string, text: string) => {
     if (scope && text) records.push({ kind, title: flat(title), of: scope.label, href, text });
   };
   const tried = async (what: string, read: () => Promise<void>) => {
@@ -196,6 +228,8 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
     }
   };
   const asMember = <T,>(read: (q: Queryable) => Promise<T>) => db.asMember(member.userId, read);
+  const pickedTexts = bearing(brought, ask.words, PICKED_MAX);
+  brought.forEach((d, i) => add("document", { label: d.of }, d.title, `/docs/${d.id}`, [facts({ "Last changed": day(d.updated) }), pickedTexts[i]].filter(Boolean).join("\n")));
   const latest = <T,>(what: string, all: T[], max = ROWS): T[] => {
     if (all.length > max) notRead.add(`${what}: only the latest ${max} were read.`);
     return all.slice(0, max);
@@ -378,9 +412,9 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
         q,
         `select d.id::text as id, d.client_id::text as "clientId", d.matter_id::text as "matterId", d.title, d.updated_at::text as updated, left(d.body_text, ${TEXT_READ}) as text,
                 (select p.display_name from public.profiles p where p.id = d.owner_id) as owner
-         from public.documents d where ${filed("d")} and d.deleted_at is null and d.id::text is distinct from $4
+         from public.documents d where ${filed("d")} and d.deleted_at is null and d.id::text <> all($4::text[])
          order by d.updated_at desc, d.id limit ${ROWS + 1}`,
-        [...ids, ask.except ?? null],
+        [...ids, [...(ask.except ? [ask.except] : []), ...picked.map((d) => d.id)]],
       ),
     );
     const kept = latest("Documents", all);
@@ -391,5 +425,5 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
   let size = 0;
   const fit = records.filter((r) => (size += r.title.length + r.of.length + r.text.length) <= RECORDS_MAX);
   if (fit.length < records.length) notRead.add("There was more on file than Spector could read at once. Name what you need for a closer look.");
-  return { records: fit, notRead: [...notRead], clientIds: [...new Set(scopes.map((s) => s.clientId))], today };
+  return { records: fit, notRead: [...notRead], clientIds: [...new Set([...scopes, ...brought].map((s) => s.clientId))], today };
 }
