@@ -529,6 +529,64 @@ describe("a kind of notice this server doesn't know", () => {
   });
 });
 
+describe("what waits on someone", () => {
+  it("a package opens the outbox at itself, with what whoever asked or decided wrote", async () => {
+    const release = await db!.asMember(priya, async (q) => {
+      const { rows: doc } = await q.query<{ id: string }>("select id from public.documents where matter_id = $1 and deleted_at is null limit 1", [contractDispute]);
+      const { rows: made } = await q.query<{ id: string }>("select public.create_release($1, 'advice', 'Demand letter', 'Ask for the deposit', $2) as id", [contractDispute, doc[0]!.id]);
+      await q.query("select public.set_release_recipients($1, $2::jsonb)", [made[0]!.id, JSON.stringify([{ name: "Ada Moss", address: "ada@bellhaven.example" }])]);
+      await q.query("select public.request_release_approval($1, $2, 'Ready for you')", [made[0]!.id, dana]);
+      return made[0]!.id;
+    });
+    expect(await inbox({ unread: true })).toEqual([
+      expect.objectContaining({
+        kind: "release", actorName: "Priya Natarajan", recordName: "Bellhaven contract dispute", href: `/matters/${contractDispute}/outbox#release-${release}`,
+        release: { title: "Demand letter", outcome: "asked", note: "Ready for you" },
+      }),
+    ]);
+    await db!.asMember(dana, async (q) => {
+      const { rows: state } = await q.query<{ s: { fingerprint: string } }>("select public.release_state($1) as s", [release]);
+      await q.query("select public.decide_release($1, false, $2, 'Name the clause')", [release, state[0]!.s.fingerprint]);
+    });
+    expect(await unreadCount()).toBe(0);
+    expect(await as(priya, () => inbox({ unread: true }))).toEqual([
+      expect.objectContaining({ kind: "release", actorName: "Dana Okafor", release: { title: "Demand letter", outcome: "changes", note: "Name the clause" } }),
+    ]);
+
+    // Asked and answered again, each notice quotes its own round, and nothing once those words are gone.
+    const packages = async () => (await inbox({ unread: false })).map((n) => n.release);
+    await db!.asMember(priya, (q) => q.query("select public.request_release_approval($1, $2, 'The clause is in')", [release, dana]));
+    expect(await packages()).toEqual([
+      { title: "Demand letter", outcome: "asked", note: "The clause is in" },
+      { title: "Demand letter", outcome: "asked", note: null },
+    ]);
+    await db!.asMember(dana, async (q) => {
+      const { rows: state } = await q.query<{ s: { fingerprint: string } }>("select public.release_state($1) as s", [release]);
+      await q.query("select public.decide_release($1, true, $2, 'Good to go')", [release, state[0]!.s.fingerprint]);
+    });
+    expect(await as(priya, packages)).toEqual([
+      { title: "Demand letter", outcome: "approved", note: "Good to go" },
+      { title: "Demand letter", outcome: "changes", note: null },
+    ]);
+  });
+
+  it("a check on a closing opens the matter's closing page", async () => {
+    const pier = await db!.asServer(async (q) => {
+      const { rows } = await q.query<{ id: string }>(
+        `insert into public.matters (workspace_id, client_id, name, access, status, conflicts_status, conflicts_checked_at, engagement_status, practice_area, fee_terms, created_by)
+         values ($1, $2, 'Bellhaven pier closing', 'open', 'open', 'cleared', now(), 'signed', 'Litigation', 'hourly', $3) returning id`,
+        [SEED.firmId, bellhaven, dana],
+      );
+      return rows[0]!.id;
+    });
+    const { rows: given } = await db!.asMember(dana, (q) => q.query("select public.give_closing_check($1, 'closing_letter', $2) as answer", [pier, priya]));
+    expect(given).toEqual([{ answer: { saved: true } }]);
+    expect(await as(priya, () => inbox({ unread: true }))).toEqual([
+      expect.objectContaining({ kind: "closing_check", actorName: "Dana Okafor", recordName: "Bellhaven pier closing", href: `/matters/${pier}/closing`, closing: { check: "closing_letter" } }),
+    ]);
+  });
+});
+
 describe("notification preferences", () => {
   const ALL_ON = { mentions: true, assignments: true, follows: true, agreements: true, requests: true };
 
