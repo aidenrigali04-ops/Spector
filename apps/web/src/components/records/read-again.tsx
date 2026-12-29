@@ -54,7 +54,7 @@ export function ReadAgain({ record, pages, onDone }: { record: { id: string; nam
         title={pages ? `Read ${plural(pages, "page")} of ${record.name}?` : `Read ${record.name} again?`}
         description={
           pages
-            ? `${pages === 1 ? "This page wasn't" : "These pages weren't"} read because the client had declined AI use. An AI model reads ${pages === 1 ? "it" : "each one"} now. Each page is a paid reading.`
+            ? `${pages === 1 ? "This page wasn't" : "These pages weren't"} read because the client had declined AI use. An AI model reads ${pages === 1 ? "it" : "each one"} now. Each page is a paid reading. Until it's done, search, chat and reviews leave this record out.`
             : "Spector goes on after the last page it read. If any scanned pages are left, an AI model reads them, unless the client declined AI use. Each scanned page is a paid reading."
         }
         footer={
