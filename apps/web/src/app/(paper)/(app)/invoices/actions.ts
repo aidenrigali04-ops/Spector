@@ -341,13 +341,3 @@ export async function pauseInvoiceReminders(id: string, paused: boolean): Promis
   revalidatePath("/invoices");
   return { ok: true };
 }
-
-/** Turns the firm's payment reminders on or off and sets their days from the due date. An owner's or admin's. */
-export async function setInvoiceReminders(on: boolean, offsets: number[]): Promise<Done> {
-  const read = z.object({ on: z.boolean(), offsets: z.array(z.number().int().min(-60).max(180)).max(8) }).safeParse({ on, offsets });
-  if (!read.success) return { ok: false, message: "Choose up to eight reminder steps." };
-  const { error } = await tryAsViewer((q, v) => row(q, "select 1 as one from public.billing_set_reminders($1, $2, $3::int[])", [v.firm.id, read.data.on, read.data.offsets]));
-  if (error) return error.code === "SP403" ? { ok: false, message: "Only an owner or an admin sets reminders." } : refusal(error, "set invoice reminders");
-  revalidatePath("/invoices");
-  return { ok: true };
-}
