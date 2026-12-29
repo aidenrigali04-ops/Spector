@@ -99,7 +99,7 @@ Dec 29, about 7:15 am Pacific, after #378 merged. The newest migration on `main`
 | --- | --- | --- | --- |
 | #386 | Agreements: what's selected in a draft reworded (`agreements-reword`, goes on as it merges) | None | Its checks and browser tests. The AI owner and Merge desk have read it |
 | #383 | Clients: Create client, Create person and Import start from a pasted signature, letter or list (`clients-paste`, goes on as it merges) | None | Its checks and browser tests, and the AI owner's review. Merge desk has read it |
-| #NNN | Docs AI: tasks, dates, time, a message or an agreement from a document, each on a card to confirm (`docs-hand-on`, goes on as it merges) | None | Its checks and browser tests |
+| #393 | Docs AI: Translate document, into a new document in one of 18 languages, with what doesn't match the original marked (`docs-translate`, goes on as it merges) | None | Its checks and browser tests |
 | #278 | Our own copy of the court opinions | At its turn | The owner: it needs a second database. It conflicts with `main`; leave it alone until then |
 
 **Migration numbers already given out:** `20261228001567` to Invoicing's lists (expense types and flat fees), `001568` to #374, `001569` to M1's faster conflict search, `001570` to Invoicing's task and activity codes, and `001573` to its sales tax. The live database takes them in number order, so when a later one is ready first, ask Merge desk to swap.
@@ -118,7 +118,7 @@ Dec 29, about 7:15 am Pacific, after #378 merged. The newest migration on `main`
 - **M5:** the rest of Slice 7 (phones, then acceptance), and Slice 6 (AI), both with the M5 owner session.
 - **M1:** after #383, the last two parts of Clients' AI: Draft a follow-up with Next step, then Filters in words with Cleanup.
 - **Agreements' AI (the M3 owner session),** one pull request each: reword what's selected, write or add a clause, proofread, improve (undefined terms, dates and amounts that disagree, broken cross-references, missing clauses), and fill the blanks once Docs' Smart fill is on `main`. Asking about an agreement is already there, behind ⌘J.
-- **AI owner:** in Docs, a side-by-side with Gemini in Google Docs. Then Calendar and Review Tables.
+- **AI owner:** in Docs, in this order: handing work on through chat's cards, and a side-by-side with Gemini in Google Docs. Then Calendar and Review Tables.
 - **The connector:** the review panel, `find_authorities` and the demo test (see its section below).
 - **Nobody yet:** Case Review.
 
@@ -135,7 +135,6 @@ Dec 29, about 7:15 am Pacific, after #378 merged. The newest migration on `main`
 | `docs-records` | 14 | $0.30 |
 | `docs-fill` | 15 | $0.30 |
 | `docs-translate` | 14 | $0.20 |
-| `docs-hand-on` | 18 | $0.30 |
 | `messages-read`, `messages-catch-up`, `messages-search`, `messages-tasks` | 51 | $0.85 |
 | `meetings-read`, `meetings-tasks`, `meetings-recap` | 35 | $0.56 |
 
@@ -282,6 +281,7 @@ Transcription, recording, Zoom, Gmail and Outlook still wait: they need other pr
 - ✅ Slice 6b, Log from notes (`clients/ai-log`, no migration, switch `clients-log`): in Log call and Log meeting, "Tidy with Spector" writes rough notes out and finds tasks and changes to what's on file. Each is ticked or not, and all of it is saved with the call, or none. **What it may change is a list in code** (`FACTS` in `server/crm/log-notes.ts`): a new built-in property isn't on it until it's added. **`packages/brain/src/features/fields.ts` fills in properties from written words for any product,** and `noted-tasks.ts` is Meetings' rule for tasks, moved so both use it. Not run live: its cases are `packages/evals/datasets/features/clients-log.jsonl`.
 - ✅ Large imports finish (`clients/search-speed`, migration `20261228001572_quick_conflict_search.sql`): adding a client, by hand or in a file, no longer asks who can open every record in the firm. What a search finds is the same, for the same reader. **A rule that looks a name up in the firm should compare the stored folded name for equality first:** Postgres can use an index for that, and runs any other comparison only after the access rules. 5,000 new clients come in just inside the live database's two minutes. A file that needs longer saves nothing and says to split it.
 - ✅ Slice 6c, Smart fill (`clients/ai-fill`, no migration, switch `clients-paste`): Create client, Create person and Import can start from a pasted signature, letterhead, engagement letter or list. Each value shows the words it's from and stays marked until someone has looked at it, and Import ticks nobody by itself. **What it may fill in is a list in code** (`FACTS` in `server/crm/paste.ts`), with no amounts of money. A text that names a client who declined AI use isn't read. Not run live: its cases are `packages/evals/datasets/features/clients-paste.jsonl`.
+- ✅ Undoing an import gives its clients' names back (`clients/undo-gives-names-back`, migration `20261228001575_undo_gives_names_back.sql`), so the same file, or the same HubSpot companies, can come in again. A client deleted by hand still holds its name. **A restore can now be refused with `name_taken`,** when a live client has the name: whatever restores clients has to say so.
 - 🌿 Left of Slice 6: Draft a follow-up with Next step, and Filters in words with Cleanup ([m1-clients-and-matters.md](m1-clients-and-matters.md), "Slice 6: AI in Clients").
 
 ### M2. Calendar
@@ -417,8 +417,9 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Slice 5d, second part: the firm's lists (#375, migration `20261228001567_billing_lists.sql`). Expense types with their LEDES codes, and flat fees the editor's Add item offers, each a tab in Settings, Invoicing. `expenses.expense_type` is now a key into `expense_types`: read a type's name from there (`readExpenseTypesOn`), not from core's list. Built: [m5-invoicing.md](m5-invoicing.md), "The firm's lists: built"; open items: OPEN-ITEMS, "From M5, Slice 5d (the firm's lists)".
 - ✅ Slice 5d, third part: task and activity codes (#380, migration `20261228001570_time_codes.sql`). UTBMS codes on a time entry and on a draft's time line, open from the start on litigation and for clients who take LEDES files, and behind Add task code elsewhere. `time_entry_save` also takes `meeting_id`, for time logged from a meeting. Built: [m5-invoicing.md](m5-invoicing.md), "Task and activity codes: built"; open items: OPEN-ITEMS, "From M5, Slice 5d (task and activity codes)".
 - ✅ Slice 5d, last part: sales tax (#384, migration `20261228001573_sales_tax.sql`). Off until a firm adds a rate in Settings, Invoicing, Sales tax. An invoice has one rate or none and keeps its own copy, a line can be marked Not taxed, and a credit note says how much of it is tax. Fees leave tax out. Built: [m5-invoicing.md](m5-invoicing.md), "Sales tax: built"; open items: OPEN-ITEMS, "From M5, Slice 5d (sales tax)".
-- 🔄 Slice 7, first part: the firm's letterhead (no migration). The brand a firm publishes in Settings, Brand is on its invoice and credit note PDFs, billing emails and payment pages: logo, color, contact lines, sender name and reply-to. **Read it with `letterheadSql` or `letterheadOn` in `apps/web/src/server/billing/letterhead.ts`, which never read the draft.** Built: [m5-invoicing.md](m5-invoicing.md), "7a tasks"; open items: OPEN-ITEMS, "From M5, Slice 7a".
-- ⬜ Slice 7, the rest: phones and what the walk found (7b), then the acceptance list (7c). Tasks are in the plan.
+- ✅ Slice 7, first part: the firm's letterhead (#388, no migration). The brand a firm publishes in Settings, Brand is on its invoice and credit note PDFs, billing emails and payment pages: logo, color, contact lines, sender name and reply-to. **Read it with `letterheadSql` or `letterheadOn` in `apps/web/src/server/billing/letterhead.ts`, which never read the draft.** Built: [m5-invoicing.md](m5-invoicing.md), "7a tasks"; open items: OPEN-ITEMS, "From M5, Slice 7a".
+- 🔄 Slice 7, second part: Invoicing on a phone (no migration). The lists, an invoice, its review, a credit note and the payment page at 390 and 320 pixels. **A new list takes its phone classes from `components/billing/phone-row.tsx`.** Built: [m5-invoicing.md](m5-invoicing.md), "7b tasks".
+- ⬜ Slice 7, the rest: the acceptance list (7c). Tasks are in the plan.
 - ⬜ Slice 6 (AI): the M5 owner session builds it, and the AI owner reviews each pull request. The pre-bill check comes first.
 - Money held for a client goes to the trust account and never pays card fees. The plan has the rules.
 

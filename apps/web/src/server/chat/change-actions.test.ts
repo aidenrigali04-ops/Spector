@@ -17,8 +17,7 @@ vi.mock("@/server/messages/actions", () => ({ saveDraft: (...a: unknown[]) => sa
 vi.mock("@/server/viewer", () => ({ getViewer: async () => ({ id: "u1", name: "Dana Ortiz", firm: { timezone: "America/New_York" } }) }));
 const saveProperty = vi.fn();
 vi.mock("@/app/(paper)/(app)/clients/property-actions", () => ({ saveProperty: (...a: unknown[]) => saveProperty(...a) }));
-const [createTask, deleteTask, createEvent, deleteEvent, saveTimeEntry, deleteTimeEntry] = Array.from({ length: 6 }, () => vi.fn()) as [Fn, Fn, Fn, Fn, Fn, Fn];
-type Fn = ReturnType<typeof vi.fn>;
+const [createTask, deleteTask, createEvent, deleteEvent, saveTimeEntry, deleteTimeEntry] = [vi.fn(), vi.fn(), vi.fn(), vi.fn(), vi.fn(), vi.fn()];
 vi.mock("@/app/(paper)/(app)/clients/task-actions", () => ({ createTask: (...a: unknown[]) => createTask(...a), deleteTask: (...a: unknown[]) => deleteTask(...a) }));
 vi.mock("@/app/(paper)/(app)/calendar/actions", () => ({ createEvent: (...a: unknown[]) => createEvent(...a), deleteEvent: (...a: unknown[]) => deleteEvent(...a) }));
 vi.mock("@/app/(paper)/(app)/invoices/time/actions", () => ({ saveTimeEntry: (...a: unknown[]) => saveTimeEntry(...a), deleteTimeEntry: (...a: unknown[]) => deleteTimeEntry(...a) }));
