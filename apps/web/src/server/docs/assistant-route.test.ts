@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { docsFixtureModel } from "@spector/brain";
-import { bodyText, draftedSection, type DocAnswer, type DocFindings, type DocJSON, type DocOutlining, type DocProof, type DocReading, type DocRecordCheck, type DocRewrite, type DocWriting, type DraftOutline } from "@spector/core/docs";
+import { bodyText, draftedSection, type DocAnswer, type DocFill, type DocFindings, type DocJSON, type DocOutlining, type DocProof, type DocReading, type DocRecordCheck, type DocRewrite, type DocWriting, type DraftOutline } from "@spector/core/docs";
 import { memberOf, openLocalDb, SEED, seedLocalFirm, type LocalDb, type MemberRow } from "@spector/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { misspelledFor } from "./misspelled";
@@ -29,6 +29,7 @@ const { POST: REWRITE } = await import("@/app/api/docs/[id]/rewrite/route");
 const { POST: WRITE } = await import("@/app/api/docs/[id]/write/route");
 const { POST: DRAFT } = await import("@/app/api/docs/[id]/draft/route");
 const { POST: PROOFREAD } = await import("@/app/api/docs/[id]/proofread/route");
+const { POST: FILL } = await import("@/app/api/docs/[id]/fill/route");
 const { POST: FINDINGS } = await import("@/app/api/docs/[id]/findings/route");
 
 const { dana } = SEED.people;
@@ -652,6 +653,90 @@ describe("proofreading", () => {
     vi.stubEnv("SPECTOR_FIXTURE_MODE", "");
     vi.stubEnv("SPECTOR_AI_FEATURES", "docs-read,docs-rewrite");
     expect((await proofread(id)).status).toBe(404);
+    expect(await logged()).toHaveLength(before);
+  });
+});
+
+describe("filling in a document's blanks", () => {
+  const LETTER: DocJSON = {
+    type: "doc",
+    content: [
+      { type: "paragraph", content: [{ type: "mergeField", attrs: { key: "Client.Name" } }] },
+      p("[Client address]"),
+      p("Dear [Contact name]:"),
+      p("Our time is billed at $____ per hour, and $[Amount still owed] is owed so far."),
+      p("Copy to [Opposing counsel]"),
+      p("By: ______________"),
+    ],
+  };
+  const fill = async (id: string, headers: Record<string, string> = { origin: ORIGIN }) => {
+    const res = await FILL(new Request(`${ORIGIN}/api/docs/${id}/fill`, { method: "POST", headers: { host: "localhost:3000", ...headers } }), { params: Promise.resolve({ id }) } as never);
+    return { status: res.status, cache: res.headers.get("cache-control"), body: (await res.json()) as { fill?: DocFill; revision?: number; notRead?: string[]; error?: string } };
+  };
+  const values = (body: { fill?: DocFill }) => (body.fill?.status === "filled" ? body.fill.blanks.map((b) => [b.asks, b.values.map((v) => [v.text, v.from?.kind ?? null])]) : body.fill);
+  const consent = (yes: boolean | null) => db.asServer((q) => q.query("update public.clients set ai_consent = $2 where id = $1", [SEED.clients.bellhaven, yes]));
+
+  it("gives each blank what the client's page or a record says, each with where it's from, and changes nothing", async () => {
+    const id = await newDoc(LETTER);
+    as("dana");
+    const before = (await logged()).length;
+    const { status, cache, body } = await fill(id);
+    expect({ status, cache }).toEqual({ status: 200, cache: "private, no-store" });
+    expect(values(body)).toEqual([
+      ["Client name", [["Bellhaven Marine Supply Inc.", "client"]]],
+      ["Client address", [["410 Harbor Road, Portland, ME 04101", "agreement"]]],
+      ["Contact name", [["Marcus Hale", "contacts"]]],
+      ["", [["$450 per hour", "agreement"]]],
+      // Two invoices, and each says something else: the person picks.
+      ["Amount still owed", [["$8,635.00", "invoice"], ["$3,150.00", "invoice"]]],
+      ["Opposing counsel", []],
+    ]);
+    expect(body).toMatchObject({ fill: { signing: 1, skipped: [], more: 0 }, revision: 0 });
+    const all = await logged();
+    expect(all).toHaveLength(before + 1);
+    expect(all[0]).toMatchObject({ purpose: "docs_fill", memberId: dana, matterId: SEED.matters.contractDispute });
+    expect((await db.asServer((q) => q.query<{ content: unknown }>("select content from public.documents where id = $1", [id]))).rows[0]!.content).toEqual(LETTER);
+  });
+
+  it("makes no call when there's no blank, or when the client's page has them all", async () => {
+    as("dana");
+    const before = (await logged()).length;
+    expect((await fill(await newDoc({ type: "doc", content: [p("Dear Marcus:"), p("Signature: ________")] }))).body.fill).toEqual({ status: "no_blanks", signing: 1, skipped: [] });
+    expect(values((await fill(await newDoc({ type: "doc", content: [p("Dear [Contact name]:")] }))).body)).toEqual([["Contact name", [["Marcus Hale", "contacts"]]]]);
+    expect(await logged()).toHaveLength(before);
+  });
+
+  it("still gives what the client's page has when the client declined AI use, and says why the rest is left", async () => {
+    as("dana");
+    const [id, onlyRecords] = [await newDoc(LETTER), await newDoc({ type: "doc", content: [p("[Client address]")] })];
+    const before = (await logged()).length;
+    await consent(false);
+    try {
+      const { status, body } = await fill(id);
+      expect(status).toBe(200);
+      expect(body.fill).toMatchObject({ unread: AI_DECLINED_COPY });
+      expect(values(body)).toEqual([["Client name", [["Bellhaven Marine Supply Inc.", "client"]]], ["Client address", []], ["Contact name", [["Marcus Hale", "contacts"]]], ["", []], ["Amount still owed", []], ["Opposing counsel", []]]);
+      expect(await fill(onlyRecords)).toMatchObject({ status: 403, body: { error: AI_DECLINED_COPY } });
+    } finally {
+      await consent(null);
+    }
+    expect(await logged()).toHaveLength(before);
+  });
+
+  it("is for someone who may edit the document, from Spector", async () => {
+    const id = await newDoc(LETTER);
+    const before = (await logged()).length;
+    as("priya");
+    expect((await fill(await newDoc(LETTER, { client: SEED.clients.ridgeway, matter: SEED.matters.ridgewayAcquisition }))).status).toBe(404);
+    expect((await fill(await onlyToLookAt())).status).toBe(403);
+    as(null);
+    expect((await fill(id)).status).toBe(401);
+    as("dana");
+    expect((await fill(await newDoc(LETTER, { trashed: true }))).status).toBe(404);
+    expect((await fill(id, { origin: "https://elsewhere.example" })).status).toBe(403);
+    vi.stubEnv("SPECTOR_FIXTURE_MODE", "");
+    vi.stubEnv("SPECTOR_AI_FEATURES", "docs-read,docs-findings");
+    expect((await fill(id)).status).toBe(404);
     expect(await logged()).toHaveLength(before);
   });
 });

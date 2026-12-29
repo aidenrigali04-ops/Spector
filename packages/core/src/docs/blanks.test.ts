@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asksToFill, blanksIn, valueAt } from "./blanks";
+import { aroundBlanks, asksToFill, blanksIn, recordFieldOf, valueAt } from "./blanks";
 import type { DocJSON } from "./build";
 
 const text = (t: string, ...marks: string[]): DocJSON => ({ type: "text", text: t, ...(marks.length ? { marks: marks.map((type) => ({ type, attrs: { id: 1 } })) } : {}) });
@@ -81,4 +81,21 @@ describe("a value where it goes in", () => {
 describe("asking for it in one's own words", () => {
   it.each(["Fill in the blanks", "fill in the blanks from the client's file", "Please complete the merge fields.", "Can you fill out the fields using our records?", "smart fill"])("%s", (asked) => expect(asksToFill(asked)).toBe(true));
   it.each(["What are the blanks?", "Fill in the rate with $500", "Fill in the blanks with lorem ipsum", "Draft a letter and fill in the blanks after you have read what the other side sent us last week"])("not %s", (asked) => expect(asksToFill(asked)).toBe(false));
+});
+
+describe("what fills a blank without a model", () => {
+  it("is the client's and the matter's own page, for a merge field and for a blank called the same", () => {
+    expect(recordFieldOf({ key: "Matter.Number", asks: "Matter number" })).toBe("Matter.Number");
+    expect(recordFieldOf({ asks: "client name" })).toBe("Client.Name");
+    expect(recordFieldOf({ key: "Agreement.Date", asks: "Date" })).toBe("Agreement.Date");
+  });
+
+  it("isn't a date only the text can tell, a field the record doesn't have, or a longer name", () => {
+    for (const blank of [{ asks: "Date" }, { key: "Fee.HourlyRate", asks: "Hourly rate" }, { asks: "Client name and title" }, { asks: "" }]) expect(recordFieldOf(blank)).toBeNull();
+  });
+});
+
+it("reads long records by what the blanks ask for and the words around them, each once", () => {
+  const { blanks } = blanksIn({ type: "doc", content: [p("Our time is billed at $____ per hour."), p("The [Hourly rate] is billed monthly.")] });
+  expect(aroundBlanks(blanks)).toBe("our time is billed at per hour hourly rate the monthly");
 });

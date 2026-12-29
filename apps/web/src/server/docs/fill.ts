@@ -2,7 +2,7 @@ import "server-only";
 import type { RecordLink } from "@spector/core";
 import { recordFieldOf, type BlankValue, type DocBlank } from "@spector/core/docs";
 import type { Queryable } from "@spector/db";
-import type { OpenDocument } from "./queries";
+import type { EditorDoc } from "./queries";
 import { mergeValuesOn, type MergeReader } from "./templates";
 
 /*
@@ -12,7 +12,7 @@ import { mergeValuesOn, type MergeReader } from "./templates";
  */
 
 /** Where a field's value is kept, to open; null for the firm's own, and for today's date. */
-function linkOf(key: string, { client, matter }: Pick<OpenDocument, "client" | "matter">): RecordLink | null {
+function linkOf(key: string, { client, matter }: Pick<EditorDoc, "client" | "matter">): RecordLink | null {
   const [group] = key.split(".");
   const ofClient = { of: `Client ${client.name}`, href: `/clients/${client.id}` };
   if (group === "Client") return { kind: "client", title: client.name, ...ofClient };
@@ -23,7 +23,7 @@ function linkOf(key: string, { client, matter }: Pick<OpenDocument, "client" | "
 }
 
 /** For each blank, the value its client's or matter's page has; null for one that no page answers. */
-export async function fromPagesOn(q: Queryable, reader: MergeReader, doc: Pick<OpenDocument, "client" | "matter">, blanks: readonly DocBlank[]): Promise<(BlankValue | null)[]> {
+export async function fromPagesOn(q: Queryable, reader: MergeReader, doc: Pick<EditorDoc, "client" | "matter">, blanks: readonly DocBlank[]): Promise<(BlankValue | null)[]> {
   const keys = blanks.map(recordFieldOf);
   if (!keys.some(Boolean)) return blanks.map(() => null);
   const values = await mergeValuesOn(q, reader, doc.client.id, doc.matter?.id ?? null);

@@ -50,6 +50,16 @@ export const RawFills = z.object({ fills: z.array(z.object({ blank: z.number(), 
 export type RawFills = z.infer<typeof RawFills>;
 
 const flat = (s: string) => s.replace(/\s+/g, " ").trim();
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+/** A day as a document writes it: the calendar's "Fri, Jan 8, 2027" is January 8, 2027. Any other date is left as it is. */
+const written = (date: string) => {
+  const m = /^(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?,? )?([a-z]{3,9})\.? (\d{1,2}), (\d{4})$/i.exec(date);
+  const month = m && MONTHS.find((name) => name.toLowerCase().startsWith(m[1]!.toLowerCase().replace(/^sept$/, "sep")));
+  return month ? `${month} ${m[2]}, ${m[3]}` : date;
+};
+/** Nothing but a figure. */
+const FIGURE = /^[$€£]?\s?\d[\d,.]*\s?[%KMB]?$/i;
+
 /** The words as the record has them, their capitals and quotation marks too. */
 const asWritten = (text: string, words: string): string | null => (text.includes(words) && says(text, words) ? words : null);
 
@@ -59,21 +69,23 @@ const asWritten = (text: string, words: string): string | null => (text.includes
  */
 export function valuesFor(raw: RawFills, count: number, records: readonly AiRecord[], { first = 1, from }: { first?: number; from: number }): BlankValue[][] {
   const out = Array.from({ length: count }, (): (BlankValue & { kind: RawFills["fills"][number]["kind"] })[] => []);
-  for (const { blank, record: n, says: given, kind } of raw.fills) {
+  for (const { blank, record: n, says: given, kind: called } of raw.fills) {
     const [values, record] = [out[blank - first], records[n - from]];
     const words = flat(given);
+    // A figure is one whatever it was called: "$5,000" isn't all of "$5,000.00".
+    const kind = called === "text" && FIGURE.test(words) ? "amount" : called;
     if (!values || !record || !words) continue;
-    const text = flat(record.text);
     // The title and whose it is are the record's own words too: a client's name, a matter's.
-    const found = [text, flat(record.title), flat(record.of)].map((t) => (kind === "text" ? asWritten(t, words) : wholeIn(t, words, kind))).find((t) => t !== null);
+    const found = [record.text, record.title, record.of].map(flat).map((t) => (kind === "text" ? asWritten(t, words) : wholeIn(t, words, kind))).find((t) => t !== null);
     if (!found || found.length > BLANK_VALUE_CHARS) continue;
+    const text = kind === "date" ? written(found) : found;
     const link = recordLink(record);
-    const same = values.find((v) => v.text === found || (kind !== "text" && v.kind === kind && sameValue(kind, v.text, found) === true));
+    const same = values.find((v) => v.text === text || (kind !== "text" && v.kind === kind && sameValue(kind, v.text, text) === true));
     if (same) {
       // One that's settled is the one to go by.
-      if (same.look && !record.mark) [same.text, same.from, same.also, same.look] = [found, link, [...(same.from ? [same.from] : []), ...same.also], undefined];
+      if (same.look && !record.mark) [same.text, same.from, same.also, same.look] = [text, link, [...(same.from ? [same.from] : []), ...same.also], undefined];
       else if (![same.from, ...same.also].some((l) => l?.href === link.href && l.title === link.title)) same.also.push(link);
-    } else if (values.length < BLANK_VALUES_MAX) values.push({ text: found, from: link, also: [], ...(record.mark ? { look: record.mark } : {}), kind });
+    } else if (values.length < BLANK_VALUES_MAX) values.push({ text, from: link, also: [], ...(record.mark ? { look: record.mark } : {}), kind });
   }
   return out.map((values) => values.map(({ kind: _, look, ...v }) => ({ ...v, ...(look ? { look } : {}) })));
 }
