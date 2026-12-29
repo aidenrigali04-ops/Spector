@@ -54,6 +54,28 @@ describe("billing's emails", () => {
     expect(e.html).not.toContain("href=");
   });
 
+  it("a credit note says what came off, what is left and what the client should read; one that settles the invoice carries no pay link", () => {
+    const credit = { kind: "credit_note" as const, creditNumber: "ML-2026-0147-CN-01", amountCents: 20000, creditedCents: 20000, amountDueCents: 150000, creditNote: "The reporter was billed twice." };
+    const e = billingEmail(facts(credit));
+    expect(e.subject).toBe("Credit note from Marrow & Lisle LLP: $200.00 off invoice ML-2026-0147");
+    expect(e.text).toContain("has issued credit note ML-2026-0147-CN-01 for $200.00 on invoice ML-2026-0147, for Ridgeway acquisition review.\n\nThe reporter was billed twice.");
+    expect(e.text).toContain("Credit note: ML-2026-0147-CN-01\nCredit: $200.00\nInvoice: ML-2026-0147\nAmount now due: $1,500.00\nDue: Jan 22, 2027");
+    expect(e.text).toContain("The credit note is attached as a PDF.");
+    // A bank transfer on its way already covers the rest: the client isn't asked for it again.
+    const covered = billingEmail(facts({ ...credit, processingCents: 150000 }));
+    expect(covered.text).toContain("Bank transfer on its way: $1,500.00\nAmount now due: $0.00");
+    expect(covered.text).toContain("Nothing more is due on this invoice.");
+    expect(covered.text).not.toContain("spector.example");
+    const settled = billingEmail(facts({ ...credit, amountCents: 170000, amountDueCents: 0 }));
+    expect(settled.text).toContain("Nothing more is due on this invoice.");
+    expect(settled.text).not.toContain("spector.example");
+  });
+
+  it("an invoice sent after a credit note shows the credit, and one that replaces another says so", () => {
+    expect(billingEmail(facts({ amountDueCents: 150000, creditedCents: 20000 })).text).toContain("Amount due: $1,500.00\nInvoice total: $1,700.00\nCredited: $200.00");
+    expect(billingEmail(facts({ replacesNumber: "ML-2026-0140" })).text).toContain("It replaces invoice ML-2026-0140, which is void.");
+  });
+
   it("what a person typed can't add a header or markup, and several recipients get a plain greeting", () => {
     const e = billingEmail(facts({ firmName: "Firm\r\nBcc: someone@example.com", note: "<script>x</script>", to: [{ name: "A", email: "a@example.com" }, { name: "B", email: "b@example.com" }] }));
     expect(e.subject).not.toMatch(/[\r\n]/);

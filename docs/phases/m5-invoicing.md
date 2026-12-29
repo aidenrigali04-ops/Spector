@@ -463,6 +463,57 @@ Migration `20261224010150_prebill_review.sql`. Screens in `invoicing-acceptance/
 - **Review (one round).** Access, the approval reset and the firm-only reason came back clean. Fixed: after a move the lines below kept their old places, so the next move or split acted on the wrong line; a split of a line whose hours had been edited rewrote the recorded time (now refused); a split off the billing increment could bill more than the line (now refused); a duplicate dropped write-downs and no-charge marks, so a reissued invoice billed in full; moved time kept the old matter's rate; the audit log called every new event "Stored the PDF". Parked: the two low findings on firm-setting changes.
 - **Not built, parked in OPEN-ITEMS:** UTBMS code pickers, write-downs in bulk, and a notification to the approver.
 
+## Slice 4: corrections
+
+Three PRs, each something a person can try: **4a** revising a sent invoice, and credit notes against what is still owed; **4b** refunds, credit notes on paid invoices, and a client's credit; **4c** simulated disputes.
+
+### Calls made for this slice
+
+- **Every cent is paid, credited or due.** An invoice's total never changes. `amount_due = total − paid − credited − client credit used`, held by a check constraint, and an invoice is Paid exactly when nothing is due. This is stricter than Stripe, where a refund leaves an invoice marked paid though the money went back.
+- **A refund says what happens to the bill.** Either the client no longer owes it (a credit note goes with it) or they still do (the invoice reopens for that amount). Nothing is refunded without one of the two.
+- **Who may give money up.** Credit notes and refunds follow the approval rule: with approval on, the matter's lead attorney, an admin or the owner; with it off, anyone who sees billing. Revising is open to whoever can void, because the new draft needs approval anyway.
+- **A credit note is a document.** Its number comes from its invoice (`HO-2026-0412-CN-01`, no gaps), its PDF is stored once, and it never changes. It can be voided while it only took money off what was owed. The reason (billing error, courtesy, duplicate, other) is the firm's; the note is what the client reads. "Billing error" is never printed.
+- **Credit by line.** Pick lines and how much of each, or type another amount. A line's suggested credit is its share after the invoice's discount. Credited work stays billed: it isn't offered for billing again.
+- **Trust stays trust.** A refund comes from the account its payment went into. Money that came from trust goes back to trust. Only money in operating can become a client's credit, so nothing held in trust is spent by applying one, and nothing from trust waits in operating. The processor's fee on a refunded card stays the firm's, from operating.
+- **Revising** voids the invoice and opens a linked draft with the same lines, in one step, with a reason. It's offered while nothing is paid and no credit note stands. The recorded work moves to the new draft.
+- **A changed balance ends an unfinished card payment.** A card left at the bank's step was for the old amount, so it can't be completed after a credit note, a recorded payment or a void changes what's due.
+
+### 4a tasks
+
+- [x] **Core:** `CREDIT_REASONS` and labels, `creditNoteNumber`, `creditableByLine` (each line's share after the discount, adding up to the total), the `credited` display status (closed by credit, nothing paid). Tests first.
+- [x] **Database** (`credit_notes`, `credit_note_lines`, `invoices.credited_cents`): `credit_note_issue`, `credit_note_void`, `credit_note_set_pdf`, `credit_note_send`, `invoice_revise`; `invoice_duplicate` shares one copier with it; the pay page, the outbox, the list and the audit log learn both. RLS on both tables; tests in `packages/db/test/credit-notes.test.ts` first: the balance rule, the same key twice, too much credit, a bank transfer on its way, who may, walls, another firm, voiding, the lock against the service role, revising twice.
+- [x] **Server:** the reads (which work before the migration is live), the actions, the credit note's PDF and its email to the outbox.
+- [x] **Web:** Stripe's action row (Send, View PDF, More); Issue credit note; Credit notes on the invoice; Revise, with links both ways; credits on the pay page and in emails.
+- [x] **E2E:** `local-revise-invoice.spec.ts`, with axe. Hand-off and OPEN-ITEMS.
+
+### Slice 4a: built (2026-12-28)
+
+Migration `20261228001016_credit_notes.sql`. Browser spec `apps/web/e2e/local-revise-invoice.spec.ts` (3 tests).
+
+- **The invoice page's actions** follow Stripe's: Send invoice and View PDF stay out, and the rest is under **More** (Revise invoice, Issue credit note, Duplicate, Download PDF, Pause reminders, Mark uncollectible, Void invoice). An action that doesn't apply isn't listed. Revise and Void stay listed while a credit note stands, switched off, and say to void it first.
+- **Issue credit note** opens a sheet: tick lines and change how much of each, or type another amount and what it's for; the reason (the firm's only); a note the client reads; whether to email it; and what's owed before and after. Each line offers its share after the invoice's discount, less what was credited before. It can't pass what is owed, and a bank transfer on its way counts as covered.
+- **Credit notes** on the invoice lists each one with its PDF, reason and who issued it. Its menu downloads, emails or voids it. The totals gain a Credit notes row.
+- **Credited** is a status of its own: an invoice closed by credit with nothing received. The Paid tab adds up money received, and the money bar's last figure is now "Received, last 30 days": payments by the day they came in, opening Payments. Credit never counts as income.
+- **Revise invoice** takes a reason, voids the invoice and opens the linked draft in the editor. Both pages link to each other, the new PDF and email say which invoice it replaces, and the old one's payment page says a corrected invoice was issued once it has been.
+- **The client's side:** the payment page lists each credit note's number and amount; a credit note's email carries its PDF, what's now due and the pay link. The firm's reason appears in neither.
+- **Review (one round).** Fixed: a client could be charged a different amount from the one on the button, now that what is due can go up as well as down (the page sends the amount it showed, and any other is refused); a credit note and a card payment at the same moment could block each other (both now lock the invoice first); voiding an older credit note could reopen an invoice the firm had written off (it goes back to uncollectible); a transfer arriving ended a card payment that was still for the right amount; the payment page kept the old amount after a failed try; a credit note's email asked for money a transfer already covered; and closing an old part-paid invoice by credit counted its old payments as recent.
+- **Tests.** `packages/core/src/billing/corrections.test.ts`, `packages/db/test/credit-notes.test.ts` (21), `apps/web/src/server/billing/corrections.test.ts` (8), `apps/web/src/lib/billing-email.test.ts`.
+
+### 4b tasks
+
+- [ ] **Core:** `allocateRefund` (which payments a refund comes from, newest first), refund statuses. Tests first.
+- [ ] **Database** (`refunds`, `client_credits`, `invoices.client_credit_cents`): `refund_create`, `refund_apply_event`, `credit_note_issue` for paid invoices (refund, or keep as credit), a client's credit applied when their next invoice is finalized and returned when it's voided, `client_credit_refund`. `client_credits` joins `private.move_client_rows`. Tests first: never more than was paid, never twice, trust to trust, two people at once, the same key twice.
+- [ ] **Server:** `refund` on `PaymentProvider`, the simulated processor's refund events, the refund email.
+- [ ] **Web:** Refund on a payment; refund or keep as credit on a credit note; the client's credit on the draft, the invoice and the Payments tab.
+- [ ] **E2E** and docs.
+
+### 4c tasks
+
+- [ ] **Core:** the dispute test card (4000 0000 0000 0259), dispute reasons and statuses.
+- [ ] **Database** (`payment_disputes`, evidence files): opened, evidence sent, won or lost on the billing clock; a lost dispute takes the payment back and the invoice reopens; its fee is the firm's, from operating.
+- [ ] **Server and web:** the dispute on the invoice and the Payments tab, the response with files, reminders held while one is open.
+- [ ] **E2E** and docs.
+
 ## Slices 2 to 7, outlined
 
 **2. Time, expenses and rates.** Rates: a timekeeper's default with client and matter overrides from a date, on a Rates page under billing settings. The timer sits in the top bar (a few lines in the shell): start, pause and stop, switch matters, one running timer per person, and the elapsed time in the tab's title. The Time tab has a week grid and a list, both by matter. Quick entry, "1.5 smith v jones draft reply to motion", is parsed in core by `parseQuickEntry` into hours, matter and narrative. Each entry has a billable kind (billable, no charge, non-billable), UTBMS task and activity codes on litigation matters, and a status: submitted, then approved by the matter's attorney. The Expenses tab takes receipts by drag or paste into the `receipts` bucket, with expense types. A matter's unbilled work (`matter_wip`) shows on the draft as "+ Add unbilled work (6)"; added entries become linked lines, are billed and locked when the invoice is finalized, and are released if the line is removed or the invoice voided. Pre-bill review on the draft: write down by amount or percent, no charge, move to another matter with a note, split, and Reprice at today's rates. Approval: a billing coordinator asks, the lead attorney sees it under Needs attention and approves or sends it back with a note, and Finalize needs approval when the firm requires it. For paralegals and staff, the module opens on their Time. The seed adds the entries behind every seeded time line and the six unbilled entries on Office lease renewal.

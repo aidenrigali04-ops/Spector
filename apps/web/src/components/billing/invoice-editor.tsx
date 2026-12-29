@@ -746,8 +746,10 @@ export function InvoiceEditor({
   const terms = useMemo(() => termsOf(state.termsKind, state.dueOn), [state.termsKind, state.dueOn]);
   const docRecipients = useMemo(() => state.recipients.map((r): InvoiceRecipient => ({ kind: r.kind, name: r.name.trim(), email: r.email.trim() })), [state.recipients]);
 
+  const replacesNumber = invoice.revisionOf?.number ?? null;
   const docData = useMemo(
     (): InvoiceDocData => ({
+      replacesNumber,
       draft: true,
       number: null,
       issuedOn: null,
@@ -768,7 +770,7 @@ export function InvoiceEditor({
       footer: state.footer.trim() || null,
       firm: invoice.firm,
     }),
-    [terms, invoice.terms, invoice.clientName, invoice.clientAddress, invoice.matterName, invoice.matterNumber, invoice.firm, docRecipients, docLines, discount, totals, state.memo, state.footer],
+    [replacesNumber, terms, invoice.terms, invoice.clientName, invoice.clientAddress, invoice.matterName, invoice.matterNumber, invoice.firm, docRecipients, docLines, discount, totals, state.memo, state.footer],
   );
 
   /* Saving. The refs are the truth a save reads; the state beside them is what the header shows. */

@@ -12,11 +12,13 @@ import { PayError, paymentProvider, type PaymentIntent } from "@/server/billing/
 
 /*
  * The pay page's actions. Whoever holds the link pays; the database sets the amount from the invoice and refuses a
- * link that isn't one, an invoice that can't be paid, and a second payment while one is on its way. Each payment
+ * link that isn't one, an invoice that can't be paid, a second payment while one is on its way, and an amount other
+ * than the one the page showed (`shownCents`). Each payment
  * attempt counts against the address and the link (`PAY_LIMITS`).
  */
 
 const Key = z.uuid();
+const Shown = z.number().int().positive();
 const LIMITED = "Too many attempts. Wait a few minutes and try again.";
 const FAILED = "Something went wrong. Try again.";
 const NOT_A_LINK = "This payment link isn't valid.";
@@ -50,7 +52,7 @@ function answerOf(intent: PaymentIntent): PayResult {
 }
 
 function refused(error: unknown, what: string): PayResult {
-  if (error instanceof PayError) return { ok: false, message: error.message };
+  if (error instanceof PayError) return { ok: false, message: error.message, ...(error.reason === "amount_changed" ? { changed: true as const } : {}) };
   console.error(`[spector] Could not ${what}`, error);
   return { ok: false, message: FAILED };
 }
@@ -65,13 +67,14 @@ export async function payPageOpened(token: string): Promise<void> {
 }
 
 /** Pays by card: only the processor's test cards, in test mode. The number is never stored; its last four are. */
-export async function payByCard(token: string, key: string, cardNumber: string): Promise<PayResult> {
+export async function payByCard(token: string, key: string, cardNumber: string, shownCents: number): Promise<PayResult> {
   const number = String(cardNumber).replace(/[\s-]/g, "");
   if (!Key.safeParse(key).success || !/^\d{12,19}$/.test(number)) return { ok: false, message: "Check the card number." };
+  if (!Shown.safeParse(shownCents).success) return { ok: false, message: FAILED };
   const stop = await allowed(String(token));
   if (stop) return { ok: false, message: stop };
   try {
-    return answerOf(await paymentProvider().confirmCard({ token: String(token), key }, number));
+    return answerOf(await paymentProvider().confirmCard({ token: String(token), key, expectedCents: shownCents }, number));
   } catch (error) {
     return refused(error, "take a card payment");
   }
@@ -89,12 +92,12 @@ export async function authenticateCard(token: string, key: string, approved: boo
 }
 
 /** Pays by bank transfer: it processes at once and settles in three business days. */
-export async function payByBankTransfer(token: string, key: string): Promise<PayResult> {
-  if (!Key.safeParse(key).success) return { ok: false, message: FAILED };
+export async function payByBankTransfer(token: string, key: string, shownCents: number): Promise<PayResult> {
+  if (!Key.safeParse(key).success || !Shown.safeParse(shownCents).success) return { ok: false, message: FAILED };
   const stop = await allowed(String(token));
   if (stop) return { ok: false, message: stop };
   try {
-    return answerOf(await paymentProvider().createIntent({ token: String(token), key }, "bank_transfer"));
+    return answerOf(await paymentProvider().createIntent({ token: String(token), key, expectedCents: shownCents }, "bank_transfer"));
   } catch (error) {
     return refused(error, "start a bank transfer");
   }
