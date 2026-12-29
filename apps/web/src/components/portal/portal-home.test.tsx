@@ -300,7 +300,7 @@ describe("a client's portal", () => {
       ["Mediation", "Tue, Jan 12, 2027 · 10 AM – 12 PM EST", ["Add to my calendar"]],
     ]);
     expect(next!.textContent).toContain("In person · 12 Mill Lane · With Dana Okafor");
-    expect([...rest!.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["Called offDec 28 · Canceled", "First callDec 18 · Recap from Dana OkaforNewRead"]);
+    expect([...rest!.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["Called offDec 28 · Canceled", "First callReadDec 18 · Recap from Dana OkaforNew"]);
     expect([...rest!.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(["/portal/fenwick-doyle/meetings/g3"]);
     // A recap is read there, and isn't an update as well.
     expect(region("Updates")!.textContent).toContain("The hearing is on March 3.");
@@ -316,9 +316,9 @@ describe("a client's portal", () => {
     show({}, null, null, [old(1, true), old(2, true), old(3, true), old(4, true), old(5, false), old(6, true)]);
     const titles = (el: Element) => [...el.querySelectorAll("h3")].map((h) => h.textContent);
     const folded = region("Meetings")!.querySelector("details")!;
-    expect(folded.querySelector("summary")!.textContent).toBe("2 earlier meetings");
-    expect(titles(folded)).toEqual(["Call 4", "Call 6"]);
-    expect(titles(region("Meetings")!)).toEqual(["Call 1", "Call 2", "Call 3", "Call 5", "Call 4", "Call 6"]);
+    expect(folded.querySelector("summary")!.textContent).toBe("3 earlier meetings");
+    expect(titles(folded)).toEqual(["Call 3", "Call 4", "Call 6"]);
+    expect(titles(region("Meetings")!)).toEqual(["Call 1", "Call 2", "Call 5", "Call 3", "Call 4", "Call 6"]);
   });
 
   it("says at the top that a meeting has something new to read, and goes to it", () => {

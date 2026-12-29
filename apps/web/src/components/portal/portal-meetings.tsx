@@ -40,8 +40,8 @@ const joinSaid = (m: PortalMeeting) => (m.service && m.service !== "Video call" 
 const said = (...parts: (string | null | undefined | false)[]): string => parts.filter(Boolean).join(" · ");
 
 /** The ones that were, shown before the rest are folded away: who acts for them stands under these. */
-const SHOWN = 3;
-const ROW = "border-b border-[#dfe3ea] py-5";
+const SHOWN = 2;
+const ROW = "border-b border-[#dfe3ea] py-4.5";
 
 /**
  * The first page's part. Nothing when the firm shows none. It stands in a narrow column beside the updates, or has the
@@ -69,23 +69,21 @@ export function PortalMeetings({
   const shown = were.filter((m, i) => i < SHOWN || isNew(m));
   const folded = were.filter((m) => !shown.includes(m));
   const past = (m: PortalMeeting) => (
-    <li key={m.id} className={clsx(ROW, "flex items-start gap-4")}>
-      <div className="min-w-0 flex-1">
-        <h3 className="text-[17px] leading-snug font-semibold break-words">{m.title}</h3>
-        <p className={clsx("mt-1 break-words", MUTED)}>
-          {said(clientName?.(m.client_id), yearDate(new Date(m.starts_at), new Date(now), firm.time_zone), m.state === "canceled" ? "Canceled" : hasRecap(m) ? toldBy(m, firm) : `With ${m.with}`)}
-        </p>
-        {isNew(m) ? (
-          <p className="mt-1.5">
-            <NewChip />
-          </p>
+    <li key={m.id} className={ROW}>
+      <div className="flex items-start justify-between gap-4">
+        <h3 className="min-w-0 text-[17px] leading-snug font-semibold break-words">{m.title}</h3>
+        {m.recaps.length ? (
+          <a href={placeOf(address, m)} aria-label={`Read about ${m.title}`} className={clsx("-my-2.5 inline-flex min-h-11 shrink-0 items-center", BRAND_LINK)}>
+            Read
+          </a>
         ) : null}
       </div>
-      {m.recaps.length ? (
-        <a href={placeOf(address, m)} aria-label={`Read about ${m.title}`} className={clsx("-mt-2.5 inline-flex min-h-11 shrink-0 items-center", BRAND_LINK)}>
-          Read
-        </a>
-      ) : null}
+      <p className={clsx("mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1", MUTED)}>
+        <span className="min-w-0 break-words">
+          {said(clientName?.(m.client_id), yearDate(new Date(m.starts_at), new Date(now), firm.time_zone), m.state === "canceled" ? "Canceled" : hasRecap(m) ? toldBy(m, firm) : `With ${m.with}`)}
+        </span>
+        {isNew(m) ? <NewChip /> : null}
+      </p>
     </li>
   );
   return (
@@ -93,7 +91,8 @@ export function PortalMeetings({
       <h2 id="meetings-title" className="text-lg leading-snug font-semibold lg:pt-1.5 @lg:text-[clamp(24px,2.4vw,28px)] @lg:leading-tight @lg:tracking-[-0.015em]">
         Meetings
       </h2>
-      <div className="mt-4 border-t-2 border-[var(--brand)] @lg:mt-5">
+      {/* The line is level with the one under the updates' first heading. */}
+      <div className="mt-4 border-t-2 border-[var(--brand)] lg:mt-6 @lg:mt-5">
         {next.length ? (
           <ul>
             {next.map((m) => (
