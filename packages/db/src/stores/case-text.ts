@@ -17,6 +17,13 @@ const WORDS = "to_tsvector('english', left(o.body, 500000))";
  * real opinions: 200 took 1.2 to 3.5 seconds), so the number is kept small.
  */
 export const CASE_TEXT_CANDIDATES = 40;
+/**
+ * The most cited matches a search starts from, and how much of each one's opening is counted to pick the
+ * candidates from them. 400 and 30,000 characters ranked best on every Supreme Court opinion (2026-12-28: a pool
+ * of 200 was worse) and cost about 0.3 seconds a search there. Not yet measured on the lower courts.
+ */
+export const CASE_TEXT_POOL = 400;
+export const CASE_TEXT_HEAD = 30000;
 /** The most cases one search returns. */
 export const CASE_TEXT_MAX_RESULTS = 20;
 
@@ -86,15 +93,30 @@ export const CASE_TEXT_SEARCH_SQL = `
 with s as (select exists (select 1 from public.case_index_text_snapshots) as loaded),
 q as (
   select w.phrased, case when numnode(w.phrased) = 0 or w.phrased::text like '%!%' then w.phrased
-                         else regexp_replace(w.phrased::text, '<[0-9-]+>', '&', 'g')::tsquery end as words
+                         else regexp_replace(w.phrased::text, '<[0-9-]+>', '&', 'g')::tsquery end as words,
+         -- The query's word stems, for the count below; none when a word is ruled out (its stem would count for it).
+         case when w.phrased::text like '%!%' then null
+              else (select array_agg(l) from unnest(tsvector_to_array(to_tsvector('english', $1))) l where length(l) >= 3) end as stems
   from (select websearch_to_tsquery('english', $1) as phrased) w
 ),
-hits as materialized (
-  select o.opinion_id
+-- The most cited opinions holding every word: small rows only, no text read.
+pool as materialized (
+  select o.opinion_id, o.cite_count
   from public.case_index_opinions o, q, s
   where s.loaded and numnode(q.words) > 0 and ${WORDS} @@ q.words
     and ($2::text[] is null or o.court_id = any($2::text[]))
   order by o.cite_count desc, o.opinion_id desc
+  limit ${CASE_TEXT_POOL}
+),
+-- Of those, the ones whose opening is most about the query: how often its scarcest word stem appears in the
+-- first ${CASE_TEXT_HEAD} characters, damped by length, times the citation weight. Citation count alone returned
+-- famous opinions that merely hold the words (measured on every Supreme Court opinion, 2026-12-28).
+hits as materialized (
+  select p.opinion_id
+  from pool p join public.case_index_opinions o on o.opinion_id = p.opinion_id cross join q
+  cross join lateral (select lower(left(o.body, ${CASE_TEXT_HEAD})) as head offset 0) b
+  order by coalesce((select min((length(b.head) - length(replace(b.head, st, ''))) / length(st))::float from unnest(q.stems) st), 1)
+             / sqrt(length(b.head) + 2000.0) * ln(p.cite_count + 2) desc, p.cite_count desc, p.opinion_id desc
   limit ${CASE_TEXT_CANDIDATES}
 ),
 scored as (
