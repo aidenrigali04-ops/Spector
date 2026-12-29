@@ -1,4 +1,5 @@
 import {
+  FEE_TABLE,
   FIELD_INFO,
   grabAt,
   inStyle,
@@ -175,6 +176,7 @@ function reads(n: PMNode, values: VariableValues): string {
 export function nameOf(doc: PMDoc, grab: Grab, values: VariableValues = {}): string | null {
   const first = doc.content[grab.from]!;
   if (grab.section && first.type !== "heading") return grab.section.title || null;
+  if (first.type === FEE_TABLE) return "Fee table";
   const text = reads(first, values).replace(/\s+/g, " ").trim();
   if (text) return text.length > 40 ? `${text.slice(0, 40).trimEnd()}…` : text;
   const field = first.content?.find((n) => n.type === "agreementField");

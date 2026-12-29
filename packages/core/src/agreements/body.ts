@@ -1,4 +1,5 @@
 /* An agreement's body as the editor and the chat change it: checked to the nodes the page draws, and changed in the few ways the chat asks for. */
+import { FEE_TABLE, feeRows, feeRowsOf, feeTableLines } from "./fee-table";
 import { cleanChoices, DEFAULT_CHOICES, FIELD_KINDS, fieldsIn, type FieldKind } from "./fields";
 import { markupToDoc, walk, type PMDoc, type PMMark, type PMNode } from "./markup";
 import { inStyle, spotAfter, textEnd } from "./sections";
@@ -58,7 +59,7 @@ export function checkAgreementBody(input: unknown): BodyCheck {
     return `${base}-${n}`;
   };
 
-  const node = (n: unknown): PMNode | null => {
+  const node = (n: unknown, top = false): PMNode | null => {
     if (problem) return null;
     if (!isNode(n)) {
       problem = "The body has something that isn't a node.";
@@ -108,12 +109,20 @@ export function checkAgreementBody(input: unknown): BodyCheck {
           },
         };
       }
+      case FEE_TABLE: {
+        if (!top) {
+          problem = "A fee table goes on its own, not inside a list.";
+          return null;
+        }
+        const rows = feeRows(attrs.rows);
+        return rows.length > 0 ? { type: FEE_TABLE, attrs: { rows } } : null;
+      }
       default: {
         if (!BLOCKS.has(n.type)) {
           problem = `An agreement can't hold a ${n.type}.`;
           return null;
         }
-        const content = (Array.isArray(n.content) ? n.content : []).map(node).filter((c): c is PMNode => c !== null);
+        const content = (Array.isArray(n.content) ? n.content : []).map((c) => node(c)).filter((c): c is PMNode => c !== null);
         const out: PMNode = { type: n.type };
         if (n.type === "heading") {
           const level = Number(attrs.level);
@@ -128,7 +137,7 @@ export function checkAgreementBody(input: unknown): BodyCheck {
     }
   };
 
-  const content = input.content.map(node).filter((c): c is PMNode => c !== null);
+  const content = input.content.map((c) => node(c, true)).filter((c): c is PMNode => c !== null);
   if (problem) return { ok: false, reason: problem };
   return { ok: true, doc: { type: "doc", content: content.length > 0 ? content : [{ type: "paragraph" }] } };
 }
@@ -143,6 +152,7 @@ export function blockText(n: PMNode): string {
   for (const c of walk({ type: "doc", content: [n] })) {
     if (c.type === "text") out += c.text ?? "";
     else if (c.type === "agreementVariable") out += String(c.attrs?.key ?? "");
+    else if (c.type === FEE_TABLE) out += feeTableLines(feeRowsOf(c)).join("\n");
   }
   return out;
 }

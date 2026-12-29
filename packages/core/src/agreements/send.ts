@@ -2,6 +2,7 @@
  * Sending for signature, as both the Send dialog and the chat see it: what still stops a draft going out (the
  * database checks the same, in the same order, and refuses with the first), and what a signer fills in.
  */
+import { FEE_TABLE, feeRowsOf, feeTableGaps } from "./fee-table";
 import type { AgreementField } from "./fields";
 import type { PMDoc, PMNode } from "./markup";
 import type { RecipientRole } from "./status";
@@ -21,7 +22,7 @@ export interface SendReadinessInput {
 
 /** Whether a body says anything of its own: a blank agreement is names and lines to sign on until someone writes it. */
 export function hasWords(doc: PMDoc): boolean {
-  const says = (n: PMNode): boolean => (n.type === "text" ? /[\p{L}\p{N}]/u.test(n.text ?? "") : (n.content ?? []).some(says));
+  const says = (n: PMNode): boolean => (n.type === "text" ? /[\p{L}\p{N}]/u.test(n.text ?? "") : n.type === FEE_TABLE ? feeRowsOf(n).length > 0 : (n.content ?? []).some(says));
   return doc.content.some(says);
 }
 
@@ -31,14 +32,14 @@ export const NO_WORDS = "It has no text yet: write what they're agreeing to.";
 /** Something that stops a draft going out, and where it's put right. */
 export interface SendTodo {
   problem: string;
-  fix: "text" | "recipients" | "fields" | "variables";
+  fix: "text" | "recipients" | "fields" | "variables" | "fees";
   /** The value to fill in, when that's what is missing. */
   variable?: string;
   /** Who the field to place is for. */
   party?: string;
 }
 
-/** Everything that stops a draft going out: nothing written, then what the database checks, in its order. Empty when it's ready. */
+/** Everything that stops a draft going out: nothing written, then what the database checks, in its order, then a fee table that isn't finished. Empty when it's ready. */
 export function sendTodos({ recipients, fields, missing, content }: SendReadinessInput): SendTodo[] {
   const todos: SendTodo[] = [];
   if (content && !hasWords(content)) todos.push({ problem: NO_WORDS, fix: "text" });
@@ -55,6 +56,7 @@ export function sendTodos({ recipients, fields, missing, content }: SendReadines
     else if (!parties.includes(r.role_key)) todos.push({ problem: `${r.name} has nothing to sign: place a field for them.`, fix: "fields", party: r.role_key });
   }
   for (const key of missing) todos.push({ problem: `${key} is empty.`, fix: "variables", variable: key });
+  if (content) for (const problem of feeTableGaps(content)) todos.push({ problem, fix: "fees" });
   return todos;
 }
 

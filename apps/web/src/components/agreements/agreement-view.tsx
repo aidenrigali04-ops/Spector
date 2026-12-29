@@ -7,6 +7,8 @@ import {
   dateText,
   EVENT_LABELS,
   FIELD_INFO,
+  FEE_TABLE,
+  feeTableGaps,
   fieldsIn,
   inPersonText,
   isClosed,
@@ -18,6 +20,7 @@ import {
   stepNumbers,
   variablesIn,
   type PMDoc,
+  type PMNode,
   reassignedText,
   RECIPIENT_COLORS,
   RECIPIENT_ROLE_LABELS,
@@ -76,6 +79,18 @@ const AgreementEditor = dynamic(() => import("./agreement-editor"), { ssr: false
 const DraftToolbar = dynamic(() => import("./draft-tools").then((m) => m.DraftToolbar), { ssr: false, loading: () => <div className="h-8" /> });
 const FieldsPanel = dynamic(() => import("./draft-tools").then((m) => m.FieldsPanel), { ssr: false });
 const ClausesPanel = dynamic(() => import("./clause-tools").then((m) => m.ClausesPanel), { ssr: false });
+
+/** Brings the fee table with this left to fill in into view, on its Edit fees button: the table selected, a key typed would take its place. */
+function goToFees(editor: Editor, problem: string) {
+  let at = -1;
+  editor.state.doc.forEach((n, pos) => {
+    if (at < 0 && n.type.name === FEE_TABLE && feeTableGaps({ type: "doc", content: [n.toJSON() as PMNode] }).includes(problem)) at = pos;
+  });
+  const drawn = at < 0 ? null : editor.view.nodeDOM(at);
+  if (!(drawn instanceof HTMLElement)) return;
+  drawn.querySelector("button")?.focus({ preventScroll: true });
+  drawn.scrollIntoView({ block: "center" });
+}
 
 const loadAiPanel = () => import("./ai-panel");
 const AiPanel = dynamic(loadAiPanel, {
@@ -210,11 +225,12 @@ export function AgreementView({
   const tools = useRef<HTMLElement>(null);
   const focusTab = () => tools.current?.querySelector<HTMLElement>("[role=tab][aria-selected=true]")?.focus({ preventScroll: true });
   /** Where something Spector says is left gets done: its panel, with the keyboard on the value to fill in or on its tab. */
-  const fix = ({ fix: where, variable, party: whose }: SendTodo) => {
-    if (where === "text") {
+  const fix = ({ fix: where, problem, variable, party: whose }: SendTodo) => {
+    if (where === "text" || where === "fees") {
       setMode("edit");
       if (!wide) setAi(false);
-      editor?.commands.focus("start");
+      if (where === "text") editor?.commands.focus("start");
+      else if (editor) goToFees(editor, problem);
       return;
     }
     show(where);

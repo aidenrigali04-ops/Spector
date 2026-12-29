@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  FEE_TABLE,
   FIELD_INFO,
   FIELD_KINDS,
   RECIPIENT_COLORS,
@@ -36,6 +37,7 @@ import {
   Trash2,
   Type,
   Underline,
+  ReceiptText,
   Undo2,
   User,
 } from "lucide-react";
@@ -46,7 +48,8 @@ import { SaveAsClause } from "./clause-tools";
 import { dragGhost } from "./drag-ghost";
 import { DropdownChoices } from "./dropdown-choices";
 import { FIELD_DRAG_TYPE, roleName, type Party } from "./parties";
-import { docOf, newSpot, posOf, untouched } from "./rearrange";
+import { FeeTableDialog } from "./fee-table-dialog";
+import { docOf, newSpot, posOf, putIn, untouched } from "./rearrange";
 
 /*
  * The tools around a draft's text: the toolbar over the page (styles, lists, undo, variables) and the Fields panel
@@ -387,6 +390,7 @@ export function DraftToolbar({ editor, onClauses }: { editor: Editor | null; onC
     else c.setHeading({ level: Number(s.slice(1)) as 1 | 2 | 3 }).run();
   };
   const groups = [...new Set(VARIABLES.map((v) => v.group))];
+  const [feesOpen, setFeesOpen] = useState(false);
   return (
     <div role="toolbar" aria-label="Formatting" className="scroll-quiet flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto @max-[560px]/tools:pr-5 @max-[560px]/tools:[mask-image:linear-gradient(to_right,black_calc(100%-20px),transparent)]">
       {/* First, as in Google Docs: still there when the row is too narrow for the rest. */}
@@ -448,6 +452,22 @@ export function DraftToolbar({ editor, onClauses }: { editor: Editor | null; onC
           ))}
         </MenuContent>
       </Menu>
+      <Button variant="ghost" size="sm" disabled={off} aria-label="Fee table" title="Add a table of fees, with a total" className="shrink-0" onClick={() => setFeesOpen(true)}>
+        <ReceiptText aria-hidden />
+        <span className="hidden @min-[700px]/tools:inline">Fees</span>
+      </Button>
+      {feesOpen ? (
+        <FeeTableDialog
+          rows={[]}
+          onClose={() => setFeesOpen(false)}
+          onSave={(rows) => {
+            setFeesOpen(false);
+            if (!editor) return;
+            const table = [{ type: FEE_TABLE, attrs: { rows } }];
+            putIn(editor, table, newSpot(editor, table), "Fee table");
+          }}
+        />
+      ) : null}
       {onClauses ? (
         <>
           <Button variant="ghost" size="sm" disabled={off} aria-label="Clause" title="Add a clause from the library" className="shrink-0" onClick={onClauses}>

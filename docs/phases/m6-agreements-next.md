@@ -20,7 +20,8 @@
 | 26. Send and sign, end to end (built) | A Playwright test sends an agreement and signs it as the client, on the local database | Nothing |
 | **27. Open the file after an engagement is signed** | Signing an engagement letter opens one onboarding checklist for the intake owner to confirm. **Built:** branch `agreements/onboarding`, migration `20261224012460` | Slice 24 |
 | Later: AI edits you keep or undo | Waits on live AI and the owner's yes to paid runs | |
-| Later: fee tables and payments | Waits on M5 Invoicing | |
+| **28. Fee tables** | A draft or a template has a table of what the firm charges, with a total. **Built:** branch `agreements/fee-table`, no migration | Nothing |
+| 29. A retainer asked for in the agreement | When the last person signs, the client is asked for the retainer, into trust | Slice 28, M5's retainer requests (#356) |
 
 ## Slice 24: Signed copy for people copied in
 
@@ -98,3 +99,14 @@
 **Left:** the checklist would read better at the top of the matter's Overview, which is M1's page. The steps can't be reordered in Settings except by removing and adding them.
 
 **Tests:** `packages/db/test/engagement-onboarding.test.ts`, `onboarding.test.ts` in core and in `apps/web/src/server/agreements`, `record-agreements.test.tsx`, `desk-intake.test.tsx`, `agreement-page.test.tsx`, `onboarding-settings.test.tsx`, and `e2e/local-agreements-onboarding.spec.ts`. What's parked is in [OPEN-ITEMS](../OPEN-ITEMS.md), "From M6, Slice 27".
+
+## Slice 28: Fee tables
+
+- **What it is:** a block of the agreement's text, put in with Fees on the toolbar and changed with Edit fees. Each row is a service, how it's charged (a flat fee, by the hour, or so many at a price each), its price, and what's included. It stands on its own, never inside a list.
+- **Where the arithmetic is:** `packages/core/src/agreements/fee-table.ts`, on Invoicing's `lineAmountCents` and `formatMoney`. Amounts and the total are worked out each time the table is drawn, from its rows. They're never saved, and an amount sent by the browser is dropped.
+- **The total leaves out work by the hour,** and says so under it. A table that's all by the hour has no total.
+- **A price can be left for later.** The table marks it, "What's left" lists it, and the agreement can't be sent until it's there. The server checks this (`feeTableGaps` in `sendAgreementOn`), so it holds for the chat too.
+- **Variables work in it:** `[Matter.Name]` or `{{Matter.Name}}` in a row's words is found, filled and asked for with the text's own. The database looks for blanks only in the text around a table, so the server checks the ones inside.
+- **Once it's sent it never changes:** its rows are part of the text, which the database locks. The signing page and the signed copy draw the same rows.
+- **It goes everywhere the text goes:** templates, saved clauses, the chat's markup (`[[fees]]`, then a row a line), and Docs, where it becomes a plain table.
+- **It sets no rates.** A signed table doesn't fill in the matter's rate or fee terms in Invoicing.
