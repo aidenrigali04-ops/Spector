@@ -83,9 +83,13 @@ The page is `/clients/imports/hubspot`. **Bring in clients** on HubSpot's connec
 - **A record says where it's from,** under Created: "From HubSpot" if the import made it, "Also in HubSpot" if Spector had it, with a link that opens it there.
 - **Contacts can come in after their companies.** They join the client their company became, even when no companies are ticked this time.
 - **A value that doesn't fit is left out, not the record.** The check lists them. Long text is cut to what the property holds.
-- **Up to 2,000 new clients come in at a time, fewer in a firm with more than 12,500 names** (`hubspotClientsAtOnce`: 1,250 in a firm with 20,000, about 620 with 40,000), each with the people at them. The check says how many wait, and "Check the next ones" carries on with exactly those rows. Each new client's name is searched among everyone the firm has. On CI's Postgres, 2,000 took 37 seconds in an empty firm, 17 with 4,000 names, 37 with 12,000 and 64 with 40,000. Supabase stops a statement at 2 minutes by default (what ours is set to hasn't been checked). Records Spector already has don't count toward it.
+- **Up to 2,000 new clients come in at a time, fewer in a firm with more than 12,500 names** (`hubspotClientsAtOnce`: 1,250 in a firm with 20,000, about 620 with 40,000), each with the people at them. Each new client's name is searched among everyone the firm has. On CI's Postgres, 2,000 took 37 seconds in an empty firm, 17 with 4,000 names, 37 with 12,000 and 64 with 40,000. Supabase stops a statement at 2 minutes by default (what ours is set to hasn't been checked). Records Spector already has don't count toward it.
+- **The rest follow by themselves.** The check covers the first go. After "Bring them all in", the page sends one go after another, says how far it is, and can be stopped. A go with a name on the other side of a matter isn't saved: it comes back as a check, with "Leave it out", and carries on once they've answered (`onward` in `hubspot-import.ts`).
+  - Each go is an import of its own in Import history. If the page is closed or a go fails, what's in is whole. "Bring in the rest", or another Check later, goes on from there. Undo on the last screen takes back every go, the last one first.
+  - There's no limit on how many a firm has. A go is sent at most 10,000 of each kind, and no contact before its company (`nextGo` in `hubspot-plan.ts`). If HubSpot won't say which account it is, 10,000 of each is still the most, because contacts couldn't find their companies later.
+  - The page has to stay open. At 2,000 new clients in 37 seconds, 10,000 companies take a few minutes. Carrying on with the page closed would need a queue and the server reading HubSpot again, so it isn't built. Look at it again if a firm asks.
 - **Two people who share a name or an office phone stay two people** (`20261228001565_import_shared_phones.sql`). Where a client who is a person has the same name and another email, HubSpot's is left out, under "Someone else has this name".
-- **Undo** on the last screen takes back both imports, people first. New properties stay.
+- **Undo** on the last screen takes back everything just brought in, people before the clients they're at. New properties stay.
 - **An exact name match with an adverse party** is shown in the check, with "Leave it out". The firm's full conflict search still runs on each new client as it's saved, as in every import.
 
 **Keep up to date** (migration `20261228001576_keep_up_to_date.sql`):
@@ -114,11 +118,10 @@ The page is `/clients/imports/hubspot`. **Bring in clients** on HubSpot's connec
 
 **Not built yet, in this order:**
 
-1. Background runs, and more than 10,000 companies or contacts at once (until then, a stage is left out and brought in after).
-2. One HubSpot list, and owners as people. Both need more access from HubSpot, so everyone who has connected would have to approve it again.
-3. Showing the full conflict search in the check, not only exact names.
-4. A connection for the whole firm.
-5. AI suggesting matches that names miss.
+1. One HubSpot list, and owners as people. Both need more access from HubSpot, so everyone who has connected would have to approve it again.
+2. Showing the full conflict search in the check, not only exact names.
+3. A connection for the whole firm.
+4. AI suggesting matches that names miss.
 
 ### Zoom, in Calendar and Meetings
 

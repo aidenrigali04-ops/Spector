@@ -79,9 +79,11 @@ const Request = z.object({
   /** What happens to a record Spector has: fill in what's empty, leave it, or take HubSpot's values. */
   onMatch: z.enum(["fill", "skip", "update"]),
   dry: z.boolean(),
+  /** One after a go they checked, that they haven't seen a check of. It's saved unless there's something to ask them. */
+  onward: z.boolean().default(false),
 });
 export type HubspotImportPart = z.infer<typeof Part>;
-export type HubspotImportRequest = z.infer<typeof Request>;
+export type HubspotImportRequest = z.input<typeof Request>;
 
 /** A value Spector has that HubSpot has differently. */
 export interface Differing {
@@ -104,7 +106,7 @@ export interface HubspotPartResult {
   waiting: number[];
   /** How many weren't brought in because someone else has their name: in Spector, or earlier in HubSpot's list. */
   namesakes: number;
-  /** New records with the name of someone on the other side of a matter. Only in a check. */
+  /** New records with the name of someone on the other side of a matter. Not looked for in a go they've checked. */
   adverse: { n: number; matter: string }[];
   differing: Differing[];
   differingCount: number;
@@ -117,6 +119,8 @@ export interface HubspotResult {
   parts: HubspotPartResult[];
   /** How many new clients come in at once. */
   atOnce: number;
+  /** Not a check, nor an onward go that came back to ask about a name. */
+  saved: boolean;
 }
 
 /** Said to the person as it is. */
@@ -350,10 +354,13 @@ async function mayBeOurs(q: Queryable, firm: string, object: "client" | "person"
   const theirs = `private.import_match_keys(private.import_facts('', ${object === "client" ? "x.name" : "concat_ws(' ', btrim(x.first_name), btrim(x.last_name))"}, x.domain, x.email, x.phone))`;
   const keyed = await rows<{ n: number; keys: string[]; ours: boolean }>(
     q,
-    `with ours as materialized (select distinct k from (${ours}) o, unnest(o.keys) k)
-     select r.n, r.keys, exists (select 1 from ours where ours.k = any(r.keys)) as ours
-     from (select x.n, ${theirs} as keys
-           from jsonb_to_recordset($2::jsonb) as x (n int, name text, domain text, first_name text, last_name text, email text, phone text)) r`,
+    // Each side's keys are made once and then joined. Looked up row by row, 200 records took 38 seconds in a firm of 600.
+    `with ours as materialized (select distinct k from (${ours}) o, unnest(o.keys) k),
+       theirs as materialized (
+         select x.n, ${theirs} as keys
+         from jsonb_to_recordset($2::jsonb) as x (n int, name text, domain text, first_name text, last_name text, email text, phone text))
+     select t.n, t.keys, t.n in (select u.n from (select y.n, unnest(y.keys) as k from theirs y) u join ours on ours.k = u.k) as ours
+     from theirs t`,
     [firm, JSON.stringify(sent)],
   );
   const withKey = new Map<string, (typeof keyed)[number][]>();
@@ -447,7 +454,7 @@ async function clientsAtOnce(q: Queryable, firm: string): Promise<number> {
 }
 
 /** Brings in one part, for real. */
-async function bringIn(q: Queryable, firm: string, whole: HubspotImportPart, req: HubspotImportRequest, before: Before): Promise<{ result: HubspotPartResult; raw: Raw; part: HubspotImportPart; waiting: string[]; room: number }> {
+async function bringIn(q: Queryable, firm: string, whole: HubspotImportPart, req: z.output<typeof Request>, before: Before): Promise<{ result: HubspotPartResult; raw: Raw; part: HubspotImportPart; waiting: string[]; room: number }> {
   let part = whole;
   const { mapping: wanted, made } = await prepare(q, firm, part);
   const [defs, members] = [await liveProperties(q, firm, part.object), await firmPeople(q, firm)];
@@ -488,7 +495,7 @@ async function bringIn(q: Queryable, firm: string, whole: HubspotImportPart, req
   }
   // As they came, before what Spector has is put in their place.
   const sent = new Map(fileRows.map((r) => [r.n, r]));
-  const adverse = req.dry ? await onTheOtherSide(q, firm, fileRows.flatMap((r) => ("refused" in r ? [] : [{ n: r.n, name: nameOf(r.values) }]))) : [];
+  const adverse = req.dry || req.onward ? await onTheOtherSide(q, firm, fileRows.flatMap((r) => ("refused" in r ? [] : [{ n: r.n, name: nameOf(r.values) }]))) : [];
 
   let differing: ReturnType<typeof keepOurs>["differing"] = [];
   if (req.onMatch === "fill") {
@@ -574,18 +581,18 @@ export async function importFromHubspot(
     }
     const atOnce = await clientsAtOnce(q, member.firmId);
     // What was checked comes in, though the firm may have grown since.
-    let before: Before = { clients: new Map(), waiting: new Set(), room: req.dry ? atOnce : atOnce * 2 };
+    let before: Before = { clients: new Map(), waiting: new Set(), room: req.dry || req.onward ? atOnce : atOnce * 2 };
     for (const whole of req.parts) {
       const { result, raw, part, waiting, room } = await bringIn(q, member.firmId, whole, req, before);
       before = part.from === "companies" ? { clients: await clientNames(q, member.firmId, part, raw), waiting: new Set(waiting), room } : { ...before, room };
       parts.push(result);
     }
-    if (req.dry) {
-      checked = { parts, atOnce };
+    if (req.dry || (req.onward && parts.some((p) => p.adverse.length))) {
+      checked = { parts: parts.map((p) => ({ ...p, run: null })), atOnce, saved: false };
       // Leaving the transaction this way takes everything back.
       throw new Refused("checked");
     }
-    return { parts, atOnce };
+    return { parts, atOnce, saved: true };
   });
   if (checked) return { ok: true, result: checked };
   if (!done.error) return { ok: true, result: done.data };
