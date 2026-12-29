@@ -1,12 +1,14 @@
 import { billableMinutes, formatHours, parseTerms, taxLabel, termsLabel, type LineKind } from "@spector/core";
 import { Document, Page, Text, View } from "@react-pdf/renderer";
 import { lineNote, writtenOffCents, formatDay, type InvoiceDocData, type InvoiceLine } from "@/lib/billing";
+import { PdfLetterhead, ruleColor } from "./pdf-letterhead";
 import { MUTED, pdfMoney as money, pdfStyles as s } from "./pdf-styles";
 
 /*
  * The invoice as a PDF (M5, slice 1): one component, drawn in the browser for the editor's preview and on the
  * server for the stored file, so the two can't differ. Letter paper, the built-in Helvetica (no font is fetched),
- * amounts right-aligned in a column. A draft says DRAFT across each page.
+ * amounts right-aligned in a column. The firm's logo, color and contact lines are its published brand's. A draft says
+ * DRAFT across each page.
  */
 
 const SECTIONS: { kind: LineKind; title: string }[] = [
@@ -16,11 +18,13 @@ const SECTIONS: { kind: LineKind; title: string }[] = [
   { kind: "adjustment", title: "Adjustments" },
 ];
 
-function TimeLines({ lines, increment, hasTax }: { lines: InvoiceLine[]; increment: number; hasTax: boolean }) {
+type Rule = ReturnType<typeof ruleColor>;
+
+function TimeLines({ lines, increment, hasTax, rule }: { lines: InvoiceLine[]; increment: number; hasTax: boolean; rule: Rule }) {
   const minutes = lines.reduce((sum, l) => sum + billableMinutes(l.minutes ?? 0, increment), 0);
   return (
     <View>
-      <View style={s.headRow} fixed>
+      <View style={[s.headRow, rule]} fixed>
         <Text style={[s.cDate, s.th]}>Date</Text>
         <Text style={[s.cWho, s.th]}>Timekeeper</Text>
         <Text style={[s.cDesc, s.th]}>Description</Text>
@@ -59,10 +63,10 @@ function Description({ line, hasTax }: { line: InvoiceLine; hasTax: boolean }) {
   );
 }
 
-function OtherLines({ lines, hasTax }: { lines: InvoiceLine[]; hasTax: boolean }) {
+function OtherLines({ lines, hasTax, rule }: { lines: InvoiceLine[]; hasTax: boolean; rule: Rule }) {
   return (
     <View>
-      <View style={s.headRow} fixed>
+      <View style={[s.headRow, rule]} fixed>
         <Text style={[s.cDesc, s.th]}>Description</Text>
         <Text style={[s.cNum, s.th]}>Qty</Text>
         <Text style={[s.cRate, s.th]}>Each</Text>
@@ -84,6 +88,7 @@ export function InvoiceDocument({ data }: { data: InvoiceDocData }) {
   const terms = parseTerms(data.terms);
   const to = data.recipients.filter((r) => r.kind === "to");
   const writtenOff = writtenOffCents(data.lines);
+  const rule = ruleColor(data.firm.letterhead);
   const discountLabel = data.discount?.kind === "percent" ? `Discount (${(data.discount.basisPoints / 100).toString()}%)` : "Discount";
   return (
     <Document title={data.number ? `Invoice ${data.number}` : "Draft invoice"} author={data.firm.name}>
@@ -94,7 +99,7 @@ export function InvoiceDocument({ data }: { data: InvoiceDocData }) {
           </Text>
         ) : null}
         <View style={s.head}>
-          <Text style={s.firm}>{data.firm.name}</Text>
+          <PdfLetterhead name={data.firm.name} letterhead={data.firm.letterhead} logoSrc={data.logoSrc} />
           <View>
             <Text style={s.title}>INVOICE</Text>
             <View style={s.meta}>
@@ -148,7 +153,7 @@ export function InvoiceDocument({ data }: { data: InvoiceDocData }) {
           return (
             <View key={kind} style={s.section}>
               <Text style={s.sectionTitle}>{title}</Text>
-              {kind === "time" ? <TimeLines lines={lines} increment={data.firm.timeIncrementMinutes} hasTax={data.tax !== null} /> : <OtherLines lines={lines} hasTax={data.tax !== null} />}
+              {kind === "time" ? <TimeLines lines={lines} increment={data.firm.timeIncrementMinutes} hasTax={data.tax !== null} rule={rule} /> : <OtherLines lines={lines} hasTax={data.tax !== null} rule={rule} />}
             </View>
           );
         })}
@@ -194,7 +199,7 @@ export function InvoiceDocument({ data }: { data: InvoiceDocData }) {
               </View>
             </>
           ) : null}
-          <View style={s.due}>
+          <View style={[s.due, rule]}>
             <Text style={s.dueText}>Total due</Text>
             <Text style={s.dueText}>{money(data.totalCents - (data.clientCreditCents ?? 0))}</Text>
           </View>

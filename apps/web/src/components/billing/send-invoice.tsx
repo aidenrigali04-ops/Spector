@@ -38,6 +38,7 @@ export function SendInvoice({
       billingEmail({
         kind: "invoice",
         firmName: invoice.firm.name,
+        letterhead: invoice.firm.letterhead,
         number: invoice.number ?? "",
         matterName: invoice.matterName,
         totalCents: invoice.totalCents,

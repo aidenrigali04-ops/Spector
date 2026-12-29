@@ -1,6 +1,7 @@
 import "server-only";
 import type { Queryable } from "@spector/db";
 import type { EmailRecipient } from "@/lib/billing-email";
+import type { Letterhead } from "@/lib/billing-letterhead";
 import {
   retainerState,
   type RetainerDetail,
@@ -13,6 +14,7 @@ import {
 import { firmDbFromEnv } from "@/lib/db";
 import { call, row, rows } from "@/server/sql";
 import { emailOn } from "./email";
+import { letterheadSql } from "./letterhead";
 import { isPayLinkToken, payLinkHash, retainerLinkToken } from "./pay-link";
 import { hasRetainers, readRetainerPaymentsOn } from "./payments";
 import { billingTodayOn } from "./time";
@@ -61,7 +63,7 @@ export async function readRetainerOn(q: Queryable, firmId: string, id: string): 
   const today = await billingTodayOn(q, firmId);
   const found = await row<Omit<RetainerDetail, "state" | "payments" | "events">>(
     q,
-    `select ${COLUMNS}, m.number as "matterNumber", w.name as "firmName", coalesce(w.timezone, 'UTC') as "timeZone", r.note, r.recipients,
+    `select ${COLUMNS}, m.number as "matterNumber", w.name as "firmName", ${letterheadSql("r.workspace_id")} as letterhead, coalesce(w.timezone, 'UTC') as "timeZone", r.note, r.recipients,
             exists (select 1 from public.email_outbox o where o.retainer_id = r.id and o.status in ('queued', 'sending')) as "emailWaiting"
      from ${FROM} join public.workspaces w on w.id = r.workspace_id where r.id = $1 and r.workspace_id = $2`,
     [id, firmId],
@@ -77,6 +79,7 @@ export async function readRetainerOn(q: Queryable, firmId: string, id: string): 
     ...withState(today)(found),
     matterNumber: found.matterNumber,
     firmName: found.firmName,
+    letterhead: found.letterhead,
     timeZone: found.timeZone,
     note: found.note,
     recipients: found.recipients,
@@ -88,9 +91,9 @@ export async function readRetainerOn(q: Queryable, firmId: string, id: string): 
 
 /** What asking on a matter starts from: the people its bills go to, as a new invoice names them. Null for a matter they can't bill on. */
 export async function retainerSetupOn(q: Queryable, firmId: string, matterId: string, env: Env = process.env): Promise<RetainerSetup | null> {
-  const m = await row<{ matterName: string; clientId: string; firmName: string }>(
+  const m = await row<{ matterName: string; clientId: string; firmName: string; letterhead: Letterhead | null }>(
     q,
-    `select m.name as "matterName", m.client_id::text as "clientId", w.name as "firmName" from public.matters m join public.workspaces w on w.id = m.workspace_id
+    `select m.name as "matterName", m.client_id::text as "clientId", w.name as "firmName", ${letterheadSql("m.workspace_id")} as letterhead from public.matters m join public.workspaces w on w.id = m.workspace_id
      where m.id = $1 and m.workspace_id = $2 and m.deleted_at is null and m.status <> 'closed' and private.can_see_invoice_on(m.workspace_id, m.id) and not private.views_matter_only(m.id)`,
     [matterId, firmId],
   );
@@ -111,7 +114,7 @@ export async function retainerSetupOn(q: Queryable, firmId: string, matterId: st
       ]);
   const seen = new Set<string>();
   const once = contacts.filter((c) => !seen.has(c.email.toLowerCase()) && seen.add(c.email.toLowerCase()));
-  return { matterId, matterName: m.matterName, firmName: m.firmName, contacts: once.slice(0, 10), today: await billingTodayOn(q, firmId), emailOn: emailOn(env) };
+  return { matterId, matterName: m.matterName, firmName: m.firmName, letterhead: m.letterhead, contacts: once.slice(0, 10), today: await billingTodayOn(q, firmId), emailOn: emailOn(env) };
 }
 
 /** Where a request is paid. */

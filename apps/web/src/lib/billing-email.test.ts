@@ -35,6 +35,19 @@ describe("billing's emails", () => {
     expect(e.html).toContain('href="https://spector.example/pay/abc"');
   });
 
+  it("carries the firm's letterhead: its logo or its name in its color, its button, and its contact lines", () => {
+    const letterhead = { color: "#0f766e", contact: "400 Elm Street\n<b>Suite 2</b>" };
+    const named = billingEmail(facts({ letterhead }));
+    expect(named.html).toContain('font-weight:bold;color:#0f766e">Marrow &amp; Lisle LLP</p>');
+    expect(named.html).toContain("background:#0f766e");
+    expect(named.html).toContain("400 Elm Street<br>&lt;b&gt;Suite 2&lt;/b&gt;</p>");
+    expect(named.text.endsWith("Marrow & Lisle LLP\n400 Elm Street\n<b>Suite 2</b>")).toBe(true);
+    const drawn = billingEmail(facts({ letterhead: { ...letterhead, contact: null, picture: { src: "cid:logo", width: 120, height: 30 } } }));
+    expect(drawn.html).toContain('<img src="cid:logo" alt="Marrow &amp; Lisle LLP" width="120" height="30"');
+    expect(drawn.text.endsWith("Marrow & Lisle LLP")).toBe(true);
+    expect(billingEmail(facts()).html).toContain("background:#1f4fd8");
+  });
+
   it("says what the client's own credit paid, and asks for nothing once it paid it all", () => {
     const part = billingEmail(facts({ amountDueCents: 140000, clientCreditCents: 30000 }));
     expect(part.subject).toContain("$1,400.00 due Jan 22, 2027");
