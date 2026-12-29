@@ -7,7 +7,7 @@ secondary: legal practice management software
 pillar: Running a firm
 standfirst: Ten products, the prices they publish, and the three questions that settle most of the decision before you see a demo.
 date: 2026-12-23
-updated: 2026-12-23
+updated: 2026-12-29
 verified: 2026-12-23
 legal: no
 ---
@@ -28,7 +28,7 @@ The best law practice management software for most small firms is the one that c
 
 **Who will do the bookkeeping?** If your accountant lives in QuickBooks, choose software that syncs with it. If nobody does the books, choose software that has them inside.
 
-**What takes the most time that you can't bill?** For some firms it's intake, for others invoices, and for others finding the right version of a document. Weigh that one thing heavily, and let the rest be adequate.
+**What takes the most time that you can't bill?** For some firms it's intake, for others invoices, and for others finding the right version of a document. Weigh that one thing heavily, and let the rest be adequate. If it's intake, compare [legal CRM software](/blog/legal-crm) too.
 
 ## Law practice management software prices
 
@@ -89,7 +89,7 @@ Both go further on workflow and billing rules than a five-person firm needs. Cen
 
 We make Spector, so apply the same doubt you'd apply to any vendor. It's strongest where the others are thin: an editor for legal documents, answers that name the passage they came from, and a check on every citation before you file. Clients, conflicts, matters, calendar, e-signature, time and invoices are in the same place at one price.
 
-Here's what it doesn't have. There's no trust accounting and no online payment collection, so you'd keep client money in your accounting system. It doesn't produce LEDES files, and it doesn't calculate court deadlines from rules. If those are daily needs, pick from the products above.
+Here's what it doesn't have. There's no trust accounting and no online payment collection, so you'd keep client money in your accounting system. Its LEDES files don't carry task codes yet, and it doesn't calculate court deadlines from rules. If those are daily needs, pick from the products above.
 
 ```next
 Clients, matters, documents, signing, deadlines and invoices on one record, with a lawyer’s approval before anything leaves the firm.
