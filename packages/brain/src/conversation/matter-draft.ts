@@ -94,7 +94,9 @@ export function matterDraftUserTurn(kind: string, instructions: string, sources:
 }
 
 const flat = (s: string) => s.replace(/[ \t]+/g, " ").trim();
-const GAP_MAX = 300;
+/** Room for an open item that names its sources; a longer one ends at a whole word, marked as cut. */
+const GAP_MAX = 600;
+const cutAtWord = (s: string, max: number) => (s.length <= max ? s : `${s.slice(0, max).replace(/\s+\S*$/, "")}…`);
 const TITLE_MAX = 120;
 
 /** How many blanks the text leaves. */
@@ -137,7 +139,7 @@ export async function draftFromMatter(
     }
     if (paragraphs.length === 0) return { status: "unavailable" };
     const text = paragraphs.map((p) => p.text).join("\n\n");
-    const gaps = [...new Set(written.gaps.map((g) => scrubIdentityLeaks(flat(g), "auto").slice(0, GAP_MAX)).filter(Boolean))].slice(0, MATTER_DRAFT_MAX_GAPS);
+    const gaps = [...new Set(written.gaps.map((g) => cutAtWord(scrubIdentityLeaks(flat(g), "auto"), GAP_MAX)).filter(Boolean))].slice(0, MATTER_DRAFT_MAX_GAPS);
     return {
       status: "drafted",
       title: scrubIdentityLeaks(flat(written.title), "auto").slice(0, TITLE_MAX) || kind,

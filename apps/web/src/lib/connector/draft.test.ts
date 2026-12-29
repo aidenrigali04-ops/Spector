@@ -172,13 +172,16 @@ describe("readDraft", () => {
 describe("draftText", () => {
   it("gives the draft, where each paragraph's facts come from, what is left open, and that nothing is verified", async () => {
     const answer = await readDraft(setup().deps, MEMBER, "wrun_d1");
-    if (answer.kind !== "draft") throw new Error("expected a draft");
+    if (answer.kind !== "draft" || answer.state !== "done") throw new Error("expected a draft");
     const text = draftText(answer);
     expect(text).toContain("Spector draft: Demand letter");
     expect(text).toContain(DRAFTED.text);
     expect(text).toContain("Paragraph 2: Fact sheet: Crates delivered");
     expect(text).toContain("Left open for the lawyer (1 blank marked in the text):\n1. The delivery date.");
     expect(text).toContain(DRAFT_NOT_VERIFIED);
+    // Two sources with one label (two parties, say) are named once.
+    const twice = { ...answer, draft: { ...answer.draft, paragraphs: [{ text: "x", sources: [{ id: "S1", label: "Parties" }, { id: "S2", label: "Parties" }, { id: "S3", label: "Matter details" }] }] } };
+    expect(draftText(twice)).toContain("Paragraph 1: Parties; Matter details\n");
     expect(draftText({ kind: "draft", id: "wrun_d1", state: "running" })).toContain('get_draft with id "wrun_d1"');
   });
 });
