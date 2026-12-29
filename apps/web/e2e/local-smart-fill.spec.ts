@@ -46,6 +46,8 @@ test("a client is made from a pasted signature, once what was filled in has been
   const asked: string[] = [];
   page.on("request", (r) => void (r.url().endsWith("/api/crm/paste") && asked.push(r.url())));
   await page.goto("/clients");
+  // The list behind it too: a sheet over a list that isn't ready leaves the dev server's error badge on top of it.
+  await expectHydrated(page.getByRole("table", { name: "Clients" }));
   const open = page.getByRole("button", { name: "Create client" }).first();
   await expectHydrated(open);
   await open.click();
@@ -108,6 +110,7 @@ test.describe("on a phone", () => {
 
   test("a pasted list is imported, and only those who were ticked", async ({ page }) => {
     await page.goto("/clients/people");
+    await expectHydrated(page.getByRole("table", { name: "People" }));
     const open = page.getByRole("button", { name: "Import", exact: true }).first();
     await expectHydrated(open);
     await open.click();
