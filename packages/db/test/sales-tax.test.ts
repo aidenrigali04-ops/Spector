@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { creditableByLine } from "@spector/core";
 import { beforeAll, describe, expect, it } from "vitest";
 import { SEED, type SpectorDb } from "../src";
 import { createTestDb, createUser, seedTestFirm, testSpectorDb, type TestPg } from "./harness";
@@ -161,6 +162,20 @@ describe("an invoice's tax", () => {
     await rate(dana, "Gross receipts tax", 80000, { id });
   });
 
+  it("is worked out again on a draft whose time the firm starts rounding differently", async () => {
+    const id = await rate(dana, "City tax", 100000);
+    const draft = await start();
+    const before = await save(draft, { tax: { rate_id: id, ppm: 100000 } }, [{ kind: "time", minutes: 6, rate_cents: 40000, description: "A call" }]);
+    expect(before).toMatchObject({ taxable: 4000, taxed: 400, total: 4400 });
+    const setTo = (minutes: number) => run(dana, "select public.billing_settings_set($1, $2::jsonb)", [firmId, JSON.stringify({ time_increment_minutes: minutes })]);
+    await setTo(15);
+    expect(await read(draft)).toMatchObject({ taxable: 10000, taxed: 1000, total: 11000, due: 11000 });
+    await setTo(6);
+    expect(await read(draft)).toMatchObject({ taxable: 4000, taxed: 400, total: 4400, due: 4400 });
+    await run(dana, "select public.invoice_delete_draft($1)", [draft]);
+    await remove(dana, id);
+  });
+
   it("stays off a line split in two, and out of a matter's fees", async () => {
     const id = await rate(dana, "Local tax", 50000);
     const used = async () => (await one<{ used: number }>(dana, "select used_cents::float8 as used from public.matter_budget($1)", [lease])).used;
@@ -232,6 +247,37 @@ describe("a credit note", () => {
     expect(taxes.reduce((x, y) => x + y, 0)).toBe(parts.taxed);
     const kept = (await pg.query<{ n: number; l: number }>("select sum(n.tax_cents)::int as n, (select sum(y.tax_cents)::int from public.credit_note_lines y join public.credit_notes m on m.id = y.credit_note_id where m.invoice_id = $1) as l from public.credit_notes n where n.invoice_id = $1", [parts.id])).rows[0]!;
     expect(kept).toEqual({ n: parts.taxed, l: parts.taxed });
+  });
+
+  it("gives a line back the tax it carried, whatever came off the others", async () => {
+    // $1,000.00 taxed and $500.00 not, less $750.00 not taxed: each line charged half, and all $76.25 is on the first.
+    const inv = await issued([fee(100000), fee(50000, false), { kind: "adjustment", quantity: 1, rate_cents: -75000, description: "Courtesy", taxed: false }]);
+    expect(inv).toMatchObject({ taxed: 7625, total: 82625 });
+    const [taxed, plain] = await lines(inv.id);
+    // What creditableByLine offers for it: $500.00 and the tax. In two parts, the second settles it.
+    expect(await credit(inv.id, [{ invoice_line_id: taxed!.id, amount_cents: 19209 }])).toMatchObject({ tax: 2542 });
+    expect(await credit(inv.id, [{ invoice_line_id: taxed!.id, amount_cents: 57625 - 19209 }])).toMatchObject({ tax: 7625 - 2542 });
+    expect(await credit(inv.id, [{ invoice_line_id: plain!.id, amount_cents: 25000 }])).toMatchObject({ tax: 0 });
+    expect(await read(inv.id)).toMatchObject({ status: "paid", due: 0 });
+  });
+
+  it("puts no tax on a line that isn't taxed, to the cent, however the lines are split", async () => {
+    // Three taxed lines whose shares of the tax each lose part of a cent, credited one at a time, the untaxed line last.
+    const inv = await issued([fee(3333), fee(3333), fee(3335), fee(1000, false)]);
+    const each = await lines(inv.id);
+    const shares = creditableByLine([3333, 3333, 3335, 1000], inv.total, { taxCents: inv.taxed, taxed: each.map((l) => l.taxed) });
+    const taxes: number[] = [];
+    for (const [i, l] of each.entries()) taxes.push((await credit(inv.id, [{ invoice_line_id: l.id, amount_cents: shares[i] }])).tax);
+    expect(taxes[3]).toBe(0);
+    expect(taxes.reduce((x, y) => x + y, 0)).toBe(inv.taxed);
+
+    // The same line twice in one note, and the untaxed one first.
+    const again = await issued([fee(3333), fee(1000, false)]);
+    const [a, b] = await lines(again.id);
+    const note = await credit(again.id, [{ invoice_line_id: b!.id, amount_cents: 1000 }, { invoice_line_id: a!.id, amount_cents: 1111 }, { invoice_line_id: a!.id, amount_cents: again.total - 2111 }]);
+    expect(note.tax).toBe(again.taxed);
+    const kept = await pg.query<{ tax: number }>("select tax_cents::int as tax from public.credit_note_lines where credit_note_id = $1 order by position", [note.id]);
+    expect(kept.rows[0]!.tax).toBe(0);
   });
 
   it("voided, leaves its tax to be given back again", async () => {

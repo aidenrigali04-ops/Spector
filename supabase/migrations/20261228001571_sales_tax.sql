@@ -14,8 +14,8 @@
 --
 -- It replaces: private.total_invoice (from 20261224005350), private.write_invoice_lines (20261228001570),
 -- public.invoice_save_draft (20261224005350), public.invoice_finalize (20261228001020), public.invoice_line_split
--- (20261224010150), private.copy_to_draft and public.pay_page (20261228001566), public.credit_note_issue
--- (20261228001020), private.matter_fees (20261228001561) and private.audit_billing_lists (20261228001567).
+-- (20261224010150), private.copy_to_draft and public.pay_page (20261228001566), public.billing_settings_set (20261228001566),
+-- public.credit_note_issue (20261228001020), private.matter_fees (20261228001561) and private.audit_billing_lists (20261228001567).
 
 -- Every table this changes, at once and before anything else, as 20261228001037 does.
 do $$
@@ -251,6 +251,144 @@ begin
   where i.id = p_invoice;
 end;
 $$;
+
+-- ───────────────────────────── the firm's increment ─────────────────────────────
+-- As 20261228001566 has it: a draft whose time is worth more or less at a new increment has its tax worked out again too.
+create or replace function public.billing_settings_set(p_workspace uuid, p_fields jsonb)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  s public.billing_settings;
+  n public.billing_settings;
+  v_drafts jsonb;
+  v_draft public.invoices;
+begin
+  if (select auth.uid()) is null or not private.is_workspace_admin(p_workspace) then
+    raise exception 'only an owner or an admin changes invoicing settings' using errcode = 'SP403';
+  end if;
+  if p_fields is null or jsonb_typeof(p_fields) <> 'object' or exists (
+    select 1 from jsonb_object_keys(p_fields) k (name)
+    where k.name not in ('number_prefix', 'starting_number', 'default_terms', 'memo', 'footer', 'payment_instructions', 'trust_payment_instructions',
+                         'time_increment_minutes', 'approval_required', 'reminders_on', 'reminder_offsets', 'tax_id')) then
+    raise exception 'name the settings to change' using errcode = 'check_violation';
+  end if;
+  -- The settings first: from here no draft can be started (invoices_increment). Then every draft there is. Saving or
+  -- finalizing one holds it and then reads the settings, so each is wholly before this change or wholly after it.
+  select * into s from public.billing_settings b where b.workspace_id = p_workspace for update;
+  if s.workspace_id is null then
+    raise exception 'this firm has no billing settings' using errcode = 'foreign_key_violation';
+  end if;
+  perform 1 from public.invoices i where i.workspace_id = p_workspace and i.status = 'draft' order by i.id for update;
+  n := s;
+  begin
+    if p_fields ? 'number_prefix' then n.number_prefix := upper(btrim(coalesce(p_fields ->> 'number_prefix', ''))); end if;
+    if p_fields ? 'starting_number' then n.starting_number := (p_fields ->> 'starting_number')::integer; end if;
+    if p_fields ? 'default_terms' then n.default_terms := p_fields ->> 'default_terms'; end if;
+    if p_fields ? 'memo' then n.memo := nullif(btrim(p_fields ->> 'memo'), ''); end if;
+    if p_fields ? 'footer' then n.footer := nullif(btrim(p_fields ->> 'footer'), ''); end if;
+    if p_fields ? 'payment_instructions' then n.payment_instructions := nullif(btrim(p_fields ->> 'payment_instructions'), ''); end if;
+    if p_fields ? 'trust_payment_instructions' then n.trust_payment_instructions := nullif(btrim(p_fields ->> 'trust_payment_instructions'), ''); end if;
+    if p_fields ? 'time_increment_minutes' then n.time_increment_minutes := (p_fields ->> 'time_increment_minutes')::integer; end if;
+    if p_fields ? 'approval_required' then n.approval_required := (p_fields ->> 'approval_required')::boolean; end if;
+    if p_fields ? 'reminders_on' then n.reminders_on := (p_fields ->> 'reminders_on')::boolean; end if;
+    if p_fields ? 'reminder_offsets' then
+      select coalesce(array_agg(distinct x::integer order by x::integer), '{}') into n.reminder_offsets
+      from jsonb_array_elements_text(p_fields -> 'reminder_offsets') x;
+    end if;
+    if p_fields ? 'tax_id' then n.tax_id := nullif(btrim(p_fields ->> 'tax_id'), ''); end if;
+  exception when invalid_text_representation or numeric_value_out_of_range or invalid_parameter_value then
+    raise exception 'a setting is not a number, a yes or no, or a list where it should be' using errcode = 'check_violation';
+  end;
+
+  if n.number_prefix !~ '^[A-Z0-9]{1,6}$' then
+    raise exception 'a prefix is one to six letters or digits' using errcode = 'check_violation';
+  end if;
+  if n.starting_number is null or n.starting_number not between 1 and 9999999 then
+    raise exception 'the first number is from 1 to 9,999,999' using errcode = 'check_violation';
+  end if;
+  if n.starting_number <> s.starting_number and exists (select 1 from public.invoice_number_counters c where c.workspace_id = p_workspace) then
+    raise exception 'an invoice has already taken the first number' using errcode = 'check_violation';
+  end if;
+  if n.default_terms is null or n.default_terms not in ('on_receipt', 'net_15', 'net_30', 'net_45', 'net_60') then
+    raise exception 'terms are on receipt, or 15, 30, 45 or 60 days' using errcode = 'check_violation';
+  end if;
+  if greatest(length(n.memo), length(n.footer), length(n.payment_instructions), length(n.trust_payment_instructions)) > 2000 then
+    raise exception 'words on an invoice are up to 2,000 characters' using errcode = 'check_violation';
+  end if;
+  -- Each is exact in hundredths of an hour, which is what a bill and a LEDES file say.
+  if p_fields ? 'time_increment_minutes' and (n.time_increment_minutes is null or n.time_increment_minutes not in (6, 15, 30)) then
+    raise exception 'time is rounded up to 6, 15 or 30 minutes' using errcode = 'check_violation';
+  end if;
+  if n.approval_required is null or n.reminders_on is null then
+    raise exception 'approval and reminders are on or off' using errcode = 'check_violation';
+  end if;
+  if cardinality(n.reminder_offsets) > 8 or exists (select 1 from unnest(n.reminder_offsets) x where x is null or x < -60 or x > 180) then
+    raise exception 'a schedule has up to eight steps, from 60 days before to 180 days after' using errcode = 'check_violation';
+  end if;
+  if n.tax_id !~ '^[0-9]{2}-[0-9]{7}$' then
+    raise exception 'a tax ID is nine digits, like 12-3456789' using errcode = 'check_violation';
+  end if;
+
+  update public.billing_settings b
+  set number_prefix = n.number_prefix, starting_number = n.starting_number, default_terms = n.default_terms, memo = n.memo, footer = n.footer,
+      payment_instructions = n.payment_instructions, trust_payment_instructions = n.trust_payment_instructions,
+      time_increment_minutes = n.time_increment_minutes, approval_required = n.approval_required,
+      reminders_on = n.reminders_on, reminder_offsets = n.reminder_offsets, tax_id = n.tax_id, updated_at = now()
+  where b.workspace_id = p_workspace;
+
+  if n.time_increment_minutes <> s.time_increment_minutes then
+    -- Each line in full at the new increment, less its write-down, which is never more than the line.
+    with again as (
+      update public.invoice_lines l
+      set list_cents = case when l.list_cents is null then null else f.full_cents end,
+          write_down_cents = least(l.write_down_cents, f.full_cents),
+          amount_cents = case when l.no_charge then 0 else f.full_cents - least(l.write_down_cents, f.full_cents) end
+      from (select x.id, x.write_down_cents as was, private.line_amount_cents(x.kind, x.minutes, x.quantity, x.rate_cents, n.time_increment_minutes) as full_cents
+            from public.invoice_lines x join public.invoices i on i.id = x.invoice_id
+            where i.workspace_id = p_workspace and i.status = 'draft' and x.kind = 'time') f
+      where l.id = f.id and coalesce(l.list_cents, l.amount_cents) <> f.full_cents
+      returning l.invoice_id, f.was > l.write_down_cents as lowered)
+    -- Each draft that changed, with how many of its write-downs had to come down.
+    select coalesce(jsonb_object_agg(a.invoice_id, a.lowered), '{}'::jsonb) into v_drafts
+    from (select g.invoice_id, count(*) filter (where g.lowered) as lowered from again g group by g.invoice_id) a;
+    update public.invoices i
+    set subtotal_cents = t.subtotal, discount_cents = t.discount, taxable_cents = t.taxable, tax_cents = t.tax,
+        total_cents = t.subtotal - t.discount + t.tax, amount_due_cents = t.subtotal - t.discount + t.tax - i.amount_paid_cents,
+        version = i.version + 1, updated_at = now()
+    from (select d.id, x.* from public.invoices d cross join lateral private.invoice_sums(d.id) x where v_drafts ? d.id::text) t
+    where i.id = t.id;
+    insert into public.invoice_events (invoice_id, workspace_id, type, actor_id, at, details)
+    select e.key::uuid, p_workspace, 'edited', (select auth.uid()), private.billing_now(p_workspace),
+           jsonb_build_object('increment_minutes', n.time_increment_minutes)
+             || case when e.value::integer > 0 then jsonb_build_object('write_downs_lowered', e.value::integer) else '{}'::jsonb end
+    from jsonb_each_text(v_drafts) e;
+    -- The rest take the new increment too (invoices_increment writes it), and a new version: an editor open on one adds
+    -- time up by the old. Nothing on them changed, so an approval stays, and so does the asking for one.
+    for v_draft in select i.* from public.invoices i
+             where i.workspace_id = p_workspace and i.status = 'draft' and i.time_increment_minutes <> n.time_increment_minutes order by i.id loop
+      update public.invoices i set version = i.version + 1 where i.id = v_draft.id;
+      update public.invoices i
+      set approval = v_draft.approval, approved_by = v_draft.approved_by, approved_at = v_draft.approved_at,
+          approval_requested_by = v_draft.approval_requested_by, approval_requested_at = v_draft.approval_requested_at,
+          approval_request_note = v_draft.approval_request_note
+      where i.id = v_draft.id;
+    end loop;
+    -- Work nobody has billed yet is worth more or less too, and it counts toward its matter's budget.
+    perform private.tell_budget(k.matter_id)
+    from (select b.matter_id from public.matter_billing b
+          where b.workspace_id = p_workspace and b.fee_budget_cents is not null and b.fee_budget_told < 100 order by b.matter_id) k;
+  end if;
+
+  if n.approval_required <> s.approval_required then
+    -- Without approval, nothing waits for it, and an approval given has nothing left to say. With it, every draft waits.
+    update public.invoices i
+    set approval = case when n.approval_required then 'waiting'::public.invoice_approval else 'not_required'::public.invoice_approval end,
+        approved_by = null, approved_at = null, approval_requested_by = null, approval_requested_at = null, approval_request_note = null
+    where i.workspace_id = p_workspace and i.status = 'draft' and (i.approval = 'not_required') = n.approval_required;
+  end if;
+end;
+$$;
+revoke all on function public.billing_settings_set(uuid, jsonb) from public, anon;
+grant execute on function public.billing_settings_set(uuid, jsonb) to authenticated, service_role;
 
 -- ───────────────────────────── a draft ─────────────────────────────
 -- As 20261228001570 has it, and a line says whether it's taxed. One that says nothing is.
@@ -707,6 +845,8 @@ declare
   v_taxes bigint[] := '{}';
   v_tax_left bigint;
   v_tax bigint;
+  -- Each line's part of the invoice: what it charged, and how much of that is tax.
+  v_shares jsonb;
   part record;
 begin
   if p_key is null or p_fields is null or jsonb_typeof(p_fields) <> 'object' or v_lines is null or jsonb_typeof(v_lines) <> 'array'
@@ -804,24 +944,62 @@ begin
   end if;
 
   select inv.tax_cents - coalesce(sum(n.tax_cents), 0) into v_tax_left from public.credit_notes n where n.invoice_id = inv.id and n.status = 'issued';
+  -- As `creditableByLine` has it, which is what the page offers: a discount or a negative adjustment takes the same part of
+  -- every line that charges something, and the tax is on the taxed ones alone. The shares add up exactly.
+  select jsonb_object_agg(r.id, jsonb_build_object('charged', r.net + r.tax, 'tax', r.tax)) into v_shares
+  from (
+    select x.id,
+           case when x.every > 0 and inv.total_cents > inv.tax_cents
+                then div(x.so_far * (inv.total_cents - inv.tax_cents), x.every) - div((x.so_far - x.cents) * (inv.total_cents - inv.tax_cents), x.every) else 0 end as net,
+           case when x.every_taxed > 0
+                then div(x.so_far_taxed * inv.tax_cents, x.every_taxed) - div((x.so_far_taxed - x.taxed_cents) * inv.tax_cents, x.every_taxed) else 0 end as tax
+    from (
+      select c.id, c.cents, c.taxed_cents, sum(c.cents) over w as so_far, sum(c.cents) over () as every,
+             sum(c.taxed_cents) over w as so_far_taxed, sum(c.taxed_cents) over () as every_taxed
+      from (select l.id, l.position, greatest(l.amount_cents, 0)::numeric as cents,
+                   case when l.taxed then greatest(l.amount_cents, 0) else 0 end::numeric as taxed_cents
+            from public.invoice_lines l where l.invoice_id = inv.id) c
+      window w as (order by c.position, c.id)
+    ) x
+  ) r;
   for part in
-    select (e.line ->> 'amount_cents')::bigint as cents, l.id, l.taxed
+    select e.ord, (e.line ->> 'amount_cents')::bigint as cents, l.id, l.taxed,
+           (v_shares -> l.id::text ->> 'charged')::numeric as charged, (v_shares -> l.id::text ->> 'tax')::numeric as tax
     from jsonb_array_elements(v_lines) with ordinality as e(line, ord)
     left join public.invoice_lines l on l.id = nullif(e.line ->> 'invoice_line_id', '')::uuid and l.invoice_id = inv.id
     order by e.ord
   loop
-    v_tax := case when inv.tax_cents = 0 then 0
-                  when part.id is null then private.divide_rounded(part.cents::numeric * inv.tax_cents, inv.total_cents)
-                  when part.taxed then private.divide_rounded(part.cents::numeric * inv.tax_cents, inv.taxable_cents + inv.tax_cents)
-                  else 0 end;
-    v_tax := least(v_tax, v_tax_left, part.cents);
+    if part.id is null then
+      v_tax := private.divide_rounded(part.cents::numeric * inv.tax_cents, inv.total_cents);
+    elsif not part.taxed or part.tax = 0 then
+      v_tax := 0;
+    else
+      -- What all of its credits so far come to in tax, less what the others said: the last of them settles the line to the cent.
+      select private.divide_rounded(least(part.cents + given.cents, part.charged) * part.tax, part.charged) - given.tax into v_tax
+      from (select coalesce(sum(g.cents), 0) as cents, coalesce(sum(g.tax), 0) as tax
+            from (select cl.amount_cents as cents, cl.tax_cents as tax
+                  from public.credit_note_lines cl join public.credit_notes n on n.id = cl.credit_note_id
+                  where cl.invoice_line_id = part.id and n.status = 'issued'
+                  union all
+                  select (o.line ->> 'amount_cents')::bigint, v_taxes[o.ord]
+                  from jsonb_array_elements(v_lines) with ordinality as o(line, ord)
+                  where o.ord < part.ord and nullif(o.line ->> 'invoice_line_id', '')::uuid = part.id) g) given;
+    end if;
+    v_tax := greatest(least(v_tax, v_tax_left, part.cents), 0);
     v_tax_left := v_tax_left - v_tax;
     v_taxes := v_taxes || v_tax;
   end loop;
+  -- The invoice is credited in full, so all of its tax is. What is left, after amounts for no line in particular, goes
+  -- on what may have tax in it first.
   if v_tax_left > 0 and inv.credited_cents + v_total = inv.total_cents then
-    for n in 1 .. cardinality(v_taxes) loop
-      v_tax := least(v_tax_left, (v_lines -> (n - 1) ->> 'amount_cents')::bigint - v_taxes[n]);
-      v_taxes[n] := v_taxes[n] + v_tax;
+    for part in
+      select e.ord, (e.line ->> 'amount_cents')::bigint as cents
+      from jsonb_array_elements(v_lines) with ordinality as e(line, ord)
+      left join public.invoice_lines l on l.id = nullif(e.line ->> 'invoice_line_id', '')::uuid and l.invoice_id = inv.id
+      order by coalesce(l.taxed, true) desc, e.ord
+    loop
+      v_tax := least(v_tax_left, part.cents - v_taxes[part.ord]);
+      v_taxes[part.ord] := v_taxes[part.ord] + v_tax;
       v_tax_left := v_tax_left - v_tax;
     end loop;
   end if;
