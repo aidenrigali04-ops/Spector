@@ -8,6 +8,7 @@ import { paymentLabel, type ClientCreditList, type PaymentListRow, type Payments
 import { PageBody } from "../shell/page-body";
 import { Badge, Button, Callout, EmptyState, FOCUS_RING, Segmented, Table, TBody, TD, TH, THead } from "../ui";
 import { BillingNav } from "./billing-nav";
+import { ExportButton } from "./export-dialog";
 import { ClientCredits } from "./client-credits";
 import { ClockControls, DisputeNote, PaymentStatusBadge } from "./invoice-payments";
 import { ReminderSettings } from "./reminder-settings";
@@ -37,6 +38,7 @@ export function PaymentsIndex({
   clientCredit,
   reminders = null,
   emailOn = false,
+  exportsOn = false,
 }: {
   rows: PaymentListRow[];
   summary: PaymentsSummary;
@@ -47,6 +49,8 @@ export function PaymentsIndex({
   /** The firm's reminder schedule, for an owner or admin; null for anyone else. */
   reminders?: { on: boolean; offsets: number[] } | null;
   emailOn?: boolean;
+  /** Whether the database can record an export yet. */
+  exportsOn?: boolean;
 }) {
   const [filter, setFilter] = useState<Filter>("all");
   const shown =
@@ -90,7 +94,10 @@ export function PaymentsIndex({
         <Figure label="Into trust this month" cents={summary.intoTrustThisMonthCents} note={summary.refundedFromTrustThisMonthCents > 0 ? `${formatMoney(summary.refundedFromTrustThisMonthCents)} refunded out of trust` : "Advances and retainers"} />
       </dl>
       {clientCredit ? <ClientCredits list={clientCredit} /> : null}
-      <Segmented aria-label="Show payments" value={filter} onValueChange={setFilter} options={disputed ? FILTERS : FILTERS.filter((f) => f.value !== "disputed")} className="self-start" />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Segmented aria-label="Show payments" value={filter} onValueChange={setFilter} options={disputed ? FILTERS : FILTERS.filter((f) => f.value !== "disputed")} />
+        {exportsOn && rows.length > 0 ? <ExportButton of={{ list: "payments", today, everyone: true }} /> : null}
+      </div>
       {shown.length === 0 ? (
         <EmptyState title={rows.length === 0 ? "No payments yet" : "No payments here"}>
           {rows.length === 0 ? "Payments recorded on invoices, and those clients make from a payment link, appear here." : "Try another filter."}

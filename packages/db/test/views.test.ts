@@ -583,7 +583,7 @@ describe("exports", () => {
       await record(tx, firm, "person", "csv", 1);
       await record(tx, firm, "matter", "csv", 12, { builtin: "All matters" });
       const bad = await codes(tx, [
-        () => record(tx, firm, "invoice", "csv", 1),
+        () => record(tx, firm, "agreement", "csv", 1),
         () => record(tx, firm, "client", "pdf", 1),
         () => record(tx, firm, "client", "csv", 10001),
         () => record(tx, otherFirm, "client", "csv", 1),

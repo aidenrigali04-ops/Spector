@@ -94,6 +94,7 @@ const NOT_GUARDED: Record<string, string> = {
   answer_feedback: "each person's own",
   member_memories: "each person's own",
   channel_prefs: "each person's own",
+  record_exports: "the log of who exported what. A viewer may export what they can read",
 };
 /** Whose turn comes with a later pull request (docs/phases/phase-1-firm-setup.md, slice 4b). The last one leaves this empty. */
 const STILL_TO_DO: Record<string, string[]> = {
