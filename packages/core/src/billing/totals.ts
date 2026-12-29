@@ -37,4 +37,4 @@ export function invoiceTotals(lines: readonly { amountCents: number; taxed?: boo
 }
 
 /** `cents` times `by`, over `of`, none of them less than nothing, rounded half up. Two amounts multiplied can pass what a number holds. */
-const share = (cents: number, by: number, of: number) => Number((BigInt(cents) * BigInt(by) * 2n + BigInt(of)) / (BigInt(of) * 2n));
+const share = (cents: number, by: number, of: number) => Number((BigInt(cents) * BigInt(by) * BigInt(2) + BigInt(of)) / (BigInt(of) * BigInt(2)));
