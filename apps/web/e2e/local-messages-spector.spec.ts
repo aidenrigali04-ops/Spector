@@ -77,7 +77,7 @@ test("Dana asks in a channel, and follows the answer to its message", async ({ p
 
 test("a channel nobody can post in is still asked about, and nothing is posted there by it", async ({ page }) => {
   const name = `closed-${Date.now().toString(36)}`;
-  await page.goto("/messages", { waitUntil: "commit" });
+  await page.goto("/messages/channels", { waitUntil: "commit" });
   const add = page.getByRole("button", { name: "Add channels" });
   await expectHydrated(add);
   await add.click();
@@ -86,7 +86,7 @@ test("a channel nobody can post in is still asked about, and nothing is posted t
   await expect(making.getByRole("textbox", { name: "Name" })).toBeFocused();
   await page.keyboard.type(name);
   await making.getByRole("button", { name: "Create channel" }).click();
-  await expect(page.getByRole("heading", { name })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
   await expectHydrated(box(page));
   await page.keyboard.press("ControlOrMeta+Shift+I");
   const details = page.getByRole("complementary", { name: "Details" });

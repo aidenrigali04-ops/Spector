@@ -605,8 +605,11 @@ describe("the channel of a matter somebody can only look at", () => {
           Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "  Who signed it? ");
           field.dispatchEvent(new Event("input", { bubbles: true }));
         });
-        await act(async () => field.form!.requestSubmit());
+        const button = field.form!.querySelector<HTMLButtonElement>('[type="submit"]')!;
+        button.focus();
+        await act(async () => button.click());
         expect(field.value).toBe("");
+        expect(document.activeElement).toBe(field);
       }
       const asked = (fetched.mock.calls as unknown as [string, RequestInit][]).filter(([url]) => url === "/api/messages/c/spector").map(([, init]) => JSON.parse(init.body as string) as object);
       expect(asked).toMatchObject([

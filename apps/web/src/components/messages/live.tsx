@@ -2,7 +2,7 @@
 
 import type { MessageRow } from "@spector/core/messages";
 import { useParams, useRouter } from "next/navigation";
-import { createContext, startTransition, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { reportPresence } from "@/server/messages/actions";
 import { somethingCame } from "./notices";
 
@@ -185,8 +185,7 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
     source.addEventListener("typing", (e) => setTyping({ channel: followed?.channel ?? "", people: (JSON.parse(e.data) as { people: Typing["people"] }).people }));
     source.addEventListener("presence", (e) => {
       const people = (JSON.parse(e.data) as { people: ({ id: string } & PersonState)[] }).people;
-      // It can come before the sidebar is ready, which would then be drawn over again instead of taken as it was sent.
-      startTransition(() => setPresence(Object.fromEntries(people.map((p) => [p.id, p]))));
+      setPresence(Object.fromEntries(people.map((p) => [p.id, p])));
     });
     source.addEventListener("reminder", (e) => {
       if (e.data === due.current) return;

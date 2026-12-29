@@ -69,14 +69,15 @@ export function useSpector(me: string, channelId: string, thread: string | null)
   };
   /**
    * The same question, and not with the answer it had: what that rests on may have changed. `from` asks it of the
-   * messages alone, without what was answered from records before it, or of the records too.
+   * messages alone, or of the records too. What was asked before stays with it either way, so that it still follows
+   * from that: the server leaves out what was answered from records when it reads the messages alone.
    */
   const again = (from?: "messages" | "records") => {
     const was = now();
     if (!was) return undefined;
     const { question, namesRecord, earlier } = was;
     const onlyMessages = from ? from === "messages" : was.onlyMessages;
-    return put({ question, namesRecord, ...(onlyMessages ? { onlyMessages: true, earlier: earlier.filter((e) => !e.kept) } : { earlier }) });
+    return put({ question, namesRecord, earlier, ...(onlyMessages ? { onlyMessages: true } : {}) });
   };
   return { asked, ask, again, stop, dismiss };
 }

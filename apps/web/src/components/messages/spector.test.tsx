@@ -201,15 +201,19 @@ describe("an answer that was given the firm's records", () => {
     expect(sent(2)).not.toHaveProperty("onlyMessages");
   });
 
-  it("leaves out what was answered from records before it, and keeps the rest", async () => {
+  it("still follows what was asked before it, from the messages alone and then from the records too", async () => {
     show();
     await ask("Who has the redlines?");
     fetched.mockImplementation(async () => says(ANSWERED, FILED));
     await ask("What do we charge?");
-    await ask("And who told them?");
+    await ask("And since when?");
     expect(kept(2)).toEqual([false, true]);
+    fetched.mockImplementationOnce(async () => says({ status: "not_said", since: null }));
     await click("Answer from the messages only");
-    expect(kept(3)).toEqual([false]);
+    // The server leaves out the one that was answered from records (spector-route.test.ts).
+    expect(sent(3)).toEqual({ ...sent(2), onlyMessages: true });
+    await click("Read the firm's records too");
+    expect(sent(4)).toEqual(sent(2));
   });
 
   it("is had again the same way when it's tried again, and says how to have the records read when the messages don't say", async () => {

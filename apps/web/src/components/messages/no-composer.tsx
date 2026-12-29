@@ -21,8 +21,10 @@ export function NoComposer({ ref, onAsk, children }: { ref?: Ref<ComposerHandle>
           className="flex flex-col gap-1.5"
           onSubmit={(e) => {
             e.preventDefault();
+            // Ask can't be pressed once the field is empty, so the keyboard doesn't stay on it.
+            field.current?.focus();
             const question = typed.trim();
-            if (!question) return field.current?.focus();
+            if (!question) return;
             setTyped("");
             onAsk(question);
           }}
