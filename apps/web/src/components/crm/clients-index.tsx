@@ -341,6 +341,7 @@ export function ClientsTable({
         empty={
           <ClientsEmpty
             firmIsEmpty={firmIsEmpty}
+            seesBilling={seesBilling}
             query={query}
             onClear={() => go({ ...CLEARED, page: 1 })}
           />
@@ -362,10 +363,12 @@ export function ClientsTable({
 
 function ClientsEmpty({
   firmIsEmpty,
+  seesBilling,
   query,
   onClear,
 }: {
   firmIsEmpty: boolean;
+  seesBilling: boolean;
   query: ClientQuery;
   onClear: () => void;
 }) {
@@ -409,7 +412,7 @@ function ClientsEmpty({
   if (query.view === "attention") {
     return (
       <EmptyState title="Nothing needs attention">
-        Clients with an overdue invoice or task, an email waiting two days for a reply, or a matter stalled in its stage show up here.
+        Clients with an overdue {seesBilling ? "invoice or task" : "task"}, an email waiting two days for a reply, or a matter stalled in its stage show up here.
       </EmptyState>
     );
   }

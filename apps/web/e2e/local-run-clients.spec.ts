@@ -101,7 +101,8 @@ test.describe("Priya", () => {
     await expect(table(page).getByRole("columnheader", { name: /^Status/ })).toBeVisible();
     await expect(table(page).getByRole("columnheader", { name: /^Amount due/ })).toHaveCount(0);
     await page.goto("/clients?view=attention");
-    await expect(page.getByRole("navigation", { name: "Views" })).toBeVisible();
+    // What the view is for, in words that hold for them: invoices aren't theirs to be shown.
+    await expect(page.getByText(/^Clients with an overdue task, an email/)).toBeVisible();
     await expect(page.getByText(/overdue invoice/)).toHaveCount(0);
   });
 });
