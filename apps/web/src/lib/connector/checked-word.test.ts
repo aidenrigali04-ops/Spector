@@ -15,7 +15,7 @@ const check = vi.hoisted(() => ({ answer: null as unknown }));
 vi.mock("./runs", async (original) => ({ ...(await original<typeof import("./runs")>()), readConnectorCheck: async () => check.answer }));
 
 const { LINK_CAP_COPY, TOO_LONG_COPY, versionOf } = await import("./runs");
-const { CHECK_NOTES_HEADING, CHECK_RUNNING_COPY, CHECK_UNFINISHED_COPY, checkedDocument, checkedWordFile, checkedWordForBrowser, checkedWordText, exportWord, NO_TEXT_COPY, placeChanges, WORD_UNAVAILABLE_COPY, wrongVersionCopy } = await import("./checked-word");
+const { CHECK_NOTES_HEADING, CHECK_RUNNING_COPY, CHECK_UNFINISHED_COPY, checkedDocument, checkedWordFile, checkedWordForBrowser, checkedWordText, difference, exportWord, NO_TEXT_COPY, placeChanges, WORD_UNAVAILABLE_COPY, wrongVersionCopy } = await import("./checked-word");
 const { DRAFT_NOT_FOUND_COPY } = await import("./draft");
 
 const MEMBER = { id: "l1", kind: "member", ownerId: "u1", firmId: "f1" } as ConnectorLink;
@@ -76,8 +76,9 @@ describe("placing a check's corrections", () => {
     expect(laid.placed).toBe(1);
     expect(laid.unplaced).toEqual([]);
     expect(laid.paragraphs[0]!.filter((s) => s.change)).toEqual([
-      { text: "inform the seller of the", change: "deletion" },
-      { text: "apprise the seller of the claimed", change: "insertion" },
+      { text: "inform", change: "deletion" },
+      { text: "apprise", change: "insertion" },
+      { text: " claimed", change: "insertion" },
     ]);
     // What stays and what goes is the paragraph as it was, to the letter.
     expect(laid.paragraphs[0]!.filter((s) => s.change !== "insertion").map((s) => s.text).join("")).toBe(TEXT.split("\n\n")[0]);
@@ -102,11 +103,30 @@ describe("placing a check's corrections", () => {
 
   it("keeps a tracked change to one line: the source's line ends are dropped, and a change across the text's own is left for the lawyer", () => {
     const laid = placeChanges(TEXT, [{ ...HARLOW, replaceWith: "notice need only apprise\nthe seller of the\n claimed defect" }]);
-    expect(laid.paragraphs[0]!.filter((s) => s.change === "insertion")).toEqual([{ text: "apprise the seller of the claimed", change: "insertion" }]);
+    expect(laid.paragraphs[0]!.filter((s) => s.change === "insertion").map((s) => s.text)).toEqual(["apprise", " claimed"]);
+    // Words changed on both sides of the text's own line end: two changes, and the line end stays as it was.
     const across = placeChanges(TEXT, [{ citation: "V", replace: "a buyer who waits forfeits the remedy.", replaceWith: "a buyer who sleeps loses the remedy." }]);
-    expect(across.placed).toBe(0);
-    expect(across.unplaced).toHaveLength(1);
-    expect(across.paragraphs[1]).toEqual([{ text: TEXT.split("\n\n")[1] }]);
+    expect(across.placed).toBe(1);
+    expect(across.paragraphs[1]!.filter((s) => s.change)).toEqual([{ text: "waits", change: "deletion" }, { text: "sleeps", change: "insertion" }, { text: "forfeits", change: "deletion" }, { text: "loses", change: "insertion" }]);
+    expect(across.paragraphs[1]!.some((s) => s.change && /\n/.test(s.text))).toBe(false);
+    expect(across.paragraphs[1]!.filter((s) => s.change !== "insertion").map((s) => s.text).join("")).toBe(TEXT.split("\n\n")[1]);
+  });
+
+  it("marks each word that differs and no more, and two changed words side by side as one change", () => {
+    const text = 'The Court held that "separate educational facilities are inherently unfair." Brown, 347 U.S. at 495.';
+    const laid = placeChanges(text, [{ citation: "Brown", replace: "separate educational facilities are inherently unfair.", replaceWith: "Separate educational facilities are inherently unequal." }]);
+    expect(laid.paragraphs[0]!.filter((s) => s.change)).toEqual([
+      { text: "separate", change: "deletion" },
+      { text: "Separate", change: "insertion" },
+      { text: "unfair.", change: "deletion" },
+      { text: "unequal.", change: "insertion" },
+    ]);
+    expect(difference("the old grey mare", "the young bay mare").filter((s) => s.change)).toEqual([{ text: "old grey", change: "deletion" }, { text: "young bay", change: "insertion" }]);
+    // Words only the text has, and words only the source has.
+    expect(difference("a very long day", "a day").map((s) => s.text + (s.change?.[0] ?? ""))).toEqual(["a ", "very long d", "day"]);
+    expect(difference("a day", "a very long day").map((s) => s.text + (s.change?.[0] ?? ""))).toEqual(["a ", "very long i", "day"]);
+    // Whatever the two hold, what stays and what goes is the text as it was.
+    for (const [x, y] of [["one two  three\nfour", "two three five four six"], ["", "x"], ["x y", ""], ["same", "same"]] as const) expect(difference(x, y).filter((s) => s.change !== "insertion").map((s) => s.text).join("")).toBe(x);
   });
 
   it("makes the same correction once when two findings carry it", () => {
@@ -200,11 +220,11 @@ describe("a checked document's Word file", () => {
     const del = xml.match(/<w:del [^>]*>[\s\S]*?<\/w:del>/)![0];
     const ins = xml.match(/<w:ins [^>]*>[\s\S]*?<\/w:ins>/)![0];
     expect(xml.match(/<w:del /g)).toHaveLength(1);
-    expect(xml.match(/<w:ins /g)).toHaveLength(1);
+    expect(xml.match(/<w:ins /g)).toHaveLength(2);
     expect(del).toContain('w:author="Spector"');
     expect(del).toContain("2026-12-28T12:00:00");
-    expect(del).toMatch(/<w:delText[^>]*>inform the seller of the<\/w:delText>/);
-    expect(ins).toMatch(/<w:t[^>]*>apprise the seller of the claimed<\/w:t>/);
+    expect(del).toMatch(/<w:delText[^>]*>inform<\/w:delText>/);
+    expect(ins).toMatch(/<w:t[^>]*>apprise<\/w:t>/);
     const text = xml.replace(/<[^>]+>/g, "").replace(/&quot;/g, '"').replace(/&apos;/g, "'");
     expect(text).toContain(CHECK_NOTES_HEADING);
     expect(text).toContain("1 quote is corrected to the source's own words as tracked changes");
