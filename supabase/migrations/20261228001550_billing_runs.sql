@@ -5,7 +5,8 @@
 --
 -- 1. A run is made once per key, and whole: every draft or none.
 -- 2. A matter whoever runs it can't open is refused, and one a reader can't open is never listed or counted.
--- 3. The same work never lands on two invoices (private.write_invoice_lines locks and checks it).
+-- 3. The same work never lands on two invoices (private.write_invoice_lines locks and checks it), and what is billed is the
+--    work as it stands once it is held.
 -- 4. Time goes on the draft only where the matter is billed by the hour. Elsewhere only its expenses do.
 -- 5. An invoice holds 500 lines: the oldest work goes first, and the rest stays unbilled.
 
@@ -113,6 +114,110 @@ $$;
 revoke all on function public.billing_run_candidates(uuid, date) from public, anon;
 grant execute on function public.billing_run_candidates(uuid, date) to authenticated, service_role;
 
+-- As 20261224010150 has it, and two things more: a line that bills recorded time keeps who worked it after they leave the
+-- firm, and keeps the task and activity codes it was recorded with.
+create or replace function private.write_invoice_lines(p_invoice uuid, p_lines jsonb)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  inv public.invoices;
+  step integer;
+  kept jsonb;
+  entry_ids uuid[];
+  expense_ids uuid[];
+begin
+  select * into inv from public.invoices i where i.id = p_invoice;
+  -- Members reach this through invoice_save_draft; a direct call is held to the same checks.
+  if inv.id is null or (private.is_member_session() and not private.can_see_invoice_on(inv.workspace_id, inv.matter_id)) then
+    raise exception 'invoice not found' using errcode = 'foreign_key_violation';
+  end if;
+  if inv.status <> 'draft' then
+    raise exception 'a finalized invoice does not change' using errcode = 'check_violation';
+  end if;
+  select b.time_increment_minutes into step from public.billing_settings b where b.workspace_id = inv.workspace_id;
+  if jsonb_typeof(p_lines) <> 'array' or jsonb_array_length(p_lines) > 500 then
+    raise exception 'an invoice has up to 500 lines' using errcode = 'check_violation';
+  end if;
+
+  -- The work the lines name: each at most once, on this matter, and on no other invoice that isn't void.
+  select coalesce(array_agg(nullif(x ->> 'time_entry_id', '')::uuid) filter (where nullif(x ->> 'time_entry_id', '') is not null), '{}'),
+         coalesce(array_agg(nullif(x ->> 'expense_id', '')::uuid) filter (where nullif(x ->> 'expense_id', '') is not null), '{}')
+    into entry_ids, expense_ids
+  from jsonb_array_elements(p_lines) x;
+  if cardinality(entry_ids) <> (select count(distinct u) from unnest(entry_ids) u)
+     or cardinality(expense_ids) <> (select count(distinct u) from unnest(expense_ids) u) then
+    raise exception 'the same work is on two lines' using errcode = 'check_violation';
+  end if;
+  -- Locked in a fixed order, so two drafts taking the same work can't both see it free.
+  perform 1 from public.time_entries e where e.id = any(entry_ids) order by e.id for update;
+  perform 1 from public.expenses x where x.id = any(expense_ids) order by x.id for update;
+  if (select count(*) from public.time_entries e
+      where e.id = any(entry_ids) and e.workspace_id = inv.workspace_id and e.matter_id = inv.matter_id
+        and e.billable <> 'non_billable') <> cardinality(entry_ids)
+     or (select count(*) from public.expenses x
+         where x.id = any(expense_ids) and x.workspace_id = inv.workspace_id and x.matter_id = inv.matter_id) <> cardinality(expense_ids)
+  then
+    raise exception 'a line bills work on this invoice''s matter that can be billed' using errcode = 'check_violation';
+  end if;
+  if exists (
+    select 1 from public.invoice_lines l join public.invoices i on i.id = l.invoice_id
+    where i.id <> p_invoice and i.status <> 'void'
+      and (l.time_entry_id = any(entry_ids) or l.expense_id = any(expense_ids))
+  ) then
+    raise exception 'that work is already on another invoice' using errcode = 'check_violation';
+  end if;
+
+  -- Who the draft's lines already name, and who recorded the time they bill: someone who has since left the firm stays on
+  -- the lines they worked.
+  select coalesce(jsonb_object_agg(k.id, k.name), '{}'::jsonb) into kept
+  from (select distinct on (n.id) n.id::text as id, n.name
+        from (select l.timekeeper_id as id, l.timekeeper_name as name, 0 as rank, l.position
+              from public.invoice_lines l where l.invoice_id = p_invoice and l.timekeeper_id is not null
+              union all
+              select e.timekeeper_id, coalesce(nullif(p.display_name, ''), 'Former member'), 1, 0
+              from public.time_entries e left join public.profiles p on p.id = e.timekeeper_id
+              where e.id = any(entry_ids)) n
+        order by n.id, n.rank, n.position) k;
+  delete from public.invoice_lines l where l.invoice_id = p_invoice;
+  insert into public.invoice_lines
+    (invoice_id, workspace_id, position, kind, entry_date, timekeeper_id, timekeeper_name, description, minutes, quantity,
+     rate_cents, amount_cents, task_code, activity_code, time_entry_id, expense_id, list_cents, write_down_cents, no_charge, adjust_note)
+  select p_invoice, inv.workspace_id, (x.ord - 1)::int, k.kind,
+         nullif(x.line ->> 'entry_date', '')::date,
+         case when k.kind <> 'time' then null
+              when tk.user_id is not null then tk.user_id
+              when kept ? nullif(x.line ->> 'timekeeper_id', '') then (x.line ->> 'timekeeper_id')::uuid end,
+         case when k.kind <> 'time' then null
+              when tk.user_id is not null
+              then coalesce(nullif((select p.display_name from public.profiles p where p.id = tk.user_id), ''), 'Former member')
+              else kept ->> nullif(x.line ->> 'timekeeper_id', '') end,
+         coalesce(x.line ->> 'description', ''),
+         case when k.kind = 'time' then coalesce((x.line ->> 'minutes')::integer, 0) end,
+         case when k.kind <> 'time' then coalesce((x.line ->> 'quantity')::integer, 1) end,
+         coalesce((x.line ->> 'rate_cents')::bigint, 0),
+         case when adj.nc then 0 else a.list - adj.wd end,
+         -- A line keeps the codes its time was recorded with, whoever wrote the line.
+         coalesce(nullif(x.line ->> 'task_code', ''), w.task_code), coalesce(nullif(x.line ->> 'activity_code', ''), w.activity_code),
+         nullif(x.line ->> 'time_entry_id', '')::uuid, nullif(x.line ->> 'expense_id', '')::uuid,
+         case when adj.nc or adj.wd > 0 then a.list end, adj.wd, adj.nc,
+         case when adj.nc or adj.wd > 0 then nullif(left(btrim(coalesce(x.line ->> 'adjust_note', '')), 500), '') end
+  from jsonb_array_elements(p_lines) with ordinality as x(line, ord)
+  cross join lateral (select (x.line ->> 'kind')::public.invoice_line_kind as kind) k
+  -- What the line comes to before any write-down, and the write-down itself: none on a no-charge line.
+  cross join lateral (select private.line_amount_cents(k.kind,
+           case when k.kind = 'time' then coalesce((x.line ->> 'minutes')::integer, 0) end,
+           case when k.kind <> 'time' then coalesce((x.line ->> 'quantity')::integer, 1) end,
+           coalesce((x.line ->> 'rate_cents')::bigint, 0), step) as list) a
+  cross join lateral (select coalesce((x.line ->> 'no_charge')::boolean, false) as nc,
+           case when coalesce((x.line ->> 'no_charge')::boolean, false) then 0
+                else coalesce((x.line ->> 'write_down_cents')::bigint, 0) end as wd) adj
+  -- A timekeeper is a member of the firm, someone the draft already names, or nobody.
+  left join public.workspace_members tk
+    on tk.workspace_id = inv.workspace_id and tk.user_id = nullif(x.line ->> 'timekeeper_id', '')::uuid
+  left join public.time_entries w on w.id = nullif(x.line ->> 'time_entry_id', '')::uuid;
+  perform private.total_invoice(p_invoice);
+end;
+$$;
+
 -- Makes the drafts. A matter with nothing left to bill (someone billed it meanwhile) gets none.
 create or replace function public.billing_run_create(p_workspace uuid, p_key uuid, p_through date, p_matters uuid[])
 returns uuid language plpgsql security definer set search_path = '' as $$
@@ -121,6 +226,8 @@ declare
   v_matter uuid;
   v_lines jsonb;
   v_made integer := 0;
+  v_time uuid[];
+  v_expenses uuid[];
   inv public.invoices;
 begin
   if not private.can_see_billing(p_workspace) then
@@ -154,6 +261,11 @@ begin
        or not private.can_see_invoice_on(p_workspace, v_matter) then
       raise exception 'matter not found' using errcode = 'foreign_key_violation';
     end if;
+    -- Held before it is read, in write_invoice_lines' order: an edit under way finishes first, and is what is billed.
+    v_time := array(select e.id from public.time_entries e
+                    where e.id in (select r.id from private.run_work(p_workspace, p_through, v_matter) r where r.kind = 'time') order by e.id for update);
+    v_expenses := array(select x.id from public.expenses x
+                        where x.id in (select r.id from private.run_work(p_workspace, p_through, v_matter) r where r.kind = 'expense') order by x.id for update);
     -- As the editor's "Add unbilled work" writes them: time at its entry's rate, an expense at its cost, and time
     -- recorded as no charge keeps its rate and bills nothing.
     select jsonb_agg(
@@ -164,7 +276,8 @@ begin
                     'kind', 'expense', 'description', x.description, 'quantity', x.quantity, 'rate_cents', x.unit_cents, 'expense_id', x.id) end
              order by w.kind desc, w.day, w.created_at, w.id)
       into v_lines
-    from (select r.* from private.run_work(p_workspace, p_through, v_matter) r order by r.day, r.created_at, r.id limit 500) w
+    from (select r.* from private.run_work(p_workspace, p_through, v_matter) r
+          where r.id = any(v_time) or r.id = any(v_expenses) order by r.day, r.created_at, r.id limit 500) w
     left join public.time_entries e on w.kind = 'time' and e.id = w.id
     left join public.expenses x on w.kind = 'expense' and x.id = w.id;
     continue when v_lines is null;

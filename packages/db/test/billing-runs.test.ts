@@ -196,6 +196,31 @@ describe("making the drafts", () => {
     expect((await candidates(dana)).find((c) => c.matter_id === lease)).toMatchObject({ items: 1, time_cents: 40000, expense_cents: 0 });
   });
 
+  it("keeps who did the work after they leave the firm, and its task and activity codes", async () => {
+    await reset();
+    const leaver = "5eed0000-0000-4000-8000-00000000571a";
+    await createUser(pg, leaver, "leaver5@example.com");
+    await pg.query("update public.profiles set display_name = 'Lena Ortiz' where id = $1", [leaver]);
+    await pg.query("insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'attorney')", [firmId, leaver]);
+    await pg.query(
+      `insert into public.time_entries (workspace_id, client_id, matter_id, timekeeper_id, work_date, minutes, rate_cents, narrative, task_code, activity_code, created_by)
+       select $1, m.client_id, m.id, $3, '2026-02-03', 60, 40000, 'Drafted the motion', 'L210', 'A103', $3 from public.matters m where m.id = $2`,
+      [firmId, dispute, leaver],
+    );
+    await pg.query("delete from public.workspace_members where workspace_id = $1 and user_id = $2", [firmId, leaver]);
+    const made = (await madeBy(await startRun(dana, [dispute])))[0]!;
+    const line = async () =>
+      (await pg.query("select timekeeper_id::text, timekeeper_name, task_code, activity_code, time_entry_id::text from public.invoice_lines where invoice_id = $1 and description = 'Drafted the motion'", [made.id])).rows[0];
+    const before = await line();
+    expect(before).toMatchObject({ timekeeper_id: leaver, timekeeper_name: "Lena Ortiz", task_code: "L210", activity_code: "A103" });
+    // The editor sends no codes, so saving the draft must not lose them.
+    await run(dana, "select public.invoice_save_draft($1, (select version from public.invoices where id = $1), null, $2::jsonb)", [
+      made.id,
+      JSON.stringify([{ kind: "time", minutes: 60, rate_cents: 40000, description: "Drafted the motion", timekeeper_id: leaver, time_entry_id: (before as { time_entry_id: string }).time_entry_id }]),
+    ]);
+    expect(await line()).toEqual(before);
+  });
+
   it("puts the oldest 500 items on the draft and says how many are left", async () => {
     await reset();
     await pg.query(

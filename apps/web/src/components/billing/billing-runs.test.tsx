@@ -97,6 +97,18 @@ describe("Bill clients", () => {
     expect(first).toMatchObject({ through: "2026-11-30", matters: ["A"] });
     expect(second!.key).toBe(first!.key);
   });
+
+  it("asks for another run when the choice changed after a dropped connection", async () => {
+    createBillingRun.mockRejectedValueOnce(new Error("Failed to fetch")).mockResolvedValueOnce({ ok: true, id: "run-2" });
+    bill([candidate("A"), candidate("B")]);
+    await click(button("Create 2 drafts"));
+    expect(text()).toContain("never made twice");
+    await click(box("Bill Matter A"));
+    await click(button("Create 1 draft"));
+    const [first, second] = createBillingRun.mock.calls.map((c) => c[0] as { key: string; matters: string[] });
+    expect([first!.matters, second!.matters]).toEqual([["A", "B"], ["B"]]);
+    expect(second!.key).not.toBe(first!.key);
+  });
 });
 
 const invoice = (id: string, more: Partial<RunInvoice> = {}): RunInvoice => ({
@@ -118,6 +130,7 @@ const invoice = (id: string, more: Partial<RunInvoice> = {}): RunInvoice => ({
   canFinalize: true,
   hasRecipient: true,
   sent: false,
+  queued: false,
   canSend: false,
   left: 0,
   ...more,
@@ -137,15 +150,17 @@ describe("a billing run", () => {
     expect([...document.querySelectorAll("th[scope=rowgroup]")].map((h) => h.textContent)).toEqual(["To review 1", "Waiting for approval 1", "Approved 1"]);
   });
 
-  it("finalizes and sends the ticked ones, leaves out one with nobody to send to, and names what failed", async () => {
+  it("finalizes and sends the ticked ones, leaves out those that can't go, and names what failed", async () => {
     actions.finalizeInvoice.mockImplementation(async (id: string) => (id === "B" ? { ok: false, message: "This draft changed in another tab. Reload to see it." } : { ok: true, number: "ML-2026-0001" }));
     actions.sendInvoice.mockResolvedValue({ ok: true, sent: true });
-    show([invoice("A"), invoice("B"), invoice("C", { hasRecipient: false }), invoice("D", { status: "open", displayStatus: "open", number: "ML-2026-0009", canSend: true, canFinalize: false, canApprove: false })]);
+    show([invoice("A"), invoice("B"), invoice("C", { hasRecipient: false }), invoice("D", { status: "open", displayStatus: "open", number: "ML-2026-0009", canSend: true, canFinalize: false, canApprove: false }), invoice("E", { totalCents: 0 })]);
     await click(box("Tick every invoice that needs something"));
-    await click(button("Finalize and send (4)"));
+    await click(button("Finalize and send (5)"));
     const dialog = document.querySelector("[role=dialog]")!;
-    expect(dialog.textContent).toContain("Finalize and send 4 invoices?");
-    expect(dialog.textContent).toContain("Client C: nobody is named under Bill to");
+    expect(dialog.textContent).toContain("Finalize and send 3 invoices?");
+    expect(dialog.textContent).toContain("$300.00 in all");
+    expect(dialog.textContent).toContain("Client C · Matter C: nobody is named under Bill to.");
+    expect(dialog.textContent).toContain("Client E · Matter E: it comes to $0.00.");
     await click(button("Finalize and send", dialog));
     await act(async () => {
       await vi.waitFor(() => expect(text()).toContain("Finalized and sent 2 invoices."));
@@ -155,5 +170,31 @@ describe("a billing run", () => {
     expect(actions.sendInvoice.mock.calls.map((c) => c[0])).toEqual(["A", "D"]);
     // What failed stays ticked, to try again.
     expect([isOn("Tick the draft for Matter B"), isOn("Tick the draft for Matter A")]).toEqual(["true", "false"]);
+  });
+
+  it("says when the mail server hasn't taken an email, and never that it was sent", async () => {
+    actions.finalizeInvoice.mockResolvedValue({ ok: true, number: "ML-2026-0001" });
+    actions.sendInvoice.mockResolvedValue({ ok: true, sent: false });
+    show([invoice("A")]);
+    await click(box("Tick the draft for Matter A"));
+    await click(button("Finalize and send (1)"));
+    await click(button("Finalize and send", document.querySelector("[role=dialog]")!));
+    await act(async () => {
+      await vi.waitFor(() => expect(text()).toContain("1 invoice waiting to be emailed"));
+    });
+    expect(text()).toContain("The mail server didn't take 1 email yet.");
+    expect(text()).not.toContain("Finalized and sent 1 invoice.");
+  });
+
+  it("stops after the invoice in hand when someone leaves the page", async () => {
+    let finish: (r: { ok: true }) => void = () => {};
+    actions.approveInvoice.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    show([invoice("A"), invoice("B")]);
+    await click(box("Tick every invoice that needs something"));
+    await click(button("Approve (2)"));
+    expect(text()).toContain("Approving 1 of 2");
+    render(null);
+    await act(async () => finish({ ok: true }));
+    expect(actions.approveInvoice).toHaveBeenCalledTimes(1);
   });
 });

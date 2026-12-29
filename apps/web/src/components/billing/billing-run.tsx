@@ -3,7 +3,7 @@
 import { formatMoney, RUN_STEP_LABELS, RUN_STEPS, runStep, type RunStep } from "@spector/core";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { approveInvoice, finalizeInvoice, requestInvoiceApproval, sendInvoice } from "@/app/(paper)/(app)/invoices/actions";
 import { formatDay, formatInstantDay } from "@/lib/billing";
 import type { BillingRun, RunInvoice } from "@/server/billing/runs";
@@ -22,9 +22,15 @@ const sum = (of: RunInvoice[]) => of.reduce((cents, i) => cents + i.totalCents, 
 const canAsk = (i: RunInvoice) => i.status === "draft" && i.approval === "waiting" && !i.asked && !i.canApprove;
 const canApprove = (i: RunInvoice) => i.status === "draft" && i.approval === "waiting" && i.canApprove;
 const finalizes = (i: RunInvoice) => i.status === "draft" && i.canFinalize;
-const sends = (i: RunInvoice) => i.canSend && !i.sent;
+const sends = (i: RunInvoice) => i.canSend && !i.sent && !i.queued;
 
-type Answer = { ok: true } | { ok: false; message: string };
+/** Why it shouldn't be finalized and sent from here, if it shouldn't. Finalizing can't be taken back, so it stays a draft. */
+function staysFor(i: RunInvoice, emailOn: boolean): string | null {
+  if (i.status === "draft" && i.totalCents === 0) return "it comes to $0.00";
+  return emailOn && !i.hasRecipient ? "nobody is named under Bill to" : null;
+}
+
+type Answer = { ok: true; queued?: boolean } | { ok: false; message: string };
 interface Batch {
   doing: string;
   done: number;
@@ -32,6 +38,8 @@ interface Batch {
 }
 interface Outcome {
   said: string;
+  /** Emails the mail server hasn't taken yet. */
+  queued: number;
   failed: { id: string; label: string; message: string }[];
 }
 
@@ -54,11 +62,27 @@ export function BillingRunPage({ run, emailOn, timeZone }: { run: BillingRun; em
   const asking = chosen.filter(canAsk);
   const approving = chosen.filter(canApprove);
   const going = chosen.filter((i) => finalizes(i) || (emailOn && sends(i)));
-  const drafts = going.filter((i) => i.status === "draft");
-  const nobody = emailOn ? going.filter((i) => !i.hasRecipient) : [];
-  const go = !emailOn ? "Finalize" : going.length > 0 && drafts.length === 0 ? "Send" : "Finalize and send";
+  const staying = going.filter((i) => staysFor(i, emailOn) !== null);
+  const will = going.filter((i) => staysFor(i, emailOn) === null);
+  const go = !emailOn ? "Finalize" : going.length > 0 && !going.some((i) => i.status === "draft") ? "Send" : "Finalize and send";
   const left = run.invoices.filter((i) => i.left > 0);
   const live = run.invoices.filter((i) => i.status !== "void");
+
+  // Leaving the page stops the batch after the invoice in hand; closing or reloading it asks first.
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+  const busy = batch !== null;
+  useEffect(() => {
+    if (!busy) return;
+    const ask = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", ask);
+    return () => window.removeEventListener("beforeunload", ask);
+  }, [busy]);
 
   const tick = (id: string, on: boolean) =>
     setTicks((t) => {
@@ -72,7 +96,10 @@ export function BillingRunPage({ run, emailOn, timeZone }: { run: BillingRun; em
   const work = async (of: RunInvoice[], doing: string, done: (n: number) => string, each: (i: RunInvoice) => Promise<Answer>) => {
     setOutcome(null);
     const failed: Outcome["failed"] = [];
+    let went = 0;
+    let queued = 0;
     for (const [n, i] of of.entries()) {
+      if (!here.current) return setBatch(null);
       setBatch({ doing, done: n, of: of.length });
       let r: Answer;
       try {
@@ -80,30 +107,31 @@ export function BillingRunPage({ run, emailOn, timeZone }: { run: BillingRun; em
       } catch {
         r = { ok: false, message: DROPPED };
       }
-      if (r.ok) tick(i.id, false);
-      else failed.push({ id: i.id, label: `${i.clientName} · ${i.matterLabel}`, message: r.message });
+      if (r.ok) {
+        tick(i.id, false);
+        if (r.queued) queued += 1;
+        else went += 1;
+      } else failed.push({ id: i.id, label: `${i.clientName} · ${i.matterLabel}`, message: r.message });
     }
     setBatch(null);
-    const went = of.length - failed.length;
-    setOutcome({ said: went ? done(went) : of.length === 1 ? "That didn't go through" : "None of them went through", failed });
+    const none = queued ? `${count(queued)} waiting to be emailed` : of.length === 1 ? "That didn't go through" : "None of them went through";
+    setOutcome({ said: went ? done(went) : none, queued, failed });
     router.refresh();
   };
 
   const finalizeAndSend = async (i: RunInvoice): Promise<Answer> => {
-    // Finalizing can't be taken back, so one that couldn't be sent after it stays a draft.
-    if (emailOn && !i.hasRecipient) return { ok: false, message: "It names nobody under Bill to. Add an email address, then send it." };
     if (i.status === "draft") {
       if (!keys.current.has(i.id)) keys.current.set(i.id, crypto.randomUUID());
       const r = await finalizeInvoice(i.id, keys.current.get(i.id)!, i.version);
       if (!r.ok) return r;
       if (!emailOn) return { ok: true };
       const s = await sendInvoice(i.id, "");
-      return s.ok ? s : { ok: false, message: `Finalized as ${r.number}, but not sent. ${s.message}` };
+      return s.ok ? { ok: true, queued: !s.sent } : { ok: false, message: `Finalized as ${r.number}, but not sent. ${s.message}` };
     }
-    return sendInvoice(i.id, "");
+    const s = await sendInvoice(i.id, "");
+    return s.ok ? { ok: true, queued: !s.sent } : s;
   };
 
-  const busy = batch !== null;
   return (
     <div className={FRAME}>
       <BillingNav current="invoices" seesBilling />
@@ -154,7 +182,8 @@ export function BillingRunPage({ run, emailOn, timeZone }: { run: BillingRun; em
 
       <div role="status" className={outcome ? undefined : "sr-only"}>
         {outcome ? (
-          <Callout tone={outcome.failed.length ? "danger" : "ok"} title={outcome.said}>
+          <Callout tone={outcome.failed.length ? "danger" : outcome.queued ? "warn" : "ok"} title={outcome.said}>
+            {outcome.queued ? <p>The mail server didn&apos;t take {outcome.queued === 1 ? "1 email" : `${outcome.queued.toLocaleString("en-US")} emails`} yet. Spector will try again; each invoice&apos;s history will say how it went.</p> : null}
             {outcome.failed.length ? (
               <ul className="flex flex-col gap-1">
                 {outcome.failed.map((f) => (
@@ -199,28 +228,36 @@ export function BillingRunPage({ run, emailOn, timeZone }: { run: BillingRun; em
       <Dialog
         open={confirming}
         onOpenChange={setConfirming}
-        title={`${go} ${count(going.length)}?`}
-        description={`${formatMoney(sum(going))} in all.${drafts.length ? " Each draft gets the next invoice number and can't be edited after that. A client's credit is used first." : ""}${emailOn ? " Each client is emailed their own invoice." : " Email isn't set up yet, so nothing is sent."}`}
+        title={will.length ? `${go} ${count(will.length)}?` : "Nothing ticked can go out yet"}
+        description={!will.length ? "Open each one to finish it first." : `${formatMoney(sum(will))} in all.${will.some((i) => i.status === "draft") ? " Each draft gets the next invoice number and can't be edited after that. A client's credit is used first." : ""}${emailOn ? " Each client is emailed their own invoice." : " Email isn't set up yet, so nothing is sent."}`}
       >
         <div className="flex flex-col gap-4">
-          {nobody.length ? (
-            <Callout tone="warn" title={`${count(nobody.length)} will be left as ${nobody.length === 1 ? "it is" : "they are"}`}>
-              {nobody.map((i) => i.clientName).join(", ")}: nobody is named under Bill to.
+          {staying.length ? (
+            <Callout tone="warn" title={`${count(staying.length)} will be left as ${staying.length === 1 ? "it is" : "they are"}`}>
+              <ul>
+                {staying.map((i) => (
+                  <li key={i.id}>
+                    {i.clientName} · {i.matterLabel}: {staysFor(i, emailOn)}.
+                  </li>
+                ))}
+              </ul>
             </Callout>
           ) : null}
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={() => setConfirming(false)}>
-              Cancel
+              {will.length ? "Cancel" : "Close"}
             </Button>
-            <Button
-              variant="primary"
-              onClick={() => {
-                setConfirming(false);
-                void work(going, go === "Send" ? "Sending" : go === "Finalize" ? "Finalizing" : "Finalizing and sending", (n) => `${go === "Send" ? "Sent" : go === "Finalize" ? "Finalized" : "Finalized and sent"} ${count(n)}.`, finalizeAndSend);
-              }}
-            >
-              {go}
-            </Button>
+            {will.length ? (
+              <Button
+                variant="primary"
+                onClick={() => {
+                  setConfirming(false);
+                  void work(will, go === "Send" ? "Sending" : go === "Finalize" ? "Finalizing" : "Finalizing and sending", (n) => `${go === "Send" ? "Sent" : go === "Finalize" ? "Finalized" : "Finalized and sent"} ${count(n)}.`, finalizeAndSend);
+                }}
+              >
+                {go}
+              </Button>
+            ) : null}
           </div>
         </div>
       </Dialog>
@@ -292,7 +329,8 @@ function Needs({ invoice: i, emailOn }: { invoice: RunInvoice; emailOn: boolean 
   const notes = [
     i.returnNote && i.status === "draft" ? `Sent back: ${i.returnNote}` : null,
     i.status === "draft" && !i.hasRecipient ? "Nobody under Bill to" : null,
-    emailOn && i.canSend ? (i.sent ? "Sent" : "Not sent yet") : null,
+    emailOn && i.canSend ? (i.sent ? "Sent" : i.queued ? "Email waiting to go" : "Not sent yet") : null,
+    i.status === "draft" && i.totalCents === 0 ? "Nothing to charge" : null,
   ].filter(Boolean);
   return notes.length ? <span className="mt-0.5 block text-xs text-muted">{notes.join(" · ")}</span> : null;
 }

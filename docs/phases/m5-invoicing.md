@@ -605,11 +605,14 @@ Migration `20261228001550_billing_runs.sql` (working number). Browser spec `apps
 
 - **Bill clients** (`/invoices/runs`) lists every matter with unbilled work up to a day. A matter that has a draft already, or nothing to charge, starts unticked. What a filter hides isn't billed, even if it is ticked.
 - **A run** (`/invoices/runs/<id>`) groups its invoices: to review, waiting for approval, approved, finalized, paid, void or uncollectible. Each person is offered only what they can do. An invoice's own page links back to its run.
-- **Finalize and send** goes one invoice at a time from the page. One that names nobody under Bill to is left as a draft, since finalizing can't be undone. What failed stays ticked, with the reason beside it.
+- **Finalize and send** goes one invoice at a time from the page. One that names nobody under Bill to, or comes to $0.00, is left as a draft, since finalizing can't be undone. What failed stays ticked, with the reason beside it. An email the mail server hasn't taken yet is said to be waiting, never sent.
+- **Leaving the page** stops the batch after the invoice in hand. Closing or reloading it asks first.
 - **One finalized but not sent** can be ticked again and is only sent.
 - **Runs in one firm go one at a time.** A second waits, then bills what the first left.
 - **Where email isn't set up,** the button says Finalize, and nothing claims to have been sent.
-- **Tests.** `packages/core/src/billing/runs.test.ts` (3), `packages/db/test/billing-runs.test.ts` (10), `apps/web/src/server/billing/runs.test.ts` (5) and `apps/web/src/components/billing/billing-runs.test.tsx` (4).
+- **Every draft that bills recorded time** now keeps who worked it after they leave the firm, and the task and activity codes it was recorded with, whether a run or the editor wrote it.
+- **Review (one round).** Seven findings, all fixed: a changed choice after a dropped connection opened the first run; a $0.00 invoice was finalized and then couldn't be sent; emails still waiting were called sent; the batch went on after someone left the page; someone who had left the firm lost their name on the lines; task and activity codes were dropped; and a run could bill an entry as it was before an edit that was still saving.
+- **Tests.** `packages/core/src/billing/runs.test.ts` (3), `packages/db/test/billing-runs.test.ts` (11), `apps/web/src/server/billing/runs.test.ts` (5) and `apps/web/src/components/billing/billing-runs.test.tsx` (7).
 
 ### 5b tasks: the Overview, exports, and Clients
 

@@ -43,6 +43,8 @@ test.describe("Sam bills the month", () => {
     await expectHydrated(quick);
     for (const words of [`1.2 contract ${SHARED}`, `0.8 acquisition ${LED}`]) {
       await quick.fill(words);
+      // Not while the one before it is still saving.
+      await expect(page.getByRole("button", { name: "Record", exact: true })).toBeEnabled();
       await quick.press("Enter");
       await expect(quick).toHaveValue("");
     }
@@ -135,14 +137,13 @@ test.describe("Dana approves hers", () => {
 
     await hers.check();
     await page.getByRole("button", { name: "Finalize and send (1)" }).click();
-    const dialog = page.getByRole("dialog", { name: "Finalize and send 1 invoice?" });
-    await expect(dialog).toContainText(`${RIDGEWAY}: nobody is named under Bill to`);
-    await dialog.getByRole("button", { name: "Finalize and send" }).click();
-    await expect(page.getByText("That didn't go through")).toBeVisible();
-    await expect(page.getByText(/names nobody under Bill to/)).toBeVisible();
-    await expect(billed(page, ACQUISITION.label)).toContainText("Draft");
+    const dialog = page.getByRole("dialog", { name: "Nothing ticked can go out yet" });
+    await expect(dialog).toContainText(`${RIDGEWAY} · ${ACQUISITION.label}: nobody is named under Bill to.`);
+    await expect(dialog.getByRole("button", { name: "Finalize and send" })).toHaveCount(0);
     await expectAccessible(page);
     await shot(page, "run-5-left");
+    await dialog.getByRole("button", { name: "Close", exact: true }).last().click();
+    await expect(billed(page, ACQUISITION.label)).toContainText("Draft");
 
     await page.goto("/invoices/runs");
     const past = page.getByRole("table", { name: "Past runs" }).locator("tbody tr").first();

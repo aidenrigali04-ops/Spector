@@ -70,8 +70,10 @@ export interface RunInvoice {
   /** Whether this person can finalize it as it stands. */
   canFinalize: boolean;
   hasRecipient: boolean;
-  /** Emailed to the client, or on its way. */
+  /** Emailed to the client. */
   sent: boolean;
+  /** An email of it is waiting: the mail server hasn't taken it yet. */
+  queued: boolean;
   /** Finalized, and it can still be emailed. */
   canSend: boolean;
   /** Pieces of the matter's work up to the run's day that are on no invoice. */
@@ -107,8 +109,8 @@ export async function readBillingRunOn(q: Queryable, firmId: string, id: string)
             private.can_approve(i.id) as "canApprove",
             i.status = 'draft' and (not s.approval_required or i.approval = 'approved' or private.can_approve(i.id)) as "canFinalize",
             exists (select 1 from public.invoice_recipients r where r.invoice_id = i.id and r.kind = 'to') as "hasRecipient",
-            exists (select 1 from public.invoice_events e where e.invoice_id = i.id and e.type = 'sent')
-              or exists (select 1 from public.email_outbox o where o.invoice_id = i.id and o.kind = 'invoice' and o.status in ('queued', 'sending')) as sent,
+            exists (select 1 from public.invoice_events e where e.invoice_id = i.id and e.type = 'sent') as sent,
+            exists (select 1 from public.email_outbox o where o.invoice_id = i.id and o.kind = 'invoice' and o.status in ('queued', 'sending')) as queued,
             i.status = 'open' or (i.status = 'paid' and i.client_credit_cents > 0 and i.amount_paid_cents = 0) as "canSend",
             coalesce(w.items, 0) as "left"
      from public.invoices i

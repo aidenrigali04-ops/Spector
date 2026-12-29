@@ -49,8 +49,8 @@ export function BillClients({ through, today, candidates, runs, timeZone }: { th
   const [least, setLeast] = useState("");
   // Only what someone changed: everything else follows the rule above, also after the day changes.
   const [ticks, setTicks] = useState<Record<string, boolean>>({});
-  // Made at the first press and kept until a run is made, so a double click or a retry makes one run.
-  const key = useRef<string | null>(null);
+  // One key for one choice of day and matters, so a double click or a retry makes one run, and another choice another.
+  const asked = useRef({ key: "", what: "" });
   const [error, setError] = useState<string | null>(null);
   const [creating, create] = useTransition();
   const [loading, load] = useTransition();
@@ -75,11 +75,13 @@ export function BillClients({ through, today, candidates, runs, timeZone }: { th
   const submit = () => {
     setError(null);
     create(async () => {
-      key.current ??= crypto.randomUUID();
+      const matterIds = chosen.map((c) => c.matterId).sort();
+      const what = [through, ...matterIds].join(" ");
+      if (asked.current.what !== what) asked.current = { key: crypto.randomUUID(), what };
       try {
-        const r = await createBillingRun({ key: key.current, through, matters: chosen.map((c) => c.matterId) });
+        const r = await createBillingRun({ key: asked.current.key, through, matters: matterIds });
         if (!r.ok) return setError(r.message);
-        key.current = null;
+        asked.current = { key: "", what: "" };
         router.push(`/invoices/runs/${r.id}`);
       } catch {
         setError("The connection dropped before Spector answered. Press the button again: the drafts are never made twice.");

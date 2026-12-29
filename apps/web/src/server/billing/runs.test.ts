@@ -128,7 +128,7 @@ describe("a billing run", () => {
     expect((await readRun(run)).invoices.find((i) => i.id === ready.id)).toMatchObject({ status: "open", canFinalize: false, canSend: true, sent: false });
     if (ready.hasRecipient) {
       ok(await sendInvoice(ready.id, ""));
-      expect((await readRun(run)).invoices.find((i) => i.id === ready.id)).toMatchObject({ sent: true });
+      expect((await readRun(run)).invoices.find((i) => i.id === ready.id)).toMatchObject({ sent: true, queued: false });
     }
     expect((await past())[0]).toMatchObject({ invoices: 2, drafts: 1 });
   });
