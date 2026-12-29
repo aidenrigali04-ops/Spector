@@ -37,8 +37,8 @@ let root: Root;
 let host: HTMLElement;
 const fetched = vi.fn();
 const answer = (body: unknown, ok = true) => fetched.mockResolvedValue({ ok, status: ok ? 200 : 500, json: async () => body });
-const show = async (kind: "client" | "matter", id: string) => {
-  await act(async () => root.render(<TooltipProvider><RecordBilling kind={kind} id={id} /></TooltipProvider>));
+const show = async (kind: "client" | "matter", id: string, record: object = {}) => {
+  await act(async () => root.render(<TooltipProvider><RecordBilling kind={kind} id={id} record={record} /></TooltipProvider>));
 };
 const hrefs = () => [...host.querySelectorAll("a")].map((a) => a.getAttribute("href"));
 
@@ -77,6 +77,22 @@ describe("the Billing section", () => {
     expect([...host.querySelectorAll("dt")].map((dt) => dt.textContent)).toEqual(["Amount due"]);
     expect(host.textContent).not.toContain("Bellhaven contract dispute");
     expect(hrefs().at(-1)).toBe(`/invoices?matter=${MATTER}`);
+  });
+
+  it("reads again when the page sent the record again, and keeps the amounts until then", async () => {
+    const unbilled = () => host.querySelector("dt:nth-of-type(3)")!.nextElementSibling!.textContent;
+    const sent = {};
+    answer(LOADED);
+    await show("matter", MATTER, sent);
+    await show("matter", MATTER, sent);
+    expect(fetched).toHaveBeenCalledTimes(1);
+    let done!: (v: unknown) => void;
+    fetched.mockReturnValue(new Promise((r) => (done = r)));
+    await show("matter", MATTER, {});
+    expect(fetched).toHaveBeenCalledTimes(2);
+    expect(unbilled()).toBe("$1,200.00");
+    await act(async () => done({ ok: true, json: async () => ({ ...LOADED, unbilledCents: 0 }) }));
+    expect(unbilled()).toBe("$0.00");
   });
 
   it("isn't there for someone who doesn't see billing, while it loads or after", async () => {

@@ -103,6 +103,7 @@ export function ClientRecordView({
   const contacts = useContactChanges({ id: client.id, name: client.name }, people, reread);
   const connected = (
     <Connected
+      record={record}
       clientId={client.id}
       matters={matters}
       people={people}
@@ -562,6 +563,7 @@ function MattersTable({ matters }: { matters: MatterSummary[] }) {
 const CARD_LIMIT = 5;
 
 function Connected({
+  record,
   clientId,
   matters,
   people,
@@ -571,6 +573,8 @@ function Connected({
   onAllMatters,
   onAdd,
 }: {
+  /** The record as the server last sent it: Billing reads again with each new one. */
+  record: ClientRecord;
   clientId: string;
   matters: MatterSummary[];
   people: PersonSummary[];
@@ -614,7 +618,7 @@ function Connected({
 
       <RecordDocuments kind="client" id={clientId} readOnly={!onAdd} />
       <RecordAgreements kind="client" id={clientId} readOnly={!onAdd} />
-      <RecordBilling kind="client" id={clientId} />
+      <RecordBilling kind="client" id={clientId} record={record} />
       <ClientPortal clientId={clientId} clientName={clientName} contacts={shown} timeZone={timeZone} readOnly={!onAdd} />
 
       <Section title="People" count={shown.length} action={onAdd ? <AddButton label="Add person" onClick={(el) => onAdd("person", el)} /> : null}>

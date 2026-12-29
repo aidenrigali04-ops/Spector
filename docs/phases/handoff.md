@@ -57,11 +57,11 @@ Dec 29, just after midnight Pacific, after #331 merged. The newest migration on 
 | --- | --- | --- | --- |
 | M1 | Firm setup 4b: the read-only Viewer level, in five parts | Local, `firm-setup/viewer-v3` | Parts 1 to 3 (the matter; documents and records; dates and the case) built, as `20261228001551` to `001553`. Parts 4 (agreements, portal, mail, invoices, workflows) and 5 (messages, chat, turning it on) not started. Nobody can be given the level until part 5 |
 | M4 | Docs AI: findings (Task 38) | Local, `docs/ai-findings` | Parked until the writing tasks are in |
-| M5 | Invoicing 5b: the Overview | Local | In progress, no migration. Then budgets and retainer requests, as `20261228001554` |
+| M5 | Invoicing 5c: budgets and retainer requests | Local | Next. Its migration takes the next free number when its pull request opens |
 
 **Not started:**
 
-- **M5:** the rest of Slice 5 (exports; budgets and retainer requests; billing settings), Slice 7 (acceptance), Slice 6 (AI), then Agreements' fee tables and payments. Another session may take the fee tables, if it tells the M5 owner.
+- **M5:** the rest of Slice 5 (budgets and retainer requests; billing settings), Slice 7 (acceptance), Slice 6 (AI), then Agreements' fee tables and payments. Another session may take the fee tables, if it tells the M5 owner.
 - **M1:** Clients' AI slice, after the Viewer level.
 - **M3:** Meetings' AI slice, in two pull requests (asking about a meeting and its summary; action items and the client recap), and posting a meeting to its matter's channel.
 - **AI owner:** in Docs, in this order: Help me write, Draft with AI, Proofread, findings, Smart fill, Translate, handing work on through chat's cards, and a side-by-side with Gemini in Google Docs. Agreements comes right after Docs' writing tasks, then Calendar and Review Tables.
@@ -325,8 +325,9 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Fix: a paralegal's and staff member's own time shows on their Time page (#337, migration `20261228001554_own_time_shows.sql`). It was saved and never listed, because the list read the firm's billing settings.
 - ✅ Slice 5a: billing runs (#331, migration `20261228001550_billing_runs.sql`). Bill clients makes a draft for every matter ticked, with its unbilled work up to a day; the run's page asks for approval, approves, and finalizes and sends them. Built: [m5-invoicing.md](m5-invoicing.md), "Slice 5a: built"; open items: OPEN-ITEMS, "From M5, Slice 5a".
 - ✅ Slice 5b, first part: the billing Overview (#334, no migration). What is owed by age and by client, what was collected each month, what isn't billed yet, and realization and collection by lead attorney or practice area. Built: [m5-invoicing.md](m5-invoicing.md), "Slice 5b: the Overview, built"; open items: OPEN-ITEMS, "From M5, Slice 5b".
-- 🔄 Slice 5b, second part: exports (migration `20261228001557_billing_exports.sql`). Invoices, time, expenses and payments to CSV or Excel, and one issued invoice as a LEDES 1998B file. Built: [m5-invoicing.md](m5-invoicing.md), "Slice 5b: exports, built"; open items: OPEN-ITEMS, "From M5, Slice 5b (exports)".
-- ⬜ The rest of Slice 5 (5b's billing on Clients' pages, 5c budgets and retainer requests, 5d billing settings) and 7 (acceptance). The owner released the hold on Dec 28. Slice 5's tasks are written in the plan before it is built. When Slice 5 merges, tell the AI owner: Slice 6 waits on it.
+- ✅ Slice 5b, second part: exports (#341, migrations `20261228001557_billing_exports.sql` and `20261228001558_client_due.sql`). Invoices, time, expenses and payments to CSV or Excel, and one issued invoice as a LEDES 1998B file. Built: [m5-invoicing.md](m5-invoicing.md), "Slice 5b: exports, built"; open items: OPEN-ITEMS, "From M5, Slice 5b (exports)".
+- 🔄 Slice 5b, last part: billing on Clients' pages (no migration). A Billing section on a client's and a matter's record, Amount due as a column of the clients list, and overdue invoices under Needs attention. Built: [m5-invoicing.md](m5-invoicing.md), "Slice 5b: billing on Clients' pages, built".
+- ⬜ The rest of Slice 5 (5c budgets and retainer requests, 5d billing settings) and 7 (acceptance). The owner released the hold on Dec 28. Slice 5's tasks are written in the plan before it is built. When Slice 5 merges, tell the AI owner: Slice 6 waits on it.
 - ⬜ Slice 6 (AI): the AI owner's, after Slice 5.
 - Money held for a client goes to the trust account and never pays card fees. The plan has the rules.
 

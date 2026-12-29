@@ -625,7 +625,7 @@ Migration `20261228001550_billing_runs.sql`, live. Browser spec `apps/web/e2e/lo
   - **LEDES 1998B** for one issued invoice, from its menu, checked against a fixture file. The first export asks for what Spector doesn't hold: the firm's tax ID (an owner or admin sets it once), the client's code and the client's own matter number (kept on the matter).
   - **How an invoice maps to LEDES:** time is a fee line with its hours, rate and codes; an expense has the code for its type; a flat fee, an adjustment and a discount are invoice-level adjustments, as the format has it. The format has no field for tax, so tax is an expense line of its own. The lines always add up to the invoice's total. Payments and credit notes aren't in the file.
   - **What the file can't say** is shown before it is downloaded, such as time lines with no task code, which many clients' systems refuse.
-- [ ] **Clients** (M1's pages, agreed with its owner on Dec 28), as its own PR:
+- [x] **Clients** (M1's pages, agreed with its owner on Dec 28), as its own PR:
   - **Billing card** beside `RecordAgreements` on the client and matter records. It loads its own data and only reads and links, so each file gains an import and a line.
   - **Due column:** in `CLIENT_TABLE.columns` (`packages/core/src/crm/columns.ts`) and not in `CLIENT_DEFAULTS`, so people choose it in Edit columns. Someone who can't see billing isn't offered it, and the export (`server/crm/export.ts`) never gives it to them.
   - **Needs attention:** the rule is in three places that have to agree: `NEEDS_ATTENTION` in `server/crm/clients.ts`, the `attention` filter in `packages/core/src/crm/filters.ts`, and the cell in `clients-index.tsx`. They read `public.client_index`, so overdue invoices are a count column at its end, 0 for anyone who can't see billing.
@@ -658,6 +658,17 @@ Migration `20261228001557_billing_exports.sql`. Browser spec `apps/web/e2e/local
 - **A LEDES file is never wrong about the total.** If the lines didn't add up to the invoice, no file would be made.
 - **For Clients, next:** migration `20261228001558_client_due.sql` puts a client's overdue invoices and what they owe at the end of `client_index`, so they are live before the Clients page reads them. Someone who can't see billing gets 0. `packages/db/test/client-due.test.ts` holds what the list may cost with 250 clients.
 - **Tests.** `packages/core/src/billing/ledes.test.ts` (14, against `ledes-1998b.txt`, written by hand from the LEDES field list), `packages/db/test/billing-exports.test.ts` (8), `apps/web/src/server/billing/exports.test.ts` (9) and `apps/web/src/components/billing/export-dialogs.test.tsx` (7).
+
+### Slice 5b: billing on Clients' pages, built
+
+The view's columns came with the exports (`20261228001558_client_due.sql`), so this has no migration. Browser spec `apps/web/e2e/local-run-clients.spec.ts` (6 tests).
+
+- **Billing,** a section of a client's and a matter's record under Agreements: what is due and how much of it is overdue, what isn't billed yet, the client's credit, and the five newest invoices. It only reads and links.
+- **Amount due** is a column people can add to the clients list. It says how many invoices are overdue beside the amount. The list adds it up only when a column shows it.
+- **Needs attention** includes clients with an overdue invoice. The tab, its count and the filter find the same clients.
+- **Who sees it:** people who see billing, over the matters they can open. Anyone else has no Billing section and isn't offered the column, a link that names it doesn't show it, an export leaves it out, and an overdue invoice never puts a client on their list.
+- **Speed.** Needs attention finds the firm's overdue invoices once and not for every client. With 254 clients and 1,000 invoices its count takes an owner 144 ms, against 163 before invoices were part of it.
+- **Tests.** `apps/web/src/server/billing/record.test.ts` (4), `apps/web/src/components/billing/record-billing.test.tsx` (4), and `packages/db/test/client-due.test.ts` (2).
 
 ### 5c tasks: budgets and retainer requests
 

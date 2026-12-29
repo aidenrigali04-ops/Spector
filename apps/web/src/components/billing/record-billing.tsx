@@ -17,32 +17,35 @@ import { InvoiceStatusBadge } from "./invoice-status-badge";
 
 type State = { key: string; result: Loaded | "failed" | null };
 
-/** Reads in flight, by record, as the Agreements section has them. */
-const reads = new Map<string, Promise<Loaded | null>>();
+/** Reads in flight, by what the server sent, as the section can mount twice: a refreshed record gets a read of its own. */
+const reads = new Map<object, Promise<Loaded | null>>();
 /** Whether this person's last record had the section: until it has loaded, that decides whether its place is kept. */
 let had = false;
 
-function readRecordBilling(kind: "client" | "matter", id: string): Promise<Loaded | null> {
-  const key = `${kind}:${id}`;
-  const held = reads.get(key);
+function readRecordBilling(kind: "client" | "matter", id: string, record: object): Promise<Loaded | null> {
+  const held = reads.get(record);
   if (held) return held;
   const read = fetch(`/api/billing/records/${kind}/${id}`).then((res) => (res.ok ? (res.json() as Promise<Loaded | null>) : Promise.reject(new Error(String(res.status)))));
   const done = () => {
-    if (reads.get(key) === read) reads.delete(key);
+    reads.delete(record);
   };
   read.then(done, done);
-  reads.set(key, read);
+  reads.set(record, read);
   return read;
 }
 
 const LINK = `rounded-sm py-0.5 underline-offset-[3px] hover:underline ${FOCUS_RING}`;
 
-export function RecordBilling({ kind, id }: { kind: "client" | "matter"; id: string }) {
+/**
+ * `record` is the record as the server last sent it. Each refresh of the page sends a new one, and then this reads again:
+ * new fee terms change what isn't billed yet.
+ */
+export function RecordBilling({ kind, id, record }: { kind: "client" | "matter"; id: string; record: object }) {
   const key = `${kind}:${id}`;
   const [state, setState] = useState<State | null>(null);
   useEffect(() => {
     let live = true;
-    readRecordBilling(kind, id).then(
+    readRecordBilling(kind, id, record).then(
       (result) => {
         had = result !== null;
         if (live) setState({ key, result });
@@ -55,7 +58,7 @@ export function RecordBilling({ kind, id }: { kind: "client" | "matter"; id: str
     return () => {
       live = false;
     };
-  }, [kind, id, key]);
+  }, [kind, id, key, record]);
 
   const loading = state?.key !== key;
   const result = loading ? null : state.result;

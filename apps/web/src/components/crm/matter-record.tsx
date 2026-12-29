@@ -168,6 +168,7 @@ export function MatterRecordView({
         }
         connected={
           <Connected
+            record={record}
             matterId={matter.id}
             client={client}
             parties={record.parties}
@@ -575,6 +576,7 @@ function Overview({
 const linkClass = "block truncate rounded-sm text-sm font-medium text-ink hover:text-cta-ink hover:underline hover:underline-offset-2";
 
 function Connected({
+  record,
   matterId,
   client,
   parties,
@@ -582,6 +584,8 @@ function Connected({
   choices,
   onAdd,
 }: {
+  /** The record as the server last sent it: Billing reads again with each new one. */
+  record: MatterRecord;
   matterId: string;
   client: MatterRecord["client"];
   parties: MatterParty[];
@@ -640,7 +644,7 @@ function Connected({
 
       <RecordDocuments kind="matter" id={matterId} readOnly={!onAdd} />
       <RecordAgreements kind="matter" id={matterId} choices={choices} readOnly={!onAdd} />
-      <RecordBilling kind="matter" id={matterId} />
+      <RecordBilling kind="matter" id={matterId} record={record} />
     </>
   );
 }
