@@ -1,6 +1,7 @@
 "use client";
 
 import { partyNames, type VariableValues } from "@spector/core/agreements";
+import type { RewrittenPiece } from "@spector/core/docs";
 import type { Editor } from "@tiptap/core";
 import type { ComponentProps, Ref } from "react";
 import type { AgreementDetail } from "@/server/agreements/queries";
@@ -23,6 +24,8 @@ export function RewordCard({
   readerId,
   settle,
   onWrite = null,
+  onPut,
+  onAway,
 }: {
   agreement: Pick<AgreementDetail, "id" | "recipients">;
   values: VariableValues;
@@ -35,6 +38,10 @@ export function RewordCard({
   settle: () => Promise<boolean>;
   /** Hands a request for new text after what's selected to the card for that; null where that's off. */
   onWrite?: ComponentProps<typeof SelectionSpector>["onWrite"];
+  /** The changes that just went into the text from it. */
+  onPut?: (pieces: readonly RewrittenPiece[]) => void;
+  /** It was closed, or what it had went in. */
+  onAway?: () => void;
 }) {
   const { notify } = useShell();
   const phone = usePhone();
@@ -44,7 +51,11 @@ export function RewordCard({
       editor={editor}
       docId={agreement.id}
       url={`/api/agreements/${agreement.id}/reword`}
-      putIn={(into, pieces, spots) => putInReword(into, pieces, spots, reads)}
+      putIn={(into, pieces, spots) => {
+        const went = putInReword(into, pieces, spots, reads);
+        if (went) onPut?.(pieces);
+        return went;
+      }}
       acceptLabel={USE_IT}
       goesIn={GOES_IN}
       what="agreement"
@@ -61,7 +72,10 @@ export function RewordCard({
       onGoTo={(link) => {
         if (editor && !goToRead(editor, link, reads)) notify(GONE);
       }}
-      onReturn={() => editor && focusText(editor)}
+      onReturn={() => {
+        onAway?.();
+        if (editor) focusText(editor);
+      }}
     />
   );
 }

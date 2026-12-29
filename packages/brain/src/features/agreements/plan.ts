@@ -217,8 +217,8 @@ export function checkAgreementPlan(raw: RawAgreementPlan, input: AgreementPlanIn
     request,
     wanted.flatMap((r) => r.places),
     [...kindOf, ...signing, ...[...values.values()].map((v) => v.place)],
-    // A blank's own name beside its value says no more than the value does: "a $5,000 retainer".
-    [...(input.client ? [input.client] : []), ...(input.known ?? []), ...(template ? [template.name] : []), ...[...values.values()].map((v) => v.label)],
+    // A blank's own name beside its value says no more than the value does: "a $5,000 retainer", "$350 an hour".
+    [...(input.client ? [input.client] : []), ...(input.known ?? []), ...(template ? [template.name] : []), ...[...values.values()].flatMap((v) => (/\brate\b/i.test(v.label) ? [v.label, "hour"] : [v.label]))],
   );
   let g = 0;
   const parts = wanted.map(({ places, ...part }): PlanPart => ({ ...part, words: places.map(() => grown[g++]!).map((s) => wordsAt(request, s)) }));

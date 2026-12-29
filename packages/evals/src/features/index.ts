@@ -60,6 +60,7 @@ export const FEATURE_EVALS: Readonly<Record<string, FeatureEval>> = {
   [agreementsProofread.name]: agreementsProofread,
   [agreementsImprove.name]: agreementsImprove,
   [agreementsFill.name]: agreementsFill,
+  [agreementsDraft.name]: agreementsDraft,
   [clientsLog.name]: clientsLog,
   [clientsFollowUp.name]: clientsFollowUp,
   [clientsNextStep.name]: clientsNextStep,

@@ -13,7 +13,7 @@
     "evals": "tsx --conditions=react-server src/cli.ts",
     "evals:live": "tsx --conditions=react-server src/cli.ts --live",
     "evals:preflight": "tsx --conditions=react-server src/preflight-cli.ts",
-    "datasets:build": "tsx scripts/build-datasets.ts",
+    "datasets:build": "tsx --conditions=react-server scripts/build-datasets.ts",
     "record:cl": "tsx --conditions=react-server scripts/record-cl.ts",
     "record:support": "tsx --conditions=react-server scripts/record-support.ts",
     "evals:changes": "tsx --conditions=react-server scripts/run-changes.ts",

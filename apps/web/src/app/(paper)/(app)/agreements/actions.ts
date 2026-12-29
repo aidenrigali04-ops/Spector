@@ -3,6 +3,7 @@
 import { AGREEMENT_ACTIONS, CLAUSE_CATEGORIES, MAX_BODY_BYTES, type AgreementActionName, type ClauseCategory } from "@spector/core/agreements";
 import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
+import { aiFeatureOn } from "@/lib/ai-features";
 import {
   approvalStateOn,
   clientForAgreementOn,
@@ -39,10 +40,10 @@ export async function clientForAgreement(clientId: string): Promise<ClientForAgr
   }
 }
 
-/** The firm's templates, for New agreement started from a client's or a matter's record; none when they can't be read. */
-export async function templatesForNewAgreement(): Promise<AgreementTemplate[] | null> {
+/** The firm's templates, for New agreement started from a client's or a matter's record, and whether one can be described in words instead; none when they can't be read. */
+export async function templatesForNewAgreement(): Promise<{ templates: AgreementTemplate[]; describes: boolean } | null> {
   try {
-    return await asViewer((q, viewer) => listAgreementTemplatesOn(q, viewer));
+    return { templates: await asViewer((q, viewer) => listAgreementTemplatesOn(q, viewer)), describes: aiFeatureOn(process.env, "agreements-draft") };
   } catch (err) {
     unstable_rethrow(err);
     console.error("[spector] Couldn't read the templates for a new agreement", err);

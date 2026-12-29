@@ -106,6 +106,10 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 
 - `2026-12-29.1`: first version. One call on the quick profile's composer, on an agreement that's still a draft. It's given the blanks and empty variables that the client's page, the matter's, the draft's recipients and the firm's rates didn't answer, with the words around each, and the client's records as the client may be told them. How to answer, and what code keeps of it, are Docs' Smart fill's (`blanks.ts`): the model names the record and code copies the value out of it, and two records that differ are both given. One rule is its own: what another agreement or an invoice charged for other work isn't what this one charges. A signer's field is never a blank, and isn't sent. Not run live yet.
 
+## Agreements: planning one from words (`agreements/plan.ts`, `AGREEMENT_PLAN_PROMPT_VERSION`)
+
+- `2026-12-29.1`: first version. One call on the quick profile's composer, before there's a draft. It's given the firm's templates and the starters by section, with their blanks, and what the lawyer says they need; no record, note or earlier agreement. It names the template for that kind of agreement, or none, and sorts what was asked for: said in the template already, said otherwise, or not there. It writes nothing: the template goes in as it is, and what it lacks is written later, a part at a time, by the calls for a clause and a reword. Code keeps only words that are in the request, copies a blank's value as it was typed, turns "there" into a change when the section doesn't have the figure, drops a name or a suggestion with a figure nobody gave, and lists what the request says that the plan has nowhere. What's said of who signs is kept apart. Not run live yet.
+
 ## Invoicing: the agreement's terms (`invoices/terms.ts`, `INVOICE_TERMS_PROMPT_VERSION`)
 
 - `2026-12-29.2`: a limit on one kind of expense (travel, experts, copies) isn't a limit on any expense, so `whole` is false for it. Not run live yet.

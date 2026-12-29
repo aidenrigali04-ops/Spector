@@ -166,7 +166,7 @@ export const wordsAt = (request: string, { from, to }: Span): string => request.
 const FILLER = new Set(
   (
     "a an the this that these those it its is are be been was were will would shall should must may might can could do does did has have had having of in on at by to for from as or and but so if then than too also plus with into about between our my we us i me you your he him his she her they them their client client's clients client’s firm firm's firm’s " +
-    "please draft drafts write make create prepare need needs needed want wants like get give put use set up start new add include includes including say says state states saying covering cover covers agreement agreements contract contracts letter letters document one version standard usual normal simple short basic template templates called named same well just very kindly thanks thank hi hello spector let let's following everything else there here all that's that’s"
+    "please draft drafts write make create prepare need needs needed want wants like get give put use set up start new add include includes including say says state states saying covering cover covers agreement agreements contract contracts letter letters document one version standard usual normal simple short basic template templates called named same well just very kindly thanks thank hi hello spector let let's following everything else there here all that's that’s bill bills billed billing charge charges charged"
   ).split(" "),
 );
 /** Where one thing asked for ends and the next begins. A comma or a period inside a figure is the figure's. */
