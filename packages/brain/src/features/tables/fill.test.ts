@@ -104,9 +104,9 @@ describe("by the question's type", () => {
 });
 
 describe("which pages are read", () => {
-  it("says which weren't read well, and counts a blank one as read", () => {
-    const got = tablePagesRead([page(1, "One."), page(2, "", "blank"), page(3, "Thr3e", "low_confidence"), page(4, "", "unreadable"), page(5, "Typed.", "typed"), page(6, "", "duplicate")]);
-    expect(got).toMatchObject({ read: [1, 2, 3, 5], poor: [3, 4, 6], total: 6 });
+  it("says which weren't read well, and counts a blank one and one a person typed in as read, and nothing of a repeated one", () => {
+    const got = tablePagesRead([page(1, "One."), page(2, "", "blank"), page(3, "Thr3e", "low_confidence"), page(4, "gibb3rish", "unreadable"), page(5, "Typed.", "typed"), page(6, "", "duplicate")]);
+    expect(got).toMatchObject({ read: [1, 2, 3, 5], poor: [3, 4], total: 6 });
     expect(got.given.map((p) => p.pageNo)).toEqual([1, 3, 5]);
   });
 

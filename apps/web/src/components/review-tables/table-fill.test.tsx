@@ -112,6 +112,12 @@ describe("a suggestion in a cell", () => {
     expect(button(`Ask Spector: ${LETTER}`)).toBeTruthy();
   });
 
+  it("says when a person typed in the page it's from", async () => {
+    await show([suggestion({ source: { ...suggestion().source!, typed: true } })]);
+    expect(text()).toContain("Source p. 3, typed by a person");
+    expect(text()).not.toContain("read well");
+  });
+
   it("becomes the person's answer when it's accepted, and says where it began", async () => {
     await show([suggestion()]);
     accept.mockResolvedValueOnce({ ok: true, taken: false, cell: cell() });

@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { NoRecordingError, type StructuredModel } from "@spector/brain";
-import { correctRecordPageText, fileRecord, memberOf, openLocalDb, SEED, seedLocalFirm, writeRecordPages, type LocalDb, type MemberRow } from "@spector/db";
+import { correctRecordPageText, fileRecord, memberOf, openLocalDb, SEED, seedLocalFirm, typeInRecordPage, writeRecordPages, type LocalDb, type MemberRow } from "@spector/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FillAnswer } from "@/lib/review-fill";
 import { AI_DECLINED_COPY } from "../ai/consent";
@@ -175,6 +175,24 @@ describe("what Spector suggests for a document", () => {
   it("says which pages it's from when a document is read in part", async () => {
     const t = await made([(await record([PAGE, "x".repeat(100_000), "y".repeat(100_000)])).id], [["Who signed for the buyer?", "text"]]);
     expect((await one(t)).suggestion).toMatchObject({ status: "not_found", pagesRead: [1, 2], pagesTotal: 3 });
+  });
+
+  it("isn't in a page nobody could read, until a person types it in: then what wasn't found is asked for again", async () => {
+    const file = await record([]);
+    await writeRecordPages(db, file.id, [
+      { pageNo: 1, text: "Please find the signed copies enclosed.", textSource: "layer", quality: "ok" },
+      { pageNo: 2, text: "", textSource: "none", quality: "unreadable", qualityReason: "Too dark to read" },
+    ]);
+    const t = await made([file.id]);
+    expect((await one(t)).suggestion).toMatchObject({ status: "not_found", outdated: false, pagesRead: [1], pagesPoor: [2], pagesTotal: 2 });
+    const page = (await server("select id from public.evidence_pages where file_id = $1 and page_no = 2", [file.id]))[0]!;
+    expect(await typeInRecordPage(db, { userId: dana, firmId }, { pageId: page.id, revision: 1, text: PAGE })).toBe("saved");
+    expect(await suggested(t.id)).toMatchObject([{ status: "not_found", outdated: true }]);
+    const { suggestion } = await one(t);
+    // Typed by a person isn't read poorly, and it's said.
+    expect(suggestion).toMatchObject({ status: "suggested", answer: "Delaware", source: { pageNo: 2, typed: true }, pagesRead: [1, 2], pagesPoor: [], outdated: false });
+    expect(asked).toHaveLength(2);
+    expect(await actions.acceptReviewSuggestion(suggestion!.id)).toMatchObject({ ok: true, cell: { answer: "Delaware", source: { pageNo: 2, typed: true, stale: false } } });
   });
 
   it("is left out when the page changed while it was read", async () => {

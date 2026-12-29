@@ -1,4 +1,4 @@
-import { locateOccurrences, TABLE_FILL_READ_MAX, valueIn, type TableAnswerType } from "@spector/core";
+import { isCitablePage, locateOccurrences, TABLE_FILL_READ_MAX, valueIn, type TableAnswerType } from "@spector/core";
 import { z } from "zod";
 import { escapeAttr, escapeText } from "../../citecheck/prompts/escape";
 import { BRAIN_PROFILES } from "../../profiles";
@@ -59,7 +59,8 @@ export interface TableQuestion {
   choices: readonly string[] | null;
 }
 
-const hasText = (p: TablePage) => p.text.trim() !== "";
+/** A page with words a passage can be from: never one that couldn't be read, or that repeats another. */
+const hasText = (p: TablePage) => p.text.trim() !== "" && isCitablePage(p.quality);
 
 /**
  * Which pages are read: whole ones from the first, as far as there's room. `read` has the blank ones among them too.
@@ -77,9 +78,9 @@ export function tablePagesRead<P extends TablePage>(pages: readonly P[], total =
   const numbers = (of: readonly P[]) => of.map((p) => p.pageNo);
   return {
     given: reached.filter(hasText),
-    // A page with no text was read when that's because there's nothing on it.
+    // Nothing was missed on a blank page. One that repeats another isn't read here, and may repeat another record's.
     read: numbers(reached.filter((p) => hasText(p) || p.quality === "blank")),
-    poor: numbers(reached.filter((p) => p.quality === "low_confidence" || (!hasText(p) && p.quality !== "blank"))),
+    poor: numbers(reached.filter((p) => p.quality === "low_confidence" || (!hasText(p) && p.quality !== "blank" && p.quality !== "duplicate"))),
     total,
   };
 }

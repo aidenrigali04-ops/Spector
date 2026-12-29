@@ -138,10 +138,9 @@ describe("what's said of a cell", () => {
   it("says what to look at before a suggestion is accepted", () => {
     expect(suggestionNotes("text", suggestion({}))).toEqual([]);
     const source = suggestion({}).source!;
-    expect(suggestionNotes("choice", suggestion({ answer: "Not allowed", otherPages: [5, 9], outdated: true, source: { ...source, typed: true }, pagesPoor: [3] }))).toEqual([
+    expect(suggestionNotes("choice", suggestion({ answer: "Not allowed", otherPages: [5, 9], outdated: true, source }))).toEqual([
       "This page's text changed after Spector read it.",
       "The passage doesn't say this in these words. Check it before you accept.",
-      "Somebody typed this page's text in.",
       "Pages 5 and 9 answer it differently.",
     ]);
     expect(suggestionNotes("text", suggestion({ pagesPoor: [3], otherPages: [1] }))).toEqual(["This page couldn't be read well.", "Page 1 answers it differently."]);

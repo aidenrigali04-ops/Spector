@@ -182,7 +182,7 @@ export function suggestionNotes(type: TableAnswerType, s: Pick<ReviewSuggestion,
   return [
     ...(s.outdated ? ["This page's text changed after Spector read it."] : []),
     ...(inItsWords(type, s.answer, s.source.quote) ? [] : ["The passage doesn't say this in these words. Check it before you accept."]),
-    ...(s.source.typed ? ["Somebody typed this page's text in."] : s.pagesPoor.includes(s.source.pageNo) ? ["This page couldn't be read well."] : []),
+    ...(s.pagesPoor.includes(s.source.pageNo) ? ["This page couldn't be read well."] : []),
     ...(s.otherPages.length ? [`${pages(s.otherPages)} ${s.otherPages.length === 1 ? "answers" : "answer"} it differently.`] : []),
   ];
 }
