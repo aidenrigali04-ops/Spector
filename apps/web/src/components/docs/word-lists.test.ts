@@ -219,6 +219,18 @@ describe("a list copied from Word", () => {
     expect(reads(paste(list, { content: { type: "doc", content: [items] }, at: 8 }))).toEqual(["1. Zero One", "2. Two"]);
   });
 
+  it("keeps the format of a paragraph pasted before it into an empty line, and not of one poured into text", () => {
+    const title = `<p class=MsoTitle style='text-align:center'>Schedule</p>`;
+    const word = `${copied(level(1, "%1\\."), title, item("1.", "One"))}`;
+    const first = (doc: DocJSON) => ({ words: textIn(doc.content![0]!), align: doc.content![0]!.attrs?.textAlign ?? null });
+    expect(first(paste(word))).toEqual({ words: "Schedule", align: "center" });
+    expect(reads(paste(word))).toEqual(["Schedule", "1. One"]);
+    const line = { type: "paragraph", content: [{ type: "text", text: "See " }] };
+    expect(first(paste(word, { content: { type: "doc", content: [line] }, at: 5 }))).toEqual({ words: "See Schedule", align: null });
+    // One paragraph alone is only its words.
+    expect(first(paste(title))).toEqual({ words: "Schedule", align: null });
+  });
+
   it("keeps the numbers Word printed under headings that are numbered too", () => {
     const definition = level(1, "%1\\.") + level(2, "%1\\.%2") + level(3, "%1\\.%2\\.%3");
     const list = copied(definition, item("1.", "Pay rent"), item("2.", "Insure"));
