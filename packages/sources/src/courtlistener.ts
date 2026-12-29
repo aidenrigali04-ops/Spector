@@ -802,16 +802,19 @@ async function citingFromOwn(
     from,
   });
   for (const c of own.history.slice(0, MAX_HISTORY_OPINIONS)) take(held(c, "history"));
-  // In turn: the newest since the snapshot, the map's most recent, the map's most cited. The most cited come
-  // early because an overruling is usually a much-cited opinion, and recent ones alone would crowd it out.
+  // In turn: the newest since the snapshot, the map's newest from a court that can overrule the case (its own
+  // court or the Supreme Court), the map's most cited, the map's most recent. An overruling comes from such a
+  // court and is usually much cited; the newest opinions of every court alone would crowd it out.
   const fresh = later.value.results;
-  for (let i = 0; i < Math.max(fresh.length, own.recent.length, own.cited.length); i++) {
+  for (let i = 0; i < Math.max(fresh.length, own.binding.length, own.recent.length, own.cited.length); i++) {
     const r0 = fresh[i];
-    const r1 = own.cited[i];
-    const r2 = own.recent[i];
+    const r1 = own.binding[i];
+    const r2 = own.cited[i];
+    const r3 = own.recent[i];
     if (r0) take(toCiting(r0, "citing"));
     if (r1) take(held(r1, "citing"));
     if (r2) take(held(r2, "citing"));
+    if (r3) take(held(r3, "citing"));
   }
   return ok({ opinions: picked, found: own.found + later.value.count, cap: MAX_CITING_OPINIONS });
 }

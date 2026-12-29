@@ -7,7 +7,7 @@ import type { SourceDeps } from "./http";
 /** The treatment check's reading list from our own citation map, with one live search for what came after it. */
 
 const citer = (id: number, year: number): CaseTextCiter => ({ clusterId: id, caseName: `Case ${id}`, dateFiled: `${year}-01-02`, courtId: "ca2", citations: [`${id} A.2d 1`, `${id} Conn. 5`] });
-const map = (over: Partial<CaseTextCiting> = {}): CaseTextCiting => ({ through: "2026-09-30", opinionIds: [70, 71], recent: [citer(1, 2020), citer(2, 2019)], cited: [citer(3, 1990), citer(1, 2020)], history: [citer(9, 1980)], found: 4, ...over });
+const map = (over: Partial<CaseTextCiting> = {}): CaseTextCiting => ({ through: "2026-09-30", opinionIds: [70, 71], recent: [citer(1, 2020), citer(2, 2019)], cited: [citer(3, 1990), citer(1, 2020)], binding: [], history: [citer(9, 1980)], found: 4, ...over });
 
 function setup(store: Partial<CaseText> | null, live: (url: string) => Response) {
   const urls: string[] = [];
@@ -48,6 +48,12 @@ describe("findCitingOpinions with our own citation map", () => {
     const got = await findCitingOpinions(7, deps, { history: false });
     expect(got.ok && got.value.opinions.map((o) => o.clusterId)).toEqual([50, 3, 1, 2]);
     expect(got.ok && got.value.found).toBe(5);
+  });
+
+  it("reads a later opinion of a court that can overrule the case before the most cited and the most recent", async () => {
+    const { deps } = setup({ citing: async () => map({ history: [], binding: [citer(8, 2024)] }) }, none);
+    const got = await findCitingOpinions(7, deps, { history: false });
+    expect(got.ok && got.value.opinions.map((o) => o.clusterId)).toEqual([8, 3, 1, 2]);
   });
 
   it("keeps the map's most cited opinion on the list however many were filed since the snapshot", async () => {

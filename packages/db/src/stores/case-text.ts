@@ -61,6 +61,8 @@ export interface CaseTextCiting {
   /** Cases citing it with words of negative treatment or caution, most recent first, and most cited first. */
   recent: CaseTextCiter[];
   cited: CaseTextCiter[];
+  /** With those words, from the same court or the Supreme Court (the courts that can overrule it), most recent first. */
+  binding: CaseTextCiter[];
   /** Cases citing it with an appeal's words, oldest first; empty unless asked for. */
   history: CaseTextCiter[];
   /** How many cases cite it with those words (negative, plus history when asked for). */
@@ -132,6 +134,8 @@ with s as (
   select coalesce((select cites > 0 from public.case_index_text_snapshots), false) as loaded,
          (select snapshot_date::text from public.case_index_text_snapshots) as through
 ),
+-- The court of the case asked about: a later opinion of that court, or of the Supreme Court, can overrule it.
+tc as (select max(t.court_id) as court_id from public.case_index_opinions t where t.cluster_id = $1),
 citers as materialized (
   select o.cluster_id, bit_or(o.signals) as signals, max(o.cite_count) as cite_count, max(o.date_filed) as date_filed, max(o.court_id) as court_id
   from public.case_index_opinions t
@@ -142,13 +146,16 @@ citers as materialized (
 ),
 picked as (
   (select 'recent' as how, row_number() over (order by c.date_filed desc nulls last, c.cluster_id) as rn, c.cluster_id, c.date_filed, c.court_id
-     from citers c where c.signals & 1 = 1 order by 2 limit ${CASE_TEXT_CITERS})
+     from citers c where c.signals & 1 = 1 order by 2 limit ${CASE_TEXT_CITERS * 2})
   union all
   (select 'cited', row_number() over (order by c.cite_count desc, c.cluster_id), c.cluster_id, c.date_filed, c.court_id
-     from citers c where c.signals & 1 = 1 order by 2 limit ${CASE_TEXT_CITERS})
+     from citers c where c.signals & 1 = 1 order by 2 limit ${CASE_TEXT_CITERS * 2})
+  union all
+  (select 'binding', row_number() over (order by c.date_filed desc nulls last, c.cluster_id), c.cluster_id, c.date_filed, c.court_id
+     from citers c, tc where c.signals & 1 = 1 and (c.court_id = tc.court_id or c.court_id = 'scotus') order by 2 limit ${CASE_TEXT_CITERS * 2})
   union all
   (select 'history', row_number() over (order by c.date_filed asc nulls last, c.cluster_id), c.cluster_id, c.date_filed, c.court_id
-     from citers c where $2::boolean and c.signals & 2 = 2 order by 2 limit ${CASE_TEXT_CITERS})
+     from citers c where $2::boolean and c.signals & 2 = 2 order by 2 limit ${CASE_TEXT_CITERS * 2})
 )
 select s.loaded, s.through, p.how, p.cluster_id::text as cluster_id, coalesce(k.case_name, '') as case_name,
   coalesce(p.date_filed::text, '') as date_filed, p.court_id,
@@ -166,6 +173,22 @@ select s.loaded, o.body
 from (select exists (select 1 from public.case_index_text_snapshots) as loaded) s
 left join public.case_index_opinions o on s.loaded and o.cluster_id = $1
 order by o.kind, o.opinion_id`;
+
+/**
+ * Each case once, the first kept: CourtListener holds some cases under two cluster ids (same name, same day),
+ * and a list of twelve would otherwise show six.
+ */
+function once<T extends { caseName: string; dateFiled: string }>(list: readonly T[]): T[] {
+  const seen = new Set<string>();
+  return list.filter((c) => {
+    const name = c.caseName.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    if (!name) return true;
+    const key = `${name}|${c.dateFiled}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
 
 interface SearchRow {
   loaded: boolean;
@@ -210,7 +233,7 @@ export class PostgresCaseText {
     try {
       const { rows } = await this.#q.query<SearchRow>(CASE_TEXT_SEARCH_SQL, [q.query, courts, limit]);
       if (rows[0]?.loaded !== true) return null;
-      return rows.flatMap((r) =>
+      return once(rows.flatMap((r) =>
         r.cluster_id === null
           ? []
           : [
@@ -224,7 +247,7 @@ export class PostgresCaseText {
                 snippet: (r.snippet ?? "").replace(/\s+/g, " ").trim(),
               },
             ],
-      );
+      ));
     } catch {
       return null;
     }
@@ -254,17 +277,21 @@ export class PostgresCaseText {
       const { rows } = await this.#q.query<CitingRow>(CASE_TEXT_CITING_SQL, [clusterId, opts.history]);
       const first = rows[0];
       if (first?.loaded !== true || !first.through) return null;
+      // Twice as many rows as wanted come back: CourtListener holds some cases twice, and each is listed once.
       const list = (how: string): CaseTextCiter[] =>
-        rows.flatMap((r) =>
-          r.how === how && r.cluster_id !== null
-            ? [{ clusterId: Number(r.cluster_id), caseName: r.case_name ?? "", dateFiled: r.date_filed ?? "", courtId: r.court_id ?? "", citations: JSON.parse(r.citations ?? "[]") as string[] }]
-            : [],
-        );
+        once(
+          rows.flatMap((r) =>
+            r.how === how && r.cluster_id !== null
+              ? [{ clusterId: Number(r.cluster_id), caseName: r.case_name ?? "", dateFiled: r.date_filed ?? "", courtId: r.court_id ?? "", citations: JSON.parse(r.citations ?? "[]") as string[] }]
+              : [],
+          ),
+        ).slice(0, CASE_TEXT_CITERS);
       return {
         through: first.through,
         opinionIds: (first.opinion_ids ?? "{}").replace(/[{}]/g, "").split(",").filter(Boolean).map(Number),
         recent: list("recent"),
         cited: list("cited"),
+        binding: list("binding"),
         history: list("history"),
         found: (first.found ?? 0) + (first.history_found ?? 0),
       };

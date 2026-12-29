@@ -178,9 +178,26 @@ describe("PostgresCaseText.citing", () => {
     // By date: 4 (2010), 2 (2001), 3 (1977). By citations: 4 (5000), 3 (400), 2 (3). Case 5 holds no such word.
     expect(got.recent.map((c) => c.clusterId)).toEqual([4, 2, 3]);
     expect(got.cited.map((c) => c.clusterId)).toEqual([4, 3, 2]);
+    // Case 1 is New York's: only case 4 comes from that court or the Supreme Court.
+    expect(got.binding.map((c) => c.clusterId)).toEqual([4]);
     expect(got.history).toEqual([]);
     expect(got.found).toBe(3);
     expect(got.recent[1]).toEqual({ clusterId: 2, caseName: "Lesser v. Minor", dateFiled: "2001-03-01", courtId: "nyappdiv", citations: ["281 A.D.2d 100"] });
+  });
+
+  it("lists a case once when CourtListener holds it under two ids", async () => {
+    await pg.query("insert into public.case_index_cases (cluster_id, case_name, date_filed, court_id) select 6, case_name, date_filed, court_id from public.case_index_cases where cluster_id = 4");
+    await pg.query("insert into public.case_index_opinions (opinion_id, cluster_id, kind, cite_count, court_id, date_filed, body) select 61, 6, kind, 2, court_id, date_filed, body from public.case_index_opinions where opinion_id = 41");
+    await pg.query("insert into public.case_index_cites (cited_opinion_id, citing_opinion_id) values (11, 61)");
+    try {
+      const got = (await text.citing(1, { history: false }))!;
+      expect(got.recent.map((c) => c.clusterId)).toEqual([4, 2, 3]);
+      expect(got.binding.map((c) => c.clusterId)).toEqual([4]);
+    } finally {
+      await pg.query("delete from public.case_index_cites where citing_opinion_id = 61");
+      await pg.query("delete from public.case_index_opinions where opinion_id = 61");
+      await pg.query("delete from public.case_index_cases where cluster_id = 6");
+    }
   });
 
   it("adds the cases with an appeal's words, oldest first, when asked", async () => {
@@ -190,7 +207,7 @@ describe("PostgresCaseText.citing", () => {
   });
 
   it("answers empty lists for a case nothing cites, and null when the database fails", async () => {
-    expect(await text.citing(5, { history: true })).toMatchObject({ opinionIds: [51], recent: [], cited: [], history: [], found: 0 });
+    expect(await text.citing(5, { history: true })).toMatchObject({ opinionIds: [51], recent: [], cited: [], binding: [], history: [], found: 0 });
     expect(await text.citing(777, { history: false })).toMatchObject({ opinionIds: [], found: 0 });
     expect(await new PostgresCaseText({ query: () => Promise.reject(new Error("down")) }).citing(1, { history: false })).toBeNull();
   });

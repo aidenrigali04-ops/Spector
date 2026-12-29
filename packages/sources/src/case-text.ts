@@ -51,6 +51,8 @@ export interface CaseTextCiting {
   /** With words of negative treatment or caution: most recent first, and most cited first. */
   recent: CaseTextCiter[];
   cited: CaseTextCiter[];
+  /** With those words, from the same court or the Supreme Court (the courts that can overrule it), most recent first. */
+  binding: CaseTextCiter[];
   /** With an appeal's words, oldest first; empty unless asked for. */
   history: CaseTextCiter[];
   found: number;
