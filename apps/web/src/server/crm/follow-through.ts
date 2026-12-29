@@ -217,7 +217,7 @@ type UpdateRow = {
   delivered_at: string | null;
   failed_reason: string | null;
   approved_by: string | null;
-  /** Missing until 20261228001039 is applied. */
+  /** Missing until 20261228001041 is applied. */
   held_at?: string | null;
   created_by: string;
   created_at: string;
