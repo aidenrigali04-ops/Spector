@@ -147,8 +147,12 @@ The owner said yes to the parts that need no AI, transcription or Zoom. Those th
   - If the link is already there, the dialog says who posted it and when, and Post becomes Post again. "@channel" in the words calls nobody.
   - It goes only to the channel the dialog named, as the person who opened it. If the meeting was moved or someone else signed in meanwhile, it's refused and the dialog says why. When no answer comes, the words stay as they were and trying again can't post it twice.
   - Somebody who can only view the matter isn't offered it, and the server refuses it too. Nor can anyone post in an archived channel: the dialog says so.
+- **Log your time** (added after Invoicing's time entries): the person's own time on the meeting's matter, saved with Invoicing's `time_entry_save` as an entry on the Time page.
+  - Hours start from the meeting's times, and the words from how it happened and who was there ("Phone call with Mara Quinlan"). Never the title or a note: the client may see the words on an invoice. A meeting that's down for whole days starts with no hours.
+  - The day is the one the meeting started on, on the firm's clock. The rate and the rounding are Invoicing's.
+  - The dialog says how much time the person has on that matter that day already. If that changed since it opened, or the meeting was moved to another matter or day, nothing is saved and it says what's there now. The look and the save are one step in the database, so two tries that overlap can't bill the same hour twice.
+  - It isn't offered to staff, who record no time, or to somebody who can only view the matter. A meeting that hasn't started or was canceled takes none, nor does a closed matter.
 - **Not offered yet:**
-  - Log time waits for time entries (M5).
   - The canvas's Ask Spector chips need Chat to read a meeting, which is live AI.
 
 **Done when:** an unfiled meeting is filed from the panel and the panel says where it shows. The follow-up opens with the same matter, people and medium, and with its event. The memo opens in Docs with the notes and the privilege line.
