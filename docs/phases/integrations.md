@@ -2,7 +2,7 @@
 
 **Goal:** a firm that already works in Google, Zoom, HubSpot or QuickBooks connects one of them, and Spector fills itself in. A firm that connects nothing never notices that integrations exist.
 
-**Status (Dec 29):** Slice 1 is built (#348), off by default, and was tried on localhost with a real WorkOS account and a HubSpot test account. Everything else here is planned. The owner asked for this plan on Dec 29.
+**Status (Dec 29):** Slice 1 is merged (#348, #355) and off on the live site. It was tried on localhost with a real WorkOS account and a HubSpot test account. Slice 2 is half built: HubSpot's companies and contacts come into Clients ("Slice 2, what's built" below). Everything else here is planned. The owner asked for this plan on Dec 29.
 
 ## Rules
 
@@ -42,8 +42,8 @@ Every tool uses the same steps and the same screens, so the second one a firm co
 
 - **Companies and contacts** become clients and people through the import that exists (`server/crm/imports.ts`): the same duplicate check, the same history, the same Undo. HubSpot replaces the file.
 - **Properties are chosen on one screen, in three groups:**
-  - *Goes to a property you have.* HubSpot's Phone number goes to Phone. Change it from a menu.
-  - *New in Spector.* Spector creates these, with HubSpot's name, type and choices. Each row shows three real values and how many records have one. Rename it or change its type before it's made.
+  - *Your properties.* HubSpot's Phone number goes to Phone. Change it from a menu.
+  - *New properties.* Spector creates these, with HubSpot's name, type and choices. Each row shows three real values and how many records have one. Rename it or change its type before it's made.
   - *Left out.* Empty properties, HubSpot's own bookkeeping, and calculated ones. Any can be ticked.
 - **What starts ticked:** properties the firm made itself, and standard ones filled in on at least one record in ten. A firm with 300 properties should start near 20.
 - **Types.** Text, number, date and single choice carry over. A currency becomes money. Yes or no becomes a choice. An owner becomes a person, matched by email to a member. Spector has no multiple choice, so those arrive as text, and the row says so.
@@ -53,6 +53,37 @@ Every tool uses the same steps and the same screens, so the second one a firm co
 - **More than 10,000 records** come in as several runs, because a run holds 10,000. The person sees one.
 - **AI's part:** suggests matches that names alone miss (HubSpot's "Referred by" and our Source), and says why. It reads property names and types first, and sample values only if AI is on for the firm.
 - **Up to date (off at first):** changes in HubSpot update values nobody has changed here. Spector never writes to HubSpot in this version.
+
+#### Slice 2, what's built
+
+The page is `/clients/imports/hubspot`. **Bring in clients** on HubSpot's connected page opens it, and so does a row in Import, which only a member who has connected HubSpot sees.
+
+| Where | What it does |
+| --- | --- |
+| `packages/core/src/crm/import/hubspot.ts` | Which HubSpot properties can come in, where each goes, what starts ticked, and each record as cells |
+| `lib/integrations/hubspot.ts` | Reads HubSpot: properties, counts by stage, the newest 100 records for samples, then every record |
+| `components/crm/hubspot-*.tsx` | Choose, Check, Bring in. `hubspot-plan.ts` holds what the person chose |
+| `server/crm/hubspot-import.ts` | Makes or restores the properties, then runs `import_records` for clients and then people |
+
+- **The browser reads HubSpot once** and sends the same rows to the check and the import. The access token stays on the server and is asked for each time.
+- **The check is the whole import, rolled back.** So the counts it shows are the counts the import gives.
+- **"Fill in what's empty" is the default.** `import_records` can only skip or update, so the values Spector has are put back into the rows first. The check lists each value HubSpot has differently.
+- **A contact joins the client its company became,** by HubSpot's company id. With no company, or a client the person can't see, they come in with no client.
+- **Contacts can be clients instead,** for a firm whose clients are individuals. That's one choice for all contacts.
+- **A value that doesn't fit is left out, not the record.** The check lists them. Long text is cut to what the property holds.
+- **Up to 1,000 new clients come in at a time, fewer in a firm with many names** (`hubspotClientsAtOnce`: about 240 in a firm with 4,000), each with the people at them. The check says how many wait, and "Check the next ones" carries on with exactly those rows. Each new client's name is searched among everyone the firm has. On CI's Postgres that takes about 35 microseconds a name, so 500 new clients took 72 seconds in a firm with 4,000, and Supabase stops a statement at 2 minutes by default (what ours is set to hasn't been checked). A faster `conflict_search` would raise the limit. Records Spector already has don't count toward it.
+- **Two people who share a name or an office phone stay two people** (`20261228001565_import_shared_phones.sql`). Where a client who is a person has the same name and another email, HubSpot's is left out, under "Someone else has this name".
+- **Undo** on the last screen takes back both imports, people first. New properties stay.
+- **An exact name match with an adverse party** is shown in the check, with "Leave it out". The firm's full conflict search still runs on each new client as it's saved, as in every import.
+
+**Not built yet, in this order:**
+
+1. `integration_links`, "From HubSpot" on a record, and Keep up to date.
+2. Background runs, and more than 10,000 companies or contacts at once (until then, a stage is left out and brought in after).
+3. One HubSpot list, and owners as people. Both need more access from HubSpot, so everyone who has connected would have to approve it again.
+4. Showing the full conflict search in the check, not only exact names.
+5. A connection for the whole firm.
+6. AI suggesting matches that names miss.
 
 ### Zoom, in Calendar and Meetings
 

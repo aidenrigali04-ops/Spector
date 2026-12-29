@@ -278,7 +278,7 @@ export async function clauseDocsTextsOn(q: Queryable, ids: readonly string[]): P
 export async function listClausesOn(
   q: Queryable,
   reader: LibraryReader,
-  query: { q?: string; category?: ClauseCategory; limit: number },
+  query: { q?: string; category?: ClauseCategory; id?: string; limit: number },
 ): Promise<Clause[]> {
   const found = await rows<Omit<Clause, "content" | "editable"> & { content: PMDoc | null; body: string }>(
     q,
@@ -286,9 +286,9 @@ export async function listClausesOn(
      from public.agreement_clauses c left join public.profiles p on p.id = c.created_by
      where (c.workspace_id is null or c.workspace_id = $1)
        and ($2::text is null or c.search_text like private.fold($2))
-       and ($3::text is null or c.category = $3)
+       and ($3::text is null or c.category = $3) and ($5::uuid is null or c.id = $5)
      order by c.source = 'spector', c.title, c.id limit $4`,
-    [reader.firm.id, query.q?.trim() ? `%${query.q.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null, query.category ?? null, query.limit],
+    [reader.firm.id, query.q?.trim() ? `%${query.q.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null, query.category ?? null, query.limit, query.id ?? null],
   );
   return found.map(({ body, content, ...c }) => ({ ...c, content: docOf(content, body), editable: c.source === "firm" }));
 }

@@ -163,7 +163,7 @@ const TEMPLATE_PROBLEMS: Record<TemplateError, string> = {
   has_images: "Templates can't hold images yet. Take them out, then save it as a template.",
   has_suggestions: "Accept or reject the suggestions first: a template holds the firm's text.",
   missing: "This document isn't there any more.",
-  unread: "Spector wrote part of this and nobody has read it yet. Read it first, then save it as a template.",
+  unread: "Part of this came from Spector and nobody has read it yet. Read it first, then save it as a template.",
   invalid: "Check the name, category and description.",
   failed: "Couldn't save the template. Try again.",
 };

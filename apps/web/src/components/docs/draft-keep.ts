@@ -11,6 +11,8 @@ import type { Brought } from "../ai/bring-in";
 /** A section of the outline on screen: `key` tells it from the others as they move. */
 export interface DraftRow extends DraftSection {
   key: number;
+  /** They'd rather have Spector write it than use its clause. */
+  written?: boolean;
 }
 
 export interface KeptDraft {
@@ -27,6 +29,8 @@ export interface KeptDraft {
     rows: DraftRow[];
     missing: readonly string[];
     records: readonly RecordLink[];
+    /** The template they could start from instead. */
+    template?: { id: string; name: string };
     /** The changes asked for already, the latest last. */
     changes: readonly string[];
   } | null;
@@ -36,11 +40,13 @@ export interface KeptDraft {
   skipped: readonly number[];
   /** What it left blank. */
   needed: readonly string[];
+  /** The template the document was started from, by name, when it was. */
+  from: string | null;
   /** What of the firm's records it went without. */
   notRead: readonly string[];
 }
 
-export const NEW_DRAFT: KeptDraft = { stage: "ask", id: "", request: "", picks: [], known: "", plan: null, next: 0, skipped: [], needed: [], notRead: [] };
+export const NEW_DRAFT: KeptDraft = { stage: "ask", id: "", request: "", picks: [], known: "", plan: null, next: 0, skipped: [], needed: [], from: null, notRead: [] };
 
 const keyOf = (docId: string) => `spector:docs:draft:${docId}`;
 
@@ -75,9 +81,9 @@ export function outlineOf(plan: NonNullable<KeptDraft["plan"]>): DraftOutline {
   return {
     title: plan.title.trim(),
     numbered: plan.numbered,
-    sections: plan.rows.flatMap(({ name, covers, titled }) => {
+    sections: plan.rows.flatMap(({ name, covers, titled, clause, written }) => {
       const called = name.trim() || covers.trim().split(/\s+/).slice(0, 6).join(" ").slice(0, 60);
-      return called ? [{ name: called, covers: covers.trim(), titled: titled && Boolean(name.trim()) }] : [];
+      return called ? [{ name: called, covers: covers.trim(), titled: titled && Boolean(name.trim()), ...(clause && !written ? { clause } : {}) }] : [];
     }),
   };
 }

@@ -32,6 +32,8 @@ export interface Integration {
   initials: string;
   /** Spector has the code to connect it. Whether it's turned on here is the server's to say. */
   built?: true;
+  /** What a member does with it once it's connected: the page for it. */
+  next?: { label: string; href: string };
 }
 
 export const COMING_SOON = "Coming soon";
@@ -76,9 +78,10 @@ export const INTEGRATIONS: readonly Integration[] = [
     syncs: "Companies, contacts",
     usedFor: "Clients",
     about:
-      "You'll be able to bring your HubSpot companies and contacts into Clients, and choose which details come with them. Spector only reads HubSpot. It never changes anything there.",
+      "Bring your HubSpot companies and contacts into Clients, and choose which details come with them. Spector only reads HubSpot. It never changes anything there.",
     initials: "Hs",
     built: true,
+    next: { label: "Bring in clients", href: "/clients/imports/hubspot" },
   },
   {
     id: "stripe",

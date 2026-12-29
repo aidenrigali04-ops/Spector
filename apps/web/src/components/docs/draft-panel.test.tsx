@@ -208,6 +208,88 @@ describe("the outline", () => {
   });
 });
 
+describe("the firm's own clauses and templates", () => {
+  const FEES = { id: "5e1ec7ed-0000-4000-8000-000000000001", title: "Monthly fees" };
+  const withClause = { ...PLAN, outline: { ...PLAN.outline, sections: PLAN.outline.sections.map((s) => (s.name === "Fees" ? { ...s, clause: FEES } : s)) } };
+  const start = async (outlining: DocOutlining) => {
+    reply({ outlining });
+    await show();
+    await type(field(DRAFT_LABEL), "A services agreement for Marlow");
+    await enter(field(DRAFT_LABEL));
+  };
+  const kept = (...content: object[]) => ({ kept: { content: { type: "doc", content }, missing: ["Hourly rate"] }, revision: 2 });
+
+  it("say which section is a clause, which goes in word for word and unread", async () => {
+    await start(withClause);
+    expect(text()).toContain("Your library's clause, word for word: Monthly fees");
+    expect(document.querySelector('[aria-label="What Fees says"]')).toBeNull();
+    reply({ writing: wrote("Between A and B.") });
+    reply(kept({ type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "Our fees" }] }, { type: "paragraph", content: [{ type: "text", text: "Billed at " }, { type: "mergeField", attrs: { key: "Fee.HourlyRate" } }, { type: "text", text: "." }] }));
+    reply({ writing: wrote("Signed.") });
+    await click("Write the draft");
+    expect(sent(-2)).toMatchObject({ step: "section", at: 1, outline: { sections: [{ name: "Parties" }, { name: "Fees", clause: FEES }, { name: "Signatures" }] } });
+    expect(words()).toMatch(/Between A and B\.\|Our fees\|+Billed at .*\./);
+    expect(draftedIn(editor.state)).toHaveLength(5);
+    expect(text()).toContain("Hourly rate");
+  });
+
+  it("are given up for Spector's own words, and taken back", async () => {
+    await start(withClause);
+    await click("Have Spector write it, Fees");
+    expect(field("What Fees says").value).toBe("What the client pays.");
+    expect(outlineOf(keptDraft("d1")!.plan!).sections[1]).toEqual(PLAN.status === "outlined" && PLAN.outline.sections[1]);
+    await click("Use the clause: Monthly fees, Fees");
+    expect(outlineOf(keptDraft("d1")!.plan!).sections[1]).toMatchObject({ clause: FEES });
+  });
+
+  it("stay given up when the outline is changed, whatever comes back, and can still be taken back", async () => {
+    await start(withClause);
+    await click("Have Spector write it, Fees");
+    for (const outlining of [withClause, PLAN]) {
+      reply({ outlining });
+      await type(field("What to change in the outline"), "Add a section on insurance");
+      await enter(field("What to change in the outline"));
+      expect(field("What Fees says").value).toBe("What the client pays.");
+      expect(outlineOf(keptDraft("d1")!.plan!).sections[1]).not.toHaveProperty("clause");
+      expect(named("Use the clause: Monthly fees, Fees")).toBeDefined();
+    }
+  });
+
+  it("don't stop the draft when a clause is gone: Spector writes the section and goes on", async () => {
+    await start(withClause);
+    reply({ writing: wrote("Between A and B.") });
+    reply({ error: "That clause isn't in your library any more." }, 404);
+    await click("Write the draft");
+    expect(text()).toContain("That clause isn't in your library any more.");
+    reply({ writing: wrote("The client pays monthly.") });
+    reply({ writing: wrote("Signed.") });
+    await click("Have Spector write it");
+    expect(JSON.stringify(sent(-2))).not.toContain("clause");
+    expect(words()).toContain("The client pays monthly.|Signed.");
+    expect(text()).toContain("The draft is in the document.");
+  });
+
+  it("offer the template for the same document, which is then all of it, as nobody's draft", async () => {
+    await start({ ...PLAN, template: { id: "t1", name: "Services agreement" } } as DocOutlining);
+    expect(text()).toContain("There's a template for this: Services agreement.");
+    reply(kept({ type: "paragraph", content: [{ type: "text", text: "This agreement is with Marlow." }] }));
+    await click("Use the template");
+    expect(sent()).toMatchObject({ step: "template", template: "t1" });
+    expect(words()).toBe("This agreement is with Marlow.");
+    expect(draftedIn(editor.state)).toEqual([]);
+    expect(text()).toContain("The document starts from your template, Services agreement.");
+    expect(text()).toContain("Hourly rate");
+    await click("Start");
+    expect(onFinish).toHaveBeenCalledOnce();
+  });
+
+  it("don't offer a template over what's in the document", async () => {
+    editor.commands.setContent({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Mine." }] }] });
+    await start({ ...PLAN, template: { id: "t1", name: "Services agreement" } } as DocOutlining);
+    expect(named("Use the template")).toBeUndefined();
+  });
+});
+
 describe("the sections", () => {
   it("go in one at a time as they're written, each after a save, marked until they're read", async () => {
     await plan();
@@ -329,13 +411,13 @@ describe("the band over the text", () => {
   it("counts what nobody has read, goes through it, says what to check, and is gone once it's all kept", async () => {
     await put(block("Ours.", null), block("One.", []), block("Two 5%.", ["5"]), block("Three.", []));
     await show({ hidden: true });
-    expect(band()!.textContent).toContain("Spector wrote 3 paragraphs here that nobody has read yet. One has something to check.");
+    expect(band()!.textContent).toContain("Spector put 3 paragraphs here that nobody has read yet. One has something to check.");
     await click("Next");
     await click("Keep it");
     // On to the next, which has something to check.
     expect(band()!.textContent).toContain("Check 5.");
     await act(async () => void editor.commands.insertContentAt(editor.state.selection.head, "About "));
-    expect(band()!.textContent).toContain("Spector wrote 1 paragraph here");
+    expect(band()!.textContent).toContain("Spector put 1 paragraph here");
     await click("Keep all");
     expect(band()).toBeNull();
     expect(words()).toBe("Ours.|One.|About Two 5%.|Three.");
@@ -344,7 +426,7 @@ describe("the band over the text", () => {
   it("tells someone who only reads it, with nothing to press, and isn't there for a document of people's own", async () => {
     await put(block("One.", []));
     await show({ hidden: true, canWrite: false });
-    expect(band()!.textContent).toContain("Spector wrote 1 paragraph here that nobody has read yet.");
+    expect(band()!.textContent).toContain("Spector put 1 paragraph here that nobody has read yet.");
     expect(band()!.querySelector("button")).toBeNull();
     await put(block("Ours.", null));
     expect(band()).toBeNull();

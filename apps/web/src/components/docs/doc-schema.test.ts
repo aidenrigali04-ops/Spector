@@ -80,6 +80,8 @@ describe("the document schema", () => {
           "blockquote": [],
           "bulletList": [],
           "codeBlock": [
+            "draftId",
+            "drafted",
             "language",
           ],
           "doc": [
@@ -160,7 +162,7 @@ describe("the document schema", () => {
           "taskList": [],
           "text": [],
         },
-        "schema": 7,
+        "schema": 8,
         "settings": [
           "differentFirstPage",
           "firstFooter",

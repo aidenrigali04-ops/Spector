@@ -202,7 +202,9 @@ const RecordedDraft = z.object({
       title: z.string(),
       called: z.string(),
       numbered: z.boolean(),
-      sections: z.array(z.object({ name: z.string(), covers: z.string(), titled: z.boolean() })),
+      /** A clause and the template are by name, where the library they're asked with has them. */
+      sections: z.array(z.object({ name: z.string(), covers: z.string(), titled: z.boolean(), clause: z.string().optional() })),
+      template: z.string().optional(),
       missing: z.array(z.string()).default([]),
       from: z.array(z.string()).default([]),
     })
@@ -220,7 +222,11 @@ export function recordedDrafts(recordings: readonly RecordedDraft[]): { docs_out
     docs_outline: (user): RawOutline | null => {
       const change = within(user, "change");
       const recorded = wanted(user).find((r) => (r.change ? change?.includes(plain(r.change)) : change === null));
-      return recorded ? { can: recorded.can, why: recorded.why, ...recorded.outline, from: recorded.outline.from.flatMap(held(user)) } : null;
+      if (!recorded) return null;
+      const { sections, template, from, ...plan } = recorded.outline;
+      const kept = (tag: "clause" | "template", name: string | undefined) =>
+        Number([...user.matchAll(new RegExp(`^<${tag} n="(\\d+)" (?:title|name)="([^"]*)"`, "gm"))].find((m) => name && plain(m[2]!) === plain(name))?.[1] ?? 0);
+      return { can: recorded.can, why: recorded.why, ...plan, sections: sections.map((s) => ({ ...s, clause: kept("clause", s.clause) })), template: kept("template", template), from: from.flatMap(held(user)) };
     },
     docs_section: (user): RawWriting | null => {
       const n = /<write n="(\d+)"\/>/.exec(user)?.[1];

@@ -1,6 +1,7 @@
 "use client";
 
-import { NEEDED, unfinishedIn, type DocJSON, type Unfinished } from "@spector/core/docs";
+import { MERGE_FIELD, NEEDED, unfinishedIn, type DocJSON, type Unfinished } from "@spector/core/docs";
+import type { EditorState } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/react";
 import { useImperativeHandle, useRef, useState, type Ref } from "react";
 import { Button, Dialog } from "../ui";
@@ -33,17 +34,28 @@ export function leftWords({ paragraphs, toCheck, blanks }: Unfinished): string {
   const more = names.length - NAMED;
   const named = LIST.format([...names.slice(0, NAMED), ...(more > 0 ? [`${more} more`] : [])]);
   return [
-    ...(paragraphs ? [`Spector wrote ${some(paragraphs, "paragraph")} here that nobody has read yet.${toCheck ? ` ${toCheck === 1 ? "One has" : `${toCheck} have`} something to check.` : ""}`] : []),
+    ...(paragraphs ? [`Spector put ${some(paragraphs, "paragraph")} here that nobody has read yet.${toCheck ? ` ${toCheck === 1 ? "One has" : `${toCheck} have`} something to check.` : ""}`] : []),
     ...(blanks.length ? [`${some(blanks.length, "blank")} ${blanks.length === 1 ? "is" : "are"} still to fill${named ? `: ${named}` : ""}.`] : []),
   ].join(" ");
 }
 
 const leftIn = (editor: Editor | null) => (editor && !editor.isDestroyed ? unfinishedIn(editor.getJSON() as DocJSON) : null);
 
-/** Where to start: the first paragraph nobody has read, else the first blank. One in a footnote is the text's to find. */
+/** Where to start: the first paragraph nobody has read, else the first blank or merge field. One in a footnote is the text's to find. */
 export function firstUnfinished({ state }: Editor): Spot | null {
   const [unread] = draftedIn(state);
   if (unread) return { from: unread.pos + 1, to: unread.pos + 1 };
+  const blank = firstBlank(state);
+  let field: Spot | null = null;
+  state.doc.descendants((node, pos) => {
+    if (!field && node.type.name === MERGE_FIELD) field = { from: pos, to: pos + node.nodeSize };
+    return !field;
+  });
+  const found = field as Spot | null;
+  return blank && found ? (blank.from < found.from ? blank : found) : (blank ?? found);
+}
+
+function firstBlank(state: EditorState): Spot | null {
   const index = textIndex(state.doc);
   for (const m of index.text.matchAll(NEEDED)) {
     const spot = toDocRange(index, m.index, m.index + m[0].length);

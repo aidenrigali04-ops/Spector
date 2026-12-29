@@ -55,7 +55,7 @@ export function DraftReview({ editor, canWrite, onGoTo, progress, onOpenDraft }:
           </>
         ) : (
           <>
-            Spector wrote {count(left)} here that nobody has read yet.
+            Spector put {count(left)} here that nobody has read yet.
             {toCheck ? ` ${toCheck === 1 ? "One has" : `${toCheck} have`} something to check.` : null}
           </>
         )}

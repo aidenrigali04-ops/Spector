@@ -54,7 +54,7 @@ describe("downloading and printing", () => {
     show(line("Between us and [NEEDED: the other party].", []), line("For two years.", ["two"]));
     act(() => handle.current!.before("download", go));
     expect(dialog()!.textContent).toContain("Download this before it's finished?");
-    expect(dialog()!.textContent).toContain("Spector wrote 2 paragraphs here that nobody has read yet. One has something to check. 1 blank is still to fill: the other party.");
+    expect(dialog()!.textContent).toContain("Spector put 2 paragraphs here that nobody has read yet. One has something to check. 1 blank is still to fill: the other party.");
     expect(go).not.toHaveBeenCalled();
     go.mockImplementation(() => expect(dialog()).toBeNull());
     await press("Download anyway", go);
@@ -81,6 +81,14 @@ describe("downloading and printing", () => {
     expect(editor.state.doc.textBetween(from, to)).toBe("[NEEDED: a date]");
   });
 
+  it("lead to a merge field nothing filled, when it comes first", async () => {
+    show({ type: "paragraph", content: [{ type: "text", text: "At " }, { type: "mergeField", attrs: { key: "Fee.HourlyRate" } }] }, line("Due on [NEEDED: a date]."));
+    act(() => handle.current!.before("print", go));
+    expect(dialog()!.textContent).toContain("2 blanks are still to fill");
+    await press("Go to the first blank", onGoTo);
+    expect(onGoTo).toHaveBeenCalledWith({ from: 4, to: 5 });
+  });
+
   it("are left for later by Esc", async () => {
     show(line("Spector's.", []));
     act(() => handle.current!.before("print", go));
@@ -95,7 +103,7 @@ describe("sharing", () => {
   it("says what's left over the people, and nothing for a finished document", () => {
     show(line("Spector's.", []));
     act(() => root.render(<SharingUnfinished editor={editor} onGoTo={onGoTo} />));
-    expect(document.querySelector('[role="note"]')!.textContent).toContain("Spector wrote 1 paragraph here that nobody has read yet.");
+    expect(document.querySelector('[role="note"]')!.textContent).toContain("Spector put 1 paragraph here that nobody has read yet.");
     act(() => button("Read them first")!.click());
     expect(onGoTo).toHaveBeenCalledWith({ from: 1, to: 1 });
     editor.destroy();
@@ -109,6 +117,6 @@ describe("the words", () => {
   it("name three blanks and count the rest, each once", () => {
     const blanks = ["the date.", "", "the price", "the date", "the seller", "the buyer", "the court"];
     expect(leftWords({ paragraphs: 0, toCheck: 0, blanks })).toBe("7 blanks are still to fill: the date, the price, the seller, and 2 more.");
-    expect(leftWords({ paragraphs: 3, toCheck: 2, blanks: [""] })).toBe("Spector wrote 3 paragraphs here that nobody has read yet. 2 have something to check. 1 blank is still to fill.");
+    expect(leftWords({ paragraphs: 3, toCheck: 2, blanks: [""] })).toBe("Spector put 3 paragraphs here that nobody has read yet. 2 have something to check. 1 blank is still to fill.");
   });
 });
