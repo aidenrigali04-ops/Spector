@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { NoRecordingError, type StructuredModel } from "@spector/brain";
-import { correctRecordPageText, fileRecord, finishRecordProcessing, memberOf, openLocalDb, SEED, seedLocalFirm, typeInRecordPage, writeRecordPages, type LocalDb, type MemberRow } from "@spector/db";
+import { correctRecordPageText, fileRecord, finishRecordProcessing, keepPrintedPage, memberOf, openLocalDb, SEED, seedLocalFirm, typeInRecordPage, writeRecordPages, type LocalDb, type MemberRow } from "@spector/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FillAnswer } from "@/lib/review-fill";
 import { AI_DECLINED_COPY, namesDeclinedCopy } from "../ai/consent";
@@ -178,6 +178,17 @@ describe("what Spector suggests for a document", () => {
   it("says which pages it's from when a document is read in part", async () => {
     const t = await made([(await record([PAGE, "x".repeat(100_000), "y".repeat(100_000)])).id], [["Who signed for the buyer?", "text"]]);
     expect((await one(t)).suggestion).toMatchObject({ status: "not_found", pagesRead: [1, 2], pagesTotal: 3 });
+  });
+
+  it("gives the number printed on its page once it's known, and isn't out of date for it", async () => {
+    const file = await record([PAGE]);
+    const t = await made([file.id]);
+    expect((await one(t)).suggestion).toMatchObject({ source: { pageNo: 1, printedPage: null } });
+    const page = (await server("select id from public.evidence_pages where file_id = $1", [file.id]))[0]!;
+    expect(await keepPrintedPage(db, page.id, "SMITH 000123")).toBe(true);
+    const [now] = await suggested(t.id);
+    expect(now).toMatchObject({ source: { pageNo: 1, printedPage: "SMITH 000123" }, outdated: false });
+    expect(await actions.acceptReviewSuggestion(now!.id)).toMatchObject({ ok: true, cell: { source: { pageNo: 1, printedPage: "SMITH 000123", stale: false } } });
   });
 
   it("isn't in a page nobody could read, until a person types it in: then what wasn't found is asked for again", async () => {

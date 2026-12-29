@@ -10,7 +10,7 @@ const suggestion = (over: Partial<ReviewSuggestion>): ReviewSuggestion => ({
   columnId: "q1",
   status: "suggested",
   answer: "Delaware",
-  source: { pageNo: 3, start: 0, end: 8, quote: "the laws of Delaware", revision: 1, typed: false },
+  source: { pageNo: 3, start: 0, end: 8, quote: "the laws of Delaware", revision: 1, typed: false, printedPage: null },
   otherPages: [],
   pagesRead: [1, 2, 3],
   pagesPoor: [],

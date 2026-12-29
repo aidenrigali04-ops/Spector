@@ -1,6 +1,6 @@
 "use client";
 
-import { TABLE_FILL_DOCUMENTS_MAX, typedMark } from "@spector/core";
+import { printedMark, TABLE_FILL_DOCUMENTS_MAX, typedMark } from "@spector/core";
 import { Square, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -282,7 +282,7 @@ export function SuggestionView({
           href={sourceHref(matterId, document.fileId, { ...source, stale: s.outdated })}
           className={`rounded-sm text-cta-ink underline underline-offset-2 ${FOCUS_RING}`}
         >
-          Source p. {source.pageNo}{typedMark(source.typed)}
+          Source p. {source.pageNo}{printedMark(source.pageNo, source.printedPage)}{typedMark(source.typed)}
         </Link>
       </span>
       {[...notes, ...(left ? [LEFT_OUT_COPY[left]] : [])].map((note) => (

@@ -39,7 +39,7 @@ const suggestion = (over: Partial<ReviewSuggestion> = {}): ReviewSuggestion => (
   columnId: "q1",
   status: "suggested",
   answer: "Delaware",
-  source: { pageNo: 3, start: 4, end: 24, quote: "the laws of Delaware", revision: 1, typed: false },
+  source: { pageNo: 3, start: 4, end: 24, quote: "the laws of Delaware", revision: 1, typed: false, printedPage: null },
   otherPages: [],
   pagesRead: [1, 2, 3],
   pagesPoor: [],
@@ -116,6 +116,11 @@ describe("a suggestion in a cell", () => {
     await show([suggestion({ source: { ...suggestion().source!, typed: true } })]);
     expect(text()).toContain("Source p. 3, typed by a person");
     expect(text()).not.toContain("read well");
+  });
+
+  it("gives the number printed on its page beside the page's own", async () => {
+    await show([suggestion({ source: { ...suggestion().source!, typed: true, printedPage: "SMITH 000123" } })]);
+    expect(text()).toContain("Source p. 3 (printed SMITH 000123), typed by a person");
   });
 
   it("becomes the person's answer when it's accepted, and says where it began", async () => {
