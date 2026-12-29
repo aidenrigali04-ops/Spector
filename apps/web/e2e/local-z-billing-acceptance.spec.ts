@@ -1,6 +1,6 @@
 import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { ACQUISITION, AUTH_STATE, clientIdByName, CONTRACT, expectAccessible, expectHydrated, LEASE, matterIdByNumber, RIDGEWAY, tabTo } from "./docs-support";
 
 /*
@@ -58,6 +58,14 @@ const toast = (page: Page, text: string | RegExp) => expect(page.getByRole("stat
 const countOf = async (page: Page, tab: string) => {
   const text = await page.getByRole("navigation", { name: "Invoice status" }).getByRole("link", { name: new RegExp(`^${tab}\\b`) }).innerText();
   return Number(text.split("\n").map((t) => t.trim()).filter(Boolean)[1]);
+};
+/** Shift+Tab to something above, as a person would on a long page. */
+const tabBackTo = async (page: Page, target: Locator) => {
+  for (let i = 0; i < 60; i += 1) {
+    if (await target.evaluate((el) => el === document.activeElement)) return;
+    await page.keyboard.press("Shift+Tab");
+  }
+  throw new Error(`Shift+Tab never reached ${target}`);
 };
 /** To the list by its own link, not by loading it afresh: what a person clicking there would see. */
 const backToList = async (page: Page) => {
@@ -258,7 +266,7 @@ test.describe("approved, sent and paid", () => {
     await page.keyboard.type("400");
     await expect(page.getByTestId("invoice-total")).toHaveText("$800.00");
     await expect(page.getByRole("status").filter({ hasText: "Draft saved" })).toBeVisible();
-    await tabTo(page, page.getByRole("button", { name: "Review invoice" }), 80);
+    await tabBackTo(page, page.getByRole("button", { name: "Review invoice" }));
     await page.keyboard.press("Enter");
     const review = page.getByRole("dialog", { name: "Review invoice" });
     await tabTo(page, review.getByRole("button", { name: "Finalize invoice" }), 20);
