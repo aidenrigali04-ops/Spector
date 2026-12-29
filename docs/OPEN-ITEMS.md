@@ -1436,7 +1436,7 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 
 ### From the Docs assistant (M4 Slice 8, 2026-12-28)
 
-- **Off on the live site.** Each needs a live eval with the owner's yes, then its name in `SPECTOR_AI_FEATURES`: `docs-read` (44 cases), `docs-rewrite` (29), `docs-write` (18) and `docs-draft` (16), with `pnpm --filter @spector/evals evals:features <name>`.
+- **No live eval has run.** `docs-read` (44 cases), `docs-rewrite` (29) and `docs-write` (18) are on for the live site since 2026-12-29 all the same; `docs-draft` (16) waits for its name in `SPECTOR_AI_FEATURES`. Each is one `pnpm --filter @spector/evals evals:features <name>`, with the owner's yes.
 - A client or matter is found by its name only when it's written with capitals ("What does Ridgeway owe?"). In small letters it isn't, and the answer is about the document's own client. Choosing one with @ settles it.
 - The records are up to 28,000 characters: the latest of each kind, and the parts of long texts that bear on the question. What was left out is said. A search over all of a matter's documents is the chat's.
 - What's read of the calendar runs to about two months ahead.
