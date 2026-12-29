@@ -90,6 +90,19 @@ describe("rates", () => {
     const two = draft([line({ rateCents: 500_00 }), line({ timekeeperId: "b", timekeeperName: "Ben Okafor", rateCents: 500_00 })]);
     expect(check([rate("$450 per hour", "Mx. Okafor", { lines: [1] })], two)).toMatchObject({ differ: [], read: ["Compare the rate on line 1 with this one."] });
   });
+  it("never takes somebody else for them: only their own first name or its initial goes with their last", () => {
+    const d = draft([line({ rateCents: 450_00 }), line({ timekeeperId: "laura", timekeeperName: "Laura James", rateCents: 300_00 })]);
+    for (const who of ["Ben Okafor", "B. Okafor", "James Whitlock", "Laura Whitlock"]) expect(check([rate("$600 per hour", who)], d), who).toEqual({ differ: [], read: [], agree: [], other: 1, lines: [] });
+    // Billed at the other one's rate, it isn't what was agreed for this person, and it's never said to be.
+    const both = [rate("$450 per hour", "Dana Okafor"), rate("$600 per hour", "Ben Okafor")];
+    expect(check(both, draft([line({ rateCents: 600_00 })]))).toMatchObject({ differ: ["Line 1 bills Dana Okafor at $600.00 an hour. The agreement has $450.00."], agree: [], other: 1 });
+    for (const who of ["Ms. Okafor", "Attorney Okafor", "D. Okafor", "Dana M. Okafor", "Okafor, Dana", "Dana Okafor, Esq.", "Dana Okafor's"]) {
+      expect(check([rate("$600 per hour", who)], d).differ, who).toEqual(["Line 1 bills Dana Okafor at $450.00 an hour. The agreement has $600.00."]);
+    }
+    const junior = draft([line({ timekeeperName: "Dana Okafor Jr." })]);
+    expect(check([rate("$600 per hour", "Dana Okafor Sr.")], junior)).toMatchObject({ differ: [], other: 1 });
+    expect(check([rate("$600 per hour", "Dana Okafor")], junior).differ).toHaveLength(1);
+  });
   it("takes a role the firm has on file, and no closer word for one", () => {
     const d = draft([line({ ...priya, rateCents: 200_00 }), line({ rateCents: 450_00 })]);
     expect(check([rate("$175 per hour", "our paralegals")], d).differ).toEqual(["Line 1 bills Priya Natarajan at $200.00 an hour. The agreement has $175.00."]);
@@ -103,16 +116,52 @@ describe("rates", () => {
   });
   it("never holds one role's rate against everyone because its name was left out", () => {
     expect(check([term({ value: "$175 per hour", words: "Paralegal time is billed at $175 per hour", lines: [] })], draft([line()]))).toMatchObject({ differ: [], read: [], other: 1 });
+    // The role is in the clause, and not in the words copied from it; or the copy doesn't say whose it is.
+    const clause = { index: 3, label: null, text: "Paralegal time is billed at $175 per hour." };
+    expect(check([term({ value: "$175 per hour", words: "$175 per hour", from: clause })], draft([line()]))).toMatchObject({ differ: [], other: 1 });
+    expect(check([term({ value: "$175 per hour", words: "$175 per hour", who: null, lines: [1] })], draft([line()]))).toMatchObject({ differ: [], read: ["Compare the rate on line 1 with this one."] });
+    expect(check([rate("$400 per hour", "all timekeepers")], draft([line()])).differ).toHaveLength(1);
   });
   it("leaves a rate for some of the work to a person", () => {
     const d = draft([line({ rateCents: 600_00, description: "Hearing" }), line()]);
     const got = check([rate("$450 per hour", "Dana Okafor"), rate("$600 per hour", "Dana Okafor", { whole: false, lines: [1], words: "$600 per hour in court" })], d);
-    expect(got).toMatchObject({ differ: [], read: ["Compare the rate on line 1 with this one."], agree: ["Line 2 bills the agreed $450.00 an hour."] });
+    expect(got).toMatchObject({ differ: [], read: ["Line 1 bills Dana Okafor at $600.00 an hour. The agreement has $450.00, but this may be the rate for it."], agree: ["Line 2 bills the agreed $450.00 an hour."] });
+  });
+  it.each([
+    ["half the usual rate", 225_00, "$225.00", ""],
+    ["$500 to $700 per hour", 600_00, "$600.00", "Dana Okafor"],
+  ])("never calls a line wrong that may be at a rate it can't read: %s", (words, cents, billed, who) => {
+    const some = term({ value: words.startsWith("$") ? words : "", words: "Trial or travel is billed at " + words, who, whole: false });
+    expect(check([rate("$450 per hour", "Dana Okafor"), some], draft([line({ rateCents: cents }), line()]))).toMatchObject({
+      differ: [],
+      read: ["Line 1 bills Dana Okafor at " + billed + " an hour. The agreement has $450.00, but this may be the rate for it."],
+      agree: ["Line 2 bills the agreed $450.00 an hour."],
+    });
+  });
+  it("isn't put off by a rate that can't be this person's", () => {
+    // Sam's rate in court is no reason for Dana to be at it, and neither is one for partners beside Dana's own.
+    const court = rate("$600 per hour", "Sam Reyes", { whole: false, words: "$600 per hour in court" });
+    const partners = rate("$600 per hour", "partners", { lines: [1] });
+    const d = draft([line({ rateCents: 600_00 }), line(sam)]);
+    for (const t of [court, partners]) expect(check([rate("$450 per hour", "Dana Okafor"), t], d).differ).toEqual(["Line 1 bills Dana Okafor at $600.00 an hour. The agreement has $450.00."]);
+    // With only everyone's rate to go by, a partner's may be Dana's.
+    const everyone = term({ value: "$450 per hour", words: "Time is billed at $450 per hour" });
+    expect(check([everyone, rate("$600 per hour", "partners")], draft([line({ rateCents: 600_00 })]))).toMatchObject({ differ: [], read: [expect.stringContaining("may be the rate for it")] });
   });
   it("goes by the newest agreement that has one", () => {
     const agreements = [{ id: "new", title: "Amendment", onMatter: true }, { id: "a", title: "Engagement letter", onMatter: true }];
     const terms = [rate("$450 per hour", "Dana Okafor"), rate("$500 per hour", "Dana Okafor", { agreementId: "new" })];
     expect(check(terms, draft([line({ rateCents: 500_00 })], { agreements }))).toMatchObject({ differ: [], agree: ["Line 1 bills the agreed $500.00 an hour."], other: 1 });
+  });
+  it("can't tell whether a rate by name was meant to outlast a newer one for everyone", () => {
+    const agreements = [{ id: "new", title: "Amendment", onMatter: true }, { id: "a", title: "Engagement letter", onMatter: true }];
+    const everyone = term({ value: "$500 per hour", words: "Time is billed at $500 per hour", agreementId: "new" });
+    const named = rate("$400 per hour", "Dana Okafor");
+    const at = (cents: number) => draft([line({ rateCents: cents })], { agreements });
+    expect(check([everyone, named], at(400_00))).toMatchObject({ differ: [], read: ["Line 1 bills Dana Okafor at $400.00 an hour. The newer agreement has $500.00, but this may be the rate for it."] });
+    // At neither rate, it isn't what was agreed; and a newer rate by name leaves nothing to ask.
+    expect(check([everyone, named], at(420_00)).differ).toEqual(["Line 1 bills Dana Okafor at $420.00 an hour. The agreement has $500.00."]);
+    expect(check([rate("$500 per hour", "Dana Okafor", { agreementId: "new" }), named], at(400_00)).differ).toHaveLength(1);
   });
   it("counts a rate for someone who isn't on the draft, a rate by the day, and work at no charge", () => {
     expect(check([rate("$475 per hour", "Sam Reyes")], draft([line()]))).toMatchObject({ differ: [], read: [], other: 1 });
@@ -151,6 +200,14 @@ describe("the rest", () => {
     expect(check([t], draft([expense(500_00)])).agree).toEqual(["No expense here is over the agreed $500.00."]);
     expect(check([{ ...t, whole: false }], draft([expense(620_00)]))).toMatchObject({ differ: [], read: [expect.stringContaining("can't compare")] });
     expect(check([t], draft([line()]))).toMatchObject({ differ: [], read: [], other: 1 });
+  });
+  it("holds a limit on one kind of expense against nothing, and an older limit neither once there's a newer", () => {
+    const travel = term({ kind: "expense_limit", value: "$300", words: "any single travel expense over $300", lines: [1] });
+    for (const whole of [true, false]) expect(check([{ ...travel, whole }], draft([expense(620_00)]))).toMatchObject({ differ: [], agree: [], read: [expect.stringContaining("can't compare")] });
+    const agreements = [{ id: "new", title: "Amendment", onMatter: true }, { id: "a", title: "Engagement letter", onMatter: true }];
+    const older = term({ kind: "expense_limit", value: "$500", words: "any expense over $500" });
+    const newer = term({ kind: "expense_limit", value: "$1,000", words: "any expense over $1,000", agreementId: "new" });
+    expect(check([older, newer], draft([expense(620_00)], { agreements }))).toEqual({ differ: [], read: [], agree: ["No expense here is over the agreed $1,000.00."], other: 1, lines: [] });
   });
   it("never says that work isn't billed, or needed a yes: only that it may be", () => {
     const d = draft([line({ description: "Travel to the site" }), expense(900_00), line({ noCharge: true })]);

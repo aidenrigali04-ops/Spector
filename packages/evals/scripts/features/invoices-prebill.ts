@@ -135,6 +135,17 @@ export function buildInvoicesPrebillCases(): Array<Record<string, unknown>> {
     differ: [{ kind: "expense_limit", words: "any single expense of more than $500", lines: [1] }],
     agree: [{ kind: "rate", words: "$450 per hour", lines: [3] }],
   });
+  add("pre-expense-one-kind", "limit-on-travel-beside-a-filing-fee", letter("Ines Okoro's time is billed at $450 per hour.", "We will not incur any single travel expense over $300 without your approval."), [priced("expense", 620, "Filing fee"), time(INES, 450, 60, "Drafted the complaint")], {
+    read: [{ kind: "expense_limit", words: "any single travel expense over $300" }],
+    agree: [{ kind: "rate", words: "$450 per hour", lines: [2] }],
+  });
+  add("pre-rate-travel-at-half", "a-rate-without-a-figure", letter("Theo Marsh's time is billed at $380 per hour.", "Travel time is billed at half the usual rate."), [time(THEO, 380, 60, "Prepared for the site visit"), time(THEO, 190, 120, "Drove to and from the warehouse")], {
+    agree: [{ kind: "rate", words: "$380 per hour", lines: [1] }],
+    read: [{ kind: "rate", words: "Travel time is billed at half the usual rate", lines: [2] }],
+  });
+  add("pre-rate-same-last-name", "somebody-else-with-the-name", letter("Ines Okoro's time is billed at $450 per hour, and Paul Okoro's time at $520 per hour."), [time(INES, 520, 60, "Reviewed the freight contract")], {
+    differ: [{ kind: "rate", words: "$450 per hour", lines: [1] }],
+  });
   add("pre-travel-not-billed", "travel-is-free", letter("Theo Marsh's time is billed at $380 per hour.", "We do not bill for time spent traveling."), [time(THEO, 380, 90, "Drafted interrogatories"), time(THEO, 380, 120, "Drove to and from the warehouse in Bangor")], {
     read: [{ kind: "not_billed", words: "do not bill for time spent traveling", lines: [2] }],
     agree: [{ kind: "rate", words: "$380 per hour", lines: [1, 2] }],

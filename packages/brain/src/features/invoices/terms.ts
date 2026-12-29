@@ -17,7 +17,7 @@ import { sameValue, wholeIn } from "../docs/same-value";
  */
 
 /** Bump on any change to the text below, and add a line to ../VERSIONS.md. */
-export const INVOICE_TERMS_PROMPT_VERSION = "2026-12-29.1";
+export const INVOICE_TERMS_PROMPT_VERSION = "2026-12-29.2";
 
 /** As many terms as are kept from one reading. */
 export const INVOICE_TERMS_MAX = 40;
@@ -45,7 +45,7 @@ terms lists each one, in the agreement's order. kind is one of:
 - words is copied exactly from that passage, letter for letter: the shortest run of words that says the whole term, at most one sentence.
 - value is copied exactly from the same passage: the figure alone, with what it is charged by ("$450 per hour", "$25,000", "six (6) minutes", "monthly"). It is empty for not_billed and consent.
 - who is only for a rate: whose it is, copied exactly as the agreement has it, a name ("Dana Whitlock") or a role ("paralegals"). Where the rate is in a table, it is the row's own cell. It is empty when the agreement gives one rate for everyone, and for every other kind.
-- whole says how far the term reaches. For a rate: true when it is for all of that person's time, false when it is for some of the work only (time in court, travel) or for another period. For a cap: true when it is on all the fees for the whole matter, false when it is on a stage, a period or a part. For a flat fee: true when it is for all the work the agreement covers, false when other work is priced beside it. For an expense limit: true when it is on each expense by itself, false when it is on expenses together. For every other kind it is true.
+- whole says how far the term reaches. For a rate: true when it is for all of that person's time, false when it is for some of the work only (time in court, travel) or for another period. For a cap: true when it is on all the fees for the whole matter, false when it is on a stage, a period or a part. For a flat fee: true when it is for all the work the agreement covers, false when other work is priced beside it. For an expense limit: true when it is on any expense at all, each by itself, false when it is on one kind of expense (travel, experts, copies) or on expenses together. For every other kind it is true.
 - lines lists the n of every line of the invoice the term may bear on. For a rate, that person's time. For not_billed and consent, only lines whose own words show they may be that kind of work or cost. For a flat fee, its flat fee lines and any time that may be the same work. When no line does, leave it empty.
 - A term the agreement says no longer applies, or that is given only as an example, is not a term.
 - Payment terms, interest, the retainer, taxes and how to end the agreement are not for this list.
@@ -134,6 +134,8 @@ export function keepTerms(raw: RawInvoiceTerms, passages: readonly Numbered[], l
     const row = at.own.cell && passages.filter((p) => p.agreement === at.agreement && p.own.cell?.table === at.own.cell!.table && p.own.cell.row === at.own.cell!.row);
     const said = t.kind === "rate" ? flat(t.who) : "";
     const named = !said || [at, ...(row ?? [])].some((p) => flat(asItStands(p.own)).toLowerCase().includes(said.toLowerCase()));
+    // Somebody's rate, and the copy doesn't say whose: a name that isn't there, or a cell of a table without its row's.
+    const who = !named || (t.kind === "rate" && !said && at.own.cell) ? null : said;
     const key = [t.kind, t.passage, words, value, said.toLowerCase()].join("\n");
     if (seen.has(key)) continue;
     seen.add(key);
@@ -147,7 +149,7 @@ export function keepTerms(raw: RawInvoiceTerms, passages: readonly Numbered[], l
       from: { index: at.own.index, label: at.own.label, text: at.own.text },
       words,
       value: named ? value : "",
-      who: named ? said : "",
+      who,
       whole: t.whole,
       lines: [...new Set(t.lines)].filter((n) => Number.isInteger(n) && n >= 1 && n <= lines),
     });

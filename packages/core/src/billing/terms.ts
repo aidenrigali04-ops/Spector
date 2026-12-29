@@ -21,9 +21,9 @@ export interface FoundTerm {
   words: string;
   /** The figure, whole: "$450 per hour", "six (6) minutes", "monthly". Empty when it has none. */
   value: string;
-  /** Whose rate it is, as the agreement says it: a name or a role. Empty when it's everyone's, or isn't a rate. */
-  who: string;
-  /** A rate for all of someone's time, a cap on all the matter's fees, a flat fee for all its work, a limit on each expense by itself. */
+  /** Whose rate it is, as the agreement says it: a name or a role. Empty when it's everyone's, or isn't a rate. Null when it's somebody's and the copy doesn't say whose. */
+  who: string | null;
+  /** A rate for all of someone's time, a cap on all the matter's fees, a flat fee for all its work, a limit on any expense by itself. */
   whole: boolean;
   /** The draft's lines it may bear on, counted from 1. */
   lines: readonly number[];
@@ -135,7 +135,6 @@ const DAY = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", y
 const day = (d: string) => DAY.format(new Date(`${d}T00:00:00Z`));
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 const s = (lines: readonly number[]) => (lines.length === 1 ? "s" : "");
-const wordsOf = (t: string) => new Set(t.toLowerCase().normalize("NFKC").match(/[\p{L}\p{N}]+/gu) ?? []);
 
 type Line = TermsLine & { n: number };
 /** The lines at an agreed rate, and those at another, by what they bill. */
@@ -152,21 +151,53 @@ const ROLES: readonly [RegExp, readonly string[]][] = [
 const AROUND = /\b(?:the|our|all|each|any|every|firm(?:['’]?s)?|for|of|its|time|rates?|work)\b|[^\p{L}\s]/giu;
 const A_ROLE = /\b(?:paralegals?|attorneys?|lawyers?|associates?|partners?|principals?|counsel|assistants?|clerks?|staff|members?)\b/i;
 
+const EVERYONE = /^(?:everyone|timekeepers?)?$/i;
+
+const TITLES = new Set(["mr", "mrs", "ms", "mx", "miss", "dr", "attorney", "lawyer", "paralegal", "partner", "associate", "counsel", "esq", "esquire"]);
+const SUFFIXES = new Set(["jr", "sr", "ii", "iii", "iv"]);
+/** A name's words in order, without a title, and the "Jr." after it. */
+function nameOf(text: string): { words: string[]; suffix: string | null } {
+  const all = (text.toLowerCase().normalize("NFKC").replace(/['’]s\b/gu, "").match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => !TITLES.has(w));
+  return { words: all.filter((w) => !SUFFIXES.has(w)), suffix: all.find((w) => SUFFIXES.has(w)) ?? null };
+}
+/** One is the other's initial, or they're the same. */
+const fits = (a: string, b: string) => a === b || (a.length === 1 && b.startsWith(a)) || (b.length === 1 && a.startsWith(b));
+
+/**
+ * Whether the agreement's words are this person's name: all of it, or their last name with nothing before it but a title
+ * ("Ms. Okafor"), an initial ("D. Okafor") or their own first name. "Ben Okafor" is someone else.
+ */
+function isNamed(who: string, name: string): boolean {
+  const [said, own] = [nameOf(who), nameOf(name)];
+  if (!said.words.length || !own.words.length || (said.suffix && own.suffix && said.suffix !== own.suffix)) return false;
+  if (own.words.length > 1 && own.words.every((w) => said.words.includes(w))) return true;
+  const first = own.words.slice(0, -1);
+  return said.words.at(-1) === own.words.at(-1) && said.words.slice(0, -1).every((w) => first.some((f) => fits(w, f)));
+}
+
 /**
  * The time lines a rate is for, and how closely it's theirs: 0 the person's own, by name; 1 what they are; 2 everyone's.
- * Null when this can't tell whose it is: two people with that name, or "senior associates", which the firm has no word for.
+ * "unclear" when this can't tell whose it is: two people with that name, or "senior associates", which the firm has no
+ * word for. "someone_else" when it names a person who isn't on the draft.
  */
-function linesOf(t: FoundTerm, time: readonly Line[]): { lines: Line[]; rank: 0 | 1 | 2 } | null {
-  const said = wordsOf(t.who);
-  if (!said.size) return A_ROLE.test(t.words) ? null : { lines: [...time], rank: 2 };
+type Reach = { lines: Line[]; rank: 0 | 1 | 2 } | "unclear" | "someone_else";
+function reachOf(t: FoundTerm, time: readonly Line[]): Reach {
+  if (t.who === null) return "unclear";
+  // The role may be in the clause and not in the words copied from it.
+  if (!t.who.trim()) return A_ROLE.test(t.words) || A_ROLE.test(t.from.text) ? "unclear" : { lines: [...time], rank: 2 };
+  const who = t.who;
   const people = new Map(time.flatMap((l) => (l.timekeeperId && l.timekeeperName ? [[l.timekeeperId, l.timekeeperName] as const] : [])));
-  // All of a name, or its last word ("Ms. Okafor") when it's one person's here.
-  const all = [...people].filter(([, name]) => [...wordsOf(name)].every((w) => said.has(w)));
-  const named = all.length ? all : [...people].filter(([, name]) => said.has([...wordsOf(name)].at(-1) ?? ""));
-  if (named.length) return named.length === 1 ? { lines: time.filter((l) => l.timekeeperId === named[0]![0]), rank: 0 } : null;
-  const role = ROLES.find(([says]) => says.test(t.who.replace(AROUND, " ").trim()));
-  return role ? { lines: time.filter((l) => l.timekeeperRole && role[1].includes(l.timekeeperRole)), rank: 1 } : null;
+  const named = [...people].filter(([, name]) => isNamed(who, name));
+  if (named.length) return named.length === 1 ? { lines: time.filter((l) => l.timekeeperId === named[0]![0]), rank: 0 } : "unclear";
+  const plain = who.replace(AROUND, " ").trim();
+  if (EVERYONE.test(plain)) return { lines: [...time], rank: 2 };
+  const role = ROLES.find(([says]) => says.test(plain));
+  if (role) return { lines: time.filter((l) => l.timekeeperRole && role[1].includes(l.timekeeperRole)), rank: 1 };
+  return A_ROLE.test(who) ? "unclear" : "someone_else";
 }
+
+/** A limit on one kind of expense says nothing about the others. */
+const ONE_KIND = /\b(?:travel(?:ing)?|mileage|meals?|lodging|hotels?|airfare|flights?|experts?|consultants?|cop(?:y|ies|ying)|print(?:ing)?|couriers?|postage|filing|transcripts?|reporters?|research|vendors?)\b/i;
 
 /** What the draft is beside each term, from the agreement's own words. `dropped` is what was left out before this. */
 export function compareTerms(found: readonly FoundTerm[], draft: TermsDraft, dropped = 0): TermsCheck {
@@ -188,43 +219,74 @@ export function compareTerms(found: readonly FoundTerm[], draft: TermsDraft, dro
   const given = (t: FoundTerm, among: readonly Line[]) => among.filter((l) => t.lines.includes(l.n)).map((l) => l.n);
   const byNewest = [...found].sort((a, b) => (order.get(a.agreementId) ?? 99) - (order.get(b.agreementId) ?? 99) || a.from.index - b.from.index);
 
-  /* Rates. A newer agreement's come before an older's, and in one a person's own before their role's, and that before everyone's. */
+  /*
+   * Rates. A newer agreement's come before an older's, and in one a person's own before their role's, and that before
+   * everyone's. A line at another rate isn't what was agreed, unless a rate this can't settle may be the line's: then
+   * it's one to compare, with that rate's clause.
+   */
   const rates = byNewest
     .filter((t) => t.kind === "rate")
     .map((t) => {
       const money = moneyIn(t.value);
       const cents = money && (money.every === "hour" || (money.every === null && /\bhour(?:s|ly)?\b/i.test(t.words))) ? money.cents : null;
-      const whose = linesOf(t, time);
-      return { t, cents, whose: cents !== null && t.whole ? whose : null, age: order.get(t.agreementId) ?? 99 };
+      const reach = reachOf(t, time);
+      return { t, cents, reach, whose: cents !== null && t.whole && typeof reach === "object" ? reach : null, age: order.get(t.agreementId) ?? 99 };
     });
   type Rate = (typeof rates)[number];
   const beside = new Map<Rate, Beside>();
+  /** Lines that may be at this rate, by what they bill and what was agreed otherwise. */
+  const maybe = new Map<Rate, Map<string, { lines: Line[]; agreed: number[]; newer: boolean }>>();
+  /** Whether a rate that can't be compared may be this line's: one for some of the work, in words, or for a role the firm has no word for. */
+  const couldBe = (r: Rate, l: Line, rank: 0 | 1 | 2) => {
+    if (r.whose || (r.cents !== null && r.cents !== l.rateCents)) return false;
+    if (typeof r.reach === "object" && r.reach.lines.includes(l)) return true;
+    // A person's own rate, by name, comes before another for all of somebody's time.
+    return !(r.t.whole && rank === 0) && (r.reach === "unclear" || r.t.lines.includes(l.n));
+  };
   for (const l of time) {
     const its = rates.filter((r) => r.whose?.lines.includes(l));
     const first = its.toSorted((a, b) => a.age - b.age || a.whose!.rank - b.whose!.rank)[0];
     if (!first) continue;
     const theirs = its.filter((r) => r.age === first.age && r.whose!.rank === first.whose!.rank);
     const alike = theirs.find((r) => r.cents === l.rateCents);
-    // A rate for some of the work only ("time in court"): the line may be that work, which is for a person to read.
-    if (!alike && rates.some((r) => r.age === first.age && !r.whose && r.cents === l.rateCents)) continue;
+    if (!alike) {
+      const { rank } = first.whose!;
+      const close = rates.filter((r) => r.age === first.age && couldBe(r, l, rank));
+      // An older agreement's rate for this person by name, when the newer has only their role's or everyone's.
+      const kept = rank > 0 ? its.find((r) => r.age > first.age && r.whose!.rank === 0 && r.cents === l.rateCents) : undefined;
+      const may = close.find((r) => r.cents !== null) ?? kept ?? close[0];
+      if (may) {
+        const agreed = [...new Set(theirs.map((r) => r.cents!))].sort((a, b) => a - b);
+        const all = maybe.get(may) ?? new Map<string, { lines: Line[]; agreed: number[]; newer: boolean }>();
+        maybe.set(may, all);
+        const key = `${l.rateCents}/${agreed.join()}`;
+        all.set(key, { lines: [...(all.get(key)?.lines ?? []), l], agreed, newer: may === kept });
+        continue;
+      }
+    }
     const kept = beside.get(alike ?? first) ?? ({ off: new Map(), at: [] } as Beside);
     beside.set(alike ?? first, kept);
     if (alike) kept.at.push(l);
     else kept.off.set(l.rateCents, { lines: [...(kept.off.get(l.rateCents)?.lines ?? []), l], agreed: theirs.map((r) => r.cents!) });
   }
+  /** "Lines 1 and 3 bill Dana Okafor at $650.00 an hour." */
+  const billing = (lines: readonly Line[]) => `${lineWords(lines.map((l) => l.n))} bill${s(lines.map((l) => l.n))} ${LIST.format([...new Set(lines.map((l) => l.timekeeperName ?? "a timekeeper"))])} at ${formatMoney(lines[0]!.rateCents)} an hour.`;
   for (const r of rates) {
+    const may = [...(maybe.get(r)?.values() ?? [])];
+    for (const { lines, agreed, newer } of may) {
+      add(read, r.t, lines.map((l) => l.n), `${billing(lines)} The ${newer ? "newer " : ""}agreement has ${LIST.format(agreed.map(formatMoney))}, but this may be the rate for ${lines.length === 1 ? "it" : "them"}.`);
+    }
     const got = beside.get(r);
     if (!got) {
-      const lines = r.whose ? [] : given(r.t, time);
+      const told = new Set(may.flatMap((m) => m.lines.map((l) => l.n)));
+      const lines = r.whose ? [] : given(r.t, time).filter((n) => !told.has(n));
       if (lines.length) add(read, r.t, lines, `Compare the rate on ${lineWords(lines).toLowerCase()} with this one.`);
-      else other++;
+      else if (!may.length) other++;
       continue;
     }
-    for (const [rate, off] of got.off) {
-      const lines = off.lines.map((l) => l.n);
-      const names = [...new Set(off.lines.map((l) => l.timekeeperName ?? "a timekeeper"))];
+    for (const off of got.off.values()) {
       const agreed = [...new Set(off.agreed)].sort((a, b) => a - b).map(formatMoney);
-      add(differ, r.t, lines, `${lineWords(lines)} bill${s(lines)} ${LIST.format(names)} at ${formatMoney(rate)} an hour. The agreement has ${LIST.format(agreed)}.`);
+      add(differ, r.t, off.lines.map((l) => l.n), `${billing(off.lines)} The agreement has ${LIST.format(agreed)}.`);
     }
     if (got.at.length) {
       const lines = got.at.map((l) => l.n);
@@ -272,7 +334,8 @@ export function compareTerms(found: readonly FoundTerm[], draft: TermsDraft, dro
     if (t.kind === "expense_limit") {
       const expenses = charged.filter((l) => l.kind === "expense");
       if (!expenses.length) other++;
-      else if (plain !== null && t.whole) {
+      else if (plain !== null && t.whole && !seen.has(t.kind) && !ONE_KIND.test(t.words)) {
+        seen.set(t.kind, t.agreementId);
         const over = expenses.filter((l) => l.amountCents > plain);
         if (over.length) add(differ, t, over.map((l) => l.n), `${lineWords(over.map((l) => l.n))} ${over.length === 1 ? "is an expense" : "are expenses"} of ${LIST.format(over.map((l) => formatMoney(l.amountCents)))}. The agreement's limit for one is ${formatMoney(plain)}.`);
         else add(agree, t, expenses.map((l) => l.n), `No expense here is over the agreed ${formatMoney(plain)}.`);

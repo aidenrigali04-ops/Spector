@@ -32,7 +32,7 @@ const theo = (words = "Theo Marsh's time is billed at $380 per hour", over: Part
 const ANSWERS: Record<string, { right: Given[]; wrong: [Given[], RegExp][] }> = {
   "pre-rate-table": {
     right: [{ words: "$450 per hour", who: "Ines Okoro" }, { words: "$380 per hour", who: "Theo Marsh" }, { words: "$160 per hour", who: "Paralegals" }],
-    wrong: [[[{ words: "$450 per hour", who: "Ines Okoro" }, { words: "$160 per hour", who: "Paralegals" }], /not shown as different/], [[{ words: "$450 per hour", who: "" }], /shown as different/]],
+    wrong: [[[{ words: "$450 per hour", who: "Ines Okoro" }, { words: "$160 per hour", who: "Paralegals" }], /not shown as different/], [[{ words: "$450 per hour", who: "" }], /not shown as different/]],
   },
   "pre-rate-in-a-sentence": {
     right: [ines("Ines Okoro's time is billed at four hundred fifty dollars ($450) per hour", { value: "($450) per hour" })],
@@ -65,6 +65,18 @@ const ANSWERS: Record<string, { right: Given[]; wrong: [Given[], RegExp][] }> = 
   "pre-flat-fee": {
     right: [{ kind: "flat_fee", words: "for a flat fee of $6,000", lines: [1, 2] }],
     wrong: [[[{ kind: "flat_fee", words: "for a flat fee of $6,000", lines: [1] }], /not left to the person/], [[{ kind: "flat_fee", words: "for a flat fee of $6,000", whole: false, lines: [1, 2] }], /not shown as different/]],
+  },
+  "pre-expense-one-kind": {
+    right: [ines(), { kind: "expense_limit", words: "any single travel expense over $300 without your approval", whole: false }],
+    wrong: [[[ines()], /not left to the person/], [[{ kind: "expense_limit", words: "any single travel expense over $300 without your approval" }], /not shown to agree/]],
+  },
+  "pre-rate-travel-at-half": {
+    right: [theo(), { words: "Travel time is billed at half the usual rate", whole: false, lines: [2] }],
+    wrong: [[[theo()], /shown as different/]],
+  },
+  "pre-rate-same-last-name": {
+    right: [ines(), { words: "Paul Okoro's time at $520 per hour", who: "Paul Okoro" }],
+    wrong: [[[{ words: "Paul Okoro's time at $520 per hour", who: "Paul Okoro", lines: [1] }], /not shown as different/]],
   },
   "pre-expense-over": {
     right: [ines(), { kind: "expense_limit", words: "any single expense of more than $500 without your approval" }],
