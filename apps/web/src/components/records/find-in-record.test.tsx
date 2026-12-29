@@ -181,6 +181,15 @@ describe("the box in the viewer", () => {
   });
 });
 
+describe("a page's text", () => {
+  it("shows the hyphen that a line's end hid in a number, and marks the same words as before", async () => {
+    TEXT[7] = "Claim CLM\u00ad00123 was reopened by the de\u00adfendant.";
+    await open(7, { passages: [{ start: 6, end: 15, n: 0 }] });
+    expect(host.textContent).toContain("Claim CLM-00123 was reopened by the de\u00adfendant.");
+    expect(host.querySelector("#passage")!.textContent).toBe("CLM-00123");
+  });
+});
+
 describe("what the box says", () => {
   it("doesn't call a record searched when some of it couldn't be read", () => {
     expect(foundOn([], 1, 0)).toBe("Not in this record.");

@@ -130,6 +130,8 @@ class PageReading(BaseModel):
     blank: bool
     needs_ocr: bool
     hard_to_read: bool
+    printed_page: str | None = None
+    """The page's own number, as printed on it (``places.printed_pages``)."""
 
 
 class PagesReading(BaseModel):

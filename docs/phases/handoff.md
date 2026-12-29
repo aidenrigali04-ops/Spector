@@ -301,7 +301,7 @@ Transcription, recording, Zoom, Gmail and Outlook still wait: they need other pr
 - **The connector** is built by a session of its own. Ask the owner before you start on it.
 - **Merge desk:** merges ready pull requests, pushes their migrations, checks the live site after each, and keeps this file.
 - **Finished:** the client onboarding session (all seven parts of the portal redesign), the S owner (S1 to S28), and M2, M6 and M8 apart from their AI slices.
-- **Case Review:** the M1 owner session, since Dec 29. The notice, Try again and the mark on the page's image are live. Typing in a page nobody could read is built (`20261228001584`): search, chat, the reviews and the review tables use the text, and each says that a person typed it. Next, one pull request each: the printed page number in citations, a source for a fact typed in by hand, and an undo of a bulk change that puts back what it can. The rest is held (see "Right now").
+- **Case Review:** the M1 owner session, since Dec 29. The notice, Try again and the mark on the page's image are live. Typing in a page nobody could read is live (#429, `20261228001584`): search, chat, the reviews and the review tables use the text, and each says that a person typed it. The number printed on a page is built (`20261228001587`, `records/printed-page`): it's kept with the page and follows the file's page in every citation, "p. 4 (printed p. 12)". `printedMark` in `packages/core/src/record-page.ts` writes it, and nothing else should. Next, one pull request each: a source for a fact typed in by hand, and an undo of a bulk change that puts back what it can. The rest is held (see "Right now").
 - **Waits for the owner:** see "Questions for the owner" at the end.
 
 ### M0. Chat and Verify

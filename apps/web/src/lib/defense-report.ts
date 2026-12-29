@@ -19,6 +19,8 @@ import {
   portableCitation,
   type PortableCitation,
   recordSpanLabel,
+  shownWords,
+  spanNow,
   type Answer,
   type ChatEvent,
   type CheckResult,
@@ -310,9 +312,10 @@ function sourceRow(
     case "record":
       if (!source.span) return { ...none, ...UNCHECKED(`${NOT_IN_RECORD_COPY}: the quote wasn't found on the page.`) };
       // eslint-disable-next-line no-case-declarations
-      const citation = portableCitation(source.span, source.quote, origin);
+      const span = spanNow(source.span, pageFor(pages, source.span));
+      const citation = portableCitation(span, source.quote, origin);
       return {
-        source: { label: recordSpanLabel(source.span), quote: source.quote, href: citation.link, citation },
+        source: { label: recordSpanLabel(span), quote: shownWords(source.quote), href: citation.link, citation },
         approval: null,
         ...recordSupport(check?.support, final, readingNow(source.span, pageFor(pages, source.span))),
       };

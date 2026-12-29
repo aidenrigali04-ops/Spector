@@ -32,9 +32,8 @@ from .pages import (
     MAX_RECORD_PAGES,
     PageReading,
     UnreadableRecord,
-    read_pages,
 )
-from .places import PagePlaces, read_places
+from .places import PagePlaces, read_numbered_pages, read_places
 from .quotes import Page, QuoteMatch, match_quote, match_quote_in_pages
 
 # Briefs and opinions are long, but a single request above this is almost certainly a mistake.
@@ -160,7 +159,7 @@ MAX_RECORD_BYTES = 200 * 1024 * 1024
 RECORD_TIMEOUT_SECONDS = 120.0
 """Hard limit for reading one batch of pages."""
 
-read_record_pages = read_pages
+read_record_pages = read_numbered_pages
 """The reader run in the worker process (module-level so it can be swapped in tests)."""
 
 

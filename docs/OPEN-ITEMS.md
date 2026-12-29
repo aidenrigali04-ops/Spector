@@ -809,7 +809,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 ### From D, Slice 7 (portable citations; 2026-12-21)
 
 - No Docs citation mark: a citation pasted into a draft is plain text with its link. The mark needs a `DOC_SCHEMA` bump and waits for the Docs recovery fix.
-- A citation gives the file's page, not the number printed on the page, and no transcript line numbers. The printed number is worked out when a page's image is shown (Case Review, slice 2) and isn't kept; line numbers aren't read at all.
+- A citation gives the file's page, and the number printed on it when the page has one (Case Review), but no transcript line numbers: those aren't read at all.
 - Only the Defense Report offers the spreadsheet file. Chat copies one citation at a time.
 - Chat builds a citation's link from the address in the browser; the report builds it from `SPECTOR_SITE_URL`. On a preview address the two differ. Where the site address isn't set, the report's text has a relative link and the spreadsheet file isn't offered.
 - A quote that starts with `-`, `+`, `=` or `@` gets a leading apostrophe in the spreadsheet file, which some spreadsheets show. The quote in that cell is then not character for character the page's.
@@ -1718,11 +1718,10 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - A scan's passage is marked only in its text. Marking it on the image needs a reader that says where each word is, and a measured set of scans to trust it by.
 - Where a page's words stand is read from the original each time a page with its own text is opened, and isn't stored, so it works for records added before this too. The verify service downloads the whole original for it, so on a very large record the marks can come well after the page. It uses the same few places as reading records does; when they're taken, the caption says the passage couldn't be marked.
 - `evidence_spans` still has `image_region`, `printed_page`, `line_from` and `line_to`, and nothing fills them. They'd be needed only to keep a place without its original.
-- The number printed on a page is shown under its image. A copied citation and the Defense Report still give the page's place in the file only.
 - A printed number is given only when it's certain. Roman numerals, a number up the side of a page, and one in a line with other words ("Smith deposition 12") aren't recognized. A production number needs the page before or after to go on counting, so a one-page record's isn't given.
 - A page whose text was corrected has no marks on its image: the places are in the text it had.
 - A mark darkens what's under it, so on white letters in a black box, such as a table's heading, it can't be seen.
-- A word that a line breaks in two keeps a soft hyphen in the page's text, which a screen shows only at a line's end. So a claim number printed "CLM-" and "00123" on two lines reads "CLM00123" in the page's text, and in a quote or a citation taken from it. Beside a digit it was always a printed hyphen and could be shown as one; between two letters nothing says whether the word has a hyphen of its own.
+- A word that a line breaks in two keeps a soft hyphen in the page's text, which a screen shows only at a line's end. Beside a digit it's shown and copied as a hyphen ("CLM-00123"). Between two letters nothing says whether the word has a hyphen of its own, so it stays hidden there.
 - A quote without the hyphen isn't found where a line breaks its word after one or two letters, or after a prefix such as "pre" or "under" ("de-" and "fendant" on two lines): the hyphen may be the word's own. Broken after "re", a word isn't found with the hyphen either, since "resigned" isn't "re-signed". The citation is dropped, as before. A list of English words would tell most of them apart.
 
 ### From Case Review, what's kept and a second reading (2026-12-29)
@@ -1742,6 +1741,16 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - The model is told that a typed page needs review, and not that a person typed it. The mark beside the citation comes from code.
 - A review of the records that had begun before a page was typed in leaves that page out, and then says that the text of a page has changed. "Refresh" reads it.
 - The list of records counts a typed page among its flagged pages, as it did before the page was typed in.
+
+### From Case Review, the printed page number (2026-12-29)
+
+- A page read before 20261228001587 has no number until somebody opens it. Until then its citations give the file's page only.
+- A scan with a number stamped on it as text gets the number as it's read. One read before then doesn't get it by being opened, since a page without text of its own has no places to read. Removing the record and adding the file again does.
+- Reading the numbers of 50 pages stops after 10 seconds, so as not to hold up the pages. Ordinary and dense pages take one or two; a transcript printed four to a page can take twenty, and the pages it didn't get to have their number once they're opened.
+- The number is kept once. If the page reader learns to read more numbers, pages that have one keep it.
+- The model isn't told the number, and neither is a connected AI app, so a question that gives a number finds the page only when the number is in the page's text.
+- The list of pages to link a review table's source to names the file's pages only.
+- `PRINTED_PAGE` in `packages/db/src/repo/evidence.ts` reads the column through `to_jsonb`, and `writeRecordPages` writes without it when it isn't there, for the minutes before the migration is pushed. The next slice on records takes both out.
 
 ### From M6, Improve it and Fill in the blanks (2026-12-29)
 

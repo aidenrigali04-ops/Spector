@@ -50,6 +50,7 @@ export function sourceText(table: Pick<ReviewTable, "matterId">, d: ReviewDocume
   const citation = citationText({
     record: d.name,
     page: s.pageNo,
+    ...(s.printedPage ? { printedPage: s.printedPage } : {}),
     quote: s.quote,
     revision: s.stale ? null : s.revision,
     typed: s.typed,

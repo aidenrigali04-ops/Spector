@@ -2,7 +2,19 @@ import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { openLocalDb, seedLocalFirm, SEED, type SpectorDb } from "@spector/db";
+import {
+  claimRecordProcessing,
+  fileRecord,
+  finishRecordProcessing,
+  openLocalDb,
+  pageReadings,
+  recordPageText,
+  searchRecordPages,
+  seedLocalFirm,
+  SEED,
+  writeRecordPages,
+  type SpectorDb,
+} from "@spector/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { WaitingItem } from "./crm/follow-through";
 
@@ -223,6 +235,44 @@ describe("choosing who leads a matter, before leads join its team", () => {
       expect(await bulkRevert({ object: "matter", property: "lead_id", value: sam, undo })).toEqual({ ok: true, count: 1, skipped: 0, kept: 0 });
       expect(await saveProperty({ object: "matter", id: leaseRenewal, property: "lead_id", expected: sam, value: dana })).toEqual({ ok: true, value: dana });
       expect(await leads()).toEqual(at);
+    } finally {
+      db = now;
+      await older.close();
+    }
+  }, 120_000);
+});
+
+describe("a record's pages, before the number printed on them has a place", () => {
+  /** A record of two pages, read with their numbers: what each page, search and a citation read again say. */
+  async function throughReading() {
+    const { contractDispute } = SEED.matters;
+    const filed = await fileRecord(db!, DANA, contractDispute, { name: "Smith production.pdf", sha256: "5".repeat(64), bytes: 100 });
+    if (filed.outcome !== "filed") throw new Error(filed.outcome);
+    await claimRecordProcessing(db!, filed.id);
+    await writeRecordPages(db!, filed.id, [
+      { pageNo: 1, text: "The estoppel letter.", textSource: "layer", quality: "ok", printedPage: "SMITH 000122", unshown: "struck out" },
+      { pageNo: 2, text: "Signed by both.", textSource: "layer", quality: "ok" },
+    ]);
+    await finishRecordProcessing(db!, filed.id);
+    const { text, textSource, printedPage } = (await recordPageText(db!, DANA, filed.id, 1))!;
+    return {
+      page: { text, textSource, printedPage },
+      unshown: (await server("select unshown from public.evidence_pages where file_id = $1 order by page_no", [filed.id])).rows,
+      found: (await searchRecordPages(db!, DANA, contractDispute, "estoppel")).map((h) => ({ pageNo: h.pageNo, text: h.text, printedPage: h.printedPage })),
+      now: [...(await pageReadings(db!, DANA, [{ fileId: filed.id, pageNo: 1 }, { fileId: filed.id, pageNo: 2 }])).values()].map((p) => ({ quality: p.quality, revision: p.revision, printedPage: p.printedPage })),
+      again: await writeRecordPages(db!, filed.id, [{ pageNo: 2, text: "Again.", textSource: "layer", quality: "ok", printedPage: "SMITH 000123" }]).then(() => "written", (e: { code?: string }) => e.code),
+    };
+  }
+
+  it("are kept, found and cited as before, without the number", async () => {
+    const after = await throughReading();
+    expect(after).toMatchObject({ page: { printedPage: "SMITH 000122" }, found: [{ pageNo: 1, printedPage: "SMITH 000122" }], now: [{ printedPage: "SMITH 000122" }, { printedPage: null }], again: "23505" });
+    const now = db!;
+    const older = await before("printed_page");
+    try {
+      db = older;
+      const none = { printedPage: null };
+      expect(await throughReading()).toEqual({ ...after, page: { ...after.page, ...none }, found: after.found.map((h) => ({ ...h, ...none })), now: after.now.map((p) => ({ ...p, ...none })) });
     } finally {
       db = now;
       await older.close();
