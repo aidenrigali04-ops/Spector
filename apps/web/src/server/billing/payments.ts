@@ -64,13 +64,13 @@ export async function readInvoiceRefundsOn(q: Queryable, invoiceId: string): Pro
   return rows<InvoiceRefund>(q, `select ${REFUND_COLUMNS} from public.refunds r where r.invoice_id = $1 order by r.created_at, r.id`, [invoiceId]);
 }
 
-/** The newest 500 payments the member can see, and any older one a bank is deciding on, with the month's figures on the firm's clock. */
+/** The newest 500 payments the member can see, by the day they were received, and any older one a bank is deciding on, with the month's figures on the firm's clock. */
 export async function readPaymentsOn(q: Queryable, firmId: string): Promise<{ rows: PaymentListRow[]; summary: PaymentsSummary; today: string }> {
   const [refunds, disputes, retainers] = [await hasRefunds(q), await hasDisputes(q), await hasRetainers(q)];
   const list = await rows<PaymentListRow>(
     q,
     `with newest as (
-       select x.id from public.payments x where x.workspace_id = $1 and x.status <> 'requires_payment_method' order by x.created_at desc, x.id limit 500)
+       select x.id from public.payments x where x.workspace_id = $1 and x.status <> 'requires_payment_method' order by x.received_on desc, x.created_at desc, x.id limit 500)
      select ${paymentColumns(disputes)},
             ${refunds ? "(select coalesce(sum(r.amount_cents), 0)::float8 from public.refunds r where r.payment_id = p.id and r.status = 'failed')" : "0"} as "refundNotSentCents",
             i.id::text as "invoiceId", ${retainers ? "p.retainer_id::text" : "null"} as "retainerId", i.number as "invoiceNumber", c.name as "clientName", m.name as "matterName"
@@ -81,7 +81,7 @@ export async function readPaymentsOn(q: Queryable, firmId: string): Promise<{ ro
        join public.clients c on c.id = coalesce(i.client_id, m.client_id)
       where p.id in (select n.id from newest n)
          ${disputes ? "or p.id in (select d.payment_id from public.payment_disputes d where d.workspace_id = $1 and d.status in ('needs_response', 'under_review'))" : ""}
-      order by p.created_at desc, p.id`,
+      order by p.received_on desc, p.created_at desc, p.id`,
     [firmId],
   );
   const today = (await row<{ today: string }>(q, "select private.billing_today($1)::text as today", [firmId]))!.today;

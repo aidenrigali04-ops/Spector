@@ -30,7 +30,7 @@ async function openPayPage(page: Page): Promise<Page> {
   await page.getByRole("button", { name: "Open payment page" }).click();
   const pay = await popup;
   await pay.waitForURL(/\/pay\/[A-Za-z0-9_-]{43}$/);
-  await expect(pay.getByRole("note")).toContainText("Test mode");
+  await expect(pay.getByRole("complementary", { name: "Test mode" })).toContainText("No real money moves");
   return pay;
 }
 
