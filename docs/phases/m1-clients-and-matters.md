@@ -1525,3 +1525,25 @@ Practice-neutral: nothing here assumes injury, litigation or any other practice.
 - **Tests (jsdom):** the cards, the status menu shows only the allowed moves, Mark as hides for a client-wide note.
 - **Browser test:** `e2e/local-follow-through.spec.ts` on local mode's seeded firm: a waiting item in two parts, one received and accepted (Partly satisfied, counted in the pane), and a client update confirmed delivered that becomes the last verified client contact. The same story runs in the server test (`server/crm/follow-through.test.ts`).
 - **Migration** renamed `20261224005510_follow_through.sql` when it was rebased on main (Dec 22). Its `public.timeline` is now built on M7's (`20261224005070_meeting_events.sql`), so meetings stay on the timeline.
+
+---
+
+## Slice 6: AI in Clients
+
+The owner's plan has eight features. Each follows [ai-slices.md](ai-slices.md), behind its own switch, and the AI owner reviews each pull request. They ship in five parts:
+
+- [x] **6a. The Spector brief** (`clients-brief`, `clients/ai-brief`)
+- [ ] **6b. Log from notes:** rough or dictated notes of a call or a meeting become a clean note, follow-up tasks and property changes, as a preview. Each part can be dropped, and nothing is saved until it's accepted. Tasks and their days work as in Meetings (`meetings-tasks`).
+- [ ] **6c. Smart fill:** Create client, Create person and Import filled from a pasted signature, letterhead or engagement letter. Each filled field stays marked until it's confirmed. The reading part isn't tied to Clients: Docs and Agreements fill from records by the same rule (the model picks the source, code copies the value).
+- [ ] **6d. Draft a follow-up,** from the latest activity, as a draft on the record that's never sent (as Meetings' recap is), **and Next step:** what to do about a stalled matter, with the reason, made a task with one click.
+- [ ] **6e. Filters in words,** which build filters that are shown and can be changed, **and Cleanup:** duplicates, names that don't agree and missing roles, proposed in Data quality's review list. Nothing merges by itself.
+
+### Task 55: The Spector brief
+
+- **What it is:** at the top of a client's and a matter's Overview, three to five sentences: what's next, what's waiting and on whom, and what changed since the last contact. Each links to the record it's from.
+- **Made when it's asked for,** never as a page opens, and kept in the tab's memory alone. A client who declined AI use has none. One with nothing on file but who they are is told so, and that uses none of the person's questions for the day.
+- **What it reads** (`server/ai/records.ts`): the shared reader, which now also reads what the firm is waiting for, its promises to the client and its client updates, for every product. Those that are settled are read for 30 days. An update that hasn't gone out says so in its own words.
+- **The last contact** (`server/crm/brief.ts`) is worked out in code, by the matter page's own rule: a call that connected, an update that was delivered, or a message that arrived. It's given as a record, so that its day can be checked.
+- **What code decides** (`packages/brain/src/features/clients/brief.ts`): a sentence that names no record is left out and counted, and a figure or a day that isn't in its records is marked. Nothing is said to have changed when no contact is on file, or when all it rests on is from before the contact.
+- **Ask in chat** opens a chat with the record in it, as the Chat button does. There's no second question box.
+- **Tests:** the call (18), the reader (5 new), the route (13: walls, a declined client, billing, the day's limit), the card in each state (11), the eval's cases (10) and their scoring, and `e2e/local-client-brief.spec.ts`.

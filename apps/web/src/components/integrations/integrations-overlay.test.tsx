@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { rememberLeft, takeLeft } from "@/lib/integrations/return";
 import type { ToolConnections } from "@/lib/integrations/tools";
-import { findIntegrations, INTEGRATIONS, STACK_TOOLS } from "./integrations";
+import { findIntegrations, INTEGRATION_CATEGORIES, INTEGRATIONS, STACK_TOOLS } from "./integrations";
 import { IntegrationsButton, LOST_COPY } from "./integrations-overlay";
 
 const server = {
@@ -44,8 +44,13 @@ describe("the integrations list", () => {
     expect(findIntegrations("gmail", "billing")).toEqual([]);
   });
 
+  it("leaves out what Spector does itself, and has something in every category", () => {
+    expect(INTEGRATIONS.map((t) => t.id)).toEqual(expect.not.arrayContaining(["slack", "docusign", "sheets"]));
+    expect(INTEGRATION_CATEGORIES.map((c) => findIntegrations("", c.id).length)).not.toContain(0);
+  });
+
   it("shows three logos on the button", () => {
-    expect(STACK_TOOLS).toHaveLength(3);
+    expect(STACK_TOOLS.map((t) => t.id)).toEqual(["gmail", "outlook", "drive"]);
   });
 });
 

@@ -163,7 +163,7 @@ For firms moving to Spector. It uses HubSpot's screens and adds matters, custom 
 | DocuSign | Agreements signs documents. Signed files can be uploaded |
 | Google Sheets | Part of Google Drive |
 
-These three come off the Integrations screen in Slice 2, and Drive takes Sheets' place on the chat box's button. They can return if firms ask.
+These three are off the Integrations screen, and Drive has Sheets' place on the chat box's button. They can return if firms ask.
 
 ## What gets built once
 
@@ -205,7 +205,7 @@ Part of Slice 2. Turning it on for the live site is the owner's decision.
 - Name the HubSpot account that is connected. WorkOS doesn't pass on its name, so Slice 2 reads it from HubSpot.
 - HubSpot's app is a marketplace app, read-only (companies, contacts and their fields), made with HubSpot's command line tool. Before HubSpot lists it, up to 25 accounts can connect, and only after the owner accepts HubSpot's app policy. Until then only HubSpot's test accounts can.
 - The live site needs WorkOS's Production environment, with its own HubSpot entry. That entry's address goes in the HubSpot app, and `<site>/api/integrations/callback` goes in WorkOS.
-- End a member's connections when they leave the firm.
+- ✅ A member's connections end when they leave the firm (`lib/integrations/leaving.ts`). If WorkOS can't be reached then, the log says so. The connection stays at WorkOS, and nothing uses it.
 
 ## Approvals to start early
 

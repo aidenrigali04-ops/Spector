@@ -23,6 +23,9 @@ let hasSecret = true;
 let viewer: { id: string; role: string } = { id: SEED.people.dana, role: "owner" };
 
 vi.mock("next/cache", () => ({ refresh: () => {} }));
+const ended = vi.hoisted(() => vi.fn<(member: { userId: string; firmId: string }) => Promise<void>>(async () => undefined));
+vi.mock("next/server", () => ({ after: (then: () => unknown) => void then() }));
+vi.mock("@/lib/integrations/leaving", () => ({ endAllConnections: ended }));
 vi.mock("@/lib/db", () => ({ firmDbOn: () => true, firmDbFromEnv: async () => db }));
 vi.mock("@/lib/supabase-auth", () => ({
   supabaseAuthOn: () => authOn,
@@ -206,6 +209,8 @@ describe("roles and removal", () => {
     expect(await memberOf(db!, id, SEED.firmId)).toBeNull();
     expect(await lastAction()).toBe("member.removed");
     await expect(actions.removeMember(SEED.people.dana)).resolves.toEqual({ ok: false, error: "You can't remove yourself." });
+    // Only the person who left loses their connected tools.
+    expect(ended.mock.calls).toEqual([[{ userId: id, firmId: SEED.firmId }]]);
   });
 
   it("a member changes nothing", async () => {

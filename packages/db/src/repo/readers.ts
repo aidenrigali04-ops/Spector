@@ -211,9 +211,10 @@ interface ActivityRow extends Key {
   occurred_at: string;
   matter_id: string | null;
   marked: string | null;
+  outcome: string | null;
   rev: string;
 }
-const ACTIVITY_SELECT = `a.kind::text as kind, a.title, a.body, ${stamp("a.occurred_at")} as occurred_at, a.matter_id::text as matter_id,
+const ACTIVITY_SELECT = `a.kind::text as kind, a.outcome, a.title, a.body, ${stamp("a.occurred_at")} as occurred_at, a.matter_id::text as matter_id,
   a.marked, ${stamp("a.updated_at")} as rev`;
 
 function activityRow(r: ActivityRow, s: ResolvedScope, preference: boolean): ReadRow {
@@ -227,6 +228,8 @@ function activityRow(r: ActivityRow, s: ResolvedScope, preference: boolean): Rea
       body: body.text,
       truncated: body.truncated,
       occurredAt: r.occurred_at,
+      /** What came of a call: "connected", "no_answer". */
+      outcome: r.outcome,
       matterId: r.matter_id,
       marked: r.marked,
       /** The note pinned to the client: how they like to be reached. The one thing a matter read takes from the client. */
