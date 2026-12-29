@@ -58,7 +58,7 @@ const as = (who: keyof typeof people) => {
 };
 const server = <T>(sql: string, params: unknown[] = []) => db.asServer(async (q) => (await q.query<T & Record<string, unknown>>(sql, params)).rows as T[]);
 const ask = async (text: string, over: Record<string, unknown> = {}, headers: Record<string, string> = { origin: ORIGIN }) => {
-  const res = await POST(new Request(`${ORIGIN}/api/calendar/in-words`, { method: "POST", headers: { host: "localhost:3000", ...headers }, body: JSON.stringify({ text, matterId: null, slot: SLOT, ...over }) }));
+  const res = await POST(new Request(`${ORIGIN}/api/calendar/in-words`, { method: "POST", headers: { host: "localhost:3000", ...headers }, body: JSON.stringify({ text, matterId: null, clientId: null, kind: null, slot: SLOT, ...over }) }));
   return { status: res.status, cache: res.headers.get("cache-control"), body: (await res.json()) as ReadInWords & { error?: string } };
 };
 const read = async (text: string, over: Record<string, unknown> = {}): Promise<EventInWords> => {
@@ -133,6 +133,26 @@ describe("a line for the calendar", () => {
     expect(await read("Ridgeway call")).toMatchObject({ matter: null, matters: [], notes: ["Spector found no matter for “Ridgeway”."] });
   });
 
+  it("stays on the client it's for, and looks through theirs only", async () => {
+    parts = { title: "Lease renewal call", about: "lease renewal" };
+    expect((await read("Lease renewal call", { clientId: bellhaven })).matters.map((m) => m.name)).toEqual(["Bellhaven lease renewal"]);
+    expect(await read("Lease renewal call", { clientId: ridgeway })).toMatchObject({ matter: null, matters: [], notes: ["Spector found no matter for “lease renewal”."] });
+    await server("update public.clients set ai_consent = false where id = $1", [ridgeway]);
+    expect(await ask("Call the clerk", { clientId: ridgeway })).toMatchObject({ status: 403, body: { error: AI_DECLINED_COPY } });
+    as("priya");
+    expect((await ask("Call the clerk", { clientId: ridgeway })).status).toBe(404);
+  });
+
+  it("keeps the kind the person chose, and says when the matter in the words isn't the one it's on", async () => {
+    parts = { title: "Ridgeway answer due", when: ["by 5 pm Friday"], about: "Ridgeway" };
+    expect(await read("Ridgeway answer due by 5 pm Friday", { kind: "deadline", matterId: matters["Bellhaven contract dispute"] })).toMatchObject({
+      kind: "deadline",
+      when: { day: "2027-01-01", start: 1020 },
+      matter: null,
+      notes: ["It stays on the matter you chose, so “Ridgeway” wasn't used."],
+    });
+  });
+
   it("finds a matter by another name of its client's", async () => {
     await server("insert into public.name_aliases (workspace_id, client_id, alias, created_by) values ($1, $2, 'Old Mill Partners', $3)", [SEED.firmId, ridgeway, dana]);
     parts = { title: "Old Mill call", about: "Old Mill" };
@@ -170,6 +190,36 @@ describe("who it's never read for", () => {
     parts = { title: "Marine insurance call", when: ["Thursday"] };
     expect((await ask("Marine insurance call Thursday")).status).toBe(200);
     await server("delete from public.people where last_name = 'Brandt'");
+  });
+
+  it("is one whose name begins as many do, or who's a person, by the names people use for them", async () => {
+    const add = async (name: string, kind = "organization") => (await server<{ id: string }>("insert into public.clients (workspace_id, name, kind, ai_consent, created_by) values ($1, $2, $3, false, $4) returning id", [SEED.firmId, name, kind, dana]))[0]!.id;
+    parts = { title: "Call" };
+    for (const [name, kind, stops, reads] of [
+      ["Pacific Coast Builders LLC", "organization", "Pacific Coast call", "Call at 9 Pacific"],
+      ["Ng Industries", "organization", "Prep Ng Industries deposition", "Prep the engineers"],
+      ["3M Company", "organization", "Call 3M", "Call 3 members"],
+      ["St. Mary's Hospital", "organization", "St. Mary's board call", "Lunch on Mary St"],
+      ["Robert Vega Jr.", "person", "Vega settlement call", "Junior associates lunch"],
+      ["Amy Ng", "person", "Prep Ng", "Prep Amy's team"],
+      ["Estate of Lucille Ferraro", "organization", "Ferraro probate", "Estate planning lunch"],
+      ["May Construction", "organization", "May site visit", "Lunch with Sam May 5"],
+    ] as const) {
+      const id = await add(name, kind);
+      const { status, body } = await ask(stops);
+      expect([status, body.error], stops).toEqual([403, `This looks like it's about ${name}, a client who declined AI use, so Spector didn't read it.`]);
+      expect((await ask(reads)).status, reads).toBe(200);
+      await server("delete from public.clients where id = $1", [id]);
+    }
+  });
+
+  it("is one the line means by a person or a matter of theirs, and not by a colleague's name or another's matter", async () => {
+    await server("insert into public.people (workspace_id, client_id, first_name, last_name, created_by) values ($1, $2, 'Ottilie', 'Brandt', $3), ($1, $2, 'Paula', 'Reyes', $3)", [SEED.firmId, ridgeway, dana]);
+    await server("update public.clients set ai_consent = false where id = $1", [ridgeway]);
+    parts = { title: "Call" };
+    for (const line of ["Call Ms. Brandt", "Lunch with Paula Reyes", "Acquisition review call"]) expect((await ask(line)).status, line).toBe(403);
+    for (const line of ["Prep Sam Reyes", "Review call", "Bellhaven lease renewal review"]) expect((await ask(line)).status, line).toBe(200);
+    await server("delete from public.people where last_name in ('Brandt', 'Reyes') and client_id = $1", [ridgeway]);
   });
 
   it("isn't said of a client the person can't open", async () => {

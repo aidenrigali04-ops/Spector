@@ -1703,3 +1703,12 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 
 - A scanned page that wasn't read because its client declined AI use stays unread if they allow it later. Removing the record and adding it again reads it, and a page's text can always be typed in.
 - The connector doesn't open a matter whose client declined, so its citations can't be checked together with that matter's facts. The citations alone can be, if the text doesn't name the client.
+
+### From Calendar's AI, Create in words (2026-12-29)
+
+- It hasn't been run on the real model. The cases are written (`calendar-create`, 25).
+- A seven without AM or PM is taken as the evening, as everywhere times are typed, and it says so. An eight is the morning, and that isn't said: the preview shows it.
+- "Next week" from a Sunday, and a Sunday "next week", take no day: people count them both ways.
+- "Tonight" and "the evening" begin at four. "Friday evening at 3" has no hour taken from it.
+- An hour the clocks skip in March (2:30 AM on the 14th) is saved as the one after it, without a word.
+- Tasks and time handed on from a document or the chat still read hours the older way (`packages/core/src/docs/hand-on.ts`): "tonight 8:30" is the morning there. They're shown on a card before anything is made. Recommended: move them to `hours-in-words.ts` too.

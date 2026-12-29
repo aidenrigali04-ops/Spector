@@ -241,6 +241,14 @@ describe("an event read from words", () => {
     expect(withWords(f, { ...read, when: { day: null, start: null, end: null, minutes: null } }, { allDay: false, day: startDay, start: 0, end: 60 })).toMatchObject({ startDay, startTime, endDay, endTime });
   });
 
+  it("moves an event of several days whole when the words give a day and no hours", () => {
+    const days = { ...f, allDay: true, startDay: "2026-12-16", endDay: "2026-12-18" };
+    const when = { day: "2027-01-04", start: null, end: null, minutes: null };
+    expect(withWords(days, { ...read, when }, { allDay: true, day: "2027-01-04" })).toMatchObject({ allDay: true, startDay: "2027-01-04", endDay: "2027-01-06" });
+    const night = { ...f, allDay: false, startDay: "2026-12-16", startTime: "22:00", endDay: "2026-12-17", endTime: "01:00" };
+    expect(withWords(night, { ...read, when }, { allDay: false, day: "2027-01-04", start: 1320, end: 1440 })).toMatchObject({ startDay: "2027-01-04", startTime: "22:00", endDay: "2027-01-05", endTime: "01:00" });
+  });
+
   it("is taken back without what was changed since: the time as one, the guests one by one", () => {
     const filled = withWords(f, read, to);
     expect(takenBack(filled, filled, f, WHEN_FIELDS)).toEqual(f);

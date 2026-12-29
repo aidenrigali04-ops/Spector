@@ -91,7 +91,7 @@ export function asksToHandOn(request: string): boolean {
   return !IN_THE_TEXT.test(asked) || /\b(?:calendar|diary|time entry|channel|my time)\b/i.test(asked);
 }
 
-const HALF = "[ap]\\.?\\s?m\\b\\.?";
+export const HALF = "[ap]\\.?\\s?m\\b\\.?";
 const HOUR = `(\\d{1,2})(?::([0-5]\\d))?\\s*(${HALF})?`;
 const NOON = "\\bnoon\\b|\\bmidday\\b";
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];

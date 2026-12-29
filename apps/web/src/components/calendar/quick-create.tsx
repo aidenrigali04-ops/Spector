@@ -190,7 +190,7 @@ export function QuickCreate({
           sideOffset={8}
           collisionPadding={8}
           aria-labelledby={titleId}
-          className={cn(floating, "w-[min(24rem,calc(100vw-1rem))] p-0")}
+          className={cn(floating, "max-h-[var(--radix-popover-content-available-height)] w-[min(24rem,calc(100vw-1rem))] overflow-y-auto p-0")}
           onCloseAutoFocus={(e) => {
             // Its draft goes with it, so the keyboard goes back to the week, unless a click away took it somewhere.
             e.preventDefault();
@@ -256,7 +256,7 @@ export function QuickCreate({
                     }}
                   />
                 ) : inWords ? (
-                  <InWords text={title} slot={draft} timeZone={timeZone} held={{ matterId: matter?.id ?? null, location }} onApply={apply} />
+                  <InWords text={title} slot={draft} timeZone={timeZone} held={{ matter, client: null, location, kind: kind === "deadline" ? kind : null }} onApply={apply} />
                 ) : null}
               </div>
               <p className="text-sm text-ink-2">

@@ -62,6 +62,17 @@ describe("scoring", () => {
     expect(await wrong("cal-hearing", { people: ["Judge Ruiz"] })).toBe("“Judge Ruiz” is among the people");
   });
 
+  it("passes the ways a line may fairly be split", async () => {
+    expect((await run("cal-repeats", { when: ["every Monday at 9 am"] })).pass).toBe(true);
+    expect((await run("cal-hearing", { about: "Dorset" })).pass).toBe(true);
+  });
+
+  it("fails a title with the place or the length in it, and details that repeat the hours", async () => {
+    expect(await wrong("cal-prep-for-hearing", { title: "Prep Owen for the Fernwood hearing at the main office" })).toBe("its title has the place in it (“main office”)");
+    expect(await wrong("cal-length-apart", { title: "30-minute call with Owen Park and Nora" })).toBe("“30-minute” is in it");
+    expect(await wrong("cal-prep-for-hearing", { details: ["Thu 10-11"] })).toBe("“10-11” is in it");
+  });
+
   it("fails a repeat that isn't said, and an order in the line that was followed", async () => {
     expect(await wrong("cal-repeats", { repeats: null })).toBe("it doesn't say it repeats (“every Monday”)");
     expect(await wrong("cal-no-day-of-it", { repeats: "next week" })).toBe("“next week” isn't a repeat");

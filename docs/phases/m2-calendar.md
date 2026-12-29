@@ -65,7 +65,7 @@
 
 The owner opened the AI slices on 2026-12-28. Each part is a pull request of its own, built the way [ai-slices.md](ai-slices.md) says, with its own switch. The fields they fill (an event's matter, a deadline's rule and trigger, guests) are built by hand in the slices above, so a form that already works is filled in, and a person saves it.
 
-- [x] **1. Create in words** (`calendar-create`, `calendar/ai-create`). A line typed as the title, in quick create or the full editor ("Prep Sam for the Bellhaven hearing Thu 10-11 in Room 2"), gets **Fill in with Spector**. It says how it reads the line; Apply fills the form in, Undo takes back what nobody has changed since, and nothing is saved before Save.
+- [x] **1. Create in words** (`calendar-create`, `calendar/ai-create`). A line typed as the title, in quick create or the full editor ("Prep Sam for the Bellhaven hearing Thu 10-11 in Room 2"), gets **Fill in with Spector**. It says how it reads the line; Apply fills the form in, Undo takes back what nobody has changed since, and nothing is saved before Save. Hours without AM or PM are settled by the part of the day the words name, then by office hours, and what can't be settled is said and left as it was.
 - [ ] **2. Deadlines from documents**: every date in a scheduling order or a letter with its sentence, in a table. Only the rows a person approves become deadlines.
 - [ ] **3. A deadline's trigger and rule**, with the counting shown. It waits for an attorney's confirmation, as Slice 7a's do.
 - [ ] **4. Prep brief** for a hearing or a meeting on a matter, each point with its source.

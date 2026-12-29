@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { eventInWords, guestsMeant, matterMeant, saysAnEvent, slotInWords, whenInWords, type MatterNames, type WordsContext, type WordsFound } from "./in-words";
+import { eventInWords, guestsMeant, lengthInWords, matterMeant, saysAnEvent, slotInWords, whenInWords, type MatterNames, type WordsContext, type WordsFound } from "./in-words";
 
 // A Tuesday, 10:30 in New York.
 const now = new Date("2026-12-29T15:30:00Z");
 const zone = "America/New_York";
 const when = (words: string | null, length: string | null = null) => whenInWords(words, length, now, zone);
+const due = (words: string) => whenInWords(words, null, now, zone, "deadline");
 const at = (h: number, m = 0) => h * 60 + m;
 
 describe("saysAnEvent", () => {
@@ -74,6 +75,91 @@ describe("whenInWords", () => {
   });
 });
 
+describe("AM or PM, when the words don't say", () => {
+  it.each([
+    ["tomorrow morning 7:30", "2026-12-30", at(7, 30), at(8, 30)],
+    ["tonight 8:30", "2026-12-29", at(20, 30), at(21, 30)],
+    ["Friday night 9:30", "2027-01-01", at(21, 30), at(22, 30)],
+    ["Thursday evening 6 to 8", "2026-12-31", at(18), at(20)],
+    ["tonight 9-12", "2026-12-29", at(21), at(24)],
+    ["tonight 11-12", "2026-12-29", at(23), at(24)],
+    ["tomorrow morning 10-12", "2026-12-30", at(10), at(12)],
+    ["tomorrow morning 11-1", "2026-12-30", at(11), at(13)],
+    ["Friday 7:30-3:30", "2027-01-01", at(7, 30), at(15, 30)],
+    ["Friday 7-12", "2027-01-01", at(7), at(12)],
+    ["Friday 9 to 5 pm", "2027-01-01", at(9), at(17)],
+    ["Friday 9 to midnight", "2027-01-01", at(21), at(24)],
+    ["Thursday 10:00-14:00", "2026-12-31", at(10), at(14)],
+    ["Thursday 08:00", "2026-12-31", at(8), at(9)],
+  ])("reads “%s”", (words, day, start, end) => {
+    expect(when(words)).toEqual({ when: { day, start, end, minutes: null }, notes: [] });
+  });
+
+  it("says which seven it took, and none for a twelve at night", () => {
+    expect(when("Fri 7:30-9")).toEqual({ when: { day: "2027-01-01", start: at(19, 30), end: at(21), minutes: null }, notes: ["“Fri 7:30-9” doesn't say AM or PM. Spector took 7:30 PM."] });
+    expect(when("tonight at 12")).toEqual({ when: { day: "2026-12-29", start: null, end: null, minutes: null }, notes: ["Spector couldn't work out the time in “tonight at 12”."] });
+  });
+});
+
+describe("a day of another week", () => {
+  it.each([
+    ["next week Friday", "2027-01-08"],
+    ["Friday next week", "2027-01-08"],
+    ["this week Friday", "2027-01-01"],
+    ["the day after tomorrow", "2026-12-31"],
+    ["every Monday", "2027-01-04"],
+  ])("reads “%s”", (words, day) => {
+    expect(when(words)).toEqual({ when: { day, start: null, end: null, minutes: null }, notes: [] });
+  });
+  it("reads the hours beside it", () => {
+    expect(when("next week Thursday at 2").when).toMatchObject({ day: "2027-01-07", start: at(14), end: at(15) });
+    expect(when("next week Wed 10-11").when).toMatchObject({ day: "2027-01-06", start: at(10), end: at(11) });
+  });
+  it.each(["in 2 weeks Friday", "a week from Friday", "the week of January 4", "the Friday before January 15", "Sunday next week"])("takes no day from “%s”, and says so", (words) => {
+    expect(when(words)).toEqual({ when: { day: null, start: null, end: null, minutes: null }, notes: [`“${words}” isn't a day Spector can work out, so the day hasn't changed.`] });
+  });
+});
+
+describe("another year, and numbers beside a date", () => {
+  it("says when a date without its year is next year's because this year's has just gone", () => {
+    expect(when("12/28 2 pm")).toEqual({ when: { day: "2027-12-28", start: at(14), end: at(15), minutes: null }, notes: ["December 28 has gone by, so this is December 28, 2027."] });
+  });
+  it("takes no year from a number that isn't one", () => {
+    expect(when("Jan 5 1400")).toEqual({ when: { day: "2027-01-05", start: null, end: null, minutes: null }, notes: ["Spector read only part of “Jan 5 1400”. Check the day and the time."] });
+  });
+  it("tells an hour from the day beside it", () => {
+    for (const words of ["at 10 January 8", "8 January at 10"]) expect(when(words), words).toMatchObject({ when: { day: "2027-01-08", start: at(10) }, notes: [] });
+    for (const words of ["10 to 11, Jan 5", "10 to 11 Jan 5"]) expect(when(words), words).toMatchObject({ when: { day: "2027-01-05", start: at(10), end: at(11) }, notes: [] });
+    expect(when("Friday 8th at 2")).toMatchObject({ when: { day: "2027-01-08", start: at(14) }, notes: [] });
+    expect(when("Fri 8 Jan 10").when.day).toBeNull();
+  });
+  it("asks when two numbers could be a date or hours", () => {
+    expect(when("Fri 1-8")).toEqual({ when: { day: null, start: null, end: null, minutes: null }, notes: ["“Fri 1-8” could be a date or hours, so neither has changed."] });
+    expect(when("Mon 10-11").when).toMatchObject({ day: "2027-01-04", start: at(10), end: at(11) });
+  });
+});
+
+describe("hours it can't take as they are", () => {
+  it("never takes the end of something for its start", () => {
+    for (const words of ["Friday until 3 pm", "before 3 pm on Friday", "by 3 pm Friday", "after 3 pm Friday"])
+      expect(when(words), words).toEqual({ when: { day: "2027-01-01", start: null, end: null, minutes: null }, notes: [`“${words}” doesn't say when it starts.`] });
+    expect(due("before noon on Friday")).toEqual({ when: { day: "2027-01-01", start: at(12), end: at(13), minutes: null }, notes: [] });
+    expect(due("by midnight Friday").when).toMatchObject({ day: "2027-01-01", start: at(23, 59) });
+  });
+  it("says when there are two of them, and doesn't choose", () => {
+    for (const words of ["10 am, 2 pm", "10 am and 2 pm", "Friday 10 am or 2 pm", "2 pm to 1 pm"]) expect(when(words), words).toMatchObject({ when: { start: null, end: null }, notes: [`Spector couldn't work out the time in “${words}”.`] });
+    expect(when("tomorrow 12:00 noon")).toMatchObject({ when: { start: at(12), end: at(13) }, notes: [] });
+  });
+  it("ends at midnight, and says so", () => {
+    expect(when("Friday 10 pm to 2 am")).toEqual({ when: { day: "2027-01-01", start: at(22), end: at(24), minutes: null }, notes: ["It goes on past midnight, so it ends at midnight here. Set the end yourself."] });
+    expect(when("Fri 11 pm", "3 hours")).toEqual({ when: { day: "2027-01-01", start: at(23), end: at(24), minutes: null }, notes: ["It would go on past midnight, so it ends at midnight here. Set the end yourself."] });
+  });
+  it("says when an hour has gone by today, and when a length isn't the one the hours make", () => {
+    expect(when("today at 9").notes).toEqual(["9 AM has gone by today."]);
+    expect(when("Friday 2-3 pm", "2 hours")).toMatchObject({ when: { start: at(14), end: at(15) }, notes: ["“2 hours” isn't how long that is. Check the end."] });
+  });
+});
+
 describe("slotInWords", () => {
   const slot = { allDay: false as const, day: "2026-12-29", start: at(9), end: at(10) };
   const none = { day: null, start: null, end: null, minutes: null };
@@ -90,12 +176,21 @@ describe("slotInWords", () => {
   });
 });
 
+describe("lengthInWords", () => {
+  it("says when a length without an hour can't be used, or runs past midnight", () => {
+    const long = { kind: "meeting" as const, when: { day: null, start: null, end: null, minutes: 180 } };
+    expect(lengthInWords(long, { allDay: false, day: "2026-12-29", start: at(9), end: at(10) })).toEqual([]);
+    expect(lengthInWords(long, { allDay: false, day: "2026-12-29", start: at(22), end: at(23) })).toEqual(["It would go on past midnight, so it ends at midnight here. Set the end yourself."]);
+    expect(lengthInWords(long, { allDay: true, day: "2026-12-29" })).toEqual(["It takes the whole day here, so how long it is wasn't used."]);
+  });
+});
+
 const matter = (id: string, name: string, clientName: string, over: Partial<MatterNames> = {}): MatterNames => ({ id, name, clientName, number: `2026-${id}`, also: [], closed: false, ...over });
 const dispute = matter("001", "Bellhaven contract dispute", "Bellhaven Marine Supply Inc.");
 const renewal = matter("002", "Bellhaven lease renewal", "Bellhaven Marine Supply Inc.");
 const review = matter("003", "Acquisition review", "Ridgeway Holdings LLC", { also: ["Old Mill Partners"] });
 const matters = [dispute, renewal, review];
-const ids = (r: ReturnType<typeof matterMeant>) => [r.is?.id ?? null, r.could.map((m) => m.id)];
+const ids = (r: Pick<ReturnType<typeof matterMeant>, "is" | "could">) => [r.is?.id ?? null, r.could.map((m) => m.id)];
 
 describe("matterMeant", () => {
   it("finds the one matter the words fit, by any name it goes by", () => {
@@ -115,6 +210,19 @@ describe("matterMeant", () => {
   });
 });
 
+describe("matterMeant, with words many a matter has", () => {
+  it("asks about the one there is, unless it's named in full", () => {
+    for (const words of ["the review", "the acquisition"]) expect(ids(matterMeant(words, matters)), words).toEqual([null, ["003"]]);
+    expect(ids(matterMeant("contract dispute", matters))).toEqual([null, ["001"]]);
+    expect(ids(matterMeant("Acquisition review", matters))).toEqual(["003", []]);
+  });
+  it("says how many more there are than it shows", () => {
+    const many = ["1", "2", "3", "4", "5", "6"].map((n) => matter(n, `Bellhaven claim ${n}`, "Bellhaven Marine Supply Inc."));
+    expect(matterMeant("Bellhaven", many)).toMatchObject({ is: null, more: 2 });
+    expect(eventInWords(found({ about: "Bellhaven" }), { ...context, matters: many }).notes).toEqual(["“Bellhaven” fits 2 more. If it's none of these, choose the matter yourself."]);
+  });
+});
+
 const people = [
   { id: "me", name: "Dana Okafor" },
   { id: "sam", name: "Sam Reyes" },
@@ -123,12 +231,17 @@ const people = [
 
 describe("guestsMeant", () => {
   it("finds colleagues by any of their name, once each, and never whoever is making it", () => {
-    expect(guestsMeant(["Sam", "Sam Reyes", "Dana", "priya"], people, "me")).toEqual({ guests: [people[1], people[2]], notes: [] });
+    expect(guestsMeant(["Sam", "Sam Reyes", "Dana", "priya"], people, "me")).toEqual({ guests: [people[1], people[2]], notes: [], unfound: [] });
   });
   it("invites nobody outside the firm, and doesn't choose between two", () => {
-    expect(guestsMeant(["Sana Qureshi"], people, "me")).toEqual({ guests: [], notes: ["“Sana Qureshi” isn't at the firm, so there's no invitation for them."] });
+    expect(guestsMeant(["Sana Qureshi"], people, "me")).toMatchObject({ guests: [], notes: ["“Sana Qureshi” isn't at the firm, so there's no invitation for them."] });
     expect(guestsMeant(["Sana", "Jo"], people, "me").notes).toEqual(["“Sana” and “Jo” aren't at the firm, so there's no invitation for them."]);
-    expect(guestsMeant(["Sam"], [...people, { id: "lee", name: "Sam Lee" }], "me")).toEqual({ guests: [], notes: ["“Sam” could be Sam Reyes or Sam Lee. Add the right one as a guest."] });
+    expect(guestsMeant(["Sam"], [...people, { id: "lee", name: "Sam Lee" }], "me")).toMatchObject({ guests: [], notes: ["“Sam” could be Sam Reyes or Sam Lee. Add the right one as a guest."] });
+  });
+  it("asks about a name that only begins like a colleague's", () => {
+    const more = [{ id: "nora", name: "Nora Williams" }, { id: "john", name: "John Park" }, { id: "owen", name: "Owen Parker" }];
+    for (const [name, whose] of [["Will", "Nora Williams"], ["Jo", "John Park"], ["Owen Park", "Owen Parker"]] as const) expect(guestsMeant([name], more, "me"), name).toMatchObject({ guests: [], notes: [`“${name}” could be ${whose}. Add them as a guest if so.`] });
+    expect(guestsMeant(["Sam R", "Park"], [...people, ...more], "me").guests.map((g) => g.id)).toEqual(["sam", "john"]);
   });
 });
 
@@ -155,7 +268,7 @@ describe("eventInWords", () => {
     expect(got).toMatchObject({ guests: [], when: { day: "2027-01-09" } });
     expect(got.notes).toEqual([
       "January 9 is a Saturday.",
-      "A deadline has no guests, so Sam Reyes isn't added. Choose who's responsible yourself.",
+      "A deadline has no guests, so Sam Reyes and “Jo” aren't added. Choose who's responsible yourself.",
       "This is one event. Set how it repeats (“every month”) yourself.",
       "Not used: “conference bridge 4411”.",
     ]);
@@ -166,7 +279,17 @@ describe("eventInWords", () => {
   });
 
   it("looks for no matter when the event is on one, and says when it finds none", () => {
-    expect(eventInWords(found({ about: "Acme" }), { ...context, matters: null })).toMatchObject({ matter: null, matters: [], notes: [] });
+    expect(eventInWords(found({ about: "Bellhaven" }), { ...context, matters: [dispute], on: dispute.id })).toMatchObject({ matter: null, matters: [], notes: [] });
+    expect(eventInWords(found({ about: "Acme" }), { ...context, matters: [], on: dispute.id })).toMatchObject({ matter: null, matters: [], notes: ["It stays on the matter you chose, so “Acme” wasn't used."] });
     expect(eventInWords(found({ about: "Acme" }), context).notes).toEqual(["Spector found no matter for “Acme”."]);
+  });
+
+  it("keeps the kind the person chose, and says when it reads like another", () => {
+    expect(eventInWords(found({ title: "Answer due", when: "by 5 pm Friday" }), { ...context, chose: "deadline" })).toMatchObject({ kind: "deadline", when: { day: "2027-01-01", start: at(17) }, notes: [] });
+    expect(eventInWords(found({ kind: "deadline" }), { ...context, chose: "hearing" })).toMatchObject({ kind: "hearing", notes: ["It reads like a deadline. You chose a hearing, so that stays."] });
+  });
+
+  it("says that it repeats when only the words for when do", () => {
+    expect(eventInWords(found({ when: "every Monday at 9 am" }), context)).toMatchObject({ when: { day: "2027-01-04", start: at(9) }, notes: ["This is one event. Set how it repeats (“every Monday at 9 am”) yourself."] });
   });
 });

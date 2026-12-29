@@ -1,6 +1,6 @@
 import "server-only";
 import type { FoundInWords } from "@spector/brain";
-import { eventInWords, matterWords, slotInWords, type EventInWords, type MatterNames, type Slot } from "@spector/core";
+import { eventInWords, matterWords, slotInWords, type EventInWords, type MatterNames, type Slot, type WordsKind } from "@spector/core";
 import { sameWork } from "@spector/core/docs";
 import type { SpectorDb } from "@spector/db";
 import type { Member } from "@/lib/member";
@@ -14,8 +14,11 @@ import { row, rows } from "@/server/sql";
 /** As many matters as are looked through. More share the words only when they say nothing of which. */
 const MATTERS = 200;
 
+/** What a matter is looked for among: all of them, one client's, or the one the event is on. */
+type Among = { clientId?: string | null; matterId?: string | null };
+
 /** The matters that share a word with these, by name, number or client. */
-async function mattersNamed(db: SpectorDb, { userId, firmId }: Pick<Member, "userId" | "firmId">, words: string): Promise<MatterNames[]> {
+async function mattersNamed(db: SpectorDb, { userId, firmId }: Pick<Member, "userId" | "firmId">, words: string, { clientId = null, matterId = null }: Among): Promise<MatterNames[]> {
   const said = matterWords(words);
   if (!said.length) return [];
   const found = await db.asMember(userId, (q) =>
@@ -26,12 +29,12 @@ async function mattersNamed(db: SpectorDb, { userId, firmId }: Pick<Member, "use
            (select array_agg(a.alias) from public.name_aliases a where a.client_id = c.id) as also,
            (select string_agg(a.alias_folded, ' ') from public.name_aliases a where a.client_id = c.id) as also_folded
          from public.matters m join public.clients c on c.id = m.client_id
-         where m.workspace_id = $1 and m.deleted_at is null and c.deleted_at is null
+         where m.workspace_id = $1 and m.deleted_at is null and c.deleted_at is null and ($3::uuid is null or c.id = $3) and ($4::uuid is null or m.id = $4)
        ), scored as (
          select near.*, (select count(*) from unnest($2::text[]) w where position(w in near.search_text || ' ' || near.name_folded || ' ' || coalesce(near.also_folded, '')) > 0) as shared from near
        )
        select id, name, number, client_name, also, closed from scored where shared > 0 order by shared desc, closed, updated_at desc, id limit ${MATTERS}`,
-      [firmId, said],
+      [firmId, said, clientId, matterId],
     ),
   );
   return found.map(({ client_name, also, ...m }) => ({ ...m, clientName: client_name, also: also ?? [] }));
@@ -43,10 +46,19 @@ export async function matterClient(db: SpectorDb, { userId, firmId }: Pick<Membe
   return its?.client_id ?? null;
 }
 
+/** Whether this is a client the person can open. */
+export async function canOpenClient(db: SpectorDb, { userId, firmId }: Pick<Member, "userId" | "firmId">, clientId: string): Promise<boolean> {
+  return (await db.asMember(userId, (q) => row(q, "select 1 from public.clients where workspace_id = $1 and id = $2 and deleted_at is null", [firmId, clientId]))) !== null;
+}
+
 export interface InWordsContext {
   people: readonly { id: string; name: string }[];
   /** The matter the event is on already. */
   matterId: string | null;
+  /** The client it's for, when it has no matter: only theirs are looked through. */
+  clientId: string | null;
+  /** The kind the person chose, which stays. */
+  chose: WordsKind | null;
   /** Where it is on the grid now. */
   slot: Slot;
   now: Date;
@@ -54,10 +66,10 @@ export interface InWordsContext {
 }
 
 /** The event a line comes to, for the form. */
-export async function eventFor(db: SpectorDb, member: Pick<Member, "userId" | "firmId">, found: Extract<FoundInWords, { status: "found" }>, { people, matterId, slot, now, timeZone }: InWordsContext): Promise<EventInWords> {
+export async function eventFor(db: SpectorDb, member: Pick<Member, "userId" | "firmId">, found: Extract<FoundInWords, { status: "found" }>, { people, matterId, clientId, chose, slot, now, timeZone }: InWordsContext): Promise<EventInWords> {
   const { userId, firmId } = member;
-  const matters = matterId ? null : found.about ? await mattersNamed(db, member, found.about) : [];
-  const event = eventInWords(found, { people, me: userId, matters, now, timeZone });
+  const matters = found.about ? await mattersNamed(db, member, found.about, { matterId, clientId: matterId ? null : clientId }) : [];
+  const event = eventInWords(found, { people, me: userId, matters, on: matterId, chose, now, timeZone });
   // One like it on the same day, on the matter or their own calendar.
   const { day } = slotInWords(event, slot);
   const there = await db.asMember(userId, (q) =>

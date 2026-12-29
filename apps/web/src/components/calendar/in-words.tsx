@@ -1,6 +1,6 @@
 "use client";
 
-import { addDays, clockLabel, eventWhen, saysAnEvent, slotInWords, timedAt, type Clock, type EventInWords, type ReadInWords, type Slot, type WordsMatter } from "@spector/core";
+import { addDays, clockLabel, eventWhen, lengthInWords, longDay, saysAnEvent, slotInWords, timedAt, zonedParts, type Clock, type EventInWords, type ReadInWords, type Slot, type WordsKind, type WordsMatter } from "@spector/core";
 import { Sparkles } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useAsking } from "@/components/ai/asking";
@@ -28,8 +28,14 @@ const SAYS: Record<Exclude<ReadInWords["status"], "read">, string> = {
 
 /** What the form holds already, which stays. */
 export interface Held {
-  matterId: string | null;
+  matter: { id: string; name: string; clientName: string } | null;
+  /** The client it's for, when it has no matter. */
+  client: { id: string; name: string } | null;
   location: string;
+  /** The kind the person chose, when it isn't the one a form starts with. */
+  kind: Exclude<WordsKind, "meeting"> | null;
+  /** It runs over more than one day, which a new day doesn't change. */
+  long?: boolean;
 }
 
 export function InWords({
@@ -54,27 +60,30 @@ export function InWords({
   // What was read is of the words as they were: with others typed it's gone.
   const reply = asked?.typed === typed ? asked.reply : null;
   const asking = reply?.status === "asking";
-  if (reply?.status === "read" && reply.read.status === "read") return <Preview key={reply.sendId} event={reply.read.event} slot={slot} timeZone={timeZone} held={held} onApply={onApply} onDismiss={dismiss} />;
+  const read = reply?.status === "read" && reply.read.status === "read" ? reply.read.event : null;
   if (!reply && !saysAnEvent(typed)) return null;
-  const said = reply?.status === "read" && reply.read.status !== "read" ? SAYS[reply.read.status] : reply?.status === "failed" ? reply.message : asking ? "Reading…" : null;
+  const said = read ? "Spector has read it. Check it, then apply it." : reply?.status === "read" && reply.read.status !== "read" ? SAYS[reply.read.status] : reply?.status === "failed" ? reply.message : asking ? "Reading…" : null;
   const again = reply?.status === "failed" ? !reply.final : reply?.status !== "read";
   return (
-    <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-      {again ? (
-        <Button size="sm" loading={asking} onClick={() => void send({ typed }, "/api/calendar/in-words", { text: typed, matterId: held.matterId, slot })}>
-          <Sparkles aria-hidden className="size-3.5" />
-          Fill in with Spector
-        </Button>
-      ) : null}
-      {asking ? (
-        <Button size="sm" variant="ghost" onClick={stop}>
-          Stop
-        </Button>
-      ) : null}
-      <p role="status" className={cn("text-xs text-ink-2 empty:hidden", asking && "sr-only")}>
-        {said}
-      </p>
-    </div>
+    <>
+      <div className={cn("flex flex-wrap items-center gap-x-2 gap-y-1", !read && "mt-1.5")}>
+        {again ? (
+          <Button size="sm" loading={asking} onClick={() => void send({ typed }, "/api/calendar/in-words", { text: typed, matterId: held.matter?.id ?? null, clientId: held.matter ? null : (held.client?.id ?? null), kind: held.kind, slot })}>
+            <Sparkles aria-hidden className="size-3.5" />
+            Fill in with Spector
+          </Button>
+        ) : null}
+        {asking ? (
+          <Button size="sm" variant="ghost" onClick={stop}>
+            Stop
+          </Button>
+        ) : null}
+        <p role="status" className={cn("text-xs text-ink-2 empty:hidden", (asking || read) && "sr-only")}>
+          {said}
+        </p>
+      </div>
+      {read && reply?.status === "read" ? <Preview key={reply.sendId} event={read} slot={slot} timeZone={timeZone} held={held} onApply={onApply} onDismiss={dismiss} /> : null}
+    </>
   );
 }
 
@@ -100,16 +109,21 @@ function Preview({ event, slot, timeZone, held, onApply, onDismiss }: { event: E
     if (!document.activeElement?.matches("input, textarea, select, button")) apply.current?.focus();
   }, []);
   const to = slotInWords(event, slot);
+  const anotherYear = to.day.slice(0, 4) !== zonedParts(new Date(), timeZone).date.slice(0, 4);
   const matter = event.matter ?? picked;
+  const staying = held.matter ? `${held.matter.name} · ${held.matter.clientName} (stays)` : null;
   const place = event.location && held.location.trim() ? `${held.location.trim()} (what you typed stays)` : event.location;
   const notes = [
     // A deadline without an hour is for the whole day.
-    ...(event.kind !== "deadline" && event.when.start === null && !to.allDay ? [`There's no exact time in it, so it stays at ${clockLabel(to.start, clock)}.`] : []),
+    ...(event.kind !== "deadline" && event.when.start === null && !to.allDay ? [`No start time was read, so it stays at ${clockLabel(to.start, clock)}.`] : []),
+    ...(held.long && event.when.start === null && event.when.minutes === null ? ["It still runs over more than one day."] : []),
+    ...lengthInWords(event, slot),
     ...event.notes,
   ];
   const which = event.matters.length > 1 ? "Which matter?" : "Is it for this matter?";
   const rows: [string, string | null][] = [
-    ["Matter", matter ? `${matter.name} · ${matter.clientName}` : null],
+    ["Matter", staying ?? (matter ? `${matter.name} · ${matter.clientName}` : null)],
+    ["Client", held.client && !staying && !matter ? `${held.client.name} (stays)` : null],
     ["Guests", event.guests.map((g) => g.name).join(", ") || null],
     ["Location", place],
     ["Description", event.description],
@@ -122,7 +136,7 @@ function Preview({ event, slot, timeZone, held, onApply, onDismiss }: { event: E
       <div>
         <p className="font-semibold break-words">{event.title}</p>
         <p className="text-ink-2">
-          {KIND[event.kind].label} · {slotWhen(to, timeZone, clock)}
+          {KIND[event.kind].label} · {anotherYear ? slotWhen(to, timeZone, clock).replace(longDay(to.day), `${longDay(to.day)}, ${to.day.slice(0, 4)}`) : slotWhen(to, timeZone, clock)}
         </p>
       </div>
       {rows.some(([, value]) => value) ? (

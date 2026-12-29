@@ -385,16 +385,19 @@ export const alsoInvited = (guests: readonly Guest[], more: EventInWords["guests
 /** The form filled in with an event read from words (in-words.tsx), at `to`. What the person had filled in stays. */
 export function withWords(f: EventForm, event: EventInWords, to: Slot): EventForm {
   const { day, start, minutes } = event.when;
+  // A day and no hours moves the event, which keeps its length: two days stay two.
+  const onlyMoves = start === null && minutes === null && to.allDay === f.allDay;
   const moves = day !== null || start !== null || minutes !== null || to.allDay !== f.allDay;
   const midnight = !to.allDay && to.end >= DAY_MINUTES;
   return {
     ...(moves ? withStart(f, to.day, to.allDay ? f.startTime : clockOf(to.start)) : f),
-    ...(moves ? { allDay: to.allDay, endDay: midnight ? addDays(to.day, 1) : to.day } : {}),
-    ...(moves && !to.allDay ? { endTime: midnight ? "00:00" : clockOf(to.end) } : {}),
+    ...(moves && !onlyMoves ? { allDay: to.allDay, endDay: midnight ? addDays(to.day, 1) : to.day } : {}),
+    ...(moves && !onlyMoves && !to.allDay ? { endTime: midnight ? "00:00" : clockOf(to.end) } : {}),
     kind: event.kind,
     title: event.title,
     location: f.location.trim() ? f.location : (event.location ?? ""),
     description: alsoSaid(f.description, event.description),
+    // A matter found for an event that has a client already is one of theirs.
     ...(event.matter && !f.matter ? { matter: event.matter, client: null } : {}),
     guests: alsoInvited(f.guests, event.guests),
   };

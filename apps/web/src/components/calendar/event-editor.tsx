@@ -336,7 +336,13 @@ export function EventEditor({
             text={form.title}
             slot={slot}
             timeZone={timeZone}
-            held={{ matterId: form.matter?.id ?? null, location: form.location }}
+            held={{
+              matter: form.matter,
+              client: form.client,
+              location: form.location,
+              kind: form.kind === "meeting" || form.kind === "out_of_office" ? null : form.kind,
+              long: form.endDay > form.startDay && !(form.endTime === "00:00" && !form.allDay),
+            }}
             onApply={(read, to) => {
               const now = withWords(form, read, to);
               setFilled({ was: form, now });

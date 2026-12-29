@@ -7,7 +7,7 @@ import { firmDbFromEnv } from "@/lib/db";
 import { currentMember } from "@/lib/member";
 import { clientMeantWhoDeclinedAi } from "@/server/ai/consent";
 import { runAiFeature } from "@/server/ai/run";
-import { eventFor, matterClient } from "@/server/calendar/in-words";
+import { canOpenClient, eventFor, matterClient } from "@/server/calendar/in-words";
 import { calendarPreferences } from "@/server/calendar/preferences";
 import { firmMembers } from "@/server/crm/members";
 import { PRIVATE } from "@/server/crm/route-guard";
@@ -21,6 +21,10 @@ const Ask = z
     text: z.string().max(EVENT_WORDS_MAX),
     /** The matter the event is on already. */
     matterId: z.uuid().nullable(),
+    /** The client it's for, when it has no matter. */
+    clientId: z.uuid().nullable(),
+    /** The kind the person chose, when it isn't the one a form starts with. */
+    kind: z.enum(["deadline", "hearing", "deposition", "consultation"]).nullable(),
     /** Where it is on the grid now, which the words may move. */
     slot: z.discriminatedUnion("allDay", [
       z.object({ allDay: z.literal(false), day: z.iso.date(), start: Minute, end: Minute }).strict(),
@@ -42,21 +46,22 @@ export async function POST(request: Request): Promise<Response> {
   if (!aiFeatureOn(process.env, "calendar-create")) return answer({ error: "Not found." }, 404);
   const parsed = Ask.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return answer({ error: "That couldn't be read. It may be too long." }, 400);
-  const { text, matterId, slot } = parsed.data;
+  const { text, matterId, clientId, kind, slot } = parsed.data;
   try {
     const member = await currentMember();
     if (!member) return answer({ error: "Sign in to ask Spector." }, 401);
     const db = await firmDbFromEnv(process.env);
     if (!db) return answer({ error: FAILED }, 503);
-    const clientId = matterId && (await matterClient(db, member, matterId));
-    if (matterId && !clientId) return answer({ error: "That matter can't be found." }, 404);
+    const its = matterId ? await matterClient(db, member, matterId) : clientId && (await canOpenClient(db, member, clientId)) ? clientId : null;
+    if (matterId && !its) return answer({ error: "That matter can't be found." }, 404);
+    if (clientId && !its) return answer({ error: "That client can't be found." }, 404);
     if (!text.trim()) return answer<ReadInWords>({ status: "none" });
     const declined = await clientMeantWhoDeclinedAi(db, member, text);
     if (declined) return answer({ error: `This looks like it's about ${declined}, a client who declined AI use, so Spector didn't read it.` }, 403);
     const run = await runAiFeature({
       feature: "calendar-create",
       member,
-      clientIds: clientId ? [clientId] : [],
+      clientIds: its ? [its] : [],
       matterId,
       signal: request.signal,
       recorded: calendarFixtureModel,
@@ -65,7 +70,7 @@ export async function POST(request: Request): Promise<Response> {
     if (!run.ok) return answer({ error: run.message }, run.status);
     if (run.data.status !== "found") return answer<ReadInWords>(run.data);
     const [people, { timeZone }] = await Promise.all([firmMembers(), calendarPreferences()]);
-    return answer<ReadInWords>({ status: "read", event: await eventFor(db, member, run.data, { people, matterId, slot, now: new Date(), timeZone }) });
+    return answer<ReadInWords>({ status: "read", event: await eventFor(db, member, run.data, { people, matterId, clientId, chose: kind, slot, now: new Date(), timeZone }) });
   } catch (err) {
     unstable_rethrow(err);
     console.error("[spector] An event in words couldn't be read", err instanceof Error ? err.name : "unknown");

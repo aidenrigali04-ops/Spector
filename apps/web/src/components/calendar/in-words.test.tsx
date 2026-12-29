@@ -114,7 +114,7 @@ describe("an event in words, in quick create", () => {
     expect(fetched).not.toHaveBeenCalled();
     await press(ASK);
     expect(fetched.mock.calls[0]![0]).toBe("/api/calendar/in-words");
-    expect(JSON.parse(fetched.mock.calls[0]![1].body as string)).toEqual({ text: WORDS, matterId: null, slot: { allDay: false, day: DAY, start: 840, end: 900 } });
+    expect(JSON.parse(fetched.mock.calls[0]![1].body as string)).toEqual({ text: WORDS, matterId: null, clientId: null, kind: null, slot: { allDay: false, day: DAY, start: 840, end: 900 } });
     expect(preview()!.textContent).toContain("Thursday, December 17 · 10 – 11 AM");
     expect(preview()!.textContent).toContain("Contract dispute · Bellhaven Marine Supply Inc.");
     expect(preview()!.textContent).toContain("Sam Reyes");
@@ -194,11 +194,44 @@ describe("an event in words, in quick create", () => {
     mount(<Quick />);
     type(box("Title"), WORDS);
     await press(ASK);
-    expect(preview()!.textContent).toContain("There's no exact time in it, so it stays at 2 PM.");
+    expect(preview()!.textContent).toContain("No start time was read, so it stays at 2 PM.");
     expect(preview()!.textContent).toContain("“Morgan” isn't a colleague here");
     await press("Dismiss");
     expect(preview()).toBeNull();
     expect(button(ASK)).toBeDefined();
+  });
+
+  it("keeps the Deadline tab, and asks for the line to be read as one", async () => {
+    answers({ status: "read", event: { ...READ, kind: "deadline", guests: [], when: { day: "2026-12-18", start: null, end: null, minutes: null } } });
+    mount(<Quick />);
+    await act(async () => [...document.querySelectorAll<HTMLElement>("[role='radio'], [role='tab'], button")].find((b) => b.textContent === "Deadline")!.click());
+    type(box("Title"), WORDS);
+    await press(ASK);
+    expect(JSON.parse(fetched.mock.calls[0]![1].body as string)).toMatchObject({ kind: "deadline" });
+    await press("Apply");
+    await press("Save");
+    expect(actions.createEvent.mock.calls[0]![0]).toMatchObject({ kind: "deadline", allDay: true, startDate: "2026-12-18" });
+  });
+
+  it("says the year when it isn't this one, and a length that can't be used", async () => {
+    answers({ status: "read", event: { ...READ, when: { day: "2031-01-08", start: 600, end: 660, minutes: null } } });
+    mount(<Quick />);
+    type(box("Title"), WORDS);
+    await press(ASK);
+    expect(preview()!.textContent).toContain("January 8, 2031 · 10 – 11 AM");
+    await press("Dismiss");
+    answers({ status: "read", event: { ...READ, when: { day: null, start: null, end: null, minutes: 11 * 60 } } });
+    await press(ASK);
+    expect(preview()!.textContent).toContain("It would go on past midnight, so it ends at midnight here.");
+  });
+
+  it("says aloud that it has read it, from the line that said it was reading", async () => {
+    mount(<Quick />);
+    type(box("Title"), WORDS);
+    const status = document.querySelector("[role='status']")!;
+    await press(ASK);
+    expect(status.isConnected).toBe(true);
+    expect(status.textContent).toBe("Spector has read it. Check it, then apply it.");
   });
 
   it("drops an answer once the title is another one, and says when there's nothing in it or it can't be asked", async () => {
@@ -281,5 +314,21 @@ describe("an event in words, in the full editor", () => {
     }
     editor({ title: WORDS });
     expect(button(ASK)).toBeDefined();
+  });
+
+  it("sends the client and the kind that are on it, and shows what stays", async () => {
+    const client = { id: "ac63cf95-7081-42a3-b4b5-c6d7e8f90a1b", name: "Ridgeway Holdings LLC" };
+    answers({ status: "read", event: { ...READ, kind: "hearing", matter: null } });
+    editor({ client, kind: "hearing", court: "Superior Court" });
+    type(box("Title"), WORDS);
+    await press(ASK);
+    expect(JSON.parse(fetched.mock.calls[0]![1].body as string)).toMatchObject({ matterId: null, clientId: client.id, kind: "hearing" });
+    expect(preview()!.textContent).toContain("Ridgeway Holdings LLC (stays)");
+    act(() => root!.unmount());
+    document.body.innerHTML = "";
+    editor({ client: { id: client.id, name: DISPUTE.clientName }, matter: { id: DISPUTE.id, name: DISPUTE.name } as EditorEvent["matter"] });
+    type(box("Title"), WORDS);
+    await press(ASK);
+    expect(preview()!.textContent).toContain("Contract dispute · Bellhaven Marine Supply Inc. (stays)");
   });
 });

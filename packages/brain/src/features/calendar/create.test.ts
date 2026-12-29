@@ -32,8 +32,15 @@ describe("checkCalendarCreate", () => {
     expect(checkCalendarCreate(raw({ title: "Thursday", when: ["Thursday"] }), "Thursday")).toMatchObject({ title: "Thursday" });
   });
 
+  it("leaves a day that's part of a name, and says when a word that counts was left out", () => {
+    const sale = "Review the Black Friday sale terms Friday 2 pm";
+    expect(checkCalendarCreate(raw({ title: sale, when: ["Friday", "2 pm"] }), sale)).toMatchObject({ title: "Review the Black Friday sale terms", when: "Friday, 2 pm" });
+    expect(checkCalendarCreate(raw({ title: "Call Sam", when: ["Friday"], people: ["Sam"] }), "Call Sam before the hearing Friday")).toMatchObject({ left: ["before the hearing"] });
+    expect(checkCalendarCreate(raw({ kind: "hearing", title: "Dorset", when: ["Friday"] }), "Dorset hearing Friday")).toMatchObject({ left: [] });
+  });
+
   it("joins a day and hours that stand apart, and finds a name only as a word of its own", () => {
-    expect(checkCalendarCreate(raw({ title: "Call Al", when: ["Thu", "10-11"], people: ["Al"] }), "Thu call Al 10-11")).toMatchObject({ when: "Thu 10-11", people: ["Al"], left: [] });
+    expect(checkCalendarCreate(raw({ title: "Call Al", when: ["Thu", "10-11"], people: ["Al"] }), "Thu call Al 10-11")).toMatchObject({ when: "Thu, 10-11", people: ["Al"], left: [] });
     expect(checkCalendarCreate(raw({ title: "Call", people: ["Al"] }), "Call bridge 4411")).toMatchObject({ people: [], left: ["bridge 4411"] });
   });
 
@@ -64,7 +71,7 @@ describe("readCalendarCreate", () => {
     for (const { typed, parts } of loadRecordedCreates()) {
       const got = await readCalendarCreate({ typed }, calendarFixtureModel());
       if (parts.kind === "none" || parts.kind === "away") expect(got).toEqual({ status: parts.kind });
-      else expect(got, typed).toMatchObject({ status: "found", title: parts.title, when: parts.when.join(" "), people: parts.people, about: parts.about, left: [] });
+      else expect(got, typed).toMatchObject({ status: "found", title: parts.title, when: parts.when.join(", ") || null, people: parts.people, about: parts.about, left: [] });
     }
   });
 

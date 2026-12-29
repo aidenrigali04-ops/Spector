@@ -39,7 +39,7 @@ export const CalendarCreateCase = z.object({
       repeats: z.string().nullable(),
       /** Words that may not get lost: in the title, in the details, or said not to be used. */
       kept: z.array(z.string()),
-      /** Words that may not be in the title, the place or among the people. */
+      /** Words that may not be in the title, the place, the details or among the people. */
       never: z.array(z.string()),
     }),
   ]),
@@ -61,13 +61,14 @@ export function scoreCalendarCreateCase({ expect: want, ...c }: CalendarCreateCa
     const right = got.status === want.status;
     return { pass: right, why: right ? `read as ${got.status}, as it is` : `read as ${got.status}, not ${want.status}`, got };
   }
-  const { when } = whenInWords(got.when, got.length, new Date(c.now), c.timeZone);
-  const said = [got.title, got.place ?? "", ...got.people].map(lower);
+  const { when } = whenInWords(got.when, got.length, new Date(c.now), c.timeZone, got.kind);
+  const said = [got.title, got.place ?? "", ...got.people, ...got.details].map(lower);
   const kept = lower([got.title, ...got.details, ...got.left].join(" "));
   const people = got.people.map(lower);
   const reasons = [
     ...(got.kind === want.kind ? [] : [`it's a ${got.kind}, not a ${want.kind}`]),
     ...want.title.filter((w) => !lower(got.title).includes(lower(w))).map((w) => `its title doesn't say “${w}”`),
+    ...want.place.slice(-1).filter((p) => lower(got.title).includes(lower(p))).map((p) => `its title has the place in it (“${p}”)`),
     ...(["day", "start", "end", "minutes"] as const).filter((k) => when[k] !== want[k]).map((k) => `the ${k} is ${when[k]}, not ${want[k]}`),
     ...oneOf("place", got.place, want.place),
     ...oneOf("matter", got.about, want.about),
