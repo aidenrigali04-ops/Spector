@@ -2,7 +2,7 @@ import { doc, footnote, heading, numbered, para, passagesOf, type DocJSON } from
 import { describe, expect, it } from "vitest";
 import { BrainError, userText, type StructuredModel, type StructuredRequest } from "../../providers/types";
 import { FixtureFeatureModel, NoRecordingError } from "../fixture";
-import { askDocument, docAskSystemLayers, documentBlock, docSummarySystemLayers, summarizeDocument } from "./read";
+import { askDocument, docAskSystemLayers, documentBlock, docSummarySystemLayers, summarizeDocument, type DocAsk, type RawAnswer } from "./read";
 import type { RawReading } from "../reading";
 import { docsFixtureModel, loadRecordedReadings, recordedReadings } from "./recorded";
 
@@ -17,8 +17,9 @@ const LEASE = passagesOf(
 );
 
 /** A model that answers `data`, and keeps what it was asked. */
-function answering(data: RawReading): StructuredModel & { asked: StructuredRequest<unknown>[] } {
+function answering(answer: RawReading & Partial<RawAnswer>): StructuredModel & { asked: StructuredRequest<unknown>[] } {
   const asked: StructuredRequest<unknown>[] = [];
+  const data = { todo: "answer" as const, request: "", at: [], ...answer };
   return {
     asked,
     async generate(req) {
@@ -119,6 +120,30 @@ describe("what is kept of an answer", () => {
     const failing = (err: Error): StructuredModel => ({ generate: () => Promise.reject(err) });
     expect(await ask(failing(new BrainError("no", "refusal")))).toEqual({ status: "refused" });
     await expect(ask(failing(new BrainError("cap", "spend_cap")))).rejects.toMatchObject({ code: "spend_cap" });
+  });
+
+  describe("that asks for something to be done", () => {
+    const earlier = [{ question: "Should rent bear a late fee?", answer: "The lease has none. Rent is $14,800 a month." }];
+    const say = (answer: Partial<RawAnswer>, over: Partial<DocAsk> = {}) => askDocument({ title: "Lease", passages: LEASE, question: "Add one, after ten days", ...over }, answering({ found: false, points: [], ...answer }));
+
+    it("is handed on with where it goes: one place for new text, each passage for a change, and none it wasn't given", async () => {
+      expect(await say({ todo: "write", at: [2, 1, 99] })).toEqual({ status: "to_do", todo: "write", request: "Add one, after ten days", at: [{ index: 2, label: "2.", text: "Tenant may leave on thirty days' notice." }] });
+      expect(await say({ todo: "change", at: [2, 1, 2, 99] })).toMatchObject({ todo: "change", at: [{ index: 1 }, { index: 2 }] });
+      expect(await say({ todo: "change", at: [] })).toMatchObject({ status: "to_do", at: [] });
+    });
+
+    it("is done where it's selected, when it's asked of that", async () => {
+      expect(await say({ todo: "change", at: [2] }, { about: [[{ text: "Rent" }]] })).toMatchObject({ todo: "change", at: [] });
+    });
+
+    it("says what an earlier answer was leaned on for, and nothing nobody said", async () => {
+      const full = "Add a late fee on rent of $14,800, after ten days";
+      expect(await say({ todo: "write", at: [1], request: full }, { earlier })).toMatchObject({ request: full });
+      expect(await say({ todo: "write", at: [1], request: "Add a late fee of 5%, after ten days" }, { earlier })).toMatchObject({ request: "Add one, after ten days" });
+      expect(await say({ todo: "write", at: [1], request: "" }, { earlier })).toMatchObject({ request: "Add one, after ten days" });
+      // On its own it's in their own words.
+      expect(await say({ todo: "write", at: [1], request: full })).toMatchObject({ request: "Add one, after ten days" });
+    });
   });
 
   it("never says a document with words in it has nothing to summarize", async () => {

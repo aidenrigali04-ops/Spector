@@ -1,8 +1,8 @@
 import { WRITTEN_KINDS } from "@spector/core/docs";
 import { z } from "zod";
 import { FixtureFeatureModel, readRecording, type RecordedReply } from "../fixture";
-import type { RawReading } from "../reading";
 import type { RawChange } from "./change";
+import type { RawAnswer } from "./read";
 import type { RawRewrite } from "./rewrite";
 import type { RawWriting } from "./write";
 
@@ -15,10 +15,15 @@ const RecordedReading = z.object({
   /** The question; null for a summary. */
   question: z.string().nullable(),
   when: z.string(),
-  found: z.boolean(),
-  points: z.array(z.object({ text: z.string(), from: z.array(z.string()) })),
+  found: z.boolean().default(false),
+  points: z.array(z.object({ text: z.string(), from: z.array(z.string()) })).default([]),
+  /** What it asks to be done, and words of the passages where. */
+  todo: z.enum(["answer", "write", "change"]).default("answer"),
+  at: z.array(z.string()).default([]),
+  request: z.string().default(""),
 });
 export type RecordedReading = z.infer<typeof RecordedReading>;
+type Recorded = z.input<typeof RecordedReading>;
 
 const plain = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
 
@@ -39,14 +44,15 @@ function passagesIn(user: string): { n: number; heading: boolean; text: string }
 const recordsIn = (user: string) =>
   [...user.slice(Math.max(0, user.lastIndexOf("</document>"))).matchAll(/^<record n="(\d+)" kind="\w+" title="([^"]*)" of="[^"]*">([\s\S]*?)<\/record>$/gm)].map((m) => ({ n: Number(m[1]), text: `${m[2]} ${m[3]}` }));
 
-export function recordedReadings(recordings: readonly RecordedReading[]): { docs_ask: RecordedReply; docs_summarize: RecordedReply } {
-  const reply = (user: string, question: string | null): RawReading | null => {
+export function recordedReadings(recordings: readonly Recorded[]): { docs_ask: RecordedReply; docs_summarize: RecordedReply } {
+  const reply = (user: string, question: string | null): RawAnswer | null => {
     const passages = passagesIn(user);
     const has = (words: string) => passages.filter((p) => plain(p.text).includes(plain(words)));
     const recorded = recordings.find((r) => (r.question === null ? question === null : question !== null && plain(r.question) === plain(question)) && has(r.when).length > 0);
     if (!recorded) return null;
     const held = (words: string) => [...has(words), ...recordsIn(user).filter((r) => plain(r.text).includes(plain(words)))].slice(0, 1).map((h) => h.n);
-    return { found: recorded.found, points: recorded.points.map((p) => ({ text: p.text, passages: p.from.flatMap(held) })) };
+    const { found = false, points = [], todo = "answer", at = [], request = "" } = recorded;
+    return { found, points: points.map((p) => ({ text: p.text, passages: p.from.flatMap(held) })), todo, request, at: at.flatMap(held) };
   };
   return {
     docs_ask: (user) => {
@@ -57,25 +63,27 @@ export function recordedReadings(recordings: readonly RecordedReading[]): { docs
   };
 }
 
+const ANSWERS = { found: true, todo: "answer", request: "", at: [] } satisfies Partial<RawAnswer>;
+
 /** A question about a selection nobody recorded: the first sentence selected, pointing to the passage it's in. Else none. */
-function selectedStandIn(user: string): RawReading | null {
+function selectedStandIn(user: string): RawAnswer | null {
   const about = /<selected>([\s\S]*?)<\/selected>\n<question>/.exec(user.slice(user.lastIndexOf("</document>")))?.[1];
   const line = about && untagged(about.split("\n")[0]!);
   const from = line && passagesIn(user).find((p) => plain(p.text).includes(plain(line)));
-  return from ? { found: true, points: [{ text: (FIRST_SENTENCE.exec(line)?.[0] ?? line).slice(0, 300), passages: [from.n] }] } : null;
+  return from ? { ...ANSWERS, points: [{ text: (FIRST_SENTENCE.exec(line)?.[0] ?? line).slice(0, 300), passages: [from.n] }] } : null;
 }
 
 const STAND_IN_POINTS = 5;
 const FIRST_SENTENCE = /^[\s\S]*?[.!?](?=\s|$)/;
 
 /** The first sentence of the first few paragraphs, each pointing to its own: a shape to look at, not a summary. */
-function standIn(user: string): RawReading {
+function standIn(user: string): RawAnswer {
   const points = passagesIn(user)
     .filter((p) => !p.heading && p.text.length > 40)
     .slice(0, STAND_IN_POINTS)
     .map((p) => ({ text: (FIRST_SENTENCE.exec(p.text)?.[0] ?? p.text).slice(0, 300), passages: [p.n] }));
   const first = passagesIn(user)[0];
-  return { found: true, points: points.length ? points : first ? [{ text: first.text, passages: [first.n] }] : [] };
+  return { ...ANSWERS, points: points.length ? points : first ? [{ text: first.text, passages: [first.n] }] : [] };
 }
 
 /**

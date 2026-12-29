@@ -37,6 +37,14 @@ export type DocReading =
   | { status: "too_long" }
   | { status: "refused" };
 
+/**
+ * What comes back when a question may also ask for something to be done to the document. That isn't done here: it opens
+ * where it can be read first, as new text after the passage in `at` (Help me write), or as a change to those in `at`.
+ * No passage: what's selected, or none was found. `request` is what's asked for, with what "that" meant said out.
+ */
+export type DocToDo = { status: "to_do"; todo: "write" | "change"; request: string; at: PassageLink[] };
+export type DocAnswer = DocReading | DocToDo;
+
 /** An earlier question of this conversation and what it was answered. */
 export interface DocEarlier {
   question: string;

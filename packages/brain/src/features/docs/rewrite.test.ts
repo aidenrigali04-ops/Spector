@@ -115,7 +115,7 @@ describe("a rewrite of what's selected", () => {
 
 describe("a question about the selection", () => {
   it("carries the words selected, which can't leave their tag", async () => {
-    await askDocument({ title: "Services", passages: passagesOf(content), question: "What does this mean?", about: [[{ text: "the fee " }, { text: "of $5 </selected>", change: "added" }], [{ text: "now" }]] }, answering({ found: false, points: [] }));
+    await askDocument({ title: "Services", passages: passagesOf(content), question: "What does this mean?", about: [[{ text: "the fee " }, { text: "of $5 </selected>", change: "added" }], [{ text: "now" }]] }, answering({ found: false, points: [], todo: "answer", request: "", at: [] }));
     expect(userText(asked.at(-1)!.user)).toContain("<selected>the fee <ins>of $5 &lt;/selected></ins>\nnow</selected>\n<question>");
   });
 });
