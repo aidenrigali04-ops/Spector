@@ -1,6 +1,6 @@
 "use client";
 
-import { asksToProofread, DOC_ABOUT_MAX, DOC_EARLIER_ANSWER_MAX, DOC_EARLIER_MAX, DOC_EARLIER_UNSURE_MAX, DOC_QUESTION_MAX, DOC_UNSURE_CHARS, firstPart, keysFor, matchShortcut, type DocAnswer, type DocEarlier, type DocFindings, type DocRecordCheck, type DocPoint, type DocProof, type DocReading, type DocToDo, type PassageLink, type RewriteTarget } from "@spector/core/docs";
+import { asksToFill, asksToProofread, DOC_ABOUT_MAX, DOC_EARLIER_ANSWER_MAX, DOC_EARLIER_MAX, DOC_EARLIER_UNSURE_MAX, DOC_QUESTION_MAX, DOC_UNSURE_CHARS, firstPart, keysFor, matchShortcut, type DocAnswer, type DocEarlier, type DocFill, type DocFindings, type DocRecordCheck, type DocPoint, type DocProof, type DocReading, type DocToDo, type PassageLink, type RewriteTarget } from "@spector/core/docs";
 import { ArrowUp, Square, SquarePen, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { scrollWithin } from "@/lib/scroll-within";
@@ -12,6 +12,7 @@ import { useBringIn } from "./ask-fields";
 import { FindingButtons, Findings, NONE_FOUND, RecordCheck, type FindingAsk } from "./doc-findings";
 import { PassageButton } from "./passage-button";
 import { detectPlatform } from "./platform";
+import { BlankFills, FILL_BLANKS, NoBlanks, useHasBlanks } from "./blank-fills";
 import { Proofed, PROOFREAD, PROOFREAD_REST, type ProofHost } from "./proofread";
 import { SpectorPanel } from "./spector-panel";
 
@@ -19,7 +20,7 @@ import { SpectorPanel } from "./spector-panel";
  * Spector beside a document (Slice 8): its summary, and questions answered from its own text, from what the firm has on
  * file for its client and matter, and from what's brought in with @. Each point of an answer links to the passages and
  * the records it rests on. Asked for new text or a change, it opens that in the document, in the cards that write there
- * (Task 39). It proofreads the document too (Task 43, proofread.tsx), and lists its defined terms, its dates and what
+ * (Task 39). It proofreads the document too (Task 43, proofread.tsx), fills in its blanks (Smart fill, blank-fills.tsx), and lists its defined terms, its dates and what
  * changed since a version, and checks it against the records (Task 38, doc-findings.tsx). It reads the document as last saved, so the editor saves first,
  * and it changes nothing itself. The conversation is this visit's: it isn't kept.
  */
@@ -61,7 +62,7 @@ const TO_DO: Record<DocToDo["todo"], { opened: string; waits: string; at: string
 /** Something to be done in the document: whether it was opened there, or why it couldn't be. */
 type ToDo = DocToDo & { opened: boolean; cant: string | null };
 /** `notRead`: what of the firm's records the answer went without. */
-type Reply = { status: "asking" } | { status: "stopped" } | { status: "failed"; message: string } | (DocReading & { notRead?: readonly string[] }) | ToDo | DocProof | DocFindings | (DocRecordCheck & { notRead?: readonly string[] });
+type Reply = { status: "asking" } | { status: "stopped" } | { status: "failed"; message: string } | (DocReading & { notRead?: readonly string[] }) | ToDo | DocProof | (DocFill & { notRead?: readonly string[] }) | DocFindings | (DocRecordCheck & { notRead?: readonly string[] });
 interface Turn {
   id: number;
   question: string;
@@ -70,6 +71,8 @@ interface Turn {
   picks: readonly Brought[];
   /** A proofread, and the paragraph it starts from, when it isn't a question. */
   proofFrom?: number;
+  /** Whether the blanks were to be filled, when it isn't a question. */
+  fills?: boolean;
   /** What was looked for, when it wasn't a question. */
   find?: FindingAsk;
   reply: Reply;
@@ -107,6 +110,10 @@ export interface AssistantPanelProps {
   proof?: ProofHost | null;
   /** Counts the times a proofread was asked for from the menus. */
   proofAsks?: number;
+  /** What the blanks are filled in; null where Spector doesn't fill them ("docs-fill"), or this person can't edit. */
+  fill?: ProofHost | null;
+  /** Counts the times filling them was asked for from the menus. */
+  fillAsks?: number;
   /** What a finding needs of the document, where Spector looks for them ("docs-findings"); null where that's off. */
   findIn?: { title: string; matterId: string | null; timeZone: string } | null;
   /** On a narrow screen it covers the page, as a dialog. */
@@ -138,7 +145,7 @@ const earlierOf = (turns: readonly Turn[]): DocEarlier[] =>
     })
     .slice(-DOC_EARLIER_MAX);
 
-export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, onToDo, asked, subject = null, proof = null, proofAsks = 0, findIn = null, modal, hidden, onClose }: AssistantPanelProps) {
+export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, onToDo, asked, subject = null, proof = null, proofAsks = 0, fill = null, fillAsks = 0, findIn = null, modal, hidden, onClose }: AssistantPanelProps) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [text, setText] = useState("");
   /** What the next question is about, until it's sent or taken off. */
@@ -156,6 +163,7 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
   const now = useRef({ about, writes, onToDo });
   useEffect(() => void (now.current = { about, writes, onToDo }));
   const latest = turns.at(-1);
+  const hasBlanks = useHasBlanks(fill?.editor ?? null, asked);
   const busy = latest?.reply.status === "asking";
   const { onChange: onType, button: bringIn } = useBringIn({ field: input, text, onText: setText, limit: DOC_QUESTION_MAX, picks, onPicks: setPicks, disabled: busy });
 
@@ -182,6 +190,7 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
     // A suggestion picked leaves what they were typing.
     setText((typed) => (typed.trim() === wanted ? "" : typed));
     if (proof && !on && asksToProofread(wanted)) return proofread(wanted);
+    if (fill && !on && asksToFill(wanted)) return fillBlanks(wanted);
     const earlier = earlierOf(turns);
     void send(
       { question: wanted, about: on, picks: brought },
@@ -193,11 +202,12 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
   }
 
   const proofread = (question: string, from = 0) => void send({ question, about: null, picks: [], proofFrom: from }, "proofread", { from });
+  const fillBlanks = (question: string) => void send({ question, about: null, picks: [], fills: true }, "fill", {});
 
   const find = (look: FindingAsk) => void send({ question: look.said, about: null, picks: [], find: look }, "findings", { kind: look.kind, ...(look.version ? { version: look.version } : {}) });
 
   /** Asks one of the document's routes, and shows what comes back as the panel's next turn. */
-  async function send(turn: Omit<Turn, "id" | "reply">, route: "assistant" | "proofread" | "findings", asking: unknown) {
+  async function send(turn: Omit<Turn, "id" | "reply">, route: "assistant" | "proofread" | "fill" | "findings", asking: unknown) {
     const id = ++made.current;
     const controller = new AbortController();
     running.current = controller;
@@ -210,10 +220,10 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
       if (unsaved) return reply(id, { status: "failed", message: unsaved });
       if (controller.signal.aborted) return reply(id, { status: "stopped" });
       const response = await fetch(`/api/docs/${docId}/${route}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(asking), signal: controller.signal });
-      const body = (await response.json().catch(() => null)) as { reading?: DocAnswer; proof?: DocProof; findings?: DocFindings | DocRecordCheck; revision?: number; notRead?: string[]; error?: string } | null;
+      const body = (await response.json().catch(() => null)) as { reading?: DocAnswer; proof?: DocProof; fill?: DocFill; findings?: DocFindings | DocRecordCheck; revision?: number; notRead?: string[]; error?: string } | null;
       if (controller.signal.aborted) return reply(id, { status: "stopped" });
       if (response.ok && body?.revision) onRead(body.revision);
-      const got = response.ok ? (body?.reading ?? body?.proof ?? body?.findings) : undefined;
+      const got = response.ok ? (body?.reading ?? body?.proof ?? body?.fill ?? body?.findings) : undefined;
       if (got?.status !== "to_do") return reply(id, got ? (body?.notRead ? { ...(got as DocReading), notRead: body.notRead } : got) : { status: "failed", message: body?.error ?? OFFLINE_COPY });
       // Only while they wait for it: someone who went on in the text, or began on the next question, isn't taken from it.
       const waits = panel.current?.contains(document.activeElement) && !input.current?.value && !now.current.about;
@@ -233,6 +243,7 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
     if (!latest || busy) return;
     setTurns((all) => all.slice(0, -1));
     if (latest.proofFrom !== undefined) proofread(latest.question, latest.proofFrom);
+    else if (latest.fills) fillBlanks(latest.question);
     else if (latest.find) find(latest.find);
     else ask(latest.question, latest.about, latest.picks);
   };
@@ -269,18 +280,21 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
   }, [subject]);
 
   // Asked for from the menus. While something else is on its way, it waits in the box.
-  const takenProof = useRef(0);
+  const fromMenus = useRef({ proof: 0, fill: 0 });
   useEffect(() => {
-    if (!proofAsks || takenProof.current === proofAsks) return;
+    const [proofs, fills] = [proofAsks !== fromMenus.current.proof, fillAsks !== fromMenus.current.fill];
+    if (!proofs && !fills) return;
     const timer = setTimeout(() => {
-      takenProof.current = proofAsks;
-      if (busy) setText((typed) => typed || PROOFREAD);
-      else proofread(PROOFREAD);
+      fromMenus.current = { proof: proofAsks, fill: fillAsks };
+      const say = fills ? FILL_BLANKS : PROOFREAD;
+      if (busy) setText((typed) => typed || say);
+      else if (fills) fillBlanks(say);
+      else proofread(say);
     });
     return () => clearTimeout(timer);
     // Once for each time, not for each render between.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [proofAsks]);
+  }, [proofAsks, fillAsks]);
 
   // Each question, and then its answer, at the top of the panel.
   useEffect(() => {
@@ -295,8 +309,8 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
     // Covering the page, it gives way to the text it points at.
     if (there && modal) onClose();
   };
-  const showFix: ProofHost["onShow"] = (spot) => {
-    proof?.onShow(spot);
+  const showIn = ({ onShow }: ProofHost): ProofHost["onShow"] => (spot) => {
+    onShow(spot);
     if (modal) onClose();
   };
 
@@ -335,7 +349,7 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
           <>
             <p className="text-ink-2">Answers come from this document and from the records you can open on its client and matter, with a link to each source.</p>
             {writes ? <p className="text-ink-2">Ask for new text or a change too. It opens in the document, for you to read before it goes in.</p> : null}
-            <NextPrompts suggestions={about ? SELECTION_PROMPTS : proof ? [...DOC_PROMPTS, PROOFREAD] : DOC_PROMPTS} onPick={(picked) => ask(picked)} />
+            <NextPrompts suggestions={about ? SELECTION_PROMPTS : [...DOC_PROMPTS, ...(proof ? [PROOFREAD] : []), ...(hasBlanks ? [FILL_BLANKS] : [])]} onPick={(picked) => ask(picked)} />
           </>
         )}
         {turns.map((turn) => (
@@ -346,7 +360,11 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
             </div>
             <div aria-live="polite" aria-busy={turn.reply.status === "asking"}>
               {turn.reply.status === "checked" ? (
-                proof ? <Proofed proof={turn.reply} host={{ ...proof, onShow: (spot) => showFix(spot) }} onRest={busy ? null : (from) => proofread(PROOFREAD_REST, from)} /> : null
+                proof ? <Proofed proof={turn.reply} host={{ ...proof, onShow: showIn(proof) }} onRest={busy ? null : (from) => proofread(PROOFREAD_REST, from)} /> : null
+              ) : turn.reply.status === "filled" ? (
+                fill ? <BlankFills fill={turn.reply} host={{ ...fill, onShow: showIn(fill) }} notRead={turn.reply.notRead ?? []} /> : null
+              ) : turn.reply.status === "no_blanks" ? (
+                <NoBlanks fill={turn.reply} />
               ) : turn.reply.status === "terms" || turn.reply.status === "dates" || turn.reply.status === "changes" ? (
                 findIn ? <Findings findings={turn.reply} onGoTo={goTo} doc={{ id: docId, ...findIn }} /> : null
               ) : turn.reply.status === "compared" ? (
@@ -355,6 +373,7 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
                 <Answer
                   reply={turn.reply}
                   proofread={turn.proofFrom !== undefined}
+                  fills={turn.fills === true}
                   find={turn.find}
                   onGoTo={goTo}
                   onAgain={turn === latest ? again : undefined}
@@ -435,8 +454,8 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
   );
 }
 
-function Answer({ reply, proofread, find, onGoTo, onAgain, onOpen }: { reply: Exclude<Reply, { status: "checked" | "terms" | "dates" | "changes" | "compared" }>; proofread: boolean; find?: FindingAsk; onGoTo: (link: PassageLink) => void; onAgain?: () => void; onOpen?: (todo: DocToDo) => void }) {
-  if (reply.status === "asking") return <p className="text-muted">Reading the document…</p>;
+function Answer({ reply, proofread, fills, find, onGoTo, onAgain, onOpen }: { reply: Exclude<Reply, { status: "checked" | "filled" | "no_blanks" | "terms" | "dates" | "changes" | "compared" }>; proofread: boolean; fills: boolean; find?: FindingAsk; onGoTo: (link: PassageLink) => void; onAgain?: () => void; onOpen?: (todo: DocToDo) => void }) {
+  if (reply.status === "asking") return <p className="text-muted">{fills ? "Looking through the records…" : "Reading the document…"}</p>;
   if (reply.status === "to_do") {
     const { opened, waits, at, open } = TO_DO[reply.todo];
     return (
@@ -485,7 +504,7 @@ function Answer({ reply, proofread, find, onGoTo, onAgain, onOpen }: { reply: Ex
     );
   return (
     <div className="flex flex-col items-start gap-2">
-      <p className="text-ink-2">{reply.status === "failed" ? reply.message : reply.status === "stopped" ? "Stopped." : proofread && reply.status === "refused" ? "Spector couldn't proofread this document. Its spelling is still underlined in the text." : reply.status === "too_many" ? "More has changed since then than Spector can go through at once. Pick a later version." : reply.status === "no_records" ? "There's nothing on file that you can open to check it against." : reply.status === "none" || reply.status === "unmatched" ? (find ? NONE_FOUND[find.kind] : "") : SAYS[reply.status]}</p>
+      <p className="text-ink-2">{reply.status === "failed" ? reply.message : reply.status === "stopped" ? "Stopped." : proofread && reply.status === "refused" ? "Spector couldn't proofread this document. Its spelling is still underlined in the text." : fills && reply.status === "refused" ? "Spector couldn't go through the records for this document's blanks." : reply.status === "too_many" ? "More has changed since then than Spector can go through at once. Pick a later version." : reply.status === "no_records" ? "There's nothing on file that you can open to check it against." : reply.status === "none" || reply.status === "unmatched" ? (find ? NONE_FOUND[find.kind] : "") : SAYS[reply.status]}</p>
       <NotRead notRead={("notRead" in reply && reply.notRead) || []} />
       {onAgain && (reply.status === "failed" || reply.status === "stopped" || reply.status === "unbacked") ? (
         <Button size="sm" onClick={onAgain}>

@@ -175,6 +175,7 @@ export function DocEditor({
   write = false,
   draft = false,
   proofread = false,
+  fill = false,
   findings = false,
 }: {
   doc: EditorDoc;
@@ -188,6 +189,8 @@ export function DocEditor({
   draft?: boolean;
   /** Whether Spector proofreads here ("docs-proofread"), in Ask Spector's panel. */
   proofread?: boolean;
+  /** Whether Spector fills in the blanks here ("docs-fill"), in Ask Spector's panel. */
+  fill?: boolean;
   /** Whether Ask Spector's panel lists terms, dates and changes ("docs-findings"). */
   findings?: boolean;
 }) {
@@ -369,6 +372,8 @@ export function DocEditor({
   const [assistantAsks, setAssistantAsks] = useState(0);
   const [proofAsks, setProofAsks] = useState(0);
   const proofs = proofread && assistant && doc.role === "editor";
+  const [fillAsks, setFillAsks] = useState(0);
+  const fills = fill && assistant && doc.role === "editor";
   const beforeAssistant = useRef<HTMLElement | null>(null);
   const toggleAssistant = useRef(() => {});
   // Draft with AI, in the same place: one of the two is open at a time. Closed, it goes on with what it's writing.
@@ -472,13 +477,15 @@ export function DocEditor({
     setDraftOpen(true);
     setDraftAsks((n) => n + 1);
   }, []);
-  const openProofread = useCallback(() => {
+  const openFor = useCallback((ask: (count: (n: number) => number) => void) => {
     beforeAssistant.current = null;
     setDraftOpen(false);
     setAssistantOpen(true);
     setAssistantAsks((n) => n + 1);
-    setProofAsks((n) => n + 1);
+    ask((n) => n + 1);
   }, []);
+  const openProofread = useCallback(() => openFor(setProofAsks), [openFor]);
+  const openFill = useCallback(() => openFor(setFillAsks), [openFor]);
   /** Beside the page: what's selected explained, or a question about it. Closed, the keyboard goes back to the text. */
   const askSelection = useCallback((how: AssistantSubject["how"]) => {
     const state = editor.current?.state;
@@ -634,6 +641,7 @@ export function DocEditor({
       helpMeWrite: write ? () => helpMeWrite.current?.open() : null,
       draftWithAi: draft ? openDraft : null,
       proofread: proofs ? openProofread : null,
+      fillBlanks: fills ? openFill : null,
       askSelection: assistant ? askSelection : null,
       author: () => ({ id: viewer.id, name: viewer.name }),
       phone: () => phoneNow.current,
@@ -660,6 +668,8 @@ export function DocEditor({
       openDraft,
       proofs,
       openProofread,
+      fills,
+      openFill,
       askSelection,
       viewer.id,
       viewer.name,
@@ -833,13 +843,17 @@ export function DocEditor({
     return there;
   }, []);
 
-  /** To a slip a proofread found. */
+  /** To a slip a proofread found, or a blank. */
   const showFix = useCallback((spot: { from: number; to: number }) => {
     if (!editor.current || editor.current.isDestroyed) return;
     headers.current?.close();
     beforeAssistant.current = null;
     goToSpot(editor.current, spot);
   }, []);
+
+  /** Why what's listed beside the page can't be put in the text now; null when it can. */
+  const cantPutIn = (to: string) =>
+    writable ? null : (readOnlyReason ?? (mode === "viewing" ? `You're viewing this document. Switch to Editing or Suggesting to ${to}.` : "This document can't be edited right now."));
 
   /** Asked for beside the page, and done in the text by the cards that write there. What to say when it can't be, else null. */
   const openToDo = (todo: DocToDo, on: readonly RewriteTarget[] | null, picks: readonly Brought[], pressed: boolean): string | null => {
@@ -1523,16 +1537,10 @@ export function DocEditor({
             onToDo={openToDo}
             asked={assistantAsks}
             subject={subject}
-            proof={
-              proofs
-                ? {
-                    editor: liveEditor,
-                    why: writable ? null : (readOnlyReason ?? (mode === "viewing" ? "You're viewing this document. Switch to Editing or Suggesting to make these fixes." : "This document can't be edited right now.")),
-                    onShow: showFix,
-                  }
-                : null
-            }
+            proof={proofs ? { editor: liveEditor, why: cantPutIn("make these fixes"), onShow: showFix } : null}
             proofAsks={proofAsks}
+            fill={fills ? { editor: liveEditor, why: cantPutIn("fill these in"), onShow: showFix } : null}
+            fillAsks={fillAsks}
             findIn={findings ? { title, matterId: doc.matter?.id ?? null, timeZone: firm.timezone } : null}
             modal={!wide}
             hidden={!assistantOpen}
