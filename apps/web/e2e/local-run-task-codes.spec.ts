@@ -125,6 +125,9 @@ test("the client takes LEDES files now, so the next entry asks for codes, on a p
   expect(await fitsAcross(page)).toBe(true);
   await sheet.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
   await expectAccessible(page);
+  const button = (await sheet.getByRole("button", { name: "Record time" }).boundingBox())!;
+  const edge = (await sheet.boundingBox())!;
+  expect(button.x + button.width).toBeLessThanOrEqual(edge.x + edge.width - 8);
   await shot(page, "codes-4-phone");
   // They are asked for, not required.
   await sheet.getByRole("textbox", { name: "Time" }).fill("0.2");

@@ -468,7 +468,9 @@ function EntrySheet({
           {e === null ? (
             <Button variant="ghost" onClick={startTimer} disabled={pending || !matterId}>
               <Clock aria-hidden className="size-4" />
-              Start timer instead
+              <span>
+                Start timer<span className="max-sm:hidden"> instead</span>
+              </span>
             </Button>
           ) : null}
           <span className="flex-1" />

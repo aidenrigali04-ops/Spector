@@ -821,7 +821,7 @@ Four PRs: the **settings page**, the **firm's lists** (expense types and flat fe
 - Core's `TASK_SETS` and `ACTIVITY_CODES` (`packages/core/src/billing/codes.ts`) are the lists both screens offer. A code from elsewhere that isn't in them stays a choice where it is.
 - `write_invoice_lines` reads a line's `task_code` and `activity_code`. A line that has the keys keeps what they say, none included; a line without them (a billing run's, or a page opened before this went live) takes its entry's.
 - `private.matter_takes_codes` says whether a matter's time is asked for codes. Practice areas are the firm's own words, so it looks for "litigat" and "bankrupt" in them.
-- `time_entry_save` takes `task_code` and `activity_code` when they are sent, and `meeting_id` when an entry is made: a meeting on the same matter that the person can open. Its signature is the one it had.
+- `time_entry_save` takes `task_code` and `activity_code` when they are sent, and `meeting_id` when an entry is made: a meeting on the same matter that the person can open. Once the entry or the meeting is on another matter, the link is cleared. Its signature is the one it had.
 - The LEDES dialog says where codes go when a file has lines without them.
 - Four of the local firm's entries on the Bellhaven dispute start with codes.
 - **Tests.** `packages/db/test/time-codes.test.ts`, `packages/core/src/billing/codes.test.ts`, `apps/web/src/server/billing/task-codes.test.ts` and `apps/web/src/components/billing/time-sheet.test.tsx`. Browser: `local-run-task-codes` (4).
