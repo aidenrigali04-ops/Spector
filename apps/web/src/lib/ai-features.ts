@@ -61,6 +61,8 @@ export const AI_FEATURES = [
   "invoices-prebill",
   /** Invoicing: descriptions for a person's time, from what they did that day. */
   "invoices-time",
+  /** Invoicing: better words for a draft's time lines, each to use or leave, and what its bill shouldn't say. */
+  "invoices-narratives",
   /** Clients: rough notes of a call or a meeting, written out as it's logged, with tasks and changes to accept. */
   "clients-log",
   /** Clients: a draft of the email that follows a call, a meeting or a note, for a person to change and send themselves. */

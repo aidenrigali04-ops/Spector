@@ -1,5 +1,5 @@
 import "server-only";
-import { DISPLAY_STATUS_LABELS, displayStatus, FACT_LABEL_WORDS, formatMoney, occurrences, parseRule, type InvoiceStatus, type Occurrence, type Series, type AiRecord, type AiRecordKind, type ReaderName, type ReadRow, type ReadScope } from "@spector/core";
+import { DISPLAY_STATUS_LABELS, displayStatus, FACT_LABEL_WORDS, formatMoney, occurrences, parseRule, typedMark, type InvoiceStatus, type Occurrence, type Series, type AiRecord, type AiRecordKind, type ReaderName, type ReadRow, type ReadScope } from "@spector/core";
 import { isOut, money, STATUS_INFO, type AgreementStatus } from "@spector/core/agreements";
 import { passagesOf, type DocJSON } from "@spector/core/docs";
 import { noteBlocks, noteLines } from "@spector/core/meetings";
@@ -221,8 +221,8 @@ export function stretches(parts: readonly string[]): [number, number][] {
   return out;
 }
 
-/** What the page viewer says of how a page was read ("Needs review"). Nothing of one that was simply read. */
-const howRead = (quality: PageQuality): string | null => (PAGE_QUALITY[quality].tone === "ok" ? null : PAGE_QUALITY[quality].label);
+/** What the page viewer says of how a page was read ("Needs review"). Nothing of one that was simply read, or typed: that one's title says so. */
+const howRead = (quality: PageQuality): string | null => (quality === "typed" || PAGE_QUALITY[quality].tone === "ok" ? null : PAGE_QUALITY[quality].label);
 
 /** The clients and matters to read, as the person sees them. One they can't open isn't there. */
 async function scopesOf(db: SpectorDb, member: Actor, ask: RecordsAsk): Promise<{ scopes: Scope[]; notes: string[]; zone: string }> {
@@ -712,7 +712,7 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
   if (reads("page")) await tried("The record", async () => {
     for (const s of matters)
       for (const p of await searchRecordPages(db, member, s.id, ask.words, PAGES))
-        add("page", s, `${p.fileName}, page ${p.pageNo}`, `/matters/${s.id}/records/${p.fileId}?p=${p.pageNo}`, bearing([{ text: p.text }], ask.words, PAGE_MAX)[0]!, null, howRead(p.quality));
+        add("page", s, `${p.fileName}, page ${p.pageNo}${typedMark(p.quality === "typed")}`, `/matters/${s.id}/records/${p.fileId}?p=${p.pageNo}`, bearing([{ text: p.text }], ask.words, PAGE_MAX)[0]!, null, howRead(p.quality));
   });
 
   if (reads("document")) await tried("Documents", async () => {

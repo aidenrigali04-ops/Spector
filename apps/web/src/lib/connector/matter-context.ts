@@ -1,3 +1,4 @@
+import { typedMark } from "@spector/core";
 import type { ConnectorLink } from "@spector/db";
 
 /**
@@ -30,8 +31,8 @@ export interface MatterContext {
   dates: { on: string; title: string; kind: string; note: string | null }[];
   /** Notes, calls and meetings, newest first. */
   notes: { on: string; title: string; text: string }[];
-  /** Pages of the matter's record that match the question, when one was asked. */
-  passages: { file: string; page: number; text: string }[];
+  /** Pages of the matter's record that match the question, when one was asked. `typed`: a person typed in the page's text, because nobody could read it. */
+  passages: { file: string; page: number; typed?: boolean; text: string }[];
   /** What could not be read, or is not read by this tool yet. Never silently empty. */
   gaps: string[];
 }
@@ -168,7 +169,7 @@ export function matterText(answer: MatterAnswer): string {
     ...section("Documents", c.documents.map((d) => `- ${d.title} (${d.detail})`)),
     ...section("Dates ahead", c.dates.map((d) => `- ${d.on}: ${d.title} (${d.kind})${d.note ? `. ${d.note}` : ""}`)),
     ...section("Notes and meetings", c.notes.map((n) => `- ${n.on}, ${n.title}: ${n.text}`)),
-    ...section("From the record, for this question", c.passages.map((p) => `- ${p.file}, page ${p.page}: "${p.text}"`)),
+    ...section("From the record, for this question", c.passages.map((p) => `- ${p.file}, page ${p.page}${typedMark(p.typed)}: "${p.text}"`)),
     ...section("Not read", c.gaps.map((g) => `- ${g}`)),
     "",
     CONTEXT_INSTRUCTION,

@@ -2,6 +2,7 @@ import { TERM_KINDS } from "@spector/core";
 import { z } from "zod";
 import { FixtureFeatureModel, readRecording, type RecordedReply } from "../fixture";
 import type { RawDayWords } from "./day-words";
+import type { RawNarratives } from "./narratives";
 import type { RawInvoiceTerms } from "./terms";
 
 /** Terms recorded for an agreement that has the words `when`; a line of the invoice is found by who did it, its kind and its words. */
@@ -58,12 +59,29 @@ export function recordedDayWords(recordings: readonly RecordedDayWords[]): Recor
 
 export const loadRecordedDayWords = (): RecordedDayWords[] => z.array(RecordedDayWords).parse(readRecording("invoices-time"));
 
+/** What was recorded for a line that has the words `when`. Of any other there's nothing to say. */
+const RecordedNarrative = z.object({ when: z.string(), words: z.string().default(""), block: z.boolean().default(false), vague: z.boolean().default(false), strategy: z.string().default("") });
+export type RecordedNarrative = z.infer<typeof RecordedNarrative>;
+
+export function recordedNarratives(recordings: readonly RecordedNarrative[]): RecordedReply {
+  return (user): RawNarratives => ({
+    lines: [...user.matchAll(/^<line n="(\d+)">([\s\S]*?)<\/line>$/gm)].flatMap((m) => {
+      const r = recordings.find((x) => plain(m[2]!).includes(plain(x.when)));
+      return r ? [{ n: Number(m[1]), words: r.words, block: r.block, vague: r.vague, strategy: r.strategy }] : [];
+    }),
+  });
+}
+
+export const loadRecordedNarratives = (): RecordedNarrative[] => z.array(RecordedNarrative).parse(readRecording("invoices-narratives"));
+
 /** What answers in Invoicing on a local copy. Reads the recordings on first use. */
 export function invoicesFixtureModel(): FixtureFeatureModel {
   let terms: RecordedReply | undefined;
   let words: RecordedReply | undefined;
+  let narratives: RecordedReply | undefined;
   return new FixtureFeatureModel({
     invoices_prebill: (user) => (terms ??= recordedTerms(loadRecordedTerms()))(user),
+    invoices_narratives: (user) => (narratives ??= recordedNarratives(loadRecordedNarratives()))(user),
     invoices_time: (user) => (words ??= recordedDayWords(loadRecordedDayWords()))(user),
   });
 }

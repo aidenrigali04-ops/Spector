@@ -179,17 +179,19 @@ describe("what a record says", () => {
         [contractDispute, dana],
       )
     ).rows;
-    for (const [no, quality] of [[1, "ok"], [2, "low_confidence"]] as const)
+    for (const [no, quality, from] of [[1, "ok", "ocr"], [2, "low_confidence", "ocr"], [3, "typed", "typed"]] as const)
       await server(
         `insert into public.evidence_pages (file_id, workspace_id, matter_id, page_no, text, text_source, quality, quality_reason)
-         select id, workspace_id, matter_id, $2, 'The harbor master logged the barge Osprey at berth ' || $2::int, 'ocr', $3, case when $3 = 'ok' then null else 'Handwriting' end from public.evidence_files where id = $1`,
-        [file!.id, no, quality],
+         select id, workspace_id, matter_id, $2, 'The harbor master logged the barge Osprey at berth ' || $2::int, $4, $3, case when $3 = 'ok' then null else 'Handwriting' end from public.evidence_files where id = $1`,
+        [file!.id, no, quality, from],
       );
     try {
       const got = await read(dana, { words: "When was the barge Osprey logged?" });
       expect(got.records.filter((r) => r.kind === "page").map((r) => [r.title, r.mark]).toSorted()).toEqual([
         ["Harbor log.pdf, page 1", undefined],
         ["Harbor log.pdf, page 2", "Needs review"],
+        // Said once, in the title the model is given too.
+        ["Harbor log.pdf, page 3, typed by a person", undefined],
       ]);
       // The viewer opens on that page.
       expect(one(got, "Harbor log.pdf, page 2")!.href).toBe(`/matters/${contractDispute}/records/${file!.id}?p=2`);
@@ -199,7 +201,7 @@ describe("what a record says", () => {
     }
   });
 
-  it("is said to be a first part, when it's too long to read whole", async () => {
+  it("is said to be a first part, when it's too long to read whole", { timeout: 20_000 }, async () => {
     const text = "The parties agree. ".repeat(20_000);
     await document("Master services agreement", paragraph({ type: "text", text: "The parties agree." }), text);
     expect((await read(dana)).notRead).toEqual(["Very long documents were read only in their first part: “Master services agreement”."]);

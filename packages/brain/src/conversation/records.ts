@@ -5,7 +5,7 @@
  * that passage (`quoteSpan`), and its place on the page is then exact.
  */
 
-import { recordSpanLabel, type Passage } from "@spector/core";
+import { citedReading, recordSpanLabel, type CitablePageQuality, type Passage } from "@spector/core";
 
 export { locateQuote } from "../ledger";
 
@@ -19,6 +19,8 @@ export interface RecordExcerpt {
   page: number;
   /** "low_confidence": the page was hard to read, so a point resting on it says so. */
   quality: "ok" | "low_confidence";
+  /** Nobody could read the page, and a person typed in its text: its quality is then "low_confidence". */
+  typed?: true;
   /** Which reading of the page `text` is from (1 as first read); absent only where the caller didn't say. */
   revision?: number;
   text: string;
@@ -69,7 +71,7 @@ function bestWindowStart(lower: string, asked: readonly string[], chars: number)
  * words (common words left out), on a word boundary where it can be.
  */
 export function recordExcerpts(
-  pages: readonly { matterId: string; fileId: string; fileName: string; pageNo: number; quality: "ok" | "low_confidence"; revision?: number; text: string }[],
+  pages: readonly { matterId: string; fileId: string; fileName: string; pageNo: number; quality: CitablePageQuality; revision?: number; text: string }[],
   question: string,
   max = RECORD_EXCERPTS_MAX,
   chars = RECORD_EXCERPT_CHARS,
@@ -83,7 +85,7 @@ export function recordExcerpts(
       const space = p.text.lastIndexOf(" ", offset);
       if (space > 0 && offset - space < 40) offset = space + 1;
     }
-    return { ref: `r${i + 1}`, matterId: p.matterId, fileId: p.fileId, fileName: p.fileName, page: p.pageNo, quality: p.quality, ...(p.revision ? { revision: p.revision } : {}), text: p.text.slice(offset, offset + chars), offset };
+    return { ref: `r${i + 1}`, matterId: p.matterId, fileId: p.fileId, fileName: p.fileName, page: p.pageNo, ...citedReading(p.quality), ...(p.revision ? { revision: p.revision } : {}), text: p.text.slice(offset, offset + chars), offset };
   });
 }
 

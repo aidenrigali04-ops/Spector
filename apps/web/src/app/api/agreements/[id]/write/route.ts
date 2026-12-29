@@ -4,12 +4,13 @@ import { WRITE_BLOCKS_MAX, WRITE_CHANGES_MAX, WRITE_DRAFT_MAX, WRITE_REQUEST_MAX
 import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { aiFeatureOn } from "@/lib/ai-features";
+import { firmDbFromEnv } from "@/lib/db";
 import { currentMember } from "@/lib/member";
 import { clausesToOffer, clauseStartedFrom, type ClauseToOffer } from "@/server/agreements/clauses-to-offer";
 import type { AgreementDetail } from "@/server/agreements/queries";
 import { draftToRead } from "@/server/agreements/reading";
 import { recordsToWriteFrom } from "@/server/agreements/records";
-import { runAiFeature } from "@/server/ai/run";
+import { AI_UNAVAILABLE_COPY, runAiFeature } from "@/server/ai/run";
 import { fromThisSite } from "@/server/docs/from-this-site";
 import { Picks } from "@/server/docs/picks";
 
@@ -82,6 +83,8 @@ export async function POST(request: Request, ctx: RouteContext<"/api/agreements/
   try {
     const member = await currentMember();
     if (!member) return answer({ error: "Sign in to ask Spector." }, 401);
+    const db = await firmDbFromEnv(process.env);
+    if (!db) return answer({ error: AI_UNAVAILABLE_COPY }, 503);
     const read = await draftToRead((await ctx.params).id);
     if (!read) return answer({ error: NOT_FOUND }, 404);
     if ("bar" in read) return answer({ error: HELD[read.bar] }, read.bar === "sent" ? 409 : 403);
@@ -90,8 +93,8 @@ export async function POST(request: Request, ctx: RouteContext<"/api/agreements/
     const said = [ask.request, ...(ask.redo?.earlier ?? []), ask.redo?.change].filter(Boolean).join("\n");
     const [filed, offered, startedFrom] = await Promise.all([
       recordsToWriteFrom(agreement, member, { words: said, picks: ask.picks }),
-      ask.fresh || ask.redo ? [] : clausesToOffer(agreement, ask.request),
-      ask.redo?.clause ? clauseStartedFrom(agreement, ask.redo.clause) : undefined,
+      ask.fresh || ask.redo ? [] : clausesToOffer(db, member.firmId, agreement, ask.request),
+      ask.redo?.clause ? clauseStartedFrom(db, member.firmId, agreement, ask.redo.clause) : undefined,
     ]);
     // Stopped while the records were read: it uses none of the day's questions.
     if (request.signal.aborted) return answer({ error: FAILED }, 499);

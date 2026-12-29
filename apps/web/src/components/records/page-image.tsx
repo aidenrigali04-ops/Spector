@@ -17,6 +17,7 @@ export function PageImage({
   pageNo,
   revision,
   ownText,
+  typed = false,
   src,
   passages,
   lead,
@@ -26,6 +27,8 @@ export function PageImage({
   pageNo: number;
   revision: number;
   ownText: boolean;
+  /** A person typed in its text, because nobody could read the page. */
+  typed?: boolean;
   src: string;
   passages: PassageMark[];
   lead: number | null;
@@ -72,7 +75,7 @@ export function PageImage({
             The number printed on it is <span className="font-medium text-ink-2">{known.printedPage}</span>.
           </>
         ) : null}
-        {passages.length ? ` ${said(ownText, places, marked, partly)}` : null}
+        {passages.length ? ` ${said(ownText, typed, places, marked, partly)}` : null}
       </figcaption>
     </>
   );
@@ -81,7 +84,8 @@ export function PageImage({
 const at = (b: Box) => ({ left: `${b.left / 100}%`, top: `${b.top / 100}%`, width: `${(b.right - b.left) / 100}%`, height: `${(b.bottom - b.top) / 100}%` });
 
 /** Whether the passage is marked on the image, all of it or part, and why not when it isn't. */
-function said(ownText: boolean, places: Places, marked: boolean, partly: boolean): string {
+function said(ownText: boolean, typed: boolean, places: Places, marked: boolean, partly: boolean): string {
+  if (typed) return "A person typed in its text, so the passage is marked only in the text.";
   if (!ownText) return "Its text was read from the image, so the passage is marked only in the text.";
   if (places === "asking") return "Marking the passage on it…";
   if (places !== "none" && places.words === null) return "The page's text was corrected, so the passage is marked only in the text.";

@@ -70,6 +70,7 @@ async function Loader({ searchParams }: Pick<PageProps<"/invoices/time">, "searc
         exportsOn,
         dayOn,
         writesDay: aiFeatureOn(process.env, "invoices-time"),
+        checksWords: aiFeatureOn(process.env, "invoices-narratives"),
         viewer: { id: v.id, name: v.name },
         seesBilling: sees,
         administers,
