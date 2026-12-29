@@ -28,6 +28,14 @@ describe("words quoted from an agreement, on its page", () => {
     expect(found("<p>Signed</p>", "[Fee.HourlyRate]")).toBeNull();
   });
 
+  it("are found in a fee table, whose cells Spector reads with bars between them", () => {
+    const table = "<table><tr><th><div>Lease review</div><div>Two rounds</div></th><td>Flat fee</td><td>$2,500.00</td></tr><tr><th>Total</th><td>$2,500.00</td></tr></table>";
+    expect(found(table, "Lease review | Two rounds | Flat fee | $2,500.00")).toBe("Lease reviewTwo roundsFlat fee$2,500.00");
+    expect(found(table, "Total | $2,500.00")).toBe("Total$2,500.00");
+    expect(found(table, "Total | $9.00")).toBeNull();
+    expect(found("<p>Either A | B applies.</p>", "Either A | B applies.")).toBe("Either A | B applies.");
+  });
+
   it("are looked for in what's shown: the editor stays under the preview", () => {
     const at = wordsOnPage(page("<div hidden><p>Either side may end it.</p></div><div id='shown'><p>Either side may end it.</p></div>"), "Either side may end it.");
     expect(at!.startContainer.parentElement!.closest("#shown")).not.toBeNull();

@@ -5,6 +5,9 @@ const GAP = "[\\s\\S]{0,80}?";
 
 const escaped = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+/** Between the cells of a fee table, as Spector reads its rows; the page has only the cells. A bar of the text's own still matches. */
+const cells = (pattern: string) => pattern.replaceAll("\\|\\s+", "(?:\\|\\s+)?");
+
 /**
  * Where words quoted from an agreement are on its page, spaces and line breaks aside. A blank or a field is written
  * [in brackets] for Spector and drawn on the page in its own way, so whatever is there matches. Null when they aren't there.
@@ -12,7 +15,7 @@ const escaped = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 export function wordsOnPage(page: HTMLElement, quote: string): Range | null {
   const pieces = quote
     .split(/\[[^[\]]*\]/)
-    .map((piece) => piece.trim().split(/\s+/).filter(Boolean).map(escaped).join("\\s+"))
+    .map((piece) => cells(piece.trim().split(/\s+/).filter(Boolean).map(escaped).join("\\s+")))
     .filter(Boolean);
   if (pieces.length === 0) return null;
 

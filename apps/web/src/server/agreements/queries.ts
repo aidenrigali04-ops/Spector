@@ -6,6 +6,7 @@ import {
   checkAgreementBody,
   esignExclusions,
   fieldsIn,
+  feeTableGaps,
   hasWords,
   insertField,
   insertMarkup,
@@ -992,13 +993,15 @@ export interface SendResult {
  */
 export async function sendAgreementOn(q: Queryable, reader: AgreementReader, input: SendInput): Promise<SendResult> {
   if (!UUID.test(input.agreement_id)) throw new AgreementNotFound();
-  // Nobody signs a blank page. Everything else that can stop it, the database says.
-  const draft = await row<{ content: PMDoc }>(
+  // Nobody signs a blank page, or a fee table with something left to fill in. Everything else that can stop it, the database says.
+  // Held until it's sent, so what goes out is what was read here.
+  const draft = await row<{ content: PMDoc; variables: VariableValues }>(
     q,
-    "select content from public.agreements where id = $1 and workspace_id = $2 and deleted_at is null and status = 'draft'",
+    "select content, variables from public.agreements where id = $1 and workspace_id = $2 and deleted_at is null and status = 'draft' for update",
     [input.agreement_id, reader.firm.id],
   );
-  if (draft && !hasWords(draft.content)) throw Object.assign(new Error(NO_WORDS), { hint: "agreement_not_ready" });
+  const unready = draft ? (hasWords(draft.content) ? feeTableGaps(draft.content, draft.variables)[0] : NO_WORDS) : undefined;
+  if (unready) throw Object.assign(new Error(unready), { hint: "agreement_not_ready" });
   return call<SendResult>(q, "public.send_agreement($1, $2, $3, $4, $5, $6)", [
     input.agreement_id,
     input.subject ?? null,

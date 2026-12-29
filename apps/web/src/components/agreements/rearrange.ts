@@ -1,4 +1,5 @@
 import {
+  FEE_TABLE,
   FIELD_INFO,
   grabAt,
   inStyle,
@@ -18,7 +19,7 @@ import {
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import { Fragment, type Node as PMModelNode } from "@tiptap/pm/model";
-import { NodeSelection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
+import { NodeSelection, Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 
 /*
  * A draft's blocks moved, taken out and added in the editor: what may go where and what it does to the numbers is
@@ -135,7 +136,13 @@ export function putIn(editor: Editor, clause: PMNode[], spot: number, title: str
   const to = blank === null ? from : from + doc.child(blank).nodeSize;
   const content = Fragment.fromArray(nodes.map((n) => schema.nodeFromJSON(n)));
   const tr = closeHistory(state.tr).replaceWith(from, to, content);
-  tr.setSelection(TextSelection.near(tr.doc.resolve(from + content.size), -1));
+  const end = from + content.size;
+  // A fee table has no text to put the caret in, and selected, the next thing typed or put in would take its place:
+  // the caret goes to the text after it, with a line made for it at the very end.
+  if (nodes.at(-1)?.type === FEE_TABLE) {
+    if (!Selection.findFrom(tr.doc.resolve(end), 1, true)) tr.insert(end, schema.nodes.paragraph!.create());
+    tr.setSelection(Selection.findFrom(tr.doc.resolve(end), 1, true)!);
+  } else tr.setSelection(TextSelection.near(tr.doc.resolve(end), -1));
   tr.setMeta(PLACED, { from: index, to: index + nodes.length, title } satisfies Placed);
   view.dispatch(tr);
 }
@@ -175,6 +182,7 @@ function reads(n: PMNode, values: VariableValues): string {
 export function nameOf(doc: PMDoc, grab: Grab, values: VariableValues = {}): string | null {
   const first = doc.content[grab.from]!;
   if (grab.section && first.type !== "heading") return grab.section.title || null;
+  if (first.type === FEE_TABLE) return "Fee table";
   const text = reads(first, values).replace(/\s+/g, " ").trim();
   if (text) return text.length > 40 ? `${text.slice(0, 40).trimEnd()}…` : text;
   const field = first.content?.find((n) => n.type === "agreementField");

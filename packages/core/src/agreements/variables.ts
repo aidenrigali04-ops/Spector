@@ -3,6 +3,7 @@
  * the rest (a fee, the scope) are filled by hand in the Variables panel, or by the chat. An agreement can't be
  * sent while one is empty.
  */
+import { FEE_TABLE, feeRowsOf, feeTableLines, feeVariables, fillFeeRows } from "./fee-table";
 import { walk, type PMDoc, type PMNode } from "./markup";
 
 export interface VariableInfo {
@@ -60,6 +61,7 @@ export function variablesIn(doc: PMDoc): string[] {
   const seen = new Set<string>();
   for (const node of walk(doc)) {
     if (node.type === "agreementVariable" && typeof node.attrs?.key === "string") seen.add(node.attrs.key);
+    else if (node.type === FEE_TABLE) for (const key of feeVariables(feeRowsOf(node))) seen.add(key);
   }
   return [...seen];
 }
@@ -78,6 +80,7 @@ export function fillVariables(doc: PMDoc, values: VariableValues): PMDoc {
       const key = String(node.attrs?.key ?? "");
       return { type: "text", text: values[key]?.trim() || `[${key}]` };
     }
+    if (node.type === FEE_TABLE) return { ...node, attrs: { ...node.attrs, rows: fillFeeRows(feeRowsOf(node), values) } };
     if (!node.content) return node;
     return { ...node, content: mergeText(node.content.map(fill)) };
   };
@@ -99,8 +102,8 @@ function mergeText(nodes: PMNode[]): PMNode[] {
 }
 
 /**
- * A body's plain text, one line per block, with variables as their values (or [Key]) and fields as [Label], or as
- * `field` says one reads.
+ * A body's plain text, one line per block and per row of a fee table, with variables as their values (or [Key]) and
+ * fields as [Label], or as `field` says one reads.
  */
 export function agreementText(doc: PMDoc, values: VariableValues = {}, field?: (id: string) => string | null | undefined): string {
   const lines: string[] = [];
@@ -116,6 +119,7 @@ export function agreementText(doc: PMDoc, values: VariableValues = {}, field?: (
   };
   const block = (n: PMNode) => {
     if (n.type === "paragraph" || n.type === "heading") lines.push(inline(n));
+    else if (n.type === FEE_TABLE) lines.push(...feeTableLines(fillFeeRows(feeRowsOf(n), values)));
     else for (const c of n.content ?? []) block(c);
   };
   for (const n of doc.content) block(n);
