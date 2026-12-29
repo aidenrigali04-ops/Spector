@@ -28,7 +28,7 @@ The best law practice management software for most small firms is the one that c
 
 **Who will do the bookkeeping?** If your accountant lives in QuickBooks, choose software that syncs with it. If nobody does the books, choose software that has them inside.
 
-**What takes the most time that you can't bill?** For some firms it's intake, for others invoices, and for others finding the right version of a document. Weigh that one thing heavily, and let the rest be adequate.
+**What takes the most time that you can't bill?** For some firms it's intake, for others invoices, and for others finding the right version of a document. Weigh that one thing heavily, and let the rest be adequate. If it's intake, compare [legal CRM software](/blog/legal-crm) too.
 
 ## Law practice management software prices
 
