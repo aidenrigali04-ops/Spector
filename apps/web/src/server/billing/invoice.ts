@@ -2,8 +2,10 @@ import "server-only";
 import type { Discount, DisplayStatus, InvoiceStatus } from "@spector/core";
 import type { Queryable } from "@spector/db";
 import type { InvoiceDetail, InvoiceEvent, InvoiceLine, InvoiceRecipient, InvoiceReview } from "@/lib/billing";
+import type { Letterhead } from "@/lib/billing-letterhead";
 import type { InvoiceTax } from "@/lib/billing-tax";
 import { row, rows } from "@/server/sql";
+import { letterheadSql } from "./letterhead";
 
 /*
  * One invoice, read as the signed-in member (M5, slice 1). The database decides who sees it: a paralegal, another
@@ -67,6 +69,7 @@ interface Head {
   timeZone: string;
   timeIncrementMinutes: number;
   paymentInstructions: string | null;
+  letterhead: Letterhead | null;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -109,7 +112,7 @@ export async function readInvoiceOn(q: Queryable, firmId: string, id: string): P
             i.approved_at as "approvedAt",
             w.name as "firmName", w.timezone as "timeZone", -- The increment it was billed by, once the database keeps one on each invoice.
             coalesce((to_jsonb(i) ->> 'time_increment_minutes')::integer, s.time_increment_minutes) as "timeIncrementMinutes",
-            s.payment_instructions as "paymentInstructions"
+            s.payment_instructions as "paymentInstructions", ${letterheadSql("i.workspace_id")} as letterhead
      from public.invoices i
      join public.invoice_index v on v.id = i.id
      join public.clients c on c.id = i.client_id
@@ -213,7 +216,7 @@ export async function readInvoiceOn(q: Queryable, firmId: string, id: string): P
     canApprove: h.canApprove,
     canCredit: !h.approvalRequired || h.canApprove,
     review,
-    firm: { name: h.firmName, timeZone: h.timeZone, timeIncrementMinutes: h.timeIncrementMinutes, paymentInstructions: h.paymentInstructions },
+    firm: { name: h.firmName, timeZone: h.timeZone, timeIncrementMinutes: h.timeIncrementMinutes, paymentInstructions: h.paymentInstructions, letterhead: h.letterhead },
   };
 }
 

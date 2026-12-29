@@ -97,7 +97,6 @@ Dec 29, about 7:15 am Pacific, after #378 merged. The newest migration on `main`
 | PR | What it brings | Migration | Waits on |
 | --- | --- | --- | --- |
 | #383 | Clients: Create client, Create person and Import start from a pasted signature, letter or list (`clients-paste`, goes on as it merges) | None | Its checks and browser tests, and the AI owner's review. Merge desk has read it |
-| #384 | Invoicing: sales tax, off until a firm adds a rate | `20261228001573` | Its checks and browser tests. Merge desk has read it |
 | #389 | Docs AI: Smart fill. A document's blanks filled from the client's page and the firm's records (`docs-fill`, goes on as it merges) | None | Its checks and browser tests |
 | #278 | Our own copy of the court opinions | At its turn | The owner: it needs a second database. It conflicts with `main`; leave it alone until then |
 
@@ -114,7 +113,7 @@ Dec 29, about 7:15 am Pacific, after #378 merged. The newest migration on `main`
 
 **Not started:**
 
-- **M5:** Slice 7 (acceptance), then Slice 6 (AI).
+- **M5:** the rest of Slice 7 (phones, then acceptance), and Slice 6 (AI), both with the M5 owner session.
 - **M1:** after #383, the last two parts of Clients' AI: Draft a follow-up with Next step, then Filters in words with Cleanup.
 - **Agreements' AI (the M3 owner session),** one pull request each: reword what's selected, write or add a clause, proofread, improve (undefined terms, dates and amounts that disagree, broken cross-references, missing clauses), and fill the blanks once Docs' Smart fill is on `main`. Asking about an agreement is already there, behind ⌘J.
 - **AI owner:** in Docs, in this order: Translate, handing work on through chat's cards, and a side-by-side with Gemini in Google Docs. Then Calendar and Review Tables.
@@ -159,7 +158,7 @@ Last brought up to date on Dec 29 by Merge desk, after #378 merged. What's open 
 | **M2. Calendar** | ✅ Every slice merged | Nothing open |
 | **M3. Messages** | ✅ Slices 1 to 5 (live channels; the composer; threads, direct messages, Activity, Later and tasks; search, history and holds; channels and the sidebar), 6 (AI, on for the live site since Dec 29) and 7 (acceptance) | Nothing unfinished |
 | **M4. Docs** | ✅ Every slice but the AI one merged. Of that: Ask and Summarize, the selection menu, the firm's records, Help me write, changes in one's own words, Draft with AI, Proofread, findings, and the check against the records, all on for the live site | The rest of Slice 8 (AI) |
-| **M5. Invoicing** | ✅ Slices 1 to 4, 5a (billing runs), 5b (the Overview, exports, Clients' pages), 5c (matter budgets, retainer requests) and 5d's settings page, lists and codes merged | Sales tax is open (#384), then 7; Slice 6 (AI) follows 5. Email needs a mail provider. |
+| **M5. Invoicing** | ✅ Slices 1 to 4, 5a (billing runs), 5b (the Overview, exports, Clients' pages), 5c (matter budgets, retainer requests) and 5d (settings, lists, codes, sales tax) merged | 7 (letterhead, phones, acceptance), and 6 (AI). Email needs a mail provider. |
 | **M6. Agreements and the portal** | ✅ Slices 1 to 29 and the client portal merged | AI in Agreements (the M3 owner session's) |
 | **M7. Meetings** | ✅ Slices 1 to 5, R1 to R5, and AI from the typed notes (on for the live site since Dec 29) | Transcription and Zoom wait for the owner |
 | **M8. Review Tables** | ✅ Every slice merged | Nothing open |
@@ -410,9 +409,10 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Slice 5d, first part: Settings, Invoicing (#364, migration `20261228001566_billing_settings.sql`). The number prefix and first number, terms, memo and footer, payment instructions for invoices and for trust, rounding (6, 15 or 30 minutes), approval, reminders and the tax ID. Each invoice keeps the increment it was billed by: read `invoices.time_increment_minutes`, never the firm's, for an invoice's hours. Built: [m5-invoicing.md](m5-invoicing.md), "The settings page: built"; open items: OPEN-ITEMS, "From M5, Slice 5d (billing settings)".
 - ✅ Slice 5d, second part: the firm's lists (#375, migration `20261228001567_billing_lists.sql`). Expense types with their LEDES codes, and flat fees the editor's Add item offers, each a tab in Settings, Invoicing. `expenses.expense_type` is now a key into `expense_types`: read a type's name from there (`readExpenseTypesOn`), not from core's list. Built: [m5-invoicing.md](m5-invoicing.md), "The firm's lists: built"; open items: OPEN-ITEMS, "From M5, Slice 5d (the firm's lists)".
 - ✅ Slice 5d, third part: task and activity codes (#380, migration `20261228001570_time_codes.sql`). UTBMS codes on a time entry and on a draft's time line, open from the start on litigation and for clients who take LEDES files, and behind Add task code elsewhere. `time_entry_save` also takes `meeting_id`, for time logged from a meeting. Built: [m5-invoicing.md](m5-invoicing.md), "Task and activity codes: built"; open items: OPEN-ITEMS, "From M5, Slice 5d (task and activity codes)".
-- 🔄 Slice 5d, last part: sales tax (migration `20261228001573_sales_tax.sql`). Off until a firm adds a rate in Settings, Invoicing, Sales tax. An invoice has one rate or none and keeps its own copy, a line can be marked Not taxed, and a credit note says how much of it is tax. Fees leave tax out. Built: [m5-invoicing.md](m5-invoicing.md), "Sales tax: built"; open items: OPEN-ITEMS, "From M5, Slice 5d (sales tax)".
-- ⬜ Slice 7 (acceptance). The owner released the hold on Dec 28. Slice 5's tasks are written in the plan before it is built. When Slice 5 merges, tell the AI owner: Slice 6 waits on it.
-- ⬜ Slice 6 (AI): the AI owner's, after Slice 5.
+- ✅ Slice 5d, last part: sales tax (#384, migration `20261228001573_sales_tax.sql`). Off until a firm adds a rate in Settings, Invoicing, Sales tax. An invoice has one rate or none and keeps its own copy, a line can be marked Not taxed, and a credit note says how much of it is tax. Fees leave tax out. Built: [m5-invoicing.md](m5-invoicing.md), "Sales tax: built"; open items: OPEN-ITEMS, "From M5, Slice 5d (sales tax)".
+- 🔄 Slice 7, first part: the firm's letterhead (no migration). The brand a firm publishes in Settings, Brand is on its invoice and credit note PDFs, billing emails and payment pages: logo, color, contact lines, sender name and reply-to. **Read it with `letterheadSql` or `letterheadOn` in `apps/web/src/server/billing/letterhead.ts`, which never read the draft.** Built: [m5-invoicing.md](m5-invoicing.md), "7a tasks"; open items: OPEN-ITEMS, "From M5, Slice 7a".
+- ⬜ Slice 7, the rest: phones and what the walk found (7b), then the acceptance list (7c). Tasks are in the plan.
+- ⬜ Slice 6 (AI): the M5 owner session builds it, and the AI owner reviews each pull request. The pre-bill check comes first.
 - Money held for a client goes to the trust account and never pays card fees. The plan has the rules.
 
 ### M6. Agreements, and the client portal's accounts
