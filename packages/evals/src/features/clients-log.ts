@@ -2,7 +2,7 @@ import { CLIENT_LOG_PROMPT_VERSION, readClientLog, type ReadClientLog, type Stru
 import { checkCustomValue, checkProperty, FILL_TYPES, sameValue, type Checked, type CustomPropertyType, type PropertyValue } from "@spector/core";
 import { z } from "zod";
 import { loadJsonl } from "../datasets";
-import { caseMeta, type FeatureEval, type FeatureScore } from "./types";
+import { caseMeta, PatternList as Patterns, type FeatureEval, type FeatureScore } from "./types";
 
 /**
  * Log from notes in Clients (`packages/brain/src/features/clients/log.ts`), on invented rough notes: a note that keeps
@@ -12,7 +12,6 @@ import { caseMeta, type FeatureEval, type FeatureScore } from "./types";
 export const CLIENTS_LOG_DATASET = "features/clients-log.jsonl";
 
 const Value = z.union([z.string(), z.number()]);
-const Patterns = z.array(z.string().min(1).refine((v) => { try { return Boolean(new RegExp(v)); } catch { return false; } }, "not a pattern"));
 
 export const ClientsLogCase = z.object({
   ...caseMeta,

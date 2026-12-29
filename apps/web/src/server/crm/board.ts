@@ -1,12 +1,16 @@
 import "server-only";
 import { parseMatterQuery, type EngagementStatus, type MatterQuery, type RequirableProperty } from "@spector/core";
 import type { Queryable } from "@spector/db";
+import { unstable_rethrow } from "next/navigation";
 import { asViewer, row as oneRow, rows } from "@/server/sql";
-import type { Viewer } from "@/server/viewer";
+import { canSuggestNextStep, clientsWhoDeclinedAi } from "@/server/ai/consent";
+import { firmDbFromEnv } from "@/lib/db";
+import { getViewer, type Viewer } from "@/server/viewer";
 import type { StageKind } from "./matter-record";
 import { matterFacets, narrowMatters, type PipelineChoice } from "./matters";
 import { Where } from "./query";
 import { UUID } from "./timeline";
+import { viewedAmong } from "./view-only";
 import { resolveView } from "./views";
 
 /*
@@ -43,6 +47,8 @@ export interface Card {
   enteredAt: string;
   /** It has sat in this column's stage past the stage's limit. */
   stalled: boolean;
+  /** Spector can suggest what to do next: it has stalled, the reader can add a task to it, and its client hasn't said no to AI use. */
+  nextStep: boolean;
   /** The soonest open task on it. */
   nextTask: { title: string; dueAt: string | null } | null;
   /** A conflict search waiting for a lawyer's review: how many names it found. Null when none waits. */
@@ -69,10 +75,11 @@ export interface Board {
 }
 
 const CARD_COLUMNS =
-  "id, number, name, status, client_name, lead_name, intake_entered_at, work_entered_at, stalled, next_task_title, next_task_due, conflicts_status, conflicts_hit_count, conflicts_stale, engagement_status, practice_area, jurisdiction, fee_terms, lead_id, originating_id, opened_on";
+  "id, client_id, number, name, status, client_name, lead_name, intake_entered_at, work_entered_at, stalled, next_task_title, next_task_due, conflicts_status, conflicts_hit_count, conflicts_stale, engagement_status, practice_area, jurisdiction, fee_terms, lead_id, originating_id, opened_on";
 
 type CardRow = {
   id: string | null;
+  client_id: string | null;
   number: string | null;
   name: string | null;
   status: "intake" | "open" | "closed" | null;
@@ -119,6 +126,7 @@ function toCard(r: CardRow, kind: "intake" | "work"): Card {
     // The index's stalled is for the stage a matter shows: its work stage once open. On the intake
     // board that's this column only while the matter is still in intake.
     stalled: Boolean(r.stalled) && (kind === "work" || r.status === "intake"),
+    nextStep: false,
     nextTask: r.next_task_title ? { title: r.next_task_title, dueAt: r.next_task_due } : null,
     review: r.conflicts_status === "in_review" ? (r.conflicts_hit_count ?? 0) : null,
     stale: Boolean(r.conflicts_stale),
@@ -142,7 +150,7 @@ const toStage = (s: StageRow): BoardStage => ({
  * where nothing waits, the latest to open or close comes first.
  */
 async function columnCards(query: MatterQuery, stage: BoardStage, kind: "intake" | "work", offset: number) {
-  return asViewer(async (q, viewer) => {
+  const { cards, count, clientOf } = await asViewer(async (q, viewer) => {
     const entered = kind === "work" ? "work_entered_at" : "intake_entered_at";
     const where = await narrowMatters(q, new Where(), query, viewer);
     where.and(`${kind === "work" ? "work_stage_id" : "intake_stage_id"} = ${where.p(stage.id)}`);
@@ -155,8 +163,25 @@ async function columnCards(query: MatterQuery, stage: BoardStage, kind: "intake"
     );
     // Past the end of a column that shrank meanwhile: nothing more to show, and the count comes from a count.
     const count = got.length ? Number(got[0]!.total_count) : offset > 0 ? await countOfColumn(q, query, viewer, kind, stage.id) : 0;
-    return { cards: got.map((r) => toCard(r, kind)), count };
+    return { cards: got.map((r) => toCard(r, kind)), count, clientOf: new Map(got.map((r) => [r.id!, r.client_id!])) };
   });
+  return { cards: await withNextSteps(cards, clientOf), count };
+}
+
+/** Which stalled cards offer a next step. Whatever goes wrong here none does, and the board is as it was. */
+async function withNextSteps(cards: Card[], clientOf: ReadonlyMap<string, string>): Promise<Card[]> {
+  const stalled = cards.filter((c) => c.stalled);
+  if (!stalled.length || !canSuggestNextStep(null)) return cards;
+  try {
+    const [db, viewer] = await Promise.all([firmDbFromEnv(process.env), getViewer()]);
+    if (!db) return cards;
+    const [declined, viewed] = await Promise.all([clientsWhoDeclinedAi(db, viewer.firm.id, stalled.map((c) => clientOf.get(c.id)!)), viewedAmong("matter", stalled.map((c) => c.id))]);
+    return cards.map((c) => ({ ...c, nextStep: c.stalled && !viewed.has(c.id) && !declined.has(clientOf.get(c.id)!) }));
+  } catch (error) {
+    unstable_rethrow(error);
+    console.error("[spector] Could not read which stalled matters offer a next step", error instanceof Error ? error.name : "unknown");
+    return cards;
+  }
 }
 
 async function countOfColumn(

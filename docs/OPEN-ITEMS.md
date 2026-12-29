@@ -1625,9 +1625,19 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 ### From M1, large imports (2026-12-29)
 
 - An import takes up to 10,000 rows, but about 5,000 new clients is what fits in the database's two minutes, and fewer in a firm with many more than 4,000 names. Past that nothing is saved and the import says to split the file. What's left is spread evenly over comparing the names, checking who may open what matches, reading it and saving the client. An index on parts of names (`pg_trgm`) would take the first of those away.
+- Importing into an empty firm is slower than into one with 4,000 names: 2,000 new clients took 36.5 s against 17.4 s, and 4,000 took 106.1 s against 39.6 s. Not looked into yet. It may be that Postgres keeps plans it chose for an empty table until the import ends.
 
 ### From M1, Smart fill (2026-12-29)
 
 - Only text can be pasted. A letterhead that's a picture, a PDF or a Word file can't be read in the form.
 - Import from pasted text brings in 50 clients or people at once, and doesn't put a person at a client. A client's page does.
 - A client who declined AI use is found in a text by name, website or email. A name of one word without its ending ("Northwind" for Northwind LLC) counts only on a line of its own. One mentioned only by a nickname, or by a contact's name alone, isn't found.
+
+### From M1, a follow-up email and the next step (2026-12-29)
+
+- A follow-up is drafted from calls, meetings and notes on the record. Notes kept in Meetings aren't read for one: Meetings has its own recap.
+- There's no Email on a matter's page, so a follow-up starts from the client's or the person's.
+- A call saved on a contact with no client and no matter can be the latest one after they change clients: nothing on the call says which client it was about.
+- The draft goes to the person's own mail app, so the record doesn't show that it was sent. Sending from Spector waits for a mail provider.
+- A message longer than about 1,900 characters is copied, to be pasted, since some mail apps cut a longer link.
+- Whoever asks for a next step sees it, and nobody else does. A task that comes of it shows to whoever can open the matter.
