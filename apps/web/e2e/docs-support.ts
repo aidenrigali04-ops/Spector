@@ -246,8 +246,8 @@ export const matterIdByNumber = (number: string) => ask<string>({ op: "matterId"
 export const createTestClient = (name: string, deleted = false) =>
   ask<string>({ op: "addClient", name, deleted });
 
-/** A matter on a test client, in intake or closed; its number is the firm's next. */
-export const addMatter = (client: string, name: string, status: "intake" | "closed" = "intake") =>
+/** A matter on a test client, in intake, open or closed; its number is the firm's next. */
+export const addMatter = (client: string, name: string, status: "intake" | "open" | "closed" = "intake") =>
   ask<{ id: string; number: string }>({ op: "addMatter", client, name, status });
 
 /** Removes for good the clients a test made with this name, with their matters and documents. Only for names no seed uses. */

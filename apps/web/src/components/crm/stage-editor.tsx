@@ -214,6 +214,12 @@ export function StageEditor({ pipeline, timeZone, onClose }: { pipeline: Pipelin
           field: "where",
           message: `${mattersWord(result.matters)} in ${result.stage} can't open yet: their conflicts aren't cleared or their engagement isn't signed. Choose another stage.`,
         });
+      case "was_open":
+        return show({
+          key: result.id,
+          field: "where",
+          message: `${mattersWord(result.matters)} in ${result.stage} ${result.matters === 1 ? "was open before, so it closes from its own page" : "were open before, so each closes from its own page"}. Choose another stage.`,
+        });
       case "changed": {
         const who = result.by ?? "Someone";
         const when = result.at ? ` ${changedAgo(new Date(result.at), new Date(), timeZone)}` : "";
