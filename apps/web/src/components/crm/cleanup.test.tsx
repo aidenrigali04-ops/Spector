@@ -23,7 +23,7 @@ const sheet = vi.hoisted(() => ({ props: null as { object: string; pair: string[
 vi.mock("@/app/(paper)/(app)/clients/property-actions", () => ({ saveProperty }));
 vi.mock("@/app/(paper)/(app)/clients/data-quality-actions", () => ({ dismissIssue, undoDismissIssue }));
 vi.mock("@/app/(paper)/(app)/clients/merge-actions", () => ({ dismissDuplicate, undoDismissDuplicate }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, push: () => {}, replace: () => {} }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, push: () => {}, replace: () => {} }), useSearchParams: () => new URLSearchParams() }));
 vi.mock("./merge-sheet", () => ({
   MergeSheet: (props: NonNullable<typeof sheet.props>) => {
     sheet.props = props;
@@ -46,7 +46,8 @@ const DATA: DataQuality = {
   formatting: [],
   roles: [{ id: OMAR, name: "Omar Reyes", title: "Accounts payable", client: { id: FERN, name: NAME } }],
   stale: [],
-  limited: { formatting: false, roles: false, stale: false },
+  hubspot: null,
+  limited: { formatting: false, roles: false, stale: false, hubspot: false },
 };
 
 const notify = vi.fn();

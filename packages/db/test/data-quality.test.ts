@@ -110,10 +110,14 @@ describe("data quality dismissals", () => {
       await dismiss(tx, "client", acme, "stale", "2026-01-05T00:00:00Z");
       const twice = await refused(tx, () => dismiss(tx, "client", acme, "stale", "2026-02-05T00:00:00Z"));
       const unknown = await refused(tx, () => dismiss(tx, "client", acme, "tidy", null));
+      // HubSpot's is by a property's name, Spector's own or one of the firm's, and nothing else.
+      for (const issue of ["hubspot:phone", "hubspot:properties.nps_2"]) await dismiss(tx, "client", acme, issue, "x");
+      const notNames = [];
+      for (const issue of ["hubspot:", "hubspot:Phone", "hubspot:the phone", "hubspot:a.b", `hubspot:${"a".repeat(41)}`]) notNames.push(await refused(tx, () => dismiss(tx, "client", acme, issue, "x")));
       const edited = await refused(tx, () => tx.query("update public.data_quality_dismissals set value = '\"y\"' where record_id = $1", [acme]));
-      return { forged, twice, unknown, edited };
+      return { forged, twice, unknown, notNames, edited };
     });
-    expect(codes).toEqual({ forged: "42501", twice: "23505", unknown: "23514", edited: "42501" });
+    expect(codes).toEqual({ forged: "42501", twice: "23505", unknown: "23514", notNames: Array(5).fill("23514"), edited: "42501" });
   });
 
   it("keeps a walled record's dismissals from those outside the wall", async () => {

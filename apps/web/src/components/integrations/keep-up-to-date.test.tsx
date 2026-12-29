@@ -3,9 +3,9 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { KeepUpToDate, ToolUpdates } from "@/lib/integrations/tools";
-import { KeepUpToDateSwitch, updatesLine } from "./keep-up-to-date";
+import { differingLine, KeepUpToDateSwitch, updatesLine } from "./keep-up-to-date";
 
-const off: KeepUpToDate = { on: false, stopped: null, checkedAt: null, changed: 0, waiting: null };
+const off: KeepUpToDate = { on: false, stopped: null, checkedAt: null, changed: 0, waiting: null, differing: null };
 const updates = { read: vi.fn<ToolUpdates["read"]>(), keep: vi.fn<ToolUpdates["keep"]>(), look: vi.fn<ToolUpdates["look"]>() };
 
 let root: Root;
@@ -78,6 +78,13 @@ describe("keeping what came from a tool up to date", () => {
     updates.look.mockResolvedValue({ ok: true, now: { ...off, on: true, checkedAt: new Date().toISOString() } });
     await press([...document.querySelectorAll("button")].find((b) => b.textContent === "Check now")!);
     expect(line()).not.toContain("New in HubSpot");
+  });
+
+  it("counts the details that differ, and opens the list of them, whether or not it's on", async () => {
+    await show({ ...off, differing: { n: 1, more: false } });
+    expect(line()).toBe("1 detail here isn't what HubSpot has. Choose which to keep");
+    expect(document.querySelector("[role=status] a")?.getAttribute("href")).toBe("/clients/data-quality?show=hubspot");
+    expect(differingLine("HubSpot", { n: 2400, more: true })).toBe("At least 2,400 details here aren't what HubSpot has.");
   });
 
   it("says why it isn't running", () => {
