@@ -42,6 +42,7 @@ import {
   SHOW_SUMMARY_COPY,
   SUMMARIZED_NOTICE,
 } from "@/lib/answer-settings-copy";
+import { aboutScope, useClientChoice } from "@/lib/use-client-choice";
 import { peekHandOff, removeChatDocument, startChat, StartChatError, takeHandOff, useChat } from "@/lib/use-chat";
 import type { RecallSource } from "@spector/core";
 import { RotateCcw } from "lucide-react";
@@ -201,6 +202,8 @@ export function ChatThread({
   // Read without taking it: StrictMode calls this twice, and the effect below takes it once.
   const [handed] = useState(() => (givenId ? peekHandOff(givenId) : null));
   const [notice, setNotice] = useState<string | null>(null);
+  // Said before anyone types: Spector can't answer here, since the client declined AI use.
+  const declined = useClientChoice(menu?.owned === false ? null : chatId ? { kind: "chat", id: chatId } : aboutScope(start?.scope ?? UNFILED));
   const [passage, setPassage] = useState<string | null>(null);
   const lastTurn = useRef<HTMLDivElement>(null);
   // A next prompt picked under the latest answer: the composer sends it exactly as if it were typed (`ComposerChat.prompt`).
@@ -350,7 +353,7 @@ export function ChatThread({
             </>
             )
           }
-          notice={notice}
+          notice={notice ?? declined}
         >
           {summary ? <SummaryNotice summary={summary} through={summaryThrough} /> : null}
           {chat.turns.map((turn) => (

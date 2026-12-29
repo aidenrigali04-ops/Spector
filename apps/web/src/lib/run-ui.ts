@@ -169,7 +169,7 @@ export const NETWORK_ERROR_COPY = "Spector couldn't be reached. Check your conne
 export const SIGN_IN_TO_CHECK_COPY = "Sign in to run a check.";
 
 /** Statuses whose message the server wrote for people: shown as it is. */
-const SHOWN = new Set([400, 413, 422, 429]);
+const SHOWN = new Set([400, 403, 413, 422, 429]);
 
 export type StartError = { kind: "disabled" } | { kind: "error"; message: string; retry: boolean };
 
