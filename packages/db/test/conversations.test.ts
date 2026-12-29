@@ -6,6 +6,7 @@ import {
   deleteConversation,
   getConversation,
   listConversations,
+  markChangeOffered,
   SEED,
   saveSuggestions,
   settleAnswer,
@@ -181,6 +182,21 @@ describe("messages", () => {
     await saveSuggestions(db, danaM, msg.id, ["Draft the notice", "When does it end?"]);
     c = await getConversation(db, danaM, id);
     expect(c!.messages[0]!.content).toEqual({ kind: "answer", answer, sources: [], final: true, suggestions: ["Draft the notice", "When does it end?"] });
+  });
+
+  it("markChangeOffered marks the member's own answer or question back, never someone else's", async () => {
+    const id = idOf(await createConversation(db, danaM, { matterId: null }));
+    const answer = { bottomLine: "x", why: [], missing: [], nextStep: "", notInRecord: false };
+    const msg = await addMessage(db, danaM, id, "assistant", { kind: "answer", answer, sources: [], final: true });
+    const ask = await addMessage(db, danaM, id, "assistant", { kind: "clarify", question: "Which court?" });
+    await markChangeOffered(db, samM, msg.id);
+    let c = await getConversation(db, danaM, id);
+    expect(c!.messages[0]!.content).not.toHaveProperty("changeOffered");
+    await markChangeOffered(db, danaM, msg.id);
+    await markChangeOffered(db, danaM, ask.id);
+    c = await getConversation(db, danaM, id);
+    expect(c!.messages[0]!.content).toMatchObject({ kind: "answer", changeOffered: true });
+    expect(c!.messages[1]!.content).toEqual({ kind: "clarify", question: "Which court?", changeOffered: true });
   });
 
   it("settleAnswer on someone else's message changes nothing", async () => {

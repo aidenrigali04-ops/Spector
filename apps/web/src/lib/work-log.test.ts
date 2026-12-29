@@ -194,9 +194,13 @@ describe("a chat turn that asks for a change", () => {
         check: fixtureCheckDeps(),
         onDone: () => undefined,
       })) out.push(e);
-      return out;
+      const stored = (await getConversation(db, sam, id))!.messages.at(-1)!.content;
+      return Object.assign(out, { stored });
     };
     const withCard = await asked(async () => [proposal]);
+    // The stored reply is marked, so a reopened chat can say a card was here.
+    expect(withCard.stored).toMatchObject({ kind: "clarify", changeOffered: true });
+    expect((await asked(async () => [])).stored).not.toHaveProperty("changeOffered");
     const clarify = withCard.find((e) => e.type === "clarify");
     expect(clarify).toMatchObject({ question: "The change is on the card below. Nothing changes until you confirm it." });
     expect(withCard.some((e) => e.type === "changes")).toBe(true);

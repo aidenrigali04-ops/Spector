@@ -57,9 +57,11 @@ export type AssistantMessageContent =
       recalled?: RecallSource;
       /** Which of the matter's record pages it could quote (phase D, slice 5); absent outside a matter with records. */
       recordScope?: RecordScope;
+      /** A card under it offered a change to confirm (`markChangeOffered`). The card itself is never stored. */
+      changeOffered?: true;
     }
   /** A question asked back; `slash: "remember"` marks the reply to a `/remember`, which is not a turn. */
-  | { kind: "clarify"; question: string; slash?: "remember" }
+  | { kind: "clarify"; question: string; slash?: "remember"; changeOffered?: true }
   | { kind: "error"; message: string };
 
 export type MessageContent = UserMessageContent | AssistantMessageContent;
@@ -362,6 +364,22 @@ export async function saveSuggestions(db: SpectorDb, m: Actor, messageId: string
        set content = content || jsonb_build_object('suggestions', $2::jsonb)
        where id = $1 and role = 'assistant' and content->>'kind' = 'answer'`,
       [messageId, JSON.stringify(suggestions)],
+    ),
+  );
+}
+
+/**
+ * Marks the member's own reply as one a change card was shown under. The card is never stored, so a reopened chat
+ * can only say one was there.
+ */
+export async function markChangeOffered(db: SpectorDb, m: Actor, messageId: string): Promise<void> {
+  if (!isUuid(messageId)) return;
+  await db.asMember(m.userId, (q) =>
+    q.query(
+      `update public.messages
+       set content = content || '{"changeOffered": true}'::jsonb
+       where id = $1 and role = 'assistant' and content->>'kind' in ('answer', 'clarify')`,
+      [messageId],
     ),
   );
 }
