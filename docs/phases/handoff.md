@@ -127,7 +127,7 @@ Dec 29, about 9:45 am Pacific, after #402 merged. The newest migration on `main`
 | #401 | Invoicing AI: a draft beside its signed agreement's written terms (Slice 6b) | None | Four fixes from the AI owner's review, and `main` merged in |
 | #278 | Our own copy of the court opinions | At its turn | The owner: it needs a second database. It conflicts with `main`; leave it alone until then |
 
-**Migration numbers already given out:** `20261228001577` to Invoicing's time suggestions, and `20261228001578` to the notice when a connected tool stops. The next free one is `20261228001579`. The live database takes them in number order, so when a later one is ready first, ask Merge desk to swap.
+**Migration numbers already given out:** `20261228001580` to Invoicing's time suggestions, and `20261228001578` to the notice when a connected tool stops. The next free one is `20261228001579`. The live database takes them in number order, so when a later one is ready first, ask Merge desk to swap.
 
 **A test whose rows need an order gives each row its own time.** PGlite's clock ticks in milliseconds, so rows saved one after another can share one, and then which comes first is chance. Some tables set `created_at` themselves and ignore the one they're given (`matter_facts` does): there, wait for the clock to tick between rows.
 
@@ -135,7 +135,7 @@ Dec 29, about 9:45 am Pacific, after #402 merged. The newest migration on `main`
 
 | Module | What | Where | State |
 | --- | --- | --- | --- |
-| M5 | Time suggestions from the person's own day (Slice 6c, `20261228001577`) | `invoices/slice6c-day` | Migration written and read. The screen comes next |
+| M5 | Time suggestions from the person's own day (Slice 6c, `20261228001580`) | `invoices/slice6c-day` | Migration written and read. The screen comes next |
 | M4 | Spector in a document's comments (`docs-comments`, Task 45) | Local | Being built |
 | Integrations | HubSpot: the list of values that differ, with "Use HubSpot's", then a browser spec with a made-up HubSpot | Local | Next. The spec comes before HubSpot is switched on. A real HubSpot run needs the owner's approval of a HubSpot test account |
 
@@ -451,6 +451,7 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Slice 7, the rest: the acceptance list (#394, no migration). Every row of [m5-invoicing.md](m5-invoicing.md), "Acceptance", names the test that proves it. **A new billing table, view or function fails `packages/db/test/billing-paralegal.test.ts` until it says what a paralegal gets from it.** Left: a VoiceOver pass by a person.
 - ✅ Slice 6a, the pre-bill check by code (#397, no migration, no switch, no model): a draft beside the matter's other invoices, the rates on file, the calendar and the signed agreement's fee table, in the review and on the draft's page. The rules are in `packages/core/src/billing/prebill.ts`. Built: [m5-invoicing.md](m5-invoicing.md), "6a tasks"; open items: OPEN-ITEMS, "From M5, Slice 6a".
 - ✅ Slice 6b, the agreement's written terms (#401, switch `invoices-prebill`, no migration): in the review, "Check against the agreement" has Spector find the billing terms in what the client signed, and code compares the draft with them. The comparing is in `packages/core/src/billing/terms.ts`, and the reading in `packages/brain/src/features/invoices/terms.ts`. Built: [m5-invoicing.md](m5-invoicing.md), "6b tasks"; open items: OPEN-ITEMS, "From M5, Slice 6b".
+- ✅ Slice 6c, first part: time from your day (#407, migration `20261228001580_time_from_the_day.sql`, no switch, no model): on Time, "From your day" lists the person's meetings, events, calls, documents, agreements and finished tasks on their matters, with hours only where they were measured, and records what has hours. **A time entry says what it was logged from in `from_kind`, `from_id` and `from_day`, once a person and day.** Built: [m5-invoicing.md](m5-invoicing.md), "6c tasks"; open items: OPEN-ITEMS, "From M5, Slice 6c".
 - ⬜ Slice 6 (AI), the rest: the M5 owner session builds it, and the AI owner reviews each pull request. Time suggestions come next (6c).
 - Money held for a client goes to the trust account and never pays card fees. The plan has the rules.
 
