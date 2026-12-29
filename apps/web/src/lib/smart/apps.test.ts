@@ -9,13 +9,15 @@ describe("apps in a sentence", () => {
     expect(found("Send a @Gmail to him")).toEqual([["@Gmail", "gmail"]]);
     expect(found("put it in google drive")).toEqual([["google drive", "drive"]]);
     expect(found("Send an email to him")).toEqual([["email", null]]);
-    expect(found("Send an email to him", { connected: ["slack", "outlook"] })).toEqual([["email", "outlook"]]);
-    expect(found("post it on slack")).toEqual([["slack", "slack"]]);
+    expect(found("Send an email to him", { connected: ["zoom", "outlook"] })).toEqual([["email", "outlook"]]);
+    expect(found("post it on zoom")).toEqual([["zoom", "zoom"]]);
+    // Not on the Integrations screen, so nothing to open.
+    expect(found("post it on Slack, then DocuSign")).toEqual([]);
     expect(found("Send it on Zoom")).toEqual([["Zoom", "zoom"]]);
   });
 
   it("leaves the words those names also are", () => {
-    for (const text of ["cut them some slack", "Zoom in on the clause", "a stripe of land", "the outlook is good", "Drive the point home", "sued Stripe, Inc. for fraud", "drove to drive", "sam@gmail.com"]) {
+    for (const text of ["Zoom in on the clause", "a stripe of land", "the outlook is good", "Drive the point home", "sued Stripe, Inc. for fraud", "drove to drive", "sam@gmail.com"]) {
       expect([text, found(text)]).toEqual([text, []]);
     }
     expect(found("Was the email privileged?", { message: false })).toEqual([]);

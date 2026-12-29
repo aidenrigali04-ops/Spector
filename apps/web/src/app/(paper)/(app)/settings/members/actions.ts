@@ -15,8 +15,10 @@ import {
   type SpectorDb,
 } from "@spector/db";
 import { refresh } from "next/cache";
+import { after } from "next/server";
 import { countInvite, countResend, normalEmail } from "@/lib/auth-limits";
 import { firmDbFromEnv } from "@/lib/db";
+import { endAllConnections } from "@/lib/integrations/leaving";
 import { supabaseAdmin, supabaseAuthOn } from "@/lib/supabase-auth";
 import { administers, getViewer, type Viewer } from "@/server/viewer";
 import { TEAM_ACTION_COPY as COPY } from "./team-copy";
@@ -152,6 +154,7 @@ export async function removeMember(userId: string): Promise<TeamResult> {
   } catch (err) {
     return failed(err, COPY.removeFailed);
   }
+  after(() => endAllConnections({ userId, firmId: m.viewer.firm.id }));
   refresh();
   return { ok: true, message: COPY.removed };
 }

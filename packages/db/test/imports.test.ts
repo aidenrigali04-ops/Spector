@@ -253,6 +253,192 @@ describe("import runs", () => {
     ]);
   });
 
+  it("two rows that match only each other are found once spaces, capitals and blanks are cleaned up", async () => {
+    const got = await asUser(db, SAM, async (tx) => ({
+      clients: await importRows(
+        tx,
+        [
+          { n: 2, values: { name: "Birch Mill", email: " Ops@Birch.example " } },
+          { n: 3, values: { name: "Oak Lumber", email: "ops@birch.example" } },
+          { n: 4, values: { name: "Cedar Works", domain: "CEDAR.example" } },
+          { n: 5, values: { name: "Pine Labs", domain: " cedar.example " } },
+          { n: 6, values: { name: " Dune  Partners" } },
+          { n: 7, values: { name: "dune partners ", kind: " " } },
+          // A blank type is an organization: a shared phone and first word are enough.
+          { n: 8, values: { name: "Elm Dental", kind: " ", phone: "(555) 0190" } },
+          { n: 9, values: { name: "Elm Group", kind: "organization", phone: " 555-0190" } },
+        ],
+        { dry: true },
+      ),
+      people: await importRows(
+        tx,
+        [
+          { n: 2, values: { first_name: " Ida ", last_name: "Ross" } },
+          { n: 3, values: { first_name: "IDA", last_name: " ross " } },
+          { n: 4, values: { first_name: "Vance", last_name: " " } },
+          { n: 5, values: { first_name: "vance" } },
+        ],
+        { object: "person", dry: true, file: "people.csv" },
+      ),
+    }));
+    const said = (r: typeof got.clients) => r.rows.map((x) => [x.n, x.outcome, x.detail]);
+    expect(said(got.clients)).toEqual([
+      [2, "created", null],
+      [3, "skipped", "Repeats row 2"],
+      [4, "created", null],
+      [5, "skipped", "Repeats row 4"],
+      [6, "created", null],
+      [7, "skipped", "Repeats row 6"],
+      [8, "created", null],
+      [9, "skipped", "Repeats row 8"],
+    ]);
+    expect(said(got.people)).toEqual([
+      [2, "created", null],
+      [3, "skipped", "Repeats row 2"],
+      [4, "created", null],
+      [5, "skipped", "Repeats row 4"],
+    ]);
+  });
+
+  it("people who share an office phone stay two people, in the file and with someone Spector has", async () => {
+    const got = await asUser(db, SAM, async (tx) => {
+      const run = (rows: Row[], onMatch: "skip" | "update") => importRows(tx, rows, { object: "person", file: "people.csv", onMatch });
+      // Someone Spector has with a phone and no email: what a colleague's row would have filled in.
+      const cy = await id("insert into public.people (workspace_id, first_name, last_name, phone, created_by) values ($1, 'Cy', 'Park', '555-0177', $2) returning id", [firm, SAM], tx);
+      const office = (n: number, first: string, title: string) => ({ n, values: { first_name: first, last_name: "Reyes", email: `${first.toLowerCase()}@office.example`, phone: "(555) 0177", title } });
+      const updated = await run([office(2, "Ann", "CEO"), office(3, "Bo", "CFO")], "update");
+      const skipped = await run([office(2, "Dee", "Clerk"), office(3, "Eli", "Clerk")], "skip");
+      const cyNow = await one<{ email: string | null; title: string | null }>("select email, title from public.people where id = $1", [cy], tx);
+      const people = (await tx.query("select first_name, email, title from public.people where last_name = 'Reyes' and phone = '(555) 0177' order by 1")).rows;
+      return { updated, skipped, cyNow, people };
+    });
+    expect(outcomes(got.updated)).toEqual([
+      [2, "created", null],
+      [3, "created", null],
+    ]);
+    expect(outcomes(got.skipped)).toEqual([
+      [2, "created", null],
+      [3, "created", null],
+    ]);
+    expect(got.cyNow).toEqual({ email: null, title: null });
+    expect(got.people).toEqual([
+      { first_name: "Ann", email: "ann@office.example", title: "CEO" },
+      { first_name: "Bo", email: "bo@office.example", title: "CFO" },
+      { first_name: "Dee", email: "dee@office.example", title: "Clerk" },
+      { first_name: "Eli", email: "eli@office.example", title: "Clerk" },
+    ]);
+  });
+
+  it("a phone is a match with a name that fits; an email is one by itself", async () => {
+    const got = await asUser(db, SAM, async (tx) => {
+      const people = await importRows(
+        tx,
+        [
+          { n: 2, values: { first_name: "LENA", last_name: "Marsh-Hale", phone: "555 0102" } },
+          { n: 3, values: { first_name: "Len", last_name: "Marsh", phone: "555 0102" } },
+          { n: 4, values: { first_name: "Helena", last_name: "Marsh", email: "lena@acme.example", phone: "555 0188" } },
+        ],
+        { object: "person", dry: true, file: "people.csv" },
+      );
+      const clients = await importRows(
+        tx,
+        [
+          { n: 2, values: { name: "Acme Freight", phone: "555-0101" } },
+          { n: 3, values: { name: "Pier Nine Freight", phone: "555-0101" } },
+          { n: 4, values: { name: "Pier Nine Holdings", phone: "555-0101" } },
+          { n: 5, values: { name: "Quayside Freight", phone: "555-0101" } },
+        ],
+        { dry: true, onMatch: "update" },
+      );
+      return { people, clients };
+    });
+    expect(got.people.rows.map((r) => [r.n, r.outcome, r.record_id])).toEqual([
+      [2, "skipped", lena],
+      [3, "created", null],
+      [4, "skipped", lena],
+    ]);
+    // Acme is matched, with nothing to change. The two Pier Nines are one; Quayside, in the same building, is its own.
+    expect(got.clients.rows.map((r) => [r.n, r.outcome, r.reason])).toEqual([
+      [2, "skipped", "unchanged"],
+      [3, "created", null],
+      [4, "skipped", "duplicate_in_file"],
+      [5, "created", null],
+    ]);
+  });
+
+  it("no one's details go to a colleague of the same first name, nor a company's to its neighbour", async () => {
+    const got = await asUser(db, SAM, async (tx) => {
+      const ann = await id("insert into public.people (workspace_id, first_name, last_name, email, phone, title, created_by) values ($1, 'Ann', 'Reyes', 'ann.reyes@office.example', '555-0177', 'CEO', $2) returning id", [firm, SAM], tx);
+      // Its id chosen here: RETURNING would read the new client before Sam can see it.
+      const smith = "00000000-0000-4000-8000-0000000008c1";
+      await tx.query("insert into public.clients (id, workspace_id, kind, name, status, domain, phone, created_by) values ($1, $2, 'organization', 'The Smith Group', 'client', 'smith.example', '555-0178', $3)", [smith, firm, SAM]);
+      const row = (n: number, last: string, email?: string) => ({ n, values: { first_name: "Ann", last_name: last, email, phone: "555-0177", title: "Clerk" } });
+      const people = await importRows(tx, [row(2, "Park", "ann.park@office.example"), row(3, "Lowe"), row(4, "R.", "ann.r@office.example"), row(5, "Reyes", "ann@home.example"), row(6, "R")], {
+        object: "person",
+        file: "people.csv",
+        onMatch: "update",
+        dry: true,
+      });
+      const clients = await importRows(
+        tx,
+        [
+          { n: 2, values: { name: "The Jones Group", domain: "jones.example", email: "hello@jones.example", phone: "555-0178" } },
+          { n: 3, values: { name: "The Lowe Group", phone: "555-0178" } },
+          { n: 4, values: { name: "Smith Group LLC", phone: "555-0178", industry: "Freight" } },
+          // The row before it gave no website, but the client it is has one.
+          { n: 5, values: { name: "Smith Freight", domain: "smithfreight.example", phone: "555-0178" } },
+          { n: 6, values: { name: "John Adams", kind: "person", phone: "555-0179" } },
+          { n: 7, values: { name: "John Cole", kind: "person", phone: "555-0179" } },
+        ],
+        { dry: true, onMatch: "update" },
+      );
+      return { ann, smith, people, clients };
+    });
+    expect(got.people.rows.map((r) => [r.n, r.outcome, r.reason, r.record_id])).toEqual([
+      [2, "created", null, null],
+      [3, "created", null, null],
+      // An initial could be hers, and the email says it isn't.
+      [4, "created", null, null],
+      // Her full name and her phone: it's her, with a new email.
+      [5, "updated", null, got.ann],
+      // By now hers and row 4's: the initial fits both, so it's a repeat of the first.
+      [6, "skipped", "duplicate_in_file", null],
+    ]);
+    expect(got.clients.rows.map((r) => [r.n, r.outcome, r.reason, r.record_id])).toEqual([
+      [2, "created", null, null],
+      [3, "created", null, null],
+      [4, "updated", null, got.smith],
+      [5, "created", null, null],
+      [6, "created", null, null],
+      [7, "created", null, null],
+    ]);
+  });
+
+  it("two people of one name with their own emails are both added; a client who is a person is left as they are", async () => {
+    const got = await asUser(db, SAM, async (tx) => {
+      const omar = await id("insert into public.people (workspace_id, first_name, last_name, created_by) values ($1, 'Omar', 'Bell', $2) returning id", [firm, SAM], tx);
+      const john = "00000000-0000-4000-8000-0000000008c2";
+      await tx.query("insert into public.clients (id, workspace_id, kind, name, status, email, created_by) values ($1, $2, 'person', 'John Baker', 'client', 'john@home.example', $3)", [john, firm, SAM]);
+      const row = (n: number, email?: string) => ({ n, values: { first_name: "Omar", last_name: "Bell", email } });
+      const people = await importRows(tx, [row(2, "omar@one.example"), row(3, "omar@two.example"), row(4, "omar@three.example"), row(5), row(6, "OMAR@two.example")], { object: "person", file: "people.csv", onMatch: "update" });
+      const client = await importRows(tx, [{ n: 2, values: { name: "John Baker", email: "baker@office.example", address: "1 Quay St" } }], { onMatch: "update" });
+      const emails = (await tx.query<{ email: string }>("select email from public.people where last_name = 'Bell' order by 1")).rows.map((r) => r.email);
+      return { omar, john, people, client, emails, johnNow: await one("select email, address from public.clients where id = $1", [john], tx) };
+    });
+    expect(got.people.rows.map((r) => [r.n, r.outcome, r.reason, r.detail])).toEqual([
+      // Spector's Omar had no email, so the first is him; from then on, the others aren't.
+      [2, "updated", null, null],
+      [3, "created", null, null],
+      [4, "created", null, null],
+      [5, "skipped", "duplicate_in_file", "Repeats row 2"],
+      [6, "skipped", "duplicate_in_file", "Repeats row 3"],
+    ]);
+    expect(got.people.rows[0]!.record_id).toBe(got.omar);
+    expect(got.emails).toEqual(["omar@one.example", "omar@three.example", "omar@two.example"]);
+    expect(got.client.rows.map((r) => [r.outcome, r.reason, r.record_id, r.detail])).toEqual([["skipped", "ambiguous", got.john, "Matches a client by name, but not their email or phone"]]);
+    expect(got.johnNow).toEqual({ email: "john@home.example", address: null });
+  });
+
   it("a client the importer can't see isn't a match: the row makes a new client, with no hint of the other", async () => {
     const got = await asUser(db, DEV, async (tx) => {
       const answer = await importRows(tx, [{ n: 2, values: { name: "Falcon Aerospace" } }]);
@@ -332,21 +518,21 @@ describe("import runs", () => {
     expect(got.changed).toEqual(["industry", "title"]);
   });
 
-  it("a person matched by name alone isn't updated when the row's email or phone is someone else's", async () => {
+  it("a person matched by name alone isn't updated when the row's phone is someone else's; with another email they're added", async () => {
     const got = await asUser(db, SAM, async (tx) => {
       const run = (values: Record<string, unknown>) =>
         importRows(tx, [{ n: 2, values: { first_name: "Lena", last_name: "Marsh", ...values } }], { object: "person", file: "people.csv", onMatch: "update" });
-      const otherEmail = await run({ email: "lena.marsh@harbor.example", title: "Partner" });
       const otherPhone = await run({ phone: "555-0199", title: "Partner" });
       const sameEmail = await run({ email: "lena@acme.example", phone: "555-0103" });
       const nameOnly = await run({ title: "Head of Legal" });
+      const otherEmail = await run({ email: "lena.marsh@harbor.example", title: "Partner" });
       const lenaNow = await one<{ email: string; phone: string; title: string }>("select email, phone, title from public.people where id = $1", [lena], tx);
       return { otherEmail, otherPhone, sameEmail, nameOnly, lenaNow };
     });
-    expect(got.otherEmail.rows.map((r) => [r.outcome, r.reason, r.record_id, r.detail])).toEqual([
+    expect(outcomes(got.otherEmail)).toEqual([[2, "created", null]]);
+    expect(got.otherPhone.rows.map((r) => [r.outcome, r.reason, r.record_id, r.detail])).toEqual([
       ["skipped", "ambiguous", lena, "Matches a person by name, but not their email or phone"],
     ]);
-    expect(outcomes(got.otherPhone)).toEqual([[2, "skipped", "ambiguous"]]);
     expect(outcomes(got.sameEmail)).toEqual([[2, "updated", null]]);
     expect(outcomes(got.nameOnly)).toEqual([[2, "updated", null]]);
     expect(got.lenaNow).toEqual({ email: "lena@acme.example", phone: "555-0103", title: "Head of Legal" });

@@ -73,7 +73,7 @@ describe("a chip's card", () => {
   });
 
   it("says an app can't be connected yet, and opens its page", () => {
-    expect(card(chipOf({ kind: "app", id: "slack", label: "Slack" }))).toMatchObject({ title: "Slack", rows: [{ label: "See what Slack will do", note: "Coming soon", act: { do: "app", id: "slack" } }] });
+    expect(card(chipOf({ kind: "app", id: "drive", label: "Google Drive" }))).toMatchObject({ title: "Google Drive", rows: [{ label: "See what Google Drive will do", note: "Coming soon", act: { do: "app", id: "drive" } }] });
     expect(card(chipOf({ kind: "app", label: "email" }))).toMatchObject({ title: "Email", rows: [{ act: { do: "app", id: null } }] });
   });
 });
