@@ -40,6 +40,8 @@ export interface BillingEmailFacts {
   /** Credit notes (their amount is `amountCents`): the number, and the firm's note to the client. */
   creditNumber?: string | null;
   creditNote?: string | null;
+  /** Credit notes: a bank transfer on its way, which already covers its part of what is due. */
+  processingCents?: number;
   /** Whether the PDF goes with it: the invoice's, or the credit note's own. */
   pdfAttached: boolean;
 }
@@ -96,11 +98,14 @@ export function billingEmail(f: BillingEmailFacts): BillingEmail {
   } else if (f.kind === "credit_note") {
     const credit = formatMoney(f.amountCents ?? 0);
     const creditNumber = oneLine(f.creditNumber ?? "");
+    const left = f.amountDueCents - (f.processingCents ?? 0);
     subject = `Credit note from ${firm}: ${credit} off invoice ${number}`;
-    lead = `${firm} has issued credit note ${creditNumber} for ${credit} on invoice ${number}, for ${oneLine(f.matterName)}.${f.amountDueCents > 0 ? "" : " Nothing more is due on this invoice."}`;
+    lead = `${firm} has issued credit note ${creditNumber} for ${credit} on invoice ${number}, for ${oneLine(f.matterName)}.${left > 0 ? "" : " Nothing more is due on this invoice."}`;
     if (f.creditNote?.trim()) lead += `\n\n${f.creditNote.trim()}`;
-    facts.push(["Credit note", creditNumber], ["Credit", credit], ["Invoice", number], ["Amount now due", owed]);
-    if (due && f.amountDueCents > 0) facts.push(["Due", due]);
+    facts.push(["Credit note", creditNumber], ["Credit", credit], ["Invoice", number]);
+    if (f.processingCents) facts.push(["Bank transfer on its way", formatMoney(f.processingCents)]);
+    facts.push(["Amount now due", formatMoney(left)]);
+    if (due && left > 0) facts.push(["Due", due]);
   } else {
     if (f.kind === "invoice") {
       subject = `Invoice ${number} from ${firm}: ${owed} due${due ? ` ${due}` : ""}`;
@@ -124,7 +129,7 @@ export function billingEmail(f: BillingEmailFacts): BillingEmail {
   const note = f.note?.trim() || null;
   const attached = f.pdfAttached ? `The ${f.kind === "credit_note" ? "credit note" : "invoice"} is attached as a PDF.` : null;
   const close = "If you have a question about this invoice, reply to this email.";
-  const pay = f.payUrl && f.amountDueCents > 0 ? f.payUrl : null;
+  const pay = f.payUrl && f.amountDueCents - (f.kind === "credit_note" ? (f.processingCents ?? 0) : 0) > 0 ? f.payUrl : null;
 
   const text = [
     greeting(f.to),

@@ -38,6 +38,7 @@ const { readInvoicesOn } = await import("./invoices");
 const { payLinkToken } = await import("./pay-link");
 const { readPayPage } = await import("./payments");
 const { storedCreditNotePdf } = await import("./pdf");
+const { SimulatedProvider } = await import("./provider");
 const { asViewer } = await import("@/server/sql");
 
 const { dana, priya } = SEED.people;
@@ -135,19 +136,23 @@ describe("issuing a credit note", () => {
 
   it("for all that is owed closes the invoice as credited, which counts as no money received", async () => {
     as("dana");
-    const bar = async () => (await asViewer((q, v) => readInvoicesOn(q, v.firm.id, v.firm.timezone, DEFAULT_INVOICE_QUERY))).bar.paid30;
+    const bar = async () => (await asViewer((q, v) => readInvoicesOn(q, v.firm.id, v.firm.timezone, DEFAULT_INVOICE_QUERY))).bar.received30;
     const id = await invoice();
     const before = await bar();
     ok(await issueCreditNote(id, crypto.randomUUID(), { reason: "courtesy", note: "", lines: [other(100000)] }));
     expect(await read(id)).toMatchObject({ status: "paid", displayStatus: "credited", amountDueCents: 0, amountPaidCents: 0 });
     expect(await bar()).toEqual(before);
 
-    // Part paid, the rest credited: only the money received counts.
+    // Paid long ago in part, and the rest credited today: nothing was received in the last 30 days.
     const part = await invoice();
     ok(await recordPayment(part, crypto.randomUUID(), { amountCents: 60000, method: "check", destination: "operating", reference: "Check 7001", receivedOn: "2020-01-02" }));
     ok(await issueCreditNote(part, crypto.randomUUID(), { reason: "courtesy", note: "", lines: [other(40000)] }));
     expect(await read(part)).toMatchObject({ status: "paid", displayStatus: "paid", amountPaidCents: 60000, creditedCents: 40000 });
-    expect(await bar()).toEqual({ count: before.count + 1, cents: before.cents + 60000 });
+    expect(await bar()).toEqual(before);
+    const now = await invoice();
+    const today = await asViewer(async (q, v) => (await q.query<{ d: string }>("select private.billing_today($1)::text as d", [v.firm.id])).rows[0]!.d);
+    ok(await recordPayment(now, crypto.randomUUID(), { amountCents: 25000, method: "check", destination: "operating", reference: "", receivedOn: today }));
+    expect(await bar()).toEqual({ count: before.count + 1, cents: before.cents + 25000 });
   });
 });
 
@@ -176,7 +181,7 @@ describe("emailing a credit note", () => {
     const mail = readLocalEmails().filter((m) => m.kind === "credit_note" && m.text.includes(note.number));
     expect(mail).toHaveLength(1);
     expect(mail[0]!.to).toEqual([{ name: "Marcus Hale", address: "marcus.hale@example.com" }]);
-    expect(mail[0]!.attachments.map((a) => a.filename)).toEqual([`${note.number}.pdf`]);
+    expect(mail[0]!.attachments.map((a) => a.filename)).toEqual([`Credit note ${note.number}.pdf`]);
     expect(mail[0]!.text).toContain("With our thanks.");
     expect(mail[0]!.text).not.toMatch(/courtesy/i);
     expect((await read(id)).events.at(-1)).toMatchObject({ type: "credit_note_sent", details: { number: note.number, to: ["marcus.hale@example.com"] } });
@@ -185,6 +190,21 @@ describe("emailing a credit note", () => {
     expect(await sendCreditNote(note.id)).toEqual({ ok: false, message: "This credit note was voided, so it isn't sent." });
     as("priya");
     expect(await sendCreditNote(note.id)).toMatchObject({ ok: false });
+  });
+});
+
+describe("the amount a client is shown", () => {
+  it("is the only one they are charged: a voided credit note's amount is asked for again, not taken", async () => {
+    as("dana");
+    const id = await invoice();
+    const note = ok(await issueCreditNote(id, crypto.randomUUID(), { reason: "other", note: "", lines: [other(20000)] }));
+    ok(await invoicePayLink(id));
+    const token = payLinkToken(id);
+    ok(await voidCreditNote(note.id, "Issued by mistake"));
+    const pay = (expectedCents: number) => new SimulatedProvider().confirmCard({ token, key: crypto.randomUUID(), expectedCents }, "4242424242424242");
+    await expect(pay(80000)).rejects.toMatchObject({ reason: "amount_changed", message: expect.stringContaining("nothing was charged") });
+    expect(await read(id)).toMatchObject({ amountPaidCents: 0, amountDueCents: 100000 });
+    expect(await pay(100000)).toMatchObject({ status: "succeeded", amountCents: 100000 });
   });
 });
 

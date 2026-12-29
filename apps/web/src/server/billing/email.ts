@@ -153,6 +153,7 @@ async function write(q: Queryable, c: Claimed, env: Env): Promise<OutgoingEmail>
       : null;
   const credit = c.kind === "credit_note" ? ((await readCreditNotesOn(q, invoice.id)).find((n) => n.id === c.creditNoteId) ?? null) : null;
   if (c.kind === "credit_note" && !credit) throw new Error("the credit note is gone");
+  const processing = credit ? await row<{ c: number }>(q, "select private.invoice_in_flight_cents($1)::float8 as c", [invoice.id]) : null;
   const withPdf = c.kind !== "receipt";
   const pdf = credit ? await storedCreditNotePdf(q, c.firmId, invoice, credit, env) : withPdf ? await storedInvoicePdf(q, c.firmId, invoice, env) : null;
   const words = billingEmail({
@@ -167,6 +168,7 @@ async function write(q: Queryable, c: Claimed, env: Env): Promise<OutgoingEmail>
     replacesNumber: invoice.revisionOf?.number ?? null,
     creditNumber: credit?.number ?? null,
     creditNote: credit?.note ?? null,
+    processingCents: Number(processing?.c ?? 0),
     to: c.to,
     payUrl,
     note: c.note,

@@ -127,7 +127,7 @@ test.describe("Dana corrects an invoice", () => {
     const [mail] = mails().filter((m) => m.kind === "credit_note");
     expect(mail!.subject).toContain(`$200.00 off invoice ${number}`);
     expect(mail!.text).toContain("The reporter was billed on another invoice.");
-    expect(mail!.attachments.map((a) => a.filename)).toEqual([`${number}-CN-01.pdf`]);
+    expect(mail!.attachments.map((a) => a.filename)).toEqual([`Credit note ${number}-CN-01.pdf`]);
   });
 
   test("the client's page shows the credit; voiding the credit note makes it owed again", async ({ page }) => {

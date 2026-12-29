@@ -95,7 +95,8 @@ export interface PayViewVoid {
 /** What the pay page's actions answer. */
 export type PayResult =
   | { ok: true; status: "succeeded" | "processing" | "requires_action" | "failed"; message?: string; settlesOn?: string | null }
-  | { ok: false; message: string };
+  /** `changed`: the page showed an amount that is no longer the one due, so it reads the invoice again. */
+  | { ok: false; message: string; changed?: true };
 
 /** How a payment is described in a list: "Check 4418", "Visa •••• 4242", "Transfer from trust". */
 export function paymentLabel(p: Pick<InvoicePayment, "method" | "reference" | "cardLast4">, methodLabel: (m: PaymentMethod) => string): string {

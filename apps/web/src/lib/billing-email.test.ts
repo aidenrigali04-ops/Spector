@@ -61,6 +61,11 @@ describe("billing's emails", () => {
     expect(e.text).toContain("has issued credit note ML-2026-0147-CN-01 for $200.00 on invoice ML-2026-0147, for Ridgeway acquisition review.\n\nThe reporter was billed twice.");
     expect(e.text).toContain("Credit note: ML-2026-0147-CN-01\nCredit: $200.00\nInvoice: ML-2026-0147\nAmount now due: $1,500.00\nDue: Jan 22, 2027");
     expect(e.text).toContain("The credit note is attached as a PDF.");
+    // A bank transfer on its way already covers the rest: the client isn't asked for it again.
+    const covered = billingEmail(facts({ ...credit, processingCents: 150000 }));
+    expect(covered.text).toContain("Bank transfer on its way: $1,500.00\nAmount now due: $0.00");
+    expect(covered.text).toContain("Nothing more is due on this invoice.");
+    expect(covered.text).not.toContain("spector.example");
     const settled = billingEmail(facts({ ...credit, amountCents: 170000, amountDueCents: 0 }));
     expect(settled.text).toContain("Nothing more is due on this invoice.");
     expect(settled.text).not.toContain("spector.example");

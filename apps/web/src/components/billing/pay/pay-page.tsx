@@ -198,10 +198,16 @@ function CardForm({ token, payable }: { token: string; payable: number }) {
   const hintId = useId();
 
   const settle = (r: PayResult) => {
-    if (!r.ok) return setError(r.message);
+    if (!r.ok) {
+      setError(r.message);
+      if (r.changed) router.refresh();
+      return;
+    }
     if (r.status === "failed") {
       setError(r.message ?? "The payment failed.");
       setKey(newKey());
+      // It may have failed because the amount changed: show the one a new try would charge.
+      router.refresh();
       return;
     }
     if (r.status === "requires_action") return setAuthenticating(true);
@@ -214,7 +220,7 @@ function CardForm({ token, payable }: { token: string; payable: number }) {
     const problem = cardProblem(number, expiry, cvc);
     if (problem) return setError(problem);
     setError(null);
-    start(async () => settle(await payByCard(token, key, number)));
+    start(async () => settle(await payByCard(token, key, number, payable)));
   };
 
   const answer = (approved: boolean) => {
@@ -312,8 +318,12 @@ function BankTransfer({ token, payable, firmName }: { token: string; payable: nu
     if (pending) return;
     setError(null);
     start(async () => {
-      const r = await payByBankTransfer(token, key);
-      if (!r.ok) return setError(r.message);
+      const r = await payByBankTransfer(token, key, payable);
+      if (!r.ok) {
+        setError(r.message);
+        if (r.changed) router.refresh();
+        return;
+      }
       router.refresh();
     });
   };

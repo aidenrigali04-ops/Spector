@@ -10,7 +10,8 @@
 --    credit notes; with it off, whoever sees it.
 -- 4. Revising is one step: the invoice is voided and a linked draft opens with its lines and the work behind them. Not
 --    once anything is paid, credited or on its way.
--- 5. A card payment left unfinished was for the old amount. When what is due changes, it ends.
+-- 5. A client pays the amount they were shown. A card payment left unfinished ends when what is left to pay changes, and
+--    the pay page sends the amount it displayed, which is refused when it isn't the amount now.
 
 -- ───────────────────────────── tables ─────────────────────────────
 alter table public.invoices add column credited_cents bigint not null default 0 check (credited_cents >= 0);
@@ -31,8 +32,6 @@ create table public.credit_notes (
   reason text not null check (reason in ('billing_error', 'courtesy', 'duplicate', 'other')),
   note text check (note is null or length(note) between 1 and 1000),
   total_cents bigint not null check (total_cents between 1 and 9999999999),
-  -- What the invoice was before, to go back to if this is voided after closing it.
-  invoice_was public.invoice_status not null,
   issued_on date not null,
   issued_by uuid references auth.users (id),
   issued_at timestamptz not null,
@@ -178,13 +177,15 @@ create trigger credit_notes_lock before insert or update or delete on public.cre
 create trigger credit_note_lines_lock before insert or update or delete on public.credit_note_lines
   for each row execute function private.lock_credit_note();
 
--- A card payment that was started and not finished was for what was due then. Once that changes it is ended, so the
--- client can't complete it for the old amount. (A payment being counted has already left these statuses.)
+-- A card payment that was started and not finished was for what was left to pay then. Once that is a different amount it
+-- is ended, so the client can't complete it for the old one. A bank transfer arriving changes what is due but not what is
+-- left to pay, so it ends nothing. (A payment being counted has already left these statuses.)
 create or replace function private.end_unfinished_card_payments()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
   update public.payments p set status = 'failed', failure_message = 'The amount due changed before this payment was completed.'
-  where p.invoice_id = new.id and p.status in ('requires_payment_method', 'requires_action');
+  where p.invoice_id = new.id and p.status in ('requires_payment_method', 'requires_action')
+    and (new.status = 'void' or p.amount_cents <> new.amount_due_cents - private.invoice_in_flight_cents(new.id));
   return null;
 end;
 $$;
@@ -193,6 +194,127 @@ create trigger invoices_end_unfinished_cards
   after update of amount_due_cents, status on public.invoices
   for each row when (old.status <> 'draft' and (old.amount_due_cents <> new.amount_due_cents or new.status = 'void'))
   execute function private.end_unfinished_card_payments();
+
+-- As 20261224010050's, but the pay page says what it showed, and a different amount isn't charged: what is due can now
+-- go up (a voided credit note) as well as down.
+drop function public.payment_start(text, public.payment_method, uuid);
+create or replace function public.payment_start(p_token text, p_method public.payment_method, p_key uuid, p_expected_cents bigint default null)
+returns public.payments language plpgsql security definer set search_path = '' as $$
+declare
+  inv public.invoices;
+  p public.payments;
+  v_amount bigint;
+  today date;
+begin
+  perform private.billing_server_only();
+  inv := private.invoice_for_token(p_token);
+  if inv.id is null then
+    raise exception 'that payment link is not one' using errcode = 'foreign_key_violation';
+  end if;
+  if p_key is null then
+    raise exception 'a payment takes a key' using errcode = 'check_violation';
+  end if;
+  perform 1 from public.invoices i where i.id = inv.id for update;
+  select * into p from public.payments x where x.workspace_id = inv.workspace_id and x.idempotency_key = p_key;
+  if p.id is not null then
+    if p.invoice_id <> inv.id then
+      raise exception 'that key was used for another payment' using errcode = 'check_violation';
+    end if;
+    return p;
+  end if;
+  select * into inv from public.invoices i where i.id = inv.id;
+  if inv.status not in ('open', 'uncollectible') then
+    raise exception 'this invoice can no longer be paid' using errcode = 'check_violation';
+  end if;
+  if p_method not in ('card', 'bank_transfer') then
+    raise exception 'the pay page takes a card or a bank transfer' using errcode = 'check_violation';
+  end if;
+  -- A card payment that was started and left (a closed tab at the bank's step) is ended here, so it never holds
+  -- the invoice. Only money on its way (processing) does.
+  update public.payments x set status = 'failed', failure_message = 'The payment was not completed.'
+  where x.invoice_id = inv.id and x.status in ('requires_payment_method', 'requires_action');
+  v_amount := inv.amount_due_cents - private.invoice_in_flight_cents(inv.id);
+  if v_amount <= 0 then
+    raise exception 'a payment for this invoice is already processing' using errcode = 'check_violation';
+  end if;
+  if p_expected_cents is not null and p_expected_cents <> v_amount then
+    raise exception 'the amount to pay changed' using errcode = 'check_violation';
+  end if;
+  today := private.billing_today(inv.workspace_id);
+  insert into public.payments (workspace_id, invoice_id, method, status, amount_cents, destination, received_on, idempotency_key,
+                               provider, provider_id, settles_on)
+  values (inv.workspace_id, inv.id, p_method,
+          case when p_method = 'bank_transfer' then 'processing'::public.payment_status else 'requires_payment_method'::public.payment_status end,
+          v_amount, 'operating', today, p_key, 'simulated', 'pi_sim_' || replace(gen_random_uuid()::text, '-', ''),
+          case when p_method = 'bank_transfer' then private.add_business_days(today, 3) end)
+  returning * into p;
+  if p_method = 'bank_transfer' then
+    insert into public.invoice_events (invoice_id, workspace_id, type, actor_id, at, details)
+    values (inv.id, inv.workspace_id, 'payment_processing', null, private.billing_now(inv.workspace_id),
+            jsonb_build_object('payment_id', p.id, 'method', p.method, 'amount_cents', p.amount_cents, 'settles_on', p.settles_on));
+  end if;
+  return p;
+end;
+$$;
+revoke all on function public.payment_start(text, public.payment_method, uuid, bigint) from public, anon;
+grant execute on function public.payment_start(text, public.payment_method, uuid, bigint) to authenticated, service_role;
+
+-- As 20261224010050's, but it locks the payment's invoice before the payment: ending an unfinished payment (above) is
+-- done with the invoice locked, and the two must not wait on each other.
+create or replace function public.payment_apply_event(p_event_id text, p_type text, p_provider_id text, p_payload jsonb)
+returns text language plpgsql security definer set search_path = '' as $$
+declare
+  p public.payments;
+  v_outcome text := 'ignored';
+  v_payload jsonb := coalesce(p_payload, '{}'::jsonb);
+begin
+  perform private.billing_server_only();
+  if exists (select 1 from public.payment_provider_events e where e.id = p_event_id) then
+    return 'duplicate';
+  end if;
+  -- The invoice first, as everything that changes what is due locks it, then the payment.
+  perform 1 from public.invoices i where i.id = (select x.invoice_id from public.payments x where x.provider_id = p_provider_id) for update;
+  select * into p from public.payments x where x.provider_id = p_provider_id for update;
+  if p.id is null then
+    raise exception 'no payment has that processor id' using errcode = 'foreign_key_violation';
+  end if;
+  -- The same event delivered twice at once: the second waited on the payment and finds the first's record.
+  if exists (select 1 from public.payment_provider_events e where e.id = p_event_id) then
+    return 'duplicate';
+  end if;
+  if p_type = 'payment_intent.requires_action' and p.status = 'requires_payment_method' then
+    update public.payments x set status = 'requires_action' where x.id = p.id;
+    v_outcome := 'applied';
+  elsif p_type = 'payment_intent.processing' and p.status in ('requires_payment_method', 'requires_action') then
+    update public.payments x set status = 'processing' where x.id = p.id;
+    v_outcome := 'applied';
+  elsif p_type = 'payment_intent.succeeded' and p.status in ('requires_payment_method', 'requires_action', 'processing') then
+    update public.payments x set
+      status = 'succeeded',
+      succeeded_at = private.billing_now(p.workspace_id),
+      received_on = private.billing_today(p.workspace_id),
+      card_last4 = case when x.method = 'card' and (v_payload ->> 'last4') ~ '^\d{4}$' then v_payload ->> 'last4' else x.card_last4 end,
+      fee_cents = case when x.method = 'card' then private.card_fee_cents(x.amount_cents) else 0 end
+    where x.id = p.id returning * into p;
+    perform private.count_payment(p, 'payment_succeeded');
+    v_outcome := 'applied';
+  elsif p_type = 'payment_intent.payment_failed' and p.status in ('requires_payment_method', 'requires_action', 'processing') then
+    update public.payments x set
+      status = 'failed',
+      failure_message = left(coalesce(nullif(v_payload ->> 'message', ''), 'The payment failed.'), 500),
+      card_last4 = case when x.method = 'card' and (v_payload ->> 'last4') ~ '^\d{4}$' then v_payload ->> 'last4' else x.card_last4 end
+    where x.id = p.id returning * into p;
+    insert into public.invoice_events (invoice_id, workspace_id, type, actor_id, at, details)
+    values (p.invoice_id, p.workspace_id, 'payment_failed', null, private.billing_now(p.workspace_id),
+            jsonb_build_object('payment_id', p.id, 'method', p.method, 'amount_cents', p.amount_cents, 'message', p.failure_message,
+                               'card_last4', p.card_last4));
+    v_outcome := 'applied';
+  end if;
+  insert into public.payment_provider_events (id, workspace_id, payment_id, type, payload, outcome)
+  values (p_event_id, p.workspace_id, p.id, p_type, v_payload, v_outcome);
+  return v_outcome;
+end;
+$$;
 
 -- ───────────────────────────── credit notes ─────────────────────────────
 -- Who gives money up on an invoice: whoever could approve it, or, where the firm doesn't ask for approval, whoever
@@ -282,11 +404,11 @@ begin
 
   select coalesce(max(n.sequence), 0) + 1 into v_seq from public.credit_notes n where n.invoice_id = inv.id;
   perform set_config('spector.invoice_change', 'on', true);
-  insert into public.credit_notes (workspace_id, invoice_id, sequence, number, reason, note, total_cents, invoice_was, issued_on, issued_by,
+  insert into public.credit_notes (workspace_id, invoice_id, sequence, number, reason, note, total_cents, issued_on, issued_by,
                                    issued_at, idempotency_key)
   values (inv.workspace_id, inv.id, v_seq,
           inv.number || '-CN-' || case when v_seq < 100 then lpad(v_seq::text, 2, '0') else v_seq::text end,
-          v_reason, v_note, v_total, inv.status, private.billing_today(inv.workspace_id), (select auth.uid()),
+          v_reason, v_note, v_total, private.billing_today(inv.workspace_id), (select auth.uid()),
           private.billing_now(inv.workspace_id), p_key)
   returning * into cn;
   insert into public.credit_note_lines (credit_note_id, workspace_id, position, invoice_line_id, description, amount_cents)
@@ -330,6 +452,16 @@ $$;
 revoke all on function private.credit_note_for_member(uuid) from public, anon;
 grant execute on function private.credit_note_for_member(uuid) to authenticated, service_role;
 
+-- What a closed invoice goes back to when something is owed on it again: one the firm had written off stays written off,
+-- so it isn't chased. Nothing takes that mark off, so its event settles it.
+create or replace function private.invoice_reopens_as(p_invoice uuid)
+returns public.invoice_status language sql stable security definer set search_path = '' as $$
+  select case when exists (select 1 from public.invoice_events e where e.invoice_id = p_invoice and e.type = 'marked_uncollectible')
+              then 'uncollectible'::public.invoice_status else 'open'::public.invoice_status end;
+$$;
+revoke all on function private.invoice_reopens_as(uuid) from public, anon;
+grant execute on function private.invoice_reopens_as(uuid) to authenticated, service_role;
+
 -- Voids a credit note, with why: its amount is owed again, and an invoice it had closed reopens. It keeps its number.
 create or replace function public.credit_note_void(p_credit_note uuid, p_reason text)
 returns public.credit_notes language plpgsql security definer set search_path = '' as $$
@@ -353,7 +485,7 @@ begin
   update public.invoices i set
     credited_cents = i.credited_cents - cn.total_cents,
     amount_due_cents = i.amount_due_cents + cn.total_cents,
-    status = case when i.status = 'paid' then cn.invoice_was else i.status end,
+    status = case when i.status = 'paid' then private.invoice_reopens_as(i.id) else i.status end,
     paid_at = null,
     updated_at = now()
   where i.id = cn.invoice_id;

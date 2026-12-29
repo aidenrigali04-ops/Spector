@@ -250,6 +250,45 @@ describe("a credit note", () => {
     expect(await invoice(inv.id)).toMatchObject({ status: "uncollectible", due: 100000 });
   });
 
+  it("puts it back to uncollectible though the voided one was issued before the invoice was written off", async () => {
+    const inv = await open();
+    const first = await issue(dana, inv.id, [other(10000)]);
+    await run(dana, "select public.invoice_mark_uncollectible($1)", [inv.id]);
+    await issue(dana, inv.id, [other(90000)]);
+    expect(await invoice(inv.id)).toMatchObject({ status: "paid", due: 0 });
+    await voidNote(dana, first.id);
+    expect(await invoice(inv.id)).toMatchObject({ status: "uncollectible", due: 10000 });
+  });
+
+  it("a card payment waiting at the bank's step outlives a transfer arriving, since what is left to pay is the same", async () => {
+    const inv = await open();
+    await link(inv.id);
+    const note = await issue(dana, inv.id, [other(20000)]);
+    const transfer = await start(inv.id, "bank_transfer");
+    await voidNote(dana, note.id);
+    const card = await start(inv.id, "card");
+    const event = (id: string, type: string) => server("select public.payment_apply_event($1, $2, $3, '{}'::jsonb)", [`evt_${key()}`, type, id]);
+    await event(card.provider_id, "payment_intent.requires_action");
+    await event(transfer.provider_id, "payment_intent.succeeded");
+    expect(await invoice(inv.id)).toMatchObject({ status: "open", paid: 80000, due: 20000 });
+    await event(card.provider_id, "payment_intent.succeeded");
+    expect(await invoice(inv.id)).toMatchObject({ status: "paid", paid: 100000, due: 0 });
+  });
+
+  it("a payment for an amount other than the one shown is refused, and the same key still answers with its payment", async () => {
+    const inv = await open();
+    await link(inv.id);
+    const note = await issue(dana, inv.id, [other(20000)]);
+    await voidNote(dana, note.id);
+    const pay = (cents: number, k = key()) =>
+      server<{ id: string; cents: number }>("select id::text, amount_cents::int as cents from public.payment_start($1, 'card', $2, $3)", [tokenFor(inv.id), k, cents]);
+    await expect(pay(80000)).rejects.toThrow(/the amount to pay changed/);
+    const k = key();
+    const [first] = await pay(100000, k);
+    expect(first!.cents).toBe(100000);
+    expect((await pay(100000, k))[0]!.id).toBe(first!.id);
+  });
+
   it("doesn't change once issued, for any role, and no member writes one directly", async () => {
     const inv = await open();
     const cn = await issue(dana, inv.id, [other(100)]);
