@@ -15,6 +15,8 @@ export interface StoredChatDocument {
   sha256: string;
   chars: number;
   fileRef: string;
+  /** When it was stored, as an instant. */
+  savedAt: string;
 }
 
 /** Runs `fn` as the server with `m` as the session's user, so `auth.uid()` and the read rule see the member. */
@@ -43,7 +45,7 @@ async function lockChat(q: Queryable, m: Actor, conversationId: string, strength
 export async function chatDocument(db: SpectorDb, m: Actor, conversationId: string): Promise<StoredChatDocument | null> {
   if (!isUuid(conversationId)) return null;
   const r = await asServerFor(db, m, (q) =>
-    q.query<StoredChatDocument>(`select d.name, d.sha256, d.chars, d.file_ref as "fileRef" from public.conversation_documents d where ${READABLE}`, [
+    q.query<StoredChatDocument>(`select d.name, d.sha256, d.chars, d.file_ref as "fileRef", to_char(d.created_at at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "savedAt" from public.conversation_documents d where ${READABLE}`, [
       conversationId,
       m.firmId,
     ]),

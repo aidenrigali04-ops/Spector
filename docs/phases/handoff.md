@@ -287,6 +287,7 @@ Transcription, recording, Zoom, Gmail and Outlook still wait: they need other pr
 - ✅ The support check's tie-breaker runs at `high` effort, not `max` (#243): it caught 9 of 9 in its live test, for less.
 - ✅ One blue mark, the same widths and headings on every page, and faster navigation (#257). One icon for each kind of record, `RecordIcon` in `components/brand/record-icon.tsx` (#286): use it wherever a record is drawn.
 - ✅ `/api/health` also says when the database's disk is filling up (#264), and answers 503 at 80%. Nothing watches it yet.
+- ✅ Chat follows AI use on the client's page (no migration), as every other AI feature does. `apps/web/src/server/chat/client-choice.ts` decides on every question, before a model is called, and the box says so before anyone types (`GET /api/chats/choice`). A new way for chat to read something goes through it. A member's citation check follows the choice too, by the names in the draft.
 - Every slice on M0's D and F lists has merged. The three F switches (`SPECTOR_WORKFLOW_READERS`, `SPECTOR_WORKFLOW_REVIEW`, `SPECTOR_WORKFLOW_EVENTS`) are unset on the hosted site.
 
 ### M1. Clients and matters, firm operations, intake and firm setup

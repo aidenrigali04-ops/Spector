@@ -1,5 +1,6 @@
 import { after, connection } from "next/server";
 import { changeNote, proposedChanges } from "@/server/chat/change-proposals";
+import { turnByClientChoice, type TurnByChoice } from "@/server/chat/client-choice";
 import { firmLinesForChat } from "@/server/chat/firm-context";
 import {
   profileForMode,
@@ -10,6 +11,7 @@ import {
 import { isUuid } from "@spector/db";
 import {
   CHAT_NOT_FOUND_COPY,
+  CHAT_UNAVAILABLE_COPY,
   chatFileStore,
   chatModel,
   ndjsonResponse,
@@ -27,7 +29,9 @@ import { citeCheckDeps, verifyClientFromEnv } from "@/lib/checks-deps";
 import { NOT_FOUND_COPY } from "@/lib/checks-server";
 import { firmDbFromEnv } from "@/lib/db";
 import { ChecksEnv } from "@/lib/env";
+import { errorSummary } from "@/lib/error-summary";
 import { currentMember } from "@/lib/member";
+import { withoutClientsWhoDeclinedAi } from "@/server/ai/consent";
 import { namedInTurn } from "@/server/composer/turn";
 
 /**
@@ -48,7 +52,8 @@ const error = (status: number, message: string) => Response.json({ error: messag
  * an unknown chat and another member's (or a walled matter's) answer the same 404. Runs on `chatModel`: the
  * recorded replies locally, live answers on the hosted database when configured. Each question is refused before
  * any model call when a live chat's ledger isn't ready (503) or the member's daily limit is reached (429)
- * (`turnRefusal`). A `/remember` is answered without the model.
+ * (`turnRefusal`), and when a client it is about declined AI use (403, `turnByClientChoice`). A `/remember` is answered
+ * without the model.
  */
 export async function POST(request: Request, ctx: RouteContext<"/api/chats/[id]/messages">) {
   await connection();
@@ -76,6 +81,19 @@ export async function POST(request: Request, ctx: RouteContext<"/api/chats/[id]/
   const names = await namedInTurn(db, member, remember ? { ...parsed.turn, reads: undefined } : parsed.turn);
   if (!names.ok) return error(names.status, names.message);
   const { turn } = names;
+
+  // The client's own choice on AI use, on every question and before anything of it is sent, stored or counted.
+  let choice: TurnByChoice = { ok: true, named: names.named, memories: readable.memories };
+  if (!remember) {
+    try {
+      choice = await turnByClientChoice(db, member, { conversationId: id, turn, documents: names.documents, named: names.named, ctx: readable });
+    } catch (err) {
+      // Not knowing isn't a yes: nothing is sent.
+      console.error("Reading a client's choice for a chat failed", errorSummary(err));
+      return error(503, CHAT_UNAVAILABLE_COPY);
+    }
+    if (!choice.ok) return error(403, choice.message);
+  }
 
   // The cite check's dependencies are built while the turn's gate is read: both read the live ledger, and
   // neither waits on the other. Nothing here calls a model.
@@ -107,7 +125,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/chats/[id]/
   const firm = remember
     ? []
     : await firmLinesForChat(db, member, id, { matterId: readable.matterId ?? null, chips: turn.chips ?? [], question: turn.text, timezone: readable.timezone });
-  const context = withDocuments(readable, [...documents, ...names.documents], { named: [...names.named, ...firm], writes: turn.writes });
+  const context = withDocuments({ ...readable, memories: choice.memories }, [...documents, ...names.documents], { named: [...choice.named, ...firm], writes: turn.writes });
 
   // A long chat's summarizing is scheduled now, inside the request, and runs once the turn has ended:
   // never delaying the answer.
@@ -121,7 +139,8 @@ export async function POST(request: Request, ctx: RouteContext<"/api/chats/[id]/
     documentGone,
     model,
     // A change the member asks for (moving an event) is proposed on a card and made only when they confirm it.
-    changes: (logged) => proposedChanges(turn.text, readable.timezone, logged),
+    // None is looked for in the records of a client who declined AI use.
+    changes: (logged) => proposedChanges(turn.text, readable.timezone, logged, (found, of) => withoutClientsWhoDeclinedAi(db, member.firmId, found, of)),
     // The answer is told whether a card offers the change, or it says Spector can't make one, or hedges.
     changeNote: (offered) => changeNote(turn.text, offered),
     check,
