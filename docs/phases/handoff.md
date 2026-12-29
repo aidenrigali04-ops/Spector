@@ -51,15 +51,18 @@ The product is built as modules, each modeled on a product people already know. 
 
 ## Right now
 
-Dec 29, about 1 pm Pacific, after #420 merged. The newest migration on `main`, and on the live database, was then `20261228001583_read_a_page_again.sql`. A new one takes `20261228001585` or later: ask Merge desk. **Only Merge desk edits this section,** except E1's updates at its end. In a pull request, change your module's own lines under "Where each module stands" and leave this part alone: its tables were making every open pull request conflict with the next. Where it disagrees with a module's own lines below, this one is newer, and `gh pr list` is newer still.
+**Paused (owner, Dec 29, about 2:30 pm Pacific).** The owner asked for the open pull requests to be finished and for nothing new to be started. It resumes when the owner says so. What was half-built is on its own branch, listed below under "Paused".
+
+Dec 29, about 3:30 pm Pacific, after #435 merged. The newest migration on `main`, and on the live database, was then `20261228001587_printed_page.sql`. A new one takes `20261228001589` or later: ask Merge desk. **Only Merge desk edits this section,** except E1's updates at its end. In a pull request, change your module's own lines under "Where each module stands" and leave this part alone: its tables were making every open pull request conflict with the next. Where it disagrees with a module's own lines below, this one is newer, and `gh pr list` is newer still.
 
 **What's finished goes on (owner, Dec 29).** The owner wants everything that works on for the live site, in every product. Leave something off only if it isn't finished, or needs an account, a key or a decision from the owner. Merging puts it in front of firms: there's no later step that catches a mistake.
 
-**AI is on for the live site.** These thirty-two are on since Dec 29: `docs-read`, `docs-rewrite`, `docs-write`, `docs-draft`, `docs-proofread`, `docs-findings`, `messages-read`, `messages-catch-up`, `messages-search`, `messages-tasks`, `meetings-read`, `meetings-tasks`, `meetings-recap`, `clients-brief`, `clients-log`, `clients-paste`, `clients-follow-up`, `clients-next-step`, `docs-fill`, `docs-translate`, `docs-hand-on`, `agreements-reword`, `agreements-write`, `agreements-proofread`, `clients-filters`, `clients-cleanup`, `docs-comments`, `invoices-prebill`, `agreements-improve`, `agreements-fill`, `invoices-time`, `calendar-create`. Chat, and Spector beside an agreement, were on already.
+**AI is on for the live site.** These thirty-five are on since Dec 29: `docs-read`, `docs-rewrite`, `docs-write`, `docs-draft`, `docs-proofread`, `docs-findings`, `messages-read`, `messages-catch-up`, `messages-search`, `messages-tasks`, `meetings-read`, `meetings-tasks`, `meetings-recap`, `clients-brief`, `clients-log`, `clients-paste`, `clients-follow-up`, `clients-next-step`, `docs-fill`, `docs-translate`, `docs-hand-on`, `agreements-reword`, `agreements-write`, `agreements-proofread`, `clients-filters`, `clients-cleanup`, `docs-comments`, `invoices-prebill`, `agreements-improve`, `agreements-fill`, `invoices-time`, `calendar-create`, `agreements-draft`, `invoices-narratives`, `calendar-prep`. Chat, and Spector beside an agreement, were on already.
 
 - A change to one of them reaches firms as soon as it merges.
 - A new one still gets a name of its own in `lib/ai-features.ts`, so it can be turned off alone. Say its name in the pull request, and say when it's ready to go on. Merge desk adds the name to `SPECTOR_AI_FEATURES` in Vercel just before the merge, so the merge's own deploy turns it on.
 - **AI use on a client:** Declined stops every AI feature for that client. "Not on file" doesn't: Spector may read their files until somebody chooses Declined (#368 made the page say so). Every check goes through `server/ai/consent.ts`. It's asked before each scanned page of a record is read, in the connector, before a matter is opened or named, a draft is written or a text is checked, and in chat (#411), for its answers, what it recalls, its cards and its citation checks. `server/ai/model-callers.test.ts` lists every file that gets a model and how it follows the choice: a new one fails until it's listed.
+- **What a person types goes by the same choice (#433).** `runAiFeature` takes `typed`, and it's required: give it what was typed for the run, or null with a comment when there's nowhere to type. A run that names a client who declined stops before any model, and says who. Text already on file under another client is read, whoever it mentions. The rule in full is number 6 in [ai-slices.md](ai-slices.md).
 - They haven't been tried on the real model as features: their tests run on recorded replies. So the slow, empty, failed and out-of-budget states have to be right.
 - All AI on the live site shares one spend cap, chat included, and stops when it's used up. Raising it is the owner's decision. Keep each call as small as the job allows.
 - **Test a panel with the real cards.** The panel beside an agreement crashed on the live site because its tests put a stand-in where the chat's answer cards go (#358). Outside `AppFrame`, those cards need a `PreviewContext`.
@@ -70,11 +73,26 @@ Dec 29, about 1 pm Pacific, after #420 merged. The newest migration on `main`, a
 
 **A description never says more was done than its record shows.** Review found that Invoicing's descriptions could say "filed" or "sent" for something still to do, or done by the other side (#418). A feature that writes about what somebody did needs a test for both: the act that hasn't happened yet, and the act that was someone else's.
 
+**An amount read out of words is wrong until the code is certain of it.** Review of an invoice from words (#432) found "$5 thousand" read as $5, a credit added as a charge, a retainer billed as a fee, and "net 30" read as $30, each after its own tests had passed. For money, test with a wrong reply from the model, and try multiples, "each", "less", credits, retainers, lists after "leave out", and numbers that aren't money. What the code can't read for certain is left off, and the page says so.
+
+**Ask for more than there is.** Records are read fifty pages at a time, whatever the file has. A change to the page numbers passed every check and lost them for any file shorter than that, and only a browser run found it (#435). When a loop's range changes, test the last batch.
+
 **A new database function is granted to members, and refuses inside.** On the live Postgres version, calling a function without the right to it once crashed the database server. So the server's own functions start by refusing anyone who isn't the server, as in `20261207500000_refuse_inside_record_work.sql`, and `rls.test.ts` fails on one that's closed by a missing grant.
 
 **Every AI pull request adds to the same five lists:** `lib/ai-features.ts`, `lib/ai-purposes.ts`, and in `packages/brain`, `features/index.ts`, `features/VERSIONS.md` and `worklog/purposes.ts`. Two that are open together will conflict there. Keep both sides, and merge `main` in once, just before your last browser run.
 
-**Merged since the last update (after #407).** All of it is live.
+**Merged since the last update (after #420).** All of it is live.
+
+- **AI and a client's choice:** what's typed in any product's AI box goes by it (#433), and so do Draft with AI's library (#431), the clause library and an agreement's template (#430), and the files a chat keeps (#425).
+- **Agreements AI,** part 6: a whole agreement from the lawyer's own words, from the firm's closest template first (#422). All six parts are done.
+- **Calendar AI,** part 4 of 7: a prep brief for a hearing, a deposition, a meeting or a consultation, each point linked to its record (#428).
+- **Invoicing AI:** better words for a draft's time lines and for one time entry, to use or leave (#424). Only words change.
+- **Records:** somebody can type in a page nobody could read, and everything that uses it says a person typed it (#429, `20261228001584`). A citation gives the number printed on the page beside the file's own (#435, `20261228001587`). A quote is found when a line breaks one of its words in two (#426).
+- **Clients AI:** "Tidy with Spector" comes back once the notes it wouldn't read are changed (#437).
+- **Integrations:** everyone in HubSpot comes in from one press, one group after another while the page is open, with one Undo for all of them. Four slow queries are fixed for a big firm (#434). HubSpot is still off on the live site.
+- **E1:** the hand-off for chat's changes on a confirm card (#438), below.
+
+**Merged earlier on Dec 29 (after #407).** All of it is live.
 
 - **Agreements AI:** a draft's loose ends, which are terms nobody defined, amounts and dates that disagree, and references that lead nowhere (#409). And filling a draft's blanks from the firm's records, with where each value came from, never a signature or anything the signer fills in (#415).
 - **Chat** follows AI use on the client's page (#411).
@@ -150,30 +168,28 @@ Dec 29, about 1 pm Pacific, after #420 merged. The newest migration on `main`, a
 
 | PR | What it brings | Migration | Waits on |
 | --- | --- | --- | --- |
-| #422 | Agreements AI, part 6: a whole agreement from a description, from the firm's own template first (`agreements-draft`) | None | `main` merged in, two fixes from review, and its browser run |
-| #424 | Invoicing AI, Slice 6d: clearer words for a draft invoice's time lines and for one time entry, to use or leave (`invoices-narratives`) | None | Its checks, its browser run and the AI owner's review. Merge desk has read it |
-| #425 | Chat: a chat's kept files follow the client's AI use at once | None | `main` merged in, and one fix from review |
-| #426 | Records: a quote is found when a line breaks one of its words in two, and the image says when only part of a passage is marked | None | Its checks, its browser run and the AI owner's review. Merge desk has read it |
+| #436 | Review Tables: Fill with Spector, part 1. One question asked of the documents, with a suggested answer beside its passage, to accept, change or dismiss (`tables-fill`) | `20261228001588` | `main` merged in, the printed page number, and its last browser run. It goes in with its switch off until the owner has decided on the AI limit |
+| #432 | Invoicing AI: an invoice from words (`invoices-draft`) | None | One more round on amounts it reads wrongly, then a yes from the AI owner and Merge desk. If one is still wrong, it stays a draft until the resume |
 | #278 | Our own copy of the court opinions | At its turn | The owner: it needs a second database. It conflicts with `main`; leave it alone until then |
 
-**Migration numbers already given out:** `20261228001584` to M1 (typing in a page nobody could read). The next free one is `20261228001585`. The live database takes them in number order, so when a later one is ready first, ask Merge desk to swap.
+**Migration numbers already given out:** `20261228001588` to M3 (#436). The next free one is `20261228001589`; `001585` and `001586` weren't used, and can't be now. The live database takes them in number order, so when a later one is ready first, ask Merge desk to swap.
 
 **A test whose rows need an order gives each row its own time.** PGlite's clock ticks in milliseconds, so rows saved one after another can share one, and then which comes first is chance. Some tables set `created_at` themselves and ignore the one they're given (`matter_facts` does): there, wait for the clock to tick between rows.
 
-**Being built, with no pull request yet.** "Local" means it's only on the owner's computer.
+**Paused, with no pull request.** Each branch is pushed. Take `main` in before going on with one.
 
-| Module | What | Where | State |
+| Module | What | Branch | Where it stops |
 | --- | --- | --- | --- |
-| AI owner | Calendar AI, parts 2 to 7 ([m2-calendar.md](m2-calendar.md)), then Review Tables' AI | Local | Next, after #425 |
-| M5 | Invoicing AI: an invoice from words | Local | Being built |
-| Integrations | HubSpot: one press brings in every group of 2,000, more than 10,000 in all, while the page is open | `integrations/all-of-them` | Being built. No migration |
-| M1 | Records: typing in a page nobody could read | Local | Next, after #426. It takes `20261228001584` |
+| AI owner | Calendar AI: "My week" (`calendar-week`) | `calendar/my-week` | Code works out a person's deadlines, double bookings, nearly full days and open tasks, and reads them. No button, panel or AI call yet, and the read has no test. What's left is under item 6 in `m2-calendar.md` on that branch |
+| M3 | Review Tables: Fill with Spector, part 2: a document's row, and every empty cell | `review-tables/fill-rest` | Both work, with unit tests. The browser test is written and hasn't been run, and there are no docs. It's built on #436 as it was before its last changes |
+| M5 | Invoicing AI, Slice 6f: reminder drafts for late invoices (`invoices-collections`) | `invoices/slice6f-reminders` | The call and its checks are there. No read of the invoice's facts, route, Send dialog, recordings or eval cases yet |
 
 **Not started:**
 
-- **M5,** after an invoice from words: collections drafts, and billing answers in chat.
-- **AI owner,** after Calendar: Review Tables. Later, a mark in a document that links a statement to the exact passage of a record, the Defense Report for a draft, and a side-by-side with Gemini in Google Docs.
-- **M1,** after typing in a page: the printed page number in copied citations and the Defense Report, a source for a typed-in fact, and an undo of a bulk change that puts back what it can.
+- **M5,** after the reminder drafts: billing answers in chat.
+- **AI owner,** after "My week": Calendar's parts 2, 3 and 5 ([m2-calendar.md](m2-calendar.md)). Later, a mark in a document that links a statement to the exact passage of a record, the Defense Report for a draft, and a side-by-side with Gemini in Google Docs.
+- **M1:** a source for a typed-in fact, which has a design and no code, and an undo of a bulk change that puts back what it can.
+- **A small fix for anyone:** `packages/db/test/agreement-access-codes.test.ts` can fail by chance. It checks that the log never holds the access code, by looking for "ab12", and a random id can have those four characters. Run the job again when it does. The fix is to look only at the details, or for the whole code.
 - **Case Review,** the rest: deleting a closed matter's records for good waits for the owner's decision. Slices 3 to 5 are held until the owner says.
 - **The connector:** the review panel, `find_authorities` and the demo test (see its section below).
 
@@ -193,8 +209,8 @@ Dec 29, about 1 pm Pacific, after #420 merged. The newest migration on `main`, a
 | `docs-hand-on` | 21 | $0.35 |
 | `docs-comments` | 13 | Not worked out |
 | `clients-brief`, `clients-log`, `clients-paste`, `clients-follow-up`, `clients-next-step`, `clients-filters`, `clients-cleanup` | 85 | Not worked out |
-| `agreements-reword`, `agreements-write`, `agreements-proofread`, `agreements-improve`, `agreements-fill` | 56 | Not worked out |
-| `invoices-prebill`, `invoices-time` | 37 | Not worked out |
+| `agreements-reword`, `agreements-write`, `agreements-proofread`, `agreements-improve`, `agreements-fill`, `agreements-draft` | 68 | Not worked out |
+| `invoices-prebill`, `invoices-time`, `invoices-narratives` | 56 | Not worked out |
 | `calendar-create`, `calendar-prep` | 34 | Not worked out |
 | `messages-read`, `messages-catch-up`, `messages-search`, `messages-tasks` | 51 | $0.85 |
 | `meetings-read`, `meetings-tasks`, `meetings-recap` | 35 | $0.56 |
