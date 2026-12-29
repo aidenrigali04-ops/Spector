@@ -6,20 +6,21 @@ import { ArrowUp, Square, SquarePen, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { scrollWithin } from "@/lib/scroll-within";
 import { SpectorMark } from "../brand/logos";
+import { NotRead, RecordLinks } from "../ai/record-links";
 import { NextPrompts } from "../chat/next-prompts";
 import { Button, FOCUS_RING, IconButton } from "../ui";
 import { detectPlatform } from "./platform";
 
 /*
- * Spector beside a document (Slice 8): its summary, and questions answered from its own text. Each point of an answer
- * links to the passages it rests on. It reads the document as last saved, so the editor saves first, and it never
+ * Spector beside a document (Slice 8): its summary, and questions answered from its own text and from what the firm has
+ * on file for its client and matter. Each point of an answer links to the passages and the records it rests on. It reads the document as last saved, so the editor saves first, and it never
  * changes it. The conversation is this visit's: it isn't kept.
  */
 
 export const ASSISTANT_WIDTH = 380;
 export const ASK_DOC_LABEL = "Ask Spector about this document";
 export const SUMMARIZE = "Summarize this document";
-export const DOC_PROMPTS = [SUMMARIZE, "What does each side have to do, and by when?", "How does it end?"];
+export const DOC_PROMPTS = [SUMMARIZE, "What does each side have to do, and by when?", "How does it end?", "What's coming up for this client?"];
 /** What's asked of a selection when it's Explain that was picked. */
 export const EXPLAIN = "Explain this in plain words.";
 export const SELECTION_PROMPTS = [EXPLAIN, "Who does this favor, and how?", "What else in the document affects this?"];
@@ -27,14 +28,15 @@ const OFFLINE_COPY = "Spector couldn't be reached. Check your connection and try
 const MOVED_COPY = "Those words aren't on this page any more. They may have been edited since Spector read them.";
 
 const SAYS: Record<Exclude<DocReading["status"], "answered">, string> = {
-  not_in_document: "The document doesn't say.",
-  unbacked: "Spector had an answer, but couldn't point to where the document says it, so it isn't shown. Try asking about a part of it.",
+  not_in_document: "The document doesn't say, and neither do the records you can open.",
+  unbacked: "Spector had an answer, but couldn't point to where it says so, so it isn't shown. Try asking about a part of it.",
   empty: "There's nothing in the document yet.",
   too_long: "This document is too long to read at once. Copy the part you need into a new document and ask there.",
   refused: "Spector couldn't answer that. Try asking it another way.",
 };
 
-type Reply = { status: "asking" } | { status: "stopped" } | { status: "failed"; message: string } | DocReading;
+/** `notRead`: what of the firm's records the answer went without. */
+type Reply = { status: "asking" } | { status: "stopped" } | { status: "failed"; message: string } | (DocReading & { notRead?: readonly string[] });
 interface Turn {
   id: number;
   question: string;
@@ -138,10 +140,10 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, asked, subject =
         body: JSON.stringify(wanted === SUMMARIZE && !on ? { kind: "summary" } : { kind: "question", question: wanted, earlier, ...(on ? { about: firstPart(on.targets, DOC_ABOUT_MAX) } : {}) }),
         signal: controller.signal,
       });
-      const body = (await response.json().catch(() => null)) as { reading?: DocReading; revision?: number; error?: string } | null;
+      const body = (await response.json().catch(() => null)) as { reading?: DocReading; revision?: number; notRead?: string[]; error?: string } | null;
       if (controller.signal.aborted) return reply(id, { status: "stopped" });
       if (response.ok && body?.revision) onRead(body.revision);
-      reply(id, response.ok && body?.reading ? body.reading : { status: "failed", message: body?.error ?? OFFLINE_COPY });
+      reply(id, response.ok && body?.reading ? { ...body.reading, notRead: body.notRead } : { status: "failed", message: body?.error ?? OFFLINE_COPY });
     } catch {
       reply(id, controller.signal.aborted ? { status: "stopped" } : { status: "failed", message: OFFLINE_COPY });
     }
@@ -249,7 +251,7 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, asked, subject =
       <div className="scroll-quiet flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-5 py-4 text-sm leading-[1.6] text-ink">
         {latest ? null : (
           <>
-            <p className="text-ink-2">Answers come from this document only, with a link to where it says so.</p>
+            <p className="text-ink-2">Answers come from this document and from the records you can open on its client and matter, with a link to each source.</p>
             <NextPrompts suggestions={about ? SELECTION_PROMPTS : DOC_PROMPTS} onPick={(picked) => void ask(picked)} />
           </>
         )}
@@ -341,6 +343,7 @@ function Answer({ reply, onGoTo, onAgain }: { reply: Reply; onGoTo: (link: Passa
                 {point.from.map((link) => (
                   <PassageButton key={link.index} link={link} onGoTo={onGoTo} />
                 ))}
+                <RecordLinks records={point.records ?? []} />
               </p>
               {point.unsure.length ? <p className="text-xs text-chip-warn-ink">Check against the text: {point.unsure.join(", ")}</p> : null}
             </li>
@@ -348,14 +351,16 @@ function Answer({ reply, onGoTo, onAgain }: { reply: Reply; onGoTo: (link: Passa
         </ul>
         {reply.dropped ? (
           <p className="text-xs text-muted">
-            {reply.dropped === 1 ? "One point was" : `${reply.dropped} points were`} left out: Spector couldn&apos;t show where the document says {reply.dropped === 1 ? "it" : "them"}.
+            {reply.dropped === 1 ? "One point was" : `${reply.dropped} points were`} left out: Spector couldn&apos;t show where {reply.dropped === 1 ? "it comes" : "they come"} from.
           </p>
         ) : null}
+        <NotRead notRead={reply.notRead ?? []} />
       </div>
     );
   return (
     <div className="flex flex-col items-start gap-2">
       <p className="text-ink-2">{reply.status === "failed" ? reply.message : reply.status === "stopped" ? "Stopped." : SAYS[reply.status]}</p>
+      <NotRead notRead={("notRead" in reply && reply.notRead) || []} />
       {onAgain && (reply.status === "failed" || reply.status === "stopped" || reply.status === "unbacked") ? (
         <Button size="sm" onClick={onAgain}>
           Try again
@@ -386,7 +391,7 @@ function PassageButton({ link, onGoTo }: { link: PassageLink; onGoTo: (link: Pas
 
 /** Tab goes round inside it while it covers the page. */
 function keepInside(e: KeyboardEvent<HTMLElement>) {
-  const stops = [...e.currentTarget.querySelectorAll<HTMLElement>("button:not(:disabled), textarea")];
+  const stops = [...e.currentTarget.querySelectorAll<HTMLElement>("button:not(:disabled), a[href], textarea")];
   const [first, end] = [stops[0], stops.at(-1)];
   const now = document.activeElement;
   if (e.shiftKey ? now !== first && now !== e.currentTarget : now !== end) return;

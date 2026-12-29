@@ -80,7 +80,7 @@ Dec 28, late evening Pacific, after #320 merged. The newest migration on `main`,
 
 | Test | Cases | About | When to ask |
 | --- | --- | --- | --- |
-| `docs-read`: ask about a document, with the firm's records | 34 | $0.55 | Once the records are in, so it's paid for once |
+| `docs-read`: ask about a document, with the firm's records | 35 | $0.55 | Once the records are in, so it's paid for once |
 | `docs-rewrite`: rewriting what's selected | 17 | $0.25 | Once Task 37 is merged |
 | `docs-findings` | 16 | $0.25 | Once Task 38 is merged |
 | Messages: asking and summaries, and Catch me up | 24 so far, more to come | Not worked out | All together, from the M3 owner |
@@ -102,7 +102,7 @@ Last brought up to date on Dec 28 by Merge desk, after #320 merged. What's open 
 | **M4. Docs** | ✅ Every slice but the AI one merged | Slice 8 (AI) |
 | **M5. Invoicing** | ✅ Slices 1 to 3 and 4a to 4c merged. 🔄 Slice 4d | Slices 5 and 7; Slice 6 (AI) follows 5. Email needs a mail provider. |
 | **M6. Agreements and the portal** | ✅ Slices 1 to 27 and the client portal merged | Fee tables and payments |
-| **M7. Meetings** | Slices 1 to 5 and R1 to R3 merged | R5, then R4 |
+| **M7. Meetings** | Slices 1 to 5, R1 to R3 and R5 merged | R4 |
 | **M8. Review Tables** | ✅ Every slice merged | Nothing open |
 | **S. Site and directory** | ✅ S1 to S28 merged | About waits for the owner. |
 | **C. The connector** | ✅ Live: checks, a matter's context, first drafts and Word files, from inside ChatGPT, Claude and Cursor | The review panel, `find_authorities`, the demo test |
@@ -305,7 +305,8 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - 🔄 Slice 8: AI in Docs. The AI owner's, in six pull requests ([m4-docs.md](m4-docs.md), Tasks 36 to 41), each off on the live site until its live eval passes. The pattern every AI slice follows is [ai-slices.md](ai-slices.md).
   - ✅ Task 36: ask about the document and its summary (migration `20261228001028_product_ai_purposes.sql`). Its open items are in OPEN-ITEMS under "From the Docs assistant".
   - ✅ Task 37: Spector on what's selected: rewrites that go in as suggestions, Explain and Ask (no migration).
-  - ⬜ Tasks 38 to 41: findings, Help me write and Smart fill, Draft with AI, Translate.
+  - ✅ Task 42: a question is answered from the firm's records too, read as the person asking (no migration). Every product's AI reads them through `server/ai/records.ts`; how is in [ai-slices.md](ai-slices.md).
+  - ⬜ Next, in order: Help me write (39), Draft with AI (40), Proofread (43), findings and checks against the records (38), Smart fill, Translate (41), handing work on (44), a side-by-side with Gemini (45).
 - The owner has a short private list of other Docs follow-ups. Ask for it.
 
 ### M5. Invoicing
@@ -353,9 +354,9 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - Redesign, Spector's take on Granola (owner, 2026-12-22): the "M7 owner" session builds the parts that need no AI first, R1 to R5 under "Redesign" in [m7-meetings.md](m7-meetings.md). Transcription, live AI and Zoom wait for the owner.
   - ✅ R1: Home and the shell: the Meetings sidebar, Coming up from Calendar with Take notes, past meetings by day, Quick note, and the Ask bar that opens Chat (#180, migration `20261224005570_meeting_medium.sql`)
   - ✅ R2: the notepad on the Docs editor: chips, a private block, templates, attendee roles, Team notes (#186, migration `20261224005670_meeting_notepad.sql`). Adds `components/docs/notes-body.tsx` (M4 reviews).
-  - ✅ R3: the right panel: file it, Open in Docs as a memo to file, schedule the follow-up (#197, no migration). Post to the channel waits on M3; Log time can now use M5's time entries (#183); Ask Spector waits on live AI.
-  - ⬜ R4: the client portal's meeting view. The portal's Slices 3 to 5 have merged (#225 to #227): read "For other modules" under Slice 3 in [phase-3-client-portal.md](phase-3-client-portal.md). The M3 owner session's, after R5.
-  - ⬜ R5: across products: the meeting preview from Chat, the client record, and ⌘K search. The M3 owner session's, after S28.
+  - ✅ R3: the right panel: file it, Open in Docs as a memo to file, schedule the follow-up (#197, no migration). Post to the matter's channel can be built now that Messages has channels (post the link, never the notes); Log time can now use M5's time entries (#183); Ask Spector waits on live AI.
+  - ⬜ R4: the client portal's meeting view. The portal's Slices 3 to 5 have merged (#225 to #227): read "For other modules" under Slice 3 in [phase-3-client-portal.md](phase-3-client-portal.md). The M3 owner session's, next.
+  - ✅ R5: across products (migration `20261228001040_meetings_found.sql`): a meeting opens in the preview from its link in Messages, ⌘K finds meetings by title and notes, and the client's record lists them. Meetings' search and folders no longer slow down at a large firm: list meetings through `private.meetings_in` and `private.meeting_folders`, never by reading `meeting_sessions` row by row. A meeting chip in Chat waits for Chat being able to read meetings (live AI); `openRecord({ kind: "meeting", … })` is ready for it.
 
 ### M8. Review Tables
 

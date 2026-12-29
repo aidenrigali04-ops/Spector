@@ -11,9 +11,9 @@ import { asViewer, row, rows } from "@/server/sql";
 import type { Viewer } from "@/server/viewer";
 
 /*
- * The records messages name: a chip picked with @, or a link that unfolds into a card. A message holds only a record's
- * kind and id. What it's called is read as the viewer, each time the message is, so a client's or a matter's name never
- * reaches someone who may not open it, whoever wrote it down.
+ * The records messages name: a chip picked with @, or a link that unfolds into a card (an invoice or a meeting only
+ * comes this way). A message holds only a record's kind and id. What it's called is read as the viewer, each time the
+ * message is, so a client's or a matter's name never reaches someone who may not open it, whoever wrote it down.
  */
 
 /**
@@ -87,8 +87,19 @@ export async function recordCards(q: Queryable, viewer: Viewer, wanted: readonly
      from public.invoice_index v where v.id = any($1::uuid[]) and v.workspace_id = $2`,
     (v) => ({ title: v.number ? `Invoice ${v.number}` : "Draft invoice", detail: `${v.client} · ${formatMoney(v.total)} · ${DISPLAY_STATUS_LABELS[v.status]}` }),
   );
-  if (wanted.some((w) => w.kind === "event")) {
+  if (wanted.some((w) => w.kind === "event" || w.kind === "meeting")) {
     const prefs = await calendarPrefsOn(q, viewer);
+    // A meeting's card says when it is, as an event's does.
+    await read<EventRow & { canceled: boolean }>(
+      "meeting",
+      `select s.id, s.title, false as "allDay", s.starts_at as "startsAt", s.ends_at as "endsAt", null as "startDate", null as "endDate",
+         s.time_zone as "timeZone", null as recurrence, null as "seriesId", null as occurrence, s.state = 'canceled' as canceled
+       from public.meeting_sessions s where s.id = any($1::uuid[]) and s.workspace_id = $2`,
+      ({ canceled, ...m }) => {
+        const card = eventCard(m, prefs);
+        return canceled ? { ...card, detail: `${card.detail} · Canceled` } : card;
+      },
+    );
     await read<EventRow>("event", `select ${EVENT_COLUMNS} from public.events e where e.id = any($1::uuid[]) and e.workspace_id = $2 and e.deleted_at is null`, (e) => eventCard(e, prefs));
   }
   return cards;

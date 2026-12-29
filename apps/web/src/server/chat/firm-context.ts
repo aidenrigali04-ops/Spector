@@ -149,7 +149,8 @@ export function namesWritten(question: string): string[] {
   }
   return [...found].sort((a, b) => b.length - a.length).slice(0, 4);
 }
-const STARTERS = new Set(
+/** Words that start a sentence and aren't a name. */
+export const STARTERS: ReadonlySet<string> = new Set(
   "the a an and but for what when where who why how which can could would should will did does do is are was were please tell show give find get make draft write send email schedule reschedule move change update check review summarize explain list remind bill i my our we you it this that these those monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september october november december today tomorrow".split(" "),
 );
 

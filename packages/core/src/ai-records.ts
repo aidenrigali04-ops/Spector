@@ -1,0 +1,22 @@
+/*
+ * The firm's records as an AI feature reads them (docs/phases/ai-slices.md): each with what it is, whose it is and
+ * where it opens, so that what's said of it links to it. They're read on the server as the person asking.
+ */
+
+export const AI_RECORD_KINDS = ["client", "contacts", "matter", "fact", "agreement", "offer", "invoice", "unbilled", "event", "task", "note", "meeting", "page", "document"] as const;
+export type AiRecordKind = (typeof AI_RECORD_KINDS)[number];
+
+/** Where something said comes from, when it's one of the firm's records. */
+export interface RecordLink {
+  kind: AiRecordKind;
+  /** What it's called: an agreement's title, "Invoice 2026-0004". */
+  title: string;
+  /** The client or matter it's filed to: "Matter 2026-0001 Bellhaven contract dispute". */
+  of: string;
+  href: string;
+}
+
+export interface AiRecord extends RecordLink {
+  /** What it says, as the model reads it. */
+  text: string;
+}

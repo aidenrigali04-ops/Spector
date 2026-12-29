@@ -124,10 +124,15 @@ describe("a body Spector didn't make", () => {
 });
 
 describe("a record's card", () => {
-  it("opens a document beside the conversation, and an invoice on its page", () => {
+  it("opens a document or a meeting beside the conversation, and an invoice on its page", () => {
     show(<RecordCard preview={{ kind: "document", href: `https://spector.example/docs/${id(3)}`, title: "Demand letter", detail: "HO-2026-003 · Hale v. Ortiz" }} />);
     expect(click(links()[0]!)).toBe(false);
     expect(openRecord).toHaveBeenCalledWith({ kind: "document", id: id(3), label: "Demand letter" });
+    openRecord.mockClear();
+    show(<RecordCard preview={{ kind: "meeting", href: `https://spector.example/meetings/${id(5)}`, title: "Deposition prep", detail: "Friday, December 18 · 10 – 10:45 AM" }} />);
+    expect(links()[0]!.getAttribute("href")).toBe(`/meetings/${id(5)}`);
+    expect(click(links()[0]!)).toBe(false);
+    expect(openRecord).toHaveBeenCalledWith({ kind: "meeting", id: id(5), label: "Deposition prep" });
     show(<RecordCard preview={{ kind: "invoice", href: `/invoices/${id(4)}`, title: "Invoice HO-2026-0001", detail: null }} />);
     expect(document.body.textContent).toBe("Invoice HO-2026-0001Invoice");
     expect(click(links()[0]!)).toBe(true);

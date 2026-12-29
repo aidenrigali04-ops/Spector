@@ -1,7 +1,9 @@
+import type { AiRecord } from "@spector/core";
 import type { DocPassage, DocPoint, DocReading } from "@spector/core/docs";
 import { z } from "zod";
 import { scrubIdentityLeaks } from "../identity";
 import { notInPassages } from "./docs/checks";
+import { firstRecord, recordLink, recordPassages } from "./records";
 
 /**
  * An answer about a record, in points that say where they're from: what the model is told of how to write one, the
@@ -32,12 +34,14 @@ export type RawReading = z.infer<ReturnType<typeof rawReading>>;
 const flat = (s: string) => s.replace(/\s+/g, " ").trim();
 
 /**
- * What holds up of what came back: points that name passages that were given, with what isn't in them marked.
- * "not_in_document" is what was read not saying, whatever it was: each product has its own words for it.
+ * What holds up of what came back: points that name passages, or records, that were given, with what isn't in them
+ * marked. "not_in_document" is what was read not saying, whatever it was: each product has its own words for it.
  */
-export function reading(raw: RawReading, passages: readonly DocPassage[], max: number): DocReading {
+export function reading(raw: RawReading, passages: readonly DocPassage[], max: number, records: readonly AiRecord[] = []): DocReading {
   if (!raw.found) return { status: "not_in_document" };
-  const byIndex = new Map(passages.map((p) => [p.index, p]));
+  const first = firstRecord(passages);
+  const all = records.length ? [...passages, ...recordPassages(records, first)] : passages;
+  const byIndex = new Map(all.map((p) => [p.index, p]));
   const points: DocPoint[] = [];
   let dropped = 0;
   for (const point of raw.points) {
@@ -50,10 +54,13 @@ export function reading(raw: RawReading, passages: readonly DocPassage[], max: n
       continue;
     }
     if (points.length === max) break;
+    const kept = from.flatMap((p) => (p.index >= first ? [recordLink(records[p.index - first]!)] : []));
     points.push({
       text: said,
-      from: from.map(({ index, label, text: words }) => ({ index, label, text: words })),
-      unsure: notInPassages(said, from, passages),
+      from: from.filter((p) => p.index < first).map(({ index, label, text: words }) => ({ index, label, text: words })),
+      ...(kept.length ? { records: kept } : {}),
+      // A section's number or a heading is the open document's own: a record's is only what the record says.
+      unsure: notInPassages(said, from, from.some((p) => p.index < first) ? passages : from),
     });
   }
   return points.length ? { status: "answered", points, dropped } : { status: "unbacked" };
