@@ -108,6 +108,7 @@ const show = (chat: Props["kept"]) =>
           modal={false}
           hidden={false}
           toPassOn={0}
+          settle={async () => true}
           onFix={vi.fn()}
           onPass={vi.fn()}
           onShowWords={onShowWords}

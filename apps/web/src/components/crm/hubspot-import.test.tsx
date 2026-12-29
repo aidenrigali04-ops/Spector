@@ -13,6 +13,8 @@ const read = vi.hoisted(() => vi.fn());
 const undoImport = vi.hoisted(() => vi.fn());
 const refresh = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/integrations/hubspot-actions", () => ({ readFromHubspot: read }));
+const updates = vi.hoisted(() => ({ readHubspotUpdates: vi.fn(async () => ({ on: false, stopped: null, checkedAt: null, changed: 0 })), keepHubspotUpdated: vi.fn(), lookAtHubspot: vi.fn() }));
+vi.mock("@/lib/integrations/updates-actions", () => updates);
 vi.mock("@/app/(paper)/(app)/clients/import-actions", () => ({ undoImport }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 
@@ -21,6 +23,7 @@ const { HubspotImport } = await import("./hubspot-import");
 const prop = (name: string, label: string, p: Partial<HubspotProperty> = {}): HubspotProperty => ({ name, label, type: "string", fieldType: "text", options: [], own: false, calculated: false, readOnly: false, money: false, ...p });
 const stages = [{ value: "customer", label: "Customer", count: 2 }];
 const SETUP: HubspotSetup = {
+  at: "2026-12-29T12:00:00.123456+00:00",
   account: { id: "248", host: "app-eu1.hubspot.com" },
   looks: {
     companies: {
@@ -119,11 +122,15 @@ describe("bringing in from HubSpot", () => {
     expect(text()).toContain("Brought in 2 clients and 1 person from HubSpot");
     expect(text()).toContain("1 person is at their client.");
     expect(refresh).toHaveBeenCalled();
+    expect(sent.at(-1)).toMatchObject({ readFrom: SETUP.at, parts: [{ sources: ["name", "fleet"], stages: { customer: "client" } }, { sources: ["firstname"] }] });
+    // Offered, and off.
+    expect(container.querySelector('[role="switch"]')!.getAttribute("aria-checked")).toBe("false");
 
     await press(button("Undo"));
     // People first, then the clients they were at.
     expect(undoImport.mock.calls).toEqual([["run-1"], ["run-0"]]);
     expect(text()).toContain("2 records went to Recently deleted");
+    expect(container.querySelector('[role="switch"]')).toBeNull();
     expect(text()).toContain("The new property stays, empty.");
   });
 

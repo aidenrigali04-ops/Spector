@@ -27,14 +27,15 @@ export const DocsProofreadCase = z.object({
 });
 export type DocsProofreadCase = z.infer<typeof DocsProofreadCase>;
 
-export function loadDocsProofreadCases(): DocsProofreadCase[] {
-  const { cases, errors } = loadJsonl(DOCS_PROOFREAD_DATASET, DocsProofreadCase);
-  if (errors.length) throw new Error(`${DOCS_PROOFREAD_DATASET}: ${errors.join("; ")}`);
+export function loadProofreadCases(dataset: string): DocsProofreadCase[] {
+  const { cases, errors } = loadJsonl(dataset, DocsProofreadCase);
+  if (errors.length) throw new Error(`${dataset}: ${errors.join("; ")}`);
   return cases;
 }
+export const loadDocsProofreadCases = () => loadProofreadCases(DOCS_PROOFREAD_DATASET);
 
-export const runDocsProofreadCase = (c: DocsProofreadCase, model: StructuredModel): Promise<DocProof> =>
-  proofread({ title: c.title, part: proofPart(c.content), words: bodyText(c.content), names: c.names, misspelled: (word) => c.misspelled.includes(word) }, model);
+export const runDocsProofreadCase = (c: DocsProofreadCase, model: StructuredModel, ask: typeof proofread = proofread): Promise<DocProof> =>
+  ask({ title: c.title, part: proofPart(c.content), words: bodyText(c.content), names: c.names, misspelled: (word) => c.misspelled.includes(word) }, model);
 
 /** A paragraph with its fixes put in, as it reads. */
 function fixed(piece: ProofPiece, got: Extract<DocProof, { status: "checked" }>): string {

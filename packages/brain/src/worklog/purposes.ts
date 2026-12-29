@@ -83,6 +83,8 @@ export const WORK_PURPOSES = [
   "agreements_reword",
   /** Finding the firm's clause for a draft agreement, or writing one, for the lawyer to use or not. */
   "agreements_write",
+  /** Proofreading a draft agreement. */
+  "agreements_proofread",
   /** Finding a signed agreement's billing terms, to compare a draft invoice with. */
   "invoices_prebill",
   /** Rough notes of a call or a meeting, written out as it's logged, with what they leave to be done and what has changed. */

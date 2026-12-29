@@ -47,6 +47,8 @@ export const AI_FEATURES = [
   "agreements-reword",
   /** Agreements: a clause for a draft, the library's own word for word where it has one, to use or not. */
   "agreements-write",
+  /** Agreements: a draft's spelling, grammar and slips, each to fix or leave. */
+  "agreements-proofread",
   /** Invoicing: a draft beside the billing terms of the agreement the client signed. */
   "invoices-prebill",
   /** Clients: rough notes of a call or a meeting, written out as it's logged, with tasks and changes to accept. */

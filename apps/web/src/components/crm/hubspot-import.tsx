@@ -6,8 +6,10 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { undoImport } from "@/app/(paper)/(app)/clients/import-actions";
 import { readFromHubspot } from "@/lib/integrations/hubspot-actions";
+import { keepHubspotUpdated, lookAtHubspot, readHubspotUpdates } from "@/lib/integrations/updates-actions";
 import type { HubspotImportRequest, HubspotResult } from "@/server/crm/hubspot-import";
 import type { HubspotSetup } from "@/server/crm/hubspot-setup";
+import { KeepUpToDateSwitch } from "../integrations/keep-up-to-date";
 import { Button, buttonClass, Callout, EmptyState, Skeleton } from "../ui";
 import { HubspotCheck, type Checked } from "./hubspot-check";
 import { HubspotChoose } from "./hubspot-choose";
@@ -29,6 +31,8 @@ const WHY = {
   expired: "HubSpot stopped accepting the connection. Connect it again from Integrations on the chat box, then try again.",
   failed: "HubSpot stopped answering, so nothing was brought in. Try again in a moment.",
 } as const;
+
+const UPDATES = { read: readHubspotUpdates, keep: keepHubspotUpdated, look: lookAtHubspot };
 
 const KIND_NOUN = { companies: ["company", "companies"], contacts: ["contact", "contacts"] } as const;
 const and = (parts: readonly string[]) => (parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : (parts[0] ?? ""));
@@ -132,7 +136,7 @@ export function HubspotImport({ setup }: { setup: HubspotSetup }) {
 
   async function checkThese(ready: readonly ReadyPart[]) {
     setBusy({ what: "checking" });
-    const answer = await send({ account: setup.account, parts: ready.map((r) => r.part), onMatch, dry: true });
+    const answer = await send({ account: setup.account, readFrom: setup.at, parts: ready.map((r) => r.part), onMatch, dry: true });
     if (!answer.ok) return setError(answer.message);
     setLeaveOut(false);
     setDone(null);
@@ -156,7 +160,7 @@ export function HubspotImport({ setup }: { setup: HubspotSetup }) {
           return without(r.part, new Set([...waiting, ...(leaveOut ? adverse.map((a) => a.n) : [])]));
         })
         .filter((p) => p.rows.length > 0);
-      const answer = await send({ account: setup.account, parts, onMatch, dry: false });
+      const answer = await send({ account: setup.account, readFrom: setup.at, parts, onMatch, dry: false });
       if (!answer.ok) return setError(answer.message);
       setDone(answer.result);
       router.refresh();
@@ -197,7 +201,10 @@ export function HubspotImport({ setup }: { setup: HubspotSetup }) {
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-4 pt-4 pb-10 md:px-6">
           {error ? <Callout tone="danger">{error}</Callout> : null}
           {done ? (
-            <Done result={done} undone={undone} waiting={waiting} />
+            <>
+              <Done result={done} undone={undone} waiting={waiting} />
+              {setup.account && !undone ? <KeepUpToDateSwitch tool="HubSpot" updates={UPDATES} connected className="flex flex-col gap-2" /> : null}
+            </>
           ) : checked ? (
             <HubspotCheck checked={checked} waiting={waiting} onMatch={onMatch} leaveOut={leaveOut} onLeaveOut={setLeaveOut} />
           ) : (

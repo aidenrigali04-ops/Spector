@@ -29,7 +29,7 @@ export interface ProofPiece {
 }
 
 /** What a part went without, to be said. */
-export type ProofSkipped = "quoted" | "suggested" | "footnotes";
+export type ProofSkipped = "quoted" | "suggested" | "footnotes" | "fees";
 
 export interface ProofPart {
   pieces: ProofPiece[];
