@@ -260,5 +260,5 @@ it("reads HubSpot's stages as Lead, Client and Former", () => {
 });
 
 it("brings in fewer new clients at once the more names a firm has", () => {
-  expect([0, 1_000, 4_000, 10_000, 500_000].map(hubspotClientsAtOnce)).toEqual([1000, 730, 240, 90, 20]);
+  expect([0, 4_000, 12_000, 20_000, 40_000, 2_000_000].map(hubspotClientsAtOnce)).toEqual([2000, 2000, 2000, 1250, 620, 20]);
 });

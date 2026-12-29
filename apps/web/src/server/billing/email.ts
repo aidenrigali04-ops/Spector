@@ -2,13 +2,15 @@ import "server-only";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Queryable } from "@spector/db";
-import { billingEmail, retainerEmail, type BillingEmailKind, type EmailRecipient, type RetainerEmailKind } from "@/lib/billing-email";
+import { billingEmail, retainerEmail, type BillingEmailKind, type EmailLetterhead, type EmailRecipient, type RetainerEmailKind } from "@/lib/billing-email";
+import { drawnLogo, logoSize, type Letterhead } from "@/lib/billing-letterhead";
 import { firmDbFromEnv } from "@/lib/db";
 import { siteUrl } from "@/lib/env";
 import { localDataDir, localDbOn } from "@/lib/local-db";
 import { row, rows } from "@/server/sql";
 import { readCreditNotesOn } from "./credit-notes";
 import { readInvoiceOn } from "./invoice";
+import { drawnLogoBytes, letterheadOn } from "./letterhead";
 import { payLinkHash, payLinkToken, retainerLinkToken } from "./pay-link";
 import { storedCreditNotePdf, storedInvoicePdf } from "./pdf";
 
@@ -32,7 +34,8 @@ export interface OutgoingEmail {
   subject: string;
   text: string;
   html: string;
-  attachments: { filename: string; content: Buffer; contentType: string }[];
+  /** One with a `cid` is a picture in the email, not a file beside it. */
+  attachments: { filename: string; content: Buffer; contentType: string; cid?: string }[];
 }
 
 /** A local email as kept on disk: the PDF's bytes are counted, not kept. */
@@ -40,7 +43,7 @@ export interface LocalEmail extends Omit<OutgoingEmail, "attachments"> {
   id: string;
   kind: BillingEmailKind | RetainerEmailKind;
   at: string;
-  attachments: { filename: string; bytes: number }[];
+  attachments: { filename: string; bytes: number; cid?: string }[];
 }
 
 const ADDRESS = /^[^@\s<>"]+@[^@\s<>"]+\.[^@\s<>"]+$/;
@@ -95,7 +98,7 @@ async function hand(mail: OutgoingEmail, id: string, kind: LocalEmail["kind"], e
   }
   if (!localDbOn(env)) throw new Error("no mail server is set");
   mkdirSync(localDir(env), { recursive: true });
-  const kept: LocalEmail = { ...mail, id, kind, at: new Date().toISOString(), attachments: mail.attachments.map((a) => ({ filename: a.filename, bytes: a.content.length })) };
+  const kept: LocalEmail = { ...mail, id, kind, at: new Date().toISOString(), attachments: mail.attachments.map((a) => ({ filename: a.filename, bytes: a.content.length, ...(a.cid ? { cid: a.cid } : {}) })) };
   writeFileSync(join(localDir(env), `${kept.at.replace(/[:.]/g, "-")}-${id}.json`), JSON.stringify(kept, null, 2));
 }
 
@@ -140,7 +143,29 @@ async function replyTo(q: Queryable, about: "invoice_id" | "retainer_id", id: st
   return sender?.email && ADDRESS.test(sender.email) ? sender.email : null;
 }
 
-const fromFirm = (firmName: string, env: Env) => ({ name: firmName.replace(/[\r\n"<>]/g, " ").trim(), address: smtp(env)?.from ?? "billing@spector.local" });
+const fromFirm = (firmName: string, letterhead: Letterhead | null, env: Env) => ({
+  name: (letterhead?.senderName ?? firmName).replace(/[\r\n"<>]/g, " ").trim(),
+  address: smtp(env)?.from ?? "billing@spector.local",
+});
+
+/** The firm's one address for replies, when its brand has one. */
+const firmReplyTo = (letterhead: Letterhead | null) => (letterhead?.replyTo && ADDRESS.test(letterhead.replyTo) ? letterhead.replyTo : null);
+
+const LOGO_CID = "letterhead@spector";
+
+/** The firm's letterhead for one email: what is written, and the logo that goes in it. */
+async function emailLetterhead(q: Queryable, letterhead: Letterhead | null): Promise<{ letterhead: EmailLetterhead | null; picture: OutgoingEmail["attachments"] }> {
+  if (!letterhead) return { letterhead: null, picture: [] };
+  const logo = drawnLogo(letterhead);
+  const content = await drawnLogoBytes(q, letterhead);
+  const { color, contact } = letterhead;
+  if (!logo || !content) return { letterhead: { color, contact }, picture: [] };
+  const { width, height } = logoSize(logo, 200, 48);
+  return {
+    letterhead: { color, contact, picture: { src: `cid:${LOGO_CID}`, width: width && Math.round(width), height: Math.round(height) } },
+    picture: [{ filename: "logo.png", content, contentType: "image/png", cid: LOGO_CID }],
+  };
+}
 
 /** Writes an email about a retainer request as it stands now, with the link it is paid from. */
 async function writeRetainer(q: Queryable, c: Extract<Claimed, { retainerId: string }>, env: Env): Promise<OutgoingEmail> {
@@ -152,6 +177,8 @@ async function writeRetainer(q: Queryable, c: Extract<Claimed, { retainerId: str
     [c.retainerId],
   );
   if (!r) throw new Error("the request is gone");
+  const brand = await letterheadOn(q, c.firmId);
+  const { letterhead, picture } = await emailLetterhead(q, brand);
   let payUrl: string | null = null;
   if (r.open && r.leftCents > 0) {
     const base = baseUrl(env);
@@ -168,13 +195,14 @@ async function writeRetainer(q: Queryable, c: Extract<Claimed, { retainerId: str
       )
     : null;
   return {
-    from: fromFirm(r.firmName, env),
+    from: fromFirm(r.firmName, brand, env),
     to: c.to.map(named),
     cc: c.cc.map(named),
-    replyTo: (await replyTo(q, "retainer_id", c.retainerId, c.requestedBy)) ?? (await replyTo(q, "retainer_id", c.retainerId, r.askedBy)),
+    replyTo: firmReplyTo(brand) ?? (await replyTo(q, "retainer_id", c.retainerId, c.requestedBy)) ?? (await replyTo(q, "retainer_id", c.retainerId, r.askedBy)),
     ...retainerEmail({
       kind: c.kind,
       firmName: r.firmName,
+      letterhead,
       matterName: r.matterName,
       amountCents: r.amountCents,
       leftCents: r.leftCents,
@@ -186,7 +214,7 @@ async function writeRetainer(q: Queryable, c: Extract<Claimed, { retainerId: str
       paidOn: payment?.on ?? null,
       paidBy: payment ? paidBy(payment.method, payment.last4) : null,
     }),
-    attachments: [],
+    attachments: picture,
   };
 }
 
@@ -234,9 +262,12 @@ async function write(q: Queryable, c: Claimed, env: Env): Promise<OutgoingEmail>
   const processing = credit || refund ? await row<{ c: number }>(q, "select private.invoice_in_flight_cents($1)::float8 as c", [invoice.id]) : null;
   const withPdf = c.kind !== "receipt" && c.kind !== "refund";
   const pdf = credit ? await storedCreditNotePdf(q, c.firmId, invoice, credit, env) : withPdf ? await storedInvoicePdf(q, c.firmId, invoice, env) : null;
+  const brand = invoice.firm.letterhead ?? null;
+  const { letterhead, picture } = await emailLetterhead(q, brand);
   const words = billingEmail({
     kind: c.kind,
     firmName: invoice.firm.name,
+    letterhead,
     number: invoice.number,
     matterName: invoice.matterName,
     totalCents: invoice.totalCents,
@@ -263,12 +294,12 @@ async function write(q: Queryable, c: Claimed, env: Env): Promise<OutgoingEmail>
     pdfAttached: withPdf,
   });
   return {
-    from: fromFirm(invoice.firm.name, env),
+    from: fromFirm(invoice.firm.name, brand, env),
     to: c.to.map(named),
     cc: c.cc.map(named),
-    replyTo: await replyTo(q, "invoice_id", invoice.id, c.requestedBy),
+    replyTo: firmReplyTo(brand) ?? (await replyTo(q, "invoice_id", invoice.id, c.requestedBy)),
     ...words,
-    attachments: pdf ? [{ filename: `${credit ? "Credit note" : "Invoice"} ${(credit?.number ?? invoice.number).replace(/[^A-Za-z0-9-]/g, "-")}.pdf`, content: pdf, contentType: "application/pdf" }] : [],
+    attachments: pdf ? [...picture, { filename: `${credit ? "Credit note" : "Invoice"} ${(credit?.number ?? invoice.number).replace(/[^A-Za-z0-9-]/g, "-")}.pdf`, content: pdf, contentType: "application/pdf" }] : picture,
   };
 }
 

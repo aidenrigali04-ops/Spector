@@ -5,17 +5,19 @@ import { CircleCheck } from "lucide-react";
 import { useEffect } from "react";
 import { payPageOpened } from "@/app/(paper)/(pay)/pay/[token]/actions";
 import { formatDay, formatInstant } from "@/lib/billing";
+import type { Letterhead } from "@/lib/billing-letterhead";
 import { paymentLabel } from "@/lib/billing-pay";
 import type { RetainerPayView } from "@/lib/billing-retainers";
 import { Card } from "../../ui";
-import { OfflinePanel, OtherWays, PayPageFooter, PayPanel, ProcessingPanel, Sum, TestModeBanner } from "./pay-page";
+import { PayPageFirm, PayPageFrom } from "./letterhead";
+import { OfflinePanel, OtherWays, PayPanel, ProcessingPanel, Sum, TestModeBanner } from "./pay-page";
 
 /*
  * The page a client pays a retainer from (M5, Slice 5c): the invoice's page without an invoice. It says whose money it
  * is and where it is kept. The client pays exactly what was asked: a card's fee is the firm's. The way to pay by
  * check or wire is the firm's trust instructions, never the ones for invoices, which name its operating account.
  */
-export function RetainerPayPage({ token, view, online }: { token: string; view: RetainerPayView; online: boolean }) {
+export function RetainerPayPage({ token, view, letterhead, online }: { token: string; view: RetainerPayView; letterhead: Letterhead | null; online: boolean }) {
   useEffect(() => {
     void payPageOpened(token);
   }, [token]);
@@ -30,7 +32,7 @@ export function RetainerPayPage({ token, view, online }: { token: string; view: 
       <main className="mx-auto grid w-full max-w-[1040px] flex-1 grid-cols-1 gap-8 px-4 py-8 md:grid-cols-[minmax(0,1fr)_400px] md:px-6 md:py-12">
         <section aria-labelledby="pay-retainer" className="flex min-w-0 flex-col gap-6">
           <div className="flex flex-col gap-1">
-            <p className="text-sm font-semibold text-ink">{view.firmName}</p>
+            <PayPageFirm token={token} name={view.firmName} letterhead={letterhead} />
             <h1 id="pay-retainer" className="text-sm text-ink-2">
               Retainer request
             </h1>
@@ -48,7 +50,7 @@ export function RetainerPayPage({ token, view, online }: { token: string; view: 
             <dt className="text-muted">To</dt>
             <dd className="min-w-0 text-ink">{view.clientName}</dd>
             <dt className="text-muted">From</dt>
-            <dd className="text-ink">{view.firmName}</dd>
+            <PayPageFrom name={view.firmName} letterhead={letterhead} />
             <dt className="text-muted">Matter</dt>
             <dd className="min-w-0 text-ink">{view.matterNumber ? `${view.matterNumber} · ${view.matterName}` : view.matterName}</dd>
             <dt className="text-muted">Asked</dt>
@@ -96,7 +98,6 @@ export function RetainerPayPage({ token, view, online }: { token: string; view: 
           {view.paymentInstructions && view.leftCents > 0 ? <OtherWays online={online}>{view.paymentInstructions}</OtherWays> : null}
         </div>
       </main>
-      <PayPageFooter />
     </>
   );
 }

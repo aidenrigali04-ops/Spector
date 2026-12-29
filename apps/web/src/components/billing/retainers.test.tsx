@@ -46,6 +46,7 @@ const setup = (over: Partial<RetainerSetup> = {}): RetainerSetup => ({
   matterId: "m1",
   matterName: "Contract dispute",
   firmName: "Marrow & Lisle LLP",
+  letterhead: null,
   contacts: [{ name: "Marcus Hale", email: "marcus.hale@example.com" }],
   today: "2026-12-29",
   emailOn: true,
@@ -193,6 +194,7 @@ const detail = (over: Partial<RetainerDetail> = {}): RetainerDetail => ({
   ...row(),
   matterNumber: null,
   firmName: "Marrow & Lisle LLP",
+  letterhead: null,
   note: null,
   recipients: [],
   payments: [],
@@ -250,7 +252,7 @@ describe("the page its client pays from", () => {
   });
 
   it("says whose money it is, and offers no card whose refund or dispute it can't follow", async () => {
-    await show(<RetainerPayPage token="tok" view={view()} online />);
+    await show(<RetainerPayPage token="tok" view={view()} letterhead={null} online />);
     expect(host.textContent).toContain("holds this money in trust for you. It stays yours until the firm earns it.");
     expect(button("Pay $7,500.00")).toBeTruthy();
     expect(host.textContent).toContain("4242 4242 4242 4242");
@@ -259,30 +261,30 @@ describe("the page its client pays from", () => {
   });
 
   it("where nothing can be paid online, says to ask how to pay into trust", async () => {
-    await show(<RetainerPayPage token="tok" view={view()} online={false} />);
+    await show(<RetainerPayPage token="tok" view={view()} letterhead={null} online={false} />);
     expect(host.querySelector('[data-testid="pay-offline"]')!.textContent).toContain("Ask Marrow & Lisle LLP how to pay it into their trust account.");
   });
 
   it("shows the firm's way to pay into trust by check or wire, until nothing is left to pay", async () => {
     const paymentInstructions = "Checks to Marrow & Lisle LLP Client Trust Account.";
-    await show(<RetainerPayPage token="tok" view={view({ paymentInstructions })} online />);
+    await show(<RetainerPayPage token="tok" view={view({ paymentInstructions })} letterhead={null} online />);
     expect(host.textContent).toContain("Other ways to pay");
     expect(host.textContent).toContain(paymentInstructions);
-    await show(<RetainerPayPage token="tok" view={view({ paymentInstructions })} online={false} />);
+    await show(<RetainerPayPage token="tok" view={view({ paymentInstructions })} letterhead={null} online={false} />);
     expect(host.querySelector('[data-testid="pay-offline"]')!.textContent).toContain("Pay it into the firm's trust account, as below.");
     expect(host.textContent).not.toContain("Ask Marrow & Lisle LLP");
-    await show(<RetainerPayPage token="tok" view={view({ paymentInstructions, status: "paid", receivedCents: 750_000, leftCents: 0 })} online />);
+    await show(<RetainerPayPage token="tok" view={view({ paymentInstructions, status: "paid", receivedCents: 750_000, leftCents: 0 })} letterhead={null} online />);
     expect(host.textContent).not.toContain(paymentInstructions);
   });
 
   it("shows what is left after a part, a transfer on its way, and the receipt", async () => {
-    await show(<RetainerPayPage token="tok" view={view({ receivedCents: 250_000, leftCents: 500_000 })} online />);
+    await show(<RetainerPayPage token="tok" view={view({ receivedCents: 250_000, leftCents: 500_000 })} letterhead={null} online />);
     expect(host.querySelector('[data-testid="pay-amount"]')!.textContent).toBe("$5,000.00");
     const transfer = { method: "bank_transfer" as const, status: "processing" as const, amountCents: 500_000, receivedOn: "2026-12-29", cardLast4: null, settlesOn: "2027-01-04" };
-    await show(<RetainerPayPage token="tok" view={view({ receivedCents: 250_000, leftCents: 0, payments: [transfer] })} online />);
+    await show(<RetainerPayPage token="tok" view={view({ receivedCents: 250_000, leftCents: 0, payments: [transfer] })} letterhead={null} online />);
     expect(host.textContent).toContain("A bank transfer of $5,000.00 is processing");
     expect(host.querySelector('[data-testid="pay-amount"]')!.textContent).toBe("$5,000.00");
-    await show(<RetainerPayPage token="tok" view={view({ status: "paid", receivedCents: 750_000, leftCents: 0, paidAt: "2026-12-29T15:00:00Z", payments: [{ ...transfer, status: "succeeded", amountCents: 750_000 }] })} online />);
+    await show(<RetainerPayPage token="tok" view={view({ status: "paid", receivedCents: 750_000, leftCents: 0, paidAt: "2026-12-29T15:00:00Z", payments: [{ ...transfer, status: "succeeded", amountCents: 750_000 }] })} letterhead={null} online />);
     expect(host.textContent).toContain("Paid in full");
   });
 });
