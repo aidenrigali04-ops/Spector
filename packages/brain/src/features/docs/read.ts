@@ -81,15 +81,19 @@ export const docSummarySystemLayers = (): SystemLayer[] => layers(SUMMARY_PLAYBO
 const text = (s: string) => escapeText(s, TAGS);
 
 const TAG_OF = { added: "ins", removed: "del" } as const;
-const marked = (runs: readonly DocPassageRun[]) => runs.map((r) => (r.change ? `<${TAG_OF[r.change]}>${text(r.text)}</${TAG_OF[r.change]}>` : text(r.text))).join("");
+const marked = (runs: readonly DocPassageRun[], tags: readonly string[] = TAGS) =>
+  runs.map((r) => (r.change ? `<${TAG_OF[r.change]}>${escapeText(r.text, tags)}</${TAG_OF[r.change]}>` : escapeText(r.text, tags))).join("");
 
-/** The document as the model reads it. The same document makes the same text, so a second question reads it from the cache. */
-export function documentBlock(title: string, passages: readonly DocPassage[]): string {
+/**
+ * The document as the model reads it. The same document makes the same text, so a second question reads it from the
+ * cache. `tags` is every tag the prompt it goes into uses, so that none can be written inside the document.
+ */
+export function documentBlock(title: string, passages: readonly DocPassage[], tags: readonly string[]): string {
   const lines = passages.map((p) => {
-    const notes = p.notes.map((n) => `<note>${marked(n)}</note>`);
+    const notes = p.notes.map((n) => `<note>${marked(n, tags)}</note>`);
     const cell = p.cell ? ` table="${p.cell.table}" row="${p.cell.row}" column="${p.cell.column}"` : "";
     const attrs = `n="${p.index}"${p.label ? ` label="${escapeAttr(p.label)}"` : ""}${p.kind === "heading" ? ' heading="true"' : ""}${cell}`;
-    return `<p ${attrs}>${marked(p.runs)}${notes.join("")}</p>`;
+    return `<p ${attrs}>${marked(p.runs, tags)}${notes.join("")}</p>`;
   });
   return [`<document title="${escapeAttr(title)}">`, ...lines, "</document>"].join("\n");
 }
@@ -100,7 +104,7 @@ const askBlock = (question: string, earlier: readonly DocEarlier[], about: DocSe
     ...(earlier.length
       ? ["<earlier>", ...earlier.map((e) => `<asked>${text(e.question)}</asked>\n<answered>${text(e.answer)}</answered>`), "</earlier>"]
       : []),
-    ...(about.length ? [`<selected>${about.map(marked).join("\n")}</selected>`] : []),
+    ...(about.length ? [`<selected>${about.map((runs) => marked(runs)).join("\n")}</selected>`] : []),
     `<question>${text(question)}</question>`,
     records ? "Answer the question from the document and the records." : "Answer the question from the document.",
   ].join("\n");
@@ -112,10 +116,10 @@ export interface DocReadInput {
   signal?: AbortSignal;
 }
 
-/** Why there is nothing to ask a model, or the document to give it. */
-export function docGiven(input: Pick<DocReadInput, "title" | "passages">): { stop: DocReading } | { block: UserBlock } {
+/** Why there is nothing to ask a model, or the document to give it, in a prompt that uses `tags` (a question's own, unless told). */
+export function docGiven(input: Pick<DocReadInput, "title" | "passages">, tags: readonly string[] = TAGS): { stop: DocReading } | { block: UserBlock } {
   if (!input.passages.length) return { stop: { status: "empty" } };
-  const document = documentBlock(input.title, input.passages);
+  const document = documentBlock(input.title, input.passages, tags);
   if (document.length > DOC_READ_MAX) return { stop: { status: "too_long" } };
   return { block: { type: "text", text: document, cache: true } };
 }

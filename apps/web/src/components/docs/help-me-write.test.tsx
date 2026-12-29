@@ -2,11 +2,12 @@
 import { para, type DocWriting } from "@spector/core/docs";
 import { Editor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
-import { act, createRef, type ComponentProps } from "react";
+import { act, Activity, createRef, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "../ui";
 import { DOC_EXTENSIONS } from "./doc-body";
+import { replaceDocument } from "./extensions/document";
 import { acceptAllSuggestions, Suggesting, suggestionsIn } from "./extensions/suggestions";
 import { CHANGE_LABEL, HELP_ME_WRITE, HelpMeWrite, REQUEST_LABEL, type WriteControl } from "./help-me-write";
 
@@ -119,7 +120,7 @@ describe("a request", () => {
     expect(written()!.querySelector("mark")!.textContent).toBe("[NEEDED: the rate]");
     const said = card()!.textContent;
     expect(said).toContain("Left blank for you: the rate");
-    expect(said).toContain("Check these, they aren't in what Spector read: 10");
+    expect(said).toContain("Check these. They aren't in what you asked for or in what this is from: 10");
     expect(said).toContain("Agreements couldn't be read right now.");
     expect(card()!.querySelector("a")!.getAttribute("href")).toBe("/agreements/a1");
     await click("Go to 4. Rent is due monthly.");
@@ -152,11 +153,13 @@ describe("a request", () => {
     await ask("A late fee clause");
     says(wrote("Two."));
     await click("Shorter");
-    expect(sent()).toEqual({ request: "A late fee clause", after: 1, picks: [], redo: { draft: [{ kind: "paragraph", text: "One." }], change: "Make it shorter." } });
+    expect(sent()).toEqual({ request: "A late fee clause", after: 1, picks: [], redo: { draft: [{ kind: "paragraph", text: "One." }], earlier: [], change: "Make it shorter." } });
     says(wrote("Three."));
     await type(CHANGE_LABEL, "add a grace period");
     await press(field(CHANGE_LABEL), "Enter");
-    expect(sent()).toMatchObject({ redo: { draft: [{ text: "Two." }], change: "add a grace period" } });
+    // What was asked for before it still stands, and the box is empty for the next one.
+    expect(sent()).toMatchObject({ redo: { draft: [{ text: "Two." }], earlier: ["Make it shorter."], change: "add a grace period" } });
+    expect(field(CHANGE_LABEL).value).toBe("");
     // The same again: the change to "Two.", not to its answer.
     says(wrote("Four."));
     await click("Try again");
@@ -190,6 +193,88 @@ describe("a request", () => {
     await click("Write");
     expect(sent()).toEqual({ request: "A notice clause", after: 1, picks: [] });
     expect(card()!.textContent).not.toContain("of 2");
+  });
+
+  it("shows each draft under what it was asked for, a request stopped since or not", async () => {
+    says(wrote("One."));
+    await show();
+    await ask("A late fee clause");
+    await click("Change the request");
+    await type(REQUEST_LABEL, "A notice clause");
+    fetched.mockImplementationOnce(() => new Promise(() => {}));
+    await click("Write");
+    await click("Stop");
+    await click("Back to the draft");
+    expect(card()!.textContent).toContain("A late fee clause");
+    expect(card()!.textContent).not.toContain("A notice clause");
+    says(wrote("Two."));
+    await click("Shorter");
+    expect(sent()).toMatchObject({ request: "A late fee clause", redo: { draft: [{ text: "One." }] } });
+  });
+
+  it("keeps the keyboard on the card while it works and after", async () => {
+    says(wrote("One."));
+    await show();
+    await ask("A late fee clause");
+    fetched.mockImplementationOnce(() => new Promise(() => {}));
+    await type(CHANGE_LABEL, "add a grace period");
+    field(CHANGE_LABEL).focus();
+    await press(field(CHANGE_LABEL), "Enter");
+    expect(card()!.contains(document.activeElement)).toBe(true);
+    named("Stop")!.focus();
+    await click("Stop");
+    expect(card()!.contains(document.activeElement)).toBe(true);
+  });
+
+  it("finds its place in newer text, and says so when that's gone", async () => {
+    says(wrote("New."));
+    await show();
+    await ask("A late fee clause");
+    const newer = (...lines: string[]) => act(async () => void replaceDocument(editor, { type: "doc", content: lines.map((l) => para(l)) }, { emitUpdate: false }));
+    await newer("Title.", "Rent is due monthly.", "", "Signed.");
+    await click("Suggest it");
+    await act(async () => void acceptAllSuggestions(editor));
+    expect(words()).toBe("Title.|Rent is due monthly.|New.|Signed.");
+    says(wrote("Again."));
+    await caretAt(3);
+    await act(async () => control.current!.open());
+    await type(REQUEST_LABEL, "A notice clause");
+    await click("Write");
+    await newer("Something else.");
+    await click("Suggest it");
+    expect(words()).toBe("Something else.");
+    expect(card()!.textContent).toContain("isn't there any more");
+    // From a new place, its draft is still there.
+    await act(async () => control.current!.open());
+    await click("Back to the draft");
+    await click("Suggest it");
+    expect(words()).toContain("Again.");
+  });
+
+  it("isn't waited for once the page was left", async () => {
+    fetched.mockImplementationOnce(() => new Promise(() => {}));
+    await show();
+    await ask("A late fee clause");
+    const page = (mode: "visible" | "hidden") =>
+      act(async () =>
+        root.render(
+          <TooltipProvider>
+            <Activity mode={mode}>
+              <HelpMeWrite editor={editor} docId="d1" control={control} canWrite quiet={false} settle={settle} onRead={onRead} onGoTo={onGoTo} onReturn={onReturn} />
+            </Activity>
+          </TooltipProvider>,
+        ),
+      );
+    await page("visible");
+    await act(async () => control.current!.open());
+    await type(REQUEST_LABEL, "A late fee clause");
+    fetched.mockImplementationOnce(() => new Promise(() => {}));
+    await click("Write");
+    expect(card()!.textContent).toContain("Writing…");
+    await page("hidden");
+    await page("visible");
+    expect(card()!.textContent).not.toContain("Writing…");
+    expect(field(REQUEST_LABEL).value).toBe("A late fee clause");
   });
 
   it("can be stopped, and a late answer to it is dropped", async () => {

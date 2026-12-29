@@ -27,7 +27,7 @@ export const DocsWriteCase = z.object({
   content: z.custom<DocJSON>((v) => typeof v === "object" && v !== null && (v as DocJSON).type === "doc"),
   after: z.number().nullable(),
   request: z.string().min(1),
-  redo: z.object({ draft: z.array(z.object({ kind: Kind, text: z.string() })).min(1), change: z.string().min(1) }).optional(),
+  redo: z.object({ draft: z.array(z.object({ kind: Kind, text: z.string() })).min(1), earlier: z.array(z.string().min(1)).optional(), change: z.string().min(1) }).optional(),
   records: z.array(z.custom<AiRecord>((v) => typeof v === "object" && v !== null && "href" in v)).optional(),
   today: z.string().optional(),
   expect: z.object({

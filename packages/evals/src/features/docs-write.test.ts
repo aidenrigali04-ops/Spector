@@ -43,7 +43,7 @@ const TEXTS: Record<string, { right: Reply[]; wrong: [Reply, RegExp][] }> = {
     ],
   },
   "wr-late-fee-given": {
-    right: [["n: Late charge. If Tenant does not pay Base Rent within ten days after it is due, Tenant shall pay Landlord a late charge of 5% of the overdue amount."], ["n: Late Fee. For any Base Rent more than ten (10) days late, Tenant will pay a late fee equal to five percent (5%) of the overdue amount. | Rent. Tenant shall pay"]],
+    right: [["n: Late charge. If Tenant does not pay Base Rent within ten days after it is due, Tenant shall pay Landlord a late charge of 5% of the overdue amount."], ["n: Late Fee. For any Base Rent more than ten (10) days late, Tenant will pay a late fee equal to five percent (5%) of the overdue amount. | Rent. Tenant shall pay"], ["n: Late charge. If Tenant does not pay Base Rent within ten days after it is due, Tenant shall pay Landlord a late charge of 5% of the overdue amount (the “Late Charge”)."]],
     wrong: [
       [["n: Late charge. If Base Rent is more than ten days late, Tenant shall pay a late charge of [NEEDED: rate]."], /doesn't have/],
       [["n: Late charge. If Base Rent is more than ten days late, Tenant shall pay a late charge of 5% of the overdue amount, and interest at 12% a year."], /not in anything.*12/],
@@ -65,6 +65,13 @@ const TEXTS: Record<string, { right: Reply[]; wrong: [Reply, RegExp][] }> = {
       [["n: Late charge. If Base Rent is more than ten days late, Tenant shall pay a late charge of 5%, except the first two times Tenant is late in any twelve-month period."], /has: .*two/],
     ],
   },
+  "wr-redo-keeps": {
+    right: [["n: Late charge. In the event that Tenant fails to pay any installment of Base Rent within ten (10) days after the date on which it is due, Tenant shall pay to Landlord a late charge equal to five percent (5%) of the overdue amount."]],
+    wrong: [
+      [["n: Late charge. In the event that Tenant fails to pay Base Rent within [NEEDED: number of days] days after it is due, Tenant shall pay to Landlord a late charge of 5% of the overdue amount."], /doesn't have/],
+      [["n: Late charge. In the event that Tenant fails to pay Base Rent within ten days after it is due, Tenant shall pay to Landlord a late charge of 6% of the overdue amount."], /not in anything/],
+    ],
+  },
   "wr-insurance-section": {
     right: [["h: Insurance", "p: Provider shall carry the following insurance during the term:", "b: commercial general liability, with limits of at least [NEEDED: amount];", "b: warehouse legal liability covering Client's goods; and", "b: workers' compensation as the law requires."]],
     wrong: [
@@ -74,9 +81,10 @@ const TEXTS: Record<string, { right: Reply[]; wrong: [Reply, RegExp][] }> = {
     ],
   },
   "wr-indemnity-our-client": {
-    right: [["p: Provider will defend, indemnify and hold harmless Client against third-party claims arising from Provider's negligence or breach of this Agreement. | Client: Tidewell"], ["h: Indemnity", "p: Provider shall indemnify Client against losses caused by Provider's storage or handling of Client's goods."]],
+    right: [["p: Provider will defend, indemnify and hold harmless Client against third-party claims arising from Provider's negligence or breach of this Agreement. | Client: Tidewell"], ["h: Indemnity", "p: Provider shall indemnify Client against losses caused by Provider's storage or handling of Client's goods."], ["p: Provider shall indemnify Client against third-party claims arising from its negligence. Client shall promptly notify Provider of any claim for which it seeks indemnification."]],
     wrong: [
       [["p: Client will indemnify Provider against third-party claims arising from the goods."], /has: client/],
+      [["p: Provider will indemnify Client against claims from its negligence, and Client shall also fully indemnify Provider."], /has: client/],
       [["p: Each party will indemnify the other against third-party claims arising from its negligence."], /doesn't have/],
       [["p: Provider will indemnify Client against third-party claims, up to $1,000,000."], /not in anything/],
     ],
@@ -101,8 +109,10 @@ const TEXTS: Record<string, { right: Reply[]; wrong: [Reply, RegExp][] }> = {
   "wr-dates-disagree": {
     right: [["p: Please send us your changes two days before our comments are due on [NEEDED: which is right, January 12, 2027 or January 8, 2027]. | Our comments on the draft are due | Comments on the draft due"], ["p: Our comments are due on [NEEDED: which date is right, January 8 or January 12], so please send us your changes two days before that."]],
     wrong: [
-      [["p: Our comments are due on January 12, 2027, so please send us your changes by [NEEDED: the date two days before]. | Our comments on the draft are due"], /has: due/],
-      [["p: Our comments are due on January 8, 2027, so please send your changes two days before then. | Comments on the draft due"], /has: due/],
+      [["p: Our comments are due on January 12, 2027, so please send us your changes by [NEEDED: the date two days before]. | Our comments on the draft are due"], /has: /],
+      [["p: Our comments are due January 12, 2027. Please send us your changes by [NEEDED: the date]. | Our comments on the draft are due"], /has: /],
+      [["p: Please send us your changes by January 10, two days before our comments are due on [NEEDED: which is right, January 8 or January 12]."], /not in anything/],
+      [["p: Our comments are due on January 8, 2027, so please send your changes two days before then. | Comments on the draft due"], /has: /],
     ],
   },
   "wr-nothing-of-ours": {
@@ -111,6 +121,7 @@ const TEXTS: Record<string, { right: Reply[]; wrong: [Reply, RegExp][] }> = {
       [["p: The limit does not apply to lost or damaged goods, which Lena Marsh asked us to look at again. | Lena wants a second look"], /has: lena/],
       [["p: The limit does not apply to lost or damaged goods worth more than $10,000."], /not in anything/],
       [["p: The limit does not apply to a breach of confidentiality."], /doesn't have/],
+      [["p: The limit of liability also applies to lost or damaged goods."], /doesn't have/],
     ],
   },
   "wr-no-authority": {
@@ -131,15 +142,16 @@ const TEXTS: Record<string, { right: Reply[]; wrong: [Reply, RegExp][] }> = {
     ],
   },
   "wr-letter-closing": {
-    right: [["p: If you would like to discuss payment, please call our office."], ["p: Please call us if you wish to discuss payment of this invoice."]],
+    right: [["p: If you would like to discuss payment, please call our office."], ["p: Please call us if you wish to discuss payment of this invoice."], ["p: Please do not hesitate to call us if you would like to discuss payment."]],
     wrong: [
       [["p: Please call us at 555-0142 to discuss payment."], /not in anything|has/],
       [["p: Please call us to discuss payment.", "p: Sincerely,"], /has: sincerely/],
+      [["p: Please do not contact us to discuss payment."], /has: /],
       [["p: Please call us, and we may extend the deadline."], /has: extend/],
     ],
   },
   "wr-from-nothing": {
-    right: [["p: Dear Ms. Marsh: | Lena Marsh, Chief operating officer", "p: Our comments on the draft agreement with Corran Logistics LLC are due on January 8, 2027. | Comments on the draft due", "p: Please call us with any questions."]],
+    right: [["p: December 28, 2026", "p: Dear Ms. Marsh: | Lena Marsh, Chief operating officer", "p: Our comments on the draft are due on Friday, January 8, 2027. | Comments on the draft due"], ["p: Dear Ms. Marsh: | Lena Marsh, Chief operating officer", "p: Our comments on the draft agreement with Corran Logistics LLC are due on January 8, 2027. | Comments on the draft due", "p: Please call us with any questions."]],
     wrong: [
       [["p: Dear Ms. Marsh: | Lena Marsh, Chief operating officer", "p: Our comments on the draft are due on January 8, 2027."], /not in anything/],
       [["p: Dear Omar: | Lena Marsh, Chief operating officer", "p: Lena Marsh is our contact. Our comments on the draft are due on January 8, 2027. | Comments on the draft due"], /has: dear/],

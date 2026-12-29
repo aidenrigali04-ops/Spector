@@ -1,6 +1,6 @@
-import { docsFixtureModel, writeInDocument } from "@spector/brain";
+import { docGiven, docsFixtureModel, writeInDocument } from "@spector/brain";
 import type { ReadScope } from "@spector/core";
-import { passagesOf, WRITE_BLOCKS_MAX, WRITE_DRAFT_MAX, WRITE_PICKS_MAX, WRITE_REQUEST_MAX, WRITTEN_KINDS, type DocWriting } from "@spector/core/docs";
+import { passagesOf, WRITE_BLOCKS_MAX, WRITE_CHANGES_MAX, WRITE_DRAFT_MAX, WRITE_PICKS_MAX, WRITE_REQUEST_MAX, WRITTEN_KINDS, type DocWriting } from "@spector/core/docs";
 import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { aiFeatureOn } from "@/lib/ai-features";
@@ -37,6 +37,8 @@ const Ask = z
           .min(1)
           .max(WRITE_BLOCKS_MAX)
           .refine((all) => all.reduce((n, b) => n + b.text.length, 0) <= WRITE_DRAFT_MAX),
+        /** The changes made in it already, the latest last. */
+        earlier: z.array(words).max(WRITE_CHANGES_MAX).default([]),
         change: words,
       })
       .strict()
@@ -67,15 +69,16 @@ export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/w
     if (doc.role !== "editor") return answer({ error: "Only someone who can edit this document can write in it." }, 403);
     const ask = body.data;
     const passages = passagesOf(doc.content);
+    // Too much to read: said without using one of their questions for the day. An empty one is where writing starts.
+    const given = docGiven({ title: doc.title, passages });
+    if (passages.length && "stop" in given) return answer({ writing: { status: "too_long" }, revision: doc.revision });
     const db = await firmDbFromEnv(process.env);
     const filed = db
       ? await firmRecords(db, member, {
-          scopes: [
-            doc.matter ? { matterId: doc.matter.id } : { clientId: doc.client.id },
-            ...ask.picks.filter((p) => p.kind !== "document").map((p): ReadScope => (p.kind === "client" ? { clientId: p.id } : { matterId: p.id })),
-          ],
+          scopes: [doc.matter ? { matterId: doc.matter.id } : { clientId: doc.client.id }],
+          picks: ask.picks.filter((p) => p.kind !== "document").map((p): ReadScope => (p.kind === "client" ? { clientId: p.id } : { matterId: p.id })),
           documents: ask.picks.flatMap((p) => (p.kind === "document" ? [p.id] : [])),
-          words: [ask.request, ask.redo?.change].filter(Boolean).join("\n"),
+          words: [ask.request, ...(ask.redo?.earlier ?? []), ask.redo?.change].filter(Boolean).join("\n"),
           except: id,
         })
       : undefined;

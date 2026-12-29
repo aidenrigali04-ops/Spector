@@ -12,19 +12,32 @@ import { PAGE_BREAK_INSERTED } from "./extensions/page-break";
  */
 
 const LISTS = new Set(["orderedList", "bulletList", "taskList"]);
-const ITEMS = new Set(["listItem", "taskItem"]);
+export const ITEMS = new Set(["listItem", "taskItem"]);
 /** What holds blocks of its own: a clause goes in here, not into an item or a quote. */
-const HOLDS_BLOCKS = new Set(["doc", "tableCell", "tableHeader"]);
+export const HOLDS_BLOCKS = new Set(["doc", "tableCell", "tableHeader"]);
 
 const schemeOf = (list: PMNode) => (list.attrs.scheme as string | null) ?? "decimal";
 const sameList = (a: PMNode, b: PMNode) => a.type === b.type && (a.type.name !== "orderedList" || schemeOf(a) === schemeOf(b));
 
-interface Spot {
+export interface Spot {
   from: number;
   to: number;
   content: Fragment;
   /** The clause ends the document or its cell, on a block a caret can't go after. */
   needsLine: boolean;
+}
+
+/** Puts blocks in, the caret at their end, and says where they are. */
+export function putIn(state: EditorState, { from, to, content, needsLine }: Spot): { tr: Transaction; from: number; to: number } {
+  const tr = state.tr.replaceWith(from, to, content);
+  const end = from + content.size;
+  if (needsLine) {
+    tr.insert(end, state.schema.nodes.paragraph!.create());
+    tr.setSelection(TextSelection.create(tr.doc, end + 1));
+  } else tr.setSelection(Selection.near(tr.doc.resolve(end), -1));
+  // The caret is followed once the pages are laid out, as after a page break. Only the desk scrolls.
+  tr.setMeta(PAGE_BREAK_INSERTED, true);
+  return { tr, from, to: end };
 }
 
 /** Where the clause goes: the next items of the list the caret is in when it's one list of the same kind, else after the block. */
@@ -70,11 +83,10 @@ function spotFor($to: ResolvedPos, nodes: PMNode[]): Spot | null {
   return null;
 }
 
-/** The edit that puts these blocks in after the block at `at`, and where they are in it; null when they can't go there. */
-export function clauseEdit(state: EditorState, blocks: readonly DocJSON[], at: number = state.selection.to): { tr: Transaction; from: number; to: number } | null {
-  let nodes: PMNode[];
+/** These blocks as the editor's own; null when this build can't hold one of them. */
+export function nodesOf(state: EditorState, blocks: readonly DocJSON[]): PMNode[] | null {
   try {
-    nodes = blocks.map((block) => {
+    return blocks.map((block) => {
       const node = state.schema.nodeFromJSON(block);
       node.check();
       return node;
@@ -82,17 +94,13 @@ export function clauseEdit(state: EditorState, blocks: readonly DocJSON[], at: n
   } catch {
     return null;
   }
-  const spot = nodes.length ? spotFor(state.doc.resolve(Math.min(at, state.doc.content.size)), nodes) : null;
-  if (!spot) return null;
-  const tr = state.tr.replaceWith(spot.from, spot.to, spot.content);
-  const end = spot.from + spot.content.size;
-  if (spot.needsLine) {
-    tr.insert(end, state.schema.nodes.paragraph!.create());
-    tr.setSelection(TextSelection.create(tr.doc, end + 1));
-  } else tr.setSelection(Selection.near(tr.doc.resolve(end), -1));
-  // The caret is followed once the pages are laid out, as after a page break. Only the desk scrolls.
-  tr.setMeta(PAGE_BREAK_INSERTED, true);
-  return { tr, from: spot.from, to: end };
+}
+
+/** The edit that puts these blocks in after the block at `at`, and where they are in it; null when they can't go there. */
+export function clauseEdit(state: EditorState, blocks: readonly DocJSON[], at: number = state.selection.to): { tr: Transaction; from: number; to: number } | null {
+  const nodes = nodesOf(state, blocks);
+  const spot = nodes?.length ? spotFor(state.doc.resolve(Math.min(at, state.doc.content.size)), nodes) : null;
+  return spot && putIn(state, spot);
 }
 
 /**

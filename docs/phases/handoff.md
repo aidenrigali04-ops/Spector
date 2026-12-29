@@ -48,7 +48,7 @@ Dec 29, just after midnight Pacific, after #331 merged. The newest migration on 
 
 | PR | What it brings | Migration | Waits on |
 | --- | --- | --- | --- |
-| #332 | Ask Spector in a document answers from the firm's records. This is the one records reader every product's AI uses | None | Its browser tests, then Ready |
+| #PRNO | Docs AI: Help me write at the cursor (Task 39, first part), off on the live site | None | Its browser tests, then Ready |
 | #278 | Our own copy of the court opinions | At its turn | The owner: it needs a second database. It conflicts with `main`; leave it alone until then |
 
 **Being built, with no pull request yet.** "Local" means it's only on the owner's computer.
@@ -75,7 +75,7 @@ Dec 29, just after midnight Pacific, after #331 merged. The newest migration on 
 | --- | --- | --- | --- |
 | `docs-read`: ask about a document, with the firm's records | 35 | $0.55 | Once the records are in, so it's paid for once |
 | `docs-rewrite`: rewriting what's selected | 17 | $0.25 | Once Task 37 is merged |
-| `docs-write`: Help me write | 17 | $0.25 | Once Help me write is merged |
+| `docs-write`: Help me write | 18 | $0.25 | Once Help me write is merged |
 | `docs-findings` | 16 | $0.25 | Once Task 38 is merged |
 | Messages: asking and summaries, and Catch me up | 24 so far, more to come | Not worked out | All together, from the M3 owner |
 

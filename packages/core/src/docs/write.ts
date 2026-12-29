@@ -24,6 +24,8 @@ export const WRITE_BLOCKS_MAX = 40;
 export const WRITE_DRAFT_MAX = 16_000;
 /** The most clients, matters and documents one request brings in. */
 export const WRITE_PICKS_MAX = 5;
+/** The most changes to one draft that are remembered, the latest ones: what was asked for in them is still asked for. */
+export const WRITE_CHANGES_MAX = 20;
 
 /** Something the person brought in with @: what's on file about it is read too, as they may see it. */
 export interface WritePick {
@@ -40,8 +42,10 @@ export type DocWriting =
       records: RecordLink[];
       /** What it left blank, as each blank says it ("the late charge's rate"). */
       needed: string[];
-      /** Numbers, quoted words and citations that aren't in the request or in what it names: to check before using. */
+      /** Days, numbers, quoted words and citations that aren't in what was asked for or in what it names: to check before using. */
       unsure: string[];
+      /** There was more than `WRITE_BLOCKS_MAX` blocks, and this is the first of them. */
+      cut?: true;
     }
   /** It couldn't, in its own words ("Select the paragraph you want changed."). */
   | { status: "declined"; why: string }
@@ -63,24 +67,45 @@ export interface WrittenPlace {
   scheme: string | null;
 }
 
-/** The new text as the document's own blocks: items side by side are one list. */
+/** Puts a block after `into`'s last: items side by side are one list, and bullets go under the clause before them. */
+function put(into: DocJSON[], { kind, text }: WrittenBlock, scheme: string | null) {
+  const paragraph: DocJSON = { type: "paragraph", ...(text ? { content: [{ type: "text", text }] } : {}) };
+  if (kind === "paragraph" || kind === "heading") return void into.push(paragraph);
+  const last = into.at(-1);
+  if (kind === "bullet" && last?.type === "orderedList") return put(last.content!.at(-1)!.content!, { kind, text }, scheme);
+  const item: DocJSON = { type: "listItem", content: [paragraph] };
+  const type = kind === "bullet" ? "bulletList" : "orderedList";
+  if (last?.type === type) last.content!.push(item);
+  else into.push({ type, ...(type === "orderedList" && scheme ? { attrs: { scheme } } : {}), content: [item] });
+}
+
+/** The new text as the document's own blocks. */
 export function writtenContent(blocks: readonly WrittenBlock[], { level, scheme }: WrittenPlace): DocJSON[] {
   const out: DocJSON[] = [];
-  let listOf: WrittenKind | null = null;
-  for (const { kind, text } of blocks) {
-    const words: DocJSON[] = text ? [{ type: "text", text }] : [];
-    const paragraph: DocJSON = { type: "paragraph", ...(words.length ? { content: words } : {}) };
-    if (kind === "paragraph" || kind === "heading") {
-      listOf = null;
-      out.push(kind === "heading" ? { type: "heading", attrs: { level }, content: words } : paragraph);
-      continue;
-    }
-    const item: DocJSON = { type: "listItem", content: [paragraph] };
-    if (listOf === kind) out.at(-1)!.content!.push(item);
-    else out.push(kind === "bullet" ? { type: "bulletList", content: [item] } : { type: "orderedList", ...(scheme ? { attrs: { scheme } } : {}), content: [item] });
-    listOf = kind;
+  for (const block of blocks) {
+    if (block.kind === "heading") out.push({ type: "heading", attrs: { level }, content: block.text ? [{ type: "text", text: block.text }] : [] });
+    else put(out, block, scheme);
   }
   return out;
+}
+
+/**
+ * The new text as clauses, for the middle of a numbered list: each heading is one, with what's under it inside it, or
+ * without headings each numbered block is.
+ */
+export function writtenClauses(blocks: readonly WrittenBlock[], { scheme }: WrittenPlace): DocJSON[] {
+  const clause: WrittenKind = blocks.some((b) => b.kind === "heading") ? "heading" : "numbered";
+  const items: DocJSON[] = [];
+  for (const block of blocks) {
+    const into = items.at(-1)?.content;
+    if (into && block.kind !== clause) put(into, block, scheme);
+    else {
+      const content: DocJSON[] = [];
+      put(content, { kind: "paragraph", text: block.text }, scheme);
+      items.push({ type: "listItem", content });
+    }
+  }
+  return items;
 }
 
 /** The new text as plain lines, to copy or to send back to be changed. */

@@ -1,6 +1,6 @@
 "use client";
 
-import { WRITE_PICKS_MAX, WRITE_REQUEST_MAX, type DocWriting, type PassageLink, type WrittenBlock } from "@spector/core/docs";
+import { WRITE_BLOCKS_MAX, WRITE_CHANGES_MAX, WRITE_PICKS_MAX, WRITE_REQUEST_MAX, type DocWriting, type PassageLink, type WrittenBlock } from "@spector/core/docs";
 import type { Editor } from "@tiptap/core";
 import type { Transaction } from "@tiptap/pm/state";
 import { clsx } from "clsx";
@@ -12,7 +12,7 @@ import { SpectorMark } from "../brand/logos";
 import { Button, FOCUS_RING, IconButton } from "../ui";
 import { PassageButton } from "./passage-button";
 import { boxOf, FLOATING, GAP, SpectorCard, useFloatingSpot } from "./spector-card";
-import { blanksIn, blockAt, labelsAt, suggestWriting } from "./write-at";
+import { blanksIn, blockAt, carried, labelsAt, suggestWriting } from "./write-at";
 
 /*
  * Help me write (Slice 8, Task 39): a card at the caret that takes a request in the person's own words, shows what
@@ -26,6 +26,7 @@ export const CHANGE_LABEL = "What to change";
 const SUGGEST_IT = "Suggest it";
 const OFFLINE = "Spector couldn't be reached. Check your connection and try again.";
 const NO_PLACE = "This can't go in there. Click where it should go, then open Help me write again.";
+const PLACE_GONE = "The document changed, and the place this was for isn't there any more. Click where it should go, then open Help me write again.";
 const SAYS: Record<Exclude<DocWriting["status"], "written" | "declined">, string> = {
   unusable: "Nothing came back that can be used. Try again, or say it another way.",
   too_long: "This document is too long for Spector to read at once.",
@@ -54,13 +55,13 @@ export interface HelpMeWriteProps {
   onReturn: () => void;
 }
 
-/** What came back, with the numbers it would have where it goes, as the document was then. */
-type Draft = Extract<DocWriting, { status: "written" }> & { notRead: string[]; labels: (string | null)[] };
-/** What was asked for: the request, or a change to a draft. */
+/** What came back, and what it was asked for. */
+type Draft = Extract<DocWriting, { status: "written" }> & { notRead: string[]; ask: Ask };
+/** What was asked for: the request, or a change to a draft and the changes made in it before. */
 interface Ask {
   request: string;
   picks: readonly Brought[];
-  redo?: { draft: WrittenBlock[]; change: string };
+  redo?: { draft: WrittenBlock[]; earlier: string[]; change: string };
 }
 
 export function HelpMeWrite({ editor, docId, control, canWrite, quiet, settle, onRead, onGoTo, onReturn }: HelpMeWriteProps) {
@@ -69,27 +70,32 @@ export function HelpMeWrite({ editor, docId, control, canWrite, quiet, settle, o
   const [reading, setReading] = useState(false);
   const [request, setRequest] = useState("");
   const [picks, setPicks] = useState<readonly Brought[]>([]);
-  /** Every draft for this request, the one shown, and what was last asked. */
+  /** Every draft for this request, and the one shown. */
   const [drafts, setDrafts] = useState<readonly Draft[]>([]);
   const [shown, setShown] = useState(0);
-  const [last, setLast] = useState<Ask | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ text: string; notRead: readonly string[] } | null>(null);
-  /** Where it goes, carried along as the document changes. */
-  const at = useRef(0);
+  /** Where it goes, carried along as the document changes; null once that place is gone. */
+  const at = useRef<number | null>(0);
   const running = useRef<AbortController | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     if (!editor) return;
     const follow = ({ transaction }: { transaction: Transaction }) => {
-      if (transaction.docChanged) at.current = transaction.mapping.map(at.current, -1);
+      if (transaction.docChanged && at.current !== null) at.current = carried(transaction, at.current);
     };
     editor.on("transaction", follow);
     return () => void editor.off("transaction", follow);
   }, [editor]);
-  // Leaving the document stops what's on its way.
-  useEffect(() => () => running.current?.abort(), []);
+  // Leaving the document stops what's on its way, and it isn't waited for on the way back.
+  useEffect(
+    () => () => {
+      running.current?.abort();
+      setBusy(false);
+    },
+    [],
+  );
 
   const start = useCallback(() => {
     if (!editor || editor.isDestroyed) return;
@@ -118,11 +124,11 @@ export function HelpMeWrite({ editor, docId, control, canWrite, quiet, settle, o
 
   const write = async (ask: Ask) => {
     if (!editor || busy || !ask.request.trim()) return;
+    if (at.current === null) return setNote({ text: PLACE_GONE, notRead: [] });
     const controller = new AbortController();
     running.current = controller;
     setBusy(true);
     setNote(null);
-    setLast(ask);
     const done = (text: string | null, notRead: readonly string[] = []) => {
       if (controller.signal.aborted) return;
       setBusy(false);
@@ -132,6 +138,7 @@ export function HelpMeWrite({ editor, docId, control, canWrite, quiet, settle, o
       const unsaved = await settle();
       if (controller.signal.aborted) return;
       if (unsaved) return done(unsaved);
+      if (at.current === null) return done(PLACE_GONE);
       const response = await fetch(`/api/docs/${docId}/write`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -147,7 +154,7 @@ export function HelpMeWrite({ editor, docId, control, canWrite, quiet, settle, o
       if (writing.status !== "written") return done(writing.status === "declined" ? writing.why : SAYS[writing.status], notRead);
       // A new request starts over; the same one again, or a change to it, keeps the drafts before.
       const before = reading ? drafts : [];
-      setDrafts([...before, { ...writing, notRead, labels: labelsAt(editor.state, at.current, writing.blocks) }]);
+      setDrafts([...before, { ...writing, notRead, ask }]);
       setShown(before.length);
       setReading(true);
       done(null);
@@ -159,13 +166,12 @@ export function HelpMeWrite({ editor, docId, control, canWrite, quiet, settle, o
   const draft = drafts[shown];
   const accept = () => {
     if (!editor || !draft) return;
-    if (!suggestWriting(editor, draft.blocks, at.current)) return setNote({ text: NO_PLACE, notRead: [] });
+    if (at.current === null || !suggestWriting(editor, draft.blocks, at.current)) return setNote({ text: at.current === null ? PLACE_GONE : NO_PLACE, notRead: [] });
     stop();
     setOpen(false);
     setRequest("");
     setPicks([]);
     setDrafts([]);
-    setLast(null);
     onReturn();
   };
 
@@ -175,11 +181,11 @@ export function HelpMeWrite({ editor, docId, control, canWrite, quiet, settle, o
   return (
     <SpectorCard
       title={HELP_ME_WRITE}
-      stage={asking ? "ask" : `draft ${shown}`}
+      stage={`${asking ? "ask" : `draft ${shown}`}${busy ? " working" : ""}`}
       working={busy}
       closeLabel="Close"
       aside={asking || drafts.length < 2 ? null : <Which shown={shown} of={drafts.length} disabled={busy} onShow={setShown} />}
-      anchor={() => boxOf(editor, [{ from: at.current, to: at.current }])}
+      anchor={() => (at.current === null ? null : boxOf(editor, [{ from: at.current, to: at.current }]))}
       focus={field}
       onClose={close}
       footer={
@@ -187,12 +193,16 @@ export function HelpMeWrite({ editor, docId, control, canWrite, quiet, settle, o
           <AskFooter busy={busy} canWrite={canWrite} ready={Boolean(request.trim())} onStop={stop} onWrite={() => void write({ request, picks })} hasDraft={drafts.length > 0} onDraft={() => setReading(true)} />
         ) : (
           <DraftFooter
+            key={`${shown} of ${drafts.length}`}
             busy={busy}
             canWrite={canWrite}
             onSuggest={accept}
             onStop={stop}
-            onChange={(change) => void write({ request: last?.request ?? request, picks, redo: { draft: draft.blocks, change } })}
-            onAgain={() => last && void write(last)}
+            onChange={(change) => {
+              const { request: first, picks: brought, redo } = draft.ask;
+              void write({ request: first, picks: brought, redo: { draft: draft.blocks, earlier: redo ? [...redo.earlier, redo.change].slice(-WRITE_CHANGES_MAX) : [], change } });
+            }}
+            onAgain={() => void write(draft.ask)}
           />
         )
       }
@@ -200,7 +210,15 @@ export function HelpMeWrite({ editor, docId, control, canWrite, quiet, settle, o
       {asking ? (
         <Request field={field} request={request} onRequest={setRequest} picks={picks} onPicks={setPicks} busy={busy} onWrite={() => void write({ request, picks })} />
       ) : (
-        <Written draft={draft} request={last?.request ?? request} dim={busy} onGoTo={onGoTo} onAskAgain={() => setReading(false)} />
+        <Written
+          key={`${shown} of ${drafts.length}`}
+          editor={editor}
+          draft={draft}
+          number={() => (at.current === null ? [] : labelsAt(editor.state, at.current, draft.blocks))}
+          dim={busy}
+          onGoTo={onGoTo}
+          onAskAgain={() => setReading(false)}
+        />
       )}
       {busy ? <p className="mt-2 text-ink-2">{asking ? "Writing…" : "Writing another…"}</p> : null}
       {note ? (
@@ -215,7 +233,7 @@ export function HelpMeWrite({ editor, docId, control, canWrite, quiet, settle, o
 
 /* ───────────────────────────── by a blank line ───────────────────────────── */
 
-/** Beside a blank line the caret is on, in the margin: on the page, or in a cell's own first column where there's room. */
+/** Beside a blank line of the page the caret is on, in the margin. Not in a list or a table: the menu is for those. */
 const byBlankLine = (editor: Editor, desk: DOMRect | null) => {
   const { empty, $from } = editor.state.selection;
   if (!empty || $from.depth !== 1 || $from.parent.type.name !== "paragraph" || $from.parent.content.size || !editor.isEditable) return null;
@@ -379,11 +397,42 @@ function Which({ shown, of, disabled, onShow }: { shown: number; of: number; dis
   );
 }
 
-function Written({ draft, request, dim, onGoTo, onAskAgain }: { draft: Draft; request: string; dim: boolean; onGoTo: (link: PassageLink) => void; onAskAgain: () => void }) {
+function Written({
+  editor,
+  draft,
+  number,
+  dim,
+  onGoTo,
+  onAskAgain,
+}: {
+  editor: Editor;
+  draft: Draft;
+  /** The number each block would have where it goes, as the document is now. */
+  number: () => (string | null)[];
+  dim: boolean;
+  onGoTo: (link: PassageLink) => void;
+  onAskAgain: () => void;
+}) {
+  const [labels, setLabels] = useState(number);
+  const counted = useRef(number);
+  // A clause added above it moves its number on.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const again = ({ transaction }: { transaction: Transaction }) => {
+      if (!transaction.docChanged) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => setLabels(counted.current()), 150);
+    };
+    editor.on("transaction", again);
+    return () => {
+      clearTimeout(timer);
+      editor.off("transaction", again);
+    };
+  }, [editor]);
   return (
     <div className="flex flex-col gap-3">
       <p className="flex items-start gap-2 text-xs text-muted">
-        <span className="line-clamp-2 min-w-0 flex-1 break-words">{request}</span>
+        <span className="line-clamp-2 min-w-0 flex-1 break-words">{draft.ask.request}</span>
         <button type="button" disabled={dim} onClick={onAskAgain} className={clsx("shrink-0 rounded-sm text-cta-ink underline-offset-2 hover:underline disabled:text-faint", FOCUS_RING)}>
           Change the request
         </button>
@@ -399,9 +448,11 @@ function Written({ draft, request, dim, onGoTo, onAskAgain }: { draft: Draft; re
               <span key={k}>{part.text}</span>
             ),
           );
-          const lead = block.kind === "bullet" ? "•" : draft.labels[i];
+          const lead = block.kind === "bullet" ? "•" : labels[i];
+          // Bullets go under the clause before them.
+          const under = block.kind === "bullet" && draft.blocks.slice(0, i).findLast((b) => b.kind !== "bullet")?.kind === "numbered";
           return lead ? (
-            <p key={i} className={clsx("flex gap-2", block.kind === "heading" ? "font-semibold" : "pl-2")}>
+            <p key={i} className={clsx("flex gap-2", block.kind === "heading" ? "font-semibold" : under ? "pl-8" : "pl-2")}>
               <span className="shrink-0 tabular-nums">{lead}</span>
               <span className="min-w-0">{words}</span>
             </p>
@@ -412,8 +463,9 @@ function Written({ draft, request, dim, onGoTo, onAskAgain }: { draft: Draft; re
           );
         })}
       </div>
+      {draft.cut ? <p className="text-xs text-muted">This is the first {WRITE_BLOCKS_MAX} paragraphs of it. Ask for the rest as a request of its own.</p> : null}
       {draft.needed.length ? <p className="text-xs text-chip-warn-ink">Left blank for you: {draft.needed.join(", ")}</p> : null}
-      {draft.unsure.length ? <p className="text-xs text-chip-warn-ink">Check these, they aren&apos;t in what Spector read: {draft.unsure.join(", ")}</p> : null}
+      {draft.unsure.length ? <p className="text-xs text-chip-warn-ink">Check these. They aren&apos;t in what you asked for or in what this is from: {draft.unsure.join(", ")}</p> : null}
       {draft.from.length || draft.records.length ? (
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
           From

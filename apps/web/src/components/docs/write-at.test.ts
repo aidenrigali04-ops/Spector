@@ -82,7 +82,8 @@ describe("where it goes", () => {
   it("gives the numbers it will have there, before it's there", () => {
     const e = open(LEASE());
     const at = after(e, "By check.");
-    expect(labelsAt(e.state, at, FEE)).toEqual(["2."]);
+    expect(labelsAt(e.state, at, FEE)).toEqual(["1.2"]);
+    expect(labelsAt(e.state, after(e, "due monthly."), FEE)).toEqual(["2."]);
     expect(labelsAt(e.state, after(e, "Signed by both."), [...SECTION, ...FEE])).toEqual([null, null, null, null, expect.stringMatching(/^\d\.$/)]);
     expect(lines(e)).toHaveLength(6);
   });
@@ -96,7 +97,7 @@ describe("putting it in", () => {
     expect(suggestionsIn(e.state.doc)).toHaveLength(1);
     expect(suggestionsIn(e.state.doc)[0]).toMatchObject({ by: me.id });
     acceptAllSuggestions(e);
-    expect(lines(e)).toEqual(["Lease", "Rent", "1. Rent is due monthly.", "1.1 By check.", "2. Late charge. A late charge of 5% is due.", "3. Notices are in writing.", "Signed by both."]);
+    expect(lines(e)).toEqual(["Lease", "Rent", "1. Rent is due monthly.", "1.1 By check.", "1.2 Late charge. A late charge of 5% is due.", "2. Notices are in writing.", "Signed by both."]);
     e.commands.undo();
     e.commands.undo();
     expect(lines(e)).toEqual(was);
@@ -123,6 +124,66 @@ describe("putting it in", () => {
     expect(suggestWriting(e, [{ kind: "paragraph", text: "Between." }], blank)).toBe(true);
     acceptAllSuggestions(e);
     expect(lines(e)).toEqual(["One.", "Between.", "Two."]);
+  });
+
+  const AFTER = (...blocks: string[]) => blocks.map((b): WrittenBlock => ({ kind: ({ p: "paragraph", h: "heading", b: "bullet", n: "numbered" } as const)[b[0] as "p"], text: b.slice(2) }));
+  const CLAUSES = () => doc(para("Terms."), legal(item("One."), item("Two."), item("Three."), item("Four.")), para("Signed by both."));
+  const MIDDLE: [string, string[], string[]][] = [
+    ["a clause", ["n New."], ["2. Two.", "3. New.", "4. Three."]],
+    ["a clause and its own points", ["n New:", "b a;", "b b."], ["2. Two.", "3. New:", "a;", "b.", "4. Three."]],
+    ["a clause that goes on in a paragraph", ["n New.", "p More."], ["2. Two.", "3. New.", "More.", "4. Three."]],
+    ["a paragraph", ["p New."], ["2. Two.", "New.", "3. Three."]],
+    ["points", ["b a;", "b b."], ["2. Two.", "a;", "b.", "3. Three."]],
+    ["a paragraph and its list", ["p New:", "n a;", "n b."], ["2. Two.", "New:", "2.1 a;", "2.2 b.", "3. Three."]],
+    ["a section", ["h New", "n a.", "n b."], ["2. Two.", "3. New", "3.1 a.", "3.2 b.", "4. Three."]],
+    ["a section of text", ["h New", "p Text.", "b a."], ["2. Two.", "3. New", "Text.", "a.", "4. Three."]],
+  ];
+  it.each(MIDDLE)("%s in the middle of a list goes right after its item, and its numbers are the ones shown", (_, draft, between) => {
+    for (const suggesting of [false, true]) {
+      const e = open(CLAUSES());
+      const was = JSON.stringify(e.getJSON());
+      setSuggesting(e, suggesting);
+      const shown = labelsAt(e.state, after(e, "Two."), AFTER(...draft));
+      expect(suggestWriting(e, AFTER(...draft), after(e, "Two."))).toBe(true);
+      const got = lines(e);
+      expect(got).toEqual(["Terms.", "1. One.", ...between, expect.stringMatching(/^\d\. Four\.$/), "Signed by both."]);
+      expect(AFTER(...draft).map((b, i) => [shown[i], b.text].filter(Boolean).join(" "))).toEqual(got.slice(3, 3 + draft.length));
+      rejectAllSuggestions(e);
+      expect(JSON.stringify(e.getJSON())).toBe(was);
+      e.commands.undo();
+      e.destroy();
+    }
+  });
+
+  it("at the end of a list is after it, and a section's clauses go on from its numbers", () => {
+    const at = (draft: string[], text = "Four.", content = CLAUSES()) => {
+      const e = open(content);
+      expect(suggestWriting(e, AFTER(...draft), after(e, text))).toBe(true);
+      acceptAllSuggestions(e);
+      const got = lines(e);
+      e.destroy();
+      return got.slice(got.findIndex((l) => l.endsWith(text)) + 1);
+    };
+    expect(at(["p New."])).toEqual(["New.", "Signed by both."]);
+    expect(at(["n New.", "p More."])).toEqual(["5. New.", "More.", "Signed by both."]);
+    expect(at(["b a."])).toEqual(["a.", "Signed by both."]);
+    expect(at(["h New", "n a.", "n b."])).toEqual(["New", "5. a.", "6. b.", "Signed by both."]);
+    // A paragraph's own list starts at 1. So does each section's, where the document's do.
+    expect(at(["p New:", "n a."])).toEqual(["New:", "1. a.", "Signed by both."]);
+    const SECTIONS = doc(heading(2, "Rent"), legal(item("One.")), heading(2, "Use"), legal(item("Four.")), para("Signed by both."));
+    expect(at(["h New", "n a."], "Four.", SECTIONS)).toEqual(["New", "1. a.", "Signed by both."]);
+    // Clauses numbered on after it stay numbered on.
+    const SPLIT = doc(legal(item("One.")), para("Note."), { ...legal(item("Two.")), attrs: { scheme: "legal", start: null, continues: true } }, para("Signed by both."));
+    expect(at(["p New:", "n a."], "Note.", SPLIT)).toEqual(["New:", "2. a.", "3. Two.", "Signed by both."]);
+  });
+
+  it("takes an empty item's place, or an empty line's in an item", () => {
+    const e = open(doc(legal(item("One."), item(""), item("Three.")), para("Signed by both.")));
+    const empty = after(e, "One.") + 4;
+    expect(e.state.doc.resolve(empty).parent.content.size).toBe(0);
+    expect(suggestWriting(e, AFTER("p New."), empty)).toBe(true);
+    acceptAllSuggestions(e);
+    expect(lines(e)).toEqual(["1. One.", "2. New.", "3. Three.", "Signed by both."]);
   });
 
   it("isn't done when the document can't be edited", () => {

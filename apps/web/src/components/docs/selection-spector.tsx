@@ -86,8 +86,14 @@ export function SelectionSpector({ editor, docId, control, canRewrite, onAsk, qu
     editor.on("transaction", follow);
     return () => void editor.off("transaction", follow);
   }, [editor]);
-  // Leaving the document stops what's on its way.
-  useEffect(() => () => running.current?.abort(), []);
+  // Leaving the document stops what's on its way, and it isn't waited for on the way back.
+  useEffect(
+    () => () => {
+      running.current?.abort();
+      setCard((now) => (now?.result.status === "working" ? null : now));
+    },
+    [],
+  );
 
   const start = useCallback(
     async (style: RewriteStyle, on: readonly Spot[]) => {

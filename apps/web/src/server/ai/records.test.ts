@@ -284,6 +284,24 @@ describe("documents they brought in", () => {
     expect((await read(dana, { documents: [own] })).records.filter((r) => r.title === "Our outline")).toHaveLength(1);
   });
 
+  it("are said to be read in part when they're long, and one that has none of the words is read from its start", async () => {
+    const lines = (n: number, about: string) => Array.from({ length: n }, (_, i) => `${about} clause ${i} runs on for a while and says nothing else of note here.`);
+    const long = await make(bellhaven, contractDispute, "Long lease", [...lines(200, "Rental"), "Interest accrues at nine percent."].join("\n"));
+    const other = await make(bellhaven, contractDispute, "Unrelated memo", lines(200, "Parking").join("\n"));
+    const got = await read(dana, { words: "What interest accrues?", documents: [long, other] });
+    expect(one(got, "Long lease")!.text).toContain("Interest accrues at nine percent.");
+    expect(one(got, "Unrelated memo")!.text).toContain("Parking clause 0 runs on");
+    expect(got.notRead).toEqual(expect.arrayContaining([expect.stringMatching(/^Only the parts of “Long lease”, “Unrelated memo” that bear on your words were read/)]));
+  });
+
+  it("can be clients and matters, and one they can't open is said as one that's gone is", async () => {
+    const got = await read(dana, { picks: [{ clientId: ridgeway }] });
+    expect(got.records.some((r) => r.kind === "client" && /ridgeway/i.test(r.title))).toBe(true);
+    const gone = await read(priya, { picks: [{ clientId: "0badc0de-0000-4000-8000-000000000000" }] });
+    expect(gone.notRead).toEqual(["A client or matter you brought in isn't available any more, so it wasn't read."]);
+    expect(await read(priya, { picks: [{ matterId: ridgewayAcquisition }] })).toEqual(gone);
+  });
+
   it("aren't, behind a wall, in the trash or of a client who declined AI use", async () => {
     const id = await make(ridgeway, ridgewayAcquisition, "Ridgeway side letter", "Do not circulate.");
     const walled = await read(priya, { documents: [id] });

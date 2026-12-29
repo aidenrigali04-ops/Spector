@@ -30,7 +30,9 @@ export interface RecordsAsk {
   words: string;
   /** The questions before it, the oldest first: "And when is it due?" names nobody, and means the client just asked about. */
   earlier?: readonly string[];
-  /** Documents they brought in themselves (@), wherever they're filed: read first, and more of each. */
+  /** Clients and matters they brought in themselves (@). */
+  picks?: readonly ReadScope[];
+  /** Documents they brought in, wherever they're filed: read first, and more of each. */
   documents?: readonly string[];
   /** What the person already has open: it isn't read as a record too. */
   except?: string;
@@ -63,11 +65,13 @@ export interface FirmRecords {
 }
 
 /** The most clients and matters one ask reads, and characters all of it, and all agreements or documents, may take. */
-export const RECORD_SCOPES_MAX = 8;
+export const RECORD_SCOPES_MAX = 12;
 export const RECORDS_MAX = 28_000;
 const AGREEMENTS_MAX = 9_000;
 const DOCUMENTS_MAX = 7_000;
 const PICKED_MAX = 12_000;
+/** The start of a document they brought in, when none of it holds the words. */
+const PICKED_START = 1_500;
 const MEETINGS_MAX = 4_000;
 const NOTE_MAX = 700;
 const PAGE_MAX = 900;
@@ -190,7 +194,7 @@ async function scopesOf(db: SpectorDb, member: Actor, ask: RecordsAsk): Promise<
   const { named, before } = lookedUp ?? { named: { scopes: [], unclear: [] }, before: { scopes: [] } };
   return db.asMember(member.userId, async (q) => {
     const [firm] = await rows<{ zone: string }>(q, "select timezone as zone from public.workspaces where id = $1", [member.firmId]);
-    const wanted = [...ask.scopes, ...named.scopes, ...before.scopes];
+    const wanted = [...ask.scopes, ...(ask.picks ?? []), ...named.scopes, ...before.scopes];
     const clients = wanted.flatMap((s) => ("clientId" in s ? [s.clientId] : []));
     const matters = wanted.flatMap((s) => ("matterId" in s ? [s.matterId] : []));
     // A client that's asked about is asked about with its matters: its invoices and most of its file are theirs.
@@ -219,18 +223,23 @@ async function scopesOf(db: SpectorDb, member: Actor, ask: RecordsAsk): Promise<
     };
     const notes = named.unclear.map((name) => `More than one client or matter is called “${name}”. Say which one to read its records.`);
     if (!lookedUp) notes.push("Spector couldn't look up other clients and matters right now, so only this one's records were read.");
+    // All that was asked for, then the matters the clients bring.
     for (const s of wanted) {
-      if ("matterId" in s) {
-        m.filter((x) => x.id === s.matterId).forEach(matter);
-        continue;
-      }
-      client(s.clientId);
+      if ("matterId" in s) m.filter((x) => x.id === s.matterId).forEach(matter);
+      else client(s.clientId);
+    }
+    // Said alike whether it's gone, in the trash or behind a wall.
+    if ((ask.picks ?? []).some((s) => !out.has("matterId" in s ? s.matterId : s.clientId))) notes.push("A client or matter you brought in isn't available any more, so it wasn't read.");
+    for (const s of wanted) {
+      if ("matterId" in s) continue;
       const theirs = m.filter((x) => x.clientId === s.clientId && !x.own);
       theirs.filter((x) => x.n <= CLIENT_MATTERS).forEach(matter);
       if (theirs.length > CLIENT_MATTERS) notes.push(`${theirs[0]!.client} has more matters than were read: only the latest ${CLIENT_MATTERS}. Name one to read it.`);
     }
-    if (out.size > RECORD_SCOPES_MAX) notes.push(`Only ${RECORD_SCOPES_MAX} clients and matters are read at once. Ask about fewer to read the rest.`);
-    return { scopes: [...out.values()].slice(0, RECORD_SCOPES_MAX), notes: [...new Set(notes)], zone: firm?.zone ?? "UTC" };
+    const all = [...out.values()];
+    const over = all.slice(RECORD_SCOPES_MAX).map((s) => s.label);
+    if (over.length) notes.push(`Only ${RECORD_SCOPES_MAX} clients and matters are read at once, so these weren't: ${over.join(", ")}.`);
+    return { scopes: all.slice(0, RECORD_SCOPES_MAX), notes: [...new Set(notes)], zone: firm?.zone ?? "UTC" };
   });
 }
 
@@ -317,7 +326,9 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
   };
 
   long("documents", brought);
-  const broughtTexts = bearing(brought, ask.words, PICKED_MAX);
+  const broughtTexts = bearing(brought, ask.words, PICKED_MAX).map((text, i) => text || bearing([brought[i]!], "", PICKED_START)[0]!);
+  const partly = brought.filter((d, i) => !d.long && broughtTexts[i]!.includes("[…]") && !d.text.includes("[…]")).map((d) => `“${flat(d.title)}”`);
+  if (partly.length) notRead.add(`Only the parts of ${partly.join(", ")} that bear on your words were read: together, what you brought in is too long to read whole.`);
   brought.forEach((d, i) => add("document", { label: d.of }, d.title, `/docs/${d.id}`, [facts({ "Last changed": day(d.updated), "Suggested changes": SUGGESTED(d) }), broughtTexts[i]].filter(Boolean).join("\n")));
   const always = new Set(records);
 
