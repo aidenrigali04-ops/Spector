@@ -172,7 +172,7 @@ Dec 29, about 1 pm Pacific, after #420 merged. The newest migration on `main`, a
 
 - **M5,** after an invoice from words: collections drafts, and billing answers in chat.
 - **AI owner,** after Calendar: Review Tables. Later, a mark in a document that links a statement to the exact passage of a record, the Defense Report for a draft, and a side-by-side with Gemini in Google Docs.
-- **M1,** after the printed page number: a source for a typed-in fact, and an undo of a bulk change that puts back what it can.
+- **M1,** after typing in a page: the printed page number in copied citations and the Defense Report, a source for a typed-in fact, and an undo of a bulk change that puts back what it can.
 - **Case Review,** the rest: deleting a closed matter's records for good waits for the owner's decision. Slices 3 to 5 are held until the owner says.
 - **The connector:** the review panel, `find_authorities` and the demo test (see its section below).
 

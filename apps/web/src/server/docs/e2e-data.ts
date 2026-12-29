@@ -530,23 +530,24 @@ export async function runE2eOp(q: Queryable, op: E2eOp): Promise<unknown> {
       return null;
     }
     case "forgetPrintedPage": {
-      // A page never changes once it's written, so it's written again.
       const p = await must(
-        row<{ id: string }>(
+        row<{ id: string; file_id: string; text: string; text_source: string; quality: string; image_path: string | null }>(
           q,
-          `with gone as (
-             delete from public.evidence_pages p using public.evidence_files f
-             where f.id = p.file_id and f.workspace_id = $1 and f.name = $2 and p.page_no = $3
-             returning p.*
-           )
-           insert into public.evidence_pages (file_id, workspace_id, matter_id, page_no, text, text_source, quality, rotation, image_path)
-           select file_id, workspace_id, matter_id, page_no, text, text_source, quality, rotation, image_path from gone
-           returning id`,
+          `select p.id, p.file_id, p.text, p.text_source, p.quality, p.image_path
+           from public.evidence_pages p join public.evidence_files f on f.id = p.file_id
+           where f.workspace_id = $1 and f.name = $2 and p.page_no = $3`,
           [firm, op.name, op.page],
         ),
         `page ${op.page} of ${op.name}`,
       );
-      return p.id;
+      // A page never changes once it's written, so it's written again.
+      await q.query("delete from public.evidence_pages where id = $1", [p.id]);
+      await q.query(
+        `insert into public.evidence_pages (file_id, workspace_id, matter_id, page_no, text, text_source, quality, image_path)
+         select $1, f.workspace_id, f.matter_id, $2, $3, $4, $5, $6 from public.evidence_files f where f.id = $1`,
+        [p.file_id, op.page, p.text, p.text_source, p.quality, p.image_path],
+      );
+      return null;
     }
     case "failRecord": {
       const f = await must(

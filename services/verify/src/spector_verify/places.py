@@ -12,7 +12,9 @@ A scan has no text layer, so it has neither, unless a number was stamped on it a
 from __future__ import annotations
 
 import ctypes
+import logging
 import re
+import time
 from dataclasses import dataclass
 
 import pypdfium2 as pdfium
@@ -30,8 +32,16 @@ MARGIN = SIDE * 12 // 100
 APART = 2.0
 """A gap this many letter heights wide parts two things on one line: a title on the left, a number on the right."""
 
+NUMBERS_SECONDS = 10.0
+"""How long the numbers of one batch of pages may take, of the two minutes its reading has. Fifty ordinary pages take
+about a second; fifty of a transcript printed four to a page can take twenty. A page whose number wasn't reached gets it
+when somebody opens it."""
+
 MAX_PRINTED = 40
 """The longest number kept. Matches ``evidence_pages.printed_page``, whose check has the two shapes below."""
+
+
+_log = logging.getLogger(__name__)
 
 
 class PagePlaces(BaseModel):
@@ -85,10 +95,14 @@ def _at_edge(box: tuple[int, int, int, int]) -> bool:
 
 
 def _words(
-    page: pdfium.PdfPage, textpage: pdfium.PdfTextPage, edges_only: bool = False
+    page: pdfium.PdfPage,
+    textpage: pdfium.PdfTextPage,
+    edges_only: bool = False,
+    until: float | None = None,
 ) -> tuple[str, list[_Word]]:
     """The page's text and its words' places. ``edges_only``: just the words at its top and bottom, which is quicker,
-    since a word with one letter further in isn't at the edge and its other letters needn't be looked up."""
+    since a word with one letter further in isn't at the edge and its other letters needn't be looked up. ``until``: when
+    to give up with a ``TimeoutError``, by ``time.monotonic``."""
     raw = textpage.get_text_range()
     words: list[_Word] = []
     # Where we are in what pdfium gave, and in the text as it's kept: a line's end is one letter less there.
@@ -119,6 +133,8 @@ def _words(
         lost = False
 
     for n, ch in enumerate(raw):
+        if until is not None and n % 256 == 0 and time.monotonic() > until:
+            raise TimeoutError
         size = 2 if ord(ch) > 0xFFFF else 1
         if ch.isspace():
             ended()
@@ -244,19 +260,26 @@ def read_places(data: bytes, page_no: int) -> PagePlaces:
         doc.close()
 
 
-def printed_pages(data: bytes, first_page: int, last_page: int) -> dict[int, str]:
+def printed_pages(
+    data: bytes, first_page: int, last_page: int, seconds: float | None = None
+) -> dict[int, str]:
     """The number printed on each of pages ``first_page``..``last_page`` (1-based, inclusive) that has one, by the same
-    rule as when a page is opened. A page of a scan with a number stamped on it as text counts as any other."""
+    rule as when a page is opened. A page of a scan with a number stamped on it as text counts as any other. After
+    ``seconds``, only those of the pages it got to."""
+    until = None if seconds is None else time.monotonic() + seconds
     doc = open_pdf(data)
     try:
         edges: dict[int, list[str]] = {}
         # The page before the first and the one after the last say whether those two go on counting.
-        for no in range(max(1, first_page - 1), min(last_page + 1, len(doc)) + 1):
+        read = range(max(1, first_page - 1), min(last_page + 1, len(doc)) + 1)
+        for no in read:
             page = doc[no - 1]
             try:
                 textpage = page.get_textpage()
                 try:
-                    edges[no] = _edges(_words(page, textpage, edges_only=True)[1])
+                    edges[no] = _edges(_words(page, textpage, True, until)[1])
+                except TimeoutError:
+                    break
                 finally:
                     textpage.close()
             finally:
@@ -266,7 +289,8 @@ def printed_pages(data: bytes, first_page: int, last_page: int) -> dict[int, str
                 edges[no], [(by, edges[no + by]) for by in (-1, 1) if no + by in edges]
             )
             for no in range(first_page, last_page + 1)
-            if no in edges
+            # Its number rests on the pages beside it, so without one of them it may be another.
+            if all(n in edges for n in (no - 1, no, no + 1) if n in read)
         }
         return {no: number for no, number in found.items() if number}
     finally:
@@ -281,8 +305,10 @@ def read_numbered_pages(
     reading, images = read_pages(data, first_page, last_page, with_images)
     if data[:1024].find(b"%PDF") >= 0:
         try:
-            numbers = printed_pages(data, first_page, last_page)
-        except (pdfium.PdfiumError, UnreadableRecord):
+            numbers = printed_pages(data, first_page, last_page, NUMBERS_SECONDS)
+        except Exception as e:  # noqa: BLE001 - the pages themselves were read
+            # Its kind only: a message may have the record's words in it.
+            _log.warning("A record's page numbers weren't read: %s", type(e).__name__)
             numbers = {}
         for p in reading.pages:
             p.printed_page = numbers.get(p.page_no)

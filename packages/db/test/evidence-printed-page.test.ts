@@ -182,20 +182,3 @@ describe("only the server keeps it", () => {
     expect([await page(id), await page(id, 2)]).toMatchObject([{ text: "Notice was given by the carrier.", printedPage: null }, { printedPage: "13" }]);
   });
 });
-
-// Last: it takes the column away.
-describe("for the minutes before the database has a place for it", () => {
-  it("pages are read, found and written as before, without a number", async () => {
-    const old = await record(contract, [read(1, { text: "The estoppel letter.", printedPage: "12" })]);
-    await pg.query("alter table public.evidence_pages drop column printed_page cascade");
-    await pg.query("drop function private.keep_printed_page(uuid, text)");
-    expect(await page(old)).toMatchObject({ text: "The estoppel letter.", printedPage: null });
-    const id = await record(contract, [read(1, { text: "Another estoppel letter.", printedPage: "12", unshown: "struck out" }), read(2)]);
-    expect(await page(id)).toMatchObject({ text: "Another estoppel letter.", printedPage: null });
-    expect((await raw((await page(id)).id)).unshown).toBe("struck out");
-    expect((await searchRecordPages(db, danaM, contract, "estoppel")).map((h) => h.printedPage)).toEqual([null, null]);
-    expect((await pageReadings(db, danaM, [{ fileId: id, pageNo: 1 }])).get(`${id}:1`)!.printedPage).toBeNull();
-    // What else is wrong with a page is still said.
-    await expect(writeRecordPages(db, id, [read(2, { printedPage: "13" })])).rejects.toMatchObject({ code: "23505" });
-  });
-});

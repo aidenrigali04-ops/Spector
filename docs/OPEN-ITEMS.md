@@ -1746,6 +1746,7 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 
 - A page read before 20261228001587 has no number until somebody opens it. Until then its citations give the file's page only.
 - A scan with a number stamped on it as text gets the number as it's read. One read before then doesn't get it by being opened, since a page without text of its own has no places to read. Removing the record and adding the file again does.
+- Reading the numbers of 50 pages stops after 10 seconds, so as not to hold up the pages. Ordinary and dense pages take one or two; a transcript printed four to a page can take twenty, and the pages it didn't get to have their number once they're opened.
 - The number is kept once. If the page reader learns to read more numbers, pages that have one keep it.
 - The model isn't told the number, and neither is a connected AI app, so a question that gives a number finds the page only when the number is in the page's text.
 - The list of pages to link a review table's source to names the file's pages only.

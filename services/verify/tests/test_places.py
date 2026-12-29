@@ -198,20 +198,45 @@ def test_a_scan_stamped_with_a_production_number_has_it():
     assert [p.printed_page for p in reading.pages] == ["SMITH 000122", "SMITH 000123"]
 
 
-def test_a_photo_has_no_number_and_a_page_is_read_when_its_number_can_t_be(monkeypatch):
+@pytest.mark.parametrize(
+    "error", [UnreadableRecord, ValueError, IndexError, UnicodeDecodeError]
+)
+def test_a_page_is_read_when_its_number_can_t_be(monkeypatch, caplog, error):
+    def broken(*_args):
+        if error is UnicodeDecodeError:
+            raise UnicodeDecodeError("utf-16", b"Smith", 0, 1, "Smith")
+        raise error("Smith")
+
+    monkeypatch.setattr("spector_verify.places._printed", broken)
+    reading, _ = read_numbered_pages(paged(("a", "Page 1 of 2")), 1, 1, False)
+    assert reading.pages[0].printed_page is None
+    assert "Page 1 of 2" in reading.pages[0].text
+    # Its kind is logged, and nothing the record says.
+    assert error.__name__ in caplog.text
+    assert "Smith" not in caplog.text
+
+
+def test_numbers_that_take_too_long_are_left_and_the_pages_are_read(monkeypatch):
+    pdf = paged(*[("a", f"Page {n} of 6") for n in range(1, 7)])
+    assert printed_pages(pdf, 1, 6, 60) == {n: str(n) for n in range(1, 7)}
+    # Three pages in, the time is up: the third's number rests on the fourth, so it has none either.
+    ticks = iter([0.0, 1.0, 2.0, 3.0, 99.0])
+    monkeypatch.setattr("spector_verify.places.time.monotonic", lambda: next(ticks))
+    assert printed_pages(pdf, 1, 6, 10) == {1: "1", 2: "2"}
+    monkeypatch.undo()
+    monkeypatch.setattr("spector_verify.places.NUMBERS_SECONDS", -1)
+    reading, _ = read_numbered_pages(pdf, 1, 6, False)
+    assert [p.printed_page for p in reading.pages] == [None] * 6
+    assert [p.text for p in reading.pages] == [
+        p.text for p in read_pages(pdf, 1, 6, False)[0].pages
+    ]
+
+
+def test_a_photo_has_no_number():
     photo = io.BytesIO()
     Image.new("L", (600, 800), 128).save(photo, "PNG")
     reading, _ = read_numbered_pages(photo.getvalue(), 1, 1, False)
     assert reading.pages[0].printed_page is None
-    pdf = paged(("a", "Page 1 of 2"))
-
-    def broken(*_args):
-        raise UnreadableRecord("no")
-
-    monkeypatch.setattr("spector_verify.places.printed_pages", broken)
-    reading, _ = read_numbered_pages(pdf, 1, 1, False)
-    assert reading.pages[0].printed_page is None
-    assert "Page 1 of 2" in reading.pages[0].text
 
 
 def test_only_a_pdf_and_a_page_it_has():
