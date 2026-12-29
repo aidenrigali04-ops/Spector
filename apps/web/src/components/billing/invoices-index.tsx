@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  DISPLAY_STATUS_LABELS,
   INVOICE_PAGE_SIZE,
   INVOICE_TABS,
   INVOICE_TAB_LABELS,
@@ -9,7 +8,6 @@ import {
   invoiceFilterCount,
   invoiceQueryToParams,
   parseMoney,
-  type DisplayStatus,
   type InvoiceQuery,
   type InvoiceSort,
 } from "@spector/core";
@@ -19,12 +17,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { createInvoiceDraft } from "@/app/(paper)/(app)/invoices/actions";
-import { STATUS_TONES, formatDay, formatInstantDay } from "@/lib/billing";
+import { formatDay, formatInstantDay } from "@/lib/billing";
 import type { AwaitingApproval, Choice, InvoiceList, InvoiceRow } from "@/server/billing/invoices";
 import { Pagination } from "../crm/pagination";
 import { BillingNav } from "./billing-nav";
+import { ExportButton } from "./export-dialog";
+import { InvoiceStatusBadge } from "./invoice-status-badge";
 import { MoneyBar } from "./money-bar";
-import { Badge, Button, Callout, Chip, Dialog, EmptyState, Field, FOCUS_RING, Input, Popover, Select, Table, TBody, TD, TH, THead } from "../ui";
+import { Button, Callout, Chip, Dialog, EmptyState, Field, FOCUS_RING, Input, Popover, Select, Table, TBody, TD, TH, THead } from "../ui";
 
 const FRAME = "mx-auto flex w-full max-w-[1100px] flex-col gap-4 px-4 py-6 md:px-6";
 const LINK = `rounded-sm hover:underline ${FOCUS_RING}`;
@@ -36,16 +36,6 @@ function addressOf(query: InvoiceQuery): string {
   return "/invoices" + (params ? "?" + params : "");
 }
 
-/** The status as a pill: always the word, the colour only with it. A past-due one says by how many days. */
-export function InvoiceStatusBadge({ status, daysPastDue }: { status: DisplayStatus; daysPastDue: number }) {
-  const title = status === "past_due" && daysPastDue > 0 ? `${daysPastDue} ${daysPastDue === 1 ? "day" : "days"} past due` : undefined;
-  return (
-    <Badge tone={STATUS_TONES[status]} title={title}>
-      {DISPLAY_STATUS_LABELS[status]}
-    </Badge>
-  );
-}
-
 /** The firm's invoices the reader can see: by status, searched, filtered, sorted and paged. The address is the state. */
 export function InvoicesIndex({
   query,
@@ -54,6 +44,7 @@ export function InvoicesIndex({
   matters,
   awaiting = [],
   runsOn = false,
+  exportsOn = false,
   timeZone,
 }: {
   query: InvoiceQuery;
@@ -64,6 +55,8 @@ export function InvoicesIndex({
   awaiting?: AwaitingApproval[];
   /** Whether the database has billing runs yet. */
   runsOn?: boolean;
+  /** Whether the database can record an export yet. */
+  exportsOn?: boolean;
   timeZone: string;
 }) {
   const router = useRouter();
@@ -128,6 +121,7 @@ export function InvoicesIndex({
       <BillingNav current="invoices" seesBilling />
       <div className="flex flex-wrap items-center gap-3">
         <p className="mr-auto text-sm text-muted">{DESCRIPTION}</p>
+        {exportsOn ? <ExportButton of={{ list: "invoices", params: invoiceQueryToParams(query).toString(), count: list.total }} /> : null}
         {runsOn ? <BillClientsLink /> : null}
         <CreateInvoice matters={matters} />
       </div>

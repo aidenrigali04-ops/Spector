@@ -8,7 +8,7 @@ import { approveInvoice, finalizeInvoice, requestInvoiceApproval, sendInvoice } 
 import { formatDay, formatInstantDay } from "@/lib/billing";
 import type { BillingRun, RunInvoice } from "@/server/billing/runs";
 import { BillingNav } from "./billing-nav";
-import { InvoiceStatusBadge } from "./invoices-index";
+import { InvoiceStatusBadge } from "./invoice-status-badge";
 import { Button, Callout, Checkbox, Dialog, FOCUS_RING, Table, TBody, TD, TH, THead } from "../ui";
 
 const FRAME = "mx-auto flex w-full max-w-[1100px] flex-col gap-4 px-4 py-6 md:px-6";

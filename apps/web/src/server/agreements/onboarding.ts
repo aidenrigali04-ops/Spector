@@ -3,6 +3,7 @@ import { yearDate, type RequirableProperty } from "@spector/core";
 import type { ChecklistItem, TemplateCategory } from "@spector/core/agreements";
 import type { Queryable } from "@spector/db";
 import { unstable_rethrow } from "next/navigation";
+import { viewOnlyWords } from "@/server/crm/view-only";
 import { docTime } from "@/server/docs/queries";
 import { asViewer, call, pgCode, row, rows } from "@/server/sql";
 import { administers } from "@/server/viewer";
@@ -450,7 +451,7 @@ export async function deleteChecklistOn(q: Queryable, reader: AgreementReader, i
 export function onboardingRefusal(err: unknown): string {
   const e = err as { hint?: unknown; code?: unknown; message?: unknown } | null;
   if (typeof e?.hint === "string" && e.hint.startsWith("onboarding_") && typeof e.message === "string") return e.message;
-  if (e?.code === "42501") return "Only the intake owner or the firm's owners and admins can do that.";
+  if (e?.code === "42501") return viewOnlyWords(err) ?? "Only the intake owner or the firm's owners and admins can do that.";
   if (e?.code === "23505") return "The firm already has a checklist for that practice area and engagement type.";
   if (e?.code === "23514" && typeof e.message === "string" && /onboarding_items_valid|items/.test(e.message))
     return "Each item needs a title, an owner and a short key (lowercase letters, numbers and dashes), and keys can't repeat.";

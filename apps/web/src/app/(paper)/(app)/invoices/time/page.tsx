@@ -12,6 +12,7 @@ import { navFeatures } from "@/lib/checks-server";
 import { foundationOn } from "@/lib/member";
 import { timekeepersOn } from "@/server/billing/invoice";
 import { seesBillingOn } from "@/server/billing/invoices";
+import { hasBillingExports } from "@/server/billing/exports";
 import { billingTodayOn, recordsTimeOn, setsRatesOn, timeMattersOn, workItemsOn } from "@/server/billing/time";
 import { asViewer } from "@/server/sql";
 
@@ -48,9 +49,10 @@ async function Loader({ searchParams }: Pick<PageProps<"/invoices/time">, "searc
       ]);
       if (!records) return null;
       const days = weekDays(asked ?? today, 1);
-      const [items, matters, timekeepers] = await Promise.all([
+      const [items, matters, exportsOn, timekeepers] = await Promise.all([
         workItemsOn(q, v.firm.id, { from: days[0]!, to: days[6]!, person: everyone && sees ? null : v.id, kind: "time" }),
         timeMattersOn(q, v.firm.id),
+        hasBillingExports(q),
         administers ? timekeepersOn(q, v.firm.id) : Promise.resolve([]),
       ]);
       return {
@@ -61,6 +63,7 @@ async function Loader({ searchParams }: Pick<PageProps<"/invoices/time">, "searc
         items: items.map((i) => ({ ...i, rateCents: Number(i.rateCents), amountCents: Number(i.amountCents) })),
         matters,
         timekeepers,
+        exportsOn,
         viewer: { id: v.id, name: v.name },
         seesBilling: sees,
         administers,

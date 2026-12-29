@@ -47,22 +47,24 @@ const REFUND_TONE: Record<RefundStatus, BadgeTone> = { pending: "warn", succeede
 
 export function InvoicePayments({
   invoice,
+  readOnly = false,
   payments,
   refunds,
   today,
   payPath,
 }: {
   invoice: InvoiceDetail;
+  readOnly?: boolean;
   payments: InvoicePayment[];
   /** Null where the database has no refunds yet. */
   refunds: InvoiceRefund[] | null;
   today: string;
   payPath: string;
 }) {
-  const payable = invoice.status === "open" || invoice.status === "uncollectible";
+  const payable = !readOnly && (invoice.status === "open" || invoice.status === "uncollectible");
   const shown = payments.filter((p) => p.status !== "requires_payment_method");
   const failed = (refunds ?? []).filter((r) => r.status === "failed");
-  const canRefund = (p: InvoicePayment) => refunds !== null && invoice.canCredit && invoice.status !== "void" && p.status === "succeeded" && refundableCents(p) > 0;
+  const canRefund = (p: InvoicePayment) => !readOnly && refunds !== null && invoice.canCredit && invoice.status !== "void" && p.status === "succeeded" && refundableCents(p) > 0;
   const actions = shown.some(canRefund);
   return (
     <section aria-labelledby="invoice-payments" className="flex flex-col gap-3">
@@ -74,7 +76,7 @@ export function InvoicePayments({
         {payable && invoice.amountDueCents > 0 ? <RecordPayment invoice={invoice} today={today} /> : null}
       </div>
       {failed.map((r) => (
-        <Callout key={r.id} tone="danger" title={`A refund of ${formatMoney(r.amountCents)} didn't go through`} action={invoice.canCredit ? <RecordRefundSent refund={r} today={today} /> : null}>
+        <Callout key={r.id} tone="danger" title={`A refund of ${formatMoney(r.amountCents)} didn't go through`} action={invoice.canCredit && !readOnly ? <RecordRefundSent refund={r} today={today} /> : null}>
           {r.failureMessage} The client is still owed this money: send it another way, then record it here.
         </Callout>
       ))}

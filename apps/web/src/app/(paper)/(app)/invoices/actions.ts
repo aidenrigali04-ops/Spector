@@ -8,6 +8,7 @@ import { clientCreditAvailableOn, hasClientCredit } from "@/server/billing/clien
 import { deliverDueEmail, emailOn } from "@/server/billing/email";
 import { readInvoiceOn } from "@/server/billing/invoice";
 import { storedInvoicePdf } from "@/server/billing/pdf";
+import { viewOnlyWords } from "@/server/crm/view-only";
 import { row, tryAsViewer, type DbError } from "@/server/sql";
 
 /*
@@ -55,6 +56,8 @@ const Draft = z.object({
 /** A refusal as the person reads it. Missing and walled are 23503; a rule the invoice breaks is 23514. */
 function refusal(error: DbError, what: string): { ok: false; message: string; stale?: true; creditChanged?: true } {
   const said = error.message ?? "";
+  const looks = viewOnlyWords(error);
+  if (looks) return { ok: false, message: looks };
   if (error.code === "23503") return { ok: false, message: GONE };
   if (error.code === "SP409") return { ok: false, message: STALE, stale: true };
   if (error.code === "SP412") return { ok: false, message: "The client's credit changed since you opened this review. Check the total due, then finalize.", creditChanged: true };

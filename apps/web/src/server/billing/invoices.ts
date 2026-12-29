@@ -1,7 +1,8 @@
 import "server-only";
 import { INVOICE_PAGE_SIZE, type DisplayStatus, type InvoiceQuery, type InvoiceSort, type InvoiceTab } from "@spector/core";
 import type { Queryable } from "@spector/db";
-import { row, rows } from "@/server/sql";
+import { cache } from "react";
+import { asViewer, row, rows } from "@/server/sql";
 
 /*
  * The invoices list (M5, slice 1). Every read runs as the signed-in member: the database decides who sees money
@@ -61,6 +62,9 @@ export interface Choice {
 export async function seesBillingOn(q: Queryable, firmId: string): Promise<boolean> {
   return (await row<{ ok: boolean }>(q, "select private.can_see_billing($1) as ok", [firmId]))?.ok === true;
 }
+
+/** The same, for a page that reads nothing else of billing. Asked once a request. */
+export const viewerSeesBilling = cache((): Promise<boolean> => asViewer((q, viewer) => seesBillingOn(q, viewer.firm.id)));
 
 const TAB_SQL: Record<InvoiceTab, string> = {
   all: "true",
@@ -182,6 +186,36 @@ export async function readInvoicesOn(q: Queryable, firmId: string, timeZone: str
   };
 }
 
+/** What an export holds about each invoice: the list's own rows, under its filters and in its order, up to `limit`. */
+export interface InvoiceExportRow {
+  number: string | null;
+  status: DisplayStatus;
+  clientName: string;
+  matterNumber: string | null;
+  matterName: string;
+  issuedOn: string | null;
+  dueOn: string | null;
+  totalCents: number;
+  paidCents: number;
+  creditedCents: number;
+  clientCreditCents: number;
+  dueCents: number;
+  createdOn: string;
+}
+export function invoicesForExportOn(q: Queryable, firmId: string, timeZone: string, query: InvoiceQuery, limit: number): Promise<InvoiceExportRow[]> {
+  const f = filters(firmId, timeZone, query);
+  return rows<InvoiceExportRow>(
+    q,
+    `select v.number, v.display_status as status, v.client_name as "clientName", v.matter_number as "matterNumber", v.matter_name as "matterName",
+            v.issued_on::text as "issuedOn", v.due_on::text as "dueOn", v.total_cents::float8 as "totalCents", v.amount_paid_cents::float8 as "paidCents",
+            coalesce((to_jsonb(v) ->> 'credited_cents')::float8, 0) as "creditedCents", coalesce((to_jsonb(v) ->> 'client_credit_cents')::float8, 0) as "clientCreditCents",
+            v.amount_due_cents::float8 as "dueCents", (v.created_at at time zone $${f.params.length + 1})::date::text as "createdOn"
+     from public.invoice_index v where ${f.where} and ${TAB_SQL[query.tab]}
+     order by ${SORT_SQL[query.sort]} limit $${f.params.length + 2}`,
+    [...f.params, timeZone, limit],
+  );
+}
+
 /** The clients and matters that have an invoice the reader can see: the filter's choices. */
 export async function invoiceFilterChoicesOn(q: Queryable, firmId: string): Promise<{ clients: Choice[]; matters: (Choice & { clientId: string })[] }> {
   const [clients, matters] = await Promise.all([
@@ -196,13 +230,13 @@ export async function invoiceFilterChoicesOn(q: Queryable, firmId: string): Prom
   return { clients, matters };
 }
 
-/** The matters an invoice can be started on: the ones the reader can read that aren't closed, with their client. */
+/** The matters an invoice can be started on: the ones the reader can work on that aren't closed, with their client. */
 export async function billableMattersOn(q: Queryable, firmId: string): Promise<Choice[]> {
   return rows<Choice>(
     q,
     `select m.id::text as id, c.name || ' · ' || m.name as label
      from public.matters m join public.clients c on c.id = m.client_id
-     where m.workspace_id = $1 and m.status <> 'closed' and c.deleted_at is null
+     where m.workspace_id = $1 and m.status <> 'closed' and c.deleted_at is null and not private.views_matter_only(m.id)
      order by c.name, m.name`,
     [firmId],
   );

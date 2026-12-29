@@ -1,6 +1,6 @@
 # Hand-off: module owners
 
-Dec 21, 2026; last brought up to date Dec 29, 2026, just after midnight Pacific. Replaces the Dec 15 hand-off.
+Dec 21, 2026; last brought up to date Dec 29, 2026, about 1:45 am Pacific, by Merge desk. Replaces the Dec 15 hand-off.
 
 This is for the engineers building Spector on their own computers. Each engineer owns one or more **modules** (M0 to M8). An owner finishes every slice on the module's list, one pull request per slice, and coordinates with the other owners through GitHub. This file covers:
 
@@ -31,7 +31,7 @@ The product is built as modules, each modeled on a product people already know. 
 | **C. The connector**: Spector inside ChatGPT, Claude and Cursor | Nothing: it's Spector's own checks, inside other assistants | [its design and roadmap](../superpowers/specs/2026-12-27-spector-connector-design.md), [the review panel's plan](../superpowers/plans/2026-12-28-connector-review-panel.md) |
 
 **Not now:**
-- **Paid AI test runs.** The AI slices themselves are open (owner, Dec 28): the AI owner writes the pattern they all follow, and reviews each one (see "AI slices" below). Each paid run, `pnpm evals:live` included, still needs the owner's yes.
+- **Paid AI test runs.** The AI slices themselves are open (owner, Dec 28): the AI owner writes the pattern they all follow, and reviews each one (see "AI slices" below). No paid run for now (owner, Dec 29): pull requests merge without one, and every AI feature stays off on the live site. `pnpm evals:live` still needs the owner's yes.
 - **Integrations.** Gmail, Zoom, Word and Outlook wait too.
 
 **Case Review** ([cr-case-review.md](cr-case-review.md)). Open since Dec 28, when the owner asked for every unfinished slice to be finished; nobody has it yet. Slices 1 and 2 overlap M0's D4 to D6, so start by writing down what's really left. Slices 3 to 5 hold the parts that only suit personal injury (chronology, providers, records tracker and bill lines), and other practice areas come later.
@@ -40,9 +40,15 @@ The product is built as modules, each modeled on a product people already know. 
 
 ## Right now
 
-Dec 29, just after midnight Pacific, after #331 merged. The newest migration on `main`, and on the live database, is `20261228001550_billing_runs.sql`. Merge desk keeps this section. Where it disagrees with a module's own lines below, this one is newer, and `gh pr list` is newer still.
+Dec 29, about 1:45 am Pacific, after #343 merged. The newest migration on `main`, and on the live database, is `20261228001558_client_due.sql`. Merge desk keeps this section, and E1's updates are at its end. Where it disagrees with a module's own lines below, this one is newer, and `gh pr list` is newer still.
 
-**Merged since the last update:** Docs AI's first two parts (#317, #326), a client's credit (#322), disputes (#327), receipts over 1 MB (#328), Messages' acceptance (#299), quick conflict searches (#329), held updates (#330), Meetings found from anywhere (#319), meetings shared with a client (#321) and billing runs (#331). All of it is live, except that Docs AI is switched off there.
+**Merged since the last update (after #331).** All of it is live, except that the AI features are switched off there and nobody can be given the Viewer level yet.
+
+- **Docs AI:** Ask Spector in a document answers from the firm's records (#332). It's the one records reader every product's AI uses.
+- **Messages AI,** Slice 6 (#336): ask in a conversation, sum up a thread, Catch me up, an answer from a search, and action items.
+- **Invoicing:** the Overview (#334), people see the time they recorded (#337, `20261228001554`), and exports to CSV or Excel, with an invoice as LEDES (#341, `20261228001557` and `001558`).
+- **The Viewer level,** parts 1 to 3 of five: the matter (#335, `20261228001551`), documents and records (#338, `20261228001555`), dates, meetings and the case (#339, `20261228001556`).
+- **Tests:** the portal's upload tests wait for the upload, so they no longer fail on a slow machine (#343).
 
 **Open pull requests:**
 
@@ -50,25 +56,30 @@ Dec 29, just after midnight Pacific, after #331 merged. The newest migration on 
 | --- | --- | --- | --- |
 | #340 | Docs AI: Help me write at the cursor (Task 39, first part), off on the live site | None | Its browser tests, then Ready |
 | #278 | Our own copy of the court opinions | At its turn | The owner: it needs a second database. It conflicts with `main`; leave it alone until then |
+| #342 | The Viewer level, part 4: what leaves the firm, and money | `20261228001559` | CI and its browser tests, then Ready |
+| #344 | Invoicing 5b, last part: billing on Clients' pages | None | Its browser tests, then Ready |
+| #345 | AI in Meetings, from the typed notes, off on the live site | None | #340 first, then `main` merged in and Ready |
+
+**Migration numbers already given out:** `20261228001559` to #342, `001560` to the Viewer level's part 5, `001561` to Invoicing's budgets and `001562` to its retainer requests. Take a later one, or ask Merge desk to swap.
 
 **Being built, with no pull request yet.** "Local" means it's only on the owner's computer.
 
 | Module | What | Where | State |
 | --- | --- | --- | --- |
-| M1 | Firm setup 4b: the read-only Viewer level, in five parts | Local, `firm-setup/viewer-v3` | Parts 1 to 3 (the matter; documents and records; dates and the case) built, as `20261228001551` to `001553`. Parts 4 (agreements, portal, mail, invoices, workflows) and 5 (messages, chat, turning it on) not started. Nobody can be given the level until part 5 |
+| M1 | Firm setup 4b: the read-only Viewer level, in five parts | Local, `firm-setup/viewer-v5` | Parts 1 to 3 merged, part 4 is #342. Part 5 (messages and chat, `20261228001560`) is built locally. A last pull request then turns the level on. Nobody can be given it until then |
 | M4 | Docs AI: findings (Task 38) | Local, `docs/ai-findings` | Parked until the writing tasks are in |
-| M5 | Invoicing 5b: the Overview | Local | In progress, no migration. Then budgets and retainer requests, as `20261228001554` |
+| M5 | Invoicing 5c: budgets and retainer requests | Local | Next. Its migration takes the next free number when its pull request opens |
 
 **Not started:**
 
-- **M5:** the rest of Slice 5 (exports; budgets and retainer requests; billing settings), Slice 7 (acceptance), Slice 6 (AI), then Agreements' fee tables and payments. Another session may take the fee tables, if it tells the M5 owner.
+- **M5:** the rest of Slice 5 (budgets and retainer requests; billing settings), Slice 7 (acceptance), Slice 6 (AI), then Agreements' fee tables and payments. Another session may take the fee tables, if it tells the M5 owner.
 - **M1:** Clients' AI slice, after the Viewer level.
 - **M3:** Meetings' AI slice, in two pull requests (asking about a meeting and its summary; action items and the client recap), and posting a meeting to its matter's channel.
 - **AI owner:** in Docs, in this order: Help me write, Draft with AI, Proofread, findings, Smart fill, Translate, handing work on through chat's cards, and a side-by-side with Gemini in Google Docs. Agreements comes right after Docs' writing tasks, then Calendar and Review Tables.
 - **The connector:** the review panel, `find_authorities` and the demo test (see its section below).
 - **Nobody yet:** Case Review.
 
-**Paid AI tests waiting for the owner's yes.** None of these has run. Each one covers a feature that is off on the live site until it passes; then Merge desk adds its name to `SPECTOR_AI_FEATURES` in Vercel. Costs are estimates.
+**Paid AI tests: none for now (owner, Dec 29).** None of these has run. Don't wait for one, and don't ask for one: a pull request merges once GitHub's checks are green. Each test covers a feature that stays off on the live site until it passes, or until the owner decides otherwise; then Merge desk adds its name to `SPECTOR_AI_FEATURES` in Vercel. The list stays so nobody has to work it out again. Costs are estimates.
 
 | Test | Cases | About | When to ask |
 | --- | --- | --- | --- |
@@ -83,20 +94,30 @@ Dec 29, just after midnight Pacific, after #331 merged. The newest migration on 
 
 Draft with AI, Proofread and every other module's have no cases yet.
 
+### E1's updates
+
+E1 updates this same file. Each of E1's updates starts with "E1" and its date, so everyone can tell whose it is, and the newest goes first:
+
+> **"E1", Dec 29:** what changed, its pull request or branch, and what's next.
+
+**Check the date first.** An update from E1 that isn't dated today may be out of date. Look at `gh pr list` and `main` before you rely on it.
+
+None yet. The one from Dec 23 was out of date and has been replaced by the sections here.
+
 ## Where each module stands
 
-Last brought up to date on Dec 29 by Merge desk, after #331 merged. What's open and what's next is under "Right now" above; this part says what each module holds and what the next person needs to know. Unfinished work is on the 🌿 branches and 🔄 pull requests below, each with what's left to do. The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
+Last brought up to date on Dec 29 by Merge desk, after #343 merged. What's open and what's next is under "Right now" above; this part says what each module holds and what the next person needs to know. Unfinished work is on the 🌿 branches and 🔄 pull requests below, each with what's left to do. The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
 
 **At a glance (Dec 29):**
 
 | Module | Status | Next |
 | --- | --- | --- |
 | **M0. Chat and Verify** | ✅ D1 to D8, F1 to F3, the chat box, Research's case search, the case index, the new look, and chat reading the firm's records and offering changes on a card | Nothing open. Our own copy of the opinions (#278) waits for the owner |
-| **M1. Clients and matters** | ✅ Every slice but the AI one merged, with O1 to O7 and Firm setup 1 to 5 | Firm setup 4b, the read-only Viewer level, in five pull requests (`phase-1-firm-setup.md`, "Slice 4b: the Viewer level"), then Slice 6 (AI) |
+| **M1. Clients and matters** | ✅ Every slice but the AI one merged, with O1 to O7 and Firm setup 1 to 5 | Firm setup 4b, the read-only Viewer level: parts 1 to 3 merged, 4 is #342, then 5 and turning it on (`phase-1-firm-setup.md`, "Slice 4b: the Viewer level"). Then Slice 6 (AI) |
 | **M2. Calendar** | ✅ Every slice merged | Nothing open |
 | **M3. Messages** | ✅ Slices 1 to 5 (live channels; the composer; threads, direct messages, Activity, Later and tasks; search, history and holds; channels and the sidebar) and 7 (acceptance) | Slice 6 (AI), in progress |
 | **M4. Docs** | ✅ Every slice but the AI one merged | Slice 8 (AI) |
-| **M5. Invoicing** | ✅ Slices 1 to 4 and 5a (billing runs) merged | The rest of Slice 5, then 7; Slice 6 (AI) follows 5. Email needs a mail provider. |
+| **M5. Invoicing** | ✅ Slices 1 to 4, 5a (billing runs), the Overview and exports merged | The rest of Slice 5, then 7; Slice 6 (AI) follows 5. Email needs a mail provider. |
 | **M6. Agreements and the portal** | ✅ Slices 1 to 27 and the client portal merged | Fee tables and payments |
 | **M7. Meetings** | Slices 1 to 5 and R1 to R5 merged | Post to the matter's channel. Transcription, live AI and Zoom wait for the owner |
 | **M8. Review Tables** | ✅ Every slice merged | Nothing open |
@@ -200,7 +221,7 @@ Transcription, recording, Zoom, Gmail and Outlook still wait: they need other pr
 - ✅ O5: closing a matter (`ops/o5-closing`, migration `20261228000510_closing_a_matter.sql`): a checklist read from every product, exceptions with a reason, one closing however many presses, and reopening. **Work of a new kind that should hold up a closing belongs in `private.closing_items`, and its rows among those `public.close_matter` locks.** What was decided is under Slice 5 in [o-firm-operations.md](o-firm-operations.md).
 - ✅ Intake form: a web inquiry becomes a lead (#122)
 - ✅ Firm setup Slices 1 to 3: the firm profile, the brand kit (#64) and guided setup (#68). Their small deferred items are at the end of [phase-1-brand-kit.md](phase-1-brand-kit.md) and [phase-1-guided-setup.md](phase-1-guided-setup.md).
-- 🔨 Firm setup Slice 4b, the Viewer level, V1 to V3 of five (`firm-setup/viewer-level`, migration `20261228001551_view_only.sql`; `firm-setup/viewer-documents`, migration `20261228001555_view_only_documents.sql`; `firm-setup/viewer-dates`, migration `20261228001556_view_only_dates_and_case.sql`): a matter or a client can be shared to look at and not work on. **`private.refuse_viewer()` is a trigger on each table, and a new table that hangs on a matter needs it:** `view-only.test.ts` in `packages/db` fails until it has one, or says there whose own it is. Pages ask `viewOnly` (`apps/web/src/server/crm/view-only.ts`), and actions pass the database's own words on with `viewOnlyWords`. **A write the server makes for somebody asks `refuseIfViewOnly` first**, as the guard can't see who asked. Guarded so far: the matter, its team, parties, facts, closing, conflicts, tasks, timeline and follow-through, the client, documents, records, review tables, the calendar, meetings, discovery, negotiations, the case theory and intake assumptions. What somebody says for themself (an answer to an invitation, private meeting notes, their consent) stays theirs: `private.says_for_themself` lists it. Nothing gives the level until V5.
+- 🔨 Firm setup Slice 4b, the Viewer level, V1 to V4 of five (`firm-setup/viewer-level`, migration `20261228001551_view_only.sql`; `firm-setup/viewer-documents`, migration `20261228001555_view_only_documents.sql`; `firm-setup/viewer-dates`, migration `20261228001556_view_only_dates_and_case.sql`; `firm-setup/viewer-money`, migration `20261228001559_view_only_out_and_money.sql`): a matter or a client can be shared to look at and not work on. **`private.refuse_viewer()` is a trigger on each table, and a new table that hangs on a matter needs it:** `view-only.test.ts` in `packages/db` fails until it has one, or says there whose own it is. Pages ask `viewOnly` (`apps/web/src/server/crm/view-only.ts`), and actions pass the database's own words on with `viewOnlyWords`. **A write the server makes for somebody asks `refuseIfViewOnly` first**, as the guard can't see who asked. Guarded so far: the matter, its team, parties, facts, closing, conflicts, tasks, timeline and follow-through, the client, documents, records, review tables, the calendar, meetings, discovery, negotiations, the case theory, intake assumptions, agreements, the client portal, intake links, packages to send, filed email, invoices with payments and credits, time, expenses, rates, and Spector's proposed steps. **A signer's link is shown to nobody who only views, unless it's their own** (`private.link_not_to_view`, on `agreement_outbox`). Whoever only views approves no agreement and no package, and a billing run leaves out matters its maker only views. What somebody says for themself (an answer to an invitation, private meeting notes, their consent) stays theirs: `private.says_for_themself` lists it. Nothing gives the level until V5.
 - ✅ Firm setup Slice 4: shares and access requests (#217, migration `20261224012310_access_shares.sql`, renamed from `005810` to sort after main's newest when it merged). Matter and client shares with end days, Ask for access from a matter's link or a conflict result, one-click approve or decline, and Settings → Access (requests, your shares, and the owner's and admins' "Who can see what" review). Slice 4b's first half is built too (`firm-setup/slice4b-request-notices`, migration `20261228000910_access_notices.sql`): the lead is told of a request, and whoever asked is told the answer. So is whoever is given a share or a cover (`firm-setup/slice4b-share-notices`, migration `20261228001018_told_of_shares_and_covers.sql`). Still to do in 4b: the read-only Viewer level (needs write rules on other modules' tables).
 - ✅ Whoever something waits on is told (`clients/told-what-waits`, migration `20261228001010_told_what_waits.sql`): a package's approver and whoever asked hear from each other, a closing check reaches whoever it's given to, and a matter's new lead hears of the requests for access waiting on it. **A new kind of notice that isn't a mention, an assignment or a follow inserts its own row and asks `private.hears` first;** `private.notify` counts any kind it doesn't know as a follow.
 - ✅ A cover and a share count wherever somebody else is asked about (`clients/someone-elses-access`, migration `20261228001015_someone_elses_access.sql`): someone covering for a colleague, or given a share, can be invited to a matter's events and meetings, be given its discovery items, and keeps the work that waits in their name. When it ends, they come off whatever is copied from an event (one date changed on its own, a follow-up), and a conflicts question put to them is the owners' and admins' too. **Whether somebody else can open a matter is `private.agreement_member_reads_matter`, and a client `private.member_reads_client`: ask those, never write the rule out again.** `someone-elses-access.test.ts` holds every such function to what the person can open themselves.
@@ -327,8 +348,10 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Slice 4d: simulated disputes (#327, migration `20261228001037_disputes.sql`). A client's bank holds a card payment, the firm answers once with files or accepts, and the bank decides on the test clock. Losing takes the payment back and the invoice is owed again. The matter's lead and billing are told. Built: [m5-invoicing.md](m5-invoicing.md), "Slice 4d: built"; open items: OPEN-ITEMS, "From M5, Slice 4d".
 - ✅ Fix: a paralegal's and staff member's own time shows on their Time page (#337, migration `20261228001554_own_time_shows.sql`). It was saved and never listed, because the list read the firm's billing settings.
 - ✅ Slice 5a: billing runs (#331, migration `20261228001550_billing_runs.sql`). Bill clients makes a draft for every matter ticked, with its unbilled work up to a day; the run's page asks for approval, approves, and finalizes and sends them. Built: [m5-invoicing.md](m5-invoicing.md), "Slice 5a: built"; open items: OPEN-ITEMS, "From M5, Slice 5a".
-- 🔄 Slice 5b, first part: the billing Overview (#334, no migration). What is owed by age and by client, what was collected each month, what isn't billed yet, and realization and collection by lead attorney or practice area. Built: [m5-invoicing.md](m5-invoicing.md), "Slice 5b: the Overview, built"; open items: OPEN-ITEMS, "From M5, Slice 5b".
-- ⬜ The rest of Slice 5 (5b's exports and billing on Clients' pages, 5c budgets and retainer requests, 5d billing settings) and 7 (acceptance). The owner released the hold on Dec 28. Slice 5's tasks are written in the plan before it is built. When Slice 5 merges, tell the AI owner: Slice 6 waits on it.
+- ✅ Slice 5b, first part: the billing Overview (#334, no migration). What is owed by age and by client, what was collected each month, what isn't billed yet, and realization and collection by lead attorney or practice area. Built: [m5-invoicing.md](m5-invoicing.md), "Slice 5b: the Overview, built"; open items: OPEN-ITEMS, "From M5, Slice 5b".
+- ✅ Slice 5b, second part: exports (#341, migrations `20261228001557_billing_exports.sql` and `20261228001558_client_due.sql`). Invoices, time, expenses and payments to CSV or Excel, and one issued invoice as a LEDES 1998B file. Built: [m5-invoicing.md](m5-invoicing.md), "Slice 5b: exports, built"; open items: OPEN-ITEMS, "From M5, Slice 5b (exports)".
+- 🔄 Slice 5b, last part: billing on Clients' pages (no migration). A Billing section on a client's and a matter's record, Amount due as a column of the clients list, and overdue invoices under Needs attention. Built: [m5-invoicing.md](m5-invoicing.md), "Slice 5b: billing on Clients' pages, built".
+- ⬜ The rest of Slice 5 (5c budgets and retainer requests, 5d billing settings) and 7 (acceptance). The owner released the hold on Dec 28. Slice 5's tasks are written in the plan before it is built. When Slice 5 merges, tell the AI owner: Slice 6 waits on it.
 - ⬜ Slice 6 (AI): the AI owner's, after Slice 5.
 - Money held for a client goes to the trust account and never pays card fees. The plan has the rules.
 
@@ -468,6 +491,7 @@ Each owner runs their own computer and their own Claude Code session, so you coo
 - **Before each slice,** run `gh issue list` and `gh pr list`. They show what other owners are asking and doing.
 - **When you need something from another module** (a change in its files, its tables or its core folder), open an issue titled `[M1 → M2] what you need`. Don't change another module's files until its owner agrees there. Close the issue when it's settled.
 - **When your pull request merges and another module was waiting on it,** comment on that module's issue or its open pull request.
+- **When you update this file,** say who you are and the date. E1 writes "E1" on each one, under "E1's updates". Take the newest `main` first, change it on a branch, and open a pull request, as with code.
 - **Keep them short:** what, which pull request, what you need. The repo is public: no names, client details or private links.
 - **Shared places** belong to M0: the app shell, `packages/core/src/index.ts`, `packages/db/src/index.ts` and the seed. Change them in small, separate commits so other owners' rebases stay easy.
 
@@ -507,6 +531,7 @@ Then start the next slice from the newest `main`. Work on one slice at a time.
 - **Read a part as soon as it ends:** its notes on the run's page give the counts ("Results") and name every skipped test ("Skipped"). A test that skipped itself proves nothing. The full logs open when the whole run is done, and a failed part keeps its traces for three days.
 - **A browser run can get stuck before it starts** (twice on the night of Dec 28). If it's still `queued` after about five minutes, and `gh run view <id> --json jobs` lists no jobs, cancel it and start another.
 - **A failure that `main` has too isn't yours.** Run the same file with `-f branch=main` to find out. The six that failed on `main` on Dec 28 are fixed (#324). In that same fix, the closing statement's table fits its page on Windows.
+- **Run `local-portal-acceptance` in a run of its own.** `local-agreements-onboarding` opens matters for the same client, so after it in the same run the portal lists a second lawyer and the test fails.
 - **Every run is listed under `main`,** whatever branch it tests. Note the run's number when you start it: the branch is only in the run's log.
 - Left out, because a shared machine's timings mean nothing: `docs-performance` and `messages-speed`. Run those on a quiet computer.
 - `pnpm e2e` is out of date: its sign-in helper no longer matches the page. CI never ran it.
@@ -702,7 +727,7 @@ grep -lE "function (public|private)\.agreement_sign\(" supabase/migrations/*.sql
 10. **Which lawyer reads the 140 articles that state law, and the templates?** The articles wait for one. The templates don't: we read the law behind each, but no lawyer has. `docs/OPEN-ITEMS.md` (From S, Slice 18) says where to start.
 11. **May Florida lawyers be listed?** Florida's Rule 4-7.22 has requirements for anyone who publishes lawyers' listings together and gains from the referrals. A lawyer should say whether a free directory beside a paid workspace is one, before the first Florida lawyer is listed.
 
-12. **A yes for each paid AI test.** The list and the costs are under "Right now". Nothing runs without one.
+12. **When should AI go on for the live site?** You chose no paid tests for now (Dec 29), so every AI feature merges switched off. The tests and their costs are under "Right now", for when you want them.
 13. **Where does our copy of the court opinions go?** It's about 118 GB, and the live database holds 8. It needs a database of its own (#278). Until then Research and the connector live with CourtListener's 125 requests a day, or the owner asks them for a larger allowance.
 14. **Does the connector's panel show in your Claude and ChatGPT?** About ten minutes with your own accounts: add a link that ends in `?panel=1` and check a document (#325).
 15. **Who gets told when the site is in trouble?** `/api/health` answers 503 when the database is behind or nearly full, but nothing watches it. An outside uptime monitor pointed at it is enough.

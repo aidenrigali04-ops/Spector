@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { InvoicePage } from "@/components/billing/invoice-page";
 import { InvoicesError } from "@/components/billing/invoices-index";
+import { ViewOnlyBanner } from "@/components/crm/view-only-banner";
 import { PageFrame } from "@/components/shell/page-frame";
 import { WithMember } from "@/components/shell/signed-in";
 import type { CreditNote, InvoiceDetail } from "@/lib/billing";
@@ -13,10 +14,13 @@ import { foundationOn } from "@/lib/member";
 import { readCreditNotesOn } from "@/server/billing/credit-notes";
 import { readInvoiceDisputesOn } from "@/server/billing/disputes";
 import { emailOn, readInvoiceEmailsOn, readReminderSettingsOn } from "@/server/billing/email";
+import { ledesSetupOn, type LedesSetup } from "@/server/billing/exports";
 import { readInvoiceOn } from "@/server/billing/invoice";
 import { payLinkToken } from "@/server/billing/pay-link";
 import { readInvoicePaymentsOn, readInvoiceRefundsOn } from "@/server/billing/payments";
+import { viewOnly } from "@/server/crm/view-only";
 import { asViewer, row } from "@/server/sql";
+import { administers } from "@/server/viewer";
 
 export const metadata: Metadata = { title: "Invoice" };
 
@@ -44,11 +48,14 @@ async function Loader({ params, searchParams }: Pick<PageProps<"/invoices/[id]">
   let today = "";
   let emailWaiting = false;
   let remindersOn = false;
+  let ledes: LedesSetup | null = null;
+  let isAdmin = false;
   try {
     invoice = await asViewer(async (q, v) => {
       const found = await readInvoiceOn(q, v.firm.id, id);
       if (!found) return null;
-      [payments, refunds, disputes, creditNotes, today, emailWaiting, remindersOn] = await Promise.all([
+      isAdmin = administers(v.role);
+      [payments, refunds, disputes, creditNotes, today, emailWaiting, remindersOn, ledes] = await Promise.all([
         found.status === "draft" ? [] : readInvoicePaymentsOn(q, found.id),
         found.status === "draft" ? null : readInvoiceRefundsOn(q, found.id),
         found.status === "draft" ? [] : readInvoiceDisputesOn(q, found.id),
@@ -56,6 +63,7 @@ async function Loader({ params, searchParams }: Pick<PageProps<"/invoices/[id]">
         row<{ d: string }>(q, "select private.billing_today($1)::text as d", [v.firm.id]).then((r) => r!.d),
         found.status === "draft" || !emailOn(process.env) ? false : readInvoiceEmailsOn(q, found.id).then((emails) => emails.some((e) => e.status === "queued" || e.status === "sending")),
         found.status === "open" ? readReminderSettingsOn(q, v.firm.id).then((s) => s.on) : false,
+        ledesSetupOn(q, found.id),
       ]);
       return found;
     });
@@ -72,12 +80,15 @@ async function Loader({ params, searchParams }: Pick<PageProps<"/invoices/[id]">
   }
   // An invoice the reader can't see reads exactly as one that doesn't exist.
   if (!invoice) notFound();
+  const looks = await viewOnly("matter", invoice.matterId);
   return (
     <WithMember>
       <PageFrame title={invoice.number ? `Invoice ${invoice.number}` : "Draft invoice"} nav={nav}>
+        {looks ? <ViewOnlyBanner object="matter" ask={looks.ask} /> : null}
         <InvoicePage
           key={`${invoice.id}:${invoice.status}`}
           invoice={invoice}
+          readOnly={looks !== null}
           payments={payments}
           refunds={refunds}
           disputes={disputes}
@@ -88,6 +99,8 @@ async function Loader({ params, searchParams }: Pick<PageProps<"/invoices/[id]">
           emailWaiting={emailWaiting}
           sendNow={sendNow}
           remindersOn={remindersOn}
+          ledes={ledes}
+          administers={isAdmin}
         />
       </PageFrame>
     </WithMember>

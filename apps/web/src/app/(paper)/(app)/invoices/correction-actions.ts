@@ -9,6 +9,7 @@ import { deliverDueEmail, emailOn } from "@/server/billing/email";
 import { readInvoiceOn } from "@/server/billing/invoice";
 import { workRefunds } from "@/server/billing/payments";
 import { storedCreditNotePdf } from "@/server/billing/pdf";
+import { viewOnlyWords } from "@/server/crm/view-only";
 import { row, rows, tryAsViewer, type DbError } from "@/server/sql";
 import type { Done } from "./actions";
 
@@ -49,6 +50,8 @@ export interface RefundsSent {
 
 function refusal(error: DbError, what: string): { ok: false; message: string } {
   const said = error.message ?? "";
+  const looks = viewOnlyWords(error);
+  if (looks) return { ok: false, message: looks };
   if (error.code === "23503") return { ok: false, message: GONE };
   if (error.code === "SP403") return { ok: false, message: "Only the matter's lead attorney, an admin or the owner can do that." };
   if (error.code === "23514") {
