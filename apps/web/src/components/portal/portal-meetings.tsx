@@ -126,10 +126,12 @@ export function PortalMeetings({
                     </a>
                   ) : null}
                   {m.recaps.length ? (
-                    <a href={placeOf(address, m)} aria-label={`${toldBy(m, firm)}: ${m.title}`} className={clsx("inline-flex min-h-11 w-fit items-center gap-2", BRAND_LINK)}>
-                      {toldBy(m, firm)}
+                    <span className="flex items-center gap-2">
+                      <a href={placeOf(address, m)} aria-label={`${toldBy(m, firm)}: ${m.title}`} className={clsx("inline-flex min-h-11 w-fit items-center", BRAND_LINK)}>
+                        {toldBy(m, firm)}
+                      </a>
                       {isNew(m) ? <NewChip /> : null}
-                    </a>
+                    </span>
                   ) : null}
                   {isAhead(m, now) ? (
                     <a href={`${placeOf(address, m)}/calendar`} aria-label={`Add to my calendar: ${m.title}`} className={clsx("inline-flex min-h-11 w-fit items-center", BRAND_LINK)}>

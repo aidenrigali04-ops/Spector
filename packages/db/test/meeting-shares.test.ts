@@ -35,10 +35,11 @@ interface Shown {
 
 const one = async <T>(sql: string, params: unknown[] = []) => (await pg.query<{ v: T }>(sql, params)).rows[0]?.v as T;
 const as = async <T>(who: string, sql: string, params: unknown[] = []) => db.asMember(who, async (q) => (await q.query<{ v: T }>(sql, params)).rows[0]?.v as T);
+/** Why it was refused: our own word for it, or Postgres's code. Supabase's image adds a hint of its own to the code. */
 const refusal = (p: Promise<unknown>) =>
   p.then(
     () => "ok",
-    (err: { hint?: string; code?: string }) => err.hint ?? err.code,
+    (err: { hint?: string; code?: string }) => (/^[a-z_]+$/.test(err.hint ?? "") ? err.hint : err.code),
   );
 
 /** Someone at a client, signed in to the portal with a link from `by`. */
