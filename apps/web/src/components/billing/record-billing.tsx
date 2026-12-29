@@ -8,11 +8,12 @@ import type { RecordBilling as Loaded } from "@/server/billing/record";
 import { Section } from "../crm/record-frame";
 import { FOCUS_RING, Skeleton } from "../ui";
 import { InvoiceStatusBadge } from "./invoice-status-badge";
+import { BudgetFigure } from "./matter-budget";
 
 /*
  * The Billing section of a client's or a matter's record (M5, Slice 5b), as QuickBooks shows a customer: what is due and
- * how much of it is late, what isn't billed yet, the client's credit, and the newest invoices. It reads its own data, so
- * the record's loaders don't wait for it, and only reads and links. Someone who doesn't see billing has no such section.
+ * how much of it is late, what isn't billed yet, the client's credit, a matter's fee budget, and the newest invoices. It
+ * reads its own data, so the record's loaders don't wait for it. The budget is all it can change. Someone who doesn't see billing has no such section.
  */
 
 type State = { key: string; result: Loaded | "failed" | null };
@@ -83,6 +84,7 @@ export function RecordBilling({ kind, id, record }: { kind: "client" | "matter";
             {result.unbilledCents === null ? null : <Figure label="Not billed yet" cents={result.unbilledCents} />}
             {result.creditCents ? <Figure label="Client's credit" cents={result.creditCents} /> : null}
           </dl>
+          {result.budget ? <BudgetFigure matterId={id} budget={result.budget} /> : null}
           {result.invoices.length ? (
             <ul className="flex flex-col">
               {result.invoices.map((i) => (

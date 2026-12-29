@@ -69,13 +69,13 @@ Dec 29, about 1:45 am Pacific, after #343 merged, and #342 since. The newest mig
 | --- | --- | --- | --- |
 | M1 | Firm setup 4b: the read-only Viewer level, in six parts | Local, `firm-setup/viewer-v6` | Parts 1 to 4 merged, part 5 (messages and chat, `20261228001560`) is #347. Part 6 (`20261228001562`) turns the level on. Nobody can be given it until then |
 | M4 | Docs AI: findings (Task 38) | Local, `docs/ai-findings` | Parked until the writing tasks are in |
-| M5 | Invoicing 5c: budgets and retainer requests | Local | Next. Its migration takes the next free number when its pull request opens |
+| M5 | Invoicing 5c: matter budgets | Local | In review. Then retainer requests, as `20261228001563` |
 
 **Not started:**
 
 - **M5:** the rest of Slice 5 (budgets and retainer requests; billing settings), Slice 7 (acceptance), Slice 6 (AI), then Agreements' fee tables and payments. Another session may take the fee tables, if it tells the M5 owner.
 - **M1:** Clients' AI slice, after the Viewer level.
-- **M3:** posting a meeting to its matter's channel, and asking again from the messages only when an answer in Messages used the firm's records.
+- **M3:** posting a meeting to its matter's channel.
 - **AI owner:** in Docs, in this order: Draft with AI's second part (the firm's templates and clauses word for word), Proofread, findings, Smart fill, Translate, handing work on through chat's cards, and a side-by-side with Gemini in Google Docs. Agreements comes right after Docs' writing tasks, then Calendar and Review Tables.
 - **The connector:** the review panel, `find_authorities` and the demo test (see its section below).
 - **Nobody yet:** Case Review.
@@ -120,7 +120,7 @@ Last brought up to date on Dec 29 by Merge desk, after #343 merged. What's open 
 | **M0. Chat and Verify** | ✅ D1 to D8, F1 to F3, the chat box, Research's case search, the case index, the new look, and chat reading the firm's records and offering changes on a card | Nothing open. Our own copy of the opinions (#278) waits for the owner |
 | **M1. Clients and matters** | ✅ Every slice but the AI one merged, with O1 to O7 and Firm setup 1 to 5 | Firm setup 4b, the read-only Viewer level, in six pull requests (`phase-1-firm-setup.md`, "Slice 4b: the Viewer level"), then Slice 6 (AI) |
 | **M2. Calendar** | ✅ Every slice merged | Nothing open |
-| **M3. Messages** | ✅ Slices 1 to 5 (live channels; the composer; threads, direct messages, Activity, Later and tasks; search, history and holds; channels and the sidebar), 6 (AI, switched off on the live site) and 7 (acceptance) | "Answer from the messages only", for an answer that used the firm's records |
+| **M3. Messages** | ✅ Slices 1 to 5 (live channels; the composer; threads, direct messages, Activity, Later and tasks; search, history and holds; channels and the sidebar), 6 (AI, switched off on the live site) and 7 (acceptance) | Nothing unfinished. Meetings' post to a matter's channel comes next (M7) |
 | **M4. Docs** | ✅ Every slice but the AI one merged | Slice 8 (AI) |
 | **M5. Invoicing** | ✅ Slices 1 to 4, 5a (billing runs), the Overview and exports merged | The rest of Slice 5, then 7; Slice 6 (AI) follows 5. Email needs a mail provider. |
 | **M6. Agreements and the portal** | ✅ Slices 1 to 27 and the client portal merged | Fee tables and payments |
@@ -171,7 +171,7 @@ Transcription, recording, Zoom, Gmail and Outlook still wait: they need other pr
 **Who's on what (Dec 29).** A session that finishes its own list takes the next unowned work. What each one is on this minute is under "Right now".
 
 - **The M1 owner session** (it also took over the M6 owner session's list): the Viewer level, then Clients' AI slice.
-- **The M3 owner session** (Messages and Meetings): AI in Meetings.
+- **The M3 owner session** (Messages and Meetings): posting a meeting to its matter's channel.
 - **The M5 owner session:** Invoicing's Slices 5 to 7, then fee tables and payments in Agreements.
 - **The AI owner session:** the shared pattern, Docs' Slice 8, then the AI slices of Agreements, Calendar and Review Tables, in that order. It reviews every other module's AI pull request.
 - **The connector** is built by a session of its own. Ask the owner before you start on it.
@@ -309,10 +309,10 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
   - A context above a page keeps one value for good: `names.tsx` holds a store that whoever reads the names subscribes to. A context whose value changes before the page below has hydrated makes React throw the server's messages away and draw them all again.
 - ✅ Slice 6, AI in Messages (#336, no migration): built, on recordings. @Spector at the start of a message asks it instead of posting; a thread can be summed up; Catch me up is over All unreads and at a channel's New line; a search can be answered from the messages it finds; action items become tasks or deadlines; and the main chat opens inside Messages (`/messages/spector`). Four switches, all off on the live site until their paid test passes: `messages-read`, `messages-catch-up`, `messages-search`, `messages-tasks`. For whoever works on it next:
   - Nothing here posts, marks read or makes a task by itself. The card shows only to whoever asked, and Share, Make task and the calendar's form are theirs to press.
-  - What may be shared is decided in one place, `mayShare` in `server/messages/for-spector.ts`. An answer that was given any of the firm's records isn't to share, whatever it links to: the people in a conversation can read its messages, and not every record. A new thing that an answer can rest on has to be looked at there first. Next: **Answer from the messages only** on such a card, which asks again without the records and can be shared.
+  - What may be shared is decided in one place, `mayShare` in `server/messages/for-spector.ts`. An answer that was given any of the firm's records isn't to share, whatever it links to: the people in a conversation can read its messages, and not every record. A new thing that an answer can rest on has to be looked at there first. **Answer from the messages only** on such a card asks again without the records (`onlyMessages` in the route), and that one can be shared.
   - `for-spector.ts` is the only reader of messages for AI, and `firmRecords` (`server/ai/records.ts`) the only reader of records. Both read as the person asking.
   - Its browser walk is `local-messages-spector.spec.ts`, with the records specs and not the Messages project: a production build refuses recordings. A page that was left stays in the document, hidden, so look for what's visible.
-- 📌 From the Viewer level (M1, `firm-setup/viewer-messages`): somebody who only views a matter reads its channel with no composer, so they can't ask @Spector there. Find action items, in the channel's header, still works for them. M3 will look at asking without a composer.
+  - Where somebody can't post, `no-composer.tsx` stands in the message box's place: why, and a field to ask Spector. A new way to write in a conversation goes in the composer, not there.
 
 ### M4. Docs
 
@@ -357,8 +357,9 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Slice 5a: billing runs (#331, migration `20261228001550_billing_runs.sql`). Bill clients makes a draft for every matter ticked, with its unbilled work up to a day; the run's page asks for approval, approves, and finalizes and sends them. Built: [m5-invoicing.md](m5-invoicing.md), "Slice 5a: built"; open items: OPEN-ITEMS, "From M5, Slice 5a".
 - ✅ Slice 5b, first part: the billing Overview (#334, no migration). What is owed by age and by client, what was collected each month, what isn't billed yet, and realization and collection by lead attorney or practice area. Built: [m5-invoicing.md](m5-invoicing.md), "Slice 5b: the Overview, built"; open items: OPEN-ITEMS, "From M5, Slice 5b".
 - ✅ Slice 5b, second part: exports (#341, migrations `20261228001557_billing_exports.sql` and `20261228001558_client_due.sql`). Invoices, time, expenses and payments to CSV or Excel, and one issued invoice as a LEDES 1998B file. Built: [m5-invoicing.md](m5-invoicing.md), "Slice 5b: exports, built"; open items: OPEN-ITEMS, "From M5, Slice 5b (exports)".
-- 🔄 Slice 5b, last part: billing on Clients' pages (no migration). A Billing section on a client's and a matter's record, Amount due as a column of the clients list, and overdue invoices under Needs attention. Built: [m5-invoicing.md](m5-invoicing.md), "Slice 5b: billing on Clients' pages, built".
-- ⬜ The rest of Slice 5 (5c budgets and retainer requests, 5d billing settings) and 7 (acceptance). The owner released the hold on Dec 28. Slice 5's tasks are written in the plan before it is built. When Slice 5 merges, tell the AI owner: Slice 6 waits on it.
+- ✅ Slice 5b, last part: billing on Clients' pages (#344, no migration). A Billing section on a client's and a matter's record, Amount due as a column of the clients list, and overdue invoices under Needs attention. Built: [m5-invoicing.md](m5-invoicing.md), "Slice 5b: billing on Clients' pages, built".
+- 🔄 Slice 5c, first part: matter budgets (migration `20261228001561_matter_budgets.sql`). A fee budget on a matter, how much of it is used, a line on its drafts from 80%, and a notice to whoever leads the matter at 80% and when it is all used. Built: [m5-invoicing.md](m5-invoicing.md), "5c tasks".
+- ⬜ The rest of Slice 5 (5c's retainer requests, 5d billing settings) and 7 (acceptance). The owner released the hold on Dec 28. Slice 5's tasks are written in the plan before it is built. When Slice 5 merges, tell the AI owner: Slice 6 waits on it.
 - ⬜ Slice 6 (AI): the AI owner's, after Slice 5.
 - Money held for a client goes to the trust account and never pays card fees. The plan has the rules.
 

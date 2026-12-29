@@ -28,7 +28,9 @@ import { draftCredit, finalizeInvoice, moveInvoiceLine, repriceInvoice, requestI
 import { Button, Callout, Dialog, Field, FOCUS_RING, IconButton, Input, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Segmented, Select, Sheet, Textarea } from "@/components/ui";
 import { formatDay, formatInstantDay, type DraftInput, type InvoiceDetail, type InvoiceDocData, type InvoiceLine, type InvoiceRecipient } from "@/lib/billing";
 import type { WorkItem } from "@/lib/billing-time";
+import type { MatterBudget } from "@/server/billing/budget";
 import type { Timekeeper } from "@/server/billing/invoice";
+import { BudgetNotice } from "./matter-budget";
 import { UnbilledWork } from "./unbilled-work";
 
 /*
@@ -691,6 +693,7 @@ export function InvoiceEditor({
   unbilled = [],
   matters = [],
   creditCents: creditAtLoad = 0,
+  budget: budgetAtLoad = null,
   emailOn = false,
 }: {
   /** Whether Spector can send email here, so the review can offer "Finalize and send". */
@@ -706,7 +709,11 @@ export function InvoiceEditor({
   matters?: { id: string; label: string }[];
   /** The client's credit this draft can use, as the page loaded. */
   creditCents?: number;
+  /** The matter's fee budget, as the page loaded. */
+  budget?: MatterBudget | null;
 }) {
+  // Read again with each save: this draft is part of what is used.
+  const [budget, setBudget] = useState(budgetAtLoad);
   const mine = timekeepers.find((t) => t.id === me) ?? null;
   const router = useRouter();
   const id = invoice.id;
@@ -811,6 +818,7 @@ export function InvoiceEditor({
         versionRef.current = result.version;
         savedRef.current = json;
         setSavedJson(json);
+        setBudget(result.budget);
         return true;
       }
       if (result.stale) {
@@ -1110,6 +1118,7 @@ export function InvoiceEditor({
           ) : invoice.approval === "approved" ? (
             <Callout title={`Approved${invoice.review.approvedByName ? ` by ${invoice.review.approvedByName}` : ""}`}>Any change to this draft means it needs approval again.</Callout>
           ) : null}
+          <BudgetNotice budget={budget} />
 
           <Section title="Bill to">
             <p className="text-sm text-ink">{invoice.clientName}</p>
