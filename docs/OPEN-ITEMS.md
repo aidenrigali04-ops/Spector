@@ -533,7 +533,7 @@ The shell's screens (Clients, Matters, the pipeline board, settings, the record 
 - **The form opens whenever the brand is published.** There is no switch to keep it closed; a firm that doesn't want one simply doesn't share the link. A setting may be wanted before go-live.
 - **A lead from the form is created by the firm's owner** (`created_by`), because the inquirer has no account. Its source says "Intake form" and its trail says the form added it.
 - **A taken name gets a mark** ("Marla Quince (web inquiry)"), because a firm's client names are unique (`client_name_free`). The inquiry keeps the name as given. Staff merge or rename once they know who it is.
-- **Nobody is told about a new inquiry.** It lands as a lead with a "Conflict check to review" panel. A notification or a Leads filter for unreviewed inquiries is a later slice's call.
+- **Leads has no filter for inquiries whose conflict check waits.** The firm's owners and admins, and whoever takes its consultations, are told of each inquiry (2026-12-28).
 - **Spam guard is a hidden field and thirty inquiries an hour per firm.** Vercel BotID on the form waits for go-live.
 - **The form lives at `/intake/<portal address>`**, and the portal at `/portal/<portal address>` (Slice 3). Neither has a host of its own.
 
@@ -600,9 +600,8 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 
 - **Approval before anything leaves (ops/o1-release-approval, O slice 1, 2026-12-20), follow-ups:**
-  - The approver isn't told in Spector when asked, and the requester isn't told the answer. Agreements' `approval` notification needs a release target first. Until then the matter's Outbox shows "asked you to approve it".
   - No firm-wide view of packages waiting for my approval: the outbox is per matter, linked from the matter record's header.
-  - No Playwright spec for the outbox flow. The DB test and the web server test cover it end to end below the page.
+  - The browser walk (`local-told.spec.ts`) makes a package, asks for approval and asks for changes. Approving, handing off and recording what came of it are tested below the page only.
   - A pending request can only be taken back by editing the package (which voids it). Agreements' withdraw (which restores the prior decision) wasn't carried over.
 
 ### From O Firm operations, slice 6 (conflicts when parties change; 2026-12-20)
@@ -727,7 +726,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Assigning: a deep link to a resolved thread opens the comment list on Open, where the thread isn't. Editing the first comment doesn't retitle its task. Reopening a thread reopens its task even when the assignee completed it in My tasks.
 - A substitute covering a matter without the tasks action can't resolve an assigned thread there (the task's cover check refuses it), and sees "Couldn't save".
 - Mention notices about a document in the trash stay readable until it's deleted for good.
-- Only someone who can open the document can be assigned it ("can't open this document" beside the box). Covers count, as they do for reading; a walled matter's never do.
+- Only someone who can open the document can be assigned it ("can't open this document" beside the box). Covers and shares count, as they do for reading; on a walled matter neither does.
 
 ### From Docs, the phone layout (M4 Slice 4d, 2026-12-22)
 
@@ -999,6 +998,17 @@ What Google Docs has and Docs leaves out, and why. None of it is on the blueprin
 - A comment on words whose capitals were changed in Suggesting loses its words when the suggestion is accepted, as with any suggested replacement: the comment is on the struck text. The comments panel still shows it.
 - Rejecting a change of capitals over text a colleague had suggested takes their suggestion out with it: the suggestions library really replaces suggested text, so there's nothing of theirs left to go back to. Undo brings it back.
 
+### From Docs, the small issues of Slice 3 (M4, 2026-12-25)
+
+- Justified text loses its justification on the line before a page's end, when the page ends inside a paragraph.
+- The space after a Title, a Subtitle, a rule or a heading can differ by a few pixels when a page ends there.
+- Zoom lays out the whole document again and can shift the view.
+- An edit's own pages can wait for the half-second pause when an older layout is still on its way, and typing in a block that a page starts inside measures once more a key.
+- Lists pasted from Word: "Article I", "1.01" and a list that starts at "(a)" stay as typed text, and "1)" becomes "1.". Nobody has pasted from a real Word yet.
+- A list dragged in from Word and dropped in the middle of a line can lose its first number: the caret is looked at, not the place it's dropped.
+- Two people's suggested deletions that meet over a paragraph's end: Accept all leaves the paragraphs apart. One person's join them.
+- A table column dragged very narrow, after the page was made wider, can jump wider when it's let go.
+
 ### From S, Slice 18 (legal templates; 2026-12-23)
 
 **For the lawyer who reads the library.** Every template is at `/legal-templates/<slug>`. All 683 law links were opened in December 2026 except Delaware's code site and one USCIS policy page, which refuse automatic checks. The Texas, Florida, California, New York and federal figures on the linked pages were read against the law's own text.
@@ -1210,7 +1220,6 @@ Fixed in the same change: a "case: point" list is checked point by point; a Rese
 ### From M1, Slice 4 (shares and access requests; 2026-12-24)
 
 - **No view-only share.** The only level is member, which reads and works on a matter as its team does. A Viewer level needs write rules on every module's tables (Slice 4b).
-- **Someone who becomes a matter's lead isn't told of a request already waiting on it.** It's in their Settings → Access. Whoever led the matter when it was made was told.
 - **A request can outlive its reason.** When whoever asked gets in another way (they're added to the team, or the matter opens to the firm), or the matter is deleted, the request stays waiting until somebody answers it.
 
 ### From M6, Slice 27 (after an engagement is signed; 2026-12-25)
@@ -1262,7 +1271,6 @@ Fixed in the same change: a "case: point" list is checked point by point; a Rese
 
 - **There's no undoing a merge.** Restoring the merged record brings it back with its own values and without what moved, as before.
 - **The sheet counts what the person merging can see.** Someone who can't see billing isn't told that invoices or rates move, though they do.
-- **The inquiries list says a consultation isn't booked** to everyone but the attorney who takes it, when that attorney can't open the client the inquiry was merged into: the event is private to them (`server/intake.ts` reads it as the person looking). It could say one is booked, without the time.
 - **Something saved on a matter at the very moment its client is merged can land under the merged client.** The save waits for the merge, then keeps the client it read before it. A trigger that reads the matter's client again after the wait would close it (`portal_invite` does this).
 
 ### From chat reads the firm's records, slice 1 (2026-12-27)
@@ -1313,7 +1321,6 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 ### From O, Slice 5 (closing a matter; 2026-12-25)
 
 - **Money held for the client is a question, not a reading,** until Invoicing keeps trust balances. Then it belongs in `private.closing_items`, and the question goes.
-- **Nobody is told when a closing check is given to them.** They see their name on the matter's closing page.
 - **Suggested tasks nobody has accepted or skipped aren't on the list.** They're offers, not promises, so a matter closes with them (`workflow_proposals`).
 - **Nobody can open a walled matter once everyone on its team has left the firm,** or put someone on its team. A task or a promise about its client's contact, on another matter, can't be finished or deleted then either. It doesn't hold up that matter's closing: a lawyer can leave it open, under a label that says nobody can open it.
 
@@ -1345,3 +1352,12 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - **A record that was merged into another is still listed beside it** where a name is searched before there's a matter (a new client, an inquiry), marked as deleted. A matter's own search leaves it out when it went into the matter's client or a party.
 - **Each other name of a client or party is one more search** when a matter is searched.
 - **Two people who add a party to the same matter in the same instant can deadlock,** and one of them has to add it again. `private.reopen_conflicts` takes the matter `for update` when both hold it `for key share` already; `for no key update` wouldn't wait there.
+
+### From M1, whoever something waits on is told (2026-12-25)
+
+- **Nobody is told that they cover a matter, or that one was shared with them without their asking.** Both work from the moment they're given, and show in Settings.
+- **A task's reminder still tells no one.** It needs a scheduled job.
+
+### From M1, somebody else's access (2026-12-25)
+
+- **What someone was given stays in their name when their cover or share ends:** they're still a guest of the matter's events and meetings, and its discovery items are still theirs, though they can't open any of it. Only tasks go back to whoever had them. It's the same for somebody taken off a matter's team. A copy leaves them out: one date of a repeating event that's changed on its own, and a meeting's follow-up. Saving the event itself with them still on its guest list is refused, by name.

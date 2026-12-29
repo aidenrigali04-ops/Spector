@@ -122,13 +122,6 @@ export function headerFooterSetOf(attrs: Record<string, unknown> | undefined): H
   };
 }
 
-/** Whether any page draws a header or a footer. */
-export function hasHeaderFooter(set: HeaderFooterSet): boolean {
-  return Boolean(
-    set.header || set.footer || (set.differentFirstPage && (set.firstHeader || set.firstFooter)),
-  );
-}
-
 /* ───────────────────────────── page numbers ───────────────────────────── */
 
 const hasNumber = (paragraph: DocJSON) =>

@@ -7,6 +7,7 @@ import Link from "next/link";
 import { Popover as RadixPopover } from "radix-ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { markAllRead, markRead, markUnread } from "@/app/(paper)/(app)/notification-actions";
+import { CHECK_NAMES } from "@/lib/closing-names";
 import type { Notice, NoticeKey } from "@/server/notifications";
 import { Avatar, Button, EmptyState, IconButton, Segmented, Skeleton, Tip, floating } from "../ui";
 import { useViewerOrNull } from "../viewer";
@@ -154,6 +155,14 @@ function words(n: Notice): string | null {
     case "access_answer":
       if (n.access?.answer === "declined") return "Your request for access was declined";
       return n.key.actor ? `gave you access to ${about(n)}` : "You can open the matter you asked for now";
+    case "release": {
+      const title = n.release?.title ?? "a package";
+      if (n.release?.outcome === "approved") return `approved ${title}: it can go out`;
+      if (n.release?.outcome === "changes") return `asked for changes to ${title}`;
+      return `asked you to approve ${title} before it goes out`;
+    }
+    case "closing_check":
+      return `asked you to see to ${(n.closing && CHECK_NAMES[n.closing.check]) ?? "a check"} so ${about(n)} can close`;
     case "agreement_expired":
       return n.count > 1 ? `${n.count} agreements expired before they were finished` : `Expired before it was finished: ${n.ending?.title ?? "an agreement"}`;
     default:
@@ -445,7 +454,7 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
                             <span className="font-medium text-ink">{noticeBy(n)}</span> {noticeText(n)}
                           </span>
                         )}
-                        {n.reply && n.recordName ? <span className="truncate text-xs text-muted">{n.recordName}</span> : null}
+                        {(n.reply || n.release) && n.recordName ? <span className="truncate text-xs text-muted">{n.recordName}</span> : null}
                         {n.reply?.words ? (
                           <span data-notice-note className="line-clamp-2 text-xs text-muted">
                             “{n.reply.words}”
@@ -459,6 +468,11 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
                         {n.access?.why && n.access.answer !== "approved" ? (
                           <span data-notice-note className="line-clamp-2 text-xs text-muted">
                             {n.access.answer ? "You wrote: " : null}“{n.access.why}”
+                          </span>
+                        ) : null}
+                        {n.release?.note ? (
+                          <span data-notice-note className="line-clamp-2 text-xs text-muted">
+                            “{n.release.note}”
                           </span>
                         ) : null}
                         {n.activity?.excerpt && (n.kind === "mention" || n.kind === "activity") ? (
@@ -509,11 +523,11 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
               </ul>
             ) : tab === "unread" ? (
               <EmptyState title="You're all caught up." className="py-10">
-                New mentions, assignments, invitations, deadline reminders, signed agreements, new leads, clients&apos; replies, requests for access and changes to records you follow show up here.
+                New mentions, assignments, approvals, invitations, deadline reminders, signed agreements, new leads, clients&apos; replies, requests for access and changes to records you follow show up here.
               </EmptyState>
             ) : (
               <EmptyState title="No notifications yet." className="py-10">
-                You&apos;ll hear here when someone mentions you, assigns you something, invites you, signs your agreement, sends what you asked for, asks for access to your matter or changes a record you follow, and as your deadlines come due.
+                You&apos;ll hear here when someone mentions you, assigns you something, needs your approval, invites you, signs your agreement, sends what you asked for, asks for access to your matter or changes a record you follow, and as your deadlines come due.
               </EmptyState>
             )}
           </div>

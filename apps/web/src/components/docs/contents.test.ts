@@ -174,4 +174,15 @@ describe("the table of contents from the keyboard", () => {
     contents(e).querySelector<HTMLElement>("[data-toc-link]")!.click();
     expect(e.state.selection.$from.parent.textContent).toBe("Scope");
   });
+
+  it("has the caret in the heading as it jumps, so what's typed at once goes there", () => {
+    const e = open(withContents("links", heading(1, "Definitions"), para("Text"), heading(1, "Notice")));
+    // As a browser does: a text that takes the keyboard gets a caret at its start.
+    const first = e.view.dom.querySelector("h1")!.firstChild!;
+    e.view.dom.addEventListener("focus", () => document.getSelection()!.collapse(first, 0), { capture: true });
+    contents(e).querySelectorAll<HTMLElement>("[data-toc-link]")[1]!.click();
+    expect(document.activeElement).toBe(e.view.dom);
+    const caret = document.getSelection()!;
+    expect([caret.anchorNode!.textContent, caret.anchorOffset]).toEqual(["Notice", 0]);
+  });
 });

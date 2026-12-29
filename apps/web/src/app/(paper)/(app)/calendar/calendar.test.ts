@@ -1051,6 +1051,43 @@ describe("changing a repeating event", () => {
     expect(await starts(28)).toContain(at(28, 11, 12).startsAt);
   });
 
+  it("a guest whose cover of the matter has ended comes off whatever is changed, and stops none of it", async () => {
+    const [cover] = await q<{ id: string }>(
+      `insert into public.covers (workspace_id, principal_id, substitute_id, granted_by, actions, starts_at, expires_at)
+       values ($1, $2, $3, $2, '{tasks}', now() - interval '1 day', now() + interval '3 days') returning id`,
+      [SEED.firmId, dana, sam],
+    );
+    await q("insert into public.cover_matters (cover_id, matter_id, workspace_id) values ($1, $2, $3)", [cover!.id, SEED.matters.leaseRenewal, SEED.firmId]);
+    const lease = { matterId: SEED.matters.leaseRenewal };
+    const id = await weekly("Lease terms call", 2, { ...lease, guestIds: [priya, sam] });
+    await q("update public.covers set starts_at = starts_at - interval '30 days', expires_at = now() - interval '1 second' where id = $1", [cover!.id]);
+    const guests = async () =>
+      (await q<{ title: string; guests: string[]; repeats: boolean; deleted: boolean }>(
+        `select title, recurrence is not null as repeats, deleted_at is not null as deleted,
+                array(select g.user_id::text from public.event_guests g where g.event_id = e.id order by g.user_id) as guests
+         from public.events e where title like 'Lease terms call%' order by coalesce(occurrence, ''), starts_at`,
+      )).map((e) => ({ ...e, guests: e.guests.map((g) => NAMES[g]) }));
+    const both = [priya, sam].sort().map((g) => NAMES[g]);
+
+    // One time moved, one deleted, and one edited after Sam is taken off it.
+    expect(await actions.moveEvent(id, at(9, 15, 16), { scope: "this", at: tenAM(9).startsAt })).toMatchObject({ ok: true });
+    expect(await actions.deleteEvent(id, undefined, { scope: "this", at: tenAM(16).startsAt })).toMatchObject({ ok: true });
+    expect(await actions.updateEvent(id, form("Lease terms call (room 2)", tenAM(23), { ...lease, guestIds: [priya] }), { scope: "this", at: tenAM(23).startsAt })).toMatchObject({ ok: true });
+    expect(await guests()).toEqual([
+      { title: "Lease terms call", repeats: true, deleted: false, guests: both },
+      { title: "Lease terms call", repeats: false, deleted: false, guests: ["Priya Natarajan"] },
+      { title: "Lease terms call", repeats: false, deleted: true, guests: ["Priya Natarajan"] },
+      { title: "Lease terms call (room 2)", repeats: false, deleted: false, guests: ["Priya Natarajan"] },
+    ]);
+    // An hour later for all of them: the deleted one is made again on the new time.
+    expect(await actions.moveEvent(id, at(30, 11, 12), { scope: "all", at: tenAM(30).startsAt })).toMatchObject({ ok: true });
+    expect(await seen("Lease terms call", 16)).toEqual([]);
+    expect(await seen("Lease terms call", 30)).toEqual([{ title: "Lease terms call", startsAt: at(30, 11, 12).startsAt }]);
+    // And from the week after on, a day later.
+    expect(await actions.moveEvent(id, at(38, 11, 12), { scope: "following", at: at(37, 11, 12).startsAt })).toMatchObject({ ok: true });
+    expect((await guests()).filter((e) => e.repeats).map((e) => e.guests)).toEqual([both, ["Priya Natarajan"]]);
+  });
+
   it("an occurrence restored from Trash follows its series again", async () => {
     const id = await weekly("Team lunch", 7);
     await actions.deleteEvent(id, undefined, { scope: "this", at: tenAM(14).startsAt });

@@ -12,7 +12,7 @@
  *   to the next page with it. A run of headings goes together, unless it's more than a page.
  * - Any other block that doesn't fit starts the next page. One taller than a whole page (with no lines
  *   or rows to split at) runs across the boundary.
- * - A page break ends its page: the block after it starts the next one.
+ * - A page break ends its page, however full it is: the block after it starts the next one.
  * - A footnote goes at the foot of the page its reference is on, in the references' order, and takes
  *   its room from the text: a line stays only if its notes fit too. A note of four lines or more may
  *   run on: two lines at least stay with its reference, nothing follows that line on the page, and the
@@ -584,6 +584,17 @@ export function paginate(
     const line = i === from.block ? from.line : undefined;
     const row = i === from.block ? from.row : undefined;
     if (line === undefined && row === undefined) {
+      // A page break ends the page it's on: on the next one it would leave a page with nothing on it.
+      if (
+        !empty &&
+        !block.breakBefore &&
+        block.height === 0 &&
+        !notes.length &&
+        at(i + 1)?.breakBefore
+      ) {
+        y += block.space ?? 0;
+        continue;
+      }
       // A page break stays on the page a note closed: it has ended already.
       if (waiting.length && !empty && !block.breakBefore && block.height === 0 && !notes.length)
         continue;

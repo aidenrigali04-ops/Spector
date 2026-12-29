@@ -156,6 +156,32 @@ describe("Suggesting mode", () => {
     expect(plain(e)).toBe("Rent is due monthly.No late fees apply.");
   });
 
+  it("leaves the break between two paragraphs that end and start with suggestions of their own", () => {
+    const text = (e: Editor) => e.getText({ blockSeparator: "|" }).replaceAll("\u200B", "");
+    // Two words taken out, one by one, then all accepted; and two put in, then all rejected.
+    let e = open(doc("Rent is due quarterly", "Notices go by mail"));
+    setSuggesting(e, true);
+    for (const word of [" quarterly", "Notices "]) {
+      select(e, word);
+      e.commands.deleteSelection();
+    }
+    acceptAllSuggestions(e);
+    expect(text(e)).toBe("Rent is due|go by mail");
+    e.destroy();
+    e = open(doc("Rent is due", "go by mail"));
+    setSuggesting(e, true);
+    for (const [word, before] of [[" quarterly", " due"], ["Notices ", ""]] as const) e.commands.insertContentAt(before ? at(e, before) + before.length : at(e, "go by"), word);
+    rejectAllSuggestions(e);
+    expect(text(e)).toBe("Rent is due|go by mail");
+    e.destroy();
+    // One deletion across the break still joins them.
+    e = open(doc("Rent is due quarterly", "Notices go by mail"));
+    setSuggesting(e, true);
+    e.view.dispatch(e.state.tr.setSelection(TextSelection.create(e.state.doc, at(e, " quarterly"), at(e, "go by"))).deleteSelection());
+    acceptAllSuggestions(e);
+    expect(text(e)).toBe("Rent is duego by mail");
+  });
+
   it("accepting while Suggesting is accepting, not another suggestion", () => {
     const e = open();
     setSuggesting(e, true);

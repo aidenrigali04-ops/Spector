@@ -71,7 +71,6 @@ import type { DocRole } from "./roles";
 import { ShareDialog } from "./share-dialog";
 import { canShow, replaceDocument } from "./extensions/document";
 import { endFind } from "./extensions/find-highlight";
-import { pageLayoutOf } from "./extensions/page-layout";
 import { starWithNotice } from "./file-calls";
 import type { DocFiling as Filing } from "./filing";
 import { FindBox } from "./find-box";
@@ -648,8 +647,6 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
     return () => observer.disconnect();
   }, []);
   const paged = !pageless && deskWide;
-  // The pages as the counts' dialog opens: its counts are those of the moment it opened.
-  const pagesNow = liveEditor && paged ? pageLayoutOf(liveEditor.state).pages : null;
 
   // The outline sits beside the page when the desk has room for both, and is an icon with less; in a
   // window too narrow for the whole page it's hidden, as the ruler is.
@@ -1228,7 +1225,8 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
                 box={box}
                 scale={scale}
                 textWidth={textWidth}
-                editable={writable}
+                // It sets the text's paragraphs, not those of a header or a footnote being edited.
+                editable={writable && !headerEditor}
               />
             )}
           </DocColumn>
@@ -1322,7 +1320,7 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
         open={countOpen}
         onOpenChange={setCountOpen}
         editor={liveEditor}
-        pages={pagesNow}
+        paged={paged}
         showWhileTyping={showCount}
         onShowWhileTyping={(on) => show("wordCount", on)}
         onCloseAutoFocus={returnToText}
