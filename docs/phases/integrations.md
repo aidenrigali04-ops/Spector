@@ -92,7 +92,8 @@ The page is `/clients/imports/hubspot`. **Bring in clients** on HubSpot's connec
 
 - **Off until they turn it on.** It's offered only after something has been brought in. It never changes HubSpot, never renames anyone, and doesn't bring in new companies or contacts.
 - **HubSpot's value is taken only where Spector still has the one HubSpot gave before** (`integration_links.seen`). One somebody has changed or cleared in Spector stays. A property that was empty in HubSpot fills in one that's empty here. Emptying one in HubSpot empties nothing.
-- **It runs as the member who turned it on, after Clients has been sent to them,** at most once an hour, or when they press Check now. Clients never waits for it and never shows its failures. Nothing runs while they're away from Spector.
+- **It runs as the member who turned it on, about once an hour, or when they press Check now.** When they open Clients, it runs after the page has been sent, so Clients never waits for it and never shows its failures. While they're away, `/api/cron/integrations` runs it for everyone who's due, longest left first. One that has stopped is tried once a day. A run starts no check in its last two and a half minutes, and the next run takes those left. The route needs `CRON_SECRET` and answers with counts, never whose. Its timer is added when HubSpot is switched on (below).
+- **The role is read each time,** so somebody who may no longer import has theirs turned off, away or not.
 - **What it changes is an import,** called "HubSpot company changes" or "HubSpot contact changes" in Import history. If nothing changed, nothing is listed. Undo works, and the next check doesn't put back what Undo took away.
 - **The values, what HubSpot gave, and how far it looked are saved together or not at all.** A value saved without what HubSpot gave would count as somebody's own from then on.
 - **One person keeps an account up to date in a firm** (`start_integration_updates`). A colleague who turns it on is told who does. They take over if the other's connection has gone, if that person may no longer import, or if theirs hasn't finished a check for 7 days.
@@ -113,12 +114,11 @@ The page is `/clients/imports/hubspot`. **Bring in clients** on HubSpot's connec
 
 **Not built yet, in this order:**
 
-1. For Keep up to date: checks while nobody is using Spector.
-2. Background runs, and more than 10,000 companies or contacts at once (until then, a stage is left out and brought in after).
-3. One HubSpot list, and owners as people. Both need more access from HubSpot, so everyone who has connected would have to approve it again.
-4. Showing the full conflict search in the check, not only exact names.
-5. A connection for the whole firm.
-6. AI suggesting matches that names miss.
+1. Background runs, and more than 10,000 companies or contacts at once (until then, a stage is left out and brought in after).
+2. One HubSpot list, and owners as people. Both need more access from HubSpot, so everyone who has connected would have to approve it again.
+3. Showing the full conflict search in the check, not only exact names.
+4. A connection for the whole firm.
+5. AI suggesting matches that names miss.
 
 ### Zoom, in Calendar and Meetings
 
@@ -244,7 +244,15 @@ Part of Slice 2. Turning it on for the live site is the owner's decision.
 - ✅ HubSpot's changes keep coming in after a formatting fix. Keep up to date merged without that (#402), and #413 fixed it.
 - ✅ A browser spec that connects, brings clients in, keeps them up to date, chooses where the two differ, stops, reconnects and disconnects (`e2e/integrations-hubspot.spec.ts`), with a made-up WorkOS and HubSpot. `SPECTOR_E2E_PORT=3500 pnpm e2e:integrations`, or project `integrations` in the Browser tests workflow. The next tool's spec can use the same set-up.
 - Must be done first: one run with a real HubSpot test account. Everything after connecting has been tried only with made-up data.
-- Must be on the live site first: the fix for connecting again within 30 seconds of a check that found HubSpot had stopped. The switch went on saying changes had stopped (#408). It comes with the browser spec (`integrations/browser-spec`).
+- ✅ Connecting again within 30 seconds of a check that found HubSpot had stopped carries on at once. Before #419 the switch went on saying changes had stopped (#408).
+- The timer for checks while nobody has Spector open. The switch says "even while you're away", so it has to be running first. The owner puts `CRON_SECRET` (16 random characters or more) into Vercel, marked sensitive, and a PR adds this to the root `vercel.json`. Vercel's published schema accepts it; it hasn't been deployed. After the deploy, look for a 200 from the route in the logs.
+
+  ```json
+  "schedules": {
+    "integrations": { "schedule": "*/10 * * * *", "path": "/api/cron/integrations", "requestMethod": "GET" }
+  }
+  ```
+
 - ✅ A member's connections end when they leave the firm (`lib/integrations/leaving.ts`). If WorkOS can't be reached then, the log says so. The connection stays at WorkOS, and nothing uses it.
 
 ## Approvals to start early

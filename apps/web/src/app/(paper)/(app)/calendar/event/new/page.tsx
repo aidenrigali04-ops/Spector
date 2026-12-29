@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { EventEditor, EventEditorFallback } from "@/components/calendar/event-editor";
 import { copyOf, newEvent } from "@/components/calendar/event-form";
 import { CalendarPrefsProvider } from "@/components/calendar/prefs";
+import { aiFeatureOn } from "@/lib/ai-features";
 import { calendarPreferences } from "@/server/calendar/preferences";
 import { eventForEdit, matterLink } from "@/server/calendar/event";
 import { firmMembers } from "@/server/crm/members";
@@ -47,7 +48,7 @@ async function NewEvent({ searchParams }: Pick<PageProps<"/calendar/event/new">,
   const event = (original && copyOf(original, me)) ?? { ...newEvent(params, now, timeZone, me, named), ...linked };
   return (
     <CalendarPrefsProvider prefs={prefs}>
-      <EventEditor key={JSON.stringify(params)} event={event} timeZone={timeZone} members={named} viewerId={viewer.id} />
+      <EventEditor key={JSON.stringify(params)} event={event} timeZone={timeZone} members={named} viewerId={viewer.id} inWords={aiFeatureOn(process.env, "calendar-create")} />
     </CalendarPrefsProvider>
   );
 }

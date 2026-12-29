@@ -592,7 +592,7 @@ describe("what's found for an answer", () => {
       expect(await mergeRecords({ object: "client", keep: keep!, other: other!, take: ["ai_consent"] })).toMatchObject({ ok: true });
       await settled();
       await out([kept]);
-      await db.asServer((q) => q.query("update public.clients set ai_consent = null where id = $1", [keep]));
+      await Promise.all([choose(keep!, null), choose(other!, null)]);
     }, 60_000);
 
     it("go with anyone's next question when the choice was saved another way; one added since stays", async () => {

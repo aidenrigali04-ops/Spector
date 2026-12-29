@@ -17,7 +17,7 @@ import { HubspotError, readAccount, readChanged, readNew, readProperties, type H
 import { withHubspotOf } from "@/lib/integrations/hubspot-reader";
 import { connectableTool } from "@/lib/integrations/settings";
 import type { KeepUpToDate } from "@/lib/integrations/tools";
-import { call, rows, tryAsMember } from "@/server/sql";
+import { asServer, call, rows, tryAsMember } from "@/server/sql";
 import type { Viewer } from "@/server/viewer";
 import { hubspotDifferences } from "./hubspot-differences";
 import { importRecords, KIND, type Row } from "./hubspot-import";
@@ -25,8 +25,9 @@ import { firmPeople, HUBSPOT_CHANGES_FILE, liveProperties } from "./imports";
 
 /*
  * Keep up to date: what has changed in HubSpot since, brought to the clients and people it came in as. It runs as the member
- * who turned it on, with their own connection, and after a page of theirs has been sent, so nobody waits for it and it can
- * only touch what they can. What it changes is an import like any other: in Import history, with Undo.
+ * who turned it on, with their own connection, so it can only touch what they can: after a page of theirs has been sent, so
+ * nobody waits for it, and on a schedule while they're away. What it changes is an import like any other: in Import history,
+ * with Undo.
  */
 
 /** Who it runs as: read before the page is sent, as nobody is signed in after it. */
@@ -47,6 +48,8 @@ export const updatesMember = (v: Pick<Viewer, "id" | "role"> & { firm: { id: str
 /** How long it leaves HubSpot alone by itself, and when they ask it to look now. */
 const EVERY = "1 hour";
 const AGAIN = "30 seconds";
+/** How often the schedule tries one that has stopped: it carries on at once when they connect it again themselves. */
+const STOPPED = "1 day";
 /** The rows of one import. Many more than change in an hour, and well inside the time a statement has. */
 const AT_ONCE = 2_000;
 
@@ -186,6 +189,44 @@ export async function checkHubspot(member: UpdatesMember, asked = false): Promis
   } catch (err) {
     return failed(err instanceof Error ? err.name : undefined);
   }
+}
+
+/** What a run of the schedule came to. `waiting` is how many it had no time for, which the next run takes first. */
+export interface LookedForAll {
+  checked: number;
+  changed: number;
+  stopped: number;
+  failed: number;
+  waiting: number;
+}
+/** Looks for each member who's due, longest left first, starting none after `until`. Two runs at once share them: a look is claimed. */
+export async function checkHubspotForAll(until: number): Promise<LookedForAll> {
+  const did: LookedForAll = { checked: 0, changed: 0, stopped: 0, failed: 0, waiting: 0 };
+  if (!connectableTool("hubspot", process.env)) return did;
+  const due = await asServer((q) =>
+    rows<Parameters<typeof updatesMember>[0]>(
+      q,
+      `select m.user_id as id, m.role, json_build_object('id', w.id, 'timezone', w.timezone) as firm
+       from public.integration_updates u
+       join public.workspace_members m on m.workspace_id = u.workspace_id and m.user_id = u.user_id
+       join public.workspaces w on w.id = u.workspace_id
+       where u.tool = 'hubspot' and u.is_on
+         and (u.tried_at is null or u.tried_at < now() - (case when u.stopped is null then $1 else $2 end)::interval)
+       order by u.tried_at nulls first`,
+      [EVERY, STOPPED],
+    ),
+  );
+  for (const [i, member] of due.entries()) {
+    if (Date.now() >= until) return { ...did, waiting: due.length - i };
+    const looked = await checkHubspot(updatesMember(member));
+    if (looked === "not_now") continue;
+    if (typeof looked === "string") did[looked] += 1;
+    else {
+      did.checked += 1;
+      did.changed += looked.changed;
+    }
+  }
+  return did;
 }
 
 /** Only a count, so what's changed still comes in when HubSpot won't say. */

@@ -45,7 +45,7 @@ describe("keeping what came from a tool up to date", () => {
     await press(flip());
     expect(updates.keep.mock.calls).toEqual([[true]]);
     expect(updates.look).toHaveBeenCalledTimes(1);
-    expect([flip().getAttribute("aria-checked"), line()]).toEqual(["true", "Checked a moment ago. 3 records were updated. Spector checks when you open Clients, at most once an hour."]);
+    expect([flip().getAttribute("aria-checked"), line()]).toEqual(["true", "Checked a moment ago. 3 records were updated. Spector checks about once an hour, even while you're away."]);
     updates.keep.mockResolvedValue({ ok: true, now: off });
     await press(flip());
     expect([updates.keep.mock.lastCall, flip().getAttribute("aria-checked"), updates.look.mock.calls.length]).toEqual([[false], "false", 1]);
@@ -90,7 +90,7 @@ describe("keeping what came from a tool up to date", () => {
   it("says why it isn't running", () => {
     const said = (now: Partial<KeepUpToDate>) => updatesLine("HubSpot", { ...off, ...now }, new Date("2026-12-29T15:00:00Z"), "UTC");
     expect(said({})).toBe("");
-    expect(said({ on: true })).toBe("Spector checks when you open Clients, at most once an hour.");
+    expect(said({ on: true })).toBe("Spector checks about once an hour, even while you're away.");
     expect(said({ on: true, checkedAt: "2026-12-29T14:20:00Z", changed: 1 })).toMatch(/^Checked 40 minutes ago\. 1 record was updated\./);
     expect(said({ stopped: "colleague" })).toContain("a colleague keeps this HubSpot account up to date now");
     expect(said({ on: true, stopped: "other_account" })).toContain("a different HubSpot account is connected now");

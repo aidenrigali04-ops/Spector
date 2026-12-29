@@ -20,7 +20,7 @@ export function updatesLine(tool: string, now: KeepUpToDate, clock: Date, timeZo
   if (now.stopped === "colleague") return `Yours had stopped, so a colleague keeps this ${tool} account up to date now.`;
   if (now.stopped === "not_allowed") return "This was turned off when you could no longer import.";
   if (!now.on) return "";
-  const every = "Spector checks when you open Clients, at most once an hour.";
+  const every = "Spector checks about once an hour, even while you're away.";
   if (!now.checkedAt) return every;
   const found = now.changed ? `${now.changed.toLocaleString("en-US")} ${now.changed === 1 ? "record was" : "records were"} updated.` : "Nothing needed updating.";
   return `Checked ${changedAgo(new Date(now.checkedAt), clock, timeZone)}. ${found} ${every}`;
