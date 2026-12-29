@@ -26,6 +26,9 @@ export const DRAFT_NOT_FOUND_COPY = "This draft wasn't found.";
 export const NO_KIND_COPY = "Say what kind of document to draft, for example a demand letter or a status update to the client.";
 export const NO_MATTER_FILE_COPY = "This matter has nothing on file to draft from yet. Add its facts and documents in Spector first.";
 
+/** Without the client's name, as for a text sent to be checked. */
+export const DECLINED_DRAFT_COPY = "What you asked for names a client who declined AI use, so Spector didn't write it. Their choice is under AI use on their page in Spector.";
+
 export type DraftAnswer =
   | { kind: "message"; text: string }
   /** The matter named was not one matter: which to pick from. Nothing was started. */
@@ -38,7 +41,7 @@ const message = (text: string): DraftAnswer => ({ kind: "message", text });
 const HEADER_LABELS = new Set(["Matter details", "Matter summary", "Parties"]);
 
 export interface DraftDeps {
-  runs: Pick<RunsDeps, "settings" | "counter" | "demoCounter" | "store" | "cancel" | "runs" | "now" | "sleep">;
+  runs: Pick<RunsDeps, "settings" | "declined" | "counter" | "demoCounter" | "store" | "cancel" | "runs" | "now" | "sleep">;
   matters: MatterContextDeps;
   /** Whether a draft can be written here at all: checks are on and configured, and a live model call can run. */
   available(): Promise<boolean>;
@@ -91,14 +94,18 @@ export async function startDraft(deps: DraftDeps, link: ConnectorLink, asked: { 
   const kind = (typeof asked.kind === "string" ? asked.kind : "").replace(/\s+/g, " ").trim().slice(0, MATTER_DRAFT_KIND_CHARS);
   if (!kind) return message(NO_KIND_COPY);
   const instructions = (typeof asked.instructions === "string" ? asked.instructions : "").trim().slice(0, MATTER_DRAFT_INSTRUCTION_CHARS);
+  const about = `${kind}. ${instructions}`;
+  const member = memberOfLink(link);
   try {
     if (!(await deps.available())) return message(DRAFT_UNAVAILABLE_COPY);
+    // The member's own words reach the model too: they can name a client other than the matter's.
+    if (member && (await deps.runs.declined(member, about))) return message(DECLINED_DRAFT_COPY);
   } catch {
     return message(DRAFT_UNAVAILABLE_COPY);
   }
 
   // The record is searched with what the document is for, so its passages bear on it.
-  const opened = await matterContext(deps.matters, link, asked.matter, `${kind}. ${instructions}`, MATTER_DRAFT_INSTRUCTION_CHARS + MATTER_DRAFT_KIND_CHARS + 2);
+  const opened = await matterContext(deps.matters, link, asked.matter, about, MATTER_DRAFT_INSTRUCTION_CHARS + MATTER_DRAFT_KIND_CHARS + 2);
   if (opened.kind === "message") return message(opened.text);
   if (opened.kind === "choose") return { kind: "choose", pick: opened };
   // Only what one draft reads leaves the firm's database for the run's input.
@@ -106,7 +113,6 @@ export async function startDraft(deps: DraftDeps, link: ConnectorLink, asked: { 
   // The matter's name, summary and parties alone are not a file to draft from.
   if (!sources.some((s) => !HEADER_LABELS.has(s.label))) return message(NO_MATTER_FILE_COPY);
 
-  const member = memberOfLink(link);
   let runId: string;
   try {
     const counted = member ? deps.runs.counter(`member:${member.userId}`, deps.runs.settings.memberDailyRuns) : deps.runs.counter(link.id, deps.runs.settings.demoDailyRuns);
