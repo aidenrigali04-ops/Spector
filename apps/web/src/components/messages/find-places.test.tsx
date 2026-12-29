@@ -35,7 +35,7 @@ const people = [
   { id: "priya", label: "Priya Natarajan", hint: null },
   { id: "sam", label: "Sam Reyes", hint: null },
 ];
-const listed = (id: string, name: string, more: Partial<ListedChannel> = {}): ListedChannel => ({ id, name, kind: "open", about: null, record: null, members: 2, joined: false, archived: false, ...more });
+const listed = (id: string, name: string, more: Partial<ListedChannel> = {}): ListedChannel => ({ id, name, kind: "open", about: null, record: null, members: 2, joined: false, archived: false, onlyView: false, ...more });
 
 const Offer = () => (useOfferPlaces({ rows, people, me: "dana", open: "c1" }), null);
 function Palette({ typed }: { typed: string }) {

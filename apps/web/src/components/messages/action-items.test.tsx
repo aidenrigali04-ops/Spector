@@ -154,6 +154,14 @@ describe("the card", () => {
     expect(button("Make task: Redline section 5.1")).toBeUndefined();
   });
 
+  it("offers no task on a matter they can only look at, and still says what there is to do", async () => {
+    answering(found([REDLINE]));
+    await draw(<Here />, [], { canPost: false, onlyView: "matter" });
+    await find();
+    expect(items()[0]!.textContent).toContain("Redline section 5.1");
+    expect(button("Make task: Redline section 5.1")).toBeUndefined();
+  });
+
   it("says when there's nothing to do, and when it couldn't look", async () => {
     answering(found([]));
     await show();
