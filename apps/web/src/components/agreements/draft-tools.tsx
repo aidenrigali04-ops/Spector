@@ -410,7 +410,8 @@ export function DraftToolbar({
   });
   const off = !editor || !state;
   // Spector's button takes the room of two words. The two that go have a tab of their own beside the page.
-  const named = clsx("hidden", !onReword && !onWrite && "@min-[700px]/tools:inline");
+  const spector = Boolean(onReword || onWrite || onProofread);
+  const named = clsx("hidden", !spector && "@min-[700px]/tools:inline");
   const setStyle = (s: Style) => {
     if (!editor) return;
     const c = editor.chain().focus();
@@ -430,7 +431,7 @@ export function DraftToolbar({
         <Redo2 aria-hidden />
       </Toggle>
       <Sep />
-      <div className={clsx("w-[104px] shrink-0 max-md:w-[118px]", !onReword && !onWrite && "@min-[760px]/tools:w-32")}>
+      <div className={clsx("w-[104px] shrink-0 max-md:w-[118px]", !spector && "@min-[760px]/tools:w-32")}>
         <Select
           aria-label="Text style"
           value={state?.style ?? "p"}
@@ -507,7 +508,7 @@ export function DraftToolbar({
           <SaveAsClause editor={editor} disabled={off || !state?.selection} />
         </>
       ) : null}
-      {onReword || onWrite || onProofread ? <SpectorMenu off={off} selection={Boolean(state?.selection)} onReword={onReword} onWrite={onWrite} onProofread={onProofread} /> : null}
+      {spector ? <SpectorMenu off={off} selection={Boolean(state?.selection)} onReword={onReword} onWrite={onWrite} onProofread={onProofread} /> : null}
     </div>
   );
 }

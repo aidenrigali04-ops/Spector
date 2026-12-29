@@ -333,7 +333,7 @@ describe("Spector beside an agreement", () => {
   });
 
   it("proofreads a draft when that's what is asked, in place of the chat, and New chat takes the list away", async () => {
-    const fetched = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({ proof: { status: "checked", fixes: [], next: null, skipped: [] } }));
+    const fetched = vi.fn<(url: string) => Promise<Response>>(async () => Response.json({ proof: { status: "checked", fixes: [], next: null, skipped: [] } }));
     vi.stubGlobal("fetch", fetched);
     const proof = { editor: null, why: null, onShow: vi.fn() };
     show({ agreement: agreement({ status: "draft" }), proof });

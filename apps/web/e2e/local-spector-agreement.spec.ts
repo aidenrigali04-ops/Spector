@@ -5,8 +5,9 @@ import { AUTH_STATE, expectAccessible, expectHydrated } from "./docs-support";
 /*
  * Spector on a draft agreement (AI in Agreements), on local mode's seeded firm with recorded answers. Part 1 rewords
  * what's selected, from the button beside the words and from the toolbar. Part 2 finds or writes a clause, from the
- * toolbar and from the clause library. Either is read first, then goes in as the lawyer's own edit and is saved. Each on
- * its own copy of the seeded letter: other specs count on the letter itself.
+ * toolbar and from the clause library. Part 3 proofreads the draft, in Spector's panel beside it. Each is read first,
+ * then goes in as the lawyer's own edit and is saved, on its own copy of the seeded letter: other specs count on the
+ * letter itself.
  */
 
 const expect = baseExpect.configure({ timeout: 45_000 });
@@ -18,7 +19,7 @@ const SHORTER = "Otherwise it ends when the work described above is done.";
 const IN_WRITING = "You may end our representation at any time by telling us in writing.";
 
 const text = (page: Page) => page.getByRole("textbox", { name: "Agreement text" });
-const toolbar = (page: Page) => page.getByRole("button", { name: "Write or reword with Spector" });
+const toolbar = (page: Page) => page.getByRole("button", { name: "Spector on this draft" });
 const own = (page: Page) => page.getByRole("dialog", { name: "Change what's selected" });
 const saved = (page: Page) => expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
 const select = (page: Page, words: string) => text(page).getByText(words).click({ clickCount: 3 });
@@ -199,4 +200,50 @@ test("a clause is the library's own where it has one, and written where it doesn
   await shot(page, "write-phone");
   await page.keyboard.press("Escape");
   await expect(card).toBeHidden();
+});
+
+const TYPED = "You agree to recieve our invoices by email. Each invoice are due in 30 days, and the principle contact is Jordan.";
+
+test("a draft is proofread beside its text: the plain slips fixed together, the rest one by one, and saved as the lawyer's edit", async ({ page }) => {
+  await openCopy(page, "Engagement letter · Bellhaven proofread");
+  const url = page.url();
+  const panel = page.getByRole("complementary", { name: /^Spector/ });
+  const found = panel.getByRole("region", { name: "Check the text" });
+
+  await select(page, "You agree to give us complete and accurate information");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type(TYPED);
+  await toolbar(page).click();
+  await page.getByRole("menuitem", { name: "Proofread it" }).click();
+  await expect(found).toContainText("3 slips found.");
+  await expect(text(page)).toContainText(TYPED);
+  await expect(found.getByRole("region", { name: "Look at these first" })).toContainText("This could change what it says.");
+  await expectAccessible(page);
+  await shot(page, "proofread");
+  await found.getByRole("button", { name: "Fix all 2" }).click();
+  await expect(text(page)).toContainText("You agree to receive our invoices by email. Each invoice is due in 30 days, and the principle contact is Jordan.");
+  await expect(found).toContainText("3 slips found. 2 fixed.");
+  await found.getByRole("button", { name: "Show “principle” in the text" }).click();
+  await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe("principle");
+  await found.getByRole("button", { name: "Fix “principle”" }).click();
+  await expect(text(page)).toContainText("the principal contact is Jordan.");
+  await saved(page);
+  await page.goto(url);
+  await expect(text(page)).toContainText("You agree to receive our invoices by email. Each invoice is due in 30 days, and the principal contact is Jordan.");
+
+  // On a phone the panel covers the page. Asked for in words, it's the same check, and nothing is left to fix.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const sheet = page.getByRole("dialog", { name: /^Spector/ });
+  if (!(await sheet.isVisible())) {
+    const ai = page.getByRole("button", { name: "AI: ask Spector about this agreement" });
+    await expectHydrated(ai);
+    await ai.click();
+  }
+  await sheet.getByRole("textbox", { name: "Ask Spector about this agreement" }).fill("Fix the typos");
+  await page.keyboard.press("Enter");
+  await expect(sheet.getByRole("region", { name: "Check the text" })).toContainText("Spector found nothing to fix.");
+  await fitsPhone(page, sheet);
+  await expectAccessible(page);
+  await shot(page, "proofread-phone");
 });

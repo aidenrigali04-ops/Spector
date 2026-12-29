@@ -67,11 +67,11 @@ function Page({ asks, why }: { asks: number; why: string | null }) {
     </TooltipProvider>
   );
 }
-const show = (props: Partial<{ asks: number; why: string | null }> = {}) =>
-  act(async () => {
-    root.render(<Page asks={0} why={null} {...props} />);
-    await new Promise((done) => setTimeout(done, 5));
-  });
+const show = async (props: Partial<{ asks: number; why: string | null }> = {}) => {
+  await act(async () => root.render(<Page asks={0} why={null} {...props} />));
+  // One asked for on the toolbar starts once the page is drawn.
+  await act(async () => void (await new Promise((done) => setTimeout(done, 5))));
+};
 const section = () => document.querySelector("section[aria-label='Check the text']")!;
 const button = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name);
 const click = (name: string) => act(async () => (button(name) ?? expect.fail(`no button “${name}”`)).click());
