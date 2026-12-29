@@ -3,7 +3,7 @@ import type { Queryable } from "../src/types";
 import { createTestDb, createUser, testSpectorDb, type TestPg } from "./harness";
 
 /*
- * The four checks behind every read of a matter or a client, in plpgsql since 20261228000535 so that each keeps its
+ * The four checks behind every read of a matter or a client, in plpgsql since 20261228000546 so that each keeps its
  * plan. What they allow is tested where it was decided (matter-access, matter-cover, access-shares, merge); here, that
  * each still answers through a cover, a share, a wall and a merge, and that two covers ending together always give the
  * same one. Hale & Ortiz LLP is synthetic.
