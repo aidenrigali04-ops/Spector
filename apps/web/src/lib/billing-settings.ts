@@ -53,9 +53,9 @@ export const BILLING_SETTINGS_FIELDS = Object.keys(BILLING_SETTINGS_KEYS) as Bil
 export const DEFAULT_TERMS = ["on_receipt", "net_15", "net_30", "net_45", "net_60"] as const;
 /** What time may be rounded up to: each exact in hundredths of an hour, as a bill and a LEDES file say it. */
 export const TIME_INCREMENTS: readonly { minutes: number; label: string; hint: string }[] = [
-  { minutes: 6, label: "6 minutes", hint: "A tenth of an hour. 20 minutes bills as 0.4 hours." },
-  { minutes: 15, label: "15 minutes", hint: "A quarter of an hour. 20 minutes bills as 0.5 hours." },
-  { minutes: 30, label: "30 minutes", hint: "Half an hour. 20 minutes bills as 0.5 hours." },
+  { minutes: 6, label: "6 minutes", hint: "A tenth of an hour. 10 minutes bills as 0.2 hours." },
+  { minutes: 15, label: "15 minutes", hint: "A quarter of an hour. 10 minutes bills as 0.25 hours." },
+  { minutes: 30, label: "30 minutes", hint: "Half an hour. 10 minutes bills as 0.5 hours." },
 ];
 export const MAX_WORDS = 2000;
 const MAX_FIRST_NUMBER = 9_999_999;
