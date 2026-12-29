@@ -17,3 +17,5 @@ export * from "./meetings/read";
 export * from "./meetings/recap";
 export * from "./meetings/recorded";
 export * from "./meetings/tasks";
+export * from "./clients/brief";
+export * from "./clients/recorded";

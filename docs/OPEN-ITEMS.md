@@ -1446,7 +1446,7 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 
 ### From the Docs assistant (M4 Slice 8, 2026-12-28)
 
-- **Off on the live site.** Each needs a live eval with the owner's yes, then its name in `SPECTOR_AI_FEATURES`: `docs-read` (44 cases), `docs-rewrite` (29) and `docs-write` (18), with `pnpm --filter @spector/evals evals:features <name>`.
+- **On for the live site since 2026-12-29, without a live eval (owner).** `docs-read`, `docs-rewrite` and `docs-write` have only run on recorded replies. If an answer turns out poor there, `pnpm --filter @spector/evals evals:features <name>` measures that feature (44, 29 and 18 cases), with the owner's yes. To turn one off, take its name out of `SPECTOR_AI_FEATURES` in Vercel and deploy again.
 - A client or matter is found by its name only when it's written with capitals ("What does Ridgeway owe?"). In small letters it isn't, and the answer is about the document's own client. Choosing one with @ settles it.
 - The records are up to 28,000 characters: the latest of each kind, and the parts of long texts that bear on the question. What was left out is said. A search over all of a matter's documents is the chat's.
 - What's read of the calendar runs to about two months ahead.
@@ -1524,3 +1524,9 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - **All of somebody's open tasks on it go to one person.** To split them, change who has a task on the matter's Overview first.
 - **What's left with somebody is shown where the share is,** on the matter's file and in Settings → Access. Nobody is reminded of it.
 - **A share that runs out lists nothing.** Their open tasks stay theirs, as before there were levels, though they can't open the matter.
+
+### From M1, the Spector brief (2026-12-29)
+
+- An invoice doesn't say when it was paid, nor an agreement when it was opened or declined, so the brief can't tell whether that was before the last contact. It lets such a sentence through, and the record it links to shows the day.
+- A client update or a promise about the whole client, on no matter, has no place on the client's page (Slice 8 left that card for later). The brief links the promise to the waiting list, and the update to the client's page.
+- A brief on a client reads its three latest open matters, as every AI feature does, and says when there are more.

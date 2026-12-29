@@ -3,7 +3,7 @@
  * where it opens, so that what's said of it links to it. They're read on the server as the person asking.
  */
 
-export const AI_RECORD_KINDS = ["client", "contacts", "matter", "fact", "agreement", "offer", "invoice", "unbilled", "event", "task", "note", "meeting", "page", "document"] as const;
+export const AI_RECORD_KINDS = ["client", "contacts", "matter", "fact", "agreement", "offer", "invoice", "unbilled", "event", "task", "note", "meeting", "page", "document", "waiting", "promise", "update"] as const;
 export type AiRecordKind = (typeof AI_RECORD_KINDS)[number];
 
 /** Where something said comes from, when it's one of the firm's records. */
@@ -19,4 +19,9 @@ export interface RecordLink {
 export interface AiRecord extends RecordLink {
   /** What it says, as the model reads it. */
   text: string;
+  /**
+   * When it happened, or last changed: a moment, or a day (2026-12-15). Left out where that isn't known: a client, an
+   * event to come, an invoice (it may have been paid since it was issued). For the server's own checks, never in a link.
+   */
+  at?: string;
 }

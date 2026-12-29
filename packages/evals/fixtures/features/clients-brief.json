@@ -1,0 +1,20 @@
+[
+  {
+    "about": "Bellhaven contract dispute",
+    "points": [
+      { "part": "next", "text": "The motion to compel is heard next, at the courthouse in Room 412.", "from": ["Hearing: motion to compel"] },
+      { "part": "next", "text": "Dana Okafor is responsible for the expert disclosure that comes due after it.", "from": ["Expert disclosure due"] },
+      { "part": "waiting", "text": "The firm is still waiting for the signed delivery receipts from Harbor Freight Lines.", "from": ["Signed delivery receipts"] },
+      { "part": "waiting", "text": "Marcus Hale has not signed the conflict waiver.", "from": ["Conflict waiver"] },
+      { "part": "changed", "text": "Everyone has signed the engagement letter.", "from": ["Engagement letter · Bellhaven contract dispute"] }
+    ]
+  },
+  {
+    "about": "Client Bellhaven Marine Supply",
+    "points": [
+      { "part": "next", "text": "The renewal notice to Harbor Point is due, and Priya Natarajan is responsible for it.", "from": ["Renewal notice to Harbor Point due"] },
+      { "part": "waiting", "text": "Jordan Pike has opened the hourly fee agreement for the lease renewal and has not signed it.", "from": ["Hourly fee agreement"] },
+      { "part": "waiting", "text": "Invoice ML-2026-0141 is past due, with $8,635.00 still owed.", "from": ["Invoice ML-2026-0141"] }
+    ]
+  }
+]
