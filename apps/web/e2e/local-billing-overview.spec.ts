@@ -94,6 +94,10 @@ test.describe("Dana looks at the firm's billing", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openOverview(page);
     expect(await fitsAcross(page)).toBe(true);
+    // Bars can be compared only when they are drawn on the same width.
+    const tracks = await section(page, "What is owed, by age").getByRole("listitem").evaluateAll((rows) => rows.map((row) => row.querySelector("[aria-hidden]")!.getBoundingClientRect().width));
+    expect(tracks[0]).toBeGreaterThan(60);
+    expect(new Set(tracks.map(Math.round)).size).toBe(1);
     // Six tabs don't fit: the one you're on is scrolled into view.
     await expect(page.getByRole("navigation", { name: "Billing" }).getByRole("link", { name: "Overview" })).toBeInViewport({ ratio: 1 });
     await expectAccessible(page);

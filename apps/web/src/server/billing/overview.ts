@@ -96,7 +96,8 @@ export async function readOverviewOn(q: Queryable, firmId: string, period: Overv
        cross join lateral (
          select coalesce(sum(x.amount_cents) filter (where x.kind <> 'adjustment'), 0)::numeric as lines,
                 coalesce(sum(x.amount_cents) filter (where x.kind = 'time'), 0)::numeric as timed,
-                coalesce(sum(case when e.id is null then coalesce(x.list_cents, x.amount_cents)
+                -- Time recorded before its person had a rate is worth what the invoice says, as a line with no entry is.
+                coalesce(sum(case when e.id is null or e.rate_cents = 0 then coalesce(x.list_cents, x.amount_cents)
                                   else private.line_amount_cents('time', e.minutes, null, e.rate_cents, s.time_increment_minutes) end)
                          filter (where x.kind = 'time'), 0) as worked
          from public.invoice_lines x left join public.time_entries e on e.id = x.time_entry_id

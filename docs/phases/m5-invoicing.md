@@ -637,7 +637,8 @@ No migration. Browser spec `apps/web/e2e/local-billing-overview.spec.ts` (5 test
 - **Collected** is a column a month for twelve months, with the amount in a tip on each. Table shows the same months as rows.
 - **Not billed yet** is by how long ago the work was done, under the rule a billing run uses, so the total is what Bill clients would bill through today. It is left out until billing runs are in the database.
 - **Realization and collection** by lead attorney or practice area, for the last 12 months, this year, or the last 90 days.
-- **Tests.** `packages/core/src/billing/overview.test.ts` (5), `apps/web/src/server/billing/overview.test.ts` (5) and `apps/web/src/components/billing/billing-overview.test.tsx` (6).
+- **Review (one round).** Three findings, all fixed: time recorded before its person had a rate made realization too high; the page said everything was billed when the work left had no rate yet; and on a phone each bar was drawn on its own width.
+- **Tests.** `packages/core/src/billing/overview.test.ts` (5), `apps/web/src/server/billing/overview.test.ts` (6) and `apps/web/src/components/billing/billing-overview.test.tsx` (7).
 
 ### 5c tasks: budgets and retainer requests
 

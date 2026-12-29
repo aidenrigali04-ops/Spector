@@ -109,6 +109,22 @@ describe("the billing overview", () => {
     expect(total(after.byArea)).toBe(total(after.byLead));
   });
 
+  it("values time recorded with no rate at what its invoice says", async () => {
+    as("dana");
+    const all = (o: Awaited<ReturnType<typeof overview>>) => o.byLead.reduce((s, r) => ({ worked: s.worked + r.workedCents, billed: s.billed + r.timeBilledCents }), { worked: 0, billed: 0 });
+    const before = all(await overview());
+    const entry = (
+      await db.asMember(dana, (q) =>
+        q.query<{ id: string }>("select id::text as id from public.time_entry_save(null, null, $1::jsonb)", [
+          JSON.stringify({ matter_id: contractDispute, minutes: 120, rate_cents: 0, narrative: "Before the rates were set", timekeeper_id: sam }),
+        ]),
+      )
+    ).rows[0]!.id;
+    await invoice(contractDispute, [{ kind: "time", minutes: 120, rate_cents: 40000, description: "Before the rates were set", timekeeper_id: sam, time_entry_id: entry }]);
+    const after = all(await overview());
+    expect([after.worked - before.worked, after.billed - before.billed]).toEqual([80000, 80000]);
+  });
+
   it("doesn't call money put into trust collected", async () => {
     as("dana");
     const before = await overview();

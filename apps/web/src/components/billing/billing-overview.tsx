@@ -80,7 +80,8 @@ export function BillingOverview({ overview: o, period }: { overview: Overview; p
             </Link>
           }
         >
-          {unbilled === 0 ? <EmptyState title="Everything is billed" /> : <Bars rows={work.map((w) => ({ key: w.key, label: w.label, cents: w.cents, note: `${w.items.toLocaleString("en-US")} ${w.items === 1 ? "item" : "items"}`, href: null }))} />}
+          {/* By what there is, not by what it comes to: time with no rate yet is still to be billed. */}
+          {work.every((w) => w.items === 0) ? <EmptyState title="Everything is billed" /> : <Bars rows={work.map((w) => ({ key: w.key, label: w.label, cents: w.cents, note: `${w.items.toLocaleString("en-US")} ${w.items === 1 ? "item" : "items"}`, href: null }))} />}
         </Section>
       ) : null}
 
@@ -120,13 +121,13 @@ function Section({ id, title, note, aside, children }: { id: string; title: stri
   );
 }
 
-/** Amounts side by side: each row says its own amount, so the bar only helps compare them. */
+/** Amounts side by side: each row says its own amount, so the bar only helps compare them. One grid, so every bar is drawn on the same width. */
 function Bars({ rows }: { rows: { key: string; label: string; cents: number; note: string; href: string | null }[] }) {
   const most = Math.max(...rows.map((r) => r.cents), 1);
   return (
-    <ul className="flex flex-col gap-1">
+    <ul className="grid grid-cols-[7.5rem_1fr_auto] gap-x-3 gap-y-1 text-sm sm:grid-cols-[9rem_1fr_minmax(7rem,auto)_minmax(6rem,auto)]">
       {rows.map((r) => (
-        <li key={r.key} className="grid grid-cols-[7.5rem_1fr_auto] items-center gap-x-3 py-1 text-sm sm:grid-cols-[9rem_1fr_7rem_6rem]">
+        <li key={r.key} className="col-span-full grid grid-cols-subgrid items-center py-1">
           <span className="text-ink-2">{r.label}</span>
           <span aria-hidden className="h-4">
             {r.cents > 0 ? <span className="block h-full min-w-0.5 rounded-r-xs bg-cta" style={{ width: `${(r.cents / most) * 100}%` }} /> : null}

@@ -121,6 +121,12 @@ describe("the billing overview on the page", () => {
     expect(host.querySelector("[role=img]")).toBeNull();
   });
 
+  it("doesn't call work with no rate yet billed", () => {
+    show({ ...nothing, unbilled: { ...nothing.unbilled!, w0_30: { items: 30, cents: 0 } } });
+    expect(text()).not.toContain("Everything is billed");
+    expect(text()).toContain("30 items");
+  });
+
   it("leaves unbilled work out until the database has billing runs", () => {
     show({ ...busy, unbilled: null });
     expect(text()).not.toContain("Not billed yet");
