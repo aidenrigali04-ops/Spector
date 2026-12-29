@@ -594,10 +594,22 @@ Four PRs, each something a person can try: **5a** billing runs; **5b** the Overv
 
 ### 5a tasks: billing runs
 
-- [ ] **Core:** `lastDayOfLastMonth`, and `runBillsTime` for which fee terms bill time. Unit tests first.
-- [ ] **Database:** `billing_runs` with row-level security; `invoices.billing_run_id`; `billing_run_candidates(through)`, each matter with unbilled work, its hours, amounts, oldest day and whether it has a draft; `billing_run_create(through, matters, key)`, once per key, every draft or none. Tests: a walled matter is never listed or counted, the same work never lands on two invoices, a repeat makes nothing twice, fee terms, and the 500-line limit.
-- [ ] **Server and web:** Bill clients, on Invoices: pick a day, filter by client, lead attorney, practice area and smallest amount, tick matters, create the drafts. The run's page: its invoices by what they wait for, with Ask for approval, Approve, and Finalize and send for those ticked. Past runs.
-- [ ] **E2E** and docs.
+- [x] **Core:** `lastDayOfLastMonth`, `runBillsTime` for which fee terms bill time, and `runStep` for what an invoice in a run waits for. Unit tests first.
+- [x] **Database:** `billing_runs` with row-level security; `invoices.billing_run_id`; `billing_run_candidates(through)`, each matter with unbilled work, its hours, amounts, oldest day and whether it has a draft; `billing_run_create(through, matters, key)`, once per key, every draft or none; `billing_run_left`. Tests: a walled matter is never listed or counted, the same work never lands on two invoices, a repeat makes nothing twice, fee terms, and the 500-line limit.
+- [x] **Server and web:** Bill clients, on Invoices: pick a day, filter by client, lead attorney, practice area and smallest amount, tick matters, create the drafts. The run's page: its invoices by what they wait for, with Ask for approval, Approve, and Finalize and send for those ticked. Past runs.
+- [x] **E2E** and docs.
+
+### Slice 5a: built
+
+Migration `20261228001550_billing_runs.sql` (working number). Browser spec `apps/web/e2e/local-run-billing.spec.ts` (5 tests).
+
+- **Bill clients** (`/invoices/runs`) lists every matter with unbilled work up to a day. A matter that has a draft already, or nothing to charge, starts unticked. What a filter hides isn't billed, even if it is ticked.
+- **A run** (`/invoices/runs/<id>`) groups its invoices: to review, waiting for approval, approved, finalized, paid, void or uncollectible. Each person is offered only what they can do. An invoice's own page links back to its run.
+- **Finalize and send** goes one invoice at a time from the page. One that names nobody under Bill to is left as a draft, since finalizing can't be undone. What failed stays ticked, with the reason beside it.
+- **One finalized but not sent** can be ticked again and is only sent.
+- **Runs in one firm go one at a time.** A second waits, then bills what the first left.
+- **Where email isn't set up,** the button says Finalize, and nothing claims to have been sent.
+- **Tests.** `packages/core/src/billing/runs.test.ts` (3), `packages/db/test/billing-runs.test.ts` (10), `apps/web/src/server/billing/runs.test.ts` (5) and `apps/web/src/components/billing/billing-runs.test.tsx` (4).
 
 ### 5b tasks: the Overview, exports, and Clients
 

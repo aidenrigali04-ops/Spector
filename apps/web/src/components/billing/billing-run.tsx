@@ -84,7 +84,8 @@ export function BillingRunPage({ run, emailOn, timeZone }: { run: BillingRun; em
       else failed.push({ id: i.id, label: `${i.clientName} · ${i.matterLabel}`, message: r.message });
     }
     setBatch(null);
-    setOutcome({ said: done(of.length - failed.length), failed });
+    const went = of.length - failed.length;
+    setOutcome({ said: went ? done(went) : of.length === 1 ? "That didn't go through" : "None of them went through", failed });
     router.refresh();
   };
 
