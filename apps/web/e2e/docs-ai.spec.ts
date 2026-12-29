@@ -199,6 +199,63 @@ test.describe("Spector on what's selected", () => {
     await expect(body(page).locator("ins, del")).toHaveCount(0);
   });
 
+  test("a change asked for in one's own words is changed again, and goes in as one suggestion", async ({ page }) => {
+    await openDocument(page, "own words");
+    const own = page.getByRole("dialog", { name: "Change what's selected" });
+    const change = own.getByRole("textbox", { name: "What to change" });
+    await selectNotice(page);
+    await spector(page).click();
+    await page.getByRole("menuitem", { name: "In your own words" }).click();
+    await expect(change).toBeFocused();
+    await expectAccessible(page);
+    await shot(page, "docs-ai-own-ask");
+    await page.keyboard.type("Make it 30 days");
+    await page.keyboard.press("Enter");
+    await expect(own.locator("ins")).toHaveText(["at least 30 days'"]);
+    await expect(own).toBeFocused();
+    await expectAccessible(page);
+    await shot(page, "docs-ai-own-draft");
+    await own.getByRole("button", { name: "Shorter" }).click();
+    await expect(own).toContainText("2 of 2");
+    await expect(own).toContainText("before");
+    await own.getByRole("button", { name: "The draft before" }).click();
+    await expect(own.locator("ins")).toHaveText(["at least 30 days'"]);
+    await own.getByRole("button", { name: "Suggest it" }).click();
+    await expect(own).toBeHidden();
+    await expect(body(page)).toBeFocused();
+    await expect(body(page).locator("ins")).toHaveText(["at least 30 days'"]);
+    await expect(page.getByRole("button", { name: "Accept suggestion" })).toHaveCount(1);
+  });
+
+  test("a change can come from a record, and a request for new text goes on to Help me write", async ({ page }) => {
+    await openDocument(page, "own words from a record");
+    const own = page.getByRole("dialog", { name: "Change what's selected" });
+    const tools = page.getByRole("menubar", { name: "Menus" }).getByRole("menuitem", { name: "Tools", exact: true });
+    await expectHydrated(tools);
+    await selectNotice(page);
+    await tools.click();
+    await page.getByRole("menuitem", { name: "Rewrite what's selected" }).press("ArrowRight");
+    await page.getByRole("menuitem", { name: "In your own words" }).press("Enter");
+    await expect(own.getByRole("textbox", { name: "What to change" })).toBeFocused();
+    await page.keyboard.type("Say what our time costs");
+    await page.keyboard.press("Enter");
+    await expect(own.locator("ins")).toContainText("billed at $450 per hour");
+    await expect(own.getByRole("link", { name: /^Open Engagement letter/ })).toHaveAttribute("href", /^\/agreements\//);
+    await shot(page, "docs-ai-own-record");
+    await own.getByRole("button", { name: "Change the request" }).click();
+    await own.getByRole("textbox", { name: "What to change" }).fill("Add a late fee clause");
+    await page.keyboard.press("Enter");
+    await expect(own).toContainText("That's a new clause after this one");
+    await shot(page, "docs-ai-own-new-text");
+    await own.getByRole("button", { name: "Write it after this" }).click();
+    const write = page.getByRole("dialog", { name: "Help me write" });
+    await expect(write.locator("[data-written]")).toContainText("Late charge.");
+    await expect(own).toBeHidden();
+    await expect(write).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(body(page).locator("ins, del")).toHaveCount(0);
+  });
+
   test("Explain answers beside the page about those words, and Ask waits for the question", async ({ page }) => {
     await openDocument(page, "explain");
     await selectNotice(page);

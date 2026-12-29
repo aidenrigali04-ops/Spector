@@ -8,7 +8,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { TooltipProvider } from "../ui";
 import { DOC_EXTENSIONS } from "./doc-body";
 import { suggestionsIn } from "./extensions/suggestions";
-import { SELECTION_LABEL, SelectionSpector, SUGGEST_IT, type SelectionControl } from "./selection-spector";
+import { CHANGE_LABEL, SUGGEST_IT } from "./ask-fields";
+import { OWN_WORDS, SELECTION_LABEL, SelectionSpector, type SelectionControl } from "./selection-spector";
 
 /*
  * Spector on what's selected: the button and its menu, what's sent, the card a rewrite comes back in, and that only
@@ -19,6 +20,8 @@ type Props = ComponentProps<typeof SelectionSpector>;
 const settle = vi.fn<Props["settle"]>(async () => null);
 const onRead = vi.fn();
 const onAsk = vi.fn();
+const onWrite = vi.fn();
+const onGoTo = vi.fn();
 const onReturn = vi.fn();
 const fetched = vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
 const control = createRef<SelectionControl>();
@@ -36,7 +39,7 @@ beforeAll(() => {
 });
 
 /** What the server answers: the selection's own words, with `edit` done to each piece. */
-const rewrites = (edit: (words: string) => string, flags: { added?: string[]; dropped?: string[] } = {}) =>
+const rewrites = (edit: (words: string) => string, flags: Partial<Extract<DocRewrite, { status: "rewritten" }>> = {}) =>
   fetched.mockImplementation(async (_url, init) => {
     const { targets } = JSON.parse(init.body as string) as { targets: RewriteTarget[] };
     const read = rewritePieces(editor.getJSON() as DocJSON, targets);
@@ -68,7 +71,7 @@ const show = (over: Partial<Props> = {}) =>
   act(async () =>
     root.render(
       <TooltipProvider>
-        <SelectionSpector editor={editor} docId="d1" control={control} canRewrite onAsk={onAsk} quiet={false} author={me} settle={settle} onRead={onRead} onReturn={onReturn} {...over} />
+        <SelectionSpector editor={editor} docId="d1" control={control} canRewrite onAsk={onAsk} onWrite={onWrite} onGoTo={onGoTo} quiet={false} author={me} settle={settle} onRead={onRead} onReturn={onReturn} {...over} />
       </TooltipProvider>,
     ),
   );
@@ -190,6 +193,129 @@ describe("a rewrite", () => {
   });
 });
 
+describe("a change in one's own words", () => {
+  const field = () => document.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${CHANGE_LABEL}"]`)!;
+  const type = (value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field(), value);
+      field().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  const enter = () => act(async () => void field().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
+  const sent = () => JSON.parse(fetched.mock.lastCall![1].body as string) as Record<string, unknown>;
+  const whole = { index: 0, start: 0, end: 27, text: "Provider shall give notice." };
+  const own = async (words: string) => {
+    await show();
+    await select(...FIRST);
+    await act(async () => control.current!.rewrite(null));
+    await frames();
+    await type(words);
+    await enter();
+  };
+  const link = { kind: "agreement" as const, title: "Engagement letter", of: "Client Bellhaven", href: "/agreements/a1" };
+
+  it("is asked for first, says what it's from and what to check, and goes in as a suggestion", async () => {
+    rewrites((w) => w.replace("notice", "30 days' notice, by [NEEDED: how]"), { added: ["30"], from: [{ index: 1, label: "2.", text: "Fees are due monthly." }], records: [link], needed: ["how"] });
+    await show();
+    await select(...FIRST);
+    await act(async () => control.current!.rewrite(null));
+    await frames();
+    expect(card()!.textContent).toContain(OWN_WORDS);
+    expect(document.activeElement).toBe(field());
+    expect(fetched).not.toHaveBeenCalled();
+    expect(named("Change it")!.disabled).toBe(true);
+    await type("  Make it 30 days ");
+    await click("Change it");
+    expect(sent()).toEqual({ words: ["Make it 30 days"], picks: [], targets: [whole] });
+    expect(card()!.textContent).toContain("Make it 30 days");
+    expect(card()!.textContent).toContain("Left blank for you: how");
+    expect(card()!.textContent).toContain("Check these. They aren't in your text, in what you asked for or in what this is from: 30");
+    expect(card()!.querySelector<HTMLAnchorElement>("a")!.getAttribute("href")).toBe("/agreements/a1");
+    await act(async () => [...card()!.querySelectorAll("button")].find((b) => b.textContent!.includes("2."))!.click());
+    expect(onGoTo).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ index: 1 }));
+    expect(suggestionsIn(editor.state.doc)).toHaveLength(0);
+    await click(SUGGEST_IT);
+    expect(suggestionsIn(editor.state.doc)).toHaveLength(1);
+    expect(card()).toBeNull();
+  });
+
+  it("is changed again from what came back, with what was asked before; each stays a click away", async () => {
+    await own("Say must");
+    expect(sent()).toMatchObject({ words: ["Say must"] });
+    rewrites(() => "Provider must notify.");
+    await type("Shorter, please");
+    await enter();
+    expect(sent()).toEqual({ words: ["Say must", "Shorter, please"], picks: [], draft: ["Provider must give notice."], targets: [whole] });
+    expect(card()!.textContent).toContain("2 of 2");
+    await click("The draft before");
+    expect(card()!.querySelector("ins")!.textContent).toBe("must");
+    await click(SUGGEST_IT);
+    expect(words()).toContain("must");
+    expect(words()).not.toContain("notify");
+  });
+
+  it("changes one of the menu's rewrites too", async () => {
+    await show();
+    await select(...FIRST);
+    await rewrite("formal");
+    await type("Keep it to one line");
+    await enter();
+    expect(sent()).toEqual({ style: "formal", words: ["Keep it to one line"], picks: [], draft: ["Provider must give notice."], targets: [whole] });
+    // Tried again, it's that change again.
+    await click("Try again");
+    expect(sent()).toMatchObject({ words: ["Keep it to one line"], draft: ["Provider must give notice."] });
+    expect(card()!.textContent).toContain("3 of 3");
+  });
+
+  it("starts over when the text it was made from has changed", async () => {
+    await own("Say must");
+    act(() => void editor.commands.insertContentAt(10, "x"));
+    fetched.mockClear();
+    await type("Shorter");
+    await enter();
+    expect(fetched).not.toHaveBeenCalled();
+    expect(card()!.textContent).toContain("The text changed since Spector read it");
+    await click("Try again");
+    expect(sent()).toMatchObject({ words: ["Say must"] });
+    expect(sent().draft).toBeUndefined();
+    expect(card()!.textContent).not.toContain("of 2");
+  });
+
+  it("hands a request for new text to Help me write, for the place after the selection", async () => {
+    says({ status: "declined", why: "That's a new clause.", write: true });
+    await own("Add a late fee clause");
+    expect(card()!.textContent).toContain("That's a new clause.");
+    // What was typed is still there to change.
+    expect(field().value).toBe("Add a late fee clause");
+    await click("Write it after this");
+    expect(onWrite).toHaveBeenCalledExactlyOnceWith({ request: "Add a late fee clause", picks: [], at: 28 });
+    expect(card()).toBeNull();
+    // Not where Help me write is off.
+    onWrite.mockClear();
+    await show({ onWrite: null });
+    await select(...FIRST);
+    await act(async () => control.current!.rewrite(null));
+    await frames();
+    await type("Add a late fee clause");
+    await enter();
+    expect(named("Write it after this")).toBeUndefined();
+  });
+
+  it("stops with what was typed kept, and says what wasn't read", async () => {
+    let answer!: (response: Response) => void;
+    fetched.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    await own("Match the lease");
+    expect(card()!.textContent).toContain("Changing it…");
+    await click("Stop");
+    expect(field().value).toBe("Match the lease");
+    await act(async () => answer(Response.json({ rewrite: { status: "unchanged" }, revision: 7 })));
+    expect(card()!.textContent).not.toContain("It already reads that way");
+    fetched.mockResolvedValue(Response.json({ rewrite: { status: "unchanged" }, revision: 7, notRead: ["A document you brought in isn't available any more, so it wasn't read."] }));
+    await click("Change it");
+    expect(card()!.textContent).toContain("It already reads that way");
+    expect(card()!.textContent).toContain("isn't available any more");
+  });
+});
+
 describe("the button by the selection", () => {
   const open = () =>
     act(async () => {
@@ -203,7 +329,7 @@ describe("the button by the selection", () => {
     expect(named(SELECTION_LABEL)).toBeUndefined();
     await select(...FIRST);
     await open();
-    expect(items()).toEqual(["More protective", "Plainer", "Shorter", "More formal", "Tighten", "Expand", "Explain", "Ask about this"]);
+    expect(items()).toEqual(["In your own words", "More protective", "Plainer", "Shorter", "More formal", "Tighten", "Expand", "Explain", "Ask about this"]);
     await act(async () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].at(-2)!.click());
     expect(onAsk).toHaveBeenCalledExactlyOnceWith("explain");
     await select(5, 5);

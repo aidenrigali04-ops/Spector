@@ -73,7 +73,7 @@ const rewrite = async (id: string, body: unknown = { style: "plainer", targets: 
     new Request(`${ORIGIN}/api/docs/${id}/rewrite`, { method: "POST", headers: { host: "localhost:3000", ...headers }, body: JSON.stringify(body) }),
     { params: Promise.resolve({ id }) } as never,
   );
-  return { status: res.status, cache: res.headers.get("cache-control"), body: (await res.json()) as { rewrite?: DocRewrite; revision?: number; error?: string } };
+  return { status: res.status, cache: res.headers.get("cache-control"), body: (await res.json()) as { rewrite?: DocRewrite; revision?: number; notRead?: string[]; error?: string } };
 };
 const write = async (id: string, body: unknown = { request: "A late fee clause", after: 1 }, headers: Record<string, string> = { origin: ORIGIN }) => {
   const res = await WRITE(
@@ -239,6 +239,35 @@ describe("rewriting what's selected", () => {
     expect(rows[0]).toMatchObject({ purpose: "docs_rewrite", memberId: dana, matterId: SEED.matters.contractDispute, outcome: "ok" });
   });
 
+  it("changes it as asked in one's own words, from the firm's records too, and again from what came back", async () => {
+    const id = await newDoc(TERMS);
+    as("dana");
+    const before = (await logged()).length;
+    const targets = [whole(1, NOTICE)];
+    const first = await rewrite(id, { words: ["Make it 30 days"], targets });
+    expect(first.body.rewrite).toMatchObject({ status: "rewritten", pieces: [{ after: expect.stringContaining("at least 30 days' written notice") }], added: [], records: [] });
+    const draft = first.body.rewrite!.status === "rewritten" ? first.body.rewrite!.pieces.map((x) => x.after) : [];
+    expect((await rewrite(id, { words: ["Make it 30 days", "Shorter"], draft, targets })).body.rewrite).toMatchObject({ pieces: [{ before: NOTICE, after: expect.stringMatching(/^Tenant shall give 30 days'/) }], added: [] });
+    expect((await rewrite(id, { style: "formal", words: ["Shorter"], draft, targets })).status).toBe(200);
+    expect((await rewrite(id, { words: ["Say what our time costs"], targets })).body.rewrite).toMatchObject({ added: [], records: [{ kind: "agreement", title: expect.stringMatching(/^Engagement letter/) }] });
+    expect((await rewrite(id, { words: ["Add a late fee clause"], targets })).body.rewrite).toMatchObject({ status: "declined", write: true });
+    const rows = await logged();
+    expect(rows).toHaveLength(before + 5);
+    expect(new Set(rows.slice(0, 5).map((r) => r.purpose))).toEqual(new Set(["docs_rewrite"]));
+  });
+
+  it("reads what's brought into a change as the person", async () => {
+    const id = await newDoc(TERMS);
+    const theirs = await newDoc(TERMS, { matter: SEED.matters.ridgewayAcquisition, client: SEED.clients.ridgeway });
+    await db.asServer((q) => q.query("update public.documents set general_role = 'editor' where id = $1", [id]));
+    const body = { words: ["Make it 30 days"], picks: [{ kind: "document", id: theirs }], targets: [whole(1, NOTICE)] };
+    const GONE = "A document you brought in isn't available any more, so it wasn't read.";
+    as("dana");
+    expect((await rewrite(id, body)).body.notRead).not.toContain(GONE);
+    as("priya");
+    expect((await rewrite(id, body)).body.notRead).toContain(GONE);
+  });
+
   it("won't read words that aren't the saved ones, are only suggested, or are too many", async () => {
     const suggested: DocJSON = { type: "paragraph", content: [{ type: "text", text: "Tenant shall pay ", marks: [] }, { type: "text", text: "twice", marks: [{ type: "insertion", attrs: { id: "s1" } }] }] };
     const id = await newDoc({ type: "doc", content: [p(RENT), suggested] });
@@ -252,6 +281,8 @@ describe("rewriting what's selected", () => {
     expect(await why([whole(1, "Tenant shall pay twice")])).toEqual([409, "Part of this is only suggested. Accept or reject those suggestions, then try again."]);
     const code = await newDoc({ type: "doc", content: [{ type: "codeBlock", content: [{ type: "text", text: "npm start" }] }] });
     expect((await rewrite(code, { style: "plainer", targets: [whole(0, "npm start")] })).body.error).toBe("Part of this is code, which Spector leaves as it is. Select the text around it.");
+    // A draft of something else, or one with a chip nobody has.
+    for (const draft of [["a", "b"], ["\uE000"]]) expect((await rewrite(id, { words: ["Shorter"], draft, targets: [whole(0, RENT)] })).status).toBe(409);
     expect(await why([whole(0, "x".repeat(8001))])).toEqual([409, expect.stringContaining("too much to rewrite at once")]);
     expect(await logged()).toHaveLength(before);
   });
@@ -278,7 +309,7 @@ describe("rewriting what's selected", () => {
     expect((await rewrite(id)).status).toBe(401);
     as("dana");
     expect((await rewrite(id, undefined, { origin: "https://elsewhere.example" })).status).toBe(403);
-    for (const body of [null, {}, { style: "pirate", targets: [whole(1, NOTICE)] }, { style: "plainer", targets: [] }, { style: "plainer", targets: [{ ...whole(1, NOTICE), start: -1 }] }])
+    for (const body of [null, {}, { style: "pirate", targets: [whole(1, NOTICE)] }, { style: "plainer", targets: [] }, { style: "plainer", targets: [{ ...whole(1, NOTICE), start: -1 }] }, { words: [" "], targets: [whole(1, NOTICE)] }, { words: ["x".repeat(2001)], targets: [whole(1, NOTICE)] }, { style: "plainer", words: ["Shorter"], targets: [whole(1, NOTICE)] }, { style: "plainer", draft: ["x"], targets: [whole(1, NOTICE)] }])
       expect((await rewrite(id, body)).status).toBe(400);
     vi.stubEnv("SPECTOR_FIXTURE_MODE", "false");
     expect(await rewrite(id)).toMatchObject({ status: 404, body: { error: "This document isn't available." } });
@@ -375,7 +406,7 @@ describe("who may ask", () => {
       await consent(false);
       expect(await ask(id)).toEqual({ status: 403, cache: "private, no-store", body: { error: AI_DECLINED_COPY } });
       expect((await ask(id, { kind: "summary" })).status).toBe(403);
-      expect(await rewrite(id, { style: "plainer", targets: [whole(1, RENT)] })).toMatchObject({ status: 403, body: { error: AI_DECLINED_COPY } });
+      for (const how of [{ style: "plainer" }, { words: ["Make it 30 days"] }]) expect(await rewrite(id, { ...how, targets: [whole(1, RENT)] })).toMatchObject({ status: 403, body: { error: AI_DECLINED_COPY } });
       expect(await logged()).toHaveLength(before);
     } finally {
       await consent(null);

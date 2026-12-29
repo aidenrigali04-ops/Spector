@@ -353,6 +353,7 @@ export function DocEditor({
   const [subject, setSubject] = useState<AssistantSubject | null>(null);
   const selectionSpector = useRef<SelectionControl>(null);
   const helpMeWrite = useRef<WriteControl>(null);
+  const writeFor = useCallback((asked: Parameters<WriteControl["open"]>[0]) => helpMeWrite.current?.open(asked), []);
   const wide = useIsWide();
   // View > Mode (Editing, Suggesting, Viewing), and Tools > Review suggested edits.
   const [pickedMode, changeMode] = useState<DocMode>("editing");
@@ -1407,6 +1408,8 @@ export function DocEditor({
           control={selectionSpector}
           canRewrite={rewrite && writable}
           onAsk={ui.askSelection}
+          onWrite={write && writable ? writeFor : null}
+          onGoTo={showPassage}
           quiet={phone || headerEditor !== null}
           author={viewer}
           settle={settle}

@@ -1,23 +1,29 @@
 "use client";
 
-import { REWRITE_STYLES, rewriteParts, shortcut, type DocRewrite, type Kept, type RewriteStyle, type RewrittenPiece } from "@spector/core/docs";
+import { REWRITE_STYLES, rewriteParts, shortcut, WRITE_CHANGES_MAX, type DocRewrite, type Kept, type PassageLink, type RewriteStyle } from "@spector/core/docs";
 import type { Editor } from "@tiptap/core";
 import type { Transaction } from "@tiptap/pm/state";
-import { MessageCircleQuestion, Sparkles } from "lucide-react";
-import { useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
+import { clsx } from "clsx";
+import { MessageCircleQuestion, PencilLine, Sparkles } from "lucide-react";
+import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
+import type { Brought } from "../ai/bring-in";
+import { NotRead } from "../ai/record-links";
 import { SpectorMark } from "../brand/logos";
 import { Button, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "../ui";
+import { Asked, CameFrom, CHANGE_LABEL, DraftFooter, READS_THE_FILE, RequestField, Which } from "./ask-fields";
 import type { SuggestionAuthor } from "./extensions/suggestions";
 import { holdWords, spotsOf, suggestRewrite, targetsAt, type Spot } from "./rewrite-selection";
-import { boxOf, FLOATING, GAP, SpectorCard, useFloatingSpot, type ScreenBox } from "./spector-card";
+import { boxOf, FLOATING, GAP, SpectorCard, useFloatingSpot } from "./spector-card";
 
 /*
  * Spector on what's selected (Slice 8, Task 37): a button by the end of the selection, its menu, and the card a rewrite
- * comes back in. The card shows what would change; only "Suggest it" changes the text, as this person's suggestion.
+ * comes back in. It's rewritten in one of the menu's ways or as they ask in their own words, and changed again as they
+ * ask (Task 39). The card shows what would change; only "Suggest it" changes the text, as this person's suggestion.
  */
 
 export const SELECTION_LABEL = "Spector, on what's selected";
-export const SUGGEST_IT = "Suggest it";
+/** The card a change in their own words is asked for in. */
+export const OWN_WORDS = "Change what's selected";
 const OFFLINE = "Spector couldn't be reached. Check your connection and try again.";
 /** Beside the end of what's selected, or over it where there's no room under. */
 const bySelection = (editor: Editor, desk: DOMRect | null) => {
@@ -40,8 +46,8 @@ const SAYS: Record<Exclude<DocRewrite["status"], "rewritten" | "declined">, stri
 export const rewriteLabel = (style: RewriteStyle) => shortcut(`rewrite.${style}`).label;
 
 export interface SelectionControl {
-  /** Rewrites what's selected (Tools > Rewrite what's selected). */
-  rewrite: (style: RewriteStyle) => void;
+  /** Rewrites what's selected (Tools > Rewrite what's selected): in one of the menu's ways, or with null in their own words. */
+  rewrite: (style: RewriteStyle | null) => void;
 }
 
 export interface SelectionSpectorProps {
@@ -52,30 +58,59 @@ export interface SelectionSpectorProps {
   canRewrite: boolean;
   /** Explain and Ask about this, answered beside the page; null where that's off. */
   onAsk: ((how: "explain" | "ask") => void) | null;
+  /** Hands Help me write a request for new text after what's selected; null where that's off. */
+  onWrite: ((asked: { request: string; picks: readonly Brought[]; at: number }) => void) | null;
   /** No button now: a header is being edited, or it's a phone. The menus still work. */
   quiet: boolean;
   author: SuggestionAuthor;
   /** Saves what's typed, since Spector reads the last save. What to say when it couldn't be, else null. */
   settle: () => Promise<string | null>;
   onRead: (revision: number) => void;
+  /** To a passage of the document a change rests on. */
+  onGoTo: (link: PassageLink) => void;
   /** Back to the text, with the keyboard. */
   onReturn: () => void;
 }
 
-type Result = { status: "working" } | { status: "failed"; message: string } | DocRewrite;
-interface Card {
-  style: RewriteStyle;
-  result: Result;
-  /** Counts the rewrites asked for: a late answer to an earlier one is dropped. */
-  ask: number;
+/** What was asked for: one of the menu's ways or their own words, then each change to what came back. */
+interface Ask {
+  style: RewriteStyle | null;
+  words: readonly string[];
+  picks: readonly Brought[];
+  /** Each stretch as it came back last, when that's what is to be changed. */
+  draft?: readonly string[];
+}
+type Rewritten = Extract<DocRewrite, { status: "rewritten" }> & { notRead: readonly string[]; ask: Ask };
+/** What's said in place of a rewrite. `write`: new text was asked for, which Help me write does. */
+interface Note {
+  text: string;
+  notRead: readonly string[];
+  write?: string;
 }
 
-export function SelectionSpector({ editor, docId, control, canRewrite, onAsk, quiet, author, settle, onRead, onReturn }: SelectionSpectorProps) {
-  const [card, setCard] = useState<Card | null>(null);
-  /** Where the rewrite's text is now, carried along as the document changes. */
+/** What it began with: what a draft was made from has changed, so what was asked of the draft can't be. */
+const begun = ({ style, words, picks }: Ask): Ask => ({ style, picks, words: style ? [] : words.slice(0, 1) });
+
+export function SelectionSpector({ editor, docId, control, canRewrite, onAsk, onWrite, quiet, author, settle, onRead, onGoTo, onReturn }: SelectionSpectorProps) {
+  /** The open card: the way it rewrites, or null for their own words. `n` counts them. */
+  const [card, setCard] = useState<{ style: RewriteStyle | null; n: number } | null>(null);
+  const [request, setRequest] = useState("");
+  const [picks, setPicks] = useState<readonly Brought[]>([]);
+  /** Every rewrite of this selection, and the one shown. */
+  const [drafts, setDrafts] = useState<readonly Rewritten[]>([]);
+  const [shown, setShown] = useState(0);
+  /** In their own words: still saying what to change. */
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<Note | null>(null);
+  /** Where the rewrite's text is now, carried along as the document changes, and what it read when it was asked about. */
   const spots = useRef<Spot[]>([]);
+  const readAs = useRef("");
   const running = useRef<AbortController | null>(null);
-  const asks = useRef(0);
+  /** The first rewrite is on its way: there's nothing in the card yet. */
+  const waiting = useRef(false);
+  const cards = useRef(0);
+  const field = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     if (!editor) return;
@@ -90,75 +125,203 @@ export function SelectionSpector({ editor, docId, control, canRewrite, onAsk, qu
   useEffect(
     () => () => {
       running.current?.abort();
-      setCard((now) => (now?.result.status === "working" ? null : now));
+      setBusy(false);
+      if (waiting.current) setCard(null);
     },
     [],
   );
 
-  const start = useCallback(
-    async (style: RewriteStyle, on: readonly Spot[]) => {
-      if (!editor || editor.isDestroyed) return;
-      running.current?.abort();
-      const controller = new AbortController();
-      running.current = controller;
-      const ask = ++asks.current;
-      const say = (result: Result) => setCard((now) => (now && now.ask === ask ? { ...now, result } : now));
-      setCard({ style, ask, result: { status: "working" } });
-      const picked = targetsAt(editor.state.doc, on);
-      spots.current = picked.map((p) => p.spot);
-      if (!picked.length) return say({ status: "failed", message: MOVED });
-      try {
-        const unsaved = await settle();
-        if (controller.signal.aborted) return;
-        if (unsaved) return say({ status: "failed", message: unsaved });
-        const response = await fetch(`/api/docs/${docId}/rewrite`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ style, targets: picked.map((p) => p.target) }),
-          signal: controller.signal,
-        });
-        const body = (await response.json().catch(() => null)) as { rewrite?: DocRewrite; revision?: number; error?: string } | null;
-        if (controller.signal.aborted) return;
-        if (response.ok && body?.revision) onRead(body.revision);
-        say(response.ok && body?.rewrite ? body.rewrite : { status: "failed", message: body?.error ?? OFFLINE });
-      } catch {
-        if (!controller.signal.aborted) say({ status: "failed", message: OFFLINE });
-      }
-    },
-    [editor, docId, settle, onRead],
-  );
-
-  useImperativeHandle(control, () => ({ rewrite: (style) => void (editor && start(style, spotsOf(editor.state))) }), [editor, start]);
-
-  const close = () => {
+  const run = async (ask: Ask, before: readonly Rewritten[]) => {
+    if (!editor || editor.isDestroyed) return;
     running.current?.abort();
+    const controller = new AbortController();
+    running.current = controller;
+    setBusy(true);
+    setNote(null);
+    waiting.current = ask.style !== null && !before.length;
+    const done = (next: Note | null) => {
+      if (controller.signal.aborted) return;
+      waiting.current = false;
+      setBusy(false);
+      setNote(next);
+    };
+    const say = (text: string) => done({ text, notRead: [] });
+    const picked = targetsAt(editor.state.doc, spots.current);
+    if (!picked.length) return say(MOVED);
+    const reads = JSON.stringify(picked.map((p) => p.target.text));
+    // What's here was made from other words: those that are there now are rewritten from the start.
+    const same = !before.length || reads === readAs.current;
+    if (!same && ask !== drafts[shown]?.ask) return say(MOVED);
+    const [now, kept] = same ? [ask, before] : [begun(ask), []];
+    spots.current = picked.map((p) => p.spot);
+    readAs.current = reads;
+    try {
+      const unsaved = await settle();
+      if (controller.signal.aborted) return;
+      if (unsaved) return say(unsaved);
+      const response = await fetch(`/api/docs/${docId}/rewrite`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...(now.style ? { style: now.style } : {}),
+          ...(now.words.length ? { words: now.words, picks: now.picks.map(({ kind, id }) => ({ kind, id })) } : {}),
+          ...(now.draft ? { draft: now.draft } : {}),
+          targets: picked.map((p) => p.target),
+        }),
+        signal: controller.signal,
+      });
+      const body = (await response.json().catch(() => null)) as { rewrite?: DocRewrite; revision?: number; notRead?: string[]; error?: string } | null;
+      if (controller.signal.aborted) return;
+      if (response.ok && body?.revision) onRead(body.revision);
+      const rewrite = response.ok ? body?.rewrite : undefined;
+      if (!rewrite) return say(body?.error ?? OFFLINE);
+      const notRead = body?.notRead ?? [];
+      if (rewrite.status === "declined") return done({ text: rewrite.why, notRead, ...(rewrite.write ? { write: now.words.at(-1) } : {}) });
+      if (rewrite.status !== "rewritten") return done({ text: SAYS[rewrite.status], notRead });
+      setDrafts([...kept, { ...rewrite, notRead, ask: now }]);
+      setShown(kept.length);
+      setAsking(false);
+      done(null);
+    } catch {
+      say(OFFLINE);
+    }
+  };
+
+  const open = (style: RewriteStyle | null) => {
+    if (!editor || editor.isDestroyed) return;
+    running.current?.abort();
+    spots.current = targetsAt(editor.state.doc, spotsOf(editor.state)).map((p) => p.spot);
+    setCard({ style, n: ++cards.current });
+    setDrafts([]);
+    setShown(0);
+    setBusy(false);
+    setNote(null);
+    setAsking(style === null);
+    if (style) void run({ style, words: [], picks: [] }, []);
+    // What was typed before is there, to send or to type over.
+    else requestAnimationFrame(() => field.current?.select());
+  };
+  useImperativeHandle(control, () => ({ rewrite: open }));
+
+  const stop = () => {
+    running.current?.abort();
+    waiting.current = false;
+    setBusy(false);
+  };
+  const close = () => {
+    stop();
     setCard(null);
     onReturn();
   };
-  const accept = (pieces: readonly RewrittenPiece[]) => {
-    if (!editor || !card) return;
-    if (suggestRewrite(editor, pieces, spots.current, author)) return close();
-    setCard({ ...card, result: { status: "failed", message: MOVED } });
+  const draft = drafts[shown];
+  const accept = () => {
+    if (!editor || !draft) return;
+    if (!suggestRewrite(editor, draft.pieces, spots.current, author)) return setNote({ text: MOVED, notRead: [] });
+    setRequest("");
+    setPicks([]);
+    close();
+  };
+  const send = () => void (request.trim() && !busy && run({ style: null, words: [request.trim()], picks }, []));
+  const handOver = (wanted: string) => {
+    const at = spots.current.at(-1)?.to;
+    if (!onWrite || at === undefined) return;
+    stop();
+    setCard(null);
+    setRequest("");
+    setPicks([]);
+    onWrite({ request: wanted, picks: draft?.ask.picks ?? picks, at });
   };
 
   if (!editor) return null;
+  if (!card) return quiet || (!canRewrite && !onAsk) ? null : <SelectionButton editor={editor} canRewrite={canRewrite} onRewrite={open} onAsk={onAsk} onReturn={onReturn} />;
+  const reading = !asking && draft;
+  const stopper = (
+    <Button size="sm" onClick={reading || asking ? stop : close}>
+      Stop
+    </Button>
+  );
   return (
-    <>
-      {quiet || card || (!canRewrite && !onAsk) ? null : (
-        <SelectionButton editor={editor} canRewrite={canRewrite} onRewrite={(style) => void start(style, spotsOf(editor.state))} onAsk={onAsk} onReturn={onReturn} />
-      )}
-      {card ? (
-        <RewriteCard
-          key={card.ask}
-          card={card}
-          anchor={() => boxOf(editor, spots.current)}
-          canSuggest={canRewrite}
-          onSuggest={accept}
-          onAgain={() => void start(card.style, spots.current)}
-          onClose={close}
+    <SpectorCard
+      key={card.n}
+      title={card.style ? rewriteLabel(card.style) : OWN_WORDS}
+      stage={`${asking ? "ask" : reading ? `draft ${shown}` : note ? "note" : ""}${busy ? " working" : ""}`}
+      working={busy}
+      closeLabel={reading ? "Discard" : "Close"}
+      aside={reading && drafts.length > 1 ? <Which shown={shown} of={drafts.length} disabled={busy} onShow={setShown} /> : null}
+      anchor={() => boxOf(editor, spots.current)}
+      focus={field}
+      onClose={close}
+      footer={
+        reading ? (
+          <DraftFooter
+            key={`${shown} of ${drafts.length}`}
+            busy={busy}
+            canWrite={canRewrite}
+            onSuggest={accept}
+            onStop={stop}
+            onChange={(change) => {
+              const { style, words, picks: brought } = draft.ask;
+              void run({ style, words: [...words, change].slice(-WRITE_CHANGES_MAX), picks: brought, draft: draft.pieces.map((p) => p.after) }, drafts);
+            }}
+            onAgain={() => void run(draft.ask, drafts)}
+          />
+        ) : busy ? (
+          stopper
+        ) : asking ? (
+          <>
+            <Button variant="primary" size="sm" disabled={!request.trim() || !canRewrite} onClick={send}>
+              Change it
+            </Button>
+            {drafts.length ? (
+              <Button size="sm" onClick={() => setAsking(false)}>
+                Back to the draft
+              </Button>
+            ) : null}
+            {canRewrite ? null : <span className="min-w-0 flex-1 text-xs text-muted">You can&apos;t edit this document right now.</span>}
+          </>
+        ) : (
+          <Button size="sm" disabled={!canRewrite} onClick={() => void run({ style: card.style, words: [], picks: [] }, [])}>
+            Try again
+          </Button>
+        )
+      }
+    >
+      {asking ? (
+        <RequestField
+          field={field}
+          label={CHANGE_LABEL}
+          placeholder="Say what to change, like “make it 30 days, and only for our client”"
+          hint={READS_THE_FILE}
+          request={request}
+          onRequest={setRequest}
+          picks={picks}
+          onPicks={setPicks}
+          busy={busy}
+          onSend={send}
         />
+      ) : reading ? (
+        <div className={clsx("flex flex-col gap-3", busy && "opacity-60")}>
+          {card.style ? null : (
+            <Asked disabled={busy} onChange={() => setAsking(true)}>
+              {draft.ask.words[0]}
+            </Asked>
+          )}
+          <Changes draft={draft} onGoTo={onGoTo} />
+        </div>
       ) : null}
-    </>
+      {busy ? <p className={clsx("text-ink-2", (asking || reading) && "mt-2")}>{asking ? "Changing it…" : reading ? "Changing it again…" : "Rewriting…"}</p> : null}
+      {note ? (
+        <div className={clsx("flex flex-col items-start gap-2", (asking || reading) && "mt-2")}>
+          <p className="text-ink-2">{note.text}</p>
+          <NotRead notRead={note.notRead} />
+          {note.write && onWrite ? (
+            <Button size="sm" onClick={() => handOver(note.write!)}>
+              Write it after this
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+    </SpectorCard>
   );
 }
 
@@ -174,7 +337,7 @@ function SelectionButton({
 }: {
   editor: Editor;
   canRewrite: boolean;
-  onRewrite: (style: RewriteStyle) => void;
+  onRewrite: (style: RewriteStyle | null) => void;
   onAsk: ((how: "explain" | "ask") => void) | null;
   onReturn: () => void;
 }) {
@@ -227,6 +390,10 @@ function SelectionButton({
       >
         {canRewrite ? (
           <>
+            <MenuItem onSelect={pick(() => onRewrite(null))}>
+              <PencilLine aria-hidden />
+              {shortcut("rewrite.words").label}
+            </MenuItem>
             <MenuLabel>Rewrite</MenuLabel>
             {REWRITE_STYLES.map((style) => (
               <MenuItem key={style} onSelect={pick(() => onRewrite(style))}>
@@ -253,67 +420,8 @@ function SelectionButton({
   );
 }
 
-/* ───────────────────────────── the card ───────────────────────────── */
-
-function RewriteCard({
-  card: { style, result },
-  anchor,
-  canSuggest,
-  onSuggest,
-  onAgain,
-  onClose,
-}: {
-  card: Card;
-  anchor: () => ScreenBox | null;
-  canSuggest: boolean;
-  onSuggest: (pieces: readonly RewrittenPiece[]) => void;
-  onAgain: () => void;
-  onClose: () => void;
-}) {
-  const again = (
-    <Button size="sm" onClick={onAgain}>
-      Try again
-    </Button>
-  );
-  return (
-    <SpectorCard
-      title={rewriteLabel(style)}
-      stage={result.status}
-      working={result.status === "working"}
-      closeLabel={result.status === "rewritten" ? "Discard" : "Close"}
-      anchor={anchor}
-      onClose={onClose}
-      footer={
-        result.status === "rewritten" ? (
-          <>
-            <Button variant="primary" size="sm" disabled={!canSuggest} onClick={() => onSuggest(result.pieces)}>
-              {SUGGEST_IT}
-            </Button>
-            {again}
-            <span className="min-w-0 flex-1 text-xs text-muted">{canSuggest ? "Goes in as your suggestion, to accept or reject." : "You can't edit this document right now."}</span>
-          </>
-        ) : result.status === "working" ? (
-          <Button size="sm" onClick={onClose}>
-            Stop
-          </Button>
-        ) : (
-          again
-        )
-      }
-    >
-      {result.status === "rewritten" ? (
-        <Changes pieces={result.pieces} added={result.added} dropped={result.dropped} />
-      ) : (
-        <p className="text-ink-2">
-          {result.status === "working" ? "Rewriting…" : result.status === "failed" ? result.message : result.status === "declined" ? result.why : SAYS[result.status]}
-        </p>
-      )}
-    </SpectorCard>
-  );
-}
-
 /** What a rewrite changes, paragraph by paragraph, and what to check in it. */
-function Changes({ pieces, added, dropped }: { pieces: readonly RewrittenPiece[]; added: readonly string[]; dropped: readonly string[] }) {
+function Changes({ draft: { pieces, added, dropped, needed = [], from = [], records = [], notRead, ask }, onGoTo }: { draft: Rewritten; onGoTo: (link: PassageLink) => void }) {
   const changed = pieces.filter((p) => p.before !== p.after);
   const same = pieces.length - changed.length;
   return (
@@ -336,8 +444,15 @@ function Changes({ pieces, added, dropped }: { pieces: readonly RewrittenPiece[]
         </p>
       ))}
       {same ? <p className="text-xs text-muted">{same === 1 ? "One paragraph stays" : `${same} paragraphs stay`} as {same === 1 ? "it is" : "they are"}.</p> : null}
-      {added.length ? <p className="text-xs text-chip-warn-ink">Not in your text before: {added.join(", ")}</p> : null}
+      {needed.length ? <p className="text-xs text-chip-warn-ink">Left blank for you: {needed.join(", ")}</p> : null}
+      {added.length ? (
+        <p className="text-xs text-chip-warn-ink">
+          {ask.words.length ? "Check these. They aren't in your text, in what you asked for or in what this is from" : "Not in your text before"}: {added.join(", ")}
+        </p>
+      ) : null}
       {dropped.length ? <p className="text-xs text-chip-warn-ink">Left out: {dropped.join(", ")}</p> : null}
+      <CameFrom from={from} records={records} onGoTo={onGoTo} />
+      <NotRead notRead={notRead} />
     </div>
   );
 }
