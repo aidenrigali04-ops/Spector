@@ -1,4 +1,5 @@
 import { recordSpanHref, recordSpanLabel, type RecordSpan } from "./answer";
+import { printedPage, shownWords } from "./record-page";
 
 /**
  * A record citation that can leave Spector (track D, slice 7): the one form chat's "Copy citation", the Defense
@@ -12,7 +13,9 @@ export interface PortableCitation {
   record: string;
   /** The page of the file (not a number printed on the page). */
   page: number;
-  /** The quote exactly as it stands on the page, line breaks included. */
+  /** The number printed on the page, when it's known. */
+  printedPage?: string;
+  /** The quote exactly as it stands on the page, line breaks included. It's written out as `shownWords` gives it. */
   quote: string;
   /** Which reading of the page's text the quote is from: 1 as first read, one more per correction. Null when unknown. */
   revision: number | null;
@@ -24,9 +27,11 @@ export interface PortableCitation {
 
 /** The citation for a quote at its place on a record page. `origin` is the app's own address (`https://…`, no trailing slash). */
 export function portableCitation(span: RecordSpan, quote: string, origin: string): PortableCitation {
+  const printed = printedPage(span.printedPage);
   return {
     record: span.fileName,
     page: span.page,
+    ...(printed ? { printedPage: printed } : {}),
     quote,
     revision: span.revision ?? null,
     ...(span.typed ? { typed: true } : {}),
@@ -41,7 +46,7 @@ export function portableCitation(span: RecordSpan, quote: string, origin: string
  */
 export function citationText(c: PortableCitation): string {
   const version = c.revision !== null && c.revision > 1 ? ` (text version ${c.revision})` : "";
-  return `${recordSpanLabel({ fileName: c.record, page: c.page, typed: c.typed })}${version}: "${c.quote.replace(/\s*[\r\n\u2028\u2029]+\s*/g, " ")}" ${c.link}`;
+  return `${recordSpanLabel({ fileName: c.record, page: c.page, printedPage: c.printedPage, typed: c.typed })}${version}: "${shownWords(c.quote).replace(/\s*[\r\n\u2028\u2029]+\s*/g, " ")}" ${c.link}`;
 }
 
 /**
@@ -55,13 +60,13 @@ export function guardCell(value: string): string {
 
 const csvCell = (value: string): string => `"${guardCell(value).replace(/"/g, '""')}"`;
 
-export const CITATION_CSV_COLUMNS = ["Record", "File page", "Quote", "Text version", "Link"] as const;
+export const CITATION_CSV_COLUMNS = ["Record", "File page", "Printed page", "Quote", "Text version", "Link"] as const;
 
 /**
  * Citations as CSV text (RFC 4180): every cell quoted, a quote mark doubled, a line break kept inside its cell,
  * and formula-like cells guarded. One row per citation, under a header row.
  */
 export function citationsCsv(citations: readonly PortableCitation[]): string {
-  const rows = citations.map((c) => [c.record, String(c.page), c.quote, [c.revision === null ? "" : String(c.revision), c.typed ? "typed by a person" : ""].filter(Boolean).join(", "), c.link]);
+  const rows = citations.map((c) => [c.record, String(c.page), c.printedPage ?? "", shownWords(c.quote), [c.revision === null ? "" : String(c.revision), c.typed ? "typed by a person" : ""].filter(Boolean).join(", "), c.link]);
   return [[...CITATION_CSV_COLUMNS], ...rows].map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
 }

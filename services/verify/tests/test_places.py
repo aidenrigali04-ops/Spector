@@ -15,7 +15,13 @@ from test_pages import STORAGE, photo_pdf, rotated
 
 from spector_verify import app as app_module
 from spector_verify.pages import UnreadableRecord, read_pages
-from spector_verify.places import SIDE, PagePlaces, read_places
+from spector_verify.places import (
+    SIDE,
+    PagePlaces,
+    printed_pages,
+    read_numbered_pages,
+    read_places,
+)
 
 NOTE = [
     "Patient seen for the left elbow on 03/12/2025.",
@@ -120,7 +126,11 @@ def test_a_scan_has_no_places_and_no_number():
 )
 def test_the_number_printed_on_a_page(pages, printed):
     pdf = paged(*pages)
-    assert read_places(pdf, min(2, len(pages))).printed_page == printed
+    at = min(2, len(pages))
+    assert read_places(pdf, at).printed_page == printed
+    # Read with the record, on its own page or in a run of them, it's the same number.
+    assert printed_pages(pdf, at, at) == {at: printed}
+    assert printed_pages(pdf, 1, len(pages))[at] == printed
 
 
 @pytest.mark.parametrize(
@@ -141,12 +151,67 @@ def test_the_number_printed_on_a_page(pages, printed):
     ],
 )
 def test_a_number_that_may_be_something_else_is_not_the_page_s(pages):
-    assert read_places(paged(*pages), min(2, len(pages))).printed_page is None
+    at = min(2, len(pages))
+    assert read_places(paged(*pages), at).printed_page is None
+    assert printed_pages(paged(*pages), at, at) == {}
 
 
 def test_a_number_in_the_middle_of_the_page_is_not_looked_at():
     pdf = make_text_pdf([["x", *[" "] * 20, "as set out on page 9"]])
     assert read_places(pdf, 1).printed_page is None
+    assert printed_pages(pdf, 1, 1) == {}
+
+
+def test_a_run_of_pages_is_numbered_as_the_whole_record_is():
+    pdf = paged(*((f"Exhibit {n}", f"SMITH {n:06d}") for n in range(1, 8)))
+    whole = printed_pages(pdf, 1, 7)
+    assert whole == {n: f"SMITH {n:06d}" for n in range(1, 8)}
+    # The first and the last of a run are told by the pages beside them, outside it.
+    assert {**printed_pages(pdf, 1, 3), **printed_pages(pdf, 4, 7)} == whole
+    assert printed_pages(pdf, 7, 7) == {7: "SMITH 000007"}
+
+
+def test_the_number_comes_with_the_page_as_it_s_read():
+    pdf = paged(("a", "SMITH 000122"), ("b", "SMITH 000123"))
+    reading, images = read_numbered_pages(pdf, 1, 2, True)
+    plain, _ = read_pages(pdf, 1, 2, True)
+    assert [p.printed_page for p in reading.pages] == ["SMITH 000122", "SMITH 000123"]
+    assert [p.model_copy(update={"printed_page": None}) for p in reading.pages] == (
+        plain.pages
+    )
+    assert set(images) == {1, 2}
+
+
+def test_a_scan_stamped_with_a_production_number_has_it():
+    stamps = PdfReader(
+        io.BytesIO(paged(*((" ", f"SMITH {n:06d}") for n in (122, 123))))
+    )
+    scan = PdfReader(io.BytesIO(photo_pdf(Image.effect_noise((600, 800), 90))))
+    writer = PdfWriter()
+    for stamp in stamps.pages:
+        page = writer.add_page(scan.pages[0])
+        page.merge_page(stamp)
+    out = io.BytesIO()
+    writer.write(out)
+    reading, _ = read_numbered_pages(out.getvalue(), 1, 2, False)
+    assert [p.needs_ocr for p in reading.pages] == [True, True]
+    assert [p.printed_page for p in reading.pages] == ["SMITH 000122", "SMITH 000123"]
+
+
+def test_a_photo_has_no_number_and_a_page_is_read_when_its_number_can_t_be(monkeypatch):
+    photo = io.BytesIO()
+    Image.new("L", (600, 800), 128).save(photo, "PNG")
+    reading, _ = read_numbered_pages(photo.getvalue(), 1, 1, False)
+    assert reading.pages[0].printed_page is None
+    pdf = paged(("a", "Page 1 of 2"))
+
+    def broken(*_args):
+        raise UnreadableRecord("no")
+
+    monkeypatch.setattr("spector_verify.places.printed_pages", broken)
+    reading, _ = read_numbered_pages(pdf, 1, 1, False)
+    assert reading.pages[0].printed_page is None
+    assert "Page 1 of 2" in reading.pages[0].text
 
 
 def test_only_a_pdf_and_a_page_it_has():

@@ -1,11 +1,12 @@
 """Where a page's words stand on its image, and the number printed on it (Case Review, slice 2).
 
 For one page of a PDF with a text layer: a box for each word, so a passage can be marked on the page's image as well as
-in its text, and what the page itself is numbered, which is what people cite it by. Both are read from the original when
-the page is opened. Nothing is guessed: a letter whose place isn't certain has none, and a number counts as the page's
-only when it says so ("Page 4 of 12") or when the page before or after goes on counting.
+in its text, and what the page itself is numbered, which is what people cite it by. The words are placed when the page
+is opened; the number is read with the record as well, and kept with its page. Nothing is guessed: a letter whose place
+isn't certain has none, and a number counts as the page's only when it says so ("Page 4 of 12") or when the page before
+or after goes on counting.
 
-A scan has no text layer, so it has neither.
+A scan has no text layer, so it has neither, unless a number was stamped on it as text afterwards.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 from pydantic import BaseModel
 
-from .pages import UnreadableRecord, layer_text, open_pdf
+from .pages import PagesReading, UnreadableRecord, layer_text, open_pdf, read_pages
 
 SIDE = 10_000
 """Boxes are in parts of ten thousand of the page's width and height, as its image shows it."""
@@ -30,7 +31,7 @@ APART = 2.0
 """A gap this many letter heights wide parts two things on one line: a title on the left, a number on the right."""
 
 MAX_PRINTED = 40
-"""The longest number kept. Matches ``evidence_spans.printed_page``."""
+"""The longest number kept. Matches ``evidence_pages.printed_page``, whose check has the two shapes below."""
 
 
 class PagePlaces(BaseModel):
@@ -79,9 +80,15 @@ def _letter(
     return None
 
 
+def _at_edge(box: tuple[int, int, int, int]) -> bool:
+    return box[3] <= MARGIN or box[1] >= SIDE - MARGIN
+
+
 def _words(
-    page: pdfium.PdfPage, textpage: pdfium.PdfTextPage
+    page: pdfium.PdfPage, textpage: pdfium.PdfTextPage, edges_only: bool = False
 ) -> tuple[str, list[_Word]]:
+    """The page's text and its words' places. ``edges_only``: just the words at its top and bottom, which is quicker,
+    since a word with one letter further in isn't at the edge and its other letters needn't be looked up."""
     raw = textpage.get_text_range()
     words: list[_Word] = []
     # Where we are in what pdfium gave, and in the text as it's kept: a line's end is one letter less there.
@@ -128,11 +135,16 @@ def _words(
             given += size
             ended()
             continue
+        if edges_only and lost:
+            given += size
+            kept += size
+            continue
         i = pdfium_c.FPDFText_GetCharIndexFromTextIndex(textpage, given)
         if i >= 0 and pdfium_c.FPDFText_GetUnicode(textpage, i) == ord(ch):
             # An accent of its own may take no room.
             if box := _letter(page, textpage, i):
                 sides.append(box)
+                lost = edges_only and not _at_edge(box)
         else:
             # Not the letter the text has there: its word's place isn't certain, so it has none.
             lost = True
@@ -145,18 +157,18 @@ def _words(
 # ───────────────────────────── the number printed on it ─────────────────────────────
 
 _SAID = re.compile(
-    r"\b(?:page|pg\.?|p\.)\s*(\d{1,4})(?:\s*(?:of|/)\s*\d{1,4})?\b(?![/.:]\d)",
+    r"\b(?:page|pg\.?|p\.)\s*([0-9]{1,4})(?:\s*(?:of|/)\s*[0-9]{1,4})?\b(?![/.:][0-9])",
     re.IGNORECASE,
 )
-_ALONE = re.compile(r"[-–—\s]*(\d{1,4})[-–—\s]*")
-_STAMP = re.compile(r"\b([A-Z][A-Z0-9_.&-]*[ _-]?)(\d{4,10})\b")
+_ALONE = re.compile(r"[-–—\s]*([0-9]{1,4})[-–—\s]*")
+_STAMP = re.compile(r"\b([A-Z][A-Z0-9_.&-]*[ _-]?)([0-9]{4,10})\b")
 
 
 def _edges(words: list[_Word]) -> list[str]:
     """What stands at the top and the bottom of a page, piece by piece."""
     pieces: list[list[_Word]] = []
     for w in words:
-        if not (w.box[3] <= MARGIN or w.box[1] >= SIDE - MARGIN):
+        if not _at_edge(w.box):
             continue
         last = pieces[-1][-1] if pieces else None
         height = w.box[3] - w.box[1]
@@ -230,3 +242,48 @@ def read_places(data: bytes, page_no: int) -> PagePlaces:
         )
     finally:
         doc.close()
+
+
+def printed_pages(data: bytes, first_page: int, last_page: int) -> dict[int, str]:
+    """The number printed on each of pages ``first_page``..``last_page`` (1-based, inclusive) that has one, by the same
+    rule as when a page is opened. A page of a scan with a number stamped on it as text counts as any other."""
+    doc = open_pdf(data)
+    try:
+        edges: dict[int, list[str]] = {}
+        # The page before the first and the one after the last say whether those two go on counting.
+        for no in range(max(1, first_page - 1), min(last_page + 1, len(doc)) + 1):
+            page = doc[no - 1]
+            try:
+                textpage = page.get_textpage()
+                try:
+                    edges[no] = _edges(_words(page, textpage, edges_only=True)[1])
+                finally:
+                    textpage.close()
+            finally:
+                page.close()
+        found = {
+            no: _printed(
+                edges[no], [(by, edges[no + by]) for by in (-1, 1) if no + by in edges]
+            )
+            for no in range(first_page, last_page + 1)
+            if no in edges
+        }
+        return {no: number for no, number in found.items() if number}
+    finally:
+        doc.close()
+
+
+def read_numbered_pages(
+    data: bytes, first_page: int, last_page: int, with_images: bool = True
+) -> tuple[PagesReading, dict[int, bytes]]:
+    """``read_pages``, with the number printed on each page. A photo has none, and a PDF whose numbers can't be read is
+    read without them: they're worth less than the pages."""
+    reading, images = read_pages(data, first_page, last_page, with_images)
+    if data[:1024].find(b"%PDF") >= 0:
+        try:
+            numbers = printed_pages(data, first_page, last_page)
+        except (pdfium.PdfiumError, UnreadableRecord):
+            numbers = {}
+        for p in reading.pages:
+            p.printed_page = numbers.get(p.page_no)
+    return reading, images

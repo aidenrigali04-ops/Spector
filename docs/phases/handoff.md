@@ -172,7 +172,7 @@ Dec 29, about 1 pm Pacific, after #420 merged. The newest migration on `main`, a
 
 - **M5,** after an invoice from words: collections drafts, and billing answers in chat.
 - **AI owner,** after Calendar: Review Tables. Later, a mark in a document that links a statement to the exact passage of a record, the Defense Report for a draft, and a side-by-side with Gemini in Google Docs.
-- **M1,** after typing in a page: the printed page number in copied citations and the Defense Report, a source for a typed-in fact, and an undo of a bulk change that puts back what it can.
+- **M1,** after the printed page number: a source for a typed-in fact, and an undo of a bulk change that puts back what it can.
 - **Case Review,** the rest: deleting a closed matter's records for good waits for the owner's decision. Slices 3 to 5 are held until the owner says.
 - **The connector:** the review panel, `find_authorities` and the demo test (see its section below).
 
@@ -276,7 +276,7 @@ Transcription, recording, Zoom, Gmail and Outlook still wait: they need other pr
 - **The connector** is built by a session of its own. Ask the owner before you start on it.
 - **Merge desk:** merges ready pull requests, pushes their migrations, checks the live site after each, and keeps this file.
 - **Finished:** the client onboarding session (all seven parts of the portal redesign), the S owner (S1 to S28), and M2, M6 and M8 apart from their AI slices.
-- **Case Review:** the M1 owner session, since Dec 29. The notice, Try again and the mark on the page's image are live. Typing in a page nobody could read is built (`20261228001584`): search, chat, the reviews and the review tables use the text, and each says that a person typed it. Next, one pull request each: the printed page number in citations, a source for a fact typed in by hand, and an undo of a bulk change that puts back what it can. The rest is held (see "Right now").
+- **Case Review:** the M1 owner session, since Dec 29. The notice, Try again and the mark on the page's image are live. Typing in a page nobody could read is live (#429, `20261228001584`): search, chat, the reviews and the review tables use the text, and each says that a person typed it. The number printed on a page is built (`20261228001587`, `records/printed-page`): it's kept with the page and follows the file's page in every citation, "p. 4 (printed p. 12)". `printedMark` in `packages/core/src/record-page.ts` writes it, and nothing else should. Next, one pull request each: a source for a fact typed in by hand, and an undo of a bulk change that puts back what it can. The rest is held (see "Right now").
 - **Waits for the owner:** see "Questions for the owner" at the end.
 
 ### M0. Chat and Verify

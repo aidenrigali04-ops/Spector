@@ -2,11 +2,24 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { CheckResult } from "../checks";
-import { decideEvidence, decideSupport, FACT_READ_GRACE_MS, factStanding, factVersion, readingNow, spanReading, SUPPORT_REASONS, supportReasons, type RecordReading } from "./support";
+import { decideEvidence, decideSupport, FACT_READ_GRACE_MS, factStanding, factVersion, readingNow, spanNow, spanReading, SUPPORT_REASONS, supportReasons, type RecordReading } from "./support";
 
 const ASKED = "2026-03-12T15:00:00.000Z";
 const before = (ms: number) => new Date(Date.parse(ASKED) - ms).toISOString();
 const after = (ms: number) => new Date(Date.parse(ASKED) + ms).toISOString();
+
+describe("a stored citation's printed number", () => {
+  const page = (over: object = {}) => ({ quality: "ok" as const, revision: 1, comparisons: [], ...over });
+  it("is the page's own once it's known, and otherwise what the citation was saved with", () => {
+    const old: { page: number; printedPage?: string } = { page: 4 };
+    expect(spanNow(old, page({ printedPage: "12" }))).toEqual({ page: 4, printedPage: "12" });
+    for (const unknown of [page(), page({ printedPage: null }), null, undefined, "unread" as const]) {
+      expect(spanNow(old, unknown)).toEqual({ page: 4 });
+      expect(spanNow({ page: 4, printedPage: "12" }, unknown)).toEqual({ page: 4, printedPage: "12" });
+    }
+    expect(old).toEqual({ page: 4 });
+  });
+});
 
 describe("decideSupport", () => {
   it("applies the fixed order: Fails, then Needs review, then Unverified, then Verified", () => {

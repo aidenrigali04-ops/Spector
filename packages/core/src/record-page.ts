@@ -25,3 +25,27 @@ export const citedReading = (quality: CitablePageQuality): { quality: "ok" | "lo
 
 /** What follows a page wherever it's named as a source, when a person typed in its text. */
 export const typedMark = (typed: boolean | undefined): string => (typed ? ", typed by a person" : "");
+
+/** A number printed on a page: digits, or a production number such as "SMITH 000123". The database lets in no other. */
+const PRINTED = /^(?:[0-9]{1,4}|[A-Z][A-Z0-9_.&-]*[ _-]?[0-9]{4,10})$/;
+export const PRINTED_PAGE_MAX = 40;
+
+/** The number printed on a page, when what's said to be one is. It comes from a file somebody else made. */
+export const printedPage = (said: string | null | undefined): string | null =>
+  said && said.length <= PRINTED_PAGE_MAX && PRINTED.test(said) ? said : null;
+
+/** What follows a file's page wherever it's cited, when the page has another number printed on it. */
+export function printedMark(page: number, printed: string | null | undefined): string {
+  const number = printedPage(printed);
+  if (!number) return "";
+  if (!/^[0-9]+$/.test(number)) return ` (printed ${number})`;
+  return Number(number) === page ? "" : ` (printed p. ${number})`;
+}
+
+/**
+ * A page's text, or a quote from it, as it's shown and copied. A word that a line breaks in two has a soft hyphen there,
+ * which can't be seen in the middle of a line. Beside a digit it was always a printed hyphen, and it's shown as one:
+ * "CLM-00123". Between letters nothing says whether the word has a hyphen of its own, so it stays. Every place in the
+ * text stays where it was, and what's copied is found again on the page (`locateQuote`).
+ */
+export const shownWords = (text: string): string => text.replace(/(?<=[0-9])\u00ad|\u00ad(?=[0-9])/g, "-");

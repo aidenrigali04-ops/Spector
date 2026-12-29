@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { correctRecordPageText, fileRecord, memberOf, openLocalDb, SEED, seedLocalFirm, writeRecordPages, type LocalDb, type MemberRow } from "@spector/db";
+import { correctRecordPageText, fileRecord, keepPrintedPage, memberOf, openLocalDb, SEED, seedLocalFirm, writeRecordPages, type LocalDb, type MemberRow } from "@spector/db";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 /**
@@ -193,6 +193,16 @@ describe("sources and review (slice 2)", () => {
     });
     // Linking isn't answering.
     expect(linked.ok && linked.cell.answeredByName).toBe("Dana Okafor");
+  });
+
+  it("gives the number printed on the page once it's known, and the source isn't changed by it", async () => {
+    as("sam");
+    const pages = await actions.listSourcePages(rowId);
+    if (!pages.ok) throw new Error(pages.message);
+    const source = async () => (await read(tableId))!.cells[0]!.source;
+    expect(await source()).toMatchObject({ pageNo: 1, printedPage: null, stale: false });
+    expect(await keepPrintedPage(db, pages.pages[0]!.id, "SMITH 000123")).toBe(true);
+    expect(await source()).toMatchObject({ pageNo: 1, printedPage: "SMITH 000123", stale: false, revision: 1 });
   });
 
   it("marks the source stale once the page reads differently", async () => {

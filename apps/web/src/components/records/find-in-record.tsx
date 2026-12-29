@@ -1,5 +1,6 @@
 "use client";
 
+import { shownWords } from "@spector/core";
 import type { FoundInRecord } from "@spector/db";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -199,7 +200,9 @@ function useFirstInSight(box: React.RefObject<HTMLElement | null>, spans: Span[]
 const TEXT_BOX = "overflow-y-auto rounded-sm border border-line bg-card p-3 font-sans text-sm whitespace-pre-wrap text-ink";
 
 /** The page's text, with the cited passage marked, and the words being looked for wherever they are. */
-export function PageText({ text, passages, lead }: { text: string; passages: PassageMark[]; lead: number | null }) {
+export function PageText({ text: kept, passages, lead }: { text: string; passages: PassageMark[]; lead: number | null }) {
+  // The same length as it's kept, so every place in it still holds.
+  const text = shownWords(kept);
   const { spans } = useFind();
   const box = useRef<HTMLPreElement>(null);
   useFirstInSight(box, spans);
