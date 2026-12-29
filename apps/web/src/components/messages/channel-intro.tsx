@@ -40,7 +40,7 @@ export function ChannelIntro({ channel: c, timeZone, now }: { channel: ChannelVi
           {Date.parse(c.limit.startsAt) > now.getTime() ? `, starting ${yearDate(new Date(c.limit.startsAt), now, timeZone)}` : ""}.
         </p>
       ) : null}
-      {c.ready && c.canPost && (made || c.record) && (c.joined || c.manages) ? (
+      {c.canPost && (made || c.record) && (c.joined || c.manages) ? (
         <Button size="sm" className="mt-3" onClick={() => setAdding(true)}>
           <UserPlus aria-hidden />
           Add people

@@ -6,9 +6,10 @@ import { Paperclip, Plus } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { deleteExpense, saveExpense } from "@/app/(paper)/(app)/invoices/time/actions";
+import { deleteExpense, saveExpense, type ExpenseInput } from "@/app/(paper)/(app)/invoices/time/actions";
 import { formatDay } from "@/lib/billing";
 import { matterLabel, type TimeMatter, type WorkItem } from "@/lib/billing-time";
+import { RECEIPT_ACCEPT, RECEIPT_RULE, receiptToSend } from "@/lib/receipts";
 import { useShell } from "../shell/shell-context";
 import { Badge, Button, Callout, Dialog, EmptyState, Field, FOCUS_RING, Input, Segmented, Sheet } from "../ui";
 import { BillingNav } from "./billing-nav";
@@ -22,7 +23,6 @@ import { STATE_TONES } from "./time-sheet";
  */
 
 const FRAME = "mx-auto flex w-full max-w-[1100px] flex-col gap-5 px-4 py-6 md:px-6";
-const ACCEPT = "application/pdf,image/png,image/jpeg,image/heic,image/webp";
 
 export function ExpensesList({
   today,
@@ -130,6 +130,27 @@ export function ExpensesList({
   );
 }
 
+/** Saves an expense with its receipt, through a route: an action's request is cut off at 1 MB. */
+async function sendWithReceipt(e: WorkItem | null, input: ExpenseInput | null, picked: File): Promise<{ ok: true } | { ok: false; message: string }> {
+  const receipt = await receiptToSend(picked);
+  if ("problem" in receipt) return { ok: false, message: receipt.problem };
+  const form = new FormData();
+  if (e) {
+    form.set("id", e.id);
+    form.set("version", String(e.version));
+  }
+  if (input) form.set("input", JSON.stringify(input));
+  form.set("receipt", receipt.file);
+  try {
+    const res = await fetch("/api/billing/expenses", { method: "POST", body: form });
+    // Refused by the host before Spector saw it, a 413 has nothing of ours to read.
+    if (res.status === 413) return { ok: false, message: RECEIPT_RULE };
+    return (await res.json()) as { ok: true } | { ok: false; message: string };
+  } catch {
+    return { ok: false, message: "Couldn't reach Spector. Check your connection, then try again." };
+  }
+}
+
 function ExpenseSheet({
   expense: e,
   matters,
@@ -176,12 +197,10 @@ function ExpenseSheet({
       if (qty === null || qty < 1) return setError("Enter how many, as a whole number.");
       if (unitCents === null || unitCents < 0) return setError("Enter the cost like 435 or 435.00.");
     }
-    const form = file ? new FormData() : null;
-    if (file && form) form.set("receipt", file);
     startTransition(async () => {
       // Checked above: a receipt-only save sends no figures.
       const input = receiptOnly ? null : { matterId, incurredOn: day, expenseType: type, description, quantity: qty!, unitCents: unitCents!, billable };
-      const r = await saveExpense(e?.id ?? null, e?.version ?? null, input, form);
+      const r = file ? await sendWithReceipt(e, input, file) : await saveExpense(e?.id ?? null, e?.version ?? null, input, null);
       if (!r.ok) return setError(r.message);
       notify(e ? (receiptOnly ? "Receipt attached" : "Expense saved") : `Recorded ${formatMoney(total ?? 0)}`);
       onClose();
@@ -285,12 +304,12 @@ function ExpenseSheet({
           <span className="font-semibold text-ink tabular-nums">{total === null ? "—" : formatMoney(total)}</span>
         </div>
         {mine ? (
-          <Field label={e?.hasReceipt ? "Replace the receipt" : "Receipt"} hint="PDF or a photo, up to 10 MB." optional>
+          <Field label={e?.hasReceipt ? "Replace the receipt" : "Receipt"} hint="A PDF up to 4 MB, or a photo." optional>
             {({ id, describedBy }) => (
               <input
                 id={id}
                 type="file"
-                accept={ACCEPT}
+                accept={RECEIPT_ACCEPT}
                 aria-describedby={describedBy}
                 disabled={pending}
                 onChange={(ev) => setFile(ev.target.files?.[0] ?? null)}

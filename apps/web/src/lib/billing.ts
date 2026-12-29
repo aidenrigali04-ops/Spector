@@ -97,7 +97,13 @@ export type InvoiceEventType =
   | "refund_recorded"
   | "refund_sent"
   | "client_credit_applied"
-  | "client_credit_returned";
+  | "client_credit_returned"
+  | "client_credit_taken_back"
+  | "dispute_opened"
+  | "dispute_responded"
+  | "dispute_accepted"
+  | "dispute_won"
+  | "dispute_lost";
 
 export interface InvoiceEvent {
   type: InvoiceEventType;

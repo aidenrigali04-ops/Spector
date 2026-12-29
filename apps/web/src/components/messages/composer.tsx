@@ -1,39 +1,32 @@
 "use client";
 
-import { fold, zonedTime } from "@spector/core";
+import { zonedTime } from "@spector/core";
 import {
   commandsFor,
   composeMessage,
-  emojiByCode,
   MESSAGE_LIMIT,
   MESSAGE_TOO_LONG,
-  prefixLines,
   readCommand,
   scheduleChoices,
-  searchEmoji,
   threadIn,
   wideMention,
-  withTone,
-  wrapSelection,
   type Ask,
-  type Command,
-  type Mark,
-  type MentionPick,
   type MessageFile,
   type Typed,
 } from "@spector/core/messages";
-import { Bold, ChevronDown, Code, Italic, List, ListOrdered, Paperclip, Smile, SquareCode, Strikethrough, TextQuote, X } from "lucide-react";
+import { AtSign, CaseSensitive, ChevronDown, Paperclip, Smile, X } from "lucide-react";
 import { useEffect, useId, useImperativeHandle, useRef, useState, type KeyboardEvent, type Ref } from "react";
 import { Button, Checkbox, Dialog, Field, IconButton, Input, Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { usePersistentState } from "@/lib/use-persistent-state";
 import { saveDraft, setTyping } from "@/server/messages/actions";
 import type { ChannelView } from "@/server/messages/channel";
 import type { ComposerData } from "@/server/messages/panels";
 import { draftArrived, draftWaits, heldDraft, holdDraft, typedAfter, useDraft } from "./drafts";
 import { EmojiPicker } from "./emoji-picker";
-import { usedEmoji, useEmojiPrefs } from "./emoji-prefs";
 import { fileSize } from "./message-files";
 import { useTouch, useWriting } from "./phone";
+import { Formatting, Suggestions, useTyping } from "./typing";
 import { useAttachments } from "./uploads";
 
 export interface Outgoing {
@@ -49,6 +42,7 @@ export interface ComposerHandle {
   attach: (files: File[]) => void;
 }
 
+const NOTHING: Typed = { text: "", mentions: [] };
 const SAVE_AFTER_MS = 800;
 /** @here and @channel ask first when they'd reach more people than this. */
 const ASK_ABOVE = 10;
@@ -66,53 +60,12 @@ function announceTyping(channelId: string, typing: boolean) {
   void setTyping(channelId, true).catch(() => undefined);
 }
 
-interface Suggestion {
-  key: string;
-  label: string;
-  hint?: string;
-  /** What it does, at the end of its line. */
-  about?: string;
-  insert: string;
-  pick?: MentionPick;
-  emoji?: string;
-}
-
-type Sign = "@" | "#" | ":" | "/";
-
-/** The word the caret is in, to complete by what comes before the caret: @ a person, # a channel, : an emoji (after two letters), and / a command where the message begins. */
-export function completing(text: string, caret: number): { sign: Sign; query: string; from: number; to: number } | null {
-  const before = text.slice(0, caret);
-  const command = /^\s*\/([a-z]*)$/i.exec(before);
-  const m = /(?:^|[\s([])([@#:])([\p{L}\p{M}\p{N}_+'’-]*)$/u.exec(before);
-  if (command) {
-    // "/s/ Jane Doe" is a signature.
-    const rest = /^[a-z]*(?=\s|$)/i.exec(text.slice(caret));
-    return rest && { sign: "/", query: command[1]!, from: caret - command[1]!.length - 1, to: caret + rest[0].length };
-  }
-  if (!m || (m[1] === ":" && m[2]!.length < 2)) return null;
-  const rest = /^[\p{L}\p{M}\p{N}_+'’-]*/u.exec(text.slice(caret))![0];
-  return { sign: m[1] as Sign, query: m[2]!, from: caret - m[2]!.length - 1, to: caret + rest.length };
-}
-
 /** The files a paste is for. Office copies a picture of a selection beside its text; Finder, a file's name beside the file. */
 function pastedFiles(data: DataTransfer): File[] {
   const files = [...data.files];
   const text = data.getData("text/plain").normalize().trim();
   return !text || files.every((f) => text.includes(f.name.normalize())) ? files : [];
 }
-
-const MARK_TOOLS = [
-  { label: "Bold", shortcut: "⌘B", mark: "bold", Icon: Bold },
-  { label: "Italic", shortcut: "⌘I", mark: "italic", Icon: Italic },
-  { label: "Strikethrough", shortcut: "⌘⇧X", mark: "strike", Icon: Strikethrough },
-  { label: "Code", shortcut: "⌘⇧C", mark: "code", Icon: Code },
-] as const;
-const LINE_TOOLS = [
-  { label: "Numbered list", shortcut: "⌘⇧7", kind: "number", Icon: ListOrdered },
-  { label: "Bulleted list", shortcut: "⌘⇧8", kind: "bullet", Icon: List },
-  { label: "Quote", shortcut: "⌘⇧9", kind: "quote", Icon: TextQuote },
-  { label: "Code block", shortcut: "⌘⌥⇧C", kind: "codeBlock", Icon: SquareCode },
-] as const;
 
 /**
  * The composer: markdown as you type or from the toolbar, @ # : / completion, files, a kept draft, and Send or schedule.
@@ -148,32 +101,44 @@ export function Composer({
   /** Someone is typing here now, of the composers on the screen. */
   onFocus?: () => void;
 }) {
-  const field = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const touch = useTouch();
   const { writing, keys } = useWriting();
   const key = thread ?? channel.id;
   const { draft: saved } = data;
-  const { text, mentions: picks } = useDraft(key, saved ?? null);
-  const [caret, setCaret] = useState(0);
-  const [at, setAt] = useState(0);
-  const [shut, setShut] = useState(false);
+  const typed = useDraft(key, saved ?? null);
+  const { text } = typed;
+  const direct = channel.kind === "dm" || channel.kind === "group_dm";
   /** Whom the message reaches, asked about before it goes now, or at a time. */
   const [asking, setAsking] = useState<{ wide: "here" | "channel"; at: string | null } | null>(null);
   const [custom, setCustom] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const { tone } = useEmojiPrefs();
   const [also, setAlso] = useState(false);
+  const [formatting, setFormatting] = usePersistentState("spector:messages-formatting", "shown");
   const up = useAttachments(channel.id, key);
-  useImperativeHandle(ref, () => ({ focus: () => field.current?.focus(), attach: (files) => void up.add(files) }));
-  const listId = useId();
   const noteId = useId();
   const saving = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const select = useRef<[number, number] | null>(null);
+
+  const update = (typed: Typed) => {
+    holdDraft(key, typed, saved !== undefined);
+    setNotice(null);
+    if (!thread) announceTyping(channel.id, Boolean(typed.text));
+    clearTimeout(saving.current);
+    if (draftWaits(key)) return;
+    saving.current = setTimeout(
+      () => {
+        saving.current = undefined;
+        keepDraft(channel.id, thread, typed);
+      },
+      typed.text ? SAVE_AFTER_MS : 0,
+    );
+  };
+  const typing = useTyping({ typed, onTyped: update, data, wide: !direct && !thread, commands: onCommand && ((name) => commandsFor(name, direct)) });
+  const { field, shift } = typing;
+  useImperativeHandle(ref, () => ({ focus: () => field.current?.focus(), attach: (files) => void up.add(files) }));
 
   const tooLong = text.length > MESSAGE_LIMIT;
   const ready = (Boolean(text.trim()) || up.files.length > 0) && !tooLong && !up.uploading;
-  const direct = channel.kind === "dm" || channel.kind === "group_dm";
 
   // A draft waiting to be saved goes when the conversation closes.
   useEffect(() => {
@@ -187,95 +152,31 @@ export function Composer({
     };
   }, [channel.id, thread]);
 
-  // After the text changes under the caret (a completion, a toolbar mark), put the selection where it belongs.
-  useEffect(() => {
-    if (!select.current || !field.current) return;
-    field.current.setSelectionRange(...select.current);
-    select.current = null;
-  }, [text]);
-
   // A thread's draft arrives after its field: what's been typed by then goes after it, the caret where it was.
   useEffect(() => {
     if (saved === undefined) return;
     const typed = heldDraft(key).text.length;
     const both = draftArrived(key, saved);
     if (!both) return;
-    const from = both.text.length - typed;
-    if (from && field.current) select.current = [field.current.selectionStart + from, field.current.selectionEnd + from];
+    shift(both.text.length - typed);
     keepDraft(channel.id, thread, both);
-  }, [saved, key, channel.id, thread]);
+  }, [saved, key, channel.id, thread, shift]);
 
-  const update = (next: string, mentions = picks) => {
-    const typed = { text: next, mentions };
-    holdDraft(key, typed, saved !== undefined);
-    setShut(false);
-    setAt(0);
-    setNotice(null);
-    if (!thread) announceTyping(channel.id, Boolean(next));
-    clearTimeout(saving.current);
-    if (draftWaits(key)) return;
-    saving.current = setTimeout(
-      () => {
-        saving.current = undefined;
-        keepDraft(channel.id, thread, typed);
-      },
-      next ? SAVE_AFTER_MS : 0,
-    );
-  };
-  const put = (next: string, start: number, end = start, mentions = picks) => {
-    select.current = [start, end];
-    setCaret(end);
-    update(next, mentions);
-    field.current?.focus();
-  };
-
-  const word = shut ? null : completing(text, caret);
-  const suggestions: Suggestion[] = !word ? [] : word.sign === "/" ? (onCommand ? commandsFor(word.query, direct).map(suggestCommand) : []) : suggest(word.sign, word.query, data, direct || Boolean(thread), tone);
-  const active = suggestions[Math.min(at, suggestions.length - 1)];
-  const choose = (s: Suggestion) => {
-    if (!word) return;
-    const next = `${text.slice(0, word.from)}${s.insert} ${text.slice(word.to).replace(/^ /, "")}`;
-    if (s.emoji) usedEmoji(s.emoji);
-    const end = word.from + s.insert.length + 1;
-    const { pick } = s;
-    // Last, because of two people by one name the last one picked is the one meant.
-    put(next, end, end, pick ? [...picks.filter((p) => p.id !== pick.id), pick] : picks);
-  };
-
-  const mark = (m: Mark) => {
-    const el = field.current;
-    if (!el) return;
-    const r = wrapSelection(text, el.selectionStart, el.selectionEnd, m);
-    put(r.text, r.start, r.end);
-  };
-  const lines = (kind: (typeof LINE_TOOLS)[number]["kind"]) => {
-    const el = field.current;
-    if (!el) return;
-    const r = prefixLines(text, el.selectionStart, el.selectionEnd, kind);
-    put(r.text, kind === "codeBlock" ? r.start : r.end, r.end);
-  };
   /** What opened from the composer closes, and typing goes on. */
   const back = (e: Event) => {
     e.preventDefault();
     field.current?.focus();
   };
-  const insert = (s: string) => {
-    const el = field.current;
-    const start = el?.selectionStart ?? text.length;
-    put(text.slice(0, start) + s + text.slice(el?.selectionEnd ?? start), start + s.length);
-  };
-
   /** Back in the field, ahead of anything typed since, with what went wrong. */
   const putBack = (typed: Typed, error: string) => {
-    const both = typedAfter(typed, heldDraft(key));
-    update(both.text, both.mentions);
+    update(typedAfter(typed, heldDraft(key)));
     setNotice(error);
   };
 
   /** Does what a command asks for. It leaves the field at once too, unless it has to be put another way. */
   const command = async (asked: Ask, typed: Typed) => {
     if (asked.does === "explain") return setNotice(asked.why);
-    update("", []);
+    update(NOTHING);
     const error = await onCommand!(asked);
     if (error) putBack(typed, error);
   };
@@ -284,7 +185,6 @@ export function Composer({
   const submit = async (when: string | null = null, confirmed = false) => {
     if (when === null && up.uploading) return setNotice(STILL_UPLOADING);
     if (when === null ? !ready : !text.trim() || tooLong) return;
-    const typed: Typed = { text, mentions: picks };
     const asked = onCommand || thread ? readCommand(typed, direct, new Date(), timeZone) : null;
     if (asked) {
       if (thread) return setNotice("Commands go in the conversation, not in a thread.");
@@ -301,7 +201,7 @@ export function Composer({
     const scheduled = when === null || !onSchedule ? onSend(m) : onSchedule(m, when);
     up.clear();
     setAlso(false);
-    update("", []);
+    update(NOTHING);
     if (!scheduled) return;
     setNotice("Scheduling…");
     const error = await scheduled;
@@ -310,48 +210,8 @@ export function Composer({
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    // Still composing, or the Enter that ends it: Safari reports that one after the composition, as key 229.
-    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-    if (active) {
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        e.preventDefault();
-        setAt((n) => (Math.min(n, suggestions.length - 1) + (e.key === "ArrowDown" ? 1 : suggestions.length - 1)) % suggestions.length);
-        return;
-      }
-      if (e.key === "Enter" || e.key === "Tab") {
-        e.preventDefault();
-        choose(active);
-        return;
-      }
-      if (e.key === "Escape") {
-        e.preventDefault();
-        setShut(true);
-        return;
-      }
-    }
+    if (typing.onKeyDown(e)) return;
     const mod = e.metaKey || e.ctrlKey;
-    if (mod) {
-      // By the letter typed, wherever the layout has it. Shift changes what a digit types, and Alt what a C does.
-      const key = e.key.toLowerCase();
-      const act =
-        e.altKey ? (e.shiftKey && (key === "c" || e.code === "KeyC") ? () => lines("codeBlock") : null)
-        : !e.shiftKey ?
-          key === "b" ? () => mark("bold")
-          : key === "i" ? () => mark("italic")
-          : key === "u" ? () => picker.current?.click()
-          : null
-        : key === "x" ? () => mark("strike")
-        : key === "c" ? () => mark("code")
-        : e.code === "Digit7" ? () => lines("number")
-        : e.code === "Digit8" ? () => lines("bullet")
-        : e.code === "Digit9" ? () => lines("quote")
-        : null;
-      if (act) {
-        e.preventDefault();
-        act();
-        return;
-      }
-    }
     // A phone's keyboard has no Shift+Enter: there Enter starts a line, and Send sends.
     if (e.key === "Enter" && !e.shiftKey && (!touch || mod)) {
       e.preventDefault();
@@ -359,6 +219,9 @@ export function Composer({
     } else if (e.key === "ArrowUp" && !text && !e.altKey && !mod) {
       e.preventDefault();
       onEditLast();
+    } else if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "u") {
+      e.preventDefault();
+      picker.current?.click();
     }
   };
 
@@ -366,71 +229,20 @@ export function Composer({
   const note = tooLong ? MESSAGE_TOO_LONG : (up.problem ?? (notice === STILL_UPLOADING && !up.uploading ? null : notice));
   return (
     <div className="relative shrink-0 px-4 pb-4" onFocus={onFocus}>
-      {suggestions.length ? (
-        <ul id={listId} role="listbox" aria-label="Suggestions" className="surface-menu absolute right-4 bottom-full left-4 z-20 mb-1 max-h-72 overflow-y-auto p-1.5">
-          {suggestions.map((s, i) => (
-            <li
-              key={s.key}
-              id={`${listId}-${i}`}
-              role="option"
-              aria-selected={s === active}
-              // Pressed, not clicked: the field keeps the keyboard.
-              onMouseDown={(e) => {
-                e.preventDefault();
-                choose(s);
-              }}
-              className={cn("flex min-h-9 cursor-pointer items-center gap-2 rounded-md px-2.5 text-sm text-ink", s === active && "bg-surface")}
-            >
-              <span className="truncate font-medium">{s.label}</span>
-              {s.hint ? <span className="truncate text-muted">{s.hint}</span> : null}
-              {s.about ? <span className="ml-auto shrink-0 pl-3 text-muted max-md:hidden">{s.about}</span> : null}
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      <Suggestions typing={typing} className="right-4 left-4" />
       <div {...keys} className={cn("group rounded-md border bg-card shadow-button focus-within:border-cta-line", tooLong ? "border-danger" : "border-line-strong")}>
         {/* On a phone it comes and goes with the keyboard: without it the messages have its room. */}
-        <div role="toolbar" aria-label="Formatting" className={cn("flex flex-wrap items-center gap-0.5 px-1.5 pt-1", !writing && "max-md:not-group-focus-within:hidden")}>
-          {MARK_TOOLS.map(({ label, shortcut, mark: m, Icon }) => (
-            <IconButton key={label} label={label} shortcut={shortcut} side="top" size="sm" onMouseDown={(e) => e.preventDefault()} onClick={() => mark(m)}>
-              <Icon />
-            </IconButton>
-          ))}
-          {LINE_TOOLS.map(({ label, shortcut, kind, Icon }) => (
-            <IconButton key={label} label={label} shortcut={shortcut} side="top" size="sm" onMouseDown={(e) => e.preventDefault()} onClick={() => lines(kind)}>
-              <Icon />
-            </IconButton>
-          ))}
-        </div>
+        {formatting === "shown" ? <Formatting typing={typing} className={cn("px-1.5 pt-1", !writing && "max-md:not-group-focus-within:hidden")} /> : null}
         <textarea
-          ref={field}
+          {...typing.props}
           autoFocus={autoFocus}
           aria-label={thread ? `Reply to the t${threadIn(channel.title).slice(1)}` : placeholder}
           aria-describedby={note ? noteId : undefined}
-          aria-autocomplete="list"
-          aria-controls={suggestions.length ? listId : undefined}
-          aria-activedescendant={active ? `${listId}-${suggestions.indexOf(active)}` : undefined}
           placeholder={placeholder}
-          value={text}
-          onChange={(e) => {
-            const { value, selectionStart: end } = e.target;
-            // ":tada:", typed whole, is the emoji.
-            const whole = /(?:^|[\s([]):([a-z0-9_+-]+):$/.exec(value.slice(0, end));
-            const emoji = whole && emojiByCode(whole[1]!);
-            if (emoji) {
-              const from = end - whole[1]!.length - 2;
-              const char = withTone(emoji.char, tone);
-              usedEmoji(char);
-              return put(value.slice(0, from) + char + value.slice(end), from + char.length);
-            }
-            setCaret(end);
-            update(value);
-          }}
-          onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
           onKeyDown={onKeyDown}
           onPaste={(e) => {
             const files = pastedFiles(e.clipboardData);
-            if (!files.length) return;
+            if (!files.length) return typing.props.onPaste(e);
             e.preventDefault();
             void up.add(files);
           }}
@@ -473,9 +285,12 @@ export function Composer({
               e.target.value = "";
             }}
           />
+          <IconButton label={formatting === "shown" ? "Hide formatting" : "Show formatting"} side="top" size="sm" onMouseDown={(e) => e.preventDefault()} onClick={() => setFormatting(formatting === "shown" ? "hidden" : "shown")}>
+            <CaseSensitive />
+          </IconButton>
           <EmojiPicker
             align="start"
-            onPick={insert}
+            onPick={typing.insert}
             onCloseAutoFocus={back}
             trigger={
               <button type="button" aria-label="Emoji" className="inline-flex size-7 items-center justify-center rounded-md text-icon outline-none hover:bg-surface hover:text-ink focus-visible:ring-2 focus-visible:ring-ring">
@@ -483,6 +298,9 @@ export function Composer({
               </button>
             }
           />
+          <IconButton label="Name a person or a record" shortcut="@" side="top" size="sm" onMouseDown={(e) => e.preventDefault()} onClick={typing.name}>
+            <AtSign />
+          </IconButton>
           <span className="min-w-0 flex-1" />
           <span id={noteId} role={note ? "status" : undefined} className={cn("px-2 text-xs", tooLong || up.problem ? "text-danger" : "text-muted")}>
             {note ?? (text.length >= 39_000 ? `${text.length.toLocaleString("en-US")} / 40,000` : null)}
@@ -525,6 +343,7 @@ export function Composer({
           </>
         }
       />
+      {typing.dialog}
       <CustomTime open={custom} onOpenChange={setCustom} onCloseAutoFocus={back} timeZone={timeZone} onPick={(at) => void submit(at)} />
     </div>
   );
@@ -574,31 +393,4 @@ function CustomTime({
       </div>
     </Dialog>
   );
-}
-
-const suggestCommand = ({ name, after, about }: Command): Suggestion => ({ key: name, label: `/${name}`, hint: after || undefined, about, insert: `/${name}` });
-
-function suggest(sign: Exclude<Sign, "/">, query: string, data: Pick<ComposerData, "people" | "channels">, direct: boolean, tone: number): Suggestion[] {
-  const q = fold(query);
-  if (sign === ":")
-    return searchEmoji(q, 8).map((e) => {
-      const char = withTone(e.char, tone);
-      return { key: e.code, label: `${char} :${e.code}:`, insert: char, emoji: char };
-    });
-  if (sign === "#") return data.channels.filter((c) => c.name.includes(q)).slice(0, 8).map((c) => ({ key: c.id, label: `#${c.name}`, insert: `#${c.name}` }));
-  const people = data.people
-    .filter((p) => fold(p.label).split(/\s+/).some((w) => w.startsWith(q)))
-    .slice(0, 8)
-    .map((p): Suggestion => {
-      // Two people by one name are typed with their emails, and shown by their names.
-      const label = p.hint ? `${p.label} (${p.hint})` : p.label;
-      return { key: p.id, label: p.label, hint: p.hint ?? undefined, insert: `@${label}`, pick: { id: p.id, label, name: p.label } };
-    });
-  const wide: Suggestion[] = direct
-    ? []
-    : [
-        { key: "here", label: "@here", hint: "Notify everyone active in this channel", insert: "@here" },
-        { key: "channel", label: "@channel", hint: "Notify everyone in this channel", insert: "@channel" },
-      ].filter((w) => w.key.startsWith(q));
-  return [...people, ...wide];
 }

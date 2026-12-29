@@ -10,6 +10,8 @@ export const TEST_CARDS = {
   "4000000000003220": "authenticate",
   // Pays; a refund to it fails later, as Stripe's does.
   "4000000000005126": "succeeds",
+  // Pays, and the client's bank disputes it straight away.
+  "4000000000000259": "succeeds",
 } as const;
 
 /** The last four of the test card whose refunds fail. */

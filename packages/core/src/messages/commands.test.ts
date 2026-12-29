@@ -16,6 +16,15 @@ describe("readCommand", () => {
     expect(read("  /mute ")).toEqual({ does: "mute" });
   });
 
+  it("puts no record that was picked into a topic or a status, where everyone would read its name", () => {
+    const ridge: MentionPick = { id: "r", kind: "matter", label: "Ridgeway review" };
+    expect(read("/topic Files for @Ridgeway review", [ridge])).toEqual({ does: "explain", why: "Take “@Ridgeway review” out. Everyone in the channel would read its name in the topic." });
+    expect(read("/status 🏛️ In court on @Ridgeway review", [ridge])).toEqual({ does: "explain", why: "Take “@Ridgeway review” out. The whole firm would read its name in your status." });
+    // One that was picked and taken out again is no matter, and nor is a colleague.
+    expect(read("/topic Discovery", [ridge])).toEqual({ does: "topic", topic: "Discovery" });
+    expect(read("/topic Ask @Priya Shah", [priya])).toEqual({ does: "topic", topic: "Ask @Priya Shah" });
+  });
+
   it("reminds, however it's put", () => {
     const at = "2026-12-23T14:00:00.000Z";
     for (const text of ["/remind me to call the clerk tomorrow at 9", "/remind me tomorrow at 9 to call the clerk", "/remind call the clerk tomorrow at 9am", "/remind to call the clerk tomorrow"]) expect(read(text)).toEqual({ does: "remind", text: "call the clerk", at });

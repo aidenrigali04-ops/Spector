@@ -47,6 +47,7 @@ describe("a check's title", () => {
     const credit = { state: "client_credit", n: 1, cents: 40_000, covered: false };
     expect(checkTitle({ ...billing, open: 5, groups: [...billing.groups, credit] })).toBe("$600.00 to bill, $1,200.00 to collect and $400.00 of the client's credit left");
     expect(checkTitle({ ...billing, open: 1, groups: [credit] })).toBe("$400.00 of the client's credit left");
+    expect(checkTitle({ ...billing, open: 1, groups: [{ state: "dispute", n: 1, cents: 90_000, covered: false }] })).toBe("$900.00 disputed");
     expect(checkTitle({ ...billing, open: null, groups: [] })).toBe("Billing isn't settled");
     expect(checkTitle({ ...billing, open: null, groups: [], state: "excepted" })).toBe("Billing isn't settled, and left so");
     expect(checkTitle({ ...billing, groups: [], open: 1 })).toBe("A timer is on");
@@ -176,8 +177,9 @@ describe("a check's lines", () => {
           { state: "unbilled_time", n: 7, cents: 210_000, covered: true },
           { state: "unpaid", n: 1, cents: 90_000, covered: false },
           { state: "client_credit", n: 1, cents: 40_000, covered: false },
+          { state: "dispute", n: 2, cents: 70_000, covered: false },
         ],
-        items: [item({ id: "t", label: "Your timer", state: "timer" }), item({ id: "inv", label: "INV-0007", state: "unpaid", cents: 90_000, day: "2026-12-01" }), item({ id: "c", label: "Credit from INV-0003", state: "client_credit", cents: 40_000 })],
+        items: [item({ id: "t", label: "Your timer", state: "timer" }), item({ id: "inv", label: "INV-0007", state: "unpaid", cents: 90_000, day: "2026-12-01" }), item({ id: "c", label: "Credit from INV-0003", state: "client_credit", cents: 40_000 }), item({ id: "d", label: "Payment on INV-0004", state: "dispute", cents: 50_000, day: "2026-12-30" }), item({ id: "e", label: "Payment on INV-0005", state: "dispute", cents: 20_000 })],
       }),
       "m1",
       NOW,
@@ -187,6 +189,8 @@ describe("a check's lines", () => {
       ["7 time entries not billed", "$2,100.00", "/invoices/time", false, true],
       ["INV-0007", "Not paid · $900.00 · was due Dec 1", "/invoices/inv", true, false],
       ["Credit from INV-0003", "$400.00 left", "/invoices/payments", false, false],
+      ["Payment on INV-0004", "$500.00 disputed · answer the client's bank by Dec 30", "/invoices/payments", false, false],
+      ["Payment on INV-0005", "$200.00 disputed · the client's bank is deciding", "/invoices/payments", false, false],
     ]);
   });
 });

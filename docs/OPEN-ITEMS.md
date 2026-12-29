@@ -919,6 +919,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Expenses list the last year only, with no paging or filters; Time has no list beyond a week.
 - Rates are set per timekeeper; there are no firm-wide rate tables or rate by role.
 - A paralegal opens Rates by its address and sees only their own rate; the tab is hidden from them.
+- A receipt is a PDF up to 4 MB, or a photo. A bigger photo is made smaller in the browser first; one the browser can't open (HEIC outside Safari) has to be saved as a JPEG. The host takes a request of 4.5 MB at most, so a longer PDF would need an upload straight to storage, as Messages' files have.
 - Receipts are stored but not attached to the invoice PDF (Slice 3 may send them with the invoice).
 - A timer left running on a matter its owner can no longer open (taken off the team, or the matter walled) can't be stopped into an entry, and starting another fails the same way: only Discard works. Refusing time on a matter they can't see is right, but the timer should say why and offer to keep the minutes as a note.
 
@@ -955,6 +956,16 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - A credit note, a recorded payment or a void ends a card payment left at the bank's step. With a real processor, its intent must also be cancelled there.
 - "Send again" on an invoice with a bank transfer on its way still asks for the whole amount due in the email. A credit note's email takes the transfer off.
 - Revising an uncollectible invoice opens an ordinary draft: finalized, it is outstanding again.
+
+### From M5, Slice 4d (disputes; 2026-12-28)
+
+- Disputes are simulated. With a real processor, `submitEvidence` and `closeDispute` call Stripe's dispute update and close, the files go to Stripe's file upload first, and the bank's decision comes by webhook weeks later.
+- A dispute on a payment into trust takes the money back from trust in Spector's records, and only its fee is from operating. With a real processor the firm has to cover it from operating, or other clients' money pays for it. Slice 5's exports should show such a payment.
+- Nobody is told a second time as the last day to answer comes near. The first notice, the Payments tab and the invoice say the day.
+- An invoice reads *Viewed* when anyone with the link opens its page, someone at the firm included. The drafted answer to a bank leaves it out for that reason.
+- Files can be up to 4 MB in all, because the host may refuse a bigger request. A longer record has to be cut down before it is sent.
+- With a real processor: `charge.dispute.created` on a payment already fully refunded is ignored and leaves no dispute, so its later updated and closed events are refused each time and the processor keeps retrying them. Record it, or accept and drop them. (Found by the merge review.)
+- The Payments tab lists the newest 500 payments, and its month figures are added up from those. An older one shows only while a bank is deciding on it.
 
 ### From M5, Slice 4c (a client's credit; 2026-12-28)
 
@@ -1070,11 +1081,7 @@ What Google Docs has and Docs leaves out, and why. None of it is on the blueprin
 
 ### From S, Slice 20 (Meetings and Messages pages; 2026-12-23)
 
-**Check before M3 merges. The Messages page describes M3's plan ([m3-messages.md](phases/m3-messages.md)), and none of it is on `main` yet:**
-
-- **Who can read a matter's channel.** The page says only people who can open the matter, and that a colleague walled off from it can't tell there's a channel. M3's plan lets every member read those channels until the walls from Phase 1 are wired in. If they aren't by then, change the hero's lines (`wires.ts`), its subtitle and the second question.
-- **Slice 1 of M3:** a channel for every client and matter, renamed with it, read-only while it's closed; #firm-general with every member; earlier versions and deletions kept for good.
-- **Slices 3 and 5 of M3:** the questions also promise messages to one person or a group of up to nine, and search that leaves out what you can't open.
+**Messages:** what its page promises is on `main`, checked in M3's Slice 7. A change to who reads a channel, what a closed matter does to it, or how long messages are kept has to change the page too.
 
 **Meetings:** `main` has no recording, transcripts or AI notes. The first question and the line under the consent panel both say so. Change them when that ships.
 
@@ -1194,26 +1201,21 @@ What Google Docs has and Docs leaves out, and why. None of it is on the blueprin
 
 - **Files haven't been tried on hosted storage.** The migration makes the private `message-files` bucket, and the server uses the `SUPABASE_SECRET_KEY` it already has. The tests use Supabase's own client with made-up answers. Attach, open and delete a file on production once.
 - **A message with files can't be scheduled.** The composer says so.
-- **There is no record picker in the composer.** A record's card comes from pasting its link.
-- **There is no Link button or ⌘⇧U.** A pasted address is a link; words can't be linked.
-- **⌘Z doesn't undo a toolbar mark, a completion or a picked emoji.**
 - **PDFs open in a new tab**, not in the preview panel the plan asks for.
 - **A file's link works for 5 minutes after its message is deleted**, for someone who had just opened it.
-- **Editing a message that mentions two people by one name** points both mentions at the last of them.
 
 ### From M3, Slice 3 (Messages: threads, direct messages and Activity; 2026-12-25)
 
 - **A reminder, or a message, needs a page of Spector open to notify you.** Otherwise it waits in Activity, Later and the badges. The dialog says so. Email and phone notifications come with hosting (the plan's own call).
 - **Activity shows the latest 50 of each kind, and Later the latest 100 in each tab.** Neither has a "show more". Threads and conversations do.
 - **A task can't be unlinked from a message.** Deleting the task takes its card away.
-- **Shift+Tab from the composer goes through its eight formatting buttons** before it reaches the messages. Slice 7: make the toolbar one Tab stop, as the message list is.
 - **⌘N and ⌘⇧T are Chrome's in an ordinary tab.** They reach Spector only where the browser lets them (installed as an app, or in some other browsers).
 
 ### From M3, Slice 5 (Messages: search, history and holds; 2026-12-25)
 
 - **Whatever deletes a matter's papers later has to keep those of a matter on legal hold.** Closing a matter asks about its hold (O, Slice 5), and deletes nothing.
 - **A hold covers the matter's channel only.** Direct messages, documents and email aren't in it, and the dialog says so. A firm that has to keep those needs holds in Docs and in Email too.
-- **A limit covers messages only.** `/ai-for-law-firms` still says a firm can't write its own retention rules, twice (`components/site/ai/law-firms.tsx` and `components/site/ai/shell.tsx`). Once this is live, say that it can for messages, and not yet for anything else.
+- **A limit covers messages only.** A firm can't write rules for its documents, email, chats or checks, and the site says so (`components/site/ai/law-firms.tsx`, `components/site/ai/shell.tsx` and `components/site/product/security.tsx`).
 - **An export holds up to 4 GB of files and has five minutes to finish** (`export.ts`, and `maxDuration` on its route). A bigger channel is refused with the reason. If a firm reaches that, make the ZIP in the background and send a link to it.
 - **`from:` doesn't know people who have left the firm.** Their messages are found by their words, not by their name.
 - **Search's Channels and People show the first 50 that match,** without a "Show more". Messages and Files have one.
@@ -1221,7 +1223,6 @@ What Google Docs has and Docs leaves out, and why. None of it is on the blueprin
 - **On a phone, one Back can do nothing.** That's after a reload with a thread open, or after following a link in a thread to the same conversation: the step the thread took is still in the browser's history.
 - **An open page shows messages that a limit has deleted since,** until it's reloaded. Nothing can be done with them, and they're gone from the database.
 - **After a reload, a message that wasn't sent can show beside its own draft.** The draft goes once the message is stored.
-- **Search asks which conversations are open to you up to three times** (`private.can_read_channel`, for each conversation in the firm): 0.4 seconds for a thousand of them on a laptop. Slice 7 looks at this together with `composerData`, which does the same each time a conversation opens.
 
 ### From M3, Slice 4 (Messages: channels and the sidebar; 2026-12-25)
 
@@ -1235,6 +1236,19 @@ What Google Docs has and Docs leaves out, and why. None of it is on the blueprin
 - **`/remind` takes one time** ("tomorrow at 9", "in 20 minutes", "Jan 5 at 2pm"), and nothing that repeats ("every Monday").
 - **Outside Messages, a connection that goes while a page is on its way still takes the page away.** Next then loads the address in the browser, which shows its own error page. Messages holds such a request until there's a connection (`holdPages` in `components/messages/connection.tsx`). It could move to the shell, for every page of Spector.
 - **In other modules' lists, a search typed before the page is ready is ignored.** The field shows it and the list doesn't answer until another key is pressed. Messages' lists read the field once they're ready (`useLeftWords` in `components/messages/left.ts`).
+
+### From M3, Slice 7 (Messages: acceptance; 2026-12-25)
+
+- **A search for "matter", "client", "document" or "event" also finds messages that name one with @,** whoever looks: a chip's kind is part of the message's stored words.
+- **In a firm with thousands of conversations, the names for search, # and @ take 0.7 seconds,** beside the page. Until they're there, `in:` and # offer nothing. Search in every conversation for a word that's in most messages takes 2 seconds.
+- **A record's name isn't in the search until its chip is.** Messages from before this slice have links, and a link is found by its address only.
+- **There's no Jump to date,** and nothing that says how far up you've scrolled but the date at the top. A message that comes while you're up there shows in the sidebar's Unreads, and not over the conversation itself.
+- **A channel's name, completed with #, is sent as plain words.** Everyone in the conversation reads it, also when it's a walled matter's channel, whose name is the matter's. It has been so since Slice 1. Recommended: a reference like the chips for records, which only names a channel to those who may open it.
+- **A mark you set on your own message is lost** when a message you scheduled goes out in that conversation, or when its client is merged into another. A mark on a colleague's message stays. `private.deliver_scheduled` and `private.merge_client_channels` would have to count `channel_prefs.unread_from`.
+- **There's no time entry from a message.** The blueprint has it "with billing", and time entries are here now. The Time page would take a new entry's matter, day and words from its address, as the calendar's page does for Create event (with M5).
+- **The help center has nothing on Messages.**
+- **The sample firm at `/try/messages` draws a Messages of its own** (`components/try/messages.tsx`), simpler than the app's, and the picture on Pricing is of that one.
+- **@Spector, Catch me up, summaries and search answers** wait for a live key (Slice 6).
 
 ### From the chat walkthrough as a lawyer (2026-12-24)
 

@@ -30,7 +30,7 @@ let path = "/messages/c1";
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => path, useParams: () => ({ channel: /\/([a-z]\d)$/.exec(path)?.[1] }) }));
 const shell = { notify: vi.fn(), openShortcuts: vi.fn() };
 vi.mock("@/components/shell/shell-context", () => ({ useShell: () => shell }));
-const live = { presence: { sam: { state: "active" }, priya: { state: "active", pausedUntil: "2026-12-25T18:00:00Z" } }, here: "active", reload: vi.fn(), shownTo: (asOf: string) => asOf };
+const live = { presence: { sam: { state: "active" }, priya: { state: "active", pausedUntil: "2026-12-25T18:00:00Z" } }, here: "active", reload: vi.fn(), shownTo: (asOf: string) => asOf, countedAt: vi.fn() };
 vi.mock("./live", () => ({ useLive: () => live }));
 const openSearch = vi.fn();
 vi.mock("./search-box", () => ({ useSearch: () => ({ open: openSearch }) }));
@@ -88,7 +88,7 @@ const show = (data: Partial<Sidebar> = {}, prefs: Partial<MessagePrefs> = {}) =>
     root.render(
       <TooltipProvider>
         <AskProvider>
-          <Side data={{ rows: ROWS, sections: SECTIONS, ready: true, asOf: READ_AT, ...data }} prefs={{ ...PREFS, ...prefs }} />
+          <Side data={{ reads: null, rows: ROWS, sections: SECTIONS, asOf: READ_AT, ...data }} prefs={{ ...PREFS, ...prefs }} />
           <Asked />
         </AskProvider>
       </TooltipProvider>,
@@ -155,18 +155,6 @@ describe("what it shows", () => {
     await click(button("Show all"));
     expect(names("direct")).toHaveLength(2);
   });
-
-  it("before the database has channels of your own making, it's as it was", async () => {
-    await show({ sections: [], ready: false });
-    expect(button("Marrow & Lisle LLP")).toBeUndefined();
-    expect(document.querySelector("h2")!.textContent).toBe("Marrow & Lisle LLP");
-    expect(all("a").map(text)).not.toContain("Unreads, something new");
-    await rightClick(link("c2"));
-    expect(all('[role="menu"]')).toHaveLength(0);
-    await click(button("Channels"));
-    expect(names("channels")).toEqual(["bellhaven channel, unread", "firm-general channel", "vendor-nda channel, 1 mention"]);
-    expect(server.savePrefs).not.toHaveBeenCalled();
-  });
 });
 
 describe("a conversation's menu", () => {
@@ -220,6 +208,19 @@ describe("a conversation's menu", () => {
     expect(server.readConversation).toHaveBeenCalledWith("d1", { asOf: READ_AT });
     expect(names("direct")[1]).toBe("Sam Reyes, active");
     expect(document.activeElement).toBe(link("d1"));
+  });
+
+  it("marks nothing read of a conversation that has something newer than the page showed", async () => {
+    const newer = ROWS.map((r) => (r.id === "d1" ? { ...r, lastMessageAt: "2099-01-01T00:00:00Z" } : r));
+    await show();
+    link("d1").focus();
+    await press("F10", { shiftKey: true });
+    await click(item("Mark as read"));
+    expect(names("direct")[1]).toBe("Sam Reyes, active");
+    // The one reading that follows has it, and the time the page was read is still the old one.
+    await say({ rows: newer });
+    expect(names("direct").join()).toContain("Sam Reyes, active, 3 unread");
+    await settle();
   });
 
   it("sets when it notifies you, and says what you have otherwise", async () => {

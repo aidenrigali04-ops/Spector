@@ -1,6 +1,6 @@
 "use client";
 
-import { dividerLabel, messageTime, threadIn, type MessageRow } from "@spector/core/messages";
+import { dividerLabel, messageTime, textOf, threadIn, type MessageRow } from "@spector/core/messages";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -56,7 +56,7 @@ export function DraftsScreen({ me, timeZone, now, ...lists }: Record<View, Outgo
   const waiting = unsent.toReversed().map(({ row, error }): Listed => {
     const where = names.get(row.channelId);
     const threadId = row.alsoInChannel ? null : (row.threadParentId ?? null);
-    return { id: row.clientMsgId!, channelId: where ? row.channelId : null, threadId, where: where === null ? CLOSED : (where ?? ""), text: row.bodyText, at: row.createdAt, failure: error ?? null, unsent: row };
+    return { id: row.clientMsgId!, channelId: where ? row.channelId : null, threadId, where: where === null ? CLOSED : (where ?? ""), text: textOf(row), at: row.createdAt, failure: error ?? null, unsent: row };
   });
   const shown: Record<View, Listed[]> = { ...lists, drafts: [...waiting, ...lists.drafts] };
   const drop = async (o: Listed) => {

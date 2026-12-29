@@ -78,8 +78,8 @@ function Held() {
   );
 }
 
-const NOW = ["Ethical walls, in the database", "Approval before anything is sent", "A code by email after your password", "Roles for owners, admins, attorneys, paralegals and billing", "A record nobody can edit", "Export of your clients, documents and calendars"];
-const LATER = ["A SOC 2 report", "Single sign-on", "Sign-in with an authenticator app or passkey", "Your own rules for how long to keep things"];
+const NOW = ["Ethical walls, in the database", "Approval before anything is sent", "A code by email after your password", "Roles for owners, admins, attorneys, paralegals and billing", "A record nobody can edit", "Limits on how long messages are kept, and legal holds", "Export of your clients, documents and calendars"];
+const LATER = ["A SOC 2 report", "Single sign-on", "Sign-in with an authenticator app or passkey", "Rules for how long to keep anything but messages"];
 
 function Honest() {
   return (

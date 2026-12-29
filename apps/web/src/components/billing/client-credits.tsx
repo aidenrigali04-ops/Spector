@@ -66,7 +66,7 @@ export function ClientCredits({ list: { credits, count, totalCents } }: { list: 
                 <p className="text-xs text-muted">{paymentLabel(c, paymentMethodLabel)}</p>
               </TD>
               <TD className="max-w-56 truncate text-ink-2" title={c.matterOnly ? c.matterName : undefined}>
-                {c.matterOnly ? `${c.matterName} only` : "Any matter"}
+                {c.held ? "On hold: its payment is disputed" : c.matterOnly ? `${c.matterName} only` : "Any matter"}
               </TD>
               <TD className="whitespace-nowrap text-ink-2">{formatDay(c.keptOn)}</TD>
               {canRefund ? <TD className="w-20 py-1.5 text-right">{c.canRefund ? <RefundCredit credit={c} /> : null}</TD> : null}

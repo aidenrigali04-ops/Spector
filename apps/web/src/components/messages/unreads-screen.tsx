@@ -7,7 +7,6 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useShell } from "@/components/shell/shell-context";
 import { Button, EmptyState } from "@/components/ui";
-import type { ComposerData } from "@/server/messages/panels";
 import { readConversation, unreadEverything } from "@/server/messages/sidebar-actions";
 import type { UnreadConversations, UnreadPlace } from "@/server/messages/unreads";
 import { useGo } from "./connection";
@@ -20,8 +19,6 @@ import { offline, useMessages, type Place } from "./use-messages";
 import { ViewFrame } from "./view-frame";
 
 export interface UnreadsScreenProps extends UnreadConversations {
-  /** The channels a #name links to. */
-  channels: ComposerData["channels"];
   me: { id: string; name: string };
   canModerate: boolean;
   timeZone: string;
@@ -70,7 +67,7 @@ function Screen(props: UnreadsScreenProps) {
     setRead(props.places);
     setShown((held) => shownFrom(held, props));
   }
-  const places = useMemo(() => shown.map(({ place: p }): Place => ({ id: p.id, kind: p.kind, title: p.where, canPost: p.canPost, onHold: p.onHold })), [shown]);
+  const places = useMemo(() => shown.map(({ place: p }): Place => ({ id: p.id, kind: p.kind, title: p.where, canPost: p.canPost, onHold: p.onHold, matterId: p.matterId })), [shown]);
   return (
     <MessagesProvider
       {...props}
@@ -131,9 +128,10 @@ function Conversation({ shown: { place: p, first, last, read }, onMark }: { show
   const { me, rows, timeZone, now } = useMessages();
   const { notify } = useShell();
   const { reload } = useLive();
-  // What comes while you're here joins the end, unless some of what came before it isn't here.
+  // What comes while you're here joins the end, unless some of what came before it isn't here. The first may be a message
+  // of your own, that you marked it unread from.
   const news = useMemo(
-    () => rows.filter((r) => r.channelId === p.id && inConversation(r) && isNewsTo(me.id)(r) && compareMessages(r, first) >= 0 && (!p.hasMore || compareMessages(r, last) <= 0)),
+    () => rows.filter((r) => r.channelId === p.id && inConversation(r) && (isNewsTo(me.id)(r) || r.id === first.id) && compareMessages(r, first) >= 0 && (!p.hasMore || compareMessages(r, last) <= 0)),
     [rows, p, me.id, first, last],
   );
   const days = useMemo(() => groupMessages(news, { timeZone, now }), [news, timeZone, now]);

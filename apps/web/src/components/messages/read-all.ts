@@ -6,12 +6,12 @@ import { readEverything, unreadEverything } from "@/server/messages/sidebar-acti
 import { useLive } from "./live";
 import { offline } from "./use-messages";
 
-/** Marks everything read that this window has shown, read as of a time, and says so with a way back. */
+/** Marks everything read as of a time, when the sidebar was read, and says so with a way back. */
 export function useReadAll(): (asOf: string) => Promise<void> {
   const { notify } = useShell();
-  const { reload, shownTo } = useLive();
+  const { reload } = useLive();
   return useCallback(async (asOf) => {
-    const r = await readEverything(shownTo(asOf)).catch(offline("Nothing was marked as read."));
+    const r = await readEverything(asOf).catch(offline("Nothing was marked as read."));
     if (!r.ok) return notify(r.error, { tone: "danger" });
     if (!r.data.places.length && !r.data.threads.length) return notify("You’re up to date");
     reload();
@@ -25,5 +25,5 @@ export function useReadAll(): (asOf: string) => Promise<void> {
         done: "Marked as it was",
       },
     });
-  }, [notify, reload, shownTo]);
+  }, [notify, reload]);
 }
