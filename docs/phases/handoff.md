@@ -94,7 +94,7 @@ Dec 29, about 5:45 am Pacific, after #367 merged. The newest migration on `main`
 
 **Migration numbers already given out:** `20261228001567` to Invoicing's lists (expense types and flat fees), `001568` to #374, `001569` to M1's faster conflict search, `001570` to Invoicing's task and activity codes, and `001571` to its sales tax. The live database takes them in number order, so when a later one is ready first, ask Merge desk to swap.
 
-**A test whose rows need an order gives each row its own time.** PGlite's clock ticks in milliseconds, so rows saved one after another can share one, and then which comes first is chance. Two tests failed now and then because of it (#369, #372).
+**A test whose rows need an order gives each row its own time.** PGlite's clock ticks in milliseconds, so rows saved one after another can share one, and then which comes first is chance. Some tables set `created_at` themselves and ignore the one they're given (`matter_facts` does): there, wait for the clock to tick between rows.
 
 **Being built, with no pull request yet.** "Local" means it's only on the owner's computer.
 
