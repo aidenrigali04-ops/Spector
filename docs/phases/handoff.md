@@ -117,7 +117,7 @@ Dec 29, about 7:15 am Pacific, after #378 merged. The newest migration on `main`
 - **M5:** Slice 7 (acceptance), then Slice 6 (AI).
 - **M1:** after #383, the last two parts of Clients' AI: Draft a follow-up with Next step, then Filters in words with Cleanup.
 - **Agreements' AI (the M3 owner session),** one pull request each: reword what's selected, write or add a clause, proofread, improve (undefined terms, dates and amounts that disagree, broken cross-references, missing clauses), and fill the blanks once Docs' Smart fill is on `main`. Asking about an agreement is already there, behind ⌘J.
-- **AI owner:** in Docs, in this order: Translate, handing work on through chat's cards, and a side-by-side with Gemini in Google Docs. Then Calendar and Review Tables.
+- **AI owner:** in Docs, in this order: handing work on through chat's cards, and a side-by-side with Gemini in Google Docs. Then Calendar and Review Tables.
 - **The connector:** the review panel, `find_authorities` and the demo test (see its section below).
 - **Nobody yet:** Case Review.
 
@@ -133,6 +133,7 @@ Dec 29, about 7:15 am Pacific, after #378 merged. The newest migration on `main`
 | `docs-findings` | 18 | $0.30 |
 | `docs-records` | 14 | $0.30 |
 | `docs-fill` | 15 | $0.30 |
+| `docs-translate` | 14 | $0.20 |
 | `messages-read`, `messages-catch-up`, `messages-search`, `messages-tasks` | 51 | $0.85 |
 | `meetings-read`, `meetings-tasks`, `meetings-recap` | 35 | $0.56 |
 
@@ -385,7 +386,8 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
   - ✅ Task 38, first part: what Spector finds in a document. Its defined terms with what's wrong with them, its dates with Add to calendar, and what changed since a version (no migration, switch `docs-findings`).
   - ✅ Task 38, second part: the document checked against the firm's records. Amounts, dates, times and names that differ, each linked to its place and to the record (no migration, the same switch).
   - ✅ Smart fill: a document's blanks filled from the client's page and the firm's records, each beside where it's from, and never a signature (no migration, switch `docs-fill`).
-  - ⬜ Next, in order: Translate (41), handing work on (44), a side-by-side with Gemini (45).
+  - ✅ Task 41: Translate document. A new document beside this one in one of 18 languages, each paragraph marked until somebody has read it, with the figures that don't match the original's (no migration, switch `docs-translate`).
+  - ⬜ Next, in order: handing work on (44), a side-by-side with Gemini (45).
 - The owner has a short private list of other Docs follow-ups. Ask for it.
 
 ### M5. Invoicing

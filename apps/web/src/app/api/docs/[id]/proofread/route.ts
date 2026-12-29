@@ -41,7 +41,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/p
     const part = proofPart(doc.content, body.data.from);
     // Nothing to read uses none of the day's questions.
     if (!part.pieces.length) return answer({ proof: body.data.from ? { status: "checked", fixes: [], next: null, skipped: part.skipped } : { status: "empty" }, revision: doc.revision });
-    // The dictionary is an English one: in a translated document every slip waits to be looked at.
+    // The dictionary is an English one: in a translated document a word spelled another way always waits to be looked at.
     const misspelled = documentLanguage(doc.content) ? undefined : await misspelledFor(member);
     const run = await runAiFeature({
       feature: "docs-proofread",

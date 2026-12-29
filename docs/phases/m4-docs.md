@@ -849,6 +849,18 @@ Built on the pattern in [ai-slices.md](ai-slices.md), one pull request a task. O
     - When a client declined AI use, what their own page says is still filled, since no model reads anything, and the panel says why the rest wasn't looked for.
     - 15 eval cases (`docs-fill.jsonl`, about $0.30): terms of a signed agreement, a table's rows, one figure a record gives twice, lines known only by their words, records that differ and that agree, blanks nothing answers, a payment that only looks alike, one side's address and the other's, an offer against what was agreed, and instructions planted in the document and in a record.
 - **Task 41: Translate,** into a new document.
+  - **Built (2026-12-29).** No migration. Its switch is `docs-translate`.
+    - **Asked for** from Tools > Translate document, from the More menu on a phone, or in the person's own words in the panel ("translate this into Spanish for the client"), which code recognises. A question about one clause in another language is still a question.
+    - **The new document is beside this one:** the same client, matter and folder, named "Dock lease (Spanish)" unless the person says otherwise. This one never changes. Whoever may make a copy of it may translate it.
+    - **18 languages,** all read from left to right (`packages/core/src/docs/translate.ts`), English among them, for a document that came in another one.
+    - **A part at a time.** The dialog says which part it's on. Stop keeps what's done while the page is open, and Continue goes on from there. A part that can't be translated can be left as it is. If the document changes meanwhile, it starts again. Nothing is saved until every part is done.
+    - **Only words go to the model.** Headings, lists, tables, numbering, pictures, bold and links are put back by code. What a merge field was filled with goes in as it is, in a tag the model has to return.
+    - **Defined terms stay the same throughout:** each part gets how the parts before it put them.
+    - **Code compares the two.** A figure, date or citation that isn't the original's is listed on its paragraph. A paragraph that lost something it holds stays in its own language, and says so.
+    - **Every paragraph is marked as unread,** as in a draft, with "Check $500 against the original" where the two don't match. The dialog says to have somebody who knows both languages read it, and that a court may ask for a certified translation.
+    - **The document knows its language** (a setting on the document, schema 9): the page and a Word download say so, and Docs' own English spell check is off in it.
+    - Suggestions nobody has accepted aren't translated. A client who declined AI use stops it.
+    - 14 eval cases (`docs-translate.jsonl`, about $0.20): terms, amounts and dates kept, a term put as an earlier part put it, "shall", "may" and "must not" kept apart, citations, a court's name, bold and a filled-in name, a footer, blanks, a mistake left as it is, instructions inside the document, Chinese, into English, and a document that's in the language already. They check what code can: nobody has judged how well a translation reads.
 - **Task 44: hand work on.** A date, task, agreement, time entry or message from the document, on the chat's own cards, each confirmed by the person.
 - **Task 45: side by side with Gemini in Google Docs.** What's missing is built or listed before Slice 8 is called done.
 
