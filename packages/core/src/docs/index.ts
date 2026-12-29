@@ -30,6 +30,7 @@ export * from "./paginate";
 export * from "./passages";
 export * from "./proofread";
 export * from "./findings";
+export * from "./record-check";
 export * from "./rewrite";
 export * from "./write";
 export * from "./recents";

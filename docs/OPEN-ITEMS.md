@@ -1506,6 +1506,10 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - A defined term is found by the ways contracts usually define one. One defined another way is left out of the list, and counted as left out.
 - "Lease Year" counts as a use of "Lease" where the document defines neither it nor uses it as a term of its own.
 - Add to calendar doesn't know whether the date is on the calendar already. The checks against the records are to say so.
+- Check the records shows what differs and changes nothing. Putting the record's words into the text, as a suggestion, comes with Smart fill.
+- Check the records reads a long agreement where it talks of the document's figures, and names it as read in part. It goes by the first 200 different words around them, so a very long document's later figures count for less.
+- Check the records leaves a time with no time zone to the person when the other side names one. The calendar's own times are in the firm's zone, and it doesn't say so to Spector.
+- Check the records doesn't compare an amount with a sum of others, or a date with one that has to be worked out.
 - What changed compares with the last 15 versions and every named one. An older one without a name is in Version history.
 - The word before a document goes out can't hold the browser's own File > Print, and doesn't count a blank in a header or a footer.
 - Ask Spector (⌘J) is in Docs' own list of shortcuts (⌘/), not in the app's (?), which can't tell where a feature is off. Add it there once the switch is on everywhere.
@@ -1578,6 +1582,10 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - Notes are read as they're logged. A call that's on the record already can't be tidied, and neither can a plain note.
 - The notes that aren't showing when the call is logged aren't kept: the record has the tidied ones or the typed ones, not both.
 - A change to one of the firm's own properties whose old value is an archived option shows that option's key, not its name.
+
+### From M1, large imports (2026-12-29)
+
+- An import takes up to 10,000 rows, but about 5,000 new clients is what fits in the database's two minutes, and fewer in a firm with many more than 4,000 names. Past that nothing is saved and the import says to split the file. What's left is spread evenly over comparing the names, checking who may open what matches, reading it and saving the client. An index on parts of names (`pg_trgm`) would take the first of those away.
 
 ### From M1, Smart fill (2026-12-29)
 

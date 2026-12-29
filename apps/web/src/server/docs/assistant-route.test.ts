@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { docsFixtureModel } from "@spector/brain";
-import { bodyText, draftedSection, type DocAnswer, type DocFindings, type DocJSON, type DocOutlining, type DocProof, type DocReading, type DocRewrite, type DocWriting, type DraftOutline } from "@spector/core/docs";
+import { bodyText, draftedSection, type DocAnswer, type DocFindings, type DocJSON, type DocOutlining, type DocProof, type DocReading, type DocRecordCheck, type DocRewrite, type DocWriting, type DraftOutline } from "@spector/core/docs";
 import { memberOf, openLocalDb, SEED, seedLocalFirm, type LocalDb, type MemberRow } from "@spector/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { misspelledFor } from "./misspelled";
@@ -126,7 +126,7 @@ const find = async (id: string, body: unknown, headers: Record<string, string> =
     new Request(`${ORIGIN}/api/docs/${id}/findings`, { method: "POST", headers: { host: "localhost:3000", ...headers }, body: JSON.stringify(body) }),
     { params: Promise.resolve({ id }) } as never,
   );
-  return { status: res.status, cache: res.headers.get("cache-control"), body: (await res.json()) as { findings?: DocFindings; revision?: number; error?: string } };
+  return { status: res.status, cache: res.headers.get("cache-control"), body: (await res.json()) as { findings?: DocFindings; revision?: number; notRead?: string[]; error?: string } };
 };
 /** A version of a document, as it was then. */
 const versionOf = async (id: string, content: DocJSON) =>
@@ -723,6 +723,62 @@ describe("what's found in a document", () => {
     vi.stubEnv("SPECTOR_FIXTURE_MODE", "true");
     as("priya");
     expect((await find(await onlyToLookAt(), { kind: "dates" })).status).toBe(200);
+  });
+});
+
+describe("a document against the firm's records", () => {
+  const STATUS: DocJSON = {
+    type: "doc",
+    content: [
+      p("Bellhaven Marine Supply LLC asked us where its account stands."),
+      p("Our work is billed at $475 per hour, as the engagement letter to Marcus Hale says, and $8,635 is still owed on our November invoice."),
+    ],
+  };
+  const titles = (pairs: { record: { title: string } }[]) => pairs.map((pair) => pair.record.title);
+
+  it("is what differs and what's the same, each with its place in the text and its record", async () => {
+    const id = await newDoc(STATUS);
+    as("dana");
+    const before = (await logged()).length;
+    const { status, body } = await find(id, { kind: "records" });
+    expect({ status, revision: body.revision }).toEqual({ status: 200, revision: 0 });
+    const found = body.findings as unknown as Extract<DocRecordCheck, { status: "compared" }>;
+    expect(found).toMatchObject({
+      status: "compared",
+      differ: [
+        { kind: "name", about: "The client", words: "Bellhaven Marine Supply LLC", says: "Bellhaven Marine Supply Inc.", from: { index: 0 }, same: [] },
+        { kind: "amount", about: "The hourly rate", words: "$475 per hour", says: "$450 per hour", from: { index: 1 }, record: { kind: "agreement" }, same: [] },
+      ],
+      agree: [
+        { about: "What is still owed on the invoice", words: "$8,635", record: { kind: "invoice", href: expect.stringMatching(/^\/invoices\//) as string } },
+        { about: "The client's general counsel", words: "Marcus Hale" },
+      ],
+    });
+    expect(titles(found.differ)[1]).toMatch(/^Engagement letter/);
+    const all = await logged();
+    expect(all.slice(0, all.length - before).map((r) => [r.purpose, r.memberId, r.matterId])).toEqual([["docs_records", dana, SEED.matters.contractDispute]]);
+  });
+
+  it("is against what the person asking may open, and stops for a client who declined AI use", async () => {
+    const id = await newDoc(STATUS);
+    as("priya");
+    // Priya can't see billing: nothing is said of the invoice.
+    const { body } = await find(id, { kind: "records" });
+    const found = body.findings as unknown as Extract<DocRecordCheck, { status: "compared" }>;
+    expect(found.agree.map((pair) => pair.words)).toEqual(["Marcus Hale"]);
+    expect([...found.differ, ...found.agree].map((pair) => pair.record.kind)).not.toContain("invoice");
+    expect(JSON.stringify([body.notRead, titles(found.differ)])).not.toMatch(/invoice|billing/i);
+    as("dana");
+    const before = (await logged()).length;
+    expect((await find(id, { kind: "records", version: await versionOf(id, STATUS) })).status).toBe(400);
+    expect((await find(await newDoc({ type: "doc", content: [{ type: "paragraph" }] }), { kind: "records" })).body.findings).toEqual({ status: "empty" });
+    await db.asServer((q) => q.query("update public.clients set ai_consent = false where id = $1", [SEED.clients.bellhaven]));
+    try {
+      expect(await find(id, { kind: "records" })).toMatchObject({ status: 403, body: { error: AI_DECLINED_COPY } });
+    } finally {
+      await db.asServer((q) => q.query("update public.clients set ai_consent = null where id = $1", [SEED.clients.bellhaven]));
+    }
+    expect(await logged()).toHaveLength(before);
   });
 });
 

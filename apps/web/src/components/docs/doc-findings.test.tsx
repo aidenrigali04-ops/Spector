@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { DocChange, DocFindings, PassageLink } from "@spector/core/docs";
+import type { DocChange, DocFindings, DocRecordCheck, PassageLink, RecordPair } from "@spector/core/docs";
 import { act, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -43,7 +43,7 @@ const show = async (over: Partial<Props> = {}) =>
       </TooltipProvider>,
     ),
   );
-const comes = (findings: DocFindings) => fetched.mockResolvedValueOnce(Response.json({ findings, revision: 3 }));
+const comes = (findings: DocFindings | DocRecordCheck, notRead?: string[]) => fetched.mockResolvedValueOnce(Response.json({ findings, revision: 3, ...(notRead ? { notRead } : {}) }));
 const button = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name);
 const click = (name: string) => act(async () => (button(name) ?? expect.fail(`no button “${name}”`)).click());
 const panel = () => document.querySelector("aside")!.textContent!;
@@ -71,7 +71,7 @@ describe("what Spector finds in a document", () => {
     await click("Defined terms");
     expect(sent()).toEqual([["/api/docs/d1/findings", { kind: "terms" }]]);
     const words = panel();
-    for (const said of ["“Lessee” is used but not defined. It may stand for “Tenant”.", "“Premises” is defined twice.", "“Storage Area” is defined but never used.", "Tenant: Bellhaven Marine", "Used 4 times", "Used once", "Check against the text: 7", "2 more were left out: Spector couldn't find them in the text, or the list was full."]) expect(words).toContain(said);
+    for (const said of ["“Lessee” is used but not defined. It may stand for “Tenant”.", "“Premises” is defined twice.", "“Storage Area” is defined but never used.", "Tenant: Bellhaven Marine", "Used 4 times", "Used once", "Check against the text: 7", "2 more were left out: Spector couldn't find them where it said, or the list was full."]) expect(words).toContain(said);
     expect(words.indexOf("To check")).toBeLessThan(words.indexOf("Defined in the document"));
     await act(async () => [...document.querySelectorAll<HTMLButtonElement>("aside button")].find((b) => b.textContent!.includes("Lessee shall"))!.click());
     expect(onGoTo).toHaveBeenCalledWith(expect.objectContaining({ index: 3 }));
@@ -131,6 +131,60 @@ describe("what Spector finds in a document", () => {
     comes({ status: "too_many" });
     await click("Dates");
     expect(panel()).toContain("More has changed since then than Spector can go through at once. Pick a later version.");
+  });
+
+  it("is the document against the records: what differs with both places, and what's the same behind a line", async () => {
+    const pair = (n: number, over: Partial<RecordPair> = {}): RecordPair => ({
+      kind: "amount",
+      about: "The monthly rent",
+      words: "$14,800",
+      says: "$15,200.00",
+      from: at(n, "Rent is $14,800 a month."),
+      record: { kind: "agreement", title: "Letter of intent", of: "Matter 1 Dock lease", href: "/agreements/a1" },
+      ...over,
+    });
+    const invoice = { kind: "invoice" as const, title: "Invoice 7", of: "Matter 1 Dock lease", href: "/invoices/i7" };
+    await show();
+    comes({ status: "compared", differ: [{ ...pair(1, { mark: "Not signed by everyone yet" }), same: [invoice] }], unclear: [], dropped: 0, agree: [pair(2, { about: "The deposit", words: "$18,000", says: "$18,000.00", record: invoice })] }, ["The calendar couldn't be read right now."]);
+    await click("Check the records");
+    expect(sent()).toEqual([["/api/docs/d1/findings", { kind: "records" }]]);
+    expect(panel()).toContain("Check against the records");
+    expect(panel()).toContain("Here: “$14,800”");
+    expect(panel()).toContain("On file: “$15,200.00”");
+    expect(panel()).toContain("Not signed by everyone yet");
+    expect(panel()).toContain("The same as here in");
+    expect(panel()).not.toContain("Compare these yourself");
+    expect(panel()).not.toContain("left out");
+    // The record's own words are there too, for what's the same.
+    expect(document.querySelector("details")!.textContent).toContain("On file: “$18,000.00”");
+    expect(panel()).toContain("The calendar couldn't be read right now.");
+    expect(document.querySelector("details")!.open).toBe(false);
+    expect(document.querySelector("summary")!.textContent).toBe("1 the same");
+    const links = [...document.querySelectorAll("aside a")].map((a) => [a.getAttribute("href"), a.getAttribute("target")]);
+    expect(links).toEqual([["/agreements/a1", "_blank"], ["/invoices/i7", "_blank"], ["/invoices/i7", "_blank"]]);
+    await click("Go to Rent is $14,800 a month.");
+    expect(onGoTo).toHaveBeenCalledWith(pair(1).from);
+
+    expect(panel()).not.toContain("Only suggested");
+
+    comes({ status: "compared", differ: [], agree: [pair(1, { suggested: true })], unclear: [], dropped: 0 });
+    await click("Check the records");
+    expect(panel()).toContain("Only suggested");
+    expect(panel()).toContain("Everything Spector compared is the same in the records.");
+
+    // What code can't compare is said to be the person's to look at, and nothing is said to be all right.
+    comes({ status: "compared", differ: [], agree: [pair(1)], unclear: [pair(2, { about: "The notice", words: "one month's", says: "30 days" })], dropped: 2 });
+    await click("Check the records");
+    expect(panel()).toContain("Nothing Spector could compare is different in the records.");
+    expect(panel()).toContain("Compare these yourself");
+    expect(panel()).toContain("Here: “one month's”");
+    expect(panel()).toContain("2 more were left out: Spector couldn't find them where it said, or the list was full.");
+    comes({ status: "unmatched" }, ["Agreements couldn't be read right now."]);
+    await click("Check the records");
+    expect(panel()).toContain("Spector found nothing in the document to compare with the records you can open.Agreements couldn't be read right now.");
+    comes({ status: "no_records" });
+    await click("Check the records");
+    expect(panel()).toContain("There's nothing on file that you can open to check it against.");
   });
 
   it("says so when there's nothing of the kind, and asks again for the same thing after it failed", async () => {

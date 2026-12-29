@@ -88,7 +88,7 @@ Dec 29, about 5:45 am Pacific, after #367 merged. The newest migration on `main`
 | PR | What it brings | Migration | Waits on |
 | --- | --- | --- | --- |
 | #371 | Clients: log a call or a meeting from rough notes (`clients-log`, goes on as it merges) | None | The AI owner's review and its browser tests |
-| #379 | Docs: defined terms, dates and what changed, found by Spector (`docs-findings`, goes on as it merges) | None | Its checks, then Merge desk |
+| #382 | Docs: a document checked against the firm's records (the same switch, `docs-findings`) | None | Its checks, then Merge desk |
 | #374 | Agreements: a retainer asked for when everyone has signed | `20261228001568` | `main` merged in, and its browser tests |
 | #278 | Our own copy of the court opinions | At its turn | The owner: it needs a second database. It conflicts with `main`; leave it alone until then |
 
@@ -100,7 +100,7 @@ Dec 29, about 5:45 am Pacific, after #367 merged. The newest migration on `main`
 
 | Module | What | Where | State |
 | --- | --- | --- | --- |
-| M4 | Docs AI: a document checked against the records (Task 38) | `docs/ai-records-check` | Built and in review; its pull request follows #379 |
+| M4 | Docs AI: Smart fill, a document's blanks filled from the records | Local | Started |
 | M5 | The firm's lists: expense types and flat fees | `invoices/slice5d-lists` | Nearly done; task and activity codes and sales tax follow it |
 | Integrations | The rest of Slice 2 (HubSpot) | Local | A real run needs the owner's approval of a HubSpot test account |
 
@@ -108,7 +108,7 @@ Dec 29, about 5:45 am Pacific, after #367 merged. The newest migration on `main`
 
 - **M5:** Slice 7 (acceptance), then Slice 6 (AI).
 - **M1:** after #371, the faster conflict search, then the last three parts of Clients' AI, Smart fill first.
-- **AI owner:** in Docs, in this order: checks against the records, Smart fill, Translate, handing work on through chat's cards, and a side-by-side with Gemini in Google Docs. Agreements comes right after Docs' writing tasks, then Calendar and Review Tables.
+- **AI owner:** in Docs, in this order: Smart fill, Translate, handing work on through chat's cards, and a side-by-side with Gemini in Google Docs. Agreements comes right after Docs' writing tasks, then Calendar and Review Tables.
 - **The connector:** the review panel, `find_authorities` and the demo test (see its section below).
 - **Nobody yet:** Case Review.
 
@@ -122,6 +122,7 @@ Dec 29, about 5:45 am Pacific, after #367 merged. The newest migration on `main`
 | `docs-draft` | 22 | $0.35 |
 | `docs-proofread` | 16 | $0.20 |
 | `docs-findings` | 18 | $0.30 |
+| `docs-records` | 14 | $0.30 |
 | `messages-read`, `messages-catch-up`, `messages-search`, `messages-tasks` | 51 | $0.85 |
 | `meetings-read`, `meetings-tasks`, `meetings-recap` | 35 | $0.56 |
 
@@ -266,6 +267,7 @@ Transcription, recording, Zoom, Gmail and Outlook still wait: they need other pr
 - ✅ A conflict search stays quick after an import (`clients/steady-access-checks`, migration `20261228001038_steady_access_checks.sql`): `private.can_read_client` and `private.can_read_matter`, the search, the names it asks about and what it found no longer depend on when Postgres last counted the tables. Answers are the same.
 - ✅ Slice 6a, the Spector brief (`clients/ai-brief`, no migration, switch `clients-brief`): three to five sentences at the top of a client's or a matter's Overview, on what's next, what's waiting and what changed since the last contact, each linked to its record. **The records reader every product's AI uses now also reads what the firm is waiting for, its promises and its client updates**, and an `AiRecord` can say when it happened (`at`). Not run live: its cases are `packages/evals/datasets/features/clients-brief.jsonl`.
 - ✅ Slice 6b, Log from notes (`clients/ai-log`, no migration, switch `clients-log`): in Log call and Log meeting, "Tidy with Spector" writes rough notes out and finds tasks and changes to what's on file. Each is ticked or not, and all of it is saved with the call, or none. **What it may change is a list in code** (`FACTS` in `server/crm/log-notes.ts`): a new built-in property isn't on it until it's added. **`packages/brain/src/features/fields.ts` fills in properties from written words for any product,** and `noted-tasks.ts` is Meetings' rule for tasks, moved so both use it. Not run live: its cases are `packages/evals/datasets/features/clients-log.jsonl`.
+- ✅ Large imports finish (`clients/search-speed`, migration `20261228001572_quick_conflict_search.sql`): adding a client, by hand or in a file, no longer asks who can open every record in the firm. What a search finds is the same, for the same reader. **A rule that looks a name up in the firm should compare the stored folded name for equality first:** Postgres can use an index for that, and runs any other comparison only after the access rules. 5,000 new clients come in just inside the live database's two minutes. A file that needs longer saves nothing and says to split it.
 - ✅ Slice 6c, Smart fill (`clients/ai-fill`, no migration, switch `clients-paste`): Create client, Create person and Import can start from a pasted signature, letterhead, engagement letter or list. Each value shows the words it's from and stays marked until someone has looked at it, and Import ticks nobody by itself. **What it may fill in is a list in code** (`FACTS` in `server/crm/paste.ts`), with no amounts of money. A text that names a client who declined AI use isn't read. Not run live: its cases are `packages/evals/datasets/features/clients-paste.jsonl`.
 - 🌿 Left of Slice 6: Draft a follow-up with Next step, and Filters in words with Cleanup ([m1-clients-and-matters.md](m1-clients-and-matters.md), "Slice 6: AI in Clients").
 
@@ -372,7 +374,8 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
   - ✅ Task 40, last part: the firm's clauses put in word for word where one says what a section should, and its template offered for the same document (no migration).
   - ✅ Task 43: Proofread. Spelling, grammar and slips listed beside the page, fixed one at a time or together, with what could change the meaning kept apart (no migration, switch `docs-proofread`).
   - ✅ Task 38, first part: what Spector finds in a document. Its defined terms with what's wrong with them, its dates with Add to calendar, and what changed since a version (no migration, switch `docs-findings`).
-  - ⬜ Next, in order: checks against the records (38's second part), Smart fill, Translate (41), handing work on (44), a side-by-side with Gemini (45).
+  - ✅ Task 38, second part: the document checked against the firm's records. Amounts, dates, times and names that differ, each linked to its place and to the record (no migration, the same switch).
+  - ⬜ Next, in order: Smart fill, Translate (41), handing work on (44), a side-by-side with Gemini (45).
 - The owner has a short private list of other Docs follow-ups. Ask for it.
 
 ### M5. Invoicing

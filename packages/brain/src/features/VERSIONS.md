@@ -34,6 +34,10 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 
 - `2026-12-29.1`: first version. Three calls on the quick profile's composer. The document in, and its defined terms with what each covers, and words used as if they were defined, out. The document in, and its dates and deadlines out, by their own words and what happens then. Only the paragraphs that changed since a version in, with what was suggested marked, and what changed out, each point naming its changes. Code finds where a term is defined and counts its uses, keeps a date only when its words are in the passage named, and reads the day only from words that are the date itself. It says how many terms and dates it left out, and lists every change no point is about. Not run live yet.
 
+## Docs: against the records (`docs/record-check.ts`, `DOC_RECORDS_PROMPT_VERSION`)
+
+- `2026-12-29.1`: first version. One call on the quick profile's composer. The document and the records of its client and matter in; pairs out, each an amount, a date, a time or a name copied from the document beside the same thing copied from a record. The model doesn't say whether they match. Code finds each copy where it's said to be and compares the two however they're written. A pair it can't compare is given to the person as one to look at. Not run live yet.
+
 ## Messages: reading a conversation (`messages/read.ts`, `CONVERSATION_PROMPT_VERSION`)
 
 - `2026-12-28.1`: first version. Two calls on the quick profile's composer: a question answered from the conversation it was asked in, and a thread summed up as what was decided, what is open and what else was said. The messages go in numbered, with who said each and when, and each point names the messages it rests on. What holds up is decided as for a document. Not run live yet.

@@ -63,7 +63,7 @@ export interface ImportResult {
   rows: ImportOutcome[];
 }
 
-export type ImportAnswer = { ok: true; result: ImportResult } | { ok: false; status: 400 | 403 | 500; message: string };
+export type ImportAnswer = { ok: true; result: ImportResult } | { ok: false; status: 400 | 403 | 413 | 500; message: string };
 
 /** The firm's live properties of a kind, as import reads cells against them. */
 export function liveProperties(q: Queryable, firm: string, object: ImportObject): Promise<CustomProperty[]> {
@@ -105,6 +105,8 @@ export function firmPeople(q: Queryable, firm: string): Promise<ImportMember[]> 
 export function importRefusal(error: DbError): Extract<ImportAnswer, { ok: false }> {
   if (error.code === "42501") return { ok: false, status: 403, message: "Only the firm's owners, admins and attorneys import clients and people." };
   if (error.code === "22023") return { ok: false, status: 400, message: error.message };
+  // The database stopped it at its time limit, and with it everything it had done.
+  if (error.code === "57014") return { ok: false, status: 413, message: "That's too much to import at once, so nothing was saved. Split it, then import each part." };
   console.error("[spector] An import failed", error);
   return { ok: false, status: 500, message: "The import didn't run. Try again." };
 }

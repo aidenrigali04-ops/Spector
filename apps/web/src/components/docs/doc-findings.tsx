@@ -1,21 +1,24 @@
 "use client";
 
 import { addDays, zonedParts } from "@spector/core";
-import { versionTime, type ChangeFinding, type DateFinding, type DocChange, type DocFindings, type FindingKind, type PassageLink } from "@spector/core/docs";
+import { versionTime, type ChangeFinding, type DateFinding, type DocChange, type DocFindings, type DocRecordCheck, type FindingKind, type PassageLink, type RecordPair } from "@spector/core/docs";
+import { clsx } from "clsx";
 import { useRef, useState, type ReactNode } from "react";
-import { Button, Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger } from "../ui";
+import { NotRead, RecordLinks } from "../ai/record-links";
+import { Button, FOCUS_RING, Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger } from "../ui";
 import { PassageButton } from "./passage-button";
 import { askVersions, VERSION_MESSAGES, type VersionView } from "./versions-data";
 
 /*
  * What Spector finds in a document (Slice 8, Task 38), in its panel: the defined terms, with what's wrong with them
  * first; the dates, each of which can be put on the calendar; and what changed since a version. Every line links to
- * the text. A date goes to the calendar's own new-event page, where the person looks at it and saves it.
+ * the text. A date goes to the calendar's own new-event page, where the person looks at it and saves it. And its amounts,
+ * dates and names against the firm's records, each linked to both places.
  */
 
 /** What to look for. `said` is how the panel shows it was asked. */
 export interface FindingAsk {
-  kind: FindingKind;
+  kind: FindingKind | "records";
   said: string;
   /** The version to compare with. */
   version?: string;
@@ -23,17 +26,19 @@ export interface FindingAsk {
 
 const TERMS: FindingAsk = { kind: "terms", said: "Defined terms" };
 const DATES: FindingAsk = { kind: "dates", said: "Dates and deadlines" };
+const RECORDS: FindingAsk = { kind: "records", said: "Check against the records" };
 export const WHAT_CHANGED = "What changed";
 /** Versions listed in the menu: the latest, and those with a name. */
 const VERSIONS_SHOWN = 15;
 
-export const NONE_FOUND: Record<FindingKind, string> = {
+export const NONE_FOUND: Record<FindingAsk["kind"], string> = {
   terms: "Spector found no defined terms in the document.",
   dates: "Spector found no dates or deadlines to act on in the document.",
   changes: "The text is the same as it was then.",
+  records: "Spector found nothing in the document to compare with the records you can open.",
 };
 
-/** The three things to look for, above the question box. */
+/** The things to look for, above the question box. */
 export function FindingButtons({ docId, timeZone, disabled, onFind }: { docId: string; timeZone: string; disabled: boolean; onFind: (ask: FindingAsk) => void }) {
   return (
     <div role="group" aria-label="Find in this document" className="mb-2 flex flex-wrap gap-1.5">
@@ -43,6 +48,9 @@ export function FindingButtons({ docId, timeZone, disabled, onFind }: { docId: s
         </Button>
       ))}
       <SinceMenu docId={docId} timeZone={timeZone} disabled={disabled} onFind={onFind} />
+      <Button size="sm" disabled={disabled} onClick={() => onFind(RECORDS)}>
+        Check the records
+      </Button>
     </div>
   );
 }
@@ -112,7 +120,7 @@ export function Findings({ findings, onGoTo, doc }: FindingsProps) {
                 <strong className="font-semibold">{d.words}</strong>: {d.what}
               </p>
               <Links links={[d.from]} onGoTo={onGoTo}>
-                {d.suggested ? <span className="text-xs text-muted">Only suggested</span> : null}
+                {d.suggested ? <OnlySuggested /> : null}
                 <AddToCalendar date={d} doc={doc} />
               </Links>
               <Unsure of={d.unsure} />
@@ -144,6 +152,84 @@ export function Findings({ findings, onGoTo, doc }: FindingsProps) {
     </div>
   );
 }
+
+/** The document against the firm's records: what differs, with both places, and what's the same behind a line. */
+export function RecordCheck({ check: { differ, agree, unclear, dropped }, notRead, onGoTo }: { check: Extract<DocRecordCheck, { status: "compared" }>; notRead: readonly string[]; onGoTo: (link: PassageLink) => void }) {
+  return (
+    <div className="flex flex-col gap-3">
+      {differ.length ? (
+        <section className="flex flex-col gap-2">
+          <h3 className="text-xs font-semibold text-ink">Different in the records</h3>
+          <ul className="flex flex-col gap-3">
+            {differ.map((pair, i) => (
+              <Pair key={i} pair={pair} onGoTo={onGoTo}>
+                {pair.same.length ? (
+                  <p className="flex min-h-6 flex-wrap items-center gap-x-3 gap-y-2 text-xs text-muted">
+                    The same as here in
+                    <RecordLinks records={pair.same} />
+                  </p>
+                ) : null}
+              </Pair>
+            ))}
+          </ul>
+        </section>
+      ) : agree.length ? (
+        <p>{unclear.length ? "Nothing Spector could compare is different in the records." : "Everything Spector compared is the same in the records."}</p>
+      ) : null}
+      {unclear.length ? (
+        <section className="flex flex-col gap-2">
+          <h3 className="text-xs font-semibold text-ink">Compare these yourself</h3>
+          <p className="text-xs text-muted">Spector can&apos;t tell whether these are the same.</p>
+          <ul className="flex flex-col gap-3">
+            {unclear.map((pair, i) => (
+              <Pair key={i} pair={pair} onGoTo={onGoTo} />
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {agree.length ? (
+        <details>
+          <summary className={clsx("cursor-pointer rounded-sm text-xs font-semibold text-ink", FOCUS_RING)}>{agree.length} the same</summary>
+          <ul className="mt-2 flex flex-col gap-3">
+            {agree.map((pair, i) => (
+              <Pair key={i} pair={pair} onGoTo={onGoTo} />
+            ))}
+          </ul>
+        </details>
+      ) : null}
+      <LeftOut n={dropped} />
+      <p className="text-xs text-muted">Only what Spector found in both is here. Drafts, and what&apos;s void, declined or expired, weren&apos;t read.</p>
+      <NotRead notRead={notRead} />
+    </div>
+  );
+}
+
+/** One thing the document and a record both state, in the words of each, with where they are. */
+const Pair = ({ pair, onGoTo, children }: { pair: RecordPair; onGoTo: (link: PassageLink) => void; children?: ReactNode }) => (
+  <li className="flex flex-col gap-1">
+    <p className="font-semibold">{pair.about}</p>
+    <Side says={`Here: “${pair.words}”`}>
+      <PassageButton link={pair.from} onGoTo={onGoTo} />
+      {pair.suggested ? <OnlySuggested /> : null}
+    </Side>
+    <Side says={`On file: “${pair.says}”`}>
+      <RecordLinks records={[pair.record]} />
+      {pair.mark ? <span className="text-xs text-chip-warn-ink">{pair.mark}</span> : null}
+    </Side>
+    {children}
+  </li>
+);
+
+/** The document doesn't say it yet. */
+const OnlySuggested = () => <span className="text-xs text-muted">Only suggested</span>;
+
+const Side = ({ says, children }: { says: string; children: ReactNode }) => (
+  // Tall enough that the link in it is no nearer than a fingertip to the next one's.
+  <div className="flex min-h-6 flex-wrap items-center gap-x-3 gap-y-2">
+    <span>{says}</span>
+    {children}
+  </div>
+);
 
 const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${n} times`);
 
@@ -206,7 +292,7 @@ function Terms({ terms, loose, dropped, onGoTo }: Extract<DocFindings, { status:
 
 /** What an answer named that isn't listed. */
 const LeftOut = ({ n }: { n: number }) =>
-  n ? <p className="text-xs text-muted">{n === 1 ? "One more was" : `${n} more were`} left out: Spector couldn&apos;t find {n === 1 ? "it" : "them"} in the text, or the list was full.</p> : null;
+  n ? <p className="text-xs text-muted">{n === 1 ? "One more was" : `${n} more were`} left out: Spector couldn&apos;t find {n === 1 ? "it" : "them"} where it said, or the list was full.</p> : null;
 
 function Links({ links, onGoTo, children }: { links: readonly PassageLink[]; onGoTo: (link: PassageLink) => void; children?: ReactNode }) {
   return (
