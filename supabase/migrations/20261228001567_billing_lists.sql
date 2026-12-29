@@ -64,14 +64,20 @@ create unique index billing_items_name_idx on public.billing_items (workspace_id
 
 -- Every firm has the seven: the ones here now, and each new one as it is made.
 create or replace function private.add_expense_types(p_workspace uuid)
-returns void language sql security definer set search_path = '' as $$
+returns void language plpgsql security invoker set search_path = '' as $$
+begin
+  if current_user in ('anon', 'authenticated') then
+    raise exception 'only the database gives a firm its first expense types' using errcode = 'insufficient_privilege';
+  end if;
   insert into public.expense_types (workspace_id, key, name, ledes_code)
   select p_workspace, t.key, t.name, t.code
   from (values ('filing_fee', 'Filing fee', 'E112'), ('court_reporter', 'Court reporter', 'E115'), ('courier', 'Courier', 'E107'),
                ('copies', 'Copies', 'E101'), ('travel', 'Travel', 'E110'), ('expert', 'Expert', 'E119'), ('other', 'Other', 'E124')) t (key, name, code)
   on conflict do nothing;
+end;
 $$;
-revoke all on function private.add_expense_types(uuid) from public, anon, authenticated;
+revoke all on function private.add_expense_types(uuid) from public, anon;
+grant execute on function private.add_expense_types(uuid) to authenticated, service_role;
 select private.add_expense_types(w.id) from public.workspaces w;
 
 -- As 20261224005350 has it, and the expense types with them.
