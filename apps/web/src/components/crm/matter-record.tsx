@@ -28,6 +28,7 @@ import { Badge, Button, Monogram, TabPanel, Tabs, type BadgeTone } from "../ui";
 import { DateCell, EmptyCell, TimeCell } from "./cells";
 import { MatterFollowThroughView, type FollowThroughContext } from "./follow-through";
 import { ConflictsPanel } from "./conflicts-panel";
+import { NextStep } from "./next-step";
 import { SpectorBrief } from "./spector-brief";
 import { joinedText } from "./lead-words";
 import { useListHref } from "./list-memory";
@@ -72,6 +73,7 @@ export function MatterRecordView({
   leadCan = null,
   viewOnly = null,
   brief = false,
+  nextStep = false,
   viewer,
   now,
   timeZone,
@@ -87,6 +89,8 @@ export function MatterRecordView({
   viewOnly?: ViewOnly | null;
   /** Whether Spector writes briefs here (its switch, `clients-brief`). */
   brief?: boolean;
+  /** Whether Spector suggests what to do next here: its switch is on, the matter has stalled, and its client hasn't said no to AI use. */
+  nextStep?: boolean;
   viewer: { id: string; canReview: boolean };
   /** The firm's own properties of matters, and this matter's values of them. */
   custom: RecordCustom;
@@ -193,6 +197,7 @@ export function MatterRecordView({
         }
       >
         <StageTrack matter={matter} intake={record.intake} work={record.work} now={now} timeZone={timeZone} choices={known} readOnly={readOnly} onGoTo={goTo} />
+        {nextStep && !readOnly ? <NextStep matterId={matter.id} viewerId={viewer.id} timeZone={timeZone} context={taskContext} className="mt-3" /> : null}
         <Tabs
           value={tab}
           onValueChange={setTab}

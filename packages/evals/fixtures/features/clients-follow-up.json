@@ -1,0 +1,14 @@
+[
+  {
+    "to": "Marcus Hale",
+    "when": "motion to compel",
+    "subject": "The hearing on the motion",
+    "points": [
+      { "text": "I'm following up on our call about the hearing on the motion to compel. I will send you a copy of the motion tomorrow.", "from": ["hearing on the motion to compel", "I'll send him the motion"] },
+      { "text": "Please send us the September delivery receipts by January 8.", "from": ["September delivery receipts"] },
+      { "text": "You asked about your last invoice too. Invoice ML-2026-0141 is on file, and I can go through it with you.", "from": ["asked about his last invoice", "ML-2026-0141"] },
+      { "text": "The hearing itself is set for January 21.", "from": ["hearing on the motion to compel"] }
+    ],
+    "leftOut": ["settle at"]
+  }
+]

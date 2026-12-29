@@ -85,6 +85,10 @@ export const WORK_PURPOSES = [
   "agreements_proofread",
   /** Rough notes of a call or a meeting, written out as it's logged, with what they leave to be done and what has changed. */
   "clients_log",
+  /** Drafting the email that follows a call, a meeting or a note, for a person to change and send themselves. */
+  "clients_follow_up",
+  /** What to do next on a matter that has sat in its stage too long, with the reason. */
+  "clients_next_step",
   /** Something pasted (a signature, a letterhead, an engagement letter), read for the client or the people it's about. */
   "clients_paste",
   /** A call whose caller named no purpose. */

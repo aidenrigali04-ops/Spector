@@ -17,6 +17,7 @@ import { ArrowRightLeft, Briefcase, CalendarCheck, Check, FileSignature, Landmar
 import Link from "next/link";
 import { DropdownMenu } from "radix-ui";
 import { useEffect, useId, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
+import { NextStepButton } from "./next-step";
 import { useKeptScroll } from "./kept-scroll";
 import { moreCards, moveMatter, type MoveResult } from "@/app/(paper)/(app)/matters/actions";
 import type { Board, BoardStage, Card } from "@/server/crm/board";
@@ -79,7 +80,7 @@ function merge(board: Board, pages: Record<string, Card[]>, pinned: Record<strin
 function placeCard(columns: Shown[], move: { id: string; to: string; at: string }): Shown[] {
   const from = columns.find((c) => c.cards.some((k) => k.id === move.id));
   if (!from || from.stage.id === move.to) return columns;
-  const card = { ...from.cards.find((k) => k.id === move.id)!, enteredAt: move.at, stalled: false };
+  const card = { ...from.cards.find((k) => k.id === move.id)!, enteredAt: move.at, stalled: false, nextStep: false };
   return columns.map((c) => {
     if (c === from) return { ...c, count: c.count - 1, cards: c.cards.filter((k) => k.id !== move.id) };
     if (c.stage.id !== move.to) return c;
@@ -579,7 +580,12 @@ function BoardCard({
             ) : (
               <span className="text-xs text-muted">No lead attorney</span>
             )}{" "}
-            {card.stalled ? <StalledDays card={card} stage={stage} now={at} timeZone={timeZone} /> : null}
+            {card.stalled ? (
+              <span className="flex shrink-0 items-center gap-1.5">
+                {card.nextStep ? <NextStepButton matterId={card.id} name={card.name} tabStop={tabStop} onOpen={onPreview} className="-my-1" /> : null}
+                <StalledDays card={card} stage={stage} now={at} timeZone={timeZone} />
+              </span>
+            ) : null}
           </div>
         ) : null}
       </div>
