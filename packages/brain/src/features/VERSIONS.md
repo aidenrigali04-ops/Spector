@@ -87,3 +87,7 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 ## Agreements: rewording a selection (`agreements/reword.ts`, `AGREEMENT_REWORD_PROMPT_VERSION`)
 
 - `2026-12-29.1`: first version. One call on the quick profile's composer, for the menu's ways and for a lawyer's own words, on an agreement that's still a draft. It uses Docs' rewrite for the stretches, the ways and the checks (`docs/rewrite.ts`, `docs/change.ts`), and says what an agreement is: the client is bound by it, so nothing a signer fills in, nothing of the firm's own notes or strategy, and no word on whether it's valid. Not run live yet.
+
+## Clients: Smart fill (`clients/paste.ts`, `CLIENT_PASTE_PROMPT_VERSION`)
+
+- `2026-12-29.1`: first version. One call on the quick profile's composer: a pasted email signature, letterhead, engagement letter or list of contacts, read for the clients or the people in it. The model says who they are and which words give each detail. Code reads each value out of those words (`fields.ts`), joins an address that runs over lines, and leaves out the firm itself and its people. Not run live yet.

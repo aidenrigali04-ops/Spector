@@ -159,6 +159,9 @@ interface RawPayView {
   subtotal_cents: number;
   discount_cents: number;
   tax_cents: number;
+  /** Absent until the database has the firm's rates, as each line's mark is. */
+  tax_name?: string | null;
+  tax_ppm?: number | null;
   total_cents: number;
   amount_paid_cents: number;
   credited_cents?: number;
@@ -179,6 +182,7 @@ interface RawPayView {
     quantity: number | null;
     rate_cents: number;
     amount_cents: number;
+    taxed?: boolean;
   }[];
   refunds?: { method: PayView["refunds"][number]["method"]; status: PayView["refunds"][number]["status"]; amount_cents: number; refunded_on: string; card_last4: string | null; to_trust: boolean }[];
   payments: { method: PayView["payments"][number]["method"]; status: PayView["payments"][number]["status"]; amount_cents: number; received_on: string; card_last4: string | null; settles_on: string | null; taken_back_cents?: number | null }[];
@@ -211,6 +215,8 @@ export async function readPayPage(token: string, viewed: boolean, env: Env = pro
     timeZone: raw.time_zone,
     subtotalCents: Number(raw.subtotal_cents),
     discountCents: Number(raw.discount_cents),
+    taxName: raw.tax_name ?? null,
+    taxPpm: raw.tax_ppm ?? null,
     taxCents: Number(raw.tax_cents),
     totalCents: Number(raw.total_cents),
     amountPaidCents: Number(raw.amount_paid_cents),
@@ -231,6 +237,7 @@ export async function readPayPage(token: string, viewed: boolean, env: Env = pro
       quantity: l.quantity,
       rateCents: Number(l.rate_cents),
       amountCents: Number(l.amount_cents),
+      taxed: l.taxed !== false,
     })),
     refunds: (raw.refunds ?? []).map((r) => ({
       method: r.method,

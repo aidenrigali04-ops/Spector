@@ -35,6 +35,7 @@ const PURPOSES: Record<string, string> = {
   clients_follow_up: "Drafting a follow-up email",
   clients_next_step: "Suggesting a matter's next step",
   agreements_reword: "Rewording part of an agreement",
+  clients_paste: "Reading a pasted signature or letter",
   unspecified: "Other",
 };
 

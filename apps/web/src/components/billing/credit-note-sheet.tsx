@@ -1,6 +1,6 @@
 "use client";
 
-import { allocateReturn, CREDIT_REASON_LABELS, CREDIT_REASONS, creditableByLine, formatMoney, parseMoney, paymentMethodLabel, refundableCents, type CreditReason, type CreditReturn } from "@spector/core";
+import { allocateReturn, CREDIT_REASON_LABELS, CREDIT_REASONS, creditableByLine, formatMoney, parseMoney, paymentMethodLabel, refundableCents, taxLabel, type CreditReason, type CreditReturn } from "@spector/core";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { issueCreditNote, sendCreditNote, type CreditNoteInput } from "@/app/(paper)/(app)/invoices/correction-actions";
@@ -91,19 +91,21 @@ function CreditForm({
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
-  // What each line can still give back: its share of the total, less what credit notes that stand already gave.
+  const taxed = invoice.taxCents > 0;
+  // What each line can still give back: its share of the total, its tax with it, less what credit notes that stand already gave.
   const lines = useMemo(() => {
     const shares = creditableByLine(
       invoice.lines.map((l) => l.amountCents),
       invoice.totalCents,
+      { taxCents: invoice.taxCents, taxed: invoice.lines.map((l) => l.taxed !== false) },
     );
     const given = new Map<string, number>();
     for (const n of notes) if (n.status === "issued") for (const l of n.lines) if (l.invoiceLineId) given.set(l.invoiceLineId, (given.get(l.invoiceLineId) ?? 0) + l.amountCents);
     return invoice.lines.flatMap((line, i) => {
       const left = shares[i]! - (line.id ? (given.get(line.id) ?? 0) : 0);
-      return line.id && left > 0 ? [{ id: line.id, line, left }] : [];
+      return line.id && left > 0 ? [{ id: line.id, line, left, full: invoice.taxCents > 0 ? shares[i]! : line.amountCents }] : [];
     });
-  }, [invoice.lines, invoice.totalCents, notes]);
+  }, [invoice.lines, invoice.totalCents, invoice.taxCents, notes]);
 
   const other = otherAmount.trim() === "" ? 0 : parseMoney(otherAmount);
   const amounts = lines.filter((l) => l.id in picked).map((l) => ({ ...l, cents: parseMoney(picked[l.id]!) }));
@@ -170,9 +172,10 @@ function CreditForm({
     <form onSubmit={submit} onChange={() => setError(null)} className="flex flex-col gap-5" noValidate>
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-1.5 text-sm font-medium text-ink">What to credit</legend>
+        {taxed ? <p className="text-xs text-muted">Amounts include {taxLabel(invoice.tax?.name ?? null, invoice.tax?.ppm ?? null)}. The credit note says how much of it is tax.</p> : null}
         {lines.length > 0 ? (
           <ul className="flex flex-col divide-y divide-line rounded-md border border-line">
-            {lines.map(({ id, line, left }) => {
+            {lines.map(({ id, line, left, full }) => {
               const on = id in picked;
               const name = line.description.trim() || "Invoice line";
               return (
@@ -193,7 +196,7 @@ function CreditForm({
                     <span className="min-w-0">
                       <span className="line-clamp-2 text-ink">{name}</span>
                       <span className="block text-xs text-muted">
-                        {[line.entryDate ? formatDay(line.entryDate) : null, line.timekeeperName, left === line.amountCents ? formatMoney(left) : `${formatMoney(left)} left of ${formatMoney(line.amountCents)}`]
+                        {[line.entryDate ? formatDay(line.entryDate) : null, line.timekeeperName, left === full ? formatMoney(left) : `${formatMoney(left)} left of ${formatMoney(full)}`]
                           .filter(Boolean)
                           .join(" · ")}
                       </span>

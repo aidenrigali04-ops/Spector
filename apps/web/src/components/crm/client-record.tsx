@@ -70,6 +70,7 @@ export function ClientRecordView({
   viewOnly = null,
   brief = false,
   followUps = false,
+  paste = false,
   members,
   choices,
   logChoices,
@@ -86,6 +87,8 @@ export function ClientRecordView({
   brief?: boolean;
   /** Whether Email opens a sheet Spector can draft in: its switch is on, and the client hasn't said no to AI use. */
   followUps?: boolean;
+  /** Whether adding a person can start from something pasted (`clients-paste`, and the client hasn't said no to AI use). */
+  paste?: boolean;
   /** The firm's own properties of clients, and this client's values of them. */
   custom: RecordCustom;
   members: Member[];
@@ -243,6 +246,7 @@ export function ClientRecordView({
           if (!open) setAdding(null);
         }}
         opener={opener}
+        paste={paste}
         onAdded={() => {
           setAdding(null);
           reread();

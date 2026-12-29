@@ -45,6 +45,8 @@ export const AI_FEATURES = [
   "clients-next-step",
   /** Agreements: what's selected in a draft reworded, to use or not. */
   "agreements-reword",
+  /** Clients: a pasted signature, letterhead or engagement letter, read into Create client, Create person and Import. */
+  "clients-paste",
 ] as const;
 export type AiFeature = (typeof AI_FEATURES)[number];
 

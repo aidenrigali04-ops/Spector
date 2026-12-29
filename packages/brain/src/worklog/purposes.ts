@@ -81,6 +81,8 @@ export const WORK_PURPOSES = [
   "clients_next_step",
   /** Rewording what's selected in a draft agreement, for the lawyer to use or not. */
   "agreements_reword",
+  /** Something pasted (a signature, a letterhead, an engagement letter), read for the client or the people it's about. */
+  "clients_paste",
   /** A call whose caller named no purpose. */
   "unspecified",
 ] as const;

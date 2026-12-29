@@ -1534,7 +1534,7 @@ The owner's plan has eight features. Each follows [ai-slices.md](ai-slices.md), 
 
 - [x] **6a. The Spector brief** (`clients-brief`, `clients/ai-brief`)
 - [x] **6b. Log from notes** (`clients-log`, `clients/ai-log`)
-- [ ] **6c. Smart fill:** Create client, Create person and Import filled from a pasted signature, letterhead or engagement letter. Each filled field stays marked until it's confirmed. It's built on `fields.ts`, which 6b added for any product: the model says which words give a value, and code reads the value out of them.
+- [x] **6c. Smart fill** (`clients-paste`, `clients/ai-fill`)
 - [ ] **6d. Draft a follow-up,** from the latest activity, as a draft on the record that's never sent (as Meetings' recap is), **and Next step:** what to do about a stalled matter, with the reason, made a task with one click.
 - [ ] **6e. Filters in words,** which build filters that are shown and can be changed, **and Cleanup:** duplicates, names that don't agree and missing roles, proposed in Data quality's review list. Nothing merges by itself.
 
@@ -1558,6 +1558,17 @@ The owner's plan has eight features. Each follows [ai-slices.md](ai-slices.md), 
 - **A client who declined AI use** has no button, and the route stops too, also when the person on the call is a contact of another client who declined.
 - **Shared with other products:** `features/noted-tasks.ts` (Meetings' own rules, moved and not changed) and the filled-in fields, which Smart fill uses next.
 - **Tests:** the values (`core/src/ai-fields.test.ts`), the call and the fields (`packages/brain`), the route and the save (`server/crm/log-notes.test.ts`, 10), the sheet (`components/crm/log-tidy.test.tsx`, 20), the eval's cases (11) and their scoring, and `e2e/local-log-notes.spec.ts`.
+
+### Task 57: Smart fill
+
+- **What it is:** Create client, Create person and Import can start from something pasted: an email signature, a letterhead, an engagement letter or a list of contacts. In a form, each value shows the words it's from, and stays marked until someone presses Looks right, chooses another or types over it. Sent with values nobody has looked at, the form stops once and names them, together with the conflict check's own stop.
+- **What a person typed is never replaced,** even while the text is being read. What was pasted is offered under it. Undo takes back only what was filled in.
+- **What the form has no box for** (an address, a website, the firm's own properties) is listed under it, and saved in the same transaction as the client or the person (`saveExtras` in `server/crm/paste.ts`). When one can't be saved, nobody is made.
+- **Import** lists everyone in the text, and nobody is ticked until a person ticks them. Those ticked go on to the same Review as a file's rows, and Import history calls the run "Pasted text". A person's next file isn't matched to those columns.
+- **What may be filled in** is a list in code (`FACTS` in `server/crm/paste.ts`), and the save checks it again. Never AI use, a status, who is responsible or who can open a record. Nor any amount of money, the firm's own properties included: in a letter that's most often a fee.
+- **What code decides** (`packages/brain/src/features/clients/paste.ts`): each value is read out of the words the model copied, by `features/fields.ts`. An address over several lines becomes one. The firm itself and its people are left out, by name or email, since their letterhead is on most of what's pasted.
+- **A client who declined AI use:** nothing can be pasted when adding a person to them. A text that names them, by any name they go by, their website, or an email of theirs or of a contact, isn't read, and the refusal says who. That's looked up as the person asking (`server/ai/consent.ts`), so nobody is told of a client they can't open.
+- **Tests:** the reading (`packages/brain`, 10), the route and the saves (`server/crm/paste.test.ts`, 10), the forms and Import (`components/crm/paste-fill.test.tsx`, 9), the eval's cases (12), each run through the feature's own call, with their scoring, and `e2e/local-smart-fill.spec.ts`.
 
 ## Large imports and the conflict search (2026-12-29)
 

@@ -84,6 +84,7 @@ async function ClientRecordLoader({ params }: Pick<PageProps<"/clients/[id]">, "
       viewOnly={looks}
       brief={aiFeatureOn(process.env, "clients-brief")}
       followUps={canDraftFollowUp(record.client.aiConsent)}
+      paste={record.client.aiConsent !== false && aiFeatureOn(process.env, "clients-paste")}
       members={members}
       choices={{ attorneys: facets.attorneys, practices: practiceChoices(facets.practices, areas) }}
       logChoices={toLogChoices(record, members, viewer.id)}

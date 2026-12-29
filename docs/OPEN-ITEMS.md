@@ -995,6 +995,14 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Splitting a time entry leaves its meeting on the first half.
 - Flat fees have no task code, so their lines go out in a LEDES file without one.
 
+### From M5, Slice 5d (sales tax; 2026-12-29)
+
+- A client has no tax setting of their own, such as exempt or out of state. Somebody chooses None on each of their invoices.
+- An invoice has one rate. A place that charges a state tax and a city tax apart needs one rate for both, by one name.
+- There is no tax report. The invoice export has the taxable amount, the tax, its name and the tax credited, by invoice.
+- A billing run's drafts are finalized with the rate they have. Only the editor says that a rate has changed since.
+- A firm that takes money in as it's paid (cash basis) has to work out the tax due from the payments export itself.
+
 ### From M5, Slice 5c (retainer requests; 2026-12-29)
 
 - **A refund or a dispute on a retainer payment isn't handled.** The simulated processor never makes one. Before Stripe keys go in, both need a screen and their events.
@@ -1586,3 +1594,9 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 ### From M1, large imports (2026-12-29)
 
 - An import takes up to 10,000 rows, but about 5,000 new clients is what fits in the database's two minutes, and fewer in a firm with many more than 4,000 names. Past that nothing is saved and the import says to split the file. What's left is spread evenly over comparing the names, checking who may open what matches, reading it and saving the client. An index on parts of names (`pg_trgm`) would take the first of those away.
+
+### From M1, Smart fill (2026-12-29)
+
+- Only text can be pasted. A letterhead that's a picture, a PDF or a Word file can't be read in the form.
+- Import from pasted text brings in 50 clients or people at once, and doesn't put a person at a client. A client's page does.
+- A client who declined AI use is found in a text by name, website or email. A name of one word without its ending ("Northwind" for Northwind LLC) counts only on a line of its own. One mentioned only by a nickname, or by a contact's name alone, isn't found.
