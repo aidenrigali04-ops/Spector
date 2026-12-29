@@ -370,7 +370,7 @@ Then start the next slice from the newest `main`. Work on one slice at a time.
 
   Many files are split over several machines. Each has its own server, page reader and seeded database, on Linux and in UTC, as the live site is.
 - **Read a part as soon as it ends:** its notes on the run's page give the counts ("Results") and name every skipped test ("Skipped"). A test that skipped itself proves nothing. The full logs open when the whole run is done, and a failed part keeps its traces for three days.
-- **A failure that `main` has too isn't yours.** Run the same file with `-f branch=main` to find out.
+- **A failure that `main` has too isn't yours.** Run the same file with `-f branch=main` to find out. Failing on `main` on Dec 28, with nobody on them yet: `local-chat-box:35`, `:91`, `:298` and `local-try:102` press examples that the new look took away, so the tests need rewriting; `local-ad-rules:145` (the size of the buttons at the foot of a phone's page) and `local-blog:85` (a table one step too wide) fail only on Linux.
 - Left out, because a shared machine's timings mean nothing: `docs-performance` and `messages-speed`. Run those on a quiet computer.
 - `pnpm e2e` is out of date: its sign-in helper no longer matches the page. CI never ran it.
 - On your own computer, for one file while you write it, the local-mode tests run on the app's own small database:
