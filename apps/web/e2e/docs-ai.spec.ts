@@ -81,17 +81,35 @@ test.describe("Spector beside a document", () => {
     await question(page).fill("How does it end?");
     await page.keyboard.press("Enter");
     await expect(panel(page)).toContainText("on nine months' written notice");
-    await expect(panel(page)).toContainText("One point was left out: Spector couldn't show where the document says it.");
+    await expect(panel(page)).toContainText("One point was left out: Spector couldn't show where it comes from.");
     await question(page).fill("Who pays for parking?");
     await page.keyboard.press("Enter");
-    await expect(panel(page)).toContainText("The document doesn't say.");
+    await expect(panel(page)).toContainText("The document doesn't say, and neither do the records you can open.");
 
     // Away with the same keys, and back as it was.
     await page.keyboard.press("ControlOrMeta+j");
     await expect(panel(page)).toBeHidden();
     await expect(body(page)).toBeFocused();
     await page.getByRole("button", { name: "AI: ask Spector about this document" }).click();
-    await expect(panel(page)).toContainText("The document doesn't say.");
+    await expect(panel(page)).toContainText("The document doesn't say, and neither do the records you can open.");
+  });
+
+  test("answers from the client's records too, each opening where it's kept", async ({ page }) => {
+    await openDocument(page, "records");
+    await body(page).click();
+    await page.keyboard.press("ControlOrMeta+j");
+    await question(page).fill("What has the client agreed to pay us?");
+    await page.keyboard.press("Enter");
+    await expect(panel(page)).toContainText("currently $450 per hour for Dana Okafor");
+    const letter = panel(page).getByRole("link", { name: /^Open Engagement letter .*, in a new tab$/ }).first();
+    await expect(letter).toBeVisible();
+    await expectAccessible(page);
+    await shot(page, "docs-ai-records");
+    const [opened] = await Promise.all([page.waitForEvent("popup"), letter.click()]);
+    await expect(opened).toHaveURL(/\/agreements\/[0-9a-f-]{36}/);
+    await expect(opened.getByRole("heading", { name: /Engagement letter/ }).first()).toBeVisible();
+    // The document and its answer stay as they were.
+    await expect(panel(page)).toContainText("currently $450 per hour for Dana Okafor");
   });
 
   test("reads what was just typed", async ({ page }) => {

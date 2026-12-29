@@ -1,3 +1,4 @@
+import type { RecordLink } from "../ai-records";
 import type { PassageLink } from "./passages";
 
 /*
@@ -15,18 +16,20 @@ export const DOC_ABOUT_MAX = 4_000;
 export const DOC_EARLIER_MAX = 4;
 export const DOC_EARLIER_ANSWER_MAX = 4_000;
 
-/** One thing the answer says, and where the document says it. */
+/** One thing the answer says, and where the document, or a record of the firm's, says it. */
 export interface DocPoint {
   text: string;
   from: PassageLink[];
-  /** Figures and quotations in it that aren't in those passages: to check against the document before using. */
+  /** The firm's records it rests on, when it rests on any. */
+  records?: RecordLink[];
+  /** Figures and quotations in it that aren't in those passages and records: to check before using. */
   unsure: string[];
 }
 
 export type DocReading =
   /** `dropped`: how many points were left out because they named no passage. */
   | { status: "answered"; points: DocPoint[]; dropped: number }
-  /** The document doesn't say. */
+  /** The document doesn't say, and neither does any record that was read. */
   | { status: "not_in_document" }
   /** An answer came back, and nothing in it pointed to the document. */
   | { status: "unbacked" }

@@ -6,6 +6,7 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 
 - `2026-12-28.1`: first version. Two calls on the quick profile's composer: a question answered from the document open in Docs, and a summary of it. The document goes in as numbered passages, suggested words marked and table cells with their row and column, and each point names the passages it rests on. Code drops a point that names none, and marks the numbers and quotations that aren't in the passages named. Not run live yet.
 - `2026-12-28.2`: a question can be about the words selected in the document (`<selected>`), for Explain and Ask about this in the selection menu. The summary's text is unchanged but for the version. Not run live yet.
+- `2026-12-28.3`: a question is answered from the firm's records too (`<records>`, `features/records.ts`), numbered on from the passages. The document comes first; a record is used for what it doesn't say, and to compare the two. The summary's text is unchanged but for the version. Not run live yet.
 
 ## Docs: rewriting a selection (`docs/rewrite.ts`, `DOC_REWRITE_PROMPT_VERSION`)
 

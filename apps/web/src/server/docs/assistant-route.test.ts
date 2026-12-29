@@ -60,7 +60,7 @@ const ask = async (id: string, body: unknown = { kind: "question", question: "Ho
     new Request(`${ORIGIN}/api/docs/${id}/assistant`, { method: "POST", headers: { host: "localhost:3000", ...headers }, body: JSON.stringify(body) }),
     { params: Promise.resolve({ id }) } as never,
   );
-  return { status: res.status, cache: res.headers.get("cache-control"), body: (await res.json()) as { reading?: DocReading; error?: string } };
+  return { status: res.status, cache: res.headers.get("cache-control"), body: (await res.json()) as { reading?: DocReading; notRead?: string[]; error?: string } };
 };
 const RENT = AMENDMENT.content![1]!.content![0]!.text!;
 const NOTICE = "Tenant shall give notice prior to the end of the Term.";
@@ -140,6 +140,48 @@ describe("asking about a document", () => {
   it("says so when a local copy has no recording for a question", async () => {
     as("dana");
     expect(await ask(await newDoc(), { kind: "question", question: "What colour is it?" })).toMatchObject({ status: 422, body: { error: AI_NO_RECORDING_COPY } });
+  });
+});
+
+describe("the firm's records in an answer", () => {
+  const PAY = { kind: "question", question: "What has the client agreed to pay us?" };
+  const declined = (client: string, value: false | null) => db.asServer((q) => q.query("update public.clients set ai_consent = $2 where id = $1", [client, value]));
+
+  it("are linked where they open, apart from the document's passages", async () => {
+    const id = await newDoc();
+    as("dana");
+    const { status, body } = await ask(id, PAY);
+    expect(status).toBe(200);
+    expect(body.notRead).toEqual([]);
+    expect(body.reading).toMatchObject({ status: "answered", dropped: 0 });
+    const { points } = body.reading as Extract<DocReading, { status: "answered" }>;
+    expect(points).toHaveLength(2);
+    for (const point of points) {
+      expect(point).toMatchObject({ from: [], unsure: [] });
+      expect(point.records).toEqual([{ kind: "agreement", title: expect.stringMatching(/^Engagement letter/), of: expect.stringMatching(/^Matter 2026-0001 /), href: expect.stringMatching(/^\/agreements\/[0-9a-f-]{36}$/) }]);
+    }
+    expect((await logged())[0]).toMatchObject({ purpose: "docs_ask", memberId: dana, matterId: SEED.matters.contractDispute });
+  });
+
+  it("aren't read for a summary, which is the document's own", async () => {
+    as("dana");
+    const { body } = await ask(await newDoc(), { kind: "summary" });
+    expect(body.reading?.status).toBe("answered");
+    expect(body.notRead).toBeUndefined();
+  });
+
+  it("leave out a client who declined AI use, and say whose weren't read", async () => {
+    const id = await newDoc();
+    as("dana");
+    await declined(SEED.clients.ridgeway, false);
+    try {
+      const { status, body } = await ask(id, { ...PAY, earlier: [{ question: "What does Ridgeway owe us?", answer: "The records don't say." }] });
+      expect(status).toBe(200);
+      expect(body.reading?.status).toBe("answered");
+      expect(body.notRead).toEqual([expect.stringMatching(/^Ridgeway.* declined AI use, so Spector didn't read their records\.$/)]);
+    } finally {
+      await declined(SEED.clients.ridgeway, null);
+    }
   });
 });
 

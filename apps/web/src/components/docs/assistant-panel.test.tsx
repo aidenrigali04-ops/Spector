@@ -119,12 +119,32 @@ describe("asking about the document", () => {
     show();
     fetched.mockResolvedValueOnce(says({ status: "not_in_document" }));
     await ask("Who pays for parking?");
-    expect(text()).toContain("The document doesn't say.");
+    expect(text()).toContain("The document doesn't say, and neither do the records you can open.");
     expect(button("Try again")).toBeUndefined();
     fetched.mockResolvedValueOnce(says({ status: "answered", points: [{ text: "It is $15,000.", from: [RENT], unsure: ["$15,000"] }], dropped: 2 }));
     await ask("What is the rent?");
     expect(text()).toContain("Check against the text: $15,000");
-    expect(text()).toContain("2 points were left out: Spector couldn't show where the document says them.");
+    expect(text()).toContain("2 points were left out: Spector couldn't show where they come from.");
+  });
+
+  it("links a point to the firm's records it rests on, in a new tab, and says what of them wasn't read", async () => {
+    show();
+    const LETTER = { kind: "agreement" as const, title: "Engagement letter", of: "Matter 2026-0001 Bellhaven", href: "/agreements/a1" };
+    const MATTER = { kind: "matter" as const, title: "Matter 2026-0001 Bellhaven", of: "Matter 2026-0001 Bellhaven", href: "/matters/m1" };
+    const reading: DocReading = { status: "answered", points: [{ text: "The letter sets $450 an hour; the lease sets the rent.", from: [RENT], records: [LETTER, MATTER], unsure: [] }], dropped: 0 };
+    fetched.mockResolvedValueOnce(Response.json({ reading, revision: 7, notRead: ["Invoices couldn't be read right now."] }));
+    await ask("What do they pay us?");
+    const links = [...document.querySelectorAll<HTMLAnchorElement>("aside a")];
+    expect(links.map((a) => [a.getAttribute("href"), a.target, a.getAttribute("aria-label")])).toEqual([
+      ["/agreements/a1", "_blank", "Open Engagement letter, Matter 2026-0001 Bellhaven, in a new tab"],
+      ["/matters/m1", "_blank", "Open Matter 2026-0001 Bellhaven, in a new tab"],
+    ]);
+    expect(button("Go to 4.2 Rent is $14,800 a month, due on the first.")).toBeDefined();
+    expect(text()).toContain("Invoices couldn't be read right now.");
+    // When neither says, what wasn't read still matters.
+    fetched.mockResolvedValueOnce(Response.json({ reading: { status: "not_in_document" }, revision: 7, notRead: ["Tasks couldn't be read right now."] }));
+    await ask("Who is on it?");
+    expect(text()).toContain("neither do the records you can open.Tasks couldn't be read right now.");
   });
 
   it("shows the server's own words when it refuses, and offers to try again when it can't be reached", async () => {
