@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { rememberLeft, takeLeft } from "@/lib/integrations/return";
+import { openHere, rememberLeft, takeLeft } from "@/lib/integrations/return";
 import type { ToolConnections } from "@/lib/integrations/tools";
 import { findIntegrations, INTEGRATION_CATEGORIES, INTEGRATIONS, STACK_TOOLS } from "./integrations";
 import { IntegrationsButton, LOST_COPY } from "./integrations-overlay";
@@ -126,7 +126,7 @@ describe("connecting a tool that is turned on", () => {
   });
 
   it("offers to keep up to date what came from the one that's connected, and stops when it's disconnected", async () => {
-    const read = vi.fn(async () => ({ on: true, stopped: null, checkedAt: null, changed: 0 }));
+    const read = vi.fn(async () => ({ on: true, stopped: null, checkedAt: null, changed: 0, waiting: null }));
     act(() => root!.render(<IntegrationsButton tools={{ ...server, updates: { hubspot: { read, keep: vi.fn(), look: vi.fn() } } }} />));
     server.statuses.mockResolvedValueOnce({ hubspot: { on: true, connection: { account: null, expired: false } } });
     await open();
@@ -177,6 +177,27 @@ describe("connecting a tool that is turned on", () => {
     expect(dialog()!.querySelector("h2")!.textContent).toBe("HubSpot");
     expect(dialog()!.textContent).toContain("You didn't finish connecting HubSpot, so nothing is shared.");
     expect(window.location.search).toBe("?keep=1");
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("opens at the tool a link names, or a notice on the same page, and says only how things stand", async () => {
+    const expired = { hubspot: { on: true as const, connection: { account: null, expired: true } } };
+    act(() => root!.unmount());
+    window.history.replaceState(null, "", "/dashboard?integration=hubspot");
+    server.statuses.mockResolvedValueOnce(expired);
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    act(() => root!.render(<IntegrationsButton tools={server} />));
+    await flush();
+    await flush();
+    const said = "HubSpot stopped accepting the connection. Connect it again to carry on.";
+    expect(dialog()!.textContent).toContain(said);
+    expect(window.location.href).not.toContain("integration");
+    act(() => dialog()!.querySelector<HTMLElement>('[aria-label="Close"]')!.click());
+    expect(dialog()).toBeNull();
+    server.statuses.mockResolvedValueOnce(expired);
+    act(() => expect(openHere("hubspot")).toBe(true));
+    await flush();
+    expect(dialog()!.textContent).toContain(said);
     window.history.replaceState(null, "", "/");
   });
 

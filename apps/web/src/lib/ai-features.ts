@@ -51,6 +51,8 @@ export const AI_FEATURES = [
   "agreements-write",
   /** Agreements: a draft's spelling, grammar and slips, each to fix or leave. */
   "agreements-proofread",
+  /** Invoicing: a draft beside the billing terms of the agreement the client signed. */
+  "invoices-prebill",
   /** Clients: rough notes of a call or a meeting, written out as it's logged, with tasks and changes to accept. */
   "clients-log",
   /** Clients: a draft of the email that follows a call, a meeting or a note, for a person to change and send themselves. */

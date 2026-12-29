@@ -13,7 +13,7 @@ const read = vi.hoisted(() => vi.fn());
 const undoImport = vi.hoisted(() => vi.fn());
 const refresh = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/integrations/hubspot-actions", () => ({ readFromHubspot: read }));
-const updates = vi.hoisted(() => ({ readHubspotUpdates: vi.fn(async () => ({ on: false, stopped: null, checkedAt: null, changed: 0 })), keepHubspotUpdated: vi.fn(), lookAtHubspot: vi.fn() }));
+const updates = vi.hoisted(() => ({ readHubspotUpdates: vi.fn(async () => ({ on: false, stopped: null, checkedAt: null, changed: 0, waiting: null })), keepHubspotUpdated: vi.fn(), lookAtHubspot: vi.fn() }));
 vi.mock("@/lib/integrations/updates-actions", () => updates);
 vi.mock("@/app/(paper)/(app)/clients/import-actions", () => ({ undoImport }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));

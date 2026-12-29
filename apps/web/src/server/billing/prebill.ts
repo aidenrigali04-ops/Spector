@@ -11,7 +11,7 @@ import { row, rows } from "../sql";
  */
 
 /** What an invoice line still bills once its credit notes are taken off. */
-const LEFT = `l.amount_cents - coalesce((
+export const LEFT = `l.amount_cents - coalesce((
   select sum(c.amount_cents) from public.credit_note_lines c join public.credit_notes n on n.id = c.credit_note_id and n.status = 'issued'
   where c.invoice_line_id = l.id), 0)`;
 

@@ -313,15 +313,21 @@ async function keepChosen(q: Queryable, firm: string, account: HubspotAccount, p
     columns: part.headers.flatMap((h, i) => (mapping[h] ? [{ source: part.sources[i]!, key: mapping[h] }] : [])),
     stages: part.stages,
   };
+  const read = "least($5::timestamptz, now()) - interval '5 minutes'";
   // They were read a while ago. Whoever keeps this account up to date looks again from then, as a check may have been past it.
   await q.query("select public.integration_updates_look_from($1, 'hubspot', $2, $3, least($4::timestamptz, now()) - interval '5 minutes')", [firm, account.id, part.from, readFrom]);
-  // A stage left out this time was brought in before, or never was.
+  // A stage left out this time was brought in before, or never was. What's new in one that was is still new: they've seen only
+  // this time's stages.
   await q.query(
     `insert into public.integration_updates as u (workspace_id, tool, account, chosen, since)
-     values ($1, 'hubspot', $2, jsonb_build_object($3::text, $4::jsonb), jsonb_build_object($3::text, least($5::timestamptz, now()) - interval '5 minutes'))
+     values ($1, 'hubspot', $2, jsonb_build_object($3::text, $4::jsonb || jsonb_build_object('at', ${read})), jsonb_build_object($3::text, ${read}))
      on conflict (workspace_id, user_id, tool, account) do update set
-       chosen = u.chosen || jsonb_build_object($3::text, $4::jsonb || jsonb_build_object('stages', coalesce(u.chosen -> $3 -> 'stages', '{}'::jsonb) || ($4::jsonb -> 'stages'))),
-       since = excluded.since || u.since`,
+       chosen = u.chosen || jsonb_build_object($3::text, $4::jsonb || jsonb_build_object(
+         'stages', coalesce(u.chosen -> $3 -> 'stages', '{}'::jsonb) || ($4::jsonb -> 'stages'),
+         'at', case when coalesce(u.chosen -> $3 -> 'stages', '{}'::jsonb) - array(select jsonb_object_keys($4::jsonb -> 'stages')) = '{}'::jsonb
+                    then to_jsonb(${read}) else coalesce(u.chosen -> $3 -> 'at', to_jsonb(${read})) end)),
+       since = excluded.since || u.since,
+       waiting = u.waiting - $3`,
     [firm, account.id, part.from, JSON.stringify(chosen), readFrom],
   );
 }
