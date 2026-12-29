@@ -76,7 +76,7 @@ Dec 29, about 4:20 am Pacific, after #363 merged. The newest migration on `main`
 
 | PR | What it brings | Migration | Waits on |
 | --- | --- | --- | --- |
-| #370 | Draft with AI uses the firm's own clauses and templates (`docs-draft`, already on, so it goes live as it merges) | None | Its checks, then Merge desk |
+| #373 | Proofread: spelling, grammar and slips in a whole document, listed to fix (`docs-proofread`) | None | Its checks, then Merge desk |
 | #361 | The Spector brief on a client and a matter (`clients-brief`): the first part of Clients' AI | None | Its browser tests, then Ready |
 | #362 | An import no longer takes two people who share a phone number for one person | `20261228001565` | Its checks, then Ready |
 | #364 | Invoicing's settings page | `20261228001566` | #362, then Ready |
