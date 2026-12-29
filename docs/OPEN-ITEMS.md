@@ -1011,6 +1011,14 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - An agreement that isn't tied to the matter or its client in Spector isn't read, and neither is one uploaded as a file.
 - "Quantity" rows in a fee table count toward its total, and aren't matched to expenses.
 
+### From M5, Slice 6c (time from your day; 2026-12-29)
+
+- **Something the person won't bill for stays in the list.** There's no way to say "not this one". It's left without hours each time, and it's gone from sight on another day.
+- An entry recorded here has no task or activity code, on a matter that asks for them too. They're added on the entry.
+- A document counts when the person saved it that day. Reading it, or commenting on it, leaves nothing to suggest. Messages and emails aren't read either.
+- A call or a meeting written up in Clients is suggested to whoever wrote it, not to a colleague who was there.
+- One day at a time, and what ran past midnight is on the day it began.
+
 ### From M5, Slice 7a (the firm's letterhead on its bills; 2026-12-29)
 
 - A PDF and an email show the firm's name when the logo is an SVG. Drawing one there needs a step that turns it into a picture.

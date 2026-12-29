@@ -900,11 +900,13 @@ Two parts, so the first is of use to a client who said no to AI, and to a firm b
 
 **First part: time from your day, by code** (no model, no switch, migration `20261228001577_time_from_the_day.sql`).
 
-- [ ] On Time, "From your day" lists what the person did on their matters on a day, matter by matter: meetings, events, calls and meetings they wrote up in Clients, documents they saved, agreements they prepared or sent, and tasks they finished. Only matters they can record time on, and only what they can open.
-- [ ] The hours start from what was measured: a meeting's, an event's or a call's own length. Two things at once start empty, each saying what the other was, so two clients are never billed for one hour without somebody deciding so. A document says when it was open that day, and its hours are for the person to fill in.
-- [ ] The words start from what was done ("Attended hearing", "Phone call with Mara Quinlan"). An event's, a meeting's or a task's own name is shown and never put in the words, since they can end up on the client's bill.
-- [ ] What has hours is recorded, all of it or none, after one look. An entry keeps what it came from, so nothing is suggested twice, in two tabs either. Time already on the matter that day is shown beside it.
-- [ ] Time logged from a meeting's own page says which meeting too.
+- [x] On Time, "From your day" lists what the person did on their matters on a day, matter by matter: meetings, events, calls and meetings they wrote up in Clients, documents they saved, agreements they prepared or sent, and tasks they finished. Only matters they can record time on, and only what they can open.
+- [x] The hours start from what was measured: a meeting's, an event's or a call's own length. Two things at once start empty, each saying what the other was, so two clients are never billed for one hour without somebody deciding so. A document says when it was open that day, and its hours are for the person to fill in.
+- [x] The words start from what was done ("Attended hearing", "Phone call with Mara Quinlan"). An event's, a meeting's or a task's own name is shown and never put in the words, since they can end up on the client's bill.
+- [x] What has hours is recorded, all of it or none, after one look. An entry keeps what it came from, so nothing is suggested twice, in two tabs either. Time already on the matter that day is shown beside it.
+- [x] Time logged from a meeting's own page says which meeting too.
+
+Where it is: the rules in `packages/core/src/billing/day.ts`, the reading in `apps/web/src/server/billing/day.ts` (as the person asking), recording in `invoices/time/day-actions.ts`, the sheet in `components/billing/day-sheet.tsx`. What proves it: `packages/db/test/time-from-the-day.test.ts`, `server/billing/day.test.ts`, `day-sheet.test.tsx` and the browser spec `local-run-day`.
 
 **Second part: the words** (switch `invoices-time`): Spector writes the descriptions of one matter's things, from what was done that day. It never fills in hours.
 

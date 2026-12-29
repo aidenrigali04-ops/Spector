@@ -60,7 +60,9 @@ const overlap = (a: DayDone, b: DayDone) => Date.parse(a.from!) < Date.parse(b.t
 
 /** What they did, each with the hours it starts from: by matter in the order of their first, then by when. */
 export function dayThings(done: readonly DayDone[]): DayThing[] {
-  const inOrder = [...done].sort((a, b) => (a.from ?? "~").localeCompare(b.from ?? "~") || a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
+  // What has no time of its own comes last.
+  const when = (t: DayDone) => (t.from === null ? Number.MAX_SAFE_INTEGER : Date.parse(t.from));
+  const inOrder = [...done].sort((a, b) => when(a) - when(b) || a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
   const firsts = [...new Set(inOrder.map((t) => t.matterId))];
   const things = inOrder.map((t): DayThing => {
     const other = timed(t) ? inOrder.find((o) => o !== t && timed(o) && overlap(t, o)) : undefined;

@@ -57,7 +57,7 @@ export function DaySheet({ me, day: startsOn, week }: { me: string; /** The day 
   const of = (t: DayThing): Typed => typed[keyOf(t)] ?? first(t);
   const type = (t: DayThing, over: Partial<Typed>) => {
     setTyped((all) => ({ ...all, [keyOf(t)]: { ...of(t), ...over } }));
-    setWrong(({ [keyOf(t)]: _, ...rest }) => rest);
+    setWrong((all) => Object.fromEntries(Object.entries(all).filter(([key]) => key !== keyOf(t))));
   };
   const things = time?.things ?? [];
   const chosen = things.filter((t) => of(t).hours.trim() !== "");
@@ -154,7 +154,7 @@ export function DaySheet({ me, day: startsOn, week }: { me: string; /** The day 
               Reading your day.
             </p>
           ) : null}
-          {time && things.length === 0 ? <p className="text-sm text-ink-2">Nothing here that isn&apos;t logged. Meetings, events, calls, documents, agreements and finished tasks on your matters show here.</p> : null}
+          {time && things.length === 0 ? <p className="text-sm text-ink-2">Nothing left to log for this day. Meetings, events, calls, documents, agreements and finished tasks on your matters show here.</p> : null}
           {time?.matters.map((m) => (
             <MatterThings key={m.id} matter={m} things={things.filter((t) => t.matterId === m.id)} time={time} of={of} type={type} wrong={(t) => wrong[keyOf(t)]} disabled={saving} />
           ))}
