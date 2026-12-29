@@ -239,6 +239,7 @@ describe("the page its client pays from", () => {
     dueOn: "2027-01-09",
     pastDue: false,
     note: null,
+    paymentInstructions: null,
     amountCents: 750_000,
     receivedCents: 0,
     leftCents: 750_000,
@@ -260,6 +261,18 @@ describe("the page its client pays from", () => {
   it("where nothing can be paid online, says to ask how to pay into trust", async () => {
     await show(<RetainerPayPage token="tok" view={view()} online={false} />);
     expect(host.querySelector('[data-testid="pay-offline"]')!.textContent).toContain("Ask Marrow & Lisle LLP how to pay it into their trust account.");
+  });
+
+  it("shows the firm's way to pay into trust by check or wire, until nothing is left to pay", async () => {
+    const paymentInstructions = "Checks to Marrow & Lisle LLP Client Trust Account.";
+    await show(<RetainerPayPage token="tok" view={view({ paymentInstructions })} online />);
+    expect(host.textContent).toContain("Other ways to pay");
+    expect(host.textContent).toContain(paymentInstructions);
+    await show(<RetainerPayPage token="tok" view={view({ paymentInstructions })} online={false} />);
+    expect(host.querySelector('[data-testid="pay-offline"]')!.textContent).toContain("Pay it into the firm's trust account, as below.");
+    expect(host.textContent).not.toContain("Ask Marrow & Lisle LLP");
+    await show(<RetainerPayPage token="tok" view={view({ paymentInstructions, status: "paid", receivedCents: 750_000, leftCents: 0 })} online />);
+    expect(host.textContent).not.toContain(paymentInstructions);
   });
 
   it("shows what is left after a part, a transfer on its way, and the receipt", async () => {

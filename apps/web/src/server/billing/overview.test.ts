@@ -125,6 +125,24 @@ describe("the billing overview", () => {
     expect([after.worked - before.worked, after.billed - before.billed]).toEqual([80000, 80000]);
   });
 
+  it("keeps an invoice's worked value when the firm changes how it rounds time", async () => {
+    as("dana");
+    const worked = (o: Awaited<ReturnType<typeof overview>>) => o.byLead.reduce((s, r) => s + r.workedCents, 0);
+    const round = (minutes: number) => db.asMember(dana, (q) => q.query("select public.billing_settings_set($1, $2::jsonb)", [firmId, JSON.stringify({ time_increment_minutes: minutes })]));
+    const entry = (
+      await db.asMember(dana, (q) =>
+        q.query<{ id: string }>("select id::text as id from public.time_entry_save(null, null, $1::jsonb)", [
+          JSON.stringify({ matter_id: contractDispute, minutes: 20, rate_cents: 60000, narrative: "A short call", timekeeper_id: sam }),
+        ]),
+      )
+    ).rows[0]!.id;
+    await invoice(contractDispute, [{ kind: "time", minutes: 20, rate_cents: 60000, description: "A short call", timekeeper_id: sam, time_entry_id: entry }]);
+    const before = worked(await overview());
+    await round(15);
+    expect(worked(await overview())).toBe(before);
+    await round(6);
+  });
+
   it("doesn't call money put into trust collected", async () => {
     as("dana");
     const before = await overview();

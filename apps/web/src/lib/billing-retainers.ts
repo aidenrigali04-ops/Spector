@@ -116,6 +116,8 @@ export interface RetainerPayView {
   dueOn: string;
   pastDue: boolean;
   note: string | null;
+  /** How to pay into the firm's trust account by check or wire: its own setting, never the invoices' instructions. */
+  paymentInstructions: string | null;
   amountCents: number;
   receivedCents: number;
   leftCents: number;

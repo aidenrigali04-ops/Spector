@@ -735,7 +735,48 @@ Two PRs: **budgets**, then **retainer requests**.
 
 ### 5d tasks: billing settings
 
-- [ ] One page for owners and admins: number prefix and starting number, terms, memo, footer, payment instructions, time increment, approval, reminders (moved from the Payments tab), tax rates, flat-fee items and expense types. Payment instructions come in two: for invoices, and for the trust account, shown where a retainer is paid.
+Three PRs: the **settings page**, the **firm's lists** (expense types, flat-fee items, task and activity codes), then **sales tax**.
+
+**The settings page: calls made**
+
+- **Settings, Invoicing,** beside the firm's other settings, with a link from Invoices' tabs. Owners and admins change it; whoever else sees billing reads it. Reminders move here from the Payments tab.
+- **One form, one Save,** as Settings, Firm. Only what changed is written, and each change is in the audit log with what it was and what it became. Payment instructions are where a fraudster would put their own account, so their old and new words are both kept.
+- **Numbers.** The prefix can change at any time; the count goes on. The first number can change only until an invoice has taken one. The page shows the next invoice's number.
+- **Payment instructions come in two:** for invoices (operating), and for retainers (trust). A retainer's page shows only the second.
+- **The time increment is kept on each invoice.** Today every reader works hours out from the firm's setting, so changing it would change the hours on bills already sent. An issued invoice keeps the increment it was billed by; drafts and unbilled time take the new one, and a draft whose amounts change needs approval again.
+- **Increments offered:** 6, 15 and 30 minutes, which are exact in hundredths of an hour, as LEDES files need.
+- **Approval.** Turning it on makes every draft wait for its attorney. Turning it off lets anyone who sees billing finalize, and the page says so first.
+
+**The settings page: tasks**
+
+- [x] **Database:** the trust instructions; the increment on each invoice, kept in step while it is a draft; `billing_settings_set` for owners and admins, with drafts locked before the settings change; the audit lines; the next number to show; `pay_page`, `retainer_page` and `work_items` reading the right increment and instructions. Tests: who may change it, each field's limits, a sent invoice's hours after a change, a draft's amounts and approval, a write-down larger than the new amount, the first number once one is taken, and approval on and off.
+- [x] **Page:** the form, its read-only view, and the link from Invoices. The invoice's page, PDF, payment page and LEDES file read the invoice's own increment.
+- [x] **Browser spec:** change the prefix and terms and see them on a new invoice; set trust instructions and see them on a retainer's page and not on an invoice's; Sam reads and can't change; Priya sees nothing.
+
+**The settings page: built** (`20261228001566_billing_settings.sql`)
+
+- Settings, Invoicing: invoice numbers, what invoices say, how clients pay, time and approval, payment reminders, and the tax ID for LEDES files. Settings at the end of Invoices' tabs opens it, for whoever sees billing. Reminders moved here from the Payments tab.
+- `billing_settings_set` takes only the settings that changed, so two admins changing different ones keep both. Owners and admins only; the table's own rule decides who reads them. Each change is an audit line (`billing.settings_changed`) with what it was and what it became.
+- `invoices.time_increment_minutes` is the increment an invoice was billed by. A trigger keeps it in step with the firm's while the invoice is a draft. The invoice's page, PDF, payment page, LEDES file, the Overview and the Time and Expenses lists read it, so a new rounding never changes the hours on an issued invoice.
+- A new rounding works every draft out again. A draft whose amounts change needs approval again, and its history says who changed the rounding. The other drafts keep their approval but take a new version, so an editor open on one is told to reload.
+- A write-down that would be more than a line's new amount is lowered to it, and the draft's history says so. Changing the rounding back doesn't raise it again; the page says that before saving.
+- Time nobody has billed counts toward its matter's budget at the new rounding, so the change can send a budget notice.
+- Turning approval off clears the approvals drafts have. Turning it on makes every draft wait.
+- Starting a draft holds the settings (`invoices_increment`), so one started during a change ends up with the new ones.
+- `trust_payment_instructions` shows on a retainer's payment page, and never on an invoice's.
+- It replaces `copy_to_draft` (from `20261228001016`), `work_items` (`20261228001554`), `pay_page` (`20261228001037`) and `retainer_page` (`20261228001563`).
+- Until the migration is applied, the page says it opens in a few minutes, and invoices read the firm's increment as before.
+- **Tests.** `packages/db/test/billing-settings.test.ts` (15), `apps/web/src/lib/billing-settings.test.ts` (4), `apps/web/src/server/billing/settings.test.ts` (5) and `apps/web/src/components/billing/billing-settings.test.tsx` (8). Browser: `local-run-settings` (8).
+
+**The firm's lists: tasks**
+
+- [ ] **Expense types:** the firm's own list, starting from today's seven. One in use is archived, not deleted.
+- [ ] **Flat-fee items:** a name, a price and what the invoice says, picked in the editor.
+- [ ] **Task and activity codes** on time entries and an invoice's lines (UTBMS), offered on litigation matters and on any matter with a LEDES client code. Then the public pages that say Spector doesn't have them.
+
+**Sales tax: tasks**
+
+- [ ] **Tax rates:** a name, a percentage and where it applies, kept by the firm; picked on an invoice, with lines that aren't taxed marked. Tax shows on the invoice, its PDF and payment page, its credit notes, the exports and the LEDES file. A rate changed later doesn't change an issued invoice.
 
 ## Slices 2 to 7, outlined
 
