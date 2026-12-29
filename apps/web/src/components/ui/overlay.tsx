@@ -3,7 +3,7 @@
 import { clsx } from "clsx";
 import { X } from "lucide-react";
 import { Dialog as RadixDialog, Popover as RadixPopover } from "radix-ui";
-import { useRef } from "react";
+import { useInsertionEffect, useRef } from "react";
 
 /*
  * Things that float above the page: menus, popovers, dialogs and sheets. They share one
@@ -73,6 +73,27 @@ export function Popover({
 }
 
 /**
+ * Radix gives the keyboard back to a trigger. Opened from code there's none, so it goes back to whatever had it, or
+ * stays put when that's gone.
+ */
+function useGivesFocusBack(open: boolean | undefined, trigger: React.ReactNode, onCloseAutoFocus?: (event: Event) => void) {
+  const opener = useRef<Element | null>(null);
+  // Earlier than any other effect: a field inside may take the keyboard as it's put on the page.
+  useInsertionEffect(() => {
+    if (open) opener.current = document.activeElement;
+  }, [open]);
+  return (e: Event) => {
+    onCloseAutoFocus?.(e);
+    const back = opener.current;
+    // Only when nothing else took it as this closed.
+    if (trigger || e.defaultPrevented || document.activeElement !== document.body) return;
+    if (!(back instanceof HTMLElement) || back === document.body || !back.isConnected) return;
+    e.preventDefault();
+    back.focus({ preventScroll: true });
+  };
+}
+
+/**
  * A dialog asks one question or holds one short task. It has a title, a body, and a footer
  * band with the actions on the right: the main one last, so Enter and the eye land on it.
  */
@@ -109,8 +130,7 @@ export function Dialog({
   /** The corner × button. Leave it off when the footer already says how to leave. */
   showClose?: boolean;
 }) {
-  // Opened from code rather than by its trigger, it gives the keyboard back to whatever had it.
-  const opener = useRef<Element | null>(null);
+  const giveBack = useGivesFocusBack(open, trigger, onCloseAutoFocus);
   return (
     <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
       {trigger ? <RadixDialog.Trigger asChild>{trigger}</RadixDialog.Trigger> : null}
@@ -119,19 +139,8 @@ export function Dialog({
           <RadixDialog.Content
             style={{ width: `min(${width}px, 100%)` }}
             className="relative rounded-lg bg-paper text-ink shadow-modal outline-none animate-pop"
-            onOpenAutoFocus={(e) => {
-              opener.current = document.activeElement;
-              onOpenAutoFocus?.(e);
-            }}
-            onCloseAutoFocus={(e) => {
-              onCloseAutoFocus?.(e);
-              const back = opener.current;
-              // Only when nothing else took it as the dialog closed.
-              if (trigger || e.defaultPrevented || document.activeElement !== document.body) return;
-              if (!(back instanceof HTMLElement) || back === document.body || !back.isConnected) return;
-              e.preventDefault();
-              back.focus({ preventScroll: true });
-            }}
+            onOpenAutoFocus={onOpenAutoFocus}
+            onCloseAutoFocus={giveBack}
             onEscapeKeyDown={onEscapeKeyDown}
             onPointerDownOutside={onPointerDownOutside}
             {...(description ? {} : { "aria-describedby": undefined })}
@@ -188,9 +197,10 @@ export function Sheet({
   width?: number;
   /** Esc closes the sheet unless this prevents it (a list open inside it closes first). */
   onEscapeKeyDown?: (event: KeyboardEvent) => void;
-  /** Where focus goes when it closes; by default, back to the trigger. */
+  /** Where focus goes when it closes; by default, back to the trigger, or to what had it when it was opened from code. */
   onCloseAutoFocus?: (event: Event) => void;
 }) {
+  const giveBack = useGivesFocusBack(open, trigger, onCloseAutoFocus);
   return (
     <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
       {trigger ? <RadixDialog.Trigger asChild>{trigger}</RadixDialog.Trigger> : null}
@@ -200,7 +210,7 @@ export function Sheet({
           style={{ width: `min(${width}px, calc(100vw - 16px))` }}
           className="fixed inset-y-2 right-2 z-[var(--z-modal)] flex flex-col rounded-lg bg-paper text-ink shadow-modal outline-none animate-sheet"
           onEscapeKeyDown={onEscapeKeyDown}
-          onCloseAutoFocus={onCloseAutoFocus}
+          onCloseAutoFocus={giveBack}
           {...(description ? {} : { "aria-describedby": undefined })}
         >
           <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">

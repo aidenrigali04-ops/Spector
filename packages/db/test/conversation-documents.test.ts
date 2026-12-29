@@ -52,7 +52,7 @@ describe("a chat's stored document", () => {
 
   it("is saved for the chat's member and read back", async () => {
     expect(await saveChatDocument(db, danaM, lease("file_a"))).toEqual({ fileRef: "file_a", replaced: [] });
-    expect(await chatDocument(db, danaM, danaChat)).toEqual({ name: "Lease.pdf", sha256: SHA_A, chars: 1200, fileRef: "file_a" });
+    expect(await chatDocument(db, danaM, danaChat)).toEqual({ name: "Lease.pdf", sha256: SHA_A, chars: 1200, fileRef: "file_a", savedAt: expect.any(String) });
   });
 
   it("keeps the first file saved for the same document: a second save is told the one kept, and replaces nothing", async () => {
@@ -63,7 +63,7 @@ describe("a chat's stored document", () => {
   it("is replaced by the chat's next document, whose save answers the old file to remove", async () => {
     const notice = { conversationId: danaChat, name: "Notice.pdf", sha256: SHA_B, chars: 300, fileRef: "file_b" };
     expect(await saveChatDocument(db, danaM, notice)).toEqual({ fileRef: "file_b", replaced: ["file_a"] });
-    expect(await chatDocument(db, danaM, danaChat)).toEqual({ name: "Notice.pdf", sha256: SHA_B, chars: 300, fileRef: "file_b" });
+    expect(await chatDocument(db, danaM, danaChat)).toEqual({ name: "Notice.pdf", sha256: SHA_B, chars: 300, fileRef: "file_b", savedAt: expect.any(String) });
     const rows = await pg.query("select 1 from public.conversation_documents where conversation_id = $1", [danaChat]);
     expect(rows.rows).toHaveLength(1);
   });

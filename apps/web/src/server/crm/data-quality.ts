@@ -1,12 +1,14 @@
 import "server-only";
 import { formatFixes, QUIET_CLIENT_DAYS, QUIET_LEAD_DAYS, type FormatRule } from "@spector/core";
 import { asViewer, rows } from "@/server/sql";
+import { hubspotDifferences, type HubspotDifference } from "./hubspot-differences";
 
 /*
  * The data quality list (Task 33c), read as the signed-in person, so a record behind a wall they're outside
  * is never listed: formatting fixes (by @spector/core's rules), people at a client with no role, and clients
- * gone quiet. Each is a suggestion; the page accepts it through saveProperty. What someone in the firm
- * dismissed stays out while its value is the one they dismissed.
+ * gone quiet; and, where some came from HubSpot, the details that aren't what HubSpot has. Each is a suggestion;
+ * the page accepts it through saveProperty. What someone in the firm dismissed stays out while its value is the
+ * one they dismissed.
  */
 
 export type QualityObject = "client" | "person";
@@ -47,8 +49,10 @@ export interface DataQuality {
   formatting: FormatRow[];
   roles: RoleRow[];
   stale: StaleRow[];
+  /** Null in a firm that has brought nothing in from HubSpot: its page doesn't mention it. */
+  hubspot: HubspotDifference[] | null;
   /** Which lists hold more than they show. */
-  limited: { formatting: boolean; roles: boolean; stale: boolean };
+  limited: { formatting: boolean; roles: boolean; stale: boolean; hubspot: boolean };
 }
 
 /** The most rows a list shows at once. */
@@ -118,6 +122,7 @@ export async function dataQuality(at?: Date): Promise<DataQuality> {
       rows<Dismissal>(q, "select object, record_id, issue, value from public.data_quality_dismissals where workspace_id = $1", [firm]),
     ]);
 
+    const differing = await hubspotDifferences(q, firm);
     const dismissed = new Map(dismissals.map((d) => [key(d.object, d.record_id, d.issue), d.value]));
     const kept = (object: QualityObject, id: string, issue: string, value: unknown) => {
       const was = dismissed.get(key(object, id, issue));
@@ -138,10 +143,12 @@ export async function dataQuality(at?: Date): Promise<DataQuality> {
       formatting: formatting.slice(0, QUALITY_LIMIT),
       roles: roles.slice(0, QUALITY_LIMIT),
       stale: stale.slice(0, QUALITY_LIMIT),
+      hubspot: differing && differing.rows.slice(0, QUALITY_LIMIT),
       limited: {
         formatting: formatting.length > QUALITY_LIMIT || clients.length === SCAN || people.length === SCAN,
         roles: roleless.length > QUALITY_LIMIT,
         stale: quiet.length > QUALITY_LIMIT,
+        hubspot: Boolean(differing && (differing.limited || differing.rows.length > QUALITY_LIMIT)),
       },
     };
   });

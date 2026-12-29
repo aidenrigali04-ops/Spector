@@ -42,6 +42,17 @@ describe("what a change in HubSpot does here", () => {
     expect(toRemember({ ...theirs, phone: " " })).toEqual({ email: "kit@yarrow.example" });
   });
 
+  it("still takes a change where Spector's was only written another way", () => {
+    // What accepting a formatting fix leaves: the same number, address and words.
+    const seen = { phone: "617-555-0100", email: "Ada@Tern.example", title: "General  Counsel" };
+    const ours = { phone: "(617) 555-0100", email: "ada@tern.example", title: "General Counsel" };
+    const theirs = { phone: "617-555-0199", email: "ada@new.example", title: "Partner" };
+    expect(updatesFor({ theirs, seen, ours }).set).toEqual(theirs);
+    // Written another way there, it's no change; another number here is somebody's own.
+    expect(updatesFor({ theirs: { ...seen, phone: "617.555.0100" }, seen, ours }).set).toEqual({});
+    expect(updatesFor({ theirs, seen, ours: { ...ours, phone: "(617) 555-0101" } }).set).toEqual({ email: theirs.email, title: theirs.title });
+  });
+
   it("tells numbers, choices and websites apart as the database keeps them", () => {
     const got = updatesFor({
       theirs: { "properties.value": 12, "properties.score": 0, "properties.tags": ["a", "b"], domain: "Yarrow.example", status: "client" },

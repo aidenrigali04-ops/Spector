@@ -102,6 +102,20 @@ function mount(
 const flush = () => act(async () => await new Promise((r) => setTimeout(r, 0)));
 
 describe("ChatThread", () => {
+  it("says under the box that the client declined AI use, and asks nothing for a chat that is only read", async () => {
+    const fetched = vi.fn<(url: string) => Promise<Response>>(async (url) => Response.json(url.includes("/choice") ? { notice: "This client declined AI use." } : { chats: [] }));
+    vi.stubGlobal("fetch", fetched);
+    mount([]);
+    await flush();
+    expect(fetched.mock.calls.map(([url]) => url)).toContain("/api/chats/choice?chat=c1");
+    expect([...document.querySelectorAll('[aria-live="polite"]')].map((e) => e.textContent)).toContain("This client declined AI use.");
+    act(() => root?.unmount());
+    fetched.mockClear();
+    mount([], { menu: { owned: false, sharedBy: "Sam Reyes", pinned: false, archived: false } });
+    await flush();
+    expect(fetched.mock.calls.some(([url]) => url.includes("/choice"))).toBe(false);
+  });
+
   it("/send-for-signature opens a new agreement for the chat's client, on its matter, and asks nothing", async () => {
     const fetched = vi.fn<(url: string) => Promise<Response>>(async () => Response.json({ chats: [] }));
     vi.stubGlobal("fetch", fetched);
