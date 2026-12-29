@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { FormAnswered, FormLinkOver, IntakeFormView, IntakeSkeleton, NoIntakeForm } from "@/components/intake/intake-form";
+import { KeepsEarly } from "@/components/shell/keeps-early";
 import { intakePhone } from "@/server/intake";
 import { formsAt } from "@/server/intake-forms";
 import { openIntakeLink } from "@/server/intake-links";
@@ -26,7 +27,9 @@ export async function generateMetadata({ params }: PageProps<"/intake/[address]/
 export default function SentIntakePage({ params }: PageProps<"/intake/[address]/[token]">) {
   return (
     <Suspense fallback={<IntakeSkeleton />}>
-      <Loader params={params} />
+      <KeepsEarly>
+        <Loader params={params} />
+      </KeepsEarly>
     </Suspense>
   );
 }

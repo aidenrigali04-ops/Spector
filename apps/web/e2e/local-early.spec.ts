@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { requestRow } from "./agreements-support";
+import { openAsleep } from "./asleep";
 import { AUTH_STATE, expectHydrated } from "./docs-support";
 
 /*
@@ -7,22 +8,6 @@ import { AUTH_STATE, expectHydrated } from "./docs-support";
  * lost: the words are kept, and so is the last press (components/shell/keeps-early.tsx). Each test holds the scripts
  * back, does what a visitor would, lets them come, and then looks at what the page knows, not only at what it shows.
  */
-
-/** Opens a page whose scripts wait until what this returns is called: they come all at once, or `apart` ms after each other, in the order they were asked for. */
-async function openAsleep(page: Page, path: string, apart = 0): Promise<() => void> {
-  let wake = () => {};
-  const held = new Promise<void>((done) => (wake = done));
-  let nth = 0;
-  await page.route(/\/_next\/static\/.*\.js/, async (route) => {
-    const wait = apart * nth++;
-    await held;
-    if (wait) await new Promise((done) => setTimeout(done, wait));
-    await route.continue();
-  });
-  await page.goto(path, { waitUntil: "commit" });
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-  return wake;
-}
 
 /** The addresses the browser loads as pages of their own: one, unless something was sent the old way. */
 function loads(page: Page): string[] {
@@ -179,17 +164,19 @@ test("what a client types or presses early on the firm's pages is kept", async (
   const seen = loads(page);
 
   let wake = await openAsleep(page, form);
+  const title = page.getByRole("heading", { level: 1 });
+  const need = page.getByLabel("What do you need help with?");
   // Back and forth: the last one counts.
   for (const who of ["A business", "Me", "A business"]) await page.getByText(who, { exact: true }).click();
-  await page.getByLabel("Your name").fill("Bellhaven Marine Supply Inc.");
-  await page.getByLabel("What do you need help with?").fill("A supplier stopped paying our invoices.");
-  await page.getByRole("button", { name: "Send to the firm" }).click();
+  await need.fill("A supplier stopped paying our invoices.");
+  await page.getByRole("button", { name: "Continue" }).click();
   wake();
-  // The send was made once the page was awake, and it asks only for what's missing.
-  await expect(page.getByText("Add an email or a phone number so the firm can reach you")).toBeVisible();
-  await expect(page.getByLabel("Business name")).toHaveValue("Bellhaven Marine Supply Inc.");
-  await expect(page.getByLabel("What do you need help with?")).toHaveValue("A supplier stopped paying our invoices.");
-  await expect(page.locator("form [aria-invalid=true]")).toHaveCount(1);
+  // Continue was pressed once the page was awake, and it goes one step on.
+  await expect(title).toHaveText("Who else is involved?");
+  await expect(page.getByText("Step 2 of 4")).toBeVisible();
+  await page.getByRole("button", { name: "Back" }).click();
+  await expect(need).toHaveValue("A supplier stopped paying our invoices.");
+  await expect(page.getByLabel("A business")).toBeChecked();
 
   await page.unrouteAll();
   wake = await openAsleep(page, "/lawyers/daniel-cho");
