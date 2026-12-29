@@ -49,6 +49,9 @@ describe("what's kept of an answer", () => {
     const [first, second] = [{ page: 2, passage: "The purchase price is $4,200,000", answer: "$4,200,000" }, { page: 4, passage: "The purchase price is $4,250,000", answer: "$4,250,000" }];
     expect(check(price, first, second)).toMatchObject({ answer: { answer: "4200000", pageNo: 2, others: [4] } });
     expect(check(q("What law governs?"), { page: 3, passage: "laws of the State of Delaware", answer: "Delaware" }, { page: 3, passage: "This Agreement is governed by the laws of the State of Delaware", answer: "delaware" })).toMatchObject({ answer: { others: [] } });
+    // Its own page may be the one.
+    const twice = [page(1, "2. The price is $0.84 a carton.\n\nSchedule. Cartons: $0.91 each.")];
+    expect(checkTableFill({ answers: [{ question: 1, page: 1, passage: "The price is $0.84 a carton", answer: "$0.84" }, { question: 1, page: 1, passage: "Cartons: $0.91 each", answer: "$0.91" }] }, [price], twice)).toMatchObject([{ answer: { answer: "0.84", others: [1] } }]);
     // One that doesn't hold up is no other answer.
     expect(check(price, first, { ...second, passage: "The price is $9" })).toMatchObject({ answer: { others: [] } });
     expect(check(price, { ...first, passage: "The price is $9" }, second)).toMatchObject({ answer: { answer: "4250000", pageNo: 4, others: [] } });
@@ -76,6 +79,31 @@ describe("by the question's type", () => {
     expect(valueOf(q("How many days of notice?", "number"), { ...NOTICE, answer: "30" })).toBe("30");
     expect(valueOf(q("How many months of notice?", "number"), { ...NOTICE, answer: "thirty (30) days" })).toBe("unchecked");
     expect(valueOf(q("What is the price?", "number"), { ...PRICE, answer: "$4,000,000" })).toBe("unchecked");
+    const on = (question: string, passage: string, answer: string) => {
+      const [got] = checkTableFill({ answers: [{ question: 1, page: 1, passage, answer }] }, [q(question, "number")], [page(1, passage)]);
+      return got!.status === "found" ? got!.answer.answer : got!.status;
+    };
+    // A unit the question has for something else is no reason to drop it.
+    expect(on("How much is the rent per month?", "Rent is $14,200, due on the first.", "$14,200")).toBe("14200");
+    expect(on("What is the interest rate per year?", "Interest runs at 6% a year.", "6%")).toBe("6");
+    expect(on("What is the fee for the first year?", "The fee is $5,000 per month.", "$5,000 per month")).toBe("5000");
+    expect(on("How much notice is due in the first year?", "On 30 days' notice.", "30 days")).toBe("30");
+    expect(on("What is the term, in years?", "The term is 36 months.", "36 months")).toBe("unchecked");
+    expect(on("How many business days are there to cure?", "Within ten (10) days.", "ten (10) days")).toBe("unchecked");
+    expect(on("How many days are there to cure?", "Within ten (10) business days.", "ten (10) business days")).toBe("10");
+  });
+
+  it("takes a figure in brackets for a negative one only as accounts write it", () => {
+    const on = (passage: string, answer: string) => {
+      const [got] = checkTableFill({ answers: [{ question: 1, page: 1, passage, answer }] }, [q("How much is it?", "number")], [page(1, passage)]);
+      return got!.status === "found" ? got!.answer.answer : got!.status;
+    };
+    const IN_WORDS = "a purchase price of five hundred thousand dollars ($500,000)";
+    expect(on(IN_WORDS, "five hundred thousand dollars ($500,000)")).toBe("500000");
+    expect(on(IN_WORDS, "($500,000)")).toBe("500000");
+    expect(on("The Purchase Price ($500,000) is payable at closing.", "($500,000)")).toBe("500000");
+    expect(on("Net income for the year   ($500,000)", "($500,000)")).toBe("-500000");
+    expect(on("Net income for the year   -$500,000", "-$500,000")).toBe("-500000");
     expect(valueOf(q("What is the price?", "number"), { ...PRICE, answer: "payable at closing" })).toBe("unchecked");
   });
 

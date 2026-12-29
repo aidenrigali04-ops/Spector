@@ -65,8 +65,9 @@ export async function POST(request: Request, ctx: RouteContext<"/api/review-tabl
     else return answer({ status: "read", suggestions: await asViewer((q) => suggestionsForOn(q, member.firmId, row, columns)), unchecked: [], unread: [] });
 
     const file = await asViewer((q) => pagesToFillFromOn(q, member.firmId, document.fileId));
-    const read = tablePagesRead(file.pages, file.total);
     // Nothing to read uses none of the day's questions.
+    if (!file) return answer({ status: "not_ready" });
+    const read = tablePagesRead(file.pages, file.total);
     if (!read.given.length) return answer({ status: "no_text" });
     const may = await mayBeRead(db, member.firmId, { name: document.name, pages: read.given }, open);
     const asked = open.filter((_, i) => may.document && may.questions[i]);

@@ -24,8 +24,8 @@ test.describe("filling a review table with Spector, as Dana", () => {
   test.use({ storageState: AUTH_STATE.dana });
   test.beforeAll(async () => {
     await deleteReviewTables(PREFIX);
-    await addRecords(ACQUISITION.number, [WITH], `Supply agreement between Ridgeway and Bluefin. ${PASSAGE}, and any claim is heard there.`);
-    await addRecords(ACQUISITION.number, [WITHOUT], "Please find the signed copies enclosed.");
+    await addRecords(ACQUISITION.number, [WITH], `Supply agreement between Ridgeway and Bluefin. ${PASSAGE}, and any claim is heard there.`, true);
+    await addRecords(ACQUISITION.number, [WITHOUT], "Please find the signed copies enclosed.", true);
   });
   test.afterAll(async () => {
     await deleteReviewTables(PREFIX);

@@ -89,13 +89,14 @@ describe("a press on a question", () => {
   });
 
   it("says of a document only that it wasn't read, and has its cell say why where that can be said", async () => {
-    const bodies = [{ status: "unread" }, { status: "no_text" }, { status: "refused" }, { status: "read", suggestions: [], unchecked: ["q1"], unread: [] }];
-    const { told, end } = await press(4, (row) => reply(bodies[Number(row.slice(1)) - 1]!));
-    expect(Object.fromEntries(told)).toEqual({ r1: ["unread"], r2: ["no_text"], r3: ["refused"], r4: ["unchecked"] });
+    const bodies = [{ status: "unread" }, { status: "no_text" }, { status: "refused" }, { status: "not_ready" }, { status: "read", suggestions: [], unchecked: ["q1"], unread: [] }];
+    const { told, end } = await press(5, (row) => reply(bodies[Number(row.slice(1)) - 1]!));
+    expect(Object.fromEntries(told)).toEqual({ r1: ["unread"], r2: ["no_text"], r3: ["refused"], r4: ["not_ready"], r5: ["unchecked"] });
     expect(pressSaid(end)).toEqual([
       "Spector read 1 document: 0 suggestions to check.",
       "1 answer couldn't be matched to its page, so it was left out.",
-      "1 document has no text to read yet.",
+      "1 document hasn't been read into Records to the end.",
+      "1 document has no text to read.",
       "1 document wasn't read.",
       "1 document couldn't be read.",
     ]);
@@ -143,6 +144,6 @@ describe("what's said of a cell", () => {
       "The passage doesn't say this in these words. Check it before you accept.",
       "Pages 5 and 9 answer it differently.",
     ]);
-    expect(suggestionNotes("text", suggestion({ pagesPoor: [3], otherPages: [1] }))).toEqual(["This page couldn't be read well.", "Page 1 answers it differently."]);
+    expect(suggestionNotes("text", suggestion({ pagesPoor: [3], otherPages: [1, 3] }))).toEqual(["This page couldn't be read well.", "This page also gives another answer.", "Page 1 answers it differently."]);
   });
 });

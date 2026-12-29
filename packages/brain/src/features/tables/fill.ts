@@ -91,7 +91,7 @@ export interface TableAnswer {
   pageNo: number;
   start: number;
   end: number;
-  /** Other pages that answer the question differently. */
+  /** Pages that answer the question differently, its own among them when it does so twice. */
   others: number[];
 }
 
@@ -107,16 +107,33 @@ export type RawTableFill = z.infer<typeof RawTableFill>;
 const NOTHING =
   /^(?:none|no|nil|n\/?a|nothing|neither|unknown|unclear|silent|absent|missing|(?:is |are |was )?not (?:addressed|stated|specified|applicable|mentioned|included|present|provided|found|covered|discussed|given|there|clear|in)(?: .*)?|no(?:ne)? (?:such .*|clause|provision|mention|term|section|language|reference|information|answer|of .*)|(?:does not|doesn['’]t) (?:say|address|mention|state|specify|apply).*)$/i;
 
-const UNITS = /(?<!\p{L})(%|per\s?cent|dollars?|hours?|(?:business\s+)?days?|weeks?|months?|quarters?|years?)(?!\p{L})/giu;
-const unit = (s: string) => s.toLowerCase().replace(/\s+/g, " ").replace(/s$/, "").replace(/^per ?cent$/, "%");
-const unitsIn = (s: string) => new Set([...s.matchAll(UNITS)].map((m) => unit(m[1]!)).concat(/[$€£¥]/.test(s) ? ["dollar"] : []));
+const LENGTH = "(hours?|(?:business\\s+)?days?|weeks?|months?|quarters?|years?)(?!\\p{L})";
+/** The unit a question wants a length of time in: "how many days", "in months". Not the one in "rent per month" or "the first year". */
+const LENGTH_ASKED = new RegExp(`(?<!\\p{L})(?:how many|number of|in|\\()\\s*(?:calendar\\s+)?${LENGTH}`, "giu");
+/** The units an answer counts in: "thirty (30) days". Not the one in "$14,200 per month". */
+const LENGTH_GIVEN = new RegExp(`(?<!\\p{L})(?<!(?:per|an?|each|every|/)\\s*)${LENGTH}`, "giu");
+const lengths = (s: string, which: RegExp) => new Set([...s.matchAll(which)].map((m) => m[1]!.toLowerCase().replace(/\s+/g, " ").replace(/s$/, "")));
+/** Whether an answer gives a length of time in another unit than was asked for: "how many days?" isn't answered by "two months". */
+const inAnotherUnit = (question: string, answer: string): boolean => {
+  const [asked, given] = [lengths(question, LENGTH_ASKED), lengths(answer, LENGTH_GIVEN)];
+  return asked.size > 0 && given.size > 0 && ![...given].some((u) => asked.has(u) || asked.has(u.replace(/^business /, "")));
+};
 
-/** The one number some words give, as a cell takes it; null when there's none, or more than one. */
-function numberIn(words: string): string | null {
+/** A figure said in words before its brackets: "five hundred thousand dollars ($500,000)". */
+const SAID_IN_WORDS = /(?:dollars?|euros?|pounds?|cents?|hundred|thousand|million|billion|(?<!\p{L})(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)|\p{L}(?:teen|ty))[\s,]*$/iu;
+/** Whether a figure in brackets is a negative one, as accounts write it: alone in them, and not said in a sentence. */
+function bracketed(answer: string, passage: string): boolean {
+  if (!/^\([$€£¥]\s?\d[\d,.]*\)$/.test(answer)) return false;
+  const [at] = locateOccurrences(passage, answer);
+  return !at || !(SAID_IN_WORDS.test(passage.slice(0, at.start)) || /^\s*[\p{L},;.]/u.test(passage.slice(at.end)));
+}
+
+/** The one number an answer gives, as a cell takes it; null when there's none, or more than one. */
+function numberIn(words: string, passage: string): string | null {
   const values = new Set(writtenNumbers(words).map((n) => n.value));
   if (values.size !== 1) return null;
   const [value] = values;
-  const negative = /(?:^|\s)(?:-\s?[$€£¥]?|[$€£¥]-)\d/.test(words) || /\([$€£¥]\s?\d[\d,.]*\)/.test(words);
+  const negative = /(?:^|\s)(?:-\s?[$€£¥]?|[$€£¥]-)\d/.test(words) || bracketed(words, passage);
   const said = String(negative ? -value! : value);
   return /^-?\d{1,15}(?:\.\d{1,6})?$/.test(said) ? said : null;
 }
@@ -144,13 +161,8 @@ function valueFrom({ question, type, choices }: TableQuestion, raw: string, pass
       const day = says(passage, answer) ? valueIn("date", answer.replace(/(?<=\d(?:st|nd|rd|th)?) day of (?=\p{L})/iu, " ")) : null;
       return typeof day === "string" ? day : null;
     }
-    case "number": {
-      if (!says(passage, answer)) return null;
-      // "How many days?" isn't answered by "two months".
-      const [asked, given] = [unitsIn(question), unitsIn(answer)];
-      if (asked.size && given.size && ![...given].some((u) => asked.has(u) || asked.has(u.replace(/^business /, "")))) return null;
-      return numberIn(answer);
-    }
+    case "number":
+      return says(passage, answer) && !inAnotherUnit(question, answer) ? numberIn(answer, passage) : null;
     case "text":
       if (!answer) return null;
       // Words of its own may say it shorter, but not with a figure, a date or a name that the passage doesn't have.
@@ -169,7 +181,7 @@ export function checkTableFill(raw: RawTableFill, questions: readonly TableQuest
     });
     const [first, ...rest] = kept;
     if (first) {
-      const others = rest.filter((o) => flat(o.answer) !== flat(first.answer) && o.pageNo !== first.pageNo).map((o) => o.pageNo);
+      const others = rest.filter((o) => flat(o.answer) !== flat(first.answer)).map((o) => o.pageNo);
       return { status: "found", answer: { ...first, others: [...new Set(others)].toSorted((a, b) => a - b) } };
     }
     // A choice that says there's nothing says what "not found" does.

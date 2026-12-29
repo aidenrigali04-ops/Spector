@@ -42,7 +42,8 @@ create table public.review_suggestions (
   source_start integer check (source_start >= 0),
   source_end integer,
   source_quote text check (length(source_quote) between 1 and 5000),
-  -- Pages that give another answer to the same question. Which is right is for a person to say.
+  -- Pages that give another answer to the same question, its own among them when it gives two. Which is right is for a
+  -- person to say.
   other_pages integer[] not null default '{}',
 
   -- What was read: the pages sent, those of them that weren't read well, and how many the document has.
@@ -272,7 +273,7 @@ begin
       source_end = last_char,
       source_quote = substr(page_text, first_char + 1, last_char - first_char),
       other_pages = case when page is null then '{}' else coalesce((
-        select array_agg(distinct o::integer order by o::integer) from jsonb_array_elements_text(a -> 'others') o where o::integer <> page_number
+        select array_agg(distinct o::integer order by o::integer) from jsonb_array_elements_text(a -> 'others') o
       ), '{}') end,
       pages_read = coalesce(p_pages_read, '{}'),
       pages_poor = coalesce(p_pages_poor, '{}'),

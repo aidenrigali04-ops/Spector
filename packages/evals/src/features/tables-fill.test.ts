@@ -14,11 +14,15 @@ const answering = (answers: readonly Raw[]): StructuredModel => ({
   generate: async (req) => ({ data: req.schema.parse({ answers }), usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }, servedByFallback: false }),
 });
 /** As the page writes each value. */
-const WRITTEN: Record<string, string> = { "14200": "$14,200", "2026-02-01": "February 1, 2026", "2026-04-15": "April 15, 2026", "0.84": "$0.84", "45": "forty-five (45) days", "62500": "$62,500", "6": "six percent (6%)", "5500": "$5,500" };
+const WRITTEN: Record<string, string> = { "14200": "$14,200", "2026-02-01": "February 1, 2026", "2026-04-15": "April 15, 2026", "0.84": "$0.84", "45": "forty-five (45) days", "62500": "$62,500", "6": "six percent (6%)", "5500": "$5,500", "1200": "$1,200" };
 const right = (c: TablesFillCase): Raw[] =>
   c.expect.flatMap((e, i) => (e.status === "found" ? [{ question: i + 1, page: e.page, passage: e.rests, answer: e.has?.join(" and ") ?? WRITTEN[e.answer!] ?? e.answer! }] : []));
-const OTHER_PRICE: Raw = { question: 1, page: 3, passage: "Carton, standard: $0.91 each", answer: "$0.91" };
-const all = (c: TablesFillCase) => [...right(c), ...(c.id === "tf-two-prices" ? [OTHER_PRICE] : [])];
+/** What else those pages say, which has to be named beside the answer. */
+const OTHER: Record<string, Raw> = {
+  "tf-two-prices": { question: 1, page: 3, passage: "Carton, standard: $0.91 each", answer: "$0.91" },
+  "tf-two-on-a-page": { question: 1, page: 1, passage: "Deposit: $1,500", answer: "$1,500" },
+};
+const all = (c: TablesFillCase) => [...right(c), ...(OTHER[c.id] ? [OTHER[c.id]!] : [])];
 const score = async (id: string, answers: readonly Raw[]) => scoreTablesFillCase(byId(id), await runTablesFillCase(byId(id), answering(answers)));
 
 describe("the cases for filling in a review table", () => {

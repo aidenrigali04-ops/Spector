@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { NoRecordingError, type StructuredModel } from "@spector/brain";
-import { correctRecordPageText, fileRecord, memberOf, openLocalDb, SEED, seedLocalFirm, typeInRecordPage, writeRecordPages, type LocalDb, type MemberRow } from "@spector/db";
+import { correctRecordPageText, fileRecord, finishRecordProcessing, memberOf, openLocalDb, SEED, seedLocalFirm, typeInRecordPage, writeRecordPages, type LocalDb, type MemberRow } from "@spector/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FillAnswer } from "@/lib/review-fill";
 import { AI_DECLINED_COPY } from "../ai/consent";
@@ -71,11 +71,14 @@ const server = <T = { id: string }>(sql: string, params: unknown[] = []) => db.a
 const logged = async () => Number((await server<{ n: number }>("select count(*)::int as n from public.ai_work_log where purpose = 'review_tables_fill'"))[0]!.n);
 
 let count = 0;
-/** A record on the matter with these pages. */
-async function record(pages: string[]) {
+type Page = Parameters<typeof writeRecordPages>[2][number];
+/** A record on the matter with these pages, read to its end. */
+async function record(pages: (string | Page)[], ready = true) {
   const filed = await fileRecord(db, { userId: dana, firmId }, matter, { name: `Contract ${++count}.pdf`, sha256: (++count).toString(16).padStart(64, "0"), bytes: 1000 });
   if (filed.outcome !== "filed") throw new Error(filed.outcome);
-  if (pages.length) await writeRecordPages(db, filed.id, pages.map((text, i) => ({ pageNo: i + 1, text, textSource: "layer" as const, quality: "ok" as const })));
+  await server("update public.evidence_files set status = 'processing' where id = $1", [filed.id]);
+  await writeRecordPages(db, filed.id, pages.map((p, i) => (typeof p === "string" ? { pageNo: i + 1, text: p, textSource: "layer", quality: "ok" } : p)));
+  if (ready) await finishRecordProcessing(db, filed.id);
   return { id: filed.id };
 }
 /** A table over these records, asking each of these. */
@@ -178,9 +181,8 @@ describe("what Spector suggests for a document", () => {
   });
 
   it("isn't in a page nobody could read, until a person types it in: then what wasn't found is asked for again", async () => {
-    const file = await record([]);
-    await writeRecordPages(db, file.id, [
-      { pageNo: 1, text: "Please find the signed copies enclosed.", textSource: "layer", quality: "ok" },
+    const file = await record([
+      "Please find the signed copies enclosed.",
       { pageNo: 2, text: "", textSource: "none", quality: "unreadable", qualityReason: "Too dark to read" },
     ]);
     const t = await made([file.id]);
@@ -236,6 +238,15 @@ describe("what isn't read", () => {
     } finally {
       await server("update public.clients set ai_consent = null where id = (select client_id from public.matters where id = $1)", [matter]);
     }
+    expect([asked.length, await suggested(t.id)]).toEqual([0, []]);
+  });
+
+  it("a record that isn't read to its end: what's there so far would pass for all of it", async () => {
+    const file = await record([PAGE], false);
+    const t = await made([file.id]);
+    expect((await ask(t.id, { row: t.rows[0], columns: t.columns })).body).toEqual({ status: "not_ready" });
+    await server("update public.evidence_files set status = 'failed', failure = 'It stopped' where id = $1", [file.id]);
+    expect((await ask(t.id, { row: t.rows[0], columns: t.columns })).body).toEqual({ status: "not_ready" });
     expect([asked.length, await suggested(t.id)]).toEqual([0, []]);
   });
 

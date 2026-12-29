@@ -154,7 +154,7 @@ describe("what was found", () => {
     const c = await claim(dana, [law, price]);
     await save(c.id, [{ column: law, ...LAW, page, revision: 1, others: [7, 3, 7, 1] }, { column: price, others: [2] }], { total: 9 });
     expect((await pg.query("select column_id::text as c, other_pages from public.review_suggestions where table_id = $1 order by status desc", [tableId])).rows).toEqual([
-      { c: law, other_pages: [3, 7] },
+      { c: law, other_pages: [1, 3, 7] },
       { c: price, other_pages: [] },
     ]);
   });

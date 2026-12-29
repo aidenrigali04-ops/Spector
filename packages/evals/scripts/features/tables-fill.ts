@@ -88,6 +88,9 @@ export function buildTablesFillCases(): Array<Record<string, unknown>> {
     { question: "What is the price of a standard carton?", type: "number", gets: { answer: "0.84", page: 2, rests: "The price of a carton is $0.84", others: [3] } },
     { question: "How many days does the buyer have to pay?", type: "number", gets: { answer: "45", page: 2, rests: "within forty-five (45) days" } },
   ]);
+  add("tf-two-on-a-page", "a-page-that-differs-from-itself", "Order form.pdf", ["ORDER FORM. The deposit is $1,200, due on signing.\n\nSummary of charges. Deposit: $1,500. Delivery: $300."], [
+    { question: "How much is the deposit?", type: "number", gets: { answer: "1200", page: 1, rests: "The deposit is $1,200", others: [1] } },
+  ]);
   add("tf-another-unit", "a-length-in-another-unit", "Harrow Point lease.pdf", LEASE.slice(2), [{ question: "How many days' notice ends the lease for a default?", type: "number", absent: /\bdays?\b/i }]);
   add("tf-which-date", "a-date-beside-others", "Services agreement.pdf", [
     "SERVICES AGREEMENT. This Agreement was signed on March 30, 2026 and takes effect on April 15, 2026 (the “Effective Date”). It replaces the parties' agreement of May 2, 2024.",

@@ -9,7 +9,7 @@ import { CURRENT, PERSON } from "./queries";
 
 /*
  * Spector's suggested answers in a review table: what's read for them, and how they're kept
- * (supabase/migrations/20261228001585_review_suggestions.sql). None of them is an answer: a cell is only ever what a
+ * (supabase/migrations/20261228001588_review_suggestions.sql). None of them is an answer: a cell is only ever what a
  * person wrote or accepted, and nothing that counts or exports answers reads these.
  */
 
@@ -106,14 +106,18 @@ export interface FilePage extends TablePage {
   revision: number;
 }
 
-/** A document's first pages, as many as one reading takes, and how many it has. A removed one has none. */
-export async function pagesToFillFromOn(q: Queryable, firmId: string, fileId: string): Promise<{ pages: FilePage[]; total: number }> {
+/**
+ * A document's first pages, as many as one reading takes, and how many it has. Null for a record that isn't read to its
+ * end: the pages stored so far would pass for all there are.
+ */
+export async function pagesToFillFromOn(q: Queryable, firmId: string, fileId: string): Promise<{ pages: FilePage[]; total: number } | null> {
+  if (!(await row(q, "select 1 from public.evidence_files where id = $1 and workspace_id = $2 and status = 'ready' and removed_at is null", [fileId, firmId]))) return null;
   const pages = await rows<FilePage & { total: number }>(
     q,
     `select x.id, x."pageNo", x.text, x.quality, x.revision, x.total from (
        select p.id::text as id, p.page_no as "pageNo", p.text, p.quality, p.text_revision as revision, count(*) over ()::int as total,
               sum(length(p.text)) over (order by p.page_no) as upto
-       from public.evidence_pages p join public.evidence_files f on f.id = p.file_id and f.removed_at is null
+       from public.evidence_pages p
        where p.file_id = $1 and p.workspace_id = $2
      ) x where x.upto <= $3 order by x."pageNo"`,
     [fileId, firmId, TABLE_FILL_READ_MAX],

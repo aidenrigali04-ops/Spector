@@ -129,6 +129,8 @@ export const e2eOp = z.discriminatedUnion("op", [
     names: z.array(z.string().min(1)).min(1).max(20),
     /** Each record's first page, read as this text (the name, then this). */
     page: z.string().min(1).max(5000).optional(),
+    /** That page is all there is, and the record is read to its end. */
+    ready: z.boolean().optional(),
   }),
   /** Reads a record's first page again, as other text: what a reprocessed record looks like. */
   z.object({ op: z.literal("rewritePage"), name: z.string(), text: z.string().min(1).max(5000) }),
@@ -511,6 +513,7 @@ export async function runE2eOp(q: Queryable, op: E2eOp): Promise<unknown> {
              select $1, f.workspace_id, f.matter_id, 1, $2, 'layer', 'ok' from public.evidence_files f where f.id = $1`,
             [made.id, `${name}. ${op.page}`],
           );
+        if (op.ready) await q.query("update public.evidence_files set status = 'ready', page_count = 1, processed_at = now() where id = $1", [made.id]);
       }
       return ids;
     }
