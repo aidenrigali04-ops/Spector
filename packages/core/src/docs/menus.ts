@@ -120,6 +120,7 @@ export const MENUS: readonly Menu[] = [
       c("merge_field"),
       SEPARATOR,
       c("help_me_write"),
+      c("draft_with_ai"),
       c("clause"),
       c("save_clause"),
       SEPARATOR,

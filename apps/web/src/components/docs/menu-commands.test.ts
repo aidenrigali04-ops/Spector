@@ -72,6 +72,7 @@ function fakeUi(shown: Partial<Record<DocView, boolean>> = {}, inTrash = false) 
     newDocument: vi.fn(),
     openDocument: vi.fn(),
     makeCopy: vi.fn(),
+    print: vi.fn(),
     saveNow: vi.fn(),
     share: vi.fn(),
     rename: vi.fn(),
@@ -120,6 +121,7 @@ function fakeUi(shown: Partial<Record<DocView, boolean>> = {}, inTrash = false) 
     rewriteSelection: null,
     askSelection: null,
     helpMeWrite: null,
+    draftWithAi: null,
   } satisfies DocUi;
 }
 

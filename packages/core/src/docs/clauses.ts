@@ -3,6 +3,7 @@ import { roleLabel } from "../agreements/library";
 import type { PMDoc, PMMark, PMNode } from "../agreements/markup";
 import type { DocJSON } from "./build";
 import { TABLE_OF_CONTENTS } from "./contents";
+import { withoutDrafted } from "./draft";
 import { FOOTNOTE } from "./footnotes";
 import { IMAGE } from "./images";
 import { MERGE_FIELD, MERGE_FIELD_KEY } from "./merge-fields";
@@ -100,7 +101,7 @@ const join = <Node extends DocJSON | PMNode>(nodes: Node[]): Node[] => {
 /**
  * What's selected in a document, as a clause keeps it in Docs' own form: page breaks and tables of contents left
  * out (they're the document's), a chip as its text (a clause names no one person or day), and no empty paragraph at
- * either end. A list starts its numbers again, whatever number it had where it was: where the clause goes in decides.
+ * either end. Saving it is somebody's own act, so what Spector wrote is no longer marked. A list starts its numbers again, whatever number it had where it was: where the clause goes in decides.
  */
 export function clauseFromDocs(blocks: readonly DocJSON[]): DocJSON[] {
   const tidy = (node: DocJSON): DocJSON[] => {
@@ -111,7 +112,7 @@ export function clauseFromDocs(blocks: readonly DocJSON[]): DocJSON[] {
     }
     return [node.content ? { ...node, content: join(node.content.flatMap(tidy)) } : node];
   };
-  const kept = blocks.flatMap(tidy);
+  const kept = blocks.map(withoutDrafted).flatMap(tidy);
   while (kept.length && !hasText(kept[0]!)) kept.shift();
   while (kept.length && !hasText(kept[kept.length - 1]!)) kept.pop();
   const seen = new Set<string>();

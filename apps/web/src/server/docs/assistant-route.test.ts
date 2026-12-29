@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { docsFixtureModel } from "@spector/brain";
-import type { DocJSON, DocAnswer, DocReading, DocRewrite, DocWriting } from "@spector/core/docs";
+import { draftedSection, type DocAnswer, type DocJSON, type DocOutlining, type DocReading, type DocRewrite, type DocWriting, type DraftOutline } from "@spector/core/docs";
 import { memberOf, openLocalDb, SEED, seedLocalFirm, type LocalDb, type MemberRow } from "@spector/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AI_DECLINED_COPY } from "../ai/consent";
@@ -26,6 +26,7 @@ const { POST } = await import("@/app/api/docs/[id]/assistant/route");
 const { POST: REWRITE } = await import("@/app/api/docs/[id]/rewrite/route");
 
 const { POST: WRITE } = await import("@/app/api/docs/[id]/write/route");
+const { POST: DRAFT } = await import("@/app/api/docs/[id]/draft/route");
 
 const { dana } = SEED.people;
 const ORIGIN = "http://localhost:3000";
@@ -91,6 +92,14 @@ const write = async (id: string, body: unknown = { request: "A late fee clause",
     { params: Promise.resolve({ id }) } as never,
   );
   return { status: res.status, cache: res.headers.get("cache-control"), body: (await res.json()) as { writing?: DocWriting; revision?: number; notRead?: string[]; error?: string } };
+};
+const NDA = "A mutual confidentiality agreement with Coastline Freight";
+const draft = async (id: string, body: unknown = { step: "outline", request: NDA }, headers: Record<string, string> = { origin: ORIGIN }) => {
+  const res = await DRAFT(
+    new Request(`${ORIGIN}/api/docs/${id}/draft`, { method: "POST", headers: { host: "localhost:3000", ...headers }, body: JSON.stringify(body) }),
+    { params: Promise.resolve({ id }) } as never,
+  );
+  return { status: res.status, cache: res.headers.get("cache-control"), body: (await res.json()) as { outlining?: DocOutlining; writing?: DocWriting; revision?: number; notRead?: string[]; error?: string } };
 };
 /** Every call logged for these features, whoever's, the newest first. */
 const logged = async () =>
@@ -434,6 +443,79 @@ describe("new text at the cursor", () => {
       expect((await write(shared, body)).status).toBe(400);
     vi.stubEnv("SPECTOR_FIXTURE_MODE", "false");
     expect((await write(shared)).status).toBe(404);
+    expect(await logged()).toHaveLength(before);
+  });
+});
+
+describe("a whole document, drafted", () => {
+  const outlined = async (id: string, body?: Record<string, unknown>) => {
+    const got = (await draft(id, { step: "outline", request: NDA, ...body })).body.outlining;
+    return got?.status === "outlined" ? got : expect.fail(JSON.stringify(got));
+  };
+
+  it("is planned first, then written a section at a time, each logged as the person's, and changes nothing", async () => {
+    const id = await newDoc({ type: "doc", content: [{ type: "paragraph" }] });
+    const read = async () => (await db.asServer((q) => q.query("select content, revision, updated_at from public.documents where id = $1", [id]))).rows[0];
+    const was = await read();
+    as("dana");
+    const before = (await logged()).length;
+    const { outline, missing } = await outlined(id);
+    expect(outline).toMatchObject({ numbered: true, sections: [{ name: "Parties", titled: false }, { name: "Confidential Information", titled: true }, {}, { name: "Term" }, { name: "Signatures", titled: false }] });
+    expect(missing).not.toEqual([]);
+    const term = await draft(id, { step: "section", request: NDA, outline, at: 3 });
+    expect([term.status, term.cache]).toEqual([200, "private, no-store"]);
+    // Two years is nobody's figure but Spector's: it's said with the block it's in.
+    expect(term.body.writing).toMatchObject({ status: "written", unsure: ["two"], blocks: expect.arrayContaining([expect.objectContaining({ kind: "numbered", unsure: ["two"] })]) });
+    expect(await read()).toEqual(was);
+    const rows = await logged();
+    expect(rows.slice(0, rows.length - before).map((r) => r.purpose)).toEqual(["docs_section", "docs_outline"]);
+    expect(rows[0]).toMatchObject({ memberId: dana, matterId: SEED.matters.contractDispute, outcome: "ok" });
+  });
+
+  it("is planned again with a change, from the plan as it stands, and from the matter's records", async () => {
+    const id = await newDoc();
+    as("dana");
+    const { outline } = await outlined(id);
+    const more = await outlined(id, { redo: { outline, change: "Add a section on insurance" } });
+    expect(more.outline.sections.map((s) => s.name)).toContain("Insurance");
+    const letter = await outlined(id, { request: "A letter to the client on where the dispute stands" });
+    expect(letter.records.map((r) => r.kind)).toEqual(expect.arrayContaining(["event"]));
+    expect((await draft(id, { step: "outline", request: "What is the filing fee?" })).body.outlining).toMatchObject({ status: "declined" });
+  });
+
+  it("takes what Spector had from nowhere in an earlier section for no source, until it's kept or changed", async () => {
+    as("dana");
+    const { outline } = await outlined(await newDoc());
+    const term = (await draft(await newDoc(), { step: "section", request: NDA, outline, at: 3 })).body.writing as Extract<DocWriting, { status: "written" }>;
+    const content = draftedSection(outline.sections[3]!, term.blocks, { numbered: true, id: "d1" });
+    const kept = JSON.parse(JSON.stringify(content).replaceAll('"drafted":["two"]', '"drafted":null')) as DocJSON[];
+    expect(kept).not.toEqual(content);
+    const again = async (body: DocJSON[]) => ((await draft(await newDoc({ type: "doc", content: body }), { step: "section", request: NDA, outline, at: 3 })).body.writing as Extract<DocWriting, { status: "written" }>).unsure;
+    // The recorded section names the paragraph that has it, once there is one: it's a source when somebody has kept it.
+    expect(await again(content)).toEqual(["two"]);
+    expect(await again(kept)).toEqual([]);
+  });
+
+  it("is for someone who may edit the document, from Spector, with a plan it can read, where the switch is on", async () => {
+    const shared = await newDoc();
+    await db.asServer((q) => q.query("update public.documents set general_role = 'commenter' where id = $1", [shared]));
+    const walled = await newDoc(AMENDMENT, { matter: SEED.matters.ridgewayAcquisition, client: SEED.clients.ridgeway });
+    expect((await draft(shared)).status).toBe(401);
+    as("dana");
+    const { outline } = await outlined(shared);
+    const before = (await logged()).length;
+    as("sam");
+    const steps = [undefined, { step: "section", request: NDA, outline, at: 0 }];
+    for (const body of steps) expect(await draft(shared, body)).toMatchObject({ status: 403, body: { error: "Only someone who can edit this document can draft in it." } });
+    as("priya");
+    for (const body of steps) for (const id of [walled, await newDoc(AMENDMENT, { trashed: true }), "0badc0de-0000-4000-8000-000000000000"]) expect(await draft(id, body)).toEqual({ status: 404, cache: "private, no-store", body: { error: "This document isn't available." } });
+    as("dana");
+    expect((await draft(shared, undefined, { origin: "https://elsewhere.example" })).status).toBe(403);
+    const long: DraftOutline = { ...outline, sections: Array.from({ length: 21 }, () => outline.sections[0]!) };
+    for (const body of [null, {}, { step: "outline", request: " " }, { step: "all", request: NDA }, { step: "section", request: NDA, at: 0 }, { step: "section", request: NDA, outline: long, at: 0 }, { step: "section", request: NDA, outline: { ...outline, sections: [] }, at: 0 }, { step: "section", request: NDA, outline, at: -1 }, { step: "outline", request: NDA, known: "x".repeat(2001) }])
+      expect((await draft(shared, body)).status, JSON.stringify(body)?.slice(0, 80)).toBe(400);
+    vi.stubEnv("SPECTOR_FIXTURE_MODE", "false");
+    expect((await draft(shared)).status).toBe(404);
     expect(await logged()).toHaveLength(before);
   });
 });

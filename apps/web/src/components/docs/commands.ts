@@ -106,6 +106,8 @@ export interface DocUi {
   openChip: (chip: ChipAttrs) => void;
   /** Saves at once (⌘S), though every change is saved as it's typed. */
   saveNow: () => void;
+  /** Print (⌘P): the pages as they're drawn. */
+  print: () => void;
   /** File > Share: opens the Share dialog. */
   share: () => void;
   /** File > New document: asks where to file it, then opens it here. */
@@ -198,6 +200,8 @@ export interface DocUi {
   toggleAssistant: (() => void) | null;
   /** Insert > Help me write: a card at the caret that takes a request; null where that's off. */
   helpMeWrite: (() => void) | null;
+  /** Insert > Draft with AI: a whole document from a request, beside the page; null where that's off. */
+  draftWithAi: (() => void) | null;
   /** Rewrites what's selected, as a suggestion to look at first: one of the menu's ways, or with null in their own words. Null where that's off. */
   rewriteSelection: ((style: RewriteStyle | null) => void) | null;
   /** Explains what's selected, or takes a question about it, beside the page; null where Ask Spector is off. */
@@ -804,13 +808,7 @@ function typeAt(editor: Editor): boolean {
 export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
   undo: history("undo"),
   redo: history("redo"),
-  print: {
-    edits: false,
-    run: () => {
-      window.print();
-      return true;
-    },
-  },
+  print: fileAction((ui) => ui.print(), true),
   paint_format: {
     run: (editor) =>
       isPainting(editor.state)
@@ -1175,6 +1173,14 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
     },
     isEnabled: (editor) => canInsertClause(editor.state),
     isShown: (ui) => ui.helpMeWrite !== null,
+    inHeader: "off",
+  },
+  draft_with_ai: {
+    run: (_editor, ui) => {
+      ui.draftWithAi?.();
+      return ui.draftWithAi !== null;
+    },
+    isShown: (ui) => ui.draftWithAi !== null,
     inHeader: "off",
   },
   clause: {

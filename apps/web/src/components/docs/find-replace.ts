@@ -2,6 +2,7 @@ import { REPLACE_ALL_BUDGET_MS, findPattern, lineAround, searchText } from "@spe
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Transaction } from "@tiptap/pm/state";
+import { marksAsTheyAre } from "./extensions/drafted";
 import { currentMatch, findKey, findStateOf, type FindAction } from "./extensions/find-highlight";
 import { textIndex, toDocRange, toTextOffset } from "./text-index";
 
@@ -129,6 +130,7 @@ export function replaceAll(editor: Editor, template: string): { replaced: number
     replaceRange(tr, range.from, range.to, text);
     replaced++;
   }
-  if (replaced) dispatchAlone(editor, tr);
+  // Nobody read each paragraph it went through: what Spector wrote there is still to be read.
+  if (replaced) dispatchAlone(editor, marksAsTheyAre(tr));
   return { replaced, more: found.cut };
 }

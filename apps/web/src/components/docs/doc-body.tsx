@@ -16,6 +16,7 @@ import { ChipDatePicker } from "./chip-date";
 import { ChipMenu, ChipMenuStore } from "./chip-menu";
 import { runFromKeys, type DocMode, type DocUi } from "./commands";
 import { DocumentAttributes } from "./extensions/document";
+import { Drafted } from "./extensions/drafted";
 import { FindHighlight } from "./extensions/find-highlight";
 import { Image, ImageUploads } from "./extensions/image";
 import { MergeField } from "./extensions/merge-field";
@@ -98,6 +99,8 @@ export const DOC_EXTENSIONS = [
   ...Tables,
   // Suggesting mode's marks (extensions/suggestions.ts): on text, and on a whole paragraph.
   ...SuggestionMarks,
+  // What Spector wrote and nobody has read yet (extensions/drafted.ts).
+  Drafted,
   PageLayout,
 ];
 
@@ -158,6 +161,9 @@ export const TEXT = clsx(
   // The text comments are on, as Google Docs tints it: pale yellow with a line under it, the active thread's
   // (and a new comment's) amber.
   "[&_[data-comment=open]]:bg-[#fff3c4] [&_[data-comment=open]]:shadow-[inset_0_-2px_0_#f4c430] [&_[data-comment=active]]:bg-[#fcd663]",
+  // What Spector wrote that nobody has read yet: a rule in the right margin beside each paragraph, amber where there's
+  // something in it to check. Shadows, so nothing in the text moves and nothing is a layer of its own.
+  "[&_[data-drafted]]:shadow-[10px_0_0_var(--paper),12px_0_0_var(--cta)] [&_[data-drafted]:not([data-drafted='[]'])]:shadow-[10px_0_0_var(--paper),12px_0_0_var(--warn-mark)]",
   // Suggestions in their author's color: what's added underlined, what's taken out struck through.
   "[&_ins[data-suggestion]]:text-(--suggestion) [&_ins[data-suggestion]]:underline [&_ins[data-suggestion]]:decoration-(--suggestion)",
   "[&_del[data-suggestion]]:text-(--suggestion) [&_del[data-suggestion]]:line-through [&_del[data-suggestion]]:decoration-(--suggestion)",
@@ -230,6 +236,8 @@ export interface DocBodyProps {
   textWidth: number;
   /** View > Mode: Suggesting marks each edit; Viewing shows the text with every suggestion accepted. */
   mode?: DocMode;
+  /** Whether something beside the text opens with it and has the keyboard, asked as the text would take it. */
+  keyboardElsewhere?: () => boolean;
 }
 
 function DocBody({
@@ -241,6 +249,7 @@ function DocBody({
   ui,
   textWidth,
   mode = "editing",
+  keyboardElsewhere,
 }: DocBodyProps) {
   const editableNow = useRef(editable);
   const modeNow = useRef(mode);
@@ -320,7 +329,8 @@ function DocBody({
       return content();
     },
     editable,
-    autofocus: editable ? "start" : false,
+    // Tiptap takes the keyboard a frame later, by when a panel that opens with the document may have it.
+    autofocus: editable && !keyboardElsewhere?.() ? "start" : false,
     // The editor loads in the browser only, so it can render at once.
     immediatelyRender: true,
     shouldRerenderOnTransaction: false,
@@ -357,10 +367,10 @@ function DocBody({
     if (editable && !focusedOnce.current) {
       focusedOnce.current = true;
       const active = document.activeElement;
-      if (!active || active === document.body)
+      if ((!active || active === document.body) && !keyboardElsewhere?.())
         editor.commands.focus("start", { scrollIntoView: false });
     }
-  }, [editor, editable, busy]);
+  }, [editor, editable, busy, keyboardElsewhere]);
 
   return (
     <>

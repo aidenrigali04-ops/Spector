@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { doc, footnote, para, type DocJSON } from "@spector/core/docs";
+import { doc, DOC_SCHEMA, footnote, para, type DocJSON } from "@spector/core/docs";
 import { Editor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 import { act } from "react";
@@ -185,7 +185,7 @@ describe("Insert > Save as clause", () => {
     expect(choices()).toEqual(["Use a merge field for the client name, “Bellhaven Marine Supply Inc.”", "Use a merge field for the matter number, “2026-0001”"]);
     await submit();
     const [sent] = actions.saveAsClause.mock.calls[0]! as [{ title: string; category: string; text: string; schema: number }];
-    expect(sent).toMatchObject({ title: "Late bills", category: "general", schema: 6 });
+    expect(sent).toMatchObject({ title: "Late bills", category: "general", schema: DOC_SCHEMA });
     expect(JSON.parse(sent.text)[1].content[0]).toEqual({ type: "mergeField", attrs: { key: "Client.Name" } });
     expect(notify).toHaveBeenCalledWith("Saved “Late bills” to the clause library");
     expect(onOpenChange).toHaveBeenCalledWith(false);

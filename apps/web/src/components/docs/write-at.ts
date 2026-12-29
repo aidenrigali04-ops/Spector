@@ -7,6 +7,7 @@ import type { EditorState, Transaction } from "@tiptap/pm/state";
 import { clauseEdit, HOLDS_BLOCKS, ITEMS, nodesOf, putIn } from "./clauses";
 import { labelsOf } from "./extensions/numbering";
 import { asItIs, isSuggesting } from "./extensions/suggestions";
+import { putInAnew } from "./put-in-anew";
 import type { Spot } from "./rewrite-selection";
 import { textIndex, type TextIndex } from "./text-index";
 
@@ -19,13 +20,6 @@ import { textIndex, type TextIndex } from "./text-index";
 export function blockAt(doc: PMNode, at: number): number | null {
   const index = textIndex(doc).blocks.findLastIndex((b) => b.pos <= at);
   return index < 0 ? null : index;
-}
-
-/** Whether the whole text was put in anew: someone's newer save, an older version brought back. */
-function putInAnew({ docs, mapping }: Transaction): boolean {
-  let whole = false;
-  mapping.maps.forEach((map, i) => map.forEach((from, to) => void (whole ||= from === 0 && to === docs[i]!.content.size)));
-  return whole;
 }
 
 const linesOf = (index: TextIndex) => index.blocks.map((b) => index.text.slice(b.start, b.end));

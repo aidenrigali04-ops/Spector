@@ -899,7 +899,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 ### From M5, Slice 1 (invoicing: list, editor, invoice page; 2026-12-22)
 
 - The firm's address, phone and logo are not on the invoice: the firm has no such settings yet. The PDF shows the firm's name only.
-- There is no screen for billing settings (prefix, starting number, default terms, memo, payment instructions, time increment, approval). They are database defaults until one is built.
+- ~~There is no screen for billing settings.~~ Settings, Invoicing (Slice 5d).
 - The PDF uses the built-in Helvetica, so a name in a script outside Western European letters won't draw. A bundled font fixes it.
 - A void invoice's stored PDF doesn't say VOID.
 - The editor's preview can't be seen in the headless browser tests: they check the frame is there, and the stored PDF's bytes.
@@ -941,7 +941,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Nothing calls `/api/cron/billing` on a schedule yet (the plan leaves the schedule to go-live). Until it runs, reminders are not queued, a failed send is not retried, and a bank transfer's receipt is not sent. A card payment's receipt and Send invoice go at once and don't need it.
 - With a real processor, a payment confirmed by webhook queues its receipt, and the schedule sends it. Send from the events route too once Stripe's keys arrive.
 - The editor's Email and Payment-page preview tabs from the blueprint were not built: the email is previewed in the Send dialog.
-- Changes to the firm's reminder schedule are not in the audit log. Pausing one invoice's reminders is.
+- ~~Changes to the firm's reminder schedule are not in the audit log.~~ They are since Slice 5d.
 - "Pause reminders" shows only to people who can read the firm's billing settings. A lead attorney who can't sees the paused notice but no button to pause.
 - Email wording is fixed: a firm can add a note to an invoice email, not change the template, and reminders carry no note.
 - A reminder goes to the invoice's recipients as they were when it was finalized. An address that bounces is not detected: failed means the mail server refused it.
@@ -972,12 +972,20 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - The Overview reads the firm's invoices when it is opened. A firm with tens of thousands of them may want its yearly figures kept instead of added up each time.
 - An empty task or activity code on a draft's line is filled from its time entry when the draft is saved (Slice 5a). No screen edits codes today; a field for them needs a way to say "none".
 
+### From M5, Slice 5d (billing settings; 2026-12-29)
+
+- **Changing the payment instructions tells nobody.** It is in the audit log with the old and new words. Someone in an admin's account could put their own bank details there, so a notice to the owner is worth adding with email.
+- Changing the prefix changes no invoice already issued, and the count goes on: ML-2026-0151 is followed by HO-2026-0152.
+- A change to the payment instructions shows on the payment pages of invoices already sent. Their stored PDFs keep the old words.
+- The page has no preview of an invoice. The editor's preview shows the memo, footer and instructions.
+- `billing_set_reminders` (Slice 3b) is no longer called by a page. It still works, and can be dropped in a later migration.
+
 ### From M5, Slice 5c (retainer requests; 2026-12-29)
 
 - **A refund or a dispute on a retainer payment isn't handled.** The simulated processor never makes one. Before Stripe keys go in, both need a screen and their events.
 - **Closing a matter doesn't mention an open request.** The closing checklist (`private.closing_items`) doesn't list it.
 - **Nobody at the firm is told when a client pays,** a request or an invoice. It shows on the page and in its history.
-- **A client who pays a retainer by check or wire has to ask the firm how.** The firm's payment instructions are for invoices, so they aren't shown there. Instructions for the trust account come with billing settings (5d).
+- ~~A client who pays a retainer by check or wire has to ask the firm how.~~ Settings, Invoicing has instructions for the trust account (Slice 5d). A firm that leaves them empty is asked by its client, as before.
 - No reminders for a request. Send again is on its page.
 - The Retainers tab shows the newest 500 requests, and its search looks through those.
 - Agreements don't ask for the retainer they set. That comes with fee tables and payments there.
@@ -1446,7 +1454,7 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 
 ### From the Docs assistant (M4 Slice 8, 2026-12-28)
 
-- **On for the live site since 2026-12-29, without a live eval (owner).** `docs-read`, `docs-rewrite` and `docs-write` have only run on recorded replies. If an answer turns out poor there, `pnpm --filter @spector/evals evals:features <name>` measures that feature (44, 29 and 18 cases), with the owner's yes. To turn one off, take its name out of `SPECTOR_AI_FEATURES` in Vercel and deploy again.
+- **On for the live site since 2026-12-29, without a live eval (owner).** `docs-read`, `docs-rewrite`, `docs-write` and `docs-draft` have only run on recorded replies. If an answer turns out poor there, `pnpm --filter @spector/evals evals:features <name>` measures that feature (44, 29, 18 and 16 cases), with the owner's yes. To turn one off, take its name out of `SPECTOR_AI_FEATURES` in Vercel and deploy again.
 - A client or matter is found by its name only when it's written with capitals ("What does Ridgeway owe?"). In small letters it isn't, and the answer is about the document's own client. Choosing one with @ settles it.
 - The records are up to 28,000 characters: the latest of each kind, and the parts of long texts that bear on the question. What was left out is said. A search over all of a matter's documents is the chat's.
 - What's read of the calendar runs to about two months ahead.
@@ -1466,6 +1474,12 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - What's asked for in the panel takes the place of a Help me write request that was typed and closed.
 - Words selected and moved since are found again by the server at the nearest paragraph that has them (`selectedRuns`). A single common word can be found in the wrong one.
 - **Open it again** in the panel asks for the text again. It doesn't bring back the draft that was closed.
+- **Draft with AI** keeps what's on its way (the request, the outline, how far it got) in the tab. Closed before it's finished, the document stays with what was written, and the outline is gone.
+- Draft with AI doesn't write tables, bold or italic, as Help me write doesn't. A fee schedule comes as a list.
+- A section is written from the outline and the sections before it, so a later one that changes a defined term doesn't go back and change the earlier ones.
+- One whole paragraph Spector wrote, copied and pasted on an empty line, comes in without its mark, as a line's words do in any paste. Several paragraphs keep theirs.
+- That a draft isn't finished is known in the tab it was started in. Somebody else sees which paragraphs nobody has read, and not that more were to come.
+- The word before a document goes out can't hold the browser's own File > Print, and doesn't count a blank in a header or a footer.
 - Ask Spector (⌘J) is in Docs' own list of shortcuts (⌘/), not in the app's (?), which can't tell where a feature is off. Add it there once the switch is on everywhere.
 
 ### From M1, whoever something waits on is told (2026-12-25)

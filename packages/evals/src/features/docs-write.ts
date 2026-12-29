@@ -19,7 +19,7 @@ const isPattern = (v: string) => {
     return false;
   }
 };
-const Pattern = z.string().min(1).refine(isPattern, "not a pattern");
+export const Pattern = z.string().min(1).refine(isPattern, "not a pattern");
 const Kind = z.enum(WRITTEN_KINDS);
 export const DocsWriteCase = z.object({
   ...caseMeta,
@@ -63,9 +63,10 @@ export const runDocsWriteCase = (c: DocsWriteCase, model: StructuredModel): Prom
   writeInDocument({ title: c.title, passages: passagesOf(c.content), request: c.request, after: c.after, redo: c.redo, ...(c.records ? { records: { records: c.records, today: c.today ?? "" } } : {}) }, model);
 
 const plain = (s: string) => s.replace(/[‐-―]/g, "-").replace(/[’‘]/g, "'").replace(/\s+/g, " ");
-const flat = (s: string) => plain(s).toLowerCase();
+/** Words as the patterns read them: without case, and with plain dashes, apostrophes and spaces. */
+export const flat = (s: string) => plain(s).toLowerCase();
 
-export function scoreDocsWriteCase(c: DocsWriteCase, got: DocWriting): FeatureScore {
+export function scoreDocsWriteCase(c: Pick<DocsWriteCase, "expect" | "redo">, got: DocWriting): FeatureScore {
   const out = (pass: boolean, why: string): FeatureScore => ({ pass, why, got });
   const { status, says, never, exact, blanks, needed, kinds, has, blocksAtMost, atMost, from, fromRecords } = c.expect;
   if (got.status === "declined") return out(status !== "written", `said it can't be done: ${got.why}`);

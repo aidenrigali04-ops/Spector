@@ -1,0 +1,105 @@
+import { docGiven, docsFixtureModel, outlineDocument, writeSection } from "@spector/brain";
+import { DRAFT_COVERS_MAX, DRAFT_NAME_MAX, DRAFT_SECTIONS_MAX, DRAFT_TITLE_MAX, draftedDoubts, passagesOf, WRITE_CHANGES_MAX, WRITE_REQUEST_MAX, type DocOutlining, type DocWriting } from "@spector/core/docs";
+import { unstable_rethrow } from "next/navigation";
+import { z } from "zod";
+import { aiFeatureOn } from "@/lib/ai-features";
+import { currentMember } from "@/lib/member";
+import { runAiFeature } from "@/server/ai/run";
+import { fromThisSite } from "@/server/docs/from-this-site";
+import { Picks, recordsFor } from "@/server/docs/picks";
+import { getDocument } from "@/server/docs/queries";
+
+/** A long section takes a while, and is waited for whole. */
+export const maxDuration = 300;
+
+const PRIVATE = { "Cache-Control": "private, no-store" };
+type Answer = { outlining: DocOutlining; notRead?: string[] } | { writing: DocWriting; revision: number; notRead?: string[] } | { error: string };
+const answer = (body: Answer, status = 200) => Response.json(body, { status, headers: PRIVATE });
+
+const words = z.string().trim().min(1).max(WRITE_REQUEST_MAX);
+const Outline = z
+  .object({
+    title: z.string().max(DRAFT_TITLE_MAX),
+    numbered: z.boolean(),
+    sections: z
+      .array(z.object({ name: z.string().trim().min(1).max(DRAFT_NAME_MAX), covers: z.string().max(DRAFT_COVERS_MAX), titled: z.boolean() }).strict())
+      .min(1)
+      .max(DRAFT_SECTIONS_MAX),
+  })
+  .strict();
+const asked = {
+  /** What the document is to be. */
+  request: words,
+  /** What they added once they were told what's missing. */
+  known: z.string().trim().max(WRITE_REQUEST_MAX).default(""),
+  picks: Picks,
+};
+const Ask = z.discriminatedUnion("step", [
+  z
+    .object({
+      step: z.literal("outline"),
+      ...asked,
+      /** The outline as it stands on their screen, the changes asked for already, the latest last, and the one to make. */
+      redo: z.object({ outline: Outline, earlier: z.array(words).max(WRITE_CHANGES_MAX).default([]), change: words }).strict().optional(),
+    })
+    .strict(),
+  z.object({ step: z.literal("section"), ...asked, outline: Outline, at: z.number().int().min(0) }).strict(),
+]);
+
+const NOT_FOUND = "This document isn't available.";
+const FAILED = "Spector couldn't draft this. Try again.";
+
+/**
+ * Draft with AI: a document's outline, then its sections one at a time (packages/brain/src/features/docs/draft.ts). A
+ * section is written from the document's last save, which the editor makes first, so what the person changed in the
+ * sections before it counts, and from the firm's records, all read here as the person asking. It changes nothing: the
+ * editor puts each section in, marked as unread. Only for someone who may edit the document.
+ */
+export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/draft">) {
+  if (!fromThisSite(request)) return answer({ error: "This can only be asked from Spector." }, 403);
+  if (!aiFeatureOn(process.env, "docs-draft")) return answer({ error: NOT_FOUND }, 404);
+  const body = Ask.safeParse(await request.json().catch(() => null));
+  if (!body.success) return answer({ error: "That couldn't be read. Try a shorter request." }, 400);
+  try {
+    const member = await currentMember();
+    if (!member) return answer({ error: "Sign in to ask Spector." }, 401);
+    const { id } = await ctx.params;
+    const doc = await getDocument(id);
+    if (!doc || doc.removed) return answer({ error: NOT_FOUND }, 404);
+    if (doc.role !== "editor") return answer({ error: "Only someone who can edit this document can draft in it." }, 403);
+    const ask = body.data;
+    const passages = ask.step === "section" ? passagesOf(doc.content) : [];
+    // Too much to read: said without using one of their questions for the day.
+    if (passages.length && "stop" in docGiven({ title: doc.title, passages })) return answer({ writing: { status: "too_long" }, revision: doc.revision });
+    // The same words for every section, so that the records are the same too: they're then read from the cache.
+    const changes = ask.step === "outline" && ask.redo ? [...ask.redo.earlier, ask.redo.change] : [];
+    const filed = await recordsFor(doc, member, { words: [ask.request, ask.known, ...changes].filter(Boolean).join("\n"), picks: ask.picks });
+    // Stopped while the records were read: it uses none of the day's questions.
+    if (request.signal.aborted) return answer({ error: FAILED }, 499);
+    const common = {
+      feature: "docs-draft" as const,
+      member,
+      clientIds: [doc.client.id, ...(filed?.clientIds ?? [])],
+      matterId: doc.matter?.id ?? null,
+      signal: request.signal,
+      recorded: docsFixtureModel,
+    };
+    const { request: wanted, known } = ask;
+    if (ask.step === "outline") {
+      const { redo } = ask;
+      const run = await runAiFeature({ ...common, call: (model, context) => outlineDocument({ request: wanted, known, records: filed, redo, context, signal: request.signal }, model) });
+      return run.ok ? answer({ outlining: run.data, notRead: filed?.notRead }) : answer({ error: run.message }, run.status);
+    }
+    const { outline, at } = ask;
+    const run = await runAiFeature({
+      ...common,
+      call: (model, context) =>
+        writeSection({ request: wanted, known, records: filed, outline, at, passages, doubted: draftedDoubts(doc.content), context, signal: request.signal }, model),
+    });
+    return run.ok ? answer({ writing: run.data, revision: doc.revision, notRead: filed?.notRead }) : answer({ error: run.message }, run.status);
+  } catch (err) {
+    unstable_rethrow(err);
+    console.error("[spector] Couldn't draft a document", err);
+    return answer({ error: FAILED }, 500);
+  }
+}

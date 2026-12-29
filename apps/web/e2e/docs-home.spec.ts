@@ -732,20 +732,6 @@ test.describe("the Docs home, as Dana Okafor", () => {
     ).toBeVisible();
   });
 
-  test("Draft with AI says it's coming and offers Blank", async ({ page }) => {
-    await openHome(page);
-    await strip(page).getByRole("button", { name: "Draft with AI" }).click();
-    const dialog = page.getByRole("dialog", { name: "Draft with AI" });
-    await expect(dialog).toContainText("arrives soon");
-    await expectAccessible(page);
-    await dialog.getByRole("button", { name: "Blank document" }).click();
-    await expect(dialog).toHaveCount(0);
-    const next = page.getByRole("dialog", { name: "New document" });
-    await expect(next.getByRole("combobox", { name: "Client" })).toBeFocused();
-    await page.keyboard.press("Escape");
-    await expect(next).toHaveCount(0);
-  });
-
   test("axe finds no violations on the home, the gallery and the trash", async ({ page }) => {
     await openHome(page);
     await expect(recents(page).getByRole("heading", { level: 3 }).first()).toBeVisible();

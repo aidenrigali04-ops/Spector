@@ -1,18 +1,17 @@
 "use client";
 
 import { DOC_ABOUT_MAX, DOC_EARLIER_ANSWER_MAX, DOC_EARLIER_MAX, DOC_EARLIER_UNSURE_MAX, DOC_QUESTION_MAX, DOC_UNSURE_CHARS, firstPart, keysFor, matchShortcut, type DocAnswer, type DocEarlier, type DocPoint, type DocReading, type DocToDo, type PassageLink, type RewriteTarget } from "@spector/core/docs";
-import { clsx } from "clsx";
 import { ArrowUp, Square, SquarePen, X } from "lucide-react";
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { scrollWithin } from "@/lib/scroll-within";
 import { BroughtIn, type Brought } from "../ai/bring-in";
 import { NotRead, RecordLinks } from "../ai/record-links";
-import { SpectorMark } from "../brand/logos";
 import { NextPrompts } from "../chat/next-prompts";
 import { Button, IconButton } from "../ui";
 import { useBringIn } from "./ask-fields";
 import { PassageButton } from "./passage-button";
 import { detectPlatform } from "./platform";
+import { SpectorPanel } from "./spector-panel";
 
 /*
  * Spector beside a document (Slice 8): its summary, and questions answered from its own text, from what the firm has on
@@ -22,7 +21,6 @@ import { detectPlatform } from "./platform";
  * is this visit's: it isn't kept.
  */
 
-export const ASSISTANT_WIDTH = 380;
 export const ASK_DOC_LABEL = "Ask Spector about this document";
 export const SUMMARIZE = "Summarize this document";
 export const DOC_PROMPTS = [SUMMARIZE, "What does each side have to do, and by when?", "How does it end?", "What's coming up for this client?"];
@@ -144,7 +142,6 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
   /** As they are when an answer arrives, not as they were when it was asked for. */
   const now = useRef({ about, writes, onToDo });
   useEffect(() => void (now.current = { about, writes, onToDo }));
-  const heading = useId();
   const latest = turns.at(-1);
   const busy = latest?.reply.status === "asking";
   const { onChange: onType, button: bringIn } = useBringIn({ field: input, text, onText: setText, limit: DOC_QUESTION_MAX, picks, onPicks: setPicks, disabled: busy });
@@ -264,36 +261,18 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
   };
 
   return (
-    <aside
-      ref={panel}
-      tabIndex={-1}
-      aria-labelledby={heading}
+    <SpectorPanel
+      panel={panel}
+      title="Spector"
+      about="on this document"
+      modal={modal}
       hidden={hidden}
-      role={modal ? "dialog" : undefined}
-      aria-modal={modal || undefined}
-      onKeyDown={(e) => {
-        // Escape while writing in another script only gives up the word.
-        if (e.defaultPrevented || e.nativeEvent.isComposing) return;
-        if (e.key === "Escape" || matchShortcut(e.nativeEvent, detectPlatform()) === "ask_spector") {
-          e.preventDefault();
-          e.stopPropagation();
-          onClose();
-        } else if (e.key === "Tab" && modal) keepInside(e);
-      }}
-      style={modal ? undefined : { width: ASSISTANT_WIDTH }}
-      className={clsx(
-        "flex min-h-0 shrink-0 flex-col border-line bg-paper outline-none",
-        modal ? "fixed inset-0 z-[var(--z-modal)]" : "border-l",
-        // `hidden` alone loses to `flex`.
-        hidden && "hidden",
-      )}
-    >
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line pr-2 pl-4">
-        <SpectorMark size={18} />
-        <h2 id={heading} className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">
-          Spector <span className="text-xs font-normal text-muted">on this document</span>
-        </h2>
-        {latest ? (
+      closeLabel="Close Spector"
+      closeShortcut={keysFor("ask_spector", detectPlatform()) ?? undefined}
+      closes={(e) => matchShortcut(e, detectPlatform()) === "ask_spector"}
+      onClose={onClose}
+      actions={
+        latest ? (
           <IconButton
             label="Start over"
             variant="ghost"
@@ -308,12 +287,9 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
           >
             <SquarePen aria-hidden />
           </IconButton>
-        ) : null}
-        <IconButton label="Close Spector" shortcut={keysFor("ask_spector", detectPlatform()) ?? undefined} variant="ghost" onClick={onClose}>
-          <X aria-hidden />
-        </IconButton>
-      </header>
-
+        ) : null
+      }
+    >
       <div className="scroll-quiet flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-5 py-4 text-sm leading-[1.6] text-ink">
         {latest ? null : (
           <>
@@ -404,7 +380,7 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
           )}
         </form>
       </footer>
-    </aside>
+    </SpectorPanel>
   );
 }
 
@@ -467,14 +443,4 @@ function Answer({ reply, onGoTo, onAgain, onOpen }: { reply: Reply; onGoTo: (lin
       ) : null}
     </div>
   );
-}
-
-/** Tab goes round inside it while it covers the page. */
-function keepInside(e: KeyboardEvent<HTMLElement>) {
-  const stops = [...e.currentTarget.querySelectorAll<HTMLElement>("button:not(:disabled), a[href], textarea")];
-  const [first, end] = [stops[0], stops.at(-1)];
-  const now = document.activeElement;
-  if (e.shiftKey ? now !== first && now !== e.currentTarget : now !== end) return;
-  e.preventDefault();
-  (e.shiftKey ? end : first)?.focus();
 }
