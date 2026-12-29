@@ -20,6 +20,8 @@ const TRIES = 4;
 /** What a page's address may ask for at once; the rest is asked for beside it. */
 const MAX_QUERY = 4000;
 const STAGE = "lifecyclestage";
+/** Where HubSpot opens an account: app.hubspot.com, or app-eu1 and the like. */
+export const HUBSPOT_HOST = /^app(-[a-z0-9]+)?\.hubspot\.com$/;
 
 export class HubspotError extends Error {
   override name = "HubspotError";
@@ -118,6 +120,25 @@ export async function lookAt(deps: HubspotDeps, kind: HubspotKind): Promise<Hubs
   const none = newest.total - stages.reduce((n, s) => n + s.count, 0);
   if (none > 0) stages.push({ value: "", label: "No stage", count: none });
   return { total: newest.total, properties, stages, looked };
+}
+
+/** The HubSpot account that's connected: a record's id is only that account's, and its page is at that account's address. */
+export interface HubspotAccount {
+  id: string;
+  host: string;
+}
+const Account = z.object({ portalId: z.number().int().positive(), uiDomain: z.string().nullish() });
+
+/** Null when HubSpot won't say: records still come in, matched by name, email and phone alone. */
+export async function readAccount(deps: HubspotDeps): Promise<HubspotAccount | null> {
+  try {
+    const { portalId, uiDomain } = Account.parse(await call(deps, "account", "/account-info/v3/details"));
+    return { id: String(portalId), host: uiDomain && HUBSPOT_HOST.test(uiDomain) ? uiDomain : "app.hubspot.com" };
+  } catch (err) {
+    if (!(err instanceof z.ZodError) && !(err instanceof HubspotError && (err.status === 403 || err.status === 404))) throw err;
+    console.error("[spector] HubSpot didn't say which account is connected", err.name, err instanceof HubspotError ? err.status : "");
+    return null;
+  }
 }
 
 /** Lists of names that each fit in a page's address. */
