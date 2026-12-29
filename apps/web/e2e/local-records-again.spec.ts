@@ -58,9 +58,12 @@ async function setAiUse(page: Page, choice: "Allowed" | "Declined") {
   const edit = page.getByRole("button", { name: "Edit AI use" });
   await expectHydrated(edit);
   await edit.click();
+  // The field shows the choice before it's saved, so a page opened right after could still be read without it.
+  const saving = page.waitForResponse((r) => r.request().method() === "POST" && r.request().headers()["next-action"] !== undefined);
   await page.getByRole("option", { name: choice, exact: true }).click();
-  await expect(page.getByRole("option")).toHaveCount(0);
-  await expect(edit).toBeVisible();
+  await (await saving).finished();
+  await page.reload();
+  await expect(page.locator('dt:text-is("AI use") + dd')).toContainText(choice);
 }
 
 async function openRecords(page: Page) {
