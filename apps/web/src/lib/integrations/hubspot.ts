@@ -65,15 +65,16 @@ const Property = z.object({
 });
 const Properties = z.object({ results: z.array(Property) });
 const Values = z.object({ id: z.string(), properties: z.record(z.string(), z.string().nullable()) });
-const Page = z.object({ results: z.array(Values), paging: z.object({ next: z.object({ after: z.string() }).nullish() }).nullish() });
-const Found = z.object({ total: z.number(), results: z.array(z.object({ id: z.string() })) });
+const Paging = z.object({ next: z.object({ after: z.string() }).nullish() }).nullish();
+const Page = z.object({ results: z.array(Values), paging: Paging });
+const Found = z.object({ total: z.number(), results: z.array(z.object({ id: z.string() })), paging: Paging });
 
 const recordOf = ({ id, properties }: z.infer<typeof Values>): HubspotRecord => ({
   id,
   values: Object.fromEntries(Object.entries(properties).filter((e): e is [string, string] => Boolean(e[1]?.trim()))),
 });
 
-async function readProperties(deps: HubspotDeps, kind: HubspotKind): Promise<HubspotProperty[]> {
+export async function readProperties(deps: HubspotDeps, kind: HubspotKind): Promise<HubspotProperty[]> {
   const { results } = Properties.parse(await call(deps, "properties", `/crm/v3/properties/${kind}`));
   return results
     .filter((p) => !p.archived && !p.hidden)
@@ -92,6 +93,13 @@ async function readProperties(deps: HubspotDeps, kind: HubspotKind): Promise<Hub
 
 const search = async (deps: HubspotDeps, kind: HubspotKind, body: object) => Found.parse(await call(deps, "search", `/crm/v3/objects/${kind}/search`, { properties: ["hs_object_id"], ...body }));
 
+/** Up to 100 records by their ids. One that's gone from HubSpot isn't among them. */
+const readSome = async (deps: HubspotDeps, kind: HubspotKind, properties: readonly string[], ids: readonly string[]): Promise<HubspotRecord[]> =>
+  z
+    .object({ results: z.array(Values) })
+    .parse(await call(deps, "read some", `/crm/v3/objects/${kind}/batch/read`, { properties, inputs: ids.map((id) => ({ id })) }))
+    .results.map(recordOf);
+
 /** What HubSpot has of a kind. */
 export interface HubspotLook {
   total: number;
@@ -108,9 +116,7 @@ export async function lookAt(deps: HubspotDeps, kind: HubspotKind): Promise<Hubs
     search(deps, kind, { limit: PAGE, sorts: [{ propertyName: "createdate", direction: "DESCENDING" }] }),
   ]);
   const names = properties.map((p) => p.name);
-  const looked = newest.results.length
-    ? z.object({ results: z.array(Values) }).parse(await call(deps, "read some", `/crm/v3/objects/${kind}/batch/read`, { properties: names, inputs: newest.results.map(({ id }) => ({ id })) })).results.map(recordOf)
-    : [];
+  const looked = newest.results.length ? await readSome(deps, kind, names, newest.results.map((r) => r.id)) : [];
   // One at a time: HubSpot takes five searches a second from an account, and the other kind is asking too.
   const stages: HubspotStage[] = [];
   for (const { value, label } of properties.find((p) => p.name === STAGE)?.options ?? []) {
@@ -167,4 +173,39 @@ export async function readRecords(deps: HubspotDeps, kind: HubspotKind, properti
     if (!at) break;
   }
   return { records, next: at };
+}
+
+/** When a record last changed, which HubSpot calls something else on each kind. */
+const CHANGED = { companies: "hs_lastmodifieddate", contacts: "lastmodifieddate" } as const;
+/** The most a search finds at a time, and in all. */
+const SEARCH_PAGE = 200;
+const SEARCH_MOST = 10_000;
+
+/**
+ * Those of these records that may have changed since a moment, with these properties. HubSpot is asked for whatever has
+ * changed there, and only for ours of those; or for all of ours, when that takes fewer requests or it can't list them all.
+ */
+export async function readChanged(deps: HubspotDeps, kind: HubspotKind, properties: readonly string[], ids: readonly string[], since: Date): Promise<HubspotRecord[]> {
+  if (!ids.length) return [];
+  // The newest first: one that changes while this reads goes to the front, so none after it is passed over.
+  const changed = (after?: string) =>
+    search(deps, kind, {
+      limit: SEARCH_PAGE,
+      filterGroups: [{ filters: [{ propertyName: CHANGED[kind], operator: "GTE", value: String(since.getTime()) }] }],
+      sorts: [{ propertyName: CHANGED[kind], direction: "DESCENDING" }],
+      ...(after ? { after } : {}),
+    });
+  let page = await changed();
+  let wanted: readonly string[] = ids;
+  if (page.total <= SEARCH_MOST && page.total / SEARCH_PAGE <= ids.length / PAGE + 1) {
+    const found = new Set(page.results.map((r) => r.id));
+    for (let after = page.paging?.next?.after; after; after = page.paging?.next?.after) {
+      page = await changed(after);
+      for (const r of page.results) found.add(r.id);
+    }
+    wanted = ids.filter((id) => found.has(id));
+  }
+  const records: HubspotRecord[] = [];
+  for (let i = 0; i < wanted.length; i += PAGE) records.push(...(await readSome(deps, kind, properties, wanted.slice(i, i + PAGE))));
+  return records;
 }

@@ -55,16 +55,18 @@ const part = (p: Partial<HubspotImportPart> & { cells: string[][] }): HubspotImp
     companies: null,
     rows: cells.map((c, i) => ({ n: i + 2, cells: c })),
     ids: cells.map((_, i) => `${from}-${i}`),
+    sources: (rest.headers ?? ["name"]).map((h) => h.toLowerCase().replace(/\W+/g, "_")),
+    stages: {},
     ...rest,
   };
 };
 const bring = async (parts: HubspotImportPart[], extra: Partial<HubspotImportRequest> = {}) => {
-  const done = await importFromHubspot({ account, parts, onMatch: "fill", dry: false, ...extra }, { userId: signedIn, firmId: SEED.firmId });
+  const done = await importFromHubspot({ account, readFrom: new Date().toISOString(), parts, onMatch: "fill", dry: false, ...extra }, { userId: signedIn, firmId: SEED.firmId });
   if (!done.ok) throw new Error(`${done.status} ${done.message}`);
   return done.result.parts;
 };
 const refused = (parts: HubspotImportPart[], extra: Partial<HubspotImportRequest> = {}) =>
-  importFromHubspot({ account, parts, onMatch: "fill", dry: false, ...extra }, { userId: signedIn, firmId: SEED.firmId });
+  importFromHubspot({ account, readFrom: new Date().toISOString(), parts, onMatch: "fill", dry: false, ...extra }, { userId: signedIn, firmId: SEED.firmId });
 const clientNamed = async (name: string) =>
   (await q<{ id: string; phone: string | null; industry: string | null; status: string; properties: Record<string, unknown> }>(
     "select id, phone, industry, status, properties from public.clients where workspace_id = $1 and name = $2 and deleted_at is null",
@@ -330,7 +332,7 @@ describe("the route", () => {
       new NextRequest("http://localhost/api/crm/imports/hubspot", {
         method: "POST",
         headers: { "content-type": "application/json", host: "localhost", origin: "http://localhost" },
-        body: JSON.stringify({ account, parts: [part({ cells: [["Route Freight"]] })], onMatch: "fill", dry: true }),
+        body: JSON.stringify({ account, readFrom: new Date().toISOString(), parts: [part({ cells: [["Route Freight"]] })], onMatch: "fill", dry: true }),
       }),
     );
   it("is closed until HubSpot is turned on", async () => {
@@ -350,6 +352,8 @@ describe("the route", () => {
     expect(await refused([{ ...part({ cells: [["A"], ["B"]] }), ids: ["7", "7"] }])).toMatchObject({ ok: false, status: 400 });
     expect(await refused([part({ cells: [["A"]] })], { account: { id: "1", host: "hubspot.example" } })).toMatchObject({ ok: false, status: 400 });
     expect(await refused([{ ...part({ cells: [["A"]] }), object: "person" }])).toMatchObject({ ok: false, status: 400 });
+    expect(await refused([{ ...part({ cells: [["A"]] }), sources: [] }])).toMatchObject({ ok: false, status: 400 });
+    expect(await refused([part({ cells: [["A"]] })], { readFrom: "yesterday" })).toMatchObject({ ok: false, status: 400 });
   });
 });
 
