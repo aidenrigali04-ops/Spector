@@ -66,6 +66,8 @@ export async function POST(request: Request) {
       feature: "agreements-draft",
       member,
       clientIds: [client_id],
+      // Looked at above, before anything else is read.
+      typed: null,
       matterId: matter_id,
       signal: request.signal,
       recorded: agreementsFixtureModel,

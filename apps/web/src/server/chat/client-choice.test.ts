@@ -75,8 +75,8 @@ vi.mock("@/server/ai/consent", async (importActual) => {
   };
 });
 
-const { AI_DECLINED_COPY, chatsOfClientsWhoDeclinedAi, clientInDraftWhoDeclinedAi } = await import("@/server/ai/consent");
-const { CHAT_READ_DECLINED_COPY, earlierNamesDeclinedCopy, namesDeclinedCopy, RECALL_DECLINED_COPY } = await import("./client-choice");
+const { AI_DECLINED_COPY, chatsOfClientsWhoDeclinedAi, clientInDraftWhoDeclinedAi, namesDeclinedCopy } = await import("@/server/ai/consent");
+const { CHAT_READ_DECLINED_COPY, earlierNamesDeclinedCopy, RECALL_DECLINED_COPY } = await import("./client-choice");
 const { DECLINED_IS } = await import("./firm-context");
 const { CHAT_UNAVAILABLE_COPY, chatFileStore, removeFilesFromBeforeADecline } = await import("@/lib/chat-server");
 const { saveProperty } = await import("@/app/(paper)/(app)/clients/property-actions");

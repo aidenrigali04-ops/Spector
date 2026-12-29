@@ -65,6 +65,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/f
       feature: "docs-findings",
       member,
       clientIds: [...new Set([doc.client.id, ...(filed?.clientIds ?? [])])],
+      typed: null,
       matterId: doc.matter?.id ?? null,
       signal: request.signal,
       recorded: docsFixtureModel,

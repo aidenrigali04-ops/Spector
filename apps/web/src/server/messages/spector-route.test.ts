@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import type { ConversationSpan, SpectorAnswer } from "@spector/core/messages";
 import { listWork, memberOf, openLocalDb, SEED, seedLocalFirm, type LocalDb, type MemberRow } from "@spector/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { AI_DECLINED_COPY } from "../ai/consent";
+import { AI_DECLINED_COPY, EARLIER_LEFT_OUT, namesDeclinedCopy } from "../ai/consent";
 import { AI_LIMIT_COPY, AI_NO_RECORDING_COPY } from "../ai/run";
 
 /**
@@ -314,6 +314,25 @@ describe("answering from the firm's records", () => {
       expect(prompts).toEqual([]);
     } finally {
       await consent(null);
+    }
+  });
+
+  it("isn't asked with the name of a client who declined AI use, nor given an earlier question that has it", async () => {
+    as("dana");
+    const names = "Did Ridgeway Holdings LLC get the same redlines?";
+    const next = { kind: "question", question: WHO_REDLINES, earlier: [{ question: names, answer: "Nobody says." }] };
+    const before = await calls();
+    await server("update public.clients set ai_consent = false where id = $1", [SEED.clients.ridgeway]);
+    try {
+      for (const onlyMessages of [undefined, true]) {
+        expect(await ask(channels.dispute, { kind: "question", question: names, onlyMessages })).toMatchObject({ status: 403, body: { error: namesDeclinedCopy("Ridgeway Holdings LLC") } });
+        expect((await ask(channels.dispute, { ...next, onlyMessages })).body).toMatchObject({ reading: { status: "answered" }, notRead: [EARLIER_LEFT_OUT] });
+      }
+      expect(prompts).toHaveLength(2);
+      expect(prompts.join()).not.toContain("Ridgeway");
+      expect(await calls()).toBe(before + 2);
+    } finally {
+      await server("update public.clients set ai_consent = null where id = $1", [SEED.clients.ridgeway]);
     }
   });
 

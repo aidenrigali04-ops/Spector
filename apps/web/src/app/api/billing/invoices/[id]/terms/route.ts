@@ -43,6 +43,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/billing/inv
       feature: "invoices-prebill",
       member,
       clientIds: [clientId],
+      typed: null,
       matterId,
       signal: request.signal,
       recorded: invoicesFixtureModel,

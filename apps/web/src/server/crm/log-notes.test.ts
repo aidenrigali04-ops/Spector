@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import type { LogDraft } from "@spector/core";
 import { memberOf, openLocalDb, SEED, seedLocalFirm, type LocalDb, type MemberRow } from "@spector/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { AI_DECLINED_COPY } from "../ai/consent";
+import { AI_DECLINED_COPY, namesDeclinedCopy } from "../ai/consent";
 
 /**
  * Log from notes (M1, Slice 6): what the notes are read against (/api/crm/log-notes), and saving the call with the parts
@@ -163,6 +163,17 @@ describe("who may ask", () => {
       expect(prompts).toEqual([]);
     } finally {
       await server("update public.clients set ai_consent = null where id = $1", [bellhaven]);
+    }
+  });
+
+  it("isn't read when the title or the notes name a client who declined AI use", async () => {
+    await server("update public.clients set ai_consent = false where id = $1", [ridgeway]);
+    try {
+      // The title goes with the call's details, and the notes on their own.
+      for (const over of [{ title: "Call about Ridgeway Holdings LLC" }, { notes: `${NOTES}\nAsk Ridgeway Holdings LLC for the same.` }]) expect(await ask(over)).toMatchObject({ status: 403, body: { error: namesDeclinedCopy("Ridgeway Holdings LLC") } });
+      expect(prompts).toEqual([]);
+    } finally {
+      await server("update public.clients set ai_consent = null where id = $1", [ridgeway]);
     }
   });
 
