@@ -1706,6 +1706,7 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - A page nobody could read keeps saying so: a person can't type its text in (`correct_record_page_text` only corrects a page that has some). Only pages left unread because the client declined AI use are offered a second reading.
 - Whether a failed record offers "Try again" is decided by its stored reason (`apps/web/src/lib/record-reasons.ts`). A new reason that may pass has to be added to that list, or the button isn't there.
 - A second reading asks before it starts because scanned pages are a paid reading, but it can't say how many a failed record has left: that's only known once the file is opened.
+- While a ready record's unread pages are being read, its status is "processing", so search, chat and the reviews leave the whole record out until it's done. The dialog says so. Keeping its other pages in use meanwhile needs a state of its own.
 - The database tests for two second readings at once run on one connection, so they check the outcome and not the lock.
 
 ### From Case Review, record reading and the client's AI choice (2026-12-29)

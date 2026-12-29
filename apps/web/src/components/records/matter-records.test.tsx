@@ -202,6 +202,7 @@ describe("reading a record again", () => {
     const dialog = document.querySelector("[role=dialog]")!.textContent;
     expect(dialog).toContain("These pages weren't read because the client had declined AI use.");
     expect(dialog).toContain("Each page is a paid reading.");
+    expect(dialog).toContain("Until it's done, search, chat and reviews leave this record out.");
     await press(/^Read 2 pages$/);
     expect(readMatterRecordAgain).toHaveBeenCalledExactlyOnceWith("a");
   });
