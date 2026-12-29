@@ -25,6 +25,7 @@ import { ExportButton } from "./export-dialog";
 import { InvoiceStatusBadge } from "./invoice-status-badge";
 import { MoneyBar } from "./money-bar";
 import { Button, Callout, Chip, Dialog, EmptyState, Field, FOCUS_RING, Input, Popover, Select, Table, TBody, TD, TH, THead } from "../ui";
+import { PHONE_CUT, PHONE_LINK, PHONE_LIST, PHONE_NAME, PHONE_ROW, RowFacts, WIDE } from "./phone-row";
 
 const FRAME = "mx-auto flex w-full max-w-[1100px] flex-col gap-4 px-4 py-6 md:px-6";
 const LINK = `rounded-sm hover:underline ${FOCUS_RING}`;
@@ -156,7 +157,7 @@ export function InvoicesIndex({
               href={addressOf({ ...query, tab, page: 1 })}
               aria-current={current ? "page" : undefined}
               className={clsx(
-                "flex min-w-36 flex-1 flex-col gap-0.5 rounded-lg border px-3 py-2 transition-colors duration-[var(--dur-fast)]",
+                "flex min-w-32 flex-1 flex-col gap-0.5 rounded-lg border px-3 py-2 transition-colors duration-[var(--dur-fast)]",
                 current ? "border-cta bg-cta-soft" : "border-line bg-card hover:bg-surface",
                 FOCUS_RING,
               )}
@@ -233,16 +234,16 @@ export function InvoicesIndex({
         )
       ) : (
         <>
-          <Table label="Invoices">
+          <Table label="Invoices" className={PHONE_LIST}>
             <THead>
               <tr>
                 <SortTH label="Amount" align="right" first="amount_desc" second="amount_asc" sort={query.sort} onSort={(sort) => change({ sort })} />
                 <TH>Status</TH>
                 <SortTH label="Invoice" first="number_desc" second="number_asc" sort={query.sort} onSort={(sort) => change({ sort })} />
-                <TH>Client</TH>
-                <TH>Matter</TH>
-                <SortTH label="Due" first="due_asc" second="due_desc" sort={query.sort} onSort={(sort) => change({ sort })} />
-                <SortTH label="Created" first="created_desc" second="created_asc" sort={query.sort} onSort={(sort) => change({ sort })} />
+                <TH className={WIDE}>Client</TH>
+                <TH className={WIDE}>Matter</TH>
+                <SortTH className={WIDE} label="Due" first="due_asc" second="due_desc" sort={query.sort} onSort={(sort) => change({ sort })} />
+                <SortTH className={WIDE} label="Created" first="created_desc" second="created_asc" sort={query.sort} onSort={(sort) => change({ sort })} />
               </tr>
             </THead>
             <TBody>
@@ -284,7 +285,7 @@ const NO_FILTERS = {
 function Row({ row, timeZone }: { row: InvoiceRow; timeZone: string }) {
   const owed = row.status === "open" || row.status === "past_due" || row.status === "partially_paid";
   return (
-    <tr>
+    <tr className={PHONE_ROW}>
       <TD numeric className="font-medium">
         {formatMoney(row.totalCents)}
         {owed && row.amountDueCents !== row.totalCents ? <span className="block text-xs font-normal text-muted">{formatMoney(row.amountDueCents)} due</span> : null}
@@ -292,23 +293,24 @@ function Row({ row, timeZone }: { row: InvoiceRow; timeZone: string }) {
       <TD>
         <InvoiceStatusBadge status={row.status} daysPastDue={row.daysPastDue} />
       </TD>
-      <TD className="font-medium whitespace-nowrap">
-        <Link href={`/invoices/${row.id}`} className={LINK}>
+      <TD className={clsx("font-medium whitespace-nowrap", PHONE_NAME)}>
+        <Link href={`/invoices/${row.id}`} className={clsx(LINK, PHONE_LINK, PHONE_CUT)}>
           {row.status === "draft" || !row.number ? "Draft" : row.number}
         </Link>
+        <RowFacts of={[row.clientName, row.dueOn && `due ${formatDay(row.dueOn)}`]} />
       </TD>
-      <TD className="text-ink-2">
+      <TD className={clsx("text-ink-2", WIDE)}>
         <Link href={`/clients/${row.clientId}`} className={LINK}>
           {row.clientName}
         </Link>
       </TD>
-      <TD className="text-ink-2">
+      <TD className={clsx("text-ink-2", WIDE)}>
         <Link href={`/matters/${row.matterId}`} className={LINK}>
           {row.matterLabel}
         </Link>
       </TD>
-      <TD className="whitespace-nowrap text-ink-2">{row.dueOn ? formatDay(row.dueOn) : "—"}</TD>
-      <TD className="whitespace-nowrap text-ink-2">{formatInstantDay(row.createdAt, timeZone)}</TD>
+      <TD className={clsx("whitespace-nowrap text-ink-2", WIDE)}>{row.dueOn ? formatDay(row.dueOn) : "—"}</TD>
+      <TD className={clsx("whitespace-nowrap text-ink-2", WIDE)}>{formatInstantDay(row.createdAt, timeZone)}</TD>
     </tr>
   );
 }
@@ -321,8 +323,10 @@ function SortTH({
   second,
   sort,
   onSort,
+  className,
 }: {
   label: string;
+  className?: string;
   align?: "right";
   first: InvoiceSort;
   second: InvoiceSort;
@@ -332,7 +336,7 @@ function SortTH({
   const on = sort === first || sort === second;
   const ascending = sort.endsWith("_asc");
   return (
-    <TH align={align} aria-sort={on ? (ascending ? "ascending" : "descending") : "none"}>
+    <TH align={align} className={className} aria-sort={on ? (ascending ? "ascending" : "descending") : "none"}>
       <button
         type="button"
         onClick={() => onSort(sort === first ? second : first)}

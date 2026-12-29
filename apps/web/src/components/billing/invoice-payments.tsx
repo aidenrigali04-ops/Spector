@@ -393,7 +393,7 @@ export function ClockControls({ today }: { today: string }) {
         Advance 1 week
       </Button>
       <form
-        className="flex items-center gap-1.5"
+        className="flex flex-wrap items-center gap-1.5"
         onSubmit={(e) => {
           e.preventDefault();
           if (to) advance({ to });

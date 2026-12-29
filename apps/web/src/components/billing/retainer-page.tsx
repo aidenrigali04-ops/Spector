@@ -72,7 +72,7 @@ export function RetainerPage({ retainer: r, today, payPath, emailOn, readOnly = 
         <h2 id="retainer-summary" className="text-base font-semibold text-ink">
           Summary
         </h2>
-        <dl className="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-[8rem_1fr]">
+        <dl className="grid grid-cols-[4.5rem_1fr] gap-x-4 gap-y-3 text-sm sm:grid-cols-[8rem_1fr] sm:gap-x-6">
           <Term label="Asked">{formatDay(r.askedOn)}</Term>
           <Term label="Pay by">{formatDay(r.dueOn)}</Term>
           <Term label="Sent to">

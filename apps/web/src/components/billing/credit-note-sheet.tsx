@@ -233,7 +233,7 @@ function CreditForm({
 
       <div className="flex flex-col gap-1.5">
         <span className="text-sm font-medium text-ink">Reason</span>
-        <Segmented aria-label="Reason" fill value={reason} onValueChange={setReason} options={CREDIT_REASONS.map((value) => ({ value, label: CREDIT_REASON_LABELS[value] }))} />
+        <Segmented aria-label="Reason" fill className="max-sm:grid max-sm:grid-cols-2" value={reason} onValueChange={setReason} options={CREDIT_REASONS.map((value) => ({ value, label: CREDIT_REASON_LABELS[value] }))} />
         <p className="text-xs text-muted">For the firm&apos;s records. The client doesn&apos;t see it.</p>
       </div>
 
