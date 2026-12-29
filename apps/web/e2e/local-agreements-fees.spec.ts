@@ -60,7 +60,8 @@ test("a fee table goes from the draft to the signed copy, and can't be sent with
   await expect(send.getByRole("button", { name: /^Send/ })).toBeDisabled();
   await page.keyboard.press("Escape");
   await expect(send).toBeHidden();
-  // What's left takes them to the table, with the keyboard on its button.
+  // What's left takes them to the table, from the preview too, with the keyboard on its button.
+  await page.getByRole("radio", { name: "Preview" }).click();
   await page.getByRole("button", { name: "AI: ask Spector about this agreement" }).click();
   await page.getByRole("button", { name: "Show the table" }).click();
   await expect(page.getByRole("button", { name: "Edit fees" })).toBeFocused();
@@ -71,7 +72,8 @@ test("a fee table goes from the draft to the signed copy, and can't be sent with
   await expect(table).toContainText("$2,500.00");
   await expect(table).toContainText(NOTE);
 
-  await page.getByRole("button", { name: "Send", exact: true }).click();
+  // Spector's panel, still open, has a Send of its own.
+  await page.getByRole("button", { name: "Send", exact: true }).first().click();
   const signFirst = send.getByRole("switch", { name: "Sign it yourself first" });
   await signFirst.click();
   await expect(signFirst).not.toBeChecked();

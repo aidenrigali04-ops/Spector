@@ -45,7 +45,6 @@ describe("a fee table's rows", () => {
     ).toEqual([row({ service: "A b", cents: null }), row({ service: "C", charge: "each", cents: null }), row({ service: "D", charge: "hourly", cents: null })]);
     // A price for something that can't be read isn't kept as the price of something else.
     expect(feeRows([row({ charge: "each", quantity: 1000 }), { ...row(), charge: "monthly" }]).map((r) => r.cents)).toEqual([null, null]);
-    expect(feeRows(Array.from({ length: 99 }, () => row()))).toHaveLength(FEE_ROWS_MAX);
     expect(feeRows("rows")).toEqual([]);
     // The most a table can hold is still a whole number of cents.
     const most = feeRows(Array.from({ length: FEE_ROWS_MAX }, () => row({ charge: "each", cents: MAX_CENTS, quantity: 999 })));
@@ -62,7 +61,12 @@ describe("a fee table in an agreement", () => {
   });
 
   it("reads as words wherever the agreement does", () => {
-    const lines = ["Review of the lease: $2,500.00 flat fee", "Partner work: $450.00 an hour", "Filings: 4 × $75.00 = $300.00 (One for each parcel)", "Total: $2,800.00. Work by the hour is billed as it's done and isn't in this total."];
+    const lines = [
+      "Review of the lease | Flat fee | $2,500.00",
+      "Partner work | $450.00 an hour | As worked",
+      "Filings | One for each parcel | 4 × $75.00 | $300.00",
+      "Total | Work by the hour is billed as it's done and isn't in this total. | $2,800.00",
+    ];
     const d = doc(text("Our fees"), table([row(), HOURLY, FILINGS]), text("After"));
     expect(feeTableLines([row(), HOURLY, FILINGS])).toEqual(lines);
     expect(agreementText(d)).toBe(["Our fees", ...lines, "After"].join("\n"));
@@ -100,8 +104,8 @@ describe("a fee table in an agreement", () => {
     // The exhibit is only words in brackets.
     expect(variablesIn(d)).toEqual(["Firm.Name", "Matter.Name", "Client.Name"]);
     expect(missingVariables(d, { ...values, "Client.Name": " " })).toEqual(["Client.Name"]);
-    expect(agreementText(d)).toContain("Work on [Matter.Name]: $2,500.00 flat fee (For [Client.Name], see [exhibit A] and [Client.Name])");
-    expect(agreementText(d, values)).toContain("Work on the lease renewal: $2,500.00 flat fee (For Hale & Co, see [exhibit A] and Hale & Co)");
+    expect(agreementText(d)).toContain("Work on [Matter.Name] | For [Client.Name], see [exhibit A] and [Client.Name] | Flat fee | $2,500.00");
+    expect(agreementText(d, values)).toContain("Work on the lease renewal | For Hale & Co, see [exhibit A] and Hale & Co | Flat fee | $2,500.00");
     expect(variablesIn(fillVariables(d, values))).toEqual([]);
     expect(feeTableGaps(d, { ...values, "Client.Name": "" })).toEqual(["Client.Name is empty."]);
     expect(feeTableGaps(d, values)).toEqual([]);
@@ -116,6 +120,30 @@ describe("a fee table in an agreement", () => {
     expect(markupToDoc(markup)).toEqual(d);
     // What the chat gets wrong is left to fill in, never guessed.
     expect(markupToDoc("[[fees]]\nAdvice | by the hour | $450")).toEqual(doc(table([row({ service: "Advice", cents: null })])));
-    expect(markupToDoc("[[fees]]").content[0]!.type).toBe("paragraph");
+    expect(markupToDoc("Fees\n\n[[fees]]\n\nAfter")).toEqual(doc(text("Fees"), text("After")));
+  });
+
+  it("is read from markup however its lines are spaced", () => {
+    const rows = [row(), HOURLY];
+    const want = doc(text("Our fees:"), table(rows), text("Thank you."));
+    for (const spaced of [
+      "Our fees:\n\n[[fees]]\nReview of the lease | flat | 2,500\nPartner work | hourly | 450\n\nThank you.",
+      "Our fees:\n[[fees]]\n\nReview of the lease | flat | $2,500.00\n\nPartner work | hourly | 450.00 |\n\n\nThank you.",
+    ])
+      expect(markupToDoc(spaced)).toEqual(want);
+  });
+
+  it("is refused when it's more than a table holds, never cut to fit", () => {
+    const refused = (rows: FeeRow[]) => {
+      const r = checkAgreementBody(doc(table(rows)));
+      return r.ok ? null : r.reason;
+    };
+    const rows = Array.from({ length: FEE_ROWS_MAX }, () => row());
+    expect(refused(rows)).toBeNull();
+    expect(refused([...rows, row()])).toBe("A fee table holds up to 30 services.");
+    expect(refused([row({ service: "s".repeat(201) })])).toBe("A service in a fee table is up to 200 characters.");
+    expect(refused([row({ detail: "d".repeat(501) })])).toBe("What's included in a fee table is up to 500 characters a service.");
+    // From the chat's markup too: every row gets as far as the check that refuses it.
+    expect(markupToDoc(["[[fees]]", ...rows.map(() => "A | flat | 1"), "A | flat | 1"].join("\n")).content[0]!.attrs!.rows).toHaveLength(31);
   });
 });

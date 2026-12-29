@@ -89,7 +89,7 @@ function goToFees(editor: Editor, problem: string) {
   const drawn = at < 0 ? null : editor.view.nodeDOM(at);
   if (!(drawn instanceof HTMLElement)) return;
   drawn.querySelector("button")?.focus({ preventScroll: true });
-  drawn.scrollIntoView({ block: "center" });
+  scrollWithin(drawn, { block: "center" });
 }
 
 const loadAiPanel = () => import("./ai-panel");
@@ -230,7 +230,8 @@ export function AgreementView({
       setMode("edit");
       if (!wide) setAi(false);
       if (where === "text") editor?.commands.focus("start");
-      else if (editor) goToFees(editor, problem);
+      // Once the page is off its preview, which hides the editor.
+      else requestAnimationFrame(() => editor && goToFees(editor, problem));
       return;
     }
     show(where);

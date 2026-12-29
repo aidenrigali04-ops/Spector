@@ -13,7 +13,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 vi.mock("@/app/(paper)/(app)/agreements/actions", () => ({ findClauses: vi.fn(async () => []), saveClause: vi.fn() }));
 const { default: AgreementEditor } = await import("./agreement-editor");
 const { AgreementBody } = await import("./agreement-body");
-const { DraftToolbar } = await import("./draft-tools");
+const { DraftToolbar, insertFieldAt } = await import("./draft-tools");
 const { ShellContext } = await import("../shell/shell-context");
 const { docOf } = await import("./rearrange");
 const { TooltipProvider } = await import("../ui");
@@ -102,6 +102,31 @@ describe("a fee table in a draft", () => {
     ]);
     act(() => void editor.commands.undo());
     expect(docOf(editor)).toEqual(before);
+  });
+
+  it("stays when something else is put in next, wherever the caret was left", async () => {
+    // At the very end, with no text after it.
+    for (const letter of [LETTER, markupToDoc("# Letter\n\nOur fees are below.")]) {
+      await open(letter);
+      act(() => void editor.commands.setTextSelection(editor.state.doc.content.size - 1));
+      click("Fee table");
+      type(box("Service"), "Advice");
+      click("Add to the agreement", dialog()!);
+      expect(editor.state.selection.empty).toBe(true);
+      act(() => insertFieldAt(editor, "text", "client"));
+      expect(types()).toContain(FEE_TABLE);
+      act(() => void editor.commands.insertContent("typed"));
+      expect(rowsIn()).toHaveLength(1);
+      // Selected by a click, it isn't replaced either: a field goes on a line under it.
+      let at = -1;
+      editor.state.doc.forEach((n, pos) => void (n.type.name === FEE_TABLE && (at = pos)));
+      act(() => void editor.commands.setNodeSelection(at));
+      act(() => insertFieldAt(editor, "text", "client"));
+      expect(rowsIn()).toHaveLength(1);
+      const next = docOf(editor).content[types().indexOf(FEE_TABLE) + 1]!;
+      expect(next.content!.map((n) => n.type)).toEqual(["agreementField"]);
+      act(() => root!.unmount());
+    }
   });
 
   it("says what's wrong by the row it's wrong in, and saves nothing until it's right", async () => {

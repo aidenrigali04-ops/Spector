@@ -48,8 +48,8 @@ export function FeeTable({ rows, variables, className }: { rows: readonly FeeRow
         {rows.map((r, i) => (
           <tr key={i} className="break-inside-avoid">
             <th scope="row" className={clsx(CELL, "pr-3 font-normal")}>
-              <span className={clsx("block break-words", r.service ? "text-ink" : `w-fit ${TO_FILL}`)}>{r.service ? <Words text={r.service} variables={variables} /> : "Service"}</span>
-              {r.detail ? <span className="block text-xs break-words text-muted"><Words text={r.detail} variables={variables} /></span> : null}
+              <div className={clsx("break-words", r.service ? "text-ink" : `w-fit ${TO_FILL}`)}>{r.service ? <Words text={r.service} variables={variables} /> : "Service"}</div>
+              {r.detail ? <div className="text-xs break-words text-muted"><Words text={r.detail} variables={variables} /></div> : null}
             </th>
             <td className={clsx(CELL, "pr-3 tabular-nums")}>
               <span className={r.cents === null && r.charge !== "flat" ? TO_FILL : undefined}>{feePrice(r)}</span>
@@ -65,7 +65,7 @@ export function FeeTable({ rows, variables, className }: { rows: readonly FeeRow
           <tr className="break-inside-avoid">
             <th scope="row" colSpan={2} className="py-2 pr-3 align-top font-semibold text-ink">
               Total
-              {hourly ? <span className="block text-xs font-normal text-muted">{HOURLY_NOTE}</span> : null}
+              {hourly ? <div className="text-xs font-normal text-muted">{HOURLY_NOTE}</div> : null}
             </th>
             <td className="py-2 text-right align-top font-semibold whitespace-nowrap text-ink tabular-nums">{formatMoney(cents)}</td>
           </tr>

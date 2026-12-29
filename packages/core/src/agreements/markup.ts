@@ -20,7 +20,7 @@
  * stable for a given body (the kind, role and how many came before), so the same template always places the
  * same fields. Markup has no empty paragraph: blank lines only separate.
  */
-import { FEE_TABLE, feeRowsInMarkup, feeRowsOf, feeTableMarkup } from "./fee-table";
+import { FEE_TABLE, FEES_MARKUP, feeRowsInMarkup, feeRowsOf, feeTableMarkup, feeTablesApart } from "./fee-table";
 import { cleanChoices, FIELD_KINDS, type FieldKind } from "./fields";
 
 export type PMMark = { type: string; attrs?: Record<string, unknown> };
@@ -95,7 +95,7 @@ export function markupToDoc(markup: string): PMDoc {
   };
 
   const content: PMNode[] = [];
-  const blocks = markup.replace(/\r\n/g, "\n").trim().split(/\n\s*\n/);
+  const blocks = feeTablesApart(markup.replace(/\r\n/g, "\n")).trim().split(/\n\s*\n/);
   for (const raw of blocks) {
     const block = raw.trim();
     if (!block) continue;
@@ -104,6 +104,8 @@ export function markupToDoc(markup: string): PMDoc {
       content.push({ type: "heading", attrs: { level: heading[1]!.length }, content: inline(heading[2]!.trim()) });
       continue;
     }
+    // With no rows under it, it says nothing.
+    if (block === FEES_MARKUP) continue;
     const fees = feeRowsInMarkup(block);
     if (fees) {
       content.push({ type: FEE_TABLE, attrs: { rows: fees } });

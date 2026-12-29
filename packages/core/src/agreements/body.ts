@@ -1,5 +1,5 @@
 /* An agreement's body as the editor and the chat change it: checked to the nodes the page draws, and changed in the few ways the chat asks for. */
-import { FEE_TABLE, feeRows, feeRowsOf, feeTableLines } from "./fee-table";
+import { FEE_TABLE, feeRows, feeRowsOf, feeTableLines, feeTableTooLong } from "./fee-table";
 import { cleanChoices, DEFAULT_CHOICES, FIELD_KINDS, fieldsIn, type FieldKind } from "./fields";
 import { markupToDoc, walk, type PMDoc, type PMMark, type PMNode } from "./markup";
 import { inStyle, spotAfter, textEnd } from "./sections";
@@ -115,6 +115,11 @@ export function checkAgreementBody(input: unknown): BodyCheck {
           return null;
         }
         const rows = feeRows(attrs.rows);
+        const tooLong = feeTableTooLong(rows);
+        if (tooLong) {
+          problem = tooLong;
+          return null;
+        }
         return rows.length > 0 ? { type: FEE_TABLE, attrs: { rows } } : null;
       }
       default: {

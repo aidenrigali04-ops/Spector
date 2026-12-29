@@ -109,4 +109,5 @@
 - **Variables work in it:** `[Matter.Name]` or `{{Matter.Name}}` in a row's words is found, filled and asked for with the text's own. The database looks for blanks only in the text around a table, so the server checks the ones inside.
 - **Once it's sent it never changes:** its rows are part of the text, which the database locks. The signing page and the signed copy draw the same rows.
 - **It goes everywhere the text goes:** templates, saved clauses, the chat's markup (`[[fees]]`, then a row a line), and Docs, where it becomes a plain table.
+- **Nothing is cut to fit.** A table with more than 30 services, or words that are too long, is refused with the reason, so no fee or term goes missing unseen.
 - **It sets no rates.** A signed table doesn't fill in the matter's rate or fee terms in Invoicing.

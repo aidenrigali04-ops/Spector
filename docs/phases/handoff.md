@@ -94,7 +94,7 @@ Dec 29, about 4:20 am Pacific, after #363 merged. The newest migration on `main`
 **Not started:**
 
 - **M5:** Slice 7 (acceptance), then Slice 6 (AI).
-- **M3:** a retainer asked for in an agreement (Slice 29), agreed with the M5 owner. Fee tables, the first half, are done (#FEEPR).
+- **M3:** a retainer asked for in an agreement (Slice 29), agreed with the M5 owner. Fee tables, the first half, are done (#369).
 - **M1:** the other four parts of Clients' AI slice, after the brief. Log from notes (`clients-log`) comes first.
 - **AI owner:** in Docs, in this order: Proofread, findings, Smart fill, Translate, handing work on through chat's cards, and a side-by-side with Gemini in Google Docs. Agreements comes right after Docs' writing tasks, then Calendar and Review Tables.
 - **The connector:** the review panel, `find_authorities` and the demo test (see its section below).
@@ -391,7 +391,7 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
   - ✅ Part 5, sending the form from Create client (#270, migration `20261228000220`): once an email is typed, a box sends the form: it makes the client and their link, and opens an email with it in the lawyer's mail app. What they answer lands on that client. The rules are in [phase-3-client-portal.md](phase-3-client-portal.md).
   - ✅ Part 6, the firm's own forms (#273, migration `20261228000320`): the Forms tab in Clients, thirteen ready-made forms, and one link where new clients pick what they need. The rules are under "The firm's own forms" in [phase-3-client-portal.md](phase-3-client-portal.md).
   - ✅ Part 7, the builder (#276, no migration): a form is changed where it stands, by dragging questions in and moving them. An attorney still has to read the thirteen templates.
-- ✅ Slice 28: fee tables (#FEEPR, no migration). A table of what the firm charges, in an agreement, a template or a clause: Fees on the toolbar. The total is worked out from the rows with Invoicing's arithmetic and never saved, and a price or variable left empty stops it being sent. How it works is under Slice 28 in [m6-agreements-next.md](m6-agreements-next.md).
+- ✅ Slice 28: fee tables (#369, no migration). A table of what the firm charges, in an agreement, a template or a clause: Fees on the toolbar. The total is worked out from the rows with Invoicing's arithmetic and never saved, and a price or variable left empty stops it being sent. How it works is under Slice 28 in [m6-agreements-next.md](m6-agreements-next.md).
 - ⬜ Slice 29: a retainer asked for in the agreement, requested when the last person signs. The M3 owner's, on M5's retainer requests (#356).
 - ⬜ AI in Agreements: filling in, improving, adding clauses. The AI owner's, right after Docs' writing tasks. What it does and never does is under "AI slices" above.
 

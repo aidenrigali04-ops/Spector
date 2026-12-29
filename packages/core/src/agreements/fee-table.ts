@@ -37,9 +37,7 @@ const KEY = "[A-Za-z][A-Za-z0-9]*\\.[A-Za-z][A-Za-z0-9]*";
 const TYPED_KEY = new RegExp(`\\{\\{\\s*(${KEY})\\s*\\}\\}`, "g");
 const KEYS = new RegExp(`\\[(${KEY})\\]`);
 
-const words = (raw: unknown, most: number) =>
-  // By characters, so an emoji at the edge isn't left half a character.
-  typeof raw === "string" ? Array.from(raw.replace(TYPED_KEY, "[$1]").replace(/\s+/g, " ").trim()).slice(0, most).join("") : "";
+const words = (raw: unknown) => (typeof raw === "string" ? raw.replace(TYPED_KEY, "[$1]").replace(/\s+/g, " ").trim() : "");
 
 /** A row's words in order: plain text, and the variables in it. */
 export function feeWords(text: string): ({ text: string } | { key: string })[] {
@@ -63,13 +61,13 @@ export function fillFeeRows(rows: readonly FeeRow[], values: Readonly<Record<str
 
 /**
  * The rows a table's attributes hold, tidied. A row whose charge or count can't be read loses its price too, so
- * nothing is sent at a price that means something else; one that says nothing goes.
+ * nothing is sent at a price that means something else; one that says nothing goes. Nothing is cut to fit: a table
+ * that's too long is refused where a text is saved (feeTableTooLong), so no fee or term goes missing unseen.
  */
 export function feeRows(raw: unknown): FeeRow[] {
   if (!Array.isArray(raw)) return [];
   const rows: FeeRow[] = [];
   for (const r of raw) {
-    if (rows.length === FEE_ROWS_MAX) break;
     if (typeof r !== "object" || r === null) continue;
     const { service, detail, charge, cents, quantity } = r as Record<string, unknown>;
     const known = FEE_CHARGES.includes(charge as FeeCharge);
@@ -77,8 +75,8 @@ export function feeRows(raw: unknown): FeeRow[] {
     const counted = Number.isInteger(quantity) && (quantity as number) >= 1 && (quantity as number) <= FEE_QUANTITY_MAX;
     const priced = known && (how !== "each" || counted) && Number.isInteger(cents) && (cents as number) >= 0 && (cents as number) <= MAX_CENTS;
     const row: FeeRow = {
-      service: words(service, FEE_SERVICE_MAX),
-      detail: words(detail, FEE_DETAIL_MAX) || null,
+      service: words(service),
+      detail: words(detail) || null,
       charge: how,
       cents: priced ? (cents as number) : null,
       quantity: how === "each" && counted ? (quantity as number) : 1,
@@ -86,6 +84,16 @@ export function feeRows(raw: unknown): FeeRow[] {
     if (row.service || row.detail || row.cents !== null) rows.push(row);
   }
   return rows;
+}
+
+/** Why a table can't be kept: more rows or longer words than it holds; null when it can. */
+export function feeTableTooLong(rows: readonly FeeRow[]): string | null {
+  // By characters, so an emoji counts as one.
+  const over = (text: string | null, most: number) => text !== null && Array.from(text).length > most;
+  if (rows.length > FEE_ROWS_MAX) return `A fee table holds up to ${FEE_ROWS_MAX} services.`;
+  if (rows.some((r) => over(r.service, FEE_SERVICE_MAX))) return `A service in a fee table is up to ${FEE_SERVICE_MAX} characters.`;
+  if (rows.some((r) => over(r.detail, FEE_DETAIL_MAX))) return `What's included in a fee table is up to ${FEE_DETAIL_MAX} characters a service.`;
+  return null;
 }
 
 export const feeRowsOf = (node: PMNode): FeeRow[] => feeRows(node.attrs?.rows);
@@ -120,15 +128,11 @@ export function feeTotal(rows: readonly FeeRow[]): { cents: number | null; hourl
 /** Under a total that isn't the whole of it. */
 export const HOURLY_NOTE = "Work by the hour is billed as it's done and isn't in this total.";
 
-/** The table as lines of text, for whatever reads an agreement as words: its preview, search, the brief, the chat. */
+/** The table as lines of text, for whatever reads an agreement as words: its cells in the order the page has them, so a line Spector quotes is found there. */
 export function feeTableLines(rows: readonly FeeRow[]): string[] {
-  const lines = rows.map((r) => {
-    const amount = feeAmount(r);
-    const price = r.charge === "flat" ? `${amount === null ? NO_PRICE : formatMoney(amount)} flat fee` : r.charge === "each" && amount !== null ? `${feePrice(r)} = ${formatMoney(amount)}` : feePrice(r);
-    return `${r.service || "[service]"}: ${price}${r.detail ? ` (${r.detail})` : ""}`;
-  });
+  const lines = rows.map((r) => [r.service || "[service]", ...(r.detail ? [r.detail] : []), feePrice(r), feeAmountText(r)].join(" | "));
   const { cents, hourly } = feeTotal(rows);
-  if (cents !== null) lines.push(`Total: ${formatMoney(cents)}${hourly ? `. ${HOURLY_NOTE}` : ""}`);
+  if (cents !== null) lines.push(["Total", ...(hourly ? [HOURLY_NOTE] : []), formatMoney(cents)].join(" | "));
   return lines;
 }
 
@@ -144,6 +148,32 @@ export function feeTableMarkup(rows: readonly FeeRow[]): string {
   const line = (r: FeeRow) =>
     [cell(r.service), r.charge === "each" ? String(r.quantity) : r.charge, r.cents === null ? "" : formatMoney(r.cents).slice(1), ...(r.detail ? [cell(r.detail)] : [])].join(" | ");
   return [FEES_MARKUP, ...rows.map(line)].join("\n");
+}
+
+/** A line that reads as a fee table's row: three cells or more, or a service and how it's charged. */
+const ROW_LINE = /^[^|]+\|(?:[^|]*\||\s*(?:flat|hourly|\d+)\s*$)/i;
+
+/** Markup with each fee table as one block, however its lines were spaced: apart from the text before it, with no blank line among its rows. */
+export function feeTablesApart(markup: string): string {
+  if (!markup.includes(FEES_MARKUP)) return markup;
+  const out: string[] = [];
+  let inTable = false;
+  let blanks = 0;
+  for (const line of markup.split("\n")) {
+    if (line.trim() === FEES_MARKUP) {
+      out.push("", FEES_MARKUP);
+      inTable = true;
+      blanks = 0;
+    } else if (inTable && !line.trim()) blanks += 1;
+    else if (inTable && blanks > 0 && !ROW_LINE.test(line)) {
+      out.push("", line);
+      inTable = false;
+    } else {
+      out.push(line);
+      blanks = 0;
+    }
+  }
+  return out.join("\n");
 }
 
 /** The rows of a block of markup that's a fee table; null for any other block, and for one with no rows. */

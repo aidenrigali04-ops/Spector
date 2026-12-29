@@ -93,6 +93,7 @@ export function insertFieldAt(editor: Editor, kind: FieldKind, role: string, nam
   }
   // The one just placed is still selected: the next goes under it, never in its place.
   if (selection instanceof NodeSelection && selection.node.isInline && selection.$from.parent.childCount === 1) return onItsLine(selection.$from.after());
+  if (selection instanceof NodeSelection && selection.node.type.name === FEE_TABLE) return onItsLine(selection.to);
   insertAtCaret(editor, field);
 }
 
@@ -106,10 +107,14 @@ const chainApart = (editor: Editor) =>
     return true;
   });
 
-/** Puts a field or a variable at the caret; after a field or variable that's selected, not in its place. */
+/** Puts a field or a variable at the caret; after a field, a variable or a fee table that's selected, not in its place. */
 function insertAtCaret(editor: Editor, node: { type: string; attrs: Record<string, unknown> }) {
   const { selection } = editor.state;
   const chain = chainApart(editor).focus();
+  if (selection instanceof NodeSelection && selection.node.type.name === FEE_TABLE) {
+    chain.insertContentAt(selection.to, { type: "paragraph", content: [node] }).run();
+    return;
+  }
   if (selection instanceof NodeSelection && selection.node.isInline) chain.setTextSelection(selection.to);
   chain.insertContent(node).run();
 }
