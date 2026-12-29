@@ -1,6 +1,13 @@
 # Connector review panel: plan
 
-**Status:** waiting for the owner's yes. Nothing is built.
+**Status:** the owner said yes on 2026-12-28 (step 0 goes ahead; decisions 2 and 3 as recommended). Step 0 is
+built: `apps/web/src/lib/connector/panel.ts`. Steps 1 to 3 wait on what step 0 shows.
+
+**Step 0 as built.** The switch is `SPECTOR_CONNECTOR_PANEL`: `off`, `on`, or unset, which means `test`: only a
+link whose address ends `?panel=1` gets the page, so it can be tried on production without reaching anyone
+else. Reading the page on the stateless endpoint works (settled locally). The tool carries the standard key
+and the two older spellings (`ui/resourceUri`, `openai/outputTemplate`). The page lists what the assistant's
+app handed it, which is what the owner reads back to us.
 **Spec:** `docs/superpowers/specs/2026-12-27-spector-connector-design.md` (slice 4, "the review panel").
 **Research:** read 2026-12-28 from the MCP Apps docs and spec draft, OpenAI's Apps SDK docs and Claude's
 connector docs. Points marked *unconfirmed* could not be settled from the pages and are settled in step 0.

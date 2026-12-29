@@ -1,4 +1,5 @@
 import "server-only";
+import { PANEL_MIME, PANEL_TOOL_META, PANEL_URI, panelPage } from "./panel";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { ConnectorFinding, ConnectorFindings } from "@spector/core";
@@ -32,6 +33,8 @@ export interface ConnectorServerDeps {
   readDraft?(link: ConnectorLink, id: string): Promise<DraftAnswer>;
   /** The link to a Word file: a finished draft's, or with `text` a finished check's document with its corrections tracked. Left out, `export_word` is not offered. */
   word?(link: ConnectorLink, asked: { id: string; text: string | undefined; title: string | undefined }): Promise<CheckedWordAnswer>;
+  /** Offer the review panel on `check_document`: a page the assistant's app shows inside the conversation. */
+  panel?: boolean;
   /** The setup page's address, where an ended link's owner signs in. */
   connectUrl: string;
   /** Where a member makes a new link. */
@@ -169,6 +172,14 @@ export function buildConnectorServer(deps: ConnectorServerDeps): McpServer {
   );
 
   const checkDocument = deps.document;
+  if (checkDocument && deps.panel) {
+    server.registerResource(
+      "review-panel",
+      PANEL_URI,
+      { title: "Spector review", description: "Spector's findings for a checked document.", mimeType: PANEL_MIME },
+      async () => ({ contents: [{ uri: PANEL_URI, mimeType: PANEL_MIME, text: panelPage(), _meta: { ui: { prefersBorder: true } } }] }),
+    );
+  }
   if (checkDocument) {
     server.registerTool(
       "check_document",
@@ -180,6 +191,7 @@ export function buildConnectorServer(deps: ConnectorServerDeps): McpServer {
           matter: z.string().max(200).optional().describe("The matter's name or number, to compare the document's facts with that matter."),
         },
         annotations: { readOnlyHint: true, openWorldHint: true },
+        ...(deps.panel ? { _meta: PANEL_TOOL_META } : {}),
       },
       ({ text, matter }) => guarded("check_document", (link) => checkDocument(link, text, matter), documentResult),
     );
