@@ -119,6 +119,7 @@ function fakeUi(shown: Partial<Record<DocView, boolean>> = {}, inTrash = false) 
     toggleAssistant: vi.fn(),
     rewriteSelection: null,
     askSelection: null,
+    helpMeWrite: null,
   } satisfies DocUi;
 }
 

@@ -81,7 +81,7 @@ const select = async (from: number, to: number) => {
   await frames();
 };
 const rewrite = (style: Parameters<SelectionControl["rewrite"]>[0] = "plainer") => act(async () => control.current!.rewrite(style));
-const card = () => document.querySelector<HTMLElement>("[data-rewrite-card]");
+const card = () => document.querySelector<HTMLElement>("[data-spector-card]");
 const named = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === name || b.getAttribute("aria-label") === name);
 const click = (name: string) => act(async () => named(name)!.click());
 const words = () => editor.getText({ blockSeparator: "\n" });

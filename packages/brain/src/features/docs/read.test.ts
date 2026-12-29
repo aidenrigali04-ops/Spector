@@ -31,7 +31,7 @@ const ask = (model: StructuredModel, question = "What is the rent?") => askDocum
 
 describe("what the model is given", () => {
   it("is the document as numbered passages, with labels, suggestions and footnotes marked", () => {
-    const block = documentBlock('Lease "A"', LEASE);
+    const block = documentBlock('Lease "A"', LEASE, ["p", "document"]);
     expect(block).toContain('<document title="Lease &quot;A&quot;">');
     expect(block).toContain('<p n="0" heading="true">Lease</p>');
     expect(block).toContain('<p n="1" label="1.">Rent is $14,800 a month.</p>');
@@ -41,7 +41,7 @@ describe("what the model is given", () => {
   it("says where a table's cells are", () => {
     const cell = (text: string): DocJSON => ({ type: "tableCell", content: [text ? para(text) : { type: "paragraph" }] });
     const table: DocJSON = { type: "table", content: [["", "One-time"], ["Storage", "$500"]].map((row) => ({ type: "tableRow", content: row.map(cell) })) };
-    expect(documentBlock("Fees", passagesOf(doc(table)))).toContain('<p n="3" table="1" row="2" column="2">$500</p>');
+    expect(documentBlock("Fees", passagesOf(doc(table)), ["p"])).toContain('<p n="3" table="1" row="2" column="2">$500</p>');
   });
 
   it("can't be closed or spoken over by the document's own words, the question's or an earlier answer's", async () => {
@@ -60,7 +60,7 @@ describe("what the model is given", () => {
     await ask(model);
     await ask(model, "And the notice?");
     const [first, second] = model.asked.map((r) => r.user as { type: string; text: string; cache?: boolean }[]);
-    expect(first![0]).toEqual({ type: "text", text: documentBlock("Lease", LEASE), cache: true });
+    expect(first![0]).toEqual({ type: "text", text: documentBlock("Lease", LEASE, ["document", "p", "question"]), cache: true });
     expect(second![0]).toEqual(first![0]);
     expect(first![1]!.cache).toBeUndefined();
   });

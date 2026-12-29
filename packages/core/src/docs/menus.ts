@@ -119,6 +119,7 @@ export const MENUS: readonly Menu[] = [
       c("smart_chips"),
       c("merge_field"),
       SEPARATOR,
+      c("help_me_write"),
       c("clause"),
       c("save_clause"),
       SEPARATOR,

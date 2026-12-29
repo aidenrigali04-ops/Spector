@@ -30,6 +30,10 @@ export interface RecordsAsk {
   words: string;
   /** The questions before it, the oldest first: "And when is it due?" names nobody, and means the client just asked about. */
   earlier?: readonly string[];
+  /** Clients and matters they brought in themselves (@). */
+  picks?: readonly ReadScope[];
+  /** Documents they brought in, wherever they're filed: read first, and more of each. */
+  documents?: readonly string[];
   /** What the person already has open: it isn't read as a record too. */
   except?: string;
 }
@@ -61,10 +65,13 @@ export interface FirmRecords {
 }
 
 /** The most clients and matters one ask reads, and characters all of it, and all agreements or documents, may take. */
-export const RECORD_SCOPES_MAX = 8;
+export const RECORD_SCOPES_MAX = 12;
 export const RECORDS_MAX = 28_000;
 const AGREEMENTS_MAX = 9_000;
 const DOCUMENTS_MAX = 7_000;
+const PICKED_MAX = 12_000;
+/** The start of a document they brought in, when none of it holds the words. */
+const PICKED_START = 1_500;
 const MEETINGS_MAX = 4_000;
 const NOTE_MAX = 700;
 const PAGE_MAX = 900;
@@ -187,7 +194,7 @@ async function scopesOf(db: SpectorDb, member: Actor, ask: RecordsAsk): Promise<
   const { named, before } = lookedUp ?? { named: { scopes: [], unclear: [] }, before: { scopes: [] } };
   return db.asMember(member.userId, async (q) => {
     const [firm] = await rows<{ zone: string }>(q, "select timezone as zone from public.workspaces where id = $1", [member.firmId]);
-    const wanted = [...ask.scopes, ...named.scopes, ...before.scopes];
+    const wanted = [...ask.scopes, ...(ask.picks ?? []), ...named.scopes, ...before.scopes];
     const clients = wanted.flatMap((s) => ("clientId" in s ? [s.clientId] : []));
     const matters = wanted.flatMap((s) => ("matterId" in s ? [s.matterId] : []));
     // A client that's asked about is asked about with its matters: its invoices and most of its file are theirs.
@@ -216,19 +223,57 @@ async function scopesOf(db: SpectorDb, member: Actor, ask: RecordsAsk): Promise<
     };
     const notes = named.unclear.map((name) => `More than one client or matter is called “${name}”. Say which one to read its records.`);
     if (!lookedUp) notes.push("Spector couldn't look up other clients and matters right now, so only this one's records were read.");
+    // All that was asked for, then the matters the clients bring.
     for (const s of wanted) {
-      if ("matterId" in s) {
-        m.filter((x) => x.id === s.matterId).forEach(matter);
-        continue;
-      }
-      client(s.clientId);
+      if ("matterId" in s) m.filter((x) => x.id === s.matterId).forEach(matter);
+      else client(s.clientId);
+    }
+    // Said alike whether it's gone, in the trash or behind a wall.
+    if ((ask.picks ?? []).some((s) => !out.has("matterId" in s ? s.matterId : s.clientId))) notes.push("A client or matter you brought in isn't available any more, so it wasn't read.");
+    for (const s of wanted) {
+      if ("matterId" in s) continue;
       const theirs = m.filter((x) => x.clientId === s.clientId && !x.own);
       theirs.filter((x) => x.n <= CLIENT_MATTERS).forEach(matter);
       if (theirs.length > CLIENT_MATTERS) notes.push(`${theirs[0]!.client} has more matters than were read: only the latest ${CLIENT_MATTERS}. Name one to read it.`);
     }
-    if (out.size > RECORD_SCOPES_MAX) notes.push(`Only ${RECORD_SCOPES_MAX} clients and matters are read at once. Ask about fewer to read the rest.`);
-    return { scopes: [...out.values()].slice(0, RECORD_SCOPES_MAX), notes: [...new Set(notes)], zone: firm?.zone ?? "UTC" };
+    const all = [...out.values()];
+    const over = all.slice(RECORD_SCOPES_MAX).map((s) => s.label);
+    if (over.length) notes.push(`Only ${RECORD_SCOPES_MAX} clients and matters are read at once, so these weren't: ${over.join(", ")}.`);
+    return { scopes: all.slice(0, RECORD_SCOPES_MAX), notes: [...new Set(notes)], zone: firm?.zone ?? "UTC" };
   });
+}
+
+interface DocumentRow {
+  id: string;
+  title: string;
+  updated: string;
+  text: string;
+  long: boolean;
+  /** Only when something in it is suggested. */
+  content: DocJSON | null;
+}
+const DOCUMENT = `d.id::text as id, d.title, d.updated_at::text as updated, left(d.body_text, ${TEXT_READ}) as text, length(d.body_text) > ${TEXT_READ} as long,
+  case when d.content::text ~ '"type": ?"(insertion|deletion)"' then d.content end as content`;
+/** Its plain text has suggested words run into those they'd replace: read as it stands, and `SUGGESTED` says so. */
+const standing = <T extends DocumentRow>(d: T): T => (d.content ? { ...d, text: asItStands(d.content).slice(0, TEXT_READ) } : d);
+const SUGGESTED = (d: DocumentRow) => (d.content ? "some are open, and aren't in this text" : null);
+
+type Picked = DocumentRow & { clientId: string; client: string; of: string };
+
+/** The documents they brought in, of those they can open. */
+async function pickedDocuments(db: SpectorDb, member: Actor, ids: readonly string[]): Promise<Picked[]> {
+  if (!ids.length) return [];
+  const found = await db.asMember(member.userId, (q) =>
+    rows<Picked>(
+      q,
+      `select ${DOCUMENT}, d.client_id::text as "clientId", c.name as client,
+              case when m.id is null then 'Client ' || c.name else concat_ws(' ', 'Matter', m.number, m.name) end as of
+       from public.documents d join public.clients c on c.id = d.client_id left join public.matters m on m.id = d.matter_id
+       where d.workspace_id = $1 and d.deleted_at is null and d.id = any($2::uuid[]) order by array_position($2::uuid[], d.id)`,
+      [member.firmId, ids],
+    ),
+  );
+  return found.map(standing);
 }
 
 /** The firm's records that `ask` is about. A read that fails is named in `notRead`, and the rest still answer. */
@@ -237,10 +282,15 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
   const day = dayIn(zone);
   const today = new Intl.DateTimeFormat("en-US", { dateStyle: "full", timeZone: zone }).format(new Date());
   const notRead = new Set<string>(notes);
-  const declined = await clientsWhoDeclinedAi(db, member.firmId, found.map((s) => s.clientId));
-  for (const s of found) if (declined.has(s.clientId)) notRead.add(`${s.client} declined AI use, so Spector didn't read their records.`);
+  // A document they brought in is read whoever's it is; the rest of that client's file isn't, for that.
+  const wanted = [...new Set(ask.documents ?? [])].filter((id) => id !== ask.except);
+  const picked = await pickedDocuments(db, member, wanted);
+  if (picked.length < wanted.length) notRead.add("A document you brought in isn't available any more, so it wasn't read.");
+  const declined = await clientsWhoDeclinedAi(db, member.firmId, [...found, ...picked].map((s) => s.clientId));
+  for (const s of [...found, ...picked]) if (declined.has(s.clientId)) notRead.add(`${s.client} declined AI use, so Spector didn't read their records.`);
   const scopes = found.filter((s) => !declined.has(s.clientId));
-  if (!scopes.length) return { records: [], notRead: [...notRead], clientIds: [], today };
+  const brought = picked.filter((d) => !declined.has(d.clientId));
+  if (!scopes.length && !brought.length) return { records: [], notRead: [...notRead], clientIds: [], today };
 
   const matters = scopes.filter((s) => s.kind === "matter");
   const clients = scopes.filter((s) => s.kind === "client");
@@ -274,6 +324,13 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
     const titles = all.filter((x) => x.long).map((x) => `“${flat(x.title)}”`);
     if (titles.length) notRead.add(`Very long ${what} were read only in their first part: ${titles.join(", ")}.`);
   };
+
+  long("documents", brought);
+  const broughtTexts = bearing(brought, ask.words, PICKED_MAX).map((text, i) => text || bearing([brought[i]!], "", PICKED_START)[0]!);
+  const partly = brought.filter((d, i) => !d.long && broughtTexts[i]!.includes("[…]") && !d.text.includes("[…]")).map((d) => `“${flat(d.title)}”`);
+  if (partly.length) notRead.add(`Only the parts of ${partly.join(", ")} that bear on your words were read: together, what you brought in is too long to read whole.`);
+  brought.forEach((d, i) => add("document", { label: d.of }, d.title, `/docs/${d.id}`, [facts({ "Last changed": day(d.updated), "Suggested changes": SUGGESTED(d) }), broughtTexts[i]].filter(Boolean).join("\n")));
+  const always = new Set(records);
 
   await tried("The client and matter", async () => {
     await asMember(async (q) => {
@@ -480,41 +537,38 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
 
   await tried("Documents", async () => {
     const all = await asMember((q) =>
-      rows<{ id: string; clientId: string; matterId: string | null; title: string; owner: string | null; updated: string; text: string; long: boolean; content: DocJSON | null }>(
+      rows<DocumentRow & { clientId: string; matterId: string | null; owner: string | null }>(
         q,
-        `select d.id::text as id, d.client_id::text as "clientId", d.matter_id::text as "matterId", d.title, d.updated_at::text as updated, left(d.body_text, ${TEXT_READ}) as text,
-                length(d.body_text) > ${TEXT_READ} as long, case when d.content::text ~ '"type": ?"(insertion|deletion)"' then d.content end as content,
+        `select ${DOCUMENT}, d.client_id::text as "clientId", d.matter_id::text as "matterId",
                 (select p.display_name from public.profiles p where p.id = d.owner_id) as owner
-         from public.documents d where ${filed("d")} and d.deleted_at is null and d.id::text is distinct from $4
+         from public.documents d where ${filed("d")} and d.deleted_at is null and d.id::text <> all($4::text[])
          order by d.updated_at desc, d.id limit ${ROWS + 1}`,
-        [...ids, ask.except ?? null],
+        [...ids, [...(ask.except ? [ask.except] : []), ...picked.map((d) => d.id)]],
       ),
     );
-    // Its plain text has suggested words run into those they'd replace: read as it stands, and it says so.
-    const kept = latest("Documents", all).map((d) => ({ ...d, text: d.content ? asItStands(d.content).slice(0, TEXT_READ) : d.text }));
+    const kept = latest("Documents", all).map(standing);
     long("documents", kept);
     const texts = bearing(kept, ask.words, DOCUMENTS_MAX);
-    kept.forEach((d, i) =>
-      add("document", of(d), d.title, `/docs/${d.id}`, [facts({ "Last changed": day(d.updated), Owner: d.owner, "Suggested changes": d.content ? "some are open, and aren't in this text" : null }), texts[i]].filter(Boolean).join("\n")),
-    );
+    kept.forEach((d, i) => add("document", of(d), d.title, `/docs/${d.id}`, [facts({ "Last changed": day(d.updated), Owner: d.owner, "Suggested changes": SUGGESTED(d) }), texts[i]].filter(Boolean).join("\n")));
   });
 
-  const fit = fitting(records, ask.words);
+  for (const r of records) if (ALWAYS.has(r.kind)) always.add(r);
+  const fit = fitting(records, ask.words, always);
   if (fit.length < records.length) notRead.add("There was more on file than Spector could read at once. It read what's closest to your words.");
-  return { records: fit, notRead: [...notRead], clientIds: [...new Set(scopes.map((s) => s.clientId))], today };
+  return { records: fit, notRead: [...notRead], clientIds: [...new Set([...scopes, ...brought].map((s) => s.clientId))], today };
 }
 
 /** Whose file it is, always. */
 const ALWAYS: ReadonlySet<AiRecordKind> = new Set(["client", "matter"]);
 
 /** What one prompt can take of `records`, in their own order: those that hold the most of what the words look for come first. */
-function fitting(records: readonly AiRecord[], words: string): AiRecord[] {
+function fitting(records: readonly AiRecord[], words: string, always: ReadonlySet<AiRecord>): AiRecord[] {
   const size = (r: AiRecord) => r.title.length + r.of.length + r.text.length;
   if (records.reduce((n, r) => n + size(r), 0) <= RECORDS_MAX) return [...records];
   const stems = stemsOf(words);
   const held = (r: AiRecord) => {
     const text = `${r.kind} ${r.title} ${r.text}`.toLowerCase();
-    return ALWAYS.has(r.kind) ? Infinity : stems.filter((stem) => text.includes(stem)).length;
+    return always.has(r) ? Infinity : stems.filter((stem) => text.includes(stem)).length;
   };
   let left = RECORDS_MAX;
   const kept = new Set<AiRecord>();

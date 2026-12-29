@@ -1,7 +1,7 @@
 import { passagesOf, type DocJSON } from "@spector/core/docs";
 import { doc, footnote, heading, numbered, para, plainPassage } from "@spector/core/docs";
 import { describe, expect, it } from "vitest";
-import { notInPassages, quotesIn } from "./checks";
+import { notIn, notInPassages, quotesIn } from "./checks";
 import { writtenNumbers } from "./numbers";
 
 const marked = (text: string, type: "insertion" | "deletion"): DocJSON => ({ type: "text", text, marks: [{ type, attrs: { id: "s1" } }] });
@@ -66,6 +66,29 @@ describe("what a point says that its passages don't", () => {
     expect(check("The fee is $4,600 a month.", 4)).toEqual(["4,600"]);
     expect(check("The fee is $4,200, with a suggested change to $4,600, from March 15.", 4)).toEqual([]);
     expect(check("“The fee is $4,600 a month”", 4)).toHaveLength(2);
+    expect(notInPassages("The fee is $4,600 a month.", at(4), LEASE, { suggested: true })).toEqual([]);
+  });
+
+  it("is a day in another month, though the number is there", () => {
+    expect(check("from March 15", 4)).toEqual([]);
+    expect(check("from the 15th day of March", 4)).toEqual([]);
+    expect(check("from May 15, 2027", 4)).toEqual(["May 15", "2027"]);
+    const dates = [plainPassage(0, "Comments are due Fri, Jan 8, 2027. The hearing is 6/5/2027, and trial runs June 14-16 (filed 2026-12-04).")];
+    for (const point of ["due January 8, 2027", "on 8 January 2027", "heard June 5, 2027", "trial from June 14 to 16", "trial ends on June 16", "filed December 4, 2026", "due 1/8/2027"]) expect(notInPassages(point, dates)).toEqual([]);
+    expect(notInPassages("due June 8, 2027", dates)).toEqual(["June 8"]);
+    expect(notInPassages("June 14 and 5", dates)).toEqual([]);
+    expect(notInPassages("June 14 or 8", dates)).toEqual(["June 8"]);
+    expect(notInPassages("June 5, 14 and 16", dates)).toEqual([]);
+    // A time, or a count, after a day isn't another day.
+    expect(notInPassages("On Dec 28, 3 motions were filed.", [plainPassage(0, "Three motions, all 3 filed.", null), plainPassage(1, "Sam, Mon, Dec 28, 2:14 PM: done")])).toEqual([]);
+    // The verb isn't a month.
+    expect(notInPassages("They may 14 days later", [plainPassage(0, "After 14 days they may leave.")])).toEqual([]);
+  });
+
+  it("is a day a rewrite moved to another month", () => {
+    expect(notIn("Due March 5, 2027.", "Due June 5, 2027.")).toEqual(["March 5"]);
+    expect(notIn("Due March 5, 2027.", "Due on the 5th of March 2027.")).toEqual([]);
+    expect(notIn("Due March 7, 2027.", "Due June 5, 2027.")).toEqual(["7"]);
   });
 
   it("is quoted words that aren't there, however few", () => {

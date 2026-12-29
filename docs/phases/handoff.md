@@ -54,7 +54,7 @@ Dec 29, about 1:45 am Pacific, after #343 merged. The newest migration on `main`
 
 | PR | What it brings | Migration | Waits on |
 | --- | --- | --- | --- |
-| #332 | Ask Spector in a document answers from the firm's records. This is the one records reader every product's AI uses | None | Its browser tests, then Ready |
+| #340 | Docs AI: Help me write at the cursor (Task 39, first part), off on the live site | None | Its browser tests, then Ready |
 | #278 | Our own copy of the court opinions | At its turn | The owner: it needs a second database. It conflicts with `main`; leave it alone until then |
 | #342 | The Viewer level, part 4: what leaves the firm, and money | `20261228001559` | CI and its browser tests, then Ready |
 | #344 | Invoicing 5b, last part: billing on Clients' pages | None | Its browser tests, then Ready |
@@ -85,13 +85,14 @@ Dec 29, about 1:45 am Pacific, after #343 merged. The newest migration on `main`
 | --- | --- | --- | --- |
 | `docs-read`: ask about a document, with the firm's records | 35 | $0.55 | Once the records are in, so it's paid for once |
 | `docs-rewrite`: rewriting what's selected | 17 | $0.25 | Once Task 37 is merged |
+| `docs-write`: Help me write | 18 | $0.25 | Once Help me write is merged |
 | `docs-findings` | 16 | $0.25 | Once Task 38 is merged |
 | `messages-read`: a question in a conversation, with the firm's records, and a thread's summary | 24 | $0.40 | Once Messages Slice 6 is merged, all four together: 51 cases, about $0.85 |
 | `messages-catch-up` | 9 | $0.15 | With `messages-read` |
 | `messages-search`: an answer from the messages a search finds | 8 | $0.15 | With `messages-read` |
 | `messages-tasks`: action items | 10 | $0.15 | With `messages-read` |
 
-The writing features (Help me write, Draft with AI, Proofread) and every other module's have no cases yet.
+Draft with AI, Proofread and every other module's have no cases yet.
 
 ### E1's updates
 
@@ -328,7 +329,8 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
   - ✅ Task 36: ask about the document and its summary (migration `20261228001028_product_ai_purposes.sql`). Its open items are in OPEN-ITEMS under "From the Docs assistant".
   - ✅ Task 37: Spector on what's selected: rewrites that go in as suggestions, Explain and Ask (no migration).
   - ✅ Task 42: a question is answered from the firm's records too, read as the person asking (no migration). Every product's AI reads them through `server/ai/records.ts`; how is in [ai-slices.md](ai-slices.md).
-  - ⬜ Next, in order: Help me write (39), Draft with AI (40), Proofread (43), findings and checks against the records (38), Smart fill, Translate (41), handing work on (44), a side-by-side with Gemini (45).
+  - ✅ Task 39, first part: Help me write at the cursor, with @ to bring in a client, matter or document (no migration).
+  - ⬜ Next, in order: changes in your own words on what's selected and in the panel (39, second part), Draft with AI (40), Proofread (43), findings and checks against the records (38), Smart fill, Translate (41), handing work on (44), a side-by-side with Gemini (45).
 - The owner has a short private list of other Docs follow-ups. Ask for it.
 
 ### M5. Invoicing

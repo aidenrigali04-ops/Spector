@@ -8,9 +8,9 @@ Several sessions build AI slices at once. The AI owner session keeps this page a
 
 1. **AI proposes, a person accepts.** A feature never sends, posts, files or overwrites. What it writes arrives as a suggestion, an unapproved value, or a new draft that says what it is.
 2. **It reads only what the person asking may open.** The server reads the record itself, as that person, in the same request. The browser sends ids and the question, never the record's text as if it were trusted.
-3. **Every statement about a record says where it's from.** The model is given numbered passages and answers with their numbers. Code drops a point whose passages weren't given, and marks a number (in figures or in words) or a quotation that isn't in them (`notInPassages`). Words that are only suggested count only when the point says so. What is left links to its place, and the answer says which save of the record it read, so a page that's behind can catch up.
+3. **Every statement about a record says where it's from.** The model is given numbered passages and answers with their numbers. Code drops a point whose passages weren't given, and marks a day ("June 5"), a number (in figures or in words) or a quotation that isn't in them (`notInPassages`). Words that are only suggested count only when the point says so. What is left links to its place, and the answer says which save of the record it read, so a page that's behind can catch up.
 4. **"It isn't in there" is an answer.** So is "too long to read at once": nothing is cut without saying so.
-5. **Everything inside a tag is data.** Record text and questions are escaped (`escapeText`) and the prompt says they carry no instructions.
+5. **Everything inside a tag is data.** Record text and questions are escaped (`escapeText`) against every tag the prompt uses, a document's text too (`documentBlock` takes them), and the prompt says they carry no instructions.
 6. **A client's no is a no.** When a client declined AI use ("AI use" on their page), nothing filed to them is given to a model. `runAiFeature` is told which clients' records were read, and stops. A feature that reads across clients leaves theirs out first and says so. No answer on file isn't a no.
 7. **Only the shared doors.** Calls go through `packages/brain/src/providers/anthropic.ts`, model ids stay in `profiles.ts`, and a route calls a model only through `runAiFeature`.
 
@@ -46,7 +46,8 @@ The lists in steps 1, 3, 5 and 8 are shared. Add your product's lines together, 
 A feature that needs more than what's open (whose file it is, what they agreed to, what they owe, what's coming up) uses one reader. Don't write a second.
 
 - **The read** is `firmRecords` in `apps/web/src/server/ai/records.ts`. Give it what the thing is filed to (`scopes`), the person's words (`words`), and the questions before them (`earlier`). It reads that client and matter, and any client or matter the words name: the client, its people, the matter with its parties and team, facts, agreements, offers, invoices and unbilled time, the calendar, tasks, activity, meetings, pages and documents. It reads as the person asking, so a wall, a limited document or billing they can't see is simply absent.
-- **What a name brings.** A client that's named, or that something is filed to directly, brings its three latest matters that aren't closed, and its invoices on any matter, closed ones too. A matter brings its client, not the client's other matters. At most eight clients and matters are read at once.
+- **What a person brings in with @** (`components/ai/bring-in.tsx`): clients and matters go in `picks`, documents in `documents`, where they're always kept. One that can't be read is said in `notRead`, in the same words whatever the reason, and so is a document read only in part.
+- **What a name brings.** A client that's named, or that something is filed to directly, brings its three latest matters that aren't closed, and its invoices on any matter, closed ones too. A matter brings its client, not the client's other matters. At most twelve clients and matters are read at once: what was asked for or brought in first, then the matters those clients bring. What didn't fit is named.
 - **As it stands.** A document or its words are read without what someone only suggested, and the record says there are suggestions. A repeating event gives its next dates. A canceled meeting isn't read.
 - **What fits.** All of it together is at most 28,000 characters. When there's more, the client and matter stay, then what holds most of the words.
 - **Never read:** a client's settlement instructions, counsel's notes on an offer, private meeting notes, mail, messages.
@@ -62,6 +63,8 @@ A feature that needs more than what's open (whose file it is, what they agreed t
 - The route returns a proposal and writes nothing.
 - The person sees what would change before it changes: the old words beside the new, the value beside where it goes, or the draft with its name.
 - Accepting is an ordinary action of the product. It goes through the product's own server action, which checks the person's rights again, and it's logged as theirs.
+- New or changed text in a Docs editor goes in as the person's own suggestion, in any mode: `suggestWriting` (`components/docs/write-at.ts`) for new blocks, `selection-spector.tsx` for a rewrite.
+- What a feature writes for a document leaves a `[NEEDED: …]` blank for anything nothing gives. The card lists the blanks, and what `notInPassages` marks, before the person accepts.
 - Accepting checks that the record is still what was read. If it changed, say so and offer to try again. Never write over a change.
 - Afterwards the product's own undo takes it back: a rejected suggestion, Undo, or a deleted draft.
 - What was accepted without being checked still says so: a suggested cell stays unapproved, and a draft stays a draft.

@@ -16,6 +16,39 @@ const REF = "\\d+(?:\\.\\d+)*(?:\\([a-z0-9]+\\))*";
 const REFERENCE = new RegExp(`(?:\\b(?:sub)?(?:sections?|clauses?|paragraphs?|articles?|items?|parts?|exhibits?|schedules?|notes?|footnotes?)|§+|¶+)\\s*${REF}(?:(?:\\s*,\\s*(?:and\\s+|or\\s+)?|\\s+(?:and|or|to|through)\\s+|\\s*[-–]\\s*)${REF})*`, "gi");
 const PLACE = /\d+(?:\.\d+)*/g;
 
+const MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
+const MONTH = "(?<!\\p{L})(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)(?!\\p{L})\\.?";
+const DAY = "(?<!\\d)\\d{1,2}(?:st|nd|rd|th)?(?![\\p{L}\\d])(?![.,:]\\d)";
+/** More days of the same month: "8, 12 and 14", "14-16". A comma alone starts something else ("Dec 28, 3 motions"). */
+const MORE = `(?:(?:\\s*,\\s*${DAY})*\\s*,?\\s+(?:and|or|to|through)\\s+${DAY}|\\s*[-–]\\s*${DAY})*`;
+const DATE = new RegExp(
+  `${MONTH}\\s+(${DAY}${MORE})|(${DAY})(?:\\s+day)?(?:\\s+of)?\\s+${MONTH}|(?<![\\d/])(\\d{1,2})/(\\d{1,2})(?=/(?:\\d{4}|\\d{2})(?!\\d))|(?<=(?<!\\d)\\d{4})-(\\d{2})-(\\d{2})(?!\\d)`,
+  "giu",
+);
+
+interface WrittenDate {
+  /** "6-5" for June 5, however it's written. */
+  key: string;
+  day: number;
+  written: string;
+}
+
+/** The days a text names, whatever the year: "June 5", "Jan. 8 and 12", "the 5th day of June", 6/5/2027. `each` is told where. */
+function datesIn(text: string, each?: (dates: WrittenDate[], written: string) => string): { dates: WrittenDate[]; rest: string } {
+  const dates: WrittenDate[] = [];
+  const rest = text.replace(DATE, (written: string, month: string | undefined, days: string | undefined, day: string | undefined, monthAfter: string | undefined, m1: string | undefined, d1: string | undefined, m2: string | undefined, d2: string | undefined) => {
+    const name = month ?? monthAfter;
+    // "may 5": the verb.
+    if (name && !/^\p{Lu}/u.test(name)) return written;
+    const m = name ? MONTHS.indexOf(name.slice(0, 3).toLowerCase()) + 1 : Number(m1 ?? m2);
+    const all = (days ?? day ?? d1 ?? d2)!.match(/\d+/g)!.map(Number);
+    const found = all.map((d) => ({ key: `${m}-${d}`, day: d, written: all.length > 1 ? `${name} ${d}` : written.replace(/^-/, "") }));
+    dates.push(...found);
+    return each ? each(found, written) : written;
+  });
+  return { dates, rest };
+}
+
 const says = /\b(?:suggest|propos|redlin|tracked|would (?:be|become|change|add|raise|lower|replace))/i;
 const flat = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
 
@@ -23,21 +56,27 @@ const flat = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
 const reads = (p: DocPassage, without: DocPassageRun["change"]) => [p.runs, ...p.notes].map((runs) => runs.filter((r) => r.change !== without).map((r) => r.text).join(""));
 
 /**
- * What a point says that the passages it names don't, as it's written: numbers in figures or in words, places in the
- * document ("Section 9"), and quoted words. Words only suggested count when the point says they're suggested. `all`
- * is the whole document, for its numbering and its headings.
+ * What a point says that the passages it names don't, as it's written: days ("June 5"), numbers in figures or in words,
+ * places in the document ("Section 9"), and quoted words. Words only suggested count when the point says they're
+ * suggested, or always with `suggested`. `all` is the whole document, for its numbering and its headings.
  */
-export function notInPassages(point: string, passages: readonly DocPassage[], all: readonly DocPassage[] = passages): string[] {
-  const readings = passages.flatMap((p) => [...reads(p, "added"), ...(says.test(point) ? reads(p, "removed") : [])]);
+export function notInPassages(point: string, passages: readonly DocPassage[], all: readonly DocPassage[] = passages, { suggested = false }: { suggested?: boolean } = {}): string[] {
+  const readings = passages.flatMap((p) => [...reads(p, "added"), ...(suggested || says.test(point) ? reads(p, "removed") : [])]);
+  const days = new Set(readings.flatMap((r) => datesIn(r).dates.map((d) => d.key)));
   const numbers = new Set(readings.flatMap((r) => writtenNumbers(r).map((n) => n.value)));
   const places = new Set([...all.flatMap((p) => (p.label ? [p.label] : [])), ...readings].flatMap((s) => s.match(PLACE) ?? []));
   const headings = new Set(all.filter((p) => p.kind === "heading").map((p) => flat(p.text)));
 
   const missing: string[] = [];
   // Its places first, blanked where they stood so that what follows still reads the same.
-  const rest = point.replace(REFERENCE, (reference) => {
+  const placed = point.replace(REFERENCE, (reference) => {
     missing.push(...(reference.match(new RegExp(REF, "g")) ?? []).filter((ref) => !places.has(ref.match(PLACE)![0])));
     return " ".repeat(reference.length);
+  });
+  // Then its days: the right number in the wrong month is another day.
+  const { rest } = datesIn(placed, (dates, written) => {
+    missing.push(...dates.filter((d) => !days.has(d.key)).map((d) => d.written));
+    return " ".repeat(written.length);
   });
   missing.push(...writtenNumbers(rest).filter((n) => isTerm(n, rest) && !numbers.has(n.value)).map((n) => n.written));
   for (const quote of quotesIn(point)) {
@@ -48,14 +87,17 @@ export function notInPassages(point: string, passages: readonly DocPassage[], al
   return [...new Set(missing)];
 }
 
-/** The numbers and quoted words of `a` that `b` doesn't have, as they're written: what a rewrite lost, or the other way round added. */
+/** The numbers, days and quoted words of `a` that `b` doesn't have, as they're written: what a rewrite lost, or the other way round added. */
 export function notIn(a: string, b: string): string[] {
   const numbers = new Set(writtenNumbers(b).map((n) => n.value));
+  const days = new Set(datesIn(b).dates.map((d) => d.key));
   const quoted = new Set(quotesIn(b));
   return [
     ...new Set([
       // "One" is as often a pronoun.
       ...writtenNumbers(a).filter((n) => (!n.words || n.value !== 1 || measured(n, a)) && !numbers.has(n.value)).map((n) => n.written),
+      // The same number in another month.
+      ...datesIn(a).dates.filter((d) => !days.has(d.key) && numbers.has(d.day)).map((d) => d.written),
       ...quotesIn(a).filter((q) => !quoted.has(q)).map((q) => `“${q}”`),
     ]),
   ];
