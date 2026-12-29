@@ -1,6 +1,6 @@
 "use server";
 
-import { LINE_KINDS, MAX_CENTS, parseTerms } from "@spector/core";
+import { LINE_KINDS, MAX_CENTS, MAX_TAX_PPM, parseTerms } from "@spector/core";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { DraftInput } from "@/lib/billing";
@@ -42,6 +42,7 @@ const Line = z.object({
   adjustNote: z.string().max(500).optional(),
   taskCode: z.string().regex(/^[A-Z]\d{3}$/).nullable().optional(),
   activityCode: z.string().regex(/^[A-Z]\d{3}$/).nullable().optional(),
+  taxed: z.boolean().optional(),
 });
 const Draft = z.object({
   terms: z.string().refine((t) => parseTerms(t) !== null),
@@ -50,6 +51,7 @@ const Draft = z.object({
   discount: z
     .union([z.object({ kind: z.literal("percent"), basisPoints: z.number().int().min(0).max(10000) }), z.object({ kind: z.literal("amount"), cents: z.number().int().min(0).max(MAX_CENTS) })])
     .nullable(),
+  tax: z.object({ rateId: Id, ppm: z.number().int().min(1).max(MAX_TAX_PPM) }).nullable().optional(),
   recipients: z
     .array(z.object({ kind: z.enum(["to", "cc"]), name: z.string().trim().max(200), email: z.string().trim().max(320).regex(/^[^@\s]+@[^@\s]+\.[^@\s]+$/) }))
     .max(20),
@@ -62,6 +64,8 @@ function refusal(error: DbError, what: string): { ok: false; message: string; st
   const looks = viewOnlyWords(error);
   if (looks) return { ok: false, message: looks };
   if (error.code === "23503") return { ok: false, message: GONE };
+  // The editor stays open: another choice under Tax saves.
+  if (error.code === "SP409" && /tax rate changed/.test(said)) return { ok: false, message: "That tax rate changed since you opened this draft. Choose another under Tax, or reload to see the new one." };
   if (error.code === "SP409") return { ok: false, message: STALE, stale: true };
   if (error.code === "SP412") return { ok: false, message: "The client's credit changed since you opened this review. Check the total due, then finalize.", creditChanged: true };
   if (error.code === "SP403") return { ok: false, message: "Only the matter's lead attorney, an admin or the owner can do that." };
@@ -128,6 +132,7 @@ export async function saveInvoiceDraft(
     footer: d.footer.trim(),
     discount: d.discount === null ? null : { kind: d.discount.kind, value: d.discount.kind === "percent" ? d.discount.basisPoints : d.discount.cents },
     recipients: d.recipients,
+    ...(d.tax === undefined ? {} : { tax: d.tax === null ? null : { rate_id: d.tax.rateId, ppm: d.tax.ppm } }),
   };
   const lines = d.lines.map((l) => ({
     kind: l.kind,
@@ -147,6 +152,7 @@ export async function saveInvoiceDraft(
     // Named here, a line has these and not its time entry's, none included. Left out, it has its entry's.
     task_code: l.kind === "time" ? l.taskCode : null,
     activity_code: l.kind === "time" ? l.activityCode : null,
+    taxed: l.taxed !== false,
   }));
   const { data, error } = await tryAsViewer(async (q) => {
     const saved = await row<{ version: number; matterId: string; subtotalCents: number; discountCents: number; totalCents: number }>(

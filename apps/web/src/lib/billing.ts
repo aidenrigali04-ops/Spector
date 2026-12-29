@@ -1,4 +1,5 @@
 import type { CreditReason, Discount, DisplayStatus, InvoiceStatus, LineKind } from "@spector/core";
+import type { InvoiceTax } from "./billing-tax";
 
 /*
  * Invoices as the screens and the PDF read them (M5, slice 1). Browser-safe: types and small formatters only.
@@ -33,6 +34,8 @@ export interface InvoiceLine {
   /** A time line's UTBMS codes, for a LEDES file: never printed on the invoice either. */
   taskCode?: string | null;
   activityCode?: string | null;
+  /** False on a line marked Not taxed. Only matters on an invoice with a tax rate. */
+  taxed?: boolean;
 }
 
 /** What a written-down or no-charge line says under its description, on the page and on the PDF. Null for a line as recorded. */
@@ -40,6 +43,11 @@ export function adjustmentText(line: Pick<InvoiceLine, "listCents" | "writeDownC
   if (line.listCents === null || line.listCents === undefined) return null;
   if (line.noCharge) return `No charge (value ${money(line.listCents)})`;
   return `Courtesy discount of ${money(line.writeDownCents ?? 0)} from ${money(line.listCents)}`;
+}
+
+/** What stands under a line's words on the page and the PDF: what was taken off, and that an invoice's tax isn't on it. */
+export function lineNote(line: Pick<InvoiceLine, "listCents" | "writeDownCents" | "noCharge" | "taxed">, hasTax: boolean, money: (cents: number) => string): string | null {
+  return [adjustmentText(line, money), hasTax && line.taxed === false ? "Not taxed" : null].filter(Boolean).join(" · ") || null;
 }
 
 /** How much the lines' write-downs and no-charge lines took off the bill, in cents. */
@@ -142,6 +150,10 @@ export interface InvoiceDetail {
   discount: Discount | null;
   subtotalCents: number;
   discountCents: number;
+  /** Its own copy of the firm's rate, or null for none. */
+  tax: InvoiceTax | null;
+  /** What the tax is on: the taxed lines, less their share of the discount. */
+  taxableCents: number;
   taxCents: number;
   totalCents: number;
   amountPaidCents: number;
@@ -189,6 +201,8 @@ export interface CreditNote {
   /** What the client reads. */
   note: string | null;
   totalCents: number;
+  /** How much of that is tax. */
+  taxCents: number;
   /**
    * What it gave back of money already received: refunded, kept as the client's credit for their next invoice, or credit
    * of theirs this invoice had used. One that did any of these can't be voided.
@@ -230,6 +244,7 @@ export interface InvoiceDocData {
   discount: Discount | null;
   subtotalCents: number;
   discountCents: number;
+  tax: InvoiceTax | null;
   taxCents: number;
   totalCents: number;
   /** What the client's credit paid as it was issued. Credit given back later is on its credit note, not here. */
@@ -256,6 +271,7 @@ export function docDataOf(inv: InvoiceDetail): InvoiceDocData {
     discount: inv.discount,
     subtotalCents: inv.subtotalCents,
     discountCents: inv.discountCents,
+    tax: inv.tax,
     taxCents: inv.taxCents,
     totalCents: inv.totalCents,
     clientCreditCents: Number(inv.events.find((e) => e.type === "client_credit_applied")?.details.amount_cents ?? 0),
@@ -300,6 +316,8 @@ export interface DraftInput {
   memo: string;
   footer: string;
   discount: Discount | null;
+  /** The rate and the percentage as the editor shows them, or null for none. Left out, the draft keeps what it has. */
+  tax?: { rateId: string; ppm: number } | null;
   recipients: InvoiceRecipient[];
   lines: {
     kind: LineKind;
@@ -319,5 +337,7 @@ export interface DraftInput {
     /** A time line's UTBMS codes; null is none, whatever its time entry has. Left out, it takes its entry's. */
     taskCode?: string | null;
     activityCode?: string | null;
+    /** False: no tax on it. Left out, it's taxed. */
+    taxed?: boolean;
   }[];
 }

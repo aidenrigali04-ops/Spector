@@ -1097,5 +1097,259 @@
    "taxCents": 0,
    "totalCents": 6000000
   }
+ },
+ {
+  "name": "tax of half a cent rounds up",
+  "lines": [
+   {
+    "kind": "flat_fee",
+    "quantity": 1,
+    "rateCents": 10
+   }
+  ],
+  "discount": null,
+  "increment": 6,
+  "taxPpm": 50000,
+  "untaxed": [],
+  "expected": {
+   "lineAmounts": [
+    10
+   ],
+   "subtotalCents": 10,
+   "discountCents": 0,
+   "taxableCents": 10,
+   "taxCents": 1,
+   "totalCents": 11
+  }
+ },
+ {
+  "name": "tax just under half a cent is none",
+  "lines": [
+   {
+    "kind": "flat_fee",
+    "quantity": 1,
+    "rateCents": 9
+   }
+  ],
+  "discount": null,
+  "increment": 6,
+  "taxPpm": 50000,
+  "untaxed": [],
+  "expected": {
+   "lineAmounts": [
+    9
+   ],
+   "subtotalCents": 9,
+   "discountCents": 0,
+   "taxableCents": 9,
+   "taxCents": 0,
+   "totalCents": 9
+  }
+ },
+ {
+  "name": "7.625% on an hour",
+  "lines": [
+   {
+    "kind": "time",
+    "minutes": 60,
+    "rateCents": 65000
+   }
+  ],
+  "discount": null,
+  "increment": 6,
+  "taxPpm": 76250,
+  "untaxed": [],
+  "expected": {
+   "lineAmounts": [
+    65000
+   ],
+   "subtotalCents": 65000,
+   "discountCents": 0,
+   "taxableCents": 65000,
+   "taxCents": 4956,
+   "totalCents": 69956
+  }
+ },
+ {
+  "name": "tax on time, not on an expense",
+  "lines": [
+   {
+    "kind": "time",
+    "minutes": 90,
+    "rateCents": 40000
+   },
+   {
+    "kind": "expense",
+    "quantity": 2,
+    "rateCents": 18750
+   }
+  ],
+  "discount": null,
+  "increment": 6,
+  "taxPpm": 76250,
+  "untaxed": [
+   1
+  ],
+  "expected": {
+   "lineAmounts": [
+    60000,
+    37500
+   ],
+   "subtotalCents": 97500,
+   "discountCents": 0,
+   "taxableCents": 60000,
+   "taxCents": 4575,
+   "totalCents": 102075
+  }
+ },
+ {
+  "name": "a percentage off takes its share of what is taxed",
+  "lines": [
+   {
+    "kind": "time",
+    "minutes": 90,
+    "rateCents": 40000
+   },
+   {
+    "kind": "expense",
+    "quantity": 2,
+    "rateCents": 18750
+   }
+  ],
+  "discount": {
+   "kind": "percent",
+   "basisPoints": 3333
+  },
+  "increment": 6,
+  "taxPpm": 47120,
+  "untaxed": [
+   1
+  ],
+  "expected": {
+   "lineAmounts": [
+    60000,
+    37500
+   ],
+   "subtotalCents": 97500,
+   "discountCents": 32497,
+   "taxableCents": 40002,
+   "taxCents": 1885,
+   "totalCents": 66888
+  }
+ },
+ {
+  "name": "an amount off takes its share of what is taxed",
+  "lines": [
+   {
+    "kind": "flat_fee",
+    "quantity": 1,
+    "rateCents": 100000
+   },
+   {
+    "kind": "flat_fee",
+    "quantity": 1,
+    "rateCents": 50000
+   }
+  ],
+  "discount": {
+   "kind": "amount",
+   "cents": 15001
+  },
+  "increment": 6,
+  "taxPpm": 76250,
+  "untaxed": [
+   1
+  ],
+  "expected": {
+   "lineAmounts": [
+    100000,
+    50000
+   ],
+   "subtotalCents": 150000,
+   "discountCents": 15001,
+   "taxableCents": 89999,
+   "taxCents": 6862,
+   "totalCents": 141861
+  }
+ },
+ {
+  "name": "nothing left after the discount, nothing to tax",
+  "lines": [
+   {
+    "kind": "flat_fee",
+    "quantity": 1,
+    "rateCents": 100000
+   }
+  ],
+  "discount": {
+   "kind": "percent",
+   "basisPoints": 10000
+  },
+  "increment": 6,
+  "taxPpm": 76250,
+  "untaxed": [],
+  "expected": {
+   "lineAmounts": [
+    100000
+   ],
+   "subtotalCents": 100000,
+   "discountCents": 100000,
+   "taxableCents": 0,
+   "taxCents": 0,
+   "totalCents": 0
+  }
+ },
+ {
+  "name": "every line untaxed",
+  "lines": [
+   {
+    "kind": "flat_fee",
+    "quantity": 1,
+    "rateCents": 100000
+   }
+  ],
+  "discount": null,
+  "increment": 6,
+  "taxPpm": 76250,
+  "untaxed": [
+   0
+  ],
+  "expected": {
+   "lineAmounts": [
+    100000
+   ],
+   "subtotalCents": 100000,
+   "discountCents": 0,
+   "taxableCents": 0,
+   "taxCents": 0,
+   "totalCents": 100000
+  }
+ },
+ {
+  "name": "a large invoice with a small rate",
+  "lines": [
+   {
+    "kind": "flat_fee",
+    "quantity": 1,
+    "rateCents": 7499999999
+   }
+  ],
+  "discount": {
+   "kind": "amount",
+   "cents": 1
+  },
+  "increment": 6,
+  "taxPpm": 299999,
+  "untaxed": [],
+  "expected": {
+   "lineAmounts": [
+    7499999999
+   ],
+   "subtotalCents": 7499999999,
+   "discountCents": 1,
+   "taxableCents": 7499999998,
+   "taxCents": 2249992499,
+   "totalCents": 9749992497
+  }
  }
 ]

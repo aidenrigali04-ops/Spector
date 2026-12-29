@@ -1,6 +1,6 @@
-import { billableMinutes, formatHours, parseTerms, termsLabel, type LineKind } from "@spector/core";
+import { billableMinutes, formatHours, parseTerms, taxLabel, termsLabel, type LineKind } from "@spector/core";
 import { Document, Page, Text, View } from "@react-pdf/renderer";
-import { adjustmentText, writtenOffCents, formatDay, type InvoiceDocData, type InvoiceLine } from "@/lib/billing";
+import { lineNote, writtenOffCents, formatDay, type InvoiceDocData, type InvoiceLine } from "@/lib/billing";
 import { MUTED, pdfMoney as money, pdfStyles as s } from "./pdf-styles";
 
 /*
@@ -16,7 +16,7 @@ const SECTIONS: { kind: LineKind; title: string }[] = [
   { kind: "adjustment", title: "Adjustments" },
 ];
 
-function TimeLines({ lines, increment }: { lines: InvoiceLine[]; increment: number }) {
+function TimeLines({ lines, increment, hasTax }: { lines: InvoiceLine[]; increment: number; hasTax: boolean }) {
   const minutes = lines.reduce((sum, l) => sum + billableMinutes(l.minutes ?? 0, increment), 0);
   return (
     <View>
@@ -32,7 +32,7 @@ function TimeLines({ lines, increment }: { lines: InvoiceLine[]; increment: numb
         <View key={i} style={s.row} wrap={false}>
           <Text style={s.cDate}>{l.entryDate ? formatDay(l.entryDate) : ""}</Text>
           <Text style={s.cWho}>{l.timekeeperName ?? ""}</Text>
-          <Description line={l} />
+          <Description line={l} hasTax={hasTax} />
           <Text style={s.cNum}>{formatHours(billableMinutes(l.minutes ?? 0, increment))}</Text>
           <Text style={s.cRate}>{money(l.rateCents)}</Text>
           <Text style={s.cAmount}>{l.noCharge ? "No charge" : money(l.amountCents)}</Text>
@@ -48,18 +48,18 @@ function TimeLines({ lines, increment }: { lines: InvoiceLine[]; increment: numb
   );
 }
 
-/** A line's words and, when it was written down or not charged, what was taken off. The firm's reason is never printed. */
-function Description({ line }: { line: InvoiceLine }) {
-  const adjusted = adjustmentText(line, money);
+/** A line's words, what was taken off when it was written down or not charged, and whether it's left out of the tax. The firm's reason is never printed. */
+function Description({ line, hasTax }: { line: InvoiceLine; hasTax: boolean }) {
+  const note = lineNote(line, hasTax, money);
   return (
     <View style={s.cDesc}>
       <Text>{line.description}</Text>
-      {adjusted ? <Text style={{ color: MUTED, fontSize: 8, marginTop: 1.5 }}>{adjusted}</Text> : null}
+      {note ? <Text style={{ color: MUTED, fontSize: 8, marginTop: 1.5 }}>{note}</Text> : null}
     </View>
   );
 }
 
-function OtherLines({ lines }: { lines: InvoiceLine[] }) {
+function OtherLines({ lines, hasTax }: { lines: InvoiceLine[]; hasTax: boolean }) {
   return (
     <View>
       <View style={s.headRow} fixed>
@@ -70,7 +70,7 @@ function OtherLines({ lines }: { lines: InvoiceLine[] }) {
       </View>
       {lines.map((l, i) => (
         <View key={i} style={s.row} wrap={false}>
-          <Description line={l} />
+          <Description line={l} hasTax={hasTax} />
           <Text style={s.cNum}>{l.quantity ?? 1}</Text>
           <Text style={s.cRate}>{money(l.rateCents)}</Text>
           <Text style={s.cAmount}>{l.noCharge ? "No charge" : money(l.amountCents)}</Text>
@@ -148,7 +148,7 @@ export function InvoiceDocument({ data }: { data: InvoiceDocData }) {
           return (
             <View key={kind} style={s.section}>
               <Text style={s.sectionTitle}>{title}</Text>
-              {kind === "time" ? <TimeLines lines={lines} increment={data.firm.timeIncrementMinutes} /> : <OtherLines lines={lines} />}
+              {kind === "time" ? <TimeLines lines={lines} increment={data.firm.timeIncrementMinutes} hasTax={data.tax !== null} /> : <OtherLines lines={lines} hasTax={data.tax !== null} />}
             </View>
           );
         })}
@@ -176,9 +176,9 @@ export function InvoiceDocument({ data }: { data: InvoiceDocData }) {
               <Text>{money(-data.discountCents)}</Text>
             </View>
           ) : null}
-          {data.taxCents > 0 ? (
+          {data.tax || data.taxCents > 0 ? (
             <View style={s.totalRow}>
-              <Text>Tax</Text>
+              <Text>{taxLabel(data.tax?.name ?? null, data.tax?.ppm ?? null)}</Text>
               <Text>{money(data.taxCents)}</Text>
             </View>
           ) : null}

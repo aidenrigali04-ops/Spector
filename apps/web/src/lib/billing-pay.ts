@@ -158,6 +158,9 @@ export interface PayView {
   timeZone: string;
   subtotalCents: number;
   discountCents: number;
+  /** The tax's name and percentage, when the invoice has one. */
+  taxName: string | null;
+  taxPpm: number | null;
   taxCents: number;
   totalCents: number;
   amountPaidCents: number;
@@ -181,6 +184,7 @@ export interface PayView {
     quantity: number | null;
     rateCents: number;
     amountCents: number;
+    taxed: boolean;
   }[];
   /** What went back to the client. One their bank refused is still on its way to them. */
   refunds: { method: PaymentMethod; status: "pending" | "succeeded"; amountCents: number; refundedOn: string; cardLast4: string | null; toTrust: boolean }[];
