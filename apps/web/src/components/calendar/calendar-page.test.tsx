@@ -162,7 +162,7 @@ afterEach(() => {
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-async function render(date = "2026-12-16", week: CalendarWeek | null = WEEK, viewerId = DANA, openEvent: string | null = null, openAt: string | null = null, mode: "visible" | "hidden" = "visible") {
+async function render(date = "2026-12-16", week: CalendarWeek | null = WEEK, viewerId = DANA, openEvent: string | null = null, openAt: string | null = null, mode: "visible" | "hidden" = "visible", prep = false) {
   if (!root) {
     host = document.createElement("div");
     document.body.append(host);
@@ -180,6 +180,7 @@ async function render(date = "2026-12-16", week: CalendarWeek | null = WEEK, vie
             viewerId={viewerId}
             openEvent={openEvent}
             openAt={openAt}
+            prep={prep}
             week={Object.assign(Promise.resolve(data), { status: "fulfilled", value: data })}
           />
         </TooltipProvider>
@@ -491,6 +492,45 @@ describe("changing events on the week", () => {
       await tick();
     });
     expect(document.activeElement?.matches("[data-week-hours]")).toBe(true);
+  });
+
+  describe("a prep brief", () => {
+    // An event ahead of the clock: the brief is for what's coming.
+    const AHEAD: CalendarWeek = { ...WEEK, events: [{ ...WEEK.events[0]!, startsAt: "2026-12-17T14:30:00.000Z", endsAt: "2026-12-17T15:30:00.000Z", matter: { id: "m1", name: "Bellhaven contract dispute" } } as WeekEvent] };
+    const show = (date = "2026-12-16", week = AHEAD) => render(date, week, DANA, null, null, "visible", true);
+    const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 20))));
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"], now: new Date(WEEK.now) });
+      vi.stubGlobal("fetch", vi.fn(async () => Response.json({ prep: { status: "nothing" }, lastContact: null, notRead: [] })));
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    });
+    const openBrief = async () => {
+      await show();
+      await click(block());
+      await click([...document.querySelectorAll("button")].find((b) => b.textContent === "Prep brief")!);
+      await settle();
+    };
+
+    it("gives the keyboard back to its event when it closes", async () => {
+      await openBrief();
+      expect(document.querySelectorAll("[role='dialog']")).toHaveLength(1);
+      expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url) === "/api/calendar/prep")).toHaveLength(1);
+      await press("Escape", document.querySelector("[role='dialog']")!);
+      await settle();
+      expect(document.querySelector("[role='dialog']")).toBeNull();
+      expect(document.activeElement?.getAttribute("data-event-id")).toBe("e1");
+    });
+
+    it("closes when other days are shown", async () => {
+      await openBrief();
+      const next = DAYS.map((d) => `2026-12-${Number(d.slice(8)) + 7}`);
+      await show("2026-12-23", { ...AHEAD, days: next, events: [] });
+      await settle();
+      expect(document.querySelector("[role='dialog']")).toBeNull();
+    });
   });
 
   it("returns the keyboard to the week when quick create closes", async () => {

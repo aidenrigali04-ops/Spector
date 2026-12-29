@@ -1,0 +1,61 @@
+[
+  {
+    "event": "Hearing: summary judgment",
+    "points": [
+      {
+        "part": "stake",
+        "text": "Bellhaven asks for the second and third shipments, or a refund of its deposit.",
+        "from": [
+          "Bellhaven demands delivery, or a refund of the deposit"
+        ]
+      },
+      {
+        "part": "issues",
+        "text": "Whether Bellhaven gave Coastline written notice and a chance to cure: the firm's memo says the March emails likely satisfy it.",
+        "from": [
+          "the March emails likely satisfy it"
+        ]
+      },
+      {
+        "part": "issues",
+        "text": "Dana Okafor is responsible for the expert disclosure, which is still ahead.",
+        "from": [
+          "Expert disclosure due"
+        ]
+      },
+      {
+        "part": "bring",
+        "text": "The demand letter, which cites section 4 for the missed shipments.",
+        "from": [
+          "Coastline has not delivered the second and third shipments due under section 4"
+        ]
+      },
+      {
+        "part": "bring",
+        "text": "The research memo on notice and cure.",
+        "from": [
+          "Research memo: notice and cure"
+        ]
+      }
+    ]
+  },
+  {
+    "event": "Lease amendment: execution call",
+    "points": [
+      {
+        "part": "stake",
+        "text": "The lease amendment is to be signed on this call.",
+        "from": [
+          "Kind: meeting"
+        ]
+      },
+      {
+        "part": "issues",
+        "text": "Jordan Pike has not signed the hourly fee agreement for the lease renewal.",
+        "from": [
+          "Hourly fee agreement"
+        ]
+      }
+    ]
+  }
+]

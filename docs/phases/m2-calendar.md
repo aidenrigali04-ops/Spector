@@ -68,10 +68,10 @@ The owner opened the AI slices on 2026-12-28. Each part is a pull request of its
 - [x] **1. Create in words** (`calendar-create`, `calendar/ai-create`). A line typed as the title, in quick create or the full editor ("Prep Sam for the Bellhaven hearing Thu 10-11 in Room 2"), gets **Fill in with Spector**. It says how it reads the line; Apply fills the form in, Undo takes back what nobody has changed since, and nothing is saved before Save. Hours without AM or PM are settled by the part of the day the words name, then by office hours, and what can't be settled is said and left as it was.
 - [ ] **2. Deadlines from documents**: every date in a scheduling order or a letter with its sentence, in a table. Only the rows a person approves become deadlines.
 - [ ] **3. A deadline's trigger and rule**, with the counting shown. It waits for an attorney's confirmation, as Slice 7a's do.
-- [ ] **4. Prep brief** for a hearing or a meeting on a matter, each point with its source.
+- [x] **4. Prep brief** (`calendar-prep`, `calendar/ai-week-and-brief`). A hearing, a deposition, a meeting or a consultation that isn't over, and is on a matter or a client, has **Prep brief** on its card. It opens a panel with what's at stake, what's still open and what to have with you, each point linked to the record it's from, and the last contact with the client, which code finds. Spector reads the event and its own matter's records as the person asking may, and nobody else's. It's written when it's asked for, only that person sees it, and it isn't saved. A point that names no record is left out, and a page that needs review says so beside its link.
 - [ ] **5. Find a time in words.**
 - [ ] **6. What's my week.**
-- [ ] **7. Meeting follow-up**, which Meetings mostly has (its recap and tasks): a link to it from the event.
+- [x] **7. Meeting follow-up.** Meetings has it (its recap and tasks). The card of an event that's over says so, beside **Meeting notes**, which opens it.
 
 ### Later phases, per the blueprint
 

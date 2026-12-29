@@ -194,7 +194,7 @@ Dec 29, about 1 pm Pacific, after #420 merged. The newest migration on `main`, a
 | `clients-brief`, `clients-log`, `clients-paste`, `clients-follow-up`, `clients-next-step`, `clients-filters`, `clients-cleanup` | 85 | Not worked out |
 | `agreements-reword`, `agreements-write`, `agreements-proofread`, `agreements-improve`, `agreements-fill` | 56 | Not worked out |
 | `invoices-prebill`, `invoices-time` | 37 | Not worked out |
-| `calendar-create` | 25 | Not worked out |
+| `calendar-create`, `calendar-prep` | 34 | Not worked out |
 | `messages-read`, `messages-catch-up`, `messages-search`, `messages-tasks` | 51 | $0.85 |
 | `meetings-read`, `meetings-tasks`, `meetings-recap` | 35 | $0.56 |
 
@@ -218,7 +218,7 @@ Last brought up to date on Dec 29 by Merge desk, after #421 merged. What's open 
 | --- | --- | --- |
 | **M0. Chat and Verify** | ✅ D1 to D8, F1 to F3, the chat box, Research's case search, the case index, the new look, and chat reading the firm's records and offering changes on a card | Nothing open. Our own copy of the opinions (#278) waits for the owner |
 | **M1. Clients and matters** | ✅ Every slice merged, the AI one too (on for the live site), with O1 to O7 and Firm setup 1 to 5, the Viewer level included | Nothing open. The M1 owner session is on Case Review and records |
-| **M2. Calendar** | ✅ Every slice merged, and part 1 of its AI: an event typed in words (on for the live site) | AI parts 2 to 7 (the AI owner) |
+| **M2. Calendar** | ✅ Every slice merged, and parts 1, 4 and 7 of its AI: an event typed in words, and the prep brief of a hearing or a meeting | AI parts 6, 2, 3 and 5 (the AI owner) |
 | **M3. Messages** | ✅ Slices 1 to 5 (live channels; the composer; threads, direct messages, Activity, Later and tasks; search, history and holds; channels and the sidebar), 6 (AI, on for the live site since Dec 29) and 7 (acceptance) | Nothing unfinished |
 | **M4. Docs** | ✅ Every slice merged. The AI one, all on for the live site: Ask and Summarize, the selection menu, the firm's records, Help me write, changes in one's own words, Draft with AI, Proofread, findings, the check against the records, Smart fill, Translate, hand work on, and comments | Later: a mark that links a statement to a record's exact passage, and the Defense Report for a draft (the AI owner) |
 | **M5. Invoicing** | ✅ Slices 1 to 4, 5a (billing runs), 5b (the Overview, exports, Clients' pages), 5c (matter budgets, retainer requests) and 5d (settings, lists, codes, sales tax) merged, 7 (letterhead, phones, acceptance), and of 6: the pre-bill check, the signed agreement's terms (AI, on for the live site), and time from your day with its descriptions (AI, on for the live site) | The rest of 6 (AI): narrative cleanup, an invoice from words, collections drafts, billing answers in chat. Email needs a mail provider. |
@@ -359,6 +359,7 @@ Transcription, recording, Zoom, Gmail and Outlook still wait: they need other pr
 - ✅ 5d's records part: events on client and matter records (#152), which settled issue #131. Every M2 slice has merged.
 - 🔄 Calendar's AI, seven parts, listed in [m2-calendar.md](m2-calendar.md) under "Calendar's AI" (the AI owner builds them).
   - Part 1, Create in words (`calendar/ai-create`, no migration, switch `calendar-create`): a line typed as an event's title fills the form in. The model is given the line and nothing of the firm's. Code works out the day, the hours, the colleagues and the matter (`packages/core/src/calendar/in-words.ts`, `apps/web/src/server/calendar/in-words.ts`), only from what the person can open, and stops for a client who declined AI use. The route is `POST /api/calendar/in-words`; it saves nothing. A later part that reads a day or an hour from words uses `whenInWords`, which settles AM or PM first (`hours-in-words.ts`): the reader Docs and the chat share takes "tonight 8:30" for the morning. The kind, the matter and the client already on the form stay.
+  - Part 4, the prep brief (`calendar/ai-week-and-brief`, no migration, switch `calendar-prep`), with part 7's line on the card. The route is `POST /api/calendar/prep`; it saves nothing. The event is read as the person asking sees it (`apps/web/src/server/calendar/prep.ts`), so a private one of somebody else's and one behind a wall aren't there. Its matter's records come from `firmRecords` with `only`, which looks up nobody the event's words name. The panel is `components/calendar/prep-brief.tsx`, opened from the event's card.
 
 ### M3. Messages
 

@@ -14,6 +14,8 @@ export interface RecordLink {
   /** The client or matter it's filed to: "Matter 2026-0001 Bellhaven contract dispute". */
   of: string;
   href: string;
+  /** What to know before it's relied on, said beside the link: a fact is only "Client-reported", a page "Needs review". */
+  mark?: string;
 }
 
 export interface AiRecord extends RecordLink {
@@ -24,6 +26,4 @@ export interface AiRecord extends RecordLink {
    * event to come, an invoice (it may have been paid since it was issued). For the server's own checks, never in a link.
    */
   at?: string;
-  /** What to know before it's relied on: a fact is only "Client-reported", an agreement isn't signed yet. */
-  mark?: string;
 }

@@ -191,7 +191,7 @@ export function BlankFills({ fill: { blanks, signing, skipped, more, next, unrea
   const source = (value: BlankValue) => (
     <span className="flex flex-wrap items-center gap-x-3 gap-y-2">
       {value.from ? <RecordLinks records={[value.from, ...value.also]} /> : value.look ? null : <span className="text-xs text-muted">From your firm&apos;s details</span>}
-      {value.look ? <span className="text-xs text-chip-warn-ink">{value.look}</span> : null}
+      {value.look && value.look !== value.from?.mark ? <span className="text-xs text-chip-warn-ink">{value.look}</span> : null}
     </span>
   );
   const row = ({ b, i, state }: (typeof all)[number]) => {
