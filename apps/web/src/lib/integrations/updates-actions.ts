@@ -12,7 +12,7 @@ import type { KeepAnswer, KeepUpToDate } from "./tools";
  */
 
 export async function readHubspotUpdates(): Promise<KeepUpToDate | null> {
-  return readUpdates(updatesMember(await getViewer()));
+  return readUpdates(updatesMember(await getViewer()), { differing: true });
 }
 
 export async function keepHubspotUpdated(on: boolean): Promise<KeepAnswer> {
@@ -26,7 +26,7 @@ export async function lookAtHubspot(): Promise<KeepAnswer> {
   if (looked === "failed") return { ok: false, keeper: null };
   if (typeof looked === "object" && looked.changed) revalidatePath("/clients", "layout");
   try {
-    return { ok: true, now: await readUpdates(member) };
+    return { ok: true, now: await readUpdates(member, { differing: true }) };
   } catch (err) {
     unstable_rethrow(err);
     return { ok: false, keeper: null };

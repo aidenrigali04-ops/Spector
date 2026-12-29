@@ -8,7 +8,7 @@ import { TooltipProvider } from "../ui";
 
 /*
  * The data quality list (Task 33c): Accept, Accept all with Undo, a value changed since the list was read, Add
- * role, Mark as Former, and Dismiss with Undo. The reader and the dismissals are tested in
+ * role, Mark as Former, Dismiss with Undo, and choosing between Spector's and HubSpot's. The reader and the dismissals are tested in
  * clients/data-quality.test.ts; the rules in @spector/core.
  */
 
@@ -18,7 +18,8 @@ const undoDismissIssue = vi.hoisted(() => vi.fn());
 const refresh = vi.hoisted(() => vi.fn());
 vi.mock("@/app/(paper)/(app)/clients/property-actions", () => ({ saveProperty }));
 vi.mock("@/app/(paper)/(app)/clients/data-quality-actions", () => ({ dismissIssue, undoDismissIssue }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, push: () => {}, replace: () => {} }) }));
+const search = vi.hoisted(() => ({ now: "" }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, push: () => {}, replace: () => {} }), useSearchParams: () => new URLSearchParams(search.now) }));
 
 const { DataQualityList } = await import("./data-quality");
 
@@ -44,7 +45,8 @@ const DATA: DataQuality = {
       reason: "quiet",
     },
   ],
-  limited: { formatting: false, roles: false, stale: false },
+  hubspot: null,
+  limited: { formatting: false, roles: false, stale: false, hubspot: false },
 };
 
 const notify = vi.fn();
@@ -216,5 +218,80 @@ describe("the data quality list: missing roles and stale records", () => {
     await tab("Stale records");
     await click(button("Dismiss Quarry Lane"));
     expect(dismissIssue).toHaveBeenCalledWith({ object: "client", id: QUARRY, issue: "stale", value: "2025-06-01T15:00:00+00:00" });
+  });
+});
+
+describe("the data quality list: what differs from HubSpot", () => {
+  const HUBSPOT: DataQuality = {
+    ...DATA,
+    hubspot: [
+      { object: "client", id: HARBOR, name: "harbor & reed llp", property: "phone", label: "Phone", from: "(555) 010-0142", to: "555-010-0199", ours: "(555) 010-0142", theirs: "555-010-0199" },
+      { object: "client", id: QUARRY, name: "Quarry Lane", property: "properties.nps", label: "NPS score", from: null, to: 9, ours: null, theirs: "9" },
+      { object: "person", id: JORDAN, name: "JORDAN park", property: "title", label: "Job title", from: "Controller", to: "CFO", ours: "Controller", theirs: "CFO" },
+    ],
+  };
+  const tabs = () => [...document.querySelectorAll("[role=tab]")].map((t) => t.textContent);
+  afterEach(() => {
+    search.now = "";
+  });
+
+  it("isn't mentioned where nothing came from HubSpot, whatever the address says", async () => {
+    search.now = "show=hubspot";
+    await show();
+    expect(tabs()).toHaveLength(3);
+    expect(rows()).toHaveLength(3);
+    expect(text()).not.toContain("HubSpot");
+  });
+
+  it("opens from a link, with what each of them has", async () => {
+    search.now = "show=hubspot";
+    await show(HUBSPOT);
+    expect(tabs().at(-1)).toBe("HubSpot3");
+    expect(document.querySelector("[role=tab][data-state=active]")?.textContent).toBe("HubSpot3");
+    for (const said of ["Phone", "(555) 010-0142", "555-010-0199"]) expect(rows()[0]).toContain(said);
+    expect(rows()[1]).toContain("Empty");
+    await tab("Formatting");
+    expect(rows()[0]).toContain("Harbor & Reed LLP");
+  });
+
+  it("saves HubSpot's as an edit, and Undo puts Spector's back", async () => {
+    saveProperty.mockImplementation(async (input: { value: unknown }) => ({ ok: true, value: input.value }));
+    await show(HUBSPOT);
+    await tab("HubSpot");
+    await click(button("Use HubSpot's for the NPS score on Quarry Lane"));
+    expect(saveProperty).toHaveBeenLastCalledWith({ object: "client", id: QUARRY, property: "properties.nps", expected: null, value: 9 });
+    expect(rows()).toHaveLength(2);
+    expect(notify.mock.calls.at(-1)![0]).toBe("Took HubSpot's for the NPS score on Quarry Lane");
+    expect(await lastUndo()).toBe(true);
+    expect(saveProperty).toHaveBeenLastCalledWith({ object: "client", id: QUARRY, property: "properties.nps", expected: 9, value: null });
+    expect(rows()[1]).toContain("Quarry Lane");
+  });
+
+  it("keeps Spector's against the value each has, with Undo", async () => {
+    dismissIssue.mockResolvedValue({ ok: true });
+    undoDismissIssue.mockResolvedValue({ ok: true });
+    await show(HUBSPOT);
+    await tab("HubSpot");
+    await click(button("Keep Spector's for the phone on harbor & reed llp"));
+    const issue = { object: "client", id: HARBOR, issue: "hubspot:phone", value: { ours: "(555) 010-0142", theirs: "555-010-0199" } };
+    expect(dismissIssue).toHaveBeenCalledWith(issue);
+    expect([saveProperty.mock.calls.length, rows().length]).toEqual([0, 2]);
+    expect(await lastUndo()).toBe(true);
+    expect(undoDismissIssue).toHaveBeenCalledWith(issue);
+    expect(rows()).toHaveLength(3);
+  });
+
+  it("takes HubSpot's for all, and says which weren't saved", async () => {
+    saveProperty.mockImplementation(async (input: { property: string; value: unknown }) =>
+      input.property === "phone" ? { ok: false, reason: "changed", value: "1", by: null, at: null } : input.property === "title" ? { ok: false, reason: "invalid", message: "No." } : { ok: true, value: input.value },
+    );
+    await show(HUBSPOT);
+    await tab("HubSpot");
+    await click(button("Use HubSpot's for all"));
+    expect(notify.mock.calls.at(-1)![0]).toBe("Took HubSpot's for 1 detail. 1 changed since this list was read and was left as it was. 1 couldn't be saved.");
+    expect(refresh).toHaveBeenCalled();
+    expect(rows()).toHaveLength(2);
+    expect(await lastUndo()).toBe(true);
+    expect(rows()).toHaveLength(3);
   });
 });

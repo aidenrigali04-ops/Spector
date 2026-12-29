@@ -1,3 +1,4 @@
+import { usPhone } from "../data-quality";
 import type { PropertyValue } from "../properties";
 import type { ImportObject } from "./fields";
 import { columnSource, hubspotColumns, type CellReader, type ColumnChoice, type HubspotColumn, type HubspotKind, type HubspotProperty } from "./hubspot";
@@ -36,8 +37,16 @@ const asKept = (key: string, v: unknown): unknown => {
   if (typeof v !== "string") return v ?? null;
   return (key === "domain" ? v.trim().toLowerCase() : v.trim()) || null;
 };
-const same = (key: string, a: unknown, b: unknown): boolean => {
-  const [x, y] = [asKept(key, a), asKept(key, b)];
+/** As it's compared: Data quality's fixes to a phone number, an email's capitals or the spacing change nothing it says. */
+const asRead = (key: string, v: unknown): unknown => {
+  const kept = asKept(key, v);
+  if (typeof kept !== "string") return kept;
+  if (key === "phone") return usPhone(kept) ?? kept;
+  return (key === "email" ? kept.toLowerCase() : kept).replace(/\s+/g, " ");
+};
+/** Whether two values of a property say the same, however each is written. */
+export const sameDetail = (key: string, a: unknown, b: unknown): boolean => {
+  const [x, y] = [asRead(key, a), asRead(key, b)];
   return x === y || (typeof x === "object" && typeof y === "object" && JSON.stringify(x) === JSON.stringify(y));
 };
 
@@ -57,9 +66,9 @@ export function updatesFor({ theirs, seen, ours }: { theirs: Values; seen: Value
   for (const [key, value] of Object.entries(toRemember(theirs))) {
     // One never given before was empty in HubSpot: it fills in one that's empty here, and nothing else.
     const before = Object.hasOwn(seen, key) ? seen[key] : null;
-    if (same(key, value, before)) continue;
+    if (sameDetail(key, value, before)) continue;
     next[key] = value;
-    if (!same(key, value, ours[key]) && same(key, ours[key], before)) set[key] = value as PropertyValue;
+    if (!sameDetail(key, value, ours[key]) && sameDetail(key, ours[key], before)) set[key] = value as PropertyValue;
   }
   return { set, seen: next };
 }

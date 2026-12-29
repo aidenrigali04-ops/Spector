@@ -19,6 +19,8 @@ export interface KeepUpToDate {
   changed: number;
   /** What's new at the tool since they last brought some in, as it's said: "2 companies and 5 contacts". Null when nothing is. */
   waiting: string | null;
+  /** How many details here aren't what the tool last gave, to choose between; `more` when there may be more than that. */
+  differing: { n: number; more: boolean } | null;
 }
 /** `keeper` is the colleague who keeps the same account up to date already. */
 export type KeepAnswer = { ok: true; now: KeepUpToDate | null } | { ok: false; keeper: string | null };
