@@ -26,6 +26,7 @@ const DRAFT = markupToDoc(
 );
 const PLAN: AgreementPlan = {
   template: { id: "t1", name: "House letter" },
+  partly: false,
   called: "",
   parts: [
     { kind: "change", name: "Invoices", words: ["due in 15 days"], covers: "", section: "Fees" },
@@ -127,6 +128,16 @@ describe("what was asked for and the template lacks", () => {
     // Nothing is written until it's asked for.
     expect(onWrite).not.toHaveBeenCalled();
     expect(onReword).not.toHaveBeenCalled();
+  });
+
+  it("says to look in the rest of a template that Spector read only part of, while there's something to add", async () => {
+    await open({ plan: { ...PLAN, partly: true } });
+    expect(list()!.textContent).toContain("Spector read only the first part of House letter. Look in the rest before you add anything.");
+    expect(list()!.textContent).not.toContain("What House letter doesn’t say");
+    await open({ plan: { ...PLAN, partly: true, parts: PLAN.parts.slice(0, 2), unplaced: [] } });
+    expect(list()!.textContent).not.toContain("Spector read only");
+    await open();
+    expect(list()!.textContent).not.toContain("Spector read only");
   });
 
   it("is written one at a time, after its section or before the signatures, and is added when it goes in", async () => {

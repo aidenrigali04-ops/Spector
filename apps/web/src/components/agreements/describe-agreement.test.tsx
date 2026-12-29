@@ -23,6 +23,7 @@ const template = (id: string, name: string) => ({ id, name, description: "", cat
 const TEMPLATES = [template("t-hourly", "Hourly fee agreement"), template("t-flat", "Flat fee agreement")];
 const PLAN: AgreementPlan = {
   template: { id: "t-hourly", name: "Hourly fee agreement" },
+  partly: false,
   called: "",
   parts: [
     { kind: "change", name: "Invoices", words: ["due in 15 days"], covers: "", section: "Invoices" },
@@ -33,7 +34,7 @@ const PLAN: AgreementPlan = {
   signing: ["Jordan signs"],
   unplaced: ["in blue ink"],
 };
-const NONE: AgreementPlan = { template: null, called: "Consulting agreement", parts: [{ kind: "add", name: "Scope", words: [], covers: "What the work is.", section: null }], values: [], signing: [], unplaced: [] };
+const NONE: AgreementPlan = { template: null, partly: false, called: "Consulting agreement", parts: [{ kind: "add", name: "Scope", words: [], covers: "What the work is.", section: null }], values: [], signing: [], unplaced: [] };
 
 const fetched = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
 const plans = (planning: AgreementPlanning) => fetched.mockResolvedValueOnce(Response.json({ planning }));
@@ -124,6 +125,15 @@ describe("a new agreement in the lawyer's words", () => {
     expect(field("Retainer").value).toBe("$5,000");
     expect(says()).not.toMatch(/fits|suitable|valid|enforceable/i);
     expect(agreementAction).not.toHaveBeenCalled();
+  });
+
+  it("says so when it read only part of a long template, and doesn't say the rest lacks a thing", async () => {
+    await open();
+    plans({ status: "planned", plan: { ...PLAN, partly: true } });
+    await describeIt();
+    expect(says()).toContain("It’s too long for Spector to read whole: only its first part was compared with what you asked for.");
+    expect(says()).toContain("“a late fee of 1%”Not in the part Spector read. Look for it in the rest before you add it.");
+    expect(says()).not.toContain("Not in the template");
   });
 
   it("creates the draft from the template, fills its blanks as they stand, and keeps what's left to do", async () => {

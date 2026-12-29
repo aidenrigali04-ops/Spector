@@ -89,6 +89,7 @@ describe("a plan for a new agreement", () => {
     expect([got.status, got.cache]).toEqual([200, "private, no-store"]);
     expect(plannedOf(got)).toEqual({
       template: LETTER,
+      partly: false,
       called: "",
       parts: [
         { kind: "change", name: "Invoices", words: ["Invoices are due in 15 days"], covers: "", section: "Fees and billing" },

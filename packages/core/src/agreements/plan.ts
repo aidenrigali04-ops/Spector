@@ -40,6 +40,8 @@ export interface PlanValue {
 export interface AgreementPlan {
   /** The closest of the templates; null when none is for this kind of agreement, or they'd rather not use one. */
   template: { id: string; name: string } | null;
+  /** Only part of the template was read, since it's too long: what isn't found in it may be in the rest. */
+  partly: boolean;
   /** What it's called when it has no template to be called after. */
   called: string;
   parts: PlanPart[];
@@ -267,4 +269,43 @@ export function leftUnsaid(request: string, parts: readonly Span[], others: read
     }
   }
   return { parts: grown, unplaced };
+}
+
+/* ───────────────────────────── a name or a place a section doesn't have ───────────────────────────── */
+
+/** Typed without a capital they're places all the same, and at the start of a sentence they're no plain word. */
+const STATE =
+  /(?<![\p{L}\p{N}])(?:alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|district of columbia|florida|georgia|hawaii|idaho|illinois|indiana|iowa|kansas|kentucky|louisiana|maine|maryland|massachusetts|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|new hampshire|new jersey|new mexico|new york|north carolina|north dakota|ohio|oklahoma|oregon|pennsylvania|puerto rico|rhode island|south carolina|south dakota|tennessee|texas|utah|vermont|virginia|washington|west virginia|wisconsin|wyoming)(?![\p{L}\p{N}])/giu;
+/** Written with a capital in many agreements, and no one's name. Months are part of a date, which is compared as one. */
+const TERMS = new Set(
+  "attorney attorneys lawyer lawyers counsel company customer contractor consultant employee employer landlord tenant buyer seller vendor owner recipient discloser services work fee fees cost costs expenses retainer invoice invoices payment payments term terms section exhibit schedule effective date confidential information january february march april may june july august september october november december".split(" "),
+);
+const plainWord = (w: string) => w.toLowerCase().replace(/['’]s?$/, "");
+const singular = (w: string) => (w.length > 3 ? w.replace(/s$/, "") : w);
+
+/**
+ * The names and places in a stretch of the request that `text` doesn't have: a state, however it's typed, and a word with
+ * a capital that isn't there for opening a sentence. `known` are names that say whose it is: a state in one of them is no
+ * place where the whole name is said, and is one anywhere else.
+ */
+export function namesNotIn(request: string, { from, to }: Span, text: string, known: readonly string[] = []): string[] {
+  const wordsIn = (texts: readonly string[]) => new Set(texts.flatMap((t) => (t.match(WORDS) ?? []).map((w) => singular(plainWord(w)))));
+  const has = wordsIn([text]);
+  const theirs = wordsIn(known);
+  const lacks = (w: string) => !has.has(singular(plainWord(w)));
+  const said = request.slice(from, to);
+  const unnamed = known.reduce((s, name) => (name.trim() ? s.replace(new RegExp(name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "giu"), (m) => " ".repeat(m.length)) : s), said);
+  const states = [...unnamed.matchAll(STATE)].map((m) => m[0]).filter((name) => name.split(/\s+/).some(lacks));
+  const words = [...said.matchAll(WORDS)];
+  const capital = (w: string | undefined) => w !== undefined && /^\p{Lu}/u.test(w);
+  const names = words.flatMap((m, i) => {
+    const w = m[0];
+    if (!capital(w) || w.length < 2 || FILLER.has(plainWord(w)) || TERMS.has(plainWord(w)) || theirs.has(singular(plainWord(w))) || !lacks(w)) return [];
+    const opens = /(?:^|[.!?;:\n])[\s"“'‘(]*$/.test(request.slice(0, from + m.index));
+    // "Multnomah County hears disputes" and "JAMS decides" open with a name; "Disputes go" doesn't.
+    const next = words[i + 1];
+    const named = /^\p{Lu}{2,}$/u.test(w) || (capital(next?.[0]) && /^\s+$/.test(said.slice(m.index + w.length, next!.index)));
+    return opens && !named ? [] : [w];
+  });
+  return [...new Set([...states, ...names])];
 }

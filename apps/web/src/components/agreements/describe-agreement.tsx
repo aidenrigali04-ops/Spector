@@ -224,12 +224,12 @@ function Foot({ back, onBack, children }: { back: string; onBack: () => void; ch
 const quoted = (words: readonly string[]) => words.map((w) => `“${w}”`).join(" ");
 
 /** Where one part stands beside the template. */
-function standing({ kind, words, section }: PlanPart, template: boolean): string {
+function standing({ kind, words, section }: PlanPart, { template, partly }: AgreementPlan): string {
   const under = section ? ` under “${section}”` : section === "" ? " at the start" : "";
   if (kind === "there") return section === null ? "The template has none of it." : `The template says it${under}.`;
   if (kind === "change") return `The template says otherwise${under}. To change.`;
   if (!words.length) return "Spector suggests it. To add.";
-  return template ? "Not in the template. To add." : "To add.";
+  return partly ? "Not in the part Spector read. Look for it in the rest before you add it." : template ? "Not in the template. To add." : "To add.";
 }
 
 function Plan({
@@ -310,7 +310,7 @@ function Plan({
             <FileText aria-hidden className="mt-0.5 size-4 shrink-0 text-cta" />
             <span className="min-w-0">
               <span className="block font-medium text-ink">{template?.name ?? "Blank page"}</span>
-              <span className="block text-muted">{template ? "The closest of your templates. It goes in word for word." : "None of your templates is used. It starts with a line each for the client and the firm to sign."}</span>
+              <span className="block text-muted">{template ? `The closest of your templates. It goes in word for word.${plan.partly ? " It’s too long for Spector to read whole: only its first part was compared with what you asked for." : ""}` : "None of your templates is used. It starts with a line each for the client and the firm to sign."}</span>
             </span>
           </p>
           <div className="flex flex-wrap gap-2">
@@ -348,7 +348,7 @@ function Plan({
                 <li key={askedFor(p)} className="flex flex-col gap-0.5 px-3 py-2 text-sm">
                   <span className="font-medium text-ink">{p.name}</span>
                   {p.words.length || p.covers ? <span className="text-ink-2 [overflow-wrap:anywhere]">{p.words.length ? quoted(p.words) : p.covers}</span> : null}
-                  <span className="text-xs text-muted">{standing(p, template !== null)}</span>
+                  <span className="text-xs text-muted">{standing(p, plan)}</span>
                 </li>
               ))}
             </ul>

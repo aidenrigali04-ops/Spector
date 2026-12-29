@@ -36,9 +36,11 @@ export function PlanDraft({ kept: { plan, set, forget }, host }: { kept: PlanKep
   const { notify } = useShell();
   const list = useRef<HTMLUListElement>(null);
   if (!plan) return null;
-  const { rows, signing, template } = plan;
+  const { rows, signing, template, partly } = plan;
   const doc = editor && !editor.isDestroyed ? docOf(editor) : null;
   const left = rows.filter((r) => r.state === "open").length;
+  // What's to add wasn't found, and may be in what wasn't read. A section that says otherwise was.
+  const unread = partly && rows.some((r) => r.state === "open" && r.kind === "add");
 
   /** After its section, or after the agreement's own last words. */
   const placeFor = (row: PlanRow): number => {
@@ -87,7 +89,8 @@ export function PlanDraft({ kept: { plan, set, forget }, host }: { kept: PlanKep
           {left ? `${left} to add or change` : "Nothing left to add"}
         </span>
       </div>
-      {rows.length ? <p className="text-xs text-muted">{template ? `What ${template} doesn’t say as you asked. ` : ""}You read each before it goes in.</p> : null}
+      {rows.length ? <p className="text-xs text-muted">{template && !partly ? `What ${template} doesn’t say as you asked. ` : ""}You read each before it goes in.</p> : null}
+      {unread ? <p className="text-xs text-ink-2">Spector read only the first part of {template}. Look in the rest before you add anything.</p> : null}
       {why && left ? <p className="text-xs text-muted">{why}</p> : null}
       <ul ref={list} className="flex flex-col divide-y divide-line empty:hidden">
         {rows.map((row, at) => {

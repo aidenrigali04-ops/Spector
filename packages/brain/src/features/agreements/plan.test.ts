@@ -45,6 +45,7 @@ describe("a plan that came back", () => {
   it("is the template by name, what it lacks in the lawyer's words, and their values as typed", () => {
     expect(planned(raw())).toEqual({
       template: { id: "t-letter", name: "Engagement letter" },
+      partly: false,
       called: "",
       parts: [
         { kind: "change", name: "Payment", words: ["he pays within 15 days"], covers: "", section: "Invoices" },
@@ -76,6 +77,19 @@ describe("a plan that came back", () => {
     expect(kinds({ name: "Fees", words: ["Hourly at $350"], how: "there", section: 2 })).toBe("there");
     expect(kinds({ name: "Late fees", words: ["a late fee of 1% a month"], how: "there", section: 0 })).toBe("add");
     expect(kinds({ name: "Late fees", words: ["a late fee of 1% a month"], how: "change", section: 9 })).toBe("add");
+  });
+
+  it("never says a section has a name or a place it doesn't", () => {
+    const LAW = template("t-law", "Consulting agreement", "# Consulting agreement\n\n## Governing law\n\nCalifornia law governs this, and the courts of Marin County hear any dispute.");
+    const kind = (words: string, over: Partial<AgreementPlanInput> = {}) =>
+      planned(raw({ values: [], signing: [], parts: [part({ name: "Governing law", words: [words], how: "there", section: 1 })] }), input({ request: `A consulting agreement, ${words}`, templates: [LAW], ...over })).parts[0]!.kind;
+    expect(kind("governed by Oregon law")).toBe("change");
+    expect(kind("governed by oregon law")).toBe("change");
+    expect(kind("disputes go to Multnomah County")).toBe("change");
+    expect(kind("disputes go to the Oregon Tax Court")).toBe("change");
+    expect(kind("governed by California law")).toBe("there");
+    expect(kind("disputes with Marcus Hale go to Marin County")).toBe("there");
+    expect(kind("disputes with Dana Whitfield Law go to Marin County", { known: ["Dana Whitfield Law"] })).toBe("there");
   });
 
   it("takes a limit for what they want, and not for something to leave out", () => {
@@ -148,7 +162,8 @@ describe("the call", () => {
     let purpose: string | undefined;
     const model: StructuredModel = {
       generate: async (req) => {
-        sent = userText(req.user);
+        // The first call: one that wasn't given whole is read again on its own.
+        sent ||= userText(req.user);
         purpose = req.context?.purpose;
         return { data: req.schema.parse(raw()), usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }, servedByFallback: false };
       },
@@ -203,6 +218,52 @@ describe("the call", () => {
     expect(calls).toHaveLength(2);
     expect(calls[1]).toContain("The end.");
     expect(got).toMatchObject({ status: "planned", plan: { template: { id: "t11" }, parts: [{ section: "Last" }] } });
+  });
+
+  /** Says "there" of what it can read, and that it's to add otherwise, as the instructions have it. */
+  const reads = (clause: string, words: string) => {
+    const calls: string[] = [];
+    const model: StructuredModel = {
+      generate: async (req) => {
+        const sent = userText(req.user);
+        calls.push(sent);
+        const n = Number(/<section n="(\d+)" title="Ending"/.exec(sent)?.[1] ?? 0);
+        const there = sent.includes(clause);
+        return { data: req.schema.parse(raw({ template: 1, values: [], signing: [], parts: [part({ name: "Ending", words: [words], how: there ? "there" : "add", section: there ? n : 0 })] })), usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }, servedByFallback: false };
+      },
+    };
+    return { calls, model };
+  };
+  const ENDING = "Either side may end this at any time.";
+  const withEnding = (id: string, words: number) => template(id, `Template ${id}`, `# T\n\n## Work\n\n${"word ".repeat(words)}\n\n## Ending\n\n${ENDING}`);
+
+  it("says the template has a clause that comes after what the first call was given of it", async () => {
+    const { calls, model } = reads(ENDING, "either side can end it");
+    const templates = ["a", "b", "c", "d", "e", "f"].map((id) => withEnding(id, 3_000));
+    const got = await planAgreement(input({ request: "A letter, and either side can end it", templates }), model);
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).not.toContain(ENDING);
+    expect(calls[1]).toContain(ENDING);
+    expect(got).toMatchObject({ status: "planned", plan: { template: { id: "a" }, partly: false, parts: [{ kind: "there", section: "Ending", words: ["either side can end it"] }] } });
+  });
+
+  it("gives every template whole when they all fit, in one call", async () => {
+    const { calls, model } = reads(ENDING, "either side can end it");
+    const got = await planAgreement(input({ request: "A letter, and either side can end it", templates: [withEnding("a", 5_000), withEnding("b", 5_000)] }), model);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).not.toContain('cut="yes"');
+    expect(got).toMatchObject({ plan: { partly: false, parts: [{ kind: "there" }] } });
+  });
+
+  it("says that it read only part of a template too long to be given whole", async () => {
+    const { calls, model } = reads(ENDING, "either side can end it");
+    const long = withEnding("a", 17_000);
+    const got = await planAgreement(input({ request: "A letter, and either side can end it", templates: [long, NDA] }), model);
+    expect(calls.at(-1)).not.toContain(ENDING);
+    expect(got).toMatchObject({ plan: { template: { id: "a" }, partly: true, parts: [{ kind: "add", section: null }] } });
+    // Nor is what they want left out known not to be in the rest.
+    const none = checkAgreementPlan(raw({ values: [], signing: [], parts: [part({ words: ["No arbitration"], how: "there" })] }), input({ request: "A letter. No arbitration", templates: [long], use: "a" }));
+    expect(none).toMatchObject({ plan: { partly: true, parts: [{ kind: "add", words: ["No arbitration"] }] } });
   });
 
   it("answers a refusal, and passes on a failure", async () => {

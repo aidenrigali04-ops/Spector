@@ -24,6 +24,8 @@ export interface PlanRow extends Omit<PlanPart, "kind"> {
 export interface KeptPlan {
   /** The template the draft was made from, by name. */
   template: string | null;
+  /** Spector read only part of it, so what's to add may be in the rest. */
+  partly?: boolean;
   rows: PlanRow[];
   /** What they said of who signs. */
   signing: string[];
@@ -33,12 +35,12 @@ const NAME = 60;
 const short = (words: string) => (words.length > NAME ? `${words.slice(0, NAME).trimEnd()}…` : words);
 
 /** What's still to do once the template is in; null when it says all that was asked for. */
-export function planToKeep({ template, parts, unplaced, signing }: AgreementPlan): KeptPlan | null {
+export function planToKeep({ template, partly, parts, unplaced, signing }: AgreementPlan): KeptPlan | null {
   const rows: PlanRow[] = [
     ...parts.flatMap(({ kind, ...part }): PlanRow[] => (kind === "there" ? [] : [{ ...part, kind, state: "open", put: "", by: null }])),
     ...unplaced.map((words): PlanRow => ({ kind: "add", name: short(words), words: [words], covers: "", section: null, state: "open", put: "", by: null })),
   ];
-  return rows.length || signing.length ? { template: template?.name ?? null, rows, signing } : null;
+  return rows.length || signing.length ? { template: template?.name ?? null, partly, rows, signing } : null;
 }
 
 const keyOf = (agreementId: string) => `spector:agreements:plan:${agreementId}`;

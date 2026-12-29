@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { markupToDoc } from "./markup";
-import { askedFor, blanksToAnswer, leftUnsaid, placeOfWords, planSection, templateParts, wholeFigure, wordsAt } from "./plan";
+import { askedFor, blanksToAnswer, leftUnsaid, namesNotIn, placeOfWords, planSection, templateParts, wholeFigure, wordsAt } from "./plan";
 
 const LETTER = markupToDoc(
   [
@@ -124,6 +124,38 @@ describe("what the plan leaves out", () => {
   it("goes with the row it's a part of", () => {
     expect(left("Add a late fee of 1% a month on anything overdue; that's all", ["late fee of 1%"])).toMatchObject({ words: ["late fee of 1% a month on anything overdue"], unplaced: [] });
     expect(left("If it ends early, unused hours are refunded", ["refunded"]).words).toEqual(["unused hours are refunded"]);
+  });
+});
+
+describe("a name or a place that a section doesn't have", () => {
+  const CALIFORNIA = "Governing law. The laws of the State of California govern this agreement, and the courts of Marin County hear any dispute.";
+  const lacks = (words: string, known: string[] = [], text = CALIFORNIA) => namesNotIn(words, { from: 0, to: words.length }, text, known);
+
+  it("is another state, however it's typed", () => {
+    expect(lacks("governed by Oregon law")).toEqual(["Oregon"]);
+    expect(lacks("governed by oregon law")).toEqual(["oregon"]);
+    expect(lacks("new york law applies")).toEqual(["new york"]);
+    expect(lacks("Texas law applies")).toEqual(["Texas"]);
+    expect(lacks("governed by california law")).toEqual([]);
+  });
+
+  it("is another county, court or body", () => {
+    expect(lacks("disputes go to Multnomah County")).toEqual(["Multnomah"]);
+    expect(lacks("Multnomah County hears disputes")).toEqual(["Multnomah"]);
+    expect(lacks("heard in the Superior Court of Marin County")).toEqual(["Superior"]);
+    expect(lacks("JAMS decides any dispute")).toEqual(["JAMS"]);
+    expect(lacks("disputes go to Marin County")).toEqual([]);
+  });
+
+  it("isn't the word a sentence opens with, a term of the agreement or a month", () => {
+    expect(lacks("Disputes are heard there")).toEqual([]);
+    expect(lacks("the Client pays the Retainer in January")).toEqual([]);
+  });
+
+  it("isn't whose it is, though a state in a person's name is still a state", () => {
+    expect(lacks("Marcus Hale pays Hale's invoices", ["Marcus Hale"])).toEqual([]);
+    expect(lacks("what Oregon Supply Co. owes", ["Oregon Supply Co."])).toEqual([]);
+    expect(lacks("governed by Georgia law", ["Georgia Pike"])).toEqual(["Georgia"]);
   });
 });
 
