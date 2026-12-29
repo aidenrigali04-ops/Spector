@@ -37,6 +37,8 @@ export const AI_FEATURES = [
   "clients-brief",
   /** Docs: a document's defined terms, its dates, and what changed since a version, in Ask Spector's panel ("docs-read"). */
   "docs-findings",
+  /** Docs: a document's blanks filled in from the firm's records, each beside where it's from (Smart fill). */
+  "docs-fill",
   /** Clients: rough notes of a call or a meeting, written out as it's logged, with tasks and changes to accept. */
   "clients-log",
 ] as const;

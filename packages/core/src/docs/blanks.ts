@@ -2,7 +2,7 @@ import type { RecordLink } from "../ai-records";
 import type { DocJSON } from "./build";
 import { FOOTNOTE, footnoteText } from "./footnotes";
 import { marked, sizeOf, standsFor, suggested, textBlocks } from "./lines";
-import { MERGE_FIELD, mergeFieldLabel, mergeFieldText } from "./merge-fields";
+import { MERGE_FIELD, MERGE_FIELDS, mergeFieldLabel, mergeFieldText } from "./merge-fields";
 import { numberDocument } from "./numbering";
 import { NEEDED } from "./write";
 
@@ -68,7 +68,7 @@ export interface FilledBlank extends DocBlank {
 }
 
 export type DocFill =
-  | { status: "filled"; blanks: FilledBlank[]; signing: number; skipped: BlankSkipped[]; /** Blanks past the most it goes through. */ more: number }
+  | { status: "filled"; blanks: FilledBlank[]; signing: number; skipped: BlankSkipped[]; /** Blanks past the most it goes through. */ more: number; /** Why the records weren't gone through for those with no value. */ unread?: string }
   /** No blank in it but those for whoever signs. */
   | { status: "no_blanks"; signing: number; skipped: BlankSkipped[] }
   | { status: "refused" };
@@ -76,7 +76,7 @@ export type DocFill =
 const flat = (s: string) => s.replace(/\s+/g, " ").trim();
 
 /** What's for whoever signs, by what a blank asks for or by the word before a line. */
-const SIGNS = /\b(?:signatures?|signatory|signed|signs?|initials?|initialed|notary|notari[sz]ed|witness(?:ed)?|attest(?:ed)?|seal|consents?|access code|by|x)\b/i;
+const SIGNS = /\b(?:signatures?|signatory|signed|signs?|initials?|initialed|notary|notari[sz]ed|witness(?:ed)?|attest(?:ed)?|seal|consents?|access code)\b/i;
 /** A line's whole label, in a signature block: "By:", "Its:", "Date:", "Name:". */
 const SIGNS_HERE = /^(?:by|its|x|name|title|print(?:ed)? name|dated?|date signed|signature|signed|initials?|witness|attest|notary(?: public)?|authorized (?:signature|signatory))\s*:?\s*$/i;
 /** "this ____ day of ______, 20__": the day it's signed. */
@@ -85,7 +85,7 @@ const THE_DAY = /\bthis\s+_*\s*(?:day\s+of\b)?|_\s*day\s+of\b/i;
 /** Bracketed words that aren't a blank: an editor's note, a page's direction, an exhibit's name. */
 const NOT_BLANK =
   /^(?:sic|emphasis|citations?|internal|quotations?|footnotes?|cleaned up|reserved|intentionally|deliberately|remainder|rest of|signature pages?|signatures? (?:on|follow|appear)|end of|continued|exhibit|schedule|annex|appendix|attachment|section|article|page|see|omitted|redacted|original|translation|draft|confidential|privileged|\d+(?:st|nd|rd|th)?)\b/i;
-const ASKS = /^(?:insert|enter|add|fill in|specify|describe|state|list|tbd|to be|date|name|amount|number|address|city|county|email|phone|title|rate|price|term|period|days?|months?|years?|●|•|\$)/i;
+const ASKS = /^(?:(?:the|an?|your|our) )?(?:insert|enter|add|fill in|specify|describe|state|list|tbd|to be|date|name|amount|number|address|city|county|email|phone|title|rate|price|term|period|days?|months?|years?|●|•|\$)/i;
 
 /** What a placeholder in brackets asks for; null when the brackets aren't one. */
 function bracketAsks(inside: string, before: string, after: string): string | null {
@@ -156,7 +156,7 @@ export function blanksIn(content: DocJSON): DocBlanks {
       if (asks === null) continue;
       const rest = flat(line.replace(/_+/g, " "));
       const label = flat(line.slice(0, start)).split(/_{3,}|\t/).at(-1)!.trim();
-      const signs = asks ? SIGNS.test(asks) && !/^(?:signatory|signer)'?s? name/i.test(asks) : !rest || SIGNS_HERE.test(label) || SIGNS_HERE.test(rest) || THE_DAY.test(line.slice(Math.max(0, start - 24), end + 12));
+      const signs = asks ? SIGNS.test(asks) && !/^(?:signatory|signer)'?s? name/i.test(asks) : !rest || SIGNS_HERE.test(label) || SIGNS_HERE.test(rest) || (rest.split(" ").length <= 5 && SIGNS.test(rest)) || THE_DAY.test(line.slice(Math.max(0, start - 24), end + 12));
       if (signs) {
         signing++;
         continue;
@@ -172,7 +172,7 @@ export function blanksIn(content: DocJSON): DocBlanks {
 export function valueAt(value: string, { before, after }: Pick<BlankPlace, "before" | "after">): string {
   let text = flat(value);
   if (/\$\s*$/.test(before)) text = text.replace(/^\$\s*/, "");
-  const unit = /^\s*(%|percent|dollars?|(?:business\s+|calendar\s+)?(?:hours?|days?|weeks?|months?|years?))(?!\p{L})/iu.exec(after)?.[1];
+  const unit = /^\s*(%|percent|dollars?|(?:per|an?|each) (?:hour|day|week|month|quarter|year)|(?:business\s+|calendar\s+)?(?:hours?|days?|weeks?|months?|years?))(?!\p{L})/iu.exec(after)?.[1];
   if (unit) {
     const said = new RegExp(`\\s*${unit.replace(/s$/i, "").replace(/\s+/g, "\\s+")}s?$`, "i");
     if (said.test(text) && text.replace(said, "")) text = text.replace(said, "");
@@ -187,3 +187,25 @@ export const asksToFill = (request: string): boolean => {
   const asked = flat(request).replace(/[.!?]+$/, "");
   return asked.split(" ").length <= 14 && FILLS.test(asked) && !/\b(?:with|as|using) (?!(?:the |our |my )?(?:records?|clients?|matters?|files?|firm|what))/i.test(asked);
 };
+
+/**
+ * The merge field that a blank is, or is called the same as ("[Client name]"), of those the client's, the matter's and
+ * the firm's own pages fill: its value takes no model. "[Date]" isn't one: which day it means, only the text says.
+ */
+export function recordFieldOf({ key, asks }: Pick<DocBlank, "key" | "asks">): string | null {
+  const field = key ? MERGE_FIELDS.find((f) => f.key === key) : MERGE_FIELDS.find((f) => f.key !== "Agreement.Date" && f.label.toLowerCase() === asks.toLowerCase());
+  return field?.fromRecord ? field.key : null;
+}
+
+/** The most different words of a document's blanks that long records are read by. */
+const AROUND_WORDS = 200;
+/** What the blanks ask for, and the words around them: what a long agreement is read by, to fill them. */
+export function aroundBlanks(blanks: readonly DocBlank[]): string {
+  const words = new Set<string>();
+  for (const { asks, under = "", places } of blanks)
+    for (const word of [asks, under, ...places.slice(0, 3).map((p) => `${p.before} ${p.after}`)].join(" ").match(/[\p{L}\d][\p{L}\d.,/-]*[\p{L}\d]/gu) ?? []) {
+      if (words.size >= AROUND_WORDS) return [...words].join(" ");
+      words.add(word.toLowerCase());
+    }
+  return [...words].join(" ");
+}
