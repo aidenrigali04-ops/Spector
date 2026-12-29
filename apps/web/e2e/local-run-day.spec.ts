@@ -11,12 +11,13 @@ import { sidewaysScroll } from "./portal-support";
  * Other specs move the firm's billing clock, so the day is found by its date and not taken to be the billing today.
  */
 
-const MINUTES = 24;
-const WORDS = "Day spec: phone call about the delivery receipts";
+/** A second try finds the first one's call still there, so each has a call and an entry of its own. */
+const minutes = () => 24 + test.info().retry;
+const words = () => `Day spec ${minutes()}: phone call about the delivery receipts`;
 const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date());
 
 const sheet = (page: Page) => page.getByRole("dialog", { name: "Time from your day" });
-const theCall = (page: Page) => sheet(page).getByRole("listitem").filter({ hasText: `, ${MINUTES} min` });
+const theCall = (page: Page) => sheet(page).getByRole("listitem").filter({ hasText: `, ${minutes()} min` });
 const hours = (of: Locator) => of.getByRole("textbox", { name: /^Hours for / });
 const toast = (page: Page, text: string) => expect(page.getByRole("status").filter({ hasText: text }).first()).toBeVisible();
 
@@ -42,7 +43,7 @@ async function openDay(page: Page, day: string): Promise<void> {
 async function onlyTheCall(page: Page): Promise<void> {
   for (const field of await hours(sheet(page)).all()) await field.fill("");
   await hours(theCall(page)).fill("0.4");
-  await theCall(page).getByRole("textbox", { name: /^What you did for / }).fill(WORDS);
+  await theCall(page).getByRole("textbox", { name: /^What you did for / }).fill(words());
   await expect(sheet(page).getByRole("button", { name: "Record 1 entry, 0.4 h" })).toBeEnabled();
 }
 
@@ -63,7 +64,7 @@ test.describe("as Dana", () => {
     await page.getByRole("option", { name: "Marcus Hale" }).click();
     await log.getByRole("combobox", { name: "Outcome" }).click();
     await page.getByRole("option", { name: "Connected" }).click();
-    await log.getByRole("spinbutton", { name: "Duration in minutes" }).fill(String(MINUTES));
+    await log.getByRole("spinbutton", { name: "Duration in minutes" }).fill(String(minutes()));
     await log.getByRole("textbox", { name: "Notes" }).fill("Day spec: he'll send the receipts.");
     await log.getByRole("button", { name: "Log call" }).click();
     await toast(page, "Call logged");
@@ -74,7 +75,7 @@ test.describe("as Dana", () => {
     await expect(theCall(page).getByRole("link", { name: /^Marcus Hale/ })).toBeVisible();
     await expect(theCall(page).getByRole("textbox", { name: "What you did for Marcus Hale" })).toHaveValue("Phone call with Marcus Hale");
     // Its own length, unless the seeded calendar has something timed on this matter today, which it may have been.
-    await expect(hours(theCall(page))).toHaveValue(/^(0\.4)?$/);
+    await expect(hours(theCall(page))).toHaveValue(/^(0\.4\d?)?$/);
     // The firm's notes on the call aren't in what the client will read.
     await expect(sheet(page).getByText(/he'll send the receipts/)).toHaveCount(0);
     await expectAccessible(page);
@@ -96,7 +97,7 @@ test.describe("as Dana", () => {
     await sheet(page).getByRole("button", { name: "Record 1 entry, 0.4 h" }).click();
     await toast(page, "Recorded 1 entry, 0.4 h");
     await expect(sheet(page)).toHaveCount(0);
-    const entry = page.getByRole("button", { name: new RegExp(WORDS) });
+    const entry = page.getByRole("button", { name: new RegExp(words()) });
     await expect(entry).toContainText(CONTRACT.label);
     await expect(entry).toContainText("Unbilled");
 
@@ -123,10 +124,11 @@ test.describe("as Dana", () => {
     await page.setViewportSize({ width: 375, height: 760 });
     await openDay(page, today());
     await expect(theCall(page)).toBeVisible();
+    // This waits until the sheet has finished sliding in. Measured before that, it's still partly off the screen.
+    await expectAccessible(page);
     expect(await sidewaysScroll(page)).toBeLessThanOrEqual(0);
     expect(await sheet(page).evaluate((el) => Math.max(...[el, ...el.querySelectorAll("*")].map((e) => e.getBoundingClientRect().right)) - window.innerWidth)).toBeLessThanOrEqual(0);
     await expect(sheet(page).getByRole("button", { name: /^Record/ })).toBeInViewport();
-    await expectAccessible(page);
     await shot(page, "day-sheet-phone");
     // Closed from the keyboard, it goes back to where it was opened.
     await page.keyboard.press("Escape");

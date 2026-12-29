@@ -903,7 +903,7 @@ Two parts, so the first is of use to a client who said no to AI, and to a firm b
 
 - [x] On Time, "From your day" lists what the person did on their matters on a day, matter by matter: meetings, events, calls and meetings they wrote up in Clients, documents they saved, agreements they prepared or sent, and tasks they finished. Only matters they can record time on, and only what they can open.
 - [x] The hours start from what was measured: a meeting's, an event's or a call's own length. Two things at once start empty, each saying what the other was, so two clients are never billed for one hour without somebody deciding so. A document says when it was open that day, and its hours are for the person to fill in.
-- [x] The words start from what was done ("Attended hearing", "Phone call with Mara Quinlan"). An event's, a meeting's or a task's own name is shown and never put in the words, since they can end up on the client's bill.
+- [x] The words start from what was done ("Attended hearing", "Phone call with Mara Quinlan"). An event's, a meeting's or a task's own name is shown and never put in the words, since they can end up on the client's bill. A private event's words, and those of a meeting made from one, name nobody: more people read a matter's time than can open the event.
 - [x] What has hours is recorded, all of it or none, after one look. An entry keeps what it came from, so nothing is suggested twice, in two tabs either. Time already on the matter that day is shown beside it.
 - [x] Time logged from a meeting's own page says which meeting too.
 

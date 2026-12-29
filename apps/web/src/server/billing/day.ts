@@ -26,7 +26,8 @@ import { billingTodayOn, recordsTimeOn, timeMattersOn } from "./time";
 /*
  * What a person did on their matters on a day, for their time (M5, Slice 6c), less what they've logged. No model reads
  * any of it. Everything is read as the person asking, so a matter, a private event or a document they can't open isn't
- * there, and only on matters they can record time on.
+ * there, and only on matters they can record time on. An entry is read by everyone who sees the matter's time, and later
+ * by the client, so the words for a private event, or a meeting made from one, name nobody.
  */
 
 /** The live database learns what an entry was logged from a few minutes after the code does. */
@@ -72,12 +73,13 @@ async function meetingsOn(q: Queryable, b: Between): Promise<{ done: DayDone[]; 
     occurrence: string | null;
     videoUrl: string | null;
     location: string | null;
+    hidden: boolean | null;
     people: { userId: string | null; name: string; attendance: Attendance }[] | null;
   }>(
     q,
     `select s.id::text as id, s.title, s.matter_id::text as "matterId", s.starts_at as "startsAt", s.ends_at as "endsAt",
             (s.starts_at at time zone s.time_zone)::time = '00:00' and (s.ends_at at time zone s.time_zone)::time = '00:00' as "wholeDays",
-            s.state, s.organizer_id = $2 as organizer, s.medium, s.event_id::text as "eventId", s.occurrence, ev.video_url as "videoUrl", ev.location,
+            s.state, s.organizer_id = $2 as organizer, s.medium, s.event_id::text as "eventId", s.occurrence, ev.video_url as "videoUrl", ev.location, ev.visibility = 'private' as hidden,
             (select json_agg(json_build_object('userId', mp.user_id, 'name', coalesce(mp.guest_name, nullif(p.display_name, ''), p.email, 'Former member'), 'attendance', mp.attendance)
                              order by mp.added_at, mp.id)
              from public.meeting_participants mp left join public.profiles p on p.id = mp.user_id where mp.session_id = s.id) as people
@@ -103,7 +105,7 @@ async function meetingsOn(q: Queryable, b: Between): Promise<{ done: DayDone[]; 
         from: iso(m.startsAt),
         to: iso(m.endsAt),
         length: lengthOf(m.startsAt, m.endsAt, m.wholeDays),
-        words: timeNarrative(how, m.people ?? [], b.me),
+        words: timeNarrative(how, m.hidden ? [] : (m.people ?? []), b.me),
       };
     }),
     // An event with a meeting made from it is the meeting, whether or not they were there.
@@ -120,6 +122,7 @@ async function eventsOn(q: Queryable, b: Between, ofMeetings: ReadonlySet<string
     matterId: string;
     organizerId: string;
     deponent: string | null;
+    hidden: boolean;
     videoUrl: string | null;
     location: string | null;
     timeZone: string;
@@ -133,7 +136,7 @@ async function eventsOn(q: Queryable, b: Between, ofMeetings: ReadonlySet<string
     occurrence: string | null;
   }>(
     q,
-    `select e.id::text as id, e.kind::text as kind, e.title, e.matter_id::text as "matterId", e.organizer_id::text as "organizerId", e.deponent, e.video_url as "videoUrl", e.location,
+    `select e.id::text as id, e.kind::text as kind, e.title, e.matter_id::text as "matterId", e.organizer_id::text as "organizerId", e.deponent, e.visibility = 'private' as hidden, e.video_url as "videoUrl", e.location,
             e.time_zone as "timeZone", e.all_day as "allDay", e.starts_at as "startsAt", e.ends_at as "endsAt", e.start_date::text as "startDate", e.end_date::text as "endDate",
             e.recurrence, e.series_id::text as "seriesId", e.occurrence
      from public.events e
@@ -164,7 +167,7 @@ async function eventsOn(q: Queryable, b: Between, ofMeetings: ReadonlySet<string
       if (ofMeetings.has(eventKey(e.id, key)) || (e.seriesId && ofMeetings.has(eventKey(e.seriesId, e.occurrence)))) return [];
       const invited = guestsAt(guests.get(e.id) ?? [], answers.get(e.id), key ?? "");
       if (invited.find((g) => g.id === b.me)?.response === "no") return [];
-      const there = invited.filter((g) => g.response !== "no").map((g) => ({ userId: g.id, name: g.name, attendance: "unknown" as const }));
+      const there = e.hidden ? [] : invited.filter((g) => g.response !== "no").map((g) => ({ userId: g.id, name: g.name, attendance: "unknown" as const }));
       return [
         {
           kind: "event",
@@ -176,7 +179,7 @@ async function eventsOn(q: Queryable, b: Between, ofMeetings: ReadonlySet<string
           from,
           to,
           length: from && to ? lengthOf(from, to) : null,
-          words: e.kind === "meeting" ? timeNarrative(howItHappened({ medium: null, videoUrl: e.videoUrl, location: e.location }), there, b.me) : eventWords(e.kind, e.deponent),
+          words: e.kind === "meeting" ? timeNarrative(howItHappened({ medium: null, videoUrl: e.videoUrl, location: e.location }), there, b.me) : eventWords(e.kind, e.hidden ? null : e.deponent),
         },
       ];
     });
