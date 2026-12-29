@@ -15,6 +15,7 @@ export * from "./find";
 export * from "./fonts";
 export * from "./footnotes";
 export * from "./format";
+export * from "./hand-on";
 export * from "./header-footer";
 export * from "./home-query";
 export * from "./images";

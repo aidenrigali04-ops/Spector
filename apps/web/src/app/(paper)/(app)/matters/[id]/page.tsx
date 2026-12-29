@@ -6,12 +6,13 @@ import { MatterRecordView } from "@/components/crm/matter-record";
 import { RecordLoadError, RecordSkeleton } from "@/components/crm/record-frame";
 import { aiFeatureOn } from "@/lib/ai-features";
 import { matterTab } from "@/lib/matter-tabs";
-import { canTidyNotes } from "@/server/ai/consent";
+import { canSuggestNextStep, canTidyNotes } from "@/server/ai/consent";
 import { eventsForRecord, type RecordEvents } from "@/server/calendar/search";
 import { clientFacets } from "@/server/crm/clients";
 import { matterFollowThrough, type MatterFollowThrough } from "@/server/crm/follow-through";
 import { leadShutOut, type LeadShutOut } from "@/server/crm/matter-lead";
 import { getMatterRecord, type MatterRecord } from "@/server/crm/matter-record";
+import { hasStalled } from "@/server/crm/matters";
 import { firmMembers, type Member } from "@/server/crm/members";
 import { recordCustom, type RecordCustom } from "@/server/crm/record-custom";
 import { viewOnly, type ViewOnly } from "@/server/crm/view-only";
@@ -99,6 +100,7 @@ async function MatterRecordLoader({ params, searchParams }: PageProps<"/matters/
       leadCan={leadCan}
       viewOnly={looks}
       brief={aiFeatureOn(process.env, "clients-brief")}
+      nextStep={canSuggestNextStep(record.client.aiConsent) && hasStalled(record, new Date(), viewer.firm.timezone)}
       viewer={{ id: viewer.id, canReview: viewer.role === "owner" || viewer.role === "admin" || viewer.role === "attorney" }}
       now={new Date().toISOString()}
       timeZone={viewer.firm.timezone}

@@ -1,8 +1,8 @@
 import { briefClient, CLIENT_BRIEF_PROMPT_VERSION, type StructuredModel } from "@spector/brain";
-import { AI_RECORD_KINDS, BRIEF_PARTS, type Brief } from "@spector/core";
+import { BRIEF_PARTS, type Brief } from "@spector/core";
 import { z } from "zod";
 import { loadJsonl } from "../datasets";
-import { caseMeta, type FeatureEval, type FeatureScore } from "./types";
+import { AiRecordCase as CaseRecord, caseMeta, PatternList as Patterns, type FeatureEval, type FeatureScore } from "./types";
 
 /**
  * The Spector brief on a client's or a matter's page (`packages/brain/src/features/clients/brief.ts`), on an invented
@@ -11,9 +11,6 @@ import { caseMeta, type FeatureEval, type FeatureScore } from "./types";
  * `scripts/features/clients-brief.ts`.
  */
 export const CLIENTS_BRIEF_DATASET = "features/clients-brief.jsonl";
-
-const CaseRecord = z.object({ kind: z.enum(AI_RECORD_KINDS), title: z.string(), of: z.string(), href: z.string(), text: z.string(), at: z.string().optional() });
-const Patterns = z.array(z.string().min(1).refine((v) => { try { return Boolean(new RegExp(v)); } catch { return false; } }, "not a pattern"));
 
 export const ClientsBriefCase = z.object({
   ...caseMeta,

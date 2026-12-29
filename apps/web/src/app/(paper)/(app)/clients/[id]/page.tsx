@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { ClientRecordView } from "@/components/crm/client-record";
 import { RecordLoadError, RecordSkeleton } from "@/components/crm/record-frame";
 import { aiFeatureOn } from "@/lib/ai-features";
+import { canDraftFollowUp } from "@/server/ai/consent";
 import { eventsForRecord, type RecordEvents } from "@/server/calendar/search";
 import { getClientRecord, toLogChoices, type ClientRecord } from "@/server/crm/client-record";
 import { clientFacets } from "@/server/crm/clients";
@@ -82,6 +83,7 @@ async function ClientRecordLoader({ params }: Pick<PageProps<"/clients/[id]">, "
       inquiries={inquiries}
       viewOnly={looks}
       brief={aiFeatureOn(process.env, "clients-brief")}
+      followUps={canDraftFollowUp(record.client.aiConsent)}
       paste={record.client.aiConsent !== false && aiFeatureOn(process.env, "clients-paste")}
       members={members}
       choices={{ attorneys: facets.attorneys, practices: practiceChoices(facets.practices, areas) }}

@@ -1143,6 +1143,17 @@ What Google Docs has and Docs leaves out, and why. None of it is on the blueprin
 - Two people's suggested deletions that meet over a paragraph's end: Accept all leaves the paragraphs apart. One person's join them.
 - A table column dragged very narrow, after the page was made wider, can jump wider when it's let go.
 
+### From Docs AI, handing work on (2026-12-29)
+
+- A card for an event has no guests, place, reminder or repeat, and one for time has no task code and is billable: they're set where it's made. A task can't be given to a client.
+- A message goes in the matter's channel, or the client's when the document is on no matter. It can't go to one colleague. A matter whose channel is archived has none.
+- What's brought in with @ isn't read for a card, which says so. The link and the document's name go in a task's or an event's notes, and the card doesn't show them before Confirm.
+- When the last card is dismissed, the keyboard is left on the page and not back in the question box. It's so in the live chat too.
+- A request that turns out to be a question is asked again as one, which uses two of the day's questions.
+- The next question in the panel isn't told what was put on cards, so "make it Tuesday" is read as being about the document. The card itself can be changed.
+- A day the document counts from something else ("within ten days after the payment") is left open, even where the document gives the day it counts from.
+- Home's chat doesn't offer these cards yet: it changes what's there, and drafts messages. The cards and what confirms them are shared, so it needs only its own prompt to.
+
 ### From S, Slice 18 (legal templates; 2026-12-23)
 
 **For the lawyer who reads the library.** Every template is at `/legal-templates/<slug>`. All 683 law links were opened in December 2026 except Delaware's code site and one USCIS policy page, which refuse automatic checks. The Texas, Florida, California, New York and federal figures on the linked pages were read against the law's own text.
@@ -1634,9 +1645,19 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 ### From M1, large imports (2026-12-29)
 
 - An import takes up to 10,000 rows, but about 5,000 new clients is what fits in the database's two minutes, and fewer in a firm with many more than 4,000 names. Past that nothing is saved and the import says to split the file. What's left is spread evenly over comparing the names, checking who may open what matches, reading it and saving the client. An index on parts of names (`pg_trgm`) would take the first of those away.
+- Importing into an empty firm is slower than into one with 4,000 names: 2,000 new clients took 36.5 s against 17.4 s, and 4,000 took 106.1 s against 39.6 s. Not looked into yet. It may be that Postgres keeps plans it chose for an empty table until the import ends.
 
 ### From M1, Smart fill (2026-12-29)
 
 - Only text can be pasted. A letterhead that's a picture, a PDF or a Word file can't be read in the form.
 - Import from pasted text brings in 50 clients or people at once, and doesn't put a person at a client. A client's page does.
 - A client who declined AI use is found in a text by name, website or email. A name of one word without its ending ("Northwind" for Northwind LLC) counts only on a line of its own. One mentioned only by a nickname, or by a contact's name alone, isn't found.
+
+### From M1, a follow-up email and the next step (2026-12-29)
+
+- A follow-up is drafted from calls, meetings and notes on the record. Notes kept in Meetings aren't read for one: Meetings has its own recap.
+- There's no Email on a matter's page, so a follow-up starts from the client's or the person's.
+- A call saved on a contact with no client and no matter can be the latest one after they change clients: nothing on the call says which client it was about.
+- The draft goes to the person's own mail app, so the record doesn't show that it was sent. Sending from Spector waits for a mail provider.
+- A message longer than about 1,900 characters is copied, to be pasted, since some mail apps cut a longer link.
+- Whoever asks for a next step sees it, and nobody else does. A task that comes of it shows to whoever can open the matter.

@@ -6,10 +6,9 @@ import {
   agreementText,
   type ClauseCategory,
   type PMDoc,
-  type PMNode,
 } from "@spector/core/agreements";
 import type { Editor } from "@tiptap/core";
-import { BookmarkPlus, Search } from "lucide-react";
+import { BookmarkPlus, Search, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { findClauses, saveClause } from "@/app/(paper)/(app)/agreements/actions";
@@ -18,7 +17,7 @@ import { useShell } from "../shell/shell-context";
 import { Button, Dialog, Field, IconButton, Input, Select, pillClasses } from "../ui";
 import { dragGhost } from "./drag-ghost";
 import { PLACEHOLDERS } from "./parties";
-import { CLAUSE_DRAG_TYPE, newSpot, putIn } from "./rearrange";
+import { CLAUSE_DRAG_TYPE, newSpot, putIn, withFreshFieldIds } from "./rearrange";
 
 /*
  * The clause library beside a draft, as PandaDoc's content library: search the firm's clauses and Spector's, then
@@ -28,26 +27,20 @@ import { CLAUSE_DRAG_TYPE, newSpot, putIn } from "./rearrange";
 
 const SEARCH_DELAY = 200;
 
-/** A clause's fields with new ids: each insertion is fields of its own. */
-export function withFreshFieldIds(doc: PMDoc): PMNode[] {
-  const fresh = (n: PMNode): PMNode => {
-    const next: PMNode = { ...n };
-    if (n.type === "agreementField") {
-      const kind = String(n.attrs?.kind ?? "text");
-      const role = String(n.attrs?.role ?? "client");
-      next.attrs = { ...n.attrs, id: `${kind}-${role}-${Math.random().toString(36).slice(2, 8)}` };
-    }
-    if (n.content) next.content = n.content.map(fresh);
-    return next;
-  };
-  return doc.content.map(fresh);
-}
-
 /**
  * The library beside a draft or a template: click a clause to put it in after the caret's paragraph, or drag it to
  * where it belongs. `focused` changes when the toolbar asks for a clause: the search takes the keyboard.
  */
-export function ClausesPanel({ editor, focused = 0 }: { editor: Editor | null; focused?: number }) {
+export function ClausesPanel({
+  editor,
+  focused = 0,
+  onWrite,
+}: {
+  editor: Editor | null;
+  focused?: number;
+  /** Has Spector find or write one: for what was looked for, or with nothing, to be asked. Left out where that's off. */
+  onWrite?: (request?: string) => void;
+}) {
   const [q, setQ] = useState("");
   const [category, setCategory] = useState<ClauseCategory | "all">("all");
   const [found, setFound] = useState<{ for: string; clauses: Clause[] } | null>(null);
@@ -92,7 +85,14 @@ export function ClausesPanel({ editor, focused = 0 }: { editor: Editor | null; f
       <ul aria-label="Clauses" aria-busy={loading} className="flex flex-col gap-1.5">
         {loading && list.length === 0 ? <li className="py-6 text-center text-sm text-muted">Looking…</li> : null}
         {!loading && list.length === 0 ? (
-          <li className="py-6 text-center text-sm text-muted">{q.trim() ? `No clause matches “${q.trim()}”.` : "No clauses here yet."}</li>
+          <li className="flex flex-col items-center gap-2 py-6 text-center text-sm text-muted">
+            {q.trim() ? `No clause matches “${q.trim()}”.` : "No clauses here yet."}
+            {onWrite && q.trim() ? (
+              <Button size="sm" onClick={() => onWrite(q.trim())}>
+                Write one with Spector
+              </Button>
+            ) : null}
+          </li>
         ) : null}
         {list.map((c) => (
           <li key={c.id}>
@@ -121,6 +121,12 @@ export function ClausesPanel({ editor, focused = 0 }: { editor: Editor | null; f
           </li>
         ))}
       </ul>
+      {onWrite ? (
+        <Button size="sm" onClick={() => onWrite()} className="self-start">
+          <Sparkles aria-hidden />
+          Write a clause with Spector
+        </Button>
+      ) : null}
       <Link href="/agreements/clauses" className="self-start text-xs text-muted hover:text-ink hover:underline">
         Manage clauses
       </Link>

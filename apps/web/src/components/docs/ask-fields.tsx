@@ -193,7 +193,7 @@ export function CameFrom({ from, records, onGoTo }: { from: readonly PassageLink
 }
 
 /** Under what came back: a change to it in one's own words, the usual ones, and putting it in the text. */
-export function DraftFooter({ busy, canWrite, label = SUGGEST_IT, goesIn = "Goes in as your suggestion, to accept or reject.", what = "document", onSuggest, onStop, onChange, onAgain }: { busy: boolean; canWrite: boolean; label?: string; goesIn?: string; what?: string; onSuggest: () => void; onStop: () => void; onChange: (change: string) => void; onAgain: () => void }) {
+export function DraftFooter({ busy, canWrite, label = SUGGEST_IT, goesIn = "Goes in as your suggestion, to accept or reject.", what = "document", again = "Try again", fixed = false, onSuggest, onStop, onChange, onAgain }: { busy: boolean; canWrite: boolean; label?: string; goesIn?: string; what?: string; again?: string; /** Too long to change here. */ fixed?: boolean; onSuggest: () => void; onStop: () => void; onChange: (change: string) => void; onAgain: () => void }) {
   const [change, setChange] = useState("");
   if (busy)
     return (
@@ -206,7 +206,7 @@ export function DraftFooter({ busy, canWrite, label = SUGGEST_IT, goesIn = "Goes
   };
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-2.5">
-      <form
+      {fixed ? null : <form
         className="flex items-end gap-1.5"
         onSubmit={(e) => {
           e.preventDefault();
@@ -226,21 +226,26 @@ export function DraftFooter({ busy, canWrite, label = SUGGEST_IT, goesIn = "Goes
         <Button type="submit" aria-label="Send" title="Send" size="icon" className="mb-0.5" disabled={!change.trim() || !canWrite}>
           <ArrowUp aria-hidden />
         </Button>
-      </form>
+      </form>}
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="primary" size="sm" disabled={!canWrite} onClick={onSuggest}>
           {label}
         </Button>
-        <Button size="sm" disabled={!canWrite} onClick={() => onChange("Make it shorter.")}>
-          Shorter
-        </Button>
-        <Button size="sm" disabled={!canWrite} onClick={() => onChange("Make it more formal.")}>
-          More formal
-        </Button>
+        {fixed ? null : (
+          <>
+            <Button size="sm" disabled={!canWrite} onClick={() => onChange("Make it shorter.")}>
+              Shorter
+            </Button>
+            <Button size="sm" disabled={!canWrite} onClick={() => onChange("Make it more formal.")}>
+              More formal
+            </Button>
+          </>
+        )}
         <Button size="sm" disabled={!canWrite} onClick={onAgain}>
-          Try again
+          {again}
         </Button>
       </div>
+      {fixed ? <p className="text-xs text-ink-2">It&apos;s too long to change here. Use it, then select the part to change.</p> : null}
       <p className="text-xs text-muted">{canWrite ? goesIn : `You can't edit this ${what} right now.`}</p>
     </div>
   );
