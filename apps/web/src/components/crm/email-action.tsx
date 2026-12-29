@@ -146,8 +146,9 @@ function EmailSheet({
       }}
       footer={
         <>
+          {/* On a phone the three don't fit on one line, and the sheet's own corner closes it. */}
           <DialogClose asChild>
-            <Button>Close</Button>
+            <Button className="max-sm:hidden">Close</Button>
           </DialogClose>
           <Button disabled={!written.message.trim()} onClick={() => void copy().then((ok) => setSaid(ok ? "Message copied." : "Couldn't copy it. Select the message and copy it."))}>
             Copy message
@@ -285,7 +286,7 @@ function Checks({ drafted: { draft, notRead } }: { drafted: Drafted }) {
       ) : null}
       <LeftOut lines={draft.leftOut} />
       <Dropped count={draft.dropped} />
-      {draft.notThere.length ? <p className="text-xs text-chip-warn-ink">Taken out with them, because the note and the records don&apos;t say it: {draft.notThere.join(", ")}</p> : null}
+      {draft.notThere.length ? <p className="text-xs text-chip-warn-ink">Taken out, since nothing on file says it: {draft.notThere.join(", ")}</p> : null}
       <NotRead notRead={notRead} />
     </>
   );
