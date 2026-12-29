@@ -18,6 +18,8 @@ const { dana, sam, priya } = SEED.people;
 const ROLES: Record<string, string> = { [dana]: "owner", [sam]: "attorney", [priya]: "paralegal" };
 let signedIn: string = dana;
 
+// A few at a time, so the test of what waits needs only a few.
+vi.mock("@spector/core", async (original) => ({ ...(await original<typeof import("@spector/core")>()), HUBSPOT_CLIENTS_AT_ONCE: 4 }));
 vi.mock("@/lib/db", () => ({ firmDbOn: () => true, firmDbFromEnv: async () => db }));
 vi.mock("@/server/viewer", () => ({
   administers: (role: string) => role === "owner" || role === "admin",
@@ -248,7 +250,7 @@ describe("the firm's properties", () => {
 
   it("stop the whole import when one can't be made", async () => {
     const before = await counts();
-    expect(await refused([vessel({ make: [{ header: "Vessel", label: "vessel", type: "text", options: [] }], cells: [["Never Made", "Anna"]] })])).toMatchObject({ ok: false, status: 400 });
+    expect(await refused([vessel({ make: [{ header: "Vessel", label: "vessel", type: "number", options: [] }], cells: [["Never Made", "4"]] })])).toMatchObject({ ok: false, status: 400 });
     expect(await counts()).toBe(before);
   }, 60_000);
 });
@@ -327,3 +329,82 @@ describe("the route", () => {
     expect(await refused([{ ...part({ cells: [["A"]] }), object: "person" }])).toMatchObject({ ok: false, status: 400 });
   });
 });
+
+it("keeps colleagues on one office line, and people of one name, apart", async () => {
+  await q("insert into public.people (workspace_id, first_name, last_name, phone, created_by) values ($1, 'Cy', 'Linden', '617-555-0142', $2)", [SEED.firmId, dana]);
+  const contacts = part({
+    from: "contacts",
+    headers: ["First name", "Last name", "Email", "Phone", "Job title"],
+    mapping: { "First name": "first_name", "Last name": "last_name", Email: "email", Phone: "phone", "Job title": "title" },
+    cells: [
+      ["Di", "Linden-Office", "di@linden.example", "(617) 555-0142", "Paralegal"],
+      ["Bo", "Linden-Office", "bo@linden.example", "(617) 555-0142", "Clerk"],
+      ["Jo", "Linden-Name", "jo@one.example", "", ""],
+      ["Jo", "Linden-Name", "jo@two.example", "", ""],
+    ],
+  });
+  const [done] = await bring([contacts]);
+  expect(done).toMatchObject({ counts: { created: 4, updated: 0, skipped: 0, refused: 0 }, namesakes: 0 });
+  expect(await q("select email, title from public.people where first_name = 'Cy' and last_name = 'Linden'")).toEqual([{ email: null, title: null }]);
+}, 60_000);
+
+it("never fills in a client who is a person from someone else of that name, and says so", async () => {
+  await q("insert into public.clients (workspace_id, kind, name, email, status, created_by) values ($1, 'person', 'Noa Birch', 'noa@home.example', 'client', $2)", [SEED.firmId, dana]);
+  const contacts = part({
+    from: "contacts",
+    object: "client",
+    headers: ["Full name", "Client type", "Email", "Phone"],
+    mapping: { "Full name": "name", "Client type": "kind", Email: "email", Phone: "phone" },
+    cells: [
+      ["Noa Birch", "Person", "noa@work.example", "555-0144"],
+      ["Wes Birch", "Person", "wes@one.example", ""],
+      ["Wes Birch", "Person", "wes@two.example", ""],
+    ],
+  });
+  for (const onMatch of ["fill", "update"] as const) {
+    const [checked] = await bring([contacts], { dry: true, onMatch });
+    expect(checked).toMatchObject({ counts: { created: 1, updated: 0, skipped: 2, refused: 0 }, namesakes: 2 });
+    expect(checked!.notes.map((n) => [n.n, n.reason, n.namesake])).toEqual([
+      [2, "ambiguous", true],
+      [4, "duplicate_in_file", true],
+    ]);
+  }
+  await bring([contacts]);
+  expect((await clientNamed("Noa Birch"))!.phone).toBeNull();
+}, 60_000);
+
+it("brings in new clients some at a time, each with their people, and makes a property once", async () => {
+  const names = ["Alder", "Beech", "Cedar", "Dogwood", "Elm", "Fir"].map((n) => `${n} Joinery`);
+  await q("insert into public.clients (workspace_id, kind, name, status, created_by) values ($1, 'organization', 'Zelkova Joinery', 'client', $2)", [SEED.firmId, dana]);
+  const companies = part({
+    headers: ["Company name", "Timber"],
+    mapping: { "Company name": "name", Timber: null },
+    make: [{ header: "Timber", label: "Timber", type: "text", options: [] }],
+    // One the firm has already doesn't take a place.
+    cells: [...names, "Zelkova Joinery"].map((n) => [n, n.split(" ")[0]!]),
+  });
+  const contacts = part({
+    from: "contacts",
+    headers: ["First name", "Email"],
+    mapping: { "First name": "first_name", Email: "email" },
+    cells: [["Timber-A", "a@joinery.example"], ["Timber-F", "f@joinery.example"], ["Timber-Z", "z@joinery.example"]],
+    companies: ["companies-0", "companies-5", "companies-6"],
+  });
+  const first = await bring([companies, contacts], { dry: true });
+  expect(first.map((p) => [p.counts.created, p.counts.updated, p.waiting])).toEqual([
+    [4, 1, [6, 7]],
+    [2, 0, [3]],
+  ]);
+  const only = (p: HubspotImportPart, waiting: number[], wait: boolean): HubspotImportPart => {
+    const at = p.rows.flatMap((r, i) => (waiting.includes(r.n) === wait ? [i] : []));
+    return { ...p, rows: at.map((i) => p.rows[i]!), ids: at.map((i) => p.ids[i]!), companies: p.companies && at.map((i) => p.companies![i]!) };
+  };
+  const [w1, w2] = first.map((p) => p.waiting);
+  const now = await bring([only(companies, w1!, false), only(contacts, w2!, false)]);
+  expect(now.map((p) => [p.counts.created, p.waiting])).toEqual([[4, []], [2, []]]);
+  const then = await bring([only(companies, w1!, true), only(contacts, w2!, true)]);
+  expect(then.map((p) => [p.counts.created, p.joined, p.properties])).toEqual([[2, 0, []], [1, 1, []]]);
+  expect(await one("select count(*)::int as v from public.property_definitions where label = 'Timber'")).toBe(1);
+  expect((await clientNamed("Fir Joinery"))!.properties).toEqual({ timber: "Fir" });
+  expect(await one("select c.name as v from public.people p join public.clients c on c.id = p.client_id where p.first_name = 'Timber-F'")).toBe("Fir Joinery");
+}, 60_000);

@@ -60,10 +60,10 @@ export function HubspotChoose({
               <li key={kind}>
                 <label className={clsx("flex items-center gap-3 px-3 py-3", total ? "cursor-pointer" : "cursor-not-allowed")}>
                   <Checkbox checked={plan[kind].on} disabled={!total} onCheckedChange={(on) => change(kind, (p) => ({ ...p, on: on === true }))} />
-                  <span className="text-sm font-medium text-ink">
+                  <span className="text-sm font-medium whitespace-nowrap text-ink">
                     {KIND_WORDS[kind]} <span className="font-normal text-muted tabular-nums">{n(total)}</span>
                   </span>
-                  <span className="ml-auto text-sm text-muted">{plan[kind].object === "client" ? "become clients" : "become people, each at their client"}</span>
+                  <span className="ml-auto text-right text-sm text-muted">{plan[kind].object === "client" ? "become clients" : "become people, each at their client"}</span>
                 </label>
               </li>
             );

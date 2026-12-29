@@ -11,7 +11,7 @@ import type { HubspotSetup } from "@/server/crm/hubspot-setup";
 import { Button, buttonClass, Callout, EmptyState, Skeleton } from "../ui";
 import { HubspotCheck, type Checked } from "./hubspot-check";
 import { HubspotChoose } from "./hubspot-choose";
-import { propertiesToRead, readyPart, startPlan, viewPlan, without, type KindView, type ReadyPart } from "./hubspot-plan";
+import { onlyWaiting, propertiesToRead, readyPart, startPlan, viewPlan, without, type KindView, type ReadyPart } from "./hubspot-plan";
 import { counted, IMPORT_NOUN } from "./import-parts";
 
 /*
@@ -48,6 +48,13 @@ async function send(body: HubspotImportRequest): Promise<{ ok: true; result: Hub
 function madeText(parts: readonly { object: "client" | "person"; made: number }[]): string {
   const of = (object: "client" | "person") => parts.reduce((n, p) => n + (p.object === object ? p.made : 0), 0);
   return and((["client", "person"] as const).flatMap((o) => (of(o) ? [counted(of(o), IMPORT_NOUN[o])] : [])));
+}
+
+/** "240 clients and 612 people are", those left for the next go; empty when none are. */
+export function waitingText(checked: Checked | null): string {
+  const parts = checked?.result.parts.map((p) => ({ object: p.object, made: p.waiting.length })) ?? [];
+  const said = madeText(parts);
+  return said && `${said} ${parts.reduce((n, p) => n + p.made, 0) === 1 ? "is" : "are"}`;
 }
 
 export function HubspotImport({ setup }: { setup: HubspotSetup }) {
@@ -120,19 +127,34 @@ export function HubspotImport({ setup }: { setup: HubspotSetup }) {
         if (part) ready.push(part);
       }
       if (!ready.length) return setError("There's nothing to bring in from the stages you chose.");
-      setBusy({ what: "checking" });
-      const answer = await send({ parts: ready.map((r) => r.part), onMatch, dry: true });
-      if (!answer.ok) return setError(answer.message);
-      setLeaveOut(false);
-      setChecked({ ready, result: answer.result });
+      await checkThese(ready);
+    });
+
+  async function checkThese(ready: readonly ReadyPart[]) {
+    setBusy({ what: "checking" });
+    const answer = await send({ parts: ready.map((r) => r.part), onMatch, dry: true });
+    if (!answer.ok) return setError(answer.message);
+    setLeaveOut(false);
+    setDone(null);
+    setChecked({ ready, result: answer.result });
+  }
+
+  /** The ones that waited, as they were read and chosen for the first go. */
+  const next = () =>
+    alone(async () => {
+      if (checked) await checkThese(checked.ready.flatMap((r, i) => onlyWaiting(r, checked.result.parts[i]!.waiting) ?? []));
     });
 
   const bringIn = () =>
     alone(async () => {
       if (!checked) return;
       setBusy({ what: "bringing" });
+      // Only what the check covered: leaving a name out doesn't let in one that waits.
       const parts = checked.ready
-        .map((r, i) => (leaveOut ? without(r.part, new Set(checked.result.parts[i]!.adverse.map((a) => a.n))) : r.part))
+        .map((r, i) => {
+          const { waiting, adverse } = checked.result.parts[i]!;
+          return without(r.part, new Set([...waiting, ...(leaveOut ? adverse.map((a) => a.n) : [])]));
+        })
         .filter((p) => p.rows.length > 0);
       const answer = await send({ parts, onMatch, dry: false });
       if (!answer.ok) return setError(answer.message);
@@ -166,6 +188,7 @@ export function HubspotImport({ setup }: { setup: HubspotSetup }) {
   const toMake = checked?.result.parts.map((p, i) => ({ object: p.object, made: p.counts.created - (leaveOut ? flagged[i]! : 0) })) ?? [];
   const toFill = checked?.result.parts.reduce((n, p) => n + p.counts.updated, 0) ?? 0;
   const made = madeText(toMake);
+  const waiting = waitingText(checked);
   const fills = toFill ? `${onMatch === "fill" ? "fill in" : "update"} ${toFill.toLocaleString("en-US")}` : "";
 
   return (
@@ -174,9 +197,9 @@ export function HubspotImport({ setup }: { setup: HubspotSetup }) {
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-4 pt-4 pb-10 md:px-6">
           {error ? <Callout tone="danger">{error}</Callout> : null}
           {done ? (
-            <Done result={done} undone={undone} />
+            <Done result={done} undone={undone} waiting={waiting} />
           ) : checked ? (
-            <HubspotCheck checked={checked} onMatch={onMatch} leaveOut={leaveOut} onLeaveOut={setLeaveOut} />
+            <HubspotCheck checked={checked} waiting={waiting} onMatch={onMatch} leaveOut={leaveOut} onLeaveOut={setLeaveOut} />
           ) : (
             <HubspotChoose setup={setup} plan={plan} views={views} onPlan={setPlan} onMatch={onMatch} onOnMatch={(v) => setOnMatch(v as OnMatch)} disabled={busy !== null} />
           )}
@@ -184,11 +207,11 @@ export function HubspotImport({ setup }: { setup: HubspotSetup }) {
       </div>
       <footer className="shrink-0 border-t border-line bg-paper px-4 py-3 md:px-6">
         <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center gap-x-3 gap-y-2">
-          <div role="status" className="min-w-0 flex-1 basis-60 text-sm text-ink-2">
+          <div role="status" className="min-w-0 flex-1 basis-60 text-sm text-ink-2 max-sm:basis-full">
             {busy ? <Progress busy={busy} /> : step === "choose" ? problem ? <span className="text-warn">{problem}</span> : "Nothing is saved until you've seen the check." : null}
           </div>
           {step === "choose" ? (
-            <Button variant="primary" onClick={() => void check()} disabled={problem !== null || !included.length} loading={busy !== null}>
+            <Button variant="primary" className="max-sm:w-full" onClick={() => void check()} disabled={problem !== null || !included.length} loading={busy !== null}>
               {included.length ? `Check ${and(included.map((v) => counted(v.count, KIND_NOUN[v.kind])))}` : "Nothing chosen"}
             </Button>
           ) : step === "check" ? (
@@ -196,7 +219,7 @@ export function HubspotImport({ setup }: { setup: HubspotSetup }) {
               <Button variant="ghost" onClick={() => setChecked(null)} disabled={busy !== null}>
                 Back
               </Button>
-              <Button variant="primary" onClick={() => void bringIn()} disabled={!made && !fills} loading={busy !== null}>
+              <Button variant="primary" className="max-sm:flex-1" onClick={() => void bringIn()} disabled={!made && !fills} loading={busy !== null}>
                 {made ? `Bring in ${made}${fills ? `, ${fills}` : ""}` : fills ? `${fills[0]!.toUpperCase()}${fills.slice(1)} ${toFill === 1 ? "record" : "records"}` : "Nothing to bring in"}
               </Button>
             </>
@@ -207,12 +230,17 @@ export function HubspotImport({ setup }: { setup: HubspotSetup }) {
                   Undo
                 </Button>
               ) : null}
-              <Link href="/clients/imports" className={buttonClass("secondary")}>
+              <Link href="/clients/imports" className={buttonClass(waiting && !undone ? "ghost" : "secondary")}>
                 Import history
               </Link>
-              <Link href="/clients" className={buttonClass("primary")}>
+              <Link href="/clients" className={buttonClass(waiting && !undone ? "secondary" : "primary")}>
                 See clients
               </Link>
+              {waiting && !undone ? (
+                <Button variant="primary" className="max-sm:w-full" onClick={() => void next()} loading={busy !== null}>
+                  Check the next ones
+                </Button>
+              ) : null}
             </>
           )}
         </div>
@@ -238,7 +266,7 @@ function Progress({ busy }: { busy: NonNullable<Busy> }) {
   );
 }
 
-function Done({ result, undone }: { result: HubspotResult; undone: { deleted: number; kept: number } | null }) {
+function Done({ result, undone, waiting }: { result: HubspotResult; undone: { deleted: number; kept: number } | null; waiting: string }) {
   const made = madeText(result.parts.map((p) => ({ object: p.object, made: p.counts.created })));
   const updated = result.parts.reduce((n, p) => n + p.counts.updated, 0);
   const joined = result.parts.reduce((n, p) => n + p.joined, 0);
@@ -258,7 +286,8 @@ function Done({ result, undone }: { result: HubspotResult; undone: { deleted: nu
         {made && updated ? <li>{counted(updated, ["record", "records"])} already in Spector {updated === 1 ? "was" : "were"} updated.</li> : null}
         {joined ? <li>{counted(joined, IMPORT_NOUN.person)} {joined === 1 ? "is" : "are"} at their client.</li> : null}
         {properties.length ? <li>New properties: {and(properties)}.</li> : null}
-        <li>Import history keeps both lists, and can undo them later too.</li>
+        {waiting ? <li>{waiting} still to come.</li> : null}
+        <li>Import history keeps {result.parts.length === 2 ? "both lists, and can undo them" : "the list, and can undo it"} later too.</li>
       </ul>
     </Callout>
   );

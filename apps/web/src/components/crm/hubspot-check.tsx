@@ -1,5 +1,6 @@
 "use client";
 
+import { HUBSPOT_CLIENTS_AT_ONCE } from "@spector/core";
 import { clsx } from "clsx";
 import { ChevronRight } from "lucide-react";
 import { useId, useState } from "react";
@@ -22,12 +23,17 @@ export interface Checked {
 const LISTED = 200;
 const TITLE = { companies: "Companies", contacts: "Contacts" } as const;
 
-export function HubspotCheck({ checked, onMatch, leaveOut, onLeaveOut }: { checked: Checked; onMatch: "fill" | "skip" | "update"; leaveOut: boolean; onLeaveOut: (out: boolean) => void }) {
+export function HubspotCheck({ checked, waiting, onMatch, leaveOut, onLeaveOut }: { checked: Checked; waiting: string; onMatch: "fill" | "skip" | "update"; leaveOut: boolean; onLeaveOut: (out: boolean) => void }) {
   const parts = checked.result.parts.map((result, i) => ({ result, names: checked.ready[i]!.names, misfits: checked.ready[i]!.misfits }));
   const adverse = parts.flatMap(({ result, names }) => result.adverse.map((a) => ({ key: `${result.from}-${a.n}`, name: names.get(a.n) ?? "", matter: a.matter })));
   const properties = [...new Set(parts.flatMap((p) => p.result.properties))];
   return (
     <>
+      {waiting ? (
+        <Callout tone="info" title={`${HUBSPOT_CLIENTS_AT_ONCE.toLocaleString("en-US")} new clients at a time`}>
+          Each comes in with the people at them. {waiting} left for the next go, which you can start as soon as these are in.
+        </Callout>
+      ) : null}
       {adverse.length ? (
         <Callout tone="warn" title={adverse.length === 1 ? "One name is on the other side of a matter" : `${adverse.length.toLocaleString("en-US")} names are on the other side of a matter`}>
           <ul className="flex flex-col gap-0.5">
@@ -61,15 +67,16 @@ function Part({ result, names, misfits, onMatch }: { result: HubspotPartResult; 
   const { counts, notes, differing, differingCount } = result;
   const name = (row: number) => names.get(row) ?? "";
   const said = (note: HubspotPartResult["notes"][number]): string => {
+    if (note.namesake) return note.reason === "ambiguous" ? "Spector has someone of this name, with a different email or phone" : "Another contact has this name, with a different email. Only the first comes in";
     if (note.reason === "duplicate") return note.record_name && note.record_name !== name(note.n) ? `Already in Spector as ${note.record_name}` : "Already in Spector";
     if (note.reason === "unchanged") return "Already in Spector, with nothing to fill in";
     if (note.reason === "duplicate_in_file") {
       const first = name(Number(/\d+$/.exec(note.detail ?? "")?.[0]));
-      return first ? `HubSpot has them twice. They come in once, as ${first}` : "HubSpot has them twice. They come in once";
+      return first && first !== name(note.n) ? `HubSpot has them twice. They come in once, as ${first}` : "HubSpot has them twice. They come in once";
     }
     return [note.column, note.detail ?? "Can't come in"].filter(Boolean).join(": ");
   };
-  const list = (outcome: "refused" | "skipped") => notes.filter((x) => x.outcome === outcome).map((x) => ({ key: String(x.n), name: name(x.n), said: said(x) }));
+  const list = (which: (note: HubspotPartResult["notes"][number]) => boolean) => notes.filter(which).map((x) => ({ key: String(x.n), name: name(x.n), said: said(x) }));
   return (
     <section className="flex flex-col gap-3">
       <h2 className="text-lg font-semibold text-ink">{TITLE[result.from]}</h2>
@@ -78,7 +85,7 @@ function Part({ result, names, misfits, onMatch }: { result: HubspotPartResult; 
           [
             [counts.created, `new ${IMPORT_NOUN[result.object][counts.created === 1 ? 0 : 1]}`],
             [counts.updated, onMatch === "update" ? "updated" : "filled in"],
-            [counts.skipped, "left as they are"],
+            [counts.skipped, "skipped"],
             [counts.refused, "can't come in"],
           ] as const
         ).map(([value, word]) => (
@@ -91,7 +98,8 @@ function Part({ result, names, misfits, onMatch }: { result: HubspotPartResult; 
         ))}
       </dl>
       {result.joined ? <p className="text-sm text-ink-2">{counted(result.joined, IMPORT_NOUN.person)} will be at their client.</p> : null}
-      <Notes title="Can't come in" count={counts.refused} open items={list("refused")} />
+      <Notes title="Can't come in" count={counts.refused} open items={list((x) => x.outcome === "refused")} />
+      <Notes title="Someone else has this name" count={result.namesakes} open items={list((x) => x.namesake)} />
       <Notes
         title="Different in Spector, which stays as it is"
         count={differingCount}
@@ -103,7 +111,7 @@ function Part({ result, names, misfits, onMatch }: { result: HubspotPartResult; 
         count={misfits.length}
         items={misfits.slice(0, LISTED).map((m) => ({ key: `${m.n}-${m.header}`, name: name(m.n), said: `${m.header}: “${m.value}” ${m.kept === "cut" ? "is too long, so the start of it is kept" : "is left out"}` }))}
       />
-      <Notes title="Left as they are" count={counts.skipped} items={list("skipped")} />
+      <Notes title="Skipped" count={counts.skipped - result.namesakes} items={list((x) => x.outcome === "skipped" && !x.namesake)} />
     </section>
   );
 }

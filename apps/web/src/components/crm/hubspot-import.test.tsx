@@ -41,6 +41,8 @@ const part = (from: "companies" | "contacts", p: Partial<HubspotPartResult> = {}
   run: null,
   counts: { created: from === "companies" ? 2 : 1, updated: 0, skipped: 0, refused: 0 },
   notes: [],
+  waiting: [],
+  namesakes: 0,
   adverse: [],
   differing: [],
   differingCount: 0,
@@ -138,16 +140,45 @@ describe("bringing in from HubSpot", () => {
 
   it("says who a note is about, by name and never by row", async () => {
     answers = [part("companies", { counts: { created: 0, updated: 0, skipped: 1, refused: 1 }, notes: [
-      { n: 2, outcome: "refused", reason: "invalid", column: "Fleet size", detail: "Enter a number, like 42 or 3.5.", record_name: null },
-      { n: 3, outcome: "skipped", reason: "duplicate_in_file", column: null, detail: "Repeats row 2", record_name: null },
+      { n: 2, outcome: "refused", reason: "invalid", column: "Fleet size", detail: "Enter a number, like 42 or 3.5.", record_name: null, namesake: false },
+      { n: 3, outcome: "skipped", reason: "duplicate_in_file", column: null, detail: "Repeats row 2", record_name: null, namesake: false },
     ] }), part("contacts", { counts: { created: 0, updated: 0, skipped: 0, refused: 0 }, joined: 0 })];
     show();
     await press(button("Check 2 companies and 1 contact"));
     expect(text()).toContain("HarborFleet size: Enter a number, like 42 or 3.5.");
-    await press([...container.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Left as they are"))!);
+    await press([...container.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Skipped"))!);
     expect(text()).toContain("QuayHubSpot has them twice. They come in once, as Harbor");
     expect(text()).not.toMatch(/row \d/i);
     expect(button("Nothing to bring in").disabled).toBe(true);
+  });
+
+  it("lists apart those who share only a name with someone else", async () => {
+    answers = [part("companies"), part("contacts", { counts: { created: 0, updated: 0, skipped: 1, refused: 0 }, namesakes: 1, notes: [
+      { n: 2, outcome: "skipped", reason: "ambiguous", column: null, detail: "Matches a person by name, but not their email or phone", record_name: null, namesake: true },
+    ] })];
+    show();
+    await press(button("Check 2 companies and 1 contact"));
+    expect(text()).toContain("Someone else has this name 1");
+    expect(text()).toContain("LenaSpector has someone of this name, with a different email or phone");
+    // Said once: it isn't among the rest that were skipped.
+    expect([...container.querySelectorAll("button")].some((b) => b.textContent?.startsWith("Skipped"))).toBe(false);
+  });
+
+  it("brings in the first of many, then the ones that waited, without reading HubSpot again", async () => {
+    answers = [part("companies", { counts: { created: 1, updated: 0, skipped: 0, refused: 0 }, waiting: [3] }), part("contacts")];
+    show();
+    await press(button("Check 2 companies and 1 contact"));
+    expect(text()).toContain("1 client is left for the next go");
+    await press(button("Bring in 1 client and 1 person"));
+    expect(sent.at(-1)!.parts.map((p) => p.ids)).toEqual([["71"], ["1"]]);
+    expect(text()).toContain("1 client is still to come.");
+    answers = [part("companies", { counts: { created: 1, updated: 0, skipped: 0, refused: 0 } })];
+    await press(button("Check the next ones"));
+    expect(sent.at(-1)).toMatchObject({ dry: true, parts: [{ from: "companies", ids: ["72"] }] });
+    expect(sent.at(-1)!.parts).toHaveLength(1);
+    await press(button("Bring in 1 client"));
+    expect(button("Check the next ones")).toBeUndefined();
+    expect(read).toHaveBeenCalledTimes(3);
   });
 
   it("stops, with nothing sent, when HubSpot stops accepting the connection", async () => {

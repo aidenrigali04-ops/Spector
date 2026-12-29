@@ -168,6 +168,14 @@ export function readyPart(setup: HubspotSetup, plan: KindPlan, view: KindView, r
   };
 }
 
+/** Only the rows that wait for the next go; null when none do. */
+export function onlyWaiting(ready: ReadyPart, waiting: readonly number[]): ReadyPart | null {
+  const wait = new Set(waiting);
+  if (!wait.size) return null;
+  const part = without(ready.part, new Set(ready.part.rows.flatMap((r) => (wait.has(r.n) ? [] : [r.n]))));
+  return { part, names: ready.names, misfits: ready.misfits.filter((m) => wait.has(m.n)) };
+}
+
 /** The part without these rows. */
 export function without(part: HubspotImportPart, rows: ReadonlySet<number>): HubspotImportPart {
   const keep = part.rows.map((r) => !rows.has(r.n));
