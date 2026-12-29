@@ -11,6 +11,7 @@ import { useShell } from "../shell/shell-context";
 import { goToRead, putInReword } from "./reword-at";
 
 export const USE_IT = "Use it";
+const GOES_IN = "Goes into the text as your own edit. Undo takes it back.";
 const READS = "Spector reads this agreement and its client's own records, never the firm's notes. Bring in a document with @.";
 const UNSAVED = "Your latest changes aren't saved, so Spector can't read them. Try again in a moment.";
 
@@ -36,13 +37,15 @@ export function RewordCard({
 }) {
   const { notify } = useShell();
   const phone = usePhone();
+  const reads = { values, roles: partyNames(agreement.recipients) };
   return (
     <SelectionSpector
       editor={editor}
       docId={agreement.id}
       url={`/api/agreements/${agreement.id}/reword`}
-      putIn={putInReword}
+      putIn={(into, pieces, spots) => putInReword(into, pieces, spots, reads)}
       acceptLabel={USE_IT}
+      goesIn={GOES_IN}
       what="agreement"
       hint={READS}
       control={control}
@@ -55,7 +58,7 @@ export function RewordCard({
       settle={async () => ((await settle()) ? null : UNSAVED)}
       onRead={() => {}}
       onGoTo={(link) => {
-        if (editor && !goToRead(editor, link, values, partyNames(agreement.recipients))) notify("Those words aren't in the agreement's text now.");
+        if (editor && !goToRead(editor, link, reads)) notify("Those words aren't in the agreement's text now.");
       }}
       onReturn={() => editor && focusText(editor)}
     />

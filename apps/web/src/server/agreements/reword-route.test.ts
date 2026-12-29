@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { StructuredModel } from "@spector/brain";
-import type { PMDoc } from "@spector/core/agreements";
+import { partyNames, type PMDoc } from "@spector/core/agreements";
 import type { DocRewrite } from "@spector/core/docs";
 import { memberOf, openLocalDb, SEED, SEED_AGREEMENTS, seedLocalFirm, type LocalDb, type MemberRow } from "@spector/db";
 import { getSchema, type Editor } from "@tiptap/core";
@@ -132,7 +132,7 @@ async function used(id: string) {
   const targets = selected(ENDING);
   const { body } = await reword(id, { words: ["Say it has to be in writing"], targets: targets.map((t) => t.target) });
   if (body.rewrite?.status !== "rewritten") throw new Error(JSON.stringify(body));
-  expect(putInReword(editor, body.rewrite.pieces, targets.map((t) => t.spot))).toBe(true);
+  expect(putInReword(editor, body.rewrite.pieces, targets.map((t) => t.spot), { values: open.variables, roles: partyNames(open.recipients) })).toBe(true);
   return { content: json(), base: open.body_version };
 }
 

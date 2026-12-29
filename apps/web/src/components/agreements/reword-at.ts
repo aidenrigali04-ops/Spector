@@ -1,5 +1,5 @@
-import { findPassage, passagesOf, rewriteParts, type DocJSON, type Kept, type PassageLink, type RewrittenPiece } from "@spector/core/docs";
-import { FEE_TABLE, readableBody, type PMDoc, type VariableValues } from "@spector/core/agreements";
+import { findPassage, readsAs, rewriteParts, type DocJSON, type Kept, type PassageLink, type RewrittenPiece } from "@spector/core/docs";
+import { agreementPassages, FEE_TABLE, feeLinesIn, readableBody, type PMDoc, type PMNode, type VariableValues } from "@spector/core/agreements";
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
@@ -14,8 +14,16 @@ import { textIndex } from "../docs/text-index";
  * same checks (a draft only, never over a newer save, an approval affected as by any edit). One undo takes it back.
  */
 
+/** What the text's variables and signers' fields read as: the agreement's values, and who signs as each party. */
+export interface Reads {
+  values: VariableValues;
+  roles: Readonly<Record<string, string>>;
+}
+
+const docOf = (node: ProseMirrorNode): PMDoc => ({ type: "doc", content: [node.toJSON() as PMNode] });
+
 /** What it was made from, as the draft has it now: each character's place, and the end after the last. Null when it isn't one stretch of a paragraph any more. */
-function readAt(doc: ProseMirrorNode, { from, to }: Spot, kept: readonly Kept[]): { text: string; at: number[] } | null {
+function readAt(doc: ProseMirrorNode, { from, to }: Spot, kept: readonly Kept[], { values, roles }: Reads): { text: string; at: number[] } | null {
   if (from >= to || to > doc.content.size) return null;
   const $from = doc.resolve(from);
   const parent = $from.parent;
@@ -33,9 +41,9 @@ function readAt(doc: ProseMirrorNode, { from, to }: Spot, kept: readonly Kept[])
       text += child.text!.slice(a - start, b - start);
       return;
     }
-    // A value, a signer's field or a line break: it stays where it is, and is never written over.
+    // A value, a signer's field or a line break: it stays where it is, and is never written over. Another in its place isn't what was read.
     const thing = kept[k++];
-    if (!thing || a !== start || b !== start + child.nodeSize) whole = false;
+    if (!thing || a !== start || b !== start + child.nodeSize || readsAs(readableBody(docOf(child), values, roles).content[0] as DocJSON) !== thing.reads) whole = false;
     at.push(a);
     text += thing?.mark ?? " ";
   });
@@ -43,10 +51,10 @@ function readAt(doc: ProseMirrorNode, { from, to }: Spot, kept: readonly Kept[])
 }
 
 /** Puts a reword in as an edit of the lawyer's own: only the words that change. False, and nothing changed, when the text isn't what was reworded any more. */
-export function putInReword(editor: Editor, pieces: readonly RewrittenPiece[], spots: readonly Spot[]): boolean {
+export function putInReword(editor: Editor, pieces: readonly RewrittenPiece[], spots: readonly Spot[], reads: Reads): boolean {
   if (editor.isDestroyed || !editor.isEditable || pieces.length !== spots.length) return false;
   const { doc, schema, tr } = editor.state;
-  const places = pieces.map((piece, i) => readAt(doc, spots[i]!, piece.kept));
+  const places = pieces.map((piece, i) => readAt(doc, spots[i]!, piece.kept, reads));
   if (places.some((place, i) => place?.text !== pieces[i]!.before)) return false;
   // From the end back, so the places before a change stay where they were.
   for (let p = pieces.length - 1; p >= 0; p--) {
@@ -72,25 +80,29 @@ export function putInReword(editor: Editor, pieces: readonly RewrittenPiece[], s
   return true;
 }
 
-/** Shows a passage a reword rests on: its words selected, or the fee table when it's that. False when it isn't there any more. */
-export function goToRead(editor: Editor, link: PassageLink, values: VariableValues, roles: Readonly<Record<string, string>>): boolean {
+/** Shows a passage a reword rests on: its words selected, or the fee table that says it. False when it isn't there any more. */
+export function goToRead(editor: Editor, link: PassageLink, { values, roles }: Reads): boolean {
   if (editor.isDestroyed) return false;
   const { doc } = editor.state;
-  const { blocks } = textIndex(doc);
   // As the server read it: a value where the text has a variable.
-  const passages = passagesOf(readableBody(editor.getJSON() as PMDoc, values, roles) as DocJSON);
-  const block = blocks[findPassage(passages, link)?.index ?? -1];
-  if (block) {
-    goToSpot(editor, { from: block.pos, to: block.pos + block.end - block.start });
-    return true;
+  const { passages, fees } = agreementPassages(editor.getJSON() as PMDoc, values, roles);
+  const found = findPassage(passages, link);
+  if (!found) return false;
+  const line = passages.indexOf(found) - fees;
+  if (line < 0) {
+    const block = textIndex(doc).blocks[found.index];
+    if (block) goToSpot(editor, { from: block.pos, to: block.pos + block.end - block.start });
+    return Boolean(block);
   }
-  if (link.index < passages.length) return false;
   let table = -1;
-  doc.forEach((node, pos) => {
-    if (table < 0 && node.type.name === FEE_TABLE) table = pos;
+  let lines = 0;
+  doc.descendants((node, pos) => {
+    if (table >= 0 || node.type.name !== FEE_TABLE) return table < 0;
+    lines += feeLinesIn(docOf(node), values).length;
+    if (line < lines) table = pos;
+    return false;
   });
-  if (table < 0) return false;
-  const drawn = editor.view.nodeDOM(table);
+  const drawn = table < 0 ? null : editor.view.nodeDOM(table);
   if (!(drawn instanceof HTMLElement)) return false;
   // On its Edit fees button: with the table selected, a key typed would take its place.
   drawn.querySelector("button")?.focus({ preventScroll: true });

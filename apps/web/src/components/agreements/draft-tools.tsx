@@ -408,7 +408,8 @@ export function DraftToolbar({
   const groups = [...new Set(VARIABLES.map((v) => v.group))];
   const [feesOpen, setFeesOpen] = useState(false);
   return (
-    <div role="toolbar" aria-label="Formatting" className="scroll-quiet flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto @max-[560px]/tools:pr-5 @max-[560px]/tools:[mask-image:linear-gradient(to_right,black_calc(100%-20px),transparent)]">
+    // While its buttons are all off, before the editor has loaded, there's nothing in it to scroll to, with the keyboard or without.
+    <div role="toolbar" aria-label="Formatting" className={clsx("scroll-quiet flex min-w-0 flex-1 items-center gap-0.5 @max-[560px]/tools:pr-5 @max-[560px]/tools:[mask-image:linear-gradient(to_right,black_calc(100%-20px),transparent)]", off ? "overflow-x-hidden" : "overflow-x-auto")}>
       {/* First, as in Google Docs: still there when the row is too narrow for the rest. */}
       <Toggle label="Undo" keys="⌘Z" disabled={off || !state?.undo} onClick={() => editor?.chain().focus().undo().run()}>
         <Undo2 aria-hidden />

@@ -1,6 +1,6 @@
 import "server-only";
-import { feeLinesIn, partyNames, readableBody, type PMDoc } from "@spector/core/agreements";
-import { passagesOf, plainPassage, type DocJSON, type DocPassage } from "@spector/core/docs";
+import { agreementPassages, partyNames } from "@spector/core/agreements";
+import type { DocJSON, DocPassage } from "@spector/core/docs";
 import { viewOnly } from "@/server/crm/view-only";
 import { asViewer } from "@/server/sql";
 import { getAgreementOn, type AgreementDetail } from "./queries";
@@ -24,8 +24,6 @@ export async function draftToRead(id: string): Promise<DraftRead | { bar: "sent"
   if (!agreement || agreement.deleted_at) return null;
   if (agreement.status !== "draft") return { bar: "sent" };
   if (await (agreement.matter_id ? viewOnly("matter", agreement.matter_id) : viewOnly("client", agreement.client_id))) return { bar: "view" };
-  const body: PMDoc = agreement.content;
-  const content = readableBody(body, agreement.variables, partyNames(agreement.recipients)) as DocJSON;
-  const passages = passagesOf(content);
-  return { agreement, content, passages: [...passages, ...feeLinesIn(body, agreement.variables).map((line, i) => plainPassage(passages.length + i, line, "Fee table"))] };
+  const { content, passages } = agreementPassages(agreement.content, agreement.variables, partyNames(agreement.recipients));
+  return { agreement, content, passages };
 }
