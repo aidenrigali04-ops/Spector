@@ -1,12 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
-import { AUTH_STATE, CONTRACT, expectAccessible, expectHydrated, matterIdByNumber, shot } from "./docs-support";
+import { AUTH_STATE, clientIdByName, CONTRACT, expectAccessible, expectHydrated, matterIdByNumber, RIDGEWAY, shot } from "./docs-support";
 import { sidewaysScroll } from "./portal-support";
 
 /*
  * Log from notes (M1, Slice 6), on local mode's seeded firm. Dana logs a call with Marcus on the Bellhaven dispute from
  * rough notes. Spector writes them out, with what was typed one press away, and finds two tasks and a new number for
  * Marcus. Dana unticks one task, words the other afresh and logs the call: the call, the task and the number are all there, and
- * what was unticked isn't. On a phone the sheet fits, and what's saved is named beside the button. The answer is a
+ * what was unticked isn't. On a phone the sheet fits, and what's saved is named beside the button. Notes that name a client
+ * who declined AI use aren't read, and are logged as they were typed. The answer is a
  * recording (packages/evals/fixtures/features/clients-log.json), so this is the sheet and the save, not what a model
  * would say. What Spector is given, and what's refused, is proven in src/server/crm/log-notes.test.ts.
  */
@@ -103,4 +104,51 @@ test("rough notes are written out as the call is logged, and what's ticked is sa
   await expect(notes(page)).toHaveValue("");
   await withMarcus(page);
   await expect(sheet(page).getByRole("link", { name: "Call (206) 555-0177" })).toBeVisible();
+});
+
+/** Sets AI use on the client's own page, as a person does; says what it was. */
+async function setAiUse(page: Page, client: string, to: string): Promise<string> {
+  await page.goto(`/clients/${client}`);
+  const edit = page.getByRole("button", { name: "Edit AI use" });
+  await expectHydrated(edit);
+  const row = page.locator('dt:text-is("AI use") + dd');
+  const was = /Declined|Allowed|Not on file/.exec(await row.innerText())![0];
+  if (was === to) return was;
+  await edit.click();
+  const saving = page.waitForResponse((r) => r.request().method() === "POST" && r.request().headers()["next-action"] !== undefined);
+  await page.getByRole("option", { name: to, exact: true }).click();
+  await (await saving).finished();
+  await page.reload();
+  await expect(row).toContainText(to);
+  return was;
+}
+
+test("notes that name a client who declined AI use aren't read, and are logged as they were typed", async ({ page }) => {
+  const client = await clientIdByName(RIDGEWAY);
+  // Put back after: the specs of a run share one firm.
+  const was = await setAiUse(page, client, "Declined");
+  try {
+    const typed = `Asked for the delivery log.\nSame question for ${RIDGEWAY} next week.`;
+    await openCall(page);
+    await notes(page).fill(typed);
+    const tidyIt = sheet(page).getByRole("button", { name: "Tidy with Spector" });
+    await tidyIt.click();
+    await expect(sheet(page).getByRole("status")).toHaveText(`This names ${RIDGEWAY}, a client who declined AI use, so Spector didn't read it. Take it out, then ask again.`);
+    await expect(notes(page)).toHaveValue(typed);
+    await expect(tidyIt).toHaveCount(0);
+    await expectAccessible(page);
+    await shot(page, "log-5-not-read");
+
+    // Without the name they can be read; as they were, they're only logged.
+    await notes(page).fill("Asked for the delivery log.");
+    await expect(tidyIt).toBeVisible();
+    await notes(page).fill(typed);
+    await expect(tidyIt).toHaveCount(0);
+    await sheet(page).getByRole("button", { name: "Log call" }).click();
+    await expect(sheet(page)).toBeHidden();
+    await page.getByRole("tab", { name: "Activities" }).click();
+    await expect(page.getByText(`Same question for ${RIDGEWAY} next week.`).filter({ visible: true }).first()).toBeVisible();
+  } finally {
+    await setAiUse(page, client, was);
+  }
 });
