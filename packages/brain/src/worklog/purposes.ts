@@ -83,6 +83,8 @@ export const WORK_PURPOSES = [
   "agreements_write",
   /** Proofreading a draft agreement. */
   "agreements_proofread",
+  /** Finding what to put right in a draft agreement before it goes out. */
+  "agreements_improve",
   /** Rough notes of a call or a meeting, written out as it's logged, with what they leave to be done and what has changed. */
   "clients_log",
   /** Something pasted (a signature, a letterhead, an engagement letter), read for the client or the people it's about. */

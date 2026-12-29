@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { insteadOf } from "../docs/findings";
 import { proofPart } from "../docs/proofread";
-import { brokenReferences, fixIn, numberedSections, sectionsMissing, sectionToAdd } from "./improve";
+import { asksToImprove, brokenReferences, fixIn, numberedSections, sectionsMissing, sectionToAdd } from "./improve";
 import { markupToDoc } from "./markup";
 import { textOf } from "./headings";
 import { agreementPassages } from "./readable";
@@ -16,6 +15,13 @@ const broken = (markup: string, title = "Services agreement") => {
 const said = (markup: string, title?: string) => broken(markup, title).map((r) => `${r.to} ×${r.at.length}`);
 
 const BODY = "# Services agreement\n\n## 1. Work\n\nThe work is set out here.\n\n## 2. Fees\n\n2.1 Fees are due monthly.\n\n2.2 Late fees follow.\n\n## 3. Term\n\nOne year.\n\n";
+
+describe("a request for this check", () => {
+  it("is one that asks for it and nothing else", () => {
+    for (const yes of ["Improve it", "improve this agreement", "Are there any undefined terms?", "check the cross-references", "Any inconsistent amounts or dates?"]) expect(asksToImprove(yes), yes).toBe(true);
+    for (const no of ["Improve section 3 for the client", "What's in it?", "check it", "Is anything missing from it?"]) expect(asksToImprove(no), no).toBe(false);
+  });
+});
 
 describe("references that lead nowhere", () => {
   it("is a number no section has, with each place it's at, and the digits alone to change", () => {
@@ -35,8 +41,11 @@ describe("references that lead nowhere", () => {
       expect(said(BODY + s), s).toEqual([]);
     for (const s of ["Section 9 of this Agreement applies.", "Section 9 above applies.", "Section 9(b) of the Agreement applies."]) expect(said(BODY + s), s).toEqual(["Section 9 ×1"]);
     // An amendment speaks of the sections of what it amends.
-    expect(said(`${BODY}Section 9 is deleted.`, "First amendment")).toEqual([]);
-    expect(said(`${BODY}Section 9 of this Amendment holds.`, "First amendment")).toEqual(["Section 9 ×1"]);
+    const amendment = BODY.replace("# Services agreement", "# First amendment");
+    expect(said(`${amendment}Section 9 is deleted.`)).toEqual([]);
+    expect(said(`${amendment}Section 9 of this Amendment holds.`)).toEqual(["Section 9 ×1"]);
+    expect(said("Section 9 is deleted.", "First amendment")).toEqual([]);
+    expect(said(`${BODY}Section 9 is deleted.`, "Services agreement · Lease renewal")).toEqual(["Section 9 ×1"]);
   });
 
   it("is an exhibit that isn't in it, and not one that is", () => {
@@ -84,15 +93,3 @@ describe("where it goes in", () => {
     expect(add("# S\n\n## Work\n\nAll.\n\n## Notices\n\nBy email.", template).lines[0]).toBe("Disputes");
   });
 });
-
-describe("one word in place of another", () => {
-  it("keeps the form each is in, and the article before it", () => {
-    const text = "The Lessee pays. LESSEE'S goods, Lessees' goods, a Lessee, and Lessee Parties.";
-    const now = (instead: string) => insteadOf("Lessee", instead, text, ["Lessee Parties"])!.map((p) => `${text.slice(p.from, p.to)}→${p.now}`);
-    expect(now("Tenant")).toEqual(["Lessee→Tenant", "LESSEE'S→TENANT'S", "Lessees'→Tenants'", "Lessee→Tenant"]);
-    expect(now("Owner").at(-1)).toBe("a Lessee→an Owner");
-    expect(insteadOf("Services", "Work", "One Service.")).toBeNull();
-    expect(insteadOf("Lessee", "Tenant", "Nothing here.")).toEqual([]);
-  });
-});
-

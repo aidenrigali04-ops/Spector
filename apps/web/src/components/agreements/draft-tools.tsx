@@ -46,7 +46,7 @@ import {
 import { useRef, useState } from "react";
 import { scrollWithin } from "@/lib/scroll-within";
 import { Button, Callout, Field, IconButton, Input, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Select, Switch, Tip } from "../ui";
-import { PROOFREAD_IT } from "./card-words";
+import { IMPROVE_IT, PROOFREAD_IT } from "./card-words";
 import { SaveAsClause } from "./clause-tools";
 import { dragGhost } from "./drag-ghost";
 import { DropdownChoices } from "./dropdown-choices";
@@ -378,6 +378,7 @@ export function DraftToolbar({
   onReword,
   onWrite,
   onProofread,
+  onImprove,
 }: {
   editor: Editor | null;
   onClauses?: () => void;
@@ -387,6 +388,8 @@ export function DraftToolbar({
   onWrite?: () => void;
   /** Has Spector proofread the draft, in its panel. */
   onProofread?: () => void;
+  /** Has it find the draft's loose ends, there too. */
+  onImprove?: () => void;
 }) {
   // The editor given here, not the one the hook hands over: that's still none when the editor came after the toolbar,
   // until something is typed or selected.
@@ -410,7 +413,7 @@ export function DraftToolbar({
   });
   const off = !editor || !state;
   // Spector's button takes the room of the words, which are then each button's name and what it says when pointed at.
-  const spector = Boolean(onReword || onWrite || onProofread);
+  const spector = Boolean(onReword || onWrite || onProofread || onImprove);
   const named = clsx("hidden", !spector && "@min-[700px]/tools:inline");
   const setStyle = (s: Style) => {
     if (!editor) return;
@@ -508,7 +511,7 @@ export function DraftToolbar({
           <SaveAsClause editor={editor} disabled={off || !state?.selection} />
         </>
       ) : null}
-      {spector ? <SpectorMenu off={off} selection={Boolean(state?.selection)} onReword={onReword} onWrite={onWrite} onProofread={onProofread} /> : null}
+      {spector ? <SpectorMenu off={off} selection={Boolean(state?.selection)} onReword={onReword} onWrite={onWrite} onProofread={onProofread} onImprove={onImprove} /> : null}
     </div>
   );
 }
@@ -523,12 +526,14 @@ function SpectorMenu({
   onReword,
   onWrite,
   onProofread,
+  onImprove,
 }: {
   off: boolean;
   selection: boolean;
   onReword?: (style: RewriteStyle | null) => void;
   onWrite?: () => void;
   onProofread?: () => void;
+  onImprove?: () => void;
 }) {
   const picked = useRef(false);
   const item = (label: string, run: () => void, disabled = false) => (
@@ -552,7 +557,7 @@ function SpectorMenu({
           size="sm"
           disabled={off}
           aria-label={SPECTOR_MENU}
-          title={`Have Spector ${WAYS.format([onWrite && "write a clause", onReword && "reword what's selected", onProofread && "proofread it"].filter((way) => typeof way === "string"))}`}
+          title={`Have Spector ${WAYS.format([onWrite && "write a clause", onReword && "reword what's selected", onProofread && "proofread it", onImprove && "find its loose ends"].filter((way) => typeof way === "string"))}`}
           className="shrink-0"
         >
           <Sparkles aria-hidden />
@@ -570,10 +575,11 @@ function SpectorMenu({
             {REWRITE_STYLES.map(way)}
           </>
         ) : null}
-        {onProofread ? (
+        {onProofread || onImprove ? (
           <>
             {onWrite || onReword ? <MenuSeparator /> : null}
-            {item(PROOFREAD_IT, onProofread)}
+            {onProofread ? item(PROOFREAD_IT, onProofread) : null}
+            {onImprove ? item(IMPROVE_IT, onImprove) : null}
           </>
         ) : null}
       </MenuContent>

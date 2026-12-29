@@ -4,8 +4,7 @@ import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { aiFeatureOn } from "@/lib/ai-features";
 import { currentMember } from "@/lib/member";
-import type { AgreementDetail } from "@/server/agreements/queries";
-import { draftToRead } from "@/server/agreements/reading";
+import { draftToRead, namesOnFile } from "@/server/agreements/reading";
 import { runAiFeature } from "@/server/ai/run";
 import { fromThisSite } from "@/server/docs/from-this-site";
 import { misspelledFor } from "@/server/docs/misspelled";
@@ -22,12 +21,6 @@ const Ask = z.object({ from: z.number().int().min(0).max(1_000_000).default(0) }
 const NOT_FOUND = "This agreement isn't available.";
 const FAILED = "Spector couldn't proofread this. Try again.";
 const HELD = { sent: "This agreement has been sent, so its text can't change.", view: "Only someone who can edit this agreement can proofread it." };
-
-/** A value longer than this is a sentence, not a name. */
-const NAME_MAX = 80;
-/** Who and what it's about, as the firm has them on file: no fix touches a word of one, wherever it's typed. */
-const namesIn = ({ client_name, matter_title, recipients, variables }: AgreementDetail): string[] =>
-  [client_name, matter_title, ...recipients.map((r) => r.name), ...Object.values(variables)].filter((name): name is string => Boolean(name) && name!.length <= NAME_MAX);
 
 /**
  * Proofreads a draft agreement: { from } in, { proof } out, by the rules a document is proofread by
@@ -60,7 +53,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/agreements/
       signal: request.signal,
       recorded: agreementsFixtureModel,
       call: (model, context) =>
-        proofread({ title: agreement.title, part, words: bodyText(content), names: namesIn(agreement), misspelled, purpose: "agreements_proofread", context, signal: request.signal }, model),
+        proofread({ title: agreement.title, part, words: bodyText(content), names: namesOnFile(agreement), misspelled, purpose: "agreements_proofread", context, signal: request.signal }, model),
     });
     return run.ok ? answer({ proof: run.data }) : answer({ error: run.message }, run.status);
   } catch (err) {

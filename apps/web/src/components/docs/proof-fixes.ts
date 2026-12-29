@@ -173,6 +173,13 @@ function changesOf(doc: PMNode, { fix: { was, now }, from, to }: PlacedFix): { f
   return out;
 }
 
+/** Takes back those that were made, as one step to undo: how many were. One whose words were changed since is left. */
+export function unmakeFixes(editor: Editor, placed: readonly PlacedFix[]): number {
+  if (editor.isDestroyed) return 0;
+  const { doc } = editor.state;
+  return makeFixes(editor, placed.filter((p) => p.state === "fixed").map((p) => ({ ...p, fix: { ...p.fix, was: p.fix.now, now: p.fix.was }, state: "open", beside: besideOf(doc, p) })));
+}
+
 /** Makes these fixes, as one step to undo: how many were made. One whose words have changed is left out. */
 export function makeFixes(editor: Editor, placed: readonly PlacedFix[]): number {
   if (editor.isDestroyed || !editor.isEditable) return 0;

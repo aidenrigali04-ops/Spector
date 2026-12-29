@@ -29,6 +29,7 @@ export * from "./clients/brief";
 export * from "./clients/log";
 export * from "./clients/paste";
 export * from "./clients/recorded";
+export * from "./agreements/improve";
 export * from "./agreements/recorded";
 export * from "./agreements/reword";
 export * from "./agreements/write";

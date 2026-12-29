@@ -162,6 +162,25 @@ export function putIn(editor: Editor, clause: PMNode[], spot: number, title: str
   view.dispatch(tr);
 }
 
+/** Where these blocks stand in the text, one after another as they were put in; null once one of them was changed. */
+export function standsAt(doc: PMModelNode, blocks: readonly PMModelNode[]): number | null {
+  for (let i = 0; blocks.length > 0 && i + blocks.length <= doc.childCount; i += 1) if (blocks.every((b, k) => b.eq(doc.child(i + k)))) return i;
+  return null;
+}
+
+/** Takes those blocks out again, and nothing else; false when they aren't there as they were. */
+export function takeBack(editor: Editor, blocks: readonly PMModelNode[]): boolean {
+  const { state, view } = editor;
+  const at = editor.isEditable ? standsAt(state.doc, blocks) : null;
+  if (at === null) return false;
+  const [from, to] = [posOf(state.doc, at), posOf(state.doc, at + blocks.length)];
+  const tr = closeHistory(state.tr);
+  if (blocks.length === state.doc.childCount) tr.replaceWith(from, to, state.schema.nodes.paragraph!.create());
+  else tr.delete(from, to);
+  view.dispatch(tr);
+  return true;
+}
+
 /** The caret hasn't been put anywhere: it's still at the very start, before the title. */
 export const untouched = (state: EditorState) => state.selection.empty && state.selection.from <= 1 && state.doc.firstChild?.type.name === "heading";
 

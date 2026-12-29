@@ -5,8 +5,8 @@
  * sections have nothing like them in it. A model says the rest (packages/brain/src/features/agreements/improve.ts), and
  * every change offered is made of words that are already in the agreement, or is the template's own section.
  */
-import type { DocFix, DocPassage, PassageLink, ProofPiece, WrittenBlock } from "../docs";
-import { proofAround } from "../docs/proofread";
+import type { DocFix, DocJSON, DocPassage, PassageLink, ProofPiece, WrittenBlock } from "../docs";
+import { proofAround, proofPart } from "../docs/proofread";
 import { headsOf, numberOf, textOf, unnumbered } from "./headings";
 import type { PMDoc, PMNode } from "./markup";
 import { isSentence, spaced, wordsOf } from "./places";
@@ -45,6 +45,27 @@ export type DraftGaps =
 
 /** The most one check lists. */
 export const GAPS_MAX = 60;
+
+/** Every paragraph that can be changed, however long the agreement is. */
+export function allPieces(content: DocJSON): ProofPiece[] {
+  const pieces: ProofPiece[] = [];
+  for (let from: number | null = 0; from !== null; ) {
+    const part = proofPart(content, from);
+    pieces.push(...part.pieces);
+    from = part.next;
+  }
+  return pieces;
+}
+
+const LOOSE = new Set("improve improvements loose undefined inconsistent inconsistencies mismatched broken references reference crossreferences crossreference".split(" "));
+const AROUND_LOOSE = new Set(
+  "a against agreement all and any anything are amounts can check clauses clause compare contract could cross dates do draft end ends find fix for from have i improve in is it its me my of on or our please sections section see something spector template terms term text that the there this to up us what whether with would you your".split(" "),
+);
+/** Whether a request is for this check and nothing else: "improve it", "check the cross-references", "any undefined terms?" */
+export function asksToImprove(request: string): boolean {
+  const words = request.toLowerCase().replace(/cross[- ]ref/g, "crossref").match(/[\p{L}\p{N}'’]+/gu) ?? [];
+  return words.some((w) => LOOSE.has(w)) && words.every((w) => LOOSE.has(w) || AROUND_LOOSE.has(w));
+}
 
 /** A change to these words of a paragraph. */
 export const fixIn = (piece: ProofPiece, from: number, to: number, now: string): DocFix => ({
@@ -102,7 +123,9 @@ export function brokenReferences(title: string, doc: PMDoc, passages: readonly D
     const named = /^\W*(exhibit|schedule|appendix|attachment|annex)\s+([a-z]{1,2}|\d{1,2})(?![\p{L}\p{N}])\s*(.?)/iu.exec(p.text);
     return named && (p.kind === "heading" || /[:.–—-]/.test(named[3]!) || !named[3] || (p.text.length <= 80 && !isSentence(p.text))) ? [`${named[1]} ${named[2]}`.toLowerCase()] : [];
   });
-  const changes = CHANGES.test(title) || CHANGES.test(doc.content[0] ? textOf(doc.content[0]) : "");
+  // By its own heading: its name in the list says what it's about too ("Engagement letter · Lease renewal").
+  const heading = doc.content[0]?.type === "heading" ? textOf(doc.content[0]) : "";
+  const changes = CHANGES.test(heading || title);
   const found = new Map<string, BrokenReference>();
   const add = (to: string, numbered: boolean, place: BrokenReference["at"][number]) => {
     const key = numbered ? to.replace(/^\D+/, "") : to;

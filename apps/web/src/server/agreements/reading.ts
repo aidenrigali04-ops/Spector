@@ -32,3 +32,9 @@ export async function draftToRead(id: string): Promise<DraftRead | { bar: "sent"
   const { content, passages, fees } = agreementPassages(agreement.content, agreement.variables, roles);
   return { agreement, content, passages, fees, stands: standInsOf(agreement.content, agreement.variables, roles) };
 }
+
+/** A value longer than this is a sentence, not a name. */
+const NAME_MAX = 80;
+/** Who and what it's about, as the firm has them on file: no fix touches a word of one, wherever it's typed, and none is a term. */
+export const namesOnFile = ({ client_name, matter_title, recipients, variables }: AgreementDetail): string[] =>
+  [client_name, matter_title, ...recipients.map((r) => r.name), ...Object.values(variables)].filter((name): name is string => Boolean(name) && name!.length <= NAME_MAX);

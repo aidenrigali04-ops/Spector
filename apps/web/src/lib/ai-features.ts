@@ -47,6 +47,8 @@ export const AI_FEATURES = [
   "agreements-write",
   /** Agreements: a draft's spelling, grammar and slips, each to fix or leave. */
   "agreements-proofread",
+  /** Agreements: a draft's loose ends, each with a change to make or leave: terms, values and references, and what its template has. */
+  "agreements-improve",
   /** Clients: rough notes of a call or a meeting, written out as it's logged, with tasks and changes to accept. */
   "clients-log",
   /** Clients: a pasted signature, letterhead or engagement letter, read into Create client, Create person and Import. */
