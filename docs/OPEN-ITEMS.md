@@ -1011,6 +1011,15 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - An agreement that isn't tied to the matter or its client in Spector isn't read, and neither is one uploaded as a file.
 - "Quantity" rows in a fee table count toward its total, and aren't matched to expenses.
 
+### From M5, Slice 6b (the agreement's written terms; 2026-12-29)
+
+- It hasn't been run on the real model. The cases are written (`invoices-prebill`).
+- The answer isn't kept: another person, or the same one tomorrow, asks again. Whoever approves the draft on its own page isn't offered it.
+- A term can be missed, and the panel says so. Nothing says a draft follows its agreement.
+- A role is matched only for attorneys and paralegals, which is what the firm has on file. A rate for partners or associates is one to compare yourself.
+- A cap, or a flat fee, in an agreement with the client alone is never held against one matter's fees.
+- The link opens the agreement, not the clause in it.
+
 ### From M5, Slice 7a (the firm's letterhead on its bills; 2026-12-29)
 
 - A PDF and an email show the firm's name when the logo is an SVG. Drawing one there needs a step that turns it into a picture.
@@ -1681,3 +1690,8 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - Two people of one last name whose first names look nothing alike ("Bob" and "Robert") are read together only at the same client.
 - Cleanup reads the first 5,000 clients and the first 5,000 people by name.
 - What Cleanup found is kept while the page is open, and is gone on a reload. What was accepted or dismissed stays.
+
+### From Case Review, record reading and the client's AI choice (2026-12-29)
+
+- A scanned page that wasn't read because its client declined AI use stays unread if they allow it later. Removing the record and adding it again reads it, and a page's text can always be typed in.
+- The connector doesn't open a matter whose client declined, so its citations can't be checked together with that matter's facts. The citations alone can be, if the text doesn't name the client.

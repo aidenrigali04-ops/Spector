@@ -38,6 +38,7 @@ The product is built as modules, each modeled on a product people already know. 
   - Slice 2, part 1 (`integrations/hubspot-into-clients`, no migration): companies and contacts come into Clients at `/clients/imports/hubspot`, with the properties the firm chooses, through the import that exists. How it works and what isn't built yet: integrations.md, "Slice 2, what's built". Still off on the live site.
   - Slice 2, part 2 (`integrations/from-hubspot`, migration `20261228001574_integration_links.sql`, Dec 29): Spector keeps each client's and person's HubSpot id, so the next import finds them after a rename, and their page says "From HubSpot". A table that points at clients or people from another tool belongs in `integration_links`. Still off on the live site, and tried only with made-up data.
   - Slice 2, part 3 (`integrations/keep-up-to-date`, migration `20261228001576_keep_up_to_date.sql`, Dec 29): a switch that brings later changes in HubSpot to the clients and people that came from it, unless someone changed them in Spector. It runs after the Clients page is sent (`after()` in `clients/page.tsx`), and what it changes is an import with Undo. Any new way to import from a tool has to save `integration_links.seen` in the same transaction as the values. Still off on the live site, and tried only with made-up data.
+  - Slice 2, part 4 (`integrations/stops-and-waiting`, migration `20261228001578_updates_say_when_they_stop.sql`, Dec 29): one notice when a member's HubSpot connection stops (kind `tool_stopped`), and how many new companies and contacts HubSpot has. A link to a tool's page in Integrations is `toolPath` in `lib/integrations/return.ts`. Still off on the live site.
   - Next: what's left of Slice 2, in the order integrations.md gives ("Not built yet").
 
 **Case Review** ([cr-case-review.md](cr-case-review.md)). Open since Dec 28, when the owner asked for every unfinished slice to be finished; nobody has it yet. Slices 1 and 2 overlap M0's D4 to D6, so start by writing down what's really left. Slices 3 to 5 hold the parts that only suit personal injury (chronology, providers, records tracker and bill lines), and other practice areas come later.
@@ -54,7 +55,7 @@ Dec 29, about 9:45 am Pacific, after #402 merged. The newest migration on `main`
 
 - A change to one of them reaches firms as soon as it merges.
 - A new one still gets a name of its own in `lib/ai-features.ts`, so it can be turned off alone. Say its name in the pull request, and say when it's ready to go on. Merge desk adds the name to `SPECTOR_AI_FEATURES` in Vercel just before the merge, so the merge's own deploy turns it on.
-- **AI use on a client:** Declined stops every AI feature for that client. "Not on file" doesn't: Spector may read their files until somebody chooses Declined (#368 made the page say so). Every check goes through `server/ai/consent.ts`.
+- **AI use on a client:** Declined stops every AI feature for that client. "Not on file" doesn't: Spector may read their files until somebody chooses Declined (#368 made the page say so). Every check goes through `server/ai/consent.ts`. It's asked before each scanned page of a record is read, and in the connector, before a matter is opened or named, a draft is written or a text is checked. `server/ai/model-callers.test.ts` lists every file that gets a model and how it follows the choice: a new one fails until it's listed.
 - They haven't been tried on the real model as features: their tests run on recorded replies. So the slow, empty, failed and out-of-budget states have to be right.
 - All AI on the live site shares one spend cap, chat included, and stops when it's used up. Raising it is the owner's decision. Keep each call as small as the job allows.
 - **Test a panel with the real cards.** The panel beside an agreement crashed on the live site because its tests put a stand-in where the chat's answer cards go (#358). Outside `AppFrame`, those cards need a `PreviewContext`.
@@ -136,7 +137,7 @@ Dec 29, about 9:45 am Pacific, after #402 merged. The newest migration on `main`
 | --- | --- | --- | --- |
 | M5 | Time suggestions from the person's own day (Slice 6c, `20261228001577`) | `invoices/slice6c-day` | Migration written and read. The screen comes next |
 | M4 | Spector in a document's comments (`docs-comments`, Task 45) | Local | Being built |
-| Integrations | A notice when a connected tool stops, and how many new companies wait (`20261228001578`) | Local | Being built. A real HubSpot run needs the owner's approval of a HubSpot test account, and a browser spec for the import comes before it's switched on |
+| Integrations | HubSpot: the list of values that differ, with "Use HubSpot's", then a browser spec with a made-up HubSpot | Local | Next. The spec comes before HubSpot is switched on. A real HubSpot run needs the owner's approval of a HubSpot test account |
 
 **Not started:**
 
@@ -450,7 +451,8 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Slice 7, second part: Invoicing on a phone (#390, no migration). The lists, an invoice, its review, a credit note and the payment page at 390 and 320 pixels. **A new list takes its phone classes from `components/billing/phone-row.tsx`.** Built: [m5-invoicing.md](m5-invoicing.md), "7b tasks".
 - ✅ Slice 7, the rest: the acceptance list (#394, no migration). Every row of [m5-invoicing.md](m5-invoicing.md), "Acceptance", names the test that proves it. **A new billing table, view or function fails `packages/db/test/billing-paralegal.test.ts` until it says what a paralegal gets from it.** Left: a VoiceOver pass by a person.
 - ✅ Slice 6a, the pre-bill check by code (#397, no migration, no switch, no model): a draft beside the matter's other invoices, the rates on file, the calendar and the signed agreement's fee table, in the review and on the draft's page. The rules are in `packages/core/src/billing/prebill.ts`. Built: [m5-invoicing.md](m5-invoicing.md), "6a tasks"; open items: OPEN-ITEMS, "From M5, Slice 6a".
-- ⬜ Slice 6 (AI), the rest: the M5 owner session builds it, and the AI owner reviews each pull request. The agreement's written terms come next (6b).
+- ✅ Slice 6b, the agreement's written terms (#401, switch `invoices-prebill`, no migration): in the review, "Check against the agreement" has Spector find the billing terms in what the client signed, and code compares the draft with them. The comparing is in `packages/core/src/billing/terms.ts`, and the reading in `packages/brain/src/features/invoices/terms.ts`. Built: [m5-invoicing.md](m5-invoicing.md), "6b tasks"; open items: OPEN-ITEMS, "From M5, Slice 6b".
+- ⬜ Slice 6 (AI), the rest: the M5 owner session builds it, and the AI owner reviews each pull request. Time suggestions come next (6c).
 - Money held for a client goes to the trust account and never pays card fees. The plan has the rules.
 
 ### M6. Agreements, and the client portal's accounts
@@ -583,7 +585,7 @@ A lawyer adds one personal link to their assistant, and it can use Spector from 
 - ⬜ The demo test: the whole workflow in Claude and in ChatGPT, on a sample matter with planted mistakes.
 - **Before real client matters go through it at scale:** signing in from inside the assistant, a switch for each firm, and a log of every call.
 - **Two of its answers have no test set,** the fact comparison and the drafts, so publish no numbers for them.
-- **Rules for a new tool:** it reads as the link's owner, answers within the assistant's time limit or gives an id to ask again, never puts the lawyer's text in a log, and never calls a document "verified" as a whole.
+- **Rules for a new tool:** it follows the client's AI use choice (`server/ai/consent.ts`), reads as the link's owner, answers within the assistant's time limit or gives an id to ask again, never puts the lawyer's text in a log, and never calls a document "verified" as a whole.
 - Its switches are `SPECTOR_CONNECTOR` and the ones beside it in `.env.example`.
 
 **Picking up a 🌿 branch or a 🔄 draft.** Read its commits and its plan's slice first, and finish it rather than starting over. `wip` in a commit's title means the slice is unfinished. A branch that was cut before newer work merged needs `git rebase origin/main` (and the migration rename below) before you continue.

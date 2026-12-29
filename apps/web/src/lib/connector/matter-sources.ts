@@ -6,6 +6,7 @@ import { memberName } from "@/components/try/data/people";
 import { docText } from "@/components/try/markup";
 import type { Demo } from "@/components/try/types";
 import { firmDbFromEnv } from "@/lib/db";
+import { matterClientDeclinedAi, mattersWhoseClientDeclinedAi } from "@/server/ai/consent";
 import { clip, type MatterChoice, type MatterContext, type MatterContextDeps, type MatterSource } from "./matter-context";
 
 type Env = Record<string, string | undefined>;
@@ -117,7 +118,10 @@ export function memberContext(
   };
 }
 
-/** A member's firm, read as that member: what they cannot open is not listed and reads as not there. */
+/**
+ * A member's firm, read as that member: what they cannot open is not listed and reads as not there. A matter whose
+ * client declined AI use is marked in the list and isn't read.
+ */
 export function memberMatterSource(env: Env, member: { userId: string; firmId: string }): MatterSource {
   const open = async () => {
     const db = await firmDbFromEnv(env);
@@ -125,11 +129,16 @@ export function memberMatterSource(env: Env, member: { userId: string; firmId: s
     return db;
   };
   return {
-    list: async () => (await listMatterNames(await open(), member, MATTERS_MAX)).map(({ id, name, number, clientName, status }) => ({ id, name, number, clientName, status })),
+    list: async () => {
+      const db = await open();
+      const all = await listMatterNames(db, member, MATTERS_MAX);
+      const declined = await mattersWhoseClientDeclinedAi(db, member.firmId, all.map((m) => m.id));
+      return all.map(({ id, name, number, clientName, status }) => ({ id, name, number, clientName, status, ...(declined.has(id) ? { declined: true as const } : {}) }));
+    },
     read: async (id, question) => {
       const db = await open();
       const matter = (await listMatterNames(db, member, MATTERS_MAX)).find((m) => m.id === id);
-      if (!matter) return null;
+      if (!matter || (await matterClientDeclinedAi(db, member.firmId, id))) return null;
       const read = await readScoped(db, member, { matterId: id }, { readers: READERS, limit: ROWS, days: DAYS_AHEAD });
       if (read.status === "not_found") return null;
       const [facts, hits] = await Promise.all([

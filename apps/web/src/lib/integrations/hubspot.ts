@@ -175,6 +175,28 @@ export async function readRecords(deps: HubspotDeps, kind: HubspotKind, properti
   return { records, next: at };
 }
 
+/** The most pages of new records that are counted: 1,000. */
+const NEW_PAGES = 5;
+
+/** Those made in HubSpot since a moment, in these stages ("" is no stage), and whether there are more than are listed. */
+export async function readNew(deps: HubspotDeps, kind: HubspotKind, stages: readonly string[], since: Date): Promise<{ ids: string[]; more: boolean }> {
+  const made = { propertyName: "createdate", operator: "GTE", value: String(since.getTime()) };
+  const named = stages.filter(Boolean);
+  const filterGroups = [
+    ...(named.length ? [{ filters: [made, { propertyName: STAGE, operator: "IN", values: named }] }] : []),
+    ...(stages.includes("") ? [{ filters: [made, { propertyName: STAGE, operator: "NOT_HAS_PROPERTY" }] }] : []),
+  ];
+  const ids = new Set<string>();
+  let after: string | undefined;
+  for (let i = 0; filterGroups.length && i < NEW_PAGES; i++) {
+    const page = await search(deps, kind, { limit: SEARCH_PAGE, filterGroups, sorts: [{ propertyName: "createdate", direction: "DESCENDING" }], ...(after ? { after } : {}) });
+    for (const r of page.results) ids.add(r.id);
+    after = page.paging?.next?.after;
+    if (!after) break;
+  }
+  return { ids: [...ids], more: after !== undefined };
+}
+
 /** When a record last changed, which HubSpot calls something else on each kind. */
 const CHANGED = { companies: "hs_lastmodifieddate", contacts: "lastmodifieddate" } as const;
 /** The most a search finds at a time, and in all. */

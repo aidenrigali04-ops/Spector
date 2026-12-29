@@ -18,7 +18,7 @@ vi.mock("@/app/(paper)/(app)/clients/actions", () => ({ createClient }));
 vi.mock("@/app/(paper)/(app)/clients/connect-actions", () => ({ addPerson, linkPerson: vi.fn(), findPeople: async () => [] }));
 vi.mock("@/app/(paper)/(app)/clients/intake-actions", () => ({ makeFormLink: vi.fn() }));
 vi.mock("@/app/(paper)/(app)/clients/import-actions", () => ({ loadImportSetup }));
-vi.mock("@/lib/integrations/hubspot-actions", () => ({ hubspotConnected: async () => false }));
+vi.mock("@/lib/integrations/hubspot-actions", () => ({ hubspotForImport: async () => null }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh() {} }) }));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
 vi.mock("../shell/shell-context", () => ({ useShell: () => ({ notify: vi.fn(), openRecord }) }));
