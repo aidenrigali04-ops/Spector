@@ -68,6 +68,7 @@ language sql stable security definer set search_path = '' as $$
   with m as (
     select x.id, private.run_bills_time(x.fee_terms) as bills_time
     from public.matters x
+    join public.clients c on c.id = x.client_id and c.deleted_at is null
     where x.workspace_id = p_workspace and x.deleted_at is null and (p_matter is null or x.id = p_matter)
       and private.can_see_invoice_on(x.workspace_id, x.id)
   )
