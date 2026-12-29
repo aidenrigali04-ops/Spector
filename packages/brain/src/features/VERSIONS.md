@@ -78,6 +78,7 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 
 ## Agreements: rewording a selection (`agreements/reword.ts`, `AGREEMENT_REWORD_PROMPT_VERSION`)
 
+- `2026-12-29.2`: "More protective" and "Fuller" ask for a marked blank (`[NEEDED: …]`), as a lawyer's own words already did. They asked for plain brackets ("[number of days]"), which didn't stop a send. Not run live yet.
 - `2026-12-29.1`: first version. One call on the quick profile's composer, for the menu's ways and for a lawyer's own words, on an agreement that's still a draft. It uses Docs' rewrite for the stretches, the ways and the checks (`docs/rewrite.ts`, `docs/change.ts`), and says what an agreement is: the client is bound by it, so nothing a signer fills in, nothing of the firm's own notes or strategy, and no word on whether it's valid. Not run live yet.
 
 ## Agreements: writing a clause (`agreements/write.ts`, `AGREEMENT_WRITE_PROMPT_VERSION`)

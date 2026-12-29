@@ -56,7 +56,10 @@ ${theRecords("agreement")}
 - newText is true only when can is false because new text beside the selection is what was asked for.
 - Do not name or describe any AI system.`;
 
-/** The menu's ways, as Docs has them, but for whose side "more protective" is on: often the agreement is with the client. */
+/**
+ * The menu's ways, as Docs has them, but for whose side "more protective" is on: often the agreement is with the client.
+ * A blank is always a marked one, which stops a send.
+ */
 const WAYS: Record<RewriteStyle, string> = {
   ...HOW,
   protective:

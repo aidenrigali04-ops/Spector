@@ -1,4 +1,5 @@
 export * from "./actions";
+export * from "./blanks";
 export * from "./body";
 export * from "./brief";
 export * from "./desk";
