@@ -1702,11 +1702,12 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 ### From Case Review, the passage on the page's image (2026-12-29)
 
 - A scan's passage is marked only in its text. Marking it on the image needs a reader that says where each word is, and a measured set of scans to trust it by.
-- Where a page's words stand is read from the original each time a page with its own text is opened, and isn't stored, so it works for records added before this too. The verify service downloads the whole original for it, so on a very large record the marks come a few seconds after the page. It uses the same few places as reading records does; when they're taken, the caption says the passage couldn't be marked.
+- Where a page's words stand is read from the original each time a page with its own text is opened, and isn't stored, so it works for records added before this too. The verify service downloads the whole original for it, so on a very large record the marks can come well after the page. It uses the same few places as reading records does; when they're taken, the caption says the passage couldn't be marked.
 - `evidence_spans` still has `image_region`, `printed_page`, `line_from` and `line_to`, and nothing fills them. They'd be needed only to keep a place without its original.
 - The number printed on a page is shown under its image. A copied citation and the Defense Report still give the page's place in the file only.
 - A printed number is given only when it's certain. Roman numerals, a number up the side of a page, and one in a line with other words ("Smith deposition 12") aren't recognized. A production number needs the page before or after to go on counting, so a one-page record's isn't given.
 - A page whose text was corrected has no marks on its image: the places are in the text it had.
+- A mark darkens what's under it, so on white letters in a black box, such as a table's heading, it can't be seen.
 
 ### From Case Review, what's kept and a second reading (2026-12-29)
 
