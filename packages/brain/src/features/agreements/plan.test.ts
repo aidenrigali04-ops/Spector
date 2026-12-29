@@ -118,6 +118,29 @@ describe("a plan that came back", () => {
     expect(row("there", 0, DISPUTES, "No late fees")).toMatchObject({ kind: "there", section: null });
   });
 
+  it("compares how long, and on what terms, something is ruled out for", () => {
+    const kind = (words: string, says: string) => {
+      const OUT = template("t-out", "Consulting agreement", `# Consulting agreement\n\n## Services\n\nThe consultant advises the client.\n\n## Limits\n\n${says}`);
+      const row = planned(raw({ kind: ["A consulting agreement"], values: [], signing: [], parts: [part({ name: "Limits", words: [words], how: "there", section: 0 })] }), input({ request: `A consulting agreement, ${words}`, templates: [OUT] })).parts[0]!;
+      return [row.kind, row.section];
+    };
+    for (const [words, other, same] of [
+      ["no hiring for two years", "No hiring for 18 months.", "No hiring for two (2) years."],
+      ["no soliciting staff for two years", "Neither side solicits staff for six months.", "Neither side solicits staff for 2 years."],
+      ["no late fees for the first 60 days", "No late fees are charged for the first 30 days.", "No late fees are charged for the first sixty days."],
+      ["no assignment without 30 days notice", "No assignment without 10 days notice.", "No assignment without 30 days notice."],
+      ["no hiring for a year", "No hiring for half a year.", "No hiring for twelve months."],
+    ] as const) {
+      expect([words, ...kind(words, other)]).toEqual([words, "change", "Limits"]);
+      expect([words, ...kind(words, same)]).toEqual([words, "there", "Limits"]);
+    }
+    expect(kind("no late fees", "No late fees are charged.")).toEqual(["there", "Limits"]);
+    // Any of the sections that rule it out may be the one that does it as they asked.
+    const during = "No hiring for 30 days.\n\n## Afterwards\n\n";
+    expect(kind("no hiring for two years", `${during}No hiring for two years.`)).toEqual(["there", "Afterwards"]);
+    expect(kind("no hiring for two years", `${during}No hiring for a year.`)).toEqual(["change", "Limits"]);
+  });
+
   it("tells a figure by what it counts", () => {
     const kind = (words: string) => planned(raw({ values: [], signing: [], parts: [part({ words: [words], how: "there", section: 3 })] }), input({ request: `An engagement letter, ${words}` })).parts[0]!.kind;
     expect(kind("a late fee of 30%")).toBe("change");
@@ -139,6 +162,13 @@ describe("a plan that came back", () => {
     expect(kind("Either side gives 24 hours of notice.", "a day's notice")).toBe("there");
     expect(kind("Either side says so seven days before.", "a week before")).toBe("there");
     expect(kind("Either side says so three days before.", "a week before")).toBe("change");
+    // Half of one, and one and a half, are neither one.
+    const lengths = { "for half a year": ["for six months", "for half a year", "for one-half of a year"], "for a year and a half": ["for eighteen (18) months", "for a year and a half", "for 1.5 years"], "for a year": ["for a year"] };
+    for (const [asked, same] of Object.entries(lengths)) {
+      for (const [other, says] of Object.entries(lengths).flatMap(([k, all]) => all.map((x) => [k, x] as const)))
+        expect([asked, says, kind(`Neither side hires the other side's people ${says}.`, `nobody hires the other side's people ${asked}`)]).toEqual([asked, says, other === asked ? "there" : "change"]);
+      expect(same.length).toBeGreaterThan(0);
+    }
     // The rate's own blank says what it's for each of, or doesn't.
     expect(planned(raw({ parts: [part({ name: "Fees", words: ["Hourly at $350"], how: "there", section: 2 })] })).parts[0]!.kind).toBe("there");
   });
