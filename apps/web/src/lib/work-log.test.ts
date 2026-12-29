@@ -209,6 +209,39 @@ describe("a chat turn that asks for a change", () => {
   });
 });
 
+describe("what the answer is told about a change card", () => {
+  it("is told a card is there when one was found, that none is when none was, and nothing when no change is asked", async () => {
+    const proposal = { kind: "draft_message" as const, channelId: "66666666-6666-4666-8666-666666666666", title: "Bellhaven", text: "The lease is signed." };
+    /** Everything the turn's model calls were sent, as text. */
+    const sent = async (changes: (() => Promise<(typeof proposal)[]>) | undefined, note: boolean) => {
+      const id = await chat(sam, SEED.matters.ridgewayAcquisition);
+      const ctx = (await turnContext(db, sam, id))!;
+      const requests: string[] = [];
+      const inner = new FixtureChatModel();
+      const model: StructuredModel = { generate: (req) => (requests.push(JSON.stringify(req)), inner.generate(req)) };
+      for await (const _ of runTurn({
+        db,
+        member: sam,
+        conversationId: id,
+        // A question the fixtures answer in full; what the turn is told does not depend on its words here.
+        turn: { text: "Is a grantor who keeps control of a short-term trust taxed on its income?", mode: "quick", slash: null, document: null, keepDocument: false, retry: false },
+        ctx,
+        model,
+        ...(changes ? { changes } : {}),
+        ...(note ? { changeNote: (offered: boolean | null) => ({ name: "Changes in Spector", is: `offered=${String(offered)}` }) } : {}),
+        check: fixtureCheckDeps(),
+        onDone: () => undefined,
+      })) void _;
+      return requests.join("\n");
+    };
+    expect(await sent(async () => [proposal], true)).toContain("offered=true");
+    expect(await sent(async () => [], true)).toContain("offered=false");
+    // No card search: the careful wording, which promises nothing.
+    expect(await sent(undefined, true)).toContain("offered=null");
+    expect(await sent(async () => [proposal], false)).not.toContain("offered=");
+  });
+});
+
 describe("a chat turn that takes too long", () => {
   it("says so, stores that as the reply, and stops waiting on the model", async () => {
     const id = await chat(sam, SEED.matters.contractDispute);

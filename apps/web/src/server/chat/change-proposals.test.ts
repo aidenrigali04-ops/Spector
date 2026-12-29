@@ -238,8 +238,17 @@ describe("what the answer is told about a change asked for", () => {
   it("is told that a card offers the change, only when a change is asked for", () => {
     expect(changeNote("what is on my calendar")).toBeNull();
     for (const q of ["reschedule my call with tim to friday", "change 30 days to 45 days in the Bellhaven letter", "rename the Ridgeway NDA"]) {
-      expect(changeNote(q)?.is).toContain("a card under this answer");
+      expect(changeNote(q)?.is).toContain("on a card under the answer");
     }
+  });
+
+  it("is told a card is there, or that nothing was found, once the search is back; neither before", () => {
+    const q = "rename the Ridgeway NDA";
+    expect(changeNote(q, true)?.is).toContain("a card IS shown");
+    expect(changeNote(q, true)?.is).not.toContain("when the item was found");
+    expect(changeNote(q, false)?.is).toContain("NO card is shown");
+    expect(changeNote(q, null)?.is).toContain("when the item was found");
+    expect(changeNote("what is on my calendar", true)).toBeNull();
   });
 });
 
