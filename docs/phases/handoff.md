@@ -53,7 +53,7 @@ The product is built as modules, each modeled on a product people already know. 
 
 **Paused (owner, Dec 29, about 2:30 pm Pacific).** The owner asked for the open pull requests to be finished and for nothing new to be started. It resumes when the owner says so. What was half-built is on its own branch, listed below under "Paused".
 
-Dec 29, about 3:30 pm Pacific, after #436 merged. The newest migration on `main`, and on the live database, was then `20261228001588_review_suggestions.sql`. A new one takes `20261228001589` or later: ask Merge desk. **Only Merge desk edits this section,** except E1's updates at its end. In a pull request, change your module's own lines under "Where each module stands" and leave this part alone: its tables were making every open pull request conflict with the next. Where it disagrees with a module's own lines below, this one is newer, and `gh pr list` is newer still.
+Dec 29, about 3:30 pm Pacific, after #278 merged. The newest migration on `main`, and on the live database, was then `20261229000100_case_text.sql`. A new one takes `20261229000101` or later, never a `20261228…` number: ask Merge desk. **Only Merge desk edits this section,** except E1's updates at its end. In a pull request, change your module's own lines under "Where each module stands" and leave this part alone: its tables were making every open pull request conflict with the next. Where it disagrees with a module's own lines below, this one is newer, and `gh pr list` is newer still.
 
 **What's finished goes on (owner, Dec 29).** The owner wants everything that works on for the live site, in every product. Leave something off only if it isn't finished, or needs an account, a key or a decision from the owner. Merging puts it in front of firms: there's no later step that catches a mistake.
 
@@ -89,6 +89,7 @@ Dec 29, about 3:30 pm Pacific, after #436 merged. The newest migration on `main`
 - **Invoicing AI:** better words for a draft's time lines and for one time entry, to use or leave (#424). Only words change.
 - **Records:** somebody can type in a page nobody could read, and everything that uses it says a person typed it (#429, `20261228001584`). A citation gives the number printed on the page beside the file's own (#435, `20261228001587`). A quote is found when a line breaks one of its words in two (#426).
 - **Review Tables AI,** part 1: Fill with Spector asks one question of a table's documents, and suggests an answer beside its passage, to accept, change or dismiss (#436, `20261228001588`). **Its switch, `tables-fill`, is off** until the owner has decided on the AI limit: each document is read whole, five a press.
+- **Our own copy of the court opinions:** the tables, the loader, and Research and the treatment check reading it before CourtListener (#278, `20261229000100`). It's empty, so nothing has changed for a firm yet: it waits for the owner's second database (`SPECTOR_CASE_TEXT_DATABASE_URL`), then the load.
 - **Clients AI:** "Tidy with Spector" comes back once the notes it wouldn't read are changed (#437).
 - **Integrations:** everyone in HubSpot comes in from one press, one group after another while the page is open, with one Undo for all of them. Four slow queries are fixed for a big firm (#434). HubSpot is still off on the live site.
 - **E1:** the hand-off for chat's changes on a confirm card (#438), below.
@@ -170,9 +171,8 @@ Dec 29, about 3:30 pm Pacific, after #436 merged. The newest migration on `main`
 | PR | What it brings | Migration | Waits on |
 | --- | --- | --- | --- |
 | #432 | Invoicing AI: an invoice from words (`invoices-draft`) | None | Parked as a draft until the resume. It reads most amounts right, and what comes after one still isn't held to the same rule as what comes before: "The filing fee was $400, so keep it off the bill" charges $400 when the model's reply is wrong. The list and the way to close it are in its description. Then a yes from the AI owner and Merge desk |
-| #278 | Our own copy of the court opinions | At its turn | The owner: it needs a second database. It conflicts with `main`; leave it alone until then |
 
-**Migration numbers already given out:** none are waiting. The next free one is `20261228001589`; `001585` and `001586` weren't used, and can't be now. The live database takes them in number order, so when a later one is ready first, ask Merge desk to swap.
+**Migration numbers already given out:** none are waiting. The next free one is `20261229000101`. Anything numbered `20261228…` that isn't on `main` yet has to be renamed after it. The live database takes them in number order, so when a later one is ready first, ask Merge desk to swap.
 
 **A test whose rows need an order gives each row its own time.** PGlite's clock ticks in milliseconds, so rows saved one after another can share one, and then which comes first is chance. Some tables set `created_at` themselves and ignore the one they're given (`matter_facts` does): there, wait for the clock to tick between rows.
 
@@ -258,7 +258,7 @@ Last brought up to date on Dec 29 by Merge desk, after #421 merged. What's open 
 
 | Module | Status | Next |
 | --- | --- | --- |
-| **M0. Chat and Verify** | ✅ D1 to D8, F1 to F3, the chat box, Research's case search, the case index, the new look, and chat reading the firm's records and offering changes on a card | Nothing open. Our own copy of the opinions (#278) waits for the owner |
+| **M0. Chat and Verify** | ✅ D1 to D8, F1 to F3, the chat box, Research's case search, the case index, the new look, and chat reading the firm's records and offering changes on a card | Nothing open. Our own copy of the opinions (#278) is merged and empty: it waits for the owner's second database, then the load |
 | **M1. Clients and matters** | ✅ Every slice merged, the AI one too (on for the live site), with O1 to O7 and Firm setup 1 to 5, the Viewer level included | Nothing open. The M1 owner session is on Case Review and records |
 | **M2. Calendar** | ✅ Every slice merged, and parts 1, 4 and 7 of its AI: an event typed in words, and the prep brief of a hearing or a meeting | AI parts 6, 2, 3 and 5 (the AI owner) |
 | **M3. Messages** | ✅ Slices 1 to 5 (live channels; the composer; threads, direct messages, Activity, Later and tasks; search, history and holds; channels and the sidebar), 6 (AI, on for the live site since Dec 29) and 7 (acceptance) | Nothing unfinished |
@@ -346,7 +346,7 @@ Transcription, recording, Zoom, Gmail and Outlook still wait: they need other pr
 - ✅ Chat offers changes on a card, and nothing changes until someone presses Confirm: moving an event (#248), an edit to a document as a tracked suggestion, a change to an agreement's draft (#260), a field on a client or matter (#274), and an unsent draft in a firm channel (#280). Fixes from trying them on the live site: #272, #277, #282, #283, #285, #290, #292, #296. Cards aren't stored, so a reopened chat only says where one was. Invoices stay with the chat box's shortcut (owner). Open items are in OPEN-ITEMS under "From chat changes with a confirm card".
 - ✅ The case index (#249, #261, #264, migration `20261227000100_case_index.sql`): which case sits at a citation, from CourtListener's bulk files, in our own database. It's loaded on the live site with the files of Sep 30, 2026. A citation it holds costs no request, and a made-up one in an older volume is settled without one. It's refreshed by hand each quarter: [case-index.md](../runbooks/case-index.md).
 - ✅ Research reads opinions from the Caselaw Access Project first, with page numbers (#253). When CourtListener's limit is reached, it falls back to a web search and keeps only cases the index confirms (#266, #267, #269). A cite check asks a busy source again before it leaves a citation unchecked (#263).
-- **CourtListener's free key allows 5 requests a minute and 125 a day, for the whole product.** Research's searches and the treatment check still need it. #278 (our own copy of the opinions) is the way past that, and waits for a second database.
+- **CourtListener's free key allows 5 requests a minute and 125 a day, for the whole product.** Research's searches and the treatment check still need it. Our own copy of the opinions is the way past that. Its code is merged (#278), and it does nothing until it has a second database and is loaded ([the runbook](../runbooks/case-index.md)).
 - ✅ The support check's tie-breaker runs at `high` effort, not `max` (#243): it caught 9 of 9 in its live test, for less.
 - ✅ One blue mark, the same widths and headings on every page, and faster navigation (#257). One icon for each kind of record, `RecordIcon` in `components/brand/record-icon.tsx` (#286): use it wherever a record is drawn.
 - ✅ `/api/health` also says when the database's disk is filling up (#264), and answers 503 at 80%. Nothing watches it yet.
@@ -663,7 +663,7 @@ A lawyer adds one personal link to their assistant, and it can use Spector from 
 - ✅ Slice 3a: `draft_document` and `get_draft`, a first draft from a matter's own file, with a marked blank for whatever the file lacks (#287, #289, migration `20261228000401_work_log_matter_draft.sql`).
 - ✅ Slice 4: `export_word`, a draft or a checked document as a Word file, the checked one with its corrections as tracked changes (#291, #297, #302, #304).
 - 🔄 The review panel, step 0: a test page inside the conversation, only for a link that ends in `?panel=1` (#325). The owner has to open it in their own Claude and ChatGPT before steps 1 to 3 are built.
-- 🔒 `find_authorities`: waits for our own copy of the opinions (#278), or a larger CourtListener allowance.
+- 🔒 `find_authorities`: waits for our own copy of the opinions to be loaded (#278 is merged; it needs its database), or a larger CourtListener allowance.
 - ⬜ The demo test: the whole workflow in Claude and in ChatGPT, on a sample matter with planted mistakes.
 - **Before real client matters go through it at scale:** signing in from inside the assistant, a switch for each firm, and a log of every call.
 - **Two of its answers have no test set,** the fact comparison and the drafts, so publish no numbers for them.
@@ -917,7 +917,7 @@ grep -lE "function (public|private)\.agreement_sign\(" supabase/migrations/*.sql
 11. **May Florida lawyers be listed?** Florida's Rule 4-7.22 has requirements for anyone who publishes lawyers' listings together and gains from the referrals. A lawyer should say whether a free directory beside a paid workspace is one, before the first Florida lawyer is listed.
 
 12. **How much may AI spend on the live site?** Chat and every AI feature share one cap, for everything and not per month, and most of it is used. When it runs out they all stop. Ask Merge desk what's left.
-13. **Where does our copy of the court opinions go?** It's about 118 GB, and the live database holds 8. It needs a database of its own (#278). Until then Research and the connector live with CourtListener's 125 requests a day, or the owner asks them for a larger allowance.
+13. **Where does our copy of the court opinions go?** It's about 118 GB, and the live database holds 8. It needs a database of its own; the code for it is merged (#278). Until then Research and the connector live with CourtListener's 125 requests a day, or the owner asks them for a larger allowance.
 14. **Does the connector's panel show in your Claude and ChatGPT?** About ten minutes with your own accounts: add a link that ends in `?panel=1` and check a document (#325).
 15. **Who gets told when the site is in trouble?** `/api/health` answers 503 when the database is behind or nearly full, but nothing watches it. An outside uptime monitor pointed at it is enough.
 16. **Which services for recording and transcription?** Meetings' recording, transcripts and Zoom wait for them, as Gmail and Outlook wait for theirs.

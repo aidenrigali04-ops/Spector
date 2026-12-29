@@ -1,5 +1,6 @@
 import type { SourceCache } from "./cache";
 import type { CaseIndex } from "./case-index";
+import type { CaseText } from "./case-text";
 import { fail, ok, type SourceResult } from "./result";
 
 export interface SourceDeps {
@@ -11,6 +12,11 @@ export interface SourceDeps {
    * it and never sent to CourtListener's live API. Absent: every citation goes to the live API.
    */
   caseIndex?: CaseIndex;
+  /**
+   * Opinion text in our database. When set and loaded, Research searches and reads it first, and asks
+   * CourtListener's live API only for a search it finds nothing for or a case it does not hold.
+   */
+  caseText?: CaseText;
   /**
    * Remember a CourtListener 429 in `cache` and answer later requests `rate_limited` until its retry time,
    * without asking. Off by default: a caller that waits out 429s itself (the eval recorder) must see each one.
