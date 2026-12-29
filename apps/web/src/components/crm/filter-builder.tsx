@@ -325,7 +325,8 @@ function ValueEditor({ property, condition, onChange, choices }: { property: Fil
           <CheckList legend="Status" options={[...MATTER_STATUS_OPTIONS]} selected={fact.status} onChange={(status) => onChange({ ...fact, status })} />
           <CheckList
             legend="Practice area"
-            options={choices.practices.map((p) => ({ value: p, label: p }))}
+            // An area only the firm's matters are in can be on already: it's here to untick.
+            options={[...new Set([...choices.practices, ...fact.practice])].map((p) => ({ value: p, label: p }))}
             selected={fact.practice}
             onChange={(practice) => onChange({ ...fact, practice })}
             empty="No practice areas yet"

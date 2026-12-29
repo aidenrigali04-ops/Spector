@@ -77,6 +77,10 @@ export const WORK_PURPOSES = [
   "clients_log",
   /** Something pasted (a signature, a letterhead, an engagement letter), read for the client or the people it's about. */
   "clients_paste",
+  /** Turning what someone typed into the filters of a list of clients, people or matters. */
+  "clients_filters",
+  /** Judging which of the firm's clients and people may be the same one, written two ways, or missing a role. */
+  "clients_cleanup",
   /** A call whose caller named no purpose. */
   "unspecified",
 ] as const;

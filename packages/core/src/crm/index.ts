@@ -1,5 +1,6 @@
 export * from "./index-query";
 export * from "./filters";
+export * from "./filter-words";
 export * from "./search";
 export * from "./time";
 export * from "./changed";

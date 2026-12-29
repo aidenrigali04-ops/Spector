@@ -1,7 +1,8 @@
-import { BRIEF_PARTS } from "@spector/core";
+import { BRIEF_PARTS, OPS_BY_TYPE, type Op } from "@spector/core";
 import { z } from "zod";
 import { FixtureFeatureModel, readRecording, type RecordedReply } from "../fixture";
 import type { RawClientBrief } from "./brief";
+import type { RawClientFilters } from "./filters";
 import type { RawClientLog } from "./log";
 import type { RawClientPaste } from "./paste";
 
@@ -101,6 +102,35 @@ export function recordedPastes(recordings: readonly RecordedPaste[]): RecordedRe
   };
 }
 
+/** Words for a list are found by what was typed, and a filter by its label. */
+const RecordedFilters = z.object({
+  of: z.enum(["clients", "people", "matters"]),
+  when: z.string(),
+  groups: z.array(z.array(z.object({ label: z.string(), op: z.enum([...new Set(Object.values(OPS_BY_TYPE).flat())] as [Op, ...Op[]]), values: z.array(z.string()), words: z.string() }))),
+  left: z.array(z.string()),
+});
+export type RecordedFilters = z.infer<typeof RecordedFilters>;
+
+/** Words nobody recorded make no filters. */
+export function recordedFilters(recordings: readonly RecordedFilters[]): RecordedReply {
+  return (user): RawClientFilters => {
+    const of = user.match(/<list of="(\w+)"/)?.[1];
+    const typed = plain(unescaped(user.match(/<words>([\s\S]*?)<\/words>/)?.[1] ?? ""));
+    const listed = [...user.matchAll(/^<filter n="(\d+)" label="([^"]*)"/gm)].map((m) => ({ n: Number(m[1]), label: unescaped(m[2]!) }));
+    const recorded = recordings.find((r) => r.of === of && typed.includes(plain(r.when)));
+    return {
+      groups: (recorded?.groups ?? []).map((conditions) => ({
+        conditions: conditions.flatMap(({ label, ...c }) => {
+          const filter = listed.find((f) => plain(f.label) === plain(label));
+          return filter ? [{ filter: filter.n, ...c }] : [];
+        }),
+      })),
+      left: recorded?.left ?? [],
+    };
+  };
+}
+
+export const loadRecordedFilters = (): RecordedFilters[] => z.array(RecordedFilters).parse(readRecording("clients-filters"));
 export const loadRecordedLogs = (): RecordedLog[] => z.array(RecordedLog).parse(readRecording("clients-log"));
 export const loadRecordedPastes = (): RecordedPaste[] => z.array(RecordedPaste).parse(readRecording("clients-paste"));
 export const loadRecordedBriefs = (): RecordedBrief[] => z.array(RecordedBrief).parse(readRecording("clients-brief"));
@@ -110,9 +140,11 @@ export function clientsFixtureModel(): FixtureFeatureModel {
   let brief: RecordedReply | undefined;
   let log: RecordedReply | undefined;
   let paste: RecordedReply | undefined;
+  let filters: RecordedReply | undefined;
   return new FixtureFeatureModel({
     clients_brief: (user) => (brief ??= recordedBriefs(loadRecordedBriefs()))(user),
     clients_log: (user) => (log ??= recordedLogs(loadRecordedLogs()))(user),
     clients_paste: (user) => (paste ??= recordedPastes(loadRecordedPastes()))(user),
+    clients_filters: (user) => (filters ??= recordedFilters(loadRecordedFilters()))(user),
   });
 }

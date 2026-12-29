@@ -17,6 +17,7 @@ import { IndexStateProvider, RecordCount, RecordIndex } from "@/components/crm/r
 import { SavedViews } from "@/components/crm/view-tabs";
 import { toSearchParams } from "@/lib/search-params";
 import { indexProperties } from "@/server/crm/custom-properties";
+import { canFilterInWords } from "@/server/crm/filter-words";
 import { firmSegments } from "@/server/crm/filters";
 import { listPeople, peopleCount } from "@/server/crm/people";
 import { resolveView, tabsFor, viewsFor } from "@/server/crm/views";
@@ -42,7 +43,7 @@ export default function PeoplePage({ searchParams }: PageProps<"/clients/people"
       }
       actions={<PeopleActions />}
     >
-      <Suspense fallback={<PeopleIndexFallback />}>
+      <Suspense fallback={<PeopleIndexFallback inWords={canFilterInWords()} />}>
         <PeopleIndex searchParams={searchParams} />
       </Suspense>
     </RecordIndex>
@@ -68,7 +69,7 @@ async function PeopleIndex({ searchParams }: { searchParams: PageProps<"/clients
       <IndexStateProvider query={query} noun={["person", "people"]}>
         <SavedViews object="person" firm={viewer.firm.name} views={views} tabs={tabs} missing={missing}>
           <PeopleViewTabs />
-          <PeopleToolbar segments={segments.map((s) => ({ id: s.id, name: s.name, kind: s.kind }))} />
+          <PeopleToolbar segments={segments.map((s) => ({ id: s.id, name: s.name, kind: s.kind }))} inWords={canFilterInWords()} />
           <Suspense fallback={<PeopleResultsSkeleton cols={query.cols} />}>
             <PeopleResults query={query} />
           </Suspense>
