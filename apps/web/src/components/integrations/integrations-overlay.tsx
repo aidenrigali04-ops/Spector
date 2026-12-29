@@ -3,7 +3,7 @@
 import { SpectorMark } from "@/components/brand/logos";
 import { FOCUS_RING } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import { readReturn, type ConnectResult } from "@/lib/integrations/return";
+import { readReturn, rememberLeft, takeLeft, type ConnectResult } from "@/lib/integrations/return";
 import type { ToolConnections, ToolStatus } from "@/lib/integrations/tools";
 import { ArrowLeft, ArrowUpRight, ChevronRight, Search, X } from "lucide-react";
 import { Dialog } from "radix-ui";
@@ -60,18 +60,32 @@ export function IntegrationsButton({
     setOwn(next);
     onPage?.(next);
   };
-  // Back from a tool's own consent screen: its page opens again and says how it went, once.
+  // Back from a tool's own consent screen: its page opens again and says how it went, once. With no answer in the
+  // address they came back by the browser's Back, so they didn't finish.
   const [result, setResult] = useState<ConnectResult | null>(null);
+  const [visit, setVisit] = useState(0);
   const comeBack = useEffectEvent(() => {
     const back = readReturn(window.location.href);
-    if (!back) return;
-    window.history.replaceState(window.history.state, "", back.rest);
-    setResult(back.result);
-    setShown(back.tool);
+    const left = takeLeft();
+    // Null, so Next.js keeps the cleaned address too: with its own state it would put the answer back later.
+    if (back) window.history.replaceState(null, "", back.rest);
+    const tool = back?.tool ?? left;
+    if (!tool) return;
+    setResult(back?.result ?? "cancelled");
+    setVisit((v) => v + 1);
+    setShown(tool);
   });
   useEffect(() => {
     const timer = setTimeout(() => comeBack(), 0);
-    return () => clearTimeout(timer);
+    // The browser may bring the page back exactly as it was left, still busy connecting.
+    const restored = (e: PageTransitionEvent) => {
+      if (e.persisted) comeBack();
+    };
+    window.addEventListener("pageshow", restored);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("pageshow", restored);
+    };
   }, []);
   const used = first.flatMap((id) => INTEGRATIONS.find((t) => t.id === id) ?? []);
   const stack = [...used, ...STACK_TOOLS.filter((t) => !used.includes(t))].slice(0, STACK_TOOLS.length);
@@ -110,7 +124,7 @@ export function IntegrationsButton({
             aria-describedby={undefined}
             className="relative flex h-dvh w-full max-w-[920px] animate-pop flex-col overflow-hidden bg-paper text-ink shadow-modal outline-none sm:h-[min(880px,100%)] sm:rounded-3xl"
           >
-            <Panel tools={tools} start={shown === "all" ? null : shown} result={result} />
+            <Panel key={visit} tools={tools} start={shown === "all" ? null : shown} result={result} />
           </Dialog.Content>
         </Dialog.Overlay>
       </Dialog.Portal>
@@ -118,8 +132,30 @@ export function IntegrationsButton({
   );
 }
 
+/** What the server said about the tools that can be connected here. Asked once, as the overlay opens. */
+type Statuses = Record<string, ToolStatus> | "asking" | "failed";
+
+/** One tool's status; null while the server is being asked. A tool with no code to connect it is never asked about. */
+function statusOf(tool: Integration, all: Statuses): ToolStatus | null {
+  if (!tool.built) return { on: false };
+  if (all === "asking") return null;
+  if (all === "failed") return { on: true, failed: true };
+  return all[tool.id] ?? { on: false };
+}
+
 /** The overlay's two views. What was searched, and where the list was, are kept while a tool's page is open. */
 function Panel({ tools, start, result }: { tools?: ToolConnections; start: string | null; result: ConnectResult | null }) {
+  const [statuses, setStatuses] = useState<Statuses>(tools ? "asking" : {});
+  useEffect(() => {
+    let here = true;
+    tools?.statuses().then(
+      (s) => here && setStatuses(s),
+      () => here && setStatuses("failed"),
+    );
+    return () => {
+      here = false;
+    };
+  }, [tools]);
   const [shown, setShown] = useState<Integration | null>(() => INTEGRATIONS.find((t) => t.id === start) ?? null);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<IntegrationCategory | null>(null);
@@ -131,6 +167,8 @@ function Panel({ tools, start, result }: { tools?: ToolConnections; start: strin
       <ToolPage
         tool={shown}
         tools={tools}
+        status={statusOf(shown, statuses)}
+        onStatus={(s) => setStatuses((all) => ({ ...(typeof all === "string" ? {} : all), [shown.id]: s }))}
         result={shown.id === start && from === null ? result : null}
         onBack={() => {
           setFrom(shown.id);
@@ -141,6 +179,7 @@ function Panel({ tools, start, result }: { tools?: ToolConnections; start: strin
   }
   return (
     <Directory
+      statuses={statuses}
       lost={start === null && result !== null}
       query={query}
       onQuery={setQuery}
@@ -157,6 +196,7 @@ function Panel({ tools, start, result }: { tools?: ToolConnections; start: strin
 }
 
 function Directory({
+  statuses,
   lost,
   query,
   onQuery,
@@ -167,6 +207,7 @@ function Directory({
   onScrolled,
   onOpen,
 }: {
+  statuses: Statuses;
   /** They came back from a tool Spector no longer knows they were connecting: it took too long, or another browser. */
   lost: boolean;
   query: string;
@@ -269,7 +310,7 @@ function Directory({
                     </span>
                     <span className="text-xs text-muted">{categoryLabel(tool.category)}</span>
                     <span className="text-sm text-muted">{tool.summary}</span>
-                    <Soon className="mt-1 self-start" />
+                    <StatusChip status={statusOf(tool, statuses)} className="mt-1 self-start" />
                   </span>
                 </button>
               </li>
@@ -301,36 +342,41 @@ function Directory({
 type Doing = "connect" | "disconnect" | null;
 
 /** What to say about a connection: how the last step went, or how things stand. */
-export function connectionLine(name: string, status: ToolStatus, said: ConnectResult | "disconnected" | "stuck" | null): string {
+export function connectionLine(name: string, status: ToolStatus | null, said: ConnectResult | "disconnected" | "stuck" | null): string {
+  if (!status) return `Checking your ${name} connection…`;
   if (!status.on) return `Connecting ${name} is coming soon. Nothing is shared until you connect it yourself.`;
   if (said === "stuck") return `${name} couldn't be disconnected. Try again in a moment.`;
   if (said === "failed") return `${name} wasn't connected. Try again in a moment.`;
-  if (said === "cancelled") return `You didn't finish connecting ${name}, so nothing is shared.`;
+  const c = "failed" in status ? null : status.connection;
+  if (said === "cancelled" && (!c || c.expired)) return `You didn't finish connecting ${name}, so nothing is shared.`;
   if ("failed" in status) return `Spector couldn't check your ${name} connection. Try again in a moment.`;
-  const c = status.connection;
   if (c?.expired) return `${name} stopped accepting the connection. Connect it again to carry on.`;
   if (c) return `${c.account ? `Connected to ${c.account}.` : `${name} is connected.`} Only you can use this connection.`;
   if (said === "disconnected") return `${name} is disconnected. To remove Spector there too, open your connected apps in ${name}.`;
   return `You'll approve this in ${name}. Nothing is shared until you do.`;
 }
 
-function ToolPage({ tool, tools, result, onBack }: { tool: Integration; tools?: ToolConnections; result: ConnectResult | null; onBack: () => void }) {
+function ToolPage({
+  tool,
+  tools,
+  status,
+  onStatus,
+  result,
+  onBack,
+}: {
+  tool: Integration;
+  tools?: ToolConnections;
+  status: ToolStatus | null;
+  onStatus: (status: ToolStatus) => void;
+  result: ConnectResult | null;
+  onBack: () => void;
+}) {
   const back = useRef<HTMLButtonElement>(null);
   useEffect(() => back.current?.focus({ preventScroll: true }), []);
-  const [status, setStatus] = useState<ToolStatus>({ on: false });
   const [said, setSaid] = useState<Parameters<typeof connectionLine>[2]>(result);
   const [doing, setDoing] = useState<Doing>(null);
-  useEffect(() => {
-    let here = true;
-    tools?.status(tool.id).then(
-      (s) => here && setStatus(s),
-      () => undefined,
-    );
-    return () => {
-      here = false;
-    };
-  }, [tool.id, tools]);
-  const connection = status.on && !("failed" in status) ? status.connection : null;
+  const on = status?.on ?? false;
+  const connection = status?.on && !("failed" in status) ? status.connection : null;
   const connected = connection !== null && !connection.expired;
 
   async function connect() {
@@ -339,7 +385,10 @@ function ToolPage({ tool, tools, result, onBack }: { tool: Integration; tools?: 
     setSaid(null);
     const started = await tools.connect(tool.id).catch(() => ({ ok: false as const }));
     // The button stays busy while the browser leaves for the tool's own page.
-    if (started.ok) return window.location.assign(started.url);
+    if (started.ok) {
+      rememberLeft(tool.id);
+      return window.location.assign(started.url);
+    }
     setDoing(null);
     setSaid("failed");
   }
@@ -347,7 +396,7 @@ function ToolPage({ tool, tools, result, onBack }: { tool: Integration; tools?: 
     if (!tools) return;
     setDoing("disconnect");
     const { ok } = await tools.disconnect(tool.id).catch(() => ({ ok: false }));
-    if (ok) setStatus({ on: true, connection: null });
+    if (ok) onStatus({ on: true, connection: null });
     setSaid(ok ? "disconnected" : "stuck");
     setDoing(null);
   }
@@ -379,19 +428,19 @@ function ToolPage({ tool, tools, result, onBack }: { tool: Integration; tools?: 
               <Dialog.Title className="text-3xl font-semibold">{tool.name}</Dialog.Title>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="inline-flex h-6 items-center rounded-full bg-surface px-3 text-xs font-medium text-ink-2">{tool.type}</span>
-                {connected ? <Connected /> : status.on ? null : <Soon />}
+                <StatusChip status={status} />
               </div>
               <p className="text-md text-ink-2">{tool.summary}</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                disabled={!status.on || doing !== null}
+                disabled={!on || doing !== null}
                 aria-busy={doing !== null}
                 onClick={connected ? disconnect : connect}
                 className={cn(
                   "h-11 rounded-full px-6 text-base font-semibold transition-colors",
-                  status.on && !connected
+                  on && !connected
                     ? "bg-cta text-cta-fg enabled:cursor-pointer enabled:hover:bg-cta-hover disabled:opacity-60"
                     : "bg-surface text-muted enabled:cursor-pointer enabled:text-ink enabled:hover:bg-surface-2",
                   FOCUS_RING,
@@ -420,7 +469,7 @@ function ToolPage({ tool, tools, result, onBack }: { tool: Integration; tools?: 
           <Facts
             title="What it will do"
             facts={[
-              ["Status", connected ? "Connected" : status.on ? "Not connected" : COMING_SOON],
+              ["Status", statusWord(status)],
               ["Access", tool.access],
               ["Syncs", tool.syncs],
               ["Used for", tool.usedFor],
@@ -460,25 +509,28 @@ function Tile({ tool, className }: { tool: Integration; className: string }) {
   );
 }
 
-function Soon({ className }: { className?: string }) {
-  return (
-    <span
-      className={cn(
-        "inline-flex h-6 items-center gap-1.5 rounded-full border border-warn-line bg-warn-soft px-2 text-xs font-medium text-warn",
-        className,
-      )}
-    >
-      <span aria-hidden className="size-1.5 rounded-full bg-warn-mark" />
-      {COMING_SOON}
-    </span>
-  );
+/** How things stand with a tool, in a word or two. */
+function statusWord(status: ToolStatus | null): string {
+  if (!status) return "Checking…";
+  if (!status.on) return COMING_SOON;
+  if ("failed" in status) return "Couldn't check";
+  if (!status.connection) return "Not connected";
+  return status.connection.expired ? "Connect again" : "Connected";
 }
 
-function Connected() {
+const CHIP = {
+  plain: ["border border-line-strong bg-card text-ink-2", null],
+  ok: ["bg-ok-soft text-ok", "bg-ok-mark"],
+  warn: ["border border-warn-line bg-warn-soft text-warn", "bg-warn-mark"],
+} as const;
+
+function StatusChip({ status, className }: { status: ToolStatus | null; className?: string }) {
+  const word = statusWord(status);
+  const [look, dot] = CHIP[word === "Connected" ? "ok" : word === COMING_SOON || word === "Connect again" ? "warn" : "plain"];
   return (
-    <span className="inline-flex h-6 items-center gap-1.5 rounded-full bg-ok-soft px-2 text-xs font-medium text-ok">
-      <span aria-hidden className="size-1.5 rounded-full bg-ok-mark" />
-      Connected
+    <span className={cn("inline-flex h-6 items-center gap-1.5 rounded-full px-2 text-xs font-medium", look, className)}>
+      {dot ? <span aria-hidden className={cn("size-1.5 rounded-full", dot)} /> : null}
+      {word}
     </span>
   );
 }
