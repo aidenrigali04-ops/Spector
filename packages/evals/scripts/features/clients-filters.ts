@@ -1,5 +1,6 @@
 import { fold, type Condition, type Op } from "@spector/core";
-import { FIRM, isFilter, type ClientsFiltersCase } from "../../src/features/clients-filters";
+import type { ClientsFiltersCase } from "../../src/features/clients-filters";
+import { FIRM, isFilter } from "../../src/features/clients-filters-firm";
 
 /*
  * The cases for Filters in words (`datasets/features/clients-filters.jsonl`): what someone at an invented firm types in

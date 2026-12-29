@@ -33,7 +33,7 @@ interface Find {
 }
 
 const FindContext = createContext<Find | null>(null);
-const useFind = (): Find => {
+export const useFind = (): Find => {
   const find = use(FindContext);
   if (!find) throw new Error("A page viewer's part outside FindProvider");
   return find;

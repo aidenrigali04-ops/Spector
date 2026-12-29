@@ -30,6 +30,7 @@ const MATTER: MatterDetail = {
   number: "2026-0001",
   name: "Harbor lease",
   status: "intake",
+  access: "open",
   practiceArea: null,
   jurisdiction: null,
   feeTerms: null,
