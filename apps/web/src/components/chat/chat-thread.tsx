@@ -25,6 +25,7 @@ import {
 } from "@/components/firm/selection-popover";
 import { QuoteDocument } from "./quote-document";
 import { SentWords } from "./sent-words";
+import { threadView } from "./thread-view";
 import type { NavFeatures } from "@/components/shell/nav";
 import { usePreviewState } from "@/components/shell/preview-state";
 import { Button, FOCUS_RING } from "@/components/ui";
@@ -42,7 +43,7 @@ import {
   SUMMARIZED_NOTICE,
 } from "@/lib/answer-settings-copy";
 import { peekHandOff, removeChatDocument, startChat, StartChatError, takeHandOff, useChat } from "@/lib/use-chat";
-import { emptyRunView, type CitationView, type RecallSource, type RunView } from "@spector/core";
+import type { RecallSource } from "@spector/core";
 import { RotateCcw } from "lucide-react";
 import Link from "next/link";
 import { cn } from "@/lib/cn";
@@ -105,17 +106,6 @@ export interface ChatThreadProps {
    * Home): the plain title. `owned` false: shared with the member, so read-only, with no composer.
    */
   menu?: { owned: boolean; sharedBy: string | null; pinned: boolean; archived: boolean };
-}
-
-/** Every citation the thread's answers checked, for the Sources tab. */
-function threadView(turns: Turn[]): RunView {
-  const citations: CitationView[] = [];
-  for (const t of turns) {
-    if (t.reply.kind !== "answer") continue;
-    for (const s of Object.values(t.reply.sources)) if (s.citation) citations.push(s.citation);
-    for (const m of t.reply.mentions) citations.push(m.citation);
-  }
-  return { ...emptyRunView(), status: "done", citations };
 }
 
 /** The firm's documents the chat's questions read, each once: the last few of them. */

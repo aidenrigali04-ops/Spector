@@ -80,6 +80,57 @@ test("a chat beside an agreement is there after a reload, on its own page, and b
   await expect(panel(page).getByText("Does it cover filing fees?", { exact: true })).toHaveCount(0);
 });
 
+test("an answer that rests on the agreement shows its words on the page, and a case opens beside it", async ({ page }) => {
+  const words = "We may withdraw as the rules of professional conduct allow.";
+  const cited = "Helvering v. Clifford, 309 U.S. 331 (1940)";
+  // Local mode's recorded replies rest on nothing: this one rests on the letter and on a case.
+  await page.route("**/api/chats/*/messages", (route) =>
+    route.fulfill({
+      contentType: "application/x-ndjson",
+      body: [
+        {
+          type: "answer",
+          messageId: "00000000-0000-4000-8000-0000000000a1",
+          answer: {
+            bottomLine: "Either side can end it.",
+            why: [
+              { point: "The letter says when we may.", source: { kind: "document", quote: words } },
+              { point: "A case for the rest.", source: { kind: "case", citation: cited, quote: null } },
+            ],
+            missing: [],
+            nextStep: "",
+            notInRecord: false,
+          },
+        },
+        { type: "source", item: "why", index: 0, citation: null, quote: "exact" },
+        { type: "source", item: "why", index: 1, citation: { id: "c0", rawText: cited, checks: {}, badge: "verified" }, quote: null },
+        { type: "final", messageId: "00000000-0000-4000-8000-0000000000a1" },
+      ]
+        .map((e) => JSON.stringify(e))
+        .join("\n"),
+    }),
+  );
+  await openAgreement(page, LETTER_ID, LETTER);
+  await openSpector(page);
+  if (await panel(page).getByRole("button", { name: "New chat" }).isVisible()) await panel(page).getByRole("button", { name: "New chat" }).click();
+  await ask(page, "How does it end?");
+  await expect(panel(page).getByText("Either side can end it.")).toBeVisible();
+  await expectAccessible(page);
+
+  await panel(page).getByRole("button", { name: "From the document" }).click();
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe(words);
+  await expect(panel(page)).toBeVisible();
+
+  const source = panel(page).getByTestId("source-line").getByRole("button", { name: "Helvering, 309 U.S. 331" });
+  await source.click();
+  const sources = panel(page).getByRole("region", { name: "Sources" });
+  await expect(sources.getByRole("heading", { name: "Helvering v. Clifford" })).toBeFocused();
+  await expectAccessible(page);
+  await sources.getByRole("button", { name: "Back to the chat" }).click();
+  await expect(sources).toHaveCount(0);
+  await expect(source).toBeFocused();
+});
+
 test("a chat on an agreement behind the Ridgeway wall isn't there for Priya, shared with the firm or not", async ({ page, browser }) => {
   const made = await page.request.post("/api/chats", { data: { scope: { kind: "agreement", agreementId: NDA_ID } } });
   expect(made.status()).toBe(200);
