@@ -860,6 +860,44 @@ Four PRs: the **settings page**, the **firm's lists** (expense types and flat fe
 - Fees leave out tax, and a credit's tax with it: `private.matter_fees` for budgets, and the Overview's query.
 - **Tests.** `packages/db/test/sales-tax.test.ts` (8), `packages/core/src/billing/tax.test.ts`, `apps/web/src/server/billing/tax.test.ts` and `apps/web/src/components/billing/tax-rates.test.tsx`. Browser: `local-run-sales-tax` (8).
 
+## Slice 6: AI in Invoicing
+
+Built by the M5 owner, and each part with a model in it is reviewed by the AI owner against [ai-slices.md](ai-slices.md). One pull request a part, in this order. The outline under "Slices 2 to 7, outlined" says what each part is, with the rules on top.
+
+**What an AI part reads, and where the right figure is:**
+
+- **Hours:** an invoice's own increment, `invoices.time_increment_minutes`. Never the firm's setting, which may have changed since.
+- **Tax:** from the invoice (`tax_name`, `tax_ppm`, `taxable_cents`, `tax_cents`). Never from the firm's rate.
+- **A line's facts:** `task_code`, `activity_code`, `no_charge`, `write_down_cents`, `list_cents` and `taxed`. `adjust_note` is the firm's own reason and never goes in what a client reads. The work behind a line is `time_entry_id` or `expense_id`. An expense line has no day of its own: read it from the expense.
+- **The rate on file:** `private.rate_for(firm, timekeeper, matter, day)`, for the day of the work.
+- **Fees so far on a matter, and its budget:** `private.matter_fees` and `matter_budget`, before tax. **Work not billed yet:** `public.matter_wip`.
+- **The meeting time was logged from:** `time_entries.meeting_id`.
+- **An expense type's name:** `readExpenseTypesOn` in `apps/web/src/server/billing/lists.ts`, not core's list.
+- **What was agreed:** the fee tables in a signed agreement's `sent_content` (`{ content, variables }`, the text as it went out), read with `feeRows` from core.
+- **What a client will read** (a line's words, a memo, a reminder): the firm's records come through `clientReads` in `firmRecords` (#386). It leaves out work not billed yet, so a part that rewords an entry passes that entry in itself.
+
+### 6a tasks: the pre-bill check, by code
+
+No model, no switch and no migration, so it also runs for a client who said no to AI.
+
+- [x] The rules in core (`billing/prebill.ts`), each finding naming its lines and what to open: the same work twice on the draft, or on another invoice of the matter; more than 24 hours in a day for one person; a rate that isn't the one on file for the day of the work; work dated after the matter closed, or after today; a hearing, deposition or consultation whose event was deleted; time logged from a canceled meeting.
+- [x] The signed agreement's fee table: a rate that isn't one of its rates, time by the hour where it has none, and flat fees past what it adds up to. The matter's own agreement comes before the client's. With none on file, one still out for signature, or one with no fee table, it says so: a draft is never called clean against terms nobody compared.
+- [x] The read (`server/billing/prebill.ts`), as the person asking, on the draft's matter alone. A void invoice, and a line credited in full, bill nothing.
+- [x] The review sheet lists what was found under "Before you finalize", and a line in it goes to that line. A draft with nothing to look at says what it was compared with. The draft's page shows the same to whoever approves it. A check that can't run says so.
+- [x] The budget isn't repeated: the draft already shows it from 80%.
+
+### 6b tasks: the agreement's written terms
+
+- [ ] A button in the review, "Check against the agreement", when a signed agreement is on file. Nothing is read by a model until it's pressed. Switch `invoicing-prebill`, purpose `invoicing_prebill`.
+- [ ] The model gets the agreement's passages and the draft's lines, numbered. It answers with terms: the passage, the words copied from it, what kind of term it is (a rate and whose, a cap, a flat fee and what it covers, an expense limit, work that isn't billed, something that needs the client's yes first, the increment, how often to bill), and the lines it bears on.
+- [ ] Code keeps a term only when its words are in the passage, reads the amount out of those words, and does the comparing. A term it can't compare is shown as one to read, with its lines, and never as a fault.
+- [ ] Each finding links to its clause. Too long to read at once, and a client who declined AI, are said in words.
+- [ ] Recordings for the demo firm, constructed cases, the scorer's test, and the walled-off test.
+
+### 6c to 6g
+
+- [ ] 6c, time suggestions (`invoicing-time`). 6d, narrative cleanup (`invoicing-narratives`). 6e, an invoice from words (`invoicing-draft`). 6f, collections drafts (`invoicing-collections`). 6g, billing answers in the chat. Each gets its tasks here before it's built.
+
 ## Slice 7: acceptance
 
 Every invoicing page was walked at 1440, 390 and 320 pixels beside Stripe's (2026-12-29), with axe and with what a screen reader is given. What came out of it is below, in three PRs. A pass with VoiceOver itself, by ear, still needs a person.

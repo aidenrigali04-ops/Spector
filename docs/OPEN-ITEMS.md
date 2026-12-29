@@ -1003,6 +1003,14 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - A billing run's drafts are finalized with the rate they have. Only the editor says that a rate has changed since.
 - A firm that takes money in as it's paid (cash basis) has to work out the tax due from the payments export itself.
 
+### From M5, Slice 6a (the pre-bill check by code; 2026-12-29)
+
+- **A finding can't be set aside.** A rate somebody chose on purpose is listed at each review until the draft goes out.
+- Two entries for the same work in different words aren't matched. Only the same person, day, hours and words are.
+- A hearing that moved to another day is found only when its old event was deleted, not when the event itself was changed.
+- An agreement that isn't tied to the matter or its client in Spector isn't read, and neither is one uploaded as a file.
+- "Quantity" rows in a fee table count toward its total, and aren't matched to expenses.
+
 ### From M5, Slice 7a (the firm's letterhead on its bills; 2026-12-29)
 
 - A PDF and an email show the firm's name when the logo is an SVG. Drawing one there needs a step that turns it into a picture.

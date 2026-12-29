@@ -2,7 +2,7 @@
  * Sending for signature, as both the Send dialog and the chat see it: what still stops a draft going out (the
  * database checks the same, in the same order, and refuses with the first), and what a signer fills in.
  */
-import { neededIn } from "../docs/write";
+import { blanksLeft } from "./blanks";
 import { FEE_TABLE, feeRowsOf, feeTableGaps } from "./fee-table";
 import type { AgreementField } from "./fields";
 import type { PMDoc, PMNode } from "./markup";
@@ -29,13 +29,6 @@ export function hasWords(doc: PMDoc): boolean {
 
 /** What sending an agreement that says nothing is refused with, wherever it's sent from. */
 export const NO_WORDS = "It has no text yet: write what they're agreeing to.";
-
-/** What each blank Spector left in the text still asks for ("[NEEDED: the closing date]"), once each: nobody is sent one to sign. */
-export function blanksLeft(doc: PMDoc): string[] {
-  const lines = (n: PMNode): string[] =>
-    (n.content ?? []).some((c) => c.type === "text") ? [n.content!.map((c) => c.text ?? " ").join("")] : (n.content ?? []).flatMap(lines);
-  return neededIn(doc.content.flatMap(lines).join("\n"));
-}
 
 /** What a draft with a blank in its text is refused with, wherever it's sent from. */
 export const blankProblem = (needs: string): string => `The text still has a blank for ${needs}.`;
