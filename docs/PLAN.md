@@ -165,7 +165,7 @@ Models are assigned **per role, decided by evals, not by preference**. Starting 
 | Router, extraction, chunk labeling, flashcards | Claude Haiku 5.5 | low effort | Fast and very cheap; the task is narrow |
 | Planner, Composer, Opposing counsel, IRAC grader, Socratic tutor | **Claude Opus 5.5** | adaptive thinking, effort `high` (`xhigh` for Deep) | Best balance of reasoning quality and cost; zero-data-retention eligible |
 | Verifier / auditor | Claude Sonnet, high effort (Gemini top Pro model until 2026-12-08, kept to switch back) | — | A different model from the tie-breaker (Opus) and from every composer but Quick's. A different family made *different* mistakes; the switch gives that up until the second family is back, and needs a live eval run (§3.7) |
-| Tie-breaker on auditor disagreement | Claude Opus 5.5 at `max` effort | — | Only for the small share of disputed claims |
+| Tie-breaker on auditor disagreement | Claude Opus 5.5 at `high` effort (`max` until 2026-12-27) | — | Runs whenever the auditor does not say supported, which on chat answers was 55 of 58 audits (production work log, 2026-12-27) |
 | Bulk treatment classification (offline, over citing opinions) | Claude Sonnet 5.5 via Batch API | — | Half price for non-urgent bulk work |
 | Ceiling experiments | Claude Fable 5.2 | — | Most capable, but requires 30-day retention (no ZDR). **Never for confidential matter or user documents.** Only considered for public-law-only paths if evals show a clear gain |
 
