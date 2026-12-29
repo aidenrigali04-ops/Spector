@@ -118,6 +118,10 @@ describe("a draft's loose ends", () => {
     expect(said).toContain("its sections against “Standard terms”. It isn't a legal review");
     await press("Show it in the text: “Customer”");
     expect(editor.state.selection.empty).toBe(false);
+    // A section of the template that wasn't compared is named, and not passed over.
+    fetched.mockImplementation(async () => Response.json({ found: { status: "checked", gaps: [], template: "Standard terms", skipped: ["Disputes"] }, reads: READS }));
+    await press("Check it again");
+    expect(document.body.textContent).toContain("Spector didn’t compare “Disputes” from the template: look at that one yourself. It isn't a legal review");
     fetched.mockImplementation(async () => Response.json({ found: { status: "checked", gaps: [], template: null }, reads: READS }));
     await press("Check it again");
     expect(document.body.textContent).toContain("Spector found no loose ends.");

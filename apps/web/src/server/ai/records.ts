@@ -1,6 +1,6 @@
 import "server-only";
-import { DISPLAY_STATUS_LABELS, displayStatus, FACT_LABEL_WORDS, formatMoney, occurrences, parseRule, type InvoiceStatus, type Occurrence, type Series, type AiRecord, type AiRecordKind, type ReaderName, type ReadRow, type ReadScope } from "@spector/core";
-import { money } from "@spector/core/agreements";
+import { DISPLAY_STATUS_LABELS, displayStatus, FACT_LABEL_WORDS, formatMoney, occurrences, parseRule, typedMark, type InvoiceStatus, type Occurrence, type Series, type AiRecord, type AiRecordKind, type ReaderName, type ReadRow, type ReadScope } from "@spector/core";
+import { isOut, money, STATUS_INFO, type AgreementStatus } from "@spector/core/agreements";
 import { passagesOf, type DocJSON } from "@spector/core/docs";
 import { noteBlocks, noteLines } from "@spector/core/meetings";
 import { listFacts, listNegotiations, readScoped, searchRecordPages, type Actor, type Queryable, type SpectorDb } from "@spector/db";
@@ -221,8 +221,8 @@ export function stretches(parts: readonly string[]): [number, number][] {
   return out;
 }
 
-/** What the page viewer says of how a page was read ("Needs review"). Nothing of one that was simply read. */
-const howRead = (quality: PageQuality): string | null => (PAGE_QUALITY[quality].tone === "ok" ? null : PAGE_QUALITY[quality].label);
+/** What the page viewer says of how a page was read ("Needs review"). Nothing of one that was simply read, or typed: that one's title says so. */
+const howRead = (quality: PageQuality): string | null => (quality === "typed" || PAGE_QUALITY[quality].tone === "ok" ? null : PAGE_QUALITY[quality].label);
 
 /** The clients and matters to read, as the person sees them. One they can't open isn't there. */
 async function scopesOf(db: SpectorDb, member: Actor, ask: RecordsAsk): Promise<{ scopes: Scope[]; notes: string[]; zone: string }> {
@@ -567,7 +567,7 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
 
   if (reads("agreement")) await tried("Agreements", async () => {
     const all = await asMember((q) =>
-      rows<{ id: string; clientId: string; matterId: string | null; title: string; status: string; sent: string | null; completed: string | null; expires: string | null; cents: number | null; currency: string; signers: string | null; text: string; long: boolean }>(
+      rows<{ id: string; clientId: string; matterId: string | null; title: string; status: AgreementStatus; sent: string | null; completed: string | null; expires: string | null; cents: number | null; currency: string; signers: string | null; text: string; long: boolean }>(
         q,
         `select a.id::text as id, a.client_id::text as "clientId", a.matter_id::text as "matterId", a.title, a.status, a.sent_at::text as sent, a.completed_at::text as completed,
                 a.expires_at::text as expires, a.value_cents::float8 as cents, a.currency, left(a.body_text, ${TEXT_READ}) as text, length(a.body_text) > ${TEXT_READ} as long,
@@ -586,7 +586,7 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
       add("agreement", of(a), a.title, `/agreements/${a.id}`, [
         facts({ Status: said(a.status), Value: a.cents === null ? null : money(a.cents, a.currency), Sent: day(a.sent), "Signed by everyone": day(a.completed), Expires: a.completed ? null : day(a.expires), Signers: a.signers }),
         texts[i],
-      ].filter(Boolean).join("\n"), a.completed, a.completed ? null : "Not signed by everyone yet");
+      ].filter(Boolean).join("\n"), a.completed, a.status === "completed" ? null : isOut(a.status) ? "Not signed by everyone yet" : STATUS_INFO[a.status].label);
   });
 
   if (reads("offer")) await tried("Offers", async () => {
@@ -598,7 +598,7 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
           ...n.events
             .filter((e) => e.correctedByRevision === null)
             .map((e) => `${day(e.loggedAt)}: ${said(e.kind)} by ${e.madeBy === "ours" ? "our side" : "the other side"}${e.amountCents === null ? "" : `, ${money(e.amountCents, e.currency)}`}. ${facts({ Payment: e.paymentTerms, Conditions: e.conditions, "Other terms": e.otherTerms, Expires: day(e.expiresAt) })}`.trim()),
-        ].filter(Boolean).join("\n"), n.events.map((e) => e.loggedAt).toSorted().at(-1), "An offer");
+        ].filter(Boolean).join("\n"), n.events.map((e) => e.loggedAt).toSorted().at(-1), n.events.filter((e) => e.correctedByRevision === null).at(-1)?.kind === "withdrawn" ? "Withdrawn" : "An offer");
   });
 
   if (reads("invoice", "unbilled")) await tried("Invoices", async () => {
@@ -712,7 +712,7 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
   if (reads("page")) await tried("The record", async () => {
     for (const s of matters)
       for (const p of await searchRecordPages(db, member, s.id, ask.words, PAGES))
-        add("page", s, `${p.fileName}, page ${p.pageNo}`, `/matters/${s.id}/records/${p.fileId}?page=${p.pageNo}`, bearing([{ text: p.text }], ask.words, PAGE_MAX)[0]!, null, howRead(p.quality));
+        add("page", s, `${p.fileName}, page ${p.pageNo}${typedMark(p.quality === "typed")}`, `/matters/${s.id}/records/${p.fileId}?p=${p.pageNo}`, bearing([{ text: p.text }], ask.words, PAGE_MAX)[0]!, null, howRead(p.quality));
   });
 
   if (reads("document")) await tried("Documents", async () => {

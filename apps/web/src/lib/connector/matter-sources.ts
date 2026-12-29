@@ -113,7 +113,7 @@ export function memberContext(
       })
       .sort((a, b) => a.on.localeCompare(b.on)),
     notes: rows("activity").map((v) => ({ on: day(v.occurredAt) ?? "", title: str(v.title) ?? String(v.kind ?? "note"), text: clip(String(v.body ?? "")) })),
-    passages: (hits ?? []).slice(0, PASSAGE_MAX).map((h) => ({ file: h.fileName, page: h.pageNo, text: clip(h.text) })),
+    passages: (hits ?? []).slice(0, PASSAGE_MAX).map((h) => ({ file: h.fileName, page: h.pageNo, ...(h.quality === "typed" ? { typed: true } : {}), text: clip(h.text) })),
     gaps,
   };
 }

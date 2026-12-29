@@ -125,7 +125,7 @@ describe("a record's Agreements", () => {
   });
 
   it("reads the templates only when New agreement is asked for, and files it on the matter", async () => {
-    templates.mockResolvedValue([]);
+    templates.mockResolvedValue({ templates: [], describes: false });
     await render("matter", MATTER);
     expect(templates).not.toHaveBeenCalled();
     // See all opens the matter's own agreements, the ones counted here, not the whole client's.

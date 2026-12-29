@@ -134,6 +134,7 @@ What it does and never does is the owner's list under "AI slices" in [handoff.md
 3. ✅ **Spelling and grammar,** as in Docs (switch `agreements-proofread`): below.
 4. ✅ **Improve it:** undefined terms, dates and amounts that disagree, broken cross-references, and clauses the template has that this one lacks, each with a change to make or undo (switch `agreements-improve`): below.
 5. ✅ **Fill it in** from the client, the matter and their records, after Docs' Smart fill (switch `agreements-fill`): below.
+6. ✅ **A whole agreement from words,** from the firm's template first (switch `agreements-draft`): below.
 
 **The rules every part keeps:**
 
@@ -158,7 +159,7 @@ What it does and never does is the owner's list under "AI slices" in [handoff.md
 ### Part 2: Write or add a clause
 
 - **Where:** the toolbar's Spector menu ("Write a clause…"), and the clause library beside the draft: "Write a clause with Spector", or "Write one with Spector" when a search finds nothing, which asks for what was searched.
-- **The library first.** Spector is given the library's clauses nearest to what was asked, the firm's own ahead of the starters, each by a number. When one fits as it stands, that clause is what goes in: its own content, with its variables and fields, as if it had been picked from the list. The model's copy of it is never used. The card says whose it is, word for word, and what was asked for that it doesn't say.
+- **The library first.** Spector is given the library's clauses nearest to what was asked, the firm's own ahead of the starters, each by a number. When one fits as it stands, that clause is what goes in: its own content, with its variables and fields, as if it had been picked from the list. The model's copy of it is never used. The card says whose it is, word for word, and what was asked for that it doesn't say. The library goes by clients' AI choices (`textsNamingWhoDeclinedAi`).
 - **A clause that nearly fits is written from,** and the card says which one. The "word for word" line goes once anything is changed. "Write a new one" sets the library's aside.
 - **A clause is never looked up by a name the model gives.** One that wasn't offered is no clause at all.
 - **What only stands for something else never goes in as words.** Spector reads an empty value as its name in brackets, and a signer's field as what it is. In text written from a clause, that value goes in as the variable itself, and so does one that's filled in, where the clause has it. A field's words are taken out, and the card names what the clause has that the text doesn't (a field, a fee table), since only a person places those.
@@ -191,7 +192,7 @@ What it does and never does is the owner's list under "AI slices" in [handoff.md
 - **Each has a change to make and to undo,** from the same row. Two amounts that disagree have one for either way: which is right is the lawyer's to say. One that would lose a date's year, or that code can't tell is the right figure to change, isn't offered. A term meant as another is changed everywhere at once, but for longer names it's part of ("Customer Records Act"). One with no change of its own can be shown in the text, or, for a term, have its definition written (part 2's card).
 - **A change stands only while what it was copied from does.** Once the other place no longer says that amount, by hand, by another change in the list or in its variable, or the section it points to has another number, it isn't offered, and the row says the words have changed.
 - **A section comes from the template,** as its own content with its variables and fields, after the section it follows there. Where sections are numbered it takes the next number, so no other section's number changes. A part of a section goes inside it, and an exhibit after the signatures. It's read first, and nothing of it is the model's. What its words say of its own numbers goes with it, and a reference of the template's to another section is named to check. Undone, what was numbered after it goes back.
-- **It reads the draft, its template and the names on file for it** (so no fix touches a name), and no other records. An agreement made without a template says so.
+- **It reads the draft, its template and the names on file for it** (so no fix touches a name), and no other records. An agreement made without a template says so. The template's sections go by clients' AI choices, and any section that wasn't compared is named, in the same words whatever the reason.
 - **It never says that the agreement is sound:** what was checked is listed under it, and that it isn't a legal review.
 - **A change is the lawyer's own edit,** made in the open editor and saved by its save, as a proofread's is.
 
@@ -212,3 +213,21 @@ What it does and never does is the owner's list under "AI slices" in [handoff.md
 **Where the code is:** `packages/core/src/agreements/blanks.ts` (`draftBlanks`), `packages/brain/src/features/agreements/fill.ts`, `app/api/agreements/[id]/fill/route.ts`, `server/agreements/fill.ts` (what takes no model), `components/agreements/fill-draft.tsx`, and Docs' `components/docs/blank-fills.tsx` and `blank-spots.ts`, which take a host's own variables.
 
 **Tests:** `fill-route.test.ts` in `apps/web/src/server/agreements`, `fill-draft.test.tsx` in `apps/web/src/components/agreements`, `blanks.test.ts` in core, `fill.test.ts` in the brain, thirteen constructed cases (`features/agreements-fill.jsonl`), and `e2e/local-spector-agreement.spec.ts`.
+
+### Part 6: Make one from words
+
+- **Where:** "Describe it", over the templates in New agreement, wherever that's opened from. The lawyer says what they need and whose it is.
+- **The template is the lawyer's pick.** Spector names the closest, and says no more of it than that, never that it fits. "Use another" and "None of these" are beside it. Nothing is made until Create, which makes the draft from that template word for word, by the action a template picked by hand goes by (`create_agreement`).
+- **One call, for the plan** (two, when the closest wasn't sent whole: each template goes whole when there's room for all of them, and else the closest is read in full before anything is said of it). It sorts what was asked for: the template says it, says otherwise, or doesn't have it. Nothing is written then. What's to add or change is listed beside the draft, in Spector's panel, and each is written when it's pressed, by part 2's card or part 1's, and read before it goes in. The list says which came word for word from the clause library and which is in Spector's words.
+- **What it says of the template is checked by code.** "The template says it" becomes "says otherwise" when the section doesn't have the lawyer's figure (30% isn't 30 days), or a name or a place of theirs: another state, county or court. The client's, the firm's, the matter's and their people's names don't count. A template past 80,000 characters is read only in part: the plan and the list beside the draft both say so, and to look in the rest.
+- **What they want left out is looked for in the whole template.** A section that has it is one to change. When none does, Spector says only that it didn't find it: code looks for the lawyer's own words, and a template may say it in others.
+- **Nothing asked for is dropped quietly.** Code compares the request with the plan, and what's in neither is listed as not placed, and on the draft's list. That holds for words the plan has as the kind of agreement or as who signs: only what does say that is taken for it (`asked.ts`).
+- **Figures, dates and names go in as they were typed,** in the template's own blanks and shown first, or as part of what a clause is written from. A figure, a law or a place of the model's own is dropped. What's still blank is for part 5.
+- **Who signs is the lawyer's to set.** What they said of it is shown, and nothing is done with it.
+- **What it reads:** the firm's templates, its own first, and the request. No record, note or earlier agreement. A template that names a client who declined AI use is left out, and a request that names one isn't read (`clientInDraftWhoDeclinedAi`).
+- **With no template,** it starts from a blank page. What was asked for stands among the sections that kind of agreement needs, each marked as one Spector suggests.
+- **The list is kept in the browser's tab,** until it's put away, the tab is closed or they sign out. The agreement has only what the lawyer put in it.
+
+**Where the code is:** `packages/core/src/agreements/plan.ts` and `asked.ts`, `packages/brain/src/features/agreements/plan.ts`, `app/api/agreements/draft/route.ts`, `server/agreements/plan.ts`, and in `components/agreements`: `describe-agreement.tsx` (the dialog's step), `plan-draft.tsx` and `plan-rows.ts` (the list beside the draft).
+
+**Tests:** `plan-route.test.ts` in `apps/web/src/server/agreements`, `describe-agreement.test.tsx` and `plan-draft.test.tsx` in `apps/web/src/components/agreements`, `plan.test.ts` in core and in the brain, `asked.test.ts` in core, twelve constructed cases (`features/agreements-draft.jsonl`), and `e2e/local-spector-agreement.spec.ts`.

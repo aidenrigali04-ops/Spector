@@ -5,7 +5,7 @@ import { z } from "zod";
 import { aiFeatureOn } from "@/lib/ai-features";
 import { firmDbFromEnv } from "@/lib/db";
 import { currentMember } from "@/lib/member";
-import { AI_DECLINED_COPY, clientInDraftWhoDeclinedAi, clientsWhoDeclinedAi } from "@/server/ai/consent";
+import { AI_DECLINED_COPY, clientMeantWhoDeclinedAi, clientsWhoDeclinedAi } from "@/server/ai/consent";
 import { firmRecords } from "@/server/ai/records";
 import { runAiFeature } from "@/server/ai/run";
 import { prepEvent, prepKinds, prepWords } from "@/server/calendar/prep";
@@ -22,6 +22,7 @@ const Ask = z.object({ id: z.uuid(), at: z.string().max(24).nullable() }).strict
 const FAILED = "Spector couldn't write the prep brief. Try again.";
 const ABSENT = "That event can't be found.";
 const UNFILED = "This event isn't on a client or a matter, so there are no records to prepare from. Add one and try again.";
+const GONE = "This event's client or matter isn't there any more, so there are no records to prepare from.";
 
 const answer = <T extends object>(body: T | { error: string }, status = 200): Response => Response.json(body, { status, headers: PRIVATE });
 
@@ -43,10 +44,11 @@ export async function POST(request: Request): Promise<Response> {
     const event = await prepEvent(ask.data.id, ask.data.at);
     if (!event) return answer({ error: ABSENT }, 404);
     const page = event.of && (await briefPage(db, member, event.of));
-    if (!event.of || !page) return answer({ error: UNFILED }, 422);
+    if (!event.of) return answer({ error: UNFILED }, 422);
+    if (!page) return answer({ error: GONE }, 422);
     if ((await clientsWhoDeclinedAi(db, member.firmId, [page.clientId])).size) return answer({ error: AI_DECLINED_COPY }, 403);
-    // Its title and notes are typed freely, and may be about somebody else's client too.
-    const declined = await clientInDraftWhoDeclinedAi(db, member, event.says);
+    // Its title and notes are typed freely, and may be about somebody else's client too, by the name people say.
+    const declined = await clientMeantWhoDeclinedAi(db, member, event.says);
     if (declined) return answer({ error: `This event names ${declined}, a client who declined AI use, so Spector didn't read it.` }, 403);
     const { of } = event;
     const [read, { contact, last }] = await Promise.all([
@@ -54,7 +56,7 @@ export async function POST(request: Request): Promise<Response> {
       lastContact(db, member, of, page),
     ]);
     // The event is given on its own, first and whole.
-    const records = { ...read, records: read.records.filter((r) => !(r.kind === "event" && r.href.startsWith(`/calendar/event/${ask.data.id}`))) };
+    const records = { ...read, records: read.records.filter((r) => !(r.kind === "event" && [ask.data.id, event.id].some((id) => r.href.startsWith(`/calendar/event/${id}`)))) };
     const about = { lastContact: contact && last ? { day: contact.day, how: LAST_CONTACT_WORDS[last.kind], href: contact.record.href } : null, notRead: records.notRead };
     // Stopped while the records were read, or with nothing to say: that takes none of their questions for the day.
     if (request.signal.aborted) return answer({ error: "Stopped." }, 499);
@@ -63,6 +65,8 @@ export async function POST(request: Request): Promise<Response> {
       feature: "calendar-prep",
       member,
       clientIds: [...new Set([page.clientId, ...records.clientIds])],
+      // Nothing is typed for it. What the event says was looked at above.
+      typed: null,
       matterId: of.object === "matter" ? of.id : null,
       signal: request.signal,
       recorded: calendarFixtureModel,

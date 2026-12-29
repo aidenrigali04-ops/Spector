@@ -1,5 +1,5 @@
 import "server-only";
-import { eventWhen, isPrepared, type AiRecord, type AiRecordKind, type PreparedKind } from "@spector/core";
+import { eventWhen, isPrepared, zoneCity, type AiRecord, type AiRecordKind, type PreparedKind } from "@spector/core";
 import { calendarPrefsOn } from "@/server/calendar/preferences";
 import { asViewer, row } from "@/server/sql";
 import { readEvent, type EditableEvent } from "./event";
@@ -11,6 +11,8 @@ import { readEvent, type EditableEvent } from "./event";
  */
 
 export interface PrepEvent {
+  /** Its own row: an occurrence changed on its own has one. */
+  id: string;
   kind: PreparedKind;
   title: string;
   record: AiRecord;
@@ -27,15 +29,15 @@ const LABELS: [keyof Pick<EditableEvent, "court" | "judge" | "courtroom" | "depo
   ["deponent", "Deponent"],
   ["courtReporter", "Court reporter"],
 ];
-/** The most of its own notes that's read. */
-const NOTES_MAX = 4_000;
 
 /** Null when there's no such event for this person, or it's no kind anyone prepares for. `at`: which one, of a series. */
 export async function prepEvent(id: string, at: string | null): Promise<PrepEvent | null> {
   return asViewer(async (q, viewer) => {
     const event = await readEvent(q, viewer.firm.id, viewer.id, id, at ?? undefined);
     if (!event || !isPrepared(event.kind)) return null;
-    const { timeZone } = await calendarPrefsOn(q, viewer);
+    // On the firm's clock, as every record is, whichever one the person's calendar draws on. Then it's said to be.
+    const timeZone = viewer.firm.timezone;
+    const own = (await calendarPrefsOn(q, viewer)).timeZone;
     const { matter, client } = event;
     // With its year, which its hours are said without. An all-day one is a day, whatever the zone.
     const dated = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: event.allDay ? "UTC" : timeZone });
@@ -44,11 +46,12 @@ export async function prepEvent(id: string, at: string | null): Promise<PrepEven
     const guests = event.guests.filter((g) => g.response !== "no").map((g) => g.name);
     const line = (label: string, value: string | null | undefined) => (value?.trim() ? `${label}: ${value.replace(/\s+/g, " ").trim()}.` : null);
     const text = [
-      [line("Kind", event.kind), line("When", eventWhen(event, timeZone)), line("Date", dated.format(new Date(event.startsAt ?? `${event.startDate}T12:00:00Z`))), line("Where", event.location), ...LABELS.map(([key, label]) => line(label, event[key])), line("Organized by", event.organizer.name), line("Invited from the firm", guests.join(", "))].filter(Boolean).join(" "),
-      event.description?.trim().slice(0, NOTES_MAX),
+      [line("Kind", event.kind), line("When", `${eventWhen(event, timeZone)}${event.allDay || own === timeZone ? "" : ` (${zoneCity(timeZone)} time)`}`), line("Date", dated.format(new Date(event.startsAt ?? `${event.startDate}T12:00:00Z`))), line("Where", event.location), ...LABELS.map(([key, label]) => line(label, event[key])), line("Organized by", event.organizer.name), line("Invited from the firm", guests.join(", "))].filter(Boolean).join(" "),
+      event.description?.trim(),
     ].filter(Boolean).join("\n");
     const name = matter ? ["Matter", number, matter.name].filter(Boolean).join(" ") : client ? `Client ${client.name}` : "The calendar";
     return {
+      id: event.id,
       kind: event.kind,
       title: event.title,
       record: { kind: "event", title: event.title, of: name, href: `/calendar/event/${event.id}${event.occurrence && event.seriesId === event.id ? `?at=${encodeURIComponent(event.occurrence)}` : ""}`, text },

@@ -49,6 +49,7 @@ export async function POST(request: Request) {
       feature: "messages-catch-up",
       member,
       clientIds: clientsOf(places),
+      typed: null,
       matterId: at ? places[0]!.matterId : null,
       signal: request.signal,
       recorded: messagesFixtureModel,

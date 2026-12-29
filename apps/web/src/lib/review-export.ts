@@ -52,6 +52,7 @@ export function sourceText(table: Pick<ReviewTable, "matterId">, d: ReviewDocume
     page: s.pageNo,
     quote: s.quote,
     revision: s.stale ? null : s.revision,
+    typed: s.typed,
     link: `${origin.replace(/\/+$/, "")}${sourceHref(table.matterId, d.fileId, s)}`,
   });
   return s.stale ? `Source changed since it was linked. As linked: ${citation}` : citation;

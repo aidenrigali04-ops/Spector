@@ -587,7 +587,8 @@ export type PageSpanRead =
 
 /**
  * A short run of one record's pages (at most `READ_PAGE_SPAN_MAX`, each cut at `READ_PAGE_TEXT_MAX` characters).
- * The record must be on the matter named: one on another matter reads as `not_found`.
+ * The record must be on the matter named: one on another matter reads as `not_found`. `quality` and `textSource` are the
+ * page's own (`PageQuality`); both are "typed" where nobody could read the page and a person typed its text in.
  */
 export async function readRecordPageSpan(
   db: SpectorDb,

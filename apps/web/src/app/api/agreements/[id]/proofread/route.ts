@@ -49,6 +49,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/agreements/
       feature: "agreements-proofread",
       member,
       clientIds: [agreement.client_id],
+      typed: null,
       matterId: agreement.matter_id,
       signal: request.signal,
       recorded: agreementsFixtureModel,

@@ -6,7 +6,7 @@ import { sidewaysScroll } from "./portal-support";
  * The prep brief (Calendar's AI, part 4), on local mode's seeded firm. Dana opens a hearing that's ahead, asks for its
  * prep brief from the card, and reads what's at stake, what's open and what to bring, each linked to its record. It's
  * asked for once, and a question goes on in the chat with the matter in it. A hearing that's over offers none, and says
- * where its recap is. On a phone it fits. The answers are recordings (packages/evals/fixtures/features/calendar-prep.json),
+ * what its notes are for. On a phone it fits. The answers are recordings (packages/evals/fixtures/features/calendar-prep.json),
  * so this is the card, the sheet and its links, not what a model would say. What Spector is given, and who may ask, is
  * proven in src/server/calendar/prep-route.test.ts.
  */
@@ -61,10 +61,10 @@ test("a hearing's prep brief is written from its card, with each line linked, an
   await expect(page.getByText("Bellhaven contract dispute").filter({ visible: true }).first()).toBeVisible();
 });
 
-test("a hearing that's over has no prep brief, and says where its recap is", async ({ page }) => {
+test("a hearing that's over has no prep brief, and says what its notes are for", async ({ page }) => {
   await openCard(page, "Preliminary conference", day(-14));
   const over = card(page, "Preliminary conference");
-  await expect(over).toContainText("The recap and what it left to do are with its notes.");
+  await expect(over).toContainText("A recap, and what it left to do, can be drafted from its notes.");
   await expect(over.getByRole("button", { name: "Meeting notes" })).toBeVisible();
   await expect(over.getByRole("button", { name: "Prep brief" })).toHaveCount(0);
   await expectAccessible(page);
@@ -77,10 +77,12 @@ test.describe("on a phone", () => {
   test("the card and the brief fit", async ({ page }) => {
     await openCard(page, HEARING, day(0));
     expect(await sidewaysScroll(page)).toBeLessThanOrEqual(0);
+    await expect(card(page, HEARING).getByRole("button", { name: "Prep brief" })).toBeInViewport();
+    await shot(page, "prep-4-phone-card");
     await card(page, HEARING).getByRole("button", { name: "Prep brief" }).click();
     await expect(brief(page)).toContainText("What's at stake");
     expect(await sidewaysScroll(page)).toBeLessThanOrEqual(0);
     await expectAccessible(page);
-    await shot(page, "prep-4-phone");
+    await shot(page, "prep-5-phone-brief");
   });
 });

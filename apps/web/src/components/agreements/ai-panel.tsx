@@ -10,6 +10,7 @@ import { useRouter } from "next/navigation";
 import { use, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { scrollWithin } from "@/lib/scroll-within";
 import { turnsFromMessages } from "@/lib/chat-turns";
+import { useClientChoice } from "@/lib/use-client-choice";
 import { StartChatError, startChat, useChat } from "@/lib/use-chat";
 import type { AgreementChat } from "@/server/agreements/chat";
 import type { AgreementDetail } from "@/server/agreements/queries";
@@ -17,6 +18,8 @@ import { approvalHold } from "./approval";
 import { CheckText, useTextCheck, type DraftHost, type TextCheck } from "./check-text";
 import { FillDraft, useDraftFill, type DraftFill } from "./fill-draft";
 import { ImproveDraft, useLooseEnds, type ImproveHost, type LooseEnds } from "./improve-draft";
+import { PlanDraft, type PlanHost } from "./plan-draft";
+import type { PlanKept } from "./plan-rows";
 import { SpectorMark } from "../brand/logos";
 import { ChatTurn, startCheckFrom } from "../chat/chat-thread";
 import { NextPrompts } from "../chat/next-prompts";
@@ -85,6 +88,8 @@ interface PanelProps {
   improve?: ImproveHost | null;
   /** What its blanks are filled in; null likewise ("agreements-fill"). */
   fill?: DraftHost | null;
+  /** What was asked for as the draft was made and its template lacks, and what puts it in; null when there's nothing of it left ("agreements-draft"). */
+  plan?: { kept: PlanKept; host: PlanHost } | null;
   onFix: (todo: SendTodo) => void;
   onPass: () => void;
   /** Shows words an answer quotes from the agreement where they are in its text. */
@@ -160,6 +165,7 @@ function Panel({
   proof = null,
   improve = null,
   fill = null,
+  plan = null,
   checking,
   improving,
   filling,
@@ -202,6 +208,8 @@ function Panel({
   // Read again as the page refreshes: the chat on screen goes on with it, and any other one is left alone.
   const same = kept?.id === chatId ? kept : null;
   const stored = useMemo(() => (same ? turnsFromMessages(same.messages) : []), [same]);
+  // Said before anyone types, as in the chat; the server decides again on each question.
+  const declined = useClientChoice(!chatOn ? null : chatId ? { kind: "chat", id: chatId } : { kind: "client", id: a.client_id });
   const chat = useChat(chatId ?? makeChat, stored);
   const latest = chat.turns.at(-1);
   // Every answer's sources ask for this: without it, one that rests on anything can't be drawn at all.
@@ -400,6 +408,7 @@ function Panel({
           ) : null}
         </section>
 
+        {plan ? <PlanDraft kept={plan.kept} host={plan.host} /> : null}
         {fill ? <FillDraft checking={filling} host={fill} agreement={a} /> : null}
         {improve ? <ImproveDraft checking={improving} host={improve} /> : null}
         {proof ? <CheckText checking={checking} host={proof} /> : null}
@@ -427,6 +436,7 @@ function Panel({
         </ClientContextProvider>
         </RecordPagesProvider>
         {chatOn && !latest ? <NextPrompts suggestions={a.status === "draft" ? DRAFT_PROMPTS : SENT_PROMPTS} onPick={(picked) => void ask(picked)} /> : null}
+        {declined ? <p className="text-sm text-ink-2">{declined}</p> : null}
         {notice ? (
           <p role="alert" className="text-sm text-ink-2">
             {notice}

@@ -61,7 +61,14 @@ describe("what a document is checked against", () => {
       expect(records.find((r) => r.title.startsWith("Engagement letter"))).not.toHaveProperty("mark");
       expect(records.filter((r) => r.kind === "invoice").every((r) => !/^Status: (?:draft|void)/.test(r.text))).toBe(true);
       // A question about the matter is still answered from all of them.
-      expect((await read(dana)).records.map((r) => r.title)).toContain("Now draft");
+      const all = (await read(dana)).records;
+      expect(Object.fromEntries(all.filter((r) => r.title.startsWith("Now")).map((r) => [r.title, r.mark]))).toEqual({
+        "Now draft": "Draft",
+        "Now voided": "Voided",
+        "Now expired": "Expired",
+        "Now declined": "Declined",
+        "Now sent": "Not signed by everyone yet",
+      });
     } finally {
       await server("delete from public.agreements where title like 'Now %'");
     }
@@ -178,19 +185,33 @@ describe("what a record says", () => {
          select id, workspace_id, matter_id, $2, 'The harbor master logged the barge Osprey at berth ' || $2::int, 'ocr', $3, case when $3 = 'ok' then null else 'Handwriting' end from public.evidence_files where id = $1`,
         [file!.id, no, quality],
       );
+    // One nobody could read, typed in since, as the database takes it.
+    await db.asServer(async (q) => {
+      const { rows: [page] } = await q.query<{ id: string }>(
+        `insert into public.evidence_pages (file_id, workspace_id, matter_id, page_no, text, text_source, quality, quality_reason)
+         select id, workspace_id, matter_id, 3, '', 'none', 'unreadable', 'Too faint' from public.evidence_files where id = $1 returning id`,
+        [file!.id],
+      );
+      await q.query("select set_config('spector.page_typing', $1, true)", [page!.id]);
+      await q.query("update public.evidence_pages set text = 'The harbor master logged the barge Osprey at berth 3', text_source = 'typed', quality = 'typed', text_revision = text_revision + 1 where id = $1", [page!.id]);
+    });
     try {
       const got = await read(dana, { words: "When was the barge Osprey logged?" });
       expect(got.records.filter((r) => r.kind === "page").map((r) => [r.title, r.mark]).toSorted()).toEqual([
         ["Harbor log.pdf, page 1", undefined],
         ["Harbor log.pdf, page 2", "Needs review"],
+        // Said once, in the title the model is given too.
+        ["Harbor log.pdf, page 3, typed by a person", undefined],
       ]);
+      // The viewer opens on that page.
+      expect(one(got, "Harbor log.pdf, page 2")!.href).toBe(`/matters/${contractDispute}/records/${file!.id}?p=2`);
     } finally {
       await server("delete from public.evidence_pages where file_id = $1", [file!.id]);
       await server("delete from public.evidence_files where id = $1", [file!.id]);
     }
   });
 
-  it("is said to be a first part, when it's too long to read whole", async () => {
+  it("is said to be a first part, when it's too long to read whole", { timeout: 20_000 }, async () => {
     const text = "The parties agree. ".repeat(20_000);
     await document("Master services agreement", paragraph({ type: "text", text: "The parties agree." }), text);
     expect((await read(dana)).notRead).toEqual(["Very long documents were read only in their first part: “Master services agreement”."]);

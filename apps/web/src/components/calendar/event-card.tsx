@@ -49,6 +49,7 @@ import { RecordIcon } from "../brand/record-icon";
 import { Popover as RadixPopover } from "radix-ui";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useShell, type ContextRef } from "@/components/shell/shell-context";
+import { useViewportWidth } from "@/components/shell/use-layout";
 import { Button, buttonClass, floating, FOCUS_RING, IconButton, Input, PILL_BASE } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import type { ConfirmResult } from "@/app/(paper)/(app)/calendar/actions";
@@ -58,6 +59,7 @@ import { type ConfirmCheck, DeadlineReviewPanel } from "./deadline-review";
 import { DeleteDeadline } from "./delete-deadline";
 import { calendarColor, deadlineDue, KIND } from "./kinds";
 import { useCalendarPrefs } from "./prefs";
+import { useNow } from "./use-now";
 import { blockAfter, eventKey, landing } from "./occurrence";
 
 /*
@@ -141,6 +143,8 @@ export function EventCard({
   now?: string | null;
 }) {
   const titleId = useId();
+  // A tab left open: what was ahead when the page was read may be over.
+  const clock = useNow(now);
   const content = useRef<HTMLDivElement>(null);
   // The card stays drawn as it closes, so it can still say what it was about.
   const [last, setLast] = useState(target);
@@ -149,7 +153,7 @@ export function EventCard({
   const from = card?.from ?? null;
   const calendar = card ? (card.type === "event" ? card.event.calendar : card.busy.calendar) : null;
   const editable = card?.type === "event" && Boolean(canEdit?.(card.event)) ? card.event : null;
-  const ahead = card?.type === "event" && now !== null && notOver(card.event, new Date(now), today ?? now.slice(0, 10));
+  const ahead = card?.type === "event" && clock !== null && notOver(card.event, new Date(clock), today ?? clock.slice(0, 10));
 
   // A delete takes the event's block away, so the keyboard goes to the next event, the one before, or the week. A
   // deadline asks why first: the card stays under the question, and Cancel leaves both as they were.
@@ -175,6 +179,8 @@ export function EventCard({
   // While the organizer's card is open, e edits and Delete deletes, wherever the focus is (the card, or the event
   // it opened from), unless someone is typing or another dialog has the keyboard.
   const open = target !== null;
+  // As quick create does: a phone has no room beside an event, and a card put there is off its screen.
+  const phone = useViewportWidth() < 640;
   useEffect(() => {
     if (!open || !editable) return;
     const onKey = (e: KeyboardEvent) => {
@@ -200,8 +206,8 @@ export function EventCard({
             // A new event's card is a new card: it takes focus as it opens.
             key={card.type === "event" ? `e:${eventKey(card.event)}` : `b:${card.busy.key}`}
             ref={content}
-            side="right"
-            align="start"
+            side={phone ? "bottom" : "right"}
+            align={phone ? "center" : "start"}
             sideOffset={8}
             collisionPadding={8}
             hideWhenDetached
@@ -268,7 +274,7 @@ export function EventCard({
             ) : null}
             {card.type === "event" && isPrepared(card.event.kind) && (onMeeting || onPrep) ? (
               <div className="flex flex-wrap items-center justify-end gap-2 px-4 pb-4">
-                {ahead ? null : onMeeting && recap ? <p className="min-w-0 flex-1 text-xs text-muted">The recap and what it left to do are with its notes.</p> : null}
+                {ahead ? null : onMeeting && recap ? <p className="min-w-0 flex-1 text-xs text-muted">A recap, and what it left to do, can be drafted from its notes.</p> : null}
                 {ahead && onPrep && (card.event.matter || card.event.client) ? (
                   <Button variant="secondary" size="sm" onClick={() => onPrep(card.event)}>
                     <SpectorMark size={14} />

@@ -64,6 +64,13 @@ describe("a page's image", () => {
     expect(marks().map((m) => m.textContent)).toEqual(["1", "2"]);
   });
 
+  it("says why nothing is marked on a page a person typed in", async () => {
+    await show({ ownText: false, typed: true });
+    expect(asked).not.toHaveBeenCalled();
+    expect(marks()).toEqual([]);
+    expect(host.textContent).toContain("A person typed in its text, so the passage is marked only in the text.");
+  });
+
   it("says when only part of the passage could be marked, and not for a word outside it", async () => {
     answer = () => Response.json({ words: WORDS, unplaced: [[16, 22]], printedPage: null });
     await show();

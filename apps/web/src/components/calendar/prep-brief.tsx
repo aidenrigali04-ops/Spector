@@ -1,6 +1,6 @@
 "use client";
 
-import { eventWhen, inPrepParts, PREP_PART_TITLES, type Prep, type PrepAnswer } from "@spector/core";
+import { eventWhen, exactTime, inPrepParts, PREP_PART_TITLES, type Prep, type PrepAnswer } from "@spector/core";
 import { ArrowUpRight, MessageSquarePlus, Square } from "lucide-react";
 import { useEffect } from "react";
 import { useAsking, type Reply } from "@/components/ai/asking";
@@ -25,12 +25,16 @@ const SAYS: Record<Exclude<Prep["status"], "answered">, string> = {
   refused: "Spector couldn't write this brief.",
 };
 
-export function PrepBrief({ event, viewerId, timeZone, onClose }: { event: WeekEvent; viewerId: string; timeZone: string; onClose: () => void }) {
+/** What it was written from: an event that has been moved, renamed or filed elsewhere since has none yet. */
+const asWritten = ({ kind, title, startsAt, endsAt, startDate, endDate, location, description, court, judge, courtroom, deponent, courtReporter, matter, client }: WeekEvent): string =>
+  JSON.stringify([kind, title, startsAt, endsAt, startDate, endDate, location, description, court, judge, courtroom, deponent, courtReporter, matter?.id, client?.id]);
+
+export function PrepBrief({ event, viewerId, timeZone, onClose, onCloseAutoFocus }: { event: WeekEvent; viewerId: string; timeZone: string; onClose: () => void; onCloseAutoFocus?: (e: Event) => void }) {
   const { startChat } = useShell();
   const { clock } = useCalendarPrefs();
-  const { asked, now, send, stop } = useAsking<object, PrepAnswer>(`${viewerId}:event:${eventKey(event)}:prep`, (body) => (body.prep ? (body as unknown as PrepAnswer) : null));
+  const { asked, now, send, stop } = useAsking<{ at: string }, PrepAnswer>(`${viewerId}:event:${eventKey(event)}:prep:${asWritten(event)}`, (body) => (body.prep ? (body as unknown as PrepAnswer) : null));
   const reply = asked?.reply ?? null;
-  const write = () => void send({}, "/api/calendar/prep", { id: event.id, at: event.occurrence });
+  const write = () => void send({ at: new Date().toISOString() }, "/api/calendar/prep", { id: event.id, at: event.occurrence });
   // Opening it asks for it, once: one that was read is still there. In an effect, so it isn't asked for twice in a render.
   useEffect(() => {
     const held = now()?.reply.status;
@@ -49,6 +53,7 @@ export function PrepBrief({ event, viewerId, timeZone, onClose }: { event: WeekE
     <Sheet
       open
       onOpenChange={(open) => (open ? undefined : close())}
+      onCloseAutoFocus={onCloseAutoFocus}
       title="Prep brief"
       description={
         <>
@@ -88,7 +93,7 @@ export function PrepBrief({ event, viewerId, timeZone, onClose }: { event: WeekE
       }
     >
       <div aria-live="polite" aria-busy={asking} className="text-sm leading-[1.55] text-ink">
-        {asking ? <p className="text-muted">Reading what&apos;s on file…</p> : <Read reply={reply} />}
+        {asking ? <p className="text-muted">Reading what&apos;s on file…</p> : <Read reply={reply} at={exactTime(new Date(asked!.at), timeZone)} />}
       </div>
     </Sheet>
   );
@@ -97,7 +102,7 @@ export function PrepBrief({ event, viewerId, timeZone, onClose }: { event: WeekE
 /** Asked again, it could come out another way: not when the client said no, or the event is gone. */
 const again = (reply: Reply<PrepAnswer>) => (reply.status === "read" ? reply.prep.status !== "refused" : !(reply.status === "failed" && reply.final));
 
-function Read({ reply }: { reply: Exclude<Reply<PrepAnswer>, { status: "asking" }> }) {
+function Read({ reply, at }: { reply: Exclude<Reply<PrepAnswer>, { status: "asking" }>; at: string }) {
   if (reply.status !== "read") return <p className="text-ink-2">{reply.status === "failed" ? reply.message : "Stopped."}</p>;
   const { prep, lastContact, notRead } = reply;
   return (
@@ -133,7 +138,7 @@ function Read({ reply }: { reply: Exclude<Reply<PrepAnswer>, { status: "asking" 
       <div className="flex flex-col gap-1">
         {prep.status === "answered" ? <Dropped count={prep.dropped} /> : null}
         <NotRead notRead={notRead} />
-        <p className="text-xs text-muted">Only you can see this, and it isn&apos;t saved.</p>
+        <p className="text-xs text-muted">{`Written ${at}. Only you can see this, and it isn't saved.`}</p>
       </div>
     </div>
   );
