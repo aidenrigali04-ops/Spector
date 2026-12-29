@@ -174,7 +174,7 @@ export function FieldsPanel({
   const [own, setOwn] = useState(parties[0]?.role ?? "client");
   const role = picked ?? own;
   const party = parties.find((p) => p.role === role) ?? parties[0]!;
-  const selected = useEditorState({ editor, selector: ({ editor: e }) => selectedField(e) });
+  const selected = useEditorState({ editor, selector: () => selectedField(editor) });
   const fields = fieldsIn(doc);
   const places = fieldPlaces(doc, variables);
 
@@ -388,9 +388,12 @@ export function DraftToolbar({
   /** Has Spector proofread the draft, in its panel. */
   onProofread?: () => void;
 }) {
+  // The editor given here, not the one the hook hands over: that's still none when the editor came after the toolbar,
+  // until something is typed or selected.
+  const e = editor;
   const state = useEditorState({
     editor,
-    selector: ({ editor: e }) =>
+    selector: () =>
       e
         ? {
             style: (e.isActive("heading", { level: 1 }) ? "h1" : e.isActive("heading", { level: 2 }) ? "h2" : e.isActive("heading", { level: 3 }) ? "h3" : "p") as Style,
