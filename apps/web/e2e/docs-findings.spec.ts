@@ -77,7 +77,11 @@ test.describe("What Spector finds in a document", () => {
     await page.keyboard.press("ControlOrMeta+j");
     await panel(page).getByRole("button", { name: "What changed" }).press("Enter");
     const versions = page.getByRole("menuitem");
+    // The list comes in once the menu is open, so the keyboard isn't on a line of it yet.
     await expect(versions).toHaveCount(1);
+    await expect(versions).toBeEnabled();
+    await page.keyboard.press("ArrowDown");
+    await expect(versions).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(panel(page)).toContainText("The $18,000 deposit is now to be held in trust.");
     await expect(panel(page).getByRole("button", { name: /^Go to Changed: Tenant shall pay a deposit/ })).toBeVisible();
