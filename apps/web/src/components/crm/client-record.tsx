@@ -68,6 +68,7 @@ export function ClientRecordView({
   inquiries = [],
   viewOnly = null,
   brief = false,
+  paste = false,
   members,
   choices,
   logChoices,
@@ -82,6 +83,8 @@ export function ClientRecordView({
   viewOnly?: ViewOnly | null;
   /** Whether Spector writes briefs here (its switch, `clients-brief`). */
   brief?: boolean;
+  /** Whether adding a person can start from something pasted (`clients-paste`, and the client hasn't said no to AI use). */
+  paste?: boolean;
   /** The firm's own properties of clients, and this client's values of them. */
   custom: RecordCustom;
   members: Member[];
@@ -238,6 +241,7 @@ export function ClientRecordView({
           if (!open) setAdding(null);
         }}
         opener={opener}
+        paste={paste}
         onAdded={() => {
           setAdding(null);
           reread();

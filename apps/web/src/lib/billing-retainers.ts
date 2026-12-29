@@ -2,6 +2,7 @@ import { formatMoney, paymentMethodLabel, type PaymentMethod, type PaymentStatus
 import { formatDay } from "./billing";
 import { paymentLabel, type InvoicePayment } from "./billing-pay";
 import type { EmailRecipient } from "./billing-email";
+import type { Letterhead } from "./billing-letterhead";
 
 /*
  * What the retainer screens (M5, Slice 5c) read: the firm's requests, one request, and the page its client pays from.
@@ -84,6 +85,7 @@ export interface RetainerEvent {
 export interface RetainerDetail extends RetainerRow {
   matterNumber: string | null;
   firmName: string;
+  letterhead: Letterhead | null;
   /** The firm's words to the client. */
   note: string | null;
   recipients: EmailRecipient[];
@@ -99,6 +101,7 @@ export interface RetainerSetup {
   matterId: string;
   matterName: string;
   firmName: string;
+  letterhead: Letterhead | null;
   /** The people a bill on this matter goes to. */
   contacts: EmailRecipient[];
   today: string;

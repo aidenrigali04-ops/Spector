@@ -37,10 +37,12 @@ export const AI_FEATURES = [
   "clients-brief",
   /** Docs: a document's defined terms, its dates, and what changed since a version, in Ask Spector's panel ("docs-read"). */
   "docs-findings",
-  /** Clients: rough notes of a call or a meeting, written out as it's logged, with tasks and changes to accept. */
-  "clients-log",
   /** Agreements: what's selected in a draft reworded, to use or not. */
   "agreements-reword",
+  /** Clients: rough notes of a call or a meeting, written out as it's logged, with tasks and changes to accept. */
+  "clients-log",
+  /** Clients: a pasted signature, letterhead or engagement letter, read into Create client, Create person and Import. */
+  "clients-paste",
 ] as const;
 export type AiFeature = (typeof AI_FEATURES)[number];
 

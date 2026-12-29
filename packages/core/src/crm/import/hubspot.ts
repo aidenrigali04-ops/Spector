@@ -94,16 +94,18 @@ const STAGE = "lifecyclestage";
 /** A contact's company, by HubSpot's id for it: how a person finds their client. */
 export const HUBSPOT_COMPANY = "associatedcompanyid";
 
-/** The names one go may search: about 35 seconds on CI's Postgres. Supabase stops a statement at 2 minutes by default. */
-const NAMES_SEARCHED = 1_000_000;
+/** The most new clients in one go: 37 seconds into an empty firm on CI's Postgres. Supabase stops a statement at 2 minutes by default. */
+const MOST_CLIENTS = 2_000;
+/** The names one go may be compared with: 2,000 new clients in a firm that has 12,000 also took 37 seconds. */
+const NAMES_COMPARED = 25_000_000;
 
 /**
- * How many new clients come in at once, for a firm that has this many names on record. Each new client's is searched for
- * conflicts among all of them, and those before it. The rest wait for the next go, with the people at them.
+ * How many new clients come in at once, for a firm that has this many names on record: each new one's name is compared
+ * with all of them, for conflicts. The rest wait for the next go, with the people at them.
  */
 export function hubspotClientsAtOnce(names: number): number {
-  const fits = Math.sqrt(names * names + 2 * NAMES_SEARCHED) - names;
-  return Math.min(1000, Math.max(20, Math.floor(fits / 10) * 10));
+  const fits = NAMES_COMPARED / Math.max(1, names);
+  return Math.min(MOST_CLIENTS, Math.max(20, Math.floor(fits / 10) * 10));
 }
 
 /** HubSpot properties that are one of Spector's own, whatever they're labelled. */

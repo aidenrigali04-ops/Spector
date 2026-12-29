@@ -898,7 +898,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 ### From M5, Slice 1 (invoicing: list, editor, invoice page; 2026-12-22)
 
-- The firm's address, phone and logo are not on the invoice: the firm has no such settings yet. The PDF shows the firm's name only.
+- ~~The firm's address, phone and logo are not on the invoice.~~ They are, from the brand the firm publishes (Slice 7a).
 - ~~There is no screen for billing settings.~~ Settings, Invoicing (Slice 5d).
 - The PDF uses the built-in Helvetica, so a name in a script outside Western European letters won't draw. A bundled font fixes it.
 - A void invoice's stored PDF doesn't say VOID.
@@ -1002,6 +1002,13 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - There is no tax report. The invoice export has the taxable amount, the tax, its name and the tax credited, by invoice.
 - A billing run's drafts are finalized with the rate they have. Only the editor says that a rate has changed since.
 - A firm that takes money in as it's paid (cash basis) has to work out the tax due from the payments export itself.
+
+### From M5, Slice 7a (the firm's letterhead on its bills; 2026-12-29)
+
+- A PDF and an email show the firm's name when the logo is an SVG. Drawing one there needs a step that turns it into a picture.
+- PDFs keep the built-in Helvetica, whatever font the brand has: no font file ships with the app.
+- On a dark screen the payment page puts the logo on a white plate. The brand's logo for dark backgrounds is drawn for its color, not for a dark page.
+- Some mail programs list the logo in an email as an attachment too.
 
 ### From M5, Slice 5c (retainer requests; 2026-12-29)
 
@@ -1594,3 +1601,9 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 ### From M1, large imports (2026-12-29)
 
 - An import takes up to 10,000 rows, but about 5,000 new clients is what fits in the database's two minutes, and fewer in a firm with many more than 4,000 names. Past that nothing is saved and the import says to split the file. What's left is spread evenly over comparing the names, checking who may open what matches, reading it and saving the client. An index on parts of names (`pg_trgm`) would take the first of those away.
+
+### From M1, Smart fill (2026-12-29)
+
+- Only text can be pasted. A letterhead that's a picture, a PDF or a Word file can't be read in the form.
+- Import from pasted text brings in 50 clients or people at once, and doesn't put a person at a client. A client's page does.
+- A client who declined AI use is found in a text by name, website or email. A name of one word without its ending ("Northwind" for Northwind LLC) counts only on a line of its own. One mentioned only by a nickname, or by a contact's name alone, isn't found.

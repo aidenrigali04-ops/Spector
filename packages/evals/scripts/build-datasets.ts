@@ -53,6 +53,7 @@ import { buildClientsBriefCases } from "./features/clients-brief";
 import { buildDocsFindingsCases } from "./features/docs-findings";
 import { buildDocsRecordsCases } from "./features/docs-records";
 import { buildClientsLogCases } from "./features/clients-log";
+import { buildClientsPasteCases } from "./features/clients-paste";
 import { buildDocsReadCases } from "./features/docs-read";
 import { buildAgreementsRewordCases } from "./features/agreements-reword";
 import { buildDocsChangeCases } from "./features/docs-change";
@@ -2316,8 +2317,9 @@ export function writeFeatureSets(): void {
     "meetings-tasks": buildMeetingsTasksCases(),
     "meetings-recap": buildMeetingsRecapCases(),
     "clients-brief": buildClientsBriefCases(),
-    "clients-log": buildClientsLogCases(),
     "agreements-reword": buildAgreementsRewordCases(),
+    "clients-log": buildClientsLogCases(),
+    "clients-paste": buildClientsPasteCases(),
   };
   for (const [name, cases] of Object.entries(sets)) {
     write(`${DATASETS}features/${name}.jsonl`, cases.map((c) => JSON.stringify(c)).join("\n") + "\n");

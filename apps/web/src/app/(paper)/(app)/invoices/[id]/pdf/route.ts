@@ -19,7 +19,7 @@ export async function GET(request: Request, { params }: RouteContext<"/invoices/
     const found = await asViewer(async (q, v) => {
       const invoice = await readInvoiceOn(q, v.firm.id, id);
       if (!invoice) return null;
-      const bytes = invoice.status === "draft" ? await renderInvoicePdf(invoice) : await storedInvoicePdf(q, v.firm.id, invoice);
+      const bytes = invoice.status === "draft" ? await renderInvoicePdf(q, invoice) : await storedInvoicePdf(q, v.firm.id, invoice);
       return { bytes, name: `${invoice.number ?? "Draft invoice"}.pdf` };
     });
     if (!found) return Response.json(MISSING, { status: 404, headers: PRIVATE });
