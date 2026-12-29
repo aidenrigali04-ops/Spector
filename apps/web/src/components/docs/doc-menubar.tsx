@@ -225,7 +225,11 @@ interface EntriesProps {
 }
 
 function Entries({ items, ...rest }: EntriesProps) {
-  const shown = items.filter((entry) => !("command" in entry) || isShown(entry.command, rest.ui));
+  // A submenu with nothing this person is offered isn't there either.
+  const offered = (entry: MenuEntry): boolean =>
+    "command" in entry ? isShown(entry.command, rest.ui) : "items" in entry ? entry.items.some((e) => !("separator" in e) && offered(e)) : true;
+  // Nor a line with nothing under it.
+  const shown = items.filter(offered).filter((entry, i, all) => !("separator" in entry) || i < all.length - 1);
   return shown.map((entry, i) =>
     "separator" in entry ? (
       <Menubar.Separator key={`separator-${i}`} className={menuSeparator} />

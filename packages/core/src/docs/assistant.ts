@@ -9,6 +9,8 @@ import type { PassageLink } from "./passages";
 export const DOC_QUESTION_MAX = 2_000;
 /** The most of a document read at once, in characters: about 130 pages. Past it nothing is read, and the panel says so. */
 export const DOC_READ_MAX = 400_000;
+/** The most of a selection a question carries with it, in characters. */
+export const DOC_ABOUT_MAX = 4_000;
 /** Earlier questions and answers sent with a new one, so "and the second?" has something to stand on. */
 export const DOC_EARLIER_MAX = 4;
 export const DOC_EARLIER_ANSWER_MAX = 4_000;

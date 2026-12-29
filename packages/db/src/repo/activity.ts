@@ -21,7 +21,8 @@ export type AuditAction =
   | "fact.restored"
   | "matter.hold_placed"
   | "matter.hold_released"
-  | "messages.exported";
+  | "messages.exported"
+  | "message.deleted";
 
 export interface ActivityRow {
   id: string;

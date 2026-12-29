@@ -1,6 +1,6 @@
 "use client";
 
-import { messageFullTime, type MessageBody as Body } from "@spector/core/messages";
+import { messageFullTime, type MessageRow } from "@spector/core/messages";
 import { Dialog } from "@/components/ui";
 import { loadVersions } from "@/server/messages/records-actions";
 import { MessageBody } from "./message-body";
@@ -12,13 +12,13 @@ import { useMessages } from "./use-messages";
 export function VersionsDialog({ message: m, onClose, onCloseAutoFocus }: DialogProps) {
   const { me, now, timeZone, channels } = useMessages();
   const { state, again } = useLoad(loadVersions, m.id);
-  const version = (body: Body, at: string, is: string | null) => (
+  const version = ({ body, records }: Pick<MessageRow, "body" | "records">, at: string, is: string | null) => (
     <li key={at} className="border-t border-line px-5 py-3">
       <p className="mb-0.5 text-xs text-muted">
         {is ? <span className="font-medium text-ink-2">{is}, </span> : null}
         <time dateTime={at}>{messageFullTime(at, now, timeZone)}</time>
       </p>
-      <MessageBody body={body} me={me.id} channels={channels} />
+      <MessageBody body={body} me={me.id} channels={channels} records={records} />
     </li>
   );
   return (
@@ -32,8 +32,8 @@ export function VersionsDialog({ message: m, onClose, onCloseAutoFocus }: Dialog
     >
       {state?.ok ? (
         <ol tabIndex={0} aria-label="Versions, the latest first" className="scroll-quiet -mx-5 -mb-4 max-h-[60vh] overflow-y-auto border-b border-line outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
-          {version(m.body, m.editedAt ?? m.createdAt, "Now")}
-          {state.data.map((v, i) => version(v.body, v.at, i === state.data.length - 1 ? "First sent" : null))}
+          {version(m, m.editedAt ?? m.createdAt, "Now")}
+          {state.data.map((v, i) => version(v, v.at, i === state.data.length - 1 ? "First sent" : null))}
         </ol>
       ) : (
         <div className="-mx-5">

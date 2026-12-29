@@ -5,7 +5,8 @@ import { call, rows, tryAsMember } from "@/server/sql";
 import { authorsOf } from "@/server/messages/history";
 import { lately } from "@/server/messages/known";
 import { QUIET } from "@/server/messages/prefs";
-import { channelsReady, MESSAGE_COLUMNS } from "@/server/messages/rows";
+import { MESSAGE_COLUMNS } from "@/server/messages/rows";
+import { readsMark } from "@/server/messages/sidebar";
 import { upkeep } from "@/server/messages/upkeep";
 import { isId } from "@/server/messages/write";
 import { getViewerOrNull, type Viewer } from "@/server/viewer";
@@ -21,6 +22,7 @@ import { getViewerOrNull, type Viewer } from "@/server/viewer";
  *   wrote; and when they're added to a channel, taken out of one, or start or stop managing one;
  * - `closed`: the open conversations that aren't the viewer's to read anymore, once;
  * - `reminder`: which of the viewer's reminders are due, when that changes. What they say is server/messages/notices.ts;
+ * - `read`: a mark of what the viewer has read, when that changes: in another window of theirs, as often as not;
  * - `typing`: who is typing in the open channel (the viewer aside), when that changes;
  * - `presence`: who in the firm is active, their statuses and whose notifications are paused, when that changes.
  *
@@ -40,7 +42,7 @@ const PAGE = 500;
 const TYPING_FRESH_S = 6;
 const PRESENCE_FRESH_S = 90;
 const SEND_DUE_MS = 10_000;
-/** How often it looks for what changes without a message: a linked task, and which conversations are the viewer's. */
+/** How often it looks for what changes without a message: a linked task, which conversations are the viewer's, and what they've read. */
 const SLOW_MS = 2_000;
 /** How many conversations one stream brings in full: the Threads view follows those of its threads. */
 const MAX_OPEN = 30;
@@ -107,13 +109,13 @@ const closedOf = (q: Queryable, channels: string[]) =>
   rows<{ id: string }>(q, "select x.id from unnest($1::uuid[]) x (id) where not exists (select 1 from public.channels c where c.id = x.id)", [channels]);
 
 /** Everyone in the firm: active while a tab of theirs is in use, unless they said they're away; a status until it clears; and until when they're not notified. */
-async function presenceIn(q: Queryable, viewer: Viewer, ready: boolean) {
+async function presenceIn(q: Queryable, viewer: Viewer) {
   const people = await rows<{ id: string; state: "active" | "away"; quiet: Quiet | null }>(
     q,
     `select wm.user_id as id, case when mp.state = 'active' and mp.seen_at > now() - make_interval(secs => $2) then 'active' else 'away' end as state,
             st.away, case when st.clears_at is null or st.clears_at > now() then st.emoji end as emoji,
             case when st.clears_at is null or st.clears_at > now() then st.text end as text, case when st.clears_at > now() then st.clears_at end as "clearsAt",
-            ${ready ? `case when st.user_id is not null then ${QUIET} end` : "null"} as quiet
+            case when st.user_id is not null then ${QUIET} end as quiet
      from public.workspace_members wm
      left join public.member_presence mp on mp.workspace_id = wm.workspace_id and mp.user_id = wm.user_id
      left join public.member_status st on st.workspace_id = wm.workspace_id and st.user_id = wm.user_id
@@ -152,6 +154,7 @@ export async function GET(request: Request) {
   let lastSlow = 0;
   /** The viewer's channels, as a mark that changes with them. */
   let mine: string | null = null;
+  let readsKey: string | null = null;
   const closed = new Set<string>();
   /** Tasks changed after this are looked for: on their own clock, because a task changes without its message. */
   let tasksSince = cursor;
@@ -200,14 +203,14 @@ export async function GET(request: Request) {
           const people = await authorsOf(q, shown);
           const typing = channels.length === 1 ? await typingIn(q, viewer, channels[0]!) : [];
           const reminders = due ? await dueReminders(q, viewer) : null;
-          const ready = await channelsReady(q);
           const gone = slow && watched.length ? await closedOf(q, watched) : [];
-          const mark = slow && ready ? await call<string>(q, "private.my_channels_mark($1)", [viewer.firm.id]) : null;
-          return { changes, reactions, taskChanges, messages: new Map(shown.map((m) => [m.id, m])), people, typing, reminders, gone, mark, presence: await presenceIn(q, viewer, ready) };
+          const mark = slow ? await call<string>(q, "private.my_channels_mark($1)", [viewer.firm.id]) : null;
+          const reads = slow ? await readsMark(q, viewer) : null;
+          return { changes, reactions, taskChanges, messages: new Map(shown.map((m) => [m.id, m])), people, typing, reminders, gone, mark, reads, presence: await presenceIn(q, viewer) };
         });
         if (!open || request.signal.aborted) break;
         if (!r.error) {
-          const { changes, reactions, taskChanges, messages, people, typing, reminders, gone, mark, presence } = r.data;
+          const { changes, reactions, taskChanges, messages, people, typing, reminders, gone, mark, reads, presence } = r.data;
           full = changes.length >= PAGE;
           const activity = new Set<string>();
           for (const c of changes) {
@@ -228,6 +231,10 @@ export async function GET(request: Request) {
           const moved = mark !== null && mine !== null && mark !== mine;
           if (mark !== null) mine = mark;
           if (activity.size || moved) emit("activity", { channels: [...activity] }, cursor);
+          if (reads !== null && reads !== readsKey) {
+            readsKey = reads;
+            emit("read", { mark: reads });
+          }
           const newly = gone.filter((c) => !closed.has(c.id)).map((c) => c.id);
           for (const id of newly) closed.add(id);
           if (newly.length) emit("closed", { channels: newly });

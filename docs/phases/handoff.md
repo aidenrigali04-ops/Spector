@@ -47,7 +47,7 @@ Dec 28, late evening Pacific, after #320 merged. The newest migration on `main`,
 | PR | What it brings | Migration | Waits on |
 | --- | --- | --- | --- |
 | #322 | Invoicing 4c: money kept as a client's credit, used on their next invoice | `20261228001020` | Its base moving to `main`, then CI |
-| #299 | Messages Slice 7: acceptance, records named with @, and quick reads at a large firm | `20261228001021` to `001026` | A speed comparison with `main` on a quiet computer. **It merges alone:** nothing else goes in until its six migrations have run |
+| #299 | Messages Slice 7: acceptance, records named with @, and quick reads at a large firm | `20261228001031` to `001036` | A speed comparison with `main` on a quiet computer. **It merges alone:** nothing else goes in until its six migrations have run |
 | #317 | Docs AI, first part: ask about the open document. Also the pattern every AI slice follows | `20261228001028` | Its turn. It's ready, and goes before #299 if that takes long |
 | #319 | Meetings R5: found and opened from anywhere | At its turn | #299, and four help articles' tests to run again |
 | #321 | Meetings R4: a meeting shared with its client, with a recap | At its turn | #319 |
@@ -98,7 +98,7 @@ Last brought up to date on Dec 28 by Merge desk, after #320 merged. What's open 
 | **M0. Chat and Verify** | ✅ D1 to D8, F1 to F3, the chat box, Research's case search, the case index, the new look, and chat reading the firm's records and offering changes on a card | Nothing open. Our own copy of the opinions (#278) waits for the owner |
 | **M1. Clients and matters** | ✅ Every slice but the AI one merged, with O1 to O7 and Firm setup 1 to 5 | Firm setup 4b (the Viewer level), then Slice 6 (AI) |
 | **M2. Calendar** | ✅ Every slice merged | Nothing open |
-| **M3. Messages** | ✅ Slices 1 to 5 (live channels; the composer; threads, direct messages, Activity, Later and tasks; search, history and holds; channels and the sidebar) | Slice 7, then Slice 6 (AI) |
+| **M3. Messages** | ✅ Slices 1 to 5 (live channels; the composer; threads, direct messages, Activity, Later and tasks; search, history and holds; channels and the sidebar) and 7 (acceptance) | Slice 6 (AI), in progress |
 | **M4. Docs** | ✅ Every slice but the AI one merged | Slice 8 (AI) |
 | **M5. Invoicing** | ✅ Slices 1 to 3 and 4a merged. 🔄 Slices 4b and 4c | Slice 4d, then 5 and 7; Slice 6 (AI) follows 5. Email needs a mail provider. |
 | **M6. Agreements and the portal** | ✅ Slices 1 to 27 and the client portal merged | Fee tables and payments |
@@ -114,7 +114,7 @@ Open issues: #221, #184, #151, #145.
 1. Docs, Slice 8: AI in Docs ([m4-docs.md](m4-docs.md))
 2. Clients, Slice 6: AI in Clients ([m1-clients-and-matters.md](m1-clients-and-matters.md)), after M1's stack
 3. Meetings: a summary, proposed tasks and a follow-up draft from the typed notes, and asking Spector about a meeting ([m7-meetings.md](m7-meetings.md)), after R4
-4. Messages, Slice 6: AI in Messages ([m3-messages.md](m3-messages.md)), after Slice 7
+4. Messages, Slice 6: AI in Messages ([m3-messages.md](m3-messages.md))
 5. Calendar: the items under "Skipped for now: needs a live AI model" ([m2-calendar.md](m2-calendar.md))
 6. Agreements: filling in, improving and adding clauses, as edits you keep or undo ([m6-agreements-next.md](m6-agreements-next.md))
 7. Review Tables: AI fills a cell as an unapproved suggestion ([phase-5-review-tables.md](phase-5-review-tables.md))
@@ -275,7 +275,15 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
   - ⌘K finds what the open page offers it: `offerFinder` (`finder.ts`). Another module can offer its own.
   - Times in words ("tomorrow at 9", "Jan 5 at 2pm") are read by `findWhen` in core's `messages/when.ts`.
   - A matter is opened and closed by its stage, and the database sets `matters.status` from it. A trigger `after update of status` never fires for that: compare `old` and `new` in its `when`, as `matters_follow_channel` does. Until this slice, a matter closed from its page kept its channel open.
-- ⬜ Slice 7: acceptance (next). Slice 6, AI in Messages, is the AI owner's, after it.
+- ✅ Slice 7: acceptance (`messages/slice7-acceptance`). Migrations `20261228001031_messages_records.sql` to `20261228001035_messages_reading.sql`, and `20261228001036_access_checks_keep_their_plan.sql`. The acceptance list as browser tests, and what was missing: records named with @ and words that link, ⌘Z, an event from a message, deletions in the firm's log, what's read in one window cleared in the others, and quick reads at a firm with thousands of matters. What was decided on the way is in [m3-messages.md](m3-messages.md), under Slice 7. Worth knowing:
+  - A chip in a message's body holds a record's kind and id, never its name. Whatever shows a line of a message somewhere else asks for its chips with `chipsIn` and names them with `withNames` (`server/messages/chips.ts`), as the person reading may see them. `body_text` alone has "[matter]" in their place.
+  - `message_records` is filled by a trigger, from the chips in a message; a pasted link isn't in it. A new kind of record that messages can name goes in `RECORD_KINDS` in core, `private.can_open_record` and `private.record_chips`.
+  - `private.can_read_channel` answers for one channel. A read over many conversations takes them from `private.open_channels`, which asks once for each: row-level security asks again for every message, and at 200,000 messages that was the difference between a second and a minute.
+  - A `language sql` function called inside another one is planned again on each call; one in plpgsql keeps its plan. `live_cover`, `live_grant`, `can_read_matter` and `can_read_client` are in plpgsql for that, and have to stay so.
+  - The composer's field keeps its own text (`typing.tsx`): given a `value`, React would take ⌘Z's steps from it. Change what's in it through `put` or `insert`, which the browser counts as typed.
+  - What's drawn for a closed menu is still built on the server, so nothing in one may read `location` or `window` while it's drawn.
+  - A context above a page keeps one value for good: `names.tsx` holds a store that whoever reads the names subscribes to. A context whose value changes before the page below has hydrated makes React throw the server's messages away and draw them all again.
+- 🔄 Slice 6, AI in Messages: in progress on `messages/slice6-ai`.
 
 ### M4. Docs
 
@@ -296,7 +304,8 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Two fixes the browser tests on Linux found: Ctrl+Shift+Z redoes on Windows and Linux, as Ctrl+Y does, and a menu opened just after another closed stays open (no migration).
 - 🔄 Slice 8: AI in Docs. The AI owner's, in six pull requests ([m4-docs.md](m4-docs.md), Tasks 36 to 41), each off on the live site until its live eval passes. The pattern every AI slice follows is [ai-slices.md](ai-slices.md).
   - ✅ Task 36: ask about the document and its summary (migration `20261228001028_product_ai_purposes.sql`). Its open items are in OPEN-ITEMS under "From the Docs assistant".
-  - ⬜ Tasks 37 to 41: the selection menu, findings, Help me write and Smart fill, Draft with AI, Translate.
+  - ✅ Task 37: Spector on what's selected: rewrites that go in as suggestions, Explain and Ask (no migration).
+  - ⬜ Tasks 38 to 41: findings, Help me write and Smart fill, Draft with AI, Translate.
 - The owner has a short private list of other Docs follow-ups. Ask for it.
 
 ### M5. Invoicing
@@ -414,7 +423,7 @@ The public site: the landing page, sign-up, lawyer and intern profiles, the dire
 - **S17, `/find-a-lawyer/<area>`:** link to a practice area's public page with `findPath(area, state?)` from `components/site/find/areas.ts`. **A practice area added to `PRACTICE_AREAS` needs an entry there** (`find.test.ts` fails without one) and a share picture (`scripts/build-site-og.mjs`). `listedPlaces` in `packages/db` says which areas have a listed lawyer in which states.
 - **S18, `/legal-templates`:** the templates live in `components/site/templates/library/`, outside the database; a firm's own templates in Agreements are separate. A filled-in one becomes a firm template through `firmTemplate()` and the ordinary `create_agreement_template` action, so **if you change what that action accepts, or the markup in `@spector/core/agreements`, run `firm-template.test.ts`** (it carries all of them across). The dashboard sends someone who signed up from a template to `/agreements/templates/from-library` first (`FIRST_TEMPLATE_KEY`, read in `components/site/first-question.tsx`).
 - **S19, five kinds of practice under `/for/`:** their tools (court dates from the day of service, nights per parent, a deed checker, a version compare, an ownership table) run in the visitor's browser and are **not in the product**. If your slice builds one for real, start from the tested file in `components/site/practice/` and tell the S owner, because the page's questions say Spector doesn't do it yet.
-- **S20, `/product/meetings` and `/product/messages`.** **M7:** the page says Spector doesn't record or transcribe yet, and shows the five templates' headings word for word (`meeting-kinds.ts`). If you ship recording, transcripts or AI notes, or change a heading in `packages/core/src/meetings`, tell the S owner. **M3:** Messages isn't on `main` yet, and its page says it's on its way. The page promises what your plan says: a channel opens with every client and matter, takes its name, and is read-only while the matter is closed; someone who can't open a matter can't tell its channel exists; edits and deletions stay on record. If a slice of yours does one of these differently, tell the S owner before it merges.
+- **S20, `/product/meetings` and `/product/messages`.** **M7:** the page says Spector doesn't record or transcribe yet, and shows the five templates' headings word for word (`meeting-kinds.ts`). If you ship recording, transcripts or AI notes, or change a heading in `packages/core/src/meetings`, tell the S owner. **M3:** the page promises what Messages does: a channel opens with every client and matter, takes its name, and is read-only while the matter is closed; someone who can't open a matter can't tell its channel exists; edits and deletions stay on record. If a slice of yours does one of these differently, tell the S owner before it merges.
 - **S21, `/citation-checker`:** free, without an account. **Three things moved, and the old imports still work.** The cite check's name rule (`names.ts`, `name-anchor.ts`) is now in `packages/core/src/case-names/`, because the free checker runs it in the browser: import it from `@spector/core/case-names`, and if you change it, run the tests in `packages/brain` and in `apps/web/src/components/site/cites`. `openZip` left the Excel import for `@spector/core/zip`. `@spector/sources` has a second reader of Harvard's volumes, `getVolumeIndex`, for the public page only: it answers "whose case is on this page?", and the product's cite check keeps `getCapVolume`.
 - **S22, `/help`:** **if you rename, move or remove a control, run `pnpm e2e:help`** (from `apps/web`, about 20 minutes, one browser). It does what each article says and names the step that no longer works. Change the words in `components/site/help/articles`, then take that article's pictures again with `pnpm help:pictures -g "<part of the question>"`. When you ship something people will ask about, write its article there too: about 15 lines, and the test takes the pictures. Mark what only exists on a developer's computer (a test clock, say) with `data-local-only`, and the pictures leave it out. Help in the account menu opens at the subject of the page someone is on: a new part of the app gets its subject in `components/shell/help-link.ts`.
 - **Your local copy can now say "Verified".** Its citation check used to stop at "Needs review" for every correct case. It now accepts a citation when the words your brief quotes are in the recorded opinion, word for word. The evaluation runs are unchanged.

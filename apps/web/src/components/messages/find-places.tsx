@@ -6,6 +6,7 @@ import { useEffect } from "react";
 import { useShell } from "@/components/shell/shell-context";
 import { Avatar } from "@/components/ui";
 import { listChannels } from "@/server/messages/channel-actions";
+import type { ChannelsShown } from "@/server/messages/channels";
 import type { Person } from "@/server/messages/panels";
 import { openDirect } from "@/server/messages/people-actions";
 import type { SidebarRow } from "@/server/messages/sidebar";
@@ -55,9 +56,14 @@ export function useOfferPlaces({ rows, people, me, open }: Places): void {
           .map((p): FoundPlace => ({ id: p.id, label: p.label, detail: p.id === me ? "You" : (p.hint ?? "New message"), art: <Avatar name={p.label} size="xs" />, run: () => void write(p.id) })),
       ],
       more: async (typed) => {
-        const r = await listChannels({ words: typed.replace(/^#/, ""), show: "all", after: null }, TYPED + FEW).catch(offline(""));
-        const others = r.ok ? r.data.channels.filter((c) => !rows.some((x) => x.id === c.id)) : [];
-        return others.slice(0, FEW).map((c) => ({ id: c.id, label: c.name, detail: c.archived ? "Archived" : "You aren’t in it", art: c.kind === "private" ? <Lock /> : <Hash />, run: () => go(`/messages/${c.id}`) }));
+        const ask = async (show: ChannelsShown, most: number) => {
+          const r = await listChannels({ words: typed.replace(/^#/, ""), show, after: null }, most).catch(offline(""));
+          return r.ok ? r.data.channels : [];
+        };
+        const others = (await ask("all", TYPED + FEW)).filter((c) => !rows.some((x) => x.id === c.id)).slice(0, FEW);
+        // A closed matter's channel is archived, and still looked for.
+        if (others.length < FEW) others.push(...(await ask("archived", FEW - others.length)));
+        return others.map((c) => ({ id: c.id, label: c.name, detail: c.archived ? "Archived" : "You aren’t in it", art: c.kind === "private" ? <Lock /> : <Hash />, run: () => go(`/messages/${c.id}`) }));
       },
     });
   }, [rows, people, me, open, go, notify, reload]);

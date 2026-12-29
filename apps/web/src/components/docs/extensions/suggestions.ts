@@ -374,9 +374,13 @@ export interface Suggestion extends SuggestionChange {
 export const showsSuggestions = (editor: Editor): boolean =>
   !editor.isDestroyed && editor.view.dom.querySelector("[data-suggestion]") !== null;
 
+/** Stands for the words between two changes of one suggestion, on its card. */
+const APART = " … ";
+const withoutEnd = (words: string) => (words.endsWith(APART) ? words.slice(0, -APART.length) : words);
+
 /** Every suggestion in the document, in the order of its text: one per id and author. */
 export function suggestionsIn(doc: PMNode): Suggestion[] {
-  const found = new Map<string, Suggestion & { settingSet: Set<string> }>();
+  const found = new Map<string, Suggestion & { settingSet: Set<string>; end: number }>();
   doc.descendants((node, pos) => {
     for (const mark of node.marks) {
       const kind = mark.type.name;
@@ -399,9 +403,13 @@ export function suggestionsIn(doc: PMNode): Suggestion[] {
           settings: [],
           settingSet: new Set(),
           lines: { added: false, removed: false },
+          end: pos,
         };
         found.set(key, s);
       }
+      // Two changes of one suggestion with words between them that stay (a rewrite's) aren't read as one.
+      const apart = pos > s.end && node.isText && doc.textBetween(s.end, pos).trim() !== "";
+      s.end = pos + node.nodeSize;
       s.from = Math.min(s.from, pos);
       s.to = Math.max(s.to, pos + node.nodeSize);
       if (kind === "modification") {
@@ -413,6 +421,7 @@ export function suggestionsIn(doc: PMNode): Suggestion[] {
       if (text === null) continue;
       const words = text.replaceAll(ZWSP, "");
       const lines = text.includes(ZWSP) || (!node.isText && !node.isInline);
+      if (apart) for (const side of ["inserted", "deleted"] as const) if (s[side] && !s[side].endsWith(APART)) s[side] += APART;
       if (kind === "insertion") {
         s.inserted += words;
         if (lines) s.lines!.added = true;
@@ -424,7 +433,7 @@ export function suggestionsIn(doc: PMNode): Suggestion[] {
     return true;
   });
   return [...found.values()]
-    .map(({ settingSet, ...s }) => ({ ...s, settings: [...settingSet] }))
+    .map(({ settingSet, end: _end, ...s }) => ({ ...s, inserted: withoutEnd(s.inserted), deleted: withoutEnd(s.deleted), settings: [...settingSet] }))
     .sort((a, b) => a.from - b.from);
 }
 

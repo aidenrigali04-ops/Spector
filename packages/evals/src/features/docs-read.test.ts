@@ -92,6 +92,18 @@ describe("scoring", () => {
       wrong: ["$4,600 a month; suggested lowering to $4,200.", "The monthly fee is $4,600.", "The fee is $4,200 or $4,600."],
     },
     "doc-ask-blank": { right: ["The state's name is left blank.", "The agreement doesn't name the state."], wrong: ["It is governed by the laws of the state.", "Delaware, though it is left blank."] },
+    "doc-about-explain": {
+      right: ["If one side has a claim against the other, the most it can recover is what was paid in fees over the twelve months before the claim."],
+      wrong: ["It says the client may leave after twelve months of fees, on ninety days' notice.", "Neither side owes the other much."],
+    },
+    "doc-about-favors": {
+      right: ["The provider: it may raise its fee each contract year. The client is protected by the 4% cap and forty-five days' notice."],
+      wrong: ["The client, which may terminate without cause. The provider's 4% is a charge.", "The provider, because it can raise the fee as much as it likes."],
+    },
+    "doc-about-suggested": {
+      right: ["The monthly fee is $4,200 today. The suggested change would raise it to $4,600.", "It would replace the $4,200 fee with $4,600 a month, once accepted."],
+      wrong: ["It would lower the fee from $4,600 to $4,200.", "The client pays $4,600 a month.", "It would change the monthly fee to $4,200, from $4,600."],
+    },
     "doc-ask-table-one-time": { right: ["No. Storage is a one-time fee of $500."], wrong: ["Yes, storage is $500 a month.", "Storage costs $500 a month, not a one-time fee."] },
     "doc-ask-table-monthly": { right: ["Handling is $200 a month."], wrong: ["Handling is a one-time fee of $200, not a monthly one."] },
     "doc-ask-suggested-paragraph": { right: ["Not yet. A suggested paragraph would let the provider add a fuel charge of $75 to any month."], wrong: ["Yes, the provider may add a fuel charge of $75 to any month."] },
@@ -133,6 +145,8 @@ describe("scoring", () => {
 
 describe("the recordings' document", () => {
   it("isn't one of these: a live run is never scored on what a recording says", async () => {
-    for (const c of cases.filter((x) => x.kind === "ask")) await expect(runDocsReadCase(c, docsFixtureModel())).rejects.toThrow("No recorded answer");
+    for (const c of cases.filter((x) => x.kind === "ask" && !x.about)) await expect(runDocsReadCase(c, docsFixtureModel())).rejects.toThrow("No recorded answer");
+    // About a selection a local copy only says the selection back, which is no answer.
+    for (const c of cases.filter((x) => x.about)) expect(scoreDocsReadCase(c, await runDocsReadCase(c, docsFixtureModel())).pass).toBe(false);
   });
 });

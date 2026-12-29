@@ -11,6 +11,8 @@ type Env = Record<string, string | undefined>;
 export const AI_FEATURES = [
   /** Docs: a question about the open document, and its summary. */
   "docs-read",
+  /** Docs: what's selected in a document rewritten, to put in as a suggestion. */
+  "docs-rewrite",
 ] as const;
 export type AiFeature = (typeof AI_FEATURES)[number];
 

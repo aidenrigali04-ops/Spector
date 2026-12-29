@@ -104,7 +104,8 @@ test.describe("as Dana", () => {
     await sheet.getByRole("textbox", { name: "Quantity" }).fill("2");
     await sheet.getByRole("textbox", { name: "Cost each" }).fill("187.50");
     await expect(sheet).toContainText("$375.00");
-    await sheet.getByLabel("Receipt").setInputFiles({ name: "transcript.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n% Time spec receipt\n") });
+    // As big as a scan is: more than a server action takes.
+    await sheet.getByLabel("Receipt").setInputFiles({ name: "transcript.pdf", mimeType: "application/pdf", buffer: Buffer.concat([Buffer.from("%PDF-1.4\n% Time spec receipt\n"), Buffer.alloc(3_000_000, "% scan\n")]) });
     await sheet.getByRole("button", { name: "Record expense" }).click();
     await toast(page, "Recorded $375.00");
 

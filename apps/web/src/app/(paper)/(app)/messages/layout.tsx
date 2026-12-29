@@ -4,6 +4,7 @@ import { AskProvider } from "@/components/messages/ask";
 import { Connection } from "@/components/messages/connection";
 import { LiveProvider } from "@/components/messages/live";
 import { MessagesRail, Rail } from "@/components/messages/messages-rail";
+import { NamesProvider } from "@/components/messages/names";
 import { SearchProvider } from "@/components/messages/search-box";
 import { MessagesSidebar } from "@/components/messages/sidebar";
 import { TitleCount } from "@/components/messages/title-count";
@@ -21,25 +22,27 @@ import { getViewer } from "@/server/viewer";
 export default function MessagesLayout({ children }: LayoutProps<"/messages">) {
   return (
     <LiveProvider>
-      <SearchProvider>
-        <AskProvider>
-          <Suspense fallback={null}>
-            <Connection />
-          </Suspense>
-          <TitleCount />
-          <div className="flex min-h-0 flex-1 max-md:flex-col">
-            <Suspense fallback={<Rail />}>
-              <RailLoader />
+      <NamesProvider>
+        <SearchProvider>
+          <AskProvider>
+            <Suspense fallback={null}>
+              <Connection />
             </Suspense>
-            <div className="flex min-h-0 min-w-0 flex-1 max-md:overflow-clip">
-              <Suspense fallback={<SidebarSkeleton />}>
-                <SidebarLoader />
+            <TitleCount />
+            <div className="flex min-h-0 flex-1 max-md:flex-col">
+              <Suspense fallback={<Rail />}>
+                <RailLoader />
               </Suspense>
-              <div className="flex min-w-0 flex-1 flex-col">{children}</div>
+              <div className="flex min-h-0 min-w-0 flex-1 max-md:overflow-clip">
+                <Suspense fallback={<SidebarSkeleton />}>
+                  <SidebarLoader />
+                </Suspense>
+                <div className="flex min-w-0 flex-1 flex-col">{children}</div>
+              </div>
             </div>
-          </div>
-        </AskProvider>
-      </SearchProvider>
+          </AskProvider>
+        </SearchProvider>
+      </NamesProvider>
     </LiveProvider>
   );
 }
@@ -47,7 +50,7 @@ export default function MessagesLayout({ children }: LayoutProps<"/messages">) {
 async function RailLoader() {
   const [viewer, data, counts] = await Promise.all([getViewer(), messagesSidebar(), badges()]);
   const dms = data.rows.reduce((n, r) => (isDirect(r.kind) ? n + waitingIn(r) : n), 0);
-  return <MessagesRail me={{ id: viewer.id, name: viewer.name }} counts={{ ...counts, dms }} ready={data.ready} timeZone={viewer.firm.timezone} now={new Date().toISOString()} />;
+  return <MessagesRail me={{ id: viewer.id, name: viewer.name }} counts={{ ...counts, dms }} timeZone={viewer.firm.timezone} now={new Date().toISOString()} />;
 }
 
 async function SidebarLoader() {

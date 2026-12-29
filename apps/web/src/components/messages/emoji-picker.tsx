@@ -49,9 +49,22 @@ export function EmojiPicker({
           list: EMOJI.filter((e) => e.category === title).map((e) => ({ name: e.code, char: withTone(e.char, tone) })),
         })),
       ];
+  const first = q.trim() ? groups[0]!.list[0] : undefined;
   return (
     <Popover trigger={trigger} open={open} onOpenChange={change} onCloseAutoFocus={onCloseAutoFocus} label="Pick an emoji" side="top" align={align} className="w-80">
-      <Input aria-label="Search emoji" placeholder="Search emoji" value={q} onChange={(e) => setQ(e.target.value)} autoFocus={!touch} />
+      <Input
+        aria-label="Search emoji"
+        placeholder="Search emoji"
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+        // Enter takes the first one found, which stands out for it.
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" || !first || e.nativeEvent.isComposing) return;
+          e.preventDefault();
+          pick(first.char);
+        }}
+        autoFocus={!touch}
+      />
       <div ref={touch ? take : undefined} tabIndex={-1} className="mt-2 h-60 overflow-y-auto outline-none">
         {groups.map((g) => (
           <section key={g.title} aria-label={g.title}>
@@ -64,7 +77,7 @@ export function EmojiPicker({
                     type="button"
                     aria-label={e.name.replaceAll("_", " ")}
                     onClick={() => pick(e.char)}
-                    className="flex size-8 items-center justify-center rounded-md text-xl outline-none hover:bg-surface focus-visible:ring-2 focus-visible:ring-ring"
+                    className={cn("flex size-8 items-center justify-center rounded-md text-xl outline-none hover:bg-surface focus-visible:ring-2 focus-visible:ring-ring", e === first && "bg-surface")}
                   >
                     {e.char}
                   </button>

@@ -32,8 +32,6 @@ const NOTHING: RailCounts = { threads: 0, activity: 0, more: false, due: 0, dms:
 interface RailProps {
   me: { id: string; name: string };
   counts: RailCounts;
-  /** Channels, preferences and pausing are in the database (channelsReady). */
-  ready: boolean;
   timeZone: string;
   now: string;
 }
@@ -43,12 +41,8 @@ export function MessagesRail({ counts, ...you }: RailProps) {
   const at = usePathname();
   return (
     <Rail at={at} counts={counts}>
-      {you.ready ? (
-        <>
-          <More at={at} />
-          <Make />
-        </>
-      ) : null}
+      <More at={at} />
+      <Make />
       <You {...you} />
     </Rail>
   );
@@ -181,7 +175,7 @@ function Make() {
 }
 
 /** You as your colleagues see you, and the menu to change it. */
-function You({ me, ready, timeZone, now }: Omit<RailProps, "counts">) {
+function You({ me, timeZone, now }: Omit<RailProps, "counts">) {
   const { notify } = useShell();
   const { asked, ask, close, back } = useAsk();
   const status = useMyState(me.id);
@@ -208,7 +202,7 @@ function You({ me, ready, timeZone, now }: Omit<RailProps, "counts">) {
             ref={button}
             type="button"
             aria-label={`You: ${state.toLowerCase()}${has ? `, ${[status.emoji, status.text].filter(Boolean).join(" ")}` : ""}${status.pausedUntil ? ", notifications paused" : ""}`}
-            className={cn(TAB, "md:w-auto md:rounded-full md:p-0", !ready && "md:mt-auto")}
+            className={cn(TAB, "md:w-auto md:rounded-full md:p-0")}
           >
             <span className="relative flex items-center justify-center max-md:size-8">
               <Avatar name={me.name} size="md" />
@@ -253,26 +247,22 @@ function You({ me, ready, timeZone, now }: Omit<RailProps, "counts">) {
             {status.away ? <Sun aria-hidden /> : <CircleOff aria-hidden />}
             {status.away ? "Set yourself as active" : "Set yourself as away"}
           </MenuItem>
-          {ready ? (
-            <>
-              <MenuSeparator />
-              {status.pausedUntil ? (
-                <MenuItem onSelect={() => void run(() => pauseNotifications(null))}>
-                  <Bell aria-hidden />
-                  Resume notifications
-                </MenuItem>
-              ) : (
-                <MenuItem onSelect={() => asking({ what: "pause" })}>
-                  <Moon aria-hidden />
-                  Pause notifications
-                </MenuItem>
-              )}
-              <MenuItem onSelect={() => asking({ what: "preferences" })}>
-                <Settings2 aria-hidden />
-                Preferences
-              </MenuItem>
-            </>
-          ) : null}
+          <MenuSeparator />
+          {status.pausedUntil ? (
+            <MenuItem onSelect={() => void run(() => pauseNotifications(null))}>
+              <Bell aria-hidden />
+              Resume notifications
+            </MenuItem>
+          ) : (
+            <MenuItem onSelect={() => asking({ what: "pause" })}>
+              <Moon aria-hidden />
+              Pause notifications
+            </MenuItem>
+          )}
+          <MenuItem onSelect={() => asking({ what: "preferences" })}>
+            <Settings2 aria-hidden />
+            Preferences
+          </MenuItem>
         </MenuContent>
       </Menu>
       {asked?.what === "status" ? <StatusDialog {...props} current={status} /> : null}

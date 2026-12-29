@@ -8,7 +8,8 @@ export const quotesIn = (text: string): string[] =>
 
 /** Before a unit, a number in words is the document's term. Elsewhere a small one is as often the answer's own count ("three ways to end it"). */
 const MEASURED = /^[-‐‑\s]*(?:\(\d+\)\s*)?(?:(?:business|calendar|consecutive|successive|full|additional|further|more|contract|lease)[-\s]+)*(?:hours?|days?|weeks?|months?|years?|percent|per\s?cent|dollars?|cents?|%)(?!\p{L})/iu;
-const isTerm = (n: WrittenNumber, text: string) => !n.words || n.value > 10 || MEASURED.test(text.slice(n.end));
+const measured = (n: WrittenNumber, text: string) => MEASURED.test(text.slice(n.end));
+const isTerm = (n: WrittenNumber, text: string) => !n.words || n.value > 10 || measured(n, text);
 
 /** "Section 4.2", "Sections 3 and 5", "§ 12(a)": the document's own numbering, not an amount. */
 const REF = "\\d+(?:\\.\\d+)*(?:\\([a-z0-9]+\\))*";
@@ -45,4 +46,17 @@ export function notInPassages(point: string, passages: readonly DocPassage[], al
     missing.push(`“${quote}”`);
   }
   return [...new Set(missing)];
+}
+
+/** The numbers and quoted words of `a` that `b` doesn't have, as they're written: what a rewrite lost, or the other way round added. */
+export function notIn(a: string, b: string): string[] {
+  const numbers = new Set(writtenNumbers(b).map((n) => n.value));
+  const quoted = new Set(quotesIn(b));
+  return [
+    ...new Set([
+      // "One" is as often a pronoun.
+      ...writtenNumbers(a).filter((n) => (!n.words || n.value !== 1 || measured(n, a)) && !numbers.has(n.value)).map((n) => n.written),
+      ...quotesIn(a).filter((q) => !quoted.has(q)).map((q) => `“${q}”`),
+    ]),
+  ];
 }

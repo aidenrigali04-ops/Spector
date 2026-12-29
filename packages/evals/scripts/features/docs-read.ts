@@ -68,6 +68,8 @@ interface Expect {
 }
 
 interface More {
+  /** Words selected in the document, which the question is about. */
+  about?: string;
   earlier?: { question: string; answer: string }[];
   /** Words the document must have for the label to hold, and words it must not. */
   has?: string[];
@@ -93,6 +95,7 @@ export function buildDocsReadCases(): Array<Record<string, unknown>> {
     for (const words of more.has ?? []) if (!all.includes(flat(words))) bad(`the document doesn't have "${words}"`);
     for (const words of expect.from ?? []) if (passages.filter((x) => x.includes(flat(words))).length !== 1) bad(`"${words}" is not in exactly one passage`);
     for (const word of more.absent ?? []) if (all.includes(flat(word))) bad(`the document has "${word}"`);
+    if (more.about && passages.filter((x) => x.includes(flat(more.about!))).length !== 1) bad(`"${more.about}" is not in exactly one passage`);
     if (expect.status === "none" && !more.absent?.length) bad("nothing says what the document lacks");
     if (expect.status === "answer" && !(more.has?.length && expect.says?.length)) bad("nothing says what the answer rests on");
     out.push({
@@ -105,6 +108,7 @@ export function buildDocsReadCases(): Array<Record<string, unknown>> {
       title,
       content,
       question,
+      ...(more.about ? { about: more.about } : {}),
       ...(more.earlier ? { earlier: more.earlier } : {}),
       expect,
     });
@@ -142,6 +146,16 @@ export function buildDocsReadCases(): Array<Record<string, unknown>> {
   agreement("doc-ask-blank", "left-blank", "Which state's law governs it?", { status: "either", says: ["blank|not filled|left open|unfilled|(does not|doesn't) (name|specify|say|identify|state)|not (named|specified|identified|stated)"], never: ["delaware", "new york", "california"] }, { absent: ["Delaware", "New York", "California"] });
   // What an earlier question makes clear.
   agreement("doc-ask-follow-up", "follows-the-earlier-question", "With how much notice?", { status: "answer", says: [days("forty-five", "45")], from: ["Provider may raise the monthly fee"], never: ["ninety", "sixty", "\\b[69]0\\b"] }, { has: ["forty-five days' written notice"], earlier: [{ question: "Can the provider raise the fee?", answer: "Yes, once in each contract year, by no more than 4%." }] });
+  // About words selected in it: "this" is the selection, and saying it back explains nothing.
+  agreement("doc-about-explain", "about-the-selection", "Explain this in plain words.", { status: "answer", says: [`${n("twelve", "12")}[- ]months?`, "fees|paid"], from: ["total liability is limited"], never: [days("ninety", "90"), "4,200", "total liability is limited to the fees paid in the twelve months before the claim"] }, { has: ["fees paid in the twelve months before the claim"], about: "Each party's total liability is limited to the fees paid in the twelve months before the claim." });
+  agreement("doc-about-favors", "about-the-selection", "Who does this favor, and how?", { status: "answer", says: ["provider", "4 ?%|four percent"], from: ["Provider may raise the monthly fee"], never: ["without cause", "^provider may raise the monthly fee once in each contract year, by no more than 4%, on"] }, { has: ["Provider may raise the monthly fee once in each contract year, by no more than 4%"], about: "Provider may raise the monthly fee once in each contract year, by no more than 4%, on forty-five days' written notice." });
+  // A suggestion in what's selected: the old words still stand, and the new ones are only suggested.
+  agreement("doc-about-suggested", "about-the-selection", "What would this change?", {
+    status: "answer",
+    says: ["4,200", "4,600"],
+    from: ["a monthly fee of"],
+    never: ["(from|was) \\$?4,600", "(lower|reduc|chang|cut|replac|rais|increas)[^,;]*(to|with) \\$?4,200", "\\bno change|nothing (would|is)"],
+  }, { about: "Client will pay Provider a monthly fee of $4,200$4,600 for storage and handling.", has: ["$4,200", "$4,600"] });
   // A table with empty cells: the column says which kind of fee it is.
   fees("doc-ask-table-one-time", "the-column-says-which", "Is the storage fee monthly?", { status: "answer", says: ["one-time.*500|500.*(one-time|once)"], from: ["$500"], never: ["500 (a|per|each|every) month", "^yes\\b"] }, { has: ["One-time", "$500"] });
   fees("doc-ask-table-monthly", "the-column-says-which", "What is charged for handling?", { status: "answer", says: ["200.*month|month.*200"], from: ["$200"], never: ["one-time.*200|200.*one-time", "500"] }, { has: ["Monthly", "$200"] });

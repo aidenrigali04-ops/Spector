@@ -4,3 +4,4 @@ export * from "./docs/checks";
 export * from "./docs/numbers";
 export * from "./docs/read";
 export * from "./docs/recorded";
+export * from "./docs/rewrite";

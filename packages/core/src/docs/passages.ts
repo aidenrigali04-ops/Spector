@@ -47,7 +47,7 @@ type Change = DocPassageRun["change"];
  * What a suggestion does to `node`, inside one that does `outer`: a paragraph, a list or a row can be suggested whole,
  * and its words carry no mark of their own. Words suggested in aren't in the document, whatever is suggested for them next.
  */
-const changeOf = (node: DocJSON, outer: Change): Change => {
+export const changeOf = (node: DocJSON, outer: Change): Change => {
   const has = (type: string) => node.marks?.some((m) => m.type === type) ?? false;
   if (outer === "added" || has("insertion")) return "added";
   return outer === "removed" || has("deletion") ? "removed" : undefined;

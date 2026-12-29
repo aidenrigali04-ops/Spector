@@ -232,7 +232,11 @@ describe("the menus", () => {
       { "Spelling and grammar": ["spell_check", "show_spelling", "—", "firm_dictionary"] },
       "word_count",
       "review_suggestions",
+      "—",
       "ask_spector",
+      { "Rewrite what's selected": ["rewrite.protective", "rewrite.plainer", "rewrite.shorter", "rewrite.formal", "rewrite.tighten", "rewrite.expand"] },
+      "explain_selection",
+      "ask_selection",
     ]);
     expect(outline(menu("help").items)).toEqual(["shortcuts", "menu_search"]);
   });

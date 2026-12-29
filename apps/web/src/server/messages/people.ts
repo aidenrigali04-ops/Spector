@@ -2,6 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { asViewer, row, rows } from "@/server/sql";
 import { ROLE_LABELS, type FirmRole } from "@/server/viewer";
+import { chipsIn, withNames, type Chips } from "./chips";
 import { NAME } from "./names";
 import type { Person } from "./panels";
 import { OWN_MESSAGES } from "./rows";
@@ -90,18 +91,19 @@ export interface DirectRow {
 
 /** Direct and group messages, the latest first, each with its latest message. */
 export async function directMessages(): Promise<DirectRow[]> {
-  return asViewer((q, viewer) =>
-    rows<DirectRow>(
+  return asViewer(async (q, viewer) => {
+    const found = await rows<Omit<DirectRow, "last"> & { last: (NonNullable<DirectRow["last"]> & { chips: Chips }) | null }>(
       q,
       `select s.channel_id as id, s.unread_count as unread, s.last_message_at as at, case when s.kind = 'dm' then s.dm_members[1] end as "peerId",
               coalesce((select string_agg(${NAME}, ', ' order by ${NAME}) from unnest(s.dm_members) u (id) left join public.profiles p on p.id = u.id), $2 || ' (you)') as label,
-              (select json_build_object('text', left(m.body_text, 200), 'authorId', m.author_id,
+              (select json_build_object('text', left(m.body_text, 200), 'chips', ${chipsIn("m.body")}, 'authorId', m.author_id,
                  'files', (select count(*) from public.message_files f where f.message_id = m.id))
                from public.channel_messages m where m.channel_id = s.channel_id and m.kind = 'message' and m.deleted_at is null and ${OWN_MESSAGES}
                order by m.created_at desc, m.id desc limit 1) as last
        from public.channel_sidebar s where s.workspace_id = $1 and s.kind in ('dm', 'group_dm')
        order by s.last_message_at desc nulls first, 5`,
       [viewer.firm.id, viewer.name],
-    ),
-  );
+    );
+    return found.map((d) => ({ ...d, last: d.last && withNames(d.last) }));
+  });
 }
