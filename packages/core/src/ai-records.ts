@@ -3,7 +3,7 @@
  * where it opens, so that what's said of it links to it. They're read on the server as the person asking.
  */
 
-export const AI_RECORD_KINDS = ["client", "contacts", "matter", "fact", "agreement", "offer", "invoice", "unbilled", "event", "task", "note", "meeting", "page", "document", "waiting", "promise", "update"] as const;
+export const AI_RECORD_KINDS = ["client", "contacts", "matter", "fact", "agreement", "offer", "invoice", "unbilled", "event", "task", "note", "meeting", "page", "document", "waiting", "promise", "update", "comment"] as const;
 export type AiRecordKind = (typeof AI_RECORD_KINDS)[number];
 
 /** Where something said comes from, when it's one of the firm's records. */

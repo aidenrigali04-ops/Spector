@@ -127,6 +127,41 @@ describe("the switch", () => {
     expect(await lapse("update public.integration_updates set on_at = now() - interval '30 days', checked_at = now() - interval '6 days' ROW")).toEqual(kept);
   });
 
+  it("tells whose it is when it stops, once, until it's going again or it's off or gone", async () => {
+    const acc = account();
+    await bring(sam, acc);
+    await pg.query("delete from public.notifications where kind = 'tool_stopped'");
+    const told = () => as<string>(sam, "select detail as v from public.notifications where kind = 'tool_stopped' and read_at is null");
+    const all = () => one<number>("select count(*)::int as v from public.notifications where kind = 'tool_stopped'");
+    const say = (why: string | null) => as(sam, "update public.integration_updates set stopped = $2 where account = $1", [acc, why]);
+    // Off, whatever it says of why, there's nothing to tell.
+    await say("not_allowed");
+    await start(sam, acc);
+    expect(await all()).toBe(0);
+    await say("expired");
+    await say("expired");
+    await say("not_connected");
+    expect([await told(), await all()]).toEqual([["hubspot"], 1]);
+    expect(await as(dana, "select detail as v from public.notifications where kind = 'tool_stopped'")).toEqual([]);
+    await say(null);
+    expect([await told(), await all()]).toEqual([[], 1]);
+    await say("expired");
+    expect([await told(), await all()]).toEqual([["hubspot"], 2]);
+    await as(sam, "update public.integration_updates set is_on = false, stopped = null where account = $1", [acc]);
+    expect(await told()).toEqual([]);
+    await start(sam, acc);
+    await say("other_account");
+    expect(await told()).toEqual(["hubspot"]);
+    await as(sam, "delete from public.integration_updates where account = $1", [acc]);
+    expect([await told(), await all()]).toEqual([[], 3]);
+  });
+
+  it("is a notice of a tool alone, and only the database makes one", async () => {
+    const make = "insert into public.notifications (workspace_id, user_id, kind, detail, actor_id) values ($1, $2, 'tool_stopped', $3, $4) returning id as v";
+    expect(await code(as(sam, make, [firm, sam, "hubspot", null]))).toBe("42501");
+    expect([await code(pg.query(make, [firm, sam, "elsewhere", null])), await code(pg.query(make, [firm, sam, null, null])), await code(pg.query(make, [firm, sam, "hubspot", dana]))]).toEqual(["23514", "23514", "23514"]);
+  });
+
   it("can be turned off, and only that, by somebody who may no longer import", async () => {
     const acc = account();
     await bring(ALEX, acc);

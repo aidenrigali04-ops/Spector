@@ -49,6 +49,8 @@ export const WORK_PURPOSES = [
   "docs_translate",
   /** Finding what of a document is to be a task, an event, a time entry, a message or an agreement, as it was asked. */
   "docs_hand_on",
+  /** Docs: a reply to a comment, drafted for the person to post. */
+  "docs_comment_reply",
   /** Answering a question about a conversation in Messages, from what was said in it. */
   "messages_ask",
   /** Summing up a thread in Messages. */
@@ -85,6 +87,8 @@ export const WORK_PURPOSES = [
   "agreements_write",
   /** Proofreading a draft agreement. */
   "agreements_proofread",
+  /** Finding a signed agreement's billing terms, to compare a draft invoice with. */
+  "invoices_prebill",
   /** Rough notes of a call or a meeting, written out as it's logged, with what they leave to be done and what has changed. */
   "clients_log",
   /** Drafting the email that follows a call, a meeting or a note, for a person to change and send themselves. */

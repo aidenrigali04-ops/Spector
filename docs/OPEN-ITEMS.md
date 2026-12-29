@@ -1011,6 +1011,15 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - An agreement that isn't tied to the matter or its client in Spector isn't read, and neither is one uploaded as a file.
 - "Quantity" rows in a fee table count toward its total, and aren't matched to expenses.
 
+### From M5, Slice 6b (the agreement's written terms; 2026-12-29)
+
+- It hasn't been run on the real model. The cases are written (`invoices-prebill`).
+- The answer isn't kept: another person, or the same one tomorrow, asks again. Whoever approves the draft on its own page isn't offered it.
+- A term can be missed, and the panel says so. Nothing says a draft follows its agreement.
+- A role is matched only for attorneys and paralegals, which is what the firm has on file. A rate for partners or associates is one to compare yourself.
+- A cap, or a flat fee, in an agreement with the client alone is never held against one matter's fees.
+- The link opens the agreement, not the clause in it.
+
 ### From M5, Slice 6c (time from your day; 2026-12-29)
 
 - **Something the person won't bill for stays in the list.** There's no way to say "not this one". It's left without hours each time, and it's gone from sight on another day.
@@ -1153,6 +1162,25 @@ What Google Docs has and Docs leaves out, and why. None of it is on the blueprin
 - The next question in the panel isn't told what was put on cards, so "make it Tuesday" is read as being about the document. The card itself can be changed.
 - A day the document counts from something else ("within ten days after the payment") is left open, even where the document gives the day it counts from.
 - Home's chat doesn't offer these cards yet: it changes what's there, and drafts messages. The cards and what confirms them are shared, so it needs only its own prompt to.
+
+### From Docs AI, beside Gemini in Google Docs (2026-12-29)
+
+Gemini has these and Docs doesn't. Most useful to a lawyer first:
+
+- Write in the style of another document ("like our last demand letter"). Draft with AI takes the firm's template and clauses, and @ brings in a document's words, not its manner.
+- A selection made into a list or a table, two paragraphs made one, or a paragraph split, on request. A change keeps the paragraphs it was given.
+- Prompts a person or the firm saves and picks again.
+- A thumbs up or down on an answer. Without it nobody hears of a bad one.
+- Reading aloud, and dictation. The computer's own both work in the page.
+- Questions about Docs itself ("how do I add a header?"). Search the menus finds the command.
+- Pictures and diagrams.
+
+Comments:
+
+- Spector doesn't write comments of its own ("read this and comment on what's unusual"). What it finds is in the panel, with Proofread and the check against the records.
+- A reply rests on the thread's own document. Someone who wants the firm's records asks in the panel.
+- Make this change isn't on a phone, like every other change by Spector.
+- None of it has been run on the real model.
 
 ### From S, Slice 18 (legal templates; 2026-12-23)
 

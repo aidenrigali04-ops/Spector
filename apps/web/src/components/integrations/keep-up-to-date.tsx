@@ -26,6 +26,9 @@ export function updatesLine(tool: string, now: KeepUpToDate, clock: Date, timeZo
   return `Checked ${changedAgo(new Date(now.checkedAt), clock, timeZone)}. ${found} ${every}`;
 }
 
+/** What's new there, which waits for them: nothing comes in by itself. */
+export const waitingLine = (tool: string, waiting: string) => `New in ${tool} since you last brought some in: ${waiting}.`;
+
 export function KeepUpToDateSwitch({
   tool,
   updates,
@@ -101,9 +104,10 @@ export function KeepUpToDateSwitch({
         When details change in {tool}, they change here too, unless someone has changed them in Spector. New records wait until you bring them in, and nothing in {tool} is changed.
       </p>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <p role="status" className="min-w-0 max-w-prose flex-1 basis-60 text-base text-muted">
-          {line}
-        </p>
+        <div role="status" className="flex min-w-0 max-w-prose flex-1 basis-60 flex-col gap-1 text-base text-muted">
+          <p>{line}</p>
+          {now.waiting && doing !== "looking" ? <p className="text-ink">{waitingLine(tool, now.waiting)}</p> : null}
+        </div>
         {now.on && connected ? (
           <div className="flex items-center gap-2">
             {history ? (

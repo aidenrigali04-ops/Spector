@@ -27,13 +27,40 @@ export function PrebillNote({ findings }: { findings: readonly PrebillFinding[] 
   );
 }
 
-function Opens({ of: f }: { of: PrebillFinding }) {
-  if (!f.opens) return null;
+const Elsewhere = ({ href, label }: { href: string; label: string }) => (
+  <a href={href} target="_blank" rel="noopener" className={`${LINK} underline`}>
+    {label}
+    <span className="sr-only"> (in a new tab)</span>
+  </a>
+);
+export const OpenAgreement = ({ id, label }: { id: string; label: string }) => <Elsewhere href={`/agreements/${id}`} label={label} />;
+
+function Opens({ of: { opens } }: { of: PrebillFinding }) {
+  if (!opens) return null;
+  return opens.type === "invoice" ? <Elsewhere href={`/invoices/${opens.id}`} label={opens.label} /> : <OpenAgreement id={opens.id} label={opens.label} />;
+}
+
+/** The lines something is about, in their own words. In the editor each goes to that line. */
+export function LineLinks({ at, lines, onLine }: { at: readonly number[]; lines: readonly { description: string }[]; onLine?: (n: number) => void }) {
+  if (!at.length) return null;
   return (
-    <a href={f.opens.type === "invoice" ? `/invoices/${f.opens.id}` : `/agreements/${f.opens.id}`} target="_blank" rel="noopener" className={`${LINK} underline`}>
-      {f.opens.label}
-      <span className="sr-only"> (in a new tab)</span>
-    </a>
+    <ul className="my-0.5 flex list-none flex-col text-xs">
+      {at.slice(0, SHOWN).map((n) => {
+        const words = `Line ${n}: ${lines[n - 1]?.description.trim() || "no description"}`;
+        return (
+          <li key={n} className="flex min-w-0">
+            {onLine ? (
+              <button type="button" onClick={() => onLine(n)} className={`min-h-6 min-w-0 truncate text-left hover:underline ${LINK}`}>
+                {words}
+              </button>
+            ) : (
+              <span className="min-w-0 truncate py-0.5 text-muted">{words}</span>
+            )}
+          </li>
+        );
+      })}
+      {at.length > SHOWN ? <li className="py-0.5 text-muted">{at.length - SHOWN} more</li> : null}
+    </ul>
   );
 }
 
@@ -45,25 +72,7 @@ export function PrebillItems({ findings, lines, onLine }: { findings: readonly P
   return findings.filter(isFault).map((f) => (
     <li key={`${f.kind} ${f.text}`}>
       {f.text} <Opens of={f} />
-      {f.lines.length ? (
-        <ul className="my-0.5 flex list-none flex-col text-xs">
-          {f.lines.slice(0, SHOWN).map((n) => {
-            const words = `Line ${n}: ${lines[n - 1]?.description.trim() || "no description"}`;
-            return (
-              <li key={n} className="flex min-w-0">
-                {onLine ? (
-                  <button type="button" onClick={() => onLine(n)} className={`min-h-6 min-w-0 truncate text-left hover:underline ${LINK}`}>
-                    {words}
-                  </button>
-                ) : (
-                  <span className="min-w-0 truncate py-0.5 text-muted">{words}</span>
-                )}
-              </li>
-            );
-          })}
-          {f.lines.length > SHOWN ? <li className="py-0.5 text-muted">{f.lines.length - SHOWN} more</li> : null}
-        </ul>
-      ) : null}
+      <LineLinks at={f.lines} lines={lines} onLine={onLine} />
     </li>
   ));
 }
