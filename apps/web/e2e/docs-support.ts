@@ -315,9 +315,9 @@ export const deleteFirmWords = (words: string[]) =>
 
 /* ───────────────────────────── review tables ───────────────────────────── */
 
-/** Records filed on a seeded matter (by number) as Dana, with no bytes behind them: their ids, in order. */
-export const addRecords = (matter: string, names: string[], page?: string) =>
-  ask<string[]>({ op: "addRecords", matter, names, page });
+/** Records filed on a seeded matter (by number) as Dana, with no bytes behind them: their ids, in order. `ready`: that page is all there is, and it has been read. */
+export const addRecords = (matter: string, names: string[], page?: string, ready?: boolean) =>
+  ask<string[]>({ op: "addRecords", matter, names, page, ready });
 
 /** Reads a record's first page again as other text, as reprocessing would. */
 export const rewritePage = (name: string, text: string) => ask({ op: "rewritePage", name, text }).then(() => undefined);

@@ -35,6 +35,7 @@ import { messagesRead } from "./messages-read";
 import { messagesSearch } from "./messages-search";
 import { messagesTasks } from "./messages-tasks";
 import type { FeatureEval, FeatureScore } from "./types";
+import { tablesFill } from "./tables-fill";
 
 export * from "./types";
 
@@ -76,6 +77,7 @@ export const FEATURE_EVALS: Readonly<Record<string, FeatureEval>> = {
   [calendarCreate.name]: calendarCreate,
   [calendarPrep.name]: calendarPrep,
   [invoicesTime.name]: invoicesTime,
+  [tablesFill.name]: tablesFill,
 };
 
 export interface FeatureOutcome extends FeatureScore {
