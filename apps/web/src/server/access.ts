@@ -26,8 +26,7 @@ export interface AccessRequest {
   id: string;
   requesterId: string;
   requester: string;
-  matterId: string;
-  /** Null when the reader can't open the matter: who asked never learns its name from the request. */
+  /** Null when the reader can't open the matter: who asked never learns its name from the request, or its id. */
   matterLabel: string | null;
   source: "link" | "conflict";
   note: string | null;
@@ -74,7 +73,7 @@ const SHARE_SELECT = `
   left join public.clients c on c.id = g.client_id`;
 
 const REQUEST_SELECT = `
-  select r.id, r.requester_id as "requesterId", ${NAME("rp")} as requester, r.matter_id as "matterId",
+  select r.id, r.requester_id as "requesterId", ${NAME("rp")} as requester,
          case when m.id is null then null else coalesce(m.number || ' · ', '') || m.name end as "matterLabel",
          r.source, r.note, r.status, r.outcome, r.created_at as "createdAt", r.decided_at as "decidedAt"
   from public.access_requests r

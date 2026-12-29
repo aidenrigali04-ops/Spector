@@ -1209,7 +1209,8 @@ Fixed in the same change: a "case: point" list is checked point by point; a Rese
 ### From M1, Slice 4 (shares and access requests; 2026-12-24)
 
 - **No view-only share.** The only level is member, which reads and works on a matter as its team does. A Viewer level needs write rules on every module's tables (Slice 4b).
-- **Nobody is told about a request.** It waits in Settings → Access for the matter's lead, and the person who asked sees the answer there. A notification comes with Slice 4b.
+- **Someone who becomes a matter's lead isn't told of a request already waiting on it.** It's in their Settings → Access. Whoever led the matter when it was made was told.
+- **A request can outlive its reason.** When whoever asked gets in another way (they're added to the team, or the matter opens to the firm), or the matter is deleted, the request stays waiting until somebody answers it.
 
 ### From M6, Slice 27 (after an engagement is signed; 2026-12-25)
 

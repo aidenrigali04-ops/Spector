@@ -2,19 +2,35 @@ import { expect, test, type Page } from "@playwright/test";
 import { ACQUISITION, AUTH_STATE, LEASE, expectAccessible, expectHydrated, matterIdByNumber } from "./docs-support";
 
 /*
- * Shares and access requests (firm setup, slice 4), on local mode's seeded firm. Sam isn't on the lease renewal's
- * team, so its link shows "not available" with Ask for access. Dana approves from Settings → Access with an end
- * day; Sam then opens the matter and sees the share with you. Dana confirms the access review and ends the share,
- * and the matter closes to Sam again. Priya asks for the walled acquisition; Dana declines, and Priya's own list
- * never names the matter. Refusals, expiry, client shares and conflict requests are in
- * packages/db/test/access-shares.test.ts.
+ * Shares and access requests (firm setup, slices 4 and 4b), on local mode's seeded firm. Sam isn't on the lease
+ * renewal's team, so its link shows "not available" with Ask for access. Dana's notices say Sam asked, and open
+ * Settings → Access, where Dana approves with an end day; Sam's say so and open the matter, and Settings → Access
+ * shows the share. Dana confirms the access review and ends the share, and the matter closes to Sam again. Priya asks
+ * for the walled acquisition; Dana declines, and neither Priya's notice nor their own list ever names the matter.
+ * Refusals, expiry, client shares and conflict requests are in packages/db/test/access-shares.test.ts; who is told is
+ * in access-notices.test.ts.
  */
 
 const NOTE = "Covering the Pier 4 closing while Priya is out";
+const SHOTS = process.env.SPECTOR_E2E_SHOTS;
+const shot = async (page: Page, name: string) => {
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` });
+};
 
 async function openAccess(page: Page) {
   await page.goto("/settings/access");
   await expect(page.getByRole("heading", { name: "Access", level: 1 })).toBeVisible();
+}
+
+/** The member's latest notice with these words, with the rail's panel open on it. */
+async function notice(page: Page, words: string) {
+  await page.goto("/matters");
+  const bell = page.getByRole("button", { name: /^Notifications/ });
+  await expectHydrated(bell);
+  await bell.click();
+  const found = page.getByRole("dialog", { name: "Notifications" }).getByRole("link").filter({ hasText: words }).first();
+  await expect(found).toBeVisible();
+  return found;
 }
 
 async function ask(page: Page, matterId: string, note: string) {
@@ -47,8 +63,13 @@ test.describe("asking for a team-only matter", () => {
 
   test.describe("Dana approves until a day", () => {
     test.use({ storageState: AUTH_STATE.dana });
-    test("the request waits in Settings → Access with its reason; approve with an end day", async ({ page }) => {
-      await openAccess(page);
+    test("a notice says Sam asked and why; it opens Settings → Access, where Dana approves with an end day", async ({ page }) => {
+      const asked = await notice(page, `Sam Reyes asked for access to ${LEASE.name}`);
+      await expect(asked).toContainText(NOTE);
+      await expectAccessible(page);
+      await shot(page, "access-1-asked");
+      await asked.click();
+      await expect(page).toHaveURL(/\/settings\/access$/);
       const request = page.getByRole("listitem", { name: `Sam Reyes asks for ${LEASE.label}` }).first();
       await expect(request).toContainText(NOTE);
       await expect(request).toContainText("from a link");
@@ -62,8 +83,11 @@ test.describe("asking for a team-only matter", () => {
 
   test.describe("Sam opens it", () => {
     test.use({ storageState: AUTH_STATE.sam });
-    test("the matter opens, and Settings → Access shows the share and its end day", async ({ page }) => {
-      await page.goto(`/matters/${await matterIdByNumber(LEASE.number)}`);
+    test("a notice says so and opens the matter, and Settings → Access shows the share and its end day", async ({ page }) => {
+      const approved = await notice(page, `Dana Okafor gave you access to ${LEASE.name}`);
+      await shot(page, "access-2-approved");
+      await approved.click();
+      await expect(page).toHaveURL(new RegExp(`/matters/${await matterIdByNumber(LEASE.number)}$`));
       await expect(page.getByRole("heading", { name: LEASE.name }).first()).toBeVisible();
       await openAccess(page);
       const shared = page.getByRole("region", { name: "Shared with you" });
@@ -122,8 +146,14 @@ test.describe("asking for a walled matter", () => {
 
   test.describe("Priya sees the answer", () => {
     test.use({ storageState: AUTH_STATE.priya });
-    test("declined, and the matter is still never named", async ({ page }) => {
-      await openAccess(page);
+    test("declined, and the matter is still never named, nor who declined it", async ({ page }) => {
+      const declined = await notice(page, "Your request for access was declined");
+      await expect(declined).toContainText("You wrote: “Diligence binder index”");
+      await expect(declined).not.toContainText(/Dana|Ridgeway/);
+      await expectAccessible(page);
+      await shot(page, "access-3-declined");
+      await declined.click();
+      await expect(page).toHaveURL(/\/settings\/access$/);
       const mine = page.getByRole("region", { name: "Your requests" });
       await expect(mine.getByRole("listitem").filter({ hasText: "Declined" }).first()).toContainText("A matter you can't open yet");
       await expect(page.getByText(ACQUISITION.name)).toHaveCount(0);
