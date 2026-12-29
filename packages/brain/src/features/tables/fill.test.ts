@@ -52,9 +52,25 @@ describe("what's kept of an answer", () => {
     // Its own page may be the one.
     const twice = [page(1, "2. The price is $0.84 a carton.\n\nSchedule. Cartons: $0.91 each.")];
     expect(checkTableFill({ answers: [{ question: 1, page: 1, passage: "The price is $0.84 a carton", answer: "$0.84" }, { question: 1, page: 1, passage: "Cartons: $0.91 each", answer: "$0.91" }] }, [price], twice)).toMatchObject([{ answer: { answer: "0.84", others: [1] } }]);
-    // One that doesn't hold up is no other answer.
-    expect(check(price, first, { ...second, passage: "The price is $9" })).toMatchObject({ answer: { others: [] } });
-    expect(check(price, { ...first, passage: "The price is $9" }, second)).toMatchObject({ answer: { answer: "4250000", pageNo: 4, others: [] } });
+  });
+
+  it("gives no answer when the one that governs doesn't hold up, and no other in its place", () => {
+    const notice = q("How many days of notice?", "number");
+    const pages = [page(1, "The notice period is thirty (30) days."), page(2, "Section 4 is amended so that the notice period is sixty (60) days."), page(3, "Notices go by courier.")];
+    const old = { question: 1, page: 1, passage: "The notice period is thirty (30) days.", answer: "thirty (30) days" };
+    const amended = { question: 1, page: 2, passage: "Section 4 is amended so that the notice period is sixty (60) days.", answer: "sixty (60) days" };
+    const misquoted = { ...amended, passage: "Section 4 is amended so the notice period is sixty (60) days." };
+    const on = (...answers: Raw[]) => checkTableFill({ answers }, [notice], pages)[0]!;
+    expect(on(amended, old)).toMatchObject({ status: "found", answer: { answer: "60", pageNo: 2, others: [1] } });
+    expect(on(misquoted, old)).toEqual({ status: "unchecked" });
+    expect(on({ ...amended, answer: "ninety (90) days" }, old)).toEqual({ status: "unchecked" });
+    // One after it that doesn't still has its page to look at, unless it says the same or its page wasn't read.
+    expect(on(old, misquoted)).toMatchObject({ answer: { answer: "30", pageNo: 1, others: [2] } });
+    expect(on(old, { ...misquoted, answer: "30 days" })).toMatchObject({ answer: { others: [] } });
+    expect(on(old, { ...misquoted, page: 9 })).toMatchObject({ answer: { others: [] } });
+    // A choice that says there's nothing is no answer, so the next one is the first.
+    const law = q("What law governs?", "choice", ["Not stated", "Delaware"]);
+    expect(check(law, { page: 1, passage: "This Agreement", answer: "Not stated" }, { page: 3, passage: "the laws of the State of Delaware", answer: "Delaware" })).toMatchObject({ answer: { answer: "Delaware", others: [] } });
   });
 });
 
@@ -91,6 +107,58 @@ describe("by the question's type", () => {
     expect(on("What is the term, in years?", "The term is 36 months.", "36 months")).toBe("unchecked");
     expect(on("How many business days are there to cure?", "Within ten (10) days.", "ten (10) days")).toBe("unchecked");
     expect(on("How many days are there to cure?", "Within ten (10) business days.", "ten (10) business days")).toBe("10");
+  });
+
+  it("gives no number that it can't read for certain, rather than a part of one", () => {
+    const on = (passage: string, answer: string) => {
+      const [got] = checkTableFill({ answers: [{ question: 1, page: 1, passage, answer }] }, [q("How much is it?", "number")], [page(1, passage)]);
+      return got!.status === "found" ? got!.answer.answer : got!.status;
+    };
+    const PARTS: [passage: string, answer: string][] = [
+      ["A term of one and a half years.", "one and a half years"],
+      ["A term of one and a half years.", "one"],
+      ["A term of one (1) and a half years.", "one"],
+      ["A term of one year and a half.", "one year"],
+      ["A term of 1½ years.", "1½ years"],
+      ["A term of 1 ½ years.", "1"],
+      ["A term of 2 1/2 years.", "2"],
+      ["A term of two years and six (6) months.", "two years"],
+      ["Interest runs at 2½%.", "2½%"],
+      ["Interest runs at 2 and one-half percent.", "2 and one-half percent"],
+      ["Within three-quarters of a mile.", "three-quarters of a mile"],
+      ["Within three quarters of a mile.", "three quarters of a mile"],
+      ["Two thirds of the members.", "Two thirds"],
+      ["A third of the profits.", "A third of the profits"],
+      ["Three-fifths of the votes.", "Three-fifths"],
+      ["One-half of the fee.", "One"],
+      ["Pay 1/2 of the cost.", "1/2"],
+      ["A cap of half a million dollars.", "half a million dollars"],
+      ["A cap of half a million dollars.", "million dollars"],
+      ["A cap of $5M.", "$5M"],
+      ["A cap of $5 MM.", "$5"],
+      ["A cap of $4.2 million.", "$4.2"],
+      ["A cap of five hundred thousand dollars.", "hundred thousand dollars"],
+      ["Two dozen cartons.", "Two dozen cartons"],
+      ["A fee of EUR 1.250,00.", "1.250"],
+      ["Delivery takes 2-3 days.", "3 days"],
+      ["A change of -$500 in the fee.", "$500"],
+      ["Net income for the year   ($500,000)", "$500,000"],
+    ];
+    for (const [passage, answer] of PARTS) expect([passage, answer, on(passage, answer)]).toEqual([passage, answer, "unchecked"]);
+    const WHOLE: [passage: string, answer: string, value: string][] = [
+      ["A cap of $4.2 million.", "$4.2 million", "4200000"],
+      ["A term of twenty-four (24) months.", "24", "24"],
+      ["A fee of $300, due within 30 days.", "30 days", "30"],
+      ["The 4 partners share $4,200.", "4", "4"],
+      ["Rent is $5,000 a quarter.", "$5,000 a quarter", "5000"],
+      ["The term is two quarters.", "two quarters", "2"],
+      ["2.1.3 Thirty (30) days’ notice, on behalf of either party.", "Thirty (30) days", "30"],
+      ["5/1/2026   $500   6/1/2026", "$500", "500"],
+      ["On 30 days’ notice and a cure period of 10 days.", "30 days", "30"],
+      ["Rent is $4,200,000 (four million two hundred thousand dollars).", "$4,200,000 (four million two hundred thousand dollars)", "4200000"],
+      ["A price of five hundred thousand dollars ($500,000), at closing.", "$500,000", "500000"],
+    ];
+    for (const [passage, answer, value] of WHOLE) expect([passage, answer, on(passage, answer)]).toEqual([passage, answer, value]);
   });
 
   it("takes a figure in brackets for a negative one only as accounts write it", () => {

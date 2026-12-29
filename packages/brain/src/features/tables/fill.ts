@@ -6,7 +6,7 @@ import { buildSystemLayers, type SystemLayer } from "../../prompt";
 import { BrainError, type StructuredModel } from "../../providers/types";
 import type { CallContext } from "../../worklog/purposes";
 import { notIn } from "../docs/checks";
-import { writtenNumbers } from "../docs/numbers";
+import { NUMBER_WORDS, writtenNumbers } from "../docs/numbers";
 import { flat, says } from "../words";
 
 /**
@@ -91,7 +91,7 @@ export interface TableAnswer {
   pageNo: number;
   start: number;
   end: number;
-  /** Pages that answer the question differently, its own among them when it does so twice. */
+  /** Pages that may answer the question differently, its own among them when it does so twice. */
   others: number[];
 }
 
@@ -128,14 +128,54 @@ function bracketed(answer: string, passage: string): boolean {
   return !at || !(SAID_IN_WORDS.test(passage.slice(0, at.start)) || /^\s*[\p{L},;.]/u.test(passage.slice(at.end)));
 }
 
-/** The one number an answer gives, as a cell takes it; null when there's none, or more than one. */
+/** Words that make a number something else than `writtenNumbers` reads: "one and a half", "2½", "three-quarters", "a third of", "half a million", "two dozen", "$5 M". */
+const MORE_THAN_READ = new RegExp(
+  [
+    "[¼-¾⅐-⅟]",
+    "\\d\\s+\\d{1,2}\\s?[/⁄∕]\\s?\\d{1,2}(?![\\d/])",
+    "(?<!\\p{L})(?:hal(?:f|ves)|thirds|\\p{L}*(?:four|fif|six|seven|eigh|nin|ten|eleven|twelf|teen|tie)ths|(?:hundred|thousand|million)ths?|dozens?|trillions?)(?!\\p{L})",
+    "(?<!\\p{L})(?:an?\\s+(?:third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)|(?:one|three|and\\s+an?)[\\s-]+quarters?|quarter\\s+(?:of\\s+)?(?:an?\\s+)?(?:hundred|thousand|[mb]illion))(?!\\p{L})",
+    "[$€£¥]\\s?[\\d.,]+\\s?(?:k|m{1,2}|mn|mil|bn?|tn?)(?!\\p{L})",
+  ].join("|"),
+  "iu",
+);
+/** Figures it would read a part of: "1/2", "1.250,00", "4,2", "5M". */
+const ODD_FIGURE = /\d\s?[/⁄∕]\s?\d|\d,\d{1,2}(?!\d)|\d,\d{4}|\d\.\d+[.,]\d|\d(?:k|m{1,2}|mn|bn?|tn?|thousand|[mbtr]+illion)(?!\p{L})/iu;
+/** The words before and after an answer that may belong to its number: "half a [million]", "[one year] and a half", "[$4.2] million". */
+const BEFORE = /(?:(?:half|quarter)\s+(?:of\s+)?an?\s+|\S+\s+)?\S*$/;
+const AFTER = /^\S*(?:(?:\s+\S+)?\s+and\s+\S+(?:\s+\S+)?|\s+\S+)?/;
+/** The rest of a length or a sum: "[two years] and six (6) months", "[five dollars] and fifty cents". */
+const AND_MORE = new RegExp(`^\\S*(?:\\s+\\p{L}+)?(?:,|,?\\s+and)\\s+(?:(?:${NUMBER_WORDS}|[\\d(),.]+)[\\s-]+)+(?:hours?|days?|weeks?|months?|quarters?|cents?)(?!\\p{L})`, "iu");
+
+/** The one value that the numbers in some words come to; null when there's none, or more than one. */
+const oneValue = (s: string): number | null => {
+  const values = new Set(writtenNumbers(s).map((n) => n.value));
+  return values.size === 1 ? [...values][0]! : null;
+};
+const minus = (s: string, passage: string) => /(?:^|\s)(?:-\s?[$€£¥]?|[$€£¥]-)\d/.test(s) || bracketed(s.replace(/[.,;:]+$/, ""), passage);
+
+/**
+ * The one number an answer gives, as a cell takes it. Null when there's none, or more than one, and when it can't be read
+ * for certain: a part of a number is a wrong number, whether the answer left the rest out or this can't read it.
+ */
 function numberIn(words: string, passage: string): string | null {
-  const values = new Set(writtenNumbers(words).map((n) => n.value));
-  if (values.size !== 1) return null;
-  const [value] = values;
-  const negative = /(?:^|\s)(?:-\s?[$€£¥]?|[$€£¥]-)\d/.test(words) || bracketed(words, passage);
-  const said = String(negative ? -value! : value);
-  return /^-?\d{1,15}(?:\.\d{1,6})?$/.test(said) ? said : null;
+  const value = oneValue(words);
+  if (value === null) return null;
+  const [all, some, negative] = [flat(passage), flat(words), minus(words, passage)];
+  let there = false;
+  for (let at = all.indexOf(some); at >= 0; at = all.indexOf(some, at + 1)) {
+    const [before, after] = [all.slice(Math.max(0, at - 100), at), all.slice(at + some.length, at + some.length + 100)];
+    // Inside a longer word or figure it isn't there: the 30 of "300", the 4 of "$4,200".
+    if (/[\p{L}\p{N}]$|\d[.,]$/u.test(before) || /^(?:[\p{L}\p{N}]|[.,]\d)/u.test(after)) continue;
+    there = true;
+    // With what's written up against it: "2-3" isn't a 3, and "-$500" isn't $500.
+    const whole = `${/\S*$/.exec(before)![0]}${some}${/^\S*/.exec(after)![0]}`;
+    const near = `${BEFORE.exec(before)![0]}${some}${AFTER.exec(after)![0]}`;
+    if (ODD_FIGURE.test(whole) || oneValue(whole) !== value || minus(whole, passage) !== negative) return null;
+    if (MORE_THAN_READ.test(near) || AND_MORE.test(after) || !writtenNumbers(near).some((n) => n.value === value)) return null;
+  }
+  const said = String(negative ? -value : value);
+  return there && /^-?\d{1,15}(?:\.\d{1,6})?$/.test(said) ? said : null;
 }
 
 /** Names in an answer that its passage doesn't have. The first word of a sentence has its capital anyway. */
@@ -170,23 +210,26 @@ function valueFrom({ question, type, choices }: TableQuestion, raw: string, pass
   }
 }
 
-/** What holds up of what came back, for each question in turn. */
+/**
+ * What holds up of what came back, for each question in turn. The first answer is the one that governs, so when it
+ * doesn't hold up no other stands in for it; and one after it that doesn't still has its page named, when it says
+ * something else.
+ */
 export function checkTableFill(raw: RawTableFill, questions: readonly TableQuestion[], given: readonly TablePage[]): TableFound[] {
   return questions.map((question, i): TableFound => {
-    const back = raw.answers.filter((a) => a.question === i + 1).slice(0, ANSWERS_MAX);
-    const kept = back.flatMap(({ page, passage, answer }): Omit<TableAnswer, "others">[] => {
-      const at = passageIn(given, page, passage);
-      const value = at && valueFrom(question, answer, at.text);
-      return at && value ? [{ answer: value, pageNo: at.pageNo, start: at.start, end: at.end }] : [];
-    });
-    const [first, ...rest] = kept;
-    if (first) {
-      const others = rest.filter((o) => flat(o.answer) !== flat(first.answer)).map((o) => o.pageNo);
-      return { status: "found", answer: { ...first, others: [...new Set(others)].toSorted((a, b) => a - b) } };
-    }
     // A choice that says there's nothing says what "not found" does.
-    const nothing = back.every((a) => question.type === "choice" && NOTHING.test(a.answer.trim()));
-    return { status: nothing ? "not_found" : "unchecked" };
+    const back = raw.answers.filter((a) => a.question === i + 1 && !(question.type === "choice" && NOTHING.test(a.answer.trim()))).slice(0, ANSWERS_MAX);
+    if (!back.length) return { status: "not_found" };
+    const [first, ...rest] = back.map(({ page, passage, answer }) => {
+      const at = passageIn(given, page, passage);
+      // What it says when its passage doesn't hold up: read out of its own words.
+      return { at, value: at && valueFrom(question, answer, at.text), pageNo: at?.pageNo ?? page, says: valueFrom(question, answer, answer) ?? answer };
+    });
+    if (!first?.at || !first.value) return { status: "unchecked" };
+    const { at, value } = first;
+    const same = new Set([value, first.says].map(flat));
+    const others = rest.filter((o) => !same.has(flat(o.value ?? o.says)) && given.some((p) => p.pageNo === o.pageNo)).map((o) => o.pageNo);
+    return { status: "found", answer: { answer: value, pageNo: at.pageNo, start: at.start, end: at.end, others: [...new Set(others)].toSorted((a, b) => a - b) } };
   });
 }
 

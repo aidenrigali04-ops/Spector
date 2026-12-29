@@ -94,7 +94,7 @@ describe("a press on a question", () => {
     expect(Object.fromEntries(told)).toEqual({ r1: ["no_text"], r2: ["refused"], r3: ["not_ready"], r4: ["unchecked"] });
     expect(pressSaid(end)).toEqual([
       "Spector read 1 document.",
-      "1 answer couldn't be matched to its page, so it was left out.",
+      "1 answer couldn't be checked against its page, so it was left out.",
       "1 document hasn't been read into Records to the end.",
       "1 document has no text to read.",
       "1 document couldn't be read.",
@@ -141,8 +141,8 @@ describe("what's said of a cell", () => {
     expect(suggestionNotes("choice", suggestion({ answer: "Not allowed", otherPages: [5, 9], outdated: true, source }))).toEqual([
       "This page's text changed after Spector read it.",
       "The passage doesn't say this in these words. Check it before you accept.",
-      "Pages 5 and 9 answer it differently.",
+      "Pages 5 and 9 may answer it differently.",
     ]);
-    expect(suggestionNotes("text", suggestion({ pagesPoor: [3], otherPages: [1, 3] }))).toEqual(["This page couldn't be read well.", "This page also gives another answer.", "Page 1 answers it differently."]);
+    expect(suggestionNotes("text", suggestion({ pagesPoor: [3], otherPages: [1, 3] }))).toEqual(["This page couldn't be read well.", "This page may also give another answer.", "Page 1 may answer it differently."]);
   });
 });

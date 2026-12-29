@@ -27,14 +27,20 @@ export function pagesSaid(pages: readonly number[]): string {
 }
 
 const flat = (s: string) => s.replace(/[’‘]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, " ").trim().toLowerCase();
-const NEGATIVE = /(?<!\p{L})(?:no|not|non|none|never|neither|nor|without|cannot|nothing|except|unless|prohibit\p{L}*|exclud\p{L}*|waiv\p{L}*|declin\p{L}*|refus\p{L}*|[\p{L}]+n't)(?!\p{L})/iu;
+/** Set words with a "not" in them that turn nothing around: "without regard to its conflict of laws rules", "not less than". */
+const NO_NEGATIVE = /(?<!\p{L})(?:without (?:regard|reference|giving effect|limit\p{L}*|prejudice)|(?:not|no) (?:later|earlier|less|fewer|more|greater) than|not limited to|whether or not)(?!\p{L})/giu;
+const NEGATIVE = /(?<!\p{L})(?:no|not|non\p{L}*|never|neither|nor|without|cannot|nothing|except|unless|prohibit\p{L}*|exclud\p{L}*|waiv\p{L}*|declin\p{L}*|refus\p{L}*|[\p{L}]+n't)(?!\p{L})/iu;
+
+const saysNo = (s: string) => NEGATIVE.test(flat(s).replace(NO_NEGATIVE, " "));
+const wordsOf = (s: string) => ` ${flat(s).replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
 
 /**
- * Whether a passage gives the answer in its own words. A choice that isn't written there, or a "no" with nothing in it
- * that says no, is Spector's reading of the passage, and the screen says so.
+ * Whether a passage gives the answer in its own words. A choice that isn't written there, or an answer that says no where
+ * the passage doesn't, or doesn't where the passage does ("may assign" on "shall not assign"), is Spector's reading of
+ * the passage, and the screen says so. A date and a number were read out of the passage.
  */
 export function inItsWords(type: TableAnswerType, answer: string, passage: string): boolean {
-  if (type === "choice") return ` ${flat(passage).replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `.includes(` ${flat(answer).replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `);
-  if (type === "yes_no") return answer !== "no" || NEGATIVE.test(passage.replace(/’/g, "'"));
-  return true;
+  if (type === "date" || type === "number") return true;
+  if (type === "choice" && !wordsOf(passage).includes(wordsOf(answer))) return false;
+  return saysNo(answer) === saysNo(passage);
 }

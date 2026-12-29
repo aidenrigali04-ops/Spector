@@ -24,7 +24,7 @@ export interface DocumentAsk {
 /** What came of one cell, when it has no suggestion to show for it. */
 export type LeftOut = "unchecked" | "not_ready" | "no_text" | "refused" | "failed";
 export const LEFT_OUT_COPY: Record<LeftOut, string> = {
-  unchecked: "Spector's answer couldn't be matched to its page, so it was left out.",
+  unchecked: "Spector's answer couldn't be checked against its page, so it was left out.",
   not_ready: "This document's pages haven't all been read into Records, so Spector can't look through it.",
   no_text: "This document has no text to read.",
   refused: "Spector couldn't answer this one.",
@@ -138,7 +138,7 @@ export function pressSaid(p: FillPress): string[] {
   const found = [...(p.suggested ? [`${many(p.suggested, "suggestion")} to check`] : []), ...(p.notFound ? [`${p.notFound} not found`] : [])];
   return [
     ...(p.read ? [`Spector read ${many(p.read, "document")}${found.length ? `: ${found.join(", ")}` : ""}.`] : []),
-    ...(p.unchecked ? [`${many(p.unchecked, "answer")} couldn't be matched to ${p.unchecked === 1 ? "its page" : "their pages"}, so ${p.unchecked === 1 ? "it was" : "they were"} left out.`] : []),
+    ...(p.unchecked ? [`${many(p.unchecked, "answer")} couldn't be checked against ${p.unchecked === 1 ? "its page" : "their pages"}, so ${p.unchecked === 1 ? "it was" : "they were"} left out.`] : []),
     ...(p.notRead.not_ready ? [`${many(p.notRead.not_ready, "document hasn't", "documents haven't")} been read into Records to the end.`] : []),
     ...(p.notRead.no_text ? [`${many(p.notRead.no_text, "document has", "documents have")} no text to read.`] : []),
     ...(p.notRead.refused + p.notRead.failed ? [`${many(p.notRead.refused + p.notRead.failed, "document")} couldn't be read.`] : []),
@@ -184,7 +184,7 @@ export function suggestionNotes(type: TableAnswerType, s: Pick<ReviewSuggestion,
     ...(s.outdated ? ["This page's text changed after Spector read it."] : []),
     ...(inItsWords(type, s.answer, s.source.quote) ? [] : ["The passage doesn't say this in these words. Check it before you accept."]),
     ...(s.pagesPoor.includes(s.source.pageNo) ? ["This page couldn't be read well."] : []),
-    ...(own ? ["This page also gives another answer."] : []),
-    ...(others.length ? [`${pages(others)} ${others.length === 1 ? "answers" : "answer"} it differently.`] : []),
+    ...(own ? ["This page may also give another answer."] : []),
+    ...(others.length ? [`${pages(others)} may answer it differently.`] : []),
   ];
 }

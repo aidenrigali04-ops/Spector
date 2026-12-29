@@ -26,7 +26,27 @@ describe("whether a passage gives the answer in its own words", () => {
     expect(inItsWords("yes_no", "yes", "The rent is $3,000 a month.")).toBe(true);
   });
 
-  it("asks it of nothing else: a date and a number were read out of the passage, and text stands beside it", () => {
-    for (const type of ["text", "date", "number"] as const) expect(inItsWords(type, "2026-03-04", "March 4, 2026")).toBe(true);
+  it("takes no answer that turns its passage round", () => {
+    const NO = "Tenant shall not assign this Lease without consent.";
+    expect(inItsWords("yes_no", "yes", "Tenant shall not assign this Lease.")).toBe(false);
+    expect(inItsWords("yes_no", "yes", "Tenant may assign this Lease.")).toBe(true);
+    expect(inItsWords("text", "Tenant may assign this Lease", NO)).toBe(false);
+    expect(inItsWords("text", "Tenant may not assign without consent", NO)).toBe(true);
+    expect(inItsWords("text", "Tenant may not assign this Lease", "Tenant may assign this Lease.")).toBe(false);
+    expect(inItsWords("choice", "Permitted", "Assignment is not permitted.")).toBe(false);
+    expect(inItsWords("choice", "Prohibited", "Assignment is prohibited.")).toBe(true);
+    for (const passage of ["This is a non-mutual agreement.", "This is a non‑mutual agreement."]) expect(inItsWords("choice", "Mutual", passage)).toBe(false);
+    expect(inItsWords("yes_no", "yes", "The license is nonexclusive.")).toBe(false);
+  });
+
+  it("isn't put off by a set phrase with a not in it", () => {
+    expect(inItsWords("choice", "Delaware", "governed by the laws of the State of Delaware, without regard to its conflict of laws principles")).toBe(true);
+    expect(inItsWords("yes_no", "yes", "Buyer may inspect the Property on not less than two days’ notice.")).toBe(true);
+    expect(inItsWords("yes_no", "no", "Buyer may inspect the Property on not less than two days’ notice.")).toBe(false);
+  });
+
+  it("asks it of no date and no number: they were read out of the passage", () => {
+    for (const type of ["date", "number"] as const) expect(inItsWords(type, "2026-03-04", "not later than March 4, 2026, and not before")).toBe(true);
+    expect(inItsWords("text", "March 4, 2026", "dated March 4, 2026")).toBe(true);
   });
 });

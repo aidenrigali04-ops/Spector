@@ -107,7 +107,7 @@ describe("a suggestion in a cell", () => {
   it("shows its passage and page, and isn't counted as an answer", async () => {
     await show([suggestion({ otherPages: [5] })]);
     expect(text()).toContain("0 answered · 1 suggestion to check");
-    expect(document.querySelector(`[aria-label="Spector suggests: ${LEASE}"]`)!.textContent).toMatch(/Delaware.*the laws of Delaware.*Source p\. 3.*Page 5 answers it differently\./);
+    expect(document.querySelector(`[aria-label="Spector suggests: ${LEASE}"]`)!.textContent).toMatch(/Delaware.*the laws of Delaware.*Source p\. 3.*Page 5 may answer it differently\./);
     expect(document.querySelector('a[href*="records/f1"][href*="p=3"]')!.getAttribute("href")).toBe("/matters/m1/records/f1?p=3&s=4-24&r=1#passage");
     expect(button(`Ask Spector: ${LETTER}`)).toBeTruthy();
   });
