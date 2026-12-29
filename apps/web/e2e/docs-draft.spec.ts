@@ -87,7 +87,7 @@ test.describe("Draft with AI", () => {
     await expect(panel(page)).toBeHidden();
     await expect(body(page)).toBeFocused();
     const all = await unread(page).count();
-    await expect(band(page)).toContainText(`Spector wrote ${all} paragraphs here that nobody has read yet. One has something to check.`);
+    await expect(band(page)).toContainText(`Spector put ${all} paragraphs here that nobody has read yet. One has something to check.`);
     await band(page).getByRole("button", { name: "Keep it" }).click();
     await expect(unread(page)).toHaveCount(all - 1);
     // On to the one with a figure nothing gives.
@@ -111,7 +111,7 @@ test.describe("Draft with AI", () => {
     const printed = () => page.evaluate(() => (window as unknown as { printed: number }).printed);
     const before = page.getByRole("dialog", { name: "Print this before it's finished?" });
     await page.keyboard.press("ControlOrMeta+p");
-    await expect(before).toContainText(`Spector wrote ${all - 1} paragraphs here that nobody has read yet. One has something to check.`);
+    await expect(before).toContainText(`Spector put ${all - 1} paragraphs here that nobody has read yet. One has something to check.`);
     await expect(before).toContainText("still to fill: the other party");
     await expectAccessible(page);
     await shot(page, "docs-draft-print");
@@ -124,7 +124,7 @@ test.describe("Draft with AI", () => {
     await expect.poll(printed).toBe(1);
     await page.getByRole("button", { name: "Share", exact: true }).click();
     const share = page.getByRole("dialog", { name: /^Share/ });
-    await expect(share.getByRole("note")).toContainText(`Spector wrote ${all - 1} paragraphs here that nobody has read yet.`);
+    await expect(share.getByRole("note")).toContainText(`Spector put ${all - 1} paragraphs here that nobody has read yet.`);
     await expectAccessible(page);
     await shot(page, "docs-draft-share");
     await share.getByRole("button", { name: "Done" }).click();
@@ -149,6 +149,49 @@ test.describe("Draft with AI", () => {
     await expect(unfilled).not.toContainText("nobody has read");
     await unfilled.getByRole("button", { name: "Go to the first blank" }).click();
     await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe("[NEEDED: the other party]");
+  });
+
+  test("with the library: its clauses go in word for word, and its template can be the document", async ({ page }) => {
+    const plan = async (words: string) => {
+      const insert = page.getByRole("menubar", { name: "Menus" }).getByRole("menuitem", { name: "Insert", exact: true });
+      await expectHydrated(insert);
+      await insert.click();
+      await page.getByRole("menuitem", { name: "Draft with AI" }).click();
+      await panel(page).getByRole("textbox", { name: "What to draft" }).fill(words);
+      await panel(page).getByRole("button", { name: "Plan it" }).click();
+    };
+    const id = await openEmpty(page, "an engagement letter");
+    await plan("An engagement letter for this matter");
+    await expect(names(page)).toHaveCount(6);
+    await expect(panel(page)).toContainText("Your library's clause, word for word: Scope limited to this matter");
+    await panel(page).getByRole("button", { name: "Have Spector write it, Ending the engagement" }).click();
+    await expect(panel(page).getByRole("textbox", { name: "What Ending the engagement says" })).toHaveValue("How either side ends it.");
+    await expectAccessible(page);
+    await shot(page, "docs-draft-clauses");
+    await panel(page).getByRole("button", { name: "Write the draft" }).click();
+    await expect(panel(page)).toContainText("The draft is in the document.", { timeout: 60_000 });
+    // The clause has its own heading and words, the client's name in it; the other is Spector's.
+    await expect(body(page).getByRole("heading", { name: "Scope of our work" })).toHaveAttribute("data-drafted", "[]");
+    await expect(body(page)).toContainText("Anything else, including appeals and related disputes, needs a new agreement in writing before we start on it.");
+    await expect(body(page)).toContainText("You may end this engagement at any time by telling us in writing.");
+    await expect.poll(async () => JSON.stringify(await documentContent(id))).toContain("We represent Bellhaven Marine");
+    await expectAccessible(page);
+    await shot(page, "docs-draft-clauses-in");
+
+    const other = await openEmpty(page, "from a template");
+    await plan("A mutual confidentiality agreement with Coastline Freight");
+    await expect(panel(page)).toContainText("There's a template for this: Mutual NDA.");
+    await shot(page, "docs-draft-template");
+    await panel(page).getByRole("button", { name: "Use the template" }).click();
+    await expect(panel(page)).toContainText("The document starts from your template, Mutual NDA.");
+    await expect(body(page)).toContainText("This Mutual Non-Disclosure Agreement");
+    await expect(unread(page)).toHaveCount(0);
+    await expect.poll(async () => JSON.stringify(await documentContent(other))).toContain("Mutual Non-Disclosure Agreement");
+    await panel(page).getByRole("button", { name: "Start" }).click();
+    await expect(panel(page)).toBeHidden();
+    // One undo takes it out again.
+    await body(page).press("ControlOrMeta+z");
+    await expect(body(page)).toHaveText("");
   });
 
   test("from the Insert menu: stopped, taken out, and gone on with after a reload", async ({ page }) => {

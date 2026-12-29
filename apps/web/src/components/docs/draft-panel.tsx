@@ -187,7 +187,7 @@ export function DraftPanel({ editor, docId, canWrite, settle, onRead, onNamed, o
   }
 
   /** The document as the template has it, for this client and matter, in place of an outline. */
-  async function useTemplate({ id, name }: { id: string; name: string }) {
+  async function startFrom({ id, name }: { id: string; name: string }) {
     if (busy !== null) return;
     const signal = begin("plan");
     const got = await call({ step: "template", template: id }, signal);
@@ -195,7 +195,7 @@ export function DraftPanel({ editor, docId, canWrite, settle, onRead, onNamed, o
     setBusy(null);
     if (typeof got === "string" || !got?.kept) return setMessage(typeof got === "string" ? got : OFFLINE);
     const { editor: live, canWrite: may } = now.current;
-    if (!live || !may) return setMessage(CANT_WRITE);
+    if (!live?.isEditable || !may) return setMessage(CANT_WRITE);
     if (!putTemplate(live, got.kept.content)) return setMessage(isBlank(live) ? CANT_HOLD : "There's text in the document now, so the template can't go in.");
     void now.current.settle();
     patch({ stage: "done", from: name, needed: got.kept.missing, notRead: [] });
@@ -221,7 +221,7 @@ export function DraftPanel({ editor, docId, canWrite, settle, onRead, onNamed, o
       const { kept, writing } = got;
       if (!kept && writing?.status !== "written") return failed(!writing ? OFFLINE : writing.status === "declined" ? writing.why : SECTION_SAYS[writing.status]);
       const { editor: live, canWrite: may } = now.current;
-      if (!live || !may) return failed(CANT_WRITE);
+      if (!live?.isEditable || !may) return failed(CANT_WRITE);
       const [written, blanks] = kept ? [{ clause: kept.content.content ?? [] }, kept.missing] : writing?.status === "written" ? [writing, writing.needed] : [null, []];
       if (!written || !putSection(live, outline, at, written, { id, first: outline.sections.slice(0, at).every((_, i) => skipped.includes(i)) })) return failed(CANT_HOLD);
       needed = [...new Set([...needed, ...blanks])];
@@ -312,7 +312,7 @@ export function DraftPanel({ editor, docId, canWrite, settle, onRead, onNamed, o
                 <p className="text-ink-2">
                   There&apos;s a template for this: <span className="font-medium text-ink">{plan.template.name}</span>. It goes in as it is, with this client&apos;s details filled in.
                 </p>
-                <Button size="sm" disabled={planning} onClick={() => void useTemplate(plan.template!)}>
+                <Button size="sm" disabled={planning} onClick={() => void startFrom(plan.template!)}>
                   Use the template
                 </Button>
               </div>

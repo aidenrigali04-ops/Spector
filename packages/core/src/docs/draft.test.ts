@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clauseFromDocs, DRAFT_ID, DRAFTED, draftedDoubts, draftedLeft, draftedOf, draftedSection, draftTitle, numberDocument, unfinishedIn, withoutDrafted, type DocJSON } from "./index";
+import { clauseFromDocs, clauseSection, DRAFT_ID, DRAFTED, draftedDoubts, draftedLeft, draftedOf, draftedSection, draftTitle, mergeFieldLabel, numberDocument, unfinishedIn, withoutDrafted, type DocJSON } from "./index";
 
 /** Draft with AI: a section as the document's own blocks, and the mark on what nobody has read yet. */
 
@@ -34,6 +34,38 @@ describe("a drafted section", () => {
     const labels = numberDocument({ type: "doc", attrs: { headingNumbering: "legal" }, content }).map((b) => b.label);
     expect(labels).toEqual(["1.", "1.1", "1.2", "2.", "2.1"]);
     expect(draftedSection({ ...section, name: "Opening", titled: false }, [{ kind: "paragraph", text: "Dear Ms. Cole:" }], plain).map(words)).toEqual(["Dear Ms. Cole:"]);
+  });
+});
+
+describe("a section that's a clause of the library", () => {
+  const p = (text: string): DocJSON => ({ type: "paragraph", content: [{ type: "text", text }] });
+  const h = (level: number, text: string): DocJSON => ({ type: "heading", attrs: { level }, content: [{ type: "text", text }] });
+  const items = (type: string, ...texts: string[]): DocJSON => ({ type, content: texts.map((t) => ({ type: "listItem", content: [p(t)] })) });
+  const labels = (content: DocJSON[]) => numberDocument({ type: "doc", attrs: { headingNumbering: "legal" }, content }).map((b) => b.label);
+
+  it("is its own heading and words, at the outline's level, every paragraph marked", () => {
+    const clause = [h(3, "Our fees"), p("Billed monthly."), h(3, "Late"), items("bulletList", "by wire")];
+    const out = clauseSection(section, clause, plain);
+    expect(out.map((n) => [n.type, n.attrs?.level])).toEqual([["heading", 2], ["paragraph", undefined], ["heading", 2], ["bulletList", undefined]]);
+    expect(out.map(words)).toEqual(clause.map(words));
+    expect(draftedLeft({ type: "doc", content: out })).toEqual({ paragraphs: 4, toCheck: 0 });
+    expect(out[0]!.attrs).toMatchObject({ [DRAFTED]: [], [DRAFT_ID]: "d1" });
+  });
+
+  it("has the section's name over it when it has no heading, and none when the outline gives none", () => {
+    expect(clauseSection(section, [p("Billed monthly."), h(1, "Late")], plain).map((n) => [words(n), n.attrs?.level])).toEqual([["Fees", 2], ["Billed monthly.", undefined], ["Late", 3]]);
+    expect(clauseSection({ ...section, titled: false }, [p("Billed monthly.")], plain).map(words)).toEqual(["Billed monthly."]);
+  });
+
+  it("counts with the rest of a numbered document: its paragraphs are clauses, and a list goes under the one before it", () => {
+    const clause = [h(2, "Fees"), p("Billed monthly, for:"), items("orderedList", "time", "costs"), p("Due on receipt.")];
+    const out = clauseSection(section, clause, legal);
+    expect(labels(out)).toEqual(["1.", "1.1", "(a)", "(b)", "1.2"]);
+    expect(out.map(words).join("")).toBe(clause.map(words).join(""));
+    // One saved from a numbered document already, and a table, which stays as it is.
+    expect(labels(clauseSection(section, [items("orderedList", "Billed monthly.", "Due on receipt.")], legal))).toEqual(["1.", "1.1", "1.2"]);
+    const table: DocJSON = { type: "table", content: [{ type: "tableRow", content: [{ type: "tableCell", content: [p("$400")] }] }] };
+    expect(clauseSection(section, [p("As below."), table, p("Due on receipt.")], legal).map((n) => n.type)).toEqual(["heading", "orderedList", "table", "orderedList"]);
   });
 });
 
@@ -83,6 +115,11 @@ describe("what's left before it goes to anyone", () => {
     const split: DocJSON = { type: "paragraph", content: [{ type: "text", text: "[NEEDED: the " }, { type: "text", text: "closing", marks: [{ type: "bold" }] }, { type: "text", text: " date]" }] };
     const noted: DocJSON = { type: "paragraph", content: [{ type: "text", text: "Paid." }, { type: "footnote", content: [{ type: "text", text: "See [NEEDED: the exhibit]." }] }] };
     expect(unfinishedIn(doc(split, noted))?.blanks).toEqual(["the closing date", "the exhibit"]);
+  });
+
+  it("counts the merge fields nothing filled, after the blanks", () => {
+    const field = (key: string): DocJSON => ({ type: "mergeField", attrs: { key } });
+    expect(unfinishedIn(doc({ type: "paragraph", content: [field("Fee.HourlyRate"), { type: "text", text: " by [NEEDED: a date]" }] }))?.blanks).toEqual(["a date", mergeFieldLabel("Fee.HourlyRate")]);
   });
 
   it("leaves out a blank that's only suggested, and is nothing for a finished document", () => {

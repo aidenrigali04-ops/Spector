@@ -1436,7 +1436,7 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 
 ### From the Docs assistant (M4 Slice 8, 2026-12-28)
 
-- **No live eval has run.** `docs-read` (44 cases), `docs-rewrite` (29) and `docs-write` (18) are on for the live site since 2026-12-29 all the same; `docs-draft` (16) waits for its name in `SPECTOR_AI_FEATURES`. Each is one `pnpm --filter @spector/evals evals:features <name>`, with the owner's yes.
+- **No live eval has run.** `docs-read` (44 cases), `docs-rewrite` (29) and `docs-write` (18) are on for the live site since 2026-12-29 all the same; `docs-draft` (22) waits for its name in `SPECTOR_AI_FEATURES`. Each is one `pnpm --filter @spector/evals evals:features <name>`, with the owner's yes.
 - A client or matter is found by its name only when it's written with capitals ("What does Ridgeway owe?"). In small letters it isn't, and the answer is about the document's own client. Choosing one with @ settles it.
 - The records are up to 28,000 characters: the latest of each kind, and the parts of long texts that bear on the question. What was left out is said. A search over all of a matter's documents is the chat's.
 - What's read of the calendar runs to about two months ahead.
@@ -1461,6 +1461,8 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - A section is written from the outline and the sections before it, so a later one that changes a defined term doesn't go back and change the earlier ones.
 - One whole paragraph Spector wrote, copied and pasted on an empty line, comes in without its mark, as a line's words do in any paste. Several paragraphs keep theirs.
 - That a draft isn't finished is known in the tab it was started in. Somebody else sees which paragraphs nobody has read, and not that more were to come.
+- Draft with AI chooses from up to 40 clauses and 30 templates, the firm's own first and then by name. A firm that keeps more than that has some it can't choose.
+- The outline shows a clause's title and not its words. They're read in the document, or in Insert > Clause.
 - The word before a document goes out can't hold the browser's own File > Print, and doesn't count a blank in a header or a footer.
 - Ask Spector (⌘J) is in Docs' own list of shortcuts (⌘/), not in the app's (?), which can't tell where a feature is off. Add it there once the switch is on everywhere.
 

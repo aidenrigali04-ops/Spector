@@ -43,7 +43,7 @@ function edit(content: DocJSON[] = [para("")]): Editor {
   return editor;
 }
 /** Puts a section in as the panel does: the title with the first. */
-const put = (e: Editor, at: number, blocks: WrittenBlock[], { plan = outline, id = "d1", first = at === 0, named = undefined as Written["named"] } = {}) => putSection(e, plan, at, { blocks, named }, { id, first });
+const put = (e: Editor, at: number, blocks: WrittenBlock[], { plan = outline, id = "d1", first = at === 0, named = undefined as Extract<Written, { blocks: unknown }>["named"] } = {}) => putSection(e, plan, at, { blocks, named }, { id, first });
 const drafted = (e = edit(), id = "d1") => {
   [parties, fees, term].forEach((blocks, at) => expect(put(e, at, blocks, { id })).toBe(true));
   return e;

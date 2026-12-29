@@ -9,6 +9,7 @@ import { draftClauseOn, draftLibraryOn, draftTemplateOn, type KeptText } from "@
 import { fromThisSite } from "@/server/docs/from-this-site";
 import { Picks, recordsFor } from "@/server/docs/picks";
 import { getDocument } from "@/server/docs/queries";
+import { asViewer } from "@/server/sql";
 
 /** A long section takes a while, and is waited for whole. */
 export const maxDuration = 300;

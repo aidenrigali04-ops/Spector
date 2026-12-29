@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { docsFixtureModel } from "@spector/brain";
-import { draftedSection, type DocAnswer, type DocJSON, type DocOutlining, type DocReading, type DocRewrite, type DocWriting, type DraftOutline } from "@spector/core/docs";
+import { bodyText, draftedSection, type DocAnswer, type DocJSON, type DocOutlining, type DocReading, type DocRewrite, type DocWriting, type DraftOutline } from "@spector/core/docs";
 import { memberOf, openLocalDb, SEED, seedLocalFirm, type LocalDb, type MemberRow } from "@spector/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AI_DECLINED_COPY } from "../ai/consent";
@@ -99,7 +99,7 @@ const draft = async (id: string, body: unknown = { step: "outline", request: NDA
     new Request(`${ORIGIN}/api/docs/${id}/draft`, { method: "POST", headers: { host: "localhost:3000", ...headers }, body: JSON.stringify(body) }),
     { params: Promise.resolve({ id }) } as never,
   );
-  return { status: res.status, cache: res.headers.get("cache-control"), body: (await res.json()) as { outlining?: DocOutlining; writing?: DocWriting; revision?: number; notRead?: string[]; error?: string } };
+  return { status: res.status, cache: res.headers.get("cache-control"), body: (await res.json()) as { outlining?: DocOutlining; writing?: DocWriting; kept?: { content: DocJSON; missing: string[] }; revision?: number; notRead?: string[]; error?: string } };
 };
 /** Every call logged for these features, whoever's, the newest first. */
 const logged = async () =>
@@ -496,6 +496,34 @@ describe("a whole document, drafted", () => {
     expect(await again(kept)).toEqual([]);
   });
 
+  it("uses the library's clauses and templates word for word, filled from the file, and no call is made for them", async () => {
+    const id = await newDoc({ type: "doc", content: [{ type: "paragraph" }] });
+    as("dana");
+    const letter = { request: "An engagement letter for this matter" };
+    const { outline } = await outlined(id, letter);
+    expect(outline.sections.map((s) => s.clause?.title)).toEqual([undefined, "Scope limited to this matter", "Hourly fees and monthly bills", undefined, "Ending the engagement", undefined]);
+    const before = (await logged()).length;
+    const section = (at: number, over = outline) => draft(id, { step: "section", ...letter, outline: over, at });
+    const scope = await section(1);
+    expect([scope.status, scope.cache]).toEqual([200, "private, no-store"]);
+    expect(bodyText(scope.body.kept!.content)).toContain("Anything else, including appeals and related disputes, needs a new agreement in writing before we start on it.");
+    expect(bodyText(scope.body.kept!.content)).toContain("Bellhaven");
+    expect(scope.body.kept!.missing).toEqual([]);
+    expect((await section(2)).body.kept!.missing).toHaveLength(1);
+    // One that's no longer there says so, and the section is still to be written.
+    const gone = { ...outline, sections: outline.sections.map((s) => ({ ...s, clause: { id: SEED.firmId, title: "Gone" } })) };
+    const none = await section(1, gone);
+    expect([none.status, none.body.error]).toEqual([404, expect.stringContaining("isn't in your library any more")]);
+
+    const { template } = await outlined(id);
+    expect(template?.name).toBe("Mutual NDA");
+    const start = await draft(id, { step: "template", request: NDA, template: template!.id });
+    expect(bodyText(start.body.kept!.content)).toContain("Mutual Non-Disclosure Agreement");
+    expect((await draft(id, { step: "template", request: NDA, template: SEED.firmId })).status).toBe(404);
+    // The plans are the only calls.
+    expect((await logged()).slice(0, -before).map((r) => r.purpose)).toEqual(["docs_outline"]);
+  });
+
   it("is for someone who may edit the document, from Spector, with a plan it can read, where the switch is on", async () => {
     const shared = await newDoc();
     await db.asServer((q) => q.query("update public.documents set general_role = 'commenter' where id = $1", [shared]));
@@ -505,7 +533,13 @@ describe("a whole document, drafted", () => {
     const { outline } = await outlined(shared);
     const before = (await logged()).length;
     as("sam");
-    const steps = [undefined, { step: "section", request: NDA, outline, at: 0 }];
+    const clause = { id: SEED.firmId, title: "Ours" };
+    const steps = [
+      undefined,
+      { step: "section", request: NDA, outline, at: 0 },
+      { step: "section", request: NDA, outline: { ...outline, sections: [{ ...outline.sections[0]!, clause }] }, at: 0 },
+      { step: "template", request: NDA, template: SEED.firmId },
+    ];
     for (const body of steps) expect(await draft(shared, body)).toMatchObject({ status: 403, body: { error: "Only someone who can edit this document can draft in it." } });
     as("priya");
     for (const body of steps) for (const id of [walled, await newDoc(AMENDMENT, { trashed: true }), "0badc0de-0000-4000-8000-000000000000"]) expect(await draft(id, body)).toEqual({ status: 404, cache: "private, no-store", body: { error: "This document isn't available." } });
