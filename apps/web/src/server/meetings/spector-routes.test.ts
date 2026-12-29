@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import type { MeetingAnswer, MeetingTasks, RecapDraft } from "@spector/core/meetings";
 import { listWork, memberOf, openLocalDb, SEED, seedLocalFirm, type LocalDb, type MemberRow } from "@spector/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { AI_DECLINED_COPY } from "../ai/consent";
+import { AI_DECLINED_COPY, EARLIER_LEFT_OUT, namesDeclinedCopy } from "../ai/consent";
 import { AI_LIMIT_COPY, AI_NO_RECORDING_COPY } from "../ai/run";
 
 /**
@@ -177,6 +177,31 @@ describe("asking about a meeting", () => {
     expect((await ask("spector", meetings.conference, question("What did the judge say about sanctions?"))).body.reading).toEqual({ status: "not_noted" });
     expect((await ask("spector", meetings.blank, RATE)).body.reading).toMatchObject({ status: "answered" });
     expect((await ask("spector", meetings.blank, SUMMARY)).body.reading).toEqual({ status: "empty" });
+  });
+});
+
+describe("a question that names a client who declined AI use", () => {
+  const NAMES = question("Is this what Ridgeway Holdings LLC asked for?");
+  beforeEach(async () => {
+    await server("update public.clients set ai_consent = false where id = $1", [SEED.clients.ridgeway]);
+  });
+  afterEach(async () => {
+    await server("update public.clients set ai_consent = null where id = $1", [SEED.clients.ridgeway]);
+  });
+
+  it("isn't asked, and says whom, so the name can be taken out", async () => {
+    as("dana");
+    const before = await calls();
+    expect(await ask("spector", meetings.conference, NAMES)).toMatchObject({ status: 403, body: { error: namesDeclinedCopy("Ridgeway Holdings LLC") } });
+    expect(prompts).toEqual([]);
+    expect(await calls()).toBe(before);
+  });
+
+  it("is left out of what goes with the next one, which says so", async () => {
+    as("dana");
+    const cutoff = { ...question("When is the cutoff?"), earlier: [{ question: NAMES.question, answer: "The notes don't say." }] };
+    expect((await ask("spector", meetings.unfiled, cutoff)).body).toMatchObject({ keep: "matter", notRead: [EARLIER_LEFT_OUT] });
+    expect(prompts[0]).not.toContain("Ridgeway");
   });
 });
 

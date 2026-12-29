@@ -50,6 +50,7 @@ export async function POST(request: Request) {
       feature: "messages-search",
       member,
       clientIds: clientsOf(places),
+      typed,
       matterId: null,
       signal: request.signal,
       recorded: messagesFixtureModel,

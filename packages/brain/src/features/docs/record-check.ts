@@ -95,7 +95,6 @@ export function comparePairs(raw: RawPairs, passages: readonly DocPassage[], rec
       from: { index: found.from.index, label: found.from.label, text: found.from.text },
       record: recordLink(found.record),
       ...(stands === null ? { suggested: true as const } : {}),
-      ...(found.record.mark ? { mark: found.record.mark } : {}),
       alike: sameValue(pair.kind, words, says),
     });
   }

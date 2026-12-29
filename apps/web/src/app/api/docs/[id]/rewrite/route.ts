@@ -83,6 +83,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/r
       feature: "docs-rewrite",
       member,
       clientIds: [doc.client.id, ...(filed?.clientIds ?? [])],
+      typed: words.join("\n"),
       matterId: doc.matter?.id ?? null,
       signal: request.signal,
       recorded: docsFixtureModel,

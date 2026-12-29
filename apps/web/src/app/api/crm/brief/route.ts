@@ -53,6 +53,7 @@ export async function POST(request: Request): Promise<Response> {
       feature: "clients-brief",
       member,
       clientIds: [...new Set([page.clientId, ...records.clientIds])],
+      typed: null,
       matterId: of.object === "matter" ? of.id : null,
       signal: request.signal,
       recorded: clientsFixtureModel,

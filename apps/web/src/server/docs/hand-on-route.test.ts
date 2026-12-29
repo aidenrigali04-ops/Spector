@@ -5,7 +5,7 @@ import { zonedParts } from "@spector/core";
 import type { DocJSON, HandOn, HandOnItem, HandOnProposal } from "@spector/core/docs";
 import { memberOf, openLocalDb, SEED, seedLocalFirm, type LocalDb, type MemberRow } from "@spector/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { AI_DECLINED_COPY } from "../ai/consent";
+import { AI_DECLINED_COPY, namesDeclinedCopy } from "../ai/consent";
 
 /**
  * Work handed on through its route (/api/docs/[id]/hand-on), and what a card's Confirm makes of it, against a local
@@ -246,6 +246,10 @@ describe("who may ask, and of what", () => {
     const calls = (await logged()).length;
     await sql("update public.clients set ai_consent = false where id = $1", [ridgeway]);
     expect((await post(walled, ask)).body).toEqual({ error: AI_DECLINED_COPY });
+    // Nor for what's asked, when it names them.
+    const open = await newDoc();
+    const { name } = (await sql<{ name: string }>("select name from public.clients where id = $1", [ridgeway]))[0]!;
+    expect(await post(open, { ask: `Add a task to call ${name}` })).toMatchObject({ status: 403, body: { error: namesDeclinedCopy(name) } });
     await sql("update public.clients set ai_consent = null where id = $1", [ridgeway]);
     expect(await logged()).toHaveLength(calls);
   });

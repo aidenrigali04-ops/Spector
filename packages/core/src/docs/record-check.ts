@@ -28,8 +28,6 @@ export interface RecordPair {
   record: RecordLink;
   /** The document's words are only suggested: it doesn't say so yet. */
   suggested?: true;
-  /** What to know of the record before it's relied on: "Client-reported", "Not signed by everyone yet". */
-  mark?: string;
 }
 
 export type DocRecordCheck =

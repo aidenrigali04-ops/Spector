@@ -56,6 +56,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/c
       feature: "docs-comments",
       member,
       clientIds: [doc.client.id],
+      typed: body.data.words,
       matterId: doc.matter?.id ?? null,
       signal: request.signal,
       recorded: docsFixtureModel,

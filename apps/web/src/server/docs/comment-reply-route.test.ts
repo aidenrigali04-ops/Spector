@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import type { CommentReply, DocAnswer, DocJSON } from "@spector/core/docs";
 import { memberOf, openLocalDb, SEED, seedLocalFirm, type LocalDb, type MemberRow } from "@spector/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { AI_DECLINED_COPY } from "../ai/consent";
+import { AI_DECLINED_COPY, namesDeclinedCopy } from "../ai/consent";
 import { threadRecords } from "./comment-records";
 import type { ThreadView } from "./comments";
 
@@ -109,6 +109,22 @@ describe("a reply drafted to a comment", () => {
     expect(await said(id)).toEqual([{ body: "Which payment is this?" }]);
     expect(await logged()).toHaveLength(calls + 1);
     expect((await logged())[0]).toMatchObject({ memberId: dana, matterId: contractDispute });
+  });
+
+  it("isn't drafted from words that name a client who declined AI use", async () => {
+    as("dana");
+    const id = await newDoc();
+    const on = await comment(id, "Is $18,500 enough?");
+    const { ridgeway } = SEED.clients;
+    const [client] = await sql<{ name: string }>("select name from public.clients where id = $1", [ridgeway]);
+    const calls = (await logged()).length;
+    await consent(ridgeway, false);
+    try {
+      expect(await reply(id, { comment: on, words: `It's what ${client!.name} paid.` })).toMatchObject({ status: 403, body: { error: namesDeclinedCopy(client!.name) } });
+    } finally {
+      await consent(ridgeway, null);
+    }
+    expect(await logged()).toHaveLength(calls);
   });
 
   it("says what they typed, and leaves a decision to them", async () => {

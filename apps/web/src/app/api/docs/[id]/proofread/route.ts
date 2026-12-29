@@ -47,6 +47,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/p
       feature: "docs-proofread",
       member,
       clientIds: [doc.client.id],
+      typed: null,
       matterId: doc.matter?.id ?? null,
       signal: request.signal,
       recorded: docsFixtureModel,

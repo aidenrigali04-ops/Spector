@@ -145,7 +145,7 @@ describe("what Spector finds in a document", () => {
     });
     const invoice = { kind: "invoice" as const, title: "Invoice 7", of: "Matter 1 Dock lease", href: "/invoices/i7" };
     await show();
-    comes({ status: "compared", differ: [{ ...pair(1, { mark: "Not signed by everyone yet" }), same: [invoice] }], unclear: [], dropped: 0, agree: [pair(2, { about: "The deposit", words: "$18,000", says: "$18,000.00", record: invoice })] }, ["The calendar couldn't be read right now."]);
+    comes({ status: "compared", differ: [{ ...pair(1, { record: { kind: "agreement", title: "Letter of intent", of: "Matter 1 Dock lease", href: "/agreements/a1", mark: "Not signed by everyone yet" } }), same: [invoice] }], unclear: [], dropped: 0, agree: [pair(2, { about: "The deposit", words: "$18,000", says: "$18,000.00", record: invoice })] }, ["The calendar couldn't be read right now."]);
     await click("Check the records");
     expect(sent()).toEqual([["/api/docs/d1/findings", { kind: "records" }]]);
     expect(panel()).toContain("Check against the records");

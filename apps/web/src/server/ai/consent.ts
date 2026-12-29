@@ -8,6 +8,11 @@ import type { Member } from "@/lib/member";
 import { rows } from "../sql";
 
 export const AI_DECLINED_COPY = "This client declined AI use, so Spector doesn't read their records. It's under AI use on the client's page.";
+export const TAKE_OUT = "Take it out, then ask again.";
+/** Of what somebody typed or sent. */
+export const namesDeclinedCopy = (client: string) => `This names ${client}, a client who declined AI use, so Spector didn't read it. ${TAKE_OUT}`;
+/** Of what they asked before, which they can't take out: one sentence of an answer's `notRead`. */
+export const EARLIER_LEFT_OUT = "An earlier question here names a client who declined AI use, so Spector left it out.";
 
 /**
  * Which of these clients said no to AI use (`clients.ai_consent`, "AI use" on the client's page). Their records are
@@ -128,6 +133,18 @@ export async function clientInTextWhoDeclinedAi(db: SpectorDb, member: Pick<Memb
 }
 /** The same for a draft or a question, which may cite cases and use everyday words: neither names a client. */
 export const clientInDraftWhoDeclinedAi = (db: SpectorDb, member: Pick<Member, "userId" | "firmId">, text: string) => clientInTextWhoDeclinedAi(db, member, text, "asClient");
+
+/**
+ * What was asked before, as it may go with a question: without the turns that name a client who said no since. `notRead`
+ * says so on the screen. Read as the person asking, as above.
+ */
+export async function earlierToAsk<T extends { question: string }>(db: SpectorDb, member: Pick<Member, "userId" | "firmId">, earlier: readonly T[]): Promise<{ earlier: T[]; notRead: string[] }> {
+  const declined = earlier.length ? await db.asMember(member.userId, (q) => rows<Declined>(q, DECLINED, [member.firmId])) : [];
+  if (!declined.length) return { earlier: [...earlier], notRead: [] };
+  const named = await namedIn(declined, "asClient");
+  const kept = earlier.filter((e) => named(e.question) === null);
+  return { earlier: kept, notRead: kept.length < earlier.length ? [EARLIER_LEFT_OUT] : [] };
+}
 
 /**
  * Which of these texts name a client who said no to AI use. For a feature that reads records across the firm and leaves
