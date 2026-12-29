@@ -24,7 +24,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, useSyncExternalStore, type Dispatch } from "react";
-import { finalizeInvoice, moveInvoiceLine, repriceInvoice, requestInvoiceApproval, saveInvoiceDraft, splitInvoiceLine, type Done } from "@/app/(paper)/(app)/invoices/actions";
+import { draftCredit, finalizeInvoice, moveInvoiceLine, repriceInvoice, requestInvoiceApproval, saveInvoiceDraft, splitInvoiceLine, type Done } from "@/app/(paper)/(app)/invoices/actions";
 import { Button, Callout, Dialog, Field, FOCUS_RING, IconButton, Input, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Segmented, Select, Sheet, Textarea } from "@/components/ui";
 import { formatDay, formatInstantDay, type DraftInput, type InvoiceDetail, type InvoiceDocData, type InvoiceLine, type InvoiceRecipient } from "@/lib/billing";
 import type { WorkItem } from "@/lib/billing-time";
@@ -690,6 +690,7 @@ export function InvoiceEditor({
   me,
   unbilled = [],
   matters = [],
+  creditCents: creditAtLoad = 0,
   emailOn = false,
 }: {
   /** Whether Spector can send email here, so the review can offer "Finalize and send". */
@@ -703,6 +704,8 @@ export function InvoiceEditor({
   unbilled?: WorkItem[];
   /** The matters the reader can bill on, for moving a line's work. */
   matters?: { id: string; label: string }[];
+  /** The client's credit this draft can use, as the page loaded. */
+  creditCents?: number;
 }) {
   const mine = timekeepers.find((t) => t.id === me) ?? null;
   const router = useRouter();
@@ -881,16 +884,26 @@ export function InvoiceEditor({
   const reviewBusyRef = useRef(false);
   const finalizingRef = useRef(false);
 
+  // The client's credit it can use, read again for each review: another invoice may have used it since the page opened.
+  const [creditCents, setCreditCents] = useState(creditAtLoad);
+  // What it will pay, as the database works it out on finalizing.
+  const creditUsed = Math.max(0, Math.min(creditCents, totals.totalCents));
+  const readCredit = useCallback(async () => {
+    const read = await draftCredit(id).catch(() => null);
+    if (read?.ok) setCreditCents(read.cents);
+  }, [id]);
+
   const openReview = useCallback(async () => {
     if (reviewBusyRef.current || deadRef.current) return;
     reviewBusyRef.current = true;
     if (await flush()) {
+      await readCredit();
       setFinalizeError(null);
       setReview({ key: crypto.randomUUID() });
     } else {
       reviewBusyRef.current = false;
     }
-  }, [flush]);
+  }, [flush, readCredit]);
 
   const closeReview = () => {
     if (finalizingRef.current) return;
@@ -905,7 +918,7 @@ export function InvoiceEditor({
     setFinalizeError(null);
     let result: Awaited<ReturnType<typeof finalizeInvoice>>;
     try {
-      result = await finalizeInvoice(id, review.key, versionRef.current);
+      result = await finalizeInvoice(id, review.key, versionRef.current, creditUsed);
     } catch {
       result = { ok: false, message: FAILED };
     }
@@ -914,6 +927,7 @@ export function InvoiceEditor({
       router.push(thenSend ? `/invoices/${id}?send=1` : `/invoices/${id}`);
       return;
     }
+    if (result.creditChanged) await readCredit();
     finalizingRef.current = false;
     setFinalizing(false);
     setFinalizeError(result.message);
@@ -1314,7 +1328,18 @@ export function InvoiceEditor({
               )}
             </Row>
             <Row label="Lines">{state.lines.length}</Row>
-            <Row label="Total due">{formatMoney(totals.totalCents)}</Row>
+            {creditUsed > 0 ? (
+              <>
+                <Row label="Total">{formatMoney(totals.totalCents)}</Row>
+                <Row label="Client's credit">
+                  {formatMoney(-creditUsed)}
+                  <span className="block text-xs text-muted">
+                    {creditUsed < creditCents ? `They have ${formatMoney(creditCents)}. ` : ""}It is used when you finalize.
+                  </span>
+                </Row>
+              </>
+            ) : null}
+            <Row label="Total due">{formatMoney(totals.totalCents - creditUsed)}</Row>
             <Row label="Terms">{terms ? termsLabel(terms) : ""}</Row>
             <Row label="Due if finalized today">{dueIfToday ?? ""}</Row>
           </dl>

@@ -127,7 +127,8 @@ export async function readInvoicesOn(q: Queryable, firmId: string, timeZone: str
        count(*) filter (where ${TAB_SQL.past_due})::int as past_due_n,
        coalesce(sum(v.amount_due_cents) filter (where ${TAB_SQL.past_due}), 0)::bigint as past_due_c,
        count(*) filter (where ${TAB_SQL.paid})::int as paid_n,
-       coalesce(sum(v.amount_paid_cents) filter (where ${TAB_SQL.paid}), 0)::bigint as paid_c
+       -- What the client's credit paid was received on an earlier invoice, and left that one's amount paid.
+       coalesce(sum(v.amount_paid_cents + coalesce((to_jsonb(v) ->> 'client_credit_cents')::bigint, 0)) filter (where ${TAB_SQL.paid}), 0)::bigint as paid_c
      from public.invoice_index v where ${f.where}`,
     f.params,
   ))!;

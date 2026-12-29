@@ -182,9 +182,21 @@ export function InvoiceDocument({ data }: { data: InvoiceDocData }) {
               <Text>{money(data.taxCents)}</Text>
             </View>
           ) : null}
+          {data.clientCreditCents ? (
+            <>
+              <View style={s.totalRow}>
+                <Text>Total</Text>
+                <Text>{money(data.totalCents)}</Text>
+              </View>
+              <View style={s.totalRow}>
+                <Text>Paid by your credit</Text>
+                <Text>{money(-data.clientCreditCents)}</Text>
+              </View>
+            </>
+          ) : null}
           <View style={s.due}>
             <Text style={s.dueText}>Total due</Text>
-            <Text style={s.dueText}>{money(data.totalCents)}</Text>
+            <Text style={s.dueText}>{money(data.totalCents - (data.clientCreditCents ?? 0))}</Text>
           </View>
         </View>
 

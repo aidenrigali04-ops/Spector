@@ -1,6 +1,6 @@
 "use client";
 
-import { allocateRefund, CREDIT_REASON_LABELS, CREDIT_REASONS, creditableByLine, formatMoney, parseMoney, paymentMethodLabel, refundableCents, type CreditReason } from "@spector/core";
+import { allocateReturn, CREDIT_REASON_LABELS, CREDIT_REASONS, creditableByLine, formatMoney, parseMoney, paymentMethodLabel, refundableCents, type CreditReason, type CreditReturn } from "@spector/core";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { issueCreditNote, sendCreditNote, type CreditNoteInput } from "@/app/(paper)/(app)/invoices/correction-actions";
@@ -13,7 +13,8 @@ import { firmSends, REFUND_REFERENCE, refundedText } from "./refund-sheet";
 /*
  * Issue credit note (M5, slice 4a), after Stripe's: pick the lines and how much of each, or another amount; say why
  * (for the firm) and what the client should read; see what the invoice comes to before issuing it. What it takes past
- * the amount owed was already paid, so it goes back to the client (slice 4b), from the newest payment first.
+ * the amount owed was already paid, so it goes back to the client (slice 4b), from the newest payment first, or stays
+ * as their credit for the next invoice (slice 4c).
  */
 
 /** An amount as it is typed: "1,250.00", without the dollar sign the field already shows. */
@@ -86,6 +87,7 @@ function CreditForm({
   const [email, setEmail] = useState(canEmail);
   /** The number of each check or wire the firm sends back, by its payment. */
   const [references, setReferences] = useState<Record<string, string>>({});
+  const [how, setHow] = useState<CreditReturn>("refund");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
@@ -106,10 +108,15 @@ function CreditForm({
   const other = otherAmount.trim() === "" ? 0 : parseMoney(otherAmount);
   const amounts = lines.filter((l) => l.id in picked).map((l) => ({ ...l, cents: parseMoney(picked[l.id]!) }));
   const total = amounts.reduce((sum, l) => sum + (l.cents ?? 0), 0) + (other ?? 0);
-  // Past what is owed, the client has already paid it: that part goes back.
-  const canReturn = refundable.reduce((sum, p) => sum + refundableCents(p), 0);
-  const refundCents = Math.max(0, total - owed);
-  const parts = allocateRefund(refundable, refundCents) ?? [];
+  // Past what is owed, the client has already paid it: that part goes back, or is kept for their next invoice.
+  const returnable = refundable.map((p) => ({ ...p, keepable: invoice.keepsCredit && p.destination === "operating" && p.method !== "trust_transfer" }));
+  const canReturn = refundable.reduce((sum, p) => sum + refundableCents(p), 0) + invoice.clientCreditCents;
+  const returnCents = Math.max(0, total - owed);
+  const canKeep = returnable.some((p) => p.keepable);
+  const plan = allocateReturn(returnable, invoice.clientCreditCents, returnCents, canKeep ? how : "refund") ?? { refunds: [], keeps: [], creditBackCents: 0 };
+  const parts = plan.refunds;
+  const refundCents = parts.reduce((sum, p) => sum + p.amountCents, 0);
+  const keptCents = plan.keeps.reduce((sum, p) => sum + p.amountCents, 0);
 
   const problem = (): string | null => {
     for (const l of amounts) {
@@ -139,6 +146,8 @@ function CreditForm({
         ...(other ? [{ invoiceLineId: null, description: otherFor.trim(), amountCents: other }] : []),
       ],
       refunds: parts.map((p) => ({ ...p, reference: (references[p.paymentId] ?? "").trim() })),
+      keeps: plan.keeps,
+      creditBackCents: plan.creditBackCents,
     };
     start(async () => {
       const r = await issueCreditNote(invoice.id, key, input);
@@ -147,7 +156,12 @@ function CreditForm({
       close();
       if (sent && !sent.ok) notify(`${r.number} was issued, but not emailed. ${sent.message}`, { tone: "danger" });
       else if (sent && !sent.sent) notify(`${r.number} was issued. The mail server didn't take the email yet; Spector will try again.`, { tone: "danger" });
-      else notify(`${r.number} issued${sent ? " and emailed" : ""}${r.refund ? `. ${refundedText(r.refund)}` : ""}`);
+      else
+        notify(
+          [`${r.number} issued${sent ? " and emailed" : ""}`, r.refund ? refundedText(r.refund) : null, keptCents > 0 ? `${formatMoney(keptCents)} kept as ${invoice.clientName}'s credit` : null]
+            .filter(Boolean)
+            .join(". "),
+        );
       router.refresh();
     });
   };
@@ -235,11 +249,23 @@ function CreditForm({
         </p>
       )}
 
-      {parts.length > 0 ? (
+      {returnCents > 0 && total <= owed + canReturn ? (
         <section aria-labelledby="credit-refund" className="flex flex-col gap-2">
           <h3 id="credit-refund" className="text-sm font-medium text-ink">
-            Goes back to the client
+            {canKeep ? `What to do with the ${formatMoney(returnCents)} already paid` : "Goes back to the client"}
           </h3>
+          {canKeep ? (
+            <Segmented
+              aria-label="What to do with the money already paid"
+              fill
+              value={how}
+              onValueChange={setHow}
+              options={[
+                { value: "refund", label: "Refund it" },
+                { value: "keep", label: "Keep it as their credit" },
+              ]}
+            />
+          ) : null}
           <ul className="flex flex-col divide-y divide-line rounded-md border border-line">
             {parts.map((part) => {
               const p = refundable.find((x) => x.id === part.paymentId)!;
@@ -268,8 +294,17 @@ function CreditForm({
                 </li>
               );
             })}
+            {plan.keeps.map((part) => {
+              const p = refundable.find((x) => x.id === part.paymentId)!;
+              return <Kept key={p.id} label={paymentLabel(p, paymentMethodLabel)} detail={`Received ${formatDay(p.receivedOn)} · stays in operating`} cents={part.amountCents} />;
+            })}
+            {plan.creditBackCents > 0 ? <Kept label="Credit this invoice used" detail="Theirs to use again" cents={plan.creditBackCents} /> : null}
           </ul>
-          <p className="text-xs text-muted">Card and bank payments are refunded when you issue this. A card fee isn&apos;t returned. A credit note that refunds money can&apos;t be voided.</p>
+          <p className="text-xs text-muted">
+            {parts.length > 0 ? "Card and bank payments are refunded when you issue this. A card fee isn't returned. " : null}
+            {keptCents > 0 ? `Credit comes off their next invoice${invoice.creditMatterOnly ? " for this matter" : ""} by itself, and you can still refund it from Payments. If your state's rules put money you haven't earned in trust, refund it instead. ` : null}
+            This credit note can&apos;t be voided.
+          </p>
         </section>
       ) : null}
 
@@ -277,7 +312,8 @@ function CreditForm({
         <Row label="Owed now" cents={owed} />
         <Row label="This credit note" cents={-total} />
         {refundCents > 0 ? <Row label="Refunded to the client" cents={refundCents} /> : null}
-        <Row label="Owed after" cents={owed - total + refundCents} strong />
+        {keptCents + plan.creditBackCents > 0 ? <Row label="Kept as their credit" cents={keptCents + plan.creditBackCents} /> : null}
+        <Row label="Owed after" cents={owed - total + returnCents} strong />
       </dl>
       {processingCents > 0 ? <p className="text-xs text-muted">A bank transfer of {formatMoney(processingCents)} is on its way, so that part isn&apos;t credited.</p> : null}
 
@@ -291,6 +327,19 @@ function CreditForm({
         </Button>
       </div>
     </form>
+  );
+}
+
+/** Money that stays with the firm for the client's next invoice. */
+function Kept({ label, detail, cents }: { label: string; detail: string; cents: number }) {
+  return (
+    <li className="flex items-center gap-3 px-3 py-2.5 text-sm">
+      <span className="min-w-0 flex-1">
+        <span className="text-ink">{label}</span>
+        <span className="block text-xs text-muted">{detail}</span>
+      </span>
+      <span className="shrink-0 text-ink tabular-nums">{formatMoney(cents)}</span>
+    </li>
   );
 }
 

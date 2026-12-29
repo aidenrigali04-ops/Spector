@@ -532,9 +532,25 @@ Migration `20261228001019_refunds.sql`. Browser spec `apps/web/e2e/local-refunds
 
 ### 4c tasks: a client's credit
 
-- [ ] **Database** (`client_credits`, `invoices.client_credit_cents`): keep a credit note's excess as the client's credit (operating money only), apply it when their next invoice is finalized, return it when that invoice is voided, refund it. `client_credits` joins `private.move_client_rows`. Tests first: never spent twice, two people at once, nothing from trust.
-- [ ] **Server and web:** refund or keep on a credit note; the credit on the draft, the invoice, the PDF, the pay page and the Payments tab.
-- [ ] **E2E** and docs.
+- [x] **Core:** `allocateReturn` (what of a payment is refunded, kept, or given back as credit). Tests first.
+- [x] **Database** (`client_credits`, `client_credit_uses`, `invoices.client_credit_cents`, `payments.kept_cents`): keep a credit note's excess as the client's credit (operating money only), apply it when their next invoice is finalized, return it when that invoice is voided, refund it. Tests first: never spent twice, two people at once, nothing from trust.
+- [x] **Server and web:** refund or keep on a credit note; the credit on the draft's review, the invoice, the PDF, the pay page and the Payments tab.
+- [x] **E2E** and docs.
+
+### Slice 4c: built (2026-12-28)
+
+Migration `20261228001020_client_credit.sql`. Browser spec `apps/web/e2e/local-refunds-credit.spec.ts` (4 tests).
+
+- **Keep it as their credit** sits beside *Refund it* on a credit note that takes back money already paid. Money in operating is kept, newest payment first. Money from trust is refunded, and only for what the rest can't cover. The credit note says how much was kept, and can't be voided.
+- **It pays the client's next invoice by itself**, oldest credit first, when that invoice is finalized. The review shows *Client's credit* and what is due after it, read again each time the review opens. If another invoice has used the credit since, finalizing stops and the review shows the new amount. An invoice the credit covers in full is paid; its email says so and asks for nothing.
+- **Which invoices.** The same client's. Credit from a matter whose access is limited is used on that matter only, so another matter's invoice never shows that it exists. New matters start with limited access, so this is the usual case. What the client reads says "toward a later invoice", which is true either way.
+- **Voiding or revising** an invoice gives back the credit it used. An invoice that credit paid in full can be voided too, as long as no money was received on it.
+- **Client credit** on the Payments tab lists what is left, by client, with where it came from and where it can be used. *Refund* sends it back the way it was paid, with a reason.
+- **Two clients merged** share their credit: it belongs to whoever the invoice's client is, so nothing has to move.
+- **Closing a matter** lists credit left on it under billing, until it is used, refunded, or left with a reason.
+- **Differs from the outline:** the credit is kept as pieces of real payments, not as one balance per client, so each cent can be refunded the way it came and nothing from trust can become credit.
+- **Review (one round).** Fixed: an invoice paid entirely by credit couldn't be voided or revised; the client was told the credit comes off their next invoice when it might not; *Keep* could refund a newer trust payment while an older check could be kept; the Payments tab's total left out credit past the first 200; a $0.00 invoice said the client's credit paid it; the review could show credit another invoice had used; and closing a matter didn't mention credit left on it.
+- **Tests.** `packages/core/src/billing/corrections.test.ts`, `packages/db/test/client-credit.test.ts` (17), `packages/db/test/closing.test.ts`, `apps/web/src/server/billing/client-credit.test.ts` (3).
 
 ### 4d tasks: disputes
 

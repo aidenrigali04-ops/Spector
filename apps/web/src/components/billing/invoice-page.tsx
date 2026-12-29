@@ -100,9 +100,12 @@ export function InvoicePage({
   // Newest first: the order a credit note gives money back in.
   const refundable = refunds === null ? [] : payments.filter((p) => p.status === "succeeded" && refundableCents(p) > 0).reverse();
   const refundedCents = (refunds ?? []).reduce((sum, r) => sum + r.amountCents, 0);
-  const canCredit = invoice.canCredit && ((owing && invoice.amountDueCents - processingCents > 0) || ((owing || invoice.status === "paid") && refundable.length > 0));
-  const canVoid = owing && invoice.amountPaidCents === 0;
+  const keptCents = payments.reduce((sum, p) => sum + p.keptCents, 0);
+  const canCredit =
+    invoice.canCredit && ((owing && invoice.amountDueCents - processingCents > 0) || ((owing || invoice.status === "paid") && (refundable.length > 0 || invoice.clientCreditCents > 0)));
   const credited = invoice.creditedCents > 0;
+  // One the client's credit paid in full has received nothing either: voiding it gives the credit back.
+  const canVoid = invoice.amountPaidCents === 0 && (owing || (invoice.status === "paid" && invoice.clientCreditCents > 0 && !credited));
 
   const [step, setStep] = useState<Step | null>(null);
   const more = useRef<HTMLButtonElement>(null);
@@ -202,7 +205,7 @@ export function InvoicePage({
                       <a href={`/invoices/${invoice.id}/pdf?download=1`}>Download PDF</a>
                     </MenuItem>
                     {invoice.status === "open" && remindersOn && !remindersPaused ? <MenuItem onSelect={() => setPaused(true)}>Pause reminders</MenuItem> : null}
-                    {owing && (canVoid || invoice.status === "open") ? <MenuSeparator /> : null}
+                    {canVoid || invoice.status === "open" ? <MenuSeparator /> : null}
                     {invoice.status === "open" ? <MenuItem onSelect={choose("uncollectible")}>Mark uncollectible</MenuItem> : null}
                     {canVoid ? (
                       <MenuItem destructive disabled={credited} onSelect={choose("void")}>
@@ -216,7 +219,7 @@ export function InvoicePage({
                     View PDF
                   </a>
                 </Button>
-                {invoice.status === "open" ? (
+                {invoice.status === "open" || (invoice.status === "paid" && invoice.clientCreditCents > 0 && invoice.amountPaidCents === 0) ? (
                   <SendInvoice invoice={invoice} emailOn={emailOn} payPath={payPath} openAtStart={sendNow} sentBefore={invoice.events.some((e) => e.type === "sent")} />
                 ) : null}
               </>
@@ -309,8 +312,10 @@ export function InvoicePage({
           <Total label="Total" cents={invoice.totalCents} strong />
           {draft ? null : (
             <>
-              <Total label="Amount paid" cents={invoice.amountPaidCents + refundedCents} />
+              {invoice.clientCreditCents > 0 ? <Total label="Paid by the client's credit" cents={invoice.clientCreditCents} /> : null}
+              <Total label="Amount paid" cents={invoice.amountPaidCents + refundedCents + keptCents} />
               {refundedCents > 0 ? <Total label="Refunded" cents={-refundedCents} /> : null}
+              {keptCents > 0 ? <Total label="Kept as credit" cents={-keptCents} /> : null}
               {credited ? <Total label="Credit notes" cents={-invoice.creditedCents} /> : null}
               <Total label="Amount due" cents={invoice.amountDueCents} strong />
             </>
@@ -345,7 +350,7 @@ export function InvoicePage({
           <ActionDialog
             {...stepProps("revise")}
             title="Revise invoice"
-            description={`${invoice.number} is voided, and a draft with the same lines opens for you to correct. The new invoice gets its own number and says which one it replaces.`}
+            description={`${invoice.number} is voided, and a draft with the same lines opens for you to correct. The new invoice gets its own number and says which one it replaces.${invoice.clientCreditCents > 0 ? ` The client's ${formatMoney(invoice.clientCreditCents)} credit comes off the new one instead.` : ""}`}
             confirm="Void and revise"
             confirmVariant="primary"
             disabled={reason.trim() === ""}
@@ -360,7 +365,7 @@ export function InvoicePage({
           <ActionDialog
             {...stepProps("void")}
             title="Void invoice"
-            description="A void invoice keeps its number and is no longer owed. This can't be undone."
+            description={`A void invoice keeps its number and is no longer owed.${invoice.clientCreditCents > 0 ? ` The ${formatMoney(invoice.clientCreditCents)} of credit it used goes back to the client's credit.` : ""} This can't be undone.`}
             confirm="Void invoice"
             confirmVariant="destructive"
             disabled={reason.trim() === ""}
@@ -437,7 +442,7 @@ function eventText(event: InvoiceEvent): string {
     case "revised":
       return `${who} opened a draft to replace it`;
     case "credit_note_issued":
-      return `${who} issued credit note ${detail("number") ?? ""} for ${money(event)}${typeof event.details.refunded_cents === "number" ? `, with ${formatMoney(event.details.refunded_cents)} refunded` : ""}`;
+      return `${who} issued credit note ${detail("number") ?? ""} for ${money(event)}${givenBack(event)}`;
     case "credit_note_voided": {
       const reason = detail("reason");
       return `${who} voided credit note ${detail("number") ?? ""}${reason ? `: ${reason}` : ""}`;
@@ -456,6 +461,10 @@ function eventText(event: InvoiceEvent): string {
     }
     case "refund_recorded":
       return `${who} sent the refund of ${paymentText(event)}`;
+    case "client_credit_applied":
+      return `The client's credit paid ${money(event)} of it`;
+    case "client_credit_returned":
+      return `${money(event)} went back to the client's credit`;
     case "refund_sent":
       return `An email about the refund of ${money(event)} was sent${toText(event)}`;
     case "marked_uncollectible":
@@ -512,6 +521,13 @@ function eventText(event: InvoiceEvent): string {
 }
 
 /** " to a@example.com and b@example.com", from an email event's recipients. */
+/** What a credit note gave back of money already received: ", with $250.00 refunded and $50.00 kept as credit". */
+function givenBack(event: InvoiceEvent): string {
+  const part = (key: string, words: string) => (typeof event.details[key] === "number" ? [`${formatMoney(event.details[key] as number)} ${words}`] : []);
+  const parts = [...part("refunded_cents", "refunded"), ...part("kept_cents", "kept as credit"), ...part("credit_back_cents", "back to their credit")];
+  return parts.length === 0 ? "" : `, with ${new Intl.ListFormat("en-US").format(parts)}`;
+}
+
 function toText(event: InvoiceEvent): string {
   const to = Array.isArray(event.details.to) ? event.details.to.filter((t): t is string => typeof t === "string") : [];
   if (to.length === 0) return "";

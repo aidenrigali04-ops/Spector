@@ -165,7 +165,7 @@ test.describe("Dana gives money back", () => {
     await sheet.getByRole("button", { name: "Issue credit note for $5,000.00" }).click();
     await expect(sheet.getByRole("alert")).toContainText("more than this invoice can give back: $750.00");
     await sheet.getByRole("textbox", { name: "Amount", exact: true }).fill("100");
-    await expect(sheet.getByRole("region", { name: "Goes back to the client" })).toContainText("Card •••• 5126");
+    await expect(sheet.getByRole("region", { name: "What to do with the $100.00 already paid" })).toContainText("Card •••• 5126");
     await shot(page, "refund-4-credit-note");
     await expectAccessible(page);
     await sheet.getByRole("button", { name: "Issue credit note for $100.00" }).click();

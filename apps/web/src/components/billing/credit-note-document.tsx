@@ -8,7 +8,7 @@ import { pdfMoney as money, pdfStyles as s } from "./pdf-styles";
  */
 
 export interface CreditNoteDocData {
-  note: Pick<CreditNote, "number" | "note" | "totalCents" | "issuedOn" | "lines">;
+  note: Pick<CreditNote, "number" | "note" | "totalCents" | "refundedCents" | "keptCents" | "creditBackCents" | "issuedOn" | "lines">;
   invoice: Pick<InvoiceDetail, "number" | "issuedOn" | "totalCents" | "clientName" | "clientAddress" | "recipients" | "matterName" | "matterNumber" | "firm">;
 }
 
@@ -75,6 +75,8 @@ export function CreditNoteDocument({ data: { note, invoice } }: { data: CreditNo
           <Text>
             This credit is applied to invoice {invoice.number}
             {invoice.issuedOn ? `, issued ${formatDay(invoice.issuedOn)}` : ""} for {money(invoice.totalCents)}.
+            {note.refundedCents > 0 ? ` ${money(note.refundedCents)} of it is refunded to you.` : ""}
+            {note.keptCents + note.creditBackCents > 0 ? ` ${money(note.keptCents + note.creditBackCents)} of it is kept as your credit, toward a later invoice.` : ""}
           </Text>
         </View>
         {note.note ? (

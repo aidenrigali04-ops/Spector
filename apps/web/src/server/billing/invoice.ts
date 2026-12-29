@@ -38,6 +38,9 @@ interface Head {
   totalCents: number;
   amountPaidCents: number;
   creditedCents: number;
+  clientCreditCents: number;
+  keepsCredit: boolean;
+  creditMatterOnly: boolean;
   amountDueCents: number;
   hasPdf: boolean;
   voidReason: string | null;
@@ -79,6 +82,9 @@ export async function readInvoiceOn(q: Queryable, firmId: string, id: string): P
             i.total_cents as "totalCents", i.amount_paid_cents as "amountPaidCents", i.amount_due_cents as "amountDueCents",
             -- Read this way so the page still opens in the minutes before a deploy's migration is on.
             coalesce((to_jsonb(i) ->> 'credited_cents')::bigint, 0) as "creditedCents",
+            coalesce((to_jsonb(i) ->> 'client_credit_cents')::bigint, 0) as "clientCreditCents",
+            to_jsonb(i) ->> 'client_credit_cents' is not null as "keepsCredit",
+            m.access <> 'open' as "creditMatterOnly",
             i.pdf_path is not null as "hasPdf", i.void_reason as "voidReason", i.created_at as "createdAt",
             (select p.display_name from public.profiles p where p.id = i.created_by) as "createdByName",
             (select e.details ->> 'duplicate_of_number' from public.invoice_events e
@@ -169,6 +175,9 @@ export async function readInvoiceOn(q: Queryable, firmId: string, id: string): P
     totalCents: Number(h.totalCents),
     amountPaidCents: Number(h.amountPaidCents),
     creditedCents: Number(h.creditedCents),
+    clientCreditCents: Number(h.clientCreditCents),
+    keepsCredit: h.keepsCredit,
+    creditMatterOnly: h.creditMatterOnly,
     amountDueCents: Number(h.amountDueCents),
     hasPdf: h.hasPdf,
     voidReason: h.voidReason,
