@@ -317,6 +317,88 @@ describe("documents they brought in", () => {
   });
 });
 
+describe("what's being followed up", () => {
+  const asDana = (sql: string, params: unknown[] = []) => db.asMember(dana, (q) => q.query<{ id: string }>(sql, params)).then((r) => r.rows[0]!.id);
+  const update = async (body: string, status: string, { matter = contractDispute as string | null, client = bellhaven as string } = {}) => {
+    const id = await asDana("insert into public.client_updates (workspace_id, client_id, matter_id, channel, body, status) values ($1, $2, $3, 'email', $4, $5) returning id", [SEED.firmId, client, matter, body, status === "delivered" ? "sent" : status]);
+    if (status === "delivered") await asDana("update public.client_updates set status = 'delivered' where id = $1 returning id", [id]);
+    return id;
+  };
+  const promise = (words: string, matter: string | null, due = "2027-01-08", client: string = bellhaven) =>
+    asDana("insert into public.client_promises (workspace_id, client_id, matter_id, words, due_on) values ($1, $2, $3, $4, $5) returning id", [SEED.firmId, client, matter, words, due]);
+  const waiting = async (expected: string, matter: string, parts: string[]) => {
+    const id = await asDana("insert into public.waiting_items (workspace_id, matter_id, expected_result, counterparty, review_on) values ($1, $2, $3, 'Harbor Freight Lines', '2027-01-05') returning id", [SEED.firmId, matter, expected]);
+    for (const [i, label] of parts.entries()) await asDana("insert into public.waiting_item_parts (workspace_id, item_id, label, position) values ($1, $2, $3, $4) returning id", [SEED.firmId, id, label, i]);
+    return id;
+  };
+  const receive = (item: string, label: string) => asDana("update public.waiting_item_parts set received_at = now(), received_by = $3 where item_id = $1 and label = $2 returning id", [item, label, dana]);
+  const accept = (item: string, label: string) => asDana("update public.waiting_item_parts set review = 'accepted' where item_id = $1 and label = $2 returning id", [item, label]);
+  const clear = () => server("delete from public.waiting_items").then(() => server("delete from public.client_promises")).then(() => server("delete from public.client_updates"));
+
+  it("is what the firm waits for, promised and told the client, each saying where it stands and opening there", async () => {
+    const item = await waiting("Shipping records", contractDispute, ["Bills of lading", "Invoice copies"]);
+    await receive(item, "Bills of lading");
+    await accept(item, "Bills of lading");
+    await promise("Send the draft answer to Marcus", contractDispute);
+    await promise("Call about the renewal", null);
+    const told = await update("We filed the response.", "delivered");
+    const got = await read(dana, { words: "What is still open?" });
+    expect(one(got, "Shipping records")).toMatchObject({ kind: "waiting", of: "Matter 2026-0001 Bellhaven contract dispute", href: `/matters/${contractDispute}#waiting-${item}`, at: expect.any(String) });
+    expect(one(got, "Shipping records")!.text).toMatch(
+      /^The firm is still waiting for this, and has part of it\. Waiting on: Harbor Freight Lines\. Followed up by: Dana Okafor\. To look at again on: January 5, 2027\.\nBills of lading: accepted \w+ \d+, \d{4}\nInvoice copies: not received$/,
+    );
+    expect(one(got, "Send the draft answer")).toMatchObject({ kind: "promise", href: `/matters/${contractDispute}#promises`, text: expect.stringContaining("The firm promised the client this. Due: January 8, 2027. Who has it: Dana Okafor. Status: not done yet.") });
+    expect(one(got, "Call about the renewal")).toMatchObject({ of: "Client Bellhaven Marine Supply Inc.", href: "/clients/waiting?tab=promises" });
+    expect(one(got, "Client update")).toMatchObject({ kind: "update", href: `/matters/${contractDispute}#update-${told}`, text: expect.stringMatching(/^Delivered to the client by email \w+ \d+, \d{4}\.\nWe filed the response\.$/) });
+    await clear();
+  });
+
+  it("says in its own words that an update hasn't gone out, and not who held it", async () => {
+    await update("We expect to settle.", "draft");
+    await update("The judge ruled for us.", "held");
+    const texts = (await read(dana)).records.filter((r) => r.kind === "update").map((r) => r.text);
+    expect(texts.toSorted()).toEqual(["Draft, not sent. The client hasn't seen it.\nWe expect to settle.", "Held for review, not sent. The client hasn't seen it.\nThe judge ruled for us."]);
+    await clear();
+  });
+
+  it("leaves out what was settled long ago, and keeps what was lately", async () => {
+    const kept = await promise("Send the fee estimate", contractDispute);
+    const old = await promise("Send the retainer letter", contractDispute);
+    await asDana("update public.client_promises set status = 'kept' where id = any($1::uuid[]) returning id", [[kept, old]]);
+    await server("alter table public.client_promises disable trigger user");
+    await server("update public.client_promises set resolved_at = now() - interval '60 days' where id = $1", [old]);
+    await server("alter table public.client_promises enable trigger user");
+    const got = await read(dana);
+    expect(one(got, "Send the fee estimate")!.text).toMatch(/Status: kept \w+ \d+, \d{4}\./);
+    expect(one(got, "Send the retainer letter")).toBeUndefined();
+    await clear();
+  });
+
+  it("isn't there for someone walled off, who isn't told, nor for a client who declined AI use", async () => {
+    await waiting("Escrow statement", ridgewayAcquisition, ["Statement"]);
+    await promise("Send Ridgeway the closing list", ridgewayAcquisition, "2027-01-08", ridgeway);
+    await update("Ridgeway closes Friday.", "draft", { matter: ridgewayAcquisition, client: ridgeway });
+    const theirs = { scopes: [{ matterId: ridgewayAcquisition }], words: "What is Ridgeway waiting for?" };
+    const three = (got: FirmRecords) => got.records.filter((r) => ["waiting", "promise", "update"].includes(r.kind)).length;
+    expect(three(await read(dana, theirs))).toBe(3);
+    const walled = await read(priya, theirs);
+    expect(walled.records).toEqual([]);
+    expect(walled.notRead).toEqual([]);
+    await server("update public.clients set ai_consent = false where id = $1", [ridgeway]);
+    expect((await read(dana, theirs)).records).toEqual([]);
+    await server("update public.clients set ai_consent = null where id = $1", [ridgeway]);
+    await clear();
+  });
+
+  it("gives way to agreements, invoices and dates when the words aren't about it", async () => {
+    for (let i = 0; i < 25; i++) await update(`Long letter ${i}. ${"Nothing to report on the file. ".repeat(40)}`, "draft");
+    const got = await read(dana, { words: "What is the hourly rate?" });
+    const plain = await clear().then(() => read(dana, { words: "What is the hourly rate?" }));
+    expect(got.records.filter((r) => r.kind === "update").reduce((n, r) => n + r.text.length, 0)).toBeLessThan(6_000);
+    expect(got.records.filter((r) => r.kind !== "update").map((r) => r.title)).toEqual(plain.records.map((r) => r.title));
+  });
+});
+
 describe("what is never read", () => {
   it("is a client's instruction or counsel's note on an offer: only what went across the table", async () => {
     const actor = { userId: sam, firmId: SEED.firmId };

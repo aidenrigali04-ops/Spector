@@ -50,3 +50,7 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 ## Meetings: the client's recap (`meetings/recap.ts`, `MEETING_RECAP_PROMPT_VERSION`)
 
 - `2026-12-29.1`: first version. One call on the quick profile's composer: a recap for the client, from the shared notes, for someone at the firm to change. The model lists the lines it kept out as the firm's own, and code drops a paragraph that rests on one of them. It isn't given the firm's own title for the meeting, or how it's filed. Not run live yet.
+
+## Clients: the brief (`clients/brief.ts`, `CLIENT_BRIEF_PROMPT_VERSION`)
+
+- `2026-12-29.1`: first version. One call on the quick profile's composer: three to five sentences on a client or a matter, as what's next, what's waiting and on whom, and what changed since the last contact. It's given the firm's records alone, with the last contact, worked out in code, as the first of them. Code drops a sentence that names no record, and one said to have changed since the contact that rests only on what came before it. Not run live yet.

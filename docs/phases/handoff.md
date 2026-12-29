@@ -117,7 +117,7 @@ Last brought up to date on Dec 29 by Merge desk, after #343 merged. What's open 
 | Module | Status | Next |
 | --- | --- | --- |
 | **M0. Chat and Verify** | ✅ D1 to D8, F1 to F3, the chat box, Research's case search, the case index, the new look, and chat reading the firm's records and offering changes on a card | Nothing open. Our own copy of the opinions (#278) waits for the owner |
-| **M1. Clients and matters** | ✅ Every slice but the AI one merged, with O1 to O7 and Firm setup 1 to 5 | Firm setup 4b, the read-only Viewer level, in six pull requests (`phase-1-firm-setup.md`, "Slice 4b: the Viewer level"), then Slice 6 (AI) |
+| **M1. Clients and matters** | ✅ Every slice but the AI one merged, with O1 to O7 and Firm setup 1 to 5 | Slice 6 (AI), in five parts: the Spector brief is built, then Log from notes |
 | **M2. Calendar** | ✅ Every slice merged | Nothing open |
 | **M3. Messages** | ✅ Slices 1 to 5 (live channels; the composer; threads, direct messages, Activity, Later and tasks; search, history and holds; channels and the sidebar), 6 (AI, on for the live site since Dec 29) and 7 (acceptance) | Nothing unfinished |
 | **M4. Docs** | ✅ Every slice but the AI one merged | Slice 8 (AI) |
@@ -236,7 +236,8 @@ Transcription, recording, Zoom, Gmail and Outlook still wait: they need other pr
 - ✅ Conflict searches read other names (`clients/other-names-in-conflicts`, migration `20261228000810_other_names_in_conflicts.sql`): a person, client or organization is found by any name it goes by, and the hit says which. A matter's own search asks about its client's and parties' other names, and a name they get later (added, changed, or a merged record's) asks for another search. **What a search looks for in a name is `private.searched_words`;** only a name with the same words as one it asked about asks for nothing. An organization has a row for each role it's had on a matter, and its names are read from all of them (`private.same_party`).
 - ✅ Whoever is given a share or asked to cover is told (`firm-setup/slice4b-share-notices`, #316, migration `20261228001018_told_of_shares_and_covers.sql`). With #310, #314, #315 and #323, that is all of the stack but its last pull request.
 - ✅ A conflict search stays quick after an import (`clients/steady-access-checks`, migration `20261228001038_steady_access_checks.sql`): `private.can_read_client` and `private.can_read_matter`, the search, the names it asks about and what it found no longer depend on when Postgres last counted the tables. Answers are the same.
-- 🌿 Left: Slice 6, AI in Clients.
+- ✅ Slice 6a, the Spector brief (`clients/ai-brief`, no migration, switch `clients-brief`): three to five sentences at the top of a client's or a matter's Overview, on what's next, what's waiting and what changed since the last contact, each linked to its record. **The records reader every product's AI uses now also reads what the firm is waiting for, its promises and its client updates**, and an `AiRecord` can say when it happened (`at`). Not run live: its cases are `packages/evals/datasets/features/clients-brief.jsonl`.
+- 🌿 Left of Slice 6: Log from notes, Smart fill, Draft a follow-up with Next step, and Filters in words with Cleanup ([m1-clients-and-matters.md](m1-clients-and-matters.md), "Slice 6: AI in Clients").
 
 ### M2. Calendar
 
