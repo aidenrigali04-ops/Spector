@@ -13,12 +13,14 @@ import {
 } from "@/app/(paper)/(app)/clients/connect-actions";
 import { useShell } from "../shell/shell-context";
 import { Avatar, Button, Callout, Checkbox, DialogClose, Field, Input, Sheet } from "../ui";
+import { usePasteFill } from "./paste-fill";
 import { ROLE_LABEL } from "./record-parts";
 
 /*
  * Add person, from a client's People card, as HubSpot's: find them among the people with no client
  * (the search comes first, so no one is entered twice), or create them with their roles below.
- * Either way they join the client, and the toast says "Person added".
+ * Either way they join the client, and the toast says "Person added". Creating them can start from
+ * something pasted (./paste-fill.tsx).
  */
 
 const OFFLINE = "Couldn't reach Spector. Check your connection and try again.";
@@ -29,6 +31,7 @@ export function AddPersonSheet({
   onOpenChange,
   opener,
   onAdded,
+  paste = false,
 }: {
   client: { id: string; name: string };
   open: boolean;
@@ -36,6 +39,8 @@ export function AddPersonSheet({
   /** Where the keyboard goes back to when the sheet closes. */
   opener: React.RefObject<HTMLElement | null>;
   onAdded: () => void;
+  /** Whether someone can be read from pasted text: not at a client who said no to AI use. */
+  paste?: boolean;
 }) {
   const formId = useId();
   const [saving, setSaving] = useState(false);
@@ -61,7 +66,7 @@ export function AddPersonSheet({
       }
     >
       {open ? (
-        <AddPerson formId={formId} client={client} onSaving={setSaving} onAdded={onAdded} />
+        <AddPerson formId={formId} client={client} onSaving={setSaving} onAdded={onAdded} paste={paste} />
       ) : null}
     </Sheet>
   );
@@ -76,6 +81,9 @@ interface Values {
   roles: ContactRole[];
 }
 
+/** Each box, by the property it fills. */
+const BOX = { first_name: "firstName", last_name: "lastName", email: "email", phone: "phone", title: "title" } as const;
+
 const EMPTY: Values = { firstName: "", lastName: "", email: "", phone: "", title: "", roles: [] };
 
 function AddPerson({
@@ -83,11 +91,13 @@ function AddPerson({
   client,
   onSaving,
   onAdded,
+  paste,
 }: {
   formId: string;
   client: { id: string; name: string };
   onSaving: (saving: boolean) => void;
   onAdded: () => void;
+  paste: boolean;
 }) {
   const { notify } = useShell();
 
@@ -153,7 +163,23 @@ function AddPerson({
     title: useRef<HTMLInputElement>(null),
   };
 
+  const pasted = usePasteFill({
+    on: paste,
+    object: "person",
+    clientId: client.id,
+    noun: "Create person",
+    form: {
+      values: Object.fromEntries(Object.entries(BOX).map(([property, key]) => [property, values[key]])),
+      fill: (v) => {
+        setValues((all) => ({ ...all, ...Object.fromEntries(Object.entries(v).map(([property, value]) => [BOX[property as keyof typeof BOX], value])) }));
+        setErrors({});
+      },
+    },
+  });
+
   const set = <K extends keyof Values>(key: K, value: Values[K]) => {
+    const property = Object.entries(BOX).find(([, box]) => box === key)?.[0];
+    if (property) pasted.edited(property);
     setValues((v) => ({ ...v, [key]: value }));
     if (key in errors) setErrors((all) => ({ ...all, [key]: undefined }));
   };
@@ -174,6 +200,7 @@ function AddPerson({
           lastName: text.split(/\s+/).slice(1).join(" "),
         };
     setValues(next);
+    for (const [property, box] of Object.entries(BOX)) if (next[box] !== values[box]) pasted.edited(property);
     setErrors({});
     const empty = (["firstName", "lastName", "email", "phone", "title"] as const).find(
       (f) => !next[f],
@@ -185,11 +212,12 @@ function AddPerson({
   const submit = async () => {
     if (busy.current) return;
     if (!values.firstName.trim()) return show("firstName", "Enter a first name.");
+    if (pasted.stops()) return;
     busy.current = true;
     onSaving(true);
     setFailed(null);
     try {
-      const result = await addPerson({ clientId: client.id, ...values });
+      const result = await addPerson({ clientId: client.id, ...values, extras: pasted.values });
       if (result.ok) {
         notify("Person added");
         onAdded();
@@ -301,13 +329,15 @@ function AddPerson({
         <h3 id={`${formId}-heading`} className="text-sm font-semibold text-ink">
           Create person
         </h3>
+        {pasted.panel}
         {failed ? <Callout tone="danger">{failed}</Callout> : null}
         <div className="grid grid-cols-2 gap-3">
-          <Field label="First name" error={errors.firstName}>
+          <Field label="First name" hint={pasted.under("first_name")} error={errors.firstName}>
             {(ids) => (
               <Input
                 ref={fields.firstName}
                 id={ids.id}
+                className={pasted.marked("first_name")}
                 value={values.firstName}
                 onChange={(e) => set("firstName", e.target.value)}
                 aria-describedby={ids.describedBy}
@@ -317,11 +347,12 @@ function AddPerson({
               />
             )}
           </Field>
-          <Field label="Last name" error={errors.lastName}>
+          <Field label="Last name" hint={pasted.under("last_name")} error={errors.lastName}>
             {(ids) => (
               <Input
                 ref={fields.lastName}
                 id={ids.id}
+                className={pasted.marked("last_name")}
                 value={values.lastName}
                 onChange={(e) => set("lastName", e.target.value)}
                 aria-describedby={ids.describedBy}
@@ -332,12 +363,13 @@ function AddPerson({
             )}
           </Field>
         </div>
-        <Field label="Email" error={errors.email}>
+        <Field label="Email" hint={pasted.under("email")} error={errors.email}>
           {(ids) => (
             <Input
               ref={fields.email}
               id={ids.id}
               type="email"
+              className={pasted.marked("email")}
               value={values.email}
               onChange={(e) => set("email", e.target.value)}
               aria-describedby={ids.describedBy}
@@ -347,12 +379,13 @@ function AddPerson({
           )}
         </Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Phone" error={errors.phone}>
+          <Field label="Phone" hint={pasted.under("phone")} error={errors.phone}>
             {(ids) => (
               <Input
                 ref={fields.phone}
                 id={ids.id}
                 type="tel"
+                className={pasted.marked("phone")}
                 value={values.phone}
                 onChange={(e) => set("phone", e.target.value)}
                 aria-describedby={ids.describedBy}
@@ -362,11 +395,12 @@ function AddPerson({
               />
             )}
           </Field>
-          <Field label="Title" error={errors.title}>
+          <Field label="Title" hint={pasted.under("title")} error={errors.title}>
             {(ids) => (
               <Input
                 ref={fields.title}
                 id={ids.id}
+                className={pasted.marked("title")}
                 value={values.title}
                 onChange={(e) => set("title", e.target.value)}
                 aria-describedby={ids.describedBy}
@@ -393,6 +427,8 @@ function AddPerson({
             />
           ))}
         </fieldset>
+        {pasted.extras}
+        {pasted.notice}
       </form>
     </div>
   );

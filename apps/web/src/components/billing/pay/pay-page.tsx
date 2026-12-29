@@ -8,8 +8,10 @@ import { authenticateCard, payByBankTransfer, payByCard, payPageOpened } from "@
 import { SpectorWordmark } from "@/components/brand/logos";
 import { Button, Callout, Card, Dialog, FOCUS_RING, Field, Input, Segmented, Skeleton } from "@/components/ui";
 import { formatDay, formatInstant } from "@/lib/billing";
+import type { Letterhead } from "@/lib/billing-letterhead";
 import { paymentLabel, type PayResult, type PayView } from "@/lib/billing-pay";
 import type { PaidOn } from "@/server/billing/provider";
+import { PayPageFirm, PayPageFrom } from "./letterhead";
 
 /*
  * The page a client pays from (M5, slice 3a), after Stripe's hosted invoice page: the invoice on the left (who it's
@@ -30,7 +32,7 @@ const RETAINER_CARDS = TEST_CARDS.slice(0, 3);
 
 const newKey = () => crypto.randomUUID();
 
-export function PayPage({ token, view, online }: { token: string; view: PayView; online: boolean }) {
+export function PayPage({ token, view, letterhead, online }: { token: string; view: PayView; letterhead: Letterhead | null; online: boolean }) {
   useEffect(() => {
     void payPageOpened(token);
   }, [token]);
@@ -40,7 +42,7 @@ export function PayPage({ token, view, online }: { token: string; view: PayView;
     <>
       {online ? <TestModeBanner /> : null}
       <main className="mx-auto grid w-full max-w-[1040px] flex-1 grid-cols-1 gap-8 px-4 py-8 md:grid-cols-[minmax(0,1fr)_400px] md:px-6 md:py-12">
-        <InvoiceSide token={token} view={view} />
+        <InvoiceSide token={token} view={view} letterhead={letterhead} />
         <div className="flex flex-col gap-4 md:sticky md:top-6 md:self-start">
           {view.status === "paid" ? (
             <PaidPanel view={view} />
@@ -57,11 +59,11 @@ export function PayPage({ token, view, online }: { token: string; view: PayView;
           {view.paymentInstructions && view.status !== "paid" ? <OtherWays online={online}>{view.paymentInstructions}</OtherWays> : null}
         </div>
       </main>
-      <PayPageFooter />
     </>
   );
 }
 
+/** Outside the firm's theme: Spector's mark keeps its own color. */
 export function PayPageFooter() {
   return (
     <footer className="mx-auto flex w-full max-w-[1040px] items-center gap-2 px-4 pb-8 text-xs text-muted md:px-6">
@@ -104,7 +106,7 @@ export function TestModeBanner() {
 }
 
 /** Who it's from, what's due, and the invoice itself. */
-function InvoiceSide({ token, view }: { token: string; view: PayView }) {
+function InvoiceSide({ token, view, letterhead }: { token: string; view: PayView; letterhead: Letterhead | null }) {
   const address = view.billTo?.client_address ?? null;
   const credited = view.creditedCents > 0;
   const refunded = view.refunds.reduce((sum, r) => sum + r.amountCents, 0);
@@ -113,7 +115,7 @@ function InvoiceSide({ token, view }: { token: string; view: PayView }) {
   return (
     <section aria-labelledby="pay-invoice" className="flex min-w-0 flex-col gap-6">
       <div className="flex flex-col gap-1">
-        <p className="text-sm font-semibold text-ink">{view.firmName}</p>
+        <PayPageFirm token={token} name={view.firmName} letterhead={letterhead} />
         <h1 id="pay-invoice" className="text-sm text-ink-2">
           Invoice {view.number}
         </h1>
@@ -127,7 +129,7 @@ function InvoiceSide({ token, view }: { token: string; view: PayView }) {
         </p>
       </div>
       {view.hasPdf ? (
-        <a href={`/pay/${token}/pdf`} className={`inline-flex items-center gap-1.5 self-start rounded-sm text-sm font-medium text-cta hover:underline ${FOCUS_RING}`}>
+        <a href={`/pay/${token}/pdf`} className={`inline-flex items-center gap-1.5 self-start rounded-sm text-sm font-medium text-cta-ink hover:underline ${FOCUS_RING}`}>
           <Download aria-hidden className="size-4" />
           Download invoice
         </a>
@@ -139,7 +141,7 @@ function InvoiceSide({ token, view }: { token: string; view: PayView }) {
           {address ? <p className="whitespace-pre-line text-ink-2">{address}</p> : null}
         </dd>
         <dt className="text-muted">From</dt>
-        <dd className="text-ink">{view.firmName}</dd>
+        <PayPageFrom name={view.firmName} letterhead={letterhead} />
         <dt className="text-muted">Matter</dt>
         <dd className="text-ink">{view.matterNumber ? `${view.matterNumber} · ${view.matterName}` : view.matterName}</dd>
         <dt className="text-muted">Issued</dt>

@@ -1,10 +1,12 @@
 import "server-only";
 import { PostgresAttemptLimiter, serverQueryable, type AttemptLimit, type Queryable } from "@spector/db";
 import { authHash, addressKey } from "@/lib/auth-limits";
+import type { Letterhead } from "@/lib/billing-letterhead";
 import type { InvoicePayment, InvoiceRefund, PaymentListRow, PaymentsSummary, PayView, PayViewVoid } from "@/lib/billing-pay";
 import { firmDbFromEnv } from "@/lib/db";
 import { localDbOn } from "@/lib/local-db";
 import { call, row, rows } from "@/server/sql";
+import { logoBytes, payPageLetterhead } from "./letterhead";
 import { isPayLinkToken, payLinkHash, payLinkToken } from "./pay-link";
 import { hasDisputes } from "./disputes";
 import { paymentProvider, type RefundRef } from "./provider";
@@ -257,6 +259,26 @@ export async function readPayPage(token: string, viewed: boolean, env: Env = pro
       takenBackCents: Number(p.taken_back_cents ?? 0),
     })),
   };
+}
+
+/** The firm's letterhead on its payment page. A page that can't read it is the page of a firm without one: still a page to pay from. */
+export async function readPayPageLetterhead(token: string, env: Env = process.env): Promise<Letterhead | null> {
+  try {
+    return await asServer((q) => payPageLetterhead(q, payLinkHash(token)), env);
+  } catch (error) {
+    console.error("[spector] The payment page's letterhead could not be read", error);
+    return null;
+  }
+}
+
+/** The logo on that page, or null: the link isn't one, or its firm has none. */
+export async function readPayPageLogo(token: string, env: Env = process.env): Promise<{ type: string; bytes: Buffer } | null> {
+  if (!isPayLinkToken(token)) return null;
+  return asServer(async (q) => {
+    const logo = (await payPageLetterhead(q, payLinkHash(token)))?.logo;
+    const bytes = logo ? await logoBytes(q, logo.id) : null;
+    return logo && bytes ? { type: logo.type, bytes } : null;
+  }, env);
 }
 
 /** The stored PDF's path behind a pay link, or null. */

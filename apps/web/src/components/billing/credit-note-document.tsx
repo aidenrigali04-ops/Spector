@@ -1,6 +1,7 @@
 import { Document, Page, Text, View } from "@react-pdf/renderer";
 import { taxLabel } from "@spector/core";
 import { formatDay, type CreditNote, type InvoiceDetail } from "@/lib/billing";
+import { PdfLetterhead, ruleColor } from "./pdf-letterhead";
 import { pdfMoney as money, pdfStyles as s } from "./pdf-styles";
 
 /*
@@ -11,9 +12,12 @@ import { pdfMoney as money, pdfStyles as s } from "./pdf-styles";
 export interface CreditNoteDocData {
   note: Pick<CreditNote, "number" | "note" | "totalCents" | "taxCents" | "refundedCents" | "keptCents" | "creditBackCents" | "issuedOn" | "lines">;
   invoice: Pick<InvoiceDetail, "number" | "issuedOn" | "tax" | "totalCents" | "clientName" | "clientAddress" | "recipients" | "matterName" | "matterNumber" | "firm">;
+  /** The letterhead's logo to draw, as a data URL. */
+  logoSrc?: string | null;
 }
 
-export function CreditNoteDocument({ data: { note, invoice } }: { data: CreditNoteDocData }) {
+export function CreditNoteDocument({ data: { note, invoice, logoSrc } }: { data: CreditNoteDocData }) {
+  const rule = ruleColor(invoice.firm.letterhead);
   const to = invoice.recipients.filter((r) => r.kind === "to");
   const meta: [string, string][] = [
     ["Credit note", note.number],
@@ -24,7 +28,7 @@ export function CreditNoteDocument({ data: { note, invoice } }: { data: CreditNo
     <Document title={`Credit note ${note.number}`} author={invoice.firm.name}>
       <Page size="LETTER" style={s.page}>
         <View style={s.head}>
-          <Text style={s.firm}>{invoice.firm.name}</Text>
+          <PdfLetterhead name={invoice.firm.name} letterhead={invoice.firm.letterhead} logoSrc={logoSrc} />
           <View>
             <Text style={s.title}>CREDIT NOTE</Text>
             <View style={s.meta}>
@@ -54,7 +58,7 @@ export function CreditNoteDocument({ data: { note, invoice } }: { data: CreditNo
           </View>
         </View>
 
-        <View style={s.headRow} fixed>
+        <View style={[s.headRow, rule]} fixed>
           <Text style={[s.cDesc, s.th]}>Credit for</Text>
           <Text style={[s.cAmount, s.th]}>Amount</Text>
         </View>
@@ -72,7 +76,7 @@ export function CreditNoteDocument({ data: { note, invoice } }: { data: CreditNo
               <Text>{money(note.taxCents)}</Text>
             </View>
           ) : null}
-          <View style={s.due}>
+          <View style={[s.due, rule]}>
             <Text style={s.dueText}>Total credit</Text>
             <Text style={s.dueText}>{money(note.totalCents)}</Text>
           </View>

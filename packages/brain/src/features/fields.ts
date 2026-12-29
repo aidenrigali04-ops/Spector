@@ -23,14 +23,14 @@ export const fieldsBlock = (fields: readonly FillField[], tags: readonly string[
     "</fields>",
   ].join("\n");
 
-/** `read` is what is read ("notes"). */
-export const howToFill = (read: string) => `- Each <field> is a property of one record at the firm: of is whose it is, label what it is called, and type how its value is written. Fill one in only when the ${read} give a value for that property of that same person, client or matter.
+/** `read` is what is read ("notes"). `few`: the last word, where most of what's read has none to give. */
+export const howToFill = (read: string, few = " Usually there are none, and fields is empty.") => `- Each <field> is a property of one record at the firm: of is whose it is, label what it is called, and type how its value is written. Fill one in only when the ${read} give a value for that property of that same person, client or matter.
 - field is the field's n, and passage the n of the one passage that gives the value.
 - words is copied exactly from that passage: the value itself, whole and with nothing else ("(206) 555-0144", "March 4, 2026").
 - option is the chosen <option>, exactly as listed, for a field that has them, and null for every other. words is then what makes it that one.
 - What someone used to have, may have, or is asked for is not a value. Someone else's phone number, email or address is not theirs, whoever mentions it.
 - When the ${read} give two different values for one field, give both, the one they rely on first. Do not choose for the reader.
-- Fill in nothing you have to work out, and nothing the ${read} do not say. Usually there are none, and fields is empty.`;
+- Fill in nothing you have to work out, and nothing the ${read} do not say.${few}`;
 
 export const RawFields = z.array(z.object({ field: z.number(), passage: z.number(), words: z.string(), option: z.string().nullable() }));
 export type RawFields = z.infer<typeof RawFields>;

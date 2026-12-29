@@ -51,8 +51,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { buildClientsBriefCases } from "./features/clients-brief";
 import { buildDocsFindingsCases } from "./features/docs-findings";
+import { buildDocsFillCases } from "./features/docs-fill";
 import { buildDocsRecordsCases } from "./features/docs-records";
 import { buildClientsLogCases } from "./features/clients-log";
+import { buildClientsPasteCases } from "./features/clients-paste";
 import { buildDocsReadCases } from "./features/docs-read";
 import { buildAgreementsRewordCases } from "./features/agreements-reword";
 import { buildAgreementsWriteCases } from "./features/agreements-write";
@@ -2309,6 +2311,7 @@ export function writeFeatureSets(): void {
     "docs-proofread": buildDocsProofreadCases(),
     "docs-findings": buildDocsFindingsCases(),
     "docs-records": buildDocsRecordsCases(),
+    "docs-fill": buildDocsFillCases(),
     "messages-read": buildMessagesReadCases(),
     "messages-catch-up": buildMessagesCatchUpCases(),
     "messages-search": buildMessagesSearchCases(),
@@ -2317,9 +2320,10 @@ export function writeFeatureSets(): void {
     "meetings-tasks": buildMeetingsTasksCases(),
     "meetings-recap": buildMeetingsRecapCases(),
     "clients-brief": buildClientsBriefCases(),
-    "clients-log": buildClientsLogCases(),
     "agreements-reword": buildAgreementsRewordCases(),
     "agreements-write": buildAgreementsWriteCases(),
+    "clients-log": buildClientsLogCases(),
+    "clients-paste": buildClientsPasteCases(),
   };
   for (const [name, cases] of Object.entries(sets)) {
     write(`${DATASETS}features/${name}.jsonl`, cases.map((c) => JSON.stringify(c)).join("\n") + "\n");

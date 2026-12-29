@@ -107,6 +107,7 @@ function testUi(firm: DocStyles | null = null, admin = true) {
     helpMeWrite: null,
     draftWithAi: null,
     proofread: null,
+    fillBlanks: null,
   } satisfies DocUi;
 }
 

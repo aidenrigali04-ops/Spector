@@ -108,6 +108,7 @@ function testUi(): DocUi {
     helpMeWrite: null,
     draftWithAi: null,
     proofread: null,
+    fillBlanks: null,
   };
 }
 

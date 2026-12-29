@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { connection } from "next/server";
-import { Suspense } from "react";
-import { PayPage, PayPageNotice, PayPageSkeleton } from "@/components/billing/pay/pay-page";
+import { Suspense, type ReactNode } from "react";
+import { PayPage, PayPageFooter, PayPageNotice, PayPageSkeleton } from "@/components/billing/pay/pay-page";
 import { RetainerPayPage } from "@/components/billing/pay/retainer-pay-page";
 import { KeepsEarly } from "@/components/shell/keeps-early";
 import { clientIp } from "@/lib/auth-limits";
-import { countPayView, onlinePaymentsOn, readPayPage } from "@/server/billing/payments";
+import { letterheadTheme, type Letterhead } from "@/lib/billing-letterhead";
+import { BRAND_FONT_VARIABLES } from "@/lib/brand-fonts";
+import { countPayView, onlinePaymentsOn, readPayPage, readPayPageLetterhead } from "@/server/billing/payments";
 import { readRetainerPage } from "@/server/billing/retainers";
 
 /*
@@ -51,7 +53,14 @@ async function Loader({ params }: Pick<PageProps<"/pay/[token]">, "params">) {
         </PayPageNotice>
       );
     }
-    if (request) return <RetainerPayPage token={token} view={request} online={onlinePaymentsOn(process.env)} />;
+    if (request) {
+      const letterhead = await readPayPageLetterhead(token);
+      return (
+        <PayPageTheme letterhead={letterhead}>
+          <RetainerPayPage token={token} view={request} letterhead={letterhead} online={onlinePaymentsOn(process.env)} />
+        </PayPageTheme>
+      );
+    }
     return (
       <PayPageNotice title="This payment link isn't valid">
         Check you opened the whole link from the message you were sent. If it still doesn&apos;t open, ask whoever sent it for a new one.
@@ -65,5 +74,22 @@ async function Loader({ params }: Pick<PageProps<"/pay/[token]">, "params">) {
       </PayPageNotice>
     );
   }
-  return <PayPage token={token} view={view} online={onlinePaymentsOn(process.env)} />;
+  const letterhead = await readPayPageLetterhead(token);
+  return (
+    <PayPageTheme letterhead={letterhead}>
+      <PayPage token={token} view={view} letterhead={letterhead} online={onlinePaymentsOn(process.env)} />
+    </PayPageTheme>
+  );
+}
+
+/** The page in the firm's font, its buttons and links in the firm's color, over Spector's line. */
+function PayPageTheme({ letterhead, children }: { letterhead: Letterhead | null; children: ReactNode }) {
+  return (
+    <>
+      <div className={`contents ${letterhead ? BRAND_FONT_VARIABLES : ""}`} style={letterheadTheme(letterhead)}>
+        {children}
+      </div>
+      <PayPageFooter />
+    </>
+  );
 }

@@ -1,0 +1,7 @@
+[
+  { "asks": "Client address", "says": [{ "words": "410 Harbor Road, Portland, ME 04101", "kind": "text" }] },
+  { "asks": "Scope of work", "says": [{ "words": "the breach-of-contract claim against Northwind Freight, through trial if needed", "kind": "text" }] },
+  { "asks": "Amount still owed", "says": [{ "words": "$8,635.00", "kind": "amount" }, { "words": "$3,150.00", "kind": "amount" }] },
+  { "beside": "our time is billed at", "says": [{ "words": "$450 per hour", "kind": "amount" }] },
+  { "asks": "Place of the hearing", "says": [{ "words": "Courthouse, Room 412", "kind": "text" }] }
+]
