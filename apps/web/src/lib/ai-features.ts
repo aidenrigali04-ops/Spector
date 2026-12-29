@@ -57,6 +57,8 @@ export const AI_FEATURES = [
   "agreements-fill",
   /** Agreements: a whole one from a lawyer's own words, from the closest template, with what it lacks to add one at a time. */
   "agreements-draft",
+  /** Review Tables: a document's answers to a table's questions, each beside its passage, to accept or dismiss (Fill with Spector). */
+  "tables-fill",
   /** Invoicing: a draft beside the billing terms of the agreement the client signed. */
   "invoices-prebill",
   /** Invoicing: descriptions for a person's time, from what they did that day. */

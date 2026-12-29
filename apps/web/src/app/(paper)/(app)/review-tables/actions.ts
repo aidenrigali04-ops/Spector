@@ -47,6 +47,7 @@ function refusal(error: DbError, what: string, fits?: string): { ok: false; mess
 }
 
 const EXCLUDED = "This document is excluded from review. Bring it back into review first.";
+const ASKED_AGAIN = "This suggestion changed after you opened the table. Reload to see it.";
 const REPLACED = "This question was changed after you opened the table. Reload to see its new version.";
 
 /** A refusal because the document is excluded or the question has a newer version, in words; null for any other error. */
@@ -243,6 +244,38 @@ export async function clearReviewCell(rowId: string, columnId: string): Promise<
   if (error) return closed(error) ?? refusal(error, "clear an answer");
   if (data === "kept") return { ok: false, message: REPLACED };
   return { ok: true };
+}
+
+/**
+ * Makes Spector's suggestion the person's own answer, linked to its passage, or `answer` where they changed it first.
+ * `cell` is what the cell says now; `taken` when somebody answered it first, and theirs stays.
+ */
+export async function acceptReviewSuggestion(id: string, answer: string | null = null): Promise<Done<{ cell: ReviewCell | null; taken: boolean }>> {
+  const text = answer === null ? null : z.string().trim().min(1).max(5000).safeParse(answer);
+  if (!Id.safeParse(id).success) return { ok: false, message: ASKED_AGAIN };
+  if (text && !text.success) return { ok: false, message: "Write an answer of up to 5000 characters." };
+  const { data, error } = await tryAsViewer(async (q, v) => {
+    const at = await row<{ rowId: string; columnId: string }>(
+      q,
+      `select row_id::text as "rowId", column_id::text as "columnId" from public.review_suggestions where id = $1 and workspace_id = $2`,
+      [id, v.firm.id],
+    );
+    if (!at) return { came: "gone", cell: null };
+    const said = await row<{ came: string }>(q, "select public.accept_review_suggestion($1, $2) as came", [id, text?.data ?? null]);
+    return { came: said!.came, cell: await reviewCellOn(q, v.firm.id, at.rowId, at.columnId) };
+  });
+  if (error) return closed(error) ?? refusal(error, "accept a suggestion", "This answer doesn't fit the question.");
+  if (data.came === "stale") return { ok: false, message: "The page no longer has this passage. Ask Spector again." };
+  if (data.came === "gone") return { ok: false, message: ASKED_AGAIN };
+  return { ok: true, cell: data.cell, taken: data.came === "answered" };
+}
+
+/** Puts a suggestion aside, so a press on the column doesn't ask for it again; or, with `back`, brings it back. */
+export async function dismissReviewSuggestion(id: string, back = false): Promise<Done> {
+  if (!Id.safeParse(id).success) return { ok: false, message: ASKED_AGAIN };
+  const { data, error } = await tryAsViewer((q) => row<{ done: boolean }>(q, "select public.dismiss_review_suggestion($1, $2) as done", [id, back]));
+  if (error) return refusal(error, "dismiss a suggestion");
+  return data?.done ? { ok: true } : { ok: false, message: ASKED_AGAIN };
 }
 
 /** The pages of a row's record that have text, to link a passage from. */

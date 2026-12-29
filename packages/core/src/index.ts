@@ -26,6 +26,7 @@ export * from "./calendar";
 export * from "./releases";
 export * from "./review";
 export * from "./record-review";
+export * from "./table-fill";
 export * from "./billing";
 export * from "./theory";
 export * from "./workflows";
