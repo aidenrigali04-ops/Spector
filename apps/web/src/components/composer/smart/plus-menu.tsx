@@ -43,7 +43,7 @@ const ADDS: readonly Add[] = [
   { id: "name", label: "A client, person or file", hint: "From your firm's records", Icon: AtSign, run: (a) => a.onName?.("any"), needsNames: true },
   { id: "matter", label: "A matter", hint: "Ask about it, or work inside it", Icon: FolderClosed, run: (a) => a.onName?.("matter"), needsNames: true },
   { id: "time", label: "A date or deadline", hint: "A day, a time, or a due date", Icon: CalendarDays, run: (a) => a.onName?.("time"), needsNames: true },
-  { id: "app", label: "An app", hint: "Gmail, Outlook, Sheets and others", Icon: Plug, run: (a) => a.onName?.("app"), needsNames: true },
+  { id: "app", label: "An app", hint: "Gmail, Outlook, Drive and others", Icon: Plug, run: (a) => a.onName?.("app"), needsNames: true },
 ];
 
 export function PlusMenu({
