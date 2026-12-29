@@ -888,6 +888,27 @@ describe("a thread", () => {
     expect(threads.readThread).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps the keyboard when it's opened again before its message had it back", async () => {
+    opening();
+    await show([row("m1", "the terms"), row("m2", "lunch?")]);
+    await click(button("Reply in thread", message("m1")));
+    // A slow screen: the frame the message would have the keyboard back in comes after the thread is open again.
+    const frames = new Map<number, FrameRequestCallback>();
+    let n = 0;
+    vi.stubGlobal("requestAnimationFrame", (f: FrameRequestCallback) => (frames.set(++n, f), n));
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => frames.delete(id));
+    try {
+      await key({ key: ".", metaKey: true });
+      expect(panel()).toBeNull();
+      await key({ key: ".", metaKey: true }, window);
+      expect(document.activeElement).toBe(panel().querySelector("textarea"));
+      await act(async () => [...frames.values()].forEach((f) => f(0)));
+      expect(document.activeElement).toBe(panel().querySelector("textarea"));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("gives the keyboard back to its message, and ⌘. brings it back", async () => {
     opening();
     await show([row("m1", "the terms"), row("m2", "lunch?")]);

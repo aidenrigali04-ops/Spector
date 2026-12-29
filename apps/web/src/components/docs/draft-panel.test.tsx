@@ -242,6 +242,19 @@ describe("the firm's own clauses and templates", () => {
     expect(outlineOf(keptDraft("d1")!.plan!).sections[1]).toMatchObject({ clause: FEES });
   });
 
+  it("stay given up when the outline is changed, whatever comes back, and can still be taken back", async () => {
+    await start(withClause);
+    await click("Have Spector write it, Fees");
+    for (const outlining of [withClause, PLAN]) {
+      reply({ outlining });
+      await type(field("What to change in the outline"), "Add a section on insurance");
+      await enter(field("What to change in the outline"));
+      expect(field("What Fees says").value).toBe("What the client pays.");
+      expect(outlineOf(keptDraft("d1")!.plan!).sections[1]).not.toHaveProperty("clause");
+      expect(named("Use the clause: Monthly fees, Fees")).toBeDefined();
+    }
+  });
+
   it("don't stop the draft when a clause is gone: Spector writes the section and goes on", async () => {
     await start(withClause);
     reply({ writing: wrote("Between A and B.") });

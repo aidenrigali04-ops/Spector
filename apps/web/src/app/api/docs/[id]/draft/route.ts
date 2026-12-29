@@ -1,4 +1,4 @@
-import { docGiven, docsFixtureModel, outlineDocument, writeSection } from "@spector/brain";
+import { docGiven, docsFixtureModel, namedIn, outlineDocument, writeSection } from "@spector/brain";
 import { DRAFT_COVERS_MAX, DRAFT_NAME_MAX, DRAFT_SECTIONS_MAX, DRAFT_TITLE_MAX, draftedDoubts, passagesOf, WRITE_CHANGES_MAX, WRITE_REQUEST_MAX, type DocOutlining, type DocWriting } from "@spector/core/docs";
 import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
@@ -19,7 +19,7 @@ type Answer =
   | { outlining: DocOutlining; notRead?: string[] }
   | { writing: DocWriting; revision: number; notRead?: string[] }
   /** A clause or a template, word for word. */
-  | { kept: KeptText; revision: number }
+  | { kept: KeptText & { named?: { title: string[]; section: string[] } }; revision: number; notRead?: string[] }
   | { error: string };
 const answer = (body: Answer, status = 200) => Response.json(body, { status, headers: PRIVATE });
 
@@ -81,19 +81,26 @@ export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/d
     if (!doc || doc.removed) return answer({ error: NOT_FOUND }, 404);
     if (doc.role !== "editor") return answer({ error: "Only someone who can edit this document can draft in it." }, 403);
     const ask = body.data;
-    const clause = ask.step === "section" ? ask.outline.sections[ask.at]?.clause : undefined;
-    if (ask.step === "template" || clause) {
-      const kept = await asViewer((q, viewer) => (ask.step === "template" ? draftTemplateOn(q, viewer, doc.id, ask.template) : draftClauseOn(q, viewer, doc.id, clause!.id)));
-      return kept ? answer({ kept, revision: doc.revision }) : answer({ error: clause ? CLAUSE_GONE : TEMPLATE_GONE }, 404);
+    if (ask.step === "template") {
+      const kept = await asViewer((q, viewer) => draftTemplateOn(q, viewer, doc.id, ask.template));
+      return kept ? answer({ kept, revision: doc.revision }) : answer({ error: TEMPLATE_GONE }, 404);
     }
     const passages = ask.step === "section" ? passagesOf(doc.content) : [];
+    const clause = ask.step === "section" ? ask.outline.sections[ask.at]?.clause : undefined;
     // Too much to read: said without using one of their questions for the day.
-    if (passages.length && "stop" in docGiven({ title: doc.title, passages })) return answer({ writing: { status: "too_long" }, revision: doc.revision });
+    if (!clause && passages.length && "stop" in docGiven({ title: doc.title, passages })) return answer({ writing: { status: "too_long" }, revision: doc.revision });
     // The same words for every section, so that the records are the same too: they're then read from the cache.
     const changes = ask.step === "outline" && ask.redo ? [...ask.redo.earlier, ask.redo.change] : [];
     const filed = await recordsFor(doc, member, { words: [ask.request, ask.known, ...changes].filter(Boolean).join("\n"), picks: ask.picks });
     // Stopped while the records were read: it uses none of the day's questions.
     if (request.signal.aborted) return answer({ error: FAILED }, 499);
+    if (ask.step === "section" && clause) {
+      const kept = await asViewer((q, viewer) => draftClauseOn(q, viewer, doc.id, clause.id));
+      if (!kept) return answer({ error: CLAUSE_GONE }, 404);
+      // The title and the section's name are the outline's, and a model wrote them: they're checked as any section's are.
+      const named = namedIn({ ...ask, passages, records: filed, doubted: draftedDoubts(doc.content) });
+      return answer({ kept: { ...kept, named }, revision: doc.revision, notRead: filed?.notRead });
+    }
     const common = {
       feature: "docs-draft" as const,
       member,

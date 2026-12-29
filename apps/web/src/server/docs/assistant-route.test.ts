@@ -99,7 +99,7 @@ const draft = async (id: string, body: unknown = { step: "outline", request: NDA
     new Request(`${ORIGIN}/api/docs/${id}/draft`, { method: "POST", headers: { host: "localhost:3000", ...headers }, body: JSON.stringify(body) }),
     { params: Promise.resolve({ id }) } as never,
   );
-  return { status: res.status, cache: res.headers.get("cache-control"), body: (await res.json()) as { outlining?: DocOutlining; writing?: DocWriting; kept?: { content: DocJSON; missing: string[] }; revision?: number; notRead?: string[]; error?: string } };
+  return { status: res.status, cache: res.headers.get("cache-control"), body: (await res.json()) as { outlining?: DocOutlining; writing?: DocWriting; kept?: { content: DocJSON; missing: string[]; named?: { title: string[]; section: string[] } }; revision?: number; notRead?: string[]; error?: string } };
 };
 /** Every call logged for these features, whoever's, the newest first. */
 const logged = async () =>
@@ -510,6 +510,8 @@ describe("a whole document, drafted", () => {
     expect(bodyText(scope.body.kept!.content)).toContain("Bellhaven");
     expect(scope.body.kept!.missing).toEqual([]);
     expect((await section(2)).body.kept!.missing).toHaveLength(1);
+    // The title over it is the outline's: a figure nothing gives is one to check.
+    expect((await section(1, { ...outline, title: "Engagement for $45,000" })).body.kept!.named).toEqual({ title: ["45,000"], section: [] });
     // One that's no longer there says so, and the section is still to be written.
     const gone = { ...outline, sections: outline.sections.map((s) => ({ ...s, clause: { id: SEED.firmId, title: "Gone" } })) };
     const none = await section(1, gone);

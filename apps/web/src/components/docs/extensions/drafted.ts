@@ -134,7 +134,7 @@ export const Drafted = Extension.create({
   addGlobalAttributes() {
     return [
       {
-        types: ["paragraph", "heading"],
+        types: ["paragraph", "heading", "codeBlock"],
         attributes: {
           [DRAFTED]: {
             default: null,
