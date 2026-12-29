@@ -134,7 +134,7 @@ export function TimeSheet({
             ))}
           </nav>
         ) : null}
-        <div className="ml-auto flex items-center gap-4 text-sm">
+        <div className="ml-auto flex items-center gap-4 text-sm max-sm:ml-0 max-sm:flex-wrap max-sm:gap-y-2">
           <span className="text-muted">
             <span className="font-semibold text-ink tabular-nums">{formatHours(weekTotal)}</span> h this week
           </span>

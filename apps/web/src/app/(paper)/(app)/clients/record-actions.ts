@@ -22,7 +22,7 @@ export type Done = { ok: true } | { ok: false; message: string };
 export type DeleteResult =
   | { ok: true; name: string }
   | { ok: false; reason: "has_matters" | "is_party" | "on_hold" | "view_only" | "failed"; count?: number; deleted?: boolean; deletedUntil?: string };
-export type RestoreResult = { ok: true } | { ok: false; reason: "restore_expired" | "failed" };
+export type RestoreResult = { ok: true } | { ok: false; reason: "restore_expired" | "name_taken" | "failed" };
 
 /** A record that can be followed: a client or person now; a matter once matters have records. */
 export interface FollowTarget {
@@ -152,7 +152,7 @@ export async function restoreRecord(target: RecordRef): Promise<RestoreResult> {
     return live.rows.length > 0;
   });
   if (error) {
-    if (error.code === "P0001" && error.message === "restore_expired") return { ok: false, reason: "restore_expired" };
+    if (error.code === "P0001" && (error.message === "restore_expired" || error.message === "name_taken")) return { ok: false, reason: error.message };
     console.error("[spector] Could not restore a record", error);
     return { ok: false, reason: "failed" };
   }
