@@ -1,8 +1,9 @@
-import { DRAFT_ID, DRAFTED, DRAFT_SCHEME, draftedSection, draftTitle, type DraftOutline, type WrittenBlock } from "@spector/core/docs";
+import { clauseSection, DRAFT_ID, DRAFTED, DRAFT_SCHEME, draftedSection, draftTitle, type DocJSON, type DraftOutline, type WrittenBlock } from "@spector/core/docs";
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { nodesOf } from "./clauses";
+import { canShow, replaceDocument } from "./extensions/document";
 import { draftedIn, marksAsTheyAre, type DraftedBlock } from "./extensions/drafted";
 import { asItIs } from "./extensions/suggestions";
 
@@ -22,18 +23,21 @@ const hasHeadings = (doc: PMNode) => {
   return has;
 };
 
-export interface Written {
-  blocks: readonly WrittenBlock[];
-  /** What to check in the document's title and in the section's name. */
-  named?: { title: string[]; section: string[] };
-}
+/** What a section is: what Spector wrote for it, or a clause of the library as it's kept. */
+export type Written =
+  | {
+      blocks: readonly WrittenBlock[];
+      /** What to check in the document's title and in the section's name. */
+      named?: { title: string[]; section: string[] };
+    }
+  | { clause: readonly DocJSON[] };
 
 /**
  * Puts a section of the outline at the document's end, every paragraph in it marked unread and as this draft's; the
  * first one put in has the title over it. The caret and the view stay where they are. Sections are numbered only where
  * that numbers nobody else's headings. False, and nothing changed, when it can't go in.
  */
-export function putSection(editor: Editor, outline: DraftOutline, at: number, { blocks, named }: Written, { id, first }: { id: string; first: boolean }): boolean {
+export function putSection(editor: Editor, outline: DraftOutline, at: number, written: Written, { id, first }: { id: string; first: boolean }): boolean {
   if (editor.isDestroyed || !editor.isEditable) return false;
   const { state } = editor;
   const { doc, selection } = state;
@@ -41,7 +45,9 @@ export function putSection(editor: Editor, outline: DraftOutline, at: number, { 
   if (!section) return false;
   const numbered = outline.numbered && (doc.attrs.headingNumbering !== null || !hasHeadings(doc));
   const title = first ? outline.title.trim() : "";
-  const nodes = nodesOf(state, [...(title ? draftTitle(title, id, named?.title) : []), ...draftedSection(section, blocks, { numbered, id, unsure: named?.section })]);
+  const named = "clause" in written ? undefined : written.named;
+  const body = "clause" in written ? clauseSection(section, written.clause, { numbered, id }) : draftedSection(section, written.blocks, { numbered, id, unsure: named?.section });
+  const nodes = nodesOf(state, [...(title ? draftTitle(title, id, named?.title) : []), ...body]);
   if (!nodes?.length) return false;
   // The empty line a document starts with, or ends on, is where it goes: above it, when someone is about to type there.
   const last = doc.lastChild!;
@@ -53,6 +59,15 @@ export function putSection(editor: Editor, outline: DraftOutline, at: number, { 
   if (numbered && doc.attrs.headingNumbering === null) tr.setDocAttribute("headingNumbering", DRAFT_SCHEME);
   editor.view.dispatch(closeHistory(marksAsTheyAre(asItIs(tr))));
   return true;
+}
+
+/** Whether there's nothing in the document yet, so a template can be all of it. */
+export const isBlank = (editor: Editor): boolean => editor.state.doc.childCount === 1 && blankLine(editor.state.doc.firstChild);
+
+/** Starts the document from a template: its text and its settings, as a document made from it has them. One undo step. */
+export function putTemplate(editor: Editor, content: DocJSON): boolean {
+  if (editor.isDestroyed || !editor.isEditable || !isBlank(editor) || !canShow(editor, content)) return false;
+  return replaceDocument(editor, content, { emitUpdate: true });
 }
 
 /** The paragraph to read after the one the caret is in; the first again after the last. */

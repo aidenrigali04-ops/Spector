@@ -5,6 +5,7 @@ import { z } from "zod";
 import { aiFeatureOn } from "@/lib/ai-features";
 import { currentMember } from "@/lib/member";
 import { runAiFeature } from "@/server/ai/run";
+import { draftClauseOn, draftLibraryOn, draftTemplateOn, type KeptText } from "@/server/docs/draft-library";
 import { fromThisSite } from "@/server/docs/from-this-site";
 import { Picks, recordsFor } from "@/server/docs/picks";
 import { getDocument } from "@/server/docs/queries";
@@ -13,7 +14,12 @@ import { getDocument } from "@/server/docs/queries";
 export const maxDuration = 300;
 
 const PRIVATE = { "Cache-Control": "private, no-store" };
-type Answer = { outlining: DocOutlining; notRead?: string[] } | { writing: DocWriting; revision: number; notRead?: string[] } | { error: string };
+type Answer =
+  | { outlining: DocOutlining; notRead?: string[] }
+  | { writing: DocWriting; revision: number; notRead?: string[] }
+  /** A clause or a template, word for word. */
+  | { kept: KeptText; revision: number }
+  | { error: string };
 const answer = (body: Answer, status = 200) => Response.json(body, { status, headers: PRIVATE });
 
 const words = z.string().trim().min(1).max(WRITE_REQUEST_MAX);
@@ -22,7 +28,7 @@ const Outline = z
     title: z.string().max(DRAFT_TITLE_MAX),
     numbered: z.boolean(),
     sections: z
-      .array(z.object({ name: z.string().trim().min(1).max(DRAFT_NAME_MAX), covers: z.string().max(DRAFT_COVERS_MAX), titled: z.boolean() }).strict())
+      .array(z.object({ name: z.string().trim().min(1).max(DRAFT_NAME_MAX), covers: z.string().max(DRAFT_COVERS_MAX), titled: z.boolean(), clause: z.object({ id: z.uuid(), title: z.string().max(300) }).strict().optional() }).strict())
       .min(1)
       .max(DRAFT_SECTIONS_MAX),
   })
@@ -44,16 +50,22 @@ const Ask = z.discriminatedUnion("step", [
     })
     .strict(),
   z.object({ step: z.literal("section"), ...asked, outline: Outline, at: z.number().int().min(0) }).strict(),
+  /** The template it was offered, to start from. */
+  z.object({ step: z.literal("template"), ...asked, template: z.uuid() }).strict(),
 ]);
 
 const NOT_FOUND = "This document isn't available.";
 const FAILED = "Spector couldn't draft this. Try again.";
+const CLAUSE_GONE = "That clause isn't in your library any more. Spector can write this section, or you can leave it out.";
+const TEMPLATE_GONE = "That template isn't there any more.";
 
 /**
  * Draft with AI: a document's outline, then its sections one at a time (packages/brain/src/features/docs/draft.ts). A
  * section is written from the document's last save, which the editor makes first, so what the person changed in the
  * sections before it counts, and from the firm's records, all read here as the person asking. It changes nothing: the
- * editor puts each section in, marked as unread. Only for someone who may edit the document.
+ * editor puts each section in, marked as unread. A section that's one of the firm's clauses, and a template, come from
+ * the library word for word: no model is asked, and none of the day's questions is used. Only for someone who may edit
+ * the document.
  */
 export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/draft">) {
   if (!fromThisSite(request)) return answer({ error: "This can only be asked from Spector." }, 403);
@@ -68,6 +80,11 @@ export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/d
     if (!doc || doc.removed) return answer({ error: NOT_FOUND }, 404);
     if (doc.role !== "editor") return answer({ error: "Only someone who can edit this document can draft in it." }, 403);
     const ask = body.data;
+    const clause = ask.step === "section" ? ask.outline.sections[ask.at]?.clause : undefined;
+    if (ask.step === "template" || clause) {
+      const kept = await asViewer((q, viewer) => (ask.step === "template" ? draftTemplateOn(q, viewer, doc.id, ask.template) : draftClauseOn(q, viewer, doc.id, clause!.id)));
+      return kept ? answer({ kept, revision: doc.revision }) : answer({ error: clause ? CLAUSE_GONE : TEMPLATE_GONE }, 404);
+    }
     const passages = ask.step === "section" ? passagesOf(doc.content) : [];
     // Too much to read: said without using one of their questions for the day.
     if (passages.length && "stop" in docGiven({ title: doc.title, passages })) return answer({ writing: { status: "too_long" }, revision: doc.revision });
@@ -87,7 +104,8 @@ export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/d
     const { request: wanted, known } = ask;
     if (ask.step === "outline") {
       const { redo } = ask;
-      const run = await runAiFeature({ ...common, call: (model, context) => outlineDocument({ request: wanted, known, records: filed, redo, context, signal: request.signal }, model) });
+      const library = await asViewer(draftLibraryOn);
+      const run = await runAiFeature({ ...common, call: (model, context) => outlineDocument({ request: wanted, known, records: filed, library, redo, context, signal: request.signal }, model) });
       return run.ok ? answer({ outlining: run.data, notRead: filed?.notRead }) : answer({ error: run.message }, run.status);
     }
     const { outline, at } = ask;
