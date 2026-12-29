@@ -295,12 +295,14 @@ function wall(at: string, zone: string): string {
 const utc = (at: string) => new Date(at).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
 
 function dateLine(name: string, e: Pick<IcsEvent, "allDay" | "timeZone">, value: string): string {
-  return e.allDay ? `${name};VALUE=DATE:${compactDate(value)}` : `${name};TZID=${e.timeZone}:${wall(value, e.timeZone)}`;
+  if (e.allDay) return `${name};VALUE=DATE:${compactDate(value)}`;
+  return e.timeZone === "UTC" ? `${name}:${utc(value)}` : `${name};TZID=${e.timeZone}:${wall(value, e.timeZone)}`;
 }
 
 /**
  * A calendar's events as an iCalendar file. A timed event's times are written on its own zone's clock, named by
- * TZID, so a weekly 9 AM stays at 9 AM across a change of clocks wherever the file is opened.
+ * TZID, so a weekly 9 AM stays at 9 AM across a change of clocks wherever the file is opened. One in UTC is that moment
+ * to every calendar, even one that doesn't know the zone's name.
  */
 export function toIcs(events: IcsEvent[], { name, now }: { name: string; now: string }): string {
   const out = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Spector//Calendar//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH", `X-WR-CALNAME:${escape(name)}`];

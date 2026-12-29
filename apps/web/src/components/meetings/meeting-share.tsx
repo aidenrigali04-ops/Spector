@@ -1,6 +1,6 @@
 "use client";
 
-import { exactTime } from "@spector/core";
+import { calendarDate, exactTime, zonedTime } from "@spector/core";
 import { Check, Share2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState, useTransition } from "react";
@@ -45,11 +45,15 @@ function standing(r: MeetingRecap, timeZone: string): string {
   }
 }
 
+/** "at Jan 5, 2027, 10:00 AM", or "on Jan 6, 2027" for one that's all day. */
+const whenItIs = (at: { startsAt: string; days?: { from: string } }, timeZone: string) =>
+  at.days ? `on ${calendarDate(new Date(zonedTime(at.days.from, "12:00", timeZone)), timeZone)}` : `at ${exactTime(new Date(at.startsAt), timeZone)}`;
+
 /** When the client is told it is, when that isn't what the meeting says; null when there's nothing to tell apart. */
 function whenTheySee(m: MeetingDetail, when: MeetingSharing["when"]): string | null {
   if (!when) return "Its time changed on Calendar, so they don't see it now. Open the meeting from its new time there, and share that one.";
   if (when.state === "canceled" && m.state !== "canceled") return "It was deleted from Calendar, so they see it as canceled.";
-  if (Date.parse(when.startsAt) !== Date.parse(m.startsAt)) return `It moved on Calendar: they see it at ${exactTime(new Date(when.startsAt), m.timeZone)}.`;
+  if (Date.parse(when.startsAt) !== Date.parse(m.startsAt)) return `It moved on Calendar: they see it ${whenItIs(when, m.timeZone)}.`;
   return null;
 }
 
@@ -346,7 +350,7 @@ function ShareForm({
         </label>
       ) : null}
       <div className="flex flex-col gap-1 text-xs text-muted">
-        <p>{whenTheySee(m, when) ?? `They see it at ${exactTime(new Date(at.startsAt), m.timeZone)}.${m.event ? " If it moves on Calendar, they see its new time." : ""}`}</p>
+        <p>{whenTheySee(m, when) ?? `They see it ${whenItIs(at, m.timeZone)}.${m.event ? " If it moves on Calendar, they see its new time." : ""}`}</p>
         <p role="status">
           <PortalAudience clientId={to.client.id} matterId={to.matterId} />
         </p>

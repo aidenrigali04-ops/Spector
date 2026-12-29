@@ -39,7 +39,7 @@ const { meetingSharing } = await import("../meetings/share");
 const { GET: calendarFile } = await import("@/app/(paper)/(portal)/portal/[address]/meetings/[id]/calendar/route");
 const { portalHome } = await import("./client");
 const { readPortalSession } = await import("./cookie");
-const { portalMeeting, portalMeetings } = await import("./meetings");
+const { portalMeeting, portalMeetings, portalMeetingsIfRead } = await import("./meetings");
 
 const HERE = "marrow-lisle";
 const { bellhaven } = SEED.clients;
@@ -197,6 +197,25 @@ it("keeps the portal and the meeting's page working before its tables are there"
   }
 });
 
+it("leaves the portal's first page whole when meetings can't be read", async () => {
+  const said = vi.spyOn(console, "error").mockImplementation(() => {});
+  await db.asServer(async (q) => {
+    await q.query("alter function public.portal_meetings(text, text) rename to portal_meetings_later");
+    await q.query("create function public.portal_meetings(text, text) returns jsonb language plpgsql as $$ begin raise exception 'took too long' using errcode = '57014'; end $$");
+  });
+  try {
+    await expect(theirs()).rejects.toThrow("took too long");
+    expect(await portalMeetingsIfRead(HERE, session)).toEqual([]);
+    expect(said).toHaveBeenCalledOnce();
+  } finally {
+    await db.asServer(async (q) => {
+      await q.query("drop function public.portal_meetings(text, text)");
+      await q.query("alter function public.portal_meetings_later(text, text) rename to portal_meetings");
+    });
+    said.mockRestore();
+  }
+});
+
 /** One shared meeting's event, changed on Calendar as its organizer would. */
 const eventOf = async (id: string) => (await run<{ event: string }>("select event_id as event from public.meeting_sessions where id = $1", [id]))[0]!.event;
 
@@ -217,6 +236,37 @@ it("follows its event on Calendar without being opened from there: moved, delete
   expect((await meetingSharing(id))!.when!.state).toBe("canceled");
   await run("update public.events set deleted_at = null where id = $1", [event]);
   expect(await theirs()).toMatchObject([{ state: "scheduled", video_url: "https://us02web.zoom.us/j/123" }]);
+  await unshareMeeting(id);
+});
+
+it("has a call's link wherever the invitation had it, and all of when and where in the calendar file", async () => {
+  as("dana");
+  const id = await meeting("Where", "2 days");
+  await shareMeeting(id, { ...words(), title: "Where" });
+  const event = await eventOf(id);
+  const file = async () => {
+    const [m] = await theirs();
+    const res = await calendarFile(new Request("http://spector.example"), { params: Promise.resolve({ address: HERE, id: m!.id }) } as never);
+    return (await res.text()).replace(/\r\n /g, "").split("\r\n");
+  };
+  const compact = (at: string) => at.replace(/[-:]|\.\d{3}/g, "");
+
+  // Both a place and a call, at a moment that's the same in every zone.
+  await run("update public.events set location = '12 Mill Lane' where id = $1", [event]);
+  const [both] = await theirs();
+  expect(both).toMatchObject({ how: "Zoom", location: "12 Mill Lane", video_url: "https://us02web.zoom.us/j/123" });
+  expect(await file()).toEqual(expect.arrayContaining(["LOCATION:12 Mill Lane", "DESCRIPTION:Join the call: https://us02web.zoom.us/j/123", `DTSTART:${compact(both!.starts_at)}`, `DTEND:${compact(both!.ends_at)}`]));
+
+  // An invitation read from a file has the link as its place.
+  await run("update public.events set video_url = null, location = 'https://us02web.zoom.us/j/456' where id = $1", [event]);
+  expect(await theirs()).toMatchObject([{ how: "Zoom", service: "Zoom", location: null, video_url: "https://us02web.zoom.us/j/456" }]);
+  expect((await meetingSharing(id))!.place).toBe("link");
+  expect(await file()).toContain("LOCATION:https://us02web.zoom.us/j/456");
+
+  // All day, on days that are the same wherever they're read.
+  await run("update public.events set all_day = true, starts_at = null, ends_at = null, start_date = '2027-03-02', end_date = '2027-03-04', location = 'Court' where id = $1", [event]);
+  expect(await theirs()).toMatchObject([{ days: { from: "2027-03-02", to: "2027-03-04" }, how: "In person", location: "Court" }]);
+  expect(await file()).toEqual(expect.arrayContaining(["DTSTART;VALUE=DATE:20270302", "DTEND;VALUE=DATE:20270304"]));
   await unshareMeeting(id);
 });
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { calendarDate, timeRange, yearDate, zoneLabel, zonedParts } from "@spector/core";
+import { addDays, calendarDate, clockLabel, timeRange, yearDate, zoneLabel, zonedParts, zonedTime } from "@spector/core";
 import { lengthLabel } from "@spector/core/meetings";
 import { lastOpen } from "@spector/core/portal";
 import { clsx } from "clsx";
@@ -26,13 +26,32 @@ const isAhead = (m: PortalMeeting, now: string) => Date.parse(m.starts_at) > Dat
 /** Who the latest thing they were told is from, and which it is. */
 const toldBy = (m: PortalMeeting, firm: PortalFirm) => `${hasRecap(m) ? "Recap from" : "From"} ${m.recaps[0]!.by ?? firm.firm}`;
 
-/** "Mon, Dec 28 · 10 – 10:30 AM EST": the year too, when it isn't this one. */
+/** The day it's on, or begins: "Dec 28", with the year when it isn't this one. */
+const dayOf = (m: PortalMeeting, now: string, timeZone: string) => yearDate(m.days ? noon(m.days.from, timeZone) : new Date(m.starts_at), new Date(now), timeZone);
+/** A moment in a day, to name the day by. */
+const noon = (date: string, timeZone: string) => new Date(zonedTime(date, "12:00", timeZone));
+
+/** "Mon, Dec 28 · 10 – 10:30 AM EST", the days alone when it's all day, and both days when it ends on another. */
 function when(m: PortalMeeting, now: string, timeZone: string): string {
-  const at = new Date(m.starts_at);
-  const day = zonedParts(at, timeZone).date;
-  const weekday = at.toLocaleDateString("en-US", { weekday: "short", timeZone });
-  return `${weekday}, ${yearDate(at, new Date(now), timeZone)} · ${timeRange(m.starts_at, m.ends_at, timeZone)} ${zoneLabel(day, timeZone)}`;
+  const day = (at: Date) => `${at.toLocaleDateString("en-US", { weekday: "short", timeZone })}, ${yearDate(at, new Date(now), timeZone)}`;
+  if (m.days) {
+    const last = addDays(m.days.to, -1);
+    const first = day(noon(m.days.from, timeZone));
+    return last > m.days.from ? `${first} – ${day(noon(last, timeZone))}` : first;
+  }
+  const [from, to] = [new Date(m.starts_at), new Date(m.ends_at)];
+  const zone = zoneLabel(zonedParts(from, timeZone).date, timeZone);
+  if (sameDay(m, timeZone)) return `${day(from)} · ${timeRange(m.starts_at, m.ends_at, timeZone)} ${zone}`;
+  const clock = (at: Date) => {
+    const [h, min] = zonedParts(at, timeZone).time.split(":").map(Number) as [number, number];
+    return clockLabel(h * 60 + min);
+  };
+  return `${day(from)}, ${clock(from)} – ${day(to)}, ${clock(to)} ${zone}`;
 }
+/** Ending at midnight, it ends on its own day. */
+const sameDay = (m: PortalMeeting, timeZone: string) => zonedParts(new Date(m.starts_at), timeZone).date === zonedParts(new Date(Date.parse(m.ends_at) - 1), timeZone).date;
+/** How long it is, when that's a matter of hours. */
+const length = (m: PortalMeeting, timeZone: string) => (m.days ? "All day" : sameDay(m, timeZone) ? lengthLabel(m.starts_at, m.ends_at) : null);
 
 const isNew = (m: PortalMeeting) => m.recaps.some((r) => !r.seen);
 /** What it says on the way in to a call. */
@@ -80,7 +99,7 @@ export function PortalMeetings({
       </div>
       <p className={clsx("mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1", MUTED)}>
         <span className="min-w-0 break-words">
-          {said(clientName?.(m.client_id), yearDate(new Date(m.starts_at), new Date(now), firm.time_zone), m.state === "canceled" ? "Canceled" : hasRecap(m) ? toldBy(m, firm) : `With ${m.with}`)}
+          {said(clientName?.(m.client_id), dayOf(m, now, firm.time_zone), m.state === "canceled" ? "Canceled" : hasRecap(m) ? toldBy(m, firm) : `With ${m.with}`)}
         </span>
         {isNew(m) ? <NewChip /> : null}
       </p>
@@ -157,7 +176,7 @@ export function PortalMeetingView({
           <p className="mb-3 font-semibold text-[var(--brand-soft-text)]">{said(m.state === "canceled" && "Canceled", when(m, now, firm.time_zone))}</p>
           <h1 className="text-[clamp(30px,3.6vw,42px)] leading-[1.1] font-semibold tracking-[-0.02em] text-balance break-words">{m.title}</h1>
           {m.matter ? <p className="mt-3 text-lg leading-snug break-words text-[#3d4556]">{m.matter.name}</p> : null}
-          <p className="mt-3 text-[17px] leading-relaxed break-words text-[#3d4556]">{said(m.how, lengthLabel(m.starts_at, m.ends_at), `With ${m.with}`)}</p>
+          <p className="mt-3 text-[17px] leading-relaxed break-words text-[#3d4556]">{said(m.how, length(m, firm.time_zone), `With ${m.with}`)}</p>
           {m.location && toCome ? <p className="text-[17px] leading-relaxed break-words text-[#3d4556]">{m.location}</p> : null}
           {toCome && (m.video_url || isAhead(m, now)) ? (
             <div className="mt-7 flex gap-3 max-sm:flex-col sm:flex-wrap">

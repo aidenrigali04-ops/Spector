@@ -1297,7 +1297,7 @@ Fixed in the same change: a "case: point" list is checked point by point; a Rese
 - **Sharing a meeting without a recap doesn't count as something to see** when a client's record warns that someone would find nothing in their portal. It counts updates and agreements.
 - **Times in the portal are on the firm's clock,** with the zone named. Nothing says where a client is.
 - **Nothing tells a client a meeting was shared, moved or called off** until they look. It waits for the email integration, as the rest of the portal does.
-- **A recap held for an attorney can't be thrown away,** only sent or left. The same is true of any held update.
+- **A recap held for an attorney can't be thrown away,** only sent or left.
 - **At the firm, a meeting's own page keeps its old time when its event moves,** until the meeting is opened from Calendar. The panel says so when a client is shown another time.
 - **"Add to my calendar" is a copy.** If the meeting moves, the portal has the new time and their calendar doesn't, until they add it again.
 

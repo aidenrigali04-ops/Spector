@@ -55,6 +55,10 @@ describe("a meeting by its calendar event", () => {
 
   it("is a whole day on the event's clock", () => {
     const day = event({ all_day: true, starts_at: null, ends_at: null, start_date: "2027-01-06", end_date: "2027-01-07" });
-    expect(onCalendar(m(), day, NOW)).toEqual({ startsAt: "2027-01-06T05:00:00.000Z", endsAt: "2027-01-07T05:00:00.000Z", state: "scheduled" });
+    expect(onCalendar(m(), day, NOW)).toEqual({ startsAt: "2027-01-06T05:00:00.000Z", endsAt: "2027-01-07T05:00:00.000Z", state: "scheduled", days: { from: "2027-01-06", to: "2027-01-07" } });
+    // Once it's over it has its own times, and they're still those days.
+    const done = m({ state: "completed", startsAt: "2027-01-06T05:00:00.000Z", endsAt: "2027-01-08T05:00:00.000Z" });
+    expect(onCalendar(done, day, NOW)?.days).toEqual({ from: "2027-01-06", to: "2027-01-08" });
+    expect(onCalendar(m({ state: "completed" }), day, NOW)?.days).toBeUndefined();
   });
 });

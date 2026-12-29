@@ -1,5 +1,5 @@
 import "server-only";
-import { onCalendar, type MeetingEvent, type MeetingState } from "@spector/core/meetings";
+import { callLinkIn, onCalendar, type MeetingEvent, type MeetingState } from "@spector/core/meetings";
 import { row, tryAsViewer } from "@/server/sql";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -67,8 +67,10 @@ export async function meetingSharing(id: string): Promise<MeetingSharing | null>
   }
   if (!data) return null;
   const { startsAt, endsAt, state, event, share, recaps } = data;
+  const link = event?.video_url ?? callLinkIn(event?.location ?? null);
+  const somewhere = event?.location && event.location !== link;
   return {
-    place: event?.video_url ? (event.location ? "both" : "link") : event?.location ? "location" : null,
+    place: link ? (somewhere ? "both" : "link") : somewhere ? "location" : null,
     when: onCalendar({ startsAt, endsAt, state }, event, new Date()),
     share,
     recaps,

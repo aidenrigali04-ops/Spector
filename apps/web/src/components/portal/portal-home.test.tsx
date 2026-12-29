@@ -68,6 +68,7 @@ const meeting = (over: Partial<PortalMeeting> = {}): PortalMeeting => ({
   matter: { id: "m1", name: "Pier lease" },
   starts_at: "2026-12-29T15:00:00Z",
   ends_at: "2026-12-29T15:45:00Z",
+  days: null,
   state: "scheduled",
   how: "Zoom",
   service: "Zoom",
@@ -333,6 +334,19 @@ describe("a client's portal", () => {
     expect(top().querySelector("a")).toBeNull();
   });
 
+  it("says the days of one that's all day, and both days of one that ends on another", () => {
+    const at = (over: Partial<PortalMeeting>) => {
+      show({}, null, null, [meeting(over)]);
+      return region("Meetings")!.querySelector("li p")!.textContent;
+    };
+    // Midnight to midnight in Los Angeles, for a firm in New York.
+    const day = { starts_at: "2027-01-06T08:00:00Z", ends_at: "2027-01-07T08:00:00Z", days: { from: "2027-01-06", to: "2027-01-07" } };
+    expect(at(day)).toBe("Wed, Jan 6, 2027");
+    expect(at({ ...day, days: { from: "2027-01-06", to: "2027-01-09" } })).toBe("Wed, Jan 6, 2027 – Fri, Jan 8, 2027");
+    expect(at({ starts_at: "2027-01-12T14:00:00Z", ends_at: "2027-01-13T22:30:00Z" })).toBe("Tue, Jan 12, 2027, 9 AM – Wed, Jan 13, 2027, 5:30 PM EST");
+    expect(at({ starts_at: "2026-12-30T03:00:00Z", ends_at: "2026-12-30T05:00:00Z" })).toBe("Tue, Dec 29 · 10 PM – 12 AM EST");
+  });
+
   it("isn't empty when all it has is a meeting", () => {
     show({}, null, null, [meeting()]);
     expect(host.textContent).not.toContain("Nothing here yet");
@@ -361,6 +375,16 @@ describe("a meeting's own page", () => {
     act(() => onScreen(["u2", "u1"]));
     await act(async () => void vi.advanceTimersByTime(1000));
     expect(seen.mock.calls).toEqual([["fenwick-doyle", ["u2"]]]);
+  });
+
+  it("says how long it is only in hours", () => {
+    const facts = (over: Partial<PortalMeeting>) => {
+      open(meeting(over));
+      return host.querySelector("h1")!.parentElement!.querySelector("p:nth-of-type(3)")!.textContent;
+    };
+    expect(facts({})).toBe("Zoom · 45 min · With Dana Okafor");
+    expect(facts({ days: { from: "2027-01-06", to: "2027-01-07" } })).toBe("Zoom · All day · With Dana Okafor");
+    expect(facts({ ends_at: "2026-12-30T22:00:00Z" })).toBe("Zoom · With Dana Okafor");
   });
 
   it("is a way in while it's still to come, and says when it was called off", () => {

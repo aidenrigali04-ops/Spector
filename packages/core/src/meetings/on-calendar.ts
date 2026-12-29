@@ -1,4 +1,4 @@
-import { zonedTime } from "../crm/time";
+import { zonedParts, zonedTime } from "../crm/time";
 import { occurrenceAt, parseRule, type Series } from "../calendar/recurrence";
 import type { MeetingState } from "./index";
 
@@ -28,6 +28,8 @@ export interface MeetingTime {
   startsAt: string;
   endsAt: string;
   state: MeetingState;
+  /** An all-day one's days: its first, and the one after its last. They're the same wherever it's read; its times aren't. */
+  days?: { from: string; to: string };
 }
 
 /**
@@ -35,7 +37,7 @@ export interface MeetingTime {
  * longer has that time (the series moved): when it is instead, only Calendar's own new time says.
  */
 export function onCalendar(m: MeetingTime, event: MeetingEvent | null, now: Date): MeetingTime | null {
-  const own = { startsAt: iso(m.startsAt), endsAt: iso(m.endsAt), state: m.state };
+  const own = { startsAt: iso(m.startsAt), endsAt: iso(m.endsAt), state: m.state, days: event?.all_day ? wholeDays(m, event.time_zone) : undefined };
   if (!event || m.state !== "scheduled") return own;
   const times = timesOf(event);
   // One that has been keeps the time it had, whatever became of its series since.
@@ -45,7 +47,7 @@ export function onCalendar(m: MeetingTime, event: MeetingEvent | null, now: Date
   return { ...times, state: off ? "canceled" : "scheduled" };
 }
 
-function timesOf(e: MeetingEvent): { startsAt: string; endsAt: string } | null {
+function timesOf(e: MeetingEvent): Omit<MeetingTime, "state"> | null {
   if (e.occurrence === null) return e.all_day ? days(e.start_date!, e.end_date!, e.time_zone) : { startsAt: iso(e.starts_at!), endsAt: iso(e.ends_at!) };
   const rule = e.recurrence === null ? null : parseRule(e.recurrence);
   if (!rule) {
@@ -62,4 +64,9 @@ function timesOf(e: MeetingEvent): { startsAt: string; endsAt: string } | null {
 }
 
 const iso = (at: string) => new Date(at).toISOString();
-const days = (from: string, to: string, timeZone: string) => ({ startsAt: zonedTime(from, "00:00", timeZone), endsAt: zonedTime(to, "00:00", timeZone) });
+const days = (from: string, to: string, timeZone: string) => ({ startsAt: zonedTime(from, "00:00", timeZone), endsAt: zonedTime(to, "00:00", timeZone), days: { from, to } });
+/** The days a meeting's own times are, when they run from midnight to midnight there. */
+function wholeDays(m: MeetingTime, timeZone: string): MeetingTime["days"] {
+  const [from, to] = [m.startsAt, m.endsAt].map((at) => zonedParts(new Date(at), timeZone)) as [ReturnType<typeof zonedParts>, ReturnType<typeof zonedParts>];
+  return from.time === "00:00" && to.time === "00:00" && to.date > from.date ? { from: from.date, to: to.date } : undefined;
+}
