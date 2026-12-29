@@ -19,6 +19,7 @@ import {
   type Integration,
   type IntegrationCategory,
 } from "./integrations";
+import { KeepUpToDateSwitch } from "./keep-up-to-date";
 import { IntegrationLogo } from "./logos";
 
 export const INTEGRATIONS_TITLE = "Integrations";
@@ -379,6 +380,7 @@ function ToolPage({
   const on = status?.on ?? false;
   const connection = status?.on && !("failed" in status) ? status.connection : null;
   const connected = connection !== null && !connection.expired;
+  const updates = tools?.updates?.[tool.id];
 
   async function connect() {
     if (!tools) return;
@@ -475,6 +477,7 @@ function ToolPage({
           <p role="status" className="text-base text-muted">
             {connectionLine(tool.name, status, said)}
           </p>
+          {updates && connection ? <KeepUpToDateSwitch tool={tool.name} updates={updates} connected={connected} history className="flex flex-col gap-2 border-t border-line pt-6" /> : null}
           <Facts
             title="What it will do"
             facts={[

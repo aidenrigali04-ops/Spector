@@ -1,6 +1,7 @@
 import { parseClientQuery, type ClientQuery } from "@spector/core";
 import type { Metadata } from "next";
 import { unstable_rethrow } from "next/navigation";
+import { after } from "next/server";
 import { Suspense } from "react";
 import { ProductLogo } from "@/components/brand/logos";
 import {
@@ -21,8 +22,10 @@ import { clientCounts, clientFacets, createClientOptions, listClients, type Opti
 import { indexProperties } from "@/server/crm/custom-properties";
 import { canFilterInWords } from "@/server/crm/filter-words";
 import { firmSegments } from "@/server/crm/filters";
+import { checkHubspot, updatesMember } from "@/server/crm/hubspot-updates";
 import { resolveView, tabsFor, viewsFor } from "@/server/crm/views";
 import { getViewer } from "@/server/viewer";
+import { connectableTool } from "@/lib/integrations/settings";
 import { toSearchParams } from "@/lib/search-params";
 
 export const metadata: Metadata = { title: "Clients" };
@@ -76,6 +79,8 @@ async function ClientsIndex({
     indexProperties("client"),
     viewerSeesBilling(),
   ]);
+  // Who they are is read before: nobody is signed in once the page has been sent. The page neither waits for it nor hears of it.
+  if (connectableTool("hubspot", process.env)) after(() => checkHubspot(updatesMember(viewer)));
   return (
     <FirmPropertiesProvider defs={own.defs} members={own.members}>
       <IndexStateProvider query={query} noun={["client", "clients"]}>

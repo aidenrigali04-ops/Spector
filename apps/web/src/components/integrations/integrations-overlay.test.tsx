@@ -125,6 +125,22 @@ describe("connecting a tool that is turned on", () => {
     expect(card("hubspot").textContent).toContain("Not connected");
   });
 
+  it("offers to keep up to date what came from the one that's connected, and stops when it's disconnected", async () => {
+    const read = vi.fn(async () => ({ on: true, stopped: null, checkedAt: null, changed: 0 }));
+    act(() => root!.render(<IntegrationsButton tools={{ ...server, updates: { hubspot: { read, keep: vi.fn(), look: vi.fn() } } }} />));
+    server.statuses.mockResolvedValueOnce({ hubspot: { on: true, connection: { account: null, expired: false } } });
+    await open();
+    act(() => card("gmail").click());
+    await flush();
+    expect(read).not.toHaveBeenCalled();
+    act(() => named("All integrations").click());
+    act(() => card("hubspot").click());
+    await flush();
+    expect(dialog()!.querySelector('[role="switch"]')!.getAttribute("aria-checked")).toBe("true");
+    await press("Disconnect");
+    expect(dialog()!.querySelector('[role="switch"]')).toBeNull();
+  });
+
   it("says it's checking until the server answers, never that the tool is still to come", async () => {
     let answer!: (s: Awaited<ReturnType<ToolConnections["statuses"]>>) => void;
     server.statuses.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));

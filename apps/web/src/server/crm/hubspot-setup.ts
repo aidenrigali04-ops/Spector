@@ -18,6 +18,8 @@ export interface HubspotSetup {
   /** Whether they add properties: owners and admins do. */
   canMake: boolean;
   timeZone: string;
+  /** When this was read, by the database's clock: the records are read after it. */
+  at: string;
 }
 
 export async function hubspotSetup(): Promise<{ ok: true; setup: HubspotSetup } | { ok: false; why: HubspotTrouble | "not_allowed" }> {
@@ -39,7 +41,8 @@ export async function hubspotSetup(): Promise<{ ok: true; setup: HubspotSetup } 
           )
         )?.mapping ?? null;
       const defs = { client: await propertiesIn(q, v, "client"), person: await propertiesIn(q, v, "person") };
-      return { defs, remembered: { companies: await last("companies"), contacts: await last("contacts") } };
+      const at = (await row<{ at: string }>(q, "select now() as at"))!.at;
+      return { at, defs, remembered: { companies: await last("companies"), contacts: await last("contacts") } };
     }),
   ]);
   if (!read.ok) return read;

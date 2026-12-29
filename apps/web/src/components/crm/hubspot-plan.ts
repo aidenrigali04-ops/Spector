@@ -143,11 +143,12 @@ export interface ReadyPart {
 export function readyPart(setup: HubspotSetup, plan: KindPlan, view: KindView, records: readonly HubspotRecord[]): ReadyPart | null {
   const wanted = records.filter((r) => plan.stages[r.values.lifecyclestage ?? ""] !== "out").slice(0, IMPORT_LIMITS.rows);
   if (!view.on || !wanted.length) return null;
-  const { misfits, headers, rows, mapping, make, restore, ids } = hubspotFile(
+  const reader = readerOf(setup, view.kind, plan);
+  const { misfits, headers, rows, mapping, make, restore, ids, sources } = hubspotFile(
     view.object,
     view.rows.filter((r) => r.on).map((r) => ({ column: r.suggested.column, choice: r.choice })),
     wanted,
-    readerOf(setup, view.kind, plan),
+    reader,
     setup.defs[view.object],
   );
   const naming = headers.flatMap((h, i) => (["name", "first_name", "last_name"].includes(mapping[h] ?? "") ? [i] : []));
@@ -162,6 +163,8 @@ export function readyPart(setup: HubspotSetup, plan: KindPlan, view: KindView, r
       restore,
       ids,
       companies: view.object === "person" ? wanted.map((r) => r.values[HUBSPOT_COMPANY] ?? null) : null,
+      sources,
+      stages: { ...reader.stages },
     },
     names: new Map(rows.map((r) => [r.n, naming.map((i) => r.cells[i]).filter(Boolean).join(" ") || "No name"])),
     misfits,

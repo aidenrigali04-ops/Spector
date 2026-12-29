@@ -469,13 +469,15 @@ describe("roles and removal", () => {
     );
     // Only what's the member's own goes with them: their calendar list, calendar settings and working hours, their
     // seats in channels (their messages stay), follows, whether they're active, their status, their settings for
-    // Messages, notices and notification choices, their own sections of Messages' sidebar, and the threads they follow.
+    // Messages, notices and notification choices, their own sections of Messages' sidebar, the threads they follow, and
+    // their switch for keeping a tool's clients up to date (what it brought in stays).
     expect(left.rows.map((r) => r.tbl)).toEqual([
       "calendar_list",
       "calendar_preferences",
       "calendar_settings",
       "channel_members",
       "follows",
+      "integration_updates",
       "member_presence",
       "member_status",
       "message_prefs",

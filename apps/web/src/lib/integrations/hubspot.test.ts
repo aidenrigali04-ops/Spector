@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { HubspotError, lookAt, readAccount, readRecords, type HubspotDeps } from "./hubspot";
+import { HubspotError, lookAt, readAccount, readChanged, readRecords, type HubspotDeps } from "./hubspot";
 import { accessToken, pipesIdentity, type PipesDeps } from "./pipes";
 
 /** HubSpot, as what it answers each request; the requests it got. */
@@ -87,6 +87,53 @@ describe("reading the records", () => {
     const down = hubspot(() => [502]);
     await expect(readRecords(down.deps, "companies", ["name"], null, 1)).rejects.toThrow("HubSpot answered 502");
     expect(down.calls).toHaveLength(4);
+  });
+});
+
+describe("what has changed there", () => {
+  const since = new Date("2026-12-29T12:00:00Z");
+  /** HubSpot with this many changed records, c1 to cN; what each request asked for. */
+  const changed = (total: number) => {
+    const asked: string[] = [];
+    const { deps } = hubspot((at, body) => {
+      const { limit, after, inputs, filterGroups, sorts } = body as { limit: number; after?: string; inputs?: { id: string }[]; filterGroups?: { filters: object[] }[]; sorts?: object[] };
+      if (at.endsWith("/batch/read")) {
+        asked.push(`read ${inputs!.length}`);
+        return [207, { results: inputs!.filter((i) => i.id !== "gone").map(({ id }) => ({ id, properties: { phone: `p-${id}` } })) }];
+      }
+      const from = Number(after ?? 0);
+      asked.push(`search ${from} ${JSON.stringify(filterGroups![0]!.filters[0])} ${JSON.stringify(sorts![0])}`);
+      const results = Array.from({ length: Math.min(limit, total - from) }, (_, i) => ({ id: `c${from + i + 1}` }));
+      return [200, { total, results, ...(from + limit < total ? { paging: { next: { after: String(from + limit) } } } : {}) }];
+    });
+    return { deps, asked };
+  };
+  const ours = (n: number) => Array.from({ length: n }, (_, i) => `c${i + 1}`);
+
+  it("is asked for by when it changed, and read only for the records that are ours", async () => {
+    const { deps, asked } = changed(250);
+    const got = await readChanged(deps, "contacts", ["phone"], ["c3", "c240", "elsewhere", ...ours(200).slice(3).map((c) => `x${c}`)], since);
+    expect(got).toEqual([{ id: "c3", values: { phone: "p-c3" } }, { id: "c240", values: { phone: "p-c240" } }]);
+    const by = `{"propertyName":"lastmodifieddate","operator":"GTE","value":"${since.getTime()}"} {"propertyName":"lastmodifieddate","direction":"DESCENDING"}`;
+    expect(asked).toEqual([`search 0 ${by}`, `search 200 ${by}`, "read 2"]);
+    const companies = changed(0);
+    expect(await readChanged(companies.deps, "companies", ["phone"], ours(3), since)).toEqual([]);
+    expect(companies.asked).toEqual([expect.stringContaining('"hs_lastmodifieddate"')]);
+  });
+
+  it("is read from all of ours when that's quicker, or when there's more than HubSpot lists", async () => {
+    const busy = changed(5_000);
+    expect((await readChanged(busy.deps, "contacts", ["phone"], [...ours(2), "gone"], since)).map((r) => r.id)).toEqual(["c1", "c2"]);
+    expect(busy.asked.slice(1)).toEqual(["read 3"]);
+    const most = changed(10_001);
+    expect(await readChanged(most.deps, "contacts", ["phone"], ours(12_000), since)).toHaveLength(12_000);
+    expect(most.asked.filter((a) => a.startsWith("search"))).toHaveLength(1);
+  });
+
+  it("asks nothing when none of ours came from there", async () => {
+    const { deps, asked } = changed(9);
+    expect(await readChanged(deps, "contacts", ["phone"], [], since)).toEqual([]);
+    expect(asked).toEqual([]);
   });
 });
 
