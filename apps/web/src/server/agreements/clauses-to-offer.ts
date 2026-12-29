@@ -18,9 +18,10 @@ export interface ClauseToOffer extends OfferedClause {
 /** The most of a library that's read for one request. What's sent of it is less (packages/brain/src/features/agreements/write.ts). */
 const READ = 200;
 
-/** A word's start is enough to tell it by: "invoices" and "invoice", "dispute" and "disputes". */
+/** A word's start is enough to tell it by: "fees" and "fee", "dispute" and "disputes". Words every request has tell nothing. */
 const STEM = 5;
-const stems = (s: string) => new Set((s.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []).map((w) => w.slice(0, STEM)));
+const COMMON = new Set("a about add agreement an and any are as be by can clause do does for from has have how if in is it its may of on one or our say section should that the their them they this to us we what when who will with write you your".split(" "));
+const stems = (s: string) => new Set((s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => !COMMON.has(w)).map((w) => w.replace(/s$/, "").slice(0, STEM)));
 
 export async function clausesToOffer(agreement: Pick<AgreementDetail, "variables" | "recipients">, request: string): Promise<ClauseToOffer[]> {
   const clauses = await asViewer((q, viewer) => listClausesOn(q, viewer, { limit: READ }));
@@ -31,12 +32,13 @@ export async function clausesToOffer(agreement: Pick<AgreementDetail, "variables
     return asked.reduce((n, w) => n + (named.has(w) ? 3 : said.has(w) ? 1 : 0), 0);
   };
   return clauses
-    .map(({ id, title, source, content }): ClauseToOffer & { score: number } => {
+    .map(({ id, title, source, content }) => {
       const lines = clauseLines(content, agreement.variables, roles);
-      return { id, title, by: source === "firm" ? "firm" : "starter", content, lines, score: about(title, lines.map((l) => l.text).join("\n")) };
+      const clause: ClauseToOffer = { id, title, by: source === "firm" ? "firm" : "starter", content, lines };
+      return { clause, score: about(title, lines.map((l) => l.text).join("\n")) };
     })
-    .filter((c) => c.lines.length)
+    .filter(({ clause }) => clause.lines.length)
     // The firm's own come first in the library, and stay first among those as near to what was asked.
     .toSorted((a, b) => b.score - a.score)
-    .map(({ score: _score, ...c }) => c);
+    .map(({ clause }) => clause);
 }
