@@ -64,7 +64,8 @@ const findings = async (id: string) => {
 const said = async (id: string) => (await findings(id)).filter((f) => f.kind !== "agreement").map((f) => f.text);
 
 async function agreement(fees: unknown[] | null, { matter = leaseRenewal as string | null, status = "completed", title = "Engagement letter" } = {}): Promise<string> {
-  const content = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Our fees are below." }] }, ...(fees ? [{ type: "agreementFeeTable", attrs: { rows: fees } }] : [])] };
+  // As agreement_send keeps it: the text beside its variables.
+  const content = { content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Our fees are below." }] }, ...(fees ? [{ type: "agreementFeeTable", attrs: { rows: fees } }] : [])] }, variables: {} };
   const [made] = await server<{ id: string }>(
     `insert into public.agreements (workspace_id, client_id, matter_id, title, status, sent_at, sent_by, completed_at, sent_content, owner_id, created_by)
      values ($1, (select client_id from public.matters where id = $2), $3, $4, $5, now(), $6, case when $5 = 'completed' then now() end, $7::jsonb, $6, $6) returning id::text as id`,

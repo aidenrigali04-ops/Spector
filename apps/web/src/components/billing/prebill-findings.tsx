@@ -4,7 +4,7 @@ import type { PrebillFinding } from "@spector/core";
 import { Callout } from "../ui";
 import { FOCUS_RING } from "../ui/focus";
 
-const LINK = `rounded-sm text-cta-ink hover:underline ${FOCUS_RING}`;
+const LINK = `rounded-sm text-cta-ink ${FOCUS_RING}`;
 /** The lines a finding shows; the rest are counted, and it names them all in its own words. */
 const SHOWN = 3;
 
@@ -30,7 +30,7 @@ export function PrebillNote({ findings }: { findings: readonly PrebillFinding[] 
 function Opens({ of: f }: { of: PrebillFinding }) {
   if (!f.opens) return null;
   return (
-    <a href={f.opens.type === "invoice" ? `/invoices/${f.opens.id}` : `/agreements/${f.opens.id}`} target="_blank" rel="noopener" className={LINK}>
+    <a href={f.opens.type === "invoice" ? `/invoices/${f.opens.id}` : `/agreements/${f.opens.id}`} target="_blank" rel="noopener" className={`${LINK} underline`}>
       {f.opens.label}
       <span className="sr-only"> (in a new tab)</span>
     </a>
@@ -52,7 +52,7 @@ export function PrebillItems({ findings, lines, onLine }: { findings: readonly P
             return (
               <li key={n} className="flex min-w-0">
                 {onLine ? (
-                  <button type="button" onClick={() => onLine(n)} className={`min-h-6 min-w-0 truncate text-left ${LINK}`}>
+                  <button type="button" onClick={() => onLine(n)} className={`min-h-6 min-w-0 truncate text-left hover:underline ${LINK}`}>
                     {words}
                   </button>
                 ) : (

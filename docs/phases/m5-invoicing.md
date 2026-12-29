@@ -873,7 +873,7 @@ Built by the M5 owner, and each part with a model in it is reviewed by the AI ow
 - **Fees so far on a matter, and its budget:** `private.matter_fees` and `matter_budget`, before tax. **Work not billed yet:** `public.matter_wip`.
 - **The meeting time was logged from:** `time_entries.meeting_id`.
 - **An expense type's name:** `readExpenseTypesOn` in `apps/web/src/server/billing/lists.ts`, not core's list.
-- **What was agreed:** the fee tables in a signed agreement's `sent_content`, read with `feeRows` from core.
+- **What was agreed:** the fee tables in a signed agreement's `sent_content` (`{ content, variables }`, the text as it went out), read with `feeRows` from core.
 - **What a client will read** (a line's words, a memo, a reminder): the firm's records come through `clientReads` in `firmRecords` (#386). It leaves out work not billed yet, so a part that rewords an entry passes that entry in itself.
 
 ### 6a tasks: the pre-bill check, by code
