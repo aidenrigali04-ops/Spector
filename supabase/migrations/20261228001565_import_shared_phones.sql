@@ -22,6 +22,17 @@ returns jsonb language sql immutable parallel safe set search_path = '' as $$
     'phone', private.import_phone(phone)));
 $$;
 
+-- A file row's, by the table it goes to.
+create or replace function private.import_row_facts(tbl text, vals jsonb)
+returns jsonb language sql immutable parallel safe set search_path = '' as $$
+  select case tbl
+    when 'clients' then private.import_facts(coalesce(nullif(btrim(vals ->> 'kind'), ''), 'organization'), vals ->> 'name',
+      vals ->> 'domain', vals ->> 'email', vals ->> 'phone')
+    else private.import_facts('contact', concat_ws(' ', btrim(vals ->> 'first_name'), btrim(vals ->> 'last_name')), null,
+      vals ->> 'email', vals ->> 'phone')
+  end;
+$$;
+
 -- The keys a record and a row are looked up by.
 create or replace function private.import_match_keys(facts jsonb)
 returns text[] language sql immutable parallel safe set search_path = '' as $$
@@ -52,12 +63,13 @@ returns boolean language sql immutable parallel safe set search_path = '' as $$
       substring(a ->> 'name' from '[^ ]+$') as last_a, substring(b ->> 'name' from '[^ ]+$') as last_b
   ) x;
 $$;
-revoke all on function private.import_facts(text, text, text, text, text), private.import_match_keys(jsonb),
-  private.import_someone_else(jsonb, jsonb) from public, anon;
-grant execute on function private.import_facts(text, text, text, text, text), private.import_match_keys(jsonb),
-  private.import_someone_else(jsonb, jsonb) to authenticated, service_role;
+revoke all on function private.import_facts(text, text, text, text, text), private.import_row_facts(text, jsonb),
+  private.import_match_keys(jsonb), private.import_someone_else(jsonb, jsonb) from public, anon;
+grant execute on function private.import_facts(text, text, text, text, text), private.import_row_facts(text, jsonb),
+  private.import_match_keys(jsonb), private.import_someone_else(jsonb, jsonb) to authenticated, service_role;
 
--- As 20261223002300_imports, matching as above.
+-- As 20261223002300_imports, matching as above. What each row adds is kept in lists, not in objects copied with every row,
+-- so the largest file takes less time than it did.
 create or replace function public.import_records(
   target_object text,
   firm uuid,
@@ -80,12 +92,13 @@ declare
   -- What an update leaves as it is: what the row is matched by, and what no one-at-a-time edit changes (a client's
   -- type, a person's client; update_property allows neither).
   held text[] := case target_object when 'client' then array['name', 'kind'] else array['first_name', 'last_name', 'client_id'] end;
-  -- What each record and this row are matched on (private.import_facts), a record's as this run leaves it.
+  -- What each record and this row are matched on (private.import_facts).
   known_facts jsonb;
-  fresh jsonb := '{}'::jsonb;
   facts jsonb;
   theirs jsonb;
-  -- By row number. Its own list: kept in seen, it would be copied with every row.
+  -- The keys more than one of the file's rows have, each with those rows' numbers.
+  shared jsonb;
+  -- What each row done so far is matched on, by its number: with the record's own when it is one Spector has.
   sent jsonb[] := '{}';
   prior_source text := coalesce(current_setting('spector.change_source', true), '');
   bad text;
@@ -93,9 +106,8 @@ declare
   known jsonb;
   client_names jsonb := '{}'::jsonb;
   defs jsonb;
-  seen jsonb := '{}'::jsonb;
   written jsonb := '{}'::jsonb;
-  outcomes jsonb := '[]'::jsonb;
+  outcomes jsonb[] := '{}';
   item jsonb;
   row_n integer;
   vals jsonb;
@@ -199,6 +211,14 @@ begin
   from public.property_definitions d
   where d.workspace_id = firm and d.object = target_object and d.archived_at is null;
 
+  select coalesce(jsonb_object_agg(x.key, x.rows), '{}'::jsonb) into shared
+  from (
+    select u.key, jsonb_agg(r -> 'n') as rows
+    from jsonb_array_elements(file_rows) r, unnest(private.import_match_keys(private.import_row_facts(tbl, r -> 'values'))) as u (key)
+    where not r ? 'refused'
+    group by u.key having count(*) > 1
+  ) x;
+
   begin
     perform set_config('spector.change_source', 'import', true);
 
@@ -224,19 +244,17 @@ begin
           vals := jsonb_set(vals, '{domain}', to_jsonb(lower(vals ->> 'domain')));
         end if;
 
-        facts := case tbl
-          when 'clients' then private.import_facts(coalesce(vals ->> 'kind', 'organization'), vals ->> 'name', vals ->> 'domain',
-            vals ->> 'email', vals ->> 'phone')
-          else private.import_facts('contact', concat_ws(' ', vals ->> 'first_name', vals ->> 'last_name'), null, vals ->> 'email',
-            vals ->> 'phone')
-        end;
+        facts := private.import_row_facts(tbl, vals);
         row_keys := private.import_match_keys(facts);
         select coalesce(array_agg(distinct x.id::uuid), '{}') into ids
         from unnest(row_keys) as u (key), jsonb_array_elements_text(known -> u.key) as x (id)
-        where not private.import_someone_else(facts, coalesce(fresh -> x.id, known_facts -> x.id));
+        -- One a row before this updated has what that row gave, under its own name.
+        where not private.import_someone_else(facts, case when written ? x.id
+          then sent[(written ->> x.id)::integer] || jsonb_build_object('name', known_facts -> x.id -> 'name')
+          else known_facts -> x.id end);
         select min(x.n::integer) into earlier
-        from unnest(row_keys) as u (key), jsonb_array_elements_text(seen -> u.key) as x (n)
-        where not private.import_someone_else(facts, sent[x.n::integer]);
+        from unnest(row_keys) as u (key), jsonb_array_elements_text(shared -> u.key) as x (n)
+        where sent[x.n::integer] is not null and not private.import_someone_else(facts, sent[x.n::integer]);
         if earlier is null and cardinality(ids) = 1 then
           -- Two rows updating one record: the first does.
           earlier := (written ->> ids[1]::text)::integer;
@@ -377,9 +395,6 @@ begin
                     using rec, plain, new_props;
                   outcome := 'updated';
                   written := written || jsonb_build_object(rec::text, row_n);
-                  -- Its name stays; what the row gave is what the next rows are matched against.
-                  theirs := coalesce(fresh -> rec::text, known_facts -> rec::text);
-                  fresh := fresh || jsonb_build_object(rec::text, theirs || (facts - 'name' - 'who'));
                 end if;
               end if;
             exception when others then
@@ -396,19 +411,18 @@ begin
         end if;
       end if;
 
-      -- A later row that shares a key with this one repeats it, unless it's someone else.
+      -- A later row that shares a key with this one repeats it, unless it's someone else. One that is a record Spector
+      -- has, or repeats a row, is matched on what that has as well.
       if outcome <> 'refused' then
-        -- One that is a record Spector has is matched on what the record has as well.
-        if rec is not null and why is distinct from 'ambiguous' then
-          facts := coalesce(fresh -> rec::text, known_facts -> rec::text, '{}'::jsonb) || facts;
-        end if;
-        sent[row_n] := facts;
-        select seen || coalesce(jsonb_object_agg(u.key, coalesce(seen -> u.key, '[]'::jsonb) || to_jsonb(row_n)), '{}'::jsonb) into seen
-        from unnest(row_keys) as u (key) where not seen ? u.key or why is distinct from 'duplicate_in_file';
+        sent[row_n] := case
+          when why = 'duplicate_in_file' then sent[earlier] || facts
+          when rec is not null and why is distinct from 'ambiguous' then coalesce(known_facts -> rec::text, '{}'::jsonb) || facts
+          else facts
+        end;
       end if;
 
-      outcomes := outcomes || jsonb_build_object('n', row_n, 'outcome', outcome, 'record_id', rec, 'reason', why,
-        'column', about, 'detail', said, 'changes', changed, 'cells', item -> 'cells');
+      outcomes := array_append(outcomes, jsonb_build_object('n', row_n, 'outcome', outcome, 'record_id', rec, 'reason', why,
+        'column', about, 'detail', said, 'changes', changed, 'cells', item -> 'cells'));
     end loop;
 
     perform set_config('spector.change_source', prior_source, true);
@@ -421,19 +435,19 @@ begin
   end;
 
   return jsonb_build_object(
-    'run', case when not dry then private.keep_import_run(firm, target_object, btrim(file_name), on_match, mapping, file_headers, outcomes) end,
+    'run', case when not dry then private.keep_import_run(firm, target_object, btrim(file_name), on_match, mapping, file_headers, to_jsonb(outcomes)) end,
     'counts', (
       select jsonb_build_object(
         'created', count(*) filter (where o ->> 'outcome' = 'created'),
         'updated', count(*) filter (where o ->> 'outcome' = 'updated'),
         'skipped', count(*) filter (where o ->> 'outcome' = 'skipped'),
         'refused', count(*) filter (where o ->> 'outcome' = 'refused'))
-      from jsonb_array_elements(outcomes) o),
+      from unnest(outcomes) o),
     'rows', (
       select coalesce(jsonb_agg(
         (o - 'cells') || case when dry and o ->> 'outcome' = 'created' then '{"record_id": null}'::jsonb else '{}'::jsonb end
         order by i), '[]'::jsonb)
-      from jsonb_array_elements(outcomes) with ordinality as x (o, i)));
+      from unnest(outcomes) with ordinality as x (o, i)));
 end;
 $$;
 revoke all on function public.import_records(text, uuid, text, text, jsonb, jsonb, boolean, jsonb) from public, anon;
