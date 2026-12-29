@@ -249,8 +249,7 @@ test.describe("approved, sent and paid", () => {
     for (let i = 0; i < 6 && !(await page.getByRole("menuitem", { name: "Time" }).evaluate((el) => el === document.activeElement)); i += 1) await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
     const words = page.getByRole("textbox", { name: "Line 1 description" });
-    await expect(words).toBeVisible();
-    if (!(await words.evaluate((el) => el === document.activeElement))) await tabTo(page, words, 80);
+    await expect(words).toBeFocused();
     await page.keyboard.type("Acceptance: typed without a mouse");
     await tabTo(page, page.getByRole("textbox", { name: "Line 1 hours" }));
     await page.keyboard.type("2");
