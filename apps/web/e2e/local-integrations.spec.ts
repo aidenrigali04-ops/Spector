@@ -27,9 +27,9 @@ for (const [size, viewport] of [
     await page.goto("/dashboard");
     await expect(page.locator("[data-composer-dock] .ProseMirror")).toBeVisible({ timeout: 45_000 });
 
-    // The page asks the server whether the tool is on; what it says must still hold after the answer.
-    await button(page).click();
+    // The screen asks the server which tools are on as it opens; what it says must still hold after the answer.
     const answered = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/dashboard");
+    await button(page).click();
     await screen(page).locator('[data-tool="hubspot"]').click();
     expect((await answered).ok()).toBe(true);
     await expectComingSoon(page);
