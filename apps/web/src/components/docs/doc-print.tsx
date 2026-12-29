@@ -50,6 +50,7 @@ body *:not(:has([data-doc-sheet])):not([data-doc-sheet]):not([data-doc-sheet] *)
 }
 [data-doc-sheet] { margin: 0 !important; box-shadow: none !important; zoom: 1 !important; background: transparent !important; min-height: 0 !important; }
 [data-doc-text] [data-find], [data-doc-text] [data-spell-current], [data-doc-text] [data-comment] { background: none !important; box-shadow: none !important; }
+[data-doc-text] [data-drafted] { box-shadow: none !important; }
 [data-doc-text] [data-spell] { text-decoration: none !important; }
 [data-doc-text] .ProseMirror-selectednode { outline: none !important; }
 [data-doc-text] .selectedCell::after, [data-doc-text] .column-resize-handle, [data-doc-text] .ProseMirror-gapcursor { display: none !important; }
