@@ -38,14 +38,19 @@ const UPDATES = { read: readHubspotUpdates, keep: keepHubspotUpdated, look: look
 const KIND_NOUN = { companies: ["company", "companies"], contacts: ["contact", "contacts"] } as const;
 const and = (parts: readonly string[]) => (parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : (parts[0] ?? ""));
 
+/** No answer of Spector's own: it may have been saved all the same. Undo here takes back only what this page heard of. */
+const UNSURE =
+  "Spector didn't hear back, so it can't tell whether the last ones sent came in. Look in Import history in a few minutes. If they're there, undo them there, because Undo on this page doesn't cover them. You can also try again: nobody comes in twice.";
+
 async function send(body: HubspotImportRequest): Promise<{ ok: true; result: HubspotResult } | { ok: false; message: string }> {
   try {
     const response = await fetch("/api/crm/imports/hubspot", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const answer = (await response.json().catch(() => null)) as { result?: HubspotResult; message?: string } | null;
     if (response.ok && answer?.result) return { ok: true, result: answer.result };
-    return { ok: false, message: answer?.message ?? "That didn't work, and these weren't brought in. Try again." };
+    // Without words of Spector's own, something on the way gave up waiting, and the import may have gone on.
+    return { ok: false, message: answer?.message ?? (body.dry ? "The check didn't finish. Nothing was brought in. Try again." : UNSURE) };
   } catch {
-    return { ok: false, message: "Spector couldn't be reached. Check your connection and try again." };
+    return { ok: false, message: body.dry ? "Spector couldn't be reached. Check your connection and try again." : UNSURE };
   }
 }
 
@@ -107,6 +112,8 @@ export function HubspotImport({ setup: given }: { setup: HubspotSetup }) {
       const to = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[href]") : null;
       if (!to || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       if ((to.target && to.target !== "_self") || to.origin !== window.location.origin) return;
+      // To a place on this page.
+      if (to.hash && to.pathname === window.location.pathname && to.search === window.location.search) return;
       event.preventDefault();
       setLeaving(`${to.pathname}${to.search}${to.hash}`);
     };
@@ -248,9 +255,11 @@ export function HubspotImport({ setup: given }: { setup: HubspotSetup }) {
       for (const part of lists) {
         if (taken.current.has(part.run!)) continue;
         setBusy({ what: "undoing", read: back(), total: size(lists), more: lists.length > 1 });
-        const answer = await undoImport(part.run!);
-        if (!answer.ok) return setError(back() ? `${answer.message} ${back().toLocaleString("en-US")} of ${counted(size(lists), ["record", "records"])} are taken back so far. Undo goes on with the rest.` : answer.message);
-        taken.current.set(part.run!, { deleted: answer.undone.deleted, kept: answer.undone.kept.length });
+        // One whose answer was lost, or that somebody undid in Import history, says what was taken back then.
+        const answer: Awaited<ReturnType<typeof undoImport>> = await undoImport(part.run!).catch(() => ({ ok: false, message: "Spector didn't hear back. Try again." }));
+        if (!answer.ok && !answer.undone) return setError(back() ? `${answer.message} ${back().toLocaleString("en-US")} of ${counted(size(lists), ["record", "records"])} are taken back so far. Undo goes on with the rest.` : answer.message);
+        const undone = answer.undone!;
+        taken.current.set(part.run!, { deleted: undone.deleted, kept: undone.kept.length });
       }
       const all = [...taken.current.values()];
       setUndone({ deleted: all.reduce((n, t) => n + t.deleted, 0), kept: all.reduce((n, t) => n + t.kept, 0) });

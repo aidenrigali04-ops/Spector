@@ -79,7 +79,7 @@ const who = (userId = signedIn, imports = true) => ({ userId, firmId: SEED.firmI
 
 const COLUMNS = { companies: { name: "name", phone: "phone", industry: "industry", lifecyclestage: "status" }, contacts: { firstname: "first_name", lastname: "last_name", email: "email", phone: "phone" } };
 /** Brings in HubSpot's records of a kind as they are now, as the import page sends them. */
-async function bring(kind: "companies" | "contacts", ids: string[], onMatch: "fill" | "skip" | "update" = "fill", readFrom = new Date(), stages: HubspotImportPart["stages"] = { lead: "lead", customer: "client" }) {
+async function bring(kind: "companies" | "contacts", ids: string[], onMatch: "fill" | "skip" | "update" = "fill", readFrom = new Date(), stages: HubspotImportPart["stages"] = { lead: "lead", customer: "client" }, dry = false) {
   const headers = Object.keys(COLUMNS[kind]);
   const status: Record<string, string> = { lead: "Lead", customer: "Client" };
   const part: HubspotImportPart = {
@@ -95,7 +95,7 @@ async function bring(kind: "companies" | "contacts", ids: string[], onMatch: "fi
     sources: headers,
     stages,
   };
-  const done = await importFromHubspot({ account: { id: hubspot.account, host: "app.hubspot.com" }, readFrom: readFrom.toISOString(), parts: [part], onMatch, dry: false }, { userId: signedIn, firmId: SEED.firmId });
+  const done = await importFromHubspot({ account: { id: hubspot.account, host: "app.hubspot.com" }, readFrom: readFrom.toISOString(), parts: [part], onMatch, dry }, { userId: signedIn, firmId: SEED.firmId });
   if (!done.ok) throw new Error(done.message);
   return done.result.parts[0]!;
 }
@@ -737,5 +737,26 @@ describe("a firm that brought in a thousand", () => {
     expect(await db!.asMember(dana, (x) => alreadyHere(x, SEED.firmId, { id: hubspot.account, host: "app.hubspot.com" }))).toEqual({ companies: 1001, contacts: 0 });
     expect((await readUpdates(who(), { differing: true }))!.differing!.n).toBeGreaterThan(0);
     expect(performance.now() - started).toBeLessThan(15_000);
+
+    // Checked and brought in again with twenty more, as when somebody left after the first go.
+    const quick = async <T,>(work: () => Promise<T>) => {
+      const from = performance.now();
+      const result = await work();
+      expect(performance.now() - from).toBeLessThan(30_000);
+      return result;
+    };
+    const phone = (code: number, i: number) => `617-${code}-${String(i + 1).padStart(4, "0")}`;
+    const herons = Array.from({ length: 1000 }, (_, i) => `h${i + 1}`);
+    const fresh = Array.from({ length: 20 }, (_, i) => `f${i + 1}`);
+    herons.forEach((id, i) => hubspot.companies.set(id, { name: `Heron ${i + 1} Quay`, phone: phone(900, i), industry: "", lifecyclestage: "customer" }));
+    fresh.forEach((id, i) => hubspot.companies.set(id, { name: `Dunlin ${i + 1} Wharf`, phone: phone(903, i), industry: "", lifecyclestage: "customer" }));
+    const counts = { created: 20, updated: 0, skipped: 1000, refused: 0 };
+    expect((await quick(() => bring("companies", [...herons, ...fresh], "fill", new Date(), undefined, true))).counts).toEqual(counts);
+    expect((await quick(() => bring("companies", [...herons, ...fresh]))).counts).toEqual(counts);
+
+    // All of them changed in HubSpot at once. The one somebody changed here stays theirs.
+    herons.forEach((id, i) => hubspot.companies.set(id, { ...hubspot.companies.get(id)!, phone: phone(902, i) }));
+    expect(await quick(() => look())).toEqual({ changed: 999 });
+    expect([(await client("Heron 8 Quay")).phone, (await client("Heron 7 Quay")).phone]).toEqual([phone(902, 7), "617-901-0007"]);
   }, 300_000);
 });

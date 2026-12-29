@@ -181,8 +181,10 @@ describe("bringing in from HubSpot", () => {
     let fails: string | null;
     let runs: number;
     let held: null | Promise<void>;
+    /** Which request's answer doesn't come, and why: something on the way gave up waiting, or the connection dropped. */
+    let lost: null | { at: number; how: "timed out" | "dropped" };
     beforeEach(() => {
-      [asks, fails, runs, held] = [null, null, 0, null];
+      [asks, fails, runs, held, lost] = [null, null, 0, null, null];
       read.mockReset().mockImplementation(async ({ kind }: { kind: string }) => ({
         ok: true,
         next: null,
@@ -192,6 +194,10 @@ describe("bringing in from HubSpot", () => {
         const body = JSON.parse(init.body as string) as HubspotImportRequest;
         sent.push(body);
         if (!body.dry) await held;
+        if (sent.length - 1 === lost?.at) {
+          if (lost.how === "dropped") throw new TypeError("Failed to fetch");
+          return new Response("<html>An error occurred with your deployment</html>", { status: 504 });
+        }
         const [companies, contacts] = ["companies", "contacts"].map((from) => body.parts.find((p) => p.from === from));
         const now = companies?.ids[0];
         if (fails && now === fails) return new Response(JSON.stringify({ message: "The import didn't run. Try again." }), { status: 500 });
@@ -274,6 +280,50 @@ describe("bringing in from HubSpot", () => {
       expect(text()).toContain("Quay is an adverse party");
     });
 
+    it.each(["timed out", "dropped"] as const)("says it can't tell when a go's answer %s, and where to look", async (how) => {
+      const unsure = "it can't tell whether the last ones sent came in. Look in Import history in a few minutes. If they're there, undo them there, because Undo on this page doesn't cover them. You can also try again: nobody comes in twice.";
+      await start();
+      // The first go, after the check.
+      lost = { at: 1, how };
+      await press(button("Bring them all in"));
+      await settle();
+      expect(text()).toContain(unsure);
+      expect(text()).not.toMatch(/weren't brought in|nothing was brought in/i);
+      // Tried again, and then a later one, after some that did come in.
+      lost = { at: 4, how };
+      await press(button("Bring them all in"));
+      await settle();
+      expect(text()).toContain(unsure);
+      expect(text()).toContain("Brought in 2 clients and 2 people from HubSpot");
+      expect(text()).toContain("Still to come: 2 companies and 2 contacts.");
+      await press(button("Bring in the rest"));
+      await settle();
+      expect(text()).not.toContain(unsure);
+      expect(text()).toContain("Brought in 4 clients and 4 people from HubSpot");
+    });
+
+    it.each([["timed out", "The check didn't finish. Nothing was brought in. Try again."], ["dropped", "Spector couldn't be reached."]] as const)("knows nothing came in when it's the check whose answer %s", async (how, said) => {
+      lost = { at: 0, how };
+      await start();
+      expect(text()).toContain(said);
+      expect(text()).not.toContain("Import history");
+    });
+
+    it("takes a list for undone when the answer to its Undo was lost", async () => {
+      await start();
+      await press(button("Bring them all in"));
+      await settle();
+      const undone = { deleted: 1, kept: [], reverted: 0, unchanged: 0 };
+      undoImport.mockReset().mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValueOnce({ ok: false, message: "This import has already been undone.", undone }).mockResolvedValue({ ok: true, undone });
+      await press(button("Undo"));
+      await settle();
+      expect(text()).toContain("Spector didn't hear back. Try again.");
+      await press(button("Undo"));
+      await settle();
+      expect(undoImport.mock.calls.map(([run]) => run)).toEqual(["run-7", "run-7", "run-6", "run-5", "run-4", "run-3", "run-2", "run-1", "run-0"]);
+      expect(text()).toContain("8 records went to Recently deleted");
+    });
+
     it("stops when they say so, once those on their way are in, and says how far it is", async () => {
       await start();
       let go = () => {};
@@ -319,6 +369,12 @@ describe("bringing in from HubSpot", () => {
         expect(said()).toContain("The ones on their way still come in. The rest wait until you open this page again.");
         await press(answer("Stay"));
         expect([said(), push.mock.calls.length]).toEqual(["", 0]);
+        // One to a place on this page takes nobody away.
+        link.href = "#main";
+        await press(link);
+        expect([said(), went.mock.calls.length]).toEqual(["", 1]);
+        went.mockClear();
+        link.href = "/calendar?week=2";
         await press(link);
         await press(answer("Leave"));
         expect(push.mock.calls).toEqual([["/calendar?week=2"]]);

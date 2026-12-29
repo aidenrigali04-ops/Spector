@@ -48,7 +48,8 @@ export async function hubspotDifferences(q: Queryable, firm: string): Promise<{ 
   const out: HubspotDifference[] = [];
   let limited = false;
   // Straight after a big import the database takes both tables for nearly empty, and would read every client again for each
-  // link. Without nested loops it reads each of them once.
+  // link. Without nested loops it reads each of them once. The functions that say who may open a client can keep a plan made
+  // meanwhile for the whole connection: they only look up single rows, so it costs nothing, but a bigger join in one would.
   const [{ loops }] = (await rows<{ loops: string }>(q, "select current_setting('enable_nestloop') as loops")) as [{ loops: string }];
   const nested = (as: string) => q.query("select set_config('enable_nestloop', $1, true)", [as]);
   for (const object of ["client", "person"] as const) {
