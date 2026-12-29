@@ -2,15 +2,21 @@ name: Browser tests
 
 # The Playwright specs, which CI leaves out, on GitHub's computers instead of a laptop. Run them for a branch:
 #
-#   gh workflow run browser-tests.yml --ref <branch> -f specs="local-invoices local-payments"
-#   gh workflow run browser-tests.yml --ref <branch> -f project=messages
+#   gh workflow run browser-tests.yml -f branch=<branch> -f specs="local-invoices local-payments"
+#   gh workflow run browser-tests.yml -f branch=<branch> -f project=messages
 #
-# `specs` names files in apps/web/e2e, with or without `.spec.ts`. With none, the whole project runs. Many files are split
-# over several computers, each with its own server and its own seeded database. Synthetic data and recorded AI replies only.
+# `branch` is a branch or a full commit; the branch needs no copy of this file. `specs` names files in apps/web/e2e, with or
+# without `.spec.ts`. With none, the whole project runs. Many files are split over several computers, each with its own
+# server, page reader (services/verify) and seeded database. Synthetic data and recorded AI replies only.
+# Each part's notes name what it skipped: a test that skips itself proves nothing.
 # Left out, because a shared computer's timings mean nothing: docs-performance and messages-speed.
 on:
   workflow_dispatch:
     inputs:
+      branch:
+        description: The branch, or full commit, to test
+        type: string
+        default: main
       project:
         description: Which specs' server and sign-ins (docs also runs every local-*.spec.ts)
         type: choice
@@ -20,7 +26,11 @@ on:
         description: Spec files, separated by spaces. Empty runs them all.
         type: string
         default: ""
-  # A change to this file runs everything once, to show that it still works.
+      production:
+        description: Serve a production build, not the dev server (Messages always does)
+        type: boolean
+        default: false
+  # A change to this file runs the records specs, which need every piece it sets up, to show that it still works.
   pull_request:
     paths: [.github/workflows/browser-tests.yml]
 
@@ -36,11 +46,13 @@ jobs:
       parts: ${{ steps.plan.outputs.parts }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch }}
       - id: plan
         working-directory: apps/web/e2e
         env:
-          PROJECTS: ${{ inputs.project || 'docs messages' }}
-          SPECS: ${{ inputs.specs }}
+          PROJECTS: ${{ inputs.project || 'docs' }}
+          SPECS: ${{ github.event_name == 'pull_request' && 'local-records local-records-review local-page-reading local-exact-passage local-d-acceptance' || inputs.specs }}
         run: |
           case "$SPECS" in *[!A-Za-z0-9_./\ -]*) echo "::error::specs takes file names separated by spaces"; exit 1 ;; esac
           parts='[]'
@@ -81,12 +93,20 @@ jobs:
         run: ${{ fromJSON(needs.plan.outputs.parts) }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch }}
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # The page reader: without it the records specs skip themselves.
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+        working-directory: services/verify
       - run: pnpm --filter @spector/web exec playwright install --with-deps --only-shell chromium
       - name: Browser tests
         working-directory: apps/web
@@ -94,10 +114,19 @@ jobs:
           PROJECT: ${{ matrix.run.project }}
           FILES: ${{ matrix.run.files }}
           # Messages is tested on a production build: a dev server drops the page when it goes offline.
-          SPECTOR_E2E_BUILD: ${{ matrix.run.project == 'messages' && 'production' || '' }}
+          SPECTOR_E2E_BUILD: ${{ (matrix.run.project == 'messages' || inputs.production) && 'production' || '' }}
+          SPECTOR_E2E_VERIFY: "1"
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/results.json
         run: |
           read -r -a files <<< "$FILES"
-          pnpm exec playwright test --project="$PROJECT" --reporter=list,github "${files[@]}"
+          pnpm exec playwright test --project="$PROJECT" --reporter=list,github,json "${files[@]}"
+      - name: What was skipped
+        if: ${{ !cancelled() }}
+        run: |
+          test -f "$RUNNER_TEMP/results.json" || exit 0
+          jq -r '"::notice title=Results::\(.stats.expected) passed, \(.stats.unexpected) failed, \(.stats.flaky) passed on a second try, \(.stats.skipped) skipped",
+            (.. | .specs? // empty | .[] | . as $spec | .tests[] | select(.status == "skipped")
+              | "::notice title=Skipped::\($spec.file):\($spec.line) \($spec.title) (\([.annotations[]?.description // empty] | first // "no reason given"))")' "$RUNNER_TEMP/results.json"
       # What a failed test saw: npx playwright show-trace <trace.zip>
       - uses: actions/upload-artifact@v4
         if: failure()
