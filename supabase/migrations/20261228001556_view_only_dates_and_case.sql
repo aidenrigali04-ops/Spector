@@ -39,7 +39,7 @@ $$;
 -- A write on a matter that's about the person who makes it, and nothing else. The columns are the ones they say it in,
 -- and the ones the table's own triggers fill in from it.
 create or replace function private.says_for_themself(p_table text, p_op text, me uuid, p_new jsonb, p_old jsonb)
-returns boolean language sql stable security definer set search_path = '' as $$
+returns boolean language sql stable security invoker set search_path = '' as $$
   select case p_table
     when 'event_guests' then
       p_op = 'UPDATE' and (p_old ->> 'user_id')::uuid = me
@@ -58,7 +58,9 @@ returns boolean language sql stable security definer set search_path = '' as $$
     else false
   end;
 $$;
-revoke all on function private.says_for_themself(text, text, uuid, jsonb, jsonb) from public, anon, authenticated;
+-- The guard asks it as the database's owner. Asked by a member it reads only what they can.
+revoke all on function private.says_for_themself(text, text, uuid, jsonb, jsonb) from public, anon;
+grant execute on function private.says_for_themself(text, text, uuid, jsonb, jsonb) to authenticated, service_role;
 
 -- As 20261228001551's, and it asks that first.
 create or replace function private.refuse_viewer()
