@@ -25,6 +25,7 @@ import { NotesBody } from "@/components/docs/notes-body";
 import { Badge, Button, Callout, Dialog, Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import type { MeetingDetail } from "@/server/meetings/queries";
+import type { MeetingSharing } from "@/server/meetings/share";
 import { MeetingForm } from "./meeting-form";
 import { MeetingPanel } from "./meeting-panel";
 import { noteContent, NotesEditor } from "./notes-editor";
@@ -38,11 +39,13 @@ import { PeopleSection } from "./people-section";
  */
 export function MeetingPage({
   meeting: m,
+  sharing = null,
   now,
   viewerId,
   members,
 }: {
   meeting: MeetingDetail;
+  sharing?: MeetingSharing | null;
   now: string;
   viewerId: string;
   members: { id: string; name: string }[];
@@ -146,7 +149,7 @@ export function MeetingPage({
             open={asking !== null}
             onOpenChange={(open) => (open ? null : answer(false))}
             title="Move this meeting?"
-            description="Its notes shared with the matter go with it. People who can't open the new client or matter lose this meeting; people who can, gain it."
+            description={`Its notes shared with the matter go with it. People who can't open the new client or matter lose this meeting; people who can, gain it.${sharing?.share && m.client ? ` ${m.client.name} stops seeing it in their portal.` : ""}`}
             footer={
               <>
                 <Button variant="secondary" onClick={() => answer(false)}>
@@ -185,13 +188,14 @@ export function MeetingPage({
             members={members}
           />
 
-          <MeetingPanel meeting={m} now={now} confirmMove={confirmMove} className="mt-10 lg:hidden" />
+          <MeetingPanel meeting={m} sharing={sharing} now={now} confirmMove={confirmMove} className="mt-10 lg:hidden" />
         </div>
       </div>
       <NotesPill showing={showing} onShow={setShowing} team={team.length} template={template} onTemplate={useTemplate} />
         </div>
         <MeetingPanel
           meeting={m}
+          sharing={sharing}
           now={now}
           confirmMove={confirmMove}
           className="scroll-quiet hidden w-[320px] shrink-0 overflow-y-auto border-l border-line bg-surface px-3 py-4 lg:flex"

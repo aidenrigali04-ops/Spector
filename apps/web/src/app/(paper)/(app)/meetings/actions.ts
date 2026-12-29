@@ -644,3 +644,120 @@ export async function scheduleFollowUp(
   refresh();
   return { ok: true, id: data, left };
 }
+
+// ───────────────────────────── Redesign R4: the client's portal ─────────────────────────────
+
+const ShareInput = z.object({
+  /** Null to leave each as it is: someone else may have changed it since the page was opened. */
+  title: z.string().trim().min(1, "Give it a name for the client.").max(200, "Keep the name under 200 characters.").nullable(),
+  withPlace: z.boolean().nullable(),
+  recap: z.string().trim().max(5000, "Keep the recap under 5,000 characters."),
+  /** An attorney reads the recap before the client does. */
+  hold: z.boolean(),
+  /** Where the person saw it filed: it's shared with that client and no other. */
+  clientId: z.uuid(),
+  matterId: z.uuid().nullable(),
+  /** One recap, however many times it's sent: a reply can be lost after the recap went through. */
+  attempt: z.uuid(),
+});
+
+export type ShareResult = { ok: true } | { ok: false; message: string; field?: "title" | "recap" };
+
+const SHARE_FAILED = "Couldn't share the meeting. Try again.";
+const MOVED = "spector: the meeting was filed somewhere else";
+const ENDED = "spector: the meeting was taken out of the portal";
+const OTHER_WORDS = "spector: this recap went through with other words";
+
+/**
+ * Shows a meeting to its client in their portal, under a name written for them, or changes how it shows; with a recap,
+ * when there is one, as an update to that client, so it's reviewed, read and kept as any update is. All of it or none.
+ */
+export async function shareMeeting(id: string, raw: unknown): Promise<ShareResult> {
+  if (!ID.safeParse(id).success) return { ok: false, message: NO_MEETING };
+  const parsed = ShareInput.safeParse(raw);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0]!;
+    const field = issue.path[0];
+    return field === "title" || field === "recap" ? { ok: false, message: issue.message, field } : { ok: false, message: SHARE_FAILED };
+  }
+  const v = parsed.data;
+  const { data, error } = await tryAsViewer(async (q, viewer) => {
+    const kept = await q.query(
+      `update public.meeting_shares set title = coalesce($2, title), with_place = coalesce($3, with_place) where meeting_id = $1 and ended_at is null`,
+      [id, v.title, v.withPlace],
+    );
+    if (!kept.affectedRows) {
+      if (v.title === null) throw new Error(ENDED);
+      await q.query(
+        `insert into public.meeting_shares (workspace_id, meeting_id, title, with_place) values ($1, $2, $3, coalesce($4, true))
+         on conflict (meeting_id) where ended_at is null do update set title = excluded.title, with_place = excluded.with_place`,
+        [viewer.firm.id, id, v.title, v.withPlace],
+      );
+    }
+    // It can't be filed anywhere else from here until this is done (check_meeting_share).
+    const [now] = (await q.query<{ client_id: string | null; matter_id: string | null }>("select client_id, matter_id from public.meeting_sessions where id = $1", [id])).rows;
+    if (now?.client_id !== v.clientId || now.matter_id !== v.matterId) throw new Error(MOVED);
+    if (v.recap) {
+      const update = await q.query<{ id: string }>(
+        `insert into public.client_updates (id, workspace_id, client_id, matter_id, channel, body, status) values ($1, $2, $3, $4, 'portal', $5, $6)
+         on conflict (id) do nothing returning id`,
+        [v.attempt, viewer.firm.id, v.clientId, v.matterId, v.recap, v.hold ? "held" : "sent"],
+      );
+      if (update.rows.length) await q.query("insert into public.meeting_recaps (update_id, workspace_id, meeting_id) values ($1, $2, $3)", [v.attempt, viewer.firm.id, id]);
+      else if ((await q.query("select 1 from public.client_updates where id = $1 and body = $2", [v.attempt, v.recap])).rows.length === 0) throw new Error(OTHER_WORDS);
+    }
+    return true;
+  });
+  if (error) {
+    if (error.message === MOVED) return { ok: false, message: "The meeting was filed somewhere else since you opened this. Reload the page, and check who would see it." };
+    if (error.message === ENDED) return { ok: false, message: "Someone took it out of the portal since you opened this. Reload the page to share it again." };
+    if (error.message === OTHER_WORDS) return { ok: false, message: "This recap already went through, as it was before you changed it. Reload the page to see it, and write another if it needs more." };
+    if (error.code === "23514" && error.message.startsWith("File the meeting")) return { ok: false, message: error.message };
+    if (["42501", "23503"].includes(error.code ?? "")) return { ok: false, message: "You can't share this meeting with its client." };
+    console.error("[spector] Couldn't share a meeting", error);
+    return { ok: false, message: SHARE_FAILED };
+  }
+  if (!data) return { ok: false, message: SHARE_FAILED };
+  refresh();
+  return { ok: true };
+}
+
+/** Takes a meeting out of the client's portal. A recap they were sent stays with their updates there. */
+export async function unshareMeeting(id: string): Promise<{ ok: true } | { ok: false; message: string }> {
+  if (!ID.safeParse(id).success) return { ok: false, message: NO_MEETING };
+  const { data, error } = await tryAsViewer(
+    async (q) => (await q.query("update public.meeting_shares set ended_at = now() where meeting_id = $1 and ended_at is null", [id])).affectedRows ?? 0,
+  );
+  if (error) {
+    console.error("[spector] Couldn't take a meeting out of the portal", error);
+    return { ok: false, message: "Couldn't take it out of the portal. Try again." };
+  }
+  refresh();
+  return data ? { ok: true } : { ok: false, message: "It isn't in the portal any more." };
+}
+
+/** Sends a recap an attorney was asked to read first. The database lets only an attorney, an admin or an owner. */
+export async function sendHeldRecap(updateId: string): Promise<{ ok: true } | { ok: false; message: string }> {
+  const gone = "This was deleted, or you no longer have access to it.";
+  if (!ID.safeParse(updateId).success) return { ok: false, message: gone };
+  const { data, error } = await tryAsViewer(
+    async (q) =>
+      (
+        await q.query(
+          `update public.client_updates u set status = 'sent'
+            where u.id = $1 and u.deleted_at is null and exists (select 1 from public.meeting_recaps r where r.update_id = u.id)`,
+          [updateId],
+        )
+      ).affectedRows ?? 0,
+  );
+  if (error) {
+    if (error.code === "42501") return { ok: false, message: /attorney/i.test(error.message) ? error.message : gone };
+    // The triggers' own refusals are written for people ("A sent update can't be changed.").
+    if (error.code === "23514" && /^[A-Z].*\.$/.test(error.message)) return { ok: false, message: error.message };
+    console.error("[spector] Couldn't send a held recap", error);
+    return { ok: false, message: "Couldn't send the recap. Try again." };
+  }
+  if (!data) return { ok: false, message: gone };
+  refresh();
+  return { ok: true };
+}

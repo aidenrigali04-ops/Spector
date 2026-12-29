@@ -8,6 +8,8 @@
 import { zonedParts, zonedTime } from "../crm/time";
 import { searchQuery, wordsIn } from "../messages/search";
 
+export * from "./on-calendar";
+
 export const MEETING_STATES = ["scheduled", "completed", "canceled"] as const;
 export type MeetingState = (typeof MEETING_STATES)[number];
 
@@ -254,6 +256,11 @@ export function videoService(url: string): string {
   return VIDEO_HOSTS.find(([re]) => re.test(host))?.[1] ?? "Video call";
 }
 
+/** A call's link that came in as the place, as invitations read from a file have it. Only a service Spector knows: any other link may be a map. */
+export function callLinkIn(location: string | null): string | null {
+  return (location?.match(/https:\/\/[^\s<>"',;]+/gi) ?? []).find((url) => videoService(url) !== "Video call") ?? null;
+}
+
 /**
  * How a meeting happened, as Home says it: its own medium when someone said ("Phone", "In person", a video call
  * named by its link), else its calendar event's video link or place. Null when nothing says.
@@ -261,7 +268,8 @@ export function videoService(url: string): string {
 export function howItHappened(m: { medium: MeetingMedium | null; videoUrl: string | null; location: string | null }): string | null {
   if (m.medium === "phone") return "Phone";
   if (m.medium === "in_person") return "In person";
-  if (m.medium === "video" || m.videoUrl) return m.videoUrl ? videoService(m.videoUrl) : "Video call";
+  const link = m.videoUrl ?? callLinkIn(m.location);
+  if (m.medium === "video" || link) return link ? videoService(link) : "Video call";
   return m.location ? "In person" : null;
 }
 
