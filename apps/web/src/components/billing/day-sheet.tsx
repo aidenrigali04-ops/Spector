@@ -351,10 +351,15 @@ function WriteWords({
         <Button size="sm" variant="ghost" onClick={stop}>
           Stop
         </Button>
-      ) : wrote ? (
+      ) : null}
+      <p role="status" className="min-w-0 text-sm text-ink-2 empty:hidden">
+        {said}
+      </p>
+      {wrote && !asking ? (
         <Button
           size="sm"
           variant="ghost"
+          className="-ml-2.5"
           disabled={disabled}
           onClick={() => {
             onUndo(things);
@@ -365,9 +370,6 @@ function WriteWords({
           Undo
         </Button>
       ) : null}
-      <p role="status" className="min-w-0 text-sm text-ink-2 empty:hidden">
-        {said}
-      </p>
     </div>
   );
 }

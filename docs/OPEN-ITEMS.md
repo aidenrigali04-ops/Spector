@@ -1029,6 +1029,14 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - One day at a time, and what ran past midnight is on the day it began.
 - **A sheet opened from code doesn't give the keyboard back when it closes.** `Dialog` in `components/ui/overlay.tsx` does and `Sheet` doesn't, unless it's given its `trigger`, as this one now is. About two dozen other places open one from code. `Sheet` can take the same few lines `Dialog` has.
 
+### From M5, Slice 6c, second part (the words; 2026-12-29)
+
+- It hasn't been run on the real model. The cases are written (`invoices-time`, 17).
+- What a description leaves out (strategy, a view of the judge, a settlement position, a legal conclusion) is asked of the model and tested by the cases. Code can only check lengths of time, money, figures, days, quotations, names, and whether something was filed, served or signed.
+- A name with no capital, or one that's also an ordinary word, can pass the check for other clients' names or fail it. The person reads every description before it's recorded.
+- What was written isn't kept until it's recorded: closing the page loses it.
+- Only what a person wrote in a document is read, by whole lines. A comment, or a line they deleted, says nothing.
+
 ### From M5, Slice 7a (the firm's letterhead on its bills; 2026-12-29)
 
 - A PDF and an email show the firm's name when the logo is an SVG. Drawing one there needs a step that turns it into a picture.
