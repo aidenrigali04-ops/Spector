@@ -1,14 +1,26 @@
 "use client";
 
 import { clsx } from "clsx";
-import { Check, ChevronDown, Search, X } from "lucide-react";
+import { Check, ChevronDown, ListFilter, Search, X } from "lucide-react";
 import { normalizeSearch } from "@spector/core";
 import { DropdownMenu } from "radix-ui";
-import { useEffect, useRef, useState } from "react";
-import { floating, menuItem, menuLabel, menuSeparator } from "../ui";
+import { useEffect, useId, useRef, useState } from "react";
+import { floating, Kbd, menuItem, menuLabel, menuSeparator } from "../ui";
 
 /** How long typing must pause before the list follows it. */
 const SEARCH_DELAY = 250;
+
+/** Something else that can be done with what's typed in the search box, offered under it (filter-words.tsx). */
+export interface SearchOffer {
+  label: string;
+  /** Whether what's typed is offered it. ⌘↵ does it whatever is typed. */
+  fits: (text: string) => boolean;
+  run: (text: string) => void;
+  /** Something else was typed. */
+  onType: () => void;
+  /** Goes up each time it took what was typed, which leaves the box empty. */
+  taken: number;
+}
 
 /**
  * The index's search box. The list follows as you type, after a short pause; Enter searches at
@@ -21,6 +33,7 @@ export function SearchBox({
   placeholder,
   disabled,
   wide = false,
+  offer,
 }: {
   value: string;
   onSearch: (q: string) => void;
@@ -29,6 +42,7 @@ export function SearchBox({
   disabled?: boolean;
   /** As wide as what holds it, for a page that is a search. */
   wide?: boolean;
+  offer?: SearchOffer;
 }) {
   const [text, setText] = useState(value);
   // The value this box last sent, and the last one it was given: when the index's value changes
@@ -45,10 +59,29 @@ export function SearchBox({
     }
   }
 
+  const [taken, setTaken] = useState(offer?.taken ?? 0);
+  if (offer && offer.taken !== taken) {
+    setTaken(offer.taken);
+    setSent("");
+    setText("");
+  }
+  // Under the box while it's being typed in, until it's run or put away.
+  const [here, setHere] = useState(false);
+  const offered = Boolean(offer && here && offer.fits(text));
+  const hintId = useId();
+
   const timer = useRef<number | undefined>(undefined);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
+  const run = () => {
+    if (!offer || !text.trim()) return;
+    window.clearTimeout(timer.current);
+    // The button it was pressed on goes away.
+    input.current?.focus();
+    setHere(false);
+    offer.run(text);
+  };
   const send = (q: string) => {
     window.clearTimeout(timer.current);
     if (normalizeSearch(q) === normalizeSearch(sent)) return;
@@ -75,7 +108,7 @@ export function SearchBox({
   }, []);
 
   return (
-    <div className={clsx("relative w-full", !wide && "sm:w-72")}>
+    <div className={clsx("relative w-full", !wide && "sm:w-72")} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setHere(false)}>
       <Search
         aria-hidden
         className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-icon"
@@ -89,18 +122,26 @@ export function SearchBox({
         disabled={disabled}
         autoComplete="off"
         spellCheck={false}
+        aria-describedby={offered ? hintId : undefined}
+        onFocus={() => setHere(true)}
         onChange={(e) => {
           const q = e.target.value;
           setText(q);
+          setHere(true);
+          offer?.onType();
           window.clearTimeout(timer.current);
           timer.current = window.setTimeout(() => send(q), SEARCH_DELAY);
         }}
         onKeyDown={(e) => {
-          if (e.key === "Enter") send(text);
+          if (e.key === "Enter" && offer && (e.metaKey || e.ctrlKey)) {
+            e.preventDefault();
+            run();
+          } else if (e.key === "Enter") send(text);
           else if (e.key === "Escape" && text) {
             e.preventDefault();
             e.stopPropagation();
             setText("");
+            offer?.onType();
             send("");
           }
         }}
@@ -112,6 +153,7 @@ export function SearchBox({
           aria-label="Clear search"
           onClick={() => {
             setText("");
+            offer?.onType();
             send("");
             input.current?.focus();
           }}
@@ -119,6 +161,18 @@ export function SearchBox({
         >
           <X aria-hidden className="size-3.5" />
         </button>
+      ) : null}
+      {offered ? (
+        <div className={clsx(floating, "absolute inset-x-0 top-full mt-1")}>
+          {/* Pressed without leaving the box, so the box doesn't put it away first. */}
+          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={run} className={clsx(menuItem, "w-full hover:bg-surface max-sm:min-h-10")}>
+            <ListFilter aria-hidden />
+            <span id={hintId} className="min-w-0 flex-1 truncate text-left">
+              {offer!.label}
+            </span>
+            <Kbd className="max-sm:hidden">⌘↵</Kbd>
+          </button>
+        </div>
       ) : null}
     </div>
   );

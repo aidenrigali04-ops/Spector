@@ -7,7 +7,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState } from "react";
 import { loadImportSetup } from "@/app/(paper)/(app)/clients/import-actions";
-import { hubspotConnected } from "@/lib/integrations/hubspot-actions";
+import { hubspotForImport } from "@/lib/integrations/hubspot-actions";
 import type { ImportResult } from "@/server/crm/imports";
 import { Button, buttonClass, Callout, Radios, Select, Sheet, Spinner, type ButtonVariant } from "../ui";
 import { INTEGRATIONS } from "../integrations/integrations";
@@ -97,7 +97,7 @@ export function ImportButton({ object, variant = "secondary", label = "Import" }
   const [canPaste, setCanPaste] = useState(false);
   const [pasting, setPasting] = useState(false);
   // Offered only to someone who has connected it, so Import says nothing of HubSpot to anyone else.
-  const [hubspot, setHubspot] = useState(false);
+  const [hubspot, setHubspot] = useState<{ waiting: string | null } | null>(null);
   const inputId = useId();
 
   const fields = importFields(object, defs);
@@ -124,7 +124,7 @@ export function ImportButton({ object, variant = "secondary", label = "Import" }
         setCanPaste(ready.paste);
       }, () => {});
     }
-    if (next && !hubspot) hubspotConnected().then(setHubspot, () => {});
+    if (next) hubspotForImport().then(setHubspot, () => {});
     // After Done the sheet starts over; anything earlier keeps its place.
     if (!next && step === "done") startOver();
   };
@@ -326,7 +326,7 @@ export function ImportButton({ object, variant = "secondary", label = "Import" }
             <IntegrationLogo tool={HUBSPOT} className="size-7 shrink-0" />
             <span className="flex min-w-0 flex-1 flex-col">
               <span className="font-medium text-ink">Bring them in from HubSpot</span>
-              <span className="text-muted">Your companies and contacts there, with the details you choose.</span>
+              <span className="text-muted">{hubspot.waiting ? `New there since last time: ${hubspot.waiting}.` : "Your companies and contacts there, with the details you choose."}</span>
             </span>
             <ChevronRight aria-hidden className="size-4 shrink-0 text-icon" />
           </Link>

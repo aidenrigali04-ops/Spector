@@ -3,7 +3,7 @@ import { passagesOf, type DocJSON } from "@spector/core/docs";
 import { Editor, type JSONContent } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { afterEach, describe, expect, it } from "vitest";
-import { goToPassage, goToSpot, spotsOfPassages, spotsOfTargets } from "./go-to-passage";
+import { goToPassage, goToSpot, spotsAround, spotsOfPassages, spotsOfTargets } from "./go-to-passage";
 
 /* Where an answer's link goes: its passage's own words, wherever they are now, and nowhere once they're gone. */
 
@@ -57,6 +57,18 @@ describe("where something is to be done", () => {
     expect(e.getText()).toContain("Rent is $14,800. Late rent bears interest.");
     expect(spotsOfPassages(e.state.doc, links)).toBeNull();
     expect(spotsOfPassages(e.state.doc, [])).toEqual([]);
+  });
+
+  it("is the whole paragraphs a comment's words are in, and no others", () => {
+    const e = open(p("The parties agree."), { type: "bulletList", content: [{ type: "listItem", content: [p("Rent is ", "$14,800.")] }] }, p("Notice is thirty days."));
+    const pos = (words: string) => {
+      let found = -1;
+      e.state.doc.descendants((node, at) => void (node.isText && node.text!.includes(words) && (found = at + node.text!.indexOf(words))));
+      return found;
+    };
+    const rent = pos("14,800");
+    expect(at(e, spotsAround(e.state.doc, { from: rent, to: rent + 6 }))).toEqual(["Rent is $14,800."]);
+    expect(at(e, spotsAround(e.state.doc, { from: rent, to: pos("thirty") }))).toEqual(["Rent is $14,800.", "Notice is thirty days."]);
   });
 
   it("is the words that were selected, only while they're there", () => {

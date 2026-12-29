@@ -8,13 +8,15 @@ import { useRouter } from "next/navigation";
 import { DropdownMenu } from "radix-ui";
 import { useState } from "react";
 import { dismissIssue, undoDismissIssue, type IssueInput } from "@/app/(paper)/(app)/clients/data-quality-actions";
-import { saveProperty, type SaveInput, type SaveResult } from "@/app/(paper)/(app)/clients/property-actions";
+import type { SaveInput, SaveResult } from "@/app/(paper)/(app)/clients/property-actions";
 import type { ContactRole } from "@/server/crm/client-record";
 import type { DataQuality, FormatRow, QualityObject, RoleRow, StaleRow } from "@/server/crm/data-quality";
 import { ProductLogo } from "../brand/logos";
 import { useShell } from "../shell/shell-context";
 import { TopBarCrumbs } from "../shell/top-bar-crumbs";
 import { Button, EmptyState, floating, menuItem, Skeleton, TabPanel, Tabs, TBody, TD, TH, THead, Table } from "../ui";
+import { CleanupPanel, useCleanup } from "./cleanup";
+import { Actions, OFFLINE, RecordLink, save } from "./data-quality-parts";
 import { useClientListHref } from "./list-memory";
 import { PROPERTIES } from "./properties";
 import { recordHref } from "./record-actions";
@@ -24,12 +26,11 @@ import { ROLE_LABEL } from "./record-parts";
  * The data quality list (Task 33c), as HubSpot's data quality tools: formatting fixes, people at a client with
  * no role, and clients gone quiet. Each row is a suggestion: Accept saves it as an edit (refused if the record
  * changed since the list was read), Dismiss keeps it off the list for the firm while the value stays the same.
- * Both have Undo.
+ * Both have Undo. Cleanup, where it's on, is what Spector proposes when asked to look (cleanup.tsx).
  */
 
-type Tab = "formatting" | "roles" | "stale";
+type Tab = "formatting" | "roles" | "stale" | "cleanup";
 
-const OFFLINE = "Couldn't reach Spector. Check your connection and try again.";
 const RULE: Record<FormatRule, string> = { spacing: "spacing", capitals: "capitals", email_case: "email case", phone_format: "phone format" };
 const ROLES = Object.keys(ROLE_LABEL) as ContactRole[];
 
@@ -42,7 +43,6 @@ export function rulesText(rules: readonly FormatRule[]): string {
 
 const label = (f: FormatRow) => PROPERTIES[f.object].find((p) => p.key === f.property)?.label ?? f.property;
 const fixKey = (f: FormatRow) => `${f.object}:${f.id}:${f.property}`;
-const save = (input: SaveInput): Promise<SaveResult | null> => saveProperty(input).catch(() => null);
 
 /** "Clients / Data quality": back to the list as it was left. */
 export function DataQualityCrumbs() {
@@ -93,7 +93,7 @@ function putBack<T>(list: T[], row: T, order: (row: T) => number): T[] {
   return list.includes(row) ? list : [...list, row].sort((a, b) => order(a) - order(b));
 }
 
-export function DataQualityList({ data, now, timeZone }: { data: DataQuality; now: string; timeZone: string }) {
+export function DataQualityList({ data, now, timeZone, looks = false }: { data: DataQuality; now: string; timeZone: string; /** Whether Spector can look for more (`clients-cleanup`). */ looks?: boolean }) {
   const router = useRouter();
   const { notify } = useShell();
   const [seen, setSeen] = useState(data);
@@ -101,6 +101,7 @@ export function DataQualityList({ data, now, timeZone }: { data: DataQuality; no
   const [roles, setRoles] = useState(data.roles);
   const [stale, setStale] = useState(data.stale);
   const [tab, setTab] = useState<Tab>("formatting");
+  const cleanup = useCleanup();
   const [busy, setBusy] = useState(false);
   // Names fixed since the list was read, by "object:id", so every row shows the record as it's now called.
   const [names, setNames] = useState<Record<string, string>>({});
@@ -270,8 +271,27 @@ export function DataQualityList({ data, now, timeZone }: { data: DataQuality; no
       className="px-4 py-3 md:px-6"
       tabs={[
         { value: "formatting", label: "Formatting", count: formatting.length },
-        { value: "roles", label: "Missing roles", count: roles.length },
-        { value: "stale", label: "Stale records", count: stale.length },
+        {
+          value: "roles",
+          // Short on a phone, so four stand side by side.
+          label: (
+            <span>
+              <span className="max-sm:hidden">Missing </span>
+              <span className="max-sm:inline-block max-sm:first-letter:uppercase">roles</span>
+            </span>
+          ),
+          count: roles.length,
+        },
+        {
+          value: "stale",
+          label: (
+            <span>
+              Stale<span className="max-sm:hidden"> records</span>
+            </span>
+          ),
+          count: stale.length,
+        },
+        ...(looks ? [{ value: "cleanup" as const, label: "Cleanup", count: cleanup.kept?.items.length }] : []),
       ]}
     >
       <TabPanel value="formatting" className="flex flex-col gap-2 pt-3">
@@ -486,19 +506,21 @@ export function DataQualityList({ data, now, timeZone }: { data: DataQuality; no
           </EmptyState>
         )}
       </TabPanel>
+
+      {looks ? (
+        <TabPanel value="cleanup" className="flex flex-col gap-2 pt-3">
+          <CleanupPanel
+            state={cleanup}
+            timeZone={timeZone}
+            refused={refused}
+            dismiss={dismiss}
+            onRole={(id, given) => {
+              const r = data.roles.find((x) => x.id === id);
+              if (r) setRoles((list) => (given ? list.filter((x) => x !== r) : putBack(list, r, roleOrder)));
+            }}
+          />
+        </TabPanel>
+      ) : null}
     </Tabs>
-  );
-}
-
-const Actions = ({ children }: { children: React.ReactNode }) => <div className="flex flex-col items-end gap-1.5 md:flex-row md:justify-end">{children}</div>;
-
-function RecordLink({ href, name, detail }: { href: string; name: string; detail?: string }) {
-  return (
-    <div className="flex min-w-0 flex-col">
-      <Link href={href} className="truncate rounded-sm font-medium text-ink underline-offset-2 hover:text-cta-ink hover:underline">
-        {name}
-      </Link>
-      {detail ? <span className="text-xs text-muted">{detail}</span> : null}
-    </div>
   );
 }

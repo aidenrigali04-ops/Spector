@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { proofPart } from "../docs/proofread";
-import { asksToImprove, brokenReferences, fixIn, numberedSections, sectionsMissing, sectionToAdd } from "./improve";
+import { asksToImprove, brokenReferences, fixIn, numberedSections, sectionsMissing, sectionToAdd, stillSays } from "./improve";
 import { markupToDoc } from "./markup";
 import { textOf } from "./headings";
 import { agreementPassages } from "./readable";
@@ -22,6 +22,19 @@ describe("a request for this check", () => {
       expect(asksToImprove(yes), yes).toBe(true);
     for (const no of ["Improve section 3 for the client", "Improve this clause", "What's in it?", "check it", "Is anything missing from it?", "Is there any reference to dates in this agreement?", "Can you find any reference to amounts in the contract?", "Are the dates in it for our side?"])
       expect(asksToImprove(no), no).toBe(false);
+  });
+});
+
+describe("what a change is copied from", () => {
+  it("is still there while it has the same words around it, whatever else of its paragraph changes", () => {
+    const was = "The Customer pays $4,500 per month. Late fees are extra.";
+    expect(stillSays(was, was, "$4,500 per month")).toBe(true);
+    expect(stillSays("The Client pays $4,500 per month. Late fees are waived.", was, "$4,500 per month")).toBe(true);
+    for (const now of ["The Customer pays $5,200 per month. Late fees are extra.", "The Customer pays $4,500 per year. Late fees are extra.", ""]) expect(stillSays(now, was, "$4,500 per month"), now).toBe(false);
+    for (const now of ["It is $4,500 million now.", "It is $4,500,000 now.", "It is $14,500 now.", "It is $4,500.50 now."]) expect(stillSays(now, "It is $4,500 now.", "$4,500"), now).toBe(false);
+    // One half of "thirty (60)", corrected by hand.
+    expect(stillSays("Due in sixty (60) days.", "Due in thirty (60) days.", "thirty")).toBe(false);
+    expect(stillSays("Due in thirty (30) days.", "Due in thirty (60) days.", "60")).toBe(false);
   });
 });
 

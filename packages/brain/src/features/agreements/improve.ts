@@ -133,8 +133,8 @@ function wordsAndFigures(piece: ProofPiece, passage: DocPassage | undefined): Ga
     if (!close || !/^\s*(?:dollars?|percent|per\s?cent)?\s*\(\s*[$€£]?\s*$/i.test(text.slice(words.end, at))) return [];
     const digits = words.value.toLocaleString("en-US");
     const spelled = inWords(figure.value, words.written);
-    const ways: GapWay[] = [{ label: `Use “${words.written}”`, fixes: [fixIn(piece, at, figure.end, digits)] }];
-    if (spelled) ways.push({ label: `Use “${figure.written}”`, fixes: [fixIn(piece, from, words.end, spelled)] });
+    const ways: GapWay[] = [{ label: `Use “${words.written}”`, fixes: [fixIn(piece, at, figure.end, digits)], rests: { place: 0, words: words.written } }];
+    if (spelled) ways.push({ label: `Use “${figure.written}”`, fixes: [fixIn(piece, from, words.end, spelled)], rests: { place: 0, words: figure.written } });
     return [{ kind: "value", says: `“${flat(text.slice(from, figure.end + close[0].length))}” is two different numbers.`, places: passage ? [link(passage)] : [], ways }];
   });
 }
@@ -159,15 +159,15 @@ function withValue(words: string, says: string, kind: (typeof KINDS)[number]): s
 /** A day of the week before a date, which another date may not fall on. */
 const WEEKDAY = /(?:mon|tues|wednes|thurs|fri|satur|sun)day,?\s+(?:the\s+)?$/i;
 
-/** The change of a value in its paragraph, where its words are plain text there, and the whole of a value the paragraph has once. */
-function change(pieces: ReadonlyMap<number, ProofPiece>, passage: DocPassage, words: string, says: string, kind: (typeof KINDS)[number]): GapWay | null {
+/** The change of a value in its paragraph, where its words are plain text there, and the whole of a value the paragraph has once. `place`: where the other value is, of the finding's places. */
+function change(pieces: ReadonlyMap<number, ProofPiece>, passage: DocPassage, words: string, says: string, kind: (typeof KINDS)[number], place: number): GapWay | null {
   const piece = pieces.get(passage.index);
   // One that's a variable's is no text here, and another like it in the paragraph would be the wrong one to change.
   const [found, more] = piece ? wholesAt(piece.text, words, kind) : [];
   if (!found || more || found.whole !== words || wholesAt(flat(asItStands(passage)), words, kind).length !== 1) return null;
   if (kind === "date" && WEEKDAY.test(piece!.text.slice(0, found.at))) return null;
   const now = withValue(words, says, kind);
-  return now === null ? null : { label: `Use “${says}”`, fixes: [fixIn(piece!, found.at, found.at + words.length, now)] };
+  return now === null ? null : { label: `Use “${says}”`, fixes: [fixIn(piece!, found.at, found.at + words.length, now)], rests: { place, words: says } };
 }
 
 function valuesThatDiffer(raw: RawImprovement["pairs"], passages: readonly DocPassage[], pieces: ReadonlyMap<number, ProofPiece>): Gap[] {
@@ -182,7 +182,7 @@ function valuesThatDiffer(raw: RawImprovement["pairs"], passages: readonly DocPa
     const key = [`${a.index} ${words}`, `${b.index} ${says}`].sort().join("\n");
     if (seen.has(key)) return [];
     seen.add(key);
-    const ways = [change(pieces, a, words, says, pair.kind), change(pieces, b, says, words, pair.kind)].filter((w) => w !== null);
+    const ways = [change(pieces, a, words, says, pair.kind, a === b ? 0 : 1), change(pieces, b, says, words, pair.kind, 0)].filter((w) => w !== null);
     const about = whatIsPaired(pair.about, pair.kind, [a, b], passages);
     return [{ kind: "value", says: `${about} isn't the same in two places: “${words}” and “${says}”.`, places: a === b ? [link(a)] : [link(a), link(b)], ways }];
   });
@@ -262,7 +262,7 @@ function referencesToFix(raw: RawImprovement["refs"], broken: readonly BrokenRef
         kind: "reference",
         says: `It points to ${ref.to}, and there's no ${ref.to} in it.`,
         places,
-        ways: section ? [{ label: `Point to ${section.number}, “${section.title}”`, fixes: ref.at.map((a) => fixIn(a.piece, a.from, a.to, section.number)) }] : [],
+        ways: section ? [{ label: `Point to ${section.number}, “${section.title}”`, fixes: ref.at.map((a) => fixIn(a.piece, a.from, a.to, section.number)), rests: { section } }] : [],
       },
     ];
   });

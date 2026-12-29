@@ -1011,6 +1011,15 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - An agreement that isn't tied to the matter or its client in Spector isn't read, and neither is one uploaded as a file.
 - "Quantity" rows in a fee table count toward its total, and aren't matched to expenses.
 
+### From M5, Slice 6b (the agreement's written terms; 2026-12-29)
+
+- It hasn't been run on the real model. The cases are written (`invoices-prebill`).
+- The answer isn't kept: another person, or the same one tomorrow, asks again. Whoever approves the draft on its own page isn't offered it.
+- A term can be missed, and the panel says so. Nothing says a draft follows its agreement.
+- A role is matched only for attorneys and paralegals, which is what the firm has on file. A rate for partners or associates is one to compare yourself.
+- A cap, or a flat fee, in an agreement with the client alone is never held against one matter's fees.
+- The link opens the agreement, not the clause in it.
+
 ### From M5, Slice 7a (the firm's letterhead on its bills; 2026-12-29)
 
 - A PDF and an email show the firm's name when the logo is an SVG. Drawing one there needs a step that turns it into a picture.
@@ -1144,6 +1153,25 @@ What Google Docs has and Docs leaves out, and why. None of it is on the blueprin
 - The next question in the panel isn't told what was put on cards, so "make it Tuesday" is read as being about the document. The card itself can be changed.
 - A day the document counts from something else ("within ten days after the payment") is left open, even where the document gives the day it counts from.
 - Home's chat doesn't offer these cards yet: it changes what's there, and drafts messages. The cards and what confirms them are shared, so it needs only its own prompt to.
+
+### From Docs AI, beside Gemini in Google Docs (2026-12-29)
+
+Gemini has these and Docs doesn't. Most useful to a lawyer first:
+
+- Write in the style of another document ("like our last demand letter"). Draft with AI takes the firm's template and clauses, and @ brings in a document's words, not its manner.
+- A selection made into a list or a table, two paragraphs made one, or a paragraph split, on request. A change keeps the paragraphs it was given.
+- Prompts a person or the firm saves and picks again.
+- A thumbs up or down on an answer. Without it nobody hears of a bad one.
+- Reading aloud, and dictation. The computer's own both work in the page.
+- Questions about Docs itself ("how do I add a header?"). Search the menus finds the command.
+- Pictures and diagrams.
+
+Comments:
+
+- Spector doesn't write comments of its own ("read this and comment on what's unusual"). What it finds is in the panel, with Proofread and the check against the records.
+- A reply rests on the thread's own document. Someone who wants the firm's records asks in the panel.
+- Make this change isn't on a phone, like every other change by Spector.
+- None of it has been run on the real model.
 
 ### From S, Slice 18 (legal templates; 2026-12-23)
 
@@ -1652,3 +1680,19 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - The draft goes to the person's own mail app, so the record doesn't show that it was sent. Sending from Spector waits for a mail provider.
 - A message longer than about 1,900 characters is copied, to be pasted, since some mail apps cut a longer link.
 - Whoever asks for a next step sees it, and nobody else does. A task that comes of it shows to whoever can open the matter.
+
+### From M1, Filters in words and Cleanup (2026-12-29)
+
+- Filters in words says what the list shows, not how it's sorted or grouped: "biggest first" is said to be left out.
+- It names up to five parts of a request that it didn't use. A sixth isn't mentioned; "and more" at the end would say so.
+- On a phone the filters it makes are in the row that scrolls sideways, past the first ones. The line under them says what they were made from, and not each filter.
+- Cleanup finds two records by how their names look. A client on file under two unlike names, with nothing else in common, isn't found.
+- Two people of one last name whose first names look nothing alike ("Bob" and "Robert") are read together only at the same client.
+- Cleanup reads the first 5,000 clients and the first 5,000 people by name.
+- What Cleanup found is kept while the page is open, and is gone on a reload. What was accepted or dismissed stays.
+
+### From M6, Improve it and Fill in the blanks (2026-12-29)
+
+- Improve it takes away a change once what it was copied from has changed. A variable somebody else changes is known here only once the page has refreshed: until then the old value is still offered, for a person to press, and undo takes it back.
+- Fill in the blanks takes the lead lawyer's hourly rate, and leaves a partner's, an associate's and a paralegal's to the records: the firm's rates don't say who is which.
+- A blank typed in the text is undone with the editor's undo, and a variable from its own row.

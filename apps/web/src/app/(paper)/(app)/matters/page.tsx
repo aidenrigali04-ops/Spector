@@ -21,6 +21,7 @@ import { toSearchParams } from "@/lib/search-params";
 import { getBoard } from "@/server/crm/board";
 import type { Option } from "@/server/crm/clients";
 import { indexProperties } from "@/server/crm/custom-properties";
+import { canFilterInWords } from "@/server/crm/filter-words";
 import { firmSegments } from "@/server/crm/filters";
 import { createMatterOptions, listMatters, matterFacets, mattersCount } from "@/server/crm/matters";
 import { resolveView, tabsFor, viewsFor } from "@/server/crm/views";
@@ -47,7 +48,7 @@ export default function MattersPage({ searchParams }: PageProps<"/matters">) {
         }
         actions={<MatterActions />}
       >
-        <Suspense fallback={<MattersIndexFallback />}>
+        <Suspense fallback={<MattersIndexFallback inWords={canFilterInWords()} />}>
           <MattersIndex searchParams={searchParams} />
         </Suspense>
       </RecordIndex>
@@ -84,6 +85,7 @@ async function MattersIndex({ searchParams }: { searchParams: PageProps<"/matter
           canEditStages={administers(viewer.role)}
           timeZone={viewer.firm.timezone}
           segments={segments.map((s) => ({ id: s.id, name: s.name, kind: s.kind }))}
+          inWords={canFilterInWords()}
         />
         {/* Keyed apart, so switching layouts shows the other's shape at once rather than holding the old one. */}
         {query.layout === "board" ? (

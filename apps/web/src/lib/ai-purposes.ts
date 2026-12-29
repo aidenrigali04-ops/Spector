@@ -19,6 +19,7 @@ const PURPOSES: Record<string, string> = {
   docs_proofread: "Proofreading a document",
   docs_translate: "Translating a document",
   docs_hand_on: "Setting up work from a document",
+  docs_comment_reply: "Drafting a reply to a comment",
   messages_ask: "Answering from a conversation",
   messages_thread: "Summing up a thread",
   messages_catch_up: "Catching up on messages",
@@ -39,10 +40,13 @@ const PURPOSES: Record<string, string> = {
   agreements_proofread: "Proofreading an agreement",
   agreements_improve: "Finding what to put right in an agreement",
   agreements_fill: "Filling in an agreement's blanks",
+  invoices_prebill: "Checking a draft invoice against the agreement",
   clients_log: "Tidying notes of a call or a meeting",
   clients_follow_up: "Drafting a follow-up email",
   clients_next_step: "Suggesting a matter's next step",
   clients_paste: "Reading a pasted signature or letter",
+  clients_filters: "Turning words into a list's filters",
+  clients_cleanup: "Looking for records to clean up",
   unspecified: "Other",
 };
 

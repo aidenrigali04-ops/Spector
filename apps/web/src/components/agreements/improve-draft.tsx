@@ -1,6 +1,6 @@
 "use client";
 
-import type { DraftGaps, Gap } from "@spector/core/agreements";
+import type { DraftGaps, Gap, GapWay, VariableValues } from "@spector/core/agreements";
 import type { PassageLink } from "@spector/core/docs";
 import type { Node as PMModelNode } from "@tiptap/pm/model";
 import type { Transaction } from "@tiptap/pm/state";
@@ -19,7 +19,7 @@ import { CheckSection, useReadsAs, type CheckWords, type DraftHost } from "./che
 import { useDraftCheck, type DraftCheck } from "./draft-check";
 import { addSection } from "./improve-at";
 import { anyLeft, checkText, standsAt, takeBack } from "./rearrange";
-import { goToRead, startsOfRead, type Reads } from "./reword-at";
+import { goToRead, startsOfRead, stillThere, type Reads } from "./reword-at";
 
 /*
  * A draft's loose ends (AI in Agreements, part 4), in Spector's panel: terms nobody defined, amounts and dates that
@@ -42,6 +42,8 @@ export interface ImproveHost extends DraftHost {
   toText: (show: () => void) => void;
   /** Opens the card that writes a clause. Null where Spector doesn't write them. */
   onWrite: WriteControl["open"] | null;
+  /** What the variables are now: one may have changed since it was read. */
+  values: VariableValues;
 }
 
 const WORDS: CheckWords = {
@@ -75,7 +77,7 @@ const LISTED = new Intl.ListFormat("en-US", { type: "conjunction" });
 const SHOWN = 2;
 
 function Found({ found: { gaps, template }, asRead, host }: { found: Extract<DraftGaps, { status: "checked" }>; asRead: Reads; host: ImproveHost }) {
-  const { editor, why, onShow, toText, onWrite } = host;
+  const { editor, why, onShow, toText, onWrite, values } = host;
   const reads = useReadsAs(asRead);
   const { notify } = useShell();
   const [owners] = useState<Owner[]>(() => gaps.flatMap((g, gap) => g.ways.flatMap((w, way) => w.fixes.map(() => ({ gap, way })))));
@@ -89,6 +91,8 @@ function Found({ found: { gaps, template }, asRead, host }: { found: Extract<Dra
   /** Where the paragraph of each finding starts now: a change made to its words, one from this list too, doesn't lose it. */
   const [begin] = useState(() => (editor && !editor.isDestroyed ? startsOfRead(editor, gaps.flatMap((g) => g.places), asRead) : new Map<PassageLink, number>()));
   const starts = useRef(begin);
+  /** The changes whose own words are still there, and what they were copied from isn't: making one would put in what nothing says any more. */
+  const [lost, setLost] = useState<ReadonlySet<GapWay>>(new Set());
   /** The sections put in from here, by finding, and whether each still stands as it went in. One that's gone again, by whatever way, isn't among those. */
   const added = useRef(new Map<number, { blocks: PMModelNode[]; check: string[] }>());
   const [standing, setStanding] = useState<ReadonlyMap<number, { whole: boolean; check: string[] }>>(new Map());
@@ -111,6 +115,16 @@ function Found({ found: { gaps, template }, asRead, host }: { found: Extract<Dra
   }, []);
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
+    const weigh = () => {
+      const now = gaps.flatMap((g) =>
+        g.ways.filter(({ rests }) => {
+          if (!rests) return false;
+          const place = "place" in rests ? g.places[rests.place] : undefined;
+          return !stillThere(editor, rests, place, place && starts.current.get(place), { values, roles: asRead.roles });
+        }),
+      );
+      setLost((was) => (now.length === was.size && now.every((way) => was.has(way)) ? was : new Set(now)));
+    };
     const changed = ({ transaction }: { transaction: Transaction }) => {
       if (!transaction.docChanged) return;
       const anew = putInAnew(transaction);
@@ -121,12 +135,14 @@ function Found({ found: { gaps, template }, asRead, host }: { found: Extract<Dra
         }),
       );
       follow(carryFixes(transaction, placed.current), transaction.doc);
+      weigh();
     };
     editor.on("transaction", changed);
     // It may have been edited since this was drawn, or while the page was put away.
     follow(placeAgain(editor.state.doc, placed.current, reads), editor.state.doc);
+    weigh();
     return () => void editor.off("transaction", changed);
-  }, [editor, follow, reads]);
+  }, [editor, follow, reads, gaps, asRead, values]);
 
   // The button pressed goes: the keyboard goes to the next one in its row, or in the row after.
   const pressed = useRef<number | null>(null);
@@ -137,7 +153,7 @@ function Found({ found: { gaps, template }, asRead, host }: { found: Extract<Dra
     const rows = [...(root.current?.querySelectorAll<HTMLElement>("li[data-gap]") ?? [])].filter((li) => Number(li.dataset.gap) >= row);
     const onward = rows.flatMap((li) => [...li.querySelectorAll<HTMLButtonElement>("button[data-act]:not(:disabled)")])[0];
     (onward ?? status.current)?.focus({ preventScroll: !onward });
-  }, [states, standing, left]);
+  }, [states, standing, left, lost]);
 
   const of = (gap: number, way: number) => placed.current.filter((_, i) => owners[i]!.gap === gap && owners[i]!.way === way);
   const stateOf = (gap: number, way: number) => {
@@ -193,7 +209,7 @@ function Found({ found: { gaps, template }, asRead, host }: { found: Extract<Dra
     const isAdded = standing.has(gap);
     const toCheck = standing.get(gap)?.check ?? [];
     const settled = made >= 0 || isAdded;
-    const open = settled ? [] : g.ways.flatMap((way, i) => (stateOf(gap, i) === "open" ? [{ way, i }] : []));
+    const open = settled ? [] : g.ways.flatMap((way, i) => (stateOf(gap, i) === "open" && !lost.has(way) ? [{ way, i }] : []));
     const changed = !settled && g.ways.length > 0 && !open.length;
     const quiet = settled || left.has(gap);
     return (
