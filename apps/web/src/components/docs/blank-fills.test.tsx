@@ -183,4 +183,30 @@ describe("Smart fill in Spector's panel", () => {
     await click("Try again");
     expect(button("Fill all 2")).toBeDefined();
   });
+
+  it("stops following the text when it's stopped, fails or finds nothing, and keeps on for a list that's there", async () => {
+    const [on, off] = [vi.spyOn(editor, "on"), vi.spyOn(editor, "off")];
+    const following = () => on.mock.calls.filter(([e]) => e === "transaction").length - off.mock.calls.filter(([e]) => e === "transaction").length;
+    await show();
+    const before = following();
+    fetched.mockImplementationOnce((_, init) => new Promise((_done, fail) => init.signal!.addEventListener("abort", () => fail(new DOMException("Aborted", "AbortError")))));
+    await ask(FILL_BLANKS);
+    expect(following()).toBe(before + 1);
+    await click("Stop answering");
+    expect(following()).toBe(before);
+    fetched.mockRejectedValueOnce(new TypeError("offline"));
+    await ask(FILL_BLANKS);
+    expect(following()).toBe(before);
+    comes({ status: "no_blanks", signing: 0, skipped: [] });
+    await ask(FILL_BLANKS);
+    expect(following()).toBe(before);
+    comes(found());
+    await ask(FILL_BLANKS);
+    expect(following()).toBeGreaterThan(before);
+    const list = following();
+    comes(found());
+    await ask(FILL_BLANKS);
+    // The earlier list is still there to fill from.
+    expect(following()).toBeGreaterThan(list);
+  });
 });

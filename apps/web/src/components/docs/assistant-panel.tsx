@@ -218,21 +218,24 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
     setTurns((all) => [...all, { ...turn, id, reply: { status: "asking" } }]);
     // What was pressed (a suggestion, Send, Try again) is gone now.
     if (document.activeElement !== input.current) takeFocus();
+    let followed: FollowedBlanks | null = null;
+    let filled = false;
     try {
       const unsaved = await settle();
       if (unsaved) return reply(id, { status: "failed", message: unsaved });
       if (controller.signal.aborted) return reply(id, { status: "stopped" });
       // From here on the text may change while the answer is on its way: its blanks are followed as they were read.
       const writing = turn.fillFrom === undefined ? null : now.current.fill?.editor;
-      const followed = writing && !writing.isDestroyed ? followBlanks(writing) : null;
+      if (writing && !writing.isDestroyed) followed = followBlanks(writing);
       const response = await fetch(`/api/docs/${docId}/${route}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(asking), signal: controller.signal });
       const body = (await response.json().catch(() => null)) as { reading?: DocAnswer; proof?: DocProof; fill?: DocFill; findings?: DocFindings | DocRecordCheck; revision?: number; notRead?: string[]; error?: string } | null;
       if (controller.signal.aborted) return reply(id, { status: "stopped" });
       if (response.ok && body?.revision) onRead(body.revision);
       if (response.ok && body?.fill?.status === "filled") {
         followed?.take(body.fill.blanks);
+        filled = true;
         setTurns((all) => all.map((t) => (t.id === id ? { ...t, followed } : t)));
-      } else followed?.stop();
+      }
       const got = response.ok ? (body?.reading ?? body?.proof ?? body?.fill ?? body?.findings) : undefined;
       if (got?.status !== "to_do") return reply(id, got ? (body?.notRead ? { ...(got as DocReading), notRead: body.notRead } : got) : { status: "failed", message: body?.error ?? OFFLINE_COPY });
       // Only while they wait for it: someone who went on in the text, or began on the next question, isn't taken from it.
@@ -241,6 +244,9 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
       reply(id, waits || !now.current.writes ? toDo(got, turn.about, turn.picks, false) : { ...got, opened: false, cant: null });
     } catch {
       reply(id, controller.signal.aborted ? { status: "stopped" } : { status: "failed", message: OFFLINE_COPY });
+    } finally {
+      // Stopped, failed or with nothing to fill: there's no list to follow them for.
+      if (!filled) followed?.stop();
     }
   }
 
@@ -251,6 +257,7 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
   };
   const again = () => {
     if (!latest || busy) return;
+    latest.followed?.stop();
     setTurns((all) => all.slice(0, -1));
     if (latest.proofFrom !== undefined) proofread(latest.question, latest.proofFrom);
     else if (latest.fillFrom !== undefined) fillBlanks(latest.question, latest.fillFrom);
@@ -342,6 +349,7 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
             variant="ghost"
             disabled={busy}
             onClick={() => {
+              for (const t of turns) t.followed?.stop();
               setTurns([]);
               setAbout(null);
               setPicks([]);
