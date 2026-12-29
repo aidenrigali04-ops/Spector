@@ -9,6 +9,7 @@ import type { RawPairs } from "./record-check";
 import type { RawProof } from "./proofread";
 import type { RawDocAnswer } from "./read";
 import type { RawRewrite } from "./rewrite";
+import type { RawTranslation } from "./translate";
 import type { RawWriting } from "./write";
 
 /**
@@ -350,6 +351,33 @@ export function recordedFills(recordings: readonly RecordedFill[]): RecordedRepl
   };
 }
 
+/**
+ * Recorded translations (`packages/evals/fixtures/features/docs-translate.json`), a line at a time: `was` is a whole
+ * passage without its tags, and `now` its new words with them. A line nobody recorded comes back with the language in
+ * front of it: a shape to look at, not a translation.
+ */
+const RecordedTranslation = z.object({
+  to: z.string(),
+  lines: z.array(z.object({ was: z.string(), now: z.string() })),
+  terms: z.array(z.object({ term: z.string(), as: z.string() })).default([]),
+});
+export type RecordedTranslation = z.infer<typeof RecordedTranslation>;
+
+export function recordedTranslations(recordings: readonly RecordedTranslation[]): RecordedReply {
+  return (user): RawTranslation => {
+    const to = /<translate to="([^"]*)"/.exec(user)?.[1] ?? "";
+    const own = recordings.filter((r) => r.to === to);
+    const lines = new Map(own.flatMap((r) => r.lines).map((l) => [plain(l.was), l.now]));
+    // A kept thing is among the words by what it reads as.
+    const passages = [...user.matchAll(/^<passage n="(\d+)" kind="\w+">([\s\S]*?)<\/passage>$/gm)].map((m) => ({ n: Number(m[1]), text: m[2]!, words: plain(m[2]!.replace(/<[^>]*>/g, "")) }));
+    return {
+      passages: passages.map((p) => ({ n: p.n, text: lines.get(p.words) ?? `[${to}] ${p.text}` })),
+      terms: own.flatMap((r) => r.terms).filter((t) => passages.some((p) => p.words.includes(plain(t.term)))),
+    };
+  };
+}
+
+export const loadRecordedTranslations = (): RecordedTranslation[] => z.array(RecordedTranslation).parse(readRecording("docs-translate"));
 export const loadRecordedFills = (): RecordedFill[] => z.array(RecordedFill).parse(readRecording("docs-fill"));
 export const loadRecordedChecks = (): RecordedCheck[] => z.array(RecordedCheck).parse(readRecording("docs-records"));
 export const loadRecordedFindings = (): RecordedFindings[] => z.array(RecordedFindings).parse(readRecording("docs-findings"));
@@ -371,6 +399,7 @@ export function docsFixtureModel(): FixtureFeatureModel {
   let findings: ReturnType<typeof recordedFindings> | undefined;
   let checks: RecordedReply | undefined;
   let fills: RecordedReply | undefined;
+  let translations: RecordedReply | undefined;
   const find = () => (findings ??= recordedFindings(loadRecordedFindings()));
   const draft = () => (drafts ??= recordedDrafts(loadRecordedDrafts()));
   const read = () => (readings ??= recordedReadings(loadRecordedReadings()));
@@ -387,6 +416,7 @@ export function docsFixtureModel(): FixtureFeatureModel {
     docs_changes: (user) => find().docs_changes(user),
     docs_records: (user) => (checks ??= recordedChecks(loadRecordedChecks()))(user),
     docs_fill: (user) => (fills ??= recordedFills(loadRecordedFills()))(user),
+    docs_translate: (user) => (translations ??= recordedTranslations(loadRecordedTranslations()))(user),
     docs_proofread: (user) => (proofs ??= recordedProofs(loadRecordedProofs()))(user),
   });
 }

@@ -45,6 +45,8 @@ export const WORK_PURPOSES = [
   "docs_section",
   /** Finding a document's slips: spelling, grammar, a word missing. */
   "docs_proofread",
+  /** Translating a document into a new one, a part at a time. */
+  "docs_translate",
   /** Answering a question about a conversation in Messages, from what was said in it. */
   "messages_ask",
   /** Summing up a thread in Messages. */

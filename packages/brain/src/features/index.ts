@@ -14,6 +14,7 @@ export * from "./docs/recorded";
 export * from "./docs/draft";
 export * from "./docs/proofread";
 export * from "./docs/rewrite";
+export * from "./docs/translate";
 export * from "./docs/write";
 export * from "./messages/read";
 export * from "./messages/catch-up";

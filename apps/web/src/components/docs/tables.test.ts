@@ -109,6 +109,7 @@ function testUi(): DocUi {
     draftWithAi: null,
     proofread: null,
     fillBlanks: null,
+    translate: null,
   };
 }
 
