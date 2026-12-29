@@ -7,6 +7,8 @@ import { AUTH_STATE, BELLHAVEN, CONTRACT, expectAccessible, expectHydrated, shot
  *   Dana (owner)       issues an invoice and takes part of it; the Overview's figures move by exactly that, each opens
  *                      what is behind it, and the chart reads as a table
  *   Priya (paralegal)  has no Overview
+ *
+ * It adds an invoice and a payment, so its name puts it after local-invoices, which counts the seeded ones.
  */
 
 const figure = (page: Page, label: string | RegExp) => page.locator("dl > div").filter({ has: page.locator("dt").filter({ hasText: label }) }).getByRole("link");

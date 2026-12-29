@@ -629,7 +629,7 @@ Migration `20261228001550_billing_runs.sql`, live. Browser spec `apps/web/e2e/lo
 
 ### Slice 5b: the Overview, built
 
-No migration. Browser spec `apps/web/e2e/local-billing-overview.spec.ts` (5 tests).
+No migration. Browser spec `apps/web/e2e/local-run-overview.spec.ts` (5 tests).
 
 - **Overview** (`/invoices/overview`) is the last of billing's tabs, for people who see billing. Every figure is of the matters the reader can open, and nothing says that there are others.
 - **Four figures at the top:** owed to the firm, past due, collected this month, and not billed yet. Each opens what is behind it.
