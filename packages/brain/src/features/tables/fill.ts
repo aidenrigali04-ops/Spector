@@ -63,23 +63,24 @@ const hasText = (p: TablePage) => p.text.trim() !== "";
 
 /**
  * Which pages are read: whole ones from the first, as far as there's room. `read` has the blank ones among them too.
- * `poor`: those that a machine read badly or couldn't read. Nothing is said of a page that's in neither.
+ * `poor`: those that a machine read badly or couldn't read. Nothing is said of a page that's in neither. `total`: how
+ * many the document has, when these are only its first.
  */
-export function tablePagesRead(pages: readonly TablePage[]): { given: TablePage[]; read: number[]; poor: number[]; total: number } {
+export function tablePagesRead<P extends TablePage>(pages: readonly P[], total = pages.length): { given: P[]; read: number[]; poor: number[]; total: number } {
   let left = TABLE_FILL_READ_MAX;
-  const reached: TablePage[] = [];
+  const reached: P[] = [];
   for (const page of pages) {
     left -= page.text.length;
     if (left < 0) break;
     reached.push(page);
   }
-  const numbers = (of: TablePage[]) => of.map((p) => p.pageNo);
+  const numbers = (of: readonly P[]) => of.map((p) => p.pageNo);
   return {
     given: reached.filter(hasText),
     // A page with no text was read when that's because there's nothing on it.
     read: numbers(reached.filter((p) => hasText(p) || p.quality === "blank")),
     poor: numbers(reached.filter((p) => p.quality === "low_confidence" || (!hasText(p) && p.quality !== "blank"))),
-    total: pages.length,
+    total,
   };
 }
 

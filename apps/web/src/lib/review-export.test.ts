@@ -15,6 +15,7 @@ const cell = (over: Partial<ReviewCell>): ReviewCell => ({
   answeredAt: AT,
   source: null,
   review: null,
+  began: null,
   seen: "x",
   ...over,
 });
