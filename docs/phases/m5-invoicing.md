@@ -488,7 +488,7 @@ Three PRs, each something a person can try: **4a** revising a sent invoice, and 
 
 ### Slice 4a: built (2026-12-28)
 
-Migration `20261228000550_credit_notes.sql`. Browser spec `apps/web/e2e/local-revise-invoice.spec.ts` (3 tests).
+Migration `20261228000750_credit_notes.sql`. Browser spec `apps/web/e2e/local-revise-invoice.spec.ts` (3 tests).
 
 - **The invoice page's actions** follow Stripe's: Send invoice and View PDF stay out, and the rest is under **More** (Revise invoice, Issue credit note, Duplicate, Download PDF, Pause reminders, Mark uncollectible, Void invoice). An action that doesn't apply isn't listed. Revise and Void stay listed while a credit note stands, switched off, and say to void it first.
 - **Issue credit note** opens a sheet: tick lines and change how much of each, or type another amount and what it's for; the reason (the firm's only); a note the client reads; whether to email it; and what's owed before and after. Each line offers its share after the invoice's discount, less what was credited before. It can't pass what is owed, and a bank transfer on its way counts as covered.
