@@ -122,6 +122,36 @@ create policy expense_types_read on public.expense_types for select to authentic
 -- Prices are read by whoever sees billing.
 create policy billing_items_read on public.billing_items for select to authenticated using ((select private.can_see_billing(workspace_id)));
 
+-- ───────────────────────────── the audit log ─────────────────────────────
+-- Each change a person made. The seven a new firm is given, and a firm's lists going with it, are nobody's change.
+create or replace function private.audit_billing_lists()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  was jsonb := case when tg_op <> 'INSERT' then to_jsonb(old) else '{}'::jsonb end;
+  is_now jsonb := case when tg_op <> 'DELETE' then to_jsonb(new) else '{}'::jsonb end;
+  ws uuid := coalesce(is_now ->> 'workspace_id', was ->> 'workspace_id')::uuid;
+  what text := case tg_table_name when 'expense_types' then 'expense type' else 'flat fee' end;
+  gone boolean := tg_op = 'DELETE' or (tg_op = 'UPDATE' and was ->> 'archived_at' is null and is_now ->> 'archived_at' is not null);
+begin
+  if (select auth.uid()) is null or pg_catalog.pg_trigger_depth() > 1 then
+    return null;
+  end if;
+  perform private.audit(ws, 'billing.' || replace(what, ' ', '_') || case when gone then '_removed' else '_saved' end,
+    case when gone then format('Removed the %s %s', what, was ->> 'name')
+         when tg_op = 'INSERT' then format('Added the %s %s', what, is_now ->> 'name')
+         when was ->> 'archived_at' is not null then format('Brought back the %s %s', what, is_now ->> 'name')
+         when was ->> 'name' <> is_now ->> 'name' then format('Renamed the %s %s to %s', what, was ->> 'name', is_now ->> 'name')
+         else format('Changed the %s %s', what, is_now ->> 'name') end,
+    'workspace', ws::text,
+    jsonb_build_object('from', was - array['workspace_id', 'created_at', 'updated_at'], 'to', is_now - array['workspace_id', 'created_at', 'updated_at']),
+    (select auth.uid()));
+  return null;
+end;
+$$;
+revoke all on function private.audit_billing_lists() from public, anon, authenticated;
+create trigger expense_types_audit after insert or update or delete on public.expense_types for each row execute function private.audit_billing_lists();
+create trigger billing_items_audit after insert or update or delete on public.billing_items for each row execute function private.audit_billing_lists();
+
 -- ───────────────────────────── changing them ─────────────────────────────
 -- An owner's or an admin's, as the rest of the firm's invoicing settings.
 create or replace function private.lists_admin(p_workspace uuid)
@@ -176,12 +206,6 @@ begin
   else
     update public.expense_types x set name = v_name, ledes_code = v_code, archived_at = null where x.workspace_id = p_workspace and x.key = v_key;
   end if;
-  perform private.audit(p_workspace, 'billing.expense_type_saved',
-    case when p_key is null then 'Added the expense type ' || v_name
-         when t.name <> v_name then 'Renamed the expense type ' || t.name || ' to ' || v_name
-         else 'Changed the LEDES code of the expense type ' || v_name end,
-    'workspace', p_workspace::text,
-    jsonb_strip_nulls(jsonb_build_object('key', v_key, 'name', v_name, 'ledes_code', v_code, 'was_name', t.name, 'was_ledes_code', t.ledes_code)), (select auth.uid()));
   return v_key;
 end;
 $$;
@@ -210,8 +234,6 @@ begin
   else
     delete from public.expense_types x where x.workspace_id = p_workspace and x.key = p_key;
   end if;
-  perform private.audit(p_workspace, 'billing.expense_type_removed', 'Removed the expense type ' || t.name, 'workspace', p_workspace::text,
-    jsonb_build_object('key', t.key, 'name', t.name, 'kept_on_expenses', v_kept), (select auth.uid()));
   return v_kept;
 end;
 $$;
@@ -256,9 +278,6 @@ begin
   else
     update public.billing_items x set name = v_name, description = v_words, price_cents = p_price_cents, updated_at = now() where x.id = p_id;
   end if;
-  perform private.audit(p_workspace, 'billing.flat_fee_saved', case when p_id is null then 'Added the flat fee ' else 'Changed the flat fee ' end || v_name,
-    'workspace', p_workspace::text,
-    jsonb_strip_nulls(jsonb_build_object('id', v_id, 'name', v_name, 'price_cents', p_price_cents, 'was_name', was.name, 'was_price_cents', was.price_cents)), (select auth.uid()));
   return v_id;
 end;
 $$;
@@ -267,16 +286,12 @@ grant execute on function public.billing_item_save(uuid, uuid, text, text, bigin
 
 create or replace function public.billing_item_remove(p_workspace uuid, p_id uuid)
 returns void language plpgsql security definer set search_path = '' as $$
-declare
-  was public.billing_items;
 begin
   perform private.lists_admin(p_workspace);
-  delete from public.billing_items x where x.id = p_id and x.workspace_id = p_workspace returning x.* into was;
-  if was.id is null then
+  delete from public.billing_items x where x.id = p_id and x.workspace_id = p_workspace;
+  if not found then
     raise exception 'flat fee not found' using errcode = 'foreign_key_violation';
   end if;
-  perform private.audit(p_workspace, 'billing.flat_fee_removed', 'Removed the flat fee ' || was.name, 'workspace', p_workspace::text,
-    jsonb_build_object('id', was.id, 'name', was.name, 'price_cents', was.price_cents), (select auth.uid()));
 end;
 $$;
 revoke all on function public.billing_item_remove(uuid, uuid) from public, anon;

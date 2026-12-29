@@ -13,6 +13,7 @@ import { navFeatures } from "@/lib/checks-server";
 import { foundationOn } from "@/lib/member";
 import { hasBillingExports } from "@/server/billing/exports";
 import { seesBillingOn } from "@/server/billing/invoices";
+import { readExpenseTypesOn } from "@/server/billing/lists";
 import { billingTodayOn, recordsTimeOn, setsRatesOn, timeMattersOn, workItemsOn } from "@/server/billing/time";
 import { asViewer } from "@/server/sql";
 
@@ -45,15 +46,17 @@ async function Loader({ searchParams }: Pick<PageProps<"/invoices/expenses">, "s
         billingTodayOn(q, v.firm.id),
       ]);
       if (!records) return null;
-      const [items, matters, exportsOn] = await Promise.all([
+      const [items, matters, exportsOn, types] = await Promise.all([
         workItemsOn(q, v.firm.id, { from: addDays(today, -365), to: addDays(today, 31), person: everyone && sees ? null : v.id, kind: "expense" }),
         timeMattersOn(q, v.firm.id),
         hasBillingExports(q),
+        readExpenseTypesOn(q, v.firm.id),
       ]);
       return {
         today,
         items: items.map((i) => ({ ...i, rateCents: Number(i.rateCents), amountCents: Number(i.amountCents) })),
         matters,
+        types,
         exportsOn,
         viewer: { id: v.id, name: v.name },
         seesBilling: sees,

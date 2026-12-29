@@ -274,6 +274,18 @@ export async function seedLocalInvoices(db: SpectorDb, now: Date = new Date()): 
        where workspace_id = $1`,
       [FIRM],
     );
+    // The firm's flat fees, unless it has some of its own.
+    await q.query(
+      `insert into public.billing_items (workspace_id, name, description, price_cents)
+       select $1, f.name, f.description, f.price_cents
+       from (values
+         ('Demand letter', 'Preparing and sending a demand letter', 75000),
+         ('LLC formation', 'Forming a limited liability company: articles, operating agreement and tax ID', 150000),
+         ('Lease review', 'Reviewing a commercial lease, with written comments', 90000)
+       ) f (name, description, price_cents)
+       where not exists (select 1 from public.billing_items i where i.workspace_id = $1)`,
+      [FIRM],
+    );
     return true;
   });
   if (!ready) return;
