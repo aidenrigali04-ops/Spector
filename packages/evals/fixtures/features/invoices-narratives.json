@@ -1,0 +1,8 @@
+[
+  { "when": "TC w/ OC re MTC", "words": "Telephone call with opposing counsel regarding motion to compel" },
+  { "when": "Rev. stip. of dismissal", "words": "Reviewed stipulation of dismissal" },
+  { "when": "our weakest defense", "words": "Researched force majeure under the lease", "strategy": ", our weakest defense" },
+  { "when": "Drafted motion; call with client", "block": true },
+  { "when": "Attention to file", "vague": true },
+  { "when": "Review lease", "words": "Reviewed and analyzed lease in preparation for trial" }
+]

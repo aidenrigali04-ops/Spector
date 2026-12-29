@@ -77,7 +77,7 @@ async function Loader({ params }: Pick<PageProps<"/invoices/[id]/edit">, "params
   return (
     <WithMember>
       <PageFrame title="Draft invoice" nav={nav}>
-        <InvoiceEditor key={invoice.id} invoice={invoice} timekeepers={timekeepers} today={today} me={me} unbilled={unbilled} matters={matters} creditCents={creditCents} budget={budget} flatFees={flatFees} taxRates={taxRates} takesCodes={takesCodes} termsOn={termsOn} emailOn={emailOn(process.env)} />
+        <InvoiceEditor key={invoice.id} invoice={invoice} timekeepers={timekeepers} today={today} me={me} unbilled={unbilled} matters={matters} creditCents={creditCents} budget={budget} flatFees={flatFees} taxRates={taxRates} takesCodes={takesCodes} termsOn={termsOn} wordsOn={aiFeatureOn(process.env, "invoices-narratives")} emailOn={emailOn(process.env)} />
       </PageFrame>
     </WithMember>
   );

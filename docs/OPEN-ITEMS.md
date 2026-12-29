@@ -1027,6 +1027,16 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - A call or a meeting written up in Clients is suggested to whoever wrote it, not to a colleague who was there.
 - One day at a time, and what ran past midnight is on the day it began.
 
+### From M5, Slice 6d (narrative cleanup; 2026-12-29)
+
+- It hasn't been run on the real model. The cases are written (`invoices-narratives`, 19).
+- New words are kept only when every word that says something comes from the line, in its order, and none is lost. A good rewording in other words ("Conferred with" for "Call with") is refused, and the line says that Spector's words aren't shown.
+- An abbreviation is written out by its letters, so code can't tell two readings of one apart ("PSA"). A small slip can stay too: one exhibit or several, "prepared deposition" for "prep for deposition". The person sees both before using one.
+- Which lines are vague, or bill several things under one time, is the model's to say. Code only checks that a line said to have several has a place where one could end.
+- Whether a line says what the firm thinks is the model's to find. The review of a bill doesn't warn about it by itself.
+- A line used here isn't changed on its time entry, so billing that entry on another draft starts from its own words.
+- What was found goes when the sheet is closed. Pressing the button again asks again.
+
 ### From M5, Slice 6c, second part (the words; 2026-12-29)
 
 - It hasn't been run on the real model. The cases are written (`invoices-time`, 20).
