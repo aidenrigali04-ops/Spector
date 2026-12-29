@@ -6,6 +6,7 @@ import { cn } from "@/lib/cn";
 import { readReturn, rememberLeft, takeLeft, type ConnectResult } from "@/lib/integrations/return";
 import type { ToolConnections, ToolStatus } from "@/lib/integrations/tools";
 import { ArrowLeft, ArrowUpRight, ChevronRight, Search, X } from "lucide-react";
+import Link from "next/link";
 import { Dialog } from "radix-ui";
 import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from "react";
 import {
@@ -433,6 +434,14 @@ function ToolPage({
               <p className="text-md text-ink-2">{tool.summary}</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              {connected && tool.next ? (
+                <Link
+                  href={tool.next.href}
+                  className={cn("inline-flex h-11 items-center rounded-full bg-cta px-6 text-base font-semibold text-cta-fg transition-colors hover:bg-cta-hover", FOCUS_RING)}
+                >
+                  {tool.next.label}
+                </Link>
+              ) : null}
               <button
                 type="button"
                 disabled={!on || doing !== null}

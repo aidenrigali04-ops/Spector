@@ -1,6 +1,8 @@
+import { FEE_TABLE, feeAmountText, feePrice, feeRowsOf, feeTotal, feeWords, HOURLY_NOTE } from "../agreements/fee-table";
 import { FIELD_INFO, FIELD_KINDS, type FieldKind } from "../agreements/fields";
 import { roleLabel } from "../agreements/library";
 import type { PMDoc, PMMark, PMNode } from "../agreements/markup";
+import { formatMoney } from "../billing/money";
 import type { DocJSON } from "./build";
 import { TABLE_OF_CONTENTS } from "./contents";
 import { withoutDrafted } from "./draft";
@@ -320,15 +322,37 @@ function fieldText(node: PMNode): string {
   return role ? `[${role} ${kind.toLowerCase()}]` : `[${kind}]`;
 }
 
+/** A fee table as a document's own table: words, with nothing left to work out, and its variables as merge fields. */
+function feeTableForDocs(node: PMNode): DocJSON {
+  const line = (type: "tableHeader" | "tableCell", cells: string[]): DocJSON => ({
+    type: "tableRow",
+    content: cells.map((text) => {
+      const words = feeWords(text).map((w): DocJSON => ("key" in w ? { type: MERGE_FIELD, attrs: { key: w.key } } : { type: "text", text: w.text }));
+      return { type, content: [{ type: "paragraph", ...(words.length ? { content: words } : {}) }] };
+    }),
+  });
+  const rows = feeRowsOf(node);
+  const { cents, hourly } = feeTotal(rows);
+  return {
+    type: "table",
+    content: [
+      line("tableHeader", ["Service", "Price", "Amount"]),
+      ...rows.map((r) => line("tableCell", [r.detail ? `${r.service} (${r.detail})` : r.service, feePrice(r), feeAmountText(r)])),
+      ...(cents === null ? [] : [line("tableCell", [hourly ? `Total. ${HOURLY_NOTE}` : "Total", "", formatMoney(cents)])]),
+    ],
+  };
+}
+
 /**
  * An agreement's clause as a document holds it, for one that was never saved from Docs: the same words and shape, a
- * variable as the merge field of its name, and a signing field as its name in brackets.
+ * variable as the merge field of its name, a signing field as its name in brackets, and a fee table as a plain one.
  */
 export function clauseForDocs(doc: PMDoc): DocJSON[] {
   const convert = (node: PMNode): DocJSON => {
     if (node.type === "agreementVariable") return { type: MERGE_FIELD, attrs: { key: String(node.attrs?.key ?? "") } };
     if (node.type === "agreementField") return { type: "text", text: fieldText(node), ...(node.marks?.length ? { marks: node.marks } : {}) };
     if (node.type === "text") return node;
+    if (node.type === FEE_TABLE) return feeTableForDocs(node);
     const content = node.content ? join(node.content.map(convert)) : undefined;
     if (node.type === "orderedList") {
       const start = Number(node.attrs?.start);

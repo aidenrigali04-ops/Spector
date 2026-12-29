@@ -2,13 +2,16 @@
 
 import { guessMapping, importFields, mappingProblem, readImportFile, type CustomProperty, type ImportFile } from "@spector/core";
 import { clsx } from "clsx";
-import { FileUp } from "lucide-react";
+import { ChevronRight, FileUp } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState } from "react";
 import { loadImportSetup } from "@/app/(paper)/(app)/clients/import-actions";
+import { hubspotConnected } from "@/lib/integrations/hubspot-actions";
 import type { ImportResult } from "@/server/crm/imports";
 import { Button, buttonClass, Callout, Radios, Select, Sheet, Spinner, type ButtonVariant } from "../ui";
+import { INTEGRATIONS } from "../integrations/integrations";
+import { IntegrationLogo } from "../integrations/logos";
 import { counted, IMPORT_NOUN, reasonText } from "./import-parts";
 
 /*
@@ -27,6 +30,7 @@ const STEPS: { key: Step; label: string }[] = [
   { key: "done", label: "Done" },
 ];
 const SKIP = "__skip";
+const HUBSPOT = INTEGRATIONS.find((t) => t.id === "hubspot")!;
 /** How many rows not imported Review lists; Import history has them all, to download. */
 const LISTED = 200;
 
@@ -87,6 +91,8 @@ export function ImportButton({ object, variant = "secondary", label = "Import" }
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
+  // Offered only to someone who has connected it, so Import says nothing of HubSpot to anyone else.
+  const [hubspot, setHubspot] = useState(false);
   const inputId = useId();
 
   const fields = importFields(object, defs);
@@ -104,6 +110,7 @@ export function ImportButton({ object, variant = "secondary", label = "Import" }
   const openSheet = (next: boolean) => {
     setOpen(next);
     if (next && !setup) setSetup(loadImportSetup(object));
+    if (next && !hubspot) hubspotConnected().then(setHubspot, () => {});
     // After Done the sheet starts over; anything earlier keeps its place.
     if (!next && step === "done") startOver();
   };
@@ -269,6 +276,21 @@ export function ImportButton({ object, variant = "secondary", label = "Import" }
               onChange={(e) => void read(e.currentTarget.files?.[0])}
             />
           </label>
+        ) : null}
+
+        {step === "upload" && hubspot ? (
+          <Link
+            href="/clients/imports/hubspot"
+            onClick={() => openSheet(false)}
+            className="flex animate-fade items-center gap-3 rounded-lg border border-line-strong px-4 py-3 text-sm transition-colors hover:bg-surface/60"
+          >
+            <IntegrationLogo tool={HUBSPOT} className="size-7 shrink-0" />
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="font-medium text-ink">Bring them in from HubSpot</span>
+              <span className="text-muted">Your companies and contacts there, with the details you choose.</span>
+            </span>
+            <ChevronRight aria-hidden className="size-4 shrink-0 text-icon" />
+          </Link>
         ) : null}
 
         {step === "map" && loaded ? (
