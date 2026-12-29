@@ -13,6 +13,7 @@ import { RECEIPT_ACCEPT, RECEIPT_RULE, receiptToSend } from "@/lib/receipts";
 import { useShell } from "../shell/shell-context";
 import { Badge, Button, Callout, Dialog, EmptyState, Field, FOCUS_RING, Input, Segmented, Sheet } from "../ui";
 import { BillingNav } from "./billing-nav";
+import { ExportButton } from "./export-dialog";
 import { NativeSelect } from "./native-select";
 import { STATE_TONES } from "./time-sheet";
 
@@ -32,6 +33,7 @@ export function ExpensesList({
   seesBilling,
   administers,
   everyone,
+  exportsOn = false,
 }: {
   today: string;
   items: WorkItem[];
@@ -40,6 +42,8 @@ export function ExpensesList({
   seesBilling: boolean;
   administers: boolean;
   everyone: boolean;
+  /** Whether the database can record an export yet. */
+  exportsOn?: boolean;
 }) {
   const [sheet, setSheet] = useState<{ expense: WorkItem | null } | null>(null);
   const unbilled = items.filter((i) => i.state === "unbilled" && i.billable === "billable").reduce((s, i) => s + i.amountCents, 0);
@@ -69,6 +73,7 @@ export function ExpensesList({
         <span className="ml-auto text-sm text-muted">
           Unbilled <span className="font-medium text-ink tabular-nums">{formatMoney(unbilled)}</span>
         </span>
+        {exportsOn ? <ExportButton of={{ list: "expenses", today, everyone }} /> : null}
         <Button variant="primary" onClick={() => setSheet({ expense: null })} disabled={matters.length === 0}>
           <Plus aria-hidden />
           New expense
