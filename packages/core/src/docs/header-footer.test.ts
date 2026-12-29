@@ -4,7 +4,6 @@ import {
   HEADER_EDGE_PX,
   NO_HEADERS,
   NO_HEIGHTS,
-  hasHeaderFooter,
   headerFooterAttr,
   headerFooterRoom,
   headerFooterSetOf,
@@ -15,7 +14,7 @@ import {
   placePageNumbers,
   withPageNumber,
 } from "./header-footer";
-import { DEFAULT_PAGE_SETUP, pageBox, pageTextGap } from "./page";
+import { DEFAULT_PAGE_SETUP, pageBox } from "./page";
 
 /*
  * Headers, footers and page numbers as stored (Task 16): what a header may hold, where Insert > Page
@@ -101,11 +100,6 @@ describe("a header's content", () => {
       header,
       firstFooter: doc(p(t("Draft"))),
     });
-    expect(hasHeaderFooter(set)).toBe(true);
-    expect(hasHeaderFooter({ ...NO_HEADERS, firstHeader: header })).toBe(false);
-    expect(hasHeaderFooter({ ...NO_HEADERS, firstHeader: header, differentFirstPage: true })).toBe(
-      true,
-    );
     expect(headerFooterSetOf(undefined)).toEqual(NO_HEADERS);
   });
 
@@ -217,8 +211,9 @@ describe("pageFrame", () => {
     const frame = pageFrame(LETTER, NO_HEIGHTS, false);
     expect(frame.first).toEqual({ top: 96, bottom: 96, textHeight: 864 });
     expect(frame.rest).toEqual(frame.first);
-    expect(frame.gap).toBe(pageTextGap(LETTER));
-    expect(frame.firstGap).toBe(pageTextGap(LETTER));
+    // The foot margin, the desk between two sheets, the head margin.
+    expect(frame.gap).toBe(96 + 12 + 96);
+    expect(frame.firstGap).toBe(frame.gap);
     // Two lines of a header (48 px) fit the half inch above a 1-inch margin.
     expect(pageFrame(LETTER, { ...NO_HEIGHTS, header: 48, footer: 24 }, false).rest).toEqual({
       top: 96,

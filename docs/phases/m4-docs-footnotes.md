@@ -9,7 +9,7 @@ This is for whoever picks up the document editor next. It covers the unfinished 
 - **On main:** Slices 1 and 2, and from Slice 3 legal numbering, paragraph styles, tables, real pages, headers, footers and page numbers.
 - **PR #109** (merged): the guard that stops a tab on an older build from saving over formatting it doesn't know. Its fix list is done in the `docs/keptcopy-conflict` PR.
 - **Footnotes:** done, steps 1 to 7 (#110, then `docs/footnotes-draw`).
-- **Not started:** the table of contents, spelling with the firm's words, images, the small issues below, then Slices 4 to 9.
+- **The table of contents, spelling and images** are on main too, and so are the later slices ([handoff.md](handoff.md), M4). The small issues below are done.
 
 **How steps 4 to 7 were built**
 
@@ -110,45 +110,4 @@ If notes that run on make the layout unstable after a serious try, fall back to 
 
 ## Small issues put off
 
-Meant for one cleanup pass before Slice 3 ends.
-
-**Headers and footers**
-
-- A web address typed in a header becomes a link that can't be turned back into text there.
-- Headers aren't read out by screen readers for people who can only read the document.
-- Keys typed before the header's editor has loaded go to the text.
-- The ruler still changes the text while a header is edited, and ticking Different first page leaves the keyboard on the checkbox.
-- A header cut to its page doesn't say so.
-- A slow input-method composition splits into several undo steps.
-- Links are added on their own when a header is loaded (`preventAutolink`).
-- Double-clicking text that crosses a page boundary opens the header.
-- `headerFooterSetOf`, `hasHeaderFooter` and `pageTextGap` are used only by tests.
-
-**Pages**
-
-- A page break can leave a blank page.
-- The layout can stop too early after a block taller than a page.
-- Justified text loses its justification on the line before a page gap.
-- Spacing after a Title, Subtitle, rule or another heading can differ by a few pixels.
-- The word count's Pages can read a layout that isn't finished.
-- Zoom lays out the whole document again, and can shift the view.
-- The ruler can cover a caret that counts as in view.
-- An edit's own pages can wait for the 500 ms pause when an older layout is still pending.
-- Typing in a block that a page starts inside measures once more per key.
-
-**Styles and tables**
-
-- Once a style has a font or colour, the toolbar can't set text back to the page's own.
-- Set column widths aren't refitted when the margins or page size change.
-- While a column is dragged only that column moves; the rest follows on release.
-- Use and Reset say they worked even when nothing changed.
-
-**Numbering and paste**
-
-- A numbered list pasted from Word comes in as typed "1." paragraphs. Google Docs works.
-- Enter, Backspace and Tab renumber the whole document.
-- Help > Search the menus no longer finds "Numbered list".
-
-**Other**
-
-- `@spector/core/docs` is in every page's client bundle, through the shortcut list. `"sideEffects": false` in `packages/core/package.json` would trim it.
+Done on 2026-12-25 ([m4-docs.md](m4-docs.md), Task 35), except the few under OPEN-ITEMS, "From Docs, the small issues of Slice 3".

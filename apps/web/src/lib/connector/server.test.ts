@@ -269,4 +269,29 @@ describe("the connector's tools", () => {
     expect(checked.structuredContent).toMatchObject({ id: "wrun_w1", changes: 2, unplaced: 1, flagged: 3 });
     expect(deps.log).toHaveBeenCalledWith(LINK, "export_word", true);
   });
+
+  it("offers the review panel on check_document only when asked to, and leaves every answer as it was", async () => {
+    const document = vi.fn(async (): Promise<DocumentAnswer> => ({ kind: "document", check: { kind: "findings", runId: "wrun_1", findings: FINDINGS } }));
+    const plain = await connect({ document });
+    expect(plain.client.getServerCapabilities()?.resources).toBeUndefined();
+    expect((await plain.client.listTools()).tools.every((t) => t._meta === undefined)).toBe(true);
+
+    const { client } = await connect({ document, panel: true });
+    const { tools } = await client.listTools();
+    expect(tools.find((t) => t.name === "check_document")!._meta).toEqual({
+      ui: { resourceUri: "ui://spector/review-v1.html" },
+      "ui/resourceUri": "ui://spector/review-v1.html",
+      "openai/outputTemplate": "ui://spector/review-v1.html",
+    });
+    expect(tools.filter((t) => t._meta).map((t) => t.name)).toEqual(["check_document"]);
+    expect((await client.listResources()).resources.map((r) => [r.uri, r.mimeType])).toEqual([["ui://spector/review-v1.html", "text/html;profile=mcp-app"]]);
+    const { contents } = await client.readResource({ uri: "ui://spector/review-v1.html" });
+    expect(contents[0]!.mimeType).toBe("text/html;profile=mcp-app");
+    expect(String((contents[0] as { text?: string }).text)).toContain("Spector review panel");
+    const args = { name: "check_document", arguments: { text: DRAFT } };
+    expect(await client.callTool(args)).toEqual(await plain.client.callTool(args));
+    // Without check_document there is nothing to show a panel for.
+    expect((await connect({ panel: true })).client.getServerCapabilities()?.resources).toBeUndefined();
+  });
+
 });

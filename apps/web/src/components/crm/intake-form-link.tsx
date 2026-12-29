@@ -197,7 +197,7 @@ export function FormNotOpen({ canPublish }: { canPublish: boolean }) {
       {canPublish ? (
         <>
           To send your intake form from here, publish your firm&apos;s brand first.{" "}
-          <Link href="/settings/brand" className="rounded-sm text-cta-ink hover:underline hover:underline-offset-2">
+          <Link href="/settings/brand" className="rounded-sm font-medium text-cta-ink underline decoration-cta-line underline-offset-4 hover:decoration-current">
             Go to Brand
           </Link>
         </>

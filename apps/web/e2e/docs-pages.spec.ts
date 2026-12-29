@@ -331,6 +331,81 @@ test.describe("real pages, as Dana Okafor", () => {
     );
   });
 
+  test("a page break after a full page starts the next, with no blank page between", async ({
+    page,
+  }) => {
+    // 36 lines fill page 1 to its last pixel: the space after them, and the break, are past it.
+    const id = await make(
+      "full page",
+      doc(lined("Full", 36), { type: "pageBreak" }, para("After the break.")),
+    );
+    await openDocument(page, id);
+    await expect(sheets(page)).toHaveCount(2);
+    const after = await rect(body(page).locator("p", { hasText: "After the break." }));
+    expect(Math.abs(after.top - (await textTopOf(page, 1)))).toBeLessThan(1.5);
+  });
+
+  test("text after a row taller than a page stays on its pages as the row moves down", async ({
+    page,
+  }) => {
+    const row: TestDocContent = {
+      type: "table",
+      content: [
+        {
+          type: "tableRow",
+          content: [
+            {
+              type: "tableCell",
+              content: Array.from({ length: 80 }, (_, i) => para(`Row line ${i + 1}`)),
+            },
+          ],
+        },
+      ],
+    };
+    const id = await make("tall row", doc(...filler(3), row, ...filler(40, "After")));
+    await openDocument(page, id);
+    const before = (await pagesOf(page)).sheets;
+    // Eight more paragraphs above the row, a page's third.
+    await body(page).locator("p", { hasText: "Filler 1." }).click();
+    await page.keyboard.press(LINE_END);
+    for (let i = 0; i < 8; i++) {
+      await page.keyboard.press("Enter");
+      await page.keyboard.type(`More ${i + 1}.`);
+    }
+    await laidOut(page);
+    const typed = await pagesOf(page);
+    await expect(status(page)).toHaveText("Saved");
+    await page.reload();
+    await expect(body(page)).toBeVisible();
+    await expect.poll(() => sheets(page).count()).toBeGreaterThanOrEqual(before);
+    await laidOut(page);
+    expect(await pagesOf(page)).toEqual(typed);
+  });
+
+  test("the caret's line is never left under the ruler", async ({ page }) => {
+    const id = await make("ruler", doc(...filler(60)));
+    await openDocument(page, id);
+    const ruler = page.locator("[data-doc-ruler]");
+    const line = body(page).locator("p", { hasText: "Filler 40." });
+    await centre(line);
+    await line.click();
+    const under = async () =>
+      line.evaluate((el) => {
+        const desk = el.closest<HTMLElement>("[data-doc-desk]")!;
+        desk.scrollTop += el.getBoundingClientRect().top - desk.getBoundingClientRect().top - 10;
+      });
+    const clear = async () => (await caretBox(page)).top - (await rect(ruler)).bottom;
+    // Typed on, moved by the arrows, and followed as the pages move: under the ruler each time.
+    await under();
+    expect(await clear()).toBeLessThan(0);
+    await page.keyboard.type("x");
+    await expect.poll(clear).toBeGreaterThanOrEqual(0);
+    await under();
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowUp");
+    await expect.poll(clear).toBeGreaterThanOrEqual(0);
+  });
+
   test("a table across a page's end splits between rows and draws its header row again", async ({
     page,
   }) => {

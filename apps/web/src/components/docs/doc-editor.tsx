@@ -46,6 +46,7 @@ import { DOC_COMMAND_EVENT, runCommand, type DocMode, type DocUi } from "./comma
 import { DocDialogs, type DocDialogsHandle } from "./doc-dialogs";
 import { useDocFileActions } from "./doc-file-actions";
 import { DocMenubar } from "./doc-menubar";
+import { focusNext, focusText as focusEditor } from "./focus-next";
 import { GoneNotice, KeptNotice, OutdatedNotice, RemovedNotice, StaleNotice } from "./doc-notices";
 import { whyNotAClause } from "./clause-dialogs";
 import { COMMENT_COLUMN } from "./comment-margin";
@@ -71,7 +72,6 @@ import type { DocRole } from "./roles";
 import { ShareDialog } from "./share-dialog";
 import { canShow, replaceDocument } from "./extensions/document";
 import { endFind } from "./extensions/find-highlight";
-import { pageLayoutOf } from "./extensions/page-layout";
 import { starWithNotice } from "./file-calls";
 import type { DocFiling as Filing } from "./filing";
 import { FindBox } from "./find-box";
@@ -648,8 +648,6 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
     return () => observer.disconnect();
   }, []);
   const paged = !pageless && deskWide;
-  // The pages as the counts' dialog opens: its counts are those of the moment it opened.
-  const pagesNow = liveEditor && paged ? pageLayoutOf(liveEditor.state).pages : null;
 
   // The outline sits beside the page when the desk has room for both, and is an icon with less; in a
   // window too narrow for the whole page it's hidden, as the ruler is.
@@ -667,11 +665,13 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
       ? WHOLE_PAGE_WIDTH
       : Math.max(WHOLE_PAGE_WIDTH, box.widthPx * scale + DESK_PADDING);
   // Back to the text, or to the header or footer being edited.
-  const focusText = useCallback(() => {
-    requestAnimationFrame(() => {
-      if (!headers.current?.focus()) editor.current?.commands.focus();
-    });
-  }, []);
+  const focusText = useCallback(
+    () =>
+      focusNext(() => {
+        if (!headers.current?.focus() && editor.current) focusEditor(editor.current);
+      }),
+    [],
+  );
 
   // The comments: beside the page where the desk has room for a card beside it, else in a panel. Anyone who can
   // read the document comments on it, editing or not; not in the trash.
@@ -1228,7 +1228,8 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
                 box={box}
                 scale={scale}
                 textWidth={textWidth}
-                editable={writable}
+                // It sets the text's paragraphs, not those of a header or a footnote being edited.
+                editable={writable && !headerEditor}
               />
             )}
           </DocColumn>
@@ -1322,7 +1323,7 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
         open={countOpen}
         onOpenChange={setCountOpen}
         editor={liveEditor}
-        pages={pagesNow}
+        paged={paged}
         showWhileTyping={showCount}
         onShowWhileTyping={(on) => show("wordCount", on)}
         onCloseAutoFocus={returnToText}

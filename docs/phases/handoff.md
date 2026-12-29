@@ -47,9 +47,9 @@ Last brought up to date on Dec 28 by Merge desk, after #291 merged, when the new
 | **M0. Chat and Verify** | ✅ D1 to D8, F1 to F3, the chat box, Research's case search and the new look merged | Chat reads the firm's records (#246) and proposes moving an event (#248). A shared chat now stays behind the walls of what it read (#250). |
 | **M1. Clients and matters** | Mostly merged, with Firm setup Slice 4 (#217) and merges (#229) | 🌿 Ten more, as one stack of pull requests: O5, Firm setup Slice 5 and eight follow-ups |
 | **M2. Calendar** | ✅ Every slice merged | Nothing open |
-| **M3. Messages** | ✅ Slices 1 to 5 (live channels; the composer; threads, direct messages, Activity, Later and tasks; search, history and holds; channels and the sidebar) and 7 (acceptance) | Slice 6 (AI), the AI owner's |
-| **M4. Docs** | Slices 1 to 7 and 9 merged. 🌿 The small issues of Slice 3 are built | Those, then Slice 8 (AI) |
-| **M5. Invoicing** | ✅ Slices 1 to 3 merged (what the owner asked for first) | Slices 4, 5 and 7 are held; Slice 6 (AI) comes after 5. Email needs a mail provider. |
+| **M3. Messages** | ✅ Slices 1 to 5 (live channels; the composer; threads, direct messages, Activity, Later and tasks; search, history and holds; channels and the sidebar) and 7 (acceptance) | Slice 6 (AI), in progress |
+| **M4. Docs** | ✅ Every slice but the AI one merged | Slice 8 (AI) |
+| **M5. Invoicing** | ✅ Slices 1 to 3 merged. 🔄 Slice 4a | Slices 4b and 4c, then 5 and 7; Slice 6 (AI) follows 5. Email needs a mail provider. |
 | **M6. Agreements and the portal** | ✅ Slices 1 to 27 and the client portal merged | Fee tables and payments |
 | **M7. Meetings** | Slices 1 to 5 and R1 to R3 merged | R5, then R4 |
 | **M8. Review Tables** | ✅ Every slice merged | Nothing open |
@@ -76,9 +76,10 @@ Transcription, recording, Zoom, Gmail and Outlook still wait: they need other pr
 
 - **The M3 owner session:** issue #192, Messages Slice 7, S28, then M7's R5, then R4.
 - **The M1 owner session** (it takes over the M6 owner session's list): M1's stack of ten pull requests: O5, Firm setup Slice 5 and eight follow-ups.
-- **The AI owner session (owner, Dec 28):** Docs' last finished pull request (Slice 3's small issues), then every module's AI slice, starting with Docs.
+- **The AI owner session (owner, Dec 28):** every module's AI slice, starting with Docs.
 - **The client onboarding session:** finished on Dec 28. All seven parts of the portal redesign have merged.
-- **Held for the owner, not assigned:** M5's Slices 4, 5 and 7, fee tables, About, Firm setup's read-only Viewer level, Case Review, and opening the articles to Google.
+- **The M5 owner session (owner, Dec 28):** Invoicing Slices 4, 5 and 7, then fee tables and payments in Agreements.
+- **Held for the owner, not assigned:** About, Firm setup's read-only Viewer level, Case Review, and opening the articles to Google.
 
 ### M0. Chat and Verify
 
@@ -120,6 +121,8 @@ Transcription, recording, Zoom, Gmail and Outlook still wait: they need other pr
 - ✅ Intake form: a web inquiry becomes a lead (#122)
 - ✅ Firm setup Slices 1 to 3: the firm profile, the brand kit (#64) and guided setup (#68). Their small deferred items are at the end of [phase-1-brand-kit.md](phase-1-brand-kit.md) and [phase-1-guided-setup.md](phase-1-guided-setup.md).
 - ✅ Firm setup Slice 4: shares and access requests (#217, migration `20261224012310_access_shares.sql`, renamed from `005810` to sort after main's newest when it merged). Matter and client shares with end days, Ask for access from a matter's link or a conflict result, one-click approve or decline, and Settings → Access (requests, your shares, and the owner's and admins' "Who can see what" review). Slice 4b's first half is built too (`firm-setup/slice4b-request-notices`, migration `20261228000910_access_notices.sql`): the lead is told of a request, and whoever asked is told the answer. Still to do in 4b: the read-only Viewer level (needs write rules on other modules' tables).
+- ✅ Whoever something waits on is told (`clients/told-what-waits`, migration `20261228001010_told_what_waits.sql`): a package's approver and whoever asked hear from each other, a closing check reaches whoever it's given to, and a matter's new lead hears of the requests for access waiting on it. **A new kind of notice that isn't a mention, an assignment or a follow inserts its own row and asks `private.hears` first;** `private.notify` counts any kind it doesn't know as a follow.
+- ✅ A cover and a share count wherever somebody else is asked about (`clients/someone-elses-access`, migration `20261228001015_someone_elses_access.sql`): someone covering for a colleague, or given a share, can be invited to a matter's events and meetings, be given its discovery items, and keeps the work that waits in their name. When it ends, they come off whatever is copied from an event (one date changed on its own, a follow-up), and a conflicts question put to them is the owners' and admins' too. **Whether somebody else can open a matter is `private.agreement_member_reads_matter`, and a client `private.member_reads_client`: ask those, never write the rule out again.** `someone-elses-access.test.ts` holds every such function to what the person can open themselves.
 - ✅ Firm setup Slice 5: documents and search (`firm-setup/slice5-documents`, migrations `20261228000610_record_search.sql` and `20261228000710_record_kinds.sql`): records found by what their pages say on a matter, across the firm and in ⌘K, and Word files, photos and scans as records beside PDFs. **A new kind of record goes in three places that have to agree:** `RECORD_TYPES` in `packages/db`, `lib/record-files.ts`, and the check, storage path and bucket in a migration. **What somebody searches for never goes in an address:** search routes are POSTs. **Whatever quotes a record reads `evidence_pages.text`, never `unshown`,** which holds a Word file's deletions, comments and hidden words. What was decided is under "As built (Slice 5)" in [phase-1-firm-setup.md](phase-1-firm-setup.md).
 - ✅ Conflict searches read other names (`clients/other-names-in-conflicts`, migration `20261228000810_other_names_in_conflicts.sql`): a person, client or organization is found by any name it goes by, and the hit says which. A matter's own search asks about its client's and parties' other names, and a name they get later (added, changed, or a merged record's) asks for another search. **What a search looks for in a name is `private.searched_words`;** only a name with the same words as one it asked about asks for nothing. An organization has a row for each role it's had on a matter, and its names are read from all of them (`private.same_party`).
 - 🌿 Follow-ups on top of it, in the same stack, with migrations up to `20261228001410`. The stack merges from the bottom, one pull request at a time, each migration pushed before the next merges.
@@ -191,14 +194,15 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
   - A `language sql` function called inside another one is planned again on each call; one in plpgsql keeps its plan. `live_cover`, `live_grant`, `can_read_matter` and `can_read_client` are in plpgsql for that, and have to stay so.
   - The composer's field keeps its own text (`typing.tsx`): given a `value`, React would take ⌘Z's steps from it. Change what's in it through `put` or `insert`, which the browser counts as typed.
   - What's drawn for a closed menu is still built on the server, so nothing in one may read `location` or `window` while it's drawn.
-- ⬜ Slice 6, AI in Messages, is the AI owner's.
+  - A context above a page keeps one value for good: `names.tsx` holds a store that whoever reads the names subscribes to. A context whose value changes before the page below has hydrated makes React throw the server's messages away and draw them all again.
+- 🔄 Slice 6, AI in Messages: in progress on `messages/slice6-ai`.
 
 ### M4. Docs
 
 - ✅ Slices 1 and 2: home and the editor
 - ✅ Slice 3: legal numbering, styles, tables, pages, headers and footers, footnotes (#110, #135), the table of contents (#139), spelling with a legal dictionary and the firm's words (#144), and images (#146)
 - ✅ The old-tab guard (#109) and kept text that's never deleted when someone else saves first (#126)
-- 🌿 The small issues put off during Slice 3 ([m4-docs-footnotes.md](m4-docs-footnotes.md), "Small issues put off"). Built, on top of Slice 9; the AI owner ships it.
+- ✅ The small issues put off during Slice 3 (no migration; [m4-docs.md](m4-docs.md), Task 35). What's left of them is in OPEN-ITEMS under "From Docs, the small issues of Slice 3".
 - ✅ Slice 4, comments (Task 20): comments on documents, with their history (#148)
 - ✅ Slice 4, @mentions and Assign to (4b) (#169, migration `20261224005440_document_comment_mentions.sql`). Its open items are in OPEN-ITEMS under "From Docs @mentions and Assign to".
 - ✅ Slice 4, Suggesting and Viewing modes (4c) (#165, no migration). Its open items are in OPEN-ITEMS under "From Docs Suggesting and Viewing".
@@ -209,7 +213,8 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Slice 6b: the clause library in Docs, on Agreements' `agreement_clauses`: one library for both. Insert > Clause and Insert > Save as clause ([m4-docs.md](m4-docs.md), Task 27) (#294, migration `20261228000540_docs_clauses.sql`).
 - ✅ Slice 7: Word, PDF and print (#160, no migration). Its open items are in OPEN-ITEMS under "From Docs Word, PDF and print".
 - ✅ Slice 9: acceptance, and what the side-by-side with Google Docs found missing (no migration). Its open items are in OPEN-ITEMS under "From Docs acceptance".
-- ⬜ Slice 8: AI in Docs. The AI owner's, after those three.
+- ✅ Two fixes the browser tests on Linux found: Ctrl+Shift+Z redoes on Windows and Linux, as Ctrl+Y does, and a menu opened just after another closed stays open (no migration).
+- ⬜ Slice 8: AI in Docs. The AI owner's, next.
 - The owner has a short private list of other Docs follow-ups. Ask for it.
 
 ### M5. Invoicing
@@ -220,7 +225,8 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Slice 3a: getting paid (#194, migration `20261224010050_payments.sql`): payments, the simulated processor (Stripe's shape, until test keys arrive), the pay page, Record payment, the Payments tab and its test clock. Every billing screen now scrolls. What was built is in [m5-invoicing.md](m5-invoicing.md), "Slice 3a: built"; open items are in OPEN-ITEMS under "From M5, Slice 3a".
 - ✅ Slice 3b: send by email, reminders and receipts (#196, migration `20261224010250_invoice_email.sql`): Send invoice with a preview and the PDF attached, "Finalize and send", the firm's reminder schedule and a per-invoice pause, receipts for online payments. Email is off on the hosted site until `SPECTOR_SMTP_URL` and `SPECTOR_EMAIL_FROM` are set, and nothing runs `/api/cron/billing` on a schedule yet: see OPEN-ITEMS, "From M5, Slice 3b". Built: [m5-invoicing.md](m5-invoicing.md), "Slice 3b: built".
 - Ignore `invoices/slice1-list-editor` if you find it on the owner's computer: it's a stale local copy of Slice 1. Never push it; delete it.
-- ⬜ Slices 4, 5 and 7 (corrections, billing runs, acceptance): held. The owner asked for Slices 1 to 3 first, and those have all merged.
+- 🔄 Slice 4a: revising a sent invoice, and credit notes on what is still owed (#303, migration `20261228001016_credit_notes.sql`). The invoice page's actions moved under a More menu. What was built is in [m5-invoicing.md](m5-invoicing.md), "Slice 4a: built"; open items are in OPEN-ITEMS under "From M5, Slice 4a".
+- ⬜ Slice 4b (refunds, credit notes on paid invoices, client credit), 4c (simulated disputes), then Slices 5 (billing across the firm) and 7 (acceptance). The owner released the hold on Dec 28. The tasks for 4b and 4c are written in the plan; Slice 5's are written before it is built. When Slice 5 merges, tell the AI owner: Slice 6 waits on it.
 - ⬜ Slice 6 (AI): the AI owner's, after Slice 5.
 - Money held for a client goes to the trust account and never pays card fees. The plan has the rules.
 

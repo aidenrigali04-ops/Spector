@@ -104,8 +104,13 @@ test("each example does what its button says, and nothing is sent", async ({ bro
   const page = await context.newPage();
   const calls = sent(page);
   const main = page.getByRole("main");
-  const example = async (words: RegExp, button: string) => {
+  // The list holds the sentences under the heading in front. The plus turns it to another heading's.
+  const example = async (words: RegExp, button: string, under?: { heading: string; thing: RegExp }) => {
     await open(page);
+    if (under) {
+      await main.getByRole("button", { name: "Add to your message, or choose what Spector does" }).click();
+      await page.getByRole("group", { name: under.heading }).getByRole("menuitem", { name: under.thing }).click();
+    }
     await main.getByRole("button", { name: words }).click();
     await main.getByRole("button", { name: button, exact: true }).click();
   };
@@ -116,7 +121,7 @@ test("each example does what its button says, and nothing is sent", async ({ bro
   await expect(main.getByText("The case, the page and the quote all match.")).toBeVisible();
   await expectAccessible(page);
 
-  await example(/Email Kai Lindqvist about the term sheet/, "Write email");
+  await example(/Email Kai Lindqvist about the term sheet/, "Write email", { heading: "Write", thing: /^Message/ });
   await expect(main.getByText("Subject: What the Fathom term sheet says")).toBeVisible();
   await expectAccessible(page);
 
@@ -124,14 +129,14 @@ test("each example does what its button says, and nothing is sent", async ({ bro
   await expect(main.getByText("2 possible conflicts")).toBeVisible();
   await expectAccessible(page);
 
-  await example(/Book a call with Sam Reyes/, "Book it");
+  await example(/Book a call with Sam Reyes/, "Book it", { heading: "Do", thing: /^Event/ });
   await page.waitForURL(/\/try\/calendar/);
   const event = page.getByRole("dialog", { name: "Create event" });
   await expect(event.getByLabel("Title")).toHaveValue("Call with Sam Reyes");
   await expect(event.getByRole("checkbox", { name: "Sam Reyes" })).toBeChecked();
   await expectAccessible(page);
 
-  await example(/Prepare an engagement letter for Marisol Dean/, "Prepare agreement");
+  await example(/Prepare an engagement letter for Marisol Dean/, "Prepare agreement", { heading: "Write", thing: /^Agreement/ });
   await expect(page.getByRole("dialog").getByText("Marisol Dean").first()).toBeVisible();
   await expectAccessible(page);
   expect(calls).toEqual([]);

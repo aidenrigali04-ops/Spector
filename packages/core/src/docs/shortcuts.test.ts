@@ -71,14 +71,13 @@ describe("the shortcut table", () => {
       const seen = new Map<string, string>();
       for (const s of SHORTCUTS) {
         if (!s.keys) continue;
-        const combo = parseKeys(s.keys[platform], platform);
-        expect(combo, `${s.id} on ${platform}: "${s.keys[platform]}"`).not.toBeNull();
-        const canonical = JSON.stringify(combo);
-        expect(
-          seen.get(canonical),
-          `${s.id} and ${seen.get(canonical)} share ${s.keys[platform]}`,
-        ).toBeUndefined();
-        seen.set(canonical, s.id);
+        for (const keys of [s.keys[platform], ...(s.also?.[platform] ? [s.also[platform]] : [])]) {
+          const combo = parseKeys(keys, platform);
+          expect(combo, `${s.id} on ${platform}: "${keys}"`).not.toBeNull();
+          const canonical = JSON.stringify(combo);
+          expect(seen.get(canonical), `${s.id} and ${seen.get(canonical)} share ${keys}`).toBeUndefined();
+          seen.set(canonical, s.id);
+        }
       }
     }
   });
@@ -300,6 +299,14 @@ describe("matchShortcut", () => {
         ).toBe(s.id);
       }
     }
+  });
+
+  it("redoes with Ctrl+Shift+Z too, off a Mac, and names Ctrl+Y", () => {
+    expect(matchShortcut(press("Ctrl+Shift+Z", "other"), "other")).toBe("redo");
+    expect(matchShortcut(press("Ctrl+Y", "other"), "other")).toBe("redo");
+    expect(matchShortcut(press("Ctrl+Z", "other"), "other")).toBe("undo");
+    expect(keysFor("redo", "other")).toBe("Ctrl+Y");
+    expect(matchShortcut(press("Ctrl+Shift+Z", "other"), "mac")).toBeNull();
   });
 
   it("wants ⌘ on a Mac and Ctrl elsewhere, and every modifier exactly", () => {

@@ -368,9 +368,24 @@ describe("searchMenus", () => {
 
   it("is case and accent blind, in the menus' order, each command once", () => {
     const ids = (query: string) => searchMenus(query).map((r) => r.id);
-    expect(ids("INDENT")).toEqual(["indent.increase", "indent.decrease"]);
+    expect(ids("INDENT").slice(0, 2)).toEqual(["indent.increase", "indent.decrease"]);
     expect(ids("pàste")).toEqual(["paste", "paste_plain"]);
     expect(ids("zzz")).toEqual([]);
+  });
+
+  it("finds a submenu's commands by its name, after those of that name themselves", () => {
+    const found = searchMenus("numbered list");
+    expect(found.map((r) => r.id)).toEqual([
+      "numbering.decimal",
+      "numbering.legal",
+      "numbering.multilevel",
+      "numbering.outline",
+    ]);
+    expect(found[0]!.path).toEqual(["Format", "Bullets & numbering", "Numbered list"]);
+    const indents = searchMenus("indent").map((r) => r.id);
+    expect(indents.indexOf("align.left")).toBeGreaterThan(indents.indexOf("indent.decrease"));
+    // Not a whole menu by its own name.
+    expect(searchMenus("format").some((r) => r.id === "bold")).toBe(false);
   });
 
   it("lists every menu command when nothing is typed", () => {
