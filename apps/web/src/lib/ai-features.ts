@@ -41,6 +41,7 @@ export const AI_FEATURES = [
   "clients-log",
   /** Agreements: what's selected in a draft reworded, to use or not. */
   "agreements-reword",
+  "agreements-write",
 ] as const;
 export type AiFeature = (typeof AI_FEATURES)[number];
 

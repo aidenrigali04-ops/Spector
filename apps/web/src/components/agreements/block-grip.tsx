@@ -11,10 +11,10 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObje
 import { scrollWithin } from "@/lib/scroll-within";
 import { useShell } from "../shell/shell-context";
 import { Kbd, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "../ui";
-import { SaveClauseDialog, withFreshFieldIds } from "./clause-tools";
+import { SaveClauseDialog } from "./clause-tools";
 import { dragGhost } from "./drag-ghost";
 import { FIELD_DRAG_TYPE } from "./parties";
-import { BLOCK_DRAG_TYPE, caretBlock, CLAUSE_DRAG_TYPE, docOf, moveTo, nameOf, nudge, PLACED, putIn, takeOut, undoTo, type Done, type Placed } from "./rearrange";
+import { BLOCK_DRAG_TYPE, caretBlock, CLAUSE_DRAG_TYPE, docOf, moveTo, nameOf, nudge, PLACED, putIn, takeOut, undoTo, withFreshFieldIds, type Done, type Placed } from "./rearrange";
 
 /*
  * Rearranging an agreement by hand, as PandaDoc's blocks and Google Docs' section handles: one grip beside the block

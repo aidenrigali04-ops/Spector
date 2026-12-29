@@ -1,0 +1,42 @@
+import "server-only";
+import type { OfferedClause } from "@spector/brain";
+import { clauseLines, partyNames, type PMDoc } from "@spector/core/agreements";
+import { asViewer } from "@/server/sql";
+import { listClausesOn } from "./library";
+import type { AgreementDetail } from "./queries";
+
+/*
+ * The clause library as Spector is given it for one request (AI in Agreements, part 2): each clause as it would read in
+ * this agreement, likeliest first. The model names one by its number, and what goes into the draft is the content here,
+ * never the model's words and never one looked up by a name it gives.
+ */
+
+export interface ClauseToOffer extends OfferedClause {
+  content: PMDoc;
+}
+
+/** The most of a library that's read for one request. What's sent of it is less (packages/brain/src/features/agreements/write.ts). */
+const READ = 200;
+
+/** A word's start is enough to tell it by: "invoices" and "invoice", "dispute" and "disputes". */
+const STEM = 5;
+const stems = (s: string) => new Set((s.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []).map((w) => w.slice(0, STEM)));
+
+export async function clausesToOffer(agreement: Pick<AgreementDetail, "variables" | "recipients">, request: string): Promise<ClauseToOffer[]> {
+  const clauses = await asViewer((q, viewer) => listClausesOn(q, viewer, { limit: READ }));
+  const roles = partyNames(agreement.recipients);
+  const asked = [...stems(request)];
+  const about = (title: string, text: string) => {
+    const [named, said] = [stems(title), stems(text)];
+    return asked.reduce((n, w) => n + (named.has(w) ? 3 : said.has(w) ? 1 : 0), 0);
+  };
+  return clauses
+    .map(({ id, title, source, content }): ClauseToOffer & { score: number } => {
+      const lines = clauseLines(content, agreement.variables, roles);
+      return { id, title, by: source === "firm" ? "firm" : "starter", content, lines, score: about(title, lines.map((l) => l.text).join("\n")) };
+    })
+    .filter((c) => c.lines.length)
+    // The firm's own come first in the library, and stay first among those as near to what was asked.
+    .toSorted((a, b) => b.score - a.score)
+    .map(({ score: _score, ...c }) => c);
+}

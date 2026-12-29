@@ -33,6 +33,7 @@ const PURPOSES: Record<string, string> = {
   docs_records: "Checking a document against the records",
   clients_log: "Tidying notes of a call or a meeting",
   agreements_reword: "Rewording part of an agreement",
+  agreements_write: "Writing a clause for an agreement",
   unspecified: "Other",
 };
 

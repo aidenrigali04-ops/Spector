@@ -169,7 +169,7 @@ export function recordedChanges(recordings: readonly RecordedChange[]): Recorded
  * Recorded new text (`packages/evals/fixtures/features/docs-write.json`), for a request that has the words in `when`,
  * and for the change asked for after it. Each block names passages and records by words they hold.
  */
-const RecordedWriting = z.object({
+export const RecordedWriting = z.object({
   when: z.string(),
   /** Words of the change; left out for the first draft. */
   change: z.string().optional(),

@@ -1,6 +1,6 @@
 "use client";
 
-import { WRITE_BLOCKS_MAX, WRITE_CHANGES_MAX, type DocWriting, type PassageLink, type WrittenBlock } from "@spector/core/docs";
+import { WRITE_BLOCKS_MAX, WRITE_CHANGES_MAX, type DocWriting, type LibraryClause, type PassageLink, type WrittenBlock } from "@spector/core/docs";
 import type { Editor } from "@tiptap/core";
 import type { Transaction } from "@tiptap/pm/state";
 import { clsx } from "clsx";
@@ -27,11 +27,8 @@ const lineTo = (editor: Editor, to: number) => {
   return { from: $to.parent.isTextblock ? $to.start() : to, to };
 };
 const OFFLINE = "Spector couldn't be reached. Check your connection and try again.";
-const NO_PLACE = "This can't go in there. Click where it should go, then open Help me write again.";
-const PLACE_GONE = "The document changed, and the place this was for isn't there any more. Click where it should go, then open Help me write again.";
-const SAYS: Record<Exclude<DocWriting["status"], "written" | "declined">, string> = {
+const SAYS: Record<Exclude<DocWriting["status"], "written" | "declined" | "too_long">, string> = {
   unusable: "Nothing came back that can be used. Try again, or say it another way.",
-  too_long: "This document is too long for Spector to read at once.",
   refused: "Spector couldn't write this.",
 };
 
@@ -44,9 +41,39 @@ export interface WriteControl {
   holds: () => boolean;
 }
 
+/** Where the text goes, when that isn't as a suggestion in a document (an agreement's draft has its own places, and no suggestions). */
+export interface WriteInto {
+  /** The text block it goes after, by its place among them, as the server counts them. */
+  after: (editor: Editor, at: number) => number | null;
+  /** Puts it in. False, and nothing changed, when it can't go there. */
+  putIn: (editor: Editor, writing: Extract<DocWriting, { status: "written" }>, at: number) => boolean;
+  /** The number each block will have there, and null where it has none. */
+  labels: (editor: Editor, at: number, blocks: readonly WrittenBlock[]) => (string | null)[];
+}
+const IN_A_DOCUMENT: WriteInto = {
+  after: (editor, at) => blockAt(editor.state.doc, at),
+  putIn: (editor, { blocks }, at) => suggestWriting(editor, blocks, at),
+  labels: (editor, at, blocks) => labelsAt(editor.state, at, blocks),
+};
+
+/** What the card calls itself and what's being written, and what its button does. */
+export interface WriteWords {
+  title: string;
+  what: string;
+  accept?: string;
+  goesIn?: string;
+  hint: string;
+  placeholder: string;
+}
+const DOCS_WORDS: WriteWords = { title: HELP_ME_WRITE, what: "document", hint: READS_THE_FILE, placeholder: "Say what to write, like “a late fee clause, 5% after ten days”" };
+
 export interface HelpMeWriteProps {
   editor: Editor | null;
   docId: string;
+  /** Where it asks, when that isn't the document's own route. */
+  url?: string;
+  into?: WriteInto;
+  words?: WriteWords;
   control: Ref<WriteControl>;
   /** Whether this person is editing now. */
   canWrite: boolean;
@@ -67,10 +94,13 @@ type Draft = Extract<DocWriting, { status: "written" }> & { notRead: string[]; a
 interface Ask {
   request: string;
   picks: readonly Brought[];
+  /** One written new, and not the library's, which they've seen. */
+  fresh?: true;
   redo?: { draft: WrittenBlock[]; earlier: string[]; change: string };
 }
 
-export function HelpMeWrite({ editor, docId, control, canWrite, quiet, settle, onRead, onGoTo, onReturn }: HelpMeWriteProps) {
+export function HelpMeWrite({ editor, docId, url = `/api/docs/${docId}/write`, into = IN_A_DOCUMENT, words = DOCS_WORDS, control, canWrite, quiet, settle, onRead, onGoTo, onReturn }: HelpMeWriteProps) {
+  const placeGone = `The ${words.what} changed, and the place this was for isn't there any more. Click where it should go, then open ${words.title} again.`;
   const [open, setOpen] = useState(false);
   /** Asking, or reading what came back. */
   const [reading, setReading] = useState(false);
@@ -117,7 +147,7 @@ export function HelpMeWrite({ editor, docId, control, canWrite, quiet, settle, o
   /** `afresh`: asked for from elsewhere, so it isn't another draft of what's here. */
   const write = async (ask: Ask, afresh = false) => {
     if (!editor || (busy && !afresh) || !ask.request.trim()) return;
-    if (at.current === null) return setNote({ text: PLACE_GONE, notRead: [] });
+    if (at.current === null) return setNote({ text: placeGone, notRead: [] });
     const controller = new AbortController();
     running.current = controller;
     setBusy(true);
@@ -131,11 +161,11 @@ export function HelpMeWrite({ editor, docId, control, canWrite, quiet, settle, o
       const unsaved = await settle();
       if (controller.signal.aborted) return;
       if (unsaved) return done(unsaved);
-      if (at.current === null) return done(PLACE_GONE);
-      const response = await fetch(`/api/docs/${docId}/write`, {
+      if (at.current === null) return done(placeGone);
+      const response = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ request: ask.request.trim(), after: blockAt(editor.state.doc, at.current), picks: ask.picks.map(({ kind, id }) => ({ kind, id })), redo: ask.redo }),
+        body: JSON.stringify({ request: ask.request.trim(), after: into.after(editor, at.current), picks: ask.picks.map(({ kind, id }) => ({ kind, id })), fresh: ask.fresh, redo: ask.redo && { ...ask.redo, draft: ask.redo.draft.map(({ kind, text }) => ({ kind, text })) } }),
         signal: controller.signal,
       });
       const body = (await response.json().catch(() => null)) as { writing?: DocWriting; revision?: number; notRead?: string[]; error?: string } | null;
@@ -144,7 +174,7 @@ export function HelpMeWrite({ editor, docId, control, canWrite, quiet, settle, o
       const writing = response.ok ? body?.writing : undefined;
       if (!writing) return done(body?.error ?? OFFLINE);
       const notRead = body?.notRead ?? [];
-      if (writing.status !== "written") return done(writing.status === "declined" ? writing.why : SAYS[writing.status], notRead);
+      if (writing.status !== "written") return done(writing.status === "declined" ? writing.why : writing.status === "too_long" ? `This ${words.what} is too long for Spector to read at once.` : SAYS[writing.status], notRead);
       // A new request starts over; the same one again, or a change to it, keeps the drafts before.
       const before = reading && !afresh ? drafts : [];
       setDrafts([...before, { ...writing, notRead, ask }]);
@@ -188,7 +218,7 @@ export function HelpMeWrite({ editor, docId, control, canWrite, quiet, settle, o
   const draft = drafts[shown];
   const accept = () => {
     if (!editor || !draft) return;
-    if (at.current === null || !suggestWriting(editor, draft.blocks, at.current)) return setNote({ text: at.current === null ? PLACE_GONE : NO_PLACE, notRead: [] });
+    if (at.current === null || !into.putIn(editor, draft, at.current)) return setNote({ text: at.current === null ? placeGone : `This can't go in there. Click where it should go, then open ${words.title} again.`, notRead: [] });
     stop();
     setOpen(false);
     setRequest("");
@@ -198,11 +228,11 @@ export function HelpMeWrite({ editor, docId, control, canWrite, quiet, settle, o
   };
 
   if (!editor) return null;
-  if (!open) return quiet || !canWrite ? null : <LineButton editor={editor} onOpen={() => start()} />;
+  if (!open) return quiet || !canWrite ? null : <LineButton editor={editor} title={words.title} onOpen={() => start()} />;
   const asking = !reading || !draft;
   return (
     <SpectorCard
-      title={HELP_ME_WRITE}
+      title={words.title}
       stage={`${asking ? "ask" : `draft ${shown}`}${busy ? " working" : ""}`}
       working={busy}
       closeLabel="Close"
@@ -212,19 +242,23 @@ export function HelpMeWrite({ editor, docId, control, canWrite, quiet, settle, o
       onClose={close}
       footer={
         asking ? (
-          <AskFooter busy={busy} canWrite={canWrite} ready={Boolean(request.trim())} onStop={stop} onWrite={() => void write({ request, picks })} hasDraft={drafts.length > 0} onDraft={() => setReading(true)} />
+          <AskFooter what={words.what} busy={busy} canWrite={canWrite} ready={Boolean(request.trim())} onStop={stop} onWrite={() => void write({ request, picks })} hasDraft={drafts.length > 0} onDraft={() => setReading(true)} />
         ) : (
           <DraftFooter
             key={`${shown} of ${drafts.length}`}
             busy={busy}
             canWrite={canWrite}
+            label={words.accept}
+            goesIn={words.goesIn}
+            what={words.what}
+            again={draft.kept ? "Write a new one" : undefined}
             onSuggest={accept}
             onStop={stop}
             onChange={(change) => {
               const { request: first, picks: brought, redo } = draft.ask;
               void write({ request: first, picks: brought, redo: { draft: draft.blocks, earlier: redo ? [...redo.earlier, redo.change].slice(-WRITE_CHANGES_MAX) : [], change } });
             }}
-            onAgain={() => void write(draft.ask)}
+            onAgain={() => void write(draft.kept ? { ...draft.ask, fresh: true } : draft.ask)}
           />
         )
       }
@@ -233,8 +267,8 @@ export function HelpMeWrite({ editor, docId, control, canWrite, quiet, settle, o
         <RequestField
           field={field}
           label={REQUEST_LABEL}
-          placeholder="Say what to write, like “a late fee clause, 5% after ten days”"
-          hint={READS_THE_FILE}
+          placeholder={words.placeholder}
+          hint={words.hint}
           request={request}
           onRequest={setRequest}
           picks={picks}
@@ -247,7 +281,7 @@ export function HelpMeWrite({ editor, docId, control, canWrite, quiet, settle, o
           key={`${shown} of ${drafts.length}`}
           editor={editor}
           draft={draft}
-          number={() => (at.current === null ? [] : labelsAt(editor.state, at.current, draft.blocks))}
+          number={() => (at.current === null ? [] : into.labels(editor, at.current, draft.blocks))}
           dim={busy}
           onGoTo={onGoTo}
           onAskAgain={() => setReading(false)}
@@ -276,15 +310,15 @@ const byBlankLine = (editor: Editor, desk: DOMRect | null) => {
   return left < (desk?.left ?? 0) + GAP ? null : { left, top: (box.top + box.bottom - FLOATING) / 2 };
 };
 
-function LineButton({ editor, onOpen }: { editor: Editor; onOpen: () => void }) {
+function LineButton({ editor, title, onOpen }: { editor: Editor; title: string; onOpen: () => void }) {
   const { at, root } = useFloatingSpot(editor, byBlankLine);
   if (!at) return null;
   return (
     <button
       ref={root}
       type="button"
-      aria-label={HELP_ME_WRITE}
-      title={HELP_ME_WRITE}
+      aria-label={title}
+      title={title}
       // By keyboard it's Insert > Help me write, and Search the menus.
       tabIndex={-1}
       onMouseDown={(e) => e.preventDefault()}
@@ -299,7 +333,7 @@ function LineButton({ editor, onOpen }: { editor: Editor; onOpen: () => void }) 
 
 /* ───────────────────────────── asking ───────────────────────────── */
 
-function AskFooter({ busy, canWrite, ready, hasDraft, onStop, onWrite, onDraft }: { busy: boolean; canWrite: boolean; ready: boolean; hasDraft: boolean; onStop: () => void; onWrite: () => void; onDraft: () => void }) {
+function AskFooter({ what, busy, canWrite, ready, hasDraft, onStop, onWrite, onDraft }: { what: string; busy: boolean; canWrite: boolean; ready: boolean; hasDraft: boolean; onStop: () => void; onWrite: () => void; onDraft: () => void }) {
   if (busy)
     return (
       <Button size="sm" onClick={onStop}>
@@ -316,12 +350,15 @@ function AskFooter({ busy, canWrite, ready, hasDraft, onStop, onWrite, onDraft }
           Back to the draft
         </Button>
       ) : null}
-      {canWrite ? null : <span className="min-w-0 flex-1 text-xs text-muted">You can&apos;t edit this document right now.</span>}
+      {canWrite ? null : <span className="min-w-0 flex-1 text-xs text-muted">You can&apos;t edit this {what} right now.</span>}
     </>
   );
 }
 
 /* ───────────────────────────── what came back ───────────────────────────── */
+
+/** "Your firm's clause “Keeping your file”", to start a sentence unless `within` one. */
+const whose = ({ title, starter }: LibraryClause, within = false) => `${starter ? "Spector's starter" : within ? "your firm's" : "Your firm's"} clause “${title}”`;
 
 function Written({
   editor,
@@ -360,6 +397,8 @@ function Written({
       <Asked disabled={dim} onChange={onAskAgain}>
         {draft.ask.request}
       </Asked>
+      {/* Only while it is that clause: once it's changed, it's text of its own. */}
+      {draft.kept ? <p className="text-ink-2">{whose(draft.kept)}, word for word.</p> : draft.basedOn ? <p className="text-ink-2">Written from {whose(draft.basedOn, true)}.</p> : null}
       <div data-written="" className={clsx("flex flex-col gap-2 rounded-md border border-line bg-paper px-3 py-2.5 leading-[1.6] break-words", dim && "opacity-60")}>
         {draft.blocks.map((block, i) => {
           const words = blanksIn(block.text).map((part, k) =>
@@ -388,7 +427,11 @@ function Written({
       </div>
       {draft.cut ? <p className="text-xs text-muted">This is the first {WRITE_BLOCKS_MAX} paragraphs of it. Ask for the rest as a request of its own.</p> : null}
       {draft.needed.length ? <p className="text-xs text-chip-warn-ink">Left blank for you: {draft.needed.join(", ")}</p> : null}
-      {draft.unsure.length ? <p className="text-xs text-chip-warn-ink">Check these. They aren&apos;t in what you asked for or in what this is from: {draft.unsure.join(", ")}</p> : null}
+      {draft.unsure.length ? (
+        <p className="text-xs text-chip-warn-ink">
+          {draft.kept ? "You asked for this, and the clause doesn't say it" : "Check these. They aren't in what you asked for or in what this is from"}: {draft.unsure.join(", ")}
+        </p>
+      ) : null}
       <CameFrom from={draft.from} records={draft.records} onGoTo={onGoTo} />
       <NotRead notRead={draft.notRead} />
     </div>

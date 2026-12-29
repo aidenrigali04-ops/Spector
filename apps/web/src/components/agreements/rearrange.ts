@@ -125,6 +125,21 @@ export interface Placed {
   title: string;
 }
 
+/** A clause's fields with new ids: each insertion is fields of its own. */
+export function withFreshFieldIds(doc: PMDoc): PMNode[] {
+  const fresh = (n: PMNode): PMNode => {
+    const next: PMNode = { ...n };
+    if (n.type === "agreementField") {
+      const kind = String(n.attrs?.kind ?? "text");
+      const role = String(n.attrs?.role ?? "client");
+      next.attrs = { ...n.attrs, id: `${kind}-${role}-${Math.random().toString(36).slice(2, 8)}` };
+    }
+    if (n.content) next.content = n.content.map(fresh);
+    return next;
+  };
+  return doc.content.map(fresh);
+}
+
 /** Puts blocks in at `spot`, set as the agreement sets its own, taking the place of an empty line next to it. The caret goes after them. */
 export function putIn(editor: Editor, clause: PMNode[], spot: number, title: string): void {
   const nodes = inStyle(docOf(editor), clause);
@@ -153,13 +168,13 @@ export const untouched = (state: EditorState) => state.selection.empty && state.
 /**
  * Where something new goes when it's picked from a list: the empty line the caret is on, or after the paragraph it's
  * in (after the section, for a clause with a heading of its own). With the caret nowhere yet it's after the
- * agreement's last words; with it among the signatures, before them.
+ * agreement's last words; with it among the signatures, before them. `place` is somewhere the caret was, and stands for it.
  */
-export function newSpot(editor: Editor, nodes: PMNode[] = []): number {
+export function newSpot(editor: Editor, nodes: PMNode[] = [], place?: number): number {
   const { state } = editor;
   const doc = docOf(editor);
-  const at = caretBlock(state);
-  if (untouched(state)) return textEnd(doc);
+  const at = place === undefined ? caretBlock(state) : Math.min(state.doc.resolve(Math.min(place, state.doc.content.size)).index(0), state.doc.childCount - 1);
+  if (place === undefined ? untouched(state) : place <= 1 && state.doc.firstChild?.type.name === "heading") return textEnd(doc);
   if (isBlank(state.doc.child(at))) return at;
   return signingFrom(doc, at) ?? spotAfter(doc, nodes, at);
 }

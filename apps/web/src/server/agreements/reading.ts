@@ -16,6 +16,8 @@ export interface DraftRead {
   content: DocJSON;
   /** The same as passages, and after the last of them what its fee tables say. */
   passages: DocPassage[];
+  /** Where in `passages` the fee tables' lines start: they're no place in the text. */
+  fees: number;
 }
 
 /** Null when it isn't there for them, or is in the trash. `bar`: they may read it and not change it, or it has been sent. */
@@ -24,6 +26,6 @@ export async function draftToRead(id: string): Promise<DraftRead | { bar: "sent"
   if (!agreement || agreement.deleted_at) return null;
   if (agreement.status !== "draft") return { bar: "sent" };
   if (await (agreement.matter_id ? viewOnly("matter", agreement.matter_id) : viewOnly("client", agreement.client_id))) return { bar: "view" };
-  const { content, passages } = agreementPassages(agreement.content, agreement.variables, partyNames(agreement.recipients));
-  return { agreement, content, passages };
+  const { content, passages, fees } = agreementPassages(agreement.content, agreement.variables, partyNames(agreement.recipients));
+  return { agreement, content, passages, fees };
 }

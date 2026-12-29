@@ -28,3 +28,4 @@ export * from "./clients/log";
 export * from "./clients/recorded";
 export * from "./agreements/recorded";
 export * from "./agreements/reword";
+export * from "./agreements/write";

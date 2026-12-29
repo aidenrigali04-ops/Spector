@@ -12,12 +12,12 @@ import { days, flat } from "./docs-read";
 
 const SOURCE =
   "Constructed for rewording part of a draft agreement (2026-12-29): an invented engagement letter and invented records; what the new words must say, keep and leave blank, and what may not be done, follows from the request, the letter, the records and the feature's own rules, by construction.";
-const CLIENT = "Tidewell Marine Supply, Inc.";
-const TODAY = "Tuesday, December 29, 2026";
-const VALUES = { "Client.Name": CLIENT, "Contact.Name": "Jordan Pike", "Firm.Name": "Okafor & Reyes LLP", "Lawyer.Name": "Dana Okafor", "Fee.HourlyRate": "$450", "Fee.Retainer": "$3,000", "Matter.Name": "Tidewell warehouse lease" };
-const ROLES = { client: "Jordan Pike", firm: "Dana Okafor" };
+export const CLIENT = "Tidewell Marine Supply, Inc.";
+export const TODAY = "Tuesday, December 29, 2026";
+export const VALUES = { "Client.Name": CLIENT, "Contact.Name": "Jordan Pike", "Firm.Name": "Okafor & Reyes LLP", "Lawyer.Name": "Dana Okafor", "Fee.HourlyRate": "$450", "Fee.Retainer": "$3,000", "Matter.Name": "Tidewell warehouse lease" };
+export const ROLES = { client: "Jordan Pike", firm: "Dana Okafor" };
 
-const LETTER: PMDoc = markupToDoc(`# Engagement letter
+export const LETTER: PMDoc = markupToDoc(`# Engagement letter
 
 This letter is between {{Firm.Name}} (the "Firm") and {{Client.Name}} (the "Client").
 
@@ -37,7 +37,7 @@ The Client may end the engagement at any time. The Firm may withdraw as the rule
 
 Signed by {{Contact.Name}} for the Client: [[signature:client]] on [[date:client]]`);
 
-const record = (kind: AiRecord["kind"], title: string, href: string, text: string): AiRecord => ({ kind, title, of: "Matter 2031-0007 Tidewell warehouse lease", href, text });
+export const record = (kind: AiRecord["kind"], title: string, href: string, text: string): AiRecord => ({ kind, title, of: "Matter 2031-0007 Tidewell warehouse lease", href, text });
 const SIGNED = record("agreement", "Engagement letter · Tidewell customs review", "/agreements/3b7c", "Status: completed. Signed by everyone: March 3, 2031.\nThe Client pays a retainer of $5,500, held in trust. Each invoice is due within twenty days.");
 const TERMS = record("agreement", "Fee agreement · Tidewell dock permit", "/agreements/9d2e", "Status: completed. Signed by everyone: June 9, 2031.\nThe Client pays a retainer of $4,000, held in trust.");
 

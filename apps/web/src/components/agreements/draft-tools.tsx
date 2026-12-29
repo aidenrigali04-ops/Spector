@@ -45,7 +45,7 @@ import {
 } from "lucide-react";
 import { useRef, useState } from "react";
 import { scrollWithin } from "@/lib/scroll-within";
-import { Button, Callout, Field, IconButton, Input, Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger, Select, Switch, Tip } from "../ui";
+import { Button, Callout, Field, IconButton, Input, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Select, Switch, Tip } from "../ui";
 import { SaveAsClause } from "./clause-tools";
 import { dragGhost } from "./drag-ghost";
 import { DropdownChoices } from "./dropdown-choices";
@@ -375,11 +375,14 @@ export function DraftToolbar({
   editor,
   onClauses,
   onReword,
+  onWrite,
 }: {
   editor: Editor | null;
   onClauses?: () => void;
   /** Has Spector reword what's selected, in one of the menu's ways or, with null, in their own words. */
   onReword?: (style: RewriteStyle | null) => void;
+  /** Has Spector find or write a clause where the caret is. */
+  onWrite?: () => void;
 }) {
   const state = useEditorState({
     editor,
@@ -495,38 +498,56 @@ export function DraftToolbar({
           <SaveAsClause editor={editor} disabled={off || !state?.selection} />
         </>
       ) : null}
-      {onReword ? <RewordMenu disabled={off || !state?.selection} onReword={onReword} /> : null}
+      {onReword || onWrite ? <SpectorMenu off={off} selection={Boolean(state?.selection)} onReword={onReword} onWrite={onWrite} /> : null}
     </div>
   );
 }
 
-/** The same ways as the button beside what's selected has, for the keyboard and a small screen. */
-function RewordMenu({ disabled, onReword }: { disabled: boolean; onReword: (style: RewriteStyle | null) => void }) {
+export const REWORD_MENU = "Reword what's selected";
+export const SPECTOR_MENU = "Write or reword with Spector";
+
+/** What the buttons beside the text do, for the keyboard and a small screen: a clause where the caret is, and what's selected in one of the menu's ways. */
+function SpectorMenu({ off, selection, onReword, onWrite }: { off: boolean; selection: boolean; onReword?: (style: RewriteStyle | null) => void; onWrite?: () => void }) {
   const picked = useRef(false);
-  const item = (style: RewriteStyle | null) => (
+  const item = (label: string, run: () => void, disabled = false) => (
     <MenuItem
-      key={style ?? "words"}
+      key={label}
+      disabled={disabled}
       onSelect={() => {
         picked.current = true;
-        onReword(style);
+        run();
       }}
     >
-      {shortcut(`rewrite.${style ?? "words"}`).label}
+      {label}
     </MenuItem>
   );
+  const way = (style: RewriteStyle | null) => item(shortcut(`rewrite.${style ?? "words"}`).label, () => onReword?.(style), !selection);
   return (
     <Menu onOpenChange={(open) => open && (picked.current = false)}>
       <MenuTrigger asChild>
-        <Button variant="ghost" size="sm" disabled={disabled} aria-label="Reword what's selected" title="Have Spector reword what's selected" className="shrink-0">
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={off || (!onWrite && !selection)}
+          aria-label={onWrite ? SPECTOR_MENU : REWORD_MENU}
+          title={onWrite ? (onReword ? "Have Spector write a clause, or reword what's selected" : "Have Spector write a clause") : "Have Spector reword what's selected"}
+          className="shrink-0"
+        >
           <Sparkles aria-hidden />
-          <span className="hidden @min-[700px]/tools:inline">Reword</span>
+          <span className="hidden @min-[700px]/tools:inline">{onWrite ? "Spector" : "Reword"}</span>
         </Button>
       </MenuTrigger>
       {/* The card it opens has the keyboard. */}
       <MenuContent align="end" onCloseAutoFocus={(e) => picked.current && e.preventDefault()}>
-        {item(null)}
-        <MenuLabel>Reword</MenuLabel>
-        {REWRITE_STYLES.map(item)}
+        {onWrite ? item("Write a clause…", onWrite) : null}
+        {onReword ? (
+          <>
+            {onWrite ? <MenuSeparator /> : null}
+            <MenuLabel>{selection ? "Reword what's selected" : "Select words to reword them"}</MenuLabel>
+            {way(null)}
+            {REWRITE_STYLES.map(way)}
+          </>
+        ) : null}
       </MenuContent>
     </Menu>
   );

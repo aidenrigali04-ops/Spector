@@ -77,6 +77,8 @@ export const WORK_PURPOSES = [
   "clients_log",
   /** Rewording what's selected in a draft agreement, for the lawyer to use or not. */
   "agreements_reword",
+  /** Finding the firm's clause for a draft agreement, or writing one, for the lawyer to use or not. */
+  "agreements_write",
   /** A call whose caller named no purpose. */
   "unspecified",
 ] as const;
