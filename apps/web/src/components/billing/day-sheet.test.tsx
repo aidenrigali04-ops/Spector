@@ -141,7 +141,7 @@ describe("time from one's own day", () => {
     expect(sheet().querySelector('[role="alert"]')!.textContent).toMatch(/^Some of this was logged/);
     expect(labelled("Hours for Motion to compel")).toBeNull();
     expect(labelled<HTMLInputElement>("Hours for Answer").value).toBe("2");
-    expect(button("Record", sheet()).textContent).toBe("Record 1 entry, 2 h");
+    expect(button("Record", sheet()).textContent).toBe("Record 1 entry, 2.0 h");
     expect(notify).not.toHaveBeenCalled();
   });
 
