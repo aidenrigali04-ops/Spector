@@ -1,6 +1,6 @@
 "use client";
 
-import { blanksIn, BLANK_VALUES_MAX, type BlankSkipped, type BlankValue, type DocFill, type DocJSON, type FilledBlank } from "@spector/core/docs";
+import { blanksIn, BLANK_VALUES_MAX, valueEverywhere, type BlankSkipped, type BlankValue, type DocFill, type DocJSON, type FilledBlank } from "@spector/core/docs";
 import type { Editor } from "@tiptap/core";
 import { clsx } from "clsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -13,6 +13,9 @@ import type { ProofHost } from "./proofread";
  * Smart fill (Slice 8), in Spector's panel: each blank of the document with what the firm's records have for it, and
  * where that's kept, to fill or leave. "Fill all" puts in the ones with a single answer. Where the records don't agree
  * the person picks, and what nothing on file says is listed, to be filled by hand. The list follows the text.
+ *
+ * An agreement's is this list too (components/agreements/fill-draft.tsx). Its variables aren't words in the text: each
+ * has one value wherever it's used, set by the page (`held`) and undone from its row.
  */
 
 export const FILL_BLANKS = "Fill in the blanks";
@@ -29,7 +32,9 @@ export function useHasBlanks(editor: Editor | null, asked: number): boolean {
 }
 
 /** Whether there's one answer to put in, that reads right where it goes, with nothing to know before it is. */
-const plain = (blank: FilledBlank) => blank.values.length === 1 && !blank.values[0]!.look && fitsIn(blank.values[0]!.text, blank);
+const plain = (blank: FilledBlank, fits: (text: string, blank: FilledBlank) => boolean) => blank.values.length === 1 && !blank.values[0]!.look && fits(blank.values[0]!.text, blank);
+/** The most places of one blank that are shown. */
+const PLACES_SHOWN = 6;
 /** A blank at all of its places: open while one is. */
 const overall = (placed: readonly PlacedBlank[], blank: number): BlankState => {
   const states = placed.filter((p) => p.blank === blank).map((p) => p.state);
@@ -53,6 +58,17 @@ function namesOf(blanks: readonly FilledBlank[]): string[] {
   });
 }
 
+/** Blanks that aren't words in the text, by their keys. */
+export interface HeldBlanks {
+  /** What one reads as now: empty while it's still to be filled, null once the text has no use of it. */
+  valueOf: (key: string) => string | null;
+  /** Sets these, all of them or none, each only while it still reads as `was`. False when they weren't: the page has said why. */
+  set: (values: ReadonlyMap<string, { was: string; now: string }>) => Promise<boolean>;
+}
+
+/** What has the blanks, in the words around the list. */
+export type FilledIn = "document" | "agreement";
+
 export interface BlankFillsProps {
   fill: Extract<DocFill, { status: "filled" }>;
   host: ProofHost;
@@ -62,16 +78,23 @@ export interface BlankFillsProps {
   followed?: FollowedBlanks | null;
   /** Goes through those past the most it takes at once; null while something else is asked. */
   onRest?: ((from: number) => void) | null;
+  /** Fills those with a key, where they aren't a document's merge fields. */
+  held?: HeldBlanks | null;
+  of?: FilledIn;
 }
 
-export function BlankFills({ fill: { blanks, signing, skipped, more, next, unread }, host: { editor, why, onShow }, notRead, followed = null, onRest = null }: BlankFillsProps) {
-  const [first] = useState(() => followed ?? (editor && !editor.isDestroyed ? followBlanks(editor, blanks) : null));
+export function BlankFills({ fill: { blanks, signing, skipped, more, next, unread }, host: { editor, why, onShow, reads }, notRead, followed = null, onRest = null, held = null, of = "document" }: BlankFillsProps) {
+  const [first] = useState(() => followed ?? (editor && !editor.isDestroyed ? followBlanks(editor, blanks, reads) : null));
   /** Where each is now. Drawn from `states`, which changes only when one is filled, undone or gone: not on every key. */
   const track = useRef(first);
   const [states, setStates] = useState(() => allStates(blanks, first?.placed ?? []));
   const [left, setLeft] = useState<ReadonlySet<number>>(new Set());
   /** What was picked, where there was more than one. */
   const [used, setUsed] = useState<ReadonlyMap<number, string>>(new Map());
+  /** What the page was given for those it holds. */
+  const [given, setGiven] = useState<ReadonlyMap<number, string>>(new Map());
+  /** Those being set now: pressed again, one isn't set twice. */
+  const setting = useRef(new Set<number>());
   const root = useRef<HTMLDivElement>(null);
   const status = useRef<HTMLParagraphElement>(null);
 
@@ -82,24 +105,35 @@ export function BlankFills({ fill: { blanks, signing, skipped, more, next, unrea
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
     // Another editor of the same document: they're found in it by how they read.
-    if (track.current?.editor !== editor) track.current = followBlanks(editor, blanks);
+    if (track.current?.editor !== editor) track.current = followBlanks(editor, blanks, reads);
     // It may have been edited since this was drawn, or while the page was put away.
     follow();
     return track.current.onChange(follow);
-  }, [editor, blanks, follow]);
+  }, [editor, blanks, follow, reads]);
+
+  const isHeld = (i: number) => held !== null && blanks[i]!.key !== undefined;
+  const now = blanks.map((b, i): BlankState => {
+    if (!isHeld(i)) return states[i]!;
+    const value = held!.valueOf(b.key!);
+    return value === "" ? "open" : value !== null && value === given.get(i) ? "filled" : "gone";
+  });
+  const heldNow = held ? now.join() : "";
 
   // The button pressed goes: the keyboard goes on to the next one, or to how many are done.
   const pressed = useRef<number | null>(null);
+  /** The one just undone: its own button is back. */
+  const undone = useRef<number | null>(null);
   useEffect(() => {
     if (pressed.current === null) return;
-    const from = pressed.current;
-    pressed.current = null;
+    const [from, back] = [pressed.current, undone.current];
+    pressed.current = undone.current = null;
     const buttons = [...(root.current?.querySelectorAll<HTMLButtonElement>("button[data-fill]:not(:disabled)") ?? [])];
-    const onward = buttons.find((b) => Number(b.dataset.fill) > from) ?? buttons[0];
+    const onward = buttons.find((b) => (back === null ? Number(b.dataset.fill) > from : Number(b.dataset.fill) === back)) ?? buttons[0];
     (onward ?? status.current)?.focus({ preventScroll: !onward });
-  }, [states, left]);
+  }, [states, heldNow, left]);
 
-  const put = (values: ReadonlyMap<number, string>) => {
+  const fitsThere = (text: string, blank: FilledBlank) => (held && blank.key ? valueEverywhere(text, blank.places) !== null : fitsIn(text, blank));
+  const putInText = (values: ReadonlyMap<number, string>) => {
     const now = track.current;
     if (!editor || now?.editor !== editor) return;
     pressed.current = Math.max(...values.keys());
@@ -107,6 +141,33 @@ export function BlankFills({ fill: { blanks, signing, skipped, more, next, unrea
     now.placed = withValues(before, values);
     if (putInBlanks(editor, now.placed, values)) return setUsed((was) => new Map([...was, ...values]));
     [now.placed, pressed.current] = [before, null];
+  };
+  /** Gives the page these values for the blanks it holds, or takes back what it was given. Another may be on its way. */
+  const setHeld = async (changes: ReadonlyMap<number, { was: string; now: string }>, back = false) => {
+    const values = new Map([...changes].filter(([i]) => !setting.current.has(i)));
+    if (!held || !values.size) return false;
+    for (const i of values.keys()) setting.current.add(i);
+    [pressed.current, undone.current] = [Math.max(...values.keys()), back ? [...values.keys()][0]! : null];
+    const give = (which: "was" | "now") => setGiven((all) => new Map([...all, ...[...values].map(([i, value]) => [i, value[which]] as const)]));
+    // One taken back reads as filled until it's empty again, not as changed by somebody else.
+    if (!back) give("now");
+    const done = await held.set(new Map([...values].map(([i, value]) => [blanks[i]!.key!, value]))).catch(() => false);
+    for (const i of values.keys()) setting.current.delete(i);
+    // One that couldn't be set was never given, and one taken back isn't any more.
+    if (done === back) give(done ? "now" : "was");
+    if (!done) pressed.current = undone.current = null;
+    return done;
+  };
+  /** It was empty when it was filled, or it wouldn't have been. */
+  const takeBack = (i: number) => void setHeld(new Map([[i, { was: given.get(i)!, now: "" }]]), true);
+  const put = (values: ReadonlyMap<number, string>) => {
+    const inText = new Map([...values].filter(([i]) => !isHeld(i)));
+    const others = new Map([...values].filter(([i]) => isHeld(i)));
+    if (inText.size) putInText(inText);
+    if (others.size)
+      void setHeld(new Map([...others].map(([i, text]) => [i, { was: "", now: valueEverywhere(text, blanks[i]!.places)! }]))).then((done) => {
+        if (done) setUsed((was) => new Map([...was, ...others]));
+      });
   };
   const leave = (i: number) => {
     pressed.current = i;
@@ -118,12 +179,13 @@ export function BlankFills({ fill: { blanks, signing, skipped, more, next, unrea
     if (at) onShow(at);
   };
 
-  const all = blanks.map((b, i) => ({ b, i, state: states[i]! }));
-  const ready = all.filter(({ b }) => plain(b));
-  const pick = all.filter(({ b }) => b.values.length > 0 && !plain(b));
-  const none = all.filter(({ b }) => !b.values.length);
+  const all = blanks.map((b, i) => ({ b, i, state: now[i]! }));
+  const ready = all.filter(({ b }) => plain(b, fitsThere));
+  const pick = all.filter(({ b }) => b.values.length > 0 && !plain(b, fitsThere));
+  const none = all.filter(({ b }) => !b.values.length && !b.byHand);
+  const byHand = all.filter(({ b }) => b.byHand);
   const waiting = ready.filter(({ i, state }) => state === "open" && !left.has(i));
-  const done = states.filter((s) => s === "filled").length;
+  const done = now.filter((s) => s === "filled").length;
 
   const names = namesOf(blanks);
   const source = (value: BlankValue) => (
@@ -134,15 +196,17 @@ export function BlankFills({ fill: { blanks, signing, skipped, more, next, unrea
   );
   const row = ({ b, i, state }: (typeof all)[number]) => {
     const [open, name] = [state === "open", names[i]!];
-    const fits = b.values.map((v) => fitsIn(v.text, b));
+    const fits = b.values.map((v) => fitsThere(v.text, b));
+    // A variable's place in the text, if it has one there, is found whatever its value is.
+    const inText = isHeld(i) ? states[i] !== "gone" : state !== "gone";
     const one = b.values.length === 1;
     return (
       <li key={i} className="flex flex-col gap-1.5">
         <p className={clsx("font-medium [overflow-wrap:anywhere]", open && !left.has(i) ? "text-ink" : "text-muted")}>{name}</p>
         {b.places.length > 1 ? <p className="text-xs text-muted">In {b.places.length} places:</p> : null}
         {b.asks || b.places.length > 1
-          ? b.places.map((at) => (
-              <p key={`${at.block}:${at.start}`} className="text-xs text-muted [overflow-wrap:anywhere]">
+          ? b.places.slice(0, PLACES_SHOWN).map((at, n) => (
+              <p key={n} className="text-xs text-muted [overflow-wrap:anywhere]">
                 {at.before.length > 32 ? "…" : ""}
                 {at.before.slice(-32)}
                 <span className="text-ink-2">{at.shows}</span>
@@ -151,6 +215,7 @@ export function BlankFills({ fill: { blanks, signing, skipped, more, next, unrea
               </p>
             ))
           : null}
+        {b.places.length > PLACES_SHOWN ? <p className="text-xs text-muted">and {b.places.length - PLACES_SHOWN} more</p> : null}
         {b.values.length > 1 && open ? <p className="text-xs text-chip-warn-ink">{b.values.length === BLANK_VALUES_MAX ? "There's more than one answer on file. Pick one, or check the records for others." : "There's more than one answer on file. Pick one."}</p> : null}
         {b.values.length ? (
           <ul aria-label={`For ${name}`} className="flex flex-col gap-2.5">
@@ -181,7 +246,12 @@ export function BlankFills({ fill: { blanks, signing, skipped, more, next, unrea
           ) : open && !b.values.length ? null : (
             <span className="text-xs text-muted">{open ? "Left blank" : state === "filled" ? "Filled" : "This has been filled in or changed."}</span>
           )}
-          {state === "gone" ? null : (
+          {isHeld(i) && state === "filled" ? (
+            <Button size="sm" variant="ghost" disabled={why !== null} aria-label={`Undo: ${name}`} onClick={() => takeBack(i)}>
+              Undo
+            </Button>
+          ) : null}
+          {!inText ? null : (
             <Button size="sm" variant="ghost" aria-label={`Show in the text: ${name}`} onClick={() => show(i)}>
               Show
             </Button>
@@ -220,6 +290,7 @@ export function BlankFills({ fill: { blanks, signing, skipped, more, next, unrea
         ) : null}
         {section("Look at these first", pick)}
         {section(unread ? "Not looked for" : "No clear answer on file", none)}
+        {section("For you to fill in", byHand)}
       </div>
       {more ? (
         <div className="flex flex-col items-start gap-2">
@@ -232,27 +303,28 @@ export function BlankFills({ fill: { blanks, signing, skipped, more, next, unrea
         </div>
       ) : null}
       <NotRead notRead={notRead} />
-      <SignersNote signing={signing} skipped={skipped} />
+      <SignersNote signing={signing} skipped={skipped} of={of} />
     </div>
   );
 }
 
 /** What Smart fill leaves alone, and says it does. */
-function SignersNote({ signing, skipped }: Pick<BlankFillsProps["fill"], "signing" | "skipped">) {
+function SignersNote({ signing, skipped, of }: Pick<BlankFillsProps["fill"], "signing" | "skipped"> & { of: FilledIn }) {
+  const what = of === "agreement" ? "field" : "blank";
   return signing || skipped.length ? (
     <p className="text-xs text-muted">
-      {signing ? `${signing === 1 ? "One blank is" : `${signing} blanks are`} left for whoever signs.` : ""}
+      {signing ? `${signing === 1 ? `One ${what} is` : `${signing} ${what}s are`} left for whoever signs.` : ""}
       {skipped.length ? `${signing ? " " : ""}Blanks ${listed.format(skipped.map((s) => SKIPPED[s]))} aren't filled here.` : ""}
     </p>
   ) : null;
 }
 
 /** When there was nothing to fill. */
-export function NoBlanks({ fill: { signing, skipped } }: { fill: Extract<DocFill, { status: "no_blanks" }> }) {
+export function NoBlanks({ fill: { signing, skipped }, of = "document" }: { fill: Extract<DocFill, { status: "no_blanks" }>; of?: FilledIn }) {
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-ink-2">There&apos;s no blank to fill in this document. Spector looks for merge fields, words in brackets like [Hourly rate], and lines to write on.</p>
-      <SignersNote signing={signing} skipped={skipped} />
+      <p className="text-ink-2">There&apos;s no blank to fill in this {of}. Spector looks for {of === "agreement" ? "variables with no value" : "merge fields"}, words in brackets like [Hourly rate], and lines to write on.</p>
+      <SignersNote signing={signing} skipped={skipped} of={of} />
     </div>
   );
 }
