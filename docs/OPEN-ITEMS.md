@@ -1126,6 +1126,17 @@ What Google Docs has and Docs leaves out, and why. None of it is on the blueprin
 - Two people's suggested deletions that meet over a paragraph's end: Accept all leaves the paragraphs apart. One person's join them.
 - A table column dragged very narrow, after the page was made wider, can jump wider when it's let go.
 
+### From Docs AI, handing work on (2026-12-29)
+
+- A card for an event has no guests, place, reminder or repeat, and one for time has no task code and is billable: they're set where it's made. A task can't be given to a client.
+- A message goes in the matter's channel, or the client's when the document is on no matter. It can't go to one colleague. A matter whose channel is archived has none.
+- What's brought in with @ isn't read for a card, which says so. The link and the document's name go in a task's or an event's notes, and the card doesn't show them before Confirm.
+- When the last card is dismissed, the keyboard is left on the page and not back in the question box. It's so in the live chat too.
+- A request that turns out to be a question is asked again as one, which uses two of the day's questions.
+- The next question in the panel isn't told what was put on cards, so "make it Tuesday" is read as being about the document. The card itself can be changed.
+- A day the document counts from something else ("within ten days after the payment") is left open, even where the document gives the day it counts from.
+- Home's chat doesn't offer these cards yet: it changes what's there, and drafts messages. The cards and what confirms them are shared, so it needs only its own prompt to.
+
 ### From S, Slice 18 (legal templates; 2026-12-23)
 
 **For the lawyer who reads the library.** Every template is at `/legal-templates/<slug>`. All 683 law links were opened in December 2026 except Delaware's code site and one USCIS policy page, which refuse automatic checks. The Texas, Florida, California, New York and federal figures on the linked pages were read against the law's own text.
@@ -1623,14 +1634,3 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - Only text can be pasted. A letterhead that's a picture, a PDF or a Word file can't be read in the form.
 - Import from pasted text brings in 50 clients or people at once, and doesn't put a person at a client. A client's page does.
 - A client who declined AI use is found in a text by name, website or email. A name of one word without its ending ("Northwind" for Northwind LLC) counts only on a line of its own. One mentioned only by a nickname, or by a contact's name alone, isn't found.
-
-### From Docs AI, handing work on (2026-12-29)
-
-- A card for an event has no guests, place, reminder or repeat, and one for time has no task code and is billable: they're set where it's made. A task can't be given to a client.
-- A message goes in the matter's channel, or the client's when the document is on no matter. It can't go to one colleague. A matter whose channel is archived has none.
-- What's brought in with @ isn't read for a card, which says so. The link and the document's name go in a task's or an event's notes, and the card doesn't show them before Confirm.
-- When the last card is dismissed, the keyboard is left on the page and not back in the question box. It's so in the live chat too.
-- A request that turns out to be a question is asked again as one, which uses two of the day's questions.
-- The next question in the panel isn't told what was put on cards, so "make it Tuesday" is read as being about the document. The card itself can be changed.
-- A day the document counts from something else ("within ten days after the payment") is left open, even where the document gives the day it counts from.
-- Home's chat doesn't offer these cards yet: it changes what's there, and drafts messages. The cards and what confirms them are shared, so it needs only its own prompt to.
