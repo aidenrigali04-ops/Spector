@@ -46,7 +46,7 @@ export async function POST(request: Request): Promise<Response> {
     if (!page) return answer({ error: ABSENT }, 404);
     if (await viewOnly("client", page.clientId)) return answer({ error: "You can view this client, not write to them for the firm." }, 403);
     if ((await clientsWhoDeclinedAi(db, member.firmId, [page.clientId])).size) return answer({ error: AI_DECLINED_COPY }, 403);
-    const { latest, newerMarked } = await latestActivity(db, member, of, page.zone);
+    const { latest, newerMarked } = await latestActivity(db, member, of, page);
     const kept = newerMarked ? ["Something newer is marked as an offer, medical or strategy, so Spector didn't write from it."] : [];
     if (!latest) return answer<FollowUpAnswer>({ draft: { status: "empty" }, from: null, notRead: kept });
     const [records, updates] = await Promise.all([

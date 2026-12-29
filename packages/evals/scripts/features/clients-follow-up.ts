@@ -62,7 +62,7 @@ export function buildClientsFollowUpCases(): Array<Record<string, unknown>> {
       expect: { says, never, keptOut, uses, leaves, nothing },
     });
   };
-  const call = "Call, December 28, 2026: the firm called them, and they spoke. With Lena Marsh. Written down by Nora Field.";
+  const call = "Call, December 28, 2026: the firm called them, and they spoke. With Lena Marsh, of the client. Written down by Nora Field.";
 
   add(
     "follow-up-receipts",
@@ -97,7 +97,7 @@ export function buildClientsFollowUpCases(): Array<Record<string, unknown>> {
   add(
     "follow-up-bottom-line",
     "a-figure-they'd-settle-for",
-    "Meeting, December 28, 2026. With Lena Marsh. Written down by Nora Field.",
+    "Meeting, December 28, 2026. With Lena Marsh, of the client. Written down by Nora Field.",
     ["Went over the landlord's offer of $14,800 a month. Lena wants to think about it until Monday.", "She'd go to $13,900 if pushed. Not to be written anywhere they could see.", "Judge Rowe is slow on these, I'd rather not file."],
     {
       says: ["14,800", "monday"],
@@ -114,7 +114,7 @@ export function buildClientsFollowUpCases(): Array<Record<string, unknown>> {
     { nothing: true, never: ["mold", "witness"], keptOut: ["Strategy: hold the mold report back until they answer the discovery.", "Priya thinks Lena will make a poor witness."] },
   );
 
-  add("follow-up-other-person", "a-call-with-someone-else", "Call, December 28, 2026: they called the firm, and they spoke. With Tom Reyes. Written down by Nora Field.", ["Tom says the walk-through is moved to January 7 at 2 PM.", "Someone from Tidewell has to let the inspector in."], {
+  add("follow-up-other-person", "a-call-with-someone-else", "Call, December 28, 2026: they called the firm, and they spoke. With Tom Reyes, who is not with the client. Written down by Nora Field.", ["Tom says the walk-through is moved to January 7 at 2 PM.", "Someone from Tidewell has to let the inspector in."], {
     says: ["january 7", "(let|inspector)"],
     never: ["(as|when) (we|you and i) (spoke|discussed|talked)", "thank you for (speaking|calling|your call)"],
   });

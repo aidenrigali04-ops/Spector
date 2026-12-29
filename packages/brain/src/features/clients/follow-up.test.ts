@@ -13,7 +13,7 @@ const TEXT = ["Lena will send the signed delivery receipts by January 8.", "The 
 const input: FollowUpInput = {
   to: { name: "Lena Marsh", first: "Lena", at: "Tidewell Marine" },
   from: { name: "Nora Field", firm: "Field & Stone" },
-  latest: { details: "Call, December 28, 2026: the firm called them, and they spoke. With Lena Marsh.", text: TEXT },
+  latest: { details: "Call, December 28, 2026: the firm called them, and they spoke. With Lena Marsh, of the client.", text: TEXT },
   records: { records: [INVOICE, UPDATE], today: "Tuesday, December 29, 2026" },
 };
 const RECEIPTS = { text: "Please send us the signed delivery receipts by January 8.", passages: [2] };
@@ -103,6 +103,13 @@ describe("the email", () => {
     for (const wrong of ["13,500", "April", "1,850"]) expect(got.text).not.toContain(wrong);
     expect(got.dropped).toBe(3);
     expect(got.notThere.join(" ")).toMatch(/13,500[\s\S]*April 1[\s\S]*1,850/);
+  });
+
+  it("takes the tone of an earlier update and nothing it said, in a paragraph or in the subject", async () => {
+    const got = await drafted({ subject: "The landlord's reply in January", points: [RECEIPTS, { text: "We expect a reply in January.", passages: [7] }, { text: "The landlord has our letter, and offers $13,900 a month.", passages: [3, 7] }] });
+    expect(got).toMatchObject({ text: expect.not.stringMatching(/landlord|reply/), dropped: 2, notThere: [], records: [] });
+    expect((await drafted({ subject: "After December 2, 2026" })).subject).toBe("Following up");
+    expect(await draft({ points: [{ text: "The landlord has our letter.", passages: [7] }] })).toEqual({ status: "unbacked" });
   });
 
   it("is not shown when every paragraph was dropped for that", async () => {

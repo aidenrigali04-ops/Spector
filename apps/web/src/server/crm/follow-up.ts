@@ -2,9 +2,11 @@ import "server-only";
 import type { FollowUpInput } from "@spector/brain";
 import { REQUIRABLE_PROPERTIES, CONFLICTS_STATUSES, daysInStage, ENGAGEMENT_STATUSES, isStalled, type AiRecord, type ConflictsStatus, type EngagementStatus, type RequirableProperty } from "@spector/core";
 import type { SpectorDb } from "@spector/db";
+import { PARTY_ROLE } from "@/components/crm/record-words";
 import { firstName } from "@/components/portal/names";
 import type { Member } from "@/lib/member";
 import { row, rows } from "../sql";
+import type { PartyRole } from "./conflicts";
 
 /*
  * What a follow-up email and a next step need beside the firm's records (server/ai/records.ts): who the email is for and
@@ -67,31 +69,34 @@ export interface Latest {
 /**
  * The latest call, meeting or note on their page, and of the client's matters when it's the client's. A pinned note says
  * how things are and not what happened. One marked as an offer, medical or strategy is never written to a client from.
- * `newerMarked` is whether such a one came after.
+ * `newerMarked` is whether such a one came after. A contact can have a part in another client's matter, and what
+ * happened there is no part of this client's email, so only their own client's counts.
  */
-export async function latestActivity(db: SpectorDb, member: Reader, of: FollowUpOf, zone: string): Promise<{ latest: Latest | null; newerMarked: boolean }> {
+export async function latestActivity(db: SpectorDb, member: Reader, of: FollowUpOf, page: Pick<FollowUpPage, "clientId" | "zone">): Promise<{ latest: Latest | null; newerMarked: boolean }> {
   const found = await db.asMember(member.userId, (q) =>
-    rows<{ kind: keyof typeof KINDS; at: string; title: string | null; body: string; outcome: string | null; direction: string | null; marked: boolean; with: string | null; by: string | null; matterId: string | null; matter: string | null }>(
+    rows<{ kind: keyof typeof KINDS; at: string; title: string | null; body: string; outcome: string | null; direction: string | null; marked: boolean; with: string | null; theirs: boolean | null; roles: PartyRole[] | null; by: string | null; matterId: string | null; matter: string | null }>(
       q,
       `with its as (
          select a.*, a.marked is not null as kept_in from public.activities a
          where a.workspace_id = $1 and a.deleted_at is null and a.occurred_at <= now() and not exists (select 1 from public.record_pins pin where pin.activity_id = a.id)
-           and ${of.object === "person" ? "a.person_id = $2" : "(a.client_id = $2 or a.matter_id in (select m.id from public.matters m where m.client_id = $2))"}
-           and (a.matter_id is null or exists (select 1 from public.matters m where m.id = a.matter_id and m.deleted_at is null))
+           and ${of.object === "person" ? "a.person_id = $2" : "(a.client_id = $2 or a.matter_id is not null)"}
+           and (a.client_id is null or a.client_id = $3)
+           and (a.matter_id is null or exists (select 1 from public.matters m where m.id = a.matter_id and m.client_id = $3 and m.deleted_at is null))
        ), each as (select distinct on (kept_in) * from its order by kept_in, occurred_at desc, id)
        select e.kind::text as kind, e.occurred_at::text as at, e.title, e.body, e.outcome, e.direction, e.kept_in as marked,
-              nullif(concat_ws(' ', p.first_name, p.last_name), '') as "with",
+              nullif(concat_ws(' ', p.first_name, p.last_name), '') as "with", p.client_id is not distinct from $3 as theirs,
+              (select json_agg(mp.role order by mp.role) from public.matter_parties mp where mp.matter_id = e.matter_id and mp.person_id = e.person_id and mp.removed_at is null) as roles,
               (select who.display_name from public.profiles who where who.id = e.created_by) as "by",
               m.id::text as "matterId", concat_ws(' ', 'Matter', m.number, m.name) as matter
        from each e left join public.people p on p.id = e.person_id left join public.matters m on m.id = e.matter_id`,
-      [member.firmId, of.id],
+      [member.firmId, of.id, page.clientId],
     ),
   );
   const last = found.find((a) => !a.marked);
   const marked = found.find((a) => a.marked);
   const newerMarked = Boolean(marked && (!last || Date.parse(marked.at) > Date.parse(last.at)));
   if (!last) return { latest: null, newerMarked };
-  const day = dayIn(zone)(last.at);
+  const day = dayIn(page.zone)(last.at);
   const how = last.kind === "call" ? [last.direction === "inbound" ? "they called the firm" : last.direction === "outbound" ? "the firm called them" : null, last.outcome && OUTCOMES[last.outcome]].filter(Boolean).join(", and ") : "";
   return {
     newerMarked,
@@ -99,7 +104,7 @@ export async function latestActivity(db: SpectorDb, member: Reader, of: FollowUp
       matterId: last.matterId,
       said: `The ${last.kind} on ${day}`,
       given: {
-        details: [`${KINDS[last.kind]}${last.title ? `, “${flat(last.title)}”` : ""}, ${day}${how ? `: ${how}` : ""}.`, last.with && `With ${last.with}.`, last.matterId && `On ${last.matter}.`, last.by && `Written down by ${last.by}.`].filter(Boolean).join(" "),
+        details: [`${KINDS[last.kind]}${last.title ? `, “${flat(last.title)}”` : ""}, ${day}${how ? `: ${how}` : ""}.`, last.with && `With ${last.with}, ${last.theirs ? "of the client" : "who is not with the client"}${last.roles ? `: ${last.roles.map((role) => PARTY_ROLE[role].toLowerCase()).join(" and ")} on the matter` : ""}.`, last.matterId && `On ${last.matter}.`, last.by && `Written down by ${last.by}.`].filter(Boolean).join(" "),
         text: last.body,
       },
     },

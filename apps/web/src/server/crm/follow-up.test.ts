@@ -191,6 +191,44 @@ describe("a follow-up email", () => {
     expect(drafted(body).text).toMatch(/^Hello,\n/);
   });
 
+  it("is never from another client's matter that a contact has a part in, whatever that client said to AI", async () => {
+    as("dana");
+    await log(4, "Marcus agreed to the schedule.");
+    const elsewhere = { client: ridgeway, on: ridgewayAcquisition };
+    await log(1, "Ridgeway will pay more than it says.", elsewhere);
+    await log(1, "Ridgeway asked Marcus for his books.", { ...elsewhere, on: null });
+    await log(0, "Ridgeway would take less.", { ...elsewhere, marked: "strategy" });
+    const alone = async () => {
+      const { status, body } = await post(followUp, toMarcus());
+      expect(status).toBe(200);
+      expect(prompts.at(-1)).toContain("Marcus agreed to the schedule.");
+      expect(prompts.at(-1)).not.toMatch(/Ridgeway|2026-0003/);
+      // Nor is it said that something newer was marked there.
+      expect(body.notRead).toEqual([]);
+    };
+    await alone();
+    await server("update public.clients set ai_consent = false where id = $1", [ridgeway]);
+    await alone();
+    await server("update public.clients set ai_consent = null where id = $1", [ridgeway]);
+    // With nothing of their own client's, there's nothing to write from.
+    await server("delete from public.activities where person_id = $1 and client_id = $2", [marcus, bellhaven]);
+    prompts.length = 0;
+    expect((await post(followUp, toMarcus())).body).toMatchObject({ draft: { status: "empty" }, notRead: [] });
+    expect(prompts).toEqual([]);
+  });
+
+  it("says who it was with, and that someone on the other side isn't the client's", async () => {
+    as("dana");
+    await log(2);
+    await post(followUp, toMarcus());
+    expect(prompts[0]).toContain("With Marcus Hale, of the client.");
+    const [jane] = await server<{ id: string }>("insert into public.people (workspace_id, first_name, last_name) values ($1, 'Jane', 'Roe') returning id", [SEED.firmId]);
+    await server("insert into public.matter_parties (workspace_id, matter_id, person_id, role) values ($1, $2, $3, 'opposing_counsel')", [SEED.firmId, contractDispute, jane!.id]);
+    await log(1, "Jane asked for two more weeks.", { person: jane!.id });
+    await post(followUp, toClient());
+    expect(prompts[1]).toContain("With Jane Roe, who is not with the client: opposing counsel on the matter.");
+  });
+
   it("is never from a pinned note, nor from one marked as an offer, medical or strategy, and says that it wasn't", async () => {
     as("dana");
     await log(6, "He will call on Monday.");
