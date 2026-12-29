@@ -22,6 +22,9 @@ vi.mock("@/lib/use-chat", () => ({
     return { ...chat, turns: chat.turns.length ? chat.turns : stored, send, retry, swap: vi.fn(), stop: vi.fn() };
   },
 }));
+/** What's said before anyone types, by what a question would be about. */
+const choice = vi.fn<(about: { kind: string; id: string } | null) => string | null>(() => null);
+vi.mock("@/lib/use-client-choice", () => ({ useClientChoice: choice }));
 const router = { push: vi.fn(), refresh: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("../chat/chat-thread", async () => {
@@ -320,6 +323,16 @@ describe("Spector beside an agreement", () => {
     expect(document.querySelector("textarea")).toBeNull();
     expect(document.querySelector("aside")!.textContent).toContain(ASKING_OFF_COPY);
     expect(button("Is anything missing from it?")).toBeUndefined();
+  });
+
+  it("says before anyone types that Spector can't answer about a client who said no, on the chat it's asked in", () => {
+    choice.mockImplementation((about) => (about ? "This client declined AI use." : null));
+    show();
+    expect(document.body.textContent).toContain("This client declined AI use.");
+    expect(choice).toHaveBeenLastCalledWith({ kind: "client", id: "c1" });
+    show({ chatOn: false });
+    expect(choice).toHaveBeenLastCalledWith(null);
+    choice.mockImplementation(() => null);
   });
 
   it("closes on Escape, and over the page on a phone keeps Tab inside", async () => {

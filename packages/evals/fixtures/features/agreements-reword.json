@@ -1,5 +1,12 @@
 [
   {
+    "when": "15 days",
+    "on": "We send invoices monthly, and each is due within 30 days",
+    "passages": [
+      "<keep/> will lead the matter. We bill for our time at our standard hourly rates, currently <keep/> per hour for <keep/>. We ask for a retainer of <keep/>, held in our trust account and applied to our final invoice. We send invoices monthly, and each is due within 15 days."
+    ]
+  },
+  {
     "when": "Shorter.",
     "on": "will bill the Client each month",
     "passages": [

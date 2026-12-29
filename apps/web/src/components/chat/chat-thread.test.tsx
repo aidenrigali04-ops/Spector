@@ -11,7 +11,7 @@ import { contextLineText } from "./context-line";
 const push = vi.fn();
 vi.mock("@/app/(paper)/(app)/matters/[id]/actions", () => ({ approveFactAction: vi.fn() }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/chats/c1", useRouter: () => ({ push }) }));
-const agreementTemplates = vi.hoisted(() => vi.fn(async () => []));
+const agreementTemplates = vi.hoisted(() => vi.fn(async () => ({ templates: [], describes: false })));
 const agreementDialog = vi.hoisted(() => vi.fn());
 vi.mock("@/app/(paper)/(app)/agreements/actions", () => ({ templatesForNewAgreement: agreementTemplates }));
 vi.mock("@/components/agreements/new-agreement-dialog", () => ({
