@@ -47,7 +47,7 @@ M3 ships in seven slices. Each ends with working software, green tests and a loc
 | 3. Threads, direct messages and Activity | Reply in a thread in the right panel and also send to the channel; follow threads and work the Threads view; start direct and group messages; set a status and see who's active; work Activity (mentions, threads, reactions); mark unread; save for Later with reminders; create or link a task from a message |
 | 4. Channels and the sidebar | Create, browse, join, leave, rename and archive channels, public or private; manage members in channel details; arrange the sidebar into your own sections; set notifications per channel, mute, and pause with Do not disturb; jump with ⌘K and use every shortcut on the shortcut sheet |
 | 5. Search, history and holds | Search messages, files, channels and people with filters and Slack's modifiers; see a message's edit history; set firm retention and put a matter on legal hold; export a matter's messages; write offline and send on reconnect; use Messages on a phone |
-| 6. AI in Messages | @Spector in a channel or thread, Catch me up, Thread summary, Search answers, Action items and the Spector direct message, each through the gateway with its run in the AI work log |
+| 6. AI in Messages (being built) | @Spector in a channel or thread, Catch me up, Thread summary, Search answers, Action items and the Spector direct message, each through the gateway with its run in the AI work log |
 | 7. Acceptance | The side-by-side review against Slack, a screen-reader pass, the phone layout, and the acceptance list as Playwright tests |
 
 ## Calls made where the blueprint is silent
@@ -481,9 +481,43 @@ The app and its e2e tests run on the built-in local database (PGlite, Marrow & L
 - [x] **Task 7, commands and ⌘K.** `use-commands.tsx`; `finder.ts` and `find-places.tsx` for the palette's conversations and people inside Messages; ⌘/ for the shortcut sheet.
 - [x] **Task 8, in the browser.** `e2e/messages-channels.spec.ts`, `messages-sidebar.spec.ts` and `messages-notices.spec.ts`, with two people where it matters, by keyboard alone, on a phone's width, and as Priya, who is walled off from a matter.
 
-## Slice 6: AI in Messages (outlined; it gets its tasks when it starts)
+## Slice 6: AI in Messages
 
-The blueprint's AI table, each a gateway feature with structured output, a versioned prompt, sample fixtures for tests and an eval set: @Spector in a channel or thread (it reads that conversation, replies there as Spector, and reads only what the asker may see); Catch me up at the top of Home and of unread channels (nothing is marked read); Thread summary (decisions, open questions and owners, each linked to its message); Search answers that cite the messages used; Action items (a task or deadline to accept; a deadline waits for a lawyer's approval in Calendar once M2 exists); and the Spector direct message, the main chat inside Messages. Without a live key, build the UI, the plumbing, the access checks and fixture replays; skip live prompt tuning and live eval runs.
+Built on the pattern in [ai-slices.md](ai-slices.md), on recordings, with every switch off on the live site until its live eval passes.
+
+### Calls made for this slice
+
+- **Spector doesn't post by itself.** The blueprint has @Spector reply in the channel. AI proposes and a person accepts, so the answer is shown to the person who asked, marked "Only you can see this". **Share** posts it to the conversation as their own message that says the words are Spector's, with each point linked to its message. It's offered only where the answer was read from that same conversation, so whoever sees the post could already read all of it: not on Catch me up or a search's answer. If a message it read was edited or deleted before Share is pressed, it says so and offers to ask again. (Agreed with the AI owner.)
+- **It reads the conversation it was asked in, and nothing else.** That holds for direct messages too: they're read only when it's asked inside them. Catch me up across channels and answers over a search leave direct messages out, and say so.
+- **Ask will read the firm's records too** (owner, 2026-12-28): the client or matter the channel is about, and those the question names, read as the person asking. It uses the part that Docs and Messages share, which the AI owner is building. An answer that rests on a record is never offered to share, because not everyone in the conversation may be able to open it. A thread's summary, Catch me up and answers from a search stay about the messages.
+- **A conversation is numbered passages, one for each message** (`plainPassage`), with who said it and when, on the reader's clock. Deleted messages and lines such as "Sam joined" are left out. A record named with @ has the name the reader sees, or its kind when they may not open it. A file is its name: its content isn't read.
+- **A point links to its messages.** The link is the message's own (`?m=`), so it opens in its thread. If the message was edited or deleted since, the answer says so.
+- **How much is read.** A thread is read whole. A channel is read back from its newest message to a limit, and the answer says from when. Nothing is cut without saying so.
+- **A client who declined AI use isn't read about.** In a channel filed to a client whose own answer to AI use is Declined (`clients.ai_consent`), or to one of their matters, nothing is read and the page says why. It's the AI owner's shared check (`server/ai/consent.ts`).
+- **Nothing is marked read,** and no one is told that a question was asked.
+- **Titles, owners and dates of action items are proposals.** An owner is someone in the firm who the message names, or empty. A date is worked out from when the message was posted, in the firm's time zone, and shown beside the words it came from. "Soon" stays empty.
+
+### Tasks
+
+| Task | Switch | Log names |
+| --- | --- | --- |
+| **1. Ask, and Summarize a thread** (6a) | `messages-read` | `messages_ask`, `messages_thread` |
+| **2. Catch me up** (6b) | `messages-catch-up` | `messages_catch_up` |
+| **3. Answers from a search** (6b) | `messages-search` | `messages_search` |
+| **4. Action items** (6c) | `messages-tasks` | `messages_tasks` |
+| **5. The Spector conversation inside Messages** (6c) | the chat's own | the chat's own |
+
+- [x] **Task 1: Ask, and Summarize a thread.**
+  - Brain: `features/messages/read.ts` (the conversation's block, `askConversation`, `summarizeThread`), its recordings and its cases. A thread's summary has three parts, each only when there is something for it: what was decided, what is still open and who has it, and what was said that matters to both.
+  - Server: `server/messages/for-spector.ts` reads the thread or the channel as the person asking. `POST /api/messages/[channel]/spector`.
+  - Page: @ offers Spector first. A message that starts with @Spector is a question: the composer says "Only you will see the answer", and Enter asks. Summarize is in a thread's header. The answer is a card above the composer, with Stop, Share, Copy and Dismiss.
+  - Tests: what's kept and dropped; the route (switch off, signed out, a channel that isn't theirs, a direct message between others, a body that's wrong, nothing written); Share posts once; a planted instruction in a message; browser, axe and a phone.
+- [x] **Task 2: Catch me up.** At the top of All unreads, and at the New line of a channel with more than a few new messages. Per conversation: what was decided, what was asked of you, and what changed, each linked. It reads what All unreads would show, and says how much it left out. As built: one call for up to 20 conversations and the latest 100 new messages of each (`features/messages/catch-up.ts`, `POST /api/messages/catch-up`). Each conversation's points may rest only on its own messages. Direct messages and a client who declined AI use are left out and counted, and nothing is marked read.
+- [x] **Task 3: Answers from a search.** On the Messages tab of search, **Answer from these messages** reads the messages found, as the search shows them to that person, and answers what was typed. Each point links to its message. A search with nothing found offers nothing. As built: the server runs the search again as the person asking and reads the 100 closest matches (`features/messages/search.ts`, `POST /api/messages/search-answer`). Each point says which conversation it came from. Direct messages and a client who declined AI use are left out and counted, and the answer says how many of the messages found were read. A search of filters alone has no words to answer, so it offers nothing.
+- [x] **Task 4: Action items.** In a thread's and a channel's menu. Each is a line with its words, an owner and a date, and **Make task** opens the task dialog filled in; saving it is `makeTask`, which links it to the message. One that's already a task of that message is shown as that task. A deadline opens the event form instead, as Create an event does, because a lawyer sets a court date. As built: `features/messages/tasks.ts` and `POST /api/messages/[channel]/tasks`. The model gives what, who and the words for when. Code finds the one member by that name and the day the words come to, and what the messages don't say stays empty. A deadline's day is filled in on Calendar's form, and the lawyer saves it there. Nothing said in a private channel is copied into a task's title, and a title is left empty when its message names a record.
+- [ ] **Task 5: Spector in the sidebar opens inside Messages.** The entry has opened the main chat since Slice 1. It becomes `/messages/spector`, the same chat with Messages around it.
+
+**Done when:** @Spector summarizes a 30-reply thread with each point linked to its message, on a recording, and the run is in the AI work log. Someone who isn't in a private channel gets nothing from any of the five.
 
 ## Slice 7: acceptance
 

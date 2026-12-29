@@ -14,6 +14,7 @@ import type { ComposerData } from "@/server/messages/panels";
 import type { MessagePrefs } from "@/server/messages/prefs";
 import type { ThreadPage } from "@/server/messages/threads";
 import { useAsk } from "./ask";
+import { useActionItems } from "./action-items";
 import { ChannelDetails, type DetailsTab } from "./channel-details";
 import { ChannelHeader } from "./channel-header";
 import { FilesPanel, PinsPanel } from "./channel-panels";
@@ -162,6 +163,7 @@ function Screen({ channel, initial, composer, opened, unread, me, canModerate, p
     if (opened.thread) setBeside({ thread: opened.thread.rootId });
     setAgain((n) => n + 1);
   };
+  const todo = useActionItems(me.id, channel.id, null);
   const [messages] = useState(() => mergeMessages(page.messages, opened.thread?.messages ?? []));
   const authors = [...page.authors, ...(opened.thread?.authors ?? [])];
   const clock = useMemo(() => new Date(now), [now]);
@@ -182,7 +184,18 @@ function Screen({ channel, initial, composer, opened, unread, me, canModerate, p
     >
       <div className="@container flex min-h-0 flex-1">
         <div ref={conversation} className={cn("flex min-w-0 flex-1 flex-col", beside && "@max-[46rem]:hidden")}>
-          <ChannelHeader channel={channel} onDetails={openDetails} />
+          <ChannelHeader
+            channel={channel}
+            onDetails={openDetails}
+            onActionItems={
+              composer.tasks && !isDirect(channel.kind)
+                ? () => {
+                    setTab("messages");
+                    void todo.ask();
+                  }
+                : undefined
+            }
+          />
           {channel.hold && channel.record ? <HoldBanner hold={channel.hold} matterId={channel.record.id} manage={canModerate} /> : null}
           <Tabs<Tab>
             aria-label="Conversation views"

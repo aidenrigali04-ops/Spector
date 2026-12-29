@@ -13,6 +13,11 @@ const PURPOSES: Record<string, string> = {
   docs_ask: "Answering from a document",
   docs_summarize: "Summarizing a document",
   docs_rewrite: "Rewriting part of a document",
+  messages_ask: "Answering from a conversation",
+  messages_thread: "Summing up a thread",
+  messages_catch_up: "Catching up on messages",
+  messages_search: "Answering from a messages search",
+  messages_tasks: "Finding action items in messages",
   unspecified: "Other",
 };
 

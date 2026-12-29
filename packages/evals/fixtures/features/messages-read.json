@@ -1,0 +1,33 @@
+[
+  {
+    "question": null,
+    "when": "Bellhaven's counsel sent their markup on the settlement terms",
+    "found": true,
+    "points": [
+      { "part": "open", "text": "Priya is comparing the new indemnity language with the firm's last draft, and thinks it is narrower.", "from": ["That's narrower than our last draft"] },
+      { "part": "said", "text": "Bellhaven's counsel sent a markup on the settlement terms. Section 2.3 is the new indemnity language.", "from": ["sent their markup on the settlement terms", "Is 2.3 the new indemnity language"] },
+      { "part": "said", "text": "Sam says 2.3 caps us at the contract price.", "from": ["It caps us at the contract price", "Is 2.3 the new indemnity language"] }
+    ]
+  },
+  {
+    "question": "Who is doing the redlines, and by when?",
+    "when": "Redlines by Thursday",
+    "found": true,
+    "points": [
+      { "text": "Priya is taking 5.1 and said the redlines will be done by Thursday.", "from": ["Redlines by Thursday", "can you take 5.1"] },
+      { "text": "Sam is fine with 2.3 as it is.", "from": ["I'm fine on 2.3"] }
+    ]
+  },
+  {
+    "question": "What did the court say?",
+    "when": "Redlines by Thursday",
+    "found": false,
+    "points": []
+  },
+  {
+    "question": "What moved?",
+    "when": "The court moved the status conference",
+    "found": true,
+    "points": [{ "text": "The court moved the status conference to 2:30, and Sam updated the calendar.", "from": ["The court moved the status conference"] }]
+  }
+]

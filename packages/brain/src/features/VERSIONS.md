@@ -10,3 +10,19 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 ## Docs: rewriting a selection (`docs/rewrite.ts`, `DOC_REWRITE_PROMPT_VERSION`)
 
 - `2026-12-28.1`: first version. One call on the quick profile's composer. The selection goes in as numbered passages, with chips, merge fields, footnotes and line breaks as `<keep>` tags, beside the passages around it and those that define its terms. Six ways: more protective of our client, plainer, shorter, more formal, tighter, fuller. Code uses a rewrite only when every passage came back once with everything it kept, in order, and lists the numbers and quotations it added or lost. Not run live yet.
+
+## Messages: reading a conversation (`messages/read.ts`, `CONVERSATION_PROMPT_VERSION`)
+
+- `2026-12-28.1`: first version. Two calls on the quick profile's composer: a question answered from the conversation it was asked in, and a thread summed up as what was decided, what is open and what else was said. The messages go in numbered, with who said each and when, and each point names the messages it rests on. What holds up is decided as for a document. Not run live yet.
+
+## Messages: what's new (`messages/catch-up.ts`, `CATCH_UP_PROMPT_VERSION`)
+
+- `2026-12-28.1`: first version. One call on the quick profile's composer for all of a person's conversations with something new, each in a block of its own with its messages numbered on from the one before. What was asked of the reader, what was decided and what changed, by conversation. Code drops a point that names no message of its own conversation. Not run live yet.
+
+## Messages: an answer from a search (`messages/search.ts`, `FOUND_PROMPT_VERSION`)
+
+- `2026-12-28.1`: first version. One call on the quick profile's composer: what was typed in the search box, answered from the messages the search found, each in its own conversation's block. The answer says which conversation a point is from, and doesn't join two of them. What holds up is decided as for a document. Not run live yet.
+
+## Messages: action items (`messages/tasks.ts`, `TASKS_PROMPT_VERSION`)
+
+- `2026-12-28.1`: first version. One call on the quick profile's composer: what's still to be done in a conversation, who has it and the words for when, as the messages have them. Code drops an item that names no message, and leaves an owner or a time empty when the item's own messages don't have those words. It works out the day itself. Not run live yet.

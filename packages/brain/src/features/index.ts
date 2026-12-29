@@ -5,3 +5,8 @@ export * from "./docs/numbers";
 export * from "./docs/read";
 export * from "./docs/recorded";
 export * from "./docs/rewrite";
+export * from "./messages/read";
+export * from "./messages/catch-up";
+export * from "./messages/search";
+export * from "./messages/tasks";
+export * from "./messages/recorded";

@@ -90,11 +90,12 @@ let n = 0;
 let root: Root;
 const onSend = vi.fn();
 const onSchedule = vi.fn<(m: unknown, at: string) => Promise<string | null>>();
+const onAsk = vi.fn<(question: string) => void>();
 const onCommand = vi.fn<(asked: Ask) => Promise<string | null>>();
 
 const handle = createRef<ComposerHandle>();
 /** In a conversation or, with `thread`, in one of its threads. */
-const composer = ({ hidden = false, memberCount = 3, thread = null as string | null, draft = null as Typed | null } = {}) => (
+const composer = ({ hidden = false, memberCount = 3, thread = null as string | null, draft = null as Typed | null, spector = false } = {}) => (
   <TooltipProvider>
     <Activity mode={hidden ? "hidden" : "visible"}>
       <Composer
@@ -106,6 +107,7 @@ const composer = ({ hidden = false, memberCount = 3, thread = null as string | n
         onSend={onSend}
         onSchedule={thread ? undefined : onSchedule}
         onCommand={thread ? undefined : onCommand}
+        onAsk={spector ? onAsk : undefined}
         onEditLast={() => {}}
       />
     </Activity>
@@ -892,5 +894,61 @@ describe("a command", () => {
     expect(said()).toBe("Commands go in the conversation, not in a thread.");
     expect(onSend).toHaveBeenCalledTimes(1);
     expect(onCommand).not.toHaveBeenCalled();
+  });
+});
+
+describe("asking Spector", () => {
+  const status = () => document.querySelector('[role="status"]')?.textContent;
+
+  it("is offered first where a message begins, and nowhere else", () => {
+    show({ spector: true });
+    type("@");
+    expect(options()[0]).toBe("SpectorAnswers only you");
+    type("@sp");
+    expect(options()).toEqual(["SpectorAnswers only you"]);
+    press("Enter");
+    expect(field().value).toBe("@Spector ");
+    type("thanks @sp");
+    expect(options()).toEqual([]);
+    type("@jo");
+    expect(options()).toEqual(["José Álvarez", "John Smithjohn@marrow.example", "John Smithjsmith@marrow.example"]);
+  });
+
+  it("says who'll see it, asks and posts nothing, and tells no one you're typing", () => {
+    show({ spector: true, memberCount: 50 });
+    type("@Spector what did @channel decide?");
+    expect(status()).toBe("Only you will see the answer.");
+    expect(button("Schedule for later")).toBeUndefined();
+    act(() => button("Ask").click());
+    expect(onAsk).toHaveBeenCalledExactlyOnceWith("what did @channel decide?");
+    expect(dialog()).toBeNull();
+    expect(onSend).not.toHaveBeenCalled();
+    expect(server.setTyping).not.toHaveBeenCalledWith(channelId, true);
+    expect(field().value).toBe("");
+    expect(button("Send")).toBeTruthy();
+  });
+
+  it("asks from a thread, and needs a question it can read", async () => {
+    show({ spector: true, thread: "t1" });
+    type("@Spector");
+    press("Escape");
+    press("Enter");
+    expect(status()).toBe("What would you like to ask?");
+    type(`@Spector ${"x".repeat(2_001)}`);
+    press("Enter");
+    expect(status()).toBe("A question can be up to 2,000 characters.");
+    expect(onAsk).not.toHaveBeenCalled();
+    type("@Spector where does this stand?");
+    press("Enter");
+    expect(onAsk).toHaveBeenCalledExactlyOnceWith("where does this stand?");
+  });
+
+  it("is a message like any other where Spector is switched off", () => {
+    show();
+    type("@");
+    expect(options()).not.toContain("SpectorAnswers only you");
+    type("@Spector who has 5.1?");
+    press("Enter");
+    expect(onSend).toHaveBeenCalledOnce();
   });
 });

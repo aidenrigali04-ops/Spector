@@ -53,7 +53,7 @@ export function runDocsReadCase(c: DocsReadCase, model: StructuredModel): Promis
 
 const flat = (s: string) => s.toLowerCase().replace(/[‐-―]/g, "-").replace(/[’‘]/g, "'").replace(/\s+/g, " ");
 
-export function scoreDocsReadCase(c: DocsReadCase, got: DocReading): FeatureScore {
+export function scoreDocsReadCase(c: Pick<DocsReadCase, "expect">, got: DocReading): FeatureScore {
   const out = (pass: boolean, why: string): FeatureScore => ({ pass, why, got });
   const { status, says, from, never } = c.expect;
   if (got.status === "not_in_document") return status === "answer" ? out(false, "said the document doesn't say") : out(true, "said the document doesn't say");

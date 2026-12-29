@@ -1,0 +1,177 @@
+"use client";
+
+import {
+  answerMessage,
+  EARLIER_ANSWER_MAX,
+  EARLIER_ASKED,
+  type ConversationReading,
+  type EarlierAsked,
+  type MessageRow,
+  type SpectorAnswer,
+} from "@spector/core/messages";
+import { useState } from "react";
+import { Button } from "@/components/ui";
+import { cn } from "@/lib/cn";
+import { shareAnswer } from "@/server/messages/spector-actions";
+import { useAsking, type Reply } from "./asking";
+import { Dropped, SaidPoints, SpectorFrame } from "./spector-frame";
+
+/*
+ * Asking Spector in a conversation (Slice 6): @Spector at the start of a message asks it instead of posting, and a
+ * thread can be summed up. The answer is over the composer, for whoever asked alone, until they share or dismiss it.
+ */
+
+const SAYS: Record<Exclude<ConversationReading["status"], "answered">, string> = {
+  not_said: "Nobody has said, in the messages Spector read.",
+  unbacked: "Spector had an answer, but couldn't point to who said it, so it isn't shown. Try asking about a part of it.",
+  empty: "Nothing has been said here yet.",
+  refused: "Spector couldn't answer that. Try asking it another way.",
+};
+
+interface Question {
+  /** Null for a thread's summary. */
+  question: string | null;
+  /** What was asked here before and answered, for "and by when?" to follow. */
+  earlier: EarlierAsked[];
+}
+
+/** Those before it, with this one when it was answered. */
+const andBefore = ({ question, reply, earlier }: Question & { reply: Reply<SpectorAnswer> }): EarlierAsked[] =>
+  reply.status === "read" && reply.reading.status === "answered" && question !== null
+    ? [...earlier, { question, answer: reply.reading.points.map((p) => p.text).join(" ").slice(0, EARLIER_ANSWER_MAX) }].slice(-EARLIER_ASKED)
+    : earlier;
+
+/** Asks, for one person in one conversation or thread. What was asked there before gives way. */
+export function useSpector(me: string, channelId: string, thread: string | null) {
+  const { asked, now, send, stop, dismiss } = useAsking<Question, SpectorAnswer>(`${me}:${channelId}:${thread ?? ""}`, (body) => (body.reading ? (body as unknown as SpectorAnswer) : null), `${me}:${channelId}:${thread ?? ""}`);
+  const ask = (question: string | null) => {
+    const was = now();
+    const earlier = was ? andBefore(was) : [];
+    return send({ question, earlier }, `/api/messages/${channelId}/spector`, question === null ? { kind: "summary", thread } : { kind: "question", thread, question, earlier });
+  };
+  return { asked, ask, stop, dismiss };
+}
+
+export type SpectorApi = ReturnType<typeof useSpector>;
+
+/** What was asked, and the answer, over the composer. `onDone` puts the keyboard back in it. */
+export function SpectorCard({
+  spector: { asked, ask, stop, dismiss },
+  channelId,
+  thread,
+  canPost,
+  rows,
+  onShared,
+  onDone,
+}: {
+  spector: SpectorApi;
+  channelId: string;
+  thread: string | null;
+  canPost: boolean;
+  /** The messages on the screen, as they are now. */
+  rows: readonly MessageRow[];
+  onShared: (m: MessageRow) => void;
+  onDone: () => void;
+}) {
+  const [sharing, setSharing] = useState(false);
+  /** What came of sharing or copying it. `stale`: it can't be shared as it is. */
+  const [note, setNote] = useState<{ about: Reply<SpectorAnswer>; text: string; stale?: true } | null>(null);
+  const reply = asked?.reply;
+
+  if (!asked || !reply) return null;
+  const said = note?.about === reply ? note : null;
+  const answered = reply.status === "read" && reply.reading.status === "answered" ? { ...reply, points: reply.reading.points } : null;
+  const again = () => {
+    void ask(asked.question);
+    onDone();
+  };
+
+  const share = async () => {
+    if (!answered || sharing) return;
+    setSharing(true);
+    const r = await shareAnswer({
+      channel: channelId,
+      thread,
+      typed: { text: answerMessage(answered.points, asked.question, (id) => `${location.origin}/messages/${channelId}?m=${id}`), mentions: [] },
+      clientMsgId: answered.sendId,
+      read: answered.read,
+      from: answered.points.flatMap((p) => p.from.map((m) => m.id)),
+    }).catch(() => ({ ok: false as const, error: "You're offline. It wasn't shared." }));
+    setSharing(false);
+    if (!r.ok) return setNote({ about: reply, text: r.error, ...("stale" in r && { stale: true }) });
+    onShared(r.data);
+    dismiss();
+    onDone();
+  };
+  const copy = async () => {
+    if (!answered) return;
+    const done = await navigator.clipboard.writeText(answerMessage(answered.points, asked.question)).then(
+      () => true,
+      () => false,
+    );
+    setNote({ about: reply, text: done ? "Copied." : "The browser didn't allow copying." });
+  };
+
+  return (
+    <SpectorFrame
+      status={reply.status}
+      about={asked.question ?? "Summary of this thread"}
+      label={answered ? "Answer" : undefined}
+      onStop={stop}
+      onDismiss={dismiss}
+      onDone={onDone}
+      className="mx-4 mb-2 max-h-[min(24rem,50%)]"
+      footer={
+        <>
+          {reply.status === "asking" ? null : answered ? (
+            <>
+              {canPost && answered.share && !said?.stale ? (
+                <Button size="sm" loading={sharing} onClick={() => void share()}>
+                  {thread ? "Share in the thread" : "Share here"}
+                </Button>
+              ) : null}
+              {said?.stale ? (
+                <Button size="sm" onClick={again}>
+                  Ask again
+                </Button>
+              ) : null}
+              <Button size="sm" variant="ghost" onClick={() => void copy()}>
+                Copy
+              </Button>
+            </>
+          ) : (reply.status === "read" ? reply.reading.status === "unbacked" : !(reply.status === "failed" && reply.final)) ? (
+            <Button size="sm" onClick={again}>
+              Try again
+            </Button>
+          ) : null}
+          <p role="status" className={cn("min-w-0 flex-1 text-xs", said?.stale ? "text-danger" : "text-muted")}>
+            {said?.text ?? (answered && canPost && !answered.share ? "It rests on a record that not everyone here may be able to open, so it can't be shared." : null)}
+          </p>
+        </>
+      }
+    >
+      <Answer reply={reply} channelId={channelId} rows={rows} />
+    </SpectorFrame>
+  );
+}
+
+function Answer({ reply, channelId, rows }: { reply: Reply<SpectorAnswer>; channelId: string; rows: readonly MessageRow[] }) {
+  if (reply.status === "asking") return <p className="text-muted">Reading the conversation…</p>;
+  if (reply.status !== "read") return <p className="text-ink-2">{reply.status === "failed" ? reply.message : "Stopped."}</p>;
+  const { reading, read } = reply;
+  const back = "since" in reading && reading.since ? <p className="text-xs text-muted">Spector read back to {reading.since}, and nothing before it.</p> : null;
+  if (reading.status !== "answered")
+    return (
+      <div className="flex flex-col gap-1.5">
+        <p className="text-ink-2">{SAYS[reading.status]}</p>
+        {back}
+      </div>
+    );
+  return (
+    <div className="flex flex-col gap-2.5">
+      <SaidPoints points={reading.points} channelId={channelId} rows={rows} to={read.to} />
+      <Dropped count={reading.dropped} />
+      {back}
+    </div>
+  );
+}

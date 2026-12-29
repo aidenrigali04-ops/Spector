@@ -130,6 +130,23 @@ describe("Unreads", () => {
     expect(all("h2 a").map((a) => a.getAttribute("href"))).toEqual(["/messages/d1?new=m3", "/messages/c1?new=m1"]);
   });
 
+  it("can be summed up where that's on, which marks nothing read, and stays once it's all been read", async () => {
+    await show(screen());
+    expect(button("Catch me up")).toBeUndefined();
+    const asked = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () => Response.json({ status: "nothing", leftOut: { direct: 1, declined: 0, further: false } }));
+    vi.stubGlobal("fetch", asked);
+    await show(screen({ catchUp: true }));
+    await click(button("Catch me up"));
+    expect(JSON.parse(asked.mock.calls[0]![1].body as string)).toEqual({ at: null });
+    expect(document.body.textContent).toContain("A direct message has something new too.");
+    expect(server.readConversation).not.toHaveBeenCalled();
+    await show(screen({ catchUp: true, places: [], messages: [] }));
+    expect(button("Dismiss")).toBeDefined();
+    await click(button("Dismiss"));
+    expect(button("Catch me up")).toBeUndefined();
+    vi.unstubAllGlobals();
+  });
+
   it("marks one read where it stands, and takes it back to how far you were", async () => {
     await show(screen());
     await click(button("Mark as read: #bellhaven"));

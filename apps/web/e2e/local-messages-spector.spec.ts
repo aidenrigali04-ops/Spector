@@ -1,0 +1,191 @@
+import { expect, test, type Page } from "@playwright/test";
+import { AUTH_STATE, expectAccessible, expectHydrated, shot } from "./docs-support";
+
+/*
+ * Asking Spector in a conversation (M3 Slice 6): Dana asks with @Spector in the seeded contract dispute's channel, follows
+ * the answer to the message it rests on, and shares it; Sam, in the same channel, sees nothing until then. A thread is
+ * summed up on a phone. What's new to her is told from All unreads, and in a channel from its New line. A search is
+ * answered from the messages it finds. What's still to be done in a channel is found, and one of it made a task. The answers are recordings (packages/evals/fixtures/features/messages-*.json), so
+ * this is the page and its links, not what a model would say. It runs with the records specs: Messages' own project
+ * serves a production build, which refuses recordings.
+ */
+
+const DISPUTE = "/messages/for/matter/5eed0000-0000-4000-8000-00000000a771";
+const QUESTION = "Who is doing the redlines, and by when?";
+const log = (page: Page) => page.getByRole("log").first();
+const box = (page: Page) => page.getByRole("textbox", { name: /^Message #/ });
+const card = (page: Page) => page.getByRole("region", { name: /^Spector/ });
+const opened = async (page: Page) => {
+  await page.goto(DISPUTE, { waitUntil: "commit" });
+  await expect(log(page).getByText("On it. Redlines by Thursday.")).toBeVisible();
+  await expectHydrated(box(page));
+};
+
+// The dev server compiles each page on first open.
+test.setTimeout(180_000);
+test.use({ storageState: AUTH_STATE.dana });
+
+test("Dana asks in a channel, follows the answer to its message, and shares it with whoever is there", async ({ page, browser }) => {
+  const sams = await browser.newContext({ storageState: AUTH_STATE.sam });
+  const sam = await sams.newPage();
+  await opened(sam);
+  await opened(page);
+
+  await box(page).click();
+  await page.keyboard.type("@");
+  await expect(page.getByRole("option").first()).toContainText("Spector");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type(QUESTION);
+  await expect(page.getByText("Only you will see the answer.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Schedule for later" })).toHaveCount(0);
+  await page.keyboard.press("Enter");
+
+  await expect(card(page)).toContainText("Priya is taking 5.1 and said the redlines will be done by Thursday.");
+  await expect(card(page)).toContainText("Only you can see this");
+  await expect(box(page)).toHaveValue("");
+  await expectAccessible(page);
+  await shot(page, "messages-spector-answer");
+
+  // To the message, which opens the conversation there: the answer is still beside it.
+  await card(page).getByRole("link", { name: /^Go to the message from Priya/ }).first().click();
+  await expect(page).toHaveURL(/\?m=/);
+  await expect(card(page)).toContainText("Priya is taking 5.1");
+  await expect(log(page).getByText("On it. Redlines by Thursday.")).toBeInViewport();
+
+  await expect(sam.getByText("Spector’s answer to")).toHaveCount(0);
+  await expect(card(sam)).toHaveCount(0);
+  await card(page).getByRole("button", { name: "Share here" }).click();
+  await expect(card(page)).toHaveCount(0);
+  await expect(log(page).getByText(`Spector’s answer to “${QUESTION}”:`)).toBeVisible();
+  await expect(log(sam).getByText(`Spector’s answer to “${QUESTION}”:`)).toBeVisible({ timeout: 30_000 });
+  await expect(log(sam).getByRole("link", { name: /^Priya .*(AM|PM)$/ }).first()).toHaveAttribute("href", /\/messages\/[0-9a-f-]+\?m=[0-9a-f-]+$/);
+  await sams.close();
+});
+
+test("a thread is summed up on a phone, by its parts, and dismissed", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await opened(page);
+  await log(page).getByRole("button", { name: /^3 replies/ }).first().click();
+  const thread = page.getByRole("complementary", { name: "Thread" });
+  // The dev server compiles what a thread needs when the first one opens.
+  await expect(thread.getByText("That's narrower than our last draft.")).toBeVisible({ timeout: 60_000 });
+  await thread.getByRole("button", { name: "Ask Spector" }).click();
+  await page.getByRole("menuitem", { name: "Summarize this thread" }).click();
+  await expect(card(page)).toContainText("Still open");
+  await expect(card(page)).toContainText("Sam says 2.3 caps us at the contract price.");
+  await expect(card(page).getByRole("button", { name: "Share in the thread" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await expectAccessible(page);
+  await shot(page, "messages-spector-thread-phone");
+  await card(page).getByRole("button", { name: "Dismiss" }).click();
+  await expect(card(page)).toHaveCount(0);
+});
+
+test("Dana is caught up on what's new everywhere, and in a channel from its New line, and nothing is marked read by it", async ({ page, browser }) => {
+  const run = Date.now().toString(36);
+  const sams = await browser.newContext({ storageState: AUTH_STATE.sam });
+  const sam = await sams.newPage();
+  await sam.goto("/messages");
+  await sam.getByRole("link", { name: /firm-general/ }).first().click();
+  const his = sam.getByRole("textbox", { name: "Message #firm-general" });
+  await expectHydrated(his);
+  const notes = Array.from({ length: 6 }, (_, i) => `Note ${i + 1} on the holiday hours (${run})`);
+  for (const note of notes) {
+    await his.fill(note);
+    await his.press("Enter");
+    await expect(log(sam).getByText(note)).toBeVisible();
+  }
+  await expect(sam.getByText("Sending")).toHaveCount(0);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/messages/unreads");
+  const ask = page.getByRole("button", { name: "Catch me up" });
+  await expectHydrated(ask);
+  const general = page.getByRole("listitem").filter({ has: page.getByRole("heading", { level: 2, name: "#firm-general" }) });
+  await expect(general).toContainText(/new messages/);
+  await ask.click();
+  await expect(card(page)).toContainText("#firm-general");
+  await expect(card(page)).toContainText(`Sam Reyes said: ${notes[5]}`);
+  await expect(general.getByRole("button", { name: /^Mark as read/ })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await expectAccessible(page);
+  await shot(page, "messages-catch-up-phone");
+
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await card(page).getByRole("link", { name: "#firm-general" }).click();
+  await expect(log(page).getByRole("separator", { name: "New messages" })).toBeVisible();
+  await page.getByRole("button", { name: "Catch me up" }).click();
+  await expect(card(page)).toContainText(`Sam Reyes said: ${notes[5]}`);
+  await expect(card(page).getByRole("button", { name: /^Share/ })).toHaveCount(0);
+  await expectAccessible(page);
+  await shot(page, "messages-catch-up-new-line");
+  await card(page).getByRole("button", { name: "Dismiss" }).click();
+  await expect(card(page)).toHaveCount(0);
+  await sams.close();
+});
+
+test("a search is answered from the messages it finds, each point leading to its conversation", async ({ page }) => {
+  await page.goto("/messages/search?q=Bellhaven");
+  const ask = page.getByRole("button", { name: "Answer from these messages" });
+  await expectHydrated(ask);
+  await ask.click();
+  await expect(card(page)).toContainText("the annual review is booked for January");
+  await expect(card(page)).toContainText(/are in direct messages, which Spector reads only when it's asked in them/);
+  await expect(card(page).getByRole("button", { name: /^Share/ })).toHaveCount(0);
+  await expectAccessible(page);
+  await shot(page, "messages-search-answer");
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await expectAccessible(page);
+  await shot(page, "messages-search-answer-phone");
+
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await card(page).getByRole("link", { name: /^Go to the message from Sam Reyes in #bellhaven-contract-dispute/ }).click();
+  await expect(page).toHaveURL(/\/messages\/[0-9a-f-]+\?m=/);
+  await expect(log(page).getByText("counsel sent their markup on the settlement terms")).toBeInViewport();
+  // Back at the search, the answer is still there.
+  await page.goBack();
+  await expect(card(page)).toContainText("the annual review is booked for January");
+  await card(page).getByRole("button", { name: "Dismiss" }).click();
+  await expect(card(page)).toHaveCount(0);
+  await expect(ask).toBeFocused();
+});
+
+test("what's still to be done in a channel is found, and Dana makes a task of one of them", async ({ page, browser }) => {
+  await opened(page);
+  const find = page.getByRole("button", { name: "Find action items" });
+  await find.click();
+  const redline = card(page).getByRole("listitem").filter({ hasText: "Redline section 5.1" });
+  await expect(redline).toContainText(/Priya .*“by Thursday”/);
+  await expect(card(page).getByRole("listitem").filter({ hasText: "Read the settlement markup" })).toContainText(/\(you\), “tonight”/);
+  await expect(card(page).getByRole("button", { name: /^Share/ })).toHaveCount(0);
+  await expectAccessible(page);
+  await shot(page, "messages-action-items");
+
+  // Nothing is a task until she saves it in the task's own dialog.
+  await expect(page.getByRole("checkbox", { name: "Done: Redline section 5.1" })).toHaveCount(0);
+  await redline.getByRole("button", { name: /^Make task/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Create or link a task" });
+  await expect(dialog.getByRole("textbox", { name: "Title" })).toHaveValue("Redline section 5.1");
+  await dialog.getByRole("button", { name: "Create task" }).click();
+  await page.getByRole("dialog", { name: "Tell the thread?" }).getByRole("button", { name: "Not now" }).click();
+  await expect(redline).toContainText(/Task for Priya/);
+  await expect(redline.getByRole("button", { name: /^Make task/ })).toHaveCount(0);
+  await expect(log(page).getByRole("checkbox", { name: "Done: Redline section 5.1" })).toHaveCount(1);
+
+  // It's on the message for the others too; what Spector found is hers alone.
+  const sams = await browser.newContext({ storageState: AUTH_STATE.sam });
+  const sam = await sams.newPage();
+  await opened(sam);
+  await expect(log(sam).getByRole("checkbox", { name: "Done: Redline section 5.1" })).toHaveCount(1);
+  await expect(card(sam)).toHaveCount(0);
+  await sams.close();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(redline).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await expectAccessible(page);
+  await shot(page, "messages-action-items-phone");
+  await card(page).getByRole("button", { name: "Dismiss" }).click();
+  await expect(card(page)).toHaveCount(0);
+});
