@@ -7,6 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "../ui";
 import { DOC_EXTENSIONS } from "./doc-body";
+import { replaceDocument } from "./extensions/document";
 import { suggestionsIn } from "./extensions/suggestions";
 import { CHANGE_LABEL, SUGGEST_IT } from "./ask-fields";
 import { FOUND_WORDS, OWN_WORDS, SELECTION_LABEL, SelectionSpector, type SelectionControl } from "./selection-spector";
@@ -281,6 +282,34 @@ describe("a change in one's own words", () => {
     expect(card()!.textContent).not.toContain("of 2");
   });
 
+  it("isn't changed again from a draft of the old text when that try failed", async () => {
+    await own("Say must");
+    act(() => void editor.commands.insertContentAt(10, "x"));
+    fetched.mockImplementation(async () => Response.json({ error: "Try again." }, { status: 502 }));
+    await click("Try again");
+    fetched.mockClear();
+    await type("Shorter");
+    await enter();
+    expect(fetched).not.toHaveBeenCalled();
+    expect(card()!.textContent).toContain("The text changed since Spector read it");
+  });
+
+  it("hands on what was brought in for the new text, and not for the draft before it", async () => {
+    await own("Say must");
+    expect(control.current!.holds()).toBe(true);
+    await click("Change the request");
+    await type("Add a late fee clause");
+    fetched.mockImplementation(async () => Response.json({ results: { document: [{ id: "d9", label: "Demand letter", detail: null }] } }));
+    await click("Bring in a client, matter or document (@)");
+    await frames();
+    await act(async () => document.querySelector<HTMLElement>("[role=option]")!.click());
+    says({ status: "declined", why: "That's a new clause.", write: true });
+    await enter();
+    expect(card()!.textContent).toContain("It takes the place of the draft here.");
+    await click("Write it after this");
+    expect(onWrite).toHaveBeenCalledExactlyOnceWith({ request: "Add a late fee clause", picks: [{ kind: "document", id: "d9", label: "Demand letter" }], at: 28 });
+  });
+
   it("hands a request for new text to Help me write, for the place after the selection", async () => {
     says({ status: "declined", why: "That's a new clause.", write: true });
     await own("Add a late fee clause");
@@ -394,12 +423,31 @@ describe("a change asked for beside the document", () => {
     expect(suggestionsIn(editor.state.doc)).toHaveLength(0);
   });
 
+  it("finds its text again when someone's newer save takes the document's place", async () => {
+    await show();
+    await act(async () => control.current!.change({ request: "Say must for shall", picks: [], spots: [{ from: 1, to: 28 }], found: true }));
+    const newer = (...lines: string[]) => act(() => replaceDocument(editor, { type: "doc", content: lines.map((line) => para(line)) }, { emitUpdate: false }));
+    newer("Fees are due monthly.", "A new line.", "Provider shall give notice.");
+    await click(SUGGEST_IT);
+    expect(suggestionsIn(editor.state.doc)).toHaveLength(1);
+    expect(words()).toBe("Fees are due monthly.\nA new line.\nProvider shallmust give notice.");
+    // Its own words changed: there's nothing to put it on.
+    newer("Provider shall give notice.");
+    await act(async () => control.current!.change({ request: "Say must for shall", picks: [], spots: [{ from: 1, to: 28 }], found: true }));
+    newer("Provider shall give written notice.");
+    await click(SUGGEST_IT);
+    expect(suggestionsIn(editor.state.doc)).toHaveLength(0);
+    expect(card()!.textContent).toContain("The text changed since Spector read it");
+  });
+
   it("keeps what was selected as what's selected, and is put away for another card", async () => {
     await show();
     await act(async () => control.current!.change({ request: "Say must for shall", picks: [], spots: [{ from: 1, to: 28 }], found: false }));
     expect(card()!.textContent).toContain(OWN_WORDS);
+    expect(control.current!.holds()).toBe(true);
     await act(async () => control.current!.putAway());
     expect(card()).toBeNull();
+    expect(control.current!.holds()).toBe(false);
     expect(onReturn).not.toHaveBeenCalled();
   });
 });

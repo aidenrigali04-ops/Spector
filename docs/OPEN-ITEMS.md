@@ -1445,6 +1445,9 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - What's asked for in the panel is read twice: once to see what it is and where it goes, once to write it. That's about a cent each time.
 - A change to more than 20 paragraphs ("give notice in writing, throughout") is refused with the most it takes. It could be made in parts.
 - A new list item that's still a suggestion (typed while suggesting, or from Help me write) stands in its list inside an `<ins>`, which axe's list rule reports: a screen reader may not count it as part of the list until it's accepted. It has been so since Slice 7. The mark would have to go inside the item.
+- The menus and the floating buttons can open Help me write over an open rewrite, or the other way round: the two cards then overlap. The panel puts one away for the other.
+- What's asked for in the panel takes the place of a Help me write request that was typed and closed.
+- Words selected and moved since are found again by the server at the nearest paragraph that has them (`selectedRuns`). A single common word can be found in the wrong one.
 - **Open it again** in the panel asks for the text again. It doesn't bring back the draft that was closed.
 - Ask Spector (⌘J) is in Docs' own list of shortcuts (⌘/), not in the app's (?), which can't tell where a feature is off. Add it there once the switch is on everywhere.
 

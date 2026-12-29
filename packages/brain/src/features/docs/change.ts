@@ -115,15 +115,16 @@ export function checkChange(raw: RawChange, input: Pick<DocChangeInput, "passage
   const first = firstRecord(input.passages);
   const given = [...input.passages, ...recordPassages(records, first)];
   const selected = new Set(input.pieces.map((p) => p.index));
-  const from = [...new Set(raw.from)].flatMap((n) => given.find((p) => p.index === n && !selected.has(n)) ?? []);
+  const named = [...new Set(raw.from)].flatMap((n) => given.find((p) => p.index === n) ?? []);
+  const from = named.filter((p) => !selected.has(p.index));
   const theirs = asked(input.words).join("\n");
-  // Their own words, today's date and what was selected are there to be used. An earlier draft's aren't: it's checked again.
-  const own = plainPassage(-1, [theirs, input.records?.today ?? "", ...pieces.map((p) => p.before)].join("\n"));
+  // Their own words and what was selected are there to be used. An earlier draft's aren't: it's checked again.
+  const own = plainPassage(-1, [theirs, ...pieces.map((p) => p.before)].join("\n"));
   const after = pieces.map((p) => p.after).join("\n");
   return {
     status: "rewritten",
     pieces,
-    added: unbacked(after, [own, ...from], given),
+    added: unbacked(after, [own, ...named], given, { today: input.records?.today, counts: true }),
     dropped: leftOut(pieces, theirs),
     from: from.filter((p) => p.index < first).map(({ index, label, text: said }) => ({ index, label, text: said })),
     records: from.filter((p) => p.index >= first).map((p) => recordLink(records[p.index - first]!)),

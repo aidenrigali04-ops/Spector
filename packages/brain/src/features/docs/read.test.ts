@@ -141,6 +141,11 @@ describe("what is kept of an answer", () => {
       expect(await say({ todo: "write", at: [1], request: full }, { earlier })).toMatchObject({ request: full });
       expect(await say({ todo: "write", at: [1], request: "Add a late fee of 5%, after ten days" }, { earlier })).toMatchObject({ request: "Add one, after ten days" });
       expect(await say({ todo: "write", at: [1], request: "" }, { earlier })).toMatchObject({ request: "Add one, after ten days" });
+      // Nor what they just said put another way, or what an earlier answer had from nowhere.
+      expect(await say({ todo: "write", at: [1], request: "Add a late fee on rent of $14,800, after five days" }, { earlier })).toMatchObject({ request: "Add one, after ten days" });
+      const doubted = [{ ...earlier[0]!, unsure: ["$14,800"] }];
+      expect(await say({ todo: "write", at: [1], request: full }, { earlier: doubted })).toMatchObject({ request: "Add one, after ten days" });
+      expect(await say({ todo: "write", at: [1], request: full }, { earlier: [...doubted, { question: "Isn't rent $14,800?", answer: "Yes." }] })).toMatchObject({ request: full });
       // On its own it's in their own words.
       expect(await say({ todo: "write", at: [1], request: full })).toMatchObject({ request: "Add one, after ten days" });
     });

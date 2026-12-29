@@ -121,6 +121,8 @@ describe("what's kept of what it writes", () => {
     const records = { records: [letter], today: "Monday, December 28, 2026" };
     expect(check([block("December 28, 2026")], { records }).unsure).toEqual([]);
     expect(check([block("December 29, 2026")], { records }).unsure).toEqual(["December 29"]);
+    // The day it is doesn't stand behind a number of days.
+    expect(check([block("Within 28 days of receipt.")], { records }).unsure).toEqual(["28"]);
     expect(check([block("The fee is $4,600.", [5])], { passages: [...passages, suggested(5, "The fee is $4,600.")] }).unsure).toEqual([]);
     for (const text of ["Client shall pay a late charge (the “Late Charge”).", "Client's stock (collectively, the “Goods”) stays here.", "“Late Charge” means the charge in this Section."]) expect(check([block(text)]).unsure).toEqual([]);
     // Words it says someone wrote are still looked for.

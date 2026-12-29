@@ -87,6 +87,25 @@ describe("a change in one's own words to what's selected", () => {
     expect(changed(`${at("30")} See Hale v. Dunn, 512 F.3d 88.`, "Add the authority")).toMatchObject({ added: expect.arrayContaining([expect.stringContaining("512 F.3d 88")]) });
   });
 
+  it("lists a number that's only today's, a small count in words, and none from the rest of the paragraph", () => {
+    const later = { records: { ...records, today: "Wednesday, December 30, 2026" } };
+    expect(changed("Either party may end this Agreement on 29 days' notice.", "Say when", {}, { records })).toMatchObject({ added: ["29"] });
+    expect(changed("From December 30, 2026, either party may end this Agreement on thirty (30) days' notice.", "Start today", {}, later)).toMatchObject({ added: [] });
+    expect(changed("Either party may end this Agreement up to three times.", "Limit how often")).toMatchObject({ added: ["three"] });
+    const half = rewritePieces(content, [{ index: 1, start: 0, end: 16, text: NOTICE.slice(0, 16) }]);
+    if (!("pieces" in half)) throw new Error(half.bar);
+    const of = (from: number[]) => checkChange(raw({ passages: [{ n: 1, text: "On 30 days' notice, either party may" }], from }), { passages: passagesOf(content), pieces: half.pieces, words: ["Put the notice first"] });
+    expect(of([1])).toMatchObject({ added: [], from: [] });
+    expect(of([])).toMatchObject({ added: ["30"] });
+  });
+
+  it("isn't used with a tag of ours left in it, unless the words had it", () => {
+    expect(changed("Either party may end this Agreement on <ins>45</ins> days' notice.", "Make it 45")).toEqual({ status: "unusable" });
+    const own = rewritePieces({ type: "doc", content: [p(t("Paid by <client> monthly."))] }, [{ index: 0, start: 0, end: 25, text: "Paid by <client> monthly." }]);
+    if (!("pieces" in own)) throw new Error(own.bar);
+    expect(checkChange(raw({ passages: [{ n: 0, text: "Paid by <client> each month." }] }), { passages: [], pieces: own.pieces, words: ["Plainer"] })).toMatchObject({ status: "rewritten" });
+  });
+
   it("says what went out when nothing took its place, unless that's what was asked", () => {
     expect(changed("Either party may end this Agreement on notice.", "Simplify it")).toMatchObject({ dropped: ["thirty", "30"] });
     expect(changed("Either party may end this Agreement on 45 days' notice.", "Make it 45 days")).toMatchObject({ dropped: [] });

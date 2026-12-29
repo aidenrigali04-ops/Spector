@@ -1,5 +1,5 @@
 import { askDocument, docGiven, docsFixtureModel, summarizeDocument } from "@spector/brain";
-import { DOC_ABOUT_MAX, DOC_EARLIER_ANSWER_MAX, DOC_EARLIER_MAX, DOC_QUESTION_MAX, passagesOf, selectedRuns, type DocAnswer } from "@spector/core/docs";
+import { DOC_ABOUT_MAX, DOC_EARLIER_ANSWER_MAX, DOC_EARLIER_MAX, DOC_EARLIER_UNSURE_MAX, DOC_QUESTION_MAX, DOC_UNSURE_CHARS, passagesOf, selectedRuns, type DocAnswer } from "@spector/core/docs";
 import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { aiFeatureOn } from "@/lib/ai-features";
@@ -30,7 +30,7 @@ const Ask = z.discriminatedUnion("kind", [
         .refine((all) => all.reduce((n, s) => n + s.text.length, 0) <= DOC_ABOUT_MAX)
         .optional(),
       earlier: z
-        .array(z.object({ question: z.string().max(DOC_QUESTION_MAX), answer: z.string().max(DOC_EARLIER_ANSWER_MAX) }).strict())
+        .array(z.object({ question: z.string().max(DOC_QUESTION_MAX), answer: z.string().max(DOC_EARLIER_ANSWER_MAX), unsure: z.array(z.string().max(DOC_UNSURE_CHARS)).max(DOC_EARLIER_UNSURE_MAX).optional() }).strict())
         .max(DOC_EARLIER_MAX)
         .default([]),
       picks: Picks,

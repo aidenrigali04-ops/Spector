@@ -64,6 +64,9 @@ describe("where something is to be done", () => {
     const on = [{ index: 1, start: 8, end: 15, text: "$14,800" }];
     expect(at(e, spotsOfTargets(e.state.doc, on))).toEqual(["$14,800"]);
     e.commands.insertContentAt(0, { type: "paragraph", content: [{ type: "text", text: "New first line." }] });
+    expect(at(e, spotsOfTargets(e.state.doc, on))).toEqual(["$14,800"]);
+    // There twice, nobody can tell which.
+    e.commands.insertContentAt(0, { type: "paragraph", content: [{ type: "text", text: "It was $14,800 before." }] });
     expect(spotsOfTargets(e.state.doc, on)).toBeNull();
   });
 });

@@ -776,14 +776,16 @@ export function DocEditor({
   }, []);
 
   /** Asked for beside the page, and done in the text by the cards that write there. What to say when it can't be, else null. */
-  const openToDo = (todo: DocToDo, on: readonly RewriteTarget[] | null, picks: readonly Brought[]): string | null => {
+  const openToDo = (todo: DocToDo, on: readonly RewriteTarget[] | null, picks: readonly Brought[], pressed: boolean): string | null => {
     const now = editor.current;
     const writing = todo.todo === "write";
     if (!(writing ? write : rewrite)) return "Spector answers questions here. It can't write in the document yet.";
     if (!now || !writable) return "You can't edit this document right now, so nothing can be put in it.";
     if (phone) return "On a phone, Spector answers questions here. For new text or a change, open the document on a computer.";
+    if (!pressed && (helpMeWrite.current?.holds() || selectionSpector.current?.holds()))
+      return "There's something open in the document already. Finish with it first, or put this in its place.";
     const spots = on ? spotsOfTargets(now.state.doc, on) : spotsOfPassages(now.state.doc, todo.at);
-    if (!spots) return "The words this is for have changed since Spector read them. Ask again for the document as it is now.";
+    if (!spots) return "The words this is for have changed or moved since Spector read them. Ask again for the document as it is now.";
     headers.current?.close();
     // Covering the page, it gives way to it, and the card has the keyboard.
     beforeAssistant.current = null;
@@ -792,11 +794,11 @@ export function DocEditor({
     if (writing) {
       // Nowhere in particular: where the caret is.
       const at = spots.at(-1)?.to ?? now.state.selection.to;
-      goToSpot(now, { from: at, to: at });
+      goToSpot(now, { from: at, to: at }, false);
       selectionSpector.current?.putAway();
       helpMeWrite.current?.open({ request, picks, at });
     } else {
-      if (spots[0]) goToSpot(now, spots[0]);
+      if (spots[0]) goToSpot(now, spots[0], false);
       helpMeWrite.current?.putAway();
       selectionSpector.current?.change({ request, picks, spots, found: !on });
     }

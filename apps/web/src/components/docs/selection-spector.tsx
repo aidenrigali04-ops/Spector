@@ -14,6 +14,7 @@ import { Asked, CameFrom, CHANGE_LABEL, DraftFooter, READS_THE_FILE, RequestFiel
 import type { SuggestionAuthor } from "./extensions/suggestions";
 import { holdWords, spotsOf, suggestRewrite, targetsAt, type Spot } from "./rewrite-selection";
 import { boxOf, FLOATING, GAP, SpectorCard, useFloatingSpot } from "./spector-card";
+import { carriedSpots } from "./write-at";
 
 /*
  * Spector on what's selected (Slice 8, Task 37): a button by the end of the selection, its menu, and the card a rewrite
@@ -54,6 +55,8 @@ export interface SelectionControl {
   change: (asked: { request: string; picks: readonly Brought[]; spots: readonly Spot[]; found: boolean }) => void;
   /** Puts the card away for another one. */
   putAway: () => void;
+  /** Whether the card is open with something in it that would be lost. */
+  holds: () => boolean;
 }
 
 export interface SelectionSpectorProps {
@@ -92,7 +95,7 @@ type Rewritten = Extract<DocRewrite, { status: "rewritten" }> & { notRead: reado
 interface Note {
   text: string;
   notRead: readonly string[];
-  write?: string;
+  write?: { request: string; picks: readonly Brought[] };
 }
 
 /** What it began with: what a draft was made from has changed, so what was asked of the draft can't be. */
@@ -122,8 +125,7 @@ export function SelectionSpector({ editor, docId, control, canRewrite, onAsk, on
   useEffect(() => {
     if (!editor) return;
     const follow = ({ transaction }: { transaction: Transaction }) => {
-      if (transaction.docChanged)
-        spots.current = spots.current.map((s) => ({ from: transaction.mapping.map(s.from, 1), to: transaction.mapping.map(s.to, -1) }));
+      if (transaction.docChanged) spots.current = carriedSpots(transaction, spots.current);
     };
     editor.on("transaction", follow);
     return () => void editor.off("transaction", follow);
@@ -161,7 +163,6 @@ export function SelectionSpector({ editor, docId, control, canRewrite, onAsk, on
     if (!same && ask !== drafts[shown]?.ask) return say(MOVED);
     const [now, kept] = same ? [ask, before] : [begun(ask), []];
     spots.current = picked.map((p) => p.spot);
-    readAs.current = reads;
     const labels = new Map(found ? passagesOf(editor.state.doc.toJSON() as DocJSON).flatMap((p) => (p.label ? [[p.index, p.label]] : [])) : []);
     try {
       const unsaved = await settle();
@@ -184,8 +185,9 @@ export function SelectionSpector({ editor, docId, control, canRewrite, onAsk, on
       const rewrite = response.ok ? body?.rewrite : undefined;
       if (!rewrite) return say(body?.error ?? OFFLINE);
       const notRead = body?.notRead ?? [];
-      if (rewrite.status === "declined") return done({ text: rewrite.why, notRead, ...(rewrite.write ? { write: now.words.at(-1) } : {}) });
+      if (rewrite.status === "declined") return done({ text: rewrite.why, notRead, ...(rewrite.write ? { write: { request: now.words.at(-1) ?? "", picks: now.picks } } : {}) });
       if (rewrite.status !== "rewritten") return done({ text: SAYS[rewrite.status], notRead });
+      readAs.current = reads;
       setDrafts([...kept, { ...rewrite, notRead, ask: now, labels }]);
       setShown(kept.length);
       setAsking(false);
@@ -225,6 +227,7 @@ export function SelectionSpector({ editor, docId, control, canRewrite, onAsk, on
       stop();
       setCard(null);
     },
+    holds: () => card !== null && (busy || drafts.length > 0 || (asking && request.trim() !== "")),
   }));
   const close = () => {
     stop();
@@ -240,14 +243,14 @@ export function SelectionSpector({ editor, docId, control, canRewrite, onAsk, on
     close();
   };
   const send = () => void (request.trim() && !busy && run({ style: null, words: [request.trim()], picks }, []));
-  const handOver = (wanted: string) => {
+  const handOver = (wanted: NonNullable<Note["write"]>) => {
     const at = spots.current.at(-1)?.to;
     if (!onWrite || at === undefined) return;
     stop();
     setCard(null);
     setRequest("");
     setPicks([]);
-    onWrite({ request: wanted, picks: draft?.ask.picks ?? picks, at });
+    onWrite({ ...wanted, at });
   };
 
   if (!editor) return null;
@@ -334,9 +337,12 @@ export function SelectionSpector({ editor, docId, control, canRewrite, onAsk, on
           <p className="text-ink-2">{note.text}</p>
           <NotRead notRead={note.notRead} />
           {note.write && onWrite ? (
-            <Button size="sm" onClick={() => handOver(note.write!)}>
-              Write it after this
-            </Button>
+            <>
+              <Button size="sm" onClick={() => handOver(note.write!)}>
+                Write it after this
+              </Button>
+              {drafts.length ? <p className="text-xs text-muted">It takes the place of the draft here.</p> : null}
+            </>
           ) : null}
         </div>
       ) : null}

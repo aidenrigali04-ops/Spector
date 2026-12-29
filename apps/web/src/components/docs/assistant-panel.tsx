@@ -1,6 +1,6 @@
 "use client";
 
-import { DOC_ABOUT_MAX, DOC_EARLIER_ANSWER_MAX, DOC_EARLIER_MAX, DOC_QUESTION_MAX, firstPart, keysFor, matchShortcut, type DocAnswer, type DocEarlier, type DocPoint, type DocReading, type DocToDo, type PassageLink, type RewriteTarget } from "@spector/core/docs";
+import { DOC_ABOUT_MAX, DOC_EARLIER_ANSWER_MAX, DOC_EARLIER_MAX, DOC_EARLIER_UNSURE_MAX, DOC_QUESTION_MAX, DOC_UNSURE_CHARS, firstPart, keysFor, matchShortcut, type DocAnswer, type DocEarlier, type DocPoint, type DocReading, type DocToDo, type PassageLink, type RewriteTarget } from "@spector/core/docs";
 import { clsx } from "clsx";
 import { ArrowUp, Square, SquarePen, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
@@ -93,7 +93,7 @@ export interface AssistantPanelProps {
   /** Whether new text and changes may be asked for here. */
   writes?: boolean;
   /** Opens what was asked for in the document, on what was selected when it was about that. What to say when it can't be, else null. */
-  onToDo?: (todo: DocToDo, on: readonly RewriteTarget[] | null, picks: readonly Brought[]) => string | null;
+  onToDo?: (todo: DocToDo, on: readonly RewriteTarget[] | null, picks: readonly Brought[], pressed: boolean) => string | null;
   /** Counts the times it was opened: each puts the keyboard in it. */
   asked: number;
   /** The selected words the next question is about; an explanation is asked for at once. */
@@ -122,7 +122,8 @@ const earlierOf = (turns: readonly Turn[]): DocEarlier[] =>
   turns
     .flatMap((t) => {
       const said = t.reply.status === "answered" ? answerText(t.reply.points) : t.reply.status === "to_do" ? openedAs(t.reply) : null;
-      return said === null ? [] : [{ question: askedAs(t), answer: said.slice(0, DOC_EARLIER_ANSWER_MAX) }];
+      const unsure = t.reply.status === "answered" ? t.reply.points.flatMap((p) => p.unsure.map((u) => u.slice(0, DOC_UNSURE_CHARS))).slice(0, DOC_EARLIER_UNSURE_MAX) : [];
+      return said === null ? [] : [{ question: askedAs(t), answer: said.slice(0, DOC_EARLIER_ANSWER_MAX), ...(unsure.length ? { unsure } : {}) }];
     })
     .slice(-DOC_EARLIER_MAX);
 
@@ -140,6 +141,9 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
   const input = useRef<HTMLTextAreaElement>(null);
   const last = useRef<HTMLElement>(null);
   const stopper = useRef<HTMLButtonElement>(null);
+  /** As they are when an answer arrives, not as they were when it was asked for. */
+  const now = useRef({ about, writes, onToDo });
+  useEffect(() => void (now.current = { about, writes, onToDo }));
   const heading = useId();
   const latest = turns.at(-1);
   const busy = latest?.reply.status === "asking";
@@ -154,9 +158,9 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
     setTurns((all) => all.map((t) => (t.id === id ? { ...t, reply: next } : t)));
   };
 
-  /** Opens what was asked for in the document. The keyboard goes with it. */
-  const toDo = (todo: DocToDo, on: Selected | null, brought: readonly Brought[]): ToDo => {
-    const cant = todo.todo === "change" && !on && !todo.at.length ? NOWHERE : (onToDo?.(todo, on?.targets ?? null, brought) ?? null);
+  /** Opens what was asked for in the document. The keyboard goes with it. `pressed`: by its button, and not by itself. */
+  const toDo = (todo: DocToDo, on: Selected | null, brought: readonly Brought[], pressed: boolean): ToDo => {
+    const cant = todo.todo === "change" && !on && !todo.at.length ? NOWHERE : (now.current.onToDo?.(todo, on?.targets ?? null, brought, pressed) ?? null);
     return { ...todo, opened: cant === null, cant };
   };
 
@@ -194,9 +198,10 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
       if (response.ok && body?.revision) onRead(body.revision);
       const reading = response.ok ? body?.reading : undefined;
       if (reading?.status !== "to_do") return reply(id, reading ? { ...reading, notRead: body?.notRead } : { status: "failed", message: body?.error ?? OFFLINE_COPY });
-      // Only while they're still here: someone who went on typing in the text isn't taken from it.
-      const here = panel.current?.contains(document.activeElement) ?? false;
-      reply(id, here ? toDo(reading, on, brought) : { ...reading, opened: false, cant: null });
+      // Only while they wait for it: someone who went on in the text, or began on the next question, isn't taken from it.
+      const waits = panel.current?.contains(document.activeElement) && !input.current?.value && !now.current.about;
+      // Where nothing can write, that's said at once: it takes nobody anywhere.
+      reply(id, waits || !now.current.writes ? toDo(reading, on, brought, false) : { ...reading, opened: false, cant: null });
     } catch {
       reply(id, controller.signal.aborted ? { status: "stopped" } : { status: "failed", message: OFFLINE_COPY });
     }
@@ -211,6 +216,13 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
     if (!latest || busy) return;
     setTurns((all) => all.slice(0, -1));
     void ask(latest.question, latest.about, latest.picks);
+  };
+
+  const openNow = (turn: Turn, todo: DocToDo) => {
+    const next = toDo(todo, turn.about, turn.picks, true);
+    // The button pressed goes when there's nowhere to do it.
+    if (next.cant === NOWHERE) takeFocus();
+    reply(turn.id, next);
   };
 
   /** Over the page, where a phone's keyboard would cover what it says, the panel itself has the focus. */
@@ -321,7 +333,7 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
                 reply={turn.reply}
                 onGoTo={goTo}
                 onAgain={turn === latest ? again : undefined}
-                onOpen={writes ? (todo) => reply(turn.id, toDo(todo, turn.about, turn.picks)) : undefined}
+                onOpen={writes ? (todo) => openNow(turn, todo) : undefined}
               />
             </div>
           </section>

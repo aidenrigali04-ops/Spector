@@ -56,15 +56,22 @@ const flat = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
 /** A passage's words and footnotes as they stand, or as they'd be with every suggestion in. */
 const reads = (p: DocPassage, without: DocPassageRun["change"]) => [p.runs, ...p.notes].map((runs) => runs.filter((r) => r.change !== without).map((r) => r.text).join(""));
 
+interface CheckedBy {
+  suggested?: boolean;
+  today?: string;
+  counts?: boolean;
+}
+
 /**
  * What a point says that the passages it names don't, as it's written: days ("June 5"), numbers in figures or in words,
  * places in the document ("Section 9"), and quoted words. Words only suggested count when the point says they're
- * suggested, or always with `suggested`. `all` is the whole document, for its numbering and its headings.
+ * suggested, or always with `suggested`. `all` is the whole document, for its numbering and its headings. `today` is a
+ * day anyone may name, and its number no reason for another. `counts`: a small number in words counts anywhere.
  */
-export function notInPassages(point: string, passages: readonly DocPassage[], all: readonly DocPassage[] = passages, { suggested = false }: { suggested?: boolean } = {}): string[] {
+export function notInPassages(point: string, passages: readonly DocPassage[], all: readonly DocPassage[] = passages, { suggested = false, today = "", counts = false }: CheckedBy = {}): string[] {
   const readings = passages.flatMap((p) => [...reads(p, "added"), ...(suggested || says.test(point) ? reads(p, "removed") : [])]);
-  const days = new Set(readings.flatMap((r) => datesIn(r).dates.map((d) => d.key)));
-  const numbers = new Set(readings.flatMap((r) => writtenNumbers(r).map((n) => n.value)));
+  const days = new Set([...readings, today].flatMap((r) => datesIn(r).dates.map((d) => d.key)));
+  const numbers = new Set([...readings.flatMap((r) => writtenNumbers(r)), ...writtenNumbers(datesIn(today, (_, written) => " ".repeat(written.length)).rest)].map((n) => n.value));
   const places = new Set([...all.flatMap((p) => (p.label ? [p.label] : [])), ...readings].flatMap((s) => s.match(PLACE) ?? []));
   const headings = new Set(all.filter((p) => p.kind === "heading").map((p) => flat(p.text)));
 
@@ -79,7 +86,7 @@ export function notInPassages(point: string, passages: readonly DocPassage[], al
     missing.push(...dates.filter((d) => !days.has(d.key)).map((d) => d.written));
     return " ".repeat(written.length);
   });
-  missing.push(...writtenNumbers(rest).filter((n) => isTerm(n, rest) && !numbers.has(n.value)).map((n) => n.written));
+  missing.push(...writtenNumbers(rest).filter((n) => (counts ? n.value !== 1 || !n.words || measured(n, rest) : isTerm(n, rest)) && !numbers.has(n.value)).map((n) => n.written));
   for (const quote of quotesIn(point)) {
     const parts = quote.split(/\s*(?:\.\.\.|…)\s*/).filter(Boolean);
     if (headings.has(flat(quote)) || parts.every((part) => readings.some((r) => quoteAppearsIn(r, part)))) continue;
@@ -96,11 +103,11 @@ const DEFINES = new RegExp(`\\((?:[\\p{L},]+\\s+){0,4}${TERM}(?:,?\\s+(?:and|or)
  * What new text for a document says that none of its `sources` do: days, numbers, places, quoted words and citations.
  * A blank says what's missing in its own words, and a term it defines is its own. `all` is everything that was given.
  */
-export function unbacked(words: string, sources: readonly DocPassage[], all: readonly DocPassage[]): string[] {
+export function unbacked(words: string, sources: readonly DocPassage[], all: readonly DocPassage[], by: Pick<CheckedBy, "today" | "counts"> = {}): string[] {
   const said = words.replace(NEEDED, " ").replace(DEFINES, (term) => term.replace(/["“”]/g, " "));
   const cited = sources.flatMap((p) => reporterCitations([...p.runs, ...p.notes.flat()].map((r) => r.text).join("")));
   // What's only suggested was read too, and is often what this same person had written a moment ago.
-  return [...new Set([...notInPassages(said, sources, all, { suggested: true }), ...reporterCitations(said).filter((c) => !cited.includes(c))])];
+  return [...new Set([...notInPassages(said, sources, all, { ...by, suggested: true }), ...reporterCitations(said).filter((c) => !cited.includes(c))])];
 }
 
 /** The numbers, days and quoted words of `a` that `b` doesn't have, as they're written: what a rewrite lost, or the other way round added. */

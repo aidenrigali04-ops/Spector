@@ -7,6 +7,7 @@ import type { EditorState, Transaction } from "@tiptap/pm/state";
 import { clauseEdit, HOLDS_BLOCKS, ITEMS, nodesOf, putIn } from "./clauses";
 import { labelsOf } from "./extensions/numbering";
 import { asItIs, isSuggesting } from "./extensions/suggestions";
+import type { Spot } from "./rewrite-selection";
 import { textIndex, type TextIndex } from "./text-index";
 
 /*
@@ -20,6 +21,33 @@ export function blockAt(doc: PMNode, at: number): number | null {
   return index < 0 ? null : index;
 }
 
+/** Whether the whole text was put in anew: someone's newer save, an older version brought back. */
+function putInAnew({ docs, mapping }: Transaction): boolean {
+  let whole = false;
+  mapping.maps.forEach((map, i) => map.forEach((from, to) => void (whole ||= from === 0 && to === docs[i]!.content.size)));
+  return whole;
+}
+
+const linesOf = (index: TextIndex) => index.blocks.map((b) => index.text.slice(b.start, b.end));
+
+/**
+ * Where these stretches, each of one paragraph, are after a change. When the whole text was put in anew they're found
+ * again by their paragraph's words, nearest first; one whose paragraph changed is nowhere.
+ */
+export function carriedSpots(tr: Transaction, spots: readonly Spot[]): Spot[] {
+  if (!putInAnew(tr)) return spots.map((s) => ({ from: tr.mapping.map(s.from, 1), to: tr.mapping.map(s.to, -1) }));
+  const [was, now] = [textIndex(tr.before), textIndex(tr.doc)];
+  const [old, next] = [linesOf(was), linesOf(now)];
+  return spots.map(({ from, to }) => {
+    const i = was.blocks.findLastIndex((b) => b.pos <= from);
+    const around = (k: number) => Number(next[k - 1] === old[i - 1]) + Number(next[k + 1] === old[i + 1]);
+    const k = next.flatMap((line, n) => (i >= 0 && line === old[i] ? [n] : [])).sort((a, b) => around(b) - around(a) || Math.abs(a - i) - Math.abs(b - i))[0];
+    if (k === undefined) return { from: 0, to: 0 };
+    const moved = now.blocks[k]!.pos - was.blocks[i]!.pos;
+    return { from: from + moved, to: to + moved };
+  });
+}
+
 /**
  * Where `at` is after a change: carried along with the text around it. When the whole text was put in anew (someone's
  * newer save, an older version brought back) it's found again by its block's words and place, and is null when that
@@ -27,12 +55,9 @@ export function blockAt(doc: PMNode, at: number): number | null {
  */
 export function carried(tr: Transaction, at: number): number | null {
   const { before, doc, mapping } = tr;
-  let whole = false;
-  mapping.maps.forEach((map, i) => map.forEach((from, to) => void (whole ||= from === 0 && to === tr.docs[i]!.content.size)));
-  if (!whole) return mapping.map(at, -1);
+  if (!putInAnew(tr)) return mapping.map(at, -1);
   const [was, now] = [textIndex(before), textIndex(doc)];
-  const lines = (index: TextIndex) => index.blocks.map((b) => index.text.slice(b.start, b.end));
-  const [old, next] = [lines(was), lines(now)];
+  const [old, next] = [linesOf(was), linesOf(now)];
   const i = blockAt(before, at);
   if (i === null) return next.length ? now.blocks[0]!.pos - 1 : 0;
   // A blank line is known by the lines around it, and so is one whose words were changed.

@@ -195,8 +195,10 @@ describe("a request", () => {
     says(wrote("One."));
     await show();
     await ask("A late fee clause");
+    expect(control.current!.holds()).toBe(true);
     await press(card()!, "Escape");
     expect(card()).toBeNull();
+    expect(control.current!.holds()).toBe(false);
     expect(onReturn).toHaveBeenCalledOnce();
     await act(async () => control.current!.open());
     expect(field(REQUEST_LABEL).value).toBe("A late fee clause");

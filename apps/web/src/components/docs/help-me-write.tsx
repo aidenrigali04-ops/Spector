@@ -40,6 +40,8 @@ export interface WriteControl {
   open: (asked?: { request: string; picks: readonly Brought[]; at: number }) => void;
   /** Puts it away for another card. What it asks and its drafts are there when it's opened again. */
   putAway: () => void;
+  /** Whether it's open with something in it that another request would take the place of. */
+  holds: () => boolean;
 }
 
 export interface HelpMeWriteProps {
@@ -180,6 +182,7 @@ export function HelpMeWrite({ editor, docId, control, canWrite, quiet, settle, o
       stop();
       setOpen(false);
     },
+    holds: () => open && (busy || drafts.length > 0 || request.trim() !== ""),
   }));
 
   const draft = drafts[shown];

@@ -109,8 +109,8 @@ export function checkWriting(raw: RawWriting, input: Pick<DocWriteInput, "passag
   const first = firstRecord(input.passages);
   const given = [...input.passages, ...recordPassages(records, first)];
   const byIndex = new Map(given.map((p) => [p.index, p]));
-  // What they asked for is theirs to state, and so is today's date. What an earlier draft said isn't: it's checked again.
-  const theirs = plainPassage(-1, [input.request, ...earlierIn(input.redo), input.redo?.change ?? "", input.records?.today ?? ""].join("\n"));
+  // What they asked for is theirs to state. What an earlier draft said isn't: it's checked again.
+  const theirs = plainPassage(-1, [input.request, ...earlierIn(input.redo), input.redo?.change ?? ""].join("\n"));
   const blocks: WrittenBlock[] = [];
   const named = new Set<number>();
   const unsure = new Set<string>();
@@ -123,7 +123,7 @@ export function checkWriting(raw: RawWriting, input: Pick<DocWriteInput, "passag
     blocks.push({ kind: block.kind, text: words });
     const from = [...new Set(block.from)].flatMap((n) => byIndex.get(n) ?? []);
     for (const p of from) named.add(p.index);
-    for (const what of unbacked(words, [theirs, ...from], given)) unsure.add(what);
+    for (const what of unbacked(words, [theirs, ...from], given, { today: input.records?.today })) unsure.add(what);
   }
   if (!blocks.length) return { status: "unusable" };
   const used = [...named].map((n) => byIndex.get(n)!);

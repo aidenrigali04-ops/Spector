@@ -778,10 +778,11 @@ Built on the pattern in [ai-slices.md](ai-slices.md), one pull request a task. O
     - The change is made from the whole document and the firm's records, not only from what's selected. The card links what it came from, and lists what's in none of it.
     - Asked for a new clause there, it says so and offers to write it after what's selected. Asked a question, it sends the person to the panel.
     - **In the panel,** "Add a late fee clause after the rent" or "Give the client sixty days to pay, throughout" isn't answered: it opens in the document, in Help me write or in a card that shows every clause it would change, with its number. The page goes to the place. Nothing goes in until **Suggest it**. The panel says where, and opens it again.
-    - Someone who has gone back to typing in the text isn't taken from it: the panel offers to open it instead.
-    - "Should we add a late fee?" is a question, and is answered. "Add one", after it, is written with what "one" was, and with no figure nobody said.
+    - Someone who has gone back to typing in the text, or has begun on the next question, isn't taken from it: the panel offers to open it instead. So it does when a draft is open in the document already, which it never replaces by itself.
+    - "Should we add a late fee?" is a question, and is answered. "Add one", after it, is written with what "one" was, and with no figure nobody said. A figure an earlier answer couldn't back isn't passed on as the person's own: they have to say it.
+    - Someone's newer save doesn't strand the card: it finds its clause again, or says the clause changed.
     - @ in the panel brings in up to five clients, matters or documents. They stay for every question until taken out, and go along with what's opened in the document.
-    - On a phone the panel answers questions only.
+    - On a phone the panel answers questions only, and says new text and changes are for a computer.
     - Eval cases: 12 for changes in one's own words (`docs-change.jsonl`, run with `docs-rewrite`, 29 in all), and nine more in `docs-read` (44 in all): new text and changes handed on for the right place, one that leans on an earlier answer, and two questions that only sound like a request.
 - **Task 40: Draft with AI.** A whole document from the matter's file, the firm's templates and clauses first. An outline to edit, then sections one at a time, each AI paragraph marked until edited or accepted. What isn't on file stays a blank that says what's needed. No invented cases or citations.
 - **Task 43: Proofread.** Spelling, grammar and slips, each a suggestion to take one at a time or all at once. It leaves names, citations, defined terms and quoted words alone. The free dictionary check of Slice 3 stays.

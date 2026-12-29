@@ -22,21 +22,24 @@ export function spotsOfPassages(doc: Node, links: readonly PassageLink[]): Spot[
   return spots.length === links.length ? spots : null;
 }
 
-/** Where the words that were selected are, if they're all still there. */
+/** Where the words that were selected are: in their place, or where they've moved to when they're in the document only once. Null when they can't be told. */
 export function spotsOfTargets(doc: Node, targets: readonly RewriteTarget[]): Spot[] | null {
   const { text, blocks } = textIndex(doc);
   const spots = targets.flatMap(({ index, start, end, text: words }) => {
-    const block = blocks[index];
-    return block && text.slice(block.start + start, block.start + end) === words ? [{ from: block.pos + start, to: block.pos + end }] : [];
+    const there = blocks[index];
+    if (there && text.slice(there.start + start, there.start + end) === words) return [{ from: there.pos + start, to: there.pos + end }];
+    const at = words ? text.indexOf(words) : -1;
+    const block = at < 0 || text.includes(words, at + 1) ? undefined : blocks.find((b) => b.start <= at && at + words.length <= b.end);
+    return block ? [{ from: block.pos + at - block.start, to: block.pos + at - block.start + words.length }] : [];
   });
   return spots.length === targets.length ? spots : null;
 }
 
-/** Selects this, or puts the caret here, near the top of the page's view. */
-export function goToSpot(editor: Editor, { from, to }: Spot) {
+/** Selects this, or puts the caret here, near the top of the page's view. The keyboard goes there, unless a card is about to have it. */
+export function goToSpot(editor: Editor, { from, to }: Spot, keyboard = true) {
   const { state, view } = editor;
   view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, from, to)));
-  focusSelection(view);
+  if (keyboard) focusSelection(view);
   const $from = state.doc.resolve(from);
   const el = $from.depth ? view.nodeDOM($from.before()) : null;
   if (!(el instanceof HTMLElement)) return;

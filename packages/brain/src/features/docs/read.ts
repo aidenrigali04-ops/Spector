@@ -3,6 +3,7 @@ import {
   DOC_EARLIER_ANSWER_MAX,
   DOC_EARLIER_MAX,
   DOC_QUESTION_MAX,
+  plainPassage,
   DOC_READ_MAX,
   type DocAnswer,
   type DocEarlier,
@@ -19,7 +20,7 @@ import { BrainError, type StructuredModel, type UserBlock } from "../../provider
 import type { CallContext } from "../../worklog/purposes";
 import { howToAnswer, rawReading, reading } from "../reading";
 import { firstRecord, RECORD_TAGS, recordsBlock, theRecords } from "../records";
-import { notIn } from "./checks";
+import { notIn, notInPassages } from "./checks";
 
 /**
  * Reading one document for the person who has it open (Docs Slice 8): a question answered from it and from the firm's
@@ -160,11 +161,21 @@ export interface DocAsk extends DocReadInput {
 /** What's to be done, and where: in passages it was given, and none beside what's selected. */
 function toDo(raw: RawDocAnswer, todo: DocToDo["todo"], { question, passages, about }: DocAsk, earlier: readonly DocEarlier[]): DocToDo {
   const at = about?.length ? [] : passages.filter((p) => raw.at.includes(p.index)).map(({ index, label, text: words }) => ({ index, label, text: words }));
-  // Said out only for what it leans on, and in nobody's figures but theirs: what's written from it takes it at its word.
   const [asked, full] = [question.trim(), raw.request.trim()];
-  const said = [asked, ...earlier.flatMap((e) => [e.question, e.answer])].join("\n");
-  const request = earlier.length && full && full.length <= DOC_QUESTION_MAX && !notIn(full, said).length ? full : asked;
+  const request = earlier.length && full && full.length <= DOC_QUESTION_MAX && theirsStill(full, asked, earlier) ? full : asked;
   return { status: "to_do", todo, request, at: todo === "write" ? at.slice(-1) : at };
+}
+
+/**
+ * Whether a request said out for what it leans on ("add that") can stand for the person's own words: what's written from
+ * it takes it at its word. It has every figure they just gave, and no other but what was said before it, and none that
+ * an earlier answer had from nowhere.
+ */
+function theirsStill(full: string, asked: string, earlier: readonly DocEarlier[]): boolean {
+  if (notInPassages(asked, [plainPassage(-1, full)]).length) return false;
+  const others = notIn(full, [asked, ...earlier.map((e) => e.question)].join("\n"));
+  const [answers, doubted] = [earlier.map((e) => e.answer).join("\n"), earlier.flatMap((e) => e.unsure ?? []).join("\n")];
+  return others.every((said) => !notIn(said, answers).length && notIn(said, doubted).length > 0);
 }
 
 /**
@@ -176,7 +187,7 @@ export async function askDocument(input: DocAsk, model: StructuredModel): Promis
   if ("stop" in doc) return doc.stop;
   const earlier = (input.earlier ?? [])
     .slice(-DOC_EARLIER_MAX)
-    .map((e) => ({ question: e.question.slice(0, DOC_QUESTION_MAX), answer: e.answer.slice(0, DOC_EARLIER_ANSWER_MAX) }));
+    .map((e) => ({ question: e.question.slice(0, DOC_QUESTION_MAX), answer: e.answer.slice(0, DOC_EARLIER_ANSWER_MAX), ...(e.unsure ? { unsure: e.unsure } : {}) }));
   const profile = BRAIN_PROFILES.lyxe;
   const records = input.records?.records ?? [];
   const filed = records.length ? recordsBlock(records, firstRecord(input.passages), input.records!.today, TAGS) : null;

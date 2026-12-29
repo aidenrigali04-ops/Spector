@@ -119,13 +119,15 @@ function rewriteTurn(input: DocRewriteInput): string {
 }
 
 const KEEP_TAG = /<keep n="(\d+)"\s*(?:\/>|>[^<]*<\/keep>)/g;
-/** The new words with their kept characters, on one line as the old ones were; null when a tag of ours is left in it. */
-function newWords(raw: string, tags: readonly string[]): string | null {
+/** The new words with their kept characters, on one line as the old ones were; null when a tag of ours is left in it that `before` didn't have. */
+function newWords(raw: string, before: string, tags: readonly string[]): string | null {
   // Its own spaces only: a no-break space in "§ 4" is the document's.
   const flat = raw.replace(KEPT, "").replace(/[ \t\r\n]+/g, " ").trim();
   const words = flat.replace(KEEP_TAG, (_, n: string) => String.fromCharCode(0xe000 + Number(n)));
   const own = `/?(?:${tags.join("|")})\\b`;
   // What was escaped in the words given may come back as it was given.
+  const had = before.toLowerCase();
+  if ([...words.matchAll(new RegExp(`<${own}[^>]*>`, "gi"))].some(([tag]) => !had.includes(tag.toLowerCase()))) return null;
   return /<\/?(?:keep|passage|rewrite|selection|draft)\b/i.test(words) ? null : words.replace(new RegExp(`&lt;(?=${own})`, "gi"), "<");
 }
 
@@ -152,7 +154,7 @@ export function newPieces(passages: RawRewrite["passages"], pieces: readonly Rew
   if (passages.length !== pieces.length || byN.size !== pieces.length) return null;
   const out: RewrittenPiece[] = [];
   for (const piece of pieces) {
-    const words = newWords(byN.get(piece.index) ?? "", tags);
+    const words = newWords(byN.get(piece.index) ?? "", piece.text, tags);
     if (!words || !keepsAll(piece.text, words)) return null;
     out.push({ index: piece.index, start: piece.start, end: piece.end, before: piece.text, after: withSpacesOf(piece.text, fitted(piece.text, words)), kept: piece.kept });
   }
