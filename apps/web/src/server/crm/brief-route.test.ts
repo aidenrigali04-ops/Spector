@@ -68,12 +68,12 @@ const kept = () =>
        (select count(*) from public.notifications) as told, (select count(*) from public.property_changes) as changes`,
   );
 /** A call with the client, some days ago. */
-const called = async (days: number, { on = contractDispute as string | null, outcome = "connected", body = "Marcus asked about the hearing." } = {}) =>
+const called = async (days: number, { on = contractDispute as string | null, outcome = "connected", body = "Marcus asked about the hearing.", marked = null as string | null } = {}) =>
   (
     await server<{ id: string }>(
-      `insert into public.activities (workspace_id, client_id, matter_id, kind, outcome, body, occurred_at, created_by)
-       values ($1, $2, $3, 'call', $4, $5, now() - $6 * interval '1 day', $7) returning id`,
-      [SEED.firmId, bellhaven, on, outcome, body, days, dana],
+      `insert into public.activities (workspace_id, client_id, matter_id, kind, outcome, body, occurred_at, created_by, marked)
+       values ($1, $2, $3, 'call', $4, $5, now() - $6 * interval '1 day', $7, $8) returning id`,
+      [SEED.firmId, bellhaven, on, outcome, body, days, dana, marked],
     )
   )[0]!.id;
 const noCalls = () => server("delete from public.activities where kind = 'call' and client_id = $1", [bellhaven]);
@@ -133,6 +133,13 @@ describe("a matter's brief", () => {
     // The client's own page counts a call on any of its matters.
     await ask(client(bellhaven));
     expect(prompts[1]).toMatch(/<record n="0"[^>]* of="Matter 2026-0002 Bellhaven lease renewal">A call that connected, [^<]* About the lease\.<\/record>/);
+  });
+
+  it("says how the last call was marked, as its note does", async () => {
+    as("dana");
+    await called(5, { marked: "strategy" });
+    await ask(matter(contractDispute));
+    expect(prompts[0]).toMatch(/<record n="0"[^>]*>A call that connected, \w+ \d{1,2}, \d{4}, marked strategy\. Marcus asked/);
   });
 
   it("counts an update that was delivered as contact, and never one that wasn't", async () => {

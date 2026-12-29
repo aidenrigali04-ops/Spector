@@ -153,6 +153,18 @@ describe("what a record says", () => {
     await server("delete from public.events where title in ('Weekly case call', 'Expert calls')");
   });
 
+  it("isn't when someone on the team is busy with something else, once or every week", async () => {
+    await server(
+      `insert into public.events (workspace_id, title, organizer_id, created_by, starts_at, ends_at, time_zone, recurrence)
+       select $1, 'Piano lesson', $2, $2, now() + interval '1 day', now() + interval '25 hours', 'UTC', rule from (values (null), ('FREQ=WEEKLY')) as r (rule)`,
+      [SEED.firmId, sam],
+    );
+    const got = await read(dana);
+    expect(got.records.filter((r) => r.kind === "event" && r.title === "Event")).toEqual([]);
+    expect(all(got)).not.toContain("Piano lesson");
+    await server("delete from public.events where title = 'Piano lesson'");
+  });
+
   it("isn't a meeting that was canceled", async () => {
     await server(
       `insert into public.meeting_sessions (workspace_id, title, client_id, matter_id, starts_at, ends_at, time_zone, organizer_id, created_by)

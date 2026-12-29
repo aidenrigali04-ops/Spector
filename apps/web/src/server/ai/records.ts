@@ -595,11 +595,11 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
       add: (r, s) => {
         const next = nextDates(r, zone);
         if (!next) return;
+        const line = rowLine("calendar", next[0] ? { ...r, value: { ...r.value, ...next[0], recurrence: null } } : r, zone);
+        // When someone is busy with something else says nothing of this matter, however often it repeats.
+        if (!line) return;
         const more = next.slice(1).map((o) => day(o.startsAt ?? o.startDate));
-        add("event", s, str(r.value.title) ?? "Event", r.value.busyOnly === true ? s.href : `/calendar/event/${r.source.id}`, [
-          rowLine("calendar", next[0] ? { ...r, value: { ...r.value, ...next[0], recurrence: null } } : r, zone),
-          next[0] && (more.length ? `repeats, next also on ${more.join("; ")}` : "repeats"),
-        ].filter(Boolean).join(", "));
+        add("event", s, str(r.value.title) ?? "Event", `/calendar/event/${r.source.id}`, [line, next[0] && (more.length ? `repeats, next also on ${more.join("; ")}` : "repeats")].filter(Boolean).join(", "));
       },
     },
     tasks: { what: "Tasks", add: (r, s) => add("task", s, str(r.value.title) ?? "Task", "/clients/tasks", rowLine("tasks", r, zone) ?? "", str(r.value.completedAt)) },
