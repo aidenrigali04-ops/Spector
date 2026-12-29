@@ -163,7 +163,7 @@ The owner said yes to the parts that need no AI, transcription or Zoom. Those th
 
 **Done when:** ⌘K finds a meeting by a word only its note has. The meeting's link in the matter's channel opens it beside the conversation, note and all. A colleague who opens the same card sees the meeting without the private note, and can't find it by that note's words. The client's record lists the meeting.
 
-**Built** (migration `20261228000670_meetings_found.sql`: two word indexes and three functions, no table; database test `packages/db/test/meetings-found.test.ts`, which holds the functions to the row policies for five people; browser test `e2e/local-meetings-across.spec.ts`).
+**Built** (migration `20261228001170_meetings_found.sql`: two word indexes and three functions, no table; database test `packages/db/test/meetings-found.test.ts`, which holds the functions to the row policies for five people; browser test `e2e/local-meetings-across.spec.ts`).
 
 ### Later
 
