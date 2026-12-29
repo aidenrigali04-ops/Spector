@@ -111,6 +111,8 @@ export interface LedesInvoice {
   totalCents: number;
   discountCents: number;
   taxCents: number;
+  /** What the firm calls it. */
+  taxName?: string | null;
   incrementMinutes: number;
   description: string;
   firmTaxId: string;
@@ -252,7 +254,7 @@ export function toLedes1998b(invoice: LedesInvoice): string {
   }
   if (invoice.discountCents > 0) level(-invoice.discountCents, "Discount", invoice.issuedOn);
   if (invoice.taxCents > 0) {
-    add({ type: "E", units: units(1), adjustmentCents: 0, totalCents: invoice.taxCents, date: invoice.issuedOn, expense: EXPENSE_CODES.other, description: "Sales tax", unitCostCents: invoice.taxCents });
+    add({ type: "E", units: units(1), adjustmentCents: 0, totalCents: invoice.taxCents, date: invoice.issuedOn, expense: EXPENSE_CODES.other, description: invoice.taxName || "Sales tax", unitCostCents: invoice.taxCents });
   }
   if (sum !== invoice.totalCents) throw new Error(`the lines come to ${sum} cents and the invoice to ${invoice.totalCents}`);
   return ["LEDES1998B", LEDES_FIELDS.join("|"), ...records].map((r) => `${r}[]\r\n`).join("");

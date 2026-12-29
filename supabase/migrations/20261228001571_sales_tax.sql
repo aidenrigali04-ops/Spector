@@ -659,6 +659,8 @@ begin
         select jsonb_agg(jsonb_build_object('kind', r.kind, 'name', r.name, 'email', r.email) order by r.position)
         from public.invoice_recipients r where r.invoice_id = inv.id), '[]'::jsonb)),
     subtotal_cents = sums.subtotal, discount_cents = sums.discount, taxable_cents = sums.taxable, tax_cents = sums.tax, total_cents = total,
+    -- The rate's name as it is now, while the percentage is the same.
+    tax_name = coalesce((select t.name from public.tax_rates t where t.id = i.tax_rate_id and t.rate_ppm = i.tax_ppm), i.tax_name),
     client_credit_cents = v_credit,
     amount_due_cents = total - i.amount_paid_cents - v_credit,
     finalize_key = p_key,

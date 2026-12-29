@@ -64,6 +64,7 @@ export function InvoiceCreditNotes({ invoice, readOnly = false, notes, emailOn }
                 <p className="text-xs text-muted">
                   {CREDIT_REASON_LABELS[n.reason]}
                   {n.issuedByName ? ` · ${n.issuedByName}` : ""}
+                  {n.taxCents > 0 ? ` · includes ${formatMoney(n.taxCents)} tax` : ""}
                   {n.refundedCents > 0 ? ` · ${formatMoney(n.refundedCents)} refunded` : ""}
                   {n.keptCents > 0 ? ` · ${formatMoney(n.keptCents)} kept as credit` : ""}
                   {n.creditBackCents > 0 ? ` · ${formatMoney(n.creditBackCents)} back to their credit` : ""}
