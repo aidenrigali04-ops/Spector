@@ -164,7 +164,7 @@ test("a page nobody could read is typed in, found by search, and opened from a s
   await shot(page, "again-4-typing");
   await page.getByRole("button", { name: "Save the text" }).click();
   await expect(page.getByText("Saved. Search, chat and reviews now use this text, and say that a person typed it.")).toBeFocused();
-  await expect(page.locator("pre")).toHaveText(TYPED);
+  await expect(page.getByTestId("page-text")).toHaveText(TYPED);
   await expect(page.getByText("Typed by a person", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("1 page · 1 typed by a person")).toBeVisible();
   await expect(page.getByText(/^Dana Okafor typed in this page · /)).toBeVisible();
@@ -179,7 +179,7 @@ test("a page nobody could read is typed in, found by search, and opened from a s
   await expect(found).toContainText("Typed by a person");
   await shot(page, "again-6-found");
   await found.click();
-  await expect(page.locator("pre")).toContainText(PASSAGE);
+  await expect(page.getByTestId("page-text")).toContainText(PASSAGE);
 
   // A review table's answer is linked to a passage of it.
   await page.goto("/review-tables");
@@ -232,14 +232,14 @@ test("a page nobody could read is typed in, found by search, and opened from a s
   await expectAccessible(page);
   await shot(page, "again-8-cited");
 
-  // What was typed is corrected: the citation made before says that its source changed.
+  // A word of the passage was mistyped, and is corrected: the citation made before says that its source changed.
   const correct = page.getByRole("button", { name: "Correct the text" });
   await expectHydrated(correct);
   await correct.click();
-  await page.getByRole("textbox", { name: "The text of page 1" }).fill(TYPED.replace("May 2", "May 3"));
-  await page.getByRole("textbox", { name: "Why you're changing it" }).fill("Mistyped the day");
+  await page.getByRole("textbox", { name: "The text of page 1" }).fill(TYPED.replace("harbor master", "harbor police"));
+  await page.getByRole("textbox", { name: "Why you're changing it" }).fill("Mistyped who was told");
   await page.getByRole("button", { name: "Save the correction" }).click();
-  await expect(page.locator("pre")).toContainText("May 3");
+  await expect(page.getByTestId("page-text")).toContainText("harbor police");
   await expect(page.getByText("Typed by a person", { exact: true }).first()).toBeVisible();
   await page.goto(table);
   await expectHydrated(page.getByRole("button", { name: "Add documents" }));
