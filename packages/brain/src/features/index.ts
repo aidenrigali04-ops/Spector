@@ -8,6 +8,7 @@ export * from "./docs/checks";
 export * from "./docs/numbers";
 export * from "./docs/findings";
 export * from "./docs/record-check";
+export * from "./docs/fill";
 export * from "./docs/read";
 export * from "./docs/recorded";
 export * from "./docs/draft";

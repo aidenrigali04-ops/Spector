@@ -51,6 +51,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { buildClientsBriefCases } from "./features/clients-brief";
 import { buildDocsFindingsCases } from "./features/docs-findings";
+import { buildDocsFillCases } from "./features/docs-fill";
 import { buildDocsRecordsCases } from "./features/docs-records";
 import { buildClientsLogCases } from "./features/clients-log";
 import { buildClientsFollowUpCases } from "./features/clients-follow-up";
@@ -2311,6 +2312,7 @@ export function writeFeatureSets(): void {
     "docs-proofread": buildDocsProofreadCases(),
     "docs-findings": buildDocsFindingsCases(),
     "docs-records": buildDocsRecordsCases(),
+    "docs-fill": buildDocsFillCases(),
     "messages-read": buildMessagesReadCases(),
     "messages-catch-up": buildMessagesCatchUpCases(),
     "messages-search": buildMessagesSearchCases(),
@@ -2319,10 +2321,10 @@ export function writeFeatureSets(): void {
     "meetings-tasks": buildMeetingsTasksCases(),
     "meetings-recap": buildMeetingsRecapCases(),
     "clients-brief": buildClientsBriefCases(),
+    "agreements-reword": buildAgreementsRewordCases(),
     "clients-log": buildClientsLogCases(),
     "clients-follow-up": buildClientsFollowUpCases(),
     "clients-next-step": buildClientsNextStepCases(),
-    "agreements-reword": buildAgreementsRewordCases(),
     "clients-paste": buildClientsPasteCases(),
   };
   for (const [name, cases] of Object.entries(sets)) {

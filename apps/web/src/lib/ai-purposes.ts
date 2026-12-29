@@ -31,10 +31,11 @@ const PURPOSES: Record<string, string> = {
   docs_dates: "Listing a document's dates",
   docs_changes: "Saying what changed in a document",
   docs_records: "Checking a document against the records",
+  docs_fill: "Filling in a document's blanks",
+  agreements_reword: "Rewording part of an agreement",
   clients_log: "Tidying notes of a call or a meeting",
   clients_follow_up: "Drafting a follow-up email",
   clients_next_step: "Suggesting a matter's next step",
-  agreements_reword: "Rewording part of an agreement",
   clients_paste: "Reading a pasted signature or letter",
   unspecified: "Other",
 };
