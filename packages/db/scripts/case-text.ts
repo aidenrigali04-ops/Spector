@@ -1,6 +1,6 @@
 /**
  * The owner's commands for the opinion text store (CourtListener's bulk opinions file as plain text, and its
- * citation map; migration 20261228001588). The text is about 118 GB, so it lives in its own database, named by
+ * citation map; migration 20261229000100). The text is about 118 GB, so it lives in its own database, named by
  * SPECTOR_CASE_TEXT_DATABASE_URL (a direct or session connection: COPY, a temporary table and a session lock do
  * not work through a transaction pooler). They print counts only, never a URL or key.
  *
@@ -50,7 +50,7 @@ const LOAD_LOCK = 20261228410;
 const MIGRATIONS = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "supabase", "migrations");
 const SCHEMA = [
   { table: "case_index_cases", file: "20261227000100_case_index.sql" },
-  { table: "case_index_opinions", file: "20261228001588_case_text.sql" },
+  { table: "case_index_opinions", file: "20261229000100_case_text.sql" },
 ];
 
 const env = process.env;
