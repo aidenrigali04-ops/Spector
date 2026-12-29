@@ -54,7 +54,7 @@ Dec 29, about 1:45 am Pacific, after #343 merged, and #342 since. The newest mig
 
 | PR | What it brings | Migration | Waits on |
 | --- | --- | --- | --- |
-| #340 | Docs AI: Help me write at the cursor (Task 39, first part), off on the live site | None | Its browser tests, then Ready |
+| #349 | Docs AI: a change in one's own words, on what's selected or from the panel (Task 39, second part), off on the live site | None | Its browser tests, then Ready |
 | #278 | Our own copy of the court opinions | At its turn | The owner: it needs a second database. It conflicts with `main`; leave it alone until then |
 | #344 | Invoicing 5b, last part: billing on Clients' pages | None | Its browser tests, then Ready |
 | #345 | AI in Meetings, from the typed notes, off on the live site | None | #340 first, then `main` merged in and Ready |
