@@ -73,6 +73,8 @@ export const WORK_PURPOSES = [
   "docs_changes",
   /** Checking an open document's amounts, dates, times and names against the firm's records. */
   "docs_records",
+  /** Rough notes of a call or a meeting, written out as it's logged, with what they leave to be done and what has changed. */
+  "clients_log",
   /** A call whose caller named no purpose. */
   "unspecified",
 ] as const;

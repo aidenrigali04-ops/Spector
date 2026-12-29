@@ -22,7 +22,8 @@ import { Badge, Button, IconButton, Popover, Skeleton, Spinner, Tip } from "../u
 import { EmptyCell, PersonCell, STATUS_LABELS, StatusCell } from "./cells";
 import { useRow } from "./index-table";
 import { ChoiceEditor, RolesEditor, TextEditor, useInlineSave, type ChoiceOption, type InlineSave } from "./inline-edit";
-import { Consent, dateOnly, PersonValue, ROLE_LABEL } from "./record-parts";
+import { Consent, PersonValue } from "./record-parts";
+import { amountText, dateOnly, ROLE_LABEL } from "./record-words";
 
 /*
  * The properties a person edits on a client, a person or a matter, as HubSpot lists them in a record's
@@ -61,12 +62,7 @@ function NONE() {
   return NO_VALUE;
 }
 
-const MONEY = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
-const NUMBER = new Intl.NumberFormat("en-US", { maximumFractionDigits: 10 });
-
-/** A number or an amount as it reads: "1,250", "$1,250.50". Something else kept there reads as it is. */
-const amount = (def: PropertyDef, value: PropertyValue) =>
-  typeof value === "number" ? (def.input === "money" ? MONEY : NUMBER).format(value) : String(value);
+const amount = (def: PropertyDef, value: PropertyValue) => amountText(def.input === "money", value);
 
 export const PROPERTIES: Record<EditableObject, PropertyDef[]> = {
   client: [

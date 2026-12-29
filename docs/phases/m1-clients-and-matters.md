@@ -1533,8 +1533,8 @@ Practice-neutral: nothing here assumes injury, litigation or any other practice.
 The owner's plan has eight features. Each follows [ai-slices.md](ai-slices.md), behind its own switch, and the AI owner reviews each pull request. They ship in five parts:
 
 - [x] **6a. The Spector brief** (`clients-brief`, `clients/ai-brief`)
-- [ ] **6b. Log from notes:** rough or dictated notes of a call or a meeting become a clean note, follow-up tasks and property changes, as a preview. Each part can be dropped, and nothing is saved until it's accepted. Tasks and their days work as in Meetings (`meetings-tasks`).
-- [ ] **6c. Smart fill:** Create client, Create person and Import filled from a pasted signature, letterhead or engagement letter. Each filled field stays marked until it's confirmed. The reading part isn't tied to Clients: Docs and Agreements fill from records by the same rule (the model picks the source, code copies the value).
+- [x] **6b. Log from notes** (`clients-log`, `clients/ai-log`)
+- [ ] **6c. Smart fill:** Create client, Create person and Import filled from a pasted signature, letterhead or engagement letter. Each filled field stays marked until it's confirmed. It's built on `fields.ts`, which 6b added for any product: the model says which words give a value, and code reads the value out of them.
 - [ ] **6d. Draft a follow-up,** from the latest activity, as a draft on the record that's never sent (as Meetings' recap is), **and Next step:** what to do about a stalled matter, with the reason, made a task with one click.
 - [ ] **6e. Filters in words,** which build filters that are shown and can be changed, **and Cleanup:** duplicates, names that don't agree and missing roles, proposed in Data quality's review list. Nothing merges by itself.
 
@@ -1547,3 +1547,14 @@ The owner's plan has eight features. Each follows [ai-slices.md](ai-slices.md), 
 - **What code decides** (`packages/brain/src/features/clients/brief.ts`): a sentence that names no record is left out and counted, and a figure or a day that isn't in its records is marked. Nothing is said to have changed when no contact is on file, or when all it rests on is from before the contact.
 - **Ask in chat** opens a chat with the record in it, as the Chat button does. There's no second question box.
 - **Tests:** the call (18), the reader (5 new), the route (13: walls, a declined client, billing, the day's limit), the card in each state (11), the eval's cases (10) and their scoring, and `e2e/local-client-brief.spec.ts`.
+
+### Task 56: Log from notes
+
+- **What it is:** in Log call and Log meeting, once something is typed, "Tidy with Spector" writes the notes out and lists the tasks and the changes to what's on file that they hold. What was typed stays one press away, both can be edited, and the one showing is the one saved.
+- **Nothing is saved until the call is logged,** and then all of it at once, or none of it (`logWithParts` in `clients/activity-actions.ts`). A part that can't be saved says why on its own row. A line beside the button names what goes with the call, in case the parts are out of sight.
+- **What starts ticked:** tasks, and a change that fills something empty. One that would replace a value doesn't, nor does one the notes give two answers for, nor an amount of money (a firm's own property can be a fee).
+- **What may change** is a list in code (`FACTS` in `server/crm/log-notes.ts`): the facts someone says on a call, and the firm's own properties. Never AI use, a status or a stage, who is responsible or who can open a record, nor rates and billing. A new built-in property isn't on it until it's added there. The save checks the same list.
+- **What code decides** (`packages/brain/src/features/clients/log.ts`, `features/fields.ts`, `core/src/ai-fields.ts`): a sentence that rests on no line is dropped. A figure that wasn't typed is marked, and so are figures, lines and @mentions of the notes that didn't make it. A new value is read out of the words themselves, by how its type is written, and checked as if it had been typed on the record. A task's day is worked out from the day of the call.
+- **A client who declined AI use** has no button, and the route stops too, also when the person on the call is a contact of another client who declined.
+- **Shared with other products:** `features/noted-tasks.ts` (Meetings' own rules, moved and not changed) and the filled-in fields, which Smart fill uses next.
+- **Tests:** the values (`core/src/ai-fields.test.ts`), the call and the fields (`packages/brain`), the route and the save (`server/crm/log-notes.test.ts`, 10), the sheet (`components/crm/log-tidy.test.tsx`, 20), the eval's cases (11) and their scoring, and `e2e/local-log-notes.spec.ts`.

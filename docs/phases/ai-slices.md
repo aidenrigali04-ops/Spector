@@ -41,6 +41,15 @@ The example's file is in brackets.
 
 The lists in steps 1, 3, 5 and 8 are shared. Add your product's lines together, and change nobody else's.
 
+## Filling in properties
+
+A feature that reads values for a record's properties out of something written (a call's notes, a letterhead, an agreement) uses `packages/brain/src/features/fields.ts`, and `ai-fields.ts` in core. Log from notes in Clients is the worked example.
+
+- **The feature lists the fields** (`FillField`): its own key, whose it is, its label and type, a choice's options and what it holds now. Build the list from the properties that may be filled in, not from all of them with some taken out.
+- **The model answers with a field, a passage and the words copied from it.** `filledFrom` keeps it only when the words are there, reads the value out of them by its type (`valueIn`), and checks it with the rules for a value typed by hand. The value is never the model's own.
+- **Two different answers are both kept** (`others`), for the person to choose from. What the field already holds isn't offered.
+- **Nothing is filled in until a person says so,** and one that would replace a value starts unticked.
+
 ## The firm's records
 
 A feature that needs more than what's open (whose file it is, what they agreed to, what they owe, what's coming up) uses one reader. Don't write a second.

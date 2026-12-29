@@ -80,7 +80,13 @@ const plain = (s: string) => s.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
 
 const read = (p: DocPassage, without: DocPassageRun["change"]) => [p.runs, ...p.notes].map((runs) => runs.filter((r) => r.change !== without).map((r) => r.text).join("")).join("\n");
 /** A passage's words and footnotes as the document stands: what's only suggested in isn't in it, and what's suggested out is. */
-export const asItStands = (p: DocPassage): string => read(p, "added");
+export function asItStands(p: DocPassage): string {
+  let text = STANDS.get(p);
+  if (text === undefined) STANDS.set(p, (text = read(p, "added")));
+  return text;
+}
+/** Kept while the passage is: a long contract's are read again for each of its terms. */
+const STANDS = new WeakMap<DocPassage, string>();
 /** The same with every suggestion made. */
 export const asSuggested = (p: DocPassage): string => read(p, "removed");
 
@@ -106,6 +112,15 @@ function termPattern(term: string): RegExp {
   const forms = (/\p{L}$/u.test(last) ? numbers(last) : [last]).map((w) => [...parts, w].join(" "));
   const all = [...new Set(forms.flatMap((f) => [f, f.toUpperCase()]))].sort((a, b) => b.length - a.length);
   return new RegExp(`(?<![\\p{L}\\p{N}])(?:${all.map(spaced).join("|")})(?:['’][sS]?)?(?![\\p{L}\\p{N}])`, "gu");
+}
+
+/** Whether a text may have the term at all, before it's looked for: most of a long contract's paragraphs have none of one. */
+function mayHave(term: string): (text: string) => boolean {
+  const [first = "", ...more] = flat(term).split(" ");
+  // One and many of a word begin alike: "Party", "Parties".
+  const start = more.length ? first : first.slice(0, Math.max(1, first.length - 3));
+  const capitals = start.toUpperCase();
+  return (text) => text.includes(start) || text.includes(capitals);
 }
 
 const MEANS = "(?:means?|refers?\\s+to|includes?|(?:has|have)\\s+the\\s+(?:following\\s+)?meanings?|(?:is|are)\\s+defined)\\b";
@@ -141,6 +156,7 @@ function leadsUp(lead: string): boolean {
  * mentions it: a quoted word on its own doesn't define anything, and neither does (as "Rent" is defined above).
  */
 export function definitionIn(text: string, term: string): Definition | null {
+  if (!mayHave(term)(text)) return null;
   const quoted = quotedPattern(term);
   let weak: Definition | null = null;
   for (const m of text.matchAll(new RegExp(quoted, "gu"))) {
@@ -188,13 +204,13 @@ export const quotesTerm = (term: string, passages: readonly DocPassage[]): boole
   return passages.some((p) => pattern.test(asItStands(p)));
 };
 
-/** `text` without the longer terms that have `term` in them: "Base Rent" isn't a use of "Rent". */
-const without = (text: string, term: string, others: readonly string[]) => {
+/** A text without the longer terms that have `term` in them: "Base Rent" isn't a use of "Rent". */
+function withoutLonger(term: string, others: readonly string[]): (text: string) => string {
   const own = termPattern(term);
-  return others
-    .filter((o) => flat(o).length > flat(term).length && (flat(o).match(own)?.length ?? 0) > 0)
-    .reduce((all, o) => all.replace(termPattern(o), (m) => " ".repeat(m.length)), text);
-};
+  const may = mayHave(term);
+  const longer = others.filter((o) => flat(o).length > flat(term).length && may(o) && (flat(o).match(own)?.length ?? 0) > 0).map((o) => ({ pattern: termPattern(o), may: mayHave(o) }));
+  return (text) => longer.reduce((all, o) => (o.may(all) ? all.replace(o.pattern, (m) => " ".repeat(m.length)) : all), text);
+}
 
 /**
  * How often the text uses `term`: not in headings, not in what leads up to its definition, and not as part of one of
@@ -202,19 +218,22 @@ const without = (text: string, term: string, others: readonly string[]) => {
  */
 export function usesOf(term: string, passages: readonly DocPassage[], defined: readonly PassageLink[], others: readonly string[] = []): number {
   const pattern = termPattern(term);
+  const [may, alone] = [mayHave(term), withoutLonger(term, others)];
   const at = new Set(defined.map((d) => d.index));
   return passages.reduce((n, p) => {
     if (p.kind === "heading") return n;
     const text = asItStands(p);
+    if (!may(text)) return n;
     const from = at.has(p.index) ? (definitionIn(text, term)?.end ?? text.length) : 0;
-    return n + (without(text, term, others).slice(from).match(pattern)?.length ?? 0);
+    return n + (alone(text).slice(from).match(pattern)?.length ?? 0);
   }, 0);
 }
 
 /** Where the text uses `term`, in order, and not as part of one of its `others`. */
 export const placesOf = (term: string, passages: readonly DocPassage[], others: readonly string[] = []): PassageLink[] => {
   const pattern = termPattern(term);
-  return passages.filter((p) => without(asItStands(p), term, others).search(pattern) >= 0).map(link);
+  const [may, alone] = [mayHave(term), withoutLonger(term, others)];
+  return passages.filter((p) => may(asItStands(p)) && alone(asItStands(p)).search(pattern) >= 0).map(link);
 };
 
 /* ───────────────────────────── dates ───────────────────────────── */

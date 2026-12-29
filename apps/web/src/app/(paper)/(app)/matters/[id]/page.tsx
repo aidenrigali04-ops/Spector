@@ -6,6 +6,7 @@ import { MatterRecordView } from "@/components/crm/matter-record";
 import { RecordLoadError, RecordSkeleton } from "@/components/crm/record-frame";
 import { aiFeatureOn } from "@/lib/ai-features";
 import { matterTab } from "@/lib/matter-tabs";
+import { canTidyNotes } from "@/server/ai/consent";
 import { eventsForRecord, type RecordEvents } from "@/server/calendar/search";
 import { clientFacets } from "@/server/crm/clients";
 import { matterFollowThrough, type MatterFollowThrough } from "@/server/crm/follow-through";
@@ -92,6 +93,7 @@ async function MatterRecordLoader({ params, searchParams }: PageProps<"/matters/
         people: record.people,
         members: members.map((m) => ({ id: m.id, name: m.name })),
         viewerId: viewer.id,
+        tidy: canTidyNotes(record.client.aiConsent),
       }}
       followThrough={followThrough}
       leadCan={leadCan}

@@ -7,14 +7,15 @@ import { seesBillingOn } from "@/server/billing/invoices";
 import { hasBillingSettings, readBillingSettingsOn } from "@/server/billing/settings";
 import { asViewer } from "@/server/sql";
 import { administers } from "@/server/viewer";
-import { SettingsHeader, TableSkeleton } from "../settings-ui";
+import { TableSkeleton } from "../settings-ui";
+import { InvoicingHeader } from "./invoicing-header";
 
 export const metadata: Metadata = { title: "Invoicing settings" };
 
 export default function InvoicingSettingsPage() {
   return (
     <>
-      <SettingsHeader title="Invoicing">How the firm&apos;s invoices are numbered, what they say, how time is billed and when clients are reminded.</SettingsHeader>
+      <InvoicingHeader current="general" />
       <Suspense fallback={<TableSkeleton rows={6} />}>
         <Settings />
       </Suspense>
