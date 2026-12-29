@@ -32,7 +32,9 @@ The product is built as modules, each modeled on a product people already know. 
 
 **Not now:**
 - **Paid AI test runs.** The AI slices themselves are open (owner, Dec 28): the AI owner writes the pattern they all follow, and reviews each one (see "AI slices" below). No paid run for now (owner, Dec 29): pull requests merge without one, and every AI feature stays off on the live site. `pnpm evals:live` still needs the owner's yes.
-- **Integrations.** Gmail, Zoom, Word and Outlook wait too.
+- **The Word and Outlook add-ins.** Other integrations are open (owner, Dec 29), in the order of [integrations.md](integrations.md). Members connect their own tools through WorkOS Pipes, which is never used for signing in to Spector. Nothing in a module mentions a tool until someone has connected it.
+  - Slice 1 (`integrations/hubspot-connect`, no migration): Connect, the account that's connected, and Disconnect, on HubSpot's page in Integrations. Code: `lib/integrations/` and `api/integrations/callback`. It's off, and HubSpot says "Coming soon", until `WORKOS_API_KEY` and `SPECTOR_INTEGRATIONS=hubspot` are set. Leave it off on the live site until Slice 2, because nothing reads HubSpot yet.
+  - Next, Slice 2: HubSpot into Clients, with the properties the firm chooses, and a member's connections end when they leave the firm.
 
 **Case Review** ([cr-case-review.md](cr-case-review.md)). Open since Dec 28, when the owner asked for every unfinished slice to be finished; nobody has it yet. Slices 1 and 2 overlap M0's D4 to D6, so start by writing down what's really left. Slices 3 to 5 hold the parts that only suit personal injury (chronology, providers, records tracker and bill lines), and other practice areas come later.
 

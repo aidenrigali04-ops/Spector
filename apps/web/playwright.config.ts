@@ -79,6 +79,9 @@ const web = {
     // The workflow review panel and its routes (F track, slice 2) are off unless asked for.
     SPECTOR_WORKFLOW_REVIEW: "true",
     SPECTOR_WORKFLOW_EVENTS: "true",
+    // No tool can be connected, whatever .env.local says: a test never asks WorkOS anything.
+    WORKOS_API_KEY: "",
+    SPECTOR_INTEGRATIONS: "",
   },
 };
 

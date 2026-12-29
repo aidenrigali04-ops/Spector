@@ -1,9 +1,16 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ToolConnections } from "@/lib/integrations/tools";
 import { findIntegrations, INTEGRATIONS, STACK_TOOLS } from "./integrations";
-import { IntegrationsButton } from "./integrations-overlay";
+import { IntegrationsButton, LOST_COPY } from "./integrations-overlay";
+
+const server = {
+  status: vi.fn<ToolConnections["status"]>(async () => ({ on: false })),
+  connect: vi.fn<ToolConnections["connect"]>(async () => ({ ok: false })),
+  disconnect: vi.fn<ToolConnections["disconnect"]>(async () => ({ ok: true })),
+};
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -12,7 +19,7 @@ beforeAll(() => {
 let root: Root | undefined;
 beforeEach(() => {
   root = createRoot(document.body.appendChild(document.createElement("div")));
-  act(() => root!.render(<IntegrationsButton />));
+  act(() => root!.render(<IntegrationsButton tools={server} />));
 });
 afterEach(() => {
   act(() => root?.unmount());
@@ -75,5 +82,79 @@ describe("the integrations overlay", () => {
     expect(dialog()!.textContent).toContain("No integrations match “zzz”.");
     act(() => named(`Show all ${INTEGRATIONS.length}`).click());
     expect(cards()).toHaveLength(INTEGRATIONS.length);
+  });
+});
+
+describe("connecting a tool that is turned on", () => {
+  const openTool = async (id: string) => {
+    await open();
+    act(() => cards().find((c) => c.dataset.tool === id)!.click());
+    await flush();
+  };
+  const press = async (name: string) => {
+    act(() => named(name).click());
+    await flush();
+  };
+
+  it("offers Connect, and says so when it couldn't start", async () => {
+    server.status.mockResolvedValueOnce({ on: true, connection: null });
+    await openTool("hubspot");
+    expect(dialog()!.textContent).not.toContain("Coming soon");
+    expect(dialog()!.textContent).toContain("You'll approve this in HubSpot. Nothing is shared until you do.");
+    await press("Connect");
+    expect(server.connect).toHaveBeenCalledWith("hubspot");
+    expect(dialog()!.querySelector('[role="status"]')!.textContent).toBe("HubSpot wasn't connected. Try again in a moment.");
+  });
+
+  it("names the account that is connected, and disconnects it", async () => {
+    server.status.mockResolvedValueOnce({ on: true, connection: { account: "Hale & Co", expired: false } });
+    await openTool("hubspot");
+    expect(dialog()!.textContent).toContain("Connected to Hale & Co. Only you can use this connection.");
+    await press("Disconnect");
+    expect(dialog()!.textContent).toContain("HubSpot is disconnected.");
+    expect(named("Connect")).toBeTruthy();
+  });
+
+  it("asks to connect again when the tool stopped accepting it", async () => {
+    server.status.mockResolvedValueOnce({ on: true, connection: { account: null, expired: true } });
+    await openTool("hubspot");
+    expect((named("Connect again") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("opens at the tool on the way back, says how it went, and cleans the address", async () => {
+    act(() => root!.unmount());
+    window.history.replaceState(null, "", "/dashboard?integration=hubspot&result=cancelled&keep=1");
+    server.status.mockResolvedValueOnce({ on: true, connection: null });
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    act(() => root!.render(<IntegrationsButton tools={server} />));
+    await flush();
+    await flush();
+    expect(dialog()!.querySelector("h2")!.textContent).toBe("HubSpot");
+    expect(dialog()!.textContent).toContain("You didn't finish connecting HubSpot, so nothing is shared.");
+    expect(window.location.search).toBe("?keep=1");
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("says nothing was connected when the attempt was lost, and only then", async () => {
+    await open();
+    expect(dialog()!.textContent).not.toContain(LOST_COPY);
+    act(() => root!.unmount());
+    window.history.replaceState(null, "", "/dashboard?integration=all&result=failed");
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    act(() => root!.render(<IntegrationsButton tools={server} />));
+    await flush();
+    await flush();
+    expect(cards()).toHaveLength(INTEGRATIONS.length);
+    expect(dialog()!.textContent).toContain(LOST_COPY);
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("shows every tool as still to come where it's given no connections (the sample firm)", async () => {
+    server.status.mockClear();
+    act(() => root!.render(<IntegrationsButton />));
+    await openTool("hubspot");
+    expect(dialog()!.textContent).toContain("Connecting HubSpot is coming soon.");
+    expect((named("Connect") as HTMLButtonElement).disabled).toBe(true);
+    expect(server.status).not.toHaveBeenCalled();
   });
 });
