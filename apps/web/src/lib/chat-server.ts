@@ -35,6 +35,7 @@ import {
   saveRecalledFrom,
   saveSummary,
   settleAnswer,
+  markChangeOffered,
   saveSuggestions,
   summaryDue,
   type Actor,
@@ -778,7 +779,7 @@ export async function* runTurn(opts: {
           // nothing was found (seen live, 2026-12-28): when there is a card, the reply points to it instead.
           const offered = changing ? (await changing).length > 0 : false;
           const question = offered ? CHANGE_OFFERED_COPY : e.question;
-          ({ id: replyId } = await addMessage(db, member, conversationId, "assistant", { kind: "clarify", question }));
+          ({ id: replyId } = await addMessage(db, member, conversationId, "assistant", { kind: "clarify", question, ...(offered ? { changeOffered: true as const } : {}) }));
           yield offered ? { ...e, question } : e;
           break;
         }
@@ -801,7 +802,11 @@ export async function* runTurn(opts: {
           if (changing) {
             // What the member asked to change, as cards to confirm: shown, never stored, and nothing is changed here.
             const proposals = await changing;
-            if (proposals.length > 0 && !opts.signal?.aborted) yield publicChatEvent({ type: "changes", proposals });
+            if (proposals.length > 0 && !opts.signal?.aborted) {
+              // The reply is marked, so a reopened chat says a card was here in place of pointing at nothing.
+              if (replyId) await markChangeOffered(db, member, replyId).catch((err: unknown) => console.error("Marking a reply's change card failed", err));
+              yield publicChatEvent({ type: "changes", proposals });
+            }
           }
           break;
         case "suggestions": {

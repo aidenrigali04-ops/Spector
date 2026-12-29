@@ -5,6 +5,8 @@ export const CHANGES_HEADING = "Confirm this change";
 export const CHANGE_NOTE = "Nothing changes until you confirm.";
 /** The reply, in place of a question back, when a card under it already offers the change asked for. */
 export const CHANGE_OFFERED_COPY = "The change is on the card below. Nothing changes until you confirm it.";
+/** Under a reply in a reopened chat, where its card was: cards are never stored. */
+export const CHANGE_CARD_GONE_COPY = "A card offered a change here. Cards are not kept when a chat is reopened. If you did not confirm it, ask again.";
 export const CONFIRM_CHANGE_COPY = "Confirm";
 export const DISMISS_CHANGE_COPY = "Dismiss";
 export const UNDO_CHANGE_COPY = "Undo";

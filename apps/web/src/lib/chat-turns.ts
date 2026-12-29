@@ -61,6 +61,8 @@ export interface Turn extends SentWith {
   factProposals?: FactProposal[];
   /** Changes Spector proposes under the answer, each for the member to confirm. Never stored. */
   changeProposals?: ChangeProposal[];
+  /** A reopened chat: a card offered a change under this reply, and is gone. Stored with the reply. */
+  changeOffered?: true;
   /** Next prompts offered under the answer, sent as the next message with one click. Stored with the answer. */
   suggestions?: string[];
   /** Earlier work the answer uses (chat recall): the "Using:" chip above it. Stored with the answer. */
@@ -183,8 +185,8 @@ export type StoredMessage =
       role: "assistant";
       content:
         /** `answer`: a fixed-order answer, or a general one (`kind: "general"`). */
-        | { kind: "answer"; answer: unknown; sources: unknown[]; final: boolean; suggestions?: unknown; recalled?: unknown; recordScope?: unknown }
-        | { kind: "clarify"; question: string }
+        | { kind: "answer"; answer: unknown; sources: unknown[]; final: boolean; suggestions?: unknown; recalled?: unknown; recordScope?: unknown; changeOffered?: unknown }
+        | { kind: "clarify"; question: string; changeOffered?: unknown }
         | { kind: "error"; message: string };
     };
 
@@ -209,7 +211,7 @@ export function turnsFromMessages(messages: readonly StoredMessage[]): Turn[] {
     const c = m.content;
     // A reply stored after an error on the same question is its retry: the error is over.
     // A later reply replaces the earlier one, so the earlier one's "Using:" chip goes with it.
-    let turn: Turn = c.kind === "error" ? last : { ...last, error: null, recalled: undefined, recordScope: undefined };
+    let turn: Turn = c.kind === "error" ? last : { ...last, error: null, recalled: undefined, recordScope: undefined, changeOffered: undefined };
     if (c.kind === "clarify") turn = applyChatEvent(turn, { type: "clarify", question: c.question });
     else if (c.kind === "error") turn = applyChatEvent(turn, { type: "error", message: c.message });
     else {
@@ -231,6 +233,7 @@ export function turnsFromMessages(messages: readonly StoredMessage[]): Turn[] {
         if (offered?.type === "suggestions" && offered.suggestions.length > 0) turn = applyChatEvent(turn, offered);
       }
     }
+    if (c.kind !== "error" && c.changeOffered === true) turn = { ...turn, changeOffered: true };
     turns[turns.length - 1] = turn;
   }
   return turns;

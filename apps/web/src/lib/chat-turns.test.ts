@@ -53,6 +53,16 @@ describe("applyChatEvent", () => {
 });
 
 describe("turnsFromMessages", () => {
+  it("says a change card was under a reply only when the stored reply is marked so", () => {
+    const u = (id: string): StoredMessage => ({ id, role: "user", content: { text: "Rename it", slash: null, mode: "quick", document: null } });
+    const ask = (changeOffered?: unknown): StoredMessage => ({ id: "a", role: "assistant", content: { kind: "clarify", question: "On the card.", changeOffered } });
+    expect(turnsFromMessages([u("u1"), ask(true)])[0]!.changeOffered).toBe(true);
+    expect(turnsFromMessages([u("u1"), ask()])[0]!.changeOffered).toBeUndefined();
+    expect(turnsFromMessages([u("u1"), ask("yes")])[0]!.changeOffered).toBeUndefined();
+    // A later reply to the same question replaces the earlier one, and its mark.
+    expect(turnsFromMessages([u("u1"), ask(true), ask()])[0]!.changeOffered).toBeUndefined();
+  });
+
   const user = (id: string, text: string): StoredMessage => ({
     id,
     role: "user",
