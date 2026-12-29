@@ -502,4 +502,22 @@ describe("whose turn it is", () => {
     expect(await canAct(ag, "sam.ortiz@haleortiz.example")).toBe(false);
     expect((await refused(signInApp(SAM, ag))).message).toBe("It isn't your turn yet: Ada Moss signs first.");
   });
+
+  it("is signed by a named signer who can only view its matter", async () => {
+    const kept = await id(
+      "insert into public.matters (workspace_id, client_id, number, name, access, lead_id, created_by) values ($1, $2, '4101.090', 'Acme lease renewal', 'team', $3, $3) returning id",
+      [firm, acme, RACHEL],
+    );
+    await asUser(RACHEL, (tx) => tx.query("select public.share_matter($1, $2, p_level => 'viewer')", [kept, SAM]));
+    const ag = await ready(RACHEL, { matter: kept, order: false });
+    await send(RACHEL, ag);
+    // Its matter is Sam's to read, not to change. Signing is Sam's own act.
+    expect((await refused(asUser(SAM, (tx) => tx.query("update public.agreements set title = 'Changed' where id = $1", [ag])))).hint).toBe("view_only");
+    const mine = await signInApp(SAM, ag);
+    expect(mine.role).toBe("signer");
+    await firmSigns(mine.link_path, "Sam Ortiz");
+    expect((await order(ag)).find(([email]) => email === "sam.ortiz@haleortiz.example")?.[2]).toBe("signed");
+    await adaSigns(ag);
+    expect((await one<{ status: string }>("select status from public.agreements where id = $1", [ag])).status).toBe("completed");
+  });
 });

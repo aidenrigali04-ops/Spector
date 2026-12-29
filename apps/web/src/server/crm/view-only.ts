@@ -1,4 +1,5 @@
 import "server-only";
+import type { Queryable } from "@spector/db";
 import { row, rows, tryAsViewer } from "@/server/sql";
 import { UUID } from "./timeline";
 
@@ -12,15 +13,22 @@ export type ViewedRecord = "client" | "matter";
 /** Whoever is reading can only look at the record, and who they'd ask to work on it: nobody, when that person left. */
 export interface ViewOnly {
   ask: string | null;
+  /** A matter is asked about from its page, once at a time. A client isn't: each of its matters has its own lead. */
+  request: { matterId: string; asked: boolean } | null;
 }
 
 const WHOSE = { client: "responsible_id", matter: "lead_id" } as const;
 
+/** Whether the database can give a share to view yet, and take a request to work on what somebody views: pages are live a few minutes before it can. */
+export async function hasShareLevel(q: Queryable): Promise<boolean> {
+  return (await row<{ on: boolean }>(q, `select to_regprocedure('public.set_share_level(uuid, text)') is not null as "on"`))?.on === true;
+}
+
 /** Null for whoever can work on it. Whatever goes wrong here the record still opens, and the database still refuses. */
 export async function viewOnly(object: ViewedRecord, id: string): Promise<ViewOnly | null> {
   if (!UUID.test(id)) return null;
-  const { data, error } = await tryAsViewer((q, viewer) =>
-    row<ViewOnly>(
+  const { data, error } = await tryAsViewer(async (q, viewer) => {
+    const found = await row<{ ask: string | null }>(
       q,
       // Its lead or responsible attorney, and whoever shared it when there's none at the firm.
       `select (select coalesce(nullif(p.display_name, ''), p.email)
@@ -38,8 +46,12 @@ export async function viewOnly(object: ViewedRecord, id: string): Promise<ViewOn
                where who.id <> $2 order by who.nth limit 1) as ask
        where private.views_${object}_only($1)`,
       [id, viewer.id, viewer.firm.id],
-    ),
-  );
+    );
+    if (!found) return null;
+    if (object === "client" || !(await hasShareLevel(q))) return { ask: found.ask, request: null };
+    const waiting = await rows(q, "select 1 from public.access_requests where matter_id = $1 and requester_id = $2 and status = 'pending' and to_work", [id, viewer.id]);
+    return { ask: found.ask, request: { matterId: id, asked: waiting.length > 0 } };
+  });
   // 42883: the database hasn't had the change that asks yet, so nobody has such a share.
   if (error && error.code !== "42883") console.error("[spector] Could not read whether a record is only theirs to view", error);
   return data ?? null;

@@ -87,7 +87,7 @@ async function Loader({ params, searchParams }: Pick<PageProps<"/invoices/[id]">
   return (
     <WithMember>
       <PageFrame title={invoice.number ? `Invoice ${invoice.number}` : "Draft invoice"} nav={nav}>
-        {looks ? <ViewOnlyBanner object="matter" ask={looks.ask} /> : null}
+        {looks ? <ViewOnlyBanner object="matter" {...looks} /> : null}
         <InvoicePage
           key={`${invoice.id}:${invoice.status}`}
           invoice={invoice}

@@ -113,7 +113,7 @@ test.describe("asking for a team-only matter", () => {
       await expect(page.getByText("Access review recorded.")).toBeVisible();
       await expect(review).toContainText(/Last confirmed .* by Dana Okafor/);
 
-      await row.getByRole("button", { name: `End Sam Reyes's share of ${LEASE.label}` }).click();
+      await row.getByRole("button", { name: `End share of ${LEASE.label} with Sam Reyes` }).click();
       await expect(page.getByText("Share ended.")).toBeVisible();
       await expect(row).toHaveCount(0);
     });
@@ -235,8 +235,8 @@ test.describe("given without asking", () => {
       await expect(page.getByText("Cover ended.")).toBeVisible();
       await openAccess(page);
       const row = page.getByRole("region", { name: "Who can see what" }).getByRole("row").filter({ hasText: "Sam Reyes" }).filter({ hasText: LEASE.label }).filter({ hasText: "Shared" });
-      await expectHydrated(row.getByRole("button", { name: `End Sam Reyes's share of ${LEASE.label}` }));
-      await row.getByRole("button", { name: `End Sam Reyes's share of ${LEASE.label}` }).click();
+      await expectHydrated(row.getByRole("button", { name: `End share of ${LEASE.label} with Sam Reyes` }));
+      await row.getByRole("button", { name: `End share of ${LEASE.label} with Sam Reyes` }).click();
       await expect(page.getByText("Share ended.")).toBeVisible();
     });
   });

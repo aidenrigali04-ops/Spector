@@ -4,6 +4,7 @@ import { z } from "zod";
 import { agreementsHref } from "@spector/core/agreements";
 import { closingHref, type CheckKind } from "@/lib/closing";
 import { firmMembers } from "@/server/crm/members";
+import { hasShareLevel } from "@/server/crm/view-only";
 import { asViewer, rows } from "@/server/sql";
 
 /*
@@ -99,13 +100,13 @@ export interface Notice {
    */
   inquiry: { from: string; sent: boolean; about: string; booked: { at: string; timeZone: string } | null } | null;
   /** Someone asking for access to a matter, with why, or the answer to the reader's own request, with why they'd asked and the last day of what they were given. */
-  access: { answer: "approved" | "declined" | null; why: string | null; until: string | null } | null;
+  access: { answer: "approved" | "declined" | null; why: string | null; until: string | null; /** They could view the matter, and asked to work on it. */ toWork?: boolean; /** Approved to view it. */ toView?: boolean } | null;
   /** A package that needs approval before it leaves the firm, or the answer, with what whoever asked or decided wrote. */
   release: { title: string; outcome: "asked" | "approved" | "changes"; note: string | null } | null;
   /** The check on a matter's closing they were given. */
   closing: { check: CheckKind } | null;
   /** A share of a matter, or of a client's matters, and its last day on the firm's clock: null when it lasts until it's ended. */
-  share: { until: string | null } | null;
+  share: { until: string | null; toView?: boolean; /** One they had, to work on or to view, was changed to this. */ changed?: boolean } | null;
   /**
    * A cover, of a colleague by the reader or of the reader by a colleague: that colleague's name, or null when the cover
    * is from them; its first day, when it hadn't started yet, and its last, on the firm's clock; and what they were told
@@ -226,6 +227,10 @@ type Row = {
   booked_at: string | null;
   booked_zone: string | null;
   access_why: string | null;
+  asked_status: string | null;
+  to_work: boolean;
+  share_level: "member" | "viewer" | null;
+  share_was: "member" | "viewer" | null;
   release_title: string | null;
   release_note: string | null;
   share_until: string | null;
@@ -341,6 +346,7 @@ function excerptOf(body: string | null, title: string | null): string {
 export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unread: boolean; after?: NoticeKey | null; limit?: number }): Promise<Notice[]> {
   const [[found, replies, disputes, me], members] = await Promise.all([
     asViewer(async (q, viewer) => {
+      const level = await hasShareLevel(q);
       const found = await rows<Row>(
         q,
         `with page as (
@@ -396,7 +402,12 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
            ba.status as bar_status, ba.note as bar_note,
            dc.body as comment_body, coalesce(dc.thread_id, dc.id) as comment_thread, d.id as document_id, d.title as document_title,
            iq.name as inquiry_from, iq.summary as inquiry_about, to_jsonb(iq) ->> 'source' as inquiry_source, to_jsonb(be.starts_at) #>> '{}' as booked_at, be.time_zone as booked_zone,
-           ar.note as access_why,
+           ar.note as access_why, ar.status as asked_status, ${level ? "coalesce(ar.to_work, false)" : "false"} as to_work,
+           given.level as share_level,
+           -- What this share took the place of, in the same breath: one of the same record, to the same person.
+           (select was.level from public.access_grants was
+            where was.grantee_id = given.grantee_id and was.revoked_at = given.created_at and (was.matter_id = given.matter_id or was.client_id = given.client_id)
+            limit 1) as share_was,
            package.title as release_title, case when g.detail = 'asked' and package.requested_at = g.created_at then package.request_note
              when g.detail <> 'asked' and package.decided_at = g.created_at then package.decision_note end as release_note,
            -- The last day, whether it ends as that day does or as the next one starts.
@@ -508,7 +519,10 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
     access:
       r.kind === "access_request" || r.kind === "access_answer"
         ? {
-            answer: r.kind === "access_request" ? null : r.record_id ? "approved" : "declined",
+            // Somebody who could view it is told which matter was declined: it's theirs to read.
+            answer: r.kind === "access_request" ? null : r.record_id && !(r.to_work && r.asked_status === "declined") ? "approved" : "declined",
+            toWork: r.to_work,
+            toView: r.share_level === "viewer",
             why: r.access_why && excerptOf(r.access_why, null),
             until: r.kind === "access_answer" && r.record_id ? r.share_until : null,
           }
@@ -518,7 +532,7 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
         ? { title: r.release_title ?? "a package", outcome: r.detail as "asked" | "approved" | "changes", note: r.release_note && excerptOf(r.release_note, null) }
         : null,
     closing: r.kind === "closing_check" ? { check: r.detail as CheckKind } : null,
-    share: r.kind === "share" ? { until: r.share_until } : null,
+    share: r.kind === "share" ? { until: r.share_until, toView: r.share_level === "viewer", changed: r.share_was !== null && r.share_was !== r.share_level } : null,
     cover: r.kind === "cover" ? coverOf(r, me, nameOf) : null,
     dispute:
       r.kind === "dispute"

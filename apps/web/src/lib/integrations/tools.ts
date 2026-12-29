@@ -6,7 +6,7 @@ export interface Connection {
   expired: boolean;
 }
 
-/** Whether a tool can be connected here, and the member's connection to it. */
+/** Whether a tool can be connected here, and the member's connection to it. Failed: it can, but the connection couldn't be read. */
 export type ToolStatus = { on: false } | { on: true; connection: Connection | null } | { on: true; failed: true };
 
 /**
@@ -14,7 +14,8 @@ export type ToolStatus = { on: false } | { on: true; connection: Connection | nu
  * no server code: the sample firm at /try shows it with none of this, and every tool there is still to come.
  */
 export interface ToolConnections {
-  status: (id: string) => Promise<ToolStatus>;
+  /** Every tool that can be connected here, by id. One that is left out can't be. */
+  statuses: () => Promise<Record<string, ToolStatus>>;
   /** The address of the tool's own consent screen, for the browser to go to. */
   connect: (id: string) => Promise<{ ok: true; url: string } | { ok: false }>;
   disconnect: (id: string) => Promise<{ ok: boolean }>;

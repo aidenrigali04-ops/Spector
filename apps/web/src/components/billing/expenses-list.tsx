@@ -174,8 +174,9 @@ function ExpenseSheet({
   const router = useRouter();
   const { notify } = useShell();
   const locked = e !== null && e.state !== "unbilled";
-  // As the database has it: who spent it, or an admin.
-  const mine = e === null || e.personId === viewer.id || administers;
+  const viewed = e?.viewOnly === true;
+  // As the database has it: who spent it, or an admin, and never on a matter they can only view.
+  const mine = !viewed && (e === null || e.personId === viewer.id || administers);
   const [matterId, setMatterId] = useState(e?.matterId ?? matters[0]?.id ?? "");
   const [day, setDay] = useState(e?.day ?? today);
   const [type, setType] = useState<ExpenseType>((e?.expenseType as ExpenseType) ?? "filing_fee");
@@ -253,7 +254,11 @@ function ExpenseSheet({
       <div className="flex flex-col gap-4">
         {locked ? (
           <Callout tone="info" title={e!.state === "billed" ? `Billed on ${e!.invoiceNumber ?? "an invoice"}` : "On a draft invoice"}>
-            An expense on an invoice doesn&apos;t change, but you can still attach its receipt.
+            {viewed ? "An expense on an invoice doesn't change." : "An expense on an invoice doesn't change, but you can still attach its receipt."}
+          </Callout>
+        ) : viewed ? (
+          <Callout tone="info" title="You can view this matter">
+            Its expenses are changed by somebody who works on it.
           </Callout>
         ) : null}
         <fieldset disabled={locked || !mine || pending} className="flex flex-col gap-4">

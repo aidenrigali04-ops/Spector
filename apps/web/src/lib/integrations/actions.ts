@@ -7,7 +7,7 @@ import { originOf } from "@/lib/connector/settings";
 import { getViewer } from "@/server/viewer";
 import { newVerifier, PENDING_COOKIE, PENDING_SECONDS, writePending } from "./pending";
 import { endConnection, pipesFromEnv, readConnection, startConnection, type Member } from "./pipes";
-import { CALLBACK_PATH, connectableTool } from "./settings";
+import { CALLBACK_PATH, connectableTool, PIPES_PROVIDERS, type ConnectableTool } from "./settings";
 import type { ToolStatus } from "./tools";
 
 /*
@@ -22,10 +22,13 @@ const me = async (): Promise<Member> => {
 
 const log = (what: string, err: unknown) => console.error(`[spector] Could not ${what}`, err instanceof Error ? `${err.name}: ${err.name === "PipesError" ? err.message : ""}` : "error");
 
-/** Whether a tool can be connected here, and the member's connection to it. */
-export async function toolStatus(id: string): Promise<ToolStatus> {
-  const tool = connectableTool(id, process.env);
-  if (!tool) return { on: false };
+/** Every tool that is turned on here, by id, with the member's connection to it. */
+export async function toolStatuses(): Promise<Record<string, ToolStatus>> {
+  const on = Object.keys(PIPES_PROVIDERS).flatMap((id) => connectableTool(id, process.env) ?? []);
+  return Object.fromEntries(await Promise.all(on.map(async (tool) => [tool, await statusOf(tool)] as const)));
+}
+
+async function statusOf(tool: ConnectableTool): Promise<ToolStatus> {
   try {
     return { on: true, connection: await readConnection(pipesFromEnv(), await me(), tool) };
   } catch (err) {

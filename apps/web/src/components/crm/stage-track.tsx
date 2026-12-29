@@ -290,7 +290,8 @@ function StageBar({
   const stateOf = (i: number) => (at === -1 || i > at ? "ahead" : i === at ? "current" : "done");
   if (!onPick) {
     return (
-      <ol aria-label={label} className="scroll-quiet -m-1 flex gap-0.5 overflow-x-auto p-1">
+      // Nothing in it to press, so it takes the focus itself where it's too wide and scrolls.
+      <ol tabIndex={0} aria-label={label} className="scroll-quiet -m-1 flex gap-0.5 overflow-x-auto p-1">
         {stages.map((s, i) => {
           const state = stateOf(i);
           return (

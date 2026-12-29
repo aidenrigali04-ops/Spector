@@ -135,7 +135,7 @@ export function ClientRecordView({
 
   const layout = (
     <RecordFrame
-      banner={client.deleted ? <DeletedBanner target={{ object: "client", id: client.id }} name={client.name} deleted={client.deleted} now={now} timeZone={timeZone} onRestored={reread} /> : viewOnly ? <ViewOnlyBanner object="client" ask={viewOnly.ask} /> : null}
+      banner={client.deleted ? <DeletedBanner target={{ object: "client", id: client.id }} name={client.name} deleted={client.deleted} now={now} timeZone={timeZone} onRestored={reread} /> : viewOnly ? <ViewOnlyBanner object="client" {...viewOnly} /> : null}
       identity={
         <Identity
           client={client}

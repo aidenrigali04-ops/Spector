@@ -2,14 +2,14 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { conversationShares, createConversation, fileCheck, fileConversation, openLocalDb, seedLocalFirm, SEED, setConversationShares, type SpectorDb } from "@spector/db";
+import { conversationShares, createConversation, createWorkflowRun, fileCheck, fileConversation, getWorkflowRun, openLocalDb, seedLocalFirm, SEED, setConversationShares, type SpectorDb } from "@spector/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * A matter shared with somebody to view, through the pages' own actions: each says so in the same words, a change to
  * many leaves it as it is, and what's their own still works. Against a local Postgres on disk with the seeded firm. The
- * guard itself is proven table by table in packages/db/test/view-only.test.ts. Nothing in the app gives such a share yet,
- * so the tests write it.
+ * guard itself is proven table by table in packages/db/test/view-only.test.ts. Most tests
+ * write the share themselves; the last ones give it, change it and ask for more as the pages do.
  *
  * Dana owns the firm and leads the matter. Alex is an attorney on no matter's team.
  */
@@ -73,6 +73,12 @@ const { filingTargets } = await import("../checks/actions");
 const { approveFactAction } = await import("./[id]/actions");
 const { addNoteFromChat } = await import("@/lib/client-notes-from-chat");
 const { asViewer } = await import("@/server/sql");
+const { workItemsOn } = await import("@/server/billing/time");
+const { clientForAgreementOn } = await import("@/server/agreements/queries");
+const { accessAction } = await import("../settings/access/actions");
+const { accessPageOn, matterAccessOn } = await import("@/server/access");
+const { inbox } = await import("@/server/notifications");
+const { noticeText } = await import("@/components/shell/notifications");
 
 const MIGRATIONS = fileURLToPath(new URL("../../../../../../../supabase/migrations/", import.meta.url));
 const MATTER = "You can view this matter, not change it.";
@@ -129,15 +135,15 @@ describe("what the page asks", () => {
   it("says who can only look, and who to ask", async () => {
     const { client, matter } = await make();
     await share({ matter });
-    expect(await as(ALEX, () => viewOnly("matter", matter))).toEqual({ ask: "Dana Okafor" });
-    expect(await as(ALEX, () => viewOnly("client", client))).toEqual({ ask: "Dana Okafor" });
+    expect(await as(ALEX, () => viewOnly("matter", matter))).toEqual({ ask: "Dana Okafor", request: { matterId: matter, asked: false } });
+    expect(await as(ALEX, () => viewOnly("client", client))).toEqual({ ask: "Dana Okafor", request: null });
     expect([await viewOnly("matter", matter), await viewOnly("client", client)]).toEqual([null, null]);
     // Nobody leads it, or is responsible for the client: whoever shared it.
     await q("update public.matters set lead_id = null where id = $1", [matter]);
     await q("update public.clients set responsible_id = null where id = $1", [client]);
     await q("update public.access_grants set granted_by = $2 where matter_id = $1", [matter, sam]);
-    expect(await as(ALEX, () => viewOnly("matter", matter))).toEqual({ ask: "Sam Reyes" });
-    expect(await as(ALEX, () => viewOnly("client", client))).toEqual({ ask: "Sam Reyes" });
+    expect(await as(ALEX, () => viewOnly("matter", matter))).toMatchObject({ ask: "Sam Reyes" });
+    expect(await as(ALEX, () => viewOnly("client", client))).toMatchObject({ ask: "Sam Reyes" });
     // Shared to work on as well: it's theirs to change.
     await share({ client }, "member");
     expect(await as(ALEX, () => viewOnly("matter", matter))).toBeNull();
@@ -461,6 +467,41 @@ describe("what leaves the firm, and money", () => {
     for (const ids of await offered(dana)) expect(ids).toEqual(expect.arrayContaining([worked.matter, viewed.matter]));
   });
 
+  it("time and expenses of theirs from before are shown as somebody else's to change", async () => {
+    const [was, still] = [await make(), await make()];
+    for (const { matter } of [was, still]) await share({ matter }, "member");
+    await as(ALEX, async () => {
+      for (const { matter } of [was, still]) {
+        expect(await time.saveTimeEntry(null, null, hour(matter))).toMatchObject({ ok: true });
+        expect(await time.saveExpense(null, null, travel(matter), null)).toMatchObject({ ok: true });
+      }
+    });
+    await q("update public.access_grants set level = 'viewer' where matter_id = $1", [was.matter]);
+    const mine = await as(ALEX, () => asViewer((x) => workItemsOn(x, SEED.firmId, { from: today, to: today, person: ALEX })));
+    expect(mine.map((w) => [w.matterId === was.matter ? "was" : "still", w.kind, w.viewOnly]).sort()).toEqual([["still", "expense", false], ["still", "time", false], ["was", "expense", true], ["was", "time", true]]);
+  });
+
+  it("New agreement lists the client's matters they work on", async () => {
+    const { client, matter } = await make();
+    const second = await createMatter({ clientId: client, name: "Sublease", number: `V-${n}b`, practiceArea: null, leadId: dana });
+    if (!second.ok) throw new Error(second.message);
+    await share({ matter });
+    await share({ matter: second.id }, "member");
+    const offered = (who: string) => as(who, () => asViewer((x, v) => clientForAgreementOn(x, v as never, client))).then((c) => c!.matters.map((m) => m.id).sort());
+    expect(await offered(ALEX)).toEqual([second.id]);
+    expect(await offered(dana)).toEqual([matter, second.id].sort());
+  });
+
+  it("a run of proposed steps is theirs to read, not to decide", async () => {
+    const { matter } = await make();
+    await share({ matter });
+    const made = await createWorkflowRun(db!, { userId: dana, firmId: SEED.firmId }, { matterId: matter, title: "After the call", items: [{ kind: "note.create", requiredRole: "member", payload: { body: "They agreed" }, sources: [] } as never] });
+    if (made.status !== "ok") throw new Error(made.status);
+    const read = (who: string) => getWorkflowRun(db!, { userId: who, firmId: SEED.firmId }, made.id);
+    expect(await read(ALEX)).toMatchObject({ viewOnly: true, proposals: [{ canApprove: false }] });
+    expect(await read(dana)).toMatchObject({ viewOnly: false, proposals: [{ canApprove: true }] });
+  });
+
   it("the portal and intake forms of a client they view say it in the client's words", async () => {
     const { client, matter } = await make();
     await share({ matter });
@@ -580,5 +621,90 @@ describe("its channel, and chats about it", () => {
     expect(offered).toContain(worked.matter);
     expect(offered).not.toContain(viewed.matter);
     expect((await filingTargets()).map((t) => t.id)).toContain(viewed.matter);
+  });
+});
+
+describe("giving it, changing it, and asking for more", () => {
+  const act = async (who: string, input: Parameters<typeof accessAction>[0]) => as(who, () => accessAction(input));
+  const access = (matter: string) => asViewer((x) => matterAccessOn(x, matter, SEED.firmId)).then((a) => a!);
+  const sharedWith = async (matter: string) => (await access(matter)).shares.find((s) => s.granteeId === ALEX)!;
+  const latest = async (who: string) => {
+    const said = await as(who, () => inbox({ unread: false, limit: 1 }));
+    return said[0] ? `${said[0].actorName} ${noticeText(said[0])}` : null;
+  };
+
+  it("Dana shares it to view; Alex asks to work on it; Dana approves, and each hears of it", async () => {
+    const { matter } = await make();
+    const name = `Lease ${n}`;
+    expect(await act(dana, { op: "share_matter", matter_id: matter, grantee_id: ALEX, until: "2031-06-30", level: "viewer" })).toMatchObject({ ok: true });
+    expect(await latest(ALEX)).toBe(`Dana Okafor shared ${name} with you to view until June 30, 2031`);
+    expect(await as(ALEX, () => createTask(task(matter, ALEX)))).toMatchObject({ ok: false, message: MATTER });
+
+    expect(await act(ALEX, { op: "request", matter_id: matter, note: "To draft the reply" })).toMatchObject({ ok: true });
+    expect(await as(ALEX, () => viewOnly("matter", matter))).toMatchObject({ request: { asked: true } });
+    expect(await latest(dana)).toBe(`Alex Kim asked to work on ${name}`);
+    const [request] = (await access(matter)).requests;
+    expect(request).toMatchObject({ requesterId: ALEX, toWork: true, walled: false, note: "To draft the reply" });
+    // It begins from the last day they have.
+    expect(new Date(request!.sharedUntil!).toISOString().slice(0, 10)).toBe("2031-07-01");
+
+    expect(await act(dana, { op: "decide", request_id: request!.id, approve: true, until: "2031-06-30", level: "member" })).toMatchObject({ ok: true, data: "shared" });
+    expect(await latest(ALEX)).toBe(`Dana Okafor let you work on ${name} until June 30, 2031`);
+    expect(await as(ALEX, () => createTask(task(matter, ALEX)))).toMatchObject({ ok: true });
+    expect(await as(ALEX, () => viewOnly("matter", matter))).toBeNull();
+  });
+
+  it("declined, Alex hears which matter, and can ask again", async () => {
+    const { matter } = await make();
+    await share({ matter });
+    await act(ALEX, { op: "request", matter_id: matter, note: null });
+    await act(dana, { op: "decide", request_id: (await access(matter)).requests[0]!.id, approve: false, until: null, level: "member" });
+    expect(await latest(ALEX)).toBe(`Dana Okafor declined your request to work on Lease ${n}`);
+    expect(await as(ALEX, () => viewOnly("matter", matter))).toMatchObject({ request: { asked: false } });
+    const page = await as(ALEX, () => asViewer((x) => accessPageOn(x, { id: ALEX, firmId: SEED.firmId, admin: false })));
+    expect(page.mine[0]).toMatchObject({ toWork: true, status: "declined", matterLabel: `V-${n} · Lease ${n}` });
+    expect(page.myShares.find((s) => s.matterId === matter)).toMatchObject({ level: "viewer" });
+  });
+
+  it("narrowed, their open tasks are listed and given to somebody who works on it", async () => {
+    const { matter } = await make();
+    expect(await act(dana, { op: "share_matter", matter_id: matter, grantee_id: ALEX, until: null, level: "member" })).toMatchObject({ ok: true });
+    expect(await createTask(task(matter, ALEX, "Pull the exhibits"))).toMatchObject({ ok: true });
+    const worked = await sharedWith(matter);
+    expect(worked).toMatchObject({ level: "member" });
+    expect(worked.left).toBeUndefined();
+    expect(await act(dana, { op: "set_level", grant_id: worked.id, level: "viewer" })).toEqual({ ok: true, data: { left: 1 } });
+    expect(await latest(ALEX)).toBe(`Dana Okafor changed your share of Lease ${n} to view only`);
+    // The one it took the place of is gone.
+    expect(await act(dana, { op: "set_level", grant_id: worked.id, level: "member" })).toMatchObject({ ok: false, error: "conflict" });
+    const viewed = await sharedWith(matter);
+    expect(viewed).toMatchObject({ level: "viewer", left: [{ kind: "task", title: "Pull the exhibits", dueOn: null }] });
+    const ids = viewed.left!.map((w) => w.id);
+    expect((await access(matter)).team.map((p) => p.name)).toEqual(["Dana Okafor"]);
+    // Neither back to Alex, nor to somebody else who can only view it.
+    expect(await act(dana, { op: "give_tasks", grant_id: viewed.id, to: ALEX, task_ids: ids })).toMatchObject({ ok: false });
+    expect(await act(dana, { op: "share_matter", matter_id: matter, grantee_id: sam, until: null, level: "viewer" })).toMatchObject({ ok: true });
+    expect(await act(dana, { op: "give_tasks", grant_id: viewed.id, to: sam, task_ids: ids })).toMatchObject({ ok: false, message: expect.stringContaining("not work on it") });
+    // Nor to somebody who can't open it.
+    expect(await act(dana, { op: "give_tasks", grant_id: viewed.id, to: SEED.people.priya, task_ids: ids })).toMatchObject({ ok: false, message: `Priya Natarajan can't open Lease ${n}. Choose somebody who works on it.` });
+    // Only whoever may change the share gives them on.
+    expect(await act(ALEX, { op: "give_tasks", grant_id: viewed.id, to: dana, task_ids: ids })).toMatchObject({ ok: false });
+    expect(await act(dana, { op: "give_tasks", grant_id: viewed.id, to: dana, task_ids: ids })).toEqual({ ok: true, data: { given: 1 } });
+    expect((await sharedWith(matter)).left).toEqual([]);
+    const review = (await asViewer((x) => accessPageOn(x, { id: dana, firmId: SEED.firmId, admin: true }))).review!;
+    expect(review.grants.find((g) => g.shareId === viewed.id)).toMatchObject({ how: "share", level: "viewer", personId: ALEX });
+    expect(await act(dana, { op: "set_level", grant_id: viewed.id, level: "member" })).toEqual({ ok: true, data: { left: 0 } });
+    expect(await latest(ALEX)).toBe(`Dana Okafor let you work on Lease ${n}`);
+  });
+
+  it("a client's matters are shared to view the same way", async () => {
+    const { client, matter } = await make();
+    expect(await act(dana, { op: "share_client", client_id: client, grantee_id: ALEX, until: null, level: "viewer" })).toMatchObject({ ok: true });
+    expect(await latest(ALEX)).toBe(`Dana Okafor shared the matters of Marlowe Freight ${n} with you to view`);
+    expect(await as(ALEX, () => viewOnly("matter", matter))).toMatchObject({ ask: "Dana Okafor" });
+    const wide = { op: "share_matter" as const, matter_id: matter, grantee_id: ALEX, until: null };
+    expect(await act(dana, { ...wide, level: "owner" as never })).toMatchObject({ ok: false, error: "invalid" });
+    expect(await act(dana, { ...wide, level: "member" })).toMatchObject({ ok: true });
+    expect(await as(ALEX, () => viewOnly("matter", matter))).toBeNull();
   });
 });

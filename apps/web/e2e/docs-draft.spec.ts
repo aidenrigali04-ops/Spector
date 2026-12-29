@@ -111,7 +111,7 @@ test.describe("Draft with AI", () => {
     const printed = () => page.evaluate(() => (window as unknown as { printed: number }).printed);
     const before = page.getByRole("dialog", { name: "Print this before it's finished?" });
     await page.keyboard.press("ControlOrMeta+p");
-    await expect(before).toContainText(`Nobody has read ${all - 1} paragraphs Spector wrote here. 1 has something to check.`);
+    await expect(before).toContainText(`Spector wrote ${all - 1} paragraphs here that nobody has read yet. One has something to check.`);
     await expect(before).toContainText("still to fill: the other party");
     await expectAccessible(page);
     await shot(page, "docs-draft-print");
@@ -124,7 +124,7 @@ test.describe("Draft with AI", () => {
     await expect.poll(printed).toBe(1);
     await page.getByRole("button", { name: "Share", exact: true }).click();
     const share = page.getByRole("dialog", { name: /^Share/ });
-    await expect(share.getByRole("note")).toContainText(`Nobody has read ${all - 1} paragraphs Spector wrote here.`);
+    await expect(share.getByRole("note")).toContainText(`Spector wrote ${all - 1} paragraphs here that nobody has read yet.`);
     await expectAccessible(page);
     await shot(page, "docs-draft-share");
     await share.getByRole("button", { name: "Done" }).click();
@@ -146,7 +146,7 @@ test.describe("Draft with AI", () => {
     await page.getByRole("menuitem", { name: "Download" }).hover();
     await page.getByRole("menuitem", { name: /Word/ }).click();
     const unfilled = page.getByRole("dialog", { name: "Download this before it's finished?" });
-    await expect(unfilled).not.toContainText("Nobody has read");
+    await expect(unfilled).not.toContainText("nobody has read");
     await unfilled.getByRole("button", { name: "Go to the first blank" }).click();
     await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe("[NEEDED: the other party]");
   });

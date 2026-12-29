@@ -54,7 +54,7 @@ describe("downloading and printing", () => {
     show(line("Between us and [NEEDED: the other party].", []), line("For two years.", ["two"]));
     act(() => handle.current!.before("download", go));
     expect(dialog()!.textContent).toContain("Download this before it's finished?");
-    expect(dialog()!.textContent).toContain("Nobody has read 2 paragraphs Spector wrote here. 1 has something to check. 1 blank is still to fill: the other party.");
+    expect(dialog()!.textContent).toContain("Spector wrote 2 paragraphs here that nobody has read yet. One has something to check. 1 blank is still to fill: the other party.");
     expect(go).not.toHaveBeenCalled();
     go.mockImplementation(() => expect(dialog()).toBeNull());
     await press("Download anyway", go);
@@ -95,7 +95,7 @@ describe("sharing", () => {
   it("says what's left over the people, and nothing for a finished document", () => {
     show(line("Spector's.", []));
     act(() => root.render(<SharingUnfinished editor={editor} onGoTo={onGoTo} />));
-    expect(document.querySelector('[role="note"]')!.textContent).toContain("Nobody has read 1 paragraph Spector wrote here.");
+    expect(document.querySelector('[role="note"]')!.textContent).toContain("Spector wrote 1 paragraph here that nobody has read yet.");
     act(() => button("Read them first")!.click());
     expect(onGoTo).toHaveBeenCalledWith({ from: 1, to: 1 });
     editor.destroy();
@@ -107,8 +107,8 @@ describe("sharing", () => {
 
 describe("the words", () => {
   it("name three blanks and count the rest, each once", () => {
-    const blanks = ["the date", "", "the price", "the date", "the seller", "the buyer", "the court"];
+    const blanks = ["the date.", "", "the price", "the date", "the seller", "the buyer", "the court"];
     expect(leftWords({ paragraphs: 0, toCheck: 0, blanks })).toBe("7 blanks are still to fill: the date, the price, the seller, and 2 more.");
-    expect(leftWords({ paragraphs: 3, toCheck: 2, blanks: [""] })).toBe("Nobody has read 3 paragraphs Spector wrote here. 2 have something to check. 1 blank is still to fill.");
+    expect(leftWords({ paragraphs: 3, toCheck: 2, blanks: [""] })).toBe("Spector wrote 3 paragraphs here that nobody has read yet. 2 have something to check. 1 blank is still to fill.");
   });
 });
