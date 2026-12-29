@@ -3,8 +3,9 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { docsFixtureModel } from "@spector/brain";
 import type { DocJSON, DocReading } from "@spector/core/docs";
-import { listWork, memberOf, openLocalDb, SEED, seedLocalFirm, type LocalDb, type MemberRow } from "@spector/db";
+import { memberOf, openLocalDb, SEED, seedLocalFirm, type LocalDb, type MemberRow } from "@spector/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { AI_DECLINED_COPY } from "../ai/consent";
 import { AI_LIMIT_COPY, AI_NO_RECORDING_COPY, AI_SPEND_COPY, runAiFeature } from "../ai/run";
 
 /**
@@ -59,7 +60,16 @@ const ask = async (id: string, body: unknown = { kind: "question", question: "Ho
   );
   return { status: res.status, cache: res.headers.get("cache-control"), body: (await res.json()) as { reading?: DocReading; error?: string } };
 };
-const logged = async () => (await listWork(db, people.dana, { limit: 500 })).filter((r) => r.purpose.startsWith("docs_"));
+/** Every call logged for these features, whoever's, the newest first. */
+const logged = async () =>
+  (
+    await db.asServer((q) =>
+      q.query<{ purpose: string; memberId: string; matterId: string | null; costUsd: number; outcome: string }>(
+        `select purpose, member_id as "memberId", matter_id as "matterId", cost_usd::float as "costUsd", outcome
+         from public.ai_work_log where purpose like 'docs\\_%' order by id desc`,
+      ),
+    )
+  ).rows;
 
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "spector-docs-assistant-"));
@@ -133,6 +143,22 @@ describe("who may ask", () => {
     expect((await ask(walled)).status).toBe(200);
   });
 
+  it("reads nothing of a client who declined AI use; no answer on file isn't a no", async () => {
+    const id = await newDoc();
+    const consent = (value: boolean | null) => db.asServer((q) => q.query("update public.clients set ai_consent = $2 where id = $1", [SEED.clients.bellhaven, value]));
+    as("dana");
+    const before = (await logged()).length;
+    try {
+      await consent(false);
+      expect(await ask(id)).toEqual({ status: 403, cache: "private, no-store", body: { error: AI_DECLINED_COPY } });
+      expect((await ask(id, { kind: "summary" })).status).toBe(403);
+      expect(await logged()).toHaveLength(before);
+    } finally {
+      await consent(null);
+    }
+    expect((await ask(id)).status).toBe(200);
+  });
+
   it("answers someone signed out, another site and a body it can't read with no answer", async () => {
     const id = await newDoc();
     expect((await ask(id)).status).toBe(401);
@@ -153,7 +179,7 @@ describe("who may ask", () => {
 
 describe("a feature's run", () => {
   const RECORDED = { NODE_ENV: "development", SPECTOR_FIXTURE_MODE: "true" };
-  const input = (call: () => Promise<string>) => ({ feature: "docs-read" as const, member: people.dana, recorded: docsFixtureModel, call });
+  const input = (call: () => Promise<string>) => ({ feature: "docs-read" as const, member: people.dana, clientIds: [], recorded: docsFixtureModel, call });
 
   it("isn't started past the person's daily limit, or when it can't be counted", async () => {
     const call = vi.fn(async () => "x");

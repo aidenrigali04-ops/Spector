@@ -56,6 +56,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/a
     const run = await runAiFeature({
       feature: "docs-read",
       member,
+      clientIds: [doc.client.id],
       matterId: doc.matter?.id ?? null,
       signal: request.signal,
       recorded: docsFixtureModel,

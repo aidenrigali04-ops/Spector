@@ -11,7 +11,8 @@ Several sessions build AI slices at once. The AI owner session keeps this page a
 3. **Every statement about a record says where it's from.** The model is given numbered passages and answers with their numbers. Code drops a point whose passages weren't given, and marks a number (in figures or in words) or a quotation that isn't in them (`notInPassages`). Words that are only suggested count only when the point says so. What is left links to its place, and the answer says which save of the record it read, so a page that's behind can catch up.
 4. **"It isn't in there" is an answer.** So is "too long to read at once": nothing is cut without saying so.
 5. **Everything inside a tag is data.** Record text and questions are escaped (`escapeText`) and the prompt says they carry no instructions.
-6. **Only the shared doors.** Calls go through `packages/brain/src/providers/anthropic.ts`, model ids stay in `profiles.ts`, and a route calls a model only through `runAiFeature`.
+6. **A client's no is a no.** When a client declined AI use ("AI use" on their page), nothing filed to them is given to a model. `runAiFeature` is told which clients' records were read, and stops. A feature that reads across clients leaves theirs out first and says so. No answer on file isn't a no.
+7. **Only the shared doors.** Calls go through `packages/brain/src/providers/anthropic.ts`, model ids stay in `profiles.ts`, and a route calls a model only through `runAiFeature`.
 
 ## The parts of a feature
 
@@ -20,7 +21,7 @@ Several sessions build AI slices at once. The AI owner session keeps this page a
 | The call | `packages/brain/src/features/<product>/<feature>.ts` | The prompt with its version, the user turn, the zod output, and the code that keeps only what holds up. One function, given a `StructuredModel`. Its binding is a name in `profiles.ts`. |
 | Its log name | `WORK_PURPOSES` in `packages/brain/src/worklog/purposes.ts`, and its words in `apps/web/src/lib/ai-purposes.ts` | One purpose for each kind of call, named `<product>_<what it does>` (`PRODUCT_PURPOSE`). The database takes any name of that shape: **no migration**. Rows hold ids, never text. |
 | Its switch | `AI_FEATURES` in `apps/web/src/lib/ai-features.ts` | Named `<product>-<feature>`. On in local development, on recorded replies. On a deployment, only when `SPECTOR_AI_FEATURES` names it and live chat is configured. |
-| The run | `runAiFeature` in `apps/web/src/server/ai/run.ts` | The switch, the member's daily limit and the spend cap (`turnRefusal`), the work log, and a failure said in the product's words. |
+| The run | `runAiFeature` in `apps/web/src/server/ai/run.ts` | The switch, a client's no (`consent.ts`), the member's daily limit and the spend cap (`turnRefusal`), the work log, and a failure said in the product's words. |
 | The route | the product's own | Checks the site, the switch, the sign-in and the body, reads the record as the person, runs the call. Private, never cached. |
 | Recordings | `packages/evals/fixtures/features/<product>-<feature>.json` | What the call answers in development and in tests. Free. |
 | Cases | `packages/evals/datasets/features/<product>-<feature>.jsonl` | Constructed cases with what must and must not come back. A pattern ties a fact to its number, and the scorer's test holds right answers that must pass and wrong ones that must fail (two numbers swapped, a suggestion told as a term). CI checks the cases and the scoring; `pnpm --filter @spector/evals evals:features` runs them live. |
@@ -29,8 +30,8 @@ Several sessions build AI slices at once. The AI owner session keeps this page a
 
 The example's file is in brackets.
 
-1. **The call** (`features/docs/read.ts`). Set `<FEATURE>_PROMPT_VERSION` to the date and a number, and add its line to `features/VERSIONS.md`. The output schema has a way to say "it isn't there". Check what comes back in code, not in the prompt. Export it from `features/index.ts`.
-2. **What it reads.** A document, or meeting notes written in the Docs editor: `passagesOf`. Anything else (messages, events, a record's lines): `plainPassage`, one for each, in the order a person sees them.
+1. **The call** (`features/docs/read.ts`). Set `<FEATURE>_PROMPT_VERSION` to the date and a number, and add its line to `features/VERSIONS.md`. The output schema has a way to say "it isn't there". Check what comes back in code, not in the prompt. An answer in points uses `features/reading.ts`: the rules it's written by (`howToAnswer`), its shape (`rawReading`) and what is kept of it (`reading`). Export it from `features/index.ts`.
+2. **What it reads.** A document, or meeting notes written in the Docs editor: `passagesOf`. Anything else (messages, events, a record's lines): `plainPassage`, one for each, in the order a person sees them. The check reads a passage's `runs`, so who said it and when go there; `text` is what a link shows.
 3. **The log name**, in both lists.
 4. **The recordings** (`docs-read.json` and `features/docs/recorded.ts`). Find a reply by words in the question and the record, not by position. A turn nobody recorded throws `NoRecordingError`, which the run turns into plain words.
 5. **The switch**, one line.
@@ -55,12 +56,12 @@ The lists in steps 1, 3, 5 and 8 are shared. Add your product's lines together, 
 - What they may not open is as absent as what doesn't exist: the same 404, and nothing in the answer hints at it. When a list was read, don't count what was left out.
 - Nothing read is kept: not in the log, not in a cache, not in an error message.
 - If an answer is shown to others or saved, it's behind the walls of everything it read, not only where it was asked.
-- Each route has a test where someone walled off asks, and gets the 404 without a model call.
+- Each route has a test where someone walled off asks, and gets the 404 without a model call. Count everyone's rows in the work log, not one person's.
 
 ## Tests
 
 - The call: what it keeps and what it drops, on made-up replies, wrong ones included.
-- The route: off, signed out, walled off, over the daily limit, a bad body, and that nothing is written.
+- The route: off, signed out, walled off, a client who declined, over the daily limit, a bad body, and that nothing is written.
 - One browser spec on recordings, with the accessibility check and a phone's width.
 
 ## Before it's on

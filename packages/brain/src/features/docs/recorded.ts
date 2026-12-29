@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { FixtureFeatureModel, readRecording, type RecordedReply } from "../fixture";
-import type { RawReading } from "./read";
+import type { RawReading } from "../reading";
 
 /**
  * The Docs assistant's recordings (`packages/evals/fixtures/features/docs-read.json`). A recording is for a document

@@ -2,7 +2,8 @@ import { doc, footnote, heading, numbered, para, passagesOf, type DocJSON } from
 import { describe, expect, it } from "vitest";
 import { BrainError, userText, type StructuredModel, type StructuredRequest } from "../../providers/types";
 import { FixtureFeatureModel, NoRecordingError } from "../fixture";
-import { askDocument, docAskSystemLayers, documentBlock, docSummarySystemLayers, summarizeDocument, type RawReading } from "./read";
+import { askDocument, docAskSystemLayers, documentBlock, docSummarySystemLayers, summarizeDocument } from "./read";
+import type { RawReading } from "../reading";
 import { docsFixtureModel, loadRecordedReadings, recordedReadings } from "./recorded";
 
 const marked = (text: string, type: "insertion" | "deletion"): DocJSON => ({ type: "text", text, marks: [{ type, attrs: { id: "s1" } }] });

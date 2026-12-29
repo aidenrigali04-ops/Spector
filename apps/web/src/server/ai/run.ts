@@ -5,6 +5,7 @@ import { chatModel, turnRefusal, type TurnGateDeps } from "@/lib/chat-server";
 import { firmDbFromEnv } from "@/lib/db";
 import type { Member } from "@/lib/member";
 import { flushWorkLog, workLogged } from "@/lib/work-log";
+import { AI_DECLINED_COPY, clientsWhoDeclinedAi } from "./consent";
 
 type Env = Record<string, string | undefined>;
 
@@ -18,6 +19,11 @@ export type AiRun<T> = { ok: true; data: T } | { ok: false; status: number; mess
 export interface AiRunInput<T> {
   feature: AiFeature;
   member: Pick<Member, "userId" | "firmId">;
+  /**
+   * The clients whose records were read, a matter's client included; empty for the firm's own. One who declined AI use
+   * stops the run. A feature that reads across clients leaves theirs out first (`clientsWhoDeclinedAi`) and says so.
+   */
+  clientIds: readonly string[];
   /** The matter what's read is filed on, for the work log. */
   matterId?: string | null;
   signal?: AbortSignal;
@@ -28,17 +34,20 @@ export interface AiRunInput<T> {
 }
 
 /**
- * Runs one AI feature for a member, the same way for every product (docs/phases/ai-slices.md): its switch, the member's
- * daily limit and the firm's spend ledger (the chat's own gate, `turnRefusal`), the work log, and a failure in words a
- * person can use. Nothing is called, and nothing spent, for a refused run.
+ * Runs one AI feature for a member, the same way for every product (docs/phases/ai-slices.md): its switch, a client's
+ * no to AI use, the member's daily limit and the firm's spend ledger (the chat's own gate, `turnRefusal`), the work
+ * log, and a failure in words a person can use. Nothing is called, and nothing spent, for a refused run.
  */
 export async function runAiFeature<T>(input: AiRunInput<T>, env: Env = process.env, gate: TurnGateDeps = {}): Promise<AiRun<T>> {
   if (!aiFeatureOn(env, input.feature)) return { ok: false, status: 404, message: AI_UNAVAILABLE_COPY };
+  const db = await firmDbFromEnv(env);
+  if (!db) return { ok: false, status: 503, message: AI_UNAVAILABLE_COPY };
+  // Before the daily count: what may not be read isn't one of the person's questions.
+  if ((await clientsWhoDeclinedAi(db, input.member.firmId, input.clientIds)).size) return { ok: false, status: 403, message: AI_DECLINED_COPY };
   const refused = await turnRefusal(env, input.member, gate);
   if (refused) return { ok: false, status: refused.status, message: refused.status === 429 ? AI_LIMIT_COPY : AI_UNAVAILABLE_COPY };
   const model = aiRecorded(env) ? input.recorded() : chatModel(env);
-  const db = await firmDbFromEnv(env);
-  if (!model || !db) return { ok: false, status: 503, message: AI_UNAVAILABLE_COPY };
+  if (!model) return { ok: false, status: 503, message: AI_UNAVAILABLE_COPY };
   const context = { firmId: input.member.firmId, memberId: input.member.userId, matterId: input.matterId ?? null };
   const logged = workLogged(model, db, context);
   try {
