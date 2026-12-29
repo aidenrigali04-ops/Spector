@@ -1,9 +1,11 @@
 "use client";
 
 import { checkProperty, FEE_TERMS, REQUIRABLE_PROPERTIES, REQUIRED_MESSAGE, type RequirableProperty } from "@spector/core";
-import { useId, useRef, useState } from "react";
+import { useContext, useId, useRef, useState } from "react";
 import { fillAndMove, type FillResult, type FillValues } from "@/app/(paper)/(app)/matters/actions";
+import { ShellContext } from "../shell/shell-context";
 import { Button, Callout, Dialog, DialogClose, Field, Input, Select } from "../ui";
+import { joinedText } from "./lead-words";
 import type { PropertyChoices } from "./properties";
 
 /*
@@ -113,6 +115,7 @@ function RequiredForm({
   onMoved: (stage: string) => void;
   onRefused: (result: Refused) => void;
 }) {
+  const shell = useContext(ShellContext);
   const [values, setValues] = useState<FillValues>({});
   const [errors, setErrors] = useState<Partial<Record<RequirableProperty, string>>>({});
   const [failed, setFailed] = useState<string | null>(null);
@@ -174,6 +177,8 @@ function RequiredForm({
       onSaving(false);
     }
 
+    // They're on the team whether or not the matter moved.
+    if (result.joined) shell?.notify(joinedText(result.joined));
     if (result.ok) return onMoved(ask.stage.name);
     switch (result.reason) {
       case "invalid":

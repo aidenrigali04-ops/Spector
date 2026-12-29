@@ -55,6 +55,12 @@ export function pgDetail(err: unknown): string | undefined {
   return typeof detail === "string" ? detail : undefined;
 }
 
+/** A database error's hint, when Spector's own functions give one: which of their refusals it is. */
+export function pgHint(err: unknown): string | undefined {
+  const hint = (err as { hint?: unknown } | null)?.hint;
+  return typeof hint === "string" ? hint : undefined;
+}
+
 /** A database refusal, as the actions read it. */
 export interface DbError {
   code?: string;

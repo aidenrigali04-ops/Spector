@@ -389,7 +389,7 @@ export async function runE2eOp(q: Queryable, op: E2eOp): Promise<unknown> {
         throw new Refused("A sample client is not for tests to delete.");
       if (ids.length) {
         // What a merge moved sits on the kept client, whatever matter it's about.
-        for (const table of ["tasks", "activities", "events", "documents", "matters"])
+        for (const table of ["tasks", "activities", "events", "documents", "matters", "people"])
           await q.query(`delete from public.${table} where client_id = any($1::uuid[])`, [ids]);
         await q.query("delete from public.clients where id = any($1::uuid[])", [ids]);
       }

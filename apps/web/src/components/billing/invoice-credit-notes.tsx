@@ -64,6 +64,7 @@ export function InvoiceCreditNotes({ invoice, notes, emailOn }: { invoice: Invoi
                 <p className="text-xs text-muted">
                   {CREDIT_REASON_LABELS[n.reason]}
                   {n.issuedByName ? ` · ${n.issuedByName}` : ""}
+                  {n.refundedCents > 0 ? ` · ${formatMoney(n.refundedCents)} refunded` : ""}
                   {n.voidReason ? ` · Voided: ${n.voidReason}` : ""}
                 </p>
               </TD>
@@ -88,7 +89,7 @@ export function InvoiceCreditNotes({ invoice, notes, emailOn }: { invoice: Invoi
                       <a href={`${pdf(n)}?download=1`}>Download PDF</a>
                     </MenuItem>
                     {n.status === "issued" && canEmail ? <MenuItem onSelect={() => send(n)}>Email to client</MenuItem> : null}
-                    {n.status === "issued" && invoice.canCredit ? (
+                    {n.status === "issued" && invoice.canCredit && n.refundedCents === 0 ? (
                       <>
                         <MenuSeparator />
                         <MenuItem

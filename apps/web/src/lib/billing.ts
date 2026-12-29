@@ -90,7 +90,12 @@ export type InvoiceEventType =
   | "revised"
   | "credit_note_issued"
   | "credit_note_voided"
-  | "credit_note_sent";
+  | "credit_note_sent"
+  | "refunded"
+  | "refund_succeeded"
+  | "refund_failed"
+  | "refund_recorded"
+  | "refund_sent";
 
 export interface InvoiceEvent {
   type: InvoiceEventType;
@@ -165,6 +170,8 @@ export interface CreditNote {
   /** What the client reads. */
   note: string | null;
   totalCents: number;
+  /** What it gave back of money already received. One that did can't be voided. */
+  refundedCents: number;
   issuedOn: string;
   issuedByName: string | null;
   voidReason: string | null;

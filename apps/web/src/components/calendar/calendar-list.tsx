@@ -118,7 +118,7 @@ function CalendarRow({ entry, actions }: { entry: CalendarEntry; actions: ListAc
           {entry.id === "me" && actions.onImport ? <MenuItem onSelect={actions.onImport}>Import events</MenuItem> : null}
           {icsExportable(entry.id) && actions.onExport ? <MenuItem onSelect={() => actions.onExport!(entry.id)}>Export</MenuItem> : null}
           <MenuSeparator />
-          <div role="group" aria-label="Colour" className="grid grid-cols-8 gap-1 px-1.5 py-1.5">
+          <div role="group" aria-label="Color" className="grid grid-cols-8 gap-1 px-1.5 py-1.5">
             {CALENDAR_COLORS.map((color) => (
               <MenuItem
                 key={color}

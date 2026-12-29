@@ -471,7 +471,6 @@ The shell's screens (Clients, Matters, the pipeline board, settings, the record 
   - Dark mode went with the classic layout; the shell is light only.
 - Conflict search runs as the member, so matters walled off from that member don't show as conflicts. Whether a conflict check must see past a wall (and how to show it without leaking the matter) is a legal-practice decision.
 - A matter made from the shell gets the backend's default access, team only. The shell assumed open to the firm.
-- The shell's `lead_id` on a matter and the backend's `matter_team` lead are two records of the same thing. Pick one.
 - The command palette and several module screens still show sample data.
 - The local seed is back (`pnpm db:seed`, 2026-12-07): Hale & Ortiz LLP on the local stack through `SpectorDb`, with accounts made by Supabase Auth's admin API. Docs seed rows are not in it yet. The shell's development sign-in shortcut (`SPECTOR_DEV_SIGN_IN_AS`) did not come over: on the stack every sign-in is a password, then an emailed code.
 - The settings page's AI test call was removed (it called a provider from the page). The AI page now lists the work log only.
@@ -607,7 +606,6 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 ### From O Firm operations, slice 6 (conflicts when parties change; 2026-12-20)
 
 - The board's conflicts badge doesn't show a hold: a held matter is still Cleared, and the badge only shows before clearing. Showing it means recreating `matter_index` with `conflicts_on_hold`. The record's Conflicts card shows the hold, and moving a held matter to Open lists conflicts as its blocker.
-- Aliases are edited from a party's menu on the matter. The person and client records don't have an alias editor yet.
 - The reviewer's notice goes out whatever the member's notification settings are. It has no switch of its own.
 
 ### From Docs footnotes, steps 4 to 7 (M4, 2026-12-21)
@@ -949,13 +947,22 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 ### From M5, Slice 4a (revising and credit notes; 2026-12-28)
 
-- Credit notes only take money off what is still owed. One on a paid invoice, with a refund or a client's credit, is Slice 4b.
+- ~~Credit notes only take money off what is still owed.~~ Slice 4b issues one on a paid invoice, with a refund. Keeping it as the client's credit is Slice 4c.
 - With approval on, someone who can't issue a credit note doesn't see the action, and there is no "ask for a credit note" request to the approver.
 - The client sees a credit note's number and amount on the payment page but can't download its PDF there. It is attached to the email.
 - A credit note is emailed to the invoice's recipients. Email is off on the hosted site until a mail provider is set (Slice 3b), so until then the firm downloads the PDF and sends it.
 - A credit note, a recorded payment or a void ends a card payment left at the bank's step. With a real processor, its intent must also be cancelled there.
 - "Send again" on an invoice with a bank transfer on its way still asks for the whole amount due in the email. A credit note's email takes the transfer off.
 - Revising an uncollectible invoice opens an ordinary draft: finalized, it is outstanding again.
+
+### From M5, Slice 4b (refunds; 2026-12-28)
+
+- Refunds are simulated, as payments are. With a real processor, `refund` calls `stripe.refunds.create` with Spector's refund id as the idempotency key, and the processor's own id has to be kept beside it.
+- A refund out of trust is recorded, not checked against what the client has in trust: Spector keeps no trust balance (the plan leaves that ledger out).
+- A refund can't be cancelled once made, even while a bank transfer is on its way.
+- A failed refund shows on the invoice and the Payments tab. Nobody gets a notification of it.
+- Nothing calls `/api/cron/billing` on a schedule yet (Slice 3b), so on the hosted site a bank refund wouldn't settle. The hosted site takes no online payments, so today it only records refunds the firm sends itself.
+- The credit note's PDF says what was credited, not what was refunded. The refund email names the credit note.
 
 ### From M5, Slice 3a (getting paid; 2026-12-23)
 
@@ -968,7 +975,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - A card payment left unfinished is ended in Spector when the next one starts. With a real processor the intent must also be cancelled there.
 - The Payments tab sums its month figures from the newest 500 payments. Past that the figures are short; sum them in SQL.
 - **For the owner:** an attorney who can read a matter can record a payment on its invoices, into trust included. Say if that should be owners, admins and billing staff only.
-- Refunds and chargebacks are not modelled. A wrong payment is corrected by the firm outside Spector for now.
+- ~~Refunds are not modelled.~~ Added in Slice 4b. Chargebacks (disputes) are Slice 4d.
 
 ### From Docs templates (M4 Slice 6a, 2026-12-22)
 
@@ -1365,9 +1372,29 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 
 ### From M1, whoever something waits on is told (2026-12-25)
 
-- **Nobody is told that they cover a matter, or that one was shared with them without their asking.** Both work from the moment they're given, and show in Settings.
 - **A task's reminder still tells no one.** It needs a scheduled job.
 
 ### From M1, somebody else's access (2026-12-25)
 
 - **What someone was given stays in their name when their cover or share ends:** they're still a guest of the matter's events and meetings, and its discovery items are still theirs, though they can't open any of it. Only tasks go back to whoever had them. It's the same for somebody taken off a matter's team. A copy leaves them out: one date of a repeating event that's changed on its own, and a meeting's follow-up. Saving the event itself with them still on its guest list is refused, by name.
+
+### From M1, names and numbers (2026-12-25)
+
+- **Create matter can still offer a number that's taken by a matter the person can't open.** It goes by the matters they can see, so it hints at nothing behind a wall. The number is refused when they create the matter, as a typed one is.
+- **A number that ends in letters ("2026-0041-JD") is never offered,** and neither is one for a new client in a firm that numbers by client: only a person knows what comes next there. The field stays blank and says so.
+- **Nothing records who added an other name or took one off.** The page's other properties have a history; this needs a trigger on `public.name_aliases` that writes to the audit log.
+- **Removing a stage moves its matters even where the new stage requires something they don't have** (`public.save_pipeline`).
+
+### From M1, whoever leads a matter can open it (2026-12-25)
+
+- **Taking a matter's lead attorney off its team asks nothing.** They stay named as its lead, and the matter's page says they can't open it. The same when a matter is walled and its lead isn't on the team.
+- **A lead who opens the matter through a cover or a share can't once it ends.** The page says so then.
+- **Whoever led before stays on the team as a lead** until someone takes them off.
+- **A client's responsible attorney isn't given anything to open.** One who's on none of the client's matters can't open the client while all of them are kept to their teams.
+
+### From M1, whoever is given a share or a cover is told (2026-12-25)
+
+- **Moving a task to whoever covers waits until a supervisor looks in Settings → Cover.** Nobody is told that a move waits on them, or that a task was flagged when the cover ended.
+- **Nobody hears that a share or a cover has ended.** The notice said until when. One that's ended early says nothing either. A share that has run out keeps its notice, unread, for somebody who can open the matter or client some other way.
+- **After a merge, somebody who hadn't read of a client's share hears of each matter that moved and is kept to its team:** one notice a matter, however many there are.
+- **Shares and covers that stood before tell nobody.**
