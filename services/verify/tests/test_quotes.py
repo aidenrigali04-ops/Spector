@@ -32,6 +32,14 @@ def test_first_letter_case_change_plain_and_bracketed():
     )
 
 
+def test_a_bracketed_letter_in_the_middle_of_a_quote():
+    r = match_quote(
+        "so to speak, will not do. [t]he risk",
+        "So to speak, will not do. The risk is real.",
+    )
+    assert r.status == "exact_with_alterations"
+
+
 def test_ellipsis_omission_in_order():
     r = match_quote(
         "The risk reasonably to be perceived defines the duty . . . within the range of apprehension",
@@ -51,6 +59,58 @@ def test_ellipsis_out_of_order_is_not_a_match():
 def test_bracketed_substitution():
     r = match_quote("[Negligence] in the air, so to speak, will not do", PALSGRAF)
     assert r.status == "exact_with_alterations"
+
+
+LETTER = (
+    "Our work covers [Engagement.Scope]. It does not cover any other matter. We bill for our time at our "
+    "standard hourly rates, currently [Fee.HourlyRate] per hour for aiden. We ask for a retainer of "
+    "[Fee.Retainer], held in our trust account and applied to our final invoice."
+)
+
+
+def test_the_sources_own_brackets_are_quoted_exactly():
+    # An agreement's unfilled blanks.
+    for quote in (
+        "Our work covers [Engagement.Scope].",
+        "We bill for our time at our standard hourly rates, currently [Fee.HourlyRate] per hour for aiden.",
+        "we ask for a retainer of [Fee.Retainer], held in our trust account",
+    ):
+        r = match_quote(quote, LETTER)
+        assert r.status == "exact", quote
+        assert r.matched_text is not None
+        assert r.matched_text.lower() == quote.lower()
+    # An opinion that quotes another with its alterations marked.
+    opinion = (
+        'The court held that "[t]he duty ... runs to [every] tenant" in the building.'
+    )
+    assert (
+        match_quote("[t]he duty ... runs to [every] tenant", opinion).status == "exact"
+    )
+
+
+def test_an_alteration_beside_the_sources_own_bracket():
+    r = match_quote(
+        "[The firm asks] for a retainer of [Fee.Retainer], held in [its] trust account",
+        LETTER,
+    )
+    assert r.status == "exact_with_alterations"
+
+
+def test_a_changed_word_beside_the_sources_own_bracket_is_a_misquote():
+    r = match_quote(
+        "We bill for our time at our reduced hourly rates, currently [Fee.HourlyRate] per hour",
+        LETTER,
+    )
+    assert r.status == "mismatch"
+    assert r.diff is not None
+    assert "+reduced" in r.diff
+    # The blank filled in with a figure the letter doesn't have.
+    assert (
+        match_quote(
+            "standard hourly rates, currently $400 per hour for aiden", LETTER
+        ).status
+        != "exact"
+    )
 
 
 def test_changed_word_is_a_misquote_with_a_diff():

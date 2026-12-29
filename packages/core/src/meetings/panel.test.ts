@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { followUpFields, followUpTitle, memoToFile, type MemoInput } from "./index";
+import { followUpFields, followUpTitle, memoToFile, timeNarrative, type MemoInput } from "./index";
 
 describe("the follow-up (redesign R3)", () => {
   it("is a week later, at the same time, for as long", () => {
@@ -70,5 +70,29 @@ describe("the memo to file (redesign R3)", () => {
 
   it("keeps the title to Docs' 200 characters", () => {
     expect(memoToFile({ ...base, title: "x".repeat(300) }).title).toHaveLength(200);
+  });
+});
+
+describe("timeNarrative", () => {
+  const person = (name: string, attendance: "unknown" | "attended" | "absent" = "unknown", userId: string | null = null) => ({ name, attendance, userId });
+
+  it("says how it happened and who else was there", () => {
+    expect(timeNarrative("Phone", [person("Dana Okafor", "attended", "dana"), person("Mara Quinlan", "attended")], "dana")).toBe("Phone call with Mara Quinlan");
+    expect(timeNarrative("Zoom", [person("Mara Quinlan"), person("Sam Reyes", "unknown", "sam")], "dana")).toBe("Video call with Mara Quinlan and Sam Reyes");
+    expect(timeNarrative("In person", [], "dana")).toBe("Meeting");
+    expect(timeNarrative(null, [person("Dana Okafor", "attended", "dana")], "dana")).toBe("Meeting");
+  });
+
+  it("goes by who came once anybody is marked as there, and leaves out who didn't", () => {
+    expect(timeNarrative("Phone", [person("A", "attended"), person("B"), person("C", "absent")], "dana")).toBe("Phone call with A");
+    expect(timeNarrative("Phone", [person("B"), person("C", "absent")], "dana")).toBe("Phone call with B");
+    // Only the person themselves is marked as there.
+    expect(timeNarrative("Phone", [person("Dana", "attended", "dana"), person("B")], "dana")).toBe("Phone call");
+  });
+
+  it("names three and counts the rest", () => {
+    const people = ["A", "B", "C", "D", "E"].map((n) => person(n));
+    expect(timeNarrative("Phone", people.slice(0, 4), "dana")).toBe("Phone call with A, B, C, and 1 other");
+    expect(timeNarrative("Phone", people, "dana")).toBe("Phone call with A, B, C, and 2 others");
   });
 });

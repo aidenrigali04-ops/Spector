@@ -738,7 +738,11 @@ const isFocused = (there: Locator) => there.evaluateAll((all) => all.some((el) =
 
 /** Presses a key until the keyboard gets somewhere, which it has to in a sensible number of presses. */
 async function reach(page: Page, key: string, there: Locator, most = 40) {
-  for (let n = 0; n < most && !(await isFocused(there)); n++) await page.keyboard.press(key);
+  for (let n = 0; n < most && !(await isFocused(there)); n++) {
+    await page.keyboard.press(key);
+    // A menu moves just after the key: looking sooner would press past what it's about to land on.
+    await page.evaluate(() => new Promise<void>((moved) => requestAnimationFrame(() => setTimeout(moved))));
+  }
   await expect(there, `within ${most} presses of ${key}`).toBeFocused({ timeout: 500 });
 }
 

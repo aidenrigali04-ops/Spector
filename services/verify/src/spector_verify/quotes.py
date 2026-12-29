@@ -5,6 +5,8 @@ citation style uses to mark an alteration openly:
   * ellipses ("...", ". . .", "…") mark omitted text: segments must appear in order;
   * brackets mark altered text: "[t]he" may stand for "The", "[the defendant]" for a few words;
   * whitespace, curly vs straight quotes, and dash variants are typography, not wording.
+A source can hold brackets and ellipses of its own: an opinion quoting "[t]he duty", an agreement whose
+blank reads "[Fee.HourlyRate]". Quoted as they stand there, they alter nothing.
 Every other difference is a misquote, reported with a word-level diff against the closest passage.
 """
 
@@ -72,26 +74,32 @@ def _pattern_for(quote: str) -> tuple[re.Pattern[str], bool]:
             altered = True
             seg_parts.append(_literal(segment[pos : m.start()]))
             inner = m.group(1)
+            lead = r"\s*" if segment[: m.start()].endswith(" ") else ""
+            trail = r"\s*" if segment[m.end() :].startswith(" ") else ""
             if len(inner) == 1 and inner.isalpha():
                 # "[t]he" ↔ "The": case change of one letter.
-                seg_parts.append(
-                    "[" + re.escape(inner.lower()) + re.escape(inner.upper()) + "]"
-                )
+                either_case = re.escape(inner.lower()) + re.escape(inner.upper())
+                stands_for = f"{lead}[{either_case}]{trail}"
             else:
                 # "[the defendant]" stands in for up to a few words of original text.
-                seg_parts.append(r"[^.;:]{0,80}?")
+                stands_for = r"[^.;:]{0,80}?"
+            # The bracket may be the source's own, beside one the quote added.
+            seg_parts.append(f"(?:{lead}{_literal(m.group(0))}{trail}|{stands_for})")
             pos = m.end()
         seg_parts.append(_literal(segment[pos:]))
         joined = "".join(p if p else "" for p in seg_parts)
         parts.append(joined)
 
-    pattern = "".join(parts)
-    # Allow the first letter of the quote to differ in case (common when a quote starts mid-sentence).
+    return re.compile(_any_first_case("".join(parts), quote), re.DOTALL), altered
+
+
+def _any_first_case(pattern: str, quote: str) -> str:
+    """Allow the first letter of the quote to differ in case (common when a quote starts mid-sentence)."""
     first = re.match(r"([A-Za-z])", quote)
     if first and pattern.startswith(re.escape(first.group(1))):
         ch = first.group(1)
-        pattern = "[" + ch.lower() + ch.upper() + "]" + pattern[len(re.escape(ch)) :]
-    return re.compile(pattern, re.DOTALL), altered
+        return "[" + ch.lower() + ch.upper() + "]" + pattern[len(re.escape(ch)) :]
+    return pattern
 
 
 def match_quote(quote: str, source_text: str) -> QuoteMatch:
@@ -100,8 +108,12 @@ def match_quote(quote: str, source_text: str) -> QuoteMatch:
     if not q:
         return QuoteMatch(status="not_found", similarity=0.0)
 
-    pattern, altered = _pattern_for(q)
-    m = pattern.search(src)
+    # Word for word first, brackets and ellipses included: those are then the source's own.
+    altered = False
+    m = re.search(_any_first_case(_literal(q), q), src)
+    if not m:
+        pattern, altered = _pattern_for(q)
+        m = pattern.search(src)
     if m:
         return QuoteMatch(
             status="exact_with_alterations" if altered else "exact",
