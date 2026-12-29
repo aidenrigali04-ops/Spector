@@ -323,7 +323,7 @@ describe("citations that leave Spector (D, Slice 7)", () => {
     expect(defenseReportText(r)).toContain(`Source: ER notes.pdf, p. 4 (text version 2): "He wrote: "rent, late" Second line." ${c!.link}`);
     const csv = reportCitationsCsv(r)!;
     expect(csv).toContain('"He wrote: ""rent, late""\nSecond line."');
-    expect(csv.split("\r\n")[0]).toBe('"Record","File page","Quote","Text version","Link"');
+    expect(csv.split("\r\n")[0]).toBe('"Record","File page","Printed page","Quote","Text version","Link"');
   });
 
   it("a formula-like quote is guarded in the file, and a report that cites no record has no file", () => {
@@ -369,6 +369,16 @@ describe("a record quote on a doubtful scan (D, Slice 3)", () => {
     }
     expect(row(span, typed({ comparisons: [{ start: 0, end: 5000, outcome: "matches" }] })).row.status).toBe("Verified");
     expect(row(span, typed({ revision: 2 })).row).toMatchObject({ status: "Needs review", reason: expect.not.stringContaining("typed in its text") });
+  });
+
+  it("names the number printed on the page in the row, the text and the file, also for an answer from before it was known", () => {
+    for (const [span, pages] of [[{ ...SPAN, printedPage: "12" }, undefined], [SPAN, page({ quality: "ok", printedPage: "12" })]] as const) {
+      const r = row(span, pages);
+      expect(r.row.source!.label).toBe("ER notes.pdf, p. 4 (printed p. 12)");
+      expect(r.text).toContain("Source: ER notes.pdf, p. 4 (printed p. 12): ");
+      expect(r.row.source!.citation).toMatchObject({ page: 4, printedPage: "12" });
+    }
+    expect(row(SPAN, page({ quality: "ok" })).row.source!.label).toBe("ER notes.pdf, p. 4");
   });
 
   it("the clean control is Verified", () => {

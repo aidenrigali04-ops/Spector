@@ -1,5 +1,5 @@
 import "server-only";
-import type { Queryable } from "@spector/db";
+import { PRINTED_PAGE, type Queryable } from "@spector/db";
 import type { AnswerType } from "@/lib/review-tables";
 import { row, rows } from "@/server/sql";
 
@@ -101,6 +101,8 @@ export interface ReviewSource {
   stale: boolean;
   /** A person typed in the page's text, because nobody could read the page. */
   typed: boolean;
+  /** The number printed on the page, when it's known. */
+  printedPage: string | null;
 }
 
 export type ReviewDecision = "reviewed" | "needs_review";
@@ -180,7 +182,7 @@ const CELLS = `select c.row_id as "rowId", c.column_id as "columnId", c.answer, 
               c.answered_at as "answeredAt",
               case when c.source_start is not null then json_build_object(
                 'pageNo', c.source_page_no, 'start', c.source_start, 'end', c.source_end, 'quote', c.source_quote,
-                'linkedByName', ${PERSON("c.source_linked_by")}, 'linkedAt', c.source_linked_at, 'revision', p.text_revision, 'typed', coalesce(p.quality = 'typed', false),
+                'linkedByName', ${PERSON("c.source_linked_by")}, 'linkedAt', c.source_linked_at, 'revision', p.text_revision, 'typed', coalesce(p.quality = 'typed', false), 'printedPage', ${PRINTED_PAGE},
                 'stale', f.removed_at is not null or p.id is null
                          or substr(p.text, c.source_start + 1, c.source_end - c.source_start) is distinct from c.source_quote
               ) end as source,

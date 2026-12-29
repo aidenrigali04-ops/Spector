@@ -257,6 +257,14 @@ describe("ChatAnswerCard", () => {
     expect(shown(quoted(span), page({ comparisons: [{ start: 0, end: 60, outcome: "differs" }] }))).toMatchObject({ status: "Needs review", text: expect.stringContaining("found the text differs") });
     // The page was corrected after the answer.
     expect(shown(quoted(span), page({ revision: 2 }))).toMatchObject({ status: "Needs review", text: expect.stringContaining("corrected after this answer") });
+    // The number printed on the page goes with it, and an answer from before it was known gets it too.
+    const label = () => rows()[0]!.querySelector("a")!.textContent;
+    shown(quoted({ ...span, quality: "ok", printedPage: "12" }));
+    expect(label()).toContain("ER notes.pdf, p. 4 (printed p. 12)");
+    shown(quoted({ ...span, quality: "ok" }), page({ quality: "ok", printedPage: "SMITH 000123" }));
+    expect(label()).toContain("ER notes.pdf, p. 4 (printed SMITH 000123)");
+    shown(quoted({ ...span, quality: "ok" }), page({ quality: "ok" }));
+    expect(label()).not.toContain("printed");
     // The link names the reading its offsets are in.
     expect(rows()[0]!.querySelector("a")!.getAttribute("href")).toBe("/matters/m1/records/f1?p=4&s=10-52&r=1#passage");
   });

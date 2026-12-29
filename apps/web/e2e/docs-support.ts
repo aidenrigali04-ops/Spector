@@ -322,6 +322,9 @@ export const addRecords = (matter: string, names: string[], page?: string, ready
 /** Reads a record's first page again as other text, as reprocessing would. */
 export const rewritePage = (name: string, text: string) => ask({ op: "rewritePage", name, text }).then(() => undefined);
 
+/** Leaves a record's page as one that was read before the number printed on it was kept. */
+export const forgetPrintedPage = (name: string, page: number) => ask({ op: "forgetPrintedPage", name, page }).then(() => undefined);
+
 /** Leaves a record as a reading that failed for this reason, before its first page was stored, does. */
 export const failRecord = (name: string, failure: string) => ask({ op: "failRecord", name, failure }).then(() => undefined);
 

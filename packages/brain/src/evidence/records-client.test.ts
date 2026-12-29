@@ -11,6 +11,10 @@ const kind = (p: Promise<unknown>) => p.then(() => "read", (e: Error) => e.name)
 describe("reading a record's pages", () => {
   it("gives the pages, and says why a file can't be read", async () => {
     expect(await answering(() => Response.json({ page_count: 0, pages: [] }))).toEqual({ page_count: 0, pages: [] });
+    const page = { page_no: 1, text: "Notes", chars: 5, rotation: 0, image_hash: "0".repeat(16), blank: false, needs_ocr: false, image_uploaded: true };
+    // The number printed on a page, and a service from before it said one.
+    const said = await answering(() => Response.json({ page_count: 3, pages: [{ ...page, printed_page: "12" }, { ...page, page_no: 2, printed_page: null }, { ...page, page_no: 3 }] }));
+    expect(said.pages.map((p) => p.printed_page ?? null)).toEqual(["12", null, null]);
     await expect(answering(() => Response.json({ detail: "The file is not a readable PDF." }, { status: 422 }))).rejects.toThrow(new VerifyRejectedError(422, "The file is not a readable PDF."));
   });
 
