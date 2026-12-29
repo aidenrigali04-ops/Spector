@@ -61,6 +61,7 @@ export async function POST(request: Request): Promise<Response> {
       feature: "clients-follow-up",
       member,
       clientIds: [...new Set([page.clientId, ...records.clientIds])],
+      typed: null,
       matterId: latest.matterId,
       signal: request.signal,
       recorded: clientsFixtureModel,

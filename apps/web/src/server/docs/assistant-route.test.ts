@@ -1017,7 +1017,7 @@ describe("who may ask", () => {
 
 describe("a feature's run", () => {
   const RECORDED = { NODE_ENV: "development", SPECTOR_FIXTURE_MODE: "true" };
-  const input = (call: () => Promise<string>) => ({ feature: "docs-read" as const, member: people.dana, clientIds: [], recorded: docsFixtureModel, call });
+  const input = (call: () => Promise<string>) => ({ feature: "docs-read" as const, member: people.dana, clientIds: [], typed: null, recorded: docsFixtureModel, call });
 
   it("isn't started past the person's daily limit, or when it can't be counted", async () => {
     const call = vi.fn(async () => "x");
@@ -1026,6 +1026,16 @@ describe("a feature's run", () => {
     expect(await runAiFeature(input(call), RECORDED, counter(null))).toMatchObject({ ok: false, status: 503 });
     expect(call).not.toHaveBeenCalled();
     expect(await runAiFeature(input(call), RECORDED, counter(true))).toEqual({ ok: true, data: "x" });
+  });
+
+  it("isn't started when it can't be told whether what was typed names a client who declined AI use", async () => {
+    const call = vi.fn(async () => "x");
+    const tryStart = vi.fn(async () => true);
+    const down = vi.spyOn(db, "asMember").mockRejectedValueOnce(new Error("down"));
+    await expect(runAiFeature({ ...input(call), typed: "Add a late fee" }, RECORDED, { counter: () => ({ tryStart }) })).rejects.toThrow("down");
+    down.mockRestore();
+    expect(call).not.toHaveBeenCalled();
+    expect(tryStart).not.toHaveBeenCalled();
   });
 
   it("says what a person can do when the firm's cap is reached, and never prints what was asked", async () => {

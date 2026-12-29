@@ -98,7 +98,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/a
       feature: "docs-read",
       member,
       clientIds: [doc.client.id, ...(from.records?.clientIds ?? [])],
-      typed: ask.kind === "question" ? ask.question : undefined,
+      typed: ask.kind === "question" ? ask.question : null,
       matterId: doc.matter?.id ?? null,
       signal: request.signal,
       recorded: docsFixtureModel,

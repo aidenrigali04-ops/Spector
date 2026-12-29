@@ -104,6 +104,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/agreements/
       feature: "agreements-write",
       member,
       clientIds: [agreement.client_id, ...(filed?.clientIds ?? [])],
+      typed: said,
       matterId: agreement.matter_id,
       signal: request.signal,
       recorded: agreementsFixtureModel,

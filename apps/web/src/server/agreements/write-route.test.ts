@@ -10,7 +10,7 @@ import { EditorState, type Transaction } from "@tiptap/pm/state";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AGREEMENT_EXTENSIONS } from "@/components/agreements/agreement-editor";
 import { IN_AN_AGREEMENT } from "@/components/agreements/write-at";
-import { AI_DECLINED_COPY } from "../ai/consent";
+import { AI_DECLINED_COPY, namesDeclinedCopy } from "../ai/consent";
 
 /**
  * A clause for a draft agreement through its route (/api/agreements/[id]/write), and what comes of using it: the lawyer's
@@ -258,6 +258,20 @@ describe("a clause for a draft agreement", () => {
     expect(await write(looked, ask(LATE))).toMatchObject({ status: 403, body: { error: "Only someone who can edit this agreement can write in it." } });
     expect(asked).toEqual([]);
     expect(await logged()).toHaveLength(before);
+  });
+
+  it("isn't written from a request, or a change, that names a client who declined AI use", async () => {
+    const id = await copy();
+    const names = "The same late fee as Ridgeway Holdings LLC has";
+    const redo = { draft: [{ kind: "paragraph", text: "A bill is late after 30 days." }], change: "Shorter" };
+    await server("update public.clients set ai_consent = false where id = $1", [SEED.clients.ridgeway]);
+    try {
+      for (const body of [ask(names), ask(LATE, { redo: { ...redo, change: names } }), ask(LATE, { redo: { ...redo, earlier: [names] } })])
+        expect(await write(id, body)).toMatchObject({ status: 403, body: { error: namesDeclinedCopy("Ridgeway Holdings LLC") } });
+      expect(asked).toEqual([]);
+    } finally {
+      await server("update public.clients set ai_consent = null where id = $1", [SEED.clients.ridgeway]);
+    }
   });
 
   it("reads nothing of a client who declined AI use, and answers a bad request, another site and a switch that's off with no clause", async () => {

@@ -82,6 +82,7 @@ export async function POST(request: Request): Promise<Response> {
       feature: "clients-log",
       member,
       clientIds: page.clientIds,
+      typed: [ask.title, ask.notes].join("\n"),
       matterId: page.matterId,
       signal: request.signal,
       recorded: clientsFixtureModel,

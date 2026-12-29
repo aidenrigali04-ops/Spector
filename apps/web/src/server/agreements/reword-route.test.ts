@@ -11,7 +11,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { AGREEMENT_EXTENSIONS } from "@/components/agreements/agreement-editor";
 import { putInReword } from "@/components/agreements/reword-at";
 import { targetsAt } from "@/components/docs/rewrite-selection";
-import { AI_DECLINED_COPY } from "../ai/consent";
+import { AI_DECLINED_COPY, namesDeclinedCopy } from "../ai/consent";
 
 /**
  * Rewording part of a draft agreement through its route (/api/agreements/[id]/reword), and what comes of using it: the
@@ -229,6 +229,14 @@ describe("rewording part of a draft agreement", () => {
       expect(await logged()).toHaveLength(before);
     } finally {
       await server("update public.clients set ai_consent = null where id = $1", [SEED.clients.bellhaven]);
+    }
+    // Nor are their own words read when they name one.
+    await server("update public.clients set ai_consent = false where id = $1", [SEED.clients.ridgeway]);
+    try {
+      expect(await reword(id, { words: ["Say it as we did for Ridgeway Holdings LLC"], targets })).toMatchObject({ status: 403, body: { error: namesDeclinedCopy("Ridgeway Holdings LLC") } });
+      expect(asked).toEqual([]);
+    } finally {
+      await server("update public.clients set ai_consent = null where id = $1", [SEED.clients.ridgeway]);
     }
   });
 

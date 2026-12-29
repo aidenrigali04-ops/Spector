@@ -55,6 +55,7 @@ export async function POST(request: Request): Promise<Response> {
       feature: "clients-next-step",
       member,
       clientIds: [...new Set([matter.clientId, ...records.clientIds])],
+      typed: null,
       matterId: id,
       signal: request.signal,
       recorded: clientsFixtureModel,

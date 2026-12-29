@@ -105,6 +105,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/d
       feature: "docs-draft" as const,
       member,
       clientIds: [doc.client.id, ...(filed?.clientIds ?? [])],
+      typed: [ask.request, ask.known, ...changes].filter(Boolean).join("\n"),
       matterId: doc.matter?.id ?? null,
       signal: request.signal,
       recorded: docsFixtureModel,

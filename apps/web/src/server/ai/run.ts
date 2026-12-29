@@ -26,9 +26,10 @@ export interface AiRunInput<T> {
   clientIds: readonly string[];
   /**
    * What the person typed for this: a question, a request and its changes, notes. One that names a client who declined AI
-   * use stops the run, and says whom, so they can take it out. What they asked before goes through `earlierToAsk`.
+   * use stops the run, and says whom, so they can take it out. Null when there's nowhere to type, or when
+   * the route has looked already, and says so. What they asked before goes through `earlierToAsk`.
    */
-  typed?: string;
+  typed: string | null;
   /** The matter what's read is filed on, for the work log. */
   matterId?: string | null;
   signal?: AbortSignal;
