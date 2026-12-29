@@ -29,7 +29,7 @@ export interface InvoiceRow {
 export interface TabTotal {
   tab: InvoiceTab;
   count: number;
-  /** What the tab adds up: drafts and paid by their total, outstanding and past due by what is still owed. */
+  /** What the tab adds up: drafts by their total, outstanding and past due by what is still owed, paid by what was received. */
   cents: number | null;
 }
 
@@ -126,7 +126,7 @@ export async function readInvoicesOn(q: Queryable, firmId: string, timeZone: str
        count(*) filter (where ${TAB_SQL.past_due})::int as past_due_n,
        coalesce(sum(v.amount_due_cents) filter (where ${TAB_SQL.past_due}), 0)::bigint as past_due_c,
        count(*) filter (where ${TAB_SQL.paid})::int as paid_n,
-       coalesce(sum(v.total_cents) filter (where ${TAB_SQL.paid}), 0)::bigint as paid_c
+       coalesce(sum(v.amount_paid_cents) filter (where ${TAB_SQL.paid}), 0)::bigint as paid_c
      from public.invoice_index v where ${f.where}`,
     f.params,
   ))!;
@@ -155,8 +155,8 @@ export async function readInvoicesOn(q: Queryable, firmId: string, timeZone: str
             coalesce(sum(i.amount_due_cents) filter (where i.status = 'open' and i.due_on < t.today), 0) as overdue_c,
             count(*) filter (where i.status = 'open' and i.due_on >= t.today) as not_due_n,
             coalesce(sum(i.amount_due_cents) filter (where i.status = 'open' and i.due_on >= t.today), 0) as not_due_c,
-            count(*) filter (where i.status = 'paid' and i.paid_at >= t.now - interval '30 days') as paid_n,
-            coalesce(sum(i.total_cents) filter (where i.status = 'paid' and i.paid_at >= t.now - interval '30 days'), 0) as paid_c
+            count(*) filter (where i.status = 'paid' and i.amount_paid_cents > 0 and i.paid_at >= t.now - interval '30 days') as paid_n,
+            coalesce(sum(i.amount_paid_cents) filter (where i.status = 'paid' and i.paid_at >= t.now - interval '30 days'), 0) as paid_c
      from public.invoices i
      cross join (select private.billing_today($1) as today, private.billing_now($1) as now) t
      where i.workspace_id = $1`,

@@ -80,6 +80,7 @@ function TestModeBanner() {
 /** Who it's from, what's due, and the invoice itself. */
 function InvoiceSide({ token, view }: { token: string; view: PayView }) {
   const address = view.billTo?.client_address ?? null;
+  const credited = view.creditedCents > 0;
   return (
     <section aria-labelledby="pay-invoice" className="flex min-w-0 flex-col gap-6">
       <div className="flex flex-col gap-1">
@@ -90,10 +91,10 @@ function InvoiceSide({ token, view }: { token: string; view: PayView }) {
       </div>
       <div className="flex flex-col gap-1">
         <p className="text-4xl font-semibold text-ink tabular-nums" data-testid="pay-amount">
-          {formatMoney(view.status === "paid" ? view.totalCents : view.amountDueCents)}
+          {formatMoney(view.status === "paid" ? (credited ? view.amountDueCents : view.totalCents) : view.amountDueCents)}
         </p>
         <p className={`text-sm ${view.pastDue ? "font-medium text-danger" : "text-ink-2"}`}>
-          {view.status === "paid" ? "Paid" : view.pastDue ? `Past due · was due ${formatDay(view.dueOn)}` : `Due ${formatDay(view.dueOn)}`}
+          {view.status === "paid" ? (credited ? "Nothing is due" : "Paid") : view.pastDue ? `Past due · was due ${formatDay(view.dueOn)}` : `Due ${formatDay(view.dueOn)}`}
         </p>
       </div>
       {view.hasPdf ? (
@@ -133,6 +134,9 @@ function InvoiceSide({ token, view }: { token: string; view: PayView }) {
           {view.discountCents > 0 ? <Sum label="Discount" cents={-view.discountCents} /> : null}
           {view.taxCents > 0 ? <Sum label="Tax" cents={view.taxCents} /> : null}
           <Sum label="Total" cents={view.totalCents} strong />
+          {view.creditNotes.map((n) => (
+            <Sum key={n.number} label={`Credit note ${n.number}`} cents={-n.totalCents} />
+          ))}
           {view.amountPaidCents > 0 ? <Sum label="Paid" cents={-view.amountPaidCents} /> : null}
           <Sum label="Amount due" cents={view.amountDueCents} strong />
         </dl>
@@ -344,8 +348,12 @@ function PaidPanel({ view }: { view: PayView }) {
     <Card className="items-start gap-4 p-5" data-testid="pay-paid">
       <CircleCheck aria-hidden className="size-8 text-ok" />
       <div className="flex flex-col gap-1">
-        <h2 className="text-base font-semibold text-ink">Paid in full</h2>
-        <p className="text-sm text-ink-2">{view.paidAt ? `Paid ${formatInstant(view.paidAt, view.timeZone)}. ` : ""}Thank you.</p>
+        <h2 className="text-base font-semibold text-ink">{view.creditedCents > 0 ? "Nothing is due" : "Paid in full"}</h2>
+        <p className="text-sm text-ink-2">
+          {view.creditedCents > 0
+            ? `${view.firmName} credited ${formatMoney(view.creditedCents)} on this invoice.${received.length > 0 ? " Thank you for your payment." : ""}`
+            : `${view.paidAt ? `Paid ${formatInstant(view.paidAt, view.timeZone)}. ` : ""}Thank you.`}
+        </p>
       </div>
       {received.length > 0 ? (
         <ul className="flex w-full flex-col divide-y divide-line border-t border-line text-sm">

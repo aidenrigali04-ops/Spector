@@ -1,10 +1,12 @@
-import type { Discount, DisplayStatus, InvoiceStatus, LineKind } from "@spector/core";
+import type { CreditReason, Discount, DisplayStatus, InvoiceStatus, LineKind } from "@spector/core";
 
 /*
  * Invoices as the screens and the PDF read them (M5, slice 1). Browser-safe: types and small formatters only.
  */
 
 export interface InvoiceLine {
+  /** Set on a stored line; a line just typed in the editor has none yet. */
+  id?: string;
   kind: LineKind;
   /** The day the work was done (time lines), YYYY-MM-DD. */
   entryDate: string | null;
@@ -84,7 +86,11 @@ export type InvoiceEventType =
   | "payment_recorded"
   | "payment_processing"
   | "payment_succeeded"
-  | "payment_failed";
+  | "payment_failed"
+  | "revised"
+  | "credit_note_issued"
+  | "credit_note_voided"
+  | "credit_note_sent";
 
 export interface InvoiceEvent {
   type: InvoiceEventType;
@@ -123,12 +129,18 @@ export interface InvoiceDetail {
   taxCents: number;
   totalCents: number;
   amountPaidCents: number;
+  /** What credit notes took off what was owed. The total and the lines stay as issued. */
+  creditedCents: number;
   amountDueCents: number;
   hasPdf: boolean;
   voidReason: string | null;
   createdAt: string;
   createdByName: string | null;
   duplicateOfNumber: string | null;
+  /** The invoice this one replaces, voided when it was revised. */
+  revisionOf: { id: string; number: string } | null;
+  /** The invoice that replaces this one: a draft (no number yet) or issued. */
+  revisedAs: { id: string; number: string | null } | null;
   lines: InvoiceLine[];
   recipients: InvoiceRecipient[];
   events: InvoiceEvent[];
@@ -136,8 +148,28 @@ export interface InvoiceDetail {
   canFinalize: boolean;
   /** Whether the reader is one of the people who approve it. */
   canApprove: boolean;
+  /** Whether the reader may give money up on it: whoever approves it, or anyone who sees it where approval is off. */
+  canCredit: boolean;
   review: InvoiceReview;
   firm: InvoiceFirm;
+}
+
+/** A credit note on an invoice (Slice 4a). */
+export interface CreditNote {
+  id: string;
+  /** "HO-2026-0412-CN-01". */
+  number: string;
+  status: "issued" | "void";
+  /** The firm's own record: never shown to the client. */
+  reason: CreditReason;
+  /** What the client reads. */
+  note: string | null;
+  totalCents: number;
+  issuedOn: string;
+  issuedByName: string | null;
+  voidReason: string | null;
+  hasPdf: boolean;
+  lines: { invoiceLineId: string | null; description: string; amountCents: number }[];
 }
 
 export interface InvoiceFirm {
@@ -153,6 +185,8 @@ export interface InvoiceDocData {
   draft: boolean;
   /** Void invoices keep their PDF; the page says VOID across it only when rendered after voiding. */
   number: string | null;
+  /** The invoice this one replaces, printed under its number. */
+  replacesNumber: string | null;
   issuedOn: string | null;
   dueOn: string | null;
   terms: string;
@@ -176,6 +210,7 @@ export function docDataOf(inv: InvoiceDetail): InvoiceDocData {
   return {
     draft: inv.status === "draft",
     number: inv.number,
+    replacesNumber: inv.revisionOf?.number ?? null,
     issuedOn: inv.issuedOn,
     dueOn: inv.dueOn,
     terms: inv.terms,
@@ -203,6 +238,7 @@ export const STATUS_TONES: Record<DisplayStatus, "neutral" | "blue" | "ok" | "wa
   past_due: "danger",
   partially_paid: "warn",
   paid: "ok",
+  credited: "neutral",
   void: "neutral",
   uncollectible: "neutral",
 };

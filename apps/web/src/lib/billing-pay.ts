@@ -63,6 +63,9 @@ export interface PayView {
   taxCents: number;
   totalCents: number;
   amountPaidCents: number;
+  /** What credit notes took off, and each one. */
+  creditedCents: number;
+  creditNotes: { number: string; issuedOn: string; totalCents: number }[];
   amountDueCents: number;
   /** Bank transfers on their way: not yet paid, no longer payable. */
   processingCents: number;
@@ -81,11 +84,12 @@ export interface PayView {
   payments: { method: PaymentMethod; status: PaymentStatus; amountCents: number; receivedOn: string; cardLast4: string | null; settlesOn: string | null }[];
 }
 
-/** A link to a void invoice: it says so and nothing more. */
+/** A link to a void invoice: it says so, and whether a corrected one was issued in its place. */
 export interface PayViewVoid {
   status: "void";
   number: string;
   firmName: string;
+  replaced: boolean;
 }
 
 /** What the pay page's actions answer. */

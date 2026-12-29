@@ -7,9 +7,10 @@ import { firmDbFromEnv } from "@/lib/db";
 import { siteUrl } from "@/lib/env";
 import { localDataDir, localDbOn } from "@/lib/local-db";
 import { row, rows } from "@/server/sql";
+import { readCreditNotesOn } from "./credit-notes";
 import { readInvoiceOn } from "./invoice";
 import { payLinkHash, payLinkToken } from "./pay-link";
-import { storedInvoicePdf } from "./pdf";
+import { storedCreditNotePdf, storedInvoicePdf } from "./pdf";
 
 /*
  * Sending billing's email (M5, slice 3b). A member queues an email (`invoice_send`), the scheduled job queues
@@ -110,6 +111,7 @@ interface Claimed {
   note: string | null;
   requestedBy: string | null;
   paymentId: string | null;
+  creditNoteId: string | null;
 }
 
 /** Where the pay page lives: the site's address, or this computer's on a local database. */
@@ -149,8 +151,10 @@ async function write(q: Queryable, c: Claimed, env: Env): Promise<OutgoingEmail>
     c.kind === "reminder" && invoice.dueOn
       ? ((await row<{ d: number }>(q, "select (private.billing_today($1) - $2::date)::int as d", [c.firmId, invoice.dueOn]))?.d ?? null)
       : null;
+  const credit = c.kind === "credit_note" ? ((await readCreditNotesOn(q, invoice.id)).find((n) => n.id === c.creditNoteId) ?? null) : null;
+  if (c.kind === "credit_note" && !credit) throw new Error("the credit note is gone");
   const withPdf = c.kind !== "receipt";
-  const pdf = withPdf ? await storedInvoicePdf(q, c.firmId, invoice, env) : null;
+  const pdf = credit ? await storedCreditNotePdf(q, c.firmId, invoice, credit, env) : withPdf ? await storedInvoicePdf(q, c.firmId, invoice, env) : null;
   const words = billingEmail({
     kind: c.kind,
     firmName: invoice.firm.name,
@@ -158,7 +162,11 @@ async function write(q: Queryable, c: Claimed, env: Env): Promise<OutgoingEmail>
     matterName: invoice.matterName,
     totalCents: invoice.totalCents,
     amountDueCents: invoice.amountDueCents,
+    creditedCents: invoice.creditedCents,
     dueOn: invoice.dueOn,
+    replacesNumber: invoice.revisionOf?.number ?? null,
+    creditNumber: credit?.number ?? null,
+    creditNote: credit?.note ?? null,
     to: c.to,
     payUrl,
     note: c.note,
@@ -182,7 +190,7 @@ async function write(q: Queryable, c: Claimed, env: Env): Promise<OutgoingEmail>
     cc: c.cc.map(named),
     replyTo: sender?.email && ADDRESS.test(sender.email) ? sender.email : null,
     ...words,
-    attachments: pdf ? [{ filename: `Invoice ${invoice.number.replace(/[^A-Za-z0-9-]/g, "-")}.pdf`, content: pdf, contentType: "application/pdf" }] : [],
+    attachments: pdf ? [{ filename: `${credit ? "Credit note" : "Invoice"} ${(credit?.number ?? invoice.number).replace(/[^A-Za-z0-9-]/g, "-")}.pdf`, content: pdf, contentType: "application/pdf" }] : [],
   };
 }
 
@@ -192,7 +200,7 @@ function reason(error: unknown): string {
   if (typeof e.responseCode === "number") return `The mail server answered ${e.responseCode}`;
   if (typeof e.code === "string" && /^[A-Z_]{3,30}$/.test(e.code)) return `The mail server could not be reached (${e.code})`;
   const said = typeof e.message === "string" ? e.message : "";
-  return /^(the invoice is gone|the site's address is not set|no mail server is set)$/.test(said) ? said : "The email could not be sent";
+  return /^(the invoice is gone|the credit note is gone|the site's address is not set|no mail server is set)$/.test(said) ? said : "The email could not be sent";
 }
 
 /**
@@ -212,7 +220,7 @@ export async function deliverDueEmail(firmId: string | null, env: Env = process.
         q,
         `select o.id::text as id, o.workspace_id::text as "firmId", o.invoice_id::text as "invoiceId", o.kind, o.reminder_offset as "reminderOffset",
                 o.amount_cents::float8 as "amountCents", o.to_recipients as "to", o.cc_recipients as cc, o.note, o.requested_by::text as "requestedBy",
-                o.payment_id::text as "paymentId"
+                o.payment_id::text as "paymentId", to_jsonb(o) ->> 'credit_note_id' as "creditNoteId"
          from public.email_outbox_claim(1, $1) o`,
         [firmId],
       ),

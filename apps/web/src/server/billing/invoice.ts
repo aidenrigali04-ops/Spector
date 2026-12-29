@@ -37,12 +37,15 @@ interface Head {
   taxCents: number;
   totalCents: number;
   amountPaidCents: number;
+  creditedCents: number;
   amountDueCents: number;
   hasPdf: boolean;
   voidReason: string | null;
   createdAt: string;
   createdByName: string | null;
   duplicateOfNumber: string | null;
+  revisionOf: { id: string; number: string } | null;
+  revisedAs: { id: string; number: string | null } | null;
   canApprove: boolean;
   approvalRequired: boolean;
   requestedByName: string | null;
@@ -74,10 +77,15 @@ export async function readInvoiceOn(q: Queryable, firmId: string, id: string): P
             i.discount_kind as "discountKind", i.discount_value as "discountValue",
             i.subtotal_cents as "subtotalCents", i.discount_cents as "discountCents", i.tax_cents as "taxCents",
             i.total_cents as "totalCents", i.amount_paid_cents as "amountPaidCents", i.amount_due_cents as "amountDueCents",
+            -- Read this way so the page still opens in the minutes before a deploy's migration is on.
+            coalesce((to_jsonb(i) ->> 'credited_cents')::bigint, 0) as "creditedCents",
             i.pdf_path is not null as "hasPdf", i.void_reason as "voidReason", i.created_at as "createdAt",
             (select p.display_name from public.profiles p where p.id = i.created_by) as "createdByName",
             (select e.details ->> 'duplicate_of_number' from public.invoice_events e
               where e.invoice_id = i.id and e.type = 'created' limit 1) as "duplicateOfNumber",
+            (select jsonb_build_object('id', o.id, 'number', o.number) from public.invoices o where o.id = i.revision_of) as "revisionOf",
+            (select jsonb_build_object('id', r.id, 'number', r.number) from public.invoices r
+              where r.revision_of = i.id order by r.created_at desc, r.id limit 1) as "revisedAs",
             private.can_approve(i.id) as "canApprove", s.approval_required as "approvalRequired",
             (select p.display_name from public.profiles p where p.id = i.approval_requested_by) as "requestedByName",
             i.approval_requested_at as "requestedAt", i.approval_request_note as "requestNote",
@@ -100,7 +108,7 @@ export async function readInvoiceOn(q: Queryable, firmId: string, id: string): P
   const [lines, recipients, events] = await Promise.all([
     rows<InvoiceLine>(
       q,
-      `select l.kind::text as kind, l.entry_date::text as "entryDate", l.timekeeper_id::text as "timekeeperId",
+      `select l.id::text as id, l.kind::text as kind, l.entry_date::text as "entryDate", l.timekeeper_id::text as "timekeeperId",
               l.timekeeper_name as "timekeeperName", l.description, l.minutes, l.quantity, l.rate_cents as "rateCents",
               l.amount_cents as "amountCents", l.time_entry_id::text as "timeEntryId", l.expense_id::text as "expenseId",
               l.list_cents as "listCents", l.write_down_cents as "writeDownCents", l.no_charge as "noCharge", l.adjust_note as "adjustNote"
@@ -160,12 +168,15 @@ export async function readInvoiceOn(q: Queryable, firmId: string, id: string): P
     taxCents: Number(h.taxCents),
     totalCents: Number(h.totalCents),
     amountPaidCents: Number(h.amountPaidCents),
+    creditedCents: Number(h.creditedCents),
     amountDueCents: Number(h.amountDueCents),
     hasPdf: h.hasPdf,
     voidReason: h.voidReason,
     createdAt: new Date(h.createdAt).toISOString(),
     createdByName: h.createdByName,
     duplicateOfNumber: h.duplicateOfNumber,
+    revisionOf: h.revisionOf,
+    revisedAs: h.revisedAs,
     lines: lines.map((l) => ({
       ...l,
       rateCents: Number(l.rateCents),
@@ -177,6 +188,7 @@ export async function readInvoiceOn(q: Queryable, firmId: string, id: string): P
     events: events.map((e) => ({ ...e, at: new Date(e.at).toISOString() })),
     canFinalize: !h.approvalRequired || h.canApprove || h.approval === "approved",
     canApprove: h.canApprove,
+    canCredit: !h.approvalRequired || h.canApprove,
     review,
     firm: { name: h.firmName, timeZone: h.timeZone, timeIncrementMinutes: h.timeIncrementMinutes, paymentInstructions: h.paymentInstructions },
   };

@@ -948,6 +948,15 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - A reminder goes to the invoice's recipients as they were when it was finalized. An address that bounces is not detected: failed means the mail server refused it.
 - Delivery sends up to twenty emails a run, one at a time. A firm turning reminders on with hundreds of open invoices drains over several runs.
 
+### From M5, Slice 4a (revising and credit notes; 2026-12-28)
+
+- Credit notes only take money off what is still owed. One on a paid invoice, with a refund or a client's credit, is Slice 4b.
+- With approval on, someone who can't issue a credit note doesn't see the action, and there is no "ask for a credit note" request to the approver.
+- The client sees a credit note's number and amount on the payment page but can't download its PDF there. It is attached to the email.
+- A credit note is emailed to the invoice's recipients. Email is off on the hosted site until a mail provider is set (Slice 3b), so until then the firm downloads the PDF and sends it.
+- A credit note, a recorded payment or a void ends a card payment left at the bank's step. With a real processor, its intent must also be cancelled there.
+- Revising an uncollectible invoice opens an ordinary draft: finalized, it is outstanding again.
+
 ### From M5, Slice 3a (getting paid; 2026-12-23)
 
 - The payment processor is simulated, shaped like Stripe's PaymentIntents. Stripe Elements takes the card form, and Stripe signs the events, once test keys arrive. Until then the pay page says "Test mode" and takes only the three test cards.
