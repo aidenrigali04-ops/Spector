@@ -13,6 +13,7 @@ import {
 } from "@spector/core";
 import type { Queryable } from "@spector/db";
 import { cache } from "react";
+import { canTidyNotes } from "@/server/ai/consent";
 import { withProfileAreas } from "@/server/firm-profile";
 import { asViewer, rows } from "@/server/sql";
 import { getViewer, type Viewer } from "@/server/viewer";
@@ -333,6 +334,6 @@ export async function getMatterSummary(id: string): Promise<MatterSummary | null
     recent: record.pinned ? [record.pinned, ...latest] : latest,
     asOf: new Date().toISOString(),
     timeZone: viewer.firm.timezone,
-    choices: { matters: [], people: record.people, members: members.map((m) => ({ id: m.id, name: m.name })), viewerId: viewer.id },
+    choices: { matters: [], people: record.people, members: members.map((m) => ({ id: m.id, name: m.name })), viewerId: viewer.id, tidy: canTidyNotes(record.client.aiConsent) },
   };
 }

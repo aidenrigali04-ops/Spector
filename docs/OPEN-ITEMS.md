@@ -980,6 +980,13 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - The page has no preview of an invoice. The editor's preview shows the memo, footer and instructions.
 - `billing_set_reminders` (Slice 3b) is no longer called by a page. It still works, and can be dropped in a later migration.
 
+### From M5, Slice 5d (the firm's lists; 2026-12-29)
+
+- An expense type has no price of its own, such as 25 cents a copy or a rate per mile. Each expense says what one cost.
+- A flat fee doesn't go onto a matter's invoices by itself. Somebody picks it.
+- An expense line typed into an invoice, not added from Expenses, has no type. In a LEDES file it goes out as E124, Other.
+- Two admins changing the same type or flat fee at once: the second save wins. The audit log has both.
+
 ### From M5, Slice 5c (retainer requests; 2026-12-29)
 
 - **A refund or a dispute on a retainer payment isn't handled.** The simulated processor never makes one. Before Stripe keys go in, both need a screen and their events.
@@ -1493,7 +1500,8 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - "Lease Year" counts as a use of "Lease" where the document defines neither it nor uses it as a term of its own.
 - Add to calendar doesn't know whether the date is on the calendar already. The checks against the records are to say so.
 - Check the records shows what differs and changes nothing. Putting the record's words into the text, as a suggestion, comes with Smart fill.
-- Check the records reads a long agreement where it talks of the document's figures, and not whole.
+- Check the records reads a long agreement where it talks of the document's figures, and names it as read in part. It goes by the first 200 different words around them, so a very long document's later figures count for less.
+- Check the records leaves a time with no time zone to the person when the other side names one. The calendar's own times are in the firm's zone, and it doesn't say so to Spector.
 - Check the records doesn't compare an amount with a sum of others, or a date with one that has to be worked out.
 - What changed compares with the last 15 versions and every named one. An older one without a name is in Version history.
 - The word before a document goes out can't hold the browser's own File > Print, and doesn't count a blank in a header or a footer.
@@ -1561,3 +1569,9 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - An invoice doesn't say when it was paid, nor an agreement when it was opened or declined, so the brief can't tell whether that was before the last contact. It lets such a sentence through, and the record it links to shows the day.
 - A client update or a promise about the whole client, on no matter, has no place on the client's page (Slice 8 left that card for later). The brief links the promise to the waiting list, and the update to the client's page.
 - A brief on a client reads its three latest open matters, as every AI feature does, and says when there are more.
+
+### From M1, Log from notes (2026-12-29)
+
+- Notes are read as they're logged. A call that's on the record already can't be tidied, and neither can a plain note.
+- The notes that aren't showing when the call is logged aren't kept: the record has the tidied ones or the typed ones, not both.
+- A change to one of the firm's own properties whose old value is an archived option shows that option's key, not its name.

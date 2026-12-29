@@ -1,11 +1,21 @@
-import type { ClientStatus } from "@spector/core";
+import { calendarDate, type ClientStatus } from "@spector/core";
 import type { ContactRole, MatterStatus } from "@/server/crm/client-record";
 import type { PartyRole } from "@/server/crm/conflicts";
 
 /*
- * The words the records use for kinds, statuses and roles. On their own, so what only names things (a conflict search's
- * hits in the chat box, and in the sample firm at /try) doesn't bring the records' actions with it.
+ * The words the records use for kinds, statuses and roles, and how a day and an amount are written. On their own, so what
+ * only names things (a conflict search's hits in the chat box, and in the sample firm at /try) doesn't bring the records'
+ * actions with it.
  */
+
+/** A calendar date ("2021-03-15") as written, never shifted a day by a time zone. */
+export const dateOnly = (day: string) => calendarDate(new Date(`${day}T12:00:00Z`), "UTC");
+
+const MONEY = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+const NUMBER = new Intl.NumberFormat("en-US", { maximumFractionDigits: 10 });
+
+/** A number or an amount as it reads: "1,250", "$1,250.50". Something else kept there reads as it is. */
+export const amountText = (money: boolean, value: unknown) => (typeof value === "number" ? (money ? MONEY : NUMBER).format(value) : String(value));
 
 export const KIND_LABEL = { organization: "Organization", person: "Person" } as const;
 export const STATUS_WORD: Record<ClientStatus, string> = { lead: "Lead", client: "Client", former: "Former client" };

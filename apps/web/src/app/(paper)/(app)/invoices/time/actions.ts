@@ -1,6 +1,6 @@
 "use server";
 
-import { BILLABLE_KINDS, EXPENSE_TYPES, MAX_CENTS } from "@spector/core";
+import { BILLABLE_KINDS, MAX_CENTS } from "@spector/core";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { TimerState, WorkItem } from "@/lib/billing-time";
@@ -33,6 +33,7 @@ function refusal(error: DbError, what: string): { ok: false; message: string; st
     return { ok: false, message: "That's someone else's to change. Ask them or an admin." };
   }
   if (error.code === "23514") {
+    if (/no such expense type/.test(said)) return { ok: false, message: "This expense type was removed. Choose another." };
     if (/on an invoice|was on an invoice/.test(said)) return { ok: false, message: "This is on an invoice. Remove it from the invoice first." };
     return { ok: false, message: "Something here isn't valid. Check the hours, the amount and the date." };
   }
@@ -92,7 +93,8 @@ export async function deleteTimeEntry(id: string): Promise<Done> {
 const Expense = z.object({
   matterId: Id,
   incurredOn: Day,
-  expenseType: z.enum(EXPENSE_TYPES),
+  // One of the firm's, by its key: the database says whether it has it.
+  expenseType: z.string().regex(/^[a-z][a-z0-9_]{0,39}$/),
   description: z.string().trim().min(1).max(2000),
   quantity: z.number().int().min(1).max(100000),
   unitCents: z.number().int().min(0).max(MAX_CENTS),

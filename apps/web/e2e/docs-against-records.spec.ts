@@ -44,7 +44,7 @@ test.describe("A document against the records", () => {
     await panel(page).getByRole("button", { name: /^Go to Our work is billed/ }).first().click();
     await expect(body(page).getByText(RATE)).toBeInViewport();
     await panel(page).getByText("2 the same").click();
-    await expect(panel(page)).toContainText("What is still owed on the invoice: “$8,635”");
+    await expect(panel(page)).toContainText("Here: “$8,635”");
     await expectAccessible(page);
     const [opened] = await Promise.all([page.waitForEvent("popup"), panel(page).getByRole("link", { name: /^Open Engagement letter .*, in a new tab$/ }).first().click()]);
     await expect(opened).toHaveURL(/\/agreements\/[0-9a-f-]{36}/);

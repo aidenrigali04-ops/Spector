@@ -28,19 +28,27 @@ export interface RecordPair {
   record: RecordLink;
   /** The document's words are only suggested: it doesn't say so yet. */
   suggested?: true;
+  /** What to know of the record before it's relied on: "Client-reported", "Not signed by everyone yet". */
+  mark?: string;
 }
 
 export type DocRecordCheck =
   | {
       status: "compared";
-      /** `same`: the records that do say what the document says there. */
+      /** `same`: the records that do say what the document says of the same thing. */
       differ: (RecordPair & { same: RecordLink[] })[];
       agree: RecordPair[];
+      /** In both, and not for code to compare: a month and thirty days, two currencies, a time with no zone. */
+      unclear: RecordPair[];
+      /** How many were left out, because the words weren't where they were said to be or the list was full. */
+      dropped: number;
     }
   /** Nothing on file that the person asking can open. */
   | { status: "no_records" }
-  /** Nothing that's in both, or nothing code could compare. */
+  /** Nothing that's in both. */
   | { status: "unmatched" }
+  /** An answer came back, and none of its words were where it said. */
+  | { status: "unbacked" }
   | { status: "empty" }
   | { status: "too_long" }
   | { status: "refused" };

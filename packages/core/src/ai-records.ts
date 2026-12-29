@@ -24,4 +24,6 @@ export interface AiRecord extends RecordLink {
    * event to come, an invoice (it may have been paid since it was issued). For the server's own checks, never in a link.
    */
   at?: string;
+  /** What to know before it's relied on: a fact is only "Client-reported", an agreement isn't signed yet. */
+  mark?: string;
 }

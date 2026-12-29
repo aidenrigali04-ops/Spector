@@ -4,11 +4,12 @@ import { zonedParts, zonedTime } from "@spector/core";
 import { clsx } from "clsx";
 import { MoreHorizontal, Phone } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
-import { createContext, useContext, useId, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
 import {
   deleteActivity,
   editActivity,
   logActivity,
+  logWithParts,
   pinNote,
   restoreActivity,
   unpinNote,
@@ -20,6 +21,7 @@ import type { LogChoices } from "@/server/crm/client-record";
 import type { CallOutcome, RecordRef, TimelineItem } from "@/server/crm/timeline";
 import { useShell } from "../shell/shell-context";
 import { Button, buttonClass, Callout, DialogClose, Field, floating, Input, menuItem, menuItemDanger, menuSeparator, Segmented, Select, Sheet, Tip } from "../ui";
+import { LogTidy, partsOf, savesLine, tidiedFrom, withParts, type PartError, type Tidied } from "./log-tidy";
 import { MentionField } from "./mention-field";
 
 /*
@@ -93,8 +95,9 @@ export const useActivityActions = () => useContext(ActivityContext);
 
 export const itemKey = (item: TimelineItem) => `${item.kind}:${item.id}`;
 
-/** A sheet's text kept while it's closed unsaved, per record and kind, until the tab closes. */
-const drafts = new Map<string, { body: string; title: string }>();
+/** A sheet's text, and what Spector made of it, kept while it's closed unsaved: per record and kind, until the tab closes. */
+const drafts = new Map<string, Draft>();
+type Draft = Pick<Values, "body" | "title" | "tidied">;
 
 export function ActivityProvider({
   target,
@@ -116,12 +119,15 @@ export function ActivityProvider({
   const { notify } = useShell();
   const [opened, setOpened] = useState<{ kind: ActivityKind; item?: Logged } | null>(null);
   const [saving, setSaving] = useState(false);
+  /** What's saved besides the call, when something is. */
+  const [saves, setSaves] = useState<string | null>(null);
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   /** What opened the sheet, so closing it puts the keyboard back there. */
   const opener = useRef<HTMLElement | null>(null);
   /** Whether the mention list is open: Esc closes it before the sheet. */
   const listOpen = useRef(false);
   const formId = useId();
+  const savesId = useId();
 
   const hide = (key: string, on: boolean) =>
     setHidden((all) => {
@@ -205,14 +211,20 @@ export function ActivityProvider({
           if (opener.current?.isConnected) opener.current.focus();
         }}
         footer={
-          <>
-            <DialogClose asChild>
-              <Button>Cancel</Button>
-            </DialogClose>
-            <Button variant="primary" type="submit" form={formId} loading={saving}>
-              {SUBMIT[kind][editing]}
-            </Button>
-          </>
+          <div className="flex min-w-0 flex-1 flex-col gap-2">
+            {/* What's ticked can be above, out of sight: what the button saves is said beside it. */}
+            <p id={savesId} role="status" className="text-xs break-words text-ink-2 empty:hidden">
+              {saves}
+            </p>
+            <div className="flex items-center justify-end gap-2">
+              <DialogClose asChild>
+                <Button>Cancel</Button>
+              </DialogClose>
+              <Button variant="primary" type="submit" form={formId} loading={saving} aria-describedby={saves ? savesId : undefined}>
+                {SUBMIT[kind][editing]}
+              </Button>
+            </div>
+          </div>
         }
       >
         {opened ? (
@@ -225,12 +237,13 @@ export function ActivityProvider({
             choices={choices}
             timeZone={timeZone}
             onSaving={setSaving}
+            onSaves={setSaves}
             onListOpen={(open) => {
               listOpen.current = open;
             }}
-            onSaved={() => {
+            onSaved={(more) => {
               setOpened(null);
-              notify(DONE[opened.kind][editing]);
+              notify([DONE[opened.kind][editing], more].filter(Boolean).join(", "));
               onChanged();
             }}
           />
@@ -257,9 +270,11 @@ interface Values {
   duration: string;
   /** NONE, or offer, medical or strategy (Slice 8). */
   marked: string;
+  /** What Spector made of the notes, once asked. */
+  tidied: Tidied | null;
 }
 
-function startingValues(kind: ActivityKind, item: Logged | undefined, timeZone: string, draft: { body: string; title: string } | undefined): Values {
+function startingValues(kind: ActivityKind, item: Logged | undefined, timeZone: string, draft: Draft | undefined): Values {
   const when = zonedParts(item ? new Date(item.at) : new Date(), timeZone);
   return {
     body: item?.body ?? draft?.body ?? "",
@@ -272,6 +287,7 @@ function startingValues(kind: ActivityKind, item: Logged | undefined, timeZone: 
     time: when.time,
     duration: item && item.kind !== "note" && item.durationMinutes !== null ? String(item.durationMinutes) : "",
     marked: item?.marked ?? NONE,
+    tidied: draft?.tidied ?? null,
   };
 }
 
@@ -298,6 +314,7 @@ function LogForm({
   choices,
   timeZone,
   onSaving,
+  onSaves,
   onListOpen,
   onSaved,
 }: {
@@ -309,29 +326,37 @@ function LogForm({
   choices: LogChoices;
   timeZone: string;
   onSaving: (saving: boolean) => void;
+  /** What's saved besides the call or the meeting, in a line, or null. */
+  onSaves: (line: string | null) => void;
   onListOpen: (open: boolean) => void;
-  onSaved: () => void;
+  /** `more`: what was saved with it, "with 2 tasks". */
+  onSaved: (more: string | null) => void;
 }) {
   const draftKey = `${target.object}:${target.id}:${kind}`;
   const [values, setValues] = useState<Values>(() => startingValues(kind, item, timeZone, item ? undefined : drafts.get(draftKey)));
   const [errors, setErrors] = useState<Partial<Record<ActivityField, string>>>({});
   const [failed, setFailed] = useState<string | null>(null);
+  /** The task or the change that couldn't be saved. */
+  const [partError, setPartError] = useState<PartError | null>(null);
   const titleField = useRef<HTMLInputElement>(null);
   const whenField = useRef<HTMLInputElement>(null);
   const durationField = useRef<HTMLInputElement>(null);
   const bodyField = useRef<HTMLDivElement>(null);
+  const partList = useRef<HTMLDivElement>(null);
   const busy = useRef(false);
 
-  const set = <K extends keyof Values>(key: K, value: Values[K]) => {
+  const update = (to: (v: Values) => Partial<Values>) =>
     setValues((v) => {
-      const next = { ...v, [key]: value };
+      const next = { ...v, ...to(v) };
       // What's been written waits for the next time, if the sheet closes unsaved.
-      if (!item && (key === "body" || key === "title")) {
-        if (next.body || next.title) drafts.set(draftKey, { body: next.body, title: next.title });
+      if (!item) {
+        if (next.body || next.title || next.tidied) drafts.set(draftKey, { body: next.body, title: next.title, tidied: next.tidied });
         else drafts.delete(draftKey);
       }
       return next;
     });
+  const set = <K extends keyof Values>(key: K, value: Values[K]) => {
+    update(() => ({ [key]: value }));
     const field: ActivityField | null =
       key === "body" ? "body" : key === "title" ? "title" : key === "duration" ? "durationMinutes" : key === "date" || key === "time" ? "occurredAt" : null;
     if (field && errors[field]) setErrors((all) => ({ ...all, [field]: undefined }));
@@ -360,11 +385,27 @@ function LogForm({
     { value: NONE, label: "Not recorded" },
   ];
 
+  const line = kind === "note" ? null : savesLine(kind, values.tidied);
+  useEffect(() => {
+    onSaves(line);
+    return () => onSaves(null);
+  }, [line, onSaves]);
+  /** Says what's wrong with a task or a change on its row, and goes there. */
+  const showPart = (error: PartError) => {
+    setPartError(error);
+    // A task's title, or a change's tick: where it's put right.
+    partList.current?.querySelector<HTMLElement>(`[data-part="${error.kind}-${error.at}"] ${error.kind === "task" ? "textarea" : "button"}`)?.focus();
+  };
+
   const submit = async () => {
     // A double click, or Cmd+Enter pressed twice, sends once.
     if (busy.current) return;
     const found = problems(kind, values, timeZone);
     if (Object.keys(found).length) return show(found);
+    const { parts, rows } = partsOf(item ? null : values.tidied);
+    const untitled = parts.tasks.findIndex((t) => !t.title.trim());
+    if (untitled !== -1) return showPart({ kind: "task", at: rows.task[untitled]!, message: "Give the task a title, or untick it." });
+    const more = withParts(parts);
     const input: ActivityInput = {
       kind,
       target,
@@ -385,12 +426,14 @@ function LogForm({
     busy.current = true;
     onSaving(true);
     setFailed(null);
+    setPartError(null);
     try {
-      const result = item ? await editActivity(item.id, input) : await logActivity(input);
+      const result = item ? await editActivity(item.id, input) : more ? await logWithParts(input, parts) : await logActivity(input);
       if (result.ok) {
         if (!item) drafts.delete(draftKey);
-        onSaved();
-      } else if (result.field) show({ [result.field]: result.message });
+        onSaved(more);
+      } else if ("part" in result) showPart({ kind: result.part.kind, at: rows[result.part.kind][result.part.at]!, message: result.message });
+      else if (result.field) show({ [result.field]: result.message });
       else setFailed(result.message);
     } catch {
       setFailed("Couldn't reach Spector. Check your connection and try again.");
@@ -415,11 +458,43 @@ function LogForm({
             autoFocus={autoFocus}
             onListOpen={onListOpen}
             onSubmit={() => void submit()}
+            rows={values.tidied?.draft.note ? 9 : undefined}
           />
         </div>
       )}
     </Field>
   );
+
+  const tidy =
+    choices.tidy && !item && kind !== "note" ? (
+      <div ref={partList} className="empty:hidden">
+        <LogTidy
+          kind={kind}
+          ask={{
+            target,
+            matterId: values.about === CLIENT ? null : values.about,
+            personId: values.person === NONE ? null : values.person,
+            at: values.date && values.time ? zonedTime(values.date, values.time, timeZone) : new Date().toISOString(),
+            title: values.title,
+          }}
+          body={values.body}
+          tidied={values.tidied}
+          onRead={(draft, of) => {
+            setPartError(null);
+            // What's typed since it was asked is kept, as typed.
+            update((v) => tidiedFrom(draft, of, v.tidied?.showing === "tidied" ? v.tidied.other : v.body, choices.viewerId, timeZone));
+          }}
+          onChange={(tidied, body) => {
+            setPartError(null);
+            update((v) => ({ tidied, body: body ?? v.body }));
+          }}
+          members={choices.members}
+          viewerId={choices.viewerId}
+          timeZone={timeZone}
+          error={partError}
+        />
+      </div>
+    ) : null;
 
   const about =
     choices.matters.length > 0 ? (
@@ -582,6 +657,7 @@ function LogForm({
           {when}
           {duration}
           {noteField("Notes", true, false)}
+          {tidy}
           {about}
           {mark}
         </>
@@ -610,6 +686,7 @@ function LogForm({
             </Field>
           )}
           {noteField("Notes", true, false)}
+          {tidy}
           {about}
           {mark}
         </>
