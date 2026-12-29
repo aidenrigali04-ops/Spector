@@ -894,9 +894,25 @@ No model, no switch and no migration, so it also runs for a client who said no t
 - [ ] Each finding links to its clause. Too long to read at once, and a client who declined AI, are said in words.
 - [ ] Recordings for the demo firm, constructed cases, the scorer's test, and the walled-off test.
 
-### 6c to 6g
+### 6c tasks: time suggestions
 
-- [ ] 6c, time suggestions (`invoicing-time`). 6d, narrative cleanup (`invoicing-narratives`). 6e, an invoice from words (`invoicing-draft`). 6f, collections drafts (`invoicing-collections`). 6g, billing answers in the chat. Each gets its tasks here before it's built.
+Two parts, so the first is of use to a client who said no to AI, and to a firm before the switch is on.
+
+**First part: time from your day, by code** (no model, no switch, migration `20261228001577_time_from_the_day.sql`).
+
+- [ ] On Time, "From your day" lists what the person did on their matters on a day, matter by matter: meetings, events, calls and meetings they wrote up in Clients, documents they saved, agreements they prepared or sent, and tasks they finished. Only matters they can record time on, and only what they can open.
+- [ ] The hours start from what was measured: a meeting's, an event's or a call's own length. Two things at once start empty, each saying what the other was, so two clients are never billed for one hour without somebody deciding so. A document says when it was open that day, and its hours are for the person to fill in.
+- [ ] The words start from what was done ("Attended hearing", "Phone call with Mara Quinlan"). An event's, a meeting's or a task's own name is shown and never put in the words, since they can end up on the client's bill.
+- [ ] What has hours is recorded, all of it or none, after one look. An entry keeps what it came from, so nothing is suggested twice, in two tabs either. Time already on the matter that day is shown beside it.
+- [ ] Time logged from a meeting's own page says which meeting too.
+
+**Second part: the words** (switch `invoices-time`): Spector writes the descriptions of one matter's things, from what was done that day. It never fills in hours.
+
+- [ ] Its tasks come here before it's built.
+
+### 6d to 6g
+
+- [ ] 6d, narrative cleanup (`invoices-narratives`). 6e, an invoice from words (`invoices-draft`). 6f, collections drafts (`invoices-collections`). 6g, billing answers in the chat. Each gets its tasks here before it's built.
 
 ## Slice 7: acceptance
 
