@@ -12,7 +12,6 @@ import { hasBillingExports } from "@/server/billing/exports";
 import { seesBillingOn } from "@/server/billing/invoices";
 import { readClientCreditsOn } from "@/server/billing/client-credit";
 import { readPaymentsOn, settleDueTransfers, simulatedClockOn } from "@/server/billing/payments";
-import { emailOn, readReminderSettingsOn } from "@/server/billing/email";
 import { asViewer } from "@/server/sql";
 
 export const metadata: Metadata = { title: "Payments" };
@@ -36,7 +35,7 @@ async function Loader() {
     loaded = await asViewer(async (q, v) => {
       if (!(await seesBillingOn(q, v.firm.id))) return null;
       const admin = v.role === "owner" || v.role === "admin";
-      return { firmId: v.firm.id, canMoveClock: clock && admin, reminders: admin ? await readReminderSettingsOn(q, v.firm.id) : null };
+      return { firmId: v.firm.id, canMoveClock: clock && admin };
     });
     if (loaded) {
       // With no scheduler on this computer, transfers whose day has come settle when someone looks.
@@ -58,7 +57,7 @@ async function Loader() {
   return (
     <WithMember>
       <PageFrame title="Payments" nav={nav}>
-        {loaded && "rows" in loaded ? <PaymentsIndex rows={loaded.rows} summary={loaded.summary} today={loaded.today} canMoveClock={loaded.canMoveClock} clientCredit={loaded.clientCredit} exportsOn={loaded.exportsOn} reminders={loaded.reminders} emailOn={emailOn(process.env)} /> : <InvoicesClosed />}
+        {loaded && "rows" in loaded ? <PaymentsIndex rows={loaded.rows} summary={loaded.summary} today={loaded.today} canMoveClock={loaded.canMoveClock} clientCredit={loaded.clientCredit} exportsOn={loaded.exportsOn} /> : <InvoicesClosed />}
       </PageFrame>
     </WithMember>
   );

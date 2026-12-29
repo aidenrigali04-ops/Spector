@@ -473,7 +473,8 @@ function eventText(event: InvoiceEvent): string {
       return from ? `${who} duplicated it from ${from}` : `${who} started this draft`;
     }
     case "edited":
-      return `${who} edited the draft`;
+      // The firm changed how it rounds time, and the draft was worked out again.
+      return typeof event.details.increment_minutes === "number" ? `${who} set time to round up to ${event.details.increment_minutes} minutes, which changed this draft` : `${who} edited the draft`;
     case "finalized": {
       const number = detail("number");
       return number ? `${who} finalized it as ${number}` : `${who} finalized it`;

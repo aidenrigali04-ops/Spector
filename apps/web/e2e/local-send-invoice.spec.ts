@@ -111,17 +111,16 @@ test.describe("Dana bills by email", () => {
 
   test("reminders are the firm's to switch on, and one goes three days before the due date", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("/invoices/payments");
-    const reminders = page.getByRole("region", { name: "Payment reminders" });
-    const on = reminders.getByRole("switch", { name: "Send payment reminders" });
+    await page.goto("/settings/invoicing");
+    const on = page.getByRole("switch", { name: "Send payment reminders" });
     await expectHydrated(on);
     await expect(on).not.toBeChecked();
     await on.click();
-    await expect(reminders.getByRole("checkbox", { name: "3 days before it is due" })).toBeChecked();
+    await expect(page.getByRole("checkbox", { name: "3 days before it is due" })).toBeChecked();
     await shot(page, "send-3-reminders");
     await expectAccessible(page);
-    await reminders.getByRole("button", { name: "Save reminders" }).click();
-    await expect(page.getByRole("status").filter({ hasText: "Reminders saved." })).toBeVisible();
+    await page.getByRole("button", { name: "Save settings" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Invoicing settings saved" })).toBeVisible();
 
     // A bill in dispute is left alone: its reminders are paused, and said so on the invoice.
     await page.goto("/invoices?q=ML-2026-0144");
