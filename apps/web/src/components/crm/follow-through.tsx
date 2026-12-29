@@ -761,26 +761,23 @@ const CHANNELS: { value: UpdateChannel; label: string }[] = [
   { value: "other", label: "Other" },
 ];
 
-/** The moves an update can make from where it is, as its menu offers them. Sent through the portal, it's on the client's screen. */
-export function updateMoves(status: UpdateStatus, canReview: boolean, channel: UpdateChannel = "email"): { to: UpdateStatus; label: string; done: string }[] {
+type UpdateMove = { to: UpdateStatus; label: string; done: string };
+
+/**
+ * The moves an update can make from where it is, as its menu offers them. Sent through the portal, it's on the client's
+ * screen. Once held for review, only a reviewer sends it, also when it went back to draft.
+ */
+export function updateMoves(status: UpdateStatus, canReview: boolean, channel: UpdateChannel = "email", wasHeld = false): UpdateMove[] {
   const portal = channel === "portal";
+  const approve: UpdateMove = portal
+    ? { to: "sent", label: "Approve and show in the portal", done: "Approved, and added to the client's portal" }
+    : { to: "sent", label: "Approve and mark sent", done: "Approved and marked sent" };
+  const send: UpdateMove = portal ? { to: "sent", label: "Show it in the portal", done: "Added to the client's portal" } : { to: "sent", label: "Mark sent", done: "Marked sent" };
   switch (status) {
     case "draft":
-      return [
-        { to: "held", label: "Hold for attorney review", done: "Held for review" },
-        portal ? { to: "sent", label: "Show it in the portal", done: "Added to the client's portal" } : { to: "sent", label: "Mark sent", done: "Marked sent" },
-      ];
+      return [{ to: "held", label: "Hold for attorney review", done: "Held for review" }, ...(!wasHeld ? [send] : canReview ? [approve] : [])];
     case "held":
-      return [
-        ...(canReview
-          ? [
-              portal
-                ? { to: "sent" as const, label: "Approve and show in the portal", done: "Approved, and added to the client's portal" }
-                : { to: "sent" as const, label: "Approve and mark sent", done: "Approved and marked sent" },
-            ]
-          : []),
-        { to: "draft", label: "Back to draft", done: "Back to draft" },
-      ];
+      return [...(canReview ? [approve] : []), { to: "draft", label: "Back to draft", done: "Back to draft" }];
     case "sent":
       return [
         { to: "delivered", label: "Confirm delivered", done: "Delivery confirmed" },
@@ -797,7 +794,7 @@ function UpdateRow({ update, context, readOnly }: { update: ClientUpdate; contex
   const [word, tone] = UPDATE_STATUS[update.status];
   const { run } = useRun();
   const [failing, setFailing] = useState(false);
-  const moves = readOnly ? [] : updateMoves(update.status, context.canReview, update.channel);
+  const moves = readOnly ? [] : updateMoves(update.status, context.canReview, update.channel, update.wasHeld);
   const channel = CHANNELS.find((c) => c.value === update.channel)?.label ?? "Other";
   const when = update.deliveredAt ?? update.sentAt ?? update.createdAt;
   return (
@@ -807,6 +804,7 @@ function UpdateRow({ update, context, readOnly }: { update: ClientUpdate; contex
         <p className="mt-0.5 text-xs text-muted">
           {channel} · <DateCell at={when} timeZone={context.timeZone} />
           {update.status === "failed" && update.failedReason ? ` · ${update.failedReason}` : ""}
+          {update.status === "draft" && update.wasHeld ? " · an attorney approves it before it goes" : ""}
           {update.matterId === null ? " · the whole client" : ""}
         </p>
       </div>
