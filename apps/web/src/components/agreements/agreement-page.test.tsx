@@ -18,7 +18,7 @@ vi.mock("@/app/(paper)/(app)/agreements/onboarding-actions", () => ({ takeEngage
 const router = vi.hoisted(() => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 // What loads on its own: here, only Spector's panel is drawn, as what it was given.
-let panel: { hidden: boolean; modal: boolean; asked: number; toPassOn: number; todos: SendTodo[]; onFix: (t: SendTodo) => void; onClose: () => void } | null = null;
+let panel: { hidden: boolean; modal: boolean; asked: number; toPassOn: number; todos: SendTodo[]; onFix: (t: SendTodo) => void; onShowWords: (words: string) => void; onClose: () => void } | null = null;
 vi.mock("next/dynamic", () => ({
   default: () => (props: object) => {
     if ("onFix" in props) panel = props as typeof panel;
@@ -334,6 +334,22 @@ describe("Spector beside an agreement", () => {
     expect(panel!.hidden).toBe(true);
     expect(document.activeElement?.getAttribute("role")).toBe("tab");
     expect(document.activeElement?.textContent).toContain("Recipients");
+  });
+
+  it("selects the words an answer quotes where they are in the text, stepping aside on a narrow screen", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }));
+    show(agreement({ content: markupToDoc("# Engagement letter\n\nWe bill monthly. Either of us may end this in writing.") }), true);
+    act(() => panel!.onShowWords("Either of us may end this in writing."));
+    await frame();
+    expect(window.getSelection()!.toString()).toBe("Either of us may end this in writing.");
+    expect(panel!.hidden).toBe(true);
+    // Edited since: Spector stays, and nothing is selected in its place.
+    window.getSelection()!.removeAllRanges();
+    act(() => ai().click());
+    act(() => panel!.onShowWords("Only we may end this."));
+    await frame();
+    expect(window.getSelection()!.toString()).toBe("");
+    expect(panel!.hidden).toBe(false);
   });
 
   it("stops offering the requests nobody passed on once it's over", () => {

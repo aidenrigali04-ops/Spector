@@ -87,14 +87,14 @@ afterEach(() => {
 });
 
 /** `away`: another page is on screen, and Next keeps this one, hidden, for the browser's Back. */
-const show = ({ away = false, ...over }: Partial<Props> & { away?: boolean } = {}) => {
+const show = ({ away = false, onShowWords = vi.fn(), ...over }: Partial<Props> & { away?: boolean } = {}) => {
   const a = over.agreement ?? agreement();
   const steps = signingSteps({ ...a, unready: (over.todos ?? []).length > 0 }, { id: "u-dana" }, new Date(NOW), "America/New_York");
   act(() =>
     root.render(
       <TooltipProvider>
         <Activity mode={away ? "hidden" : "visible"}>
-          <AiPanel agreement={a} steps={steps} todos={[]} timeZone="America/New_York" now={NOW} chatOn asked={1} modal={false} hidden={false} toPassOn={0} onFix={onFix} onPass={onPass} onClose={onClose} {...over} />
+          <AiPanel agreement={a} steps={steps} todos={[]} timeZone="America/New_York" now={NOW} chatOn asked={1} modal={false} hidden={false} toPassOn={0} onFix={onFix} onPass={onPass} onShowWords={onShowWords} onClose={onClose} {...over} />
         </Activity>
       </TooltipProvider>,
     ),
