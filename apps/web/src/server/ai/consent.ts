@@ -112,7 +112,7 @@ async function namedIn(declined: readonly Declined[], how: How = "anyWords"): Pr
       if (said.line(n)) return true;
       return (everyday.has(n.whole) ? said.ending(n) : said.whole(n) || said.less(n)) && !onlyCited(text, n);
     };
-    const addresses = (text.toLowerCase().match(/[^\s<>()[\],;:"“”/]+\.[^\s<>()[\],;:"“”/]+/g) ?? []).map((a) => a.replace(/[.]+$/, ""));
+    const addresses = (text.toLowerCase().match(/[^\s<>()[\],;:"“”/]+/g) ?? []).filter((a) => a.includes(".")).map((a) => a.replace(/[.]+$/, ""));
     const found = known.find((c) => c.names.some(names) || addresses.some((a) => c.emails.has(a) || (c.domain && (a === c.domain || a.endsWith(`.${c.domain}`) || a.endsWith(`@${c.domain}`)))));
     return found?.name ?? null;
   };

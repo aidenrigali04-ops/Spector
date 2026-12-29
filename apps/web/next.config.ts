@@ -32,6 +32,7 @@ const nextConfig: NextConfig = {
     // Which clients' names are everyday words too, for a question and a draft (server/ai/consent.ts).
     "/api/chats/[[]id[]]/messages": ["./public/spelling/en-US.dic"],
     "/api/checks": ["./public/spelling/en-US.dic"],
+    "/mcp/[[]token[]]": ["./public/spelling/en-US.dic"],
   },
   // What the build would pack because a page might open it, and a deployed site never does. On Vercel the pages share one
   // function, so each would carry it. `next/og` draws a share picture with sharp (20 MB) when it's there and with its own

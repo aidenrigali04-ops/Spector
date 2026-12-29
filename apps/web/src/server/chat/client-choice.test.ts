@@ -1,7 +1,8 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import type { ChatEvent } from "@spector/core";
+import type { MemoryFileStore } from "@spector/brain";
+import { DOCUMENT_GONE_COPY, type ChatEvent } from "@spector/core";
 import { addMemory, chatDocument, getConversation, memberOf, openLocalDb, SEED, seedLocalFirm, SUMMARIZE_AFTER_CHARS, type LocalDb, type MemberRow } from "@spector/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { fixtureCheckDeps } from "../../../../../packages/brain/test/conversation-sources";
@@ -56,14 +57,14 @@ vi.mock("@/server/ai/consent", async (importActual) => {
   const actual = await importActual<typeof import("@/server/ai/consent")>();
   return {
     ...actual,
-    chatsOfClientsWhoDeclinedAi: async (...args: Parameters<typeof actual.chatsOfClientsWhoDeclinedAi>) => {
+    anyoneDeclinedAi: async (...args: Parameters<typeof actual.anyoneDeclinedAi>) => {
       if (lookupFails) throw new Error("the firm database is locked");
-      return actual.chatsOfClientsWhoDeclinedAi(...args);
+      return actual.anyoneDeclinedAi(...args);
     },
   };
 });
 
-const { AI_DECLINED_COPY, withoutCitedCases } = await import("@/server/ai/consent");
+const { AI_DECLINED_COPY, chatsOfClientsWhoDeclinedAi, clientInDraftWhoDeclinedAi } = await import("@/server/ai/consent");
 const { CHAT_READ_DECLINED_COPY, earlierNamesDeclinedCopy, namesDeclinedCopy, RECALL_DECLINED_COPY } = await import("./client-choice");
 const { DECLINED_IS } = await import("./firm-context");
 const { CHAT_UNAVAILABLE_COPY, chatFileStore } = await import("@/lib/chat-server");
@@ -344,30 +345,191 @@ describe("what the box says before anyone types", () => {
   });
 });
 
-describe("the cases a text cites", () => {
-  it("aren't read for a client's name, and everything else is", () => {
-    const left = (text: string) => withoutCitedCases(text);
+describe("a client's name in a draft or a question", () => {
+  const rename = (name: string) => db.asServer((q) => q.query("update public.clients set name = $2 where id = $1", [bellhaven, name]));
+  afterEach(() => rename(BELLHAVEN));
+  const named = async (text: string) => (await clientInDraftWhoDeclinedAi(db, dana, text)) !== null;
+
+  it("isn't the party of a case it cites, and is anywhere else, right beside a citation too", async () => {
+    await rename("Ford Motor Co.");
+    await choose(bellhaven, false);
     for (const cited of [
       "See Ford Motor Co. v. Montana Eighth Judicial District Court, 592 U.S. 351 (2021).",
       "Ford Motor Co. v. Ortiz, 141 S. Ct. 1017, 1024",
       "Ford Motor Co. v. Ortiz, 512 F. Supp. 2d 88",
       "Ford Motor Co. v. Ortiz, 2021 WL 1134567",
+      "Ford Motor Co. v. Ortiz, No. 22-cv-1234, 2023 WL 1134567 (S.D.N.Y. 2023)",
+      "Ford Motor Co. v.\nOrtiz, 155 N.J. 12",
+      "Ford Motor Co. v. Ortiz, 190 Wash. 2d 40",
       "Ford Motor Co., 592 U.S. at 360",
       "Smith v. Ford Motor Co., 87 N.Y.2d 130",
+      "In re Ford Motor Co., 12 F.4th 88",
     ])
-      expect(left(cited), cited).not.toContain("Ford");
+      expect(await named(cited), cited).toBe(false);
     for (const said of [
       "Ford Motor Co. is late again, and Smith v. Jones, 592 U.S. 351, doesn't help.",
       "Ford Motor Co. relies on Smith v. Jones, 592 U.S. 351.",
+      "We act for Ford Motor Co., Smith v. Jones, 500 U.S. 1",
+      "Memorandum for Ford Motor Co.\n\nSmith v. Jones, 592 U.S. 351",
       "Ford Motor Co., 100 Main Street, Newark",
-      "Ford Motor Co., 42 Harbor Road 90210",
+      "Ford Motor Co., 880 N.E. 42 Street, Portland",
       "Ford Motor Co. v. Ortiz is our case.",
+      "Ford Motor Co. v. Ortiz. See Smith, 500 U.S. 1",
+      // By its docket number alone it may be the client's own case.
+      "Ford Motor Co. v. Ortiz, No. 22-cv-1234 (S.D.N.Y. 2023)",
+      "Ford Motor Co. v. Ortiz, 592 U.S. 351, is about Ford Motor Co. too",
     ])
-      expect(left(said), said).toContain("Ford");
+      expect(await named(said), said).toBe(true);
   });
-  it("takes no longer for a long brief", () => {
+
+  it("isn't an everyday word that's one, but for where it stands as a name", async () => {
+    await rename("Target");
+    await choose(bellhaven, false);
+    for (const word of ["What is the target date for a response under Rule 12?", "The Target shall deliver its books at closing."]) expect(await named(word), word).toBe(false);
+    for (const name of ["We act for Target LLC on this.", "To:\nTarget\n", "TARGET CORP., Plaintiff"]) expect(await named(name), name).toBe(true);
+    const id = await newChat();
+    expect((await ask(id, "What is the target date for a response under Rule 12?")).status).toBe(200);
+    // A name that's no word of the language is one wherever it is.
+    await rename("Bellhaven");
+    expect(await named("what does bellhaven owe under the lease?")).toBe(true);
+  });
+
+  it("takes no longer in a long text, in capitals or without a space", async () => {
+    await rename("Ford Motor Co.");
+    await choose(bellhaven, false);
     const started = Date.now();
-    withoutCitedCases("The Court of Appeals For The Second Circuit And The District Court, ".repeat(20_000));
-    expect(Date.now() - started).toBeLessThan(2_000);
+    for (const text of ["THE COURT OF APPEALS FOR THE SECOND CIRCUIT AND THE DISTRICT COURT, ".repeat(20_000), "ACGT".repeat(50_000), "Ford Motor Co. v. The Court of Appeals For The Second Circuit And The District, ".repeat(2_000)]) await named(text);
+    expect(Date.now() - started).toBeLessThan(3_000);
+  });
+});
+
+describe("what's found for an answer", () => {
+  const event = "c0c00000-0000-4000-8000-0000000000c1";
+  const other = "c0c00000-0000-4000-8000-0000000000c2";
+  beforeAll(async () => {
+    const at = new Date(Date.now() + 86_400_000 * 3);
+    at.setUTCMinutes(0, 0, 0);
+    const add = (id: string, title: string, matter: string | null, client: string | null) =>
+      db.asServer((q) =>
+        q.query("insert into public.events (id, workspace_id, title, kind, starts_at, ends_at, time_zone, organizer_id, created_by, matter_id, client_id) values ($1, $2, $3, 'meeting', $4, $5, 'America/New_York', $6, $6, $7, $8)", [
+          id, SEED.firmId, title, at.toISOString(), new Date(at.getTime() + 3_600_000).toISOString(), SEED.people.dana, matter, client,
+        ]),
+      );
+    await add(event, "Coverage call on the marina", contractDispute, bellhaven);
+    await add(other, `Lunch about ${BELLHAVEN}`, null, null);
+  });
+  afterAll(() => db.asServer((q) => q.query("delete from public.events where id = any($1::uuid[])", [[event, other]])));
+
+  it("holds no event, document, agreement or record of a client who declined, though the question never names them", async () => {
+    const asked = [
+      "Move my dentist appointment to Friday at 3",
+      "In the Harbor lease document, change the rent to $5,000",
+      "In the engagement agreement, change the title to Engagement letter",
+      "Change the Bellhaven phone to 415-555-0199",
+      "Tell the Bellhaven team the lease is signed",
+    ];
+    // Allowed, each finds what it's for.
+    let seen = "";
+    for (const q of asked) await ask(await newChat(), q);
+    seen = given.join("\n");
+    for (const theirs of ["Coverage call on the marina", "Harbor Road lease", BELLHAVEN]) expect(seen).toContain(theirs);
+    await choose(bellhaven, false);
+    given.length = 0;
+    for (const q of asked) expect((await ask(await newChat(), q)).status, q).toBe(200);
+    seen = given.join("\n");
+    expect(given.length).toBeGreaterThan(0);
+    for (const theirs of ["Coverage call on the marina", "Harbor Road lease", "$4,200", BELLHAVEN, "Lunch about"]) expect(seen).not.toContain(theirs);
+  }, 60_000);
+
+  it("doesn't say what a client is to the matter of one who declined", async () => {
+    const ask1 = async () => {
+      given.length = 0;
+      const label = "Ridgeway Holdings LLC";
+      const text = `Draft a short letter to ${label}`;
+      const { status } = await ask(await newChat(), text, { chips: [chip("client", ridgeway, label, text)] });
+      expect(status).toBe(200);
+      return given.join("\n");
+    };
+    await db.asServer((q) => q.query("insert into public.matter_parties (workspace_id, matter_id, role, client_id) values ($1, $2, 'adverse_party', $3)", [SEED.firmId, contractDispute, ridgeway]));
+    try {
+      const { rows } = await db.asServer((q) => q.query<{ name: string }>("select name from public.matters where id = $1", [contractDispute]));
+      expect(await ask1()).toContain(rows[0]!.name);
+      await choose(bellhaven, false);
+      expect(await ask1()).not.toContain(rows[0]!.name);
+    } finally {
+      await db.asServer((q) => q.query("delete from public.matter_parties where matter_id = $1 and client_id = $2", [contractDispute, ridgeway]));
+    }
+  }, 60_000);
+
+  it("holds no answer of a chat whose own question names them, and passes on to the one before it", async () => {
+    const first = await newChat();
+    await ask(first, LANDLORD);
+    const theirs = await newChat();
+    await ask(theirs, LANDLORD);
+    await db.asServer((q) => q.query("update public.messages set content = jsonb_set(content, '{text}', to_jsonb($2::text)) where conversation_id = $1 and role = 'user'", [theirs, `${LANDLORD} This is for ${BELLHAVEN}`]));
+    const from = async (id: string) => (await ask(id, LAST)).events.flatMap((e) => (e.type === "recalled" ? [e.source.conversationId] : []));
+    expect(await from(await newChat())).toEqual([theirs]);
+    await choose(bellhaven, false);
+    // The chat just made has no answer about it from the one before: only the first is left.
+    await db.asServer((q) => q.query("delete from public.conversations where workspace_id = $1 and id <> all($2::uuid[])", [SEED.firmId, [first, theirs]]));
+    const fresh = await newChat();
+    expect(await from(fresh)).toEqual([first]);
+    await refused(await newChat(), LAST, RECALL_DECLINED_COPY, { recall: [theirs] });
+  }, 60_000);
+
+  it("holds no file kept from before a client declined: it's taken out and asked for again, and read for their name then", async () => {
+    const id = await newChat();
+    const document = { name: "Notes.txt", text: `${BELLHAVEN} paid late in May.` };
+    const about = "What does the brief say about the limitations period?";
+    const files = chatFileStore(process.env) as MemoryFileStore;
+    expect((await ask(id, about, { document })).status).toBe(200);
+    const file = (await chatDocument(db, dana, id))!;
+    expect(files.get(file.fileRef)).toBe(document.text);
+    const again = async () => (await ask(id, about, { keepDocument: true })).events.filter((e) => e.type === "clarify").map((e) => e.question);
+    // Nobody has declined, so it goes on being read.
+    given.length = 0;
+    expect(await again()).toEqual([]);
+    expect(given.join("\n")).toContain(file.fileRef);
+    expect((await chatDocument(db, dana, id))?.fileRef).toBe(file.fileRef);
+    await choose(bellhaven, false);
+    given.length = 0;
+    expect(await again()).toEqual([DOCUMENT_GONE_COPY]);
+    for (const said of given) {
+      expect(said).not.toContain(file.fileRef);
+      expect(said).not.toContain("paid late in May");
+    }
+    expect(await chatDocument(db, dana, id)).toBeNull();
+    expect(files.get(file.fileRef)).toBeUndefined();
+    await refused(id, about, namesDeclinedCopy(BELLHAVEN), { document });
+  }, 60_000);
+
+  it("tells nobody of a client behind a wall, by a chip that gives its record another kind", async () => {
+    member = priya;
+    await choose(ridgeway, false);
+    const text = "Smith on this";
+    // An id nobody has, and the id of the matter Priya can't open: the same answer for each.
+    const answer = async (kind: string, id: string) => {
+      const { status, error } = await ask(await newChat(), text, { chips: [chip(kind, id, "Smith", text)] });
+      return { status, error };
+    };
+    for (const kind of ["event", "agreement", "message", "matter", "document"])
+      expect(await answer(kind, ridgewayAcquisition), kind).toEqual(await answer(kind, "d0d00000-0000-4000-8000-0000000000d1"));
+  });
+});
+
+describe("the chats that are a client's", () => {
+  it("go by the client kept, once two are merged", async () => {
+    const [kept, gone] = ["d0d00000-0000-4000-8000-0000000000e1", "d0d00000-0000-4000-8000-0000000000e2"];
+    for (const [id, name] of [[kept, "Harlan Freight LLC"], [gone, "Harlan Freight"]]) await db.asServer((q) => q.query("insert into public.clients (id, workspace_id, kind, name, created_by) values ($1, $2, 'organization', $3, $4)", [id, SEED.firmId, name, dana.userId]));
+    const id = await newChat({ kind: "client", clientId: gone });
+    const how = async () => (await chatsOfClientsWhoDeclinedAi(db, SEED.firmId, [id])).get(id) ?? null;
+    await choose(gone!, false);
+    expect(await how()).toBe("filed");
+    // As a merge leaves the two: one in the trash, and its page the other's.
+    await db.asServer((q) => q.query("insert into public.record_merges (workspace_id, object, kept_id, merged_id, merged_name) values ($1, 'client', $2, $3, 'Harlan Freight')", [SEED.firmId, kept, gone]));
+    await db.asServer((q) => q.query("update public.clients set deleted_at = now() where id = $1", [gone]));
+    expect(await how()).toBeNull();
+    await choose(kept!, false);
+    expect(await how()).toBe("filed");
   });
 });
