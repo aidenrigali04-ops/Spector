@@ -920,9 +920,28 @@ Where it is: the rules in `packages/core/src/billing/day.ts`, the reading in `ap
 
 Where it is: the call and what's kept of its answer in `packages/brain/src/features/invoices/day-words.ts`, what each thing holds and the check for other clients' names in `apps/web/src/server/billing/day-words.ts`, the route, and `WriteWords` in `components/billing/day-sheet.tsx`. At most twelve things are written at once; the button then offers the rest.
 
-### 6d to 6g
+### 6d tasks: narrative cleanup
 
-- [ ] 6d, narrative cleanup (`invoices-narratives`). 6e, an invoice from words (`invoices-draft`). 6f, collections drafts (`invoices-collections`). 6g, billing answers in the chat. Each gets its tasks here before it's built.
+Switch `invoices-narratives`, no migration. Two parts, each a pull request.
+
+**First part: a draft.**
+
+- [x] In the draft's editor, "Check descriptions" beside "Add item" saves the draft and shows each time line whose words could be better, as it is and as it would be. Use one or all, and undo any. One that leaves words out is used by itself. Nothing changes before that.
+- [x] Only the words can change. The model isn't given hours, dates, people or rates, and has no place to answer with one. The time entry behind a line keeps its own words.
+- [x] Three things are said and left to the person: more than one piece of work under one time (block billing), too little for a client to see what it was, and words that say what the firm thinks. For the last, the better words leave them out.
+- [x] Code holds the new words to the line's own: no work, name, figure, day, quotation, length of time or money that isn't in it, and no work, figure or day lost. What doesn't hold up isn't shown, and the line says so.
+- [x] `POST /api/billing/invoices/[id]/descriptions`, on the last save, as the person asking. Forty lines a call; the sheet says how many are left and offers the next.
+- [x] Tests: what's kept and dropped, the route (walls, off, declined, a finalized invoice), the sheet, a browser spec on recordings, and the cases.
+
+Where it is: the call in `packages/brain/src/features/invoices/narratives.ts`, whether two descriptions are the same work in `same-work.ts` beside it (every word that says something comes from the line, in its order, and none is lost), what both description features may never say in `checks.ts`, the reading in `apps/web/src/server/billing/narratives.ts`, and the sheet in `components/billing/check-descriptions.tsx`. What proves it: `narratives.test.ts`, `server/billing/narratives-route.test.ts`, `check-descriptions.test.tsx`, the cases in `invoices-narratives.jsonl` and the browser spec `local-run-descriptions`.
+
+**Second part: time that isn't on an invoice yet.**
+
+- [ ] The same check on one time entry, from its own form, before it's saved. A person checks only their own words, or those of an entry they may edit.
+
+### 6e to 6g
+
+- [ ] 6e, an invoice from words (`invoices-draft`). 6f, collections drafts (`invoices-collections`). 6g, billing answers in the chat. Each gets its tasks here before it's built.
 
 ## Slice 7: acceptance
 

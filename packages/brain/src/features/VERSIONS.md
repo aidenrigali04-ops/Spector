@@ -111,6 +111,10 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 - `2026-12-29.2`: what someone else did is theirs, and what's still to do isn't done. Code keeps "filed", "served", "sent" or "signed", said as the person's own act, only when a finished task's name asked for it, the entry's first words say it, or the person's own note of a call opens with it. A description that gives a conclusion ("found that") is dropped. Not run live yet.
 - `2026-12-29.1`: first version. One call on the quick profile's composer: what a person did on one matter in a day, each thing with what it holds, in; a description of each, as the client will read it, out. Code drops one that names a length of time, money, or a figure, day, name or quotation its own thing doesn't have, or that says something was filed, served, sent or signed when the thing doesn't. Not run live yet.
 
+## Invoicing: a draft's descriptions (`invoices/narratives.ts`, `INVOICE_NARRATIVES_PROMPT_VERSION`)
+
+- `2026-12-29.1`: first version. One call on the quick profile's composer: the words of up to 40 time lines in, by number, with no hours, day, person or rate; out, only the lines there's something to say of: better words for the same work, whether it's several pieces of work or too little to see what it was, and its own words that say what the firm thinks. Code keeps new words only when each comes from the line, in its order, and none is lost but the ones that say what the firm thinks. Not run live yet.
+
 ## Invoicing: the agreement's terms (`invoices/terms.ts`, `INVOICE_TERMS_PROMPT_VERSION`)
 
 - `2026-12-29.2`: a limit on one kind of expense (travel, experts, copies) isn't a limit on any expense, so `whole` is false for it. Not run live yet.
