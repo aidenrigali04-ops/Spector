@@ -16,6 +16,7 @@ import {
 } from "@/server/billing/exports";
 import { seesBillingOn } from "@/server/billing/invoices";
 import { csvText, exportFileName } from "@/server/crm/export";
+import { viewOnlyWords } from "@/server/crm/view-only";
 import { tryAsViewer } from "@/server/sql";
 import type { Viewer } from "@/server/viewer";
 
@@ -106,6 +107,7 @@ export async function exportLedes(input: { invoiceId: string; taxId: string; cli
   });
   if (error) {
     if (error.code === "SP403") return { ok: false, field: "taxId", message: "Only an owner or an admin can set the firm's tax ID." };
+    if (viewOnlyWords(error)) return { ok: false, field: "clientCode", message: "You can view this matter, not change its codes. Ask someone who works on it to set them." };
     if (error.code === "23503") return { ok: false, message: "This invoice was deleted, or you no longer have access to it." };
     console.error("[spector] Could not export an invoice as LEDES", error.code, error.message);
     return { ok: false, message: FAILED };

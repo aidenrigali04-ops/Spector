@@ -114,6 +114,19 @@ describe("a LEDES file", () => {
     expect([(await codes(dana, lease)).length, (await codes(bea, lease)).length, (await codes(priya, lease)).length, (await codes(outsider, lease)).length]).toEqual([1, 0, 0, 0]);
   });
 
+  it("is made with the codes as they are by someone who can only view the matter, who doesn't change them", async () => {
+    const id = await invoice(lease);
+    await ledes(dana, id, "LEASE", "L-9");
+    await pg.query("insert into public.access_grants (workspace_id, grantee_id, matter_id, level, granted_by) values ($1, $2, $3, 'viewer', $4)", [firmId, sam, lease, dana]);
+    const said = (await lines()).length;
+    expect(await codeOf(ledes(sam, id, "LEASE", "L-9"))).toBe("ok");
+    expect((await lines()).length).toBe(said + 1);
+    await expect(ledes(sam, id, "OTHER", "L-9")).rejects.toMatchObject({ code: "42501", hint: "view_only" });
+    expect(await codes(dana, lease)).toEqual([{ client: "LEASE", matter: "L-9" }]);
+    expect((await lines()).length).toBe(said + 1);
+    await pg.query("delete from public.access_grants where grantee_id = $1", [sam]);
+  });
+
   it("refuses codes the format can't hold", async () => {
     const id = await invoice(dispute);
     for (const bad of ["A|B", "A[1]", "Café", "x".repeat(21)]) {

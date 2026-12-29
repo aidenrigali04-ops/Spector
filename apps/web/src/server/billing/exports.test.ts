@@ -187,7 +187,7 @@ describe("a LEDES file", () => {
     expect(file.name).toBe(`${made.number}.txt`);
     const [, , fee, expense, ...rest] = file.content.trimEnd().split("\r\n");
     const day = today.replace(/-/g, "");
-    expect(fee).toBe(`${day}|${made.number}|BELL-01|2026-0001|430.00|${day}|${day}|Professional services, Bellhaven contract dispute|1|F|1.00||400.00|${day}|L120||A103|${sam.replace(/-/g, "").slice(0, 8).toUpperCase()}|Drafted / the reply|12-3456789|400.00|Reyes, Sam||7731[]`);
+    expect(fee).toBe(`${day}|${made.number}|BELL-01|2026-0001|430.00|${day}|${day}|Professional services, Bellhaven contract dispute|1|F|1.00||400.00|${day}|L120||A103|${sam.slice(-12).toUpperCase()}|Drafted / the reply|12-3456789|400.00|Reyes, Sam||7731[]`);
     expect(expense).toContain("|2|E|2.00||30.00|");
     expect(rest).toEqual([]);
     expect(await lastAudit()).toBe(`Exported ${made.number} as a LEDES file`);

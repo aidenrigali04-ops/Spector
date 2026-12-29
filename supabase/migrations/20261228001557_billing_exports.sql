@@ -27,6 +27,11 @@ grant select on public.matter_billing to authenticated;
 grant all on public.matter_billing to service_role;
 create policy matter_billing_select on public.matter_billing for select to authenticated
   using ((select private.can_see_invoice_on(workspace_id, matter_id)));
+-- Someone who can only view the matter doesn't change its codes, as 20261228001551 has it for the rest of a matter.
+create trigger a_view_only before insert or update or delete on public.matter_billing
+  for each row execute function private.refuse_viewer();
+create trigger a_view_only_after after insert or update on public.matter_billing
+  for each row execute function private.refuse_viewer();
 
 -- The firm's federal tax ID, set by an owner or an admin.
 create or replace function public.billing_set_tax_id(p_workspace uuid, p_tax_id text)
@@ -124,11 +129,14 @@ end;
 $$;
 revoke all on function private.audit_record_export() from public;
 
--- A LEDES file of one issued invoice: keeps the matter's codes and records the export. The page writes the file.
+-- A LEDES file of one issued invoice: keeps the matter's codes and records the export. The page writes the file. Codes
+-- that are already kept aren't written again, so someone who can only view the matter exports with them.
 create or replace function public.invoice_ledes_export(p_invoice uuid, p_client_code text, p_matter_code text)
 returns void language plpgsql security definer set search_path = '' as $$
 declare
   inv public.invoices;
+  client_code text := nullif(btrim(p_client_code), '');
+  matter_code text := nullif(btrim(p_matter_code), '');
 begin
   select i.* into inv from public.invoices i where i.id = p_invoice;
   if inv.id is null or not private.can_see_invoice_on(inv.workspace_id, inv.matter_id) then
@@ -137,12 +145,14 @@ begin
   if inv.status not in ('open', 'paid', 'uncollectible') then
     raise exception 'only an issued invoice has a LEDES file' using errcode = 'check_violation';
   end if;
-  insert into public.matter_billing as mb (matter_id, workspace_id, ledes_client_code, ledes_matter_code, updated_by)
-  values (inv.matter_id, inv.workspace_id, nullif(btrim(p_client_code), ''), nullif(btrim(p_matter_code), ''), (select auth.uid()))
-  on conflict (matter_id) do update
-    set ledes_client_code = excluded.ledes_client_code, ledes_matter_code = excluded.ledes_matter_code,
-        updated_by = excluded.updated_by, updated_at = now()
-    where (mb.ledes_client_code, mb.ledes_matter_code) is distinct from (excluded.ledes_client_code, excluded.ledes_matter_code);
+  if not exists (select 1 from public.matter_billing k where k.matter_id = inv.matter_id
+                 and k.ledes_client_code is not distinct from client_code and k.ledes_matter_code is not distinct from matter_code) then
+    insert into public.matter_billing (matter_id, workspace_id, ledes_client_code, ledes_matter_code, updated_by)
+    values (inv.matter_id, inv.workspace_id, client_code, matter_code, (select auth.uid()))
+    on conflict (matter_id) do update
+      set ledes_client_code = excluded.ledes_client_code, ledes_matter_code = excluded.ledes_matter_code,
+          updated_by = excluded.updated_by, updated_at = now();
+  end if;
   insert into public.record_exports (workspace_id, exported_by, object, format, row_count, invoice_id)
   values (inv.workspace_id, (select auth.uid()), 'invoice', 'ledes', 1, inv.id);
 end;
