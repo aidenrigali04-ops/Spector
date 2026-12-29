@@ -382,26 +382,27 @@ describe("Spector beside an agreement", () => {
     }
   });
 
-  it("finds a draft's loose ends when that's what is asked, listed beside its proofread", async () => {
+  it("finds a draft's loose ends, or what goes in its blanks, when that's what is asked, listed beside its proofread", async () => {
     const fetched = vi.fn<(url: string) => Promise<Response>>(async (url) =>
-      Response.json({ ...(url.endsWith("improve") ? { found: { status: "checked", gaps: [], template: null } } : { proof: { status: "checked", fixes: [], next: null, skipped: [] } }), reads: { values: {}, roles: {} } }),
+      Response.json({ ...(url.endsWith("improve") ? { found: { status: "checked", gaps: [], template: null } } : url.endsWith("fill") ? { fill: { status: "no_blanks", signing: 0, skipped: [] }, notRead: [] } : { proof: { status: "checked", fixes: [], next: null, skipped: [] } }), reads: { values: {}, roles: {} } }),
     );
     vi.stubGlobal("fetch", fetched);
     const host = { editor: null, why: null, onShow: vi.fn() };
-    show({ agreement: agreement(), proof: host, improve: { ...host, toText: vi.fn(), onWrite: null } });
-    for (const words of ["Check the cross-references", "Fix the typos"]) {
+    show({ agreement: agreement(), proof: host, improve: { ...host, toText: vi.fn(), onWrite: null }, fill: host });
+    for (const words of ["Check the cross-references", "Fix the typos", "Fill in what's missing"]) {
       type(words);
       await press(box(), { key: "Enter" });
       await act(async () => void (await new Promise((done) => setTimeout(done, 5))));
     }
-    expect(fetched.mock.calls.map(([url]) => url)).toEqual(["/api/agreements/a1/improve", "/api/agreements/a1/proofread"]);
+    expect(fetched.mock.calls.map(([url]) => url)).toEqual(["/api/agreements/a1/improve", "/api/agreements/a1/proofread", "/api/agreements/a1/fill"]);
     expect(send).not.toHaveBeenCalled();
     const says = (name: string) => document.querySelector(`[aria-label='${name}']`)?.textContent;
     expect(says("Improve it")).toContain("Spector found no loose ends.");
     expect(says("Check the text")).toContain("Spector found nothing to fix.");
-    // Where neither is on, those words are a question like any other.
-    show({ agreement: agreement(), proof: null, improve: null });
-    expect([says("Improve it"), says("Check the text")]).toEqual([undefined, undefined]);
+    expect(says("Fill in the blanks")).toContain("There's no blank to fill in this agreement.");
+    // Where none of them is on, those words are a question like any other.
+    show({ agreement: agreement(), proof: null, improve: null, fill: null });
+    expect([says("Improve it"), says("Check the text"), says("Fill in the blanks")]).toEqual([undefined, undefined, undefined]);
     type("Check the cross-references");
     await press(box(), { key: "Enter" });
     expect(send).toHaveBeenCalledOnce();
