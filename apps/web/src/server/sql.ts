@@ -68,6 +68,8 @@ export interface DbError {
   /** Postgres's detail line and the constraint it names, when it gives them. */
   detail?: string;
   constraint?: string;
+  /** Which of Spector's own refusals it is, when its functions say. */
+  hint?: string;
 }
 
 /** Runs `fn` as the signed-in member; a database error comes back as a value instead of throwing. */
@@ -104,6 +106,7 @@ async function attempt<T>(
         message: err instanceof Error ? err.message : String(err),
         detail: text(e.detail),
         constraint: text(e.constraint_name) ?? text(e.constraint),
+        hint: pgHint(err),
       },
     };
   }

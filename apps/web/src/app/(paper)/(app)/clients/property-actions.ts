@@ -5,6 +5,7 @@ import type { Queryable } from "@spector/db";
 import { z } from "zod";
 import { toConflictHit, type ConflictHit, type ConflictRow } from "@/server/crm/conflicts";
 import { firmProperties } from "@/server/crm/custom-properties";
+import { viewOnlyWords } from "@/server/crm/view-only";
 import { asViewer, call, pgCode, pgDetail, pgHint, row } from "@/server/sql";
 
 /** What happened to a change: saved; refused because someone else changed it first; or not saved. */
@@ -109,6 +110,8 @@ export async function saveProperty(input: SaveInput): Promise<SaveResult> {
       return saved;
     });
   } catch (error) {
+    const words = viewOnlyWords(error);
+    if (words) return { ok: false, reason: "invalid", message: words };
     const code = pgCode(error);
     const cantLead = LEADING[pgHint(error) ?? ""];
     if (cantLead) return { ok: false, reason: "invalid", message: cantLead };

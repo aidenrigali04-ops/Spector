@@ -9,6 +9,7 @@ import { getClientRecord, toLogChoices, type ClientRecord } from "@/server/crm/c
 import { clientFacets } from "@/server/crm/clients";
 import { firmMembers, type Member } from "@/server/crm/members";
 import { recordCustom, type RecordCustom } from "@/server/crm/record-custom";
+import { viewOnly, type ViewOnly } from "@/server/crm/view-only";
 import { profileAreas } from "@/server/firm-profile";
 import { inquiriesForClient, type InquiryView } from "@/server/intake";
 import { getViewer } from "@/server/viewer";
@@ -52,6 +53,7 @@ async function ClientRecordLoader({ params }: Pick<PageProps<"/clients/[id]">, "
     PracticeAreaId[],
     InquiryView[],
     RecordEvents | null,
+    ViewOnly | null,
   ];
   try {
     loaded = await Promise.all([
@@ -63,19 +65,21 @@ async function ClientRecordLoader({ params }: Pick<PageProps<"/clients/[id]">, "
       profileAreas(),
       inquiriesForClient(id),
       eventsForRecord("client", id),
+      viewOnly("client", id),
     ]);
   } catch (error) {
     unstable_rethrow(error);
     console.error("Couldn't load a client's record:", error);
     return <RecordLoadError what="client" />;
   }
-  const [record, viewer, members, facets, custom, areas, inquiries, events] = loaded;
+  const [record, viewer, members, facets, custom, areas, inquiries, events, looks] = loaded;
   if (!record) notFound();
   return (
     <ClientRecordView
       record={record}
       custom={custom}
       inquiries={inquiries}
+      viewOnly={looks}
       members={members}
       choices={{ attorneys: facets.attorneys, practices: practiceChoices(facets.practices, areas) }}
       logChoices={toLogChoices(record, members, viewer.id)}

@@ -48,6 +48,8 @@ import { RecordActivities } from "./record-activities";
 import { AllProperties, CustomAbout } from "./record-custom";
 import { AddButton, Highlight, QuickAction, Quiet, RecentActivity, RecordCrumbs, RecordFrame, Section, SubHeading } from "./record-frame";
 import { TaskProvider, useTaskActions, type TaskContext } from "./task-sheet";
+import type { ViewOnly } from "@/server/crm/view-only";
+import { ViewOnlyBanner } from "./view-only-banner";
 
 /*
  * A client's record, modeled on HubSpot's: who the client is and their properties on the left,
@@ -62,6 +64,7 @@ export function ClientRecordView({
   record,
   custom,
   inquiries = [],
+  viewOnly = null,
   members,
   choices,
   logChoices,
@@ -72,6 +75,8 @@ export function ClientRecordView({
   record: ClientRecord;
   /** The inquiries that made this lead, each with its conflict check: none for a client added another way. */
   inquiries?: InquiryView[];
+  /** The person reading it can work on none of the matters they open: nothing on it is theirs to change. */
+  viewOnly?: ViewOnly | null;
   /** The firm's own properties of clients, and this client's values of them. */
   custom: RecordCustom;
   members: Member[];
@@ -87,7 +92,7 @@ export function ClientRecordView({
   const [tab, setTab] = useState<RecordTab>("overview");
   const router = useRouter();
   const { client, matters, people } = record;
-  const readOnly = client.deleted !== null;
+  const readOnly = client.deleted !== null || viewOnly !== null;
   // A saved property can change the rest of the record (a new client gets a Client since date): read it again.
   const reread = () => router.refresh();
   // The cards show in two places (beside the record from 1440px, under About below it), so what
@@ -128,7 +133,7 @@ export function ClientRecordView({
 
   const layout = (
     <RecordFrame
-      banner={client.deleted ? <DeletedBanner target={{ object: "client", id: client.id }} name={client.name} deleted={client.deleted} now={now} timeZone={timeZone} onRestored={reread} /> : null}
+      banner={client.deleted ? <DeletedBanner target={{ object: "client", id: client.id }} name={client.name} deleted={client.deleted} now={now} timeZone={timeZone} onRestored={reread} /> : viewOnly ? <ViewOnlyBanner object="client" ask={viewOnly.ask} /> : null}
       identity={
         <Identity
           client={client}
@@ -138,6 +143,7 @@ export function ClientRecordView({
           following={record.following}
           matterCount={matters.length}
           readOnly={readOnly}
+          deleted={client.deleted !== null}
           onSaved={reread}
         />
       }
@@ -200,7 +206,7 @@ export function ClientRecordView({
     </RecordFrame>
   );
 
-  // A deleted client's record has nothing to log, assign or add to: no sheets, and no menus.
+  // A deleted client's record has nothing to log, assign or add to, and neither has one they only view: no sheets, and no menus.
   if (readOnly) return <RecordAnnouncer>{layout}</RecordAnnouncer>;
   return (
     <RecordAnnouncer>
@@ -256,6 +262,7 @@ function Identity({
   following,
   matterCount,
   readOnly,
+  deleted,
   onSaved,
 }: {
   client: ClientDetail;
@@ -264,8 +271,10 @@ function Identity({
   taskContext: TaskContext;
   following: boolean;
   matterCount: number;
-  /** A deleted client's: the name and the actions are put away until it's restored. */
+  /** Deleted, or only theirs to view: the name stays as it is, and there's nothing to log. */
   readOnly: boolean;
+  /** A deleted client's: the actions are put away until it's restored. */
+  deleted: boolean;
   onSaved: () => void;
 }) {
   const listHref = useClientListHref();
@@ -286,7 +295,7 @@ function Identity({
       <RecordCrumbs current={name} />
 
       {/* As HubSpot's record: Follow, Copy link and Delete, above who the client is. */}
-      {readOnly ? null : (
+      {deleted ? null : (
         <div className="-mt-1.5 mb-1.5 flex justify-end">
           <RecordActionsMenu
             target={{ object: "client", id: client.id }}
@@ -295,7 +304,8 @@ function Identity({
             kept={matterCount > 0 ? { reason: "has_matters", count: matterCount } : null}
             leaveTo={listHref}
             former={{ id: client.id, status: client.status }}
-            merge={{ timeZone }}
+            deletable={!readOnly}
+            merge={readOnly ? undefined : { timeZone }}
             onChanged={onSaved}
           />
         </div>
@@ -349,13 +359,17 @@ function Identity({
       {/* As HubSpot's record: log what happened, or reach the client. Call opens Log call, which dials
           from the sheet; Email stays a mail link until Messages can write one. Six share 268px, so
           each label is one short word: "New chat" beside "Meeting" read as "MeetingNew chat". */}
-      {readOnly ? null : (
+      {deleted ? null : (
         <div role="group" aria-label="Quick actions" className="mt-4 grid auto-cols-fr grid-flow-col gap-1">
-          <QuickAction Icon={NotebookPen} label="Note" onClick={(el) => log?.("note", el)} />
-          <QuickAction Icon={Mail} label="Email" href={client.email ? `mailto:${client.email}` : undefined} unavailable="No email on file" />
-          <QuickAction Icon={Phone} label="Call" onClick={(el) => log?.("call", el)} />
-          <QuickAction Icon={ListTodo} label="Task" onClick={(el) => tasks?.create(taskContext, el)} />
-          <QuickAction Icon={CalendarDays} label="Meeting" onClick={(el) => log?.("meeting", el)} />
+          {readOnly ? null : (
+            <>
+              <QuickAction Icon={NotebookPen} label="Note" onClick={(el) => log?.("note", el)} />
+              <QuickAction Icon={Mail} label="Email" href={client.email ? `mailto:${client.email}` : undefined} unavailable="No email on file" />
+              <QuickAction Icon={Phone} label="Call" onClick={(el) => log?.("call", el)} />
+              <QuickAction Icon={ListTodo} label="Task" onClick={(el) => tasks?.create(taskContext, el)} />
+              <QuickAction Icon={CalendarDays} label="Meeting" onClick={(el) => log?.("meeting", el)} />
+            </>
+          )}
           <QuickAction Icon={MessageSquarePlus} label="Chat" onClick={() => startChat(`About ${client.name}: `, [{ kind: "client", id: client.id, label: client.name }])} />
         </div>
       )}
@@ -597,8 +611,8 @@ function Connected({
         ) : null}
       </Section>
 
-      <RecordDocuments kind="client" id={clientId} />
-      <RecordAgreements kind="client" id={clientId} />
+      <RecordDocuments kind="client" id={clientId} readOnly={!onAdd} />
+      <RecordAgreements kind="client" id={clientId} readOnly={!onAdd} />
       <ClientPortal clientId={clientId} clientName={clientName} contacts={shown} timeZone={timeZone} readOnly={!onAdd} />
 
       <Section title="People" count={shown.length} action={onAdd ? <AddButton label="Add person" onClick={(el) => onAdd("person", el)} /> : null}>
