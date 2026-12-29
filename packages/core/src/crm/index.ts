@@ -16,3 +16,4 @@ export * from "./pipeline";
 export * from "./columns";
 export * from "./import";
 export * from "./data-quality";
+export * from "./cleanup";

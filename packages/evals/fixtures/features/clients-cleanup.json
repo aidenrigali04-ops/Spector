@@ -1,0 +1,11 @@
+{
+  "pairs": [
+    {"names": ["Bellhaven Marine Supply Inc.", "Bellhaven Marine Suply"], "why": "The second name leaves a letter out of Supply."},
+    {"names": ["Robert Ito", "Bob Ito"], "why": "Bob is short for Robert."}
+  ],
+  "companies": ["Bellhaven Marine"],
+  "jobs": [
+    {"title": "Accounts payable", "role": "billing_contact"},
+    {"title": "Chief executive", "role": "decision_maker"}
+  ]
+}

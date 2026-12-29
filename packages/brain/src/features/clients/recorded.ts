@@ -1,7 +1,8 @@
-import { BRIEF_PARTS, OPS_BY_TYPE, type Op } from "@spector/core";
+import { BRIEF_PARTS, CONTACT_ROLES, OPS_BY_TYPE, type Op } from "@spector/core";
 import { z } from "zod";
 import { FixtureFeatureModel, readRecording, type RecordedReply } from "../fixture";
 import type { RawClientBrief } from "./brief";
+import type { RawClientCleanup } from "./cleanup";
 import type { RawClientFilters } from "./filters";
 import type { RawClientLog } from "./log";
 import type { RawClientPaste } from "./paste";
@@ -130,6 +131,31 @@ export function recordedFilters(recordings: readonly RecordedFilters[]): Recorde
   };
 }
 
+/** Look-alikes are found by what they're called: a pair by its two names, a company as written, a job by its title. */
+const RecordedCleanup = z.object({
+  pairs: z.array(z.object({ names: z.tuple([z.string(), z.string()]), why: z.string() })),
+  companies: z.array(z.string()),
+  jobs: z.array(z.object({ title: z.string(), role: z.enum(CONTACT_ROLES) })),
+});
+export type RecordedCleanup = z.infer<typeof RecordedCleanup>;
+
+/** What nobody recorded isn't the same, and says no role. */
+export function recordedCleanup(recorded: RecordedCleanup): RecordedReply {
+  return (user): RawClientCleanup => {
+    const given = (tag: string, attribute: string) => [...user.matchAll(new RegExp(`^<${tag} n="(\\d+)"[^\\n]*? ${attribute}="([^"]*)"`, "gm"))].map((m) => ({ n: Number(m[1]), is: plain(unescaped(m[2]!)) }));
+    const pairs = [...user.matchAll(/^<pair n="(\d+)"[^>]*><one name="([^"]*)"[^>]*\/><one name="([^"]*)"/gm)].map((m) => ({ n: Number(m[1]), names: [m[2]!, m[3]!].map((x) => plain(unescaped(x))).sort().join("|") }));
+    return {
+      pairs: recorded.pairs.flatMap(({ names, why }) => pairs.filter((p) => p.names === names.map(plain).sort().join("|")).map(({ n }) => ({ n, why }))),
+      companies: given("company", "written").flatMap(({ n, is }) => (recorded.companies.some((c) => plain(c) === is) ? [n] : [])),
+      jobs: given("job", "title").flatMap(({ n, is }) => {
+        const role = recorded.jobs.find((j) => plain(j.title) === is)?.role;
+        return role ? [{ n, role }] : [];
+      }),
+    };
+  };
+}
+
+export const loadRecordedCleanup = (): RecordedCleanup => RecordedCleanup.parse(readRecording("clients-cleanup"));
 export const loadRecordedFilters = (): RecordedFilters[] => z.array(RecordedFilters).parse(readRecording("clients-filters"));
 export const loadRecordedLogs = (): RecordedLog[] => z.array(RecordedLog).parse(readRecording("clients-log"));
 export const loadRecordedPastes = (): RecordedPaste[] => z.array(RecordedPaste).parse(readRecording("clients-paste"));
@@ -141,10 +167,12 @@ export function clientsFixtureModel(): FixtureFeatureModel {
   let log: RecordedReply | undefined;
   let paste: RecordedReply | undefined;
   let filters: RecordedReply | undefined;
+  let cleanup: RecordedReply | undefined;
   return new FixtureFeatureModel({
     clients_brief: (user) => (brief ??= recordedBriefs(loadRecordedBriefs()))(user),
     clients_log: (user) => (log ??= recordedLogs(loadRecordedLogs()))(user),
     clients_paste: (user) => (paste ??= recordedPastes(loadRecordedPastes()))(user),
     clients_filters: (user) => (filters ??= recordedFilters(loadRecordedFilters()))(user),
+    clients_cleanup: (user) => (cleanup ??= recordedCleanup(loadRecordedCleanup()))(user),
   });
 }

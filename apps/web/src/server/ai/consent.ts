@@ -20,6 +20,24 @@ export async function clientsWhoDeclinedAi(db: SpectorDb, firmId: string, client
   return new Set(rows.map((r) => r.id));
 }
 
+/**
+ * Which of these people belong with a client who said no to AI use: they're at that client, or a party on a matter of
+ * theirs. For a feature that reads people across the firm. Read with the server's own rights, as above.
+ */
+export async function peopleOfClientsWhoDeclinedAi(db: SpectorDb, firmId: string, personIds: readonly string[]): Promise<Set<string>> {
+  if (!personIds.length) return new Set();
+  const { rows } = await db.asServer((q) =>
+    q.query<{ id: string }>(
+      `select p.id from public.people p
+       where p.workspace_id = $1 and p.id = any($2::uuid[]) and exists (
+         select 1 from public.clients c where c.workspace_id = $1 and c.ai_consent is false
+           and (c.id = p.client_id or exists (select 1 from public.matters m join public.matter_parties mp on mp.matter_id = m.id where m.client_id = c.id and mp.person_id = p.id)))`,
+      [firmId, [...new Set(personIds)]],
+    ),
+  );
+  return new Set(rows.map((r) => r.id));
+}
+
 const plain = (s: string) => fold(s).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 /** A name without the ending a letterhead may leave out ("LLC"). */
 const short = (name: string) => plain(name).replace(/( (?:llc|l l c|inc|incorporated|co|corp|corporation|company|ltd|limited|llp|lp|pllc|pc|plc))+$/, "");

@@ -24,6 +24,7 @@ export * from "./meetings/recap";
 export * from "./meetings/recorded";
 export * from "./meetings/tasks";
 export * from "./clients/brief";
+export * from "./clients/cleanup";
 export * from "./clients/filters";
 export * from "./clients/log";
 export * from "./clients/paste";
