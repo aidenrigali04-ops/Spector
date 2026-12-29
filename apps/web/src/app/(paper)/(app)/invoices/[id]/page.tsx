@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { InvoicePage } from "@/components/billing/invoice-page";
 import { InvoicesError } from "@/components/billing/invoices-index";
+import { ViewOnlyBanner } from "@/components/crm/view-only-banner";
 import { PageFrame } from "@/components/shell/page-frame";
 import { WithMember } from "@/components/shell/signed-in";
 import type { CreditNote, InvoiceDetail } from "@/lib/billing";
@@ -17,6 +18,7 @@ import { ledesSetupOn, type LedesSetup } from "@/server/billing/exports";
 import { readInvoiceOn } from "@/server/billing/invoice";
 import { payLinkToken } from "@/server/billing/pay-link";
 import { readInvoicePaymentsOn, readInvoiceRefundsOn } from "@/server/billing/payments";
+import { viewOnly } from "@/server/crm/view-only";
 import { asViewer, row } from "@/server/sql";
 import { administers } from "@/server/viewer";
 
@@ -78,12 +80,15 @@ async function Loader({ params, searchParams }: Pick<PageProps<"/invoices/[id]">
   }
   // An invoice the reader can't see reads exactly as one that doesn't exist.
   if (!invoice) notFound();
+  const looks = await viewOnly("matter", invoice.matterId);
   return (
     <WithMember>
       <PageFrame title={invoice.number ? `Invoice ${invoice.number}` : "Draft invoice"} nav={nav}>
+        {looks ? <ViewOnlyBanner object="matter" ask={looks.ask} /> : null}
         <InvoicePage
           key={`${invoice.id}:${invoice.status}`}
           invoice={invoice}
+          readOnly={looks !== null}
           payments={payments}
           refunds={refunds}
           disputes={disputes}

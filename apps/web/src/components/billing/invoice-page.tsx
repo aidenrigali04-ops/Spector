@@ -42,6 +42,7 @@ type Step = "revise" | "credit" | "ledes" | "uncollectible" | "void";
  */
 export function InvoicePage({
   invoice,
+  readOnly = false,
   payments = [],
   refunds = null,
   disputes = [],
@@ -56,6 +57,8 @@ export function InvoicePage({
   administers = false,
 }: {
   invoice: InvoiceDetail;
+  /** They can only look at its matter: they read it and download it, and change nothing. */
+  readOnly?: boolean;
   payments?: InvoicePayment[];
   /** Null where the database has no refunds yet, so nothing offers one. */
   refunds?: InvoiceRefund[] | null;
@@ -119,10 +122,10 @@ export function InvoicePage({
   const keptCents = payments.reduce((sum, p) => sum + p.keptCents, 0);
   const takenBackCents = payments.reduce((sum, p) => sum + (p.disputeStatus === "lost" ? p.disputedCents : 0), 0);
   const canCredit =
-    invoice.canCredit && ((owing && invoice.amountDueCents - processingCents > 0) || ((owing || invoice.status === "paid") && (refundable.length > 0 || invoice.clientCreditCents > 0)));
+    !readOnly && invoice.canCredit && ((owing && invoice.amountDueCents - processingCents > 0) || ((owing || invoice.status === "paid") && (refundable.length > 0 || invoice.clientCreditCents > 0)));
   const credited = invoice.creditedCents > 0;
   // One the client's credit paid in full has received nothing either: voiding it gives the credit back.
-  const canVoid = invoice.amountPaidCents === 0 && (owing || (invoice.status === "paid" && invoice.clientCreditCents > 0 && !credited));
+  const canVoid = !readOnly && invoice.amountPaidCents === 0 && (owing || (invoice.status === "paid" && invoice.clientCreditCents > 0 && !credited));
 
   const [step, setStep] = useState<Step | null>(null);
   const more = useRef<HTMLButtonElement>(null);
@@ -190,7 +193,7 @@ export function InvoicePage({
             ) : null}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {draft ? (
+            {draft && readOnly ? null : draft ? (
               <>
                 <ActionDialog
                   label="Delete draft"
@@ -225,14 +228,14 @@ export function InvoicePage({
                       </MenuItem>
                     ) : null}
                     {canCredit ? <MenuItem onSelect={choose("credit")}>Issue credit note</MenuItem> : null}
-                    <MenuItem onSelect={duplicate}>Duplicate</MenuItem>
+                    {readOnly ? null : <MenuItem onSelect={duplicate}>Duplicate</MenuItem>}
                     <MenuItem asChild>
                       <a href={`/invoices/${invoice.id}/pdf?download=1`}>Download PDF</a>
                     </MenuItem>
                     {ledes ? <MenuItem onSelect={choose("ledes")}>Export LEDES file</MenuItem> : null}
-                    {invoice.status === "open" && remindersOn && !remindersPaused ? <MenuItem onSelect={() => setPaused(true)}>Pause reminders</MenuItem> : null}
-                    {canVoid || invoice.status === "open" ? <MenuSeparator /> : null}
-                    {invoice.status === "open" ? <MenuItem onSelect={choose("uncollectible")}>Mark uncollectible</MenuItem> : null}
+                    {!readOnly && invoice.status === "open" && remindersOn && !remindersPaused ? <MenuItem onSelect={() => setPaused(true)}>Pause reminders</MenuItem> : null}
+                    {canVoid || (!readOnly && invoice.status === "open") ? <MenuSeparator /> : null}
+                    {!readOnly && invoice.status === "open" ? <MenuItem onSelect={choose("uncollectible")}>Mark uncollectible</MenuItem> : null}
                     {canVoid ? (
                       <MenuItem destructive disabled={credited} onSelect={choose("void")}>
                         <Blocked by={credited}>Void invoice</Blocked>
@@ -245,7 +248,7 @@ export function InvoicePage({
                     View PDF
                   </a>
                 </Button>
-                {invoice.status === "open" || (invoice.status === "paid" && invoice.clientCreditCents > 0 && invoice.amountPaidCents === 0) ? (
+                {!readOnly && (invoice.status === "open" || (invoice.status === "paid" && invoice.clientCreditCents > 0 && invoice.amountPaidCents === 0)) ? (
                   <SendInvoice invoice={invoice} emailOn={emailOn} payPath={payPath} openAtStart={sendNow} sentBefore={invoice.events.some((e) => e.type === "sent")} />
                 ) : null}
               </>
@@ -253,18 +256,20 @@ export function InvoicePage({
           </div>
         </div>
         {error ? <Callout tone="danger">{error}</Callout> : null}
-        {draft ? <ApprovalCallout invoice={invoice} note={note} setNote={setNote} /> : null}
+        {draft ? <ApprovalCallout invoice={invoice} readOnly={readOnly} note={note} setNote={setNote} /> : null}
         {invoice.status === "void" ? <Callout title="Voided">{invoice.voidReason}</Callout> : null}
         {disputes.map((d) => (
-          <DisputeNotice key={d.id} invoice={invoice} dispute={d} payment={payments.find((p) => p.id === d.paymentId)} today={today} remindersOn={remindersOn} />
+          <DisputeNotice key={d.id} invoice={invoice} readOnly={readOnly} dispute={d} payment={payments.find((p) => p.id === d.paymentId)} today={today} remindersOn={remindersOn} />
         ))}
         {invoice.status === "open" && remindersPaused && !deciding && (remindersOn || held === "reminders_paused") ? (
           <Callout
             title="Reminders are paused for this invoice"
             action={
-              <Button size="sm" onClick={() => setPaused(false)} disabled={pending}>
-                Resume reminders
-              </Button>
+              readOnly ? undefined : (
+                <Button size="sm" onClick={() => setPaused(false)} disabled={pending}>
+                  Resume reminders
+                </Button>
+              )
             }
           >
             {held === "reminders_paused" ? "" : "The client's bank took back money this invoice was paid with, so talk to the client first. "}No payment reminder goes to the client until they are resumed. Sending the invoice
@@ -354,9 +359,9 @@ export function InvoicePage({
         </dl>
       </section>
 
-      {draft || !payPath ? null : <InvoicePayments invoice={invoice} payments={payments} refunds={refunds} today={today} payPath={payPath} />}
+      {draft || !payPath ? null : <InvoicePayments invoice={invoice} readOnly={readOnly} payments={payments} refunds={refunds} today={today} payPath={payPath} />}
 
-      <InvoiceCreditNotes invoice={invoice} notes={creditNotes} emailOn={emailOn} />
+      <InvoiceCreditNotes invoice={invoice} readOnly={readOnly} notes={creditNotes} emailOn={emailOn} />
 
       <section aria-labelledby="invoice-timeline" className="flex flex-col gap-3">
         <h2 id="invoice-timeline" className="text-base font-semibold text-ink">
@@ -719,7 +724,7 @@ function Adjusted({ line }: { line: InvoiceLine }) {
 }
 
 /** Where a draft stands with its approver, and what the reader can do about it. */
-function ApprovalCallout({ invoice, note, setNote }: { invoice: InvoiceDetail; note: string; setNote: (note: string) => void }) {
+function ApprovalCallout({ invoice, readOnly, note, setNote }: { invoice: InvoiceDetail; readOnly: boolean; note: string; setNote: (note: string) => void }) {
   const router = useRouter();
   const r = invoice.review;
   const day = (at: string | null) => (at ? ` on ${formatInstantDay(at, invoice.firm.timeZone)}` : "");
@@ -795,7 +800,7 @@ function ApprovalCallout({ invoice, note, setNote }: { invoice: InvoiceDetail; n
       tone="info"
       title={`Needs ${approver}'s approval`}
       action={
-        invoice.lines.length ? (
+        invoice.lines.length && !readOnly ? (
           <ActionDialog
             label="Request approval"
             title="Request approval"

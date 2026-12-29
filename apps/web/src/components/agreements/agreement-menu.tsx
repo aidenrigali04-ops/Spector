@@ -20,11 +20,14 @@ const open = (status: AgreementDetail["status"]) => status === "sent" || status 
 
 export function AgreementMenu({
   agreement: a,
+  viewOnly = false,
   filed = null,
   onReminded,
   settle,
 }: {
   agreement: AgreementDetail;
+  /** The reader can only look at it: its copy is theirs to open, and nothing else here is. */
+  viewOnly?: boolean;
   /** The onboarding of one filed on its matter from the intake queue, when the reader may take it off. */
   filed?: string | null;
   onReminded: () => void;
@@ -69,6 +72,27 @@ export function AgreementMenu({
   // Those it waits on now, by the database's turn rule. Someone at the firm signs in Spector, so there's nothing to
   // remind them by: only those outside it.
   const waitingOn = a.recipients.filter((r) => r.turn && !r.in_app);
+  const copy =
+    a.status !== "draft" ? (
+      <MenuItem onSelect={() => window.open(`/agreements/${a.id}/certificate`, "_blank", "noopener")}>
+        <FileCheck2 aria-hidden />
+        {a.status === "completed" ? "Signed copy and certificate" : "Copy and audit trail"}
+      </MenuItem>
+    ) : null;
+  if (viewOnly) {
+    return copy ? (
+      <Menu>
+        <MenuTrigger asChild>
+          <Button variant="ghost" aria-label="More actions" className="px-2">
+            <MoreHorizontal aria-hidden />
+          </Button>
+        </MenuTrigger>
+        <MenuContent align="end" className="min-w-56">
+          {copy}
+        </MenuContent>
+      </Menu>
+    ) : null;
+  }
   return (
     <>
       <Menu>
@@ -84,12 +108,7 @@ export function AgreementMenu({
               Remind {waitingOn.length === 1 ? waitingOn[0]!.name : `${waitingOn.length} signers`}
             </MenuItem>
           ) : null}
-          {a.status !== "draft" ? (
-            <MenuItem onSelect={() => window.open(`/agreements/${a.id}/certificate`, "_blank", "noopener")}>
-              <FileCheck2 aria-hidden />
-              {a.status === "completed" ? "Signed copy and certificate" : "Copy and audit trail"}
-            </MenuItem>
-          ) : null}
+          {copy}
           <MenuItem onSelect={duplicate}>
             <Copy aria-hidden />
             Duplicate

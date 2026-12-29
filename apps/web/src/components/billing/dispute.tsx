@@ -22,12 +22,14 @@ import { ActionDialog } from "./action-dialog";
 /** What the invoice says about a dispute, and what can be done about it. */
 export function DisputeNotice({
   invoice,
+  readOnly = false,
   dispute: d,
   payment,
   today,
   remindersOn,
 }: {
   invoice: InvoiceDetail;
+  readOnly?: boolean;
   dispute: InvoiceDispute;
   payment: InvoicePayment | undefined;
   today: string;
@@ -69,7 +71,7 @@ export function DisputeNotice({
       {DISPUTE_REASON_LABELS[d.reason]}. The bank holds the money and decides who keeps it.{" "}
       {d.accepted ? "The firm accepted, and the bank is closing it." : late ? `The time to answer passed on ${formatDay(d.respondBy)}.` : `Answer by ${formatDay(d.respondBy)}, or the client gets it back.`}
       {invoice.status === "open" && remindersOn ? " No reminder goes to the client meanwhile." : ""}
-      {d.accepted || late ? null : invoice.canCredit ? (
+      {d.accepted || late ? null : invoice.canCredit && !readOnly ? (
         <div className="mt-2 flex flex-wrap gap-2">
           <Respond invoice={invoice} dispute={d} payment={payment} />
           <ActionDialog

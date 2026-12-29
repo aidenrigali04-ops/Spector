@@ -46,13 +46,13 @@ export function unbilledOn(q: Queryable, firmId: string, matterId: string): Prom
   );
 }
 
-/** The matters the reader can record time on: the ones they can open that aren't closed. */
+/** The matters the reader can record time on: the ones they can work on that aren't closed. */
 export function timeMattersOn(q: Queryable, firmId: string): Promise<TimeMatter[]> {
   return rows<TimeMatter>(
     q,
     `select m.id::text as id, m.number, m.name, c.name as "clientName"
      from public.matters m join public.clients c on c.id = m.client_id
-     where m.workspace_id = $1 and m.deleted_at is null and m.status::text <> 'closed' and private.can_read_matter(m.id)
+     where m.workspace_id = $1 and m.deleted_at is null and m.status::text <> 'closed' and private.can_read_matter(m.id) and not private.views_matter_only(m.id)
      order by c.name, m.number nulls last, m.name`,
     [firmId],
   );

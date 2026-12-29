@@ -53,6 +53,9 @@ const ReviewTablePage = (await import("../review-tables/[id]/page")).default;
 const TheoryPage = (await import("./[id]/theory/page")).default;
 const { theoryAction } = await import("./[id]/theory/actions");
 const MeetingPage = (await import("../meetings/[id]/page")).default;
+const OutboxPage = (await import("./[id]/outbox/page")).default;
+const InvoiceRoute = (await import("../invoices/[id]/page")).default;
+const AgreementPage = (await import("../agreements/[id]/page")).default;
 
 const MIGRATIONS = fileURLToPath(new URL("../../../../../../../supabase/migrations/", import.meta.url));
 let dir: string;
@@ -208,5 +211,43 @@ describe("a meeting on the matter", () => {
     const lead = await page(MeetingPage, call, dana);
     expect(lead.html).not.toContain("You can view this matter");
     expect(lead.controls).toEqual(expect.arrayContaining(["Edit", "Mark completed", "Mark done: Send the plan"]));
+  });
+});
+
+describe("what leaves the firm, and money", () => {
+  const banner = "You can view this matter. Ask Dana Okafor if you need to work on it.";
+
+  it("the matter's outbox is read, and nothing is packed, approved or handed off", async () => {
+    const doc = await one("insert into public.documents (workspace_id, client_id, matter_id, title, owner_id, created_by, updated_by) values ($1, $2, $3, 'Demand', $4, $4, $4)", [SEED.firmId, client, matter, dana]);
+    await q("insert into public.release_requests (workspace_id, client_id, matter_id, kind, title, purpose, document_id, created_by) values ($1, $2, $3, 'client_message', 'Demand to the dock', 'To send it', $4, $5)", [SEED.firmId, client, matter, doc, dana]);
+    const seen = await page(OutboxPage, matter, ALEX);
+    for (const words of [banner, "Demand to the dock"]) expect(seen.html).toContain(words);
+    expect(changes(seen.controls)).toEqual([]);
+    const lead = await page(OutboxPage, matter, dana);
+    expect(lead.html).not.toContain("You can view this matter");
+    expect(lead.controls).toContain("New package");
+  });
+
+  it("an invoice is read, and not sent, paid, voided or copied", async () => {
+    const invoice = await one("insert into public.invoices (workspace_id, client_id, matter_id, created_by) values ($1, $2, $3, $4)", [SEED.firmId, client, matter, dana]);
+    const seen = await page(InvoiceRoute, invoice, ALEX);
+    expect(seen.html).toContain(banner);
+    expect(changes(seen.controls)).toEqual([]);
+    expect(seen.html).not.toContain(`/invoices/${invoice}/edit`);
+    const lead = await page(InvoiceRoute, invoice, dana);
+    expect(lead.html).not.toContain("You can view this matter");
+    expect(lead.html).toContain(`/invoices/${invoice}/edit`);
+  });
+
+  it("an agreement being written is read as it stands, and not written, sent or approved", async () => {
+    const agreement = await one("insert into public.agreements (workspace_id, client_id, matter_id, title, owner_id, created_by) values ($1, $2, $3, 'Fee agreement', $4, $4)", [SEED.firmId, client, matter, dana]);
+    const seen = await page(AgreementPage, agreement, ALEX);
+    for (const words of [banner, "Fee agreement", "Nobody yet"]) expect(seen.html).toContain(words);
+    expect(seen.html).not.toContain("Add them in Recipients");
+    // Asking Spector about it changes nothing, and a step of its progress opens what it's about.
+    expect(changes(seen.controls).filter((c) => !/^AI: ask Spector|^\d+To come: /.test(c))).toEqual([]);
+    const lead = await page(AgreementPage, agreement, dana);
+    expect(lead.html).not.toContain("You can view this matter");
+    expect(lead.controls).toContain("Agreement name");
   });
 });

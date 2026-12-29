@@ -16,6 +16,7 @@ export const REVIEW_SIGN_IN_COPY = "Sign in to review this.";
 export const REVIEW_BAD_REQUEST_COPY = "The request couldn't be read.";
 export const REVIEW_STALE_COPY = "This changed since you opened it. Read it again before deciding.";
 export const REVIEW_ROLE_COPY = "An attorney approves this one.";
+export const REVIEW_VIEW_ONLY_COPY = "You can view this matter, not change it.";
 export const REVIEW_RETRY_COPY = "This couldn't be saved just now. Try again.";
 
 const NO_STORE = { "cache-control": "no-store" };

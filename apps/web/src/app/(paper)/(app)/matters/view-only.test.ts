@@ -53,6 +53,15 @@ const { meetingDetail } = await import("@/server/meetings/queries");
 const discovery = await import("./[id]/discovery/actions");
 const offers = await import("./[id]/negotiations/actions");
 const { theoryAction } = await import("./[id]/theory/actions");
+const { agreementAction } = await import("../agreements/actions");
+const invoices = await import("../invoices/actions");
+const time = await import("../invoices/time/actions");
+const { releaseAction } = await import("./[id]/outbox/actions");
+const { inviteToPortal } = await import("@/server/portal/people");
+const { sendIntakeForm } = await import("@/server/intake-links");
+const { billableMattersOn } = await import("@/server/billing/invoices");
+const { timeMattersOn } = await import("@/server/billing/time");
+const { asViewer } = await import("@/server/sql");
 
 const MIGRATIONS = fileURLToPath(new URL("../../../../../../../supabase/migrations/", import.meta.url));
 const MATTER = "You can view this matter, not change it.";
@@ -397,5 +406,69 @@ describe("its dates, meetings and case work", () => {
       expect(await discovery.recordResponse(item, { body: "None." })).toEqual(no);
       expect(await offers.logEntry(talk, { kind: "offer", madeBy: "ours", amountCents: 100_000, source: "Letter" })).toEqual(no);
     });
+  });
+});
+
+describe("what leaves the firm, and money", () => {
+  const no = { ok: false, message: MATTER };
+  const today = "2026-12-14";
+  const hour = (matterId: string) => ({ matterId, workDate: today, minutes: 60, narrative: "Read the lease", billable: "billable" as const });
+  const travel = (matterId: string) => ({ matterId, incurredOn: today, expenseType: "travel" as const, description: "Ferry", quantity: 1, unitCents: 2_000, billable: true });
+
+  it("an agreement, an invoice, time and a package say it in the matter's words", async () => {
+    const { client, matter } = await make();
+    const title = "Fee agreement";
+    const made = await agreementAction("create_agreement", { template_id: null, client_id: client, matter_id: matter, title });
+    if (!made.ok) throw new Error(made.message);
+    const agreement = (made.data as { agreement_id: string }).agreement_id;
+    const draft = await invoices.createInvoiceDraft(matter);
+    if (!draft.ok) throw new Error(draft.message);
+    await share({ matter });
+    await as(ALEX, async () => {
+      expect(await agreementAction("rename_agreement", { agreement_id: agreement, title: "Changed" })).toMatchObject(no);
+      expect(await agreementAction("create_agreement", { template_id: null, client_id: client, matter_id: matter, title })).toMatchObject({ ok: false, message: expect.stringMatching(/^You can view this (matter|client), not change it\.$/) });
+      expect(await agreementAction("delete_agreement", { agreement_id: agreement })).toMatchObject(no);
+      expect(await invoices.createInvoiceDraft(matter)).toEqual(no);
+      expect(await invoices.deleteInvoiceDraft(draft.id)).toEqual(no);
+      expect(await time.saveTimeEntry(null, null, hour(matter))).toEqual(no);
+      expect(await time.saveExpense(null, null, travel(matter), null)).toEqual(no);
+    });
+    expect(await q("select title, deleted_at from public.agreements where id = $1", [agreement])).toEqual([{ title, deleted_at: null }]);
+    expect(await time.saveTimeEntry(null, null, hour(matter))).toMatchObject({ ok: true });
+    expect(await time.saveExpense(null, null, travel(matter), null)).toMatchObject({ ok: true });
+  });
+
+  it("nor do they bill or record time from a list that offers it", async () => {
+    const [viewed, worked] = [await make(), await make()];
+    await share({ matter: viewed.matter });
+    await share({ matter: worked.matter }, "member");
+    const offered = (who: string) => as(who, () => asViewer(async (x) => [await billableMattersOn(x, SEED.firmId), await timeMattersOn(x, SEED.firmId)].map((l) => l.map((m) => m.id))));
+    for (const ids of await offered(ALEX)) {
+      expect(ids).toContain(worked.matter);
+      expect(ids).not.toContain(viewed.matter);
+    }
+    for (const ids of await offered(dana)) expect(ids).toEqual(expect.arrayContaining([worked.matter, viewed.matter]));
+  });
+
+  it("the portal and intake forms of a client they view say it in the client's words", async () => {
+    const { client, matter } = await make();
+    await share({ matter });
+    // Both have their address from the firm's published brand.
+    await q("insert into public.brand_kits (workspace_id, stage, color, font, portal_address, sender_name, updated_by) values ($1, 'published', '#2457f5', 'inter', 'marrow-lisle', 'Marrow & Lisle LLP', $2)", [SEED.firmId, dana]);
+    await as(ALEX, async () => {
+      expect(await inviteToPortal(client, "Ines Reyes", "ines@example.test")).toEqual({ ok: false, message: CLIENT });
+      expect(await sendIntakeForm(client)).toEqual({ ok: false, message: CLIENT });
+    });
+    expect(await inviteToPortal(client, "Ines Reyes", "ines@example.test")).toMatchObject({ ok: true });
+    expect(await sendIntakeForm(client)).toMatchObject({ ok: true });
+  });
+
+  it("a package to send isn't made", async () => {
+    const { client, matter } = await make();
+    const doc = (await q<{ id: string }>("insert into public.documents (workspace_id, client_id, matter_id, title, owner_id, created_by, updated_by) values ($1, $2, $3, 'Demand', $4, $4, $4) returning id", [SEED.firmId, client, matter, dana]))[0]!.id;
+    await share({ matter });
+    const pack = { op: "create" as const, matter_id: matter, kind: "client_message", title: "Demand", purpose: "To send it", document_id: doc };
+    expect(await as(ALEX, () => releaseAction(matter, pack))).toMatchObject(no);
+    expect(await releaseAction(matter, pack)).toMatchObject({ ok: true });
   });
 });

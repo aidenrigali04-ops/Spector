@@ -1,21 +1,22 @@
 import type { DecisionOutcome, ProposalItem, ProposalView, WorkflowRunView } from "@spector/core";
 import type { Queryable, SpectorDb } from "../types";
 import { isUuid } from "./clients";
-import { pgCode, type Actor } from "./errors";
+import { isViewOnly, pgCode, type Actor } from "./errors";
 
 /**
  * Review once, commit once (F track, slice 2). Every write is one database function, which checks access as
  * row-level security would and answers null for a client, matter or proposal the member cannot see: these
  * functions pass that on as `not_found`, the same as for one that does not exist.
  */
-export type RunCreated = { status: "ok"; id: string } | { status: "not_found" } | { status: "invalid" };
-export type ProposalEdited = { status: "ok"; revision: number } | { status: "not_found" } | { status: "stale" } | { status: "invalid" };
+export type RunCreated = { status: "ok"; id: string } | { status: "not_found" } | { status: "invalid" } | { status: "view_only" };
+export type ProposalEdited = { status: "ok"; revision: number } | { status: "not_found" } | { status: "stale" } | { status: "invalid" } | { status: "view_only" };
 export type ProposalDecided =
   | { status: "ok"; result: DecisionOutcome }
   | { status: "not_found" }
   | { status: "stale" }
   | { status: "forbidden" }
-  | { status: "invalid" };
+  | { status: "invalid" }
+  | { status: "view_only" };
 
 const INVALID = new Set(["23514", "22P02", "23502"]);
 
@@ -42,6 +43,7 @@ export async function createWorkflowRun(
     return id ? { status: "ok", id } : { status: "not_found" };
   } catch (err) {
     if (err instanceof WrongFirm) return { status: "not_found" };
+    if (isViewOnly(err)) return { status: "view_only" };
     if (INVALID.has(pgCode(err) ?? "")) return { status: "invalid" };
     throw err;
   }
@@ -117,6 +119,7 @@ export async function editWorkflowProposal(db: SpectorDb, m: Actor, id: string, 
   } catch (err) {
     const code = pgCode(err) ?? "";
     if (code === "SP409") return { status: "stale" };
+    if (isViewOnly(err)) return { status: "view_only" };
     if (INVALID.has(code)) return { status: "invalid" };
     throw err;
   }
@@ -145,6 +148,7 @@ export async function decideWorkflowProposal(
     // 23505: the same request id landing on two proposals at once.
     if (code === "SP409" || code === "23505") return { status: "stale" };
     if (code === "SP403") return { status: "forbidden" };
+    if (isViewOnly(err)) return { status: "view_only" };
     if (INVALID.has(code)) return { status: "invalid" };
     throw err;
   }

@@ -3,6 +3,7 @@
 import { RUN_MATTERS_MAX } from "@spector/core";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { viewOnlyWords } from "@/server/crm/view-only";
 import { row, tryAsViewer } from "@/server/sql";
 import type { Done } from "./actions";
 
@@ -29,7 +30,7 @@ export async function createBillingRun(input: { key: string; through: string; ma
   if (error) {
     const said = error.message ?? "";
     if (error.code === "23503") return { ok: false, message: "One of these matters was deleted, or you no longer have access to it. Reload to see the current list. No drafts were made." };
-    if (error.code === "42501") return { ok: false, message: "Your role can't bill clients." };
+    if (error.code === "42501") return { ok: false, message: viewOnlyWords(error) ?? "Your role can't bill clients." };
     if (/nothing is left/.test(said)) return { ok: false, message: "Nothing is left to bill on these matters: someone else billed this work. Reload to see the current list." };
     if (/already on another invoice/.test(said)) return { ok: false, message: "Someone put some of this work on an invoice just now. Reload to see what is left. No drafts were made." };
     if (/up to today/.test(said)) return { ok: false, message: "Choose today or an earlier day." };

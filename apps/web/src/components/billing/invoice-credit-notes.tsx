@@ -11,7 +11,7 @@ import { Badge, Field, FOCUS_RING, IconButton, Menu, MenuContent, MenuItem, Menu
 import { ActionDialog } from "./action-dialog";
 
 /** An invoice's credit notes: each one's number (its PDF), why, and what it took off; email it, or void it. */
-export function InvoiceCreditNotes({ invoice, notes, emailOn }: { invoice: InvoiceDetail; notes: CreditNote[]; emailOn: boolean }) {
+export function InvoiceCreditNotes({ invoice, readOnly = false, notes, emailOn }: { invoice: InvoiceDetail; readOnly?: boolean; notes: CreditNote[]; emailOn: boolean }) {
   const router = useRouter();
   const { notify } = useShell();
   const [voiding, setVoiding] = useState<CreditNote | null>(null);
@@ -22,7 +22,7 @@ export function InvoiceCreditNotes({ invoice, notes, emailOn }: { invoice: Invoi
   const [pending, start] = useTransition();
   if (notes.length === 0) return null;
   const pdf = (n: CreditNote) => `/invoices/${invoice.id}/credit-notes/${n.id}/pdf`;
-  const canEmail = emailOn && invoice.recipients.some((r) => r.kind === "to");
+  const canEmail = !readOnly && emailOn && invoice.recipients.some((r) => r.kind === "to");
 
   const send = (n: CreditNote) =>
     start(async () => {
@@ -91,7 +91,7 @@ export function InvoiceCreditNotes({ invoice, notes, emailOn }: { invoice: Invoi
                       <a href={`${pdf(n)}?download=1`}>Download PDF</a>
                     </MenuItem>
                     {n.status === "issued" && canEmail ? <MenuItem onSelect={() => send(n)}>Email to client</MenuItem> : null}
-                    {n.status === "issued" && invoice.canCredit && n.refundedCents + n.keptCents + n.creditBackCents === 0 ? (
+                    {n.status === "issued" && !readOnly && invoice.canCredit && n.refundedCents + n.keptCents + n.creditBackCents === 0 ? (
                       <>
                         <MenuSeparator />
                         <MenuItem
