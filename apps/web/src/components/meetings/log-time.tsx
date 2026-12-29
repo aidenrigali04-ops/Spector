@@ -1,10 +1,9 @@
 "use client";
 
 import { BILLABLE_KINDS, BILLABLE_LABELS, formatHours, parseDuration, type BillableKind } from "@spector/core";
-import { minutesLong, timeNarrative } from "@spector/core/meetings";
 import { Clock } from "lucide-react";
 import Link from "next/link";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { logMeetingTime, meetingTime } from "@/app/(paper)/(app)/meetings/time-actions";
 import { NativeSelect } from "@/components/billing/native-select";
 import { useShell } from "@/components/shell/shell-context";
@@ -30,28 +29,30 @@ export function LogTime({ meeting: m, viewerId, actionClass, subClass }: { meeti
   const [error, setError] = useState<string | null>(null);
   const [opening, open] = useTransition();
   const [saving, save] = useTransition();
+  /** Enter twice is one entry: a second would come back as time that's already there. */
+  const sending = useRef(false);
   const filed = Boolean(m.matter);
 
   const start = () =>
     open(async () => {
       const r = await meetingTime(m.id).catch(() => ({ ok: false as const, message: "You're offline. Try again when you're back." }));
       if (!r.ok) return notify(r.message, { tone: "danger" });
-      setHours(formatHours(minutesLong(m.startsAt, m.endsAt)));
-      setNarrative(timeNarrative(m.how, m.participants, viewerId));
+      setHours(r.time.minutes === null ? "" : formatHours(r.time.minutes));
+      setNarrative(r.time.words);
       setBillable("billable");
       setError(null);
       setTime(r.time);
     });
-  const submit = () =>
+  const submit = () => {
+    if (!time || sending.current) return;
+    const minutes = parseDuration(hours);
+    if (minutes === null) return setError("Enter the time as 1.5, 1h30m or 90m (up to a day).");
+    setError(null);
+    sending.current = true;
     save(async () => {
-      if (!time) return;
-      const minutes = parseDuration(hours);
-      if (minutes === null) return setError("Enter the time as 1.5, 1h30m or 90m (up to a day).");
-      setError(null);
-      const r = await logMeetingTime(m.id, { from: viewerId, matter: time.matter.id, seen: time.logged, minutes, narrative, billable }).catch(() => ({
-        ok: false as const,
-        message: "We couldn't tell whether it was saved. Try again: if it was, we'll say so.",
-      }));
+      const sent = { from: viewerId, matter: time.matter.id, day: time.day, logged: time.logged, minutes, narrative, billable };
+      const r = await logMeetingTime(m.id, sent).catch(() => ({ ok: false as const, message: "We couldn't tell whether it was saved. Try again: if it was, we'll say so." }));
+      sending.current = false;
       if (!r.ok) {
         if ("time" in r && r.time) setTime(r.time);
         return setError(r.message);
@@ -59,6 +60,7 @@ export function LogTime({ meeting: m, viewerId, actionClass, subClass }: { meeti
       setTime(null);
       notify(`Logged ${formatHours(minutes)} h on ${time.matter.label}`);
     });
+  };
 
   return (
     <>
@@ -97,8 +99,8 @@ export function LogTime({ meeting: m, viewerId, actionClass, subClass }: { meeti
               <p className="text-sm text-ink-2">{CLOSED[time.closed]}</p>
             ) : (
               <>
-                <Field label="Hours" hint="From the meeting's times. Change it if it ran longer or shorter.">
-                  {({ id, describedBy }) => <Input id={id} aria-describedby={describedBy} value={hours} onChange={(e) => setHours(e.target.value)} className="w-28" autoComplete="off" />}
+                <Field label="Hours" hint={time.minutes === null ? "The meeting's times don't say how long you worked: 1.5, 1h30m or 90m." : "From the meeting's times. Change it if it ran longer or shorter."}>
+                  {({ id, describedBy }) => <Input id={id} aria-describedby={describedBy} value={hours} onChange={(e) => setHours(e.target.value)} autoComplete="off" />}
                 </Field>
                 <Field label="What you did" hint="The client may see this on their invoice.">
                   {({ id, describedBy }) => <Textarea id={id} aria-describedby={describedBy} rows={3} maxLength={2_000} value={narrative} onChange={(e) => setNarrative(e.target.value)} />}

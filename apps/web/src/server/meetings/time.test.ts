@@ -48,8 +48,8 @@ const time = async (id: string) => {
 /** As the dialog sends it, with what it showed. */
 const log = async (id: string, over: Record<string, unknown> = {}) => {
   const shown = await meetingTime(id);
-  const { matter, logged } = shown.ok ? shown.time : { matter: { id: randomUUID() }, logged: 0 };
-  return logMeetingTime(id, { from: member!.userId, matter: matter.id, seen: logged, minutes: 45, narrative: "Phone call with Mara Quinlan", billable: "billable", ...over });
+  const { matter, day, logged } = shown.ok ? shown.time : { matter: { id: randomUUID() }, day: "2026-03-01", logged: 0 };
+  return logMeetingTime(id, { from: member!.userId, matter: matter.id, day, logged, minutes: 45, narrative: "Phone call with Mara Quinlan", billable: "billable", ...over });
 };
 const entries = (day: string) =>
   server<{ who: string; matter: string; minutes: number; narrative: string; billable: string }>(
@@ -77,7 +77,7 @@ describe("logging one's time on a meeting", () => {
     // 11:30 PM on March 3 in New York, already March 4 in UTC.
     const id = await meeting(contractDispute, "2026-03-04T04:30:00Z", "2026-03-04T05:15:00Z");
     as("sam");
-    expect(await time(id)).toMatchObject({ matter: { id: contractDispute }, day: "2026-03-03", logged: 0, closed: null });
+    expect(await time(id)).toMatchObject({ matter: { id: contractDispute }, day: "2026-03-03", minutes: 45, words: "Meeting", logged: 0, closed: null });
     expect(await log(id)).toEqual({ ok: true });
     expect(await entries("2026-03-03")).toEqual([{ who: sam, matter: contractDispute, minutes: 45, narrative: "Phone call with Mara Quinlan", billable: "billable" }]);
     expect(await entries("2026-03-04")).toEqual([]);
@@ -90,16 +90,37 @@ describe("logging one's time on a meeting", () => {
   it("isn't saved twice when a first try had gone through: they see it, and then may log more", async () => {
     const id = await meeting(contractDispute, "2026-03-10T15:00:00Z", "2026-03-10T16:00:00Z");
     expect(await log(id)).toEqual({ ok: true });
-    const again = await log(id, { seen: 0 });
+    const again = await log(id, { logged: 0 });
     expect(again).toMatchObject({ ok: false, time: { logged: 45, day: "2026-03-10" } });
     expect(await entries("2026-03-10")).toHaveLength(1);
-    expect(await log(id, { seen: 45, minutes: 30, billable: "no_charge" })).toEqual({ ok: true });
+    expect(await log(id, { logged: 45, minutes: 30, billable: "no_charge" })).toEqual({ ok: true });
     expect((await entries("2026-03-10")).map((e) => [e.minutes, e.billable])).toEqual([[45, "billable"], [30, "no_charge"]]);
   });
 
-  it("goes only on the matter they were shown, and only as who filled it in", async () => {
+  it("is saved once when two tries overlap", async () => {
+    const id = await meeting(contractDispute, "2026-03-09T15:00:00Z", "2026-03-09T16:00:00Z");
+    const both = await Promise.all([log(id, { logged: 0 }), log(id, { logged: 0 })]);
+    expect(both.filter((r) => r.ok)).toHaveLength(1);
+    expect(both.find((r) => !r.ok)).toMatchObject({ time: { logged: 45 } });
+    expect(await entries("2026-03-09")).toHaveLength(1);
+  });
+
+  it("says who was there, and starts with no hours for a meeting that's down for whole days, on the day it's down for", async () => {
+    const call = await meeting(contractDispute, "2026-03-17T15:00:00Z", "2026-03-17T15:20:00Z");
+    await server("update public.meeting_sessions set medium = 'phone' where id = $1", [call]);
+    await server("insert into public.meeting_participants (session_id, workspace_id, guest_name, added_by) values ($1, $2, 'Mara Quinlan', $3)", [call, SEED.firmId, dana]);
+    await server("insert into public.meeting_participants (session_id, workspace_id, user_id, added_by) values ($1, $2, $3, $3)", [call, SEED.firmId, dana]);
+    expect(await time(call)).toMatchObject({ minutes: 20, words: "Phone call with Mara Quinlan" });
+    // Midnight to midnight in Sydney, which is the day before in New York.
+    const allDay = await meeting(contractDispute, "2026-03-17T13:00:00Z", "2026-03-19T13:00:00Z");
+    await server("update public.meeting_sessions set time_zone = 'Australia/Sydney' where id = $1", [allDay]);
+    expect(await time(allDay)).toMatchObject({ minutes: null, day: "2026-03-18" });
+  });
+
+  it("goes only where and when they were shown, and only as who filled it in", async () => {
     const id = await meeting(contractDispute, "2026-03-11T15:00:00Z", "2026-03-11T16:00:00Z");
-    expect(await log(id, { matter: leaseRenewal })).toMatchObject({ ok: false, message: expect.stringContaining("This meeting was moved") });
+    for (const was of [{ matter: leaseRenewal }, { day: "2026-03-08" }])
+      expect(await log(id, was)).toMatchObject({ ok: false, message: expect.stringContaining("This meeting was moved"), time: { day: "2026-03-11", matter: { id: contractDispute } } });
     expect(await log(id, { from: sam })).toMatchObject({ ok: false, message: expect.stringContaining("signed in as someone else") });
     for (const bad of [{ minutes: 0 }, { minutes: 1_441 }, { minutes: 1.5 }, { billable: "free" }, { narrative: "x".repeat(2_001) }, { rateCents: 1 }, { timekeeperId: sam }]) expect(await log(id, bad)).toMatchObject({ ok: false });
     expect(await entries("2026-03-11")).toEqual([]);

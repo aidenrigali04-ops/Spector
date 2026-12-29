@@ -14,18 +14,11 @@ vi.mock("@/components/shell/shell-context", () => ({ useShell: () => ({ notify }
 vi.mock("next/link", () => ({ default: (p: React.ComponentProps<"a">) => <a {...p} /> }));
 const { LogTime } = await import("./log-time");
 
-const TIME: MeetingTime = { matter: { id: "x1", label: "2026-004 · Bellhaven contract dispute" }, day: "2026-12-28", logged: 0, closed: null };
+const TIME: MeetingTime = { matter: { id: "x1", label: "2026-004 · Bellhaven contract dispute" }, day: "2026-12-28", minutes: 50, words: "Phone call with Mara Quinlan", logged: 0, closed: null };
 const MEETING = {
   id: "m1",
-  startsAt: "2026-12-28T15:00:00Z",
-  endsAt: "2026-12-28T15:50:00Z",
-  how: "Phone",
   title: "Settlement range with the carrier",
   matter: { id: "x1", name: "Bellhaven contract dispute" },
-  participants: [
-    { userId: "u1", name: "Dana Okafor", attendance: "attended" },
-    { userId: null, name: "Mara Quinlan", attendance: "attended" },
-  ],
 };
 let root: Root;
 const show = (over: object = {}) => act(() => root.render(<LogTime meeting={{ ...MEETING, ...over } as unknown as MeetingDetail} viewerId="u1" actionClass="a" subClass="s" />));
@@ -76,13 +69,27 @@ describe("Log your time", () => {
     await set(words, "Phone call with Mara Quinlan about the carrier's offer");
     actions.logMeetingTime.mockResolvedValue({ ok: true });
     await click(button("Log time")!);
-    expect(actions.logMeetingTime).toHaveBeenCalledExactlyOnceWith("m1", { from: "u1", matter: "x1", seen: 0, minutes: 75, narrative: "Phone call with Mara Quinlan about the carrier's offer", billable: "billable" });
+    expect(actions.logMeetingTime).toHaveBeenCalledExactlyOnceWith("m1", { from: "u1", matter: "x1", day: "2026-12-28", logged: 0, minutes: 75, narrative: "Phone call with Mara Quinlan about the carrier's offer", billable: "billable" });
     expect(dialog()).toBeNull();
     expect(notify).toHaveBeenCalledWith("Logged 1.25 h on 2026-004 · Bellhaven contract dispute");
   });
 
-  it("asks for hours it can read before it sends any", async () => {
+  it("is sent once when Enter is pressed twice", async () => {
     await open();
+    let done = (_: unknown) => {};
+    actions.logMeetingTime.mockReturnValue(new Promise((to) => (done = to)));
+    const enter = () => act(async () => dialog()!.querySelector("form")!.requestSubmit());
+    await enter();
+    await enter();
+    expect(actions.logMeetingTime).toHaveBeenCalledTimes(1);
+    await act(async () => done({ ok: true }));
+    expect(dialog()).toBeNull();
+  });
+
+  it("asks for hours it can read before it sends any, and starts with none when the meeting can't say", async () => {
+    await open({ minutes: null });
+    expect(hours().value).toBe("");
+    expect(dialog()!.textContent).toContain("don't say how long you worked");
     await set(hours(), "a while");
     await click(button("Log time")!);
     expect(alert()).toContain("Enter the time as 1.5");
@@ -104,7 +111,7 @@ describe("Log your time", () => {
     // Told so, they may still add to it.
     actions.logMeetingTime.mockResolvedValue({ ok: true });
     await click(button("Log time")!);
-    expect(actions.logMeetingTime.mock.calls[2]![1]).toMatchObject({ seen: 30, minutes: 30 });
+    expect(actions.logMeetingTime.mock.calls[2]![1]).toMatchObject({ logged: 30, minutes: 30 });
   });
 
   it("says why when no time can go on it, with nothing to fill in", async () => {
