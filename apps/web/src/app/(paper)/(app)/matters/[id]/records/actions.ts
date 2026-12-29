@@ -8,6 +8,7 @@ import {
   type PageReadingResult,
   failRecordProcessing,
   fileRecord,
+  finishRecordProcessing,
   getRecord,
   listRecords,
   PASSAGE_QUOTE_MAX,
@@ -15,7 +16,9 @@ import {
   refuseIfViewOnly,
   removeRecord,
   restoreRecord,
+  retryRecordProcessing,
   startRecordProcessing,
+  unreadPageCounts,
   type RecordRow,
 } from "@spector/db";
 import { start } from "workflow/api";
@@ -23,7 +26,9 @@ import { z } from "zod";
 import { errorSummary } from "@/lib/error-summary";
 import { evidenceStore } from "@/lib/evidence-storage";
 import { firmContext } from "@/lib/firm";
+import { canReadAgain, COULD_NOT_START, DECLINED_PAGE } from "@/lib/record-reasons";
 import { RECORD_FILE_TYPES, RECORD_MAX_BYTES, type RecordFileType } from "@/lib/record-files";
+import { matterClientDeclinedAi } from "@/server/ai/consent";
 import { viewOnlyWords } from "@/server/crm/view-only";
 import { ingestRecordWorkflow } from "@/workflows/ingest-record";
 
@@ -37,7 +42,10 @@ import { ingestRecordWorkflow } from "@/workflows/ingest-record";
 export type RecordSummary = Pick<
   RecordRow,
   "id" | "name" | "bytes" | "type" | "status" | "failure" | "pageCount" | "pagesText" | "pagesOcr" | "pagesFlagged" | "createdAt" | "uploadedByName" | "removedAt"
->;
+> & {
+  /** Pages left unread because the client had declined AI use, which can be read now. None while they still decline. */
+  pagesUnread: number;
+};
 
 export type FileResult =
   | { ok: true; id: string; uploadUrl: string }
@@ -58,8 +66,9 @@ const NOT_A_RECORD = "Only a PDF, a Word file or a photo up to 200 MB with a nam
 const NOT_YET = "Only PDFs can be added right now. Try this file again in a few minutes.";
 const NOT_SET_UP = "Records aren't set up yet on this server.";
 const FAILED = "Something went wrong. Try again.";
+const STILL_DECLINED = "This client declined AI use, so these pages stay unread. Their choice is under AI use on the client's page.";
 
-const summary = (r: RecordRow): RecordSummary => ({
+const summary = (r: RecordRow, pagesUnread: number): RecordSummary => ({
   id: r.id,
   name: r.name,
   bytes: r.bytes,
@@ -73,6 +82,7 @@ const summary = (r: RecordRow): RecordSummary => ({
   createdAt: r.createdAt,
   uploadedByName: r.uploadedByName,
   removedAt: r.removedAt,
+  pagesUnread,
 });
 
 /** The matter's records, newest first, removed ones included. Null when the list couldn't be read. */
@@ -80,7 +90,9 @@ export async function listMatterRecords(matterId: string): Promise<RecordSummary
   const { db, member } = await firmContext();
   if (!Id.safeParse(matterId).success) return [];
   try {
-    return (await listRecords(db, member, matterId)).map(summary);
+    const [records, unread] = await Promise.all([listRecords(db, member, matterId), unreadPageCounts(db, member, matterId, DECLINED_PAGE)]);
+    const canBeRead = unread.size > 0 && !(await matterClientDeclinedAi(db, member.firmId, matterId));
+    return records.map((r) => summary(r, canBeRead ? (unread.get(r.id) ?? 0) : 0));
   } catch (err) {
     console.error("Couldn't list a matter's records", errorSummary(err));
     return null;
@@ -109,9 +121,9 @@ export async function fileMatterRecord(
       if (existing && existing.status === "queued" && !existing.removedAt)
         return { ok: true, id: existing.id, uploadUrl: await store.signUpload(existing.storagePath) };
       const message =
-        existing?.status === "failed"
-          ? "This file is already on the matter, and Spector couldn't read it. Remove it and add it again."
-          : "This file is already on the matter.";
+        existing?.status !== "failed"
+          ? "This file is already on the matter."
+          : `This file is already on the matter, and Spector couldn't read it. ${canReadAgain(existing.failure) ? "Choose Try again beside it." : "Remove it and add it again."}`;
       return { ok: false, message, existingId: filed.existingId };
     }
     if (filed.outcome === "invalid") return { ok: false, message: NOT_A_RECORD };
@@ -141,7 +153,7 @@ export async function startMatterRecord(id: string): Promise<Done> {
     try {
       await start(ingestRecordWorkflow, [{ fileId: id, firmId: member.firmId, memberId: member.userId }]);
     } catch (err) {
-      await failRecordProcessing(db, id, "Spector couldn't start reading this record. Remove it and add it again.");
+      await failRecordProcessing(db, id, COULD_NOT_START);
       throw err;
     }
     return { ok: true };
@@ -149,6 +161,40 @@ export async function startMatterRecord(id: string): Promise<Done> {
     const viewed = viewOnlyWords(err);
     if (viewed) return { ok: false, message: viewed };
     console.error("Couldn't start reading a record", errorSummary(err));
+    return { ok: false, message: FAILED };
+  }
+}
+
+/**
+ * Reads a record a second time: one that failed for a reason that may have passed goes on after its last page, and one
+ * with pages left unread for the client's choice about AI has those read, once the client allows it. The page that asks
+ * says first that scanned pages are a paid AI reading. Claimed once, so two people asking start one reading.
+ */
+export async function readMatterRecordAgain(id: string): Promise<Done> {
+  const { db, member } = await firmContext();
+  if (!Id.safeParse(id).success) return { ok: false, message: RECORD_GONE };
+  try {
+    const record = await getRecord(db, member, id);
+    if (!record || record.removedAt) return { ok: false, message: RECORD_GONE };
+    await refuseIfViewOnly(db, member, record.matterId);
+    // The same file again ends the same way: it says why, and what to do about it.
+    if (record.status === "failed" && !canReadAgain(record.failure)) return { ok: false, message: record.failure ?? FAILED };
+    if (record.status === "ready" && (await matterClientDeclinedAi(db, member.firmId, record.matterId))) return { ok: false, message: STILL_DECLINED };
+    const again = await retryRecordProcessing(db, member, id, DECLINED_PAGE);
+    // Somebody else asked first, or there's nothing left to read.
+    if (!again) return { ok: true };
+    try {
+      await start(ingestRecordWorkflow, [{ fileId: id, firmId: member.firmId, memberId: member.userId, again }]);
+    } catch (err) {
+      // A record that was ready still is: only its unread pages are left as they were.
+      await (again === "pages" ? finishRecordProcessing(db, id, COULD_NOT_START) : failRecordProcessing(db, id, COULD_NOT_START));
+      throw err;
+    }
+    return { ok: true };
+  } catch (err) {
+    const viewed = viewOnlyWords(err);
+    if (viewed) return { ok: false, message: viewed };
+    console.error("Couldn't read a record again", errorSummary(err));
     return { ok: false, message: FAILED };
   }
 }

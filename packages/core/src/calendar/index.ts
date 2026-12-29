@@ -13,3 +13,4 @@ export * from "./week";
 export * from "./preferences";
 export * from "./ics";
 export * from "./confirmation";
+export * from "./in-words";

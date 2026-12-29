@@ -1,7 +1,7 @@
 import "server-only";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { fold } from "@spector/core";
+import { fold, matterWords, nearestMatters } from "@spector/core";
 import type { SpectorDb } from "@spector/db";
 import { aiFeatureOn } from "@/lib/ai-features";
 import type { Member } from "@/lib/member";
@@ -139,6 +139,79 @@ export async function textsNamingWhoDeclinedAi(db: SpectorDb, firmId: string, te
   if (!declined.length) return new Set();
   const named = await namedIn(declined, how);
   return new Set([...new Set(texts)].filter((t) => named(t) !== null));
+}
+
+/** First words of a company's name that could be said of anything. */
+const ANY_COMPANY = new Set("allied american atlantic central city coastal county eastern federal first general global golden grand great green international metro midwest national north northern pacific premier royal second south southern standard state the united universal valley west western".split(" "));
+
+/** What stands around a last name, and isn't one. */
+const AROUND_A_NAME = /^(?:the )?estate of | (?:jr|sr|ii|iii|iv|esq|md|phd)$/g;
+/** "May 5" is no May Construction. */
+const DATES = /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}\b/gi;
+
+/**
+ * The same for one line in somebody's own words, which name a client as people say it ("the Ridgeway call"): by the word
+ * a company's name begins with or a person's last name, by somebody at theirs, or by a matter of theirs. It stops a
+ * little more than it has to, and only for a client who said no.
+ */
+export async function clientMeantWhoDeclinedAi(db: SpectorDb, member: Pick<Member, "userId" | "firmId">, line: string): Promise<string | null> {
+  const named = await clientInTextWhoDeclinedAi(db, member, line);
+  if (named) return named;
+  const declined = await db.asMember(member.userId, (q) =>
+    rows<{ id: string; name: string; person: boolean; others: string[] | null; people: { first: string | null; last: string }[] | null; numbers: string[] | null }>(
+      q,
+      `select c.id::text as id, c.name, c.kind::text = 'person' as person,
+         (select array_agg(a.alias) from public.name_aliases a where a.client_id = c.id) as others,
+         (select json_agg(json_build_object('first', p.first_name, 'last', p.last_name)) from public.people p where p.client_id = c.id and p.deleted_at is null and p.last_name is not null) as people,
+         (select array_agg(m.number) from public.matters m where m.client_id = c.id and m.deleted_at is null) as numbers
+       from public.clients c
+       where c.workspace_id = $1 and c.deleted_at is null and c.ai_consent is false
+       order by c.name`,
+      [member.firmId],
+    ),
+  );
+  if (!declined.length) return null;
+  const own = (s: string) => plain(s.replace(/['’]s\b/g, ""));
+  const said = ` ${own(line.replace(DATES, " "))} `;
+  const has = (words: string) => words !== "" && said.includes(` ${words} `);
+  const lastName = (name: string) => own(name).replace(AROUND_A_NAME, "").split(" ").at(-1)!;
+  // "Prep Sam Reyes" is about a colleague, and not everyone called Reyes.
+  const colleagues = await db.asMember(member.userId, (q) =>
+    rows<{ name: string | null }>(q, "select p.display_name as name from public.workspace_members w join public.profiles p on p.id = w.user_id where w.workspace_id = $1", [member.firmId]),
+  );
+  const ours = new Set(colleagues.flatMap((c) => plain(c.name ?? "").split(" ")));
+  const called = (c: (typeof declined)[number], name: string): boolean => {
+    if (c.person || /^(?:the )?estate of /i.test(name)) return has(lastName(name));
+    const [first = "", second = ""] = plain(short(name.replace(/['’]s\b/g, ""))).replace(/^the /, "").split(" ");
+    // "Pacific", "Ng" and "St." begin many a name: then it takes the next word too.
+    return ANY_COMPANY.has(first) || (first.length < 3 && !/\d/.test(first)) ? second !== "" && has(`${first} ${second}`) : has(first);
+  };
+  const found = declined.find(
+    (c) =>
+      [c.name, ...(c.others ?? [])].some((name) => called(c, name)) ||
+      (c.people ?? []).some(({ first, last }) => has(plain(`${first ?? ""} ${last}`)) || (!ours.has(lastName(last)) && has(lastName(last)))) ||
+      (c.numbers ?? []).map(plain).some(has),
+  );
+  if (found) return found.name;
+  // "The lease renewal call": the matter nearest to the line, or one of those as near, is theirs. One word that many a
+  // matter's name has ("lease") is near none.
+  const words = matterWords(said).filter((w) => !ours.has(w));
+  if (!words.length) return null;
+  const matters = await db.asMember(member.userId, (q) =>
+    rows<{ clientId: string; name: string; number: string; clientName: string; also: string[] | null }>(
+      q,
+      `select c.id::text as "clientId", m.name, m.number, c.name as "clientName", (select array_agg(a.alias) from public.name_aliases a where a.client_id = c.id) as also
+       from public.matters m join public.clients c on c.id = m.client_id
+       where m.workspace_id = $1 and m.deleted_at is null and c.deleted_at is null and exists (select 1 from unnest($2::text[]) w where position(w in m.search_text || ' ' || c.name_folded) > 0)`,
+      [member.firmId, words],
+    ),
+  );
+  const { near } = nearestMatters(words, matters.map((m) => ({ ...m, also: m.also ?? [] })));
+  const byItsName = near.filter((m) => {
+    const { shared, telling } = nearestMatters(words, [{ name: m.name, number: "", clientName: "", also: [] }]);
+    return telling || shared > 1;
+  });
+  return declined.find((c) => byItsName.some((m) => m.clientId === c.id))?.name ?? null;
 }
 
 /**

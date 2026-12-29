@@ -47,3 +47,20 @@ describe("correcting a page's text", () => {
     expect(host.textContent).toContain("corrected after you opened it");
   });
 });
+
+describe("a page's history", () => {
+  it("tells a page read some time after the others from a correction", async () => {
+    host = document.body.appendChild(document.createElement("div"));
+    root = createRoot(host);
+    const by = { pageNo: 4, byName: "Dana Hale", at: "2026-12-29T15:00:00Z" };
+    const corrections = [
+      { ...by, revision: 2, text: "Torn rnuscle.", reason: "Misread letters" },
+      { ...by, revision: 1, text: "", reason: "This client declined AI use, so Spector didn't read this page's image." },
+    ];
+    act(() => root!.render(<PageReading pageId="p1" pageNo={4} revision={3} text="Torn muscle." span={null} comparisons={[]} corrections={corrections} timeZone="America/New_York" />));
+    expect([...host.querySelectorAll("ul[aria-label='Corrections to the text'] > li")].map((li) => li.childNodes.length && li.textContent)).toEqual([
+      "Dana Hale corrected the text · Dec 29, 2026 · Misread lettersThe text before this correction (version 2)Torn rnuscle.",
+      "Dana Hale had this page read · Dec 29, 2026 · Before that: This client declined AI use, so Spector didn't read this page's image.",
+    ]);
+  });
+});

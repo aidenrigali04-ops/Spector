@@ -1,0 +1,120 @@
+[
+  {
+    "typed": "Prep Sam for the Bellhaven dispute hearing Thu 10-11 in Room 2, bring the exhibits",
+    "parts": {
+      "kind": "meeting",
+      "title": "Prep Sam for the Bellhaven dispute hearing",
+      "when": [
+        "Thu 10-11"
+      ],
+      "length": null,
+      "place": "Room 2",
+      "people": [
+        "Sam"
+      ],
+      "about": "Bellhaven dispute",
+      "repeats": null,
+      "details": [
+        "bring the exhibits"
+      ]
+    }
+  },
+  {
+    "typed": "Bellhaven call with Sam tomorrow at 2 pm for 45 minutes",
+    "parts": {
+      "kind": "meeting",
+      "title": "Bellhaven call with Sam",
+      "when": [
+        "tomorrow at 2 pm"
+      ],
+      "length": "for 45 minutes",
+      "place": null,
+      "people": [
+        "Sam"
+      ],
+      "about": "Bellhaven",
+      "repeats": null,
+      "details": []
+    }
+  },
+  {
+    "typed": "Reply brief due January 15 on the contract dispute",
+    "parts": {
+      "kind": "deadline",
+      "title": "Reply brief due",
+      "when": [
+        "January 15"
+      ],
+      "length": null,
+      "place": null,
+      "people": [],
+      "about": "contract dispute",
+      "repeats": null,
+      "details": []
+    }
+  },
+  {
+    "typed": "Hearing before Judge Alvarez on the lease renewal January 12 at 9:30 am, Courtroom 4B",
+    "parts": {
+      "kind": "hearing",
+      "title": "Hearing before Judge Alvarez",
+      "when": [
+        "January 12 at 9:30 am"
+      ],
+      "length": null,
+      "place": "Courtroom 4B",
+      "people": [],
+      "about": "lease renewal",
+      "repeats": null,
+      "details": []
+    }
+  },
+  {
+    "typed": "Lunch with Sana Qureshi next week",
+    "parts": {
+      "kind": "meeting",
+      "title": "Lunch with Sana Qureshi",
+      "when": [
+        "next week"
+      ],
+      "length": null,
+      "place": null,
+      "people": [
+        "Sana Qureshi"
+      ],
+      "about": null,
+      "repeats": null,
+      "details": []
+    }
+  },
+  {
+    "typed": "What do I have on Thursday?",
+    "parts": {
+      "kind": "none",
+      "title": "",
+      "when": [],
+      "length": null,
+      "place": null,
+      "people": [],
+      "about": null,
+      "repeats": null,
+      "details": []
+    }
+  },
+  {
+    "typed": "Out of office Friday",
+    "parts": {
+      "kind": "away",
+      "title": "Out of office",
+      "when": [
+        "Friday"
+      ],
+      "length": null,
+      "place": null,
+      "people": [],
+      "about": null,
+      "repeats": null,
+      "details": []
+    }
+  }
+]

@@ -141,6 +141,16 @@ test("a change in HubSpot comes in, and what's new there only waits", async ({ p
   await expect(page.getByText("HubSpot company changes").filter({ visible: true }).first()).toBeVisible({ timeout: 60_000 });
 });
 
+test("the schedule's own check needs its secret, and leaves alone what has just been checked", async ({ playwright, baseURL }) => {
+  // Nobody is signed in to it. What it brings in, once an hour has gone by, is proven beside its code.
+  const nobody = await playwright.request.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
+  const run = (secret: string) => nobody.get("/api/cron/integrations", { headers: { authorization: `Bearer ${secret}` }, timeout: 60_000 });
+  expect((await run("another-secret-altogether")).status()).toBe(401);
+  const answer = await run("made-up-schedule-secret");
+  expect([answer.status(), await answer.json()]).toEqual([200, { hubspot: { checked: 0, changed: 0, stopped: 0, failed: 0, waiting: 0 } }]);
+  await nobody.dispose();
+});
+
 test("where somebody changed a detail here, they choose between the two", async ({ page }) => {
   await openClient(page, TERN);
   await edit(page, "Phone", "617-555-0777");

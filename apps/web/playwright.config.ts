@@ -90,7 +90,7 @@ const web = {
     // No tool can be connected, whatever .env.local says: a test never asks WorkOS anything.
     WORKOS_API_KEY: tools ? "made-up" : "",
     SPECTOR_INTEGRATIONS: tools ? "hubspot" : "",
-    ...(tools ? { SPECTOR_E2E_TOOLS_URL: `http://127.0.0.1:${port + 50}`, NODE_OPTIONS: `--import ${pathToFileURL(join(process.cwd(), "e2e/made-up-tools.mjs")).href}` } : {}),
+    ...(tools ? { CRON_SECRET: "made-up-schedule-secret", SPECTOR_E2E_TOOLS_URL: `http://127.0.0.1:${port + 50}`, NODE_OPTIONS: `--import ${pathToFileURL(join(process.cwd(), "e2e/made-up-tools.mjs")).href}` } : {}),
   },
 };
 

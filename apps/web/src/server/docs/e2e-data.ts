@@ -132,6 +132,8 @@ export const e2eOp = z.discriminatedUnion("op", [
   }),
   /** Reads a record's first page again, as other text: what a reprocessed record looks like. */
   z.object({ op: z.literal("rewritePage"), name: z.string(), text: z.string().min(1).max(5000) }),
+  /** Leaves a record as a reading that failed before its first page was stored does. */
+  z.object({ op: z.literal("failRecord"), name: z.string(), failure: z.string().min(1).max(500) }),
   /**
    * Deletes the review tables named with one of these prefixes, and the records named with one. All at once: a record
    * whose page another one repeats can't be deleted before it.
@@ -523,6 +525,15 @@ export async function runE2eOp(q: Queryable, op: E2eOp): Promise<unknown> {
          select $1, f.workspace_id, f.matter_id, 1, $2, 'ocr', 'ok' from public.evidence_files f where f.id = $1`,
         [f.id, op.text],
       );
+      return null;
+    }
+    case "failRecord": {
+      const f = await must(
+        row<{ id: string }>(q, "select id from public.evidence_files where workspace_id = $1 and name = $2", [firm, op.name]),
+        `record ${op.name}`,
+      );
+      await q.query("delete from public.evidence_pages where file_id = $1", [f.id]);
+      await q.query("update public.evidence_files set status = 'failed', failure = $2, page_count = null where id = $1", [f.id, op.failure]);
       return null;
     }
     case "deleteReviewTables": {

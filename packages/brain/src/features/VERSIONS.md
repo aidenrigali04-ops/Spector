@@ -149,3 +149,7 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 
 - `2026-12-29.2`: a reason never says two records have an email, a phone number or a website in common, since a pair that does is in Manage duplicates and isn't read here. One that says so, or says they share an address or a job they don't, gives way to code's own. Not run live yet.
 - `2026-12-29.1`: first version. One call on the quick profile's composer: which look-alike clients and people are one and the same, which companies are a client written another way, and what role a job title points to. Code picks what is read, and the model answers by number. A reason with a figure, a date or a quotation that isn't on file gives way to code's own. Not run live yet.
+
+## Calendar: an event in words (`calendar/create.ts`, `CALENDAR_CREATE_PROMPT_VERSION`)
+
+- `2026-12-29.1`: first version. One call on the quick profile's composer: one typed line in, and nothing of the firm's. Out come its kind, a title, and the words that are the time, the length, the place, the people, the client or matter, a repeat and anything else worth keeping, each copied as typed. Code drops what wasn't typed, works the day and the hours out from the words, and looks the colleagues and the matter up in what the person can open. Not run live yet.

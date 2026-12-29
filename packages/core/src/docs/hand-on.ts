@@ -48,8 +48,8 @@ export type HandOn =
   | { status: "refused" };
 
 const POLITE = /^(?:(?:can|could|would|will) (?:you|we) |please,? |spector,? |now |then |and |also |ok(?:ay)?,? |next,? |let'?s )+/i;
-const WEEKDAY = "sun(?:day)?|mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:rs?(?:day)?)?|fri(?:day)?|sat(?:urday)?";
-const MONTH = "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?";
+export const WEEKDAY = "sun(?:day)?|mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:rs?(?:day)?)?|fri(?:day)?|sat(?:urday)?";
+export const MONTH = "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?";
 const AGREEMENT = "(?:agreements?|ndas?|engagement letters?|retainers?)";
 /** The ways of asking for one of them. Each begins with what to do: a question about a task isn't one. */
 const HANDS_ON: readonly RegExp[] = [
@@ -91,7 +91,7 @@ export function asksToHandOn(request: string): boolean {
   return !IN_THE_TEXT.test(asked) || /\b(?:calendar|diary|time entry|channel|my time)\b/i.test(asked);
 }
 
-const HALF = "[ap]\\.?\\s?m\\b\\.?";
+export const HALF = "[ap]\\.?\\s?m\\b\\.?";
 const HOUR = `(\\d{1,2})(?::([0-5]\\d))?\\s*(${HALF})?`;
 const NOON = "\\bnoon\\b|\\bmidday\\b";
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
@@ -133,7 +133,7 @@ function spanSaid(m: RegExpExecArray): { from: string; to: string } | null {
 }
 
 /** The times in words for when. `to` is null when they give only when it starts. Null for none, and for more than one stretch. */
-function timesIn(words: string): { from: string; to: string | null } | null {
+export function timesIn(words: string): { from: string; to: string | null } | null {
   const span = SPAN.exec(words);
   const both = span && spanSaid(span);
   if (both) return `${words.slice(0, span.index)} ${words.slice(span.index + span[0].length)}`.match(ONE) ? null : both;
@@ -209,10 +209,10 @@ export function dayWorked(when: { words: string; inText: string | null } | null,
 }
 
 /**
- * The time of day that words give, on the firm's clock, for something on `day`; and that day there, which another zone's
- * may not be. `notes` is what to know of whose clock it was.
+ * The time of day that words give, on the firm's clock (or on `whose` it is), for something on `day`; and that day there,
+ * which another zone's may not be. `notes` is what to know of whose clock it was.
  */
-export function timeOn(words: string, day: string | null, now: Date, timeZone: string): { day: string | null; time: { from: string; to: string } | null; notes: string[] } {
+export function timeOn(words: string, day: string | null, now: Date, timeZone: string, whose = "the firm's"): { day: string | null; time: { from: string; to: string } | null; notes: string[] } {
   const said = timesIn(words);
   if (!said) return { day, time: null, notes: [] };
   const notes: string[] = [];
@@ -225,12 +225,12 @@ export function timeOn(words: string, day: string | null, now: Date, timeZone: s
     const here = (time: string) => zonedParts(new Date(zonedTime(there, time, is)), timeZone);
     const [start, end] = [here(from), to && here(to)];
     if (start.time !== from) {
-      notes.push(`${clockLabel(minuteOf(from))} ${zone.trim()} is ${clockLabel(minuteOf(start.time))} on the firm's clock${start.date > there ? ", the next day" : start.date < there ? ", the day before" : ""}.`);
+      notes.push(`${clockLabel(minuteOf(from))} ${zone.trim()} is ${clockLabel(minuteOf(start.time))} on ${whose} clock${start.date > there ? ", the next day" : start.date < there ? ", the day before" : ""}.`);
       from = start.time;
       to = end && (end.date === start.date ? end.time : "23:59");
       on = day && start.date;
     }
-  } else if (zone && !/^(?:this|that|the|same|any|on|by|in|at|for|of)\b/i.test(zone)) notes.push(`“${zone.trim()}” may not be the firm's time. Check it.`);
+  } else if (zone && !/^(?:this|that|the|same|any|on|by|in|at|for|of)\b/i.test(zone)) notes.push(`“${zone.trim()}” may not be ${whose} time. Check it.`);
   return { day: on, time: { from, to: to ?? later(from, 60) }, notes };
 }
 

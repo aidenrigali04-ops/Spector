@@ -14,6 +14,7 @@ vi.mock("@/app/(paper)/(app)/matters/[id]/records/actions", () => ({
   fileMatterRecord: vi.fn(),
   removeMatterRecord: vi.fn(),
   restoreMatterRecord: vi.fn(),
+  readMatterRecordAgain: vi.fn(),
   startMatterRecord: vi.fn(),
 }));
 vi.mock("./records-review", () => ({ RecordsReview: () => null }));
@@ -206,7 +207,7 @@ describe("a matter's Records tab", () => {
   it("puts what was found in the list's place, from this matter only, and the list back after", async () => {
     window.history.replaceState(null, "", `/matters/${MATTER.id}`);
     listMatterRecords.mockResolvedValue([LISTED]);
-    const host = await show(<MatterRecords matterId={MATTER.id} readOnly={false} timeZone="America/New_York" />);
+    const host = await show(<MatterRecords matterId={MATTER.id} access="open" aiDeclined={false} readOnly={false} timeZone="America/New_York" />);
     await wait(0);
     expect(host.querySelector("table")).not.toBeNull();
     await type("lumbar");
@@ -223,7 +224,7 @@ describe("a matter's Records tab", () => {
 
   it("has no box while there's nothing to search", async () => {
     listMatterRecords.mockResolvedValue([]);
-    await show(<MatterRecords matterId={MATTER.id} readOnly={false} timeZone="America/New_York" />);
+    await show(<MatterRecords matterId={MATTER.id} access="open" aiDeclined={false} readOnly={false} timeZone="America/New_York" />);
     await wait(0);
     expect(box()).toBeNull();
   });
