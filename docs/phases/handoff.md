@@ -97,7 +97,7 @@ Dec 29, about 7:15 am Pacific, after #378 merged. The newest migration on `main`
 
 | PR | What it brings | Migration | Waits on |
 | --- | --- | --- | --- |
-| #386 | Agreements: what's selected in a draft reworded (`agreements-reword`, goes on as it merges) | None | Its checks and browser tests. The AI owner and Merge desk have read it |
+| #396 | Agreements: a clause written or added in a draft, from the firm's clause library first (`agreements-write`, goes on as it merges) | None | Its checks and browser tests, and the AI owner's review |
 | #383 | Clients: Create client, Create person and Import start from a pasted signature, letter or list (`clients-paste`, goes on as it merges) | None | Its checks and browser tests, and the AI owner's review. Merge desk has read it |
 | #393 | Docs AI: Translate document, into a new document in one of 18 languages, with what doesn't match the original marked (`docs-translate`, goes on as it merges) | None | Its checks and browser tests |
 | #278 | Our own copy of the court opinions | At its turn | The owner: it needs a second database. It conflicts with `main`; leave it alone until then |
@@ -110,14 +110,14 @@ Dec 29, about 7:15 am Pacific, after #378 merged. The newest migration on `main`
 
 | Module | What | Where | State |
 | --- | --- | --- | --- |
-| M6 | AI in Agreements: reword what's selected, first | #386 | In review with the AI owner |
+| M6 | AI in Agreements: spelling and grammar in a draft (`agreements-proofread`) | Local | Built. Goes up after #396 |
 | Integrations | The rest of Slice 2 (HubSpot) | Local | A real run needs the owner's approval of a HubSpot test account |
 
 **Not started:**
 
 - **M5:** the rest of Slice 7 (phones, then acceptance), and Slice 6 (AI), both with the M5 owner session.
 - **M1:** after #383, the last two parts of Clients' AI: Draft a follow-up with Next step, then Filters in words with Cleanup.
-- **Agreements' AI (the M3 owner session),** one pull request each: reword what's selected, write or add a clause, proofread, improve (undefined terms, dates and amounts that disagree, broken cross-references, missing clauses), and fill the blanks once Docs' Smart fill is on `main`. Asking about an agreement is already there, behind ⌘J.
+- **Agreements' AI (the M3 owner session),** one pull request each. Rewording what's selected is live (#386), and writing a clause (#396) and proofreading are above. Then: improve (undefined terms, dates and amounts that disagree, broken cross-references, missing clauses), and fill the blanks, which builds on Docs' Smart fill. Asking about an agreement is already there, behind ⌘J.
 - **AI owner:** in Docs, in this order: handing work on through chat's cards, and a side-by-side with Gemini in Google Docs. Then Calendar and Review Tables.
 - **The connector:** the review panel, `find_authorities` and the demo test (see its section below).
 - **Nobody yet:** Case Review.
