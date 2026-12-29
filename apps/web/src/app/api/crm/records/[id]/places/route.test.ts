@@ -35,17 +35,17 @@ afterEach(() => vi.clearAllMocks());
 describe("a page's places", () => {
   it("come from the record's original, and nobody keeps them", async () => {
     const res = await get("4");
-    expect([res.status, res.headers.get("cache-control"), await res.json()]).toEqual([200, "private, no-store", { words: WORDS, printedPage: "12" }]);
+    expect([res.status, res.headers.get("cache-control"), await res.json()]).toEqual([200, "private, no-store", { words: WORDS, unplaced: [[5, 10]], printedPage: "12" }]);
     expect(recordPageText).toHaveBeenCalledWith({}, { userId: "u1", firmId: "f1" }, ID, 4);
     expect(readPlaces).toHaveBeenCalledWith({ sourceUrl: "https://storage.example/w/m/r.pdf", sha256: RECORD.sha256, pageNo: 4 }, expect.any(AbortSignal));
   });
 
   it("aren't given for a text somebody corrected since; the page's own number still is", async () => {
     recordPageText.mockResolvedValue({ text: "Right elbow", textSource: "layer" });
-    expect(await (await get("4")).json()).toEqual({ words: null, printedPage: "12" });
+    expect(await (await get("4")).json()).toEqual({ words: null, unplaced: [], printedPage: "12" });
     // One that was too long to keep whole starts as the original does.
     recordPageText.mockResolvedValue({ text: "Left", textSource: "layer" });
-    expect(await (await get("4")).json()).toEqual({ words: WORDS, printedPage: "12" });
+    expect(await (await get("4")).json()).toEqual({ words: WORDS, unplaced: [], printedPage: "12" });
   });
 
   it("aren't there for a visitor, for someone who can't open the record, for a scan, a photo or a page there isn't", async () => {

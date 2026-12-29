@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { boxesOf, type Box, type PagePlaces } from "@/lib/page-places";
+import { boxesOf, missesWords, type Box, type PagePlaces } from "@/lib/page-places";
 import { scrollWithin } from "@/lib/scroll-within";
 import { useFind, type PassageMark } from "./find-in-record";
 
@@ -40,6 +40,7 @@ export function PageImage({
 
   const first = useRef<HTMLSpanElement>(null);
   const marked = cited.some((c) => c.boxes.length > 0);
+  const partly = marked && passages.some((p) => missesWords(known?.unplaced ?? [], p));
   useEffect(() => {
     if (alone && marked) scrollWithin(first.current, { block: "center" });
   }, [alone, marked]);
@@ -71,7 +72,7 @@ export function PageImage({
             The number printed on it is <span className="font-medium text-ink-2">{known.printedPage}</span>.
           </>
         ) : null}
-        {passages.length ? ` ${said(ownText, places, marked)}` : null}
+        {passages.length ? ` ${said(ownText, places, marked, partly)}` : null}
       </figcaption>
     </>
   );
@@ -79,11 +80,12 @@ export function PageImage({
 
 const at = (b: Box) => ({ left: `${b.left / 100}%`, top: `${b.top / 100}%`, width: `${(b.right - b.left) / 100}%`, height: `${(b.bottom - b.top) / 100}%` });
 
-/** Whether the passage is marked on the image, and why not when it isn't. */
-function said(ownText: boolean, places: Places, marked: boolean): string {
+/** Whether the passage is marked on the image, all of it or part, and why not when it isn't. */
+function said(ownText: boolean, places: Places, marked: boolean, partly: boolean): string {
   if (!ownText) return "Its text was read from the image, so the passage is marked only in the text.";
   if (places === "asking") return "Marking the passage on it…";
   if (places !== "none" && places.words === null) return "The page's text was corrected, so the passage is marked only in the text.";
+  if (partly) return "Part of the passage is marked on it. All of it is marked in the text.";
   return marked ? "The passage is marked on it." : "The passage couldn't be marked on it. It's marked in the text.";
 }
 

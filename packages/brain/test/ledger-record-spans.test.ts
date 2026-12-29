@@ -29,6 +29,13 @@ describe("record passages in the ledger", () => {
     expect(quoteSpan({ ...passage, sourceKind: "opinion", span: undefined }, "Chief complaint")).toBeNull();
   });
 
+  it("places a quote whose word a line breaks in two, in the page's own characters", () => {
+    const text = "Stopped the medica\u00adtion on claim CLM\u00ad00123.";
+    const passage = recordPassage({ ref: "r1", matterId: "m1", fileId: "f1", fileName: "ER records.pdf", page: 4, quality: "ok", text, offset: 10 });
+    expect(quoteSpan(passage, "Stopped the medication on claim CLM-00123")).toMatchObject({ text: text.slice(0, -1), span: { start: 10, end: 9 + text.length }, places: 1 });
+    expect(quoteSpan(passage, "claim CLM00123")).toBeNull();
+  });
+
   it("refuses a span that doesn't cover exactly its text, sits on another page, or isn't a record's", () => {
     const good = recordPassage({ ref: "r1", matterId: "m1", fileId: "f1", fileName: "x.pdf", page: 2, quality: "ok", text: "four words of text", offset: 10 });
     expect(Passage.safeParse(good).success).toBe(true);

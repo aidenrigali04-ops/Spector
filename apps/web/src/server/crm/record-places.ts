@@ -1,7 +1,7 @@
 import "server-only";
 import { getRecord, recordPageText, type Actor, type SpectorDb } from "@spector/db";
 import { evidenceStore } from "@/lib/evidence-storage";
-import type { PagePlaces } from "@/lib/page-places";
+import { unplacedIn, type PagePlaces } from "@/lib/page-places";
 import { recordsClientFromEnv } from "@/lib/records-deps";
 
 /** Longer than the service may take to fetch an original and read a page of it. */
@@ -19,5 +19,6 @@ export async function pagePlaces(db: SpectorDb, member: Actor, recordId: string,
   if (!store) throw new Error("Record storage is not set up.");
   const said = await recordsClientFromEnv().readPlaces({ sourceUrl: await store.signRead(record.storagePath, SOURCE_LINK_SECONDS), sha256: record.sha256, pageNo }, signal);
   // A page's kept text may be cut at the end, where it was too long to keep; the places before that still hold.
-  return { words: said.text.startsWith(page.text) ? said.words : null, printedPage: said.printedPage };
+  const words = said.text.startsWith(page.text) ? said.words : null;
+  return { words, unplaced: words ? unplacedIn(page.text, words) : [], printedPage: said.printedPage };
 }
