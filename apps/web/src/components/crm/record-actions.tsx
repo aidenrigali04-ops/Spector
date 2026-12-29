@@ -394,10 +394,12 @@ export function useRestore() {
       notify(`${name} restored`);
       return true;
     }
-    notify(
-      result.reason === "restore_expired" ? `${name} was deleted more than 90 days ago, so it can't be restored.` : `Couldn't restore ${name}. Try again.`,
-      { tone: "danger" },
-    );
+    const why = {
+      restore_expired: `${name} was deleted more than 90 days ago, so it can't be restored.`,
+      name_taken: `Another client is called ${name} now. Rename that one, then restore this one.`,
+      failed: `Couldn't restore ${name}. Try again.`,
+    };
+    notify(why[result.reason], { tone: "danger" });
     return false;
   };
 }

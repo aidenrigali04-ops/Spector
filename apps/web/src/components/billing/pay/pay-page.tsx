@@ -41,9 +41,9 @@ export function PayPage({ token, view, letterhead, online }: { token: string; vi
   return (
     <>
       {online ? <TestModeBanner /> : null}
-      <main className="mx-auto grid w-full max-w-[1040px] flex-1 grid-cols-1 gap-8 px-4 py-8 md:grid-cols-[minmax(0,1fr)_400px] md:px-6 md:py-12">
-        <InvoiceSide token={token} view={view} letterhead={letterhead} />
-        <div className="flex flex-col gap-4 md:sticky md:top-6 md:self-start">
+      <main className="mx-auto grid w-full max-w-[1040px] flex-1 grid-cols-1 gap-8 px-4 py-8 md:grid-cols-[minmax(0,1fr)_400px] md:grid-rows-[auto_1fr] md:gap-y-6 md:px-6 md:py-12">
+        <InvoiceHead token={token} view={view} letterhead={letterhead} />
+        <div className="flex min-w-0 flex-col gap-4 md:sticky md:top-6 md:col-start-2 md:row-span-2 md:row-start-1 md:self-start">
           {view.status === "paid" ? (
             <PaidPanel view={view} />
           ) : payable <= 0 ? (
@@ -58,6 +58,7 @@ export function PayPage({ token, view, letterhead, online }: { token: string; vi
           <Refunds view={view} />
           {view.paymentInstructions && view.status !== "paid" ? <OtherWays online={online}>{view.paymentInstructions}</OtherWays> : null}
         </div>
+        <InvoiceSide view={view} letterhead={letterhead} />
       </main>
     </>
   );
@@ -99,19 +100,15 @@ export function OtherWays({ online, children }: { online: boolean; children: str
 
 export function TestModeBanner() {
   return (
-    <div role="note" className="border-b border-warn-line bg-warn-soft px-4 py-2 text-center text-sm text-ink">
+    <aside aria-label="Test mode" className="border-b border-warn-line bg-warn-soft px-4 py-2 text-center text-sm text-ink">
       <span className="font-semibold">Test mode.</span> No real money moves. Pay with a test card or a test bank transfer.
-    </div>
+    </aside>
   );
 }
 
-/** Who it's from, what's due, and the invoice itself. */
-function InvoiceSide({ token, view, letterhead }: { token: string; view: PayView; letterhead: Letterhead | null }) {
-  const address = view.billTo?.client_address ?? null;
+/** Who it's from and what's due. On a phone, paying comes right under it. */
+function InvoiceHead({ token, view, letterhead }: { token: string; view: PayView; letterhead: Letterhead | null }) {
   const credited = view.creditedCents > 0;
-  const refunded = view.refunds.reduce((sum, r) => sum + r.amountCents, 0);
-  const takenBack = view.payments.reduce((sum, p) => sum + p.takenBackCents, 0);
-  const paid = view.amountPaidCents + refunded + view.keptCents + takenBack;
   return (
     <section aria-labelledby="pay-invoice" className="flex min-w-0 flex-col gap-6">
       <div className="flex flex-col gap-1">
@@ -134,6 +131,18 @@ function InvoiceSide({ token, view, letterhead }: { token: string; view: PayView
           Download invoice
         </a>
       ) : null}
+    </section>
+  );
+}
+
+/** The invoice itself. */
+function InvoiceSide({ view, letterhead }: { view: PayView; letterhead: Letterhead | null }) {
+  const address = view.billTo?.client_address ?? null;
+  const refunded = view.refunds.reduce((sum, r) => sum + r.amountCents, 0);
+  const takenBack = view.payments.reduce((sum, p) => sum + p.takenBackCents, 0);
+  const paid = view.amountPaidCents + refunded + view.keptCents + takenBack;
+  return (
+    <section aria-label="The invoice" className="flex min-w-0 flex-col gap-6">
       <dl className="grid grid-cols-[6.5rem_1fr] gap-x-4 gap-y-2 text-sm">
         <dt className="text-muted">To</dt>
         <dd className="min-w-0 text-ink">

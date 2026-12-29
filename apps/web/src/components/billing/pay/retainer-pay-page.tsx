@@ -29,7 +29,7 @@ export function RetainerPayPage({ token, view, letterhead, online }: { token: st
   return (
     <>
       {online ? <TestModeBanner /> : null}
-      <main className="mx-auto grid w-full max-w-[1040px] flex-1 grid-cols-1 gap-8 px-4 py-8 md:grid-cols-[minmax(0,1fr)_400px] md:px-6 md:py-12">
+      <main className="mx-auto grid w-full max-w-[1040px] flex-1 grid-cols-1 gap-8 px-4 py-8 md:grid-cols-[minmax(0,1fr)_400px] md:grid-rows-[auto_1fr] md:gap-y-6 md:px-6 md:py-12">
         <section aria-labelledby="pay-retainer" className="flex min-w-0 flex-col gap-6">
           <div className="flex flex-col gap-1">
             <PayPageFirm token={token} name={view.firmName} letterhead={letterhead} />
@@ -46,30 +46,11 @@ export function RetainerPayPage({ token, view, letterhead, online }: { token: st
             </p>
           </div>
           {view.note ? <p className="whitespace-pre-line text-sm text-ink">{view.note}</p> : null}
-          <dl className="grid grid-cols-[6.5rem_1fr] gap-x-4 gap-y-2 text-sm">
-            <dt className="text-muted">To</dt>
-            <dd className="min-w-0 text-ink">{view.clientName}</dd>
-            <dt className="text-muted">From</dt>
-            <PayPageFrom name={view.firmName} letterhead={letterhead} />
-            <dt className="text-muted">Matter</dt>
-            <dd className="min-w-0 text-ink">{view.matterNumber ? `${view.matterNumber} · ${view.matterName}` : view.matterName}</dd>
-            <dt className="text-muted">Asked</dt>
-            <dd className="text-ink">{formatDay(view.askedOn)}</dd>
-          </dl>
-          {view.receivedCents > 0 && !paid ? (
-            <Card className="p-0">
-              <dl className="flex flex-col gap-1.5 px-4 py-3 text-sm">
-                <Sum label="Retainer" cents={view.amountCents} />
-                <Sum label="Paid" cents={-view.receivedCents} />
-                <Sum label="Left to pay" cents={view.leftCents + processingCents} strong />
-              </dl>
-            </Card>
-          ) : null}
           <p className="text-sm text-ink-2">
             {view.firmName} holds this money in trust for you. It stays yours until the firm earns it.
           </p>
         </section>
-        <div className="flex flex-col gap-4 md:sticky md:top-6 md:self-start">
+        <div className="flex min-w-0 flex-col gap-4 md:sticky md:top-6 md:col-start-2 md:row-span-2 md:row-start-1 md:self-start">
           {paid ? (
             <Card className="items-start gap-4 p-5" data-testid="pay-paid">
               <CircleCheck aria-hidden className="size-8 text-ok" />
@@ -97,6 +78,27 @@ export function RetainerPayPage({ token, view, letterhead, online }: { token: st
           )}
           {view.paymentInstructions && view.leftCents > 0 ? <OtherWays online={online}>{view.paymentInstructions}</OtherWays> : null}
         </div>
+        <section aria-label="The request" className="flex min-w-0 flex-col gap-6">
+          <dl className="grid grid-cols-[6.5rem_1fr] gap-x-4 gap-y-2 text-sm">
+            <dt className="text-muted">To</dt>
+            <dd className="min-w-0 text-ink">{view.clientName}</dd>
+            <dt className="text-muted">From</dt>
+            <PayPageFrom name={view.firmName} letterhead={letterhead} />
+            <dt className="text-muted">Matter</dt>
+            <dd className="min-w-0 text-ink">{view.matterNumber ? `${view.matterNumber} · ${view.matterName}` : view.matterName}</dd>
+            <dt className="text-muted">Asked</dt>
+            <dd className="text-ink">{formatDay(view.askedOn)}</dd>
+          </dl>
+          {view.receivedCents > 0 && !paid ? (
+            <Card className="p-0">
+              <dl className="flex flex-col gap-1.5 px-4 py-3 text-sm">
+                <Sum label="Retainer" cents={view.amountCents} />
+                <Sum label="Paid" cents={-view.receivedCents} />
+                <Sum label="Left to pay" cents={view.leftCents + processingCents} strong />
+              </dl>
+            </Card>
+          ) : null}
+        </section>
       </main>
     </>
   );
