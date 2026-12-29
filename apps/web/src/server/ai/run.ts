@@ -5,7 +5,7 @@ import { chatModel, turnRefusal, type TurnGateDeps } from "@/lib/chat-server";
 import { firmDbFromEnv } from "@/lib/db";
 import type { Member } from "@/lib/member";
 import { flushWorkLog, workLogged } from "@/lib/work-log";
-import { AI_DECLINED_COPY, clientsWhoDeclinedAi } from "./consent";
+import { AI_DECLINED_COPY, clientInDraftWhoDeclinedAi, clientsWhoDeclinedAi, namesDeclinedCopy } from "./consent";
 
 type Env = Record<string, string | undefined>;
 
@@ -24,6 +24,11 @@ export interface AiRunInput<T> {
    * stops the run. A feature that reads across clients leaves theirs out first (`clientsWhoDeclinedAi`) and says so.
    */
   clientIds: readonly string[];
+  /**
+   * What the person typed for this: a question, a request and its changes, notes. One that names a client who declined AI
+   * use stops the run, and says whom, so they can take it out. What they asked before goes through `earlierToAsk`.
+   */
+  typed?: string;
   /** The matter what's read is filed on, for the work log. */
   matterId?: string | null;
   signal?: AbortSignal;
@@ -44,6 +49,8 @@ export async function runAiFeature<T>(input: AiRunInput<T>, env: Env = process.e
   if (!db) return { ok: false, status: 503, message: AI_UNAVAILABLE_COPY };
   // Before the daily count: what may not be read isn't one of the person's questions.
   if ((await clientsWhoDeclinedAi(db, input.member.firmId, input.clientIds)).size) return { ok: false, status: 403, message: AI_DECLINED_COPY };
+  const named = input.typed?.trim() ? await clientInDraftWhoDeclinedAi(db, input.member, input.typed) : null;
+  if (named) return { ok: false, status: 403, message: namesDeclinedCopy(named) };
   const refused = await turnRefusal(env, input.member, gate);
   if (refused) return { ok: false, status: refused.status, message: refused.status === 429 ? AI_LIMIT_COPY : AI_UNAVAILABLE_COPY };
   const model = aiRecorded(env) ? input.recorded() : chatModel(env);
