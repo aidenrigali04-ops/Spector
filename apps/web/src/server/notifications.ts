@@ -3,7 +3,10 @@ import type { Queryable } from "@spector/db";
 import { z } from "zod";
 import { agreementsHref } from "@spector/core/agreements";
 import type { UnaskedWhy } from "@/lib/agreement-retainers";
+import { INTEGRATIONS } from "@/components/integrations/integrations";
 import { closingHref, type CheckKind } from "@/lib/closing";
+import { toolPath } from "@/lib/integrations/return";
+import { HOME_PATH } from "@/lib/site-routing";
 import { firmMembers } from "@/server/crm/members";
 import { hasShareLevel } from "@/server/crm/view-only";
 import { asViewer, rows } from "@/server/sql";
@@ -23,11 +26,11 @@ import { asViewer, rows } from "@/server/sql";
  * with them, or a client's, is one by the share, and a cover by the cover: it names whom it's for or who covers, and no
  * matter. A disputed payment (M5, Slice 4d) is one by the dispute when it opens and one when the bank decides, from no
  * one. A matter's fee budget (Slice 5c) is one at 80% and one when it is all used, from no one. So is a retainer that an
- * agreement was to ask for and couldn't (Agreements, Slice 29).
+ * agreement was to ask for and couldn't (Agreements, Slice 29), and a connected tool whose changes have stopped coming in.
  */
 
 export type OutcomeKind = "agreement_signed" | "agreement_declined" | "agreement_expired";
-export type NoticeKind = "mention" | "assigned" | "team" | "task" | "activity" | "stage" | "deadline" | "deadline_review" | "invite" | "rsvp" | "sign" | "approval" | "conflicts" | "comment" | "request" | "request_answer" | "bar_check" | "client_reply" | "inquiry" | "access_request" | "access_answer" | "release" | "closing_check" | "share" | "cover" | "dispute" | "budget" | "retainer_unasked" | OutcomeKind;
+export type NoticeKind = "mention" | "assigned" | "team" | "task" | "activity" | "stage" | "deadline" | "deadline_review" | "invite" | "rsvp" | "sign" | "approval" | "conflicts" | "comment" | "request" | "request_answer" | "bar_check" | "client_reply" | "inquiry" | "access_request" | "access_answer" | "release" | "closing_check" | "share" | "cover" | "dispute" | "budget" | "retainer_unasked" | "tool_stopped" | OutcomeKind;
 export type NoticeObject = "client" | "person" | "matter";
 
 /** A notice's group: what marking it and paging past it name, instead of every row it stands for. */
@@ -124,6 +127,8 @@ export interface Notice {
   budget: { mark: 80 | 100 } | null;
   /** Why the client wasn't asked for the retainer set up with their agreement. */
   unasked?: UnaskedWhy;
+  /** The connected tool whose changes have stopped coming in. */
+  tool?: { id: string; name: string };
   /** When it happened, exactly. */
   at: string;
   read: boolean;
@@ -274,6 +279,7 @@ function hrefOf(r: Row, waiting?: string, invoice?: string): string {
   if (r.kind === "release" && r.record_id) return `/matters/${r.record_id}/outbox#release-${r.grp}`;
   if (r.kind === "closing_check" && r.record_id) return closingHref(r.record_id);
   if (r.kind === "cover") return "/settings/cover";
+  if (r.kind === "tool_stopped") return toolPath(HOME_PATH, r.detail ?? "all");
   if (r.kind === "retainer_unasked") return r.count === 1 && r.agreement_id ? `/agreements/${r.agreement_id}` : "/invoices/retainers";
   if (r.kind === "dispute") return invoice ? `/invoices/${invoice}` : "/invoices/payments";
   if (r.kind === "sign") return r.count === 1 && r.agreement_id ? `/agreements/${r.agreement_id}` : "/agreements?owner=turn";
@@ -286,6 +292,8 @@ function hrefOf(r: Row, waiting?: string, invoice?: string): string {
   if (!r.object || !r.record_id) return "/clients";
   return `${RECORD_PATH[r.object]}/${r.record_id}${waiting ? `#waiting-${waiting}` : ""}`;
 }
+
+const toolOf = (id: string | null): Notice["tool"] => ({ id: id ?? "all", name: INTEGRATIONS.find((t) => t.id === id)?.name ?? "a connected tool" });
 
 /** Were their answer gone, it would still say who, and open the matter. */
 function replyOf(r: Row, said: ReplyRow | undefined): Notice["reply"] {
@@ -550,6 +558,7 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
         : null,
     budget: r.kind === "budget" ? { mark: r.detail === "100" ? 100 : 80 } : null,
     unasked: r.kind === "retainer_unasked" ? ((r.detail as UnaskedWhy | null) ?? "other") : undefined,
+    tool: r.kind === "tool_stopped" ? toolOf(r.detail) : undefined,
     at: r.at,
     read: r.read,
     href: hrefOf(r, replyTo(r)?.item, disputeOf(r)?.invoice_id),
