@@ -111,7 +111,7 @@ The grid, the source picker, the question history, the record's page with its ma
 The M3 owner session's; the AI owner reviews. Switch `tables-fill`. In two parts.
 
 1. **A question** (2026-12-29, migration `20261228001588_review_suggestions.sql`): below.
-2. **A document, and every empty cell:** a row's menu and the table's own button, up to ten questions a document in one call. Next.
+2. **A document, and every empty cell:** a row's menu and the table's own button, up to ten questions a document in one call. Paused on the branch `review-tables/fill-rest`.
 
 ### Part 1: built (2026-12-29)
 

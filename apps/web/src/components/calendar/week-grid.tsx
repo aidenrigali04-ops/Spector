@@ -35,6 +35,7 @@ import { dayEntries, type WeekItems } from "./entries";
 import { calendarColor } from "./kinds";
 import { eventKey } from "./occurrence";
 import type { Draft } from "./quick-create";
+import { useNow } from "./use-now";
 
 /*
  * The week as Google Calendar draws it, and Day, 3 days and 4 days, which are the same grid with fewer columns: the days across, an all-day row above the hours, and the hours down a
@@ -731,26 +732,4 @@ function AllDayRow({
       </div>
     </div>
   );
-}
-
-/**
- * The time now: the server's at first (so the page hydrates as it rendered), then the browser's, at once and on each
- * minute. A view opened long after the page was read starts from the browser's clock, not the page's.
- */
-function useNow(initial: string | null): string | null {
-  const [now, setNow] = useState(initial);
-  useEffect(() => {
-    let every = 0;
-    const tick = () => setNow(new Date().toISOString());
-    tick();
-    const first = window.setTimeout(() => {
-      tick();
-      every = window.setInterval(tick, 60_000);
-    }, 60_000 - (Date.now() % 60_000));
-    return () => {
-      window.clearTimeout(first);
-      window.clearInterval(every);
-    };
-  }, []);
-  return now;
 }

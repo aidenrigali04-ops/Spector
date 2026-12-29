@@ -42,6 +42,7 @@ The product is built as modules, each modeled on a product people already know. 
   - Slice 2, part 5 (`integrations/differences`, migration `20261228001582_dismiss_a_hubspot_difference.sql`, Dec 29): a HubSpot tab in Data quality, for the details that aren't what HubSpot has, with "Use HubSpot's" and "Keep Spector's". It also fixes Keep up to date (#402), which stopped bringing in changes to a detail once its formatting was tidied. A tab whose suggestions are each one edit can use `useEdits` in `components/crm/data-quality-parts.tsx`: taking one or all, with Undo. Still off on the live site.
   - Slice 2, part 6 (`integrations/browser-spec`, no migration, Dec 29): HubSpot from beginning to end in a browser, with a made-up WorkOS and HubSpot (`pnpm e2e:integrations`). Only that project's server has a tool turned on. It found that connecting again within 30 seconds of a stop didn't carry on (#408), which is fixed.
   - Slice 2, part 7 (`integrations/away-checks`, no migration, Dec 29): Keep up to date also checks while nobody has Spector open, through `/api/cron/integrations`, as the member who turned it on. Nothing calls it yet: the timer and `CRON_SECRET` are in integrations.md under "Before HubSpot is switched on". Any scheduled route can check its secret with `fromSchedule` in `server/cron.ts`, as billing's now does.
+  - Slice 2, part 8 (`integrations/all-of-them`, no migration, Dec 29): any number of companies and contacts come in from one press, one go after another while the page is open. It stops to ask when a name is on the other side of a matter. Still off on the live site.
   - Next: what's left of Slice 2, in the order integrations.md gives ("Not built yet").
 
 **Case Review** ([cr-case-review.md](cr-case-review.md)). The M1 owner has Slices 1 and 2 since Dec 29; what was left of them is three parts, listed at the top of §3 there. Part 1 (the notice of what's kept, and reading a record again) and part 2 (the passage on the page image, printed page numbers) are built, and part 3 (deleting a closed matter's records for good) waits for the owner. Slices 3 to 5 hold the parts that only suit personal injury (chronology, providers, records tracker and bill lines) and wait for the owner; other practice areas come later.
@@ -50,7 +51,7 @@ The product is built as modules, each modeled on a product people already know. 
 
 ## Right now
 
-Dec 29, about 1 pm Pacific, after #420 merged. The newest migration on `main`, and on the live database, was then `20261228001583_read_a_page_again.sql`. A new one takes `20261228001588` or later: ask Merge desk. **Only Merge desk edits this section,** except E1's updates at its end. In a pull request, change your module's own lines under "Where each module stands" and leave this part alone: its tables were making every open pull request conflict with the next. Where it disagrees with a module's own lines below, this one is newer, and `gh pr list` is newer still.
+Dec 29, about 1 pm Pacific, after #420 merged. The newest migration on `main`, and on the live database, was then `20261228001583_read_a_page_again.sql`. A new one takes `20261228001585` or later: ask Merge desk. **Only Merge desk edits this section,** except E1's updates at its end. In a pull request, change your module's own lines under "Where each module stands" and leave this part alone: its tables were making every open pull request conflict with the next. Where it disagrees with a module's own lines below, this one is newer, and `gh pr list` is newer still.
 
 **What's finished goes on (owner, Dec 29).** The owner wants everything that works on for the live site, in every product. Leave something off only if it isn't finished, or needs an account, a key or a decision from the owner. Merging puts it in front of firms: there's no later step that catches a mistake.
 
@@ -155,7 +156,7 @@ Dec 29, about 1 pm Pacific, after #420 merged. The newest migration on `main`, a
 | #426 | Records: a quote is found when a line breaks one of its words in two, and the image says when only part of a passage is marked | None | Its checks, its browser run and the AI owner's review. Merge desk has read it |
 | #278 | Our own copy of the court opinions | At its turn | The owner: it needs a second database. It conflicts with `main`; leave it alone until then |
 
-**Migration numbers already given out:** `20261228001584` to M1 (typing in a page nobody could read). The next free one is `20261228001588`. The live database takes them in number order, so when a later one is ready first, ask Merge desk to swap.
+**Migration numbers already given out:** `20261228001584` to M1 (typing in a page nobody could read). The next free one is `20261228001585`. The live database takes them in number order, so when a later one is ready first, ask Merge desk to swap.
 
 **A test whose rows need an order gives each row its own time.** PGlite's clock ticks in milliseconds, so rows saved one after another can share one, and then which comes first is chance. Some tables set `created_at` themselves and ignore the one they're given (`matter_facts` does): there, wait for the clock to tick between rows.
 
@@ -194,7 +195,7 @@ Dec 29, about 1 pm Pacific, after #420 merged. The newest migration on `main`, a
 | `clients-brief`, `clients-log`, `clients-paste`, `clients-follow-up`, `clients-next-step`, `clients-filters`, `clients-cleanup` | 85 | Not worked out |
 | `agreements-reword`, `agreements-write`, `agreements-proofread`, `agreements-improve`, `agreements-fill` | 56 | Not worked out |
 | `invoices-prebill`, `invoices-time` | 37 | Not worked out |
-| `calendar-create` | 25 | Not worked out |
+| `calendar-create`, `calendar-prep` | 34 | Not worked out |
 | `messages-read`, `messages-catch-up`, `messages-search`, `messages-tasks` | 51 | $0.85 |
 | `meetings-read`, `meetings-tasks`, `meetings-recap` | 35 | $0.56 |
 
@@ -218,7 +219,7 @@ Last brought up to date on Dec 29 by Merge desk, after #421 merged. What's open 
 | --- | --- | --- |
 | **M0. Chat and Verify** | ✅ D1 to D8, F1 to F3, the chat box, Research's case search, the case index, the new look, and chat reading the firm's records and offering changes on a card | Nothing open. Our own copy of the opinions (#278) waits for the owner |
 | **M1. Clients and matters** | ✅ Every slice merged, the AI one too (on for the live site), with O1 to O7 and Firm setup 1 to 5, the Viewer level included | Nothing open. The M1 owner session is on Case Review and records |
-| **M2. Calendar** | ✅ Every slice merged, and part 1 of its AI: an event typed in words (on for the live site) | AI parts 2 to 7 (the AI owner) |
+| **M2. Calendar** | ✅ Every slice merged, and parts 1, 4 and 7 of its AI: an event typed in words, and the prep brief of a hearing or a meeting | AI parts 6, 2, 3 and 5 (the AI owner) |
 | **M3. Messages** | ✅ Slices 1 to 5 (live channels; the composer; threads, direct messages, Activity, Later and tasks; search, history and holds; channels and the sidebar), 6 (AI, on for the live site since Dec 29) and 7 (acceptance) | Nothing unfinished |
 | **M4. Docs** | ✅ Every slice merged. The AI one, all on for the live site: Ask and Summarize, the selection menu, the firm's records, Help me write, changes in one's own words, Draft with AI, Proofread, findings, the check against the records, Smart fill, Translate, hand work on, and comments | Later: a mark that links a statement to a record's exact passage, and the Defense Report for a draft (the AI owner) |
 | **M5. Invoicing** | ✅ Slices 1 to 4, 5a (billing runs), 5b (the Overview, exports, Clients' pages), 5c (matter budgets, retainer requests) and 5d (settings, lists, codes, sales tax) merged, 7 (letterhead, phones, acceptance), and of 6: the pre-bill check, the signed agreement's terms (AI, on for the live site), and time from your day with its descriptions (AI, on for the live site) | The rest of 6 (AI): narrative cleanup, an invoice from words, collections drafts, billing answers in chat. Email needs a mail provider. |
@@ -359,6 +360,7 @@ Transcription, recording, Zoom, Gmail and Outlook still wait: they need other pr
 - ✅ 5d's records part: events on client and matter records (#152), which settled issue #131. Every M2 slice has merged.
 - 🔄 Calendar's AI, seven parts, listed in [m2-calendar.md](m2-calendar.md) under "Calendar's AI" (the AI owner builds them).
   - Part 1, Create in words (`calendar/ai-create`, no migration, switch `calendar-create`): a line typed as an event's title fills the form in. The model is given the line and nothing of the firm's. Code works out the day, the hours, the colleagues and the matter (`packages/core/src/calendar/in-words.ts`, `apps/web/src/server/calendar/in-words.ts`), only from what the person can open, and stops for a client who declined AI use. The route is `POST /api/calendar/in-words`; it saves nothing. A later part that reads a day or an hour from words uses `whenInWords`, which settles AM or PM first (`hours-in-words.ts`): the reader Docs and the chat share takes "tonight 8:30" for the morning. The kind, the matter and the client already on the form stay.
+  - Part 4, the prep brief (`calendar/ai-week-and-brief`, no migration, switch `calendar-prep`), with part 7's line on the card. The route is `POST /api/calendar/prep`; it saves nothing. The event is read as the person asking sees it (`apps/web/src/server/calendar/prep.ts`), so a private one of somebody else's and one behind a wall aren't there. Its matter's records come from `firmRecords` with `only`, which looks up nobody the event's words name. The panel is `components/calendar/prep-brief.tsx`, opened from the event's card.
 
 ### M3. Messages
 
@@ -539,7 +541,7 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Slice 3: versions and export (#166, migration `20261224005180_review_question_versions.sql`). Its open items are in OPEN-ITEMS under "From M8, Slice 3".
 - ✅ Slice 4: acceptance (#168, no migration). Its open items are in OPEN-ITEMS under "From M8, Slice 4". The walk is `apps/web/e2e/local-review-acceptance.spec.ts`.
 - ✅ Documents added together keep the order they were ticked (#188, no migration). Before it, their order was a tie, and `local-review-acceptance` and `local-review-tables` failed now and then on it.
-- 🔨 Slice 5: Fill with Spector, in two parts (the M3 owner session's; the AI owner reviews; switch `tables-fill`). Part 1 asks one question of the documents and suggests an answer beside its passage, to accept, change or dismiss (migration `20261228001588_review_suggestions.sql`). Part 2 is a document's row and every empty cell. What each does is in [phase-5-review-tables.md](phase-5-review-tables.md).
+- 🔨 Slice 5: Fill with Spector, in two parts (the M3 owner session's; the AI owner reviews). Part 1 (#436, migration `20261228001588_review_suggestions.sql`, switch `tables-fill`, off until the owner has decided on the AI limit) asks one question of the documents and suggests an answer beside its passage, to accept, change or dismiss. Part 2, a document's row and every empty cell, is paused on the branch `review-tables/fill-rest`, with no pull request. What each does is in [phase-5-review-tables.md](phase-5-review-tables.md).
 
 ### S. Site, lawyer directory and claim onboarding
 
