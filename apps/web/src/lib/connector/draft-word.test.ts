@@ -66,7 +66,15 @@ describe("a draft's Word file", () => {
   it("is read only for a browser whose links started the draft", async () => {
     const mine = setup({ owned: ["l2"] });
     expect(await draftForBrowser(mine.deps, ["l1", "l2", "l2"], "wrun_d1")).toMatchObject({ state: "done", id: "wrun_d1" });
-    expect(mine.ownsRun).toHaveBeenCalledTimes(2);
+    // Each link once (the repeat is dropped), and once more where the draft is read.
+    expect(mine.ownsRun).toHaveBeenCalledTimes(3);
+    // A store that can't be reached is a failure, never "not found".
+    const down = setup();
+    down.ownsRun.mockRejectedValueOnce(new Error("db down"));
+    await expect(draftForBrowser(down.deps, ["l1"], "wrun_d1")).rejects.toThrow();
+    const unread = setup();
+    (unread.deps.output as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("run store down"));
+    await expect(draftForBrowser(unread.deps, ["l1"], "wrun_d1")).rejects.toThrow("A draft could not be read");
     expect(await draftForBrowser(setup({ owned: ["l9"] }).deps, ["l1", "l2"], "wrun_d1")).toBeNull();
     expect(await draftForBrowser(setup().deps, [], "wrun_d1")).toBeNull();
     const bad = setup();
@@ -74,6 +82,15 @@ describe("a draft's Word file", () => {
     expect(bad.ownsRun).not.toHaveBeenCalled();
     expect(await draftForBrowser(setup({ status: "running" }).deps, ["l1"], "wrun_d1")).toBeNull();
     expect(await draftForBrowser(setup({ status: "failed" }).deps, ["l1"], "wrun_d1")).toBeNull();
+  });
+
+  it("marks a blank that holds a bracket of its own, or was never closed, and counts what it marked", async () => {
+    const odd = { ...OUTPUT, result: { ...DRAFTED, blanks: 9, paragraphs: [{ text: "Sent on [NEEDED: date of the [second] notice] by courier.", sources: [] }, { text: "Signed [NEEDED: who signs", sources: [] }] } };
+    const draft = (await draftForBrowser(setup({ output: odd }).deps, ["l1"], "wrun_d1"))!;
+    const content = draftDocument(draft).content!;
+    const marked = content.slice(0, 2).flatMap((p) => (p.content ?? []).filter((n) => n.marks).map((n) => n.text));
+    expect(marked).toEqual(["[NEEDED: date of the [second] notice]", "[NEEDED: who signs"]);
+    expect(JSON.stringify(content)).toContain("Left open for the lawyer (2 blanks highlighted in the text)");
   });
 
   it("holds the draft's paragraphs with each blank highlighted, then Spector's notes on their own page", async () => {

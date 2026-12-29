@@ -38,7 +38,9 @@ export async function GET(request: Request, ctx: RouteContext<"/api/connector/dr
     const token = (await cookies()).get(CONNECTOR_COOKIE)?.value;
     if (token) {
       const state = await peekLink(linkDepsFromEnv(env), token);
-      if (state.ok) linkIds.push(state.link.id);
+      // Only a free link is held by a cookie. A member's link counts through their sign-in alone, which ends
+      // with their membership; its secret in a cookie opens nothing.
+      if (state.ok && state.link.kind === "demo") linkIds.push(state.link.id);
     }
     const member = await currentMember();
     if (member) linkIds.push(...(await memberLinks(memberLinkDepsFromEnv(env), member)).map((l) => l.id));

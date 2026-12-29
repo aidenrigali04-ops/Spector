@@ -15,7 +15,7 @@ vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => (state.cooki
 vi.mock("@/lib/member", () => ({ currentMember: async () => state.member }));
 vi.mock("@/lib/connector/settings", () => ({ connectorOn: () => state.on, requestOrigin: () => "https://spector.test" }));
 vi.mock("@/lib/connector/setup", () => ({ CONNECTOR_COOKIE: "spector_connector" }));
-vi.mock("@/lib/connector/links", () => ({ linkDepsFromEnv: () => ({}), peekLink: async (_d: unknown, token: string) => (token === "live" ? { ok: true, link: { id: "demo-link" } } : { ok: false, why: "ended" }) }));
+vi.mock("@/lib/connector/links", () => ({ linkDepsFromEnv: () => ({}), peekLink: async (_d: unknown, token: string) => (token === "live" ? { ok: true, link: { id: "demo-link", kind: "demo" } } : token === "member-secret" ? { ok: true, link: { id: "m-link-1", kind: "member" } } : { ok: false, why: "ended" }) }));
 vi.mock("@/lib/connector/member-links", () => ({ memberLinkDepsFromEnv: () => ({}), memberLinks: async () => [{ id: "m-link-1" }, { id: "m-link-2" }] }));
 vi.mock("@/lib/connector/runs", () => ({ runsDepsFromEnv: () => ({}) }));
 vi.mock("@/lib/connector/matter-sources", () => ({ matterContextDepsFromEnv: () => ({}) }));
@@ -61,6 +61,15 @@ describe("GET a draft's Word file", () => {
     expect(state.seen).toEqual([]);
     Object.assign(state, { cookie: "live", draft: null });
     expect((await ask()).status).toBe(404);
+  });
+
+  it("does not take a member link's secret in the cookie: a member's drafts open through their sign-in only", async () => {
+    Object.assign(state, { cookie: "member-secret" });
+    expect((await ask()).status).toBe(404);
+    expect(state.seen).toEqual([]);
+    Object.assign(state, { member: { userId: "u1", firmId: "f1" } });
+    expect((await ask()).status).toBe(200);
+    expect(state.seen).toEqual([["m-link-1", "m-link-2"]]);
   });
 
   it("answers a failure without the error's text", async () => {

@@ -436,3 +436,8 @@ Not done, and known:
 - No tracked changes: the checked draft with Spector's corrections as revisions is the next part of slice 4.
 - No PDF, and the firm's letterhead or styles are not applied.
 - After the retention purge removes the draft's run, the link reads as not found.
+
+From the review of this slice (2026-12-28), fixed: a member link's secret in the cookie opens nothing (a member's
+drafts open through their sign-in only, which ends with their membership); a store that can't be reached answers
+a failure to try again, not "not found"; a blank holding a bracket of its own, or never closed, is highlighted,
+and the notes count the blanks actually marked.

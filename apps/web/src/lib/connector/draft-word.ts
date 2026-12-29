@@ -3,7 +3,7 @@ import { bold, DEFAULT_PAGE_SETUP, doc, downloadName, heading, numbered, para, t
 import type { ConnectorLink } from "@spector/db";
 import { exportModel } from "@/server/docs/word/model";
 import { writeDocx } from "@/server/docs/word/write-docx";
-import { DRAFT_NOT_VERIFIED, readDraft, type DraftAnswer, type DraftDeps } from "./draft";
+import { DRAFT_NOT_VERIFIED, DRAFT_UNAVAILABLE_COPY, readDraft, type DraftAnswer, type DraftDeps } from "./draft";
 import { RUN_ID } from "./runs";
 
 /**
@@ -39,7 +39,8 @@ export function wordText(a: Extract<WordAnswer, { kind: "word" }>): string {
   ].join("\n");
 }
 
-const BLANK = /\[(?:AUTHORITY )?NEEDED:[^\]]*\]/g;
+/** A blank, to its closing bracket: one holding a bracketed word of its own, or never closed, is marked to its end. */
+const BLANK = /\[(?:AUTHORITY )?NEEDED:(?:[^\[\]]|\[[^\]]*\])*(?:\]|$)/g;
 const marked = (text: string): DocJSON => ({ type: "text", text, marks: [{ type: "highlight" }] });
 
 /** One line's text, its blanks highlighted so none is missed on the page. */
@@ -54,14 +55,18 @@ function lineRuns(line: string): (string | DocJSON)[] {
   return out;
 }
 
+const linesOf = (text: string) => text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+
 function paragraphOf(text: string): DocJSON {
-  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const lines = linesOf(text);
   return para(...lines.flatMap((line, i) => [...(i ? [{ type: "hardBreak" } as DocJSON] : []), ...lineRuns(line)]));
 }
 
 /** The draft as a document: its paragraphs, then Spector's notes on a page of their own. */
 export function draftDocument(a: Done): DocJSON {
   const d = a.draft;
+  // The blanks the page shows highlighted, counted as they are marked.
+  const blanks = d.paragraphs.reduce((n, p) => n + linesOf(p.text).reduce((m, line) => m + [...line.matchAll(BLANK)].length, 0), 0);
   const sourced = d.paragraphs.map((p, i) => ({ n: i + 1, labels: [...new Set(p.sources.map((s) => s.label))] })).filter((p) => p.labels.length);
   return doc(
     ...d.paragraphs.map((p) => paragraphOf(p.text)),
@@ -69,7 +74,7 @@ export function draftDocument(a: Done): DocJSON {
     heading(2, NOTES_HEADING),
     para(DRAFT_NOT_VERIFIED),
     para(`Matter: ${a.matter}${a.sample ? " (Spector's sample matter; it is made up)" : ""}. Version ${a.version} of the draft.`),
-    ...(d.gaps.length ? [heading(3, `Left open for the lawyer (${d.blanks} ${d.blanks === 1 ? "blank" : "blanks"} highlighted in the text)`), numbered(d.gaps)] : []),
+    ...(d.gaps.length ? [heading(3, `Left open for the lawyer (${blanks} ${blanks === 1 ? "blank" : "blanks"} highlighted in the text)`), numbered(d.gaps)] : []),
     ...(sourced.length ? [heading(3, "Where each paragraph's facts come from"), ...sourced.map((p) => para(bold(`Paragraph ${p.n}: `), p.labels.join("; ")))] : []),
     ...(d.partial ? [para("The matter's file was too long to read whole, so part of it was not used.")] : []),
   );
@@ -87,8 +92,11 @@ export async function draftWordFile(a: Done): Promise<{ bytes: Uint8Array; fileN
 export async function draftForBrowser(deps: Pick<DraftDeps, "runs" | "output" | "isDraft">, linkIds: readonly string[], runId: string): Promise<Done | null> {
   if (!RUN_ID.test(runId)) return null;
   for (const id of new Set(linkIds)) {
+    // Asked here, uncaught: a store that can't be reached is a failure to try again, not a draft that isn't there.
+    if (!(await deps.runs.store.ownsRun(id, runId))) continue;
     const answer = await readDraft(deps, { id }, runId);
-    if (answer.kind === "draft" && answer.state === "done") return answer;
+    if (answer.kind === "message" && answer.text === DRAFT_UNAVAILABLE_COPY) throw new Error("A draft could not be read");
+    return answer.kind === "draft" && answer.state === "done" ? answer : null;
   }
   return null;
 }
