@@ -10,7 +10,6 @@ export const INTEGRATION_CATEGORIES = [
   { id: "files", label: "Files & docs" },
   { id: "crm", label: "CRM & practice" },
   { id: "billing", label: "Billing" },
-  { id: "messaging", label: "Messaging" },
 ] as const;
 
 export type IntegrationCategory = (typeof INTEGRATION_CATEGORIES)[number]["id"];
@@ -67,20 +66,6 @@ export const INTEGRATIONS: readonly Integration[] = [
     initials: "Ou",
   },
   {
-    id: "sheets",
-    name: "Google Sheets",
-    category: "files",
-    type: "Spreadsheets",
-    site: "sheets.google.com",
-    summary: "Trackers and tables, read straight into answers.",
-    access: "Read-only",
-    syncs: "Sheets you choose",
-    usedFor: "Matter trackers, fee tables",
-    about:
-      "You'll be able to point Spector at a matter tracker or a fee table and ask about it in plain words. It will read only the sheets you pick.",
-    initials: "Sh",
-  },
-  {
     id: "hubspot",
     name: "HubSpot",
     category: "crm",
@@ -133,7 +118,7 @@ export const INTEGRATIONS: readonly Integration[] = [
     syncs: "Files and folders you choose",
     usedFor: "Review, research, drafting",
     about:
-      "You'll be able to attach a contract from a shared drive in one step, and let Research search only the folders you allow.",
+      "You'll be able to attach a contract or a spreadsheet from a shared drive in one step, and let Research search only the folders you allow.",
     initials: "Gd",
   },
   {
@@ -165,34 +150,6 @@ export const INTEGRATIONS: readonly Integration[] = [
     initials: "Zm",
   },
   {
-    id: "slack",
-    name: "Slack",
-    category: "messaging",
-    type: "Messaging",
-    site: "slack.com",
-    summary: "Share answers to a channel once you approve them.",
-    access: "Posts you approve",
-    syncs: "Channels you pick",
-    usedFor: "Team updates",
-    about:
-      "You'll be able to send a summary or a research answer to your team's channel. Spector will never post without your approval.",
-    initials: "Sl",
-  },
-  {
-    id: "docusign",
-    name: "DocuSign",
-    category: "files",
-    type: "E-signature",
-    site: "docusign.com",
-    summary: "Send drafts for signature and see when they return.",
-    access: "Sends you approve",
-    syncs: "Envelopes and status",
-    usedFor: "Engagement letters, NDAs",
-    about:
-      "For a firm that already signs with DocuSign: Spector will send an engagement letter through it and show the moment it comes back signed.",
-    initials: "DS",
-  },
-  {
     id: "clio",
     name: "Clio",
     category: "crm",
@@ -208,7 +165,7 @@ export const INTEGRATIONS: readonly Integration[] = [
 ];
 
 /** The three on the composer's button, front first. */
-export const STACK_TOOLS: readonly Integration[] = ["gmail", "outlook", "sheets"].map(
+export const STACK_TOOLS: readonly Integration[] = ["gmail", "outlook", "drive"].map(
   (id) => INTEGRATIONS.find((t) => t.id === id)!,
 );
 

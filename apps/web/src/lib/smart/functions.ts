@@ -68,7 +68,7 @@ export function sendLabel(fn: FunctionId, s: Sentence): string {
 /** A chip in the text the rules below read, by a letter for its kind: "Bill ⟨m⟩" is an invoice, "Bill" may be a person. */
 const LETTER: Readonly<Record<SmartKind, string>> = { person: "p", client: "c", matter: "m", document: "f", chat: "h", date: "d", case: "k", app: "t" };
 /** An app that carries messages, and the word "email" itself; any other is a tool (t). */
-const CARRIES = /^(?:e-?mail|gmail|slack)$|outlook/i;
+const CARRIES = /^(?:e-?mail|gmail)$|outlook/i;
 export const carriesMessages = (chip: SmartChip): boolean => chip.kind === "app" && CARRIES.test(chip.label);
 const letterOf = (chip: SmartChip | undefined) => (chip && carriesMessages(chip) ? "a" : LETTER[chip?.kind ?? "app"]);
 

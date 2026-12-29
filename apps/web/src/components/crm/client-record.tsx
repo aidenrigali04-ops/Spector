@@ -24,6 +24,7 @@ import { Avatar, Badge, Button, EmptyState, IconButton, Monogram, TBody, TD, TH,
 import { DateCell, EmptyCell, StatusCell, TimeCell } from "./cells";
 import { ConflictHitItem } from "./conflict-hits";
 import { InquiryPanel } from "./inquiry-panel";
+import { SpectorBrief } from "./spector-brief";
 import { FormWaiting, SendFormButton } from "./intake-form-link";
 import { TextEditor, useInlineSave } from "./inline-edit";
 import { useClientListHref } from "./list-memory";
@@ -66,6 +67,7 @@ export function ClientRecordView({
   custom,
   inquiries = [],
   viewOnly = null,
+  brief = false,
   members,
   choices,
   logChoices,
@@ -78,6 +80,8 @@ export function ClientRecordView({
   inquiries?: InquiryView[];
   /** The person reading it can work on none of the matters they open: nothing on it is theirs to change. */
   viewOnly?: ViewOnly | null;
+  /** Whether Spector writes briefs here (its switch, `clients-brief`). */
+  brief?: boolean;
   /** The firm's own properties of clients, and this client's values of them. */
   custom: RecordCustom;
   members: Member[];
@@ -92,7 +96,9 @@ export function ClientRecordView({
 }) {
   const [tab, setTab] = useState<RecordTab>("overview");
   const router = useRouter();
+  const { startChat } = useShell();
   const { client, matters, people } = record;
+  const chat = () => startChat(`About ${client.name}: `, [{ kind: "client", id: client.id, label: client.name }]);
   const readOnly = client.deleted !== null || viewOnly !== null;
   // A saved property can change the rest of the record (a new client gets a Client since date): read it again.
   const reread = () => router.refresh();
@@ -146,6 +152,7 @@ export function ClientRecordView({
           matterCount={matters.length}
           readOnly={readOnly}
           deleted={client.deleted !== null}
+          onChat={chat}
           onSaved={reread}
         />
       }
@@ -168,6 +175,9 @@ export function ClientRecordView({
         ]}
       >
         <TabPanel value="overview" className="pt-5">
+          {brief && !client.deleted ? (
+            <SpectorBrief object="client" id={client.id} viewerId={logChoices.viewerId} timeZone={timeZone} declined={client.aiConsent === false} onAsk={chat} className="mb-6" />
+          ) : null}
           <FormWaiting client={client} nonce={0} timeZone={timeZone} readOnly={readOnly} className="mb-6" />
           {readOnly || inquiries.length ? null : (
             <div className="mb-4 empty:hidden">
@@ -265,6 +275,7 @@ function Identity({
   matterCount,
   readOnly,
   deleted,
+  onChat,
   onSaved,
 }: {
   client: ClientDetail;
@@ -277,10 +288,10 @@ function Identity({
   readOnly: boolean;
   /** A deleted client's: the actions are put away until it's restored. */
   deleted: boolean;
+  onChat: () => void;
   onSaved: () => void;
 }) {
   const listHref = useClientListHref();
-  const { startChat } = useShell();
   const log = useActivityActions()?.log;
   const tasks = useTaskActions();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -372,7 +383,7 @@ function Identity({
               <QuickAction Icon={CalendarDays} label="Meeting" onClick={(el) => log?.("meeting", el)} />
             </>
           )}
-          <QuickAction Icon={MessageSquarePlus} label="Chat" onClick={() => startChat(`About ${client.name}: `, [{ kind: "client", id: client.id, label: client.name }])} />
+          <QuickAction Icon={MessageSquarePlus} label="Chat" onClick={onChat} />
         </div>
       )}
     </header>

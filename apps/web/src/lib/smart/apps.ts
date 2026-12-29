@@ -2,7 +2,7 @@ import { INTEGRATIONS } from "@/components/integrations/integrations";
 import { isCapitalized, joined, wordsOf } from "./words";
 
 /*
- * The firm's other tools, when a sentence names one. "Gmail" is only ever Gmail; "Slack" and "Drive" are also words, so
+ * The firm's other tools, when a sentence names one. "Gmail" is only ever Gmail; "Zoom" and "Drive" are also words, so
  * they need their capital or a word like "in" or "via" before them. "email" itself is the mail app the firm connected,
  * and says so with its logo; while none is, it is still the chip that says how to connect one.
  */
@@ -31,7 +31,6 @@ const SAID: readonly { words: string; id: string; word?: true }[] = [
   { words: "google mail", id: "gmail" },
   { words: "microsoft outlook", id: "outlook" },
   { words: "outlook", id: "outlook", word: true },
-  { words: "google sheets", id: "sheets" },
   { words: "hubspot", id: "hubspot", word: true },
   { words: "stripe", id: "stripe", word: true },
   { words: "quickbooks", id: "quickbooks" },
@@ -40,8 +39,6 @@ const SAID: readonly { words: string; id: string; word?: true }[] = [
   { words: "google calendar", id: "gcal" },
   { words: "gcal", id: "gcal" },
   { words: "zoom", id: "zoom", word: true },
-  { words: "slack", id: "slack", word: true },
-  { words: "docusign", id: "docusign" },
   { words: "clio", id: "clio", word: true },
 ];
 const MAIL = ["gmail", "outlook"];
@@ -67,7 +64,7 @@ export function appsIn(text: string, r: AppReading): AppFound[] {
     if (r.dismissed.has(text.slice(from, to).toLowerCase().replace(/^@/, ""))) continue;
     // "Google " may go on to be Google Drive; nothing here is called only Google.
     if (said) {
-      // "Zoom in", "Slack off", "Drive the point home": the capital is the sentence's.
+      // "Zoom in", "Drive the point home": the capital is the sentence's.
       const named = w.at || !said.word || (prev ? isCapitalized(w.typed) || THROUGH.has(prev.fold) : false);
       // "Stripe, Inc. v. …" is a party, and so is one that owes or signs something.
       if (!named || (said.word && next && /^(?:inc|llc|corp|v|vs|technologies|payments)$/.test(next.fold))) continue;
