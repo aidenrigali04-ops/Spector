@@ -108,6 +108,18 @@ describe("the outline", () => {
     expect(userText(model.asked[1]!.user)).not.toContain("library");
   });
 
+  it("keeps a section's clause when the plan is changed and that clause wasn't in the library given", () => {
+    const had = { title: "", numbered: true, sections: [{ name: "Fees", covers: "", titled: true, clause: { id: "c9", title: "Our fees" } }, { name: "Term", covers: "", titled: true, clause: { id: "c2", title: "Ending it" } }] };
+    const after = (given: typeof library | undefined, sections: ReturnType<typeof said>[]) => {
+      const got = checkOutline(raw({ sections }), { library: given, redo: { outline: had, change: "Shorter" } });
+      return got.status === "outlined" && got.outline.sections.map((s) => s.clause?.id);
+    };
+    // One it was given is the plan's to take away; one it wasn't told of isn't, and is still given up for another.
+    expect(after(library, [said("fees"), said("Term"), said("Notices")])).toEqual(["c9", undefined, undefined]);
+    expect(after(library, [said("Fees", { clause: 1 }), said("Term", { clause: 2 })])).toEqual(["c1", "c2"]);
+    expect(after(undefined, [said("Fees"), said("Term"), said("Fees")])).toEqual(["c9", "c2", undefined]);
+  });
+
   it("has a clause where the library has one, once, and the template it could start from", () => {
     const sections = [said("Fees", { clause: 1 }), said("More fees", { clause: 1 }), said("Term", { clause: 9 }), said("Notices", { clause: -1 })];
     const got = checkOutline(raw({ sections, template: 1 }), { library });
