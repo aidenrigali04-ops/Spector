@@ -297,8 +297,8 @@ function wordMay({ from, to, twice }: Change, first: boolean, known: Known): Pro
     if (SWAPS.some((pair) => pair.has(a!) && pair.has(b!))) return true;
     if (NEGATED.test(b!) && a === b!.replace("'", "")) return true;
   }
-  // A word with a capital is a name or a term, or could be.
-  if (capital) return "name";
+  // A word with a capital is a name or a term, or could be. An ordinary one that only begins its sentence isn't.
+  if (capital) return first && (CARRIES.has(a!) || CARRIES.has(b!) || (!known.wrong(a!) && !known.wrong(b!))) ? "meaning" : "name";
   const [short, long] = a!.length < b!.length ? [a!, b!] : [b!, a!];
   if (VERBS.has(short) && (long === `${short}s` || long === short.replace(/y$/, "ies"))) return true;
   // One real word for another is another thing said, however alike they look: "lessor's" and "lessee's", "pays" and "paid".

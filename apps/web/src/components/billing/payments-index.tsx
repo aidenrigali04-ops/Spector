@@ -11,7 +11,6 @@ import { BillingNav } from "./billing-nav";
 import { ExportButton } from "./export-dialog";
 import { ClientCredits } from "./client-credits";
 import { ClockControls, DisputeNote, PaymentStatusBadge } from "./invoice-payments";
-import { ReminderSettings } from "./reminder-settings";
 
 /*
  * Payments (M5, slice 3a), after Stripe's Payments list: what came in this month, what is on its way, what the
@@ -36,8 +35,6 @@ export function PaymentsIndex({
   today,
   canMoveClock,
   clientCredit,
-  reminders = null,
-  emailOn = false,
   exportsOn = false,
 }: {
   rows: PaymentListRow[];
@@ -46,9 +43,6 @@ export function PaymentsIndex({
   canMoveClock: boolean;
   /** Credit clients have left, for their next invoices. */
   clientCredit?: ClientCreditList;
-  /** The firm's reminder schedule, for an owner or admin; null for anyone else. */
-  reminders?: { on: boolean; offsets: number[] } | null;
-  emailOn?: boolean;
   /** Whether the database can record an export yet. */
   exportsOn?: boolean;
 }) {
@@ -62,7 +56,6 @@ export function PaymentsIndex({
     <PageBody>
       <BillingNav current="payments" seesBilling />
       {canMoveClock ? <ClockControls today={today} /> : null}
-      {reminders ? <ReminderSettings key={`${reminders.on}:${reminders.offsets.join(",")}`} on={reminders.on} offsets={reminders.offsets} emailOn={emailOn} /> : null}
       {waiting.length > 0 ? (
         <Callout
           tone="danger"

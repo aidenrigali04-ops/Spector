@@ -12,7 +12,7 @@ const chip = (label: string): DocJSON => ({ type: "mention", attrs: { kind: "cli
 
 const wordsOf = (content: DocJSON): string => proofPart(content).pieces.map((x) => x.text).join("\n");
 /** A dictionary without these words. */
-const MISSPELLED = new Set("recieve recieves recieved recieving beleive dont isnt hte teh tennant insurr lessr exclusve occured honour kyran bellhavn".split(" "));
+const MISSPELLED = new Set("recieve recieves recieved recieving smyth jon dunmroe beleive dont isnt hte teh tennant insurr lessr exclusve occured honour kyran bellhavn".split(" "));
 const misspelled = (word: string) => MISSPELLED.has(word.toLowerCase());
 /** The fixes kept of what came back, for a document of these paragraphs. */
 const kept = (content: DocJSON, fixes: RawProof["fixes"], names: string[] = []): DocFix[] => {
@@ -73,6 +73,9 @@ describe("a fix that waits to be looked at", () => {
       ["It is paid from the trust account.", "paid from the", "paid for the"],
       ["Tenant pays rent.", "Tenant pays", "Tenant paid"],
       ["Payment is do now.", "is do", "is due"],
+      // The first word of a sentence is no name for having a capital.
+      ["Either you nor the firm may assign it.", "Either you", "Neither you"],
+      ["Tenants pay rent.", "Tenants pay", "Tenets pay"],
       // Misspelled, and either side could be meant.
       ["An insurr signs.", "An insurr", "An insured"],
       // Two that were typed twice, and neither left.

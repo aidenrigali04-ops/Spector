@@ -133,6 +133,8 @@ interface RawRetainerPage {
   due_on: string;
   past_due: boolean;
   note: string | null;
+  /** Absent until the database has the firm's trust instructions. */
+  payment_instructions?: string | null;
   amount_cents: number;
   received_cents: number;
   left_cents: number;
@@ -159,6 +161,7 @@ export async function readRetainerPage(token: string, viewed: boolean, env: Env 
     dueOn: raw.due_on,
     pastDue: raw.past_due,
     note: raw.note,
+    paymentInstructions: raw.payment_instructions ?? null,
     amountCents: Number(raw.amount_cents),
     receivedCents: Number(raw.received_cents),
     leftCents: Number(raw.left_cents),

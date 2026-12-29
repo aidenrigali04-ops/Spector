@@ -272,7 +272,7 @@ export async function ledesFileOn(q: Queryable, invoiceId: string): Promise<{ nu
   const found = await row<Omit<LedesInvoice, "lines" | "description"> & { matterName: string }>(
     q,
     `select i.number, i.issued_on::text as "issuedOn", i.total_cents::float8 as "totalCents", i.discount_cents::float8 as "discountCents", i.tax_cents::float8 as "taxCents",
-            s.time_increment_minutes as "incrementMinutes", s.tax_id as "firmTaxId", b.ledes_client_code as "clientCode", b.ledes_matter_code as "clientMatterCode",
+            coalesce((to_jsonb(i) ->> 'time_increment_minutes')::integer, s.time_increment_minutes) as "incrementMinutes", s.tax_id as "firmTaxId", b.ledes_client_code as "clientCode", b.ledes_matter_code as "clientMatterCode",
             m.number as "matterNumber", m.name as "matterName"
      from public.invoices i
      join public.matters m on m.id = i.matter_id
