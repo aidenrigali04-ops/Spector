@@ -46,6 +46,7 @@ The lists in steps 1, 3, 5 and 8 are shared. Add your product's lines together, 
 A feature that needs more than what's open (whose file it is, what they agreed to, what they owe, what's coming up) uses one reader. Don't write a second.
 
 - **The read** is `firmRecords` in `apps/web/src/server/ai/records.ts`. Give it what the thing is filed to (`scopes`), the person's words (`words`), and the questions before them (`earlier`). It reads that client and matter, and any client or matter the words name: the client, its people, the matter with its parties and team, facts, agreements, offers, invoices and unbilled time, the calendar, tasks, activity, meetings, pages and documents. It reads as the person asking, so a wall, a limited document or billing they can't see is simply absent.
+- **What a person brings in with @** (`components/ai/bring-in.tsx`): a client or matter is one more of `scopes`, and a document goes in `documents`, where it's always kept. One that can't be read is said in `notRead`, in the same words whatever the reason.
 - **What a name brings.** A client that's named, or that something is filed to directly, brings its three latest matters that aren't closed, and its invoices on any matter, closed ones too. A matter brings its client, not the client's other matters. At most eight clients and matters are read at once.
 - **As it stands.** A document or its words are read without what someone only suggested, and the record says there are suggestions. A repeating event gives its next dates. A canceled meeting isn't read.
 - **What fits.** All of it together is at most 28,000 characters. When there's more, the client and matter stay, then what holds most of the words.
@@ -62,6 +63,8 @@ A feature that needs more than what's open (whose file it is, what they agreed t
 - The route returns a proposal and writes nothing.
 - The person sees what would change before it changes: the old words beside the new, the value beside where it goes, or the draft with its name.
 - Accepting is an ordinary action of the product. It goes through the product's own server action, which checks the person's rights again, and it's logged as theirs.
+- New or changed text in a Docs editor goes in as the person's own suggestion, in any mode: `suggestWriting` (`components/docs/write-at.ts`) for new blocks, `selection-spector.tsx` for a rewrite.
+- What a feature writes for a document leaves a `[NEEDED: …]` blank for anything nothing gives. The card lists the blanks, and what `notInPassages` marks, before the person accepts.
 - Accepting checks that the record is still what was read. If it changed, say so and offer to try again. Never write over a change.
 - Afterwards the product's own undo takes it back: a rejected suggestion, Undo, or a deleted draft.
 - What was accepted without being checked still says so: a suggested cell stays unapproved, and a draft stays a draft.

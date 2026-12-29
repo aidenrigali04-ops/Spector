@@ -82,10 +82,11 @@ Dec 28, late evening Pacific, after #320 merged. The newest migration on `main`,
 | --- | --- | --- | --- |
 | `docs-read`: ask about a document, with the firm's records | 35 | $0.55 | Once the records are in, so it's paid for once |
 | `docs-rewrite`: rewriting what's selected | 17 | $0.25 | Once Task 37 is merged |
+| `docs-write`: Help me write | 17 | $0.25 | Once Help me write is merged |
 | `docs-findings` | 16 | $0.25 | Once Task 38 is merged |
 | Messages: asking and summaries, and Catch me up | 24 so far, more to come | Not worked out | All together, from the M3 owner |
 
-The writing features (Help me write, Draft with AI, Proofread) and every other module's have no cases yet.
+Draft with AI, Proofread and every other module's have no cases yet.
 
 ## Where each module stands
 
@@ -307,7 +308,8 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
   - ✅ Task 36: ask about the document and its summary (migration `20261228001028_product_ai_purposes.sql`). Its open items are in OPEN-ITEMS under "From the Docs assistant".
   - ✅ Task 37: Spector on what's selected: rewrites that go in as suggestions, Explain and Ask (no migration).
   - ✅ Task 42: a question is answered from the firm's records too, read as the person asking (no migration). Every product's AI reads them through `server/ai/records.ts`; how is in [ai-slices.md](ai-slices.md).
-  - ⬜ Next, in order: Help me write (39), Draft with AI (40), Proofread (43), findings and checks against the records (38), Smart fill, Translate (41), handing work on (44), a side-by-side with Gemini (45).
+  - ✅ Task 39, first part: Help me write at the cursor, with @ to bring in a client, matter or document (no migration).
+  - ⬜ Next, in order: changes in your own words on what's selected and in the panel (39, second part), Draft with AI (40), Proofread (43), findings and checks against the records (38), Smart fill, Translate (41), handing work on (44), a side-by-side with Gemini (45).
 - The owner has a short private list of other Docs follow-ups. Ask for it.
 
 ### M5. Invoicing
