@@ -1613,6 +1613,7 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 
 - A follow-up is drafted from calls, meetings and notes on the record. Notes kept in Meetings aren't read for one: Meetings has its own recap.
 - There's no Email on a matter's page, so a follow-up starts from the client's or the person's.
+- A call saved on a contact with no client and no matter can be the latest one after they change clients: nothing on the call says which client it was about.
 - The draft goes to the person's own mail app, so the record doesn't show that it was sent. Sending from Spector waits for a mail provider.
 - A message longer than about 1,900 characters is copied, to be pasted, since some mail apps cut a longer link.
 - Whoever asks for a next step sees it, and nobody else does. A task that comes of it shows to whoever can open the matter.
