@@ -7,7 +7,7 @@ This is for the engineers building Spector on their own computers. Each engineer
 - who owns what, and where each module stopped
 - every branch with work on it
 - how to set up a computer
-- how to ship a slice while GitHub's checks are off
+- how to ship a slice, with GitHub's checks as the gate
 - the rules that hold
 
 Read [CLAUDE.md](../../CLAUDE.md) and [docs/PLAN.md](../PLAN.md) first. "The owner" is the person who gave you this link. Ask them which modules are yours, and for any access or decision this file mentions. Names don't go in this repo because it's public, so the owner keeps the list of who holds each module.
@@ -30,7 +30,7 @@ The product is built as modules, each modeled on a product people already know. 
 | **S. Site, lawyer directory and claim onboarding** (takes over track S) | Avvo and LinkedIn profiles, with Rankbox's landing page as the bar | [s-site-and-directory.md](s-site-and-directory.md) |
 
 **Not now:**
-- **AI slices.** Every module's AI slice, and anything that calls a paid model, waits for the owner's yes.
+- **Paid AI test runs.** The AI slices themselves are open (owner, Dec 28): one AI owner builds them, in the order under "AI slices" below. Each paid run, `pnpm evals:live` included, still needs the owner's yes.
 - **Integrations.** Gmail, Zoom, Word and Outlook wait too.
 - **Case Review** ([cr-case-review.md](cr-case-review.md)). The owner approved Slices 1 and 2 on Dec 20; they overlap M0's D4 to D6, so ask the owner before starting. Slices 3 to 5 wait for the owner. They hold the parts that only suit personal injury (chronology, providers, records tracker and bill lines), and other practice areas come later.
 
@@ -38,18 +38,18 @@ The product is built as modules, each modeled on a product people already know. 
 
 ## Where each module stands
 
-Last brought up to date on Dec 27 by Merge desk, after #247 merged, when the newest migration on `main` was `20261224013000_work_log_research_search.sql`. Since the Dec 23 update, these merged: chat and Research work and the app's new look (#232 to #245), the portal redesign's first part (#247), the public site (S1 to S27), the chat box, M3's Slices 1, 2, 3 and 5, M1's Firm setup Slice 4 and merges, M6's Slices 25 and 27, and the client portal's Slices 3 to 5. On Dec 25 the owner gave the unowned work to the sessions that had finished their own: see "Who's on what" below. Unfinished work is on the 🌿 branches and 🔄 pull requests below, each with what's left to do. The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
+Last brought up to date on Dec 28 by Merge desk, after #291 merged, when the newest migration on `main` was `20261228000401_work_log_matter_draft.sql`. Since the Dec 23 update, these merged: chat and Research work and the app's new look (#232 to #245), the portal redesign's first part (#247), the public site (S1 to S27), the chat box, M3's Slices 1, 2, 3 and 5, M1's Firm setup Slice 4 and merges, M6's Slices 25 and 27, and the client portal's Slices 3 to 5. On Dec 25 the owner gave the unowned work to the sessions that had finished their own: see "Who's on what" below. Unfinished work is on the 🌿 branches and 🔄 pull requests below, each with what's left to do. The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
 
-**At a glance (Dec 27):**
+**At a glance (Dec 28):**
 
 | Module | Status | Next |
 | --- | --- | --- |
-| **M0. Chat and Verify** | ✅ D1 to D8, F1 to F3, the chat box, Research's case search and the new look merged | Chat reads the firm's records (#246) and proposes moving an event (#248). A shared chat now stays behind the walls of what it read (#250). AI slices wait for the owner. |
+| **M0. Chat and Verify** | ✅ D1 to D8, F1 to F3, the chat box, Research's case search and the new look merged | Chat reads the firm's records (#246) and proposes moving an event (#248). A shared chat now stays behind the walls of what it read (#250). |
 | **M1. Clients and matters** | Mostly merged, with Firm setup Slice 4 (#217) and merges (#229) | 🌿 Ten more, as one stack of pull requests: O5, Firm setup Slice 5 and eight follow-ups |
 | **M2. Calendar** | ✅ Every slice merged | Nothing open |
-| **M3. Messages** | ✅ Slices 1 to 5 (live channels; the composer; threads, direct messages, Activity, Later and tasks; search, history and holds; channels and the sidebar) | Slice 7. 6 is AI |
-| **M4. Docs** | Slices 1 to 6a and 7 merged | Slice 6b, then Slice 9 |
-| **M5. Invoicing** | ✅ Slices 1 to 3 merged (what the owner asked for first) | Slices 4, 5 and 7 are held; Slice 6 (AI) waits. Email needs a mail provider. |
+| **M3. Messages** | ✅ Slices 1 to 5 (live channels; the composer; threads, direct messages, Activity, Later and tasks; search, history and holds; channels and the sidebar) | Slice 7, then Slice 6 (AI) |
+| **M4. Docs** | Slices 1 to 6a and 7 merged. 🌿 6b, 9 and the small issues are built | Those three, then Slice 8 (AI) |
+| **M5. Invoicing** | ✅ Slices 1 to 3 merged (what the owner asked for first) | Slices 4, 5 and 7 are held; Slice 6 (AI) comes after 5. Email needs a mail provider. |
 | **M6. Agreements and the portal** | ✅ Slices 1 to 27 and the client portal merged | Fee tables and payments |
 | **M7. Meetings** | Slices 1 to 5 and R1 to R3 merged | R5, then R4 |
 | **M8. Review Tables** | ✅ Every slice merged | Nothing open |
@@ -57,14 +57,28 @@ Last brought up to date on Dec 27 by Merge desk, after #247 merged, when the new
 
 Open issues: #192 (two calendar tests in `apps/web` fail on some days of the month, on `main` too), #221, #184, #151, #145.
 
+**AI slices (owner, Dec 28: open, with one owner).** The live site already has its model key, live chat and a spend cap. In this order, one or more pull requests each:
+
+1. Docs, Slice 8: AI in Docs ([m4-docs.md](m4-docs.md))
+2. Clients, Slice 6: AI in Clients ([m1-clients-and-matters.md](m1-clients-and-matters.md)), after M1's stack
+3. Meetings: a summary, proposed tasks and a follow-up draft from the typed notes, and asking Spector about a meeting ([m7-meetings.md](m7-meetings.md)), after R4
+4. Messages, Slice 6: AI in Messages ([m3-messages.md](m3-messages.md)), after Slice 7
+5. Calendar: the items under "Skipped for now: needs a live AI model" ([m2-calendar.md](m2-calendar.md))
+6. Agreements: AI edits you keep or undo ([m6-agreements-next.md](m6-agreements-next.md))
+7. Review Tables: AI fills a cell as an unapproved suggestion ([phase-5-review-tables.md](phase-5-review-tables.md))
+8. Invoicing, Slice 6: AI in Invoicing ([m5-invoicing.md](m5-invoicing.md)), after Slice 5
+
+Transcription, recording, Zoom, Gmail and Outlook still wait: they need other providers.
+
 **Key:** ✅ merged · 🔄 open pull request · 🌿 branch with work, no pull request yet (a few are still only on the owner's computer; those say so) · ⬜ not started · 🔒 waits on something
 
 **Who's on what (owner, Dec 25; Dec 27).** A session that finishes its own list takes the next unowned work; no new session starts for it. The M3 and M6 owner sessions closed on Dec 25 at safe points, and pick up from their notes when restarted.
 
-- **The M3 owner session:** Messages Slice 4, then Slice 7, then S28, then M7's R5, then R4.
-- **The M6 owner session:** M1's stack (O5, Firm setup Slice 5 and eight follow-ups), then M4's Slice 6b and Slice 9, then the small issues put off during Docs Slice 3, then what's left of M3's list.
-- **The client onboarding session (owner, Dec 27):** the portal redesign. Part 1 merged (#247); then "Your lawyer" (migration `20261228000060`), the intake form's redesign, sending it from Create client, and the firm's own forms.
-- **Held for the owner, not assigned:** M5's Slices 4, 5 and 7, fee tables, About, Firm setup's read-only Viewer level, the AI slices, and opening the articles to Google.
+- **The M3 owner session:** issue #192, Messages Slice 7, S28, then M7's R5, then R4.
+- **The M1 owner session** (it takes over the M6 owner session's list): M1's stack of ten pull requests: O5, Firm setup Slice 5 and eight follow-ups.
+- **The AI owner session (owner, Dec 28):** Docs' three finished pull requests (Slice 6b, Slice 9 and Slice 3's small issues), then every module's AI slice, starting with Docs.
+- **The client onboarding session:** finished on Dec 28. All seven parts of the portal redesign have merged.
+- **Held for the owner, not assigned:** M5's Slices 4, 5 and 7, fee tables, About, Firm setup's read-only Viewer level, Case Review, and opening the articles to Google.
 
 ### M0. Chat and Verify
 
@@ -169,14 +183,14 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
   - ⌘K finds what the open page offers it: `offerFinder` (`finder.ts`). Another module can offer its own.
   - Times in words ("tomorrow at 9", "Jan 5 at 2pm") are read by `findWhen` in core's `messages/when.ts`.
   - A matter is opened and closed by its stage, and the database sets `matters.status` from it. A trigger `after update of status` never fires for that: compare `old` and `new` in its `when`, as `matters_follow_channel` does. Until this slice, a matter closed from its page kept its channel open.
-- ⬜ Slice 7: acceptance (next). 6 is AI, and waits for a live key.
+- ⬜ Slice 7: acceptance (next). Slice 6, AI in Messages, is the AI owner's, after it.
 
 ### M4. Docs
 
 - ✅ Slices 1 and 2: home and the editor
 - ✅ Slice 3: legal numbering, styles, tables, pages, headers and footers, footnotes (#110, #135), the table of contents (#139), spelling with a legal dictionary and the firm's words (#144), and images (#146)
 - ✅ The old-tab guard (#109) and kept text that's never deleted when someone else saves first (#126)
-- ⬜ The small issues put off during Slice 3 ([m4-docs-footnotes.md](m4-docs-footnotes.md), "Small issues put off"). The M6 owner session's, after Slice 9.
+- 🌿 The small issues put off during Slice 3 ([m4-docs-footnotes.md](m4-docs-footnotes.md), "Small issues put off"). Built, on top of Slice 9; the AI owner ships it.
 - ✅ Slice 4, comments (Task 20): comments on documents, with their history (#148)
 - ✅ Slice 4, @mentions and Assign to (4b) (#169, migration `20261224005440_document_comment_mentions.sql`). Its open items are in OPEN-ITEMS under "From Docs @mentions and Assign to".
 - ✅ Slice 4, Suggesting and Viewing modes (4c) (#165, no migration). Its open items are in OPEN-ITEMS under "From Docs Suggesting and Viewing".
@@ -184,9 +198,10 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Slice 5, version history (5a) (#175, migration `20261224005640_document_versions.sql`)
 - ✅ Slice 5, sharing with viewers, commenters and editors (5b) (#178, migration `20261224005740_document_shares.sql`)
 - ✅ Slice 6a: merge fields, Save as template, approval and the gallery (#198, migration `20261224010340_document_template_library.sql`). Its open items are in OPEN-ITEMS under "From Docs templates (M4 Slice 6a)". It shares the Agreements' variable keys and values ([m4-docs.md](m4-docs.md), Task 26).
-- ⬜ Slice 6b: the clause library in Docs, on Agreements' `agreement_clauses` (one library for both, [phase-4-templates.md](phase-4-templates.md)). The M6 owner session has it on `docs/clause-library` (migration `20261224014040`), to merge after M1's stack.
+- 🌿 Slice 6b: the clause library in Docs, on Agreements' `agreement_clauses` (one library for both, [phase-4-templates.md](phase-4-templates.md)). Built on `docs/clause-library`, still only on the owner's computer; its migration is renumbered after main's newest. The AI owner ships it.
 - ✅ Slice 7: Word, PDF and print (#160, no migration). Its open items are in OPEN-ITEMS under "From Docs Word, PDF and print".
-- ⬜ Slice 9: acceptance. The M6 owner session's, on top of 6b.
+- 🌿 Slice 9: acceptance. Built, on top of 6b; the AI owner ships it.
+- ⬜ Slice 8: AI in Docs. The AI owner's, after those three.
 - The owner has a short private list of other Docs follow-ups. Ask for it.
 
 ### M5. Invoicing
@@ -198,7 +213,7 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Slice 3b: send by email, reminders and receipts (#196, migration `20261224010250_invoice_email.sql`): Send invoice with a preview and the PDF attached, "Finalize and send", the firm's reminder schedule and a per-invoice pause, receipts for online payments. Email is off on the hosted site until `SPECTOR_SMTP_URL` and `SPECTOR_EMAIL_FROM` are set, and nothing runs `/api/cron/billing` on a schedule yet: see OPEN-ITEMS, "From M5, Slice 3b". Built: [m5-invoicing.md](m5-invoicing.md), "Slice 3b: built".
 - Ignore `invoices/slice1-list-editor` if you find it on the owner's computer: it's a stale local copy of Slice 1. Never push it; delete it.
 - ⬜ Slices 4, 5 and 7 (corrections, billing runs, acceptance): held. The owner asked for Slices 1 to 3 first, and those have all merged.
-- ⬜ Slice 6 (AI) waits for the owner's yes.
+- ⬜ Slice 6 (AI): the AI owner's, after Slice 5.
 - Money held for a client goes to the trust account and never pays card fees. The plan has the rules.
 
 ### M6. Agreements, and the client portal's accounts
@@ -216,7 +231,7 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
   - ✅ Part 4, the firm hears of a new lead (#268, migration `20261228000140`): owners, admins and whoever takes consultations get a notice that opens the lead, and that attorney gets it again when a time is booked. The rules are in [phase-3-client-portal.md](phase-3-client-portal.md).
   - ✅ Part 5, sending the form from Create client (#270, migration `20261228000220`): once an email is typed, a box sends the form: it makes the client and their link, and opens an email with it in the lawyer's mail app. What they answer lands on that client. The rules are in [phase-3-client-portal.md](phase-3-client-portal.md).
   - ✅ Part 6, the firm's own forms (#273, migration `20261228000320`): the Forms tab in Clients, thirteen ready-made forms, and one link where new clients pick what they need. The rules are under "The firm's own forms" in [phase-3-client-portal.md](phase-3-client-portal.md).
-  - 🔄 Part 7, the builder (no migration): a form is changed where it stands, by dragging questions in and moving them. An attorney still has to read the thirteen templates.
+  - ✅ Part 7, the builder (#276, no migration): a form is changed where it stands, by dragging questions in and moving them. An attorney still has to read the thirteen templates.
 - 🔒 Fee tables and payments. Wait on M5.
 - 🔒 AI edits you keep or undo. Needs AI tool use, and the owner's yes to paid test runs.
 
@@ -327,25 +342,19 @@ Each owner runs their own computer and their own Claude Code session, so you coo
 - **Keep them short:** what, which pull request, what you need. The repo is public: no names, client details or private links.
 - **Shared places** belong to M0: the app shell, `packages/core/src/index.ts`, `packages/db/src/index.ts` and the seed. Change them in small, separate commits so other owners' rebases stay easy.
 
-## Shipping a slice while GitHub's checks are off
+## Shipping a slice
 
-**GitHub Actions is off** for billing reasons, so the CI checks don't run on pull requests. The Vercel check still runs: it builds the app for your branch and must pass. Until Actions is back, the owner runs a Claude Code session called **Merge desk**. Merge desk brings each ready pull request up to date with `main`, runs the full gates again, renumbers any migration that clashes, merges it, and comments the results on the pull request. When a slice's owner has already run some of the gates on the exact head, Merge desk may run only the rest; the pull request says which ran where.
+**GitHub's CI is the gate (owner, Dec 28).** It runs on every pull request, drafts included: lint, types, every unit and database test, evals on recorded fixtures, the build, the Python service, and every migration on real Postgres. It takes about 20 minutes, so don't run the full suites on your own computer as well. **CI doesn't run the browser tests:** run your module's own once per pull request. A Claude Code session called **Merge desk** merges a ready pull request once CI is green, then pushes its migrations.
 
 1. **Branch from the newest `main`:** `git fetch origin && git switch -c <module>/<slice-name> origin/main`. Don't branch from another branch.
 2. **Write the slice's tasks** in its plan file first: the files, the tests, and what's done when.
 3. **Build test first,** one commit per task. For each task, run only its own tests, `pnpm lint` and `pnpm typecheck`.
 4. **Look at it** in the browser: wide, tablet and phone, light mode, keyboard alone, and signed in as Priya, who is walled off from one matter.
-5. **Run everything once:**
-
-   ```bash
-   pnpm lint --force && pnpm typecheck --force && pnpm exec turbo run test --force --continue && pnpm evals && pnpm verify:test
-   ```
-
-   Run your module's browser tests too (see "Browser tests" below).
+5. **Run your module's browser tests once** (see "Browser tests" below), and leave the full suites to CI. To repeat a CI failure, run that one test file.
 6. **Get one review** of the whole slice (`/code-review` in Claude Code), and fix what it finds.
 7. **Open the pull request to `main` as a draft** while you work. Say what's new, what you checked, and whether it has a migration. Update the plan's row in the same pull request.
-8. **When it's done,** paste your gate results into the pull request and mark it **Ready for review**. Ready is the signal Merge desk acts on; it never merges a draft.
-9. **Merge desk merges it,** or comments what failed. Fix it on your branch and mark it ready again. Nobody pushes to `main`: every push to `main` goes live, and GitHub won't stop you.
+8. **When it's done and CI is green,** put your browser test results in the pull request and mark it **Ready for review**. Ready is the signal Merge desk acts on; it never merges a draft.
+9. **Merge desk merges it,** or comments what's in the way. Fix it on your branch and mark it ready again. Nobody pushes to `main`: every push to `main` goes live, and GitHub won't stop you.
 
 Then start the next slice from the newest `main`. Work on one slice at a time.
 
@@ -454,7 +463,7 @@ git config user.email "<that address>"
 - **Walls hold everywhere:** lists, counts, search, notifications, files and error messages. Something walled looks like something that doesn't exist.
 - **Nothing leaves the firm without a lawyer.** Only owners, admins and attorneys send. O1's approval gate and Agreements' rules both enforce it.
 - **Synthetic data only.** Never use real client details, in code, tests, seeds or screenshots.
-- **Don't run anything that calls a paid AI model without the owner's yes.** That includes `pnpm evals:live`.
+- **Don't run anything that calls a paid AI model without the owner's yes.** That includes `pnpm evals:live`. Building an AI slice on recorded fixtures needs no yes.
 - **Every SQL function must be callable by signed-in people and refuse inside.** `rls.test.ts` checks it.
 - **The product is Spector.** Write "Spector" in copy and code, and `SPECTOR_` in env names.
 
@@ -541,7 +550,7 @@ First check the setup works: pnpm install, pnpm dev, and confirm the module's pa
 
 Then read my module's plans (listed in the hand-off's table), and my module's section under "Where each module stands". Run gh issue list and gh pr list for anything that involves my module.
 
-Then finish my module's slices in order, one pull request each: open drafts (🔄) and branches with work (🌿) first, then the rest. For each slice, write its tasks in the plan file, build test first, run the full gates once, open a draft pull request, and mark it Ready for review with the gate results when it's done. Merge desk merges it. Go on to the next slice without asking me; bring me only scope questions and blockers.
+Then finish my module's slices in order, one pull request each: open drafts (🔄) and branches with work (🌿) first, then the rest. For each slice, write its tasks in the plan file, build test first, open a draft pull request, run my module's browser tests once, and mark it Ready for review when it's done and CI is green. Merge desk merges it. Go on to the next slice without asking me; bring me only scope questions and blockers.
 
 Rules: branch from origin/main, never push to main, and use my module's migration code. Open a [M<n> → M<x>] issue before changing another module's files. Don't run anything that calls a paid AI model, and don't touch the live database or hosting, without asking me. The repo is public, so keep names, keys and private links out of it.
 ```
