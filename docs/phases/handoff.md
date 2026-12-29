@@ -48,7 +48,7 @@ Dec 29, just after midnight Pacific, after #331 merged. The newest migration on 
 
 | PR | What it brings | Migration | Waits on |
 | --- | --- | --- | --- |
-| #PRNO | Docs AI: Help me write at the cursor (Task 39, first part), off on the live site | None | Its browser tests, then Ready |
+| #340 | Docs AI: Help me write at the cursor (Task 39, first part), off on the live site | None | Its browser tests, then Ready |
 | #278 | Our own copy of the court opinions | At its turn | The owner: it needs a second database. It conflicts with `main`; leave it alone until then |
 
 **Being built, with no pull request yet.** "Local" means it's only on the owner's computer.
