@@ -11,6 +11,7 @@ import {
   listRecordPages,
   readUnreadPage,
   removeRecord,
+  restoreRecord,
   retryRecordProcessing,
   searchRecordPages,
   SEED,
@@ -148,6 +149,17 @@ describe("reading a page that was left unread", () => {
     const both = await Promise.all([readUnreadPage(db, dana, id, 1, read(2, { text: "The first reading of page two." })), readUnreadPage(db, sam, id, 1, read(2, { text: "The second reading of page two." }))]);
     expect([...both].sort()).toEqual(["saved", "stale"]);
     expect(await page(id, 2)).toMatchObject({ textRevision: 2, text: both[0] === "saved" ? "The first reading of page two." : "The second reading of page two." });
+  });
+
+  it("one on a record that was removed meanwhile is left as it was, and can be read once the record is back", async () => {
+    const id = await record(contract, [unread(1)]);
+    expect(await removeRecord(db, danaM, id)).toBe("ok");
+    expect(await unreadRecordPages(db, id, DECLINED)).toEqual([]);
+    expect(await readUnreadPage(db, dana, id, 1, read(1))).toBe("not_found");
+    expect(await restoreRecord(db, danaM, id)).toBe("ok");
+    expect(await page(id, 1)).toMatchObject({ textRevision: 1, text: "", qualityReason: DECLINED });
+    expect(await listPageCorrections(db, danaM, id)).toEqual([]);
+    expect(await readUnreadPage(db, dana, id, 1, read(1))).toBe("saved");
   });
 
   it("nobody can type into a page that was never read, so there's no typed text for a reading to meet", async () => {

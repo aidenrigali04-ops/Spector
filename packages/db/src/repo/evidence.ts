@@ -489,14 +489,15 @@ export interface UnreadPage {
   revision: number;
 }
 
-/** A record's pages left unread for `because`, after page `after`, in order. */
+/** A record's pages left unread for `because`, after page `after`, in order. None once the record is removed. */
 export async function unreadRecordPages(db: SpectorDb, fileId: string, because: string, after = 0, limit = 50): Promise<UnreadPage[]> {
   if (!isUuid(fileId)) return [];
   const r = await db.asServer((q) =>
     q.query<UnreadPage>(
-      `select page_no as "pageNo", text_revision as revision from public.evidence_pages
-       where file_id = $1 and quality = 'unreadable' and text = '' and quality_reason = $2 and page_no > $3
-       order by page_no limit $4`,
+      `select p.page_no as "pageNo", p.text_revision as revision
+       from public.evidence_pages p join public.evidence_files f on f.id = p.file_id and f.removed_at is null
+       where p.file_id = $1 and p.quality = 'unreadable' and p.text = '' and p.quality_reason = $2 and p.page_no > $3
+       order by p.page_no limit $4`,
       [fileId, because, after, limit],
     ),
   );

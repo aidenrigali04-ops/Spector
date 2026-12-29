@@ -56,7 +56,7 @@ revoke all on function private.check_evidence_page() from public;
 
 -- ───────────────────────────── the server reads a page that was left unread ─────────────────────────────
 -- `p_member` is who asked for it. Returns 'saved', 'stale' (it has been read since, or its text changed), 'invalid' or
--- 'not_found'. A page read and found illegible is saved too: its reason is then the page's, no longer the client's choice.
+-- 'not_found': one on a record that was removed meanwhile too. A page read and found illegible is saved too: its reason is then the page's, no longer the client's choice.
 create or replace function private.read_unread_page(
   p_page uuid,
   p_revision integer,
@@ -70,11 +70,12 @@ returns text language plpgsql security definer set search_path = '' as $$
 declare
   pg record;
 begin
-  select p.id, p.workspace_id, p.matter_id, p.text, p.text_revision, p.quality, p.quality_reason into pg
+  select p.id, p.workspace_id, p.matter_id, p.text, p.text_revision, p.quality, p.quality_reason, f.removed_at into pg
   from public.evidence_pages p
+  join public.evidence_files f on f.id = p.file_id
   where p.id = p_page
   for update of p;
-  if pg.id is null then
+  if pg.id is null or pg.removed_at is not null then
     return 'not_found';
   end if;
   if p_revision is distinct from pg.text_revision or pg.quality <> 'unreadable' or pg.text <> '' then
