@@ -11,6 +11,7 @@ import {
   matterViewParams,
   PAGE_SIZES,
   parseMatterQuery,
+  placeMatterFilters,
   shownColumns,
   type ColumnSpec,
   type MatterLayout,
@@ -43,6 +44,7 @@ import { IndexFooter } from "./pagination";
 import { EditableCell, propertyDef, type PropertyChoices } from "./properties";
 import { useCustomCells, useCustomTable, useFilterProperties } from "./custom-index";
 import { AdvancedFilters, MoreFilters } from "./filter-builder";
+import { useFilterWords, WORDS_PLACEHOLDER } from "./filter-words";
 import { FilterMenu, pill, SearchBox } from "./quick-filters";
 import { BulkBar, fixedSegmentIn, type SegmentOption } from "./bulk-bar";
 import { useIndexExport } from "./export-dialog";
@@ -77,6 +79,7 @@ const MATTER_INDEX: ViewIndex<MatterQuery> = {
 };
 
 const CLEARED = { q: "", lead: [], practice: [], status: [], more: [], adv: [] } satisfies Partial<MatterQuery>;
+const FILTERS = Object.keys(CLEARED) as (keyof typeof CLEARED)[];
 
 const matterName = (r: MatterRow) => r.name;
 
@@ -119,7 +122,10 @@ export function MatterToolbar({
   canEditStages = false,
   timeZone,
   segments,
+  inWords = false,
 }: {
+  /** Whether the search box can turn words into filters (`clients-filters`). */
+  inWords?: boolean;
   leads: Option[];
   practices: string[];
   pipelines: PipelineChoice[];
@@ -138,6 +144,15 @@ export function MatterToolbar({
     const next: MatterQuery = { ...query, ...patch, page: 1 };
     navigate(next, matterQueryToParams(next));
   };
+  const words = useFilterWords<MatterQuery>({
+    object: "matter",
+    on: inWords,
+    query,
+    filters: FILTERS,
+    view: query.view === "all" ? null : MATTER_VIEW_NAMES[query.view],
+    place: placeMatterFilters,
+    show: (next) => navigate(next, matterQueryToParams(next)),
+  });
   if (selection.count) {
     return (
       <BulkBar
@@ -163,7 +178,7 @@ export function MatterToolbar({
       {query.layout === "board" && canEditStages ? <EditStages pipelines={pipelines} current={query.pipeline} timeZone={timeZone} /> : null}
       {/* Where the index is narrow (a phone, or beside the preview) the filters take a row of their own, under the pipeline and the layout. */}
       <div role="search" aria-label="Filter matters" className="order-last flex min-w-0 grow basis-full flex-wrap items-center gap-2 @min-[960px]/index:order-none @min-[960px]/index:basis-0">
-        <SearchBox label={SEARCH.label} placeholder={SEARCH.placeholder} value={query.q} onSearch={(q) => update({ q })} />
+        <SearchBox label={SEARCH.label} placeholder={inWords ? WORDS_PLACEHOLDER.matter : SEARCH.placeholder} value={query.q} onSearch={(q) => update({ q })} offer={words.offer} />
         <FilterChips>
           <FilterMenu label="Lead attorney" options={leads} selected={query.lead} onChange={(lead) => update({ lead })} emptyText="No attorneys yet" />
           <FilterMenu
@@ -183,6 +198,7 @@ export function MatterToolbar({
           ) : null}
           <ViewChanges index={MATTER_INDEX} />
         </FilterChips>
+        {words.note}
       </div>
       <Segmented aria-label="Layout" value={query.layout} options={LAYOUTS} onValueChange={(layout) => go({ layout })} className="ml-auto" />
     </IndexToolbar>
@@ -484,7 +500,7 @@ export function MatterActions() {
 }
 
 /** The views and filters before the address is read: the same controls, not yet live. */
-export function MattersIndexFallback() {
+export function MattersIndexFallback({ inWords = false }: { inWords?: boolean }) {
   return (
     <>
       <TabLinks
@@ -494,7 +510,7 @@ export function MattersIndexFallback() {
       />
       <IndexToolbar>
         <div className="order-last flex min-w-0 grow basis-full flex-wrap items-center gap-2 @min-[960px]/index:order-none @min-[960px]/index:basis-0">
-          <SearchBox label={SEARCH.label} placeholder={SEARCH.placeholder} value="" onSearch={() => {}} disabled />
+          <SearchBox label={SEARCH.label} placeholder={inWords ? WORDS_PLACEHOLDER.matter : SEARCH.placeholder} value="" onSearch={() => {}} disabled />
           <FilterChips>
             {["Lead attorney", "Practice area", "Status"].map((label) => (
               <FilterMenu key={label} label={label} options={[]} selected={[]} onChange={() => {}} disabled />

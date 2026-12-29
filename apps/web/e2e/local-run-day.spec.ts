@@ -124,7 +124,7 @@ test.describe("as Dana", () => {
     await page.setViewportSize({ width: 375, height: 760 });
     await openDay(page, today());
     await expect(theCall(page)).toBeVisible();
-    // This waits until the sheet has finished sliding in. Measured before that, it's still partly off the screen.
+    // Which waits until the sheet has slid in, so it's measured where it stays.
     await expectAccessible(page);
     expect(await sidewaysScroll(page)).toBeLessThanOrEqual(0);
     expect(await sheet(page).evaluate((el) => Math.max(...[el, ...el.querySelectorAll("*")].map((e) => e.getBoundingClientRect().right)) - window.innerWidth)).toBeLessThanOrEqual(0);

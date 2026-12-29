@@ -61,6 +61,10 @@ export const AI_FEATURES = [
   "clients-next-step",
   /** Clients: a pasted signature, letterhead or engagement letter, read into Create client, Create person and Import. */
   "clients-paste",
+  /** Clients: what a list should show, said in its search box, as the list's own filters. */
+  "clients-filters",
+  /** Clients: Look for more on the Data quality page, which proposes duplicates, names and roles to accept one by one. */
+  "clients-cleanup",
 ] as const;
 export type AiFeature = (typeof AI_FEATURES)[number];
 

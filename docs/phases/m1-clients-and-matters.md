@@ -1536,7 +1536,7 @@ The owner's plan has eight features. Each follows [ai-slices.md](ai-slices.md), 
 - [x] **6b. Log from notes** (`clients-log`, `clients/ai-log`)
 - [x] **6c. Smart fill** (`clients-paste`, `clients/ai-fill`)
 - [x] **6d. Draft a follow-up** (`clients-follow-up`) **and Next step** (`clients-next-step`, both `clients/ai-follow-up`)
-- [ ] **6e. Filters in words,** which build filters that are shown and can be changed, **and Cleanup:** duplicates, names that don't agree and missing roles, proposed in Data quality's review list. Nothing merges by itself.
+- [x] **6e. Filters in words** (`clients-filters`), which build filters that are shown and can be changed, **and Cleanup** (`clients-cleanup`, both `clients/ai-filters`): duplicates, companies written two ways and missing roles, proposed in Data quality. Nothing merges by itself.
 
 ### Task 55: The Spector brief
 
@@ -1572,13 +1572,31 @@ The owner's plan has eight features. Each follows [ai-slices.md](ai-slices.md), 
 
 ### Task 58: Draft a follow-up and Next step
 
-- **Draft a follow-up:** Email, on a client's or a person's page, opens a sheet to write in. "Draft it" writes what follows the latest call, meeting or note, with its subject. The message goes to the person's own mail app, or is copied, and they send it there: Spector sends nothing and keeps nothing. Where Spector can't draft (its switch is off, the client declined AI use, or the person can only view the client), Email is the link to the mail app it was.
+- **Draft a follow-up:** Email, on a client's or a person's page, opens a sheet to write in. "Draft it" writes what follows the latest call, meeting or note, with its subject. The message goes to the person's own mail app, or is copied, and they send it there: Spector sends nothing and keeps nothing. Where Spector can't draft (its switch is off, the client declined AI use, or the person can only view the client), Email is as it was before.
 - **Words someone typed are never replaced,** even while the draft is being written: it waits to be put in.
 - **What it's written from** (`server/crm/follow-up.ts`): the latest activity, whose notes are the firm's, and what the client may see of their own file, through the shared reader's `clientReads`. Of that, the matter and the agreements and invoices they've been given. The last two updates that went to them are there for their tone. A pinned note isn't what happened last, and one marked as an offer, medical or strategy is never written from, which is said when it's the newest.
 - **What code decides** (`packages/brain/src/features/clients/follow-up.ts`): the model names the lines that read as the firm's own, and a paragraph that rests on one is dropped. So is a paragraph with a date, an amount or a quotation that what it rests on doesn't have, because a mark beside the draft isn't sent with it. The sheet lists the lines kept out and the figures taken out. The greeting and the sign-off are code's.
 - **Next step:** a matter past its stage's limit offers one on its page, in its preview and on its card on the board. It's one task and the reason, with the records that rests on. "Add as a task" makes it the person's own task in one press, with Undo, and "Change it first" opens it as a new task. When an open task already is that step, it says which and offers none.
 - **Where the matter stands** is worked out in code and given as a record: its stage and since when, the stage after it, and what the matter still needs to move there.
-- **Tests:** the two calls (`packages/brain`, 26), the reads and the routes (`server/crm/follow-up.test.ts`, 20), the sheet and the card (`components/crm/email-action.test.tsx`, 15, and `next-step.test.tsx`, 11), the evals' cases (17), each run through the feature's own call, with their scoring, and `e2e/local-follow-up.spec.ts`.
+- **Tests:** the two calls (`packages/brain`, 27), the reads and the routes (`server/crm/follow-up.test.ts`, 22), the sheet and the card (`components/crm/email-action.test.tsx`, 15, and `next-step.test.tsx`, 11), the evals' cases (17), each run through the feature's own call, with their scoring, and `e2e/local-follow-up.spec.ts`.
+
+### Task 59: Filters in words
+
+- **What it is:** the search box of Clients, People and Matters also takes what the list should show ("my leads we haven't spoken to in 60 days"). Under three words or more it offers "Make filters from this" (⌘↵). Typing a name searches as it always did, and nothing is asked until someone presses.
+- **What comes back is the list's own filters,** as chips or in Advanced filters, where a person would have put them. A line under them says whose words they're from, what of it wasn't used, and what the filters leave out (a client with no activity at all isn't "quiet for 60 days"). Undo puts the list and the words back.
+- **What Spector is given** (`server/crm/filter-words.ts`): the words, and what the list can be filtered by, with the firm's own practice areas, people, segments and properties by name. None of the firm's records.
+- **What code decides** (`packages/brain/src/features/clients/filters.ts`): a condition is kept only if the list would take it from a person, with values that exist at the firm. One whose words weren't typed is dropped, and one that can't be used is said to be left out. So is any part of what was typed that no filter covers, whether or not the model said so. `packages/core/src/crm/filter-words.ts` places them: they take the place of filters on the same property and leave the others on, and when there's no room it says so.
+- **Words that name a client who declined AI use** aren't read, and the box says to search for the name instead.
+- **Tests:** placing (`packages/core`, 7), the call (`packages/brain`, 22), the route (`server/crm/filter-words.test.ts`, 6), the box (`components/crm/filter-words.test.tsx`, 11), the evals' 23 cases, each run through the feature's own call, with their scoring, and `e2e/local-filter-words.spec.ts`.
+
+### Task 60: Cleanup
+
+- **What it is:** a tab in Data quality with one button, "Look for more to fix". It proposes the same client or person on file twice, a person's Company written another way than their client's name, and the role a job title points to. Each says why.
+- **Nothing changes by looking.** A pair opens in the merge sheet that Manage duplicates uses, or is marked as not duplicates. A company or a role is saved as an edit, with Undo, and is refused if the record has changed since. What the firm dismisses stays dismissed, in the same tables as the page's other lists.
+- **Code picks what is read** (`packages/core/src/crm/cleanup.ts`, `server/crm/cleanup.ts`): names a letter or two apart, in another order, cut short or as initials, and two of one last name at one client. Up to 25 pairs, 25 companies and 25 titles go at once, and "Look through more" reads the next ones. Job titles go without whose they are.
+- **Left out:** clients who declined AI use, with the people at theirs and on their matters, and any record whose name, company, job, email or website names one. Records whoever asks can't open or can only view. Pairs Manage duplicates already lists, and two people at two clients, who can't be merged.
+- **What code decides of the answer** (`packages/brain/src/features/clients/cleanup.ts`): the model answers by number, so it can only name what it was given. A reason with a date, a number or a quotation that isn't on file gives way to code's own words for how the names look alike. So does one that says the two share an email, a phone number, a website, an address or a job when they don't.
+- **Tests:** the look-alikes (`packages/core`, 28, with five thousand names among them), the call (`packages/brain`, 8), the reads and the route (`server/crm/cleanup.test.ts`, 13), the tab (`components/crm/cleanup.test.tsx`, 11), the evals' 12 sets of look-alikes, each run through the feature's own call, with their scoring, and `e2e/local-cleanup.spec.ts`.
 
 ## Large imports and the conflict search (2026-12-29)
 

@@ -194,7 +194,7 @@ function MatterThings({
   return (
     <section aria-label={matter.label}>
       <div className="flex items-baseline justify-between gap-3 border-b border-line pb-1.5">
-        <h4 className="min-w-0 truncate text-sm font-semibold text-ink">
+        <h4 className="min-w-0 text-sm font-semibold break-words text-ink">
           {matter.label} <span className="font-normal text-muted">{matter.clientName}</span>
         </h4>
         {matter.logged ? <span className="shrink-0 text-xs text-ink-2 tabular-nums">{formatHours(matter.logged)} h logged already</span> : null}

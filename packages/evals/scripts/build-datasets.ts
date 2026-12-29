@@ -55,6 +55,8 @@ import { buildDocsFillCases } from "./features/docs-fill";
 import { buildDocsTranslateCases } from "./features/docs-translate";
 import { buildDocsHandOnCases } from "./features/docs-hand-on";
 import { buildDocsRecordsCases } from "./features/docs-records";
+import { buildClientsCleanupCases } from "./features/clients-cleanup";
+import { buildClientsFiltersCases } from "./features/clients-filters";
 import { buildInvoicesPrebillCases } from "./features/invoices-prebill";
 import { buildClientsLogCases } from "./features/clients-log";
 import { buildClientsFollowUpCases } from "./features/clients-follow-up";
@@ -2335,6 +2337,8 @@ export function writeFeatureSets(): void {
     "clients-follow-up": buildClientsFollowUpCases(),
     "clients-next-step": buildClientsNextStepCases(),
     "clients-paste": buildClientsPasteCases(),
+    "clients-filters": buildClientsFiltersCases(),
+    "clients-cleanup": buildClientsCleanupCases(),
     "invoices-prebill": buildInvoicesPrebillCases(),
   };
   for (const [name, cases] of Object.entries(sets)) {
