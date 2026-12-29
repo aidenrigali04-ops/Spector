@@ -1,53 +1,13 @@
-import { billableMinutes, formatHours, formatMoney, parseTerms, termsLabel, type LineKind } from "@spector/core";
-import { Document, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
+import { billableMinutes, formatHours, parseTerms, termsLabel, type LineKind } from "@spector/core";
+import { Document, Page, Text, View } from "@react-pdf/renderer";
 import { adjustmentText, writtenOffCents, formatDay, type InvoiceDocData, type InvoiceLine } from "@/lib/billing";
+import { MUTED, pdfMoney as money, pdfStyles as s } from "./pdf-styles";
 
 /*
  * The invoice as a PDF (M5, slice 1): one component, drawn in the browser for the editor's preview and on the
  * server for the stored file, so the two can't differ. Letter paper, the built-in Helvetica (no font is fetched),
  * amounts right-aligned in a column. A draft says DRAFT across each page.
- *
- * Helvetica's built-in set has no "−" (U+2212), so a negative amount is written with a hyphen here.
  */
-
-const INK = "#1a1a1a";
-const MUTED = "#666666";
-const LINE = "#d9d9d9";
-
-const s = StyleSheet.create({
-  page: { paddingTop: 54, paddingBottom: 64, paddingHorizontal: 54, fontFamily: "Helvetica", fontSize: 9.5, color: INK, lineHeight: 1.35 },
-  head: { flexDirection: "row", justifyContent: "space-between", marginBottom: 28 },
-  firm: { fontFamily: "Helvetica-Bold", fontSize: 13 },
-  title: { fontFamily: "Helvetica-Bold", fontSize: 18, textAlign: "right", letterSpacing: 1 },
-  meta: { marginTop: 6, alignItems: "flex-end" },
-  metaRow: { flexDirection: "row" },
-  metaLabel: { color: MUTED, width: 70, textAlign: "right", marginRight: 8 },
-  metaValue: { width: 90, textAlign: "right" },
-  parties: { flexDirection: "row", marginBottom: 22 },
-  party: { flex: 1, paddingRight: 16 },
-  label: { color: MUTED, fontSize: 8, marginBottom: 3, textTransform: "uppercase", letterSpacing: 0.6 },
-  strong: { fontFamily: "Helvetica-Bold" },
-  section: { marginTop: 14 },
-  sectionTitle: { fontFamily: "Helvetica-Bold", fontSize: 10, marginBottom: 4 },
-  row: { flexDirection: "row", paddingVertical: 4, borderBottomWidth: 0.5, borderBottomColor: LINE },
-  headRow: { flexDirection: "row", paddingBottom: 3, borderBottomWidth: 0.75, borderBottomColor: INK },
-  th: { color: MUTED, fontSize: 8 },
-  cDate: { width: 62 },
-  cWho: { width: 84, paddingRight: 6 },
-  cDesc: { flex: 1, paddingRight: 8 },
-  cNum: { width: 44, textAlign: "right" },
-  cRate: { width: 62, textAlign: "right" },
-  cAmount: { width: 74, textAlign: "right" },
-  totals: { marginTop: 14, alignSelf: "flex-end", width: 230 },
-  totalRow: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 2.5 },
-  due: { flexDirection: "row", justifyContent: "space-between", paddingTop: 6, marginTop: 4, borderTopWidth: 0.75, borderTopColor: INK },
-  dueText: { fontFamily: "Helvetica-Bold", fontSize: 11.5 },
-  note: { marginTop: 20 },
-  footer: { position: "absolute", left: 54, right: 54, bottom: 30, flexDirection: "row", justifyContent: "space-between", color: MUTED, fontSize: 8 },
-  watermark: { position: "absolute", top: 330, left: 0, right: 0, textAlign: "center", fontFamily: "Helvetica-Bold", fontSize: 110, color: "#ededed", transform: "rotate(-30deg)" },
-});
-
-const money = (cents: number) => formatMoney(cents).replace("−", "-");
 
 const SECTIONS: { kind: LineKind; title: string }[] = [
   { kind: "time", title: "Professional services" },
@@ -142,6 +102,12 @@ export function InvoiceDocument({ data }: { data: InvoiceDocData }) {
                 <Text style={s.metaLabel}>Invoice</Text>
                 <Text style={s.metaValue}>{data.number ?? "Draft"}</Text>
               </View>
+              {data.replacesNumber ? (
+                <View style={s.metaRow}>
+                  <Text style={s.metaLabel}>Replaces</Text>
+                  <Text style={s.metaValue}>{data.replacesNumber}</Text>
+                </View>
+              ) : null}
               <View style={s.metaRow}>
                 <Text style={s.metaLabel}>Issued</Text>
                 <Text style={s.metaValue}>{data.issuedOn ? formatDay(data.issuedOn) : "On finalizing"}</Text>

@@ -47,6 +47,8 @@ export interface PaymentIntent {
 export interface IntentRef {
   token: string;
   key: string;
+  /** What the page showed the client they would pay. A new payment for any other amount is refused. */
+  expectedCents?: number;
 }
 
 export type ProviderEventType = "payment_intent.processing" | "payment_intent.requires_action" | "payment_intent.succeeded" | "payment_intent.payment_failed";
@@ -64,7 +66,7 @@ export interface PaymentProvider {
 /** Why a payment couldn't start or go on, in the words the pay page shows. */
 export class PayError extends Error {
   constructor(
-    readonly reason: "not_found" | "not_payable" | "in_flight" | "not_a_test_card" | "wrong_step",
+    readonly reason: "not_found" | "not_payable" | "amount_changed" | "in_flight" | "not_a_test_card" | "wrong_step",
     message: string,
   ) {
     super(message);
@@ -111,13 +113,14 @@ export class SimulatedProvider implements PaymentProvider {
 
   async createIntent(ref: IntentRef, method: IntentMethod): Promise<PaymentIntent> {
     try {
-      const row = await asServer((q) => call<PaymentRow>(q, "public.payment_start($1, $2::public.payment_method, $3::uuid)", [ref.token, method, ref.key]), this.env);
+      const row = await asServer((q) => call<PaymentRow>(q, "public.payment_start($1, $2::public.payment_method, $3::uuid, $4::bigint)", [ref.token, method, ref.key, ref.expectedCents ?? null]), this.env);
       return intentOf(row);
     } catch (error) {
       const said = (error as Error).message ?? "";
       if (pgCode(error) === "23503") throw new PayError("not_found", "This payment link isn't valid.");
       if (pgCode(error) === "23514") {
         if (/already processing/.test(said)) throw new PayError("in_flight", "A payment for this invoice is already on its way.");
+        if (/amount to pay changed/.test(said)) throw new PayError("amount_changed", "The amount due has changed, so nothing was charged. Check the new amount, then pay.");
         if (/another payment/.test(said)) throw new PayError("wrong_step", "Something went wrong. Reload the page and try again.");
         throw new PayError("not_payable", "This invoice can no longer be paid here.");
       }

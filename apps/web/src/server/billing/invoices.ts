@@ -29,7 +29,7 @@ export interface InvoiceRow {
 export interface TabTotal {
   tab: InvoiceTab;
   count: number;
-  /** What the tab adds up: drafts and paid by their total, outstanding and past due by what is still owed. */
+  /** What the tab adds up: drafts by their total, outstanding and past due by what is still owed, paid by what was received. */
   cents: number | null;
 }
 
@@ -41,14 +41,15 @@ export interface InvoiceList {
   tabs: TabTotal[];
   /** Whether the firm has any invoice the reader can see, whatever the filters. */
   any: boolean;
-  /** QuickBooks' money bar, whatever the filters: overdue, not due yet, and paid in the last 30 days. */
+  /** QuickBooks' money bar, whatever the filters: overdue, not due yet, and received in the last 30 days. */
   bar: MoneyBar;
 }
 
 export interface MoneyBar {
   overdue: { count: number; cents: number };
   notDue: { count: number; cents: number };
-  paid30: { count: number; cents: number };
+  /** Money received, by the day it was, and how many invoices it was on. */
+  received30: { count: number; cents: number };
 }
 
 export interface Choice {
@@ -126,7 +127,7 @@ export async function readInvoicesOn(q: Queryable, firmId: string, timeZone: str
        count(*) filter (where ${TAB_SQL.past_due})::int as past_due_n,
        coalesce(sum(v.amount_due_cents) filter (where ${TAB_SQL.past_due}), 0)::bigint as past_due_c,
        count(*) filter (where ${TAB_SQL.paid})::int as paid_n,
-       coalesce(sum(v.total_cents) filter (where ${TAB_SQL.paid}), 0)::bigint as paid_c
+       coalesce(sum(v.amount_paid_cents) filter (where ${TAB_SQL.paid}), 0)::bigint as paid_c
      from public.invoice_index v where ${f.where}`,
     f.params,
   ))!;
@@ -155,17 +156,19 @@ export async function readInvoicesOn(q: Queryable, firmId: string, timeZone: str
             coalesce(sum(i.amount_due_cents) filter (where i.status = 'open' and i.due_on < t.today), 0) as overdue_c,
             count(*) filter (where i.status = 'open' and i.due_on >= t.today) as not_due_n,
             coalesce(sum(i.amount_due_cents) filter (where i.status = 'open' and i.due_on >= t.today), 0) as not_due_c,
-            count(*) filter (where i.status = 'paid' and i.paid_at >= t.now - interval '30 days') as paid_n,
-            coalesce(sum(i.total_cents) filter (where i.status = 'paid' and i.paid_at >= t.now - interval '30 days'), 0) as paid_c
+            count(*) filter (where r.cents > 0) as received_n,
+            coalesce(sum(r.cents), 0) as received_c
      from public.invoices i
-     cross join (select private.billing_today($1) as today, private.billing_now($1) as now) t
+     cross join (select private.billing_today($1) as today) t
+     left join lateral (select sum(p.amount_cents) as cents from public.payments p
+                        where p.invoice_id = i.id and p.status = 'succeeded' and p.received_on > t.today - 30) r on true
      where i.workspace_id = $1`,
     [firmId],
   ))!;
   const bar: MoneyBar = {
     overdue: { count: Number(b.overdue_n), cents: Number(b.overdue_c) },
     notDue: { count: Number(b.not_due_n), cents: Number(b.not_due_c) },
-    paid30: { count: Number(b.paid_n), cents: Number(b.paid_c) },
+    received30: { count: Number(b.received_n), cents: Number(b.received_c) },
   };
   return {
     rows: list.map((r) => ({ ...r, totalCents: Number(r.totalCents), amountDueCents: Number(r.amountDueCents), createdAt: new Date(r.createdAt).toISOString() })),

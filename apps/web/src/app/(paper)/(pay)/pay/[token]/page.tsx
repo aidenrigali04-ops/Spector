@@ -50,7 +50,7 @@ async function Loader({ params }: Pick<PageProps<"/pay/[token]">, "params">) {
   if (view.status === "void") {
     return (
       <PayPageNotice title={`Invoice ${view.number} was voided`}>
-        Nothing is owed on it. If you have a question, contact {view.firmName}.
+        Nothing is owed on it.{view.replaced ? ` ${view.firmName} has issued a corrected invoice in its place.` : ""} If you have a question, contact {view.firmName}.
       </PayPageNotice>
     );
   }

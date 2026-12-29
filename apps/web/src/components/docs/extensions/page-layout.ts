@@ -13,7 +13,7 @@ import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/p
 import { TableMap } from "@tiptap/pm/tables";
 import { DocAttrStep, ReplaceStep, type Mapping, type Step } from "@tiptap/pm/transform";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
-import { deskTop } from "../desk";
+import { showCaret } from "../desk";
 import { HEADER_FOOTER_SETTINGS } from "./document";
 import { footnoteAt, footnotesOf, FROM_NOTE, markSteps, type NoteAt } from "./footnote";
 import { lineBottoms, linesOf, type Line } from "./lines";
@@ -152,8 +152,6 @@ const NONE: PageLayoutState = {
 const FIRST_PAGES = 3;
 /** A change of text in this many blocks or fewer is first checked for a change of height. */
 const QUICK_BLOCKS = 8;
-/** Space kept between the caret and the desk's edge when the caret is brought back into view (ProseMirror's own). */
-const FOLLOW_MARGIN = 5;
 /** The most one turn of layout takes, in milliseconds, so typing never waits long behind it. */
 const TURN_MS = 8;
 /**
@@ -1327,25 +1325,8 @@ class PageLayoutView {
       return;
     }
     view.dispatch(view.state.tr.setMeta(pageLayoutKey, { laidOut }).setMeta("addToHistory", false));
-    if (layout.follow) this.follow();
-  }
-
-  /**
-   * The caret back in view when the pages moved it off the desk: the desk scrolls by as little as it
-   * takes to show the caret's line, as ProseMirror's scrollIntoView would, but nothing around the desk
-   * moves (that one scrolls every scrolling ancestor, the shell's frame included). The caret itself is
-   * followed, not its block: a paragraph can run over several pages.
-   */
-  private follow() {
-    const { view } = this;
-    if (view.isDestroyed) return;
-    const desk = view.dom.closest<HTMLElement>("[data-doc-desk]");
-    if (!desk) return;
-    const caret = view.coordsAtPos(view.state.selection.head);
-    const top = deskTop(desk);
-    const { bottom } = desk.getBoundingClientRect();
-    if (caret.top < top) desk.scrollTop -= top - caret.top + FOLLOW_MARGIN;
-    else if (caret.bottom > bottom) desk.scrollTop += caret.bottom - bottom + FOLLOW_MARGIN;
+    // The pages can have moved the caret off the desk.
+    if (layout.follow) showCaret(view);
   }
 
   private stop() {

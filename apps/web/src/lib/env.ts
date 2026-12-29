@@ -38,6 +38,8 @@ export const ConnectorEnv = z.object({
   SPECTOR_CONNECTOR_WAIT_SECONDS: count(1, 45, 40),
   /** Checks all demo links together may start per day: below SPECTOR_DAILY_RUN_CAP, so a demo never uses up members' checks. */
   SPECTOR_CONNECTOR_DEMO_TOTAL_DAILY_RUNS: count(0, 100_000, 20),
+  /** The review panel inside an assistant: `off`, `on`, or `test` (only a link whose address ends `?panel=1`). */
+  SPECTOR_CONNECTOR_PANEL: z.enum(["off", "test", "on"]).default("test").catch("test"),
 });
 export type ConnectorEnv = z.infer<typeof ConnectorEnv>;
 

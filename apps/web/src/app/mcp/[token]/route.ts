@@ -1,4 +1,5 @@
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { panelFor } from "@/lib/connector/panel";
 import { connection } from "next/server";
 import { schedulePurge } from "@/lib/check-retention";
 import { linkDepsFromEnv, peekLink, type LinkState } from "@/lib/connector/links";
@@ -66,6 +67,7 @@ export async function POST(request: Request, ctx: RouteContext<"/mcp/[token]">) 
     draft: (link, asked) => startDraft(drafts, link, asked),
     readDraft: (link, id) => readDraft(drafts, link, id),
     word: (link, asked) => exportWord({ ...checkedWordDepsFromEnv(runs), drafts }, link, asked, origin),
+    panel: panelFor(env, new URL(request.url)),
     connectUrl: `${origin}/connect`,
     settingsUrl: `${origin}/settings/assistants`,
     log: (link, tool, ok) => links.links.logCall(link.id, tool, ok),
