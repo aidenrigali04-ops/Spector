@@ -43,6 +43,53 @@ describe("the parts of a request", () => {
     expect(check("$400 for the filing fee", { fees: [{ words: "the filing fee", amount: "$400", fee: null }, { words: "The filing fee", amount: "$400", fee: null }] })).toMatchObject({ fees: [{ words: "the filing fee" }] });
   });
 
+  it("aren't a piece of an amount, which is then said not to be used", () => {
+    const fee = (typed: string, amount: string, over = {}) => check(typed, { work: "none", fees: [{ words: "the lease review", amount, fee: null, ...over }] });
+    for (const amount of ["$2", "500", "2,500", "2"]) expect(fee("Bill Bellhaven a flat $2,500 for the lease review", amount)).toMatchObject({ fees: [], left: ["$2,500 for the lease review"] });
+    // Not at the firm's price for it either.
+    expect(fee("Bill Bellhaven $2,500 for the lease review", "$2", { fee: 1 })).toMatchObject({ fees: [] });
+    for (const [typed, amount] of [["$2,500.50 for the lease review", "$2,500"], ["$2 million for the lease review", "$2"], ["$2,500-3,000 for the lease review", "$2,500"]] as const) expect(fee(typed, amount)).toMatchObject({ fees: [] });
+    expect(fee("Bill Bellhaven $2,500, for the lease review.", "$2,500")).toMatchObject({ fees: [{ amount: "$2,500" }], left: [] });
+    expect(check("Bill Bellhaven, 10.5% off", { discount: "5% off" })).toMatchObject({ discount: null, left: ["10.5%"] });
+    expect(check("Bill Bellhaven, 10% off", { discount: "10" })).toMatchObject({ discount: null, left: ["10%"] });
+    expect(check("Bill Bellhaven net 15, 10% off", { due: "net 15", discount: "10% off" })).toMatchObject({ due: "net 15", discount: "10% off", left: [] });
+  });
+
+  it("aren't a piece of a date, or one end of two", () => {
+    const days = (typed: string, its: string) => check(typed, { days: its });
+    expect(days("Bill Bellhaven through December 15, 2025", "through December 15")).toMatchObject({ days: null, left: ["through December 15, 2025"] });
+    expect(check("Bill Bellhaven, due January 5, 2028", { due: "due January 5" })).toMatchObject({ due: null, left: ["January 5, 2028"] });
+    for (const [typed, its] of [
+      ["Bill Bellhaven for December 2025", "December"],
+      ["Bill Bellhaven through December 15", "through December"],
+      ["Bill Bellhaven for Q3 2025", "Q3"],
+      ["Bill Bellhaven for December 1-15", "December 1"],
+      ["Bill Bellhaven for 12/1/25", "12/1"],
+      ["Bill Bellhaven from December 1 to December 15", "December 1"],
+      ["Bill Bellhaven from December 1 through December 15", "through December 15"],
+      ["Bill Bellhaven from December 1 to December 15", "December 15"],
+    ] as const) expect(days(typed, its)).toMatchObject({ days: null });
+    for (const [typed, its] of [
+      ["Bill Bellhaven through December 15, 2025, net 15", "through December 15, 2025"],
+      ["Bill Bellhaven for December 10% off", "for December"],
+      ["Bill Bellhaven for December, net 15", "December"],
+      ["Bill Bellhaven from December 1 to December 15", "from December 1 to December 15"],
+      ["Bill Bellhaven net 15 through December 15", "through December 15"],
+      ["Bill 2026-0001 through December 15", "through December 15"],
+    ] as const) expect(days(typed, its)).toMatchObject({ days: its });
+    expect(check("Bill Bellhaven net 15 through December 15", { due: "net 15" })).toMatchObject({ due: "net 15" });
+  });
+
+  it("count once: an amount as a line or the discount, a date as the last day or the due date", () => {
+    const off = { words: "courtesy", amount: "$500", fee: null };
+    expect(check("Bill Bellhaven with a $500 courtesy discount", { fees: [off], discount: "$500 courtesy discount" })).toMatchObject({ fees: [], discount: "$500 courtesy discount", left: [] });
+    expect(check("Bill Bellhaven $500 for the filing with a $500 courtesy discount", { fees: [{ ...off, words: "the filing" }], discount: "$500 courtesy discount" })).toMatchObject({ fees: [{ words: "the filing" }] });
+    expect(check("Bill Bellhaven $400 for the filing and the courier", { fees: [{ words: "the filing", amount: "$400", fee: null }, { words: "the courier", amount: "$400", fee: null }] })).toMatchObject({ fees: [{ words: "the filing" }], left: ["courier"] });
+    expect(check("Bill Bellhaven through December 15", { days: "through December 15", due: "December 15" })).toMatchObject({ days: "through December 15", due: null });
+    expect(check("Bill Bellhaven, due December 15", { days: "December 15", due: "due December 15" })).toMatchObject({ days: null, due: "due December 15" });
+    expect(check("Bill Bellhaven through December 15, due December 15", { days: "through December 15", due: "due December 15" })).toMatchObject({ days: "through December 15", due: "due December 15" });
+  });
+
   it("leave no work off a bill that nobody said to", () => {
     expect(check("Bill Bellhaven for December", { work: "expenses", days: "for December" })).toMatchObject({ work: "all" });
     expect(check("Bill Bellhaven for December", { work: "none", days: "for December" })).toMatchObject({ work: "all" });

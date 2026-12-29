@@ -27,6 +27,8 @@ test("Dana says what to bill, checks how it's read, and the draft has it", async
   for (const [hours, words] of [["0.5", LEFT_OUT], ["1.2", BILLED]] as const) {
     await quick.fill(`${hours} contract ${words}`);
     await expect(page.locator("#quick-entry-read")).toContainText(CONTRACT.label);
+    // While the sheet takes in the entry before, Enter waits.
+    await expect(page.getByRole("button", { name: "Record", exact: true })).toBeEnabled();
     await quick.press("Enter");
     await toast(page, `Recorded ${hours} h on ${CONTRACT.label}`);
     await expect(quick).toHaveValue("");

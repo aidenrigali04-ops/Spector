@@ -5,7 +5,7 @@ import { BRAIN_PROFILES } from "../../profiles";
 import { buildSystemLayers, type SystemLayer } from "../../prompt";
 import { BrainError, type StructuredModel } from "../../providers/types";
 import type { CallContext } from "../../worklog/purposes";
-import { flat, says } from "../words";
+import { flat } from "../words";
 
 /**
  * An invoice in words (Invoicing, Slice 6e): what a lawyer typed to have a matter billed, split into its parts. The matter
@@ -99,14 +99,45 @@ const NOT_MISSED = new Set(
   "a about add all also amount an and any anything apart are as at be bill billable billed billing bills but by can case charge charged charging charges client cost costs could courtesy create discount do don't dont draft due entries everything except else exclude excluding expense expenses fee fees flat for from full get give goes going hello her hey hi him his hours i in include including invoice invoiced is it its just keep leave leaving let lets make matter me memo minus my need new next no not note nothing of off omit on one only open or our out outstanding over payable please plus prepare put recorded rest same saying say set should skip so some start subtract take terms thank thanks that the their them then there these they this those time to total unbilled us use usual want waive was we were which with without work would write you your".split(" "),
 );
 
+const MONTH = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?";
+const DATE = `(?:${MONTH}(?:\\s+\\d{1,2}(?:st|nd|rd|th)?)?(?:,?\\s+\\d{4})?|\\d{1,2}/\\d{1,2}(?:/\\d{2,4})?)`;
+const TO = "(?:to|through|thru|until|till)";
+const re = (source: string) => new RegExp(source, "i");
+/** What goes on before a part that opens with it, or after one that closes with it, when the part is a piece of something longer. */
+const GOES_ON: readonly { side: "before" | "after"; its: RegExp; on: RegExp }[] = [
+  // "500" of "$2,500", "5%" of "10.5%", "15" of "1-15".
+  { side: "before", its: /^\d/, on: /(?:\$\s?|\d[.,/]|(?:^|\s)\.|\d\s?[-–—]\s?)$/ },
+  // "$2" of "$2,500", "10" of "10%", "$2" of "$2 million", "December 1" of "December 1-15".
+  { side: "after", its: /\d$/, on: /^(?:[.,/]\d|\s?[-–—]\s?\d|\s?%|\s(?:per ?cent|hundred|thousand|million|k)\b)/i },
+  // "December 15" of "December 15, 2025", and "December" of either.
+  { side: "after", its: re(`(?<![a-z])(?:${MONTH}(?:\\s+\\d{1,2}(?:st|nd|rd|th)?)?|q[1-4]|quarter)$`), on: /^,?\s+(?:of\s+)?\d{4}\b(?!\s?%|[.,-]\d)/i },
+  { side: "after", its: re(`(?<![a-z])${MONTH}$`), on: /^\s+\d{1,2}(?:st|nd|rd|th)?\b(?!\s?(?:%|per ?cent)|[.,]\d)/i },
+  // One end of "December 1 to December 15".
+  { side: "after", its: re(`(?<![a-z\\d])${DATE}$`), on: re(`^\\s+${TO}\\s+(?:${MONTH}|\\d)`) },
+  { side: "before", its: re(`^${TO}\\s+(?:${MONTH}|\\d)`), on: re(`(?<![a-z\\d])${DATE}\\s+$`) },
+  { side: "before", its: re(`^(?:${MONTH}|\\d)`), on: re(`(?<![a-z\\d])${DATE}\\s+${TO}\\s+$`) },
+];
+
+/** Where words stand in a text, word for word, and whether each is all there is: no longer word, amount or date goes on from it. */
+function placesOf(text: string, words: string): { at: number; whole: boolean }[] {
+  const [all, some] = [flat(text), flat(words)];
+  const out: { at: number; whole: boolean }[] = [];
+  const letter = (c: string | undefined) => c !== undefined && /[\p{L}\p{N}]/u.test(c);
+  for (let at = all.indexOf(some); some && at >= 0; at = all.indexOf(some, at + 1)) {
+    const [before, after] = [all.slice(0, at), all.slice(at + some.length)];
+    if ((letter(before.at(-1)) && letter(some[0])) || (letter(some.at(-1)) && letter(after[0]))) continue;
+    out.push({ at, whole: !GOES_ON.some(({ side, its, on }) => its.test(some) && on.test(side === "before" ? before : after)) });
+  }
+  return out;
+}
+/** How often words stand in a text, whole. */
+const times = (text: string, words: string) => placesOf(text, words).filter((p) => p.whole).length;
+
 /** The stretches that no part took up, each as it was typed. */
 function notTaken(typed: string, parts: readonly string[], known: ReadonlySet<string>): string[] {
   const line = flat(typed);
   const taken = new Array<boolean>(line.length).fill(false);
-  for (const part of parts) {
-    const its = flat(part);
-    for (let at = line.indexOf(its); its && at >= 0; at = line.indexOf(its, at + 1)) taken.fill(true, at, at + its.length);
-  }
+  for (const part of parts) for (const { at, whole } of placesOf(line, part)) if (whole) taken.fill(true, at, at + flat(part).length);
   const shown = oneLine(typed);
   const left: string[] = [];
   let [from, to] = [-1, 0];
@@ -122,8 +153,8 @@ function notTaken(typed: string, parts: readonly string[], known: ReadonlySet<st
     else if (known.has(word)) close();
     else {
       const between = from < 0 ? "" : line.slice(to, m.index);
-      // A comma parts two things asked for, but not a day and its year.
-      if (/[.;\n]/.test(between) || (/,\s/.test(between) && !/^\d{4}$/.test(word))) close();
+      // A comma parts two things asked for, but not a day and its year. "10.5" is one figure.
+      if ((/[.;\n]/.test(between) && between !== ".") || (/,\s/.test(between) && !/^\d{4}$/.test(word))) close();
       const end = m.index + m[0].length;
       [from, to] = [from >= 0 ? from : line[m.index - 1] === "$" ? m.index - 1 : m.index, line[end] === "%" ? end + 1 : end];
     }
@@ -135,20 +166,33 @@ function notTaken(typed: string, parts: readonly string[], known: ReadonlySet<st
 /** What holds up of what came back: words that were typed, and work that was given. */
 export function checkInvoiceWords(raw: RawInvoiceWords, { typed, client, matter, work, fees }: Pick<InvoiceWordsInput, "typed" | "client" | "matter" | "work" | "fees">): FoundInvoiceWords {
   if (!raw.invoice) return { status: "not_an_invoice" };
-  const said = (part: string | null): string | null => {
-    const its = part ? oneLine(part).replace(/^["“]+|["”]+$/g, "").trim() : "";
-    return its && says(typed, its) ? its : null;
-  };
+  const bare = (part: string) => oneLine(part).replace(/^["“]+|["”]+$/g, "").trim();
+  // "$2" isn't said by "$2,500", nor "December 15" by "December 15, 2025".
+  const said = (part: string | null): string | null => (part && times(typed, bare(part)) ? bare(part) : null);
   const choices = raw.choices.flatMap(({ what, words, work: ns }) => {
     const its = said(words);
     return its ? [{ what, words: its, work: [...new Set(ns)].flatMap((n) => work[n - 1]?.id ?? []) }] : [];
   });
+  const [discount, memo] = [said(raw.discount), said(raw.memo)];
   const added = raw.fees.flatMap(({ words, amount, fee }) => {
     const its = said(words);
-    return its ? [{ words: its, amount: said(amount), fee: (fee === null ? null : fees[fee - 1]?.id) ?? null }] : [];
+    // A piece of an amount is no amount: which half counts isn't the model's to say.
+    if (!its || (amount !== null && !said(amount) && placesOf(typed, bare(amount)).length)) return [];
+    return [{ words: its, amount: said(amount), fee: (fee === null ? null : fees[fee - 1]?.id) ?? null }];
   });
-  const lines = added.filter((f, i) => added.findIndex((x) => flat(x.words) === flat(f.words) && x.amount === f.amount) === i);
-  const [days, due, discount, memo] = [said(raw.days), said(raw.due), said(raw.discount), said(raw.memo)];
+  // An amount that was typed once is on the bill once, and "a $500 courtesy discount" is no fee.
+  const spent = discount === null ? [] : [discount];
+  const lines = added.filter(({ words, amount }, i) => {
+    if (added.findIndex((x) => flat(x.words) === flat(words) && x.amount === amount) !== i) return false;
+    if (amount === null) return true;
+    if (times(typed, amount) <= spent.reduce((n, s) => n + times(s, amount), 0)) return false;
+    spent.push(amount);
+    return true;
+  });
+  // Nor is one date both the last day of the work and the day it's due.
+  const [upTo, by] = [said(raw.days), said(raw.due)];
+  const within = (part: string | null, other: string | null) => part !== null && other !== null && times(typed, part) <= times(other, part);
+  const [days, due] = [within(upTo, by) ? null : upTo, within(by, upTo) ? null : by];
   // Which work it is has to have been said: nothing is left off a bill because a model took it so.
   const which =
     raw.work === "none"

@@ -1034,6 +1034,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - It starts a new draft and can't change one that's there. It says when the matter has a draft, with a link.
 - It gives the model the first 120 pieces of unbilled work. On a matter with more, a choice by words ("leave out the travel") is made among those, and it says so. A choice by person or by days is made by code, among all of it.
 - A sales tax, a trust balance or a split between clients isn't taken from the words. What it can't do is said as "Not used".
+- An amount typed once is one line. "$500 each for the deposition and the hearing" bills the first and says the second wasn't used.
 - An hourly amount typed for work that isn't recorded ("bill 2 hours for the call") isn't made into a time line. Record the time first.
 
 ### From M5, Slice 6d (narrative cleanup; 2026-12-29)
