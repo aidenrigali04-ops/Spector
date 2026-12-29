@@ -3,8 +3,8 @@ import { BRAIN_PROFILES } from "../../profiles";
 import type { SystemLayer } from "../../prompt";
 import { BrainError, type StructuredModel } from "../../providers/types";
 import type { CallContext } from "../../worklog/purposes";
-import { reading } from "../reading";
-import { ASK_MAX_POINTS, conversationsGiven, HOW_TO_ANSWER, isFull, layers, linked, passages, RawAnswer, SEVERAL, text, THE_CONVERSATION, type SaidIn } from "./read";
+import { isFull, reading } from "../reading";
+import { ASK_MAX_POINTS, conversationsGiven, HOW_TO_ANSWER, layers, linked, passages, RawAnswer, SEVERAL, text, THE_CONVERSATION, type SaidIn } from "./read";
 
 /**
  * Answers from a search (M3 Slice 6): what was typed in Messages' search box, answered from the messages it found. They

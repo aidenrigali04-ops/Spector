@@ -19,7 +19,7 @@ import { BRAIN_PROFILES } from "../../profiles";
 import { buildSystemLayers, type SystemLayer } from "../../prompt";
 import { BrainError, type StructuredModel, type UserBlock } from "../../providers/types";
 import type { CallContext } from "../../worklog/purposes";
-import { howToAnswer, rawReading, reading } from "../reading";
+import { howToAnswer, isFull, rawReading, reading } from "../reading";
 import { firstRecord, RECORD_TAGS, recordsBlock, theRecords } from "../records";
 
 /**
@@ -199,9 +199,6 @@ export const linked = (points: readonly DocPoint[], given: readonly SaidMessage[
     unsure: p.unsure,
     ...(part ? { part } : {}),
   }));
-
-/** Said when a list came back as long as it may be. A model told to stop there stops there, so there may be more. */
-export const isFull = (lists: readonly (readonly unknown[])[], max: number): { full?: true } => (lists.some((l) => l.length >= max) ? { full: true } : {});
 
 /** A refusal is an answer the page can say; every other failure is the caller's to report. */
 const orRefused = (err: unknown): ConversationReading => {

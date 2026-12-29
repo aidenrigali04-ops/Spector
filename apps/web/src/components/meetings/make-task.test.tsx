@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { addDays, zonedParts, zonedTime } from "@spector/core";
-import { act } from "react";
+import { act, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui";
@@ -31,7 +31,7 @@ const NY = "America/New_York";
 const M = "m1";
 const ITEM = { id: "t1", title: "Send the scheduling letter", owner: "Priya Natarajan", dueAt: "2027-01-04T14:00:00Z", done: false, commitment: "firm" as const };
 
-function render(text = "Send the scheduling letter\nand copy the client") {
+function render(text = "Send the scheduling letter\nand copy the client", proposed?: ComponentProps<typeof MakeTask>["proposed"]) {
   const onClose = vi.fn();
   const onMade = vi.fn();
   root = createRoot(document.body.appendChild(document.createElement("div")));
@@ -42,6 +42,7 @@ function render(text = "Send the scheduling letter\nand copy the client") {
           meetingId={M}
           noteId="n1"
           text={text}
+          proposed={proposed}
           members={[
             { id: "dana", name: "Dana Okafor" },
             { id: "priya", name: "Priya Natarajan" },
@@ -83,6 +84,22 @@ describe("MakeTask", () => {
     });
     expect(onMade).toHaveBeenCalledWith("Task made");
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("starts from what Spector read, and leaves empty a day that has passed, or that the notes don't say", async () => {
+    actions.makeTaskFromNote.mockResolvedValue({ ok: true, id: "t9" });
+    const day = () => document.querySelector<HTMLInputElement>("[role=dialog] input[type=date]")!.value;
+    const today = zonedParts(new Date(), NY).date;
+    const read = { title: "Send the letter", ownerId: "priya", commitment: "client" as const };
+    for (const [said, shown] of [[addDays(today, -1), ""], [null, ""], [today, today]] as const) {
+      render("Priya to send the letter", { ...read, day: said });
+      expect(day()).toBe(shown);
+      if (said !== today) act(() => root!.unmount());
+    }
+    await click("Make task");
+    expect(actions.makeTaskFromNote).toHaveBeenCalledWith(
+      expect.objectContaining({ text: "Priya to send the letter", title: "Send the letter", assigneeId: "priya", dueAt: zonedTime(today, "09:00", NY), commitment: "client" }),
+    );
   });
 
   it("shows the task already made from these words, and offers nothing to make", async () => {

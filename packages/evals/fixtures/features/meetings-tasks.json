@@ -1,0 +1,9 @@
+[
+  {
+    "when": "discovery cutoff for March 12",
+    "items": [
+      { "text": "Send the signed delivery receipts", "from": ["signed delivery receipts by Friday"], "who": "Marcus", "due": "by Friday", "whose": "client" },
+      { "text": "Serve the amended disclosures", "from": ["serve the amended disclosures"], "who": "Sam", "due": "by January 15", "whose": "firm" }
+    ]
+  }
+]

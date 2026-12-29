@@ -25,6 +25,12 @@ export const AI_FEATURES = [
   "messages-search",
   /** Messages: what's still to be done in a conversation, to make tasks of. */
   "messages-tasks",
+  /** Meetings: a question on a meeting's page, and a summary of its typed notes. */
+  "meetings-read",
+  /** Meetings: what the notes leave to be done, to make tasks of. */
+  "meetings-tasks",
+  /** Meetings: a draft of the recap for the meeting's client. */
+  "meetings-recap",
 ] as const;
 export type AiFeature = (typeof AI_FEATURES)[number];
 

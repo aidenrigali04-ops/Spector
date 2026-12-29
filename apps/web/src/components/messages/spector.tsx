@@ -10,12 +10,13 @@ import {
   type SpectorAnswer,
 } from "@spector/core/messages";
 import { useState } from "react";
+import { useAsking, type Reply } from "@/components/ai/asking";
 import { NotRead } from "@/components/ai/record-links";
+import { Dropped, SpectorFrame } from "@/components/ai/spector-frame";
 import { Button } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { shareAnswer } from "@/server/messages/spector-actions";
-import { useAsking, type Reply } from "./asking";
-import { Dropped, SaidPoints, SpectorFrame } from "./spector-frame";
+import { SaidPoints } from "./said-points";
 
 /*
  * Asking Spector in a conversation (Slice 6): @Spector at the start of a message asks it instead of posting, and a

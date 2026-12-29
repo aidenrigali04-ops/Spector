@@ -14,3 +14,7 @@ export * from "./messages/catch-up";
 export * from "./messages/search";
 export * from "./messages/tasks";
 export * from "./messages/recorded";
+export * from "./meetings/read";
+export * from "./meetings/recap";
+export * from "./meetings/recorded";
+export * from "./meetings/tasks";
