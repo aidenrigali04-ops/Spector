@@ -90,7 +90,7 @@ test.describe("editing a client in place, as Rachel Lee", () => {
     const id = await createTestClient(RECORD);
     const about = await openRecord(page, id);
     const word = field(about, "AI use").getByText("Not on file", { exact: true });
-    const meaning = field(about, "AI use").getByText("Spector won't read this client's files until consent is on file.");
+    const meaning = field(about, "AI use").getByText("Spector may read this client's files. Choose Declined to stop it.");
     const [w, m] = [await word.boundingBox(), await meaning.boundingBox()];
     // A squeezed row set "Not on file" a word to a line, beside its meaning.
     expect(w!.height).toBeLessThan(24);
