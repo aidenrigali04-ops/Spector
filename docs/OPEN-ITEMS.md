@@ -1511,6 +1511,8 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - Smart fill takes a value as a record states it. It doesn't work one out: a total of two invoices, or a date thirty days after another.
 - "[Date]" by itself goes to the records, not to today's date: only the text says which day it means. A date merge field is filled with today's date, as in a new document.
 - Smart fill's list is this visit's, as the panel's answers are.
+- Smart fill takes "[Contact name]" under two parties as one blank, since it nearly always means the client's contact. The list shows every place it goes.
+- A line to write on with no words beside it is left as a signer's. A person fills it by hand.
 - Check the records reads a long agreement where it talks of the document's figures, and names it as read in part. It goes by the first 200 different words around them, so a very long document's later figures count for less.
 - Check the records leaves a time with no time zone to the person when the other side names one. The calendar's own times are in the firm's zone, and it doesn't say so to Spector.
 - Check the records doesn't compare an amount with a sum of others, or a date with one that has to be worked out.
@@ -1586,3 +1588,7 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - Notes are read as they're logged. A call that's on the record already can't be tidied, and neither can a plain note.
 - The notes that aren't showing when the call is logged aren't kept: the record has the tidied ones or the typed ones, not both.
 - A change to one of the firm's own properties whose old value is an archived option shows that option's key, not its name.
+
+### From M1, large imports (2026-12-29)
+
+- An import takes up to 10,000 rows, but about 5,000 new clients is what fits in the database's two minutes, and fewer in a firm with many more than 4,000 names. Past that nothing is saved and the import says to split the file. What's left is spread evenly over comparing the names, checking who may open what matches, reading it and saving the client. An index on parts of names (`pg_trgm`) would take the first of those away.
