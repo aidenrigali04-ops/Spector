@@ -1322,3 +1322,14 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - The index is refreshed by hand each quarter. Recommended: a scheduled reminder, not an automatic load.
 - **`/api/health` reports disk pressure, but nothing watches it (2026-12-27).** It answers `disk: "high"` and 503 once the database and its write-ahead log fill 80% of the disk (`SPECTOR_DB_DISK_GB`, 8 by default). Production has no SMTP settings and no `CRON_SECRET`, so the app cannot alert anyone itself. Owner: point an outside uptime monitor at `/api/health` and have it alert on a 503. Not confirmed on production: the reading needs the app's database role to be allowed `pg_ls_waldir()`; without that it stays `unknown`, which does not degrade.
 - From its review (2026-12-27): fixed, a span that does not hold its citation is no longer blanked; lines ending "\r\n" read correctly across pieces; one load at a time (an advisory lock). Left: the index keeps no docket id, so the four cases whose docket names no court stay without one (the live path would have asked for the docket).
+
+### From the Docs assistant (M4 Slice 8, 2026-12-28)
+
+- **Off on the live site.** It needs a live eval (21 cases, `pnpm --filter @spector/evals evals:features docs-read`) with the owner's yes, then `docs-read` in `SPECTOR_AI_FEATURES`.
+- It reads the open document only, not the matter's files. The blueprint has it read those when asked to.
+- Headers and footers aren't read, so "The document doesn't say" can miss a term that's only there. Read them, or say they weren't.
+- A small count in words ("three ways to end it") isn't checked against the text unless a unit follows it ("three days"): it's as often the answer's own count.
+- An answer arrives whole, not word by word: its points are checked against the text before any is shown.
+- A question counts toward the person's daily limit for the chat. There's one limit for both.
+- The panel's questions are gone once the document is closed.
+- Ask Spector (⌘J) is in Docs' own list of shortcuts (⌘/), not in the app's (?), which can't tell where a feature is off. Add it there once the switch is on everywhere.

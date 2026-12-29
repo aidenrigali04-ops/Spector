@@ -5,6 +5,7 @@ import { clsx } from "clsx";
 import { Search } from "lucide-react";
 import { useState } from "react";
 import { Dialog, FOCUS_RING, Kbd } from "../ui";
+import { isShown, type DocUi } from "./commands";
 import { usePlatform } from "./platform";
 
 /*
@@ -17,10 +18,13 @@ export function ShortcutList({
   open,
   onOpenChange,
   onCloseAutoFocus,
+  ui,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onCloseAutoFocus: (event: Event) => void;
+  /** What isn't this person's to use, or is off here, isn't listed. */
+  ui: DocUi;
 }) {
   return (
     <Dialog
@@ -31,15 +35,17 @@ export function ShortcutList({
       onCloseAutoFocus={onCloseAutoFocus}
     >
       {/* A new search each time it opens. */}
-      {open ? <List /> : null}
+      {open ? <List ui={ui} /> : null}
     </Dialog>
   );
 }
 
-function List() {
+function List({ ui }: { ui: DocUi }) {
   const platform = usePlatform();
   const [query, setQuery] = useState("");
-  const groups = shortcutList(query);
+  const groups = shortcutList(query)
+    .map((g) => ({ ...g, items: g.items.filter((item) => isShown(item.id, ui)) }))
+    .filter((g) => g.items.length > 0);
   return (
     <div className="flex flex-col gap-3">
       <div className="relative">

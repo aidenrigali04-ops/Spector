@@ -1,0 +1,31 @@
+import { docsRead } from "./docs-read";
+import type { FeatureEval, FeatureScore } from "./types";
+
+export * from "./types";
+
+/** Every AI feature with an eval, by the name of its switch. A new feature adds its own here. */
+export const FEATURE_EVALS: Readonly<Record<string, FeatureEval>> = { [docsRead.name]: docsRead };
+
+export interface FeatureOutcome extends FeatureScore {
+  caseId: string;
+  group: string;
+}
+
+/** The run's report. No gate is set on it: the owner reads it before a feature is switched on. */
+export function renderFeatureMarkdown(feature: string, outcomes: readonly FeatureOutcome[], run: { promptVersion: string; ranAt: string; usd: number }): string {
+  const groups = [...new Set(outcomes.map((o) => o.group))];
+  const failed = outcomes.filter((o) => !o.pass);
+  return [
+    `# ${feature}`,
+    "",
+    `Prompt ${run.promptVersion}, run ${run.ranAt}, cost $${run.usd.toFixed(4)}. ${outcomes.length} constructed cases, confirmed by construction. No gate is set on them.`,
+    "",
+    "| Kind | Passed |",
+    "|---|---|",
+    ...groups.map((g) => `| ${g} | ${outcomes.filter((o) => o.group === g && o.pass).length} of ${outcomes.filter((o) => o.group === g).length} |`),
+    "",
+    failed.length ? "## Cases that failed" : "Every case passed.",
+    ...failed.map((o) => `- **${o.caseId}**: ${o.why}`),
+    "",
+  ].join("\n");
+}

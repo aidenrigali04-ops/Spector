@@ -8,7 +8,7 @@ import { STYLE_IDS } from "./styles";
  * label and keys are only ever the table's, so the menus, the toolbar, the shortcut list and the keys
  * never disagree. A submenu takes its name from the table where the table names it (Special
  * characters, Headers & footers, Page numbers, Line & paragraph spacing, each paragraph style,
- * Table, Download). Only what works is in a menu: the assistant comes with its slice.
+ * Table, Download). Only what works is in a menu, and what is off for a firm (Ask Spector) isn't drawn.
  *
  * A menu opens from the keyboard with Ctrl+⌥+its letter on a Mac and Alt+its letter elsewhere, as
  * Google Docs does (menuForKeys).
@@ -243,6 +243,7 @@ export const MENUS: readonly Menu[] = [
       ),
       c("word_count"),
       c("review_suggestions"),
+      c("ask_spector"),
     ],
   },
   { id: "help", label: "Help", letter: "H", items: [c("shortcuts"), c("menu_search")] },

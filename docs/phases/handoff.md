@@ -201,7 +201,9 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Slice 6b: the clause library in Docs, on Agreements' `agreement_clauses`: one library for both. Insert > Clause and Insert > Save as clause ([m4-docs.md](m4-docs.md), Task 27) (#294, migration `20261228000540_docs_clauses.sql`).
 - ✅ Slice 7: Word, PDF and print (#160, no migration). Its open items are in OPEN-ITEMS under "From Docs Word, PDF and print".
 - ✅ Slice 9: acceptance, and what the side-by-side with Google Docs found missing (no migration). Its open items are in OPEN-ITEMS under "From Docs acceptance".
-- ⬜ Slice 8: AI in Docs. The AI owner's, next.
+- 🔄 Slice 8: AI in Docs. The AI owner's, in six pull requests ([m4-docs.md](m4-docs.md), Tasks 36 to 41), each off on the live site until its live eval passes. The pattern every AI slice follows is [ai-slices.md](ai-slices.md).
+  - ✅ Task 36: ask about the document and its summary (migration `20261228001140_product_ai_purposes.sql`). Its open items are in OPEN-ITEMS under "From the Docs assistant".
+  - ⬜ Tasks 37 to 41: the selection menu, findings, Help me write and Smart fill, Draft with AI, Translate.
 - The owner has a short private list of other Docs follow-ups. Ask for it.
 
 ### M5. Invoicing

@@ -1,0 +1,39 @@
+import type { PassageLink } from "./passages";
+
+/*
+ * What the Docs assistant answers with (Slice 8): points, each resting on passages of the document. The server makes
+ * them (packages/brain/src/features/docs/read.ts), the panel draws them.
+ */
+
+/** The longest question asked of a document. */
+export const DOC_QUESTION_MAX = 2_000;
+/** The most of a document read at once, in characters: about 130 pages. Past it nothing is read, and the panel says so. */
+export const DOC_READ_MAX = 400_000;
+/** Earlier questions and answers sent with a new one, so "and the second?" has something to stand on. */
+export const DOC_EARLIER_MAX = 4;
+export const DOC_EARLIER_ANSWER_MAX = 4_000;
+
+/** One thing the answer says, and where the document says it. */
+export interface DocPoint {
+  text: string;
+  from: PassageLink[];
+  /** Figures and quotations in it that aren't in those passages: to check against the document before using. */
+  unsure: string[];
+}
+
+export type DocReading =
+  /** `dropped`: how many points were left out because they named no passage. */
+  | { status: "answered"; points: DocPoint[]; dropped: number }
+  /** The document doesn't say. */
+  | { status: "not_in_document" }
+  /** An answer came back, and nothing in it pointed to the document. */
+  | { status: "unbacked" }
+  | { status: "empty" }
+  | { status: "too_long" }
+  | { status: "refused" };
+
+/** An earlier question of this conversation and what it was answered. */
+export interface DocEarlier {
+  question: string;
+  answer: string;
+}
