@@ -996,6 +996,7 @@ export function InvoiceEditor({
   }, [id]);
   /** The line a finding was pressed for: the review closes on it. */
   const goToRef = useRef<number | null>(null);
+  const reviewButtonRef = useRef<HTMLButtonElement>(null);
 
   const openReview = useCallback(async () => {
     if (reviewBusyRef.current || deadRef.current) return;
@@ -1185,7 +1186,7 @@ export function InvoiceEditor({
           <Button disabled={Boolean(stale)} onClick={() => void flush()}>
             Save draft
           </Button>
-          <Button variant="primary" disabled={Boolean(stale)} onClick={() => void openReview()}>
+          <Button ref={reviewButtonRef} variant="primary" disabled={Boolean(stale)} onClick={() => void openReview()}>
             Review invoice
           </Button>
         </div>
@@ -1424,9 +1425,9 @@ export function InvoiceEditor({
         onCloseAutoFocus={(e) => {
           const n = goToRef.current;
           goToRef.current = null;
-          if (n === null) return;
           e.preventDefault();
-          document.querySelector<HTMLElement>(`[aria-label="Line ${n} description"]`)?.focus();
+          if (n === null) reviewButtonRef.current?.focus();
+          else document.querySelector<HTMLElement>(`[aria-label="Line ${n} description"]`)?.focus();
         }}
         title="Review invoice"
         footer={

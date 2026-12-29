@@ -15,7 +15,7 @@ import { SUGGESTION_MARKS } from "./suggestions";
  * Raise it by one in every change that adds a node, a mark or a document setting
  * (apps/web/src/components/docs/doc-schema.test.ts lists them all beside this number, and fails until it's raised).
  */
-export const DOC_SCHEMA = 8;
+export const DOC_SCHEMA = 9;
 
 /** What each number brought, as a person calls it: what a build that knows an older one can't show. */
 const BROUGHT: readonly { schema: number; types: readonly string[]; called: string }[] = [

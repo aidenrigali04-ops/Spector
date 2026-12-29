@@ -10,7 +10,8 @@ import { asItIs } from "./suggestions";
  * headings are numbered (`headingNumbering`, a scheme or null), its paragraph styles (`styles`,
  * extensions/styles.ts; null draws Spector's), and its headers and footers (`header`, `footer`,
  * `firstHeader`, `firstFooter`, each a small document or null, and `differentFirstPage`;
- * header-footer.tsx). Later settings join them here (DOC_ATTRIBUTES). Each one changes by a
+ * header-footer.tsx), and the language it was translated into (`language`, core docs/translate.ts; null for
+ * one nobody translated). Later settings join them here (DOC_ATTRIBUTES). Each one changes by a
  * doc-attribute step, so it's one undo step like any other change. Tiptap's setContent replaces the
  * content and keeps the old settings, so text opened or shown again goes in with replaceDocument,
  * which brings its settings with it.
@@ -32,6 +33,7 @@ export const DOC_ATTRIBUTES = {
   firstHeader: null,
   firstFooter: null,
   differentFirstPage: false,
+  language: null,
 } as const satisfies Record<string, unknown>;
 
 export type DocAttribute = keyof typeof DOC_ATTRIBUTES;

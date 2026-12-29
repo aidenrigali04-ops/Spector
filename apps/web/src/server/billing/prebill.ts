@@ -65,13 +65,12 @@ export async function prebillCheckOn(q: Queryable, invoiceId: string): Promise<P
     [workspaceId, matterId, days],
   );
 
+  // What was signed is kept as { content, variables }, the text as it went out.
   const agreements = await rows<Omit<PrebillAgreement, "fees"> & { tables: unknown }>(
     q,
     `select a.id, a.title, a.status = 'completed' as signed, a.matter_id is not null as "onMatter",
-            case when a.status = 'completed' then coalesce((
-              select jsonb_agg(x #> '{attrs,rows}')
-              from jsonb_array_elements(case when jsonb_typeof(a.sent_content -> 'content') = 'array' then a.sent_content -> 'content' else '[]'::jsonb end) x
-              where x ->> 'type' = 'agreementFeeTable'), '[]'::jsonb) end as tables
+            case when a.status = 'completed'
+                 then jsonb_path_query_array(a.sent_content, 'strict $.content.** ? (@.type == "agreementFeeTable").attrs.rows', '{}', true) end as tables
      from public.agreements a
      where a.workspace_id = $1 and (a.matter_id = $2 or (a.matter_id is null and a.client_id = $3)) and a.deleted_at is null
        and (a.status = 'completed' or (a.status in ('sent', 'viewed') and (a.expires_at is null or a.expires_at > now())))
