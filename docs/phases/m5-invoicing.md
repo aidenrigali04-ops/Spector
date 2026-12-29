@@ -749,9 +749,21 @@ Three PRs: the **settings page**, the **firm's lists** (expense types, flat-fee 
 
 **The settings page: tasks**
 
-- [ ] **Database:** the trust instructions; the increment on each invoice, kept in step while it is a draft; `billing_settings_set` for owners and admins, with drafts locked before the settings change; the audit lines; the next number to show; `pay_page`, `retainer_page` and `work_items` reading the right increment and instructions. Tests: who may change it, each field's limits, a sent invoice's hours after a change, a draft's amounts and approval, a write-down larger than the new amount, the first number once one is taken, and approval on and off.
-- [ ] **Page:** the form, its read-only view, and the link from Invoices. The invoice's page, PDF, payment page and LEDES file read the invoice's own increment.
-- [ ] **Browser spec:** change the prefix and terms and see them on a new invoice; set trust instructions and see them on a retainer's page and not on an invoice's; Sam reads and can't change; Priya sees nothing.
+- [x] **Database:** the trust instructions; the increment on each invoice, kept in step while it is a draft; `billing_settings_set` for owners and admins, with drafts locked before the settings change; the audit lines; the next number to show; `pay_page`, `retainer_page` and `work_items` reading the right increment and instructions. Tests: who may change it, each field's limits, a sent invoice's hours after a change, a draft's amounts and approval, a write-down larger than the new amount, the first number once one is taken, and approval on and off.
+- [x] **Page:** the form, its read-only view, and the link from Invoices. The invoice's page, PDF, payment page and LEDES file read the invoice's own increment.
+- [x] **Browser spec:** change the prefix and terms and see them on a new invoice; set trust instructions and see them on a retainer's page and not on an invoice's; Sam reads and can't change; Priya sees nothing.
+
+**The settings page: built** (`20261228001564_billing_settings.sql`)
+
+- Settings, Invoicing: invoice numbers, what invoices say, how clients pay, time and approval, payment reminders, and the tax ID for LEDES files. Settings at the end of Invoices' tabs opens it, for whoever sees billing. Reminders moved here from the Payments tab.
+- `billing_settings_set` takes only the settings that changed, so two admins changing different ones keep both. Owners and admins only; the table's own rule decides who reads them. Each change is an audit line (`billing.settings_changed`) with what it was and what it became.
+- `invoices.time_increment_minutes` is the increment an invoice was billed by. A trigger keeps it in step with the firm's while the invoice is a draft. The invoice's page, PDF, payment page, LEDES file and the Time and Expenses lists read it, so a new rounding never changes the hours on an issued invoice.
+- A new rounding works every draft out again. A draft whose amounts change needs approval again, and its history says who changed the rounding.
+- A write-down that would be more than a line's new amount is brought down to that amount.
+- `trust_payment_instructions` shows on a retainer's payment page, and never on an invoice's.
+- It replaces `work_items` (from `20261228001554`), `pay_page` (`20261228001037`) and `retainer_page` (`20261228001563`).
+- Until the migration is applied, the page says it opens in a few minutes, and invoices read the firm's increment as before.
+- **Tests.** `packages/db/test/billing-settings.test.ts` (11), `apps/web/src/lib/billing-settings.test.ts` (4), `apps/web/src/server/billing/settings.test.ts` (5) and `apps/web/src/components/billing/billing-settings.test.tsx` (7). Browser: `local-run-settings` (8).
 
 **The firm's lists: tasks**
 
