@@ -52,3 +52,12 @@ it("the number is still selected after a press has put the caret in it", async (
   await frame();
   expect([box.selectionStart, box.selectionEnd]).toEqual([0, 4]);
 });
+
+it("a number typed before the page was awake and left is done with: the next one takes its place", () => {
+  const box = draw();
+  // KeepsEarly types it again, though they've moved on.
+  type(Object.assign(box, { selectionStart: 0, selectionEnd: 5 }), "2300");
+  expect(changed).toHaveBeenLastCalledWith(2300);
+  act(() => box.focus());
+  expect([box.selectionStart, box.selectionEnd]).toEqual([0, 4]);
+});

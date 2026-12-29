@@ -24,8 +24,7 @@ afterEach(() => {
   act(() => root?.unmount());
   root = undefined;
   // The lines stay for the life of a page, and all of these tests share one.
-  window.spectorEarly?.typed.clear();
-  if (window.spectorEarly) window.spectorEarly.pressed = null;
+  if (window.spectorEarly) window.spectorEarly.steps = [];
   document.body.replaceChildren();
 });
 
@@ -136,15 +135,19 @@ it("keeps a field that was emptied, and the caret where it was", async () => {
   who.value = "Priya Shah";
   who.setSelectionRange(5, 5);
   who.dispatchEvent(new Event("input", { bubbles: true }));
+  // They went back into it since, to put something right.
+  who.setSelectionRange(2, 4);
   await wake(box, page);
   expect(at(box, "p").textContent).toBe('["","Priya Shah"]');
-  expect([document.activeElement, who.selectionStart, who.selectionEnd]).toEqual([who, 5, 5]);
+  expect([document.activeElement, who.selectionStart, who.selectionEnd]).toEqual([who, 2, 4]);
 });
 
 it("presses the button again once the page is awake, after the words are in, and once", async () => {
   const box = arrive(letter);
-  at(box, "button span").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
   fill(box);
+  at(box, "button span").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+  // It didn't answer, so they pressed it again.
+  at(box, "button").click();
   expect(said).not.toHaveBeenCalled();
   await wake(box, letter);
   expect(said.mock.calls).toEqual([["read", filled]]);
@@ -168,12 +171,72 @@ it("sends a form that was sent early, with what was typed, in place of loading t
   expect(at(box, "p").textContent).toBe("Sent");
 });
 
-it("makes the last press when there were several, and none when there wasn't one", async () => {
-  const box = arrive(letter);
+it("makes each press in the order they were made, and sends a form only when that was the last thing done", async () => {
+  let box = arrive(letter);
   at(box, "button").click();
   at(box, "[type=submit]").click();
   await wake(box, letter);
-  expect(said.mock.calls.map(([what]) => what)).toEqual(["sent"]);
+  expect(said.mock.calls.map(([what]) => what)).toEqual(["read", "sent"]);
+
+  act(() => root!.unmount());
+  box.remove();
+  said.mockClear();
+  box = arrive(letter);
+  at(box, "[type=submit]").click();
+  at(box, "button").click();
+  await wake(box, letter);
+  expect(said.mock.calls.map(([what]) => what)).toEqual(["read"]);
+});
+
+it("does what was typed and what was pressed in the order it was done", async () => {
+  /** A card form with a button that fills it in, as the payment page's test cards do. */
+  function Pay() {
+    const [number, setNumber] = useState("");
+    const [code, setCode] = useState("");
+    return (
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          said(number, code);
+        }}
+      >
+        <input name="number" value={number} onChange={(e) => setNumber(e.target.value)} />
+        <input name="code" value={code} onChange={(e) => setCode(e.target.value)} />
+        <button
+          type="button"
+          onClick={() => {
+            setNumber("4242");
+            setCode("123");
+          }}
+        >
+          Use a test card
+        </button>
+        <button type="submit">Pay</button>
+      </form>
+    );
+  }
+  const page = (
+    <KeepsEarly>
+      <Pay />
+    </KeepsEarly>
+  );
+  // Filled in, and paid.
+  let box = arrive(page);
+  type(at<HTMLInputElement>(box, "[name=number]"), "5");
+  at(box, "[type=button]").click();
+  at(box, "[type=submit]").click();
+  await wake(box, page);
+  expect(said.mock.calls).toEqual([["4242", "123"]]);
+
+  // Filled in, and then a number of their own.
+  act(() => root!.unmount());
+  box.remove();
+  box = arrive(page);
+  type(at<HTMLInputElement>(box, "[name=number]"), "5");
+  at(box, "[type=button]").click();
+  type(at<HTMLInputElement>(box, "[name=number]"), "5555");
+  await wake(box, page);
+  expect([...box.querySelectorAll("input")].map((el) => el.value)).toEqual(["5555", "123"]);
 });
 
 it("doesn't send a form that was changed after it was sent: whoever went on typing wasn't done", async () => {
@@ -223,8 +286,11 @@ it("keeps a press on a button that says no type, and a menu's", async () => {
     </KeepsEarly>
   );
   let box = arrive(page);
+  // A menu that didn't open, and then something else: it doesn't open over it.
+  at(box, ".more").click();
   at(box, ".bare").click();
   await wake(box, page);
+  expect(document.querySelector("[role=menuitem]")).toBeNull();
   expect(at(box, "p").textContent).toBe("the finding");
 
   act(() => root!.unmount());
@@ -333,7 +399,7 @@ it("leaves a part that's still asleep to itself", async () => {
   await act(async () => {
     root = hydrateRoot(outer, letter, { onRecoverableError: () => undefined });
   });
-  expect(window.spectorEarly!.pressed?.textContent).toBe("Later");
+  expect(window.spectorEarly!.steps.map((s) => s.el.textContent)).toEqual(["Later"]);
   expect(said).not.toHaveBeenCalled();
 });
 

@@ -39,7 +39,8 @@ export function NumberBox({ kind, value, onChange, label, before, after, classNa
           }}
           onChange={(e) => {
             const typed = e.target.value.replace(/[^\d]/g, "").slice(0, 5);
-            setDraft(typed);
+            // Left before the page was awake, and typed again for them now (KeepsEarly): it's done with, as on leaving it.
+            setDraft(e.target === document.activeElement ? typed : null);
             const n = Number.parseFloat(typed);
             if (fits(kind, n)) onChange(n);
           }}

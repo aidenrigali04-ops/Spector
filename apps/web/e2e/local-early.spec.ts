@@ -5,7 +5,7 @@ import { AUTH_STATE, expectHydrated } from "./docs-support";
 
 /*
  * On a slow phone a page can be read, typed in and pressed before its scripts are here. Nothing done in that time is
- * lost: the words are kept, and so is the last press (components/shell/keeps-early.tsx). Each test holds the scripts
+ * lost: the words and the presses are kept, in order (components/shell/keeps-early.tsx). Each test holds the scripts
  * back, does what a visitor would, lets them come, and then looks at what the page knows, not only at what it shows.
  */
 
