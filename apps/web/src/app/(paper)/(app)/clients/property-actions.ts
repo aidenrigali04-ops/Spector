@@ -5,6 +5,7 @@ import type { Queryable } from "@spector/db";
 import { z } from "zod";
 import { toConflictHit, type ConflictHit, type ConflictRow } from "@/server/crm/conflicts";
 import { firmProperties } from "@/server/crm/custom-properties";
+import { takeOutFilesAfterADecline } from "@/server/chat/after-a-decline";
 import { viewOnlyWords } from "@/server/crm/view-only";
 import { asViewer, call, pgCode, pgDetail, pgHint, row } from "@/server/sql";
 
@@ -96,8 +97,10 @@ export async function saveProperty(input: SaveInput): Promise<SaveResult> {
   const leads = object === "matter" && property === "lead_id" ? (checked.value ?? null) : null;
   let answer: Answer;
   let joined: string | undefined;
+  let firmId = "";
   try {
-    answer = await asViewer(async (q) => {
+    answer = await asViewer(async (q, viewer) => {
+      firmId = viewer.firm.id;
       const before = leads === null ? undefined : await onTeam(q, id, leads);
       const saved = await call<Answer>(q, "public.update_property(target_object => $1, target_id => $2, property => $3, expected => $4::jsonb, value => $5::jsonb)", [
         object,
@@ -133,6 +136,7 @@ export async function saveProperty(input: SaveInput): Promise<SaveResult> {
   }
 
   if (answer.saved) {
+    if (object === "client" && property === "ai_consent" && answer.value === false) takeOutFilesAfterADecline(firmId);
     return {
       ok: true,
       value: answer.value,

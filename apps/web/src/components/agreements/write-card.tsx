@@ -3,10 +3,10 @@
 import type { VariableValues } from "@spector/core/agreements";
 import { partyNames } from "@spector/core/agreements";
 import type { Editor } from "@tiptap/core";
-import type { Ref } from "react";
+import { useMemo, type Ref } from "react";
 import type { AgreementDetail } from "@/server/agreements/queries";
 import { focusText } from "../docs/focus-next";
-import { HelpMeWrite, type WriteControl, type WriteWords } from "../docs/help-me-write";
+import { HelpMeWrite, type WriteControl, type WriteInto, type WriteWords } from "../docs/help-me-write";
 import { usePhone } from "../docs/use-phone";
 import { useShell } from "../shell/shell-context";
 import { GONE, GOES_IN, UNSAVED, USE_IT } from "./card-words";
@@ -31,6 +31,7 @@ export function WriteCard({
   control,
   editing,
   settle,
+  onPut,
 }: {
   agreement: Pick<AgreementDetail, "id" | "recipients">;
   values: VariableValues;
@@ -40,15 +41,28 @@ export function WriteCard({
   editing: boolean;
   /** Saves what's typed: false when it couldn't be. */
   settle: () => Promise<boolean>;
+  /** What just went into the text from it, and what it was asked for by. */
+  onPut?: (writing: Parameters<WriteInto["putIn"]>[1], request: string) => void;
 }) {
   const { notify } = useShell();
   const phone = usePhone();
+  const into = useMemo<WriteInto>(
+    () => ({
+      ...IN_AN_AGREEMENT,
+      putIn: (into, writing, at, request) => {
+        const went = IN_AN_AGREEMENT.putIn(into, writing, at, request);
+        if (went) onPut?.(writing, request ?? "");
+        return went;
+      },
+    }),
+    [onPut],
+  );
   return (
     <HelpMeWrite
       editor={editor}
       docId={agreement.id}
       url={`/api/agreements/${agreement.id}/write`}
-      into={IN_AN_AGREEMENT}
+      into={into}
       words={WORDS}
       control={control}
       canWrite={editing}

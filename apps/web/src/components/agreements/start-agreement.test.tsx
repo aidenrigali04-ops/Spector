@@ -84,7 +84,7 @@ function render(client: typeof CLIENT | null, matter: string | null) {
 
 describe("starting an agreement from a chat", () => {
   it("opens at once while it reads the templates, once, filed under the chat's client and on its matter", async () => {
-    templates.mockResolvedValue([]);
+    templates.mockResolvedValue({ templates: [], describes: false });
     render(CLIENT, MATTER);
     expect(host.querySelector('[role="dialog"]')).toBeNull();
     act(() => {
@@ -108,7 +108,7 @@ describe("starting an agreement from a chat", () => {
   });
 
   it("a chat that knows only its matter looks up the matter's client and files under it", async () => {
-    templates.mockResolvedValue([]);
+    templates.mockResolvedValue({ templates: [], describes: false });
     const fetched = vi.fn<(url: string) => Promise<Response>>(async () =>
       Response.json({ client: CLIENT, signed: [], signedCount: 0, out: 0, drafts: 0 }),
     );
@@ -121,7 +121,7 @@ describe("starting an agreement from a chat", () => {
   });
 
   it("when the matter's client can't be read, it files on no matter and the member picks the client", async () => {
-    templates.mockResolvedValue([]);
+    templates.mockResolvedValue({ templates: [], describes: false });
     vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 404 })));
     render(null, MATTER);
     act(() => start());
@@ -130,7 +130,7 @@ describe("starting an agreement from a chat", () => {
   });
 
   it("with the client already known it looks nothing up", async () => {
-    templates.mockResolvedValue([]);
+    templates.mockResolvedValue({ templates: [], describes: false });
     const fetched = vi.fn();
     vi.stubGlobal("fetch", fetched);
     render(CLIENT, MATTER);
@@ -140,7 +140,7 @@ describe("starting an agreement from a chat", () => {
   });
 
   it("says so when the templates can't be read, closes, and tries again next time", async () => {
-    templates.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce([]);
+    templates.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({ templates: [], describes: false });
     render(CLIENT, null);
     act(() => start());
     expect(host.querySelector('[role="dialog"]')).not.toBeNull();
@@ -156,7 +156,7 @@ describe("starting an agreement from a chat", () => {
 
 describe("an agreement a sentence asks for", () => {
   it("waits for the templates, then opens on the one asked for, for the client, matter and signer named", async () => {
-    let come: (all: AgreementTemplate[]) => void = () => {};
+    let come: (all: { templates: AgreementTemplate[]; describes: boolean }) => void = () => {};
     templates.mockReturnValue(new Promise((r) => (come = r)));
     render(CLIENT, MATTER);
     let done = false;
@@ -165,7 +165,7 @@ describe("an agreement a sentence asks for", () => {
     // The box is still working: nothing half-filled shows meanwhile.
     expect(host.querySelector('[role="dialog"]')).toBeNull();
     expect(done).toBe(false);
-    come(TEMPLATES);
+    come({ templates: TEMPLATES, describes: false });
     await settle();
     expect(done).toBe(true);
     expect(dialog).toHaveBeenLastCalledWith(
@@ -178,7 +178,7 @@ describe("an agreement a sentence asks for", () => {
 
   it("closed while the templates are on their way, it stays closed, and says nothing if they never come", async () => {
     const shut = () => act(() => (dialog.mock.lastCall![0] as { onOpenChange: (o: boolean) => void }).onOpenChange(false));
-    let [come, fail]: [(all: AgreementTemplate[]) => void, (e: Error) => void] = [() => {}, () => {}];
+    let [come, fail]: [(all: { templates: AgreementTemplate[]; describes: boolean }) => void, (e: Error) => void] = [() => {}, () => {}];
     templates.mockImplementation(() => new Promise((r, no) => ([come, fail] = [r, no])));
     render(CLIENT, MATTER);
     act(() => start());
@@ -190,7 +190,7 @@ describe("an agreement a sentence asks for", () => {
     expect(notify).not.toHaveBeenCalled();
     act(() => start());
     shut();
-    await act(async () => come(TEMPLATES));
+    await act(async () => come({ templates: TEMPLATES, describes: false }));
     await settle();
     expect(host.querySelector('[role="dialog"]')).toBeNull();
     // They came for the next one, which opens at once.
@@ -200,7 +200,7 @@ describe("an agreement a sentence asks for", () => {
   });
 
   it("is the chat's own client's when the sentence names nobody", async () => {
-    templates.mockResolvedValue(TEMPLATES);
+    templates.mockResolvedValue({ templates: TEMPLATES, describes: false });
     render(CLIENT, MATTER);
     act(() => void begin({ client: null, matter: null, person: null, asks: "Prepare an NDA" }));
     await settle();
