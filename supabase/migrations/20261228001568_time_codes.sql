@@ -6,7 +6,8 @@
 --    run's, has the ones its time was recorded with.
 -- 2. Whether a matter's time is asked for codes: litigation and bankruptcy, and any matter of a client with a LEDES client
 --    code. Whoever can open the matter may ask; they don't see the code itself.
--- 3. A time entry can say which meeting it was logged from: one on its own matter, that the person can open.
+-- 3. A time entry can say which meeting it was logged from: one on its own matter, that the person can open. Once either
+--    of them is on another matter, it no longer does.
 --
 -- It replaces two functions: private.write_invoice_lines (from 20261228001550) and public.time_entry_save (from
 -- 20261224005450).
@@ -34,6 +35,32 @@ $$;
 -- ───────────────────────────── the meeting an entry came from ─────────────────────────────
 alter table public.time_entries add column meeting_id uuid references public.meeting_sessions (id) on delete set null;
 create index time_entries_meeting_idx on public.time_entries (meeting_id);
+
+-- However an entry moves (its sheet, a draft's line), it leaves its meeting behind.
+create or replace function private.time_leaves_meeting()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  new.meeting_id := null;
+  return new;
+end;
+$$;
+revoke all on function private.time_leaves_meeting() from public, anon, authenticated;
+create trigger time_entries_leave_meeting before update of matter_id on public.time_entries
+  for each row when (new.matter_id is distinct from old.matter_id and new.meeting_id is not null)
+  execute function private.time_leaves_meeting();
+
+-- And a meeting that is filed under another matter leaves its time behind.
+create or replace function private.meeting_leaves_time()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  update public.time_entries e set meeting_id = null where e.meeting_id = new.id and e.matter_id is distinct from new.matter_id;
+  return null;
+end;
+$$;
+revoke all on function private.meeting_leaves_time() from public, anon, authenticated;
+create trigger meeting_sessions_leave_time after update of matter_id on public.meeting_sessions
+  for each row when (new.matter_id is distinct from old.matter_id)
+  execute function private.meeting_leaves_time();
 
 -- ───────────────────────────── whether a matter's time takes codes ─────────────────────────────
 create or replace function private.matter_takes_codes(p_matter uuid)
@@ -247,8 +274,6 @@ begin
       rate_cents = v_rate,
       task_code = case when p_fields ? 'task_code' then nullif(p_fields ->> 'task_code', '') else e.task_code end,
       activity_code = case when p_fields ? 'activity_code' then nullif(p_fields ->> 'activity_code', '') else e.activity_code end,
-      -- Moved to another matter, it is no longer that meeting's.
-      meeting_id = case when v_matter = e.matter_id then e.meeting_id end,
       version = e.version + 1,
       updated_at = private.billing_now(ws)
     where e.id = cur.id

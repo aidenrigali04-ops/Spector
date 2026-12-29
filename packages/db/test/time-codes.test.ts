@@ -122,6 +122,27 @@ describe("the meeting a time entry was logged from", () => {
     expect((await record(dana, { matter_id: dispute }, made.id, saved.version)).meeting).toBeNull();
   });
 
+  const meetingOf = async (id: string) => (await run<{ m: string | null }>(dana, "select meeting_id::text as m from public.time_entries where id = $1", [id])).rows[0]!.m;
+
+  it("is let go when the time moves off a draft to another matter", async () => {
+    const made = await record(dana, { matter_id: lease, minutes: 30, narrative: "Call about the lease", meeting_id: await meet(lease) });
+    const draft = (await run<{ id: string }>(dana, "select id::text from public.invoice_create_draft($1)", [lease])).rows[0]!.id;
+    const line = { kind: "time", minutes: 30, rate_cents: 65000, description: "Call about the lease", time_entry_id: made.id };
+    await run(dana, "select public.invoice_save_draft($1, (select version from public.invoices where id = $1), '{}'::jsonb, $2::jsonb)", [draft, JSON.stringify([line])]);
+    expect(await meetingOf(made.id)).not.toBeNull();
+    await run(dana, "select public.invoice_line_move($1, (select version from public.invoices where id = $1), (select id from public.invoice_lines where invoice_id = $1), $2, 'It was about the dispute')", [draft, dispute]);
+    expect(await meetingOf(made.id)).toBeNull();
+  });
+
+  it("is let go when the meeting is filed under another matter, and kept when it isn't", async () => {
+    const meeting = await meet(lease);
+    const made = await record(dana, { matter_id: lease, minutes: 30, meeting_id: meeting });
+    await run(dana, "update public.meeting_sessions set title = 'Call with the landlord' where id = $1", [meeting]);
+    expect(await meetingOf(made.id)).toBe(meeting);
+    await run(dana, "update public.meeting_sessions set matter_id = $2 where id = $1", [meeting, dispute]);
+    expect(await meetingOf(made.id)).toBeNull();
+  });
+
   it("can be deleted, and the time stays", async () => {
     const meeting = await meet(lease);
     const made = await record(dana, { matter_id: lease, minutes: 30, meeting_id: meeting });
