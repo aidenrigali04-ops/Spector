@@ -816,7 +816,7 @@ Four PRs: the **settings page**, the **firm's lists** (expense types and flat fe
 - [x] **Public pages:** the seven that say Spector's LEDES files go out without task codes.
 - [x] **Browser spec:** code an entry, bill it, change one code and clear the other on the draft, and find them in the LEDES file.
 
-**Task and activity codes: built** (`20261228001568_time_codes.sql`)
+**Task and activity codes: built** (`20261228001570_time_codes.sql`)
 
 - Core's `TASK_SETS` and `ACTIVITY_CODES` (`packages/core/src/billing/codes.ts`) are the lists both screens offer. A code from elsewhere that isn't in them stays a choice where it is.
 - `write_invoice_lines` reads a line's `task_code` and `activity_code`. A line that has the keys keeps what they say, none included; a line without them (a billing run's, or a page opened before this went live) takes its entry's.
