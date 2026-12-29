@@ -44,10 +44,12 @@ export interface RefundablePayment {
   id: string;
   amountCents: number;
   refundedCents: number;
+  /** What the firm holds of it as the client's credit. */
+  keptCents?: number;
 }
 
 /** What is left of a payment to give back. */
-export const refundableCents = (p: RefundablePayment) => Math.max(0, p.amountCents - p.refundedCents);
+export const refundableCents = (p: RefundablePayment) => Math.max(0, p.amountCents - p.refundedCents - (p.keptCents ?? 0));
 
 /**
  * Which payments a refund comes from: `payments` newest first, each up to what is left of it. Null when there isn't
@@ -63,4 +65,47 @@ export function allocateRefund(payments: readonly RefundablePayment[], cents: nu
     left -= take;
   }
   return left > 0 ? null : parts;
+}
+
+/** What happens to money a credit note takes past what is owed: back to the client, or kept for their next invoice. */
+export const CREDIT_RETURNS = ["refund", "keep"] as const;
+export type CreditReturn = (typeof CREDIT_RETURNS)[number];
+
+export interface ReturnablePayment extends RefundablePayment {
+  /** Money in operating the firm may hold as the client's credit. Trust money, or a transfer from trust, goes back. */
+  keepable: boolean;
+}
+
+export interface ReturnPlan {
+  refunds: { paymentId: string; amountCents: number }[];
+  keeps: { paymentId: string; amountCents: number }[];
+  /** Of the client's own credit used on this invoice, what they get back to use again. */
+  creditBackCents: number;
+}
+
+/**
+ * How `cents` already paid on an invoice goes back: `payments` newest first, and the client's credit used on it.
+ * Refunding takes the payments first, and only then gives credit back. Keeping gives credit back first, then holds money
+ * from every payment it may, and refunds another only for what is still left. Null when that isn't enough.
+ */
+export function allocateReturn(payments: readonly ReturnablePayment[], clientCreditCents: number, cents: number, how: CreditReturn): ReturnPlan | null {
+  const plan: ReturnPlan = { refunds: [], keeps: [], creditBackCents: 0 };
+  let left = Math.max(0, cents);
+  const giveCreditBack = () => {
+    plan.creditBackCents = Math.min(left, Math.max(0, clientCreditCents));
+    left -= plan.creditBackCents;
+  };
+  if (how === "keep") giveCreditBack();
+  const takeFrom = (from: readonly ReturnablePayment[], into: ReturnPlan["refunds"]) => {
+    for (const p of from) {
+      const take = Math.min(left, refundableCents(p));
+      if (take <= 0) continue;
+      into.push({ paymentId: p.id, amountCents: take });
+      left -= take;
+    }
+  };
+  if (how === "keep") takeFrom(payments.filter((p) => p.keepable), plan.keeps);
+  takeFrom(how === "keep" ? payments.filter((p) => !p.keepable) : payments, plan.refunds);
+  if (how === "refund") giveCreditBack();
+  return left > 0 ? null : plan;
 }

@@ -31,6 +31,10 @@ const Credit = z.object({
     .max(500),
   /** What goes back to the client of money already received: all the credit takes past what is owed. */
   refunds: z.array(RefundPart).max(100).default([]),
+  /** What the firm keeps of it instead, as the client's credit for their next invoice. */
+  keeps: z.array(z.object({ paymentId: Id, amountCents: z.number().int().min(1).max(MAX_CENTS) })).max(100).default([]),
+  /** Of the client's credit this invoice used, what they get back to use again. */
+  creditBackCents: z.number().int().min(0).max(MAX_CENTS).default(0),
 });
 export type CreditNoteInput = z.input<typeof Credit>;
 
@@ -47,13 +51,16 @@ function refusal(error: DbError, what: string): { ok: false; message: string } {
   if (error.code === "23503") return { ok: false, message: GONE };
   if (error.code === "SP403") return { ok: false, message: "Only the matter's lead attorney, an admin or the owner can do that." };
   if (error.code === "23514") {
+    if (/left of the client's credit/.test(said)) return { ok: false, message: "That's more than is left of this credit. Reload to see it as it stands." };
+    if (/goes back to trust/.test(said)) return { ok: false, message: "Money that came from trust can't be kept as credit. It goes back to trust." };
+    if (/no more is kept than|only a payment this invoice received is kept|more of the client's credit is given back/.test(said)) return { ok: false, message: CHANGED };
     if (/no more than is left of its payment/.test(said)) return { ok: false, message: "That's more than is left to refund on this payment. Reload to see it as it stands." };
     if (/that key was used for a/.test(said)) return { ok: false, message: "This was already refunded. Reload to see how the invoice stands." };
     if (/only a payment this invoice received/.test(said)) return { ok: false, message: CHANGED };
     if (/did not go through is sent/.test(said)) return { ok: false, message: "This refund no longer needs recording. Reload to see it." };
     if (/on the day it was sent/.test(said)) return { ok: false, message: "The date sent can't be before the refund was made, or after today." };
     if (/refunded money is not voided/.test(said)) return { ok: false, message: "This credit note gave money back to the client, so it can't be voided." };
-    if (/refunds? .*(its payments|each payment|more than it credits)|refund's payments/.test(said)) return { ok: false, message: "Check the refund's amounts." };
+    if (/refunds? .*(its payments|each payment)|refund's payments|gives back no more than it credits/.test(said)) return { ok: false, message: "Check the refund's amounts." };
     if (/no more than is owed/.test(said)) return { ok: false, message: "That's more than is owed on this invoice now. Reload to see it as it stands." };
     if (/no more than the line/.test(said)) return { ok: false, message: "A line can't be credited for more than it charged, less what was credited before." };
     if (/says what it is for/.test(said)) return { ok: false, message: "Say what the other amount is for." };
@@ -89,6 +96,8 @@ export async function issueCreditNote(invoiceId: string, key: string, input: Cre
     note: c.note || null,
     lines: c.lines.map((l) => ({ invoice_line_id: l.invoiceLineId, description: l.description, amount_cents: l.amountCents })),
     ...(c.refunds.length > 0 ? { refunds: refundParts(c.refunds) } : {}),
+    ...(c.keeps.length > 0 ? { keeps: c.keeps.map((k) => ({ payment_id: k.paymentId, amount_cents: k.amountCents })) } : {}),
+    ...(c.creditBackCents > 0 ? { credit_back_cents: c.creditBackCents } : {}),
   };
   const { data, error } = await tryAsViewer((q) =>
     row<{ id: string; number: string }>(q, "select n.id::text as id, n.number from public.credit_note_issue($1, $2, $3::jsonb) n", [invoiceId, key, JSON.stringify(fields)]),
@@ -155,6 +164,28 @@ export async function refundPayment(invoiceId: string, key: string, input: Refun
   const { error } = await tryAsViewer((q) => rows(q, "select 1 as one from public.refund_create($1, $2, $3::jsonb)", [invoiceId, key, JSON.stringify(fields)]));
   if (error) return refusal(error, "refund a payment");
   const refund = await sendRefunds(invoiceId, key);
+  revalidatePath("/invoices");
+  return { ok: true, refund };
+}
+
+const CreditRefund = z.object({ amountCents: z.number().int().min(1).max(MAX_CENTS), reason: z.string().trim().min(1).max(500), reference: z.string().trim().max(200) });
+export type CreditRefundInput = z.infer<typeof CreditRefund>;
+
+/**
+ * Refunds a client's credit they haven't used, to the payment it came from. No invoice changes. The key makes a second
+ * press return the first refund.
+ */
+export async function refundClientCredit(creditId: string, key: string, input: CreditRefundInput): Promise<Done<{ refund: RefundsSent }>> {
+  if (!Id.safeParse(creditId).success) return { ok: false, message: "This credit was used or refunded. Reload to see it as it stands." };
+  if (!Id.safeParse(key).success) return { ok: false, message: FAILED };
+  const read = CreditRefund.safeParse(input);
+  if (!read.success) return { ok: false, message: "Check the amount, and say why in up to 500 characters." };
+  const fields = { amount_cents: read.data.amountCents, reason: read.data.reason, reference: read.data.reference || null };
+  const { data, error } = await tryAsViewer((q) =>
+    row<{ invoiceId: string }>(q, `select r.invoice_id::text as "invoiceId" from public.client_credit_refund($1, $2, $3::jsonb) r`, [creditId, key, JSON.stringify(fields)]),
+  );
+  if (error) return refusal(error, "refund a client's credit");
+  const refund = await sendRefunds(data!.invoiceId, key);
   revalidatePath("/invoices");
   return { ok: true, refund };
 }

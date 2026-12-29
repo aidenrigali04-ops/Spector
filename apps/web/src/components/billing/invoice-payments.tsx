@@ -93,6 +93,7 @@ export function InvoicePayments({
                   <TD className="py-2">
                     <p className="text-ink">{paymentLabel(p, paymentMethodLabel)}</p>
                     {p.feeCents > 0 ? <p className="text-xs text-muted">Card fee {formatMoney(p.feeCents)}, from operating</p> : null}
+                    {p.keptCents > 0 ? <p className="text-xs text-muted">{formatMoney(p.keptCents)} kept as the client&apos;s credit</p> : null}
                     {p.status === "failed" && p.failureMessage ? <p className="text-xs text-danger">{p.failureMessage}</p> : null}
                     {p.status === "processing" && p.settlesOn ? <p className="text-xs text-muted">Arrives by {formatDay(p.settlesOn)}</p> : null}
                   </TD>

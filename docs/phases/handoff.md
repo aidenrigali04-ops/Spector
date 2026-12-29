@@ -49,7 +49,7 @@ Last brought up to date on Dec 28 by Merge desk, after #291 merged, when the new
 | **M2. Calendar** | ✅ Every slice merged | Nothing open |
 | **M3. Messages** | ✅ Slices 1 to 5 (live channels; the composer; threads, direct messages, Activity, Later and tasks; search, history and holds; channels and the sidebar) | Slice 7, then Slice 6 (AI) |
 | **M4. Docs** | ✅ Every slice but the AI one merged | Slice 8 (AI) |
-| **M5. Invoicing** | ✅ Slices 1 to 3 and 4a merged. 🔄 Slice 4b | Slices 4c and 4d, then 5 and 7; Slice 6 (AI) follows 5. Email needs a mail provider. |
+| **M5. Invoicing** | ✅ Slices 1 to 3 and 4a merged. 🔄 Slices 4b and 4c | Slice 4d, then 5 and 7; Slice 6 (AI) follows 5. Email needs a mail provider. |
 | **M6. Agreements and the portal** | ✅ Slices 1 to 27 and the client portal merged | Fee tables and payments |
 | **M7. Meetings** | Slices 1 to 5 and R1 to R3 merged | R5, then R4 |
 | **M8. Review Tables** | ✅ Every slice merged | Nothing open |
@@ -219,7 +219,8 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - Ignore `invoices/slice1-list-editor` if you find it on the owner's computer: it's a stale local copy of Slice 1. Never push it; delete it.
 - ✅ Slice 4a: revising a sent invoice, and credit notes on what is still owed (#303, migration `20261228001016_credit_notes.sql`). The invoice page's actions moved under a More menu. What was built is in [m5-invoicing.md](m5-invoicing.md), "Slice 4a: built"; open items are in OPEN-ITEMS under "From M5, Slice 4a".
 - 🔄 Slice 4b: refunds, and credit notes on paid invoices (#320, migration `20261228001019_refunds.sql`). Money goes back from the payment it came by and out of the account it went into. A refund the client's bank refuses stays owed to them until the firm records how it sent it. Built: [m5-invoicing.md](m5-invoicing.md), "Slice 4b: built"; open items: OPEN-ITEMS, "From M5, Slice 4b".
-- ⬜ Slice 4c (a client's credit), 4d (simulated disputes), then Slices 5 (billing across the firm) and 7 (acceptance). The owner released the hold on Dec 28. The tasks for 4c and 4d are written in the plan; Slice 5's are written before it is built. When Slice 5 merges, tell the AI owner: Slice 6 waits on it.
+- 🔄 Slice 4c: a client's credit (#322, migration `20261228001020_client_credit.sql`). A credit note on a paid invoice can keep the money as the client's credit. It comes off their next invoice when that is finalized, comes back when that one is voided, and can be refunded from the Payments tab. Built: [m5-invoicing.md](m5-invoicing.md), "Slice 4c: built"; open items: OPEN-ITEMS, "From M5, Slice 4c".
+- ⬜ Slice 4d (simulated disputes), then Slices 5 (billing across the firm) and 7 (acceptance). The owner released the hold on Dec 28. The tasks for 4d are written in the plan; Slice 5's are written before it is built. When Slice 5 merges, tell the AI owner: Slice 6 waits on it.
 - ⬜ Slice 6 (AI): the AI owner's, after Slice 5.
 - Money held for a client goes to the trust account and never pays card fees. The plan has the rules.
 

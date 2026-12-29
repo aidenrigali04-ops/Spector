@@ -4,6 +4,7 @@ import { LINE_KINDS, MAX_CENTS, parseTerms } from "@spector/core";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { DraftInput } from "@/lib/billing";
+import { clientCreditAvailableOn, hasClientCredit } from "@/server/billing/client-credit";
 import { deliverDueEmail, emailOn } from "@/server/billing/email";
 import { readInvoiceOn } from "@/server/billing/invoice";
 import { storedInvoicePdf } from "@/server/billing/pdf";
@@ -16,7 +17,7 @@ import { row, tryAsViewer, type DbError } from "@/server/sql";
  * person can't see answers exactly as one that doesn't exist.
  */
 
-export type Done<T = object> = ({ ok: true } & T) | { ok: false; message: string; stale?: true };
+export type Done<T = object> = ({ ok: true } & T) | { ok: false; message: string; stale?: true; creditChanged?: true };
 
 const GONE = "This invoice was deleted, or you no longer have access to it.";
 const FAILED = "Something went wrong. Try again.";
@@ -52,10 +53,11 @@ const Draft = z.object({
 });
 
 /** A refusal as the person reads it. Missing and walled are 23503; a rule the invoice breaks is 23514. */
-function refusal(error: DbError, what: string): { ok: false; message: string; stale?: true } {
+function refusal(error: DbError, what: string): { ok: false; message: string; stale?: true; creditChanged?: true } {
   const said = error.message ?? "";
   if (error.code === "23503") return { ok: false, message: GONE };
   if (error.code === "SP409") return { ok: false, message: STALE, stale: true };
+  if (error.code === "SP412") return { ok: false, message: "The client's credit changed since you opened this review. Check the total due, then finalize.", creditChanged: true };
   if (error.code === "SP403") return { ok: false, message: "Only the matter's lead attorney, an admin or the owner can do that." };
   if (error.code === "SP410") return { ok: false, message: "This invoice was already finalized. Reload to see it." };
   if (error.code === "42501") return { ok: false, message: "This invoice needs the approval of the matter's lead attorney, an admin or the owner." };
@@ -169,13 +171,18 @@ export async function deleteInvoiceDraft(id: string): Promise<Done> {
 /**
  * Finalizes a draft: the database checks who asks, adds up the lines, takes the next number and locks the invoice.
  * `key` is made when the review sheet opens, so a double-click or a retry returns the same invoice and uses one
- * number. `version` is the draft's version as reviewed: a draft saved since then is refused. The PDF is then drawn and stored; if that fails the invoice is still finalized, and its first download
- * stores it.
+ * number. `version` is the draft's version as reviewed: a draft saved since then is refused. So is one the client's
+ * credit no longer pays `creditCents` of. The PDF is then drawn and stored; if that fails the invoice is still
+ * finalized, and its first download stores it.
  */
-export async function finalizeInvoice(id: string, key: string, version: number): Promise<Done<{ number: string }>> {
+export async function finalizeInvoice(id: string, key: string, version: number, creditCents?: number): Promise<Done<{ number: string }>> {
   if (!Id.safeParse(id).success) return { ok: false, message: GONE };
-  if (!Id.safeParse(key).success || !Number.isInteger(version)) return { ok: false, message: FAILED };
-  const { data, error } = await tryAsViewer((q) => row<{ number: string }>(q, "select number from public.invoice_finalize($1, $2, $3)", [id, key, version]));
+  if (!Id.safeParse(key).success || !Number.isInteger(version) || (creditCents !== undefined && !Number.isSafeInteger(creditCents))) return { ok: false, message: FAILED };
+  const { data, error } = await tryAsViewer(async (q) =>
+    creditCents !== undefined && (await hasClientCredit(q))
+      ? row<{ number: string }>(q, "select number from public.invoice_finalize($1, $2, $3, $4)", [id, key, version, creditCents])
+      : row<{ number: string }>(q, "select number from public.invoice_finalize($1, $2, $3)", [id, key, version]),
+  );
   if (error) return refusal(error, "finalize an invoice");
   const stored = await tryAsViewer(async (q, v) => {
     const invoice = await readInvoiceOn(q, v.firm.id, id);
@@ -184,6 +191,14 @@ export async function finalizeInvoice(id: string, key: string, version: number):
   if (stored.error) console.error("[spector] An invoice was finalized but its PDF wasn't stored", stored.error.code, stored.error.message);
   revalidatePath("/invoices");
   return { ok: true, number: data!.number };
+}
+
+/** The client's credit a draft can use now. Another invoice may have used it since the editor opened. */
+export async function draftCredit(id: string): Promise<Done<{ cents: number }>> {
+  if (!Id.safeParse(id).success) return { ok: false, message: GONE };
+  const { data, error } = await tryAsViewer((q) => clientCreditAvailableOn(q, id));
+  if (error) return refusal(error, "read a client's credit");
+  return { ok: true, cents: data };
 }
 
 export async function voidInvoice(id: string, reason: string): Promise<Done> {

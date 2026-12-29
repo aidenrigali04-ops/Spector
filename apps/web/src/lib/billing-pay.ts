@@ -22,6 +22,8 @@ export interface InvoicePayment {
   createdAt: string;
   /** What has gone back to the client from it, on its way or arrived. */
   refundedCents: number;
+  /** What the firm keeps of it as the client's credit, used since or not. */
+  keptCents: number;
 }
 
 /** Money given back from one payment, as the firm sees it. */
@@ -52,6 +54,34 @@ export interface PaymentListRow extends InvoicePayment {
   matterName: string;
   /** Refunds of it the client's bank refused, still to be sent another way. */
   refundNotSentCents: number;
+}
+
+/** Credit a client has left: part of a payment, held in operating for their next invoice. */
+export interface ClientCreditRow {
+  id: string;
+  leftCents: number;
+  amountCents: number;
+  keptOn: string;
+  /** The invoice it was paid on. */
+  invoiceId: string;
+  invoiceNumber: string | null;
+  clientId: string;
+  clientName: string;
+  matterName: string;
+  /** Access to the matter is limited, so only its own invoices use this credit. */
+  matterOnly: boolean;
+  canRefund: boolean;
+  method: PaymentMethod;
+  reference: string | null;
+  cardLast4: string | null;
+}
+
+export interface ClientCreditList {
+  /** Up to 200 of them. */
+  credits: ClientCreditRow[];
+  /** All of them, listed or not. */
+  count: number;
+  totalCents: number;
 }
 
 export interface PaymentsSummary {
@@ -93,6 +123,9 @@ export interface PayView {
   /** What credit notes took off, and each one. */
   creditedCents: number;
   creditNotes: { number: string; issuedOn: string; totalCents: number }[];
+  /** What the client's own credit paid of it, and what the firm holds of its payments as credit for their next one. */
+  clientCreditCents: number;
+  keptCents: number;
   amountDueCents: number;
   /** Bank transfers on their way: not yet paid, no longer payable. */
   processingCents: number;

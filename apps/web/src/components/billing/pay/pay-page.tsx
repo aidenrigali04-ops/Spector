@@ -140,8 +140,10 @@ function InvoiceSide({ token, view }: { token: string; view: PayView }) {
           {view.creditNotes.map((n) => (
             <Sum key={n.number} label={`Credit note ${n.number}`} cents={-n.totalCents} />
           ))}
-          {view.amountPaidCents + refunded > 0 ? <Sum label="Paid" cents={-(view.amountPaidCents + refunded)} /> : null}
+          {view.clientCreditCents > 0 ? <Sum label="Paid by your credit" cents={-view.clientCreditCents} /> : null}
+          {view.amountPaidCents + refunded + view.keptCents > 0 ? <Sum label="Paid" cents={-(view.amountPaidCents + refunded + view.keptCents)} /> : null}
           {refunded > 0 ? <Sum label="Refunded" cents={refunded} /> : null}
+          {view.keptCents > 0 ? <Sum label="Kept as your credit" cents={view.keptCents} /> : null}
           <Sum label="Amount due" cents={view.amountDueCents} strong />
         </dl>
       </Card>
@@ -365,8 +367,10 @@ function PaidPanel({ view }: { view: PayView }) {
         <h2 className="text-base font-semibold text-ink">{view.creditedCents > 0 ? "Nothing is due" : "Paid in full"}</h2>
         <p className="text-sm text-ink-2">
           {view.creditedCents > 0
-            ? `${view.firmName} credited ${formatMoney(view.creditedCents)} on this invoice.${received.length > 0 ? " Thank you for your payment." : ""}`
-            : `${view.paidAt ? `Paid ${formatInstant(view.paidAt, view.timeZone)}. ` : ""}Thank you.`}
+            ? `${view.firmName} credited ${formatMoney(view.creditedCents)} on this invoice.${view.keptCents > 0 ? ` ${formatMoney(view.keptCents)} was kept as your credit, toward a later invoice.` : ""}${received.length > 0 ? " Thank you for your payment." : ""}`
+            : view.clientCreditCents > 0 && view.clientCreditCents >= view.totalCents
+              ? "Your credit with the firm paid it. Nothing is due."
+              : `${view.paidAt ? `Paid ${formatInstant(view.paidAt, view.timeZone)}. ` : ""}Thank you.`}
         </p>
       </div>
       {received.length > 0 ? (

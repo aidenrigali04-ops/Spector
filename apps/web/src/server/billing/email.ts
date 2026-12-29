@@ -177,10 +177,12 @@ async function write(q: Queryable, c: Claimed, env: Env): Promise<OutgoingEmail>
     amountDueCents: invoice.amountDueCents,
     invoiceVoid: invoice.status === "void",
     creditedCents: invoice.creditedCents,
+    clientCreditCents: invoice.clientCreditCents,
     dueOn: invoice.dueOn,
     replacesNumber: invoice.revisionOf?.number ?? null,
     creditNumber: credit?.number ?? refund?.credit ?? null,
     creditNote: credit?.note ?? null,
+    keptCents: credit ? credit.keptCents + credit.creditBackCents : 0,
     processingCents: Number(processing?.c ?? 0),
     refundTo: refund ? (refund.method === "bank_transfer" ? "Your bank account" : paidBy(refund.method, refund.last4)) : null,
     // A day belongs to a bank transfer; a card's waits only where the bank is refusing it.

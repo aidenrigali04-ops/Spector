@@ -25,6 +25,8 @@ export interface BillingEmailFacts {
   invoiceVoid?: boolean;
   /** What credit notes have taken off the invoice. */
   creditedCents?: number;
+  /** What the client's own credit has paid of it. */
+  clientCreditCents?: number;
   dueOn: string | null;
   /** The voided invoice this one replaces. */
   replacesNumber?: string | null;
@@ -42,6 +44,8 @@ export interface BillingEmailFacts {
   /** Credit notes (their amount is `amountCents`): the number, and the firm's note to the client. */
   creditNumber?: string | null;
   creditNote?: string | null;
+  /** Credit notes: how much of it the firm keeps for the client's next invoice, with any credit of theirs given back. */
+  keptCents?: number;
   /** Refunds (their amount is `amountCents`): where it goes ("Card ending 4242"), and the day a bank transfer arrives. */
   refundTo?: string | null;
   refundArrivesOn?: string | null;
@@ -105,9 +109,10 @@ export function billingEmail(f: BillingEmailFacts): BillingEmail {
     const creditNumber = oneLine(f.creditNumber ?? "");
     const left = f.amountDueCents - (f.processingCents ?? 0);
     subject = `Credit note from ${firm}: ${credit} off invoice ${number}`;
-    lead = `${firm} has issued credit note ${creditNumber} for ${credit} on invoice ${number}, for ${oneLine(f.matterName)}.${left > 0 ? "" : " Nothing more is due on this invoice."}`;
+    lead = `${firm} has issued credit note ${creditNumber} for ${credit} on invoice ${number}, for ${oneLine(f.matterName)}.${left > 0 ? "" : " Nothing more is due on this invoice."}${f.keptCents ? ` ${formatMoney(f.keptCents)} of it is kept as your credit, toward a later invoice.` : ""}`;
     if (f.creditNote?.trim()) lead += `\n\n${f.creditNote.trim()}`;
     facts.push(["Credit note", creditNumber], ["Credit", credit], ["Invoice", number]);
+    if (f.keptCents) facts.push(["Kept as your credit", formatMoney(f.keptCents)]);
     if (f.processingCents) facts.push(["Bank transfer on its way", formatMoney(f.processingCents)]);
     facts.push(["Amount now due", formatMoney(left)]);
     if (due && left > 0) facts.push(["Due", due]);
@@ -128,8 +133,9 @@ export function billingEmail(f: BillingEmailFacts): BillingEmail {
     }
   } else {
     if (f.kind === "invoice") {
-      subject = `Invoice ${number} from ${firm}: ${owed} due${due ? ` ${due}` : ""}`;
-      lead = `${firm} has sent you invoice ${number} for ${oneLine(f.matterName)}.${f.replacesNumber ? ` It replaces invoice ${oneLine(f.replacesNumber)}, which is void.` : ""}`;
+      const covered = f.amountDueCents <= 0 && (f.clientCreditCents ?? 0) > 0;
+      subject = covered ? `Invoice ${number} from ${firm}: paid by your credit` : `Invoice ${number} from ${firm}: ${owed} due${due ? ` ${due}` : ""}`;
+      lead = `${firm} has sent you invoice ${number} for ${oneLine(f.matterName)}.${f.replacesNumber ? ` It replaces invoice ${oneLine(f.replacesNumber)}, which is void.` : ""}${covered ? " Your credit with the firm paid it, so nothing is due." : ""}`;
     } else if ((f.reminderOffset ?? 0) < 0) {
       subject = `Reminder: invoice ${number} from ${firm} is due${due ? ` ${due}` : " soon"}`;
       lead = `This is a reminder that invoice ${number} from ${firm} is due${due ? ` on ${due}` : " soon"}.`;
@@ -144,7 +150,8 @@ export function billingEmail(f: BillingEmailFacts): BillingEmail {
     facts.push(["Invoice", number], ["Amount due", owed]);
     if (f.amountDueCents !== f.totalCents) facts.push(["Invoice total", formatMoney(f.totalCents)]);
     if (f.creditedCents) facts.push(["Credited", formatMoney(f.creditedCents)]);
-    if (due) facts.push(["Due", due]);
+    if (f.clientCreditCents) facts.push(["Paid by your credit", formatMoney(f.clientCreditCents)]);
+    if (due && f.amountDueCents > 0) facts.push(["Due", due]);
   }
   const note = f.note?.trim() || null;
   const attached = f.pdfAttached ? `The ${f.kind === "credit_note" ? "credit note" : "invoice"} is attached as a PDF.` : null;

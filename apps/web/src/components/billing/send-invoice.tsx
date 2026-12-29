@@ -43,6 +43,7 @@ export function SendInvoice({
         totalCents: invoice.totalCents,
         amountDueCents: invoice.amountDueCents,
         creditedCents: invoice.creditedCents,
+        clientCreditCents: invoice.clientCreditCents,
         replacesNumber: invoice.revisionOf?.number ?? null,
         dueOn: invoice.dueOn,
         to,

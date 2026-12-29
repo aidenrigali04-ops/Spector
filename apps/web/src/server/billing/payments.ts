@@ -20,6 +20,7 @@ const PAYMENT_COLUMNS = `p.id::text as id, p.method::text as method, p.status::t
   p.destination::text as destination, p.fee_cents::float8 as "feeCents", p.received_on::text as "receivedOn", p.reference,
   p.card_last4 as "cardLast4", p.settles_on::text as "settlesOn", p.failure_message as "failureMessage",
   coalesce((to_jsonb(p) ->> 'refunded_cents')::float8, 0) as "refundedCents",
+  coalesce((to_jsonb(p) ->> 'kept_cents')::float8, 0) as "keptCents",
   (select coalesce(nullif(pr.display_name, ''), pr.email) from public.profiles pr where pr.id = p.created_by) as "createdByName",
   p.created_at as "createdAt"`;
 
@@ -132,6 +133,8 @@ interface RawPayView {
   total_cents: number;
   amount_paid_cents: number;
   credited_cents?: number;
+  client_credit_cents?: number;
+  kept_cents?: number;
   credit_notes?: { number: string; issued_on: string; total_cents: number }[];
   replaced?: boolean;
   amount_due_cents: number;
@@ -184,6 +187,8 @@ export async function readPayPage(token: string, viewed: boolean, env: Env = pro
     amountPaidCents: Number(raw.amount_paid_cents),
     creditedCents: Number(raw.credited_cents ?? 0),
     creditNotes: (raw.credit_notes ?? []).map((n) => ({ number: n.number, issuedOn: n.issued_on, totalCents: Number(n.total_cents) })),
+    clientCreditCents: Number(raw.client_credit_cents ?? 0),
+    keptCents: Number(raw.kept_cents ?? 0),
     amountDueCents: Number(raw.amount_due_cents),
     processingCents: Number(raw.processing_cents),
     hasPdf: raw.has_pdf,

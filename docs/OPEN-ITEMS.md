@@ -949,13 +949,24 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 ### From M5, Slice 4a (revising and credit notes; 2026-12-28)
 
-- ~~Credit notes only take money off what is still owed.~~ Slice 4b issues one on a paid invoice, with a refund. Keeping it as the client's credit is Slice 4c.
+- ~~Credit notes only take money off what is still owed.~~ Slice 4b issues one on a paid invoice, with a refund. Slice 4c can keep it as the client's credit instead.
 - With approval on, someone who can't issue a credit note doesn't see the action, and there is no "ask for a credit note" request to the approver.
 - The client sees a credit note's number and amount on the payment page but can't download its PDF there. It is attached to the email.
 - A credit note is emailed to the invoice's recipients. Email is off on the hosted site until a mail provider is set (Slice 3b), so until then the firm downloads the PDF and sends it.
 - A credit note, a recorded payment or a void ends a card payment left at the bank's step. With a real processor, its intent must also be cancelled there.
 - "Send again" on an invoice with a bank transfer on its way still asks for the whole amount due in the email. A credit note's email takes the transfer off.
 - Revising an uncollectible invoice opens an ordinary draft: finalized, it is outstanding again.
+
+### From M5, Slice 4c (a client's credit; 2026-12-28)
+
+- Credit from a matter with limited access is used on that matter only, and new matters start that way. A firm that wants credit to move between a client's matters opens the first matter to the firm, or refunds it.
+- Credit is applied whenever there is some. There is no way to leave it unused on one invoice, or to use part of it.
+- Credit only comes from a credit note on a paid invoice. A firm can't record an overpayment, or give goodwill credit nobody paid for.
+- A credit kept while its matter was open to the firm stays usable on other matters only while it is. If the matter's access is limited later, so is the credit.
+- Some states' rules put unearned money in trust. The sheet reminds the person issuing the credit note; Spector doesn't decide it.
+- Nobody is told that a client has credit left. The Payments tab lists it, and closing its matter asks about it.
+- The Payments tab lists the first 200 pieces of credit, by client. Its total counts all of them.
+- The client's page and the invoice's PDF show the credit that was used, not where it came from.
 
 ### From M5, Slice 4b (refunds; 2026-12-28)
 

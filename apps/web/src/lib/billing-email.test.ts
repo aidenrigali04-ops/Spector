@@ -35,6 +35,19 @@ describe("billing's emails", () => {
     expect(e.html).toContain('href="https://spector.example/pay/abc"');
   });
 
+  it("says what the client's own credit paid, and asks for nothing once it paid it all", () => {
+    const part = billingEmail(facts({ amountDueCents: 140000, clientCreditCents: 30000 }));
+    expect(part.subject).toContain("$1,400.00 due Jan 22, 2027");
+    expect(part.text).toContain("Amount due: $1,400.00\nInvoice total: $1,700.00\nPaid by your credit: $300.00\nDue: Jan 22, 2027");
+    const all = billingEmail(facts({ amountDueCents: 0, clientCreditCents: 170000, payUrl: null }));
+    expect(all.subject).toBe("Invoice ML-2026-0147 from Marrow & Lisle LLP: paid by your credit");
+    expect(all.text).toContain("Your credit with the firm paid it, so nothing is due.");
+    expect(all.text).not.toContain("Due:");
+    const kept = billingEmail(facts({ kind: "credit_note", creditNumber: "ML-2026-0147-CN-01", amountCents: 50000, amountDueCents: 0, keptCents: 30000 }));
+    expect(kept.text).toContain("$300.00 of it is kept as your credit, toward a later invoice.");
+    expect(kept.text).toContain("Kept as your credit: $300.00");
+  });
+
   it("reminders read differently before, on and after the due date, and a partly paid invoice shows both figures", () => {
     expect(billingEmail(facts({ kind: "reminder", reminderOffset: -3 })).subject).toBe("Reminder: invoice ML-2026-0147 from Marrow & Lisle LLP is due Jan 22, 2027");
     expect(billingEmail(facts({ kind: "reminder", reminderOffset: 0 })).subject).toBe("Reminder: invoice ML-2026-0147 from Marrow & Lisle LLP is due today");
