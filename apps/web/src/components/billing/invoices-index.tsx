@@ -53,6 +53,7 @@ export function InvoicesIndex({
   choices,
   matters,
   awaiting = [],
+  runsOn = false,
   timeZone,
 }: {
   query: InvoiceQuery;
@@ -61,6 +62,8 @@ export function InvoicesIndex({
   matters: Choice[];
   /** Drafts whose approval was asked of the reader. */
   awaiting?: AwaitingApproval[];
+  /** Whether the database has billing runs yet. */
+  runsOn?: boolean;
   timeZone: string;
 }) {
   const router = useRouter();
@@ -105,7 +108,12 @@ export function InvoicesIndex({
       <div className={FRAME}>
         <BillingNav current="invoices" seesBilling />
         <p className="text-sm text-muted">{DESCRIPTION}</p>
-        <EmptyState art={<FileText aria-hidden className="size-8 text-icon" />} title="No invoices yet" action={<CreateInvoice matters={matters} />}>
+        <EmptyState art={<FileText aria-hidden className="size-8 text-icon" />} title="No invoices yet" action={
+            <span className="flex flex-wrap justify-center gap-2">
+              {runsOn ? <BillClientsLink /> : null}
+              <CreateInvoice matters={matters} />
+            </span>
+          }>
           Start one from a matter. It stays a draft until it is finalized.
         </EmptyState>
       </div>
@@ -120,6 +128,7 @@ export function InvoicesIndex({
       <BillingNav current="invoices" seesBilling />
       <div className="flex flex-wrap items-center gap-3">
         <p className="mr-auto text-sm text-muted">{DESCRIPTION}</p>
+        {runsOn ? <BillClientsLink /> : null}
         <CreateInvoice matters={matters} />
       </div>
 
@@ -461,6 +470,15 @@ function MoreFilters({ query, onApply }: { query: InvoiceQuery; onApply: (patch:
         </div>
       </form>
     </Popover>
+  );
+}
+
+/** To billing many matters at once. */
+function BillClientsLink() {
+  return (
+    <Button asChild>
+      <Link href="/invoices/runs">Bill clients</Link>
+    </Button>
   );
 }
 

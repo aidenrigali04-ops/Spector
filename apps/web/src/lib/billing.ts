@@ -158,6 +158,8 @@ export interface InvoiceDetail {
   duplicateOfNumber: string | null;
   /** The invoice this one replaces, voided when it was revised. */
   revisionOf: { id: string; number: string } | null;
+  /** The billing run it was made in. */
+  billingRunId: string | null;
   /** The invoice that replaces this one: a draft (no number yet) or issued. */
   revisedAs: { id: string; number: string | null } | null;
   lines: InvoiceLine[];

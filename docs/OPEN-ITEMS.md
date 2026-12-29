@@ -957,6 +957,13 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - "Send again" on an invoice with a bank transfer on its way still asks for the whole amount due in the email. A credit note's email takes the transfer off.
 - Revising an uncollectible invoice opens an ordinary draft: finalized, it is outstanding again.
 
+### From M5, Slice 5a (billing runs; 2026-12-28)
+
+- Each invoice in a run is finalized and emailed from the open page, one after another. Leaving the page stops after the one in hand; the rest stay as they were, to tick again.
+- A run bills one invoice per matter. A client who wants all their matters on one bill gets one each.
+- A run's invoices go out without a note. A note to one client is sent from that invoice's own page.
+- A matter's rates aren't checked before a run: time recorded with no rate goes on the draft at $0.00.
+
 ### From M5, Slice 4d (disputes; 2026-12-28)
 
 - Disputes are simulated. With a real processor, `submitEvidence` and `closeDispute` call Stripe's dispute update and close, the files go to Stripe's file upload first, and the bank's decision comes by webhook weeks later.

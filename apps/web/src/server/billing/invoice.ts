@@ -48,6 +48,7 @@ interface Head {
   createdByName: string | null;
   duplicateOfNumber: string | null;
   revisionOf: { id: string; number: string } | null;
+  billingRunId: string | null;
   revisedAs: { id: string; number: string | null } | null;
   canApprove: boolean;
   approvalRequired: boolean;
@@ -89,6 +90,7 @@ export async function readInvoiceOn(q: Queryable, firmId: string, id: string): P
             (select p.display_name from public.profiles p where p.id = i.created_by) as "createdByName",
             (select e.details ->> 'duplicate_of_number' from public.invoice_events e
               where e.invoice_id = i.id and e.type = 'created' limit 1) as "duplicateOfNumber",
+            to_jsonb(i) ->> 'billing_run_id' as "billingRunId",
             (select jsonb_build_object('id', o.id, 'number', o.number) from public.invoices o where o.id = i.revision_of) as "revisionOf",
             (select jsonb_build_object('id', r.id, 'number', r.number) from public.invoices r
               where r.revision_of = i.id order by r.created_at desc, r.id limit 1) as "revisedAs",
@@ -185,6 +187,7 @@ export async function readInvoiceOn(q: Queryable, firmId: string, id: string): P
     createdByName: h.createdByName,
     duplicateOfNumber: h.duplicateOfNumber,
     revisionOf: h.revisionOf,
+    billingRunId: h.billingRunId,
     revisedAs: h.revisedAs,
     lines: lines.map((l) => ({
       ...l,
