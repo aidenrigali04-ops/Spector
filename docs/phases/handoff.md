@@ -88,7 +88,7 @@ Dec 29, about 5:45 am Pacific, after #367 merged. The newest migration on `main`
 | PR | What it brings | Migration | Waits on |
 | --- | --- | --- | --- |
 | #371 | Clients: log a call or a meeting from rough notes (`clients-log`, goes on as it merges) | None | The AI owner's review and its browser tests |
-| #373 | Docs: Proofread a whole document (`docs-proofread`, goes on as it merges) | None | Its checks, then Ready |
+| #373 | Docs: Proofread a whole document (`docs-proofread`, goes on as it merges) | None | Its checks after `main` was merged in, then Merge desk |
 | #374 | Agreements: a retainer asked for when everyone has signed | `20261228001568` | `main` merged in, and its browser tests |
 | #278 | Our own copy of the court opinions | At its turn | The owner: it needs a second database. It conflicts with `main`; leave it alone until then |
 
@@ -100,7 +100,8 @@ Dec 29, about 5:45 am Pacific, after #367 merged. The newest migration on `main`
 
 | Module | What | Where | State |
 | --- | --- | --- | --- |
-| M4 | Docs AI: findings (Task 38) | Local, `docs/ai-findings` | Parked until the writing tasks are in |
+| M4 | Docs AI: findings (Task 38), terms, dates and what changed | `docs/ai-findings` | Reviewed; fixing what the review found |
+| M4 | Docs AI: a document checked against the records (Task 38) | Local, `docs/ai-records-check` | Built; its review follows findings |
 | M5 | The firm's lists: expense types and flat fees | `invoices/slice5d-lists` | Nearly done; task and activity codes and sales tax follow it |
 | Integrations | The rest of Slice 2 (HubSpot) | Local | A real run needs the owner's approval of a HubSpot test account |
 
@@ -108,7 +109,7 @@ Dec 29, about 5:45 am Pacific, after #367 merged. The newest migration on `main`
 
 - **M5:** Slice 7 (acceptance), then Slice 6 (AI).
 - **M1:** after #371, the faster conflict search, then the last three parts of Clients' AI, Smart fill first.
-- **AI owner:** in Docs, in this order after Proofread (#373): findings, Smart fill, Translate, handing work on through chat's cards, and a side-by-side with Gemini in Google Docs. Agreements comes right after Docs' writing tasks, then Calendar and Review Tables.
+- **AI owner:** in Docs, in this order: findings, Smart fill, Translate, handing work on through chat's cards, and a side-by-side with Gemini in Google Docs. Agreements comes right after Docs' writing tasks, then Calendar and Review Tables.
 - **The connector:** the review panel, `find_authorities` and the demo test (see its section below).
 - **Nobody yet:** Case Review.
 
@@ -120,6 +121,7 @@ Dec 29, about 5:45 am Pacific, after #367 merged. The newest migration on `main`
 | `docs-rewrite` | 29 | $0.45 |
 | `docs-write` | 18 | $0.25 |
 | `docs-draft` | 22 | $0.35 |
+| `docs-proofread` | 16 | $0.20 |
 | `docs-findings` (not merged) | 16 | $0.25 |
 | `messages-read`, `messages-catch-up`, `messages-search`, `messages-tasks` | 51 | $0.85 |
 | `meetings-read`, `meetings-tasks`, `meetings-recap` | 35 | $0.56 |
@@ -264,7 +266,8 @@ Transcription, recording, Zoom, Gmail and Outlook still wait: they need other pr
 - ✅ Whoever is given a share or asked to cover is told (`firm-setup/slice4b-share-notices`, #316, migration `20261228001018_told_of_shares_and_covers.sql`). With #310, #314, #315 and #323, that is all of the stack but its last pull request.
 - ✅ A conflict search stays quick after an import (`clients/steady-access-checks`, migration `20261228001038_steady_access_checks.sql`): `private.can_read_client` and `private.can_read_matter`, the search, the names it asks about and what it found no longer depend on when Postgres last counted the tables. Answers are the same.
 - ✅ Slice 6a, the Spector brief (`clients/ai-brief`, no migration, switch `clients-brief`): three to five sentences at the top of a client's or a matter's Overview, on what's next, what's waiting and what changed since the last contact, each linked to its record. **The records reader every product's AI uses now also reads what the firm is waiting for, its promises and its client updates**, and an `AiRecord` can say when it happened (`at`). Not run live: its cases are `packages/evals/datasets/features/clients-brief.jsonl`.
-- 🌿 Left of Slice 6: Log from notes, Smart fill, Draft a follow-up with Next step, and Filters in words with Cleanup ([m1-clients-and-matters.md](m1-clients-and-matters.md), "Slice 6: AI in Clients").
+- ✅ Slice 6b, Log from notes (`clients/ai-log`, no migration, switch `clients-log`): in Log call and Log meeting, "Tidy with Spector" writes rough notes out and finds tasks and changes to what's on file. Each is ticked or not, and all of it is saved with the call, or none. **What it may change is a list in code** (`FACTS` in `server/crm/log-notes.ts`): a new built-in property isn't on it until it's added. **`packages/brain/src/features/fields.ts` fills in properties from written words for any product,** and `noted-tasks.ts` is Meetings' rule for tasks, moved so both use it. Not run live: its cases are `packages/evals/datasets/features/clients-log.jsonl`.
+- 🌿 Left of Slice 6: Smart fill, Draft a follow-up with Next step, and Filters in words with Cleanup ([m1-clients-and-matters.md](m1-clients-and-matters.md), "Slice 6: AI in Clients").
 
 ### M2. Calendar
 
@@ -367,7 +370,8 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
   - ✅ Task 40, first part: Draft with AI, from the Docs home or the Insert menu. An outline to change, then the document a section at a time, each paragraph marked until somebody has read it (no migration).
   - ✅ Task 40, second part: a word before a document with unread paragraphs or unfilled blanks is downloaded, printed or shared (no migration, no switch).
   - ✅ Task 40, last part: the firm's clauses put in word for word where one says what a section should, and its template offered for the same document (no migration).
-  - ⬜ Next, in order: Proofread (43), findings and checks against the records (38), Smart fill, Translate (41), handing work on (44), a side-by-side with Gemini (45).
+  - ✅ Task 43: Proofread. Spelling, grammar and slips listed beside the page, fixed one at a time or together, with what could change the meaning kept apart (no migration, switch `docs-proofread`).
+  - ⬜ Next, in order: findings and checks against the records (38), Smart fill, Translate (41), handing work on (44), a side-by-side with Gemini (45).
 - The owner has a short private list of other Docs follow-ups. Ask for it.
 
 ### M5. Invoicing
@@ -389,8 +393,9 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Slice 5b, last part: billing on Clients' pages (#344, no migration). A Billing section on a client's and a matter's record, Amount due as a column of the clients list, and overdue invoices under Needs attention. Built: [m5-invoicing.md](m5-invoicing.md), "Slice 5b: billing on Clients' pages, built".
 - ✅ Slice 5c, first part: matter budgets (#350, migration `20261228001561_matter_budgets.sql`). A fee budget on a matter, how much of it is used, a line on its drafts from 80%, and a notice to whoever leads the matter at 80% and when it is all used. Built: [m5-invoicing.md](m5-invoicing.md), "5c tasks".
 - ✅ Slice 5c, second part: retainer requests (#356, migration `20261228001563_retainer_requests.sql`). Ask a client for money into trust on a matter, by email or with a link; they pay by card or bank transfer on the same payment page, or the firm records a check, wire or cash. Card fees come from operating. A payment now belongs to an invoice or to a request (`payments.invoice_id` can be empty), so anything that reads payments has to allow for that. Built: [m5-invoicing.md](m5-invoicing.md), "Retainer requests: built"; open items: OPEN-ITEMS, "From M5, Slice 5c (retainer requests)".
-- 🔄 Slice 5d, first part: Settings, Invoicing (migration `20261228001566_billing_settings.sql`). The number prefix and first number, terms, memo and footer, payment instructions for invoices and for trust, rounding (6, 15 or 30 minutes), approval, reminders and the tax ID. Each invoice keeps the increment it was billed by: read `invoices.time_increment_minutes`, never the firm's, for an invoice's hours. Built: [m5-invoicing.md](m5-invoicing.md), "The settings page: built"; open items: OPEN-ITEMS, "From M5, Slice 5d (billing settings)".
-- ⬜ The rest of Slice 5d (the firm's lists, then sales tax) and 7 (acceptance). The owner released the hold on Dec 28. Slice 5's tasks are written in the plan before it is built. When Slice 5 merges, tell the AI owner: Slice 6 waits on it.
+- ✅ Slice 5d, first part: Settings, Invoicing (#364, migration `20261228001566_billing_settings.sql`). The number prefix and first number, terms, memo and footer, payment instructions for invoices and for trust, rounding (6, 15 or 30 minutes), approval, reminders and the tax ID. Each invoice keeps the increment it was billed by: read `invoices.time_increment_minutes`, never the firm's, for an invoice's hours. Built: [m5-invoicing.md](m5-invoicing.md), "The settings page: built"; open items: OPEN-ITEMS, "From M5, Slice 5d (billing settings)".
+- 🔄 Slice 5d, second part: the firm's lists (migration `20261228001567_billing_lists.sql`). Expense types with their LEDES codes, and flat fees the editor's Add item offers, each a tab in Settings, Invoicing. `expenses.expense_type` is now a key into `expense_types`: read a type's name from there (`readExpenseTypesOn`), not from core's list. Built: [m5-invoicing.md](m5-invoicing.md), "The firm's lists: built"; open items: OPEN-ITEMS, "From M5, Slice 5d (the firm's lists)".
+- ⬜ The rest of Slice 5d (task and activity codes, then sales tax) and 7 (acceptance). The owner released the hold on Dec 28. Slice 5's tasks are written in the plan before it is built. When Slice 5 merges, tell the AI owner: Slice 6 waits on it.
 - ⬜ Slice 6 (AI): the AI owner's, after Slice 5.
 - Money held for a client goes to the trust account and never pays card fees. The plan has the rules.
 

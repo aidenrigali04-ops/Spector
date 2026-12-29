@@ -17,6 +17,8 @@ export const AI_FEATURES = [
   "docs-write",
   /** Docs: a whole document from an outline the person edits, section by section (Draft with AI). */
   "docs-draft",
+  /** Docs: Proofread, which lists a document's slips to fix. */
+  "docs-proofread",
   /** Messages: a question about the open conversation, and a thread's summary. */
   "messages-read",
   /** Messages: what's new since someone was last there, in one channel or all of them. */
@@ -33,6 +35,8 @@ export const AI_FEATURES = [
   "meetings-recap",
   /** Clients: the brief at the top of a client's or a matter's page. */
   "clients-brief",
+  /** Clients: rough notes of a call or a meeting, written out as it's logged, with tasks and changes to accept. */
+  "clients-log",
 ] as const;
 export type AiFeature = (typeof AI_FEATURES)[number];
 

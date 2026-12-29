@@ -41,6 +41,15 @@ The example's file is in brackets.
 
 The lists in steps 1, 3, 5 and 8 are shared. Add your product's lines together, and change nobody else's.
 
+## Filling in properties
+
+A feature that reads values for a record's properties out of something written (a call's notes, a letterhead, an agreement) uses `packages/brain/src/features/fields.ts`, and `ai-fields.ts` in core. Log from notes in Clients is the worked example.
+
+- **The feature lists the fields** (`FillField`): its own key, whose it is, its label and type, a choice's options and what it holds now. Build the list from the properties that may be filled in, not from all of them with some taken out.
+- **The model answers with a field, a passage and the words copied from it.** `filledFrom` keeps it only when the words are there, reads the value out of them by its type (`valueIn`), and checks it with the rules for a value typed by hand. The value is never the model's own.
+- **Two different answers are both kept** (`others`), for the person to choose from. What the field already holds isn't offered.
+- **Nothing is filled in until a person says so,** and one that would replace a value starts unticked.
+
 ## The firm's records
 
 A feature that needs more than what's open (whose file it is, what they agreed to, what they owe, what's coming up) uses one reader. Don't write a second.
@@ -65,6 +74,7 @@ A feature that needs more than what's open (whose file it is, what they agreed t
 - The person sees what would change before it changes: the old words beside the new, the value beside where it goes, or the draft with its name.
 - Accepting is an ordinary action of the product. It goes through the product's own server action, which checks the person's rights again, and it's logged as theirs.
 - New or changed text in a Docs editor goes in as the person's own suggestion, in any mode: `suggestWriting` (`components/docs/write-at.ts`) for new blocks, `selection-spector.tsx` for a rewrite.
+- A slip put right (Proofread) is the exception: the person has seen the old words beside the new and pressed Fix, so it goes in as they're editing, an edit or a suggestion, as the spelling card's words do (`components/docs/proof-fixes.ts`). Fix all takes only what code can name as a slip, and everything else waits to be looked at: name what's safe, not what's dangerous.
 - Where the firm keeps its own words for something (a clause, a template), the model only chooses which, by its number. Code puts the words in from the library, fills the merge fields from the record, and makes no call for it (`server/docs/draft-library.ts`).
 - A whole draft the person asked for goes in as it is, not as suggestions: there's nothing of theirs for it to change. Each paragraph is marked, in the saved text, until someone changes its words or keeps it (`DRAFTED` in `packages/core/src/docs/draft.ts`, `extensions/drafted.ts`), and the mark holds what in it to check. Take the marks out of anything that's made from the text (`withoutDrafted`).
 - What a feature writes for a document leaves a `[NEEDED: …]` blank for anything nothing gives. The card lists the blanks, and what `notInPassages` marks, before the person accepts.

@@ -95,7 +95,7 @@ export function contextOf(passages: readonly DocPassage[], pieces: readonly Rewr
 const markNumber = (mark: string) => mark.charCodeAt(0) - 0xe000;
 
 /** A stretch in a prompt that uses `tags`, or `words` for it, with what it keeps in tags of its own. */
-export function pieceBlock(piece: RewritePiece, tags: readonly string[], words = piece.text): string {
+export function pieceBlock(piece: Pick<RewritePiece, "index" | "text" | "kept">, tags: readonly string[], words = piece.text): string {
   const text = (s: string) => escapeText(s, tags);
   const reads = new Map(piece.kept.map((k) => [k.mark, k.reads]));
   // Escaped between what's kept, so the tags written here are the only ones.

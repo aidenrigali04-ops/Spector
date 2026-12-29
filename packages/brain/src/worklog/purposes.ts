@@ -43,6 +43,8 @@ export const WORK_PURPOSES = [
   "docs_outline",
   /** Writing one section of a document from its plan. */
   "docs_section",
+  /** Finding a document's slips: spelling, grammar, a word missing. */
+  "docs_proofread",
   /** Answering a question about a conversation in Messages, from what was said in it. */
   "messages_ask",
   /** Summing up a thread in Messages. */
@@ -63,6 +65,8 @@ export const WORK_PURPOSES = [
   "meetings_recap",
   /** The Spector brief on a client's or a matter's page: what's next, what's waiting, what changed. */
   "clients_brief",
+  /** Rough notes of a call or a meeting, written out as it's logged, with what they leave to be done and what has changed. */
+  "clients_log",
   /** A call whose caller named no purpose. */
   "unspecified",
 ] as const;

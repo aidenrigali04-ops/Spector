@@ -1,5 +1,6 @@
 import "server-only";
 import type { SpectorDb } from "@spector/db";
+import { aiFeatureOn } from "@/lib/ai-features";
 
 export const AI_DECLINED_COPY = "This client declined AI use, so Spector doesn't read their records. It's under AI use on the client's page.";
 
@@ -15,3 +16,6 @@ export async function clientsWhoDeclinedAi(db: SpectorDb, firmId: string, client
   );
   return new Set(rows.map((r) => r.id));
 }
+
+/** Whether a call's or a meeting's notes can be tidied as they're logged: not for a client who said no. The route checks again. */
+export const canTidyNotes = (aiConsent: boolean | null | undefined): boolean => aiConsent !== false && aiFeatureOn(process.env, "clients-log");

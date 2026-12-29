@@ -980,6 +980,13 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - The page has no preview of an invoice. The editor's preview shows the memo, footer and instructions.
 - `billing_set_reminders` (Slice 3b) is no longer called by a page. It still works, and can be dropped in a later migration.
 
+### From M5, Slice 5d (the firm's lists; 2026-12-29)
+
+- An expense type has no price of its own, such as 25 cents a copy or a rate per mile. Each expense says what one cost.
+- A flat fee doesn't go onto a matter's invoices by itself. Somebody picks it.
+- An expense line typed into an invoice, not added from Expenses, has no type. In a LEDES file it goes out as E124, Other.
+- Two admins changing the same type or flat fee at once: the second save wins. The audit log has both.
+
 ### From M5, Slice 5c (retainer requests; 2026-12-29)
 
 - **A refund or a dispute on a retainer payment isn't handled.** The simulated processor never makes one. Before Stripe keys go in, both need a screen and their events.
@@ -1481,6 +1488,11 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - That a draft isn't finished is known in the tab it was started in. Somebody else sees which paragraphs nobody has read, and not that more were to come.
 - Draft with AI chooses from up to 40 clauses and 30 templates, the firm's own first and then by name. A firm that keeps more than that has some it can't choose.
 - The outline shows a clause's title and not its words. They're read in the document, or in Insert > Clause.
+- Proofread doesn't read footnotes, headers and footers, or block quotations. It says so for footnotes and quotations when the document has them.
+- Proofread lists a misspelled word that starts with a capital under "Look at these first", even at the start of a sentence: it may be a name.
+- "too" typed for "two", and "to" for "two", aren't offered: code won't let a fix put a number in.
+- A document proofread again finds the slips that were left as they are. Nothing remembers them, as Ignore does for the spelling check.
+- Proofread's list is this visit's, as the panel's answers are.
 - The word before a document goes out can't hold the browser's own File > Print, and doesn't count a blank in a header or a footer.
 - Ask Spector (⌘J) is in Docs' own list of shortcuts (⌘/), not in the app's (?), which can't tell where a feature is off. Add it there once the switch is on everywhere.
 
@@ -1546,3 +1558,9 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - An invoice doesn't say when it was paid, nor an agreement when it was opened or declined, so the brief can't tell whether that was before the last contact. It lets such a sentence through, and the record it links to shows the day.
 - A client update or a promise about the whole client, on no matter, has no place on the client's page (Slice 8 left that card for later). The brief links the promise to the waiting list, and the update to the client's page.
 - A brief on a client reads its three latest open matters, as every AI feature does, and says when there are more.
+
+### From M1, Log from notes (2026-12-29)
+
+- Notes are read as they're logged. A call that's on the record already can't be tidied, and neither can a plain note.
+- The notes that aren't showing when the call is logged aren't kept: the record has the tidied ones or the typed ones, not both.
+- A change to one of the firm's own properties whose old value is an archived option shows that option's key, not its name.

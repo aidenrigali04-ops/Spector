@@ -3,13 +3,11 @@ import {
   BILLABLE_LABELS,
   DESTINATION_LABELS,
   DISPLAY_STATUS_LABELS,
-  expenseTypeLabel,
   INVOICE_TAB_LABELS,
   PAYMENT_STATUS_LABELS,
   paymentMethodLabel,
   toLedes1998b,
   type BillableKind,
-  type ExpenseType,
   type InvoiceQuery,
   type LedesInvoice,
   type LedesLine,
@@ -19,8 +17,10 @@ import {
   type XlsxDate,
 } from "@spector/core";
 import type { Queryable } from "@spector/db";
+import { expenseTypeName } from "@/lib/billing-lists";
 import { row, rows } from "../sql";
 import { invoicesForExportOn } from "./invoices";
+import { readExpenseTypesOn } from "./lists";
 import { hasRetainers } from "./payments";
 
 /*
@@ -99,7 +99,7 @@ interface WorkRow {
   description: string;
   taskCode: string | null;
   activityCode: string | null;
-  expenseType: ExpenseType | null;
+  expenseType: string | null;
   hasReceipt: boolean;
   state: string;
   invoiceNumber: string | null;
@@ -151,6 +151,7 @@ export async function timeSheetOn(q: Queryable, firmId: string, days: Days, pers
 
 export async function expenseSheetOn(q: Queryable, firmId: string, days: Days, person: string | null): Promise<BillingSheet> {
   const list = await workOn(q, firmId, "expense", days, person);
+  const types = await readExpenseTypesOn(q, firmId);
   return {
     title: "Expenses",
     of: between(days),
@@ -161,7 +162,7 @@ export async function expenseSheetOn(q: Queryable, firmId: string, days: Days, p
       w.clientName,
       w.matterNumber,
       w.matterName,
-      expenseTypeLabel(w.expenseType ?? "other"),
+      expenseTypeName(types, w.expenseType),
       w.description,
       w.quantity,
       money(w.rateCents),
@@ -282,14 +283,17 @@ export async function ledesFileOn(q: Queryable, invoiceId: string): Promise<{ nu
     [invoiceId],
   );
   if (!found?.firmTaxId || !found.clientCode || !found.matterNumber) return null;
-  const lines = await rows<LedesLine>(
+  const lines = await rows<LedesLine & { expenseType: string | null; firmId: string }>(
     q,
     `select l.kind::text as kind, l.entry_date::text as date, l.minutes, l.quantity, l.rate_cents::float8 as "rateCents", l.list_cents::float8 as "listCents",
             l.amount_cents::float8 as "amountCents", l.description, l.task_code as "taskCode", l.activity_code as "activityCode", x.expense_type as "expenseType",
-            l.timekeeper_id::text as "timekeeperId", l.timekeeper_name as "timekeeperName"
+            to_jsonb(l) ->> 'expense_code' as "expenseCode", l.workspace_id::text as "firmId", l.timekeeper_id::text as "timekeeperId", l.timekeeper_name as "timekeeperName"
      from public.invoice_lines l left join public.expenses x on x.id = l.expense_id
      where l.invoice_id = $1 order by l.position`,
     [invoiceId],
   );
-  return { number: found.number, text: toLedes1998b({ ...found, description: `Professional services, ${found.matterName}`, lines }) };
+  // The code it was issued with. An invoice from before those were kept has its types' codes of today.
+  const types = lines[0] ? await readExpenseTypesOn(q, lines[0].firmId) : [];
+  const coded = lines.map((l) => ({ ...l, expenseCode: l.expenseCode ?? types.find((t) => t.key === l.expenseType)?.ledesCode ?? null }));
+  return { number: found.number, text: toLedes1998b({ ...found, description: `Professional services, ${found.matterName}`, lines: coded }) };
 }

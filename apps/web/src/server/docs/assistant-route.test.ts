@@ -2,9 +2,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { docsFixtureModel } from "@spector/brain";
-import { bodyText, draftedSection, type DocAnswer, type DocJSON, type DocOutlining, type DocReading, type DocRewrite, type DocWriting, type DraftOutline } from "@spector/core/docs";
+import { bodyText, draftedSection, type DocAnswer, type DocJSON, type DocOutlining, type DocProof, type DocReading, type DocRewrite, type DocWriting, type DraftOutline } from "@spector/core/docs";
 import { memberOf, openLocalDb, SEED, seedLocalFirm, type LocalDb, type MemberRow } from "@spector/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { misspelledFor } from "./misspelled";
 import { AI_DECLINED_COPY } from "../ai/consent";
 import { AI_LIMIT_COPY, AI_NO_RECORDING_COPY, AI_SPEND_COPY, runAiFeature } from "../ai/run";
 
@@ -27,6 +28,7 @@ const { POST: REWRITE } = await import("@/app/api/docs/[id]/rewrite/route");
 
 const { POST: WRITE } = await import("@/app/api/docs/[id]/write/route");
 const { POST: DRAFT } = await import("@/app/api/docs/[id]/draft/route");
+const { POST: PROOFREAD } = await import("@/app/api/docs/[id]/proofread/route");
 
 const { dana } = SEED.people;
 const ORIGIN = "http://localhost:3000";
@@ -100,6 +102,14 @@ const draft = async (id: string, body: unknown = { step: "outline", request: NDA
     { params: Promise.resolve({ id }) } as never,
   );
   return { status: res.status, cache: res.headers.get("cache-control"), body: (await res.json()) as { outlining?: DocOutlining; writing?: DocWriting; kept?: { content: DocJSON; missing: string[]; named?: { title: string[]; section: string[] } }; revision?: number; notRead?: string[]; error?: string } };
+};
+const SLIPS: DocJSON = { type: "doc", content: [p("We will send you a invoice each month, and you agree to pay it."), p("We write for Belhaven in the the lease dispute.")] };
+const proofread = async (id: string, body: unknown = {}, headers: Record<string, string> = { origin: ORIGIN }) => {
+  const res = await PROOFREAD(
+    new Request(`${ORIGIN}/api/docs/${id}/proofread`, { method: "POST", headers: { host: "localhost:3000", ...headers }, body: JSON.stringify(body) }),
+    { params: Promise.resolve({ id }) } as never,
+  );
+  return { status: res.status, cache: res.headers.get("cache-control"), body: (await res.json()) as { proof?: DocProof; revision?: number; error?: string } };
 };
 /** Every call logged for these features, whoever's, the newest first. */
 const logged = async () =>
@@ -552,6 +562,75 @@ describe("a whole document, drafted", () => {
       expect((await draft(shared, body)).status, JSON.stringify(body)?.slice(0, 80)).toBe(400);
     vi.stubEnv("SPECTOR_FIXTURE_MODE", "false");
     expect((await draft(shared)).status).toBe(404);
+    expect(await logged()).toHaveLength(before);
+  });
+});
+
+describe("proofreading", () => {
+  it("lists each slip with where it is, a name's apart, logs the call as the person's, and changes nothing", async () => {
+    const id = await newDoc(SLIPS);
+    as("dana");
+    const before = (await logged()).length;
+    const { status, cache, body } = await proofread(id);
+    expect({ status, cache }).toEqual({ status: 200, cache: "private, no-store" });
+    expect(body.proof).toEqual({
+      status: "checked",
+      fixes: [
+        expect.objectContaining({ index: 0, start: 17, end: 18, was: "a", now: "an" }),
+        // The client's own name is on file: a word like it may be meant.
+        expect.objectContaining({ index: 1, was: "Belhaven", now: "Bellhaven", look: "name" }),
+        expect.objectContaining({ index: 1, was: "the the", now: "the" }),
+      ],
+      next: null,
+      skipped: [],
+    });
+    expect(body.revision).toBe(0);
+    const all = await logged();
+    expect(all).toHaveLength(before + 1);
+    expect(all[0]).toMatchObject({ purpose: "docs_proofread", memberId: dana, matterId: SEED.matters.contractDispute });
+    expect((await db.asServer((q) => q.query<{ content: unknown }>("select content from public.documents where id = $1", [id]))).rows[0]!.content).toEqual(SLIPS);
+  });
+
+  it("makes no call when there's nothing to read, or nothing left", async () => {
+    as("dana");
+    const before = (await logged()).length;
+    expect((await proofread(await newDoc({ type: "doc", content: [{ type: "paragraph" }] }))).body.proof).toEqual({ status: "empty" });
+    expect((await proofread(await newDoc(SLIPS), { from: 2 })).body.proof).toEqual({ status: "checked", fixes: [], next: null, skipped: [] });
+    expect(await logged()).toHaveLength(before);
+  });
+
+  it("goes by the dictionary the page underlines by, and the firm's own words", async () => {
+    as("dana");
+    const wrong = async () => (await misspelledFor(people.dana))!;
+    const before = await wrong();
+    expect(["recieve", "Lessee's", "lessor", "estoppel", "receive", "the"].filter(before)).toEqual(["recieve"]);
+    expect(before("fernbrook")).toBe(true);
+    await db.asServer((q) => q.query("insert into public.firm_words (workspace_id, word, added_by) values ($1, 'Fernbrook', $2)", [people.dana.firmId, dana]));
+    const after = await wrong();
+    expect([after("fernbrook"), after("fernbrook's"), after("recieve")]).toEqual([false, false, true]);
+  });
+
+  it("is for someone who may edit the document, from Spector, with a client who hasn't declined AI use", async () => {
+    const id = await newDoc(SLIPS);
+    const before = (await logged()).length;
+    as("priya");
+    expect((await proofread(await newDoc(SLIPS, { client: SEED.clients.ridgeway, matter: SEED.matters.ridgewayAcquisition }))).status).toBe(404);
+    expect((await proofread(await onlyToLookAt())).status).toBe(403);
+    as(null);
+    expect((await proofread(id)).status).toBe(401);
+    as("dana");
+    expect((await proofread(await newDoc(SLIPS, { trashed: true }))).status).toBe(404);
+    expect((await proofread(id, {}, { origin: "https://elsewhere.example" })).status).toBe(403);
+    for (const body of [{ from: -1 }, { from: "2" }, { text: "Proofread this instead." }]) expect((await proofread(id, body)).status).toBe(400);
+    await db.asServer((q) => q.query("update public.clients set ai_consent = false where id = $1", [SEED.clients.bellhaven]));
+    try {
+      expect(await proofread(id)).toMatchObject({ status: 403, body: { error: AI_DECLINED_COPY } });
+    } finally {
+      await db.asServer((q) => q.query("update public.clients set ai_consent = null where id = $1", [SEED.clients.bellhaven]));
+    }
+    vi.stubEnv("SPECTOR_FIXTURE_MODE", "");
+    vi.stubEnv("SPECTOR_AI_FEATURES", "docs-read,docs-rewrite");
+    expect((await proofread(id)).status).toBe(404);
     expect(await logged()).toHaveLength(before);
   });
 });
