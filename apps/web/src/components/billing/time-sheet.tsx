@@ -61,6 +61,7 @@ export function TimeSheet({
   everyone,
   exportsOn = false,
   dayOn = false,
+  writesDay = false,
   codeMatters = [],
 }: {
   days: string[];
@@ -78,6 +79,8 @@ export function TimeSheet({
   exportsOn?: boolean;
   /** Whether the database can say what an entry was logged from yet. */
   dayOn?: boolean;
+  /** And Spector can write its descriptions. */
+  writesDay?: boolean;
   /** The matters whose time is asked for a task and an activity code. */
   codeMatters?: string[];
 }) {
@@ -148,7 +151,7 @@ export function TimeSheet({
             </span>
           ) : null}
           {exportsOn ? <ExportButton size="sm" of={{ list: "time", today, everyone, from: days[0]!, to: days.at(-1)! }} /> : null}
-          {dayOn && matters.length > 0 ? <DaySheet key={defaultDay} me={viewer.id} day={defaultDay} week={days} /> : null}
+          {dayOn && matters.length > 0 ? <DaySheet key={defaultDay} me={viewer.id} day={defaultDay} week={days} writes={writesDay} /> : null}
           <Button variant="primary" size="sm" onClick={() => setSheet({ entry: null, matterId: matters[0]?.id ?? "", day: defaultDay })} disabled={matters.length === 0}>
             <Plus aria-hidden className="size-4" />
             New entry
