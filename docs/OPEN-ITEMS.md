@@ -1660,3 +1660,13 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - The draft goes to the person's own mail app, so the record doesn't show that it was sent. Sending from Spector waits for a mail provider.
 - A message longer than about 1,900 characters is copied, to be pasted, since some mail apps cut a longer link.
 - Whoever asks for a next step sees it, and nobody else does. A task that comes of it shows to whoever can open the matter.
+
+### From M1, Filters in words and Cleanup (2026-12-29)
+
+- Filters in words says what the list shows, not how it's sorted or grouped: "biggest first" is said to be left out.
+- It names up to five parts of a request that it didn't use. A sixth isn't mentioned; "and more" at the end would say so.
+- On a phone the filters it makes are in the row that scrolls sideways, past the first ones. The line under them says what they were made from, and not each filter.
+- Cleanup finds two records by how their names look. A client on file under two unlike names, with nothing else in common, isn't found.
+- Two people of one last name whose first names look nothing alike ("Bob" and "Robert") are read together only at the same client.
+- Cleanup reads the first 5,000 clients and the first 5,000 people by name.
+- What Cleanup found is kept while the page is open, and is gone on a reload. What was accepted or dismissed stays.

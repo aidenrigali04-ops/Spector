@@ -2,6 +2,8 @@ import { agreementsReword } from "./agreements-reword";
 import { agreementsProofread } from "./agreements-proofread";
 import { agreementsWrite } from "./agreements-write";
 import { clientsBrief } from "./clients-brief";
+import { clientsCleanup } from "./clients-cleanup";
+import { clientsFilters } from "./clients-filters";
 import { clientsFollowUp } from "./clients-follow-up";
 import { clientsLog } from "./clients-log";
 import { clientsNextStep } from "./clients-next-step";
@@ -54,6 +56,8 @@ export const FEATURE_EVALS: Readonly<Record<string, FeatureEval>> = {
   [clientsFollowUp.name]: clientsFollowUp,
   [clientsNextStep.name]: clientsNextStep,
   [clientsPaste.name]: clientsPaste,
+  [clientsFilters.name]: clientsFilters,
+  [clientsCleanup.name]: clientsCleanup,
 };
 
 export interface FeatureOutcome extends FeatureScore {

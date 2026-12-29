@@ -575,7 +575,7 @@ export function matterViewParams(query: MatterQuery): string | null {
  */
 
 /** Last activity's quick filter as the condition it means. */
-const ACTIVITY_CONDITIONS: Record<ActivityWindow, Condition> = {
+export const ACTIVITY_CONDITIONS: Record<ActivityWindow, Condition> = {
   "7d": { property: "last_activity_at", op: "last_days", value: 7 },
   "30d": { property: "last_activity_at", op: "last_days", value: 30 },
   over30d: { property: "last_activity_at", op: "over_days", value: 30 },
