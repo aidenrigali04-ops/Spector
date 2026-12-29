@@ -194,6 +194,15 @@ test.describe("as Dana", () => {
     await expect(locked.getByRole("button", { name: "Save" })).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(locked).toHaveCount(0);
+    // The keyboard goes on from the entry, and from the button, though the new entry's first field had it as it opened.
+    await expect(entry(page, NARRATIVE)).toBeFocused();
+    const add = page.getByRole("button", { name: /^Add time on / }).first();
+    await add.click();
+    const fresh = page.getByRole("dialog", { name: "New time entry" });
+    await expect(fresh.getByRole("textbox", { name: "Time" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(fresh).toHaveCount(0);
+    await expect(add).toBeFocused();
 
     await page.goto(draftUrl);
     const del = page.getByRole("button", { name: "Delete draft" });

@@ -10,7 +10,7 @@ import { DraftToolbar, SPECTOR_MENU } from "./draft-tools";
 
 vi.mock("@/app/(paper)/(app)/agreements/actions", () => ({ findClauses: vi.fn(async () => []), saveClause: vi.fn() }));
 
-const [onWrite, onReword, onProofread] = [vi.fn(), vi.fn(), vi.fn()];
+const [onWrite, onReword, onProofread, onImprove] = [vi.fn(), vi.fn(), vi.fn(), vi.fn()];
 let root: Root;
 let editor: Editor;
 
@@ -33,7 +33,7 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-const draw = (e: Editor | null, more: { onWrite?: () => void; onProofread?: () => void } = { onWrite, onProofread }) =>
+const draw = (e: Editor | null, more: { onWrite?: () => void; onProofread?: () => void; onImprove?: () => void } = { onWrite, onProofread, onImprove }) =>
   act(() =>
     root.render(
       <TooltipProvider>
@@ -66,17 +66,20 @@ describe("a draft's toolbar", () => {
     expect(onReword).toHaveBeenCalledExactlyOnceWith("shorter");
   });
 
-  it("has Spector proofread the whole draft, with nothing selected", async () => {
+  it("has Spector proofread the whole draft, or find its loose ends, with nothing selected", async () => {
     draw(editor);
     await open(SPECTOR_MENU);
     act(() => item("Proofread it")!.click());
     expect(onProofread).toHaveBeenCalledOnce();
+    await open(SPECTOR_MENU);
+    act(() => item("Improve it")!.click());
+    expect(onImprove).toHaveBeenCalledOnce();
   });
 
   it("has only what's on: rewording alone waits for a selection", async () => {
     draw(editor, {});
     await open(SPECTOR_MENU);
-    expect([item("Write a clause…"), item("Proofread it")]).toEqual([undefined, undefined]);
+    expect([item("Write a clause…"), item("Proofread it"), item("Improve it")]).toEqual([undefined, undefined, undefined]);
     expect(item("Shorter")!.getAttribute("aria-disabled")).toBe("true");
   });
 });
