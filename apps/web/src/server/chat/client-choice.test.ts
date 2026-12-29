@@ -81,6 +81,7 @@ const { DECLINED_IS } = await import("./firm-context");
 const { CHAT_UNAVAILABLE_COPY, chatFileStore, removeFilesFromBeforeADecline } = await import("@/lib/chat-server");
 const { saveProperty } = await import("@/app/(paper)/(app)/clients/property-actions");
 const { bulkRevert, bulkUpdate } = await import("@/app/(paper)/(app)/clients/bulk-actions");
+const { mergeRecords } = await import("@/app/(paper)/(app)/clients/merge-actions");
 const { REMEMBERED_COPY } = await import("@/lib/answer-settings-copy");
 const { POST: CREATE } = await import("@/app/api/chats/route");
 const { POST: SEND } = await import("@/app/api/chats/[id]/messages/route");
@@ -580,6 +581,18 @@ describe("what's found for an answer", () => {
       expect(await bulkRevert({ object: "client", property: "ai_consent", value: true, undo: done.undo })).toMatchObject({ ok: true, count: 1 });
       await settled();
       await out([second]);
+    }, 60_000);
+
+    it("go when two clients are merged and the one kept has declined", async () => {
+      const [keep, other] = ["d0d00000-0000-4000-8000-0000000000a1", "d0d00000-0000-4000-8000-0000000000a2"];
+      for (const [id, name] of [[keep, "Tamsin Freight LLC"], [other, "Tamsin Freight"]])
+        await db.asServer((q) => q.query("insert into public.clients (id, workspace_id, kind, name, created_by) values ($1, $2, 'organization', $3, $4)", [id, SEED.firmId, name, dana.userId]));
+      const kept = await holding(sam, "Paid late in May.");
+      await choose(other!, false);
+      expect(await mergeRecords({ object: "client", keep: keep!, other: other!, take: ["ai_consent"] })).toMatchObject({ ok: true });
+      await settled();
+      await out([kept]);
+      await db.asServer((q) => q.query("update public.clients set ai_consent = null where id = $1", [keep]));
     }, 60_000);
 
     it("go with anyone's next question when the choice was saved another way; one added since stays", async () => {
