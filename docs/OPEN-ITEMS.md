@@ -912,7 +912,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 ### From M5, Slice 2a (time, expenses and rates; 2026-12-22)
 
-- UTBMS task and activity codes have columns on `time_entries` and `invoice_lines` but no picker yet. Slice 2b did not add one.
+- ~~UTBMS task and activity codes have no picker.~~ They do since Slice 5d.
 - The seeded invoices' time lines aren't linked to entries: only unbilled work is seeded.
 - Time that was on an invoice since voided can't be deleted: it stays on the record. Mark it non-billable instead. The message says so.
 - The timer isn't shown in the tab title, and there's no reminder for a timer left running overnight.
@@ -961,7 +961,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 - LEDES 1998B has no field for tax, so tax goes out as an expense line, code E124. A client who needs tax fields takes LEDES 1998BI, which Spector doesn't write.
 - A timekeeper's classification (partner, associate, paralegal) is left empty in a LEDES file: Spector doesn't record it. Some clients' systems ask for it.
-- LEDES task and activity codes come from the time entry. No screen shows or edits them on a time entry or a line yet, so most files will say that codes are missing.
+- ~~No screen shows or edits task and activity codes.~~ The time sheet and the invoice editor do since Slice 5d.
 - The LEDES file is the invoice as issued. Payments, credit notes and client credit aren't in it.
 
 ### From M5, Slice 5b (the Overview; 2026-12-28)
@@ -970,7 +970,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - An invoice paid into trust (an advance) counts as invoiced and collected under Realization and collection, and not in Collected by month.
 - Collected in this month opens the Payments tab, which has no filter by month yet.
 - The Overview reads the firm's invoices when it is opened. A firm with tens of thousands of them may want its yearly figures kept instead of added up each time.
-- An empty task or activity code on a draft's line is filled from its time entry when the draft is saved (Slice 5a). No screen edits codes today; a field for them needs a way to say "none".
+- ~~An empty task or activity code on a draft's line is filled from its time entry when the draft is saved.~~ A line says its own codes, none included, since Slice 5d.
 
 ### From M5, Slice 5d (billing settings; 2026-12-29)
 
@@ -986,6 +986,14 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - A flat fee doesn't go onto a matter's invoices by itself. Somebody picks it.
 - An expense line typed into an invoice, not added from Expenses, has no type. In a LEDES file it goes out as E124, Other.
 - Two admins changing the same type or flat fee at once: the second save wins. The audit log has both.
+
+### From M5, Slice 5d (task and activity codes; 2026-12-29)
+
+- The timer and the quick entry line take no codes. Open the entry to add them.
+- The e-discovery codes and a client's own codes aren't offered.
+- An issued invoice's codes can't change. Revise it, or change them on the draft before it is finalized.
+- Splitting a time entry leaves its meeting on the first half.
+- Flat fees have no task code, so their lines go out in a LEDES file without one.
 
 ### From M5, Slice 5c (retainer requests; 2026-12-29)
 
@@ -1175,7 +1183,6 @@ What Google Docs has and Docs leaves out, and why. None of it is on the blueprin
 
 - Online payment (Stripe's keys): `law-firm-credit-card-processing`, `engagement-letter-automation`, and the first question on `/product/invoices`.
 - Email (`SPECTOR_SMTP_URL`): the same question on `/product/invoices`, the lines that say to send the PDF yourself (`law-firm-billing-guidelines`, `ledes-billing`, `retainer-invoice`), and the lines that say the firm sends the signing link itself (`docusign-for-lawyers`, `legal-client-onboarding`, `offer-letter`, `independent-contractor-agreement`).
-- Task codes on time entries: `grep -rn "task codes" apps/web/content/library` finds the seven pages that say a LEDES file goes out without them.
 - Trust accounting: `best-legal-ai`, `law-firm-billing-software`, `law-practice-management-software`, `clio-alternatives`, `mycase-alternatives`, `iolta-accounting`, `trust-account-reconciliation`, `evergreen-retainer`, `attorney-retainer-fee`, `virtual-law-firm`, `retainer-invoice`.
 - Client sign-in: `client-portal-for-law-firms`. Live calendar sync: `google-workspace-for-lawyers`, `microsoft-365-vs-google-workspace-for-lawyers`.
 - AI drafting or AI edits in Docs: `/features/ai-contract-drafting`, `spellbook-ai-pricing`. Chat that reads the calendar or invoices: `/features/ai-legal-assistant`.

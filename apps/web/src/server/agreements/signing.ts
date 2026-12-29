@@ -11,9 +11,11 @@ import type {
   VariableValues,
 } from "@spector/core/agreements";
 import type { Queryable } from "@spector/db";
+import type { SigningRetainer } from "@/lib/agreement-retainers";
 import { firmDbFromEnv } from "@/lib/db";
 import { call, pgCode } from "../sql";
 import type { CopyData } from "./queries";
+import { signingRetainerOn } from "./retainers";
 
 /*
  * The signing page's side of the database. A signer has no account: their link's token is who they are, so these
@@ -123,6 +125,20 @@ export async function signingView(token: string, key: string | null = null): Pro
   } catch (err) {
     if (hintOf(err) === "signing_locked") return null;
     throw err;
+  }
+}
+
+/**
+ * The retainer the client is asked for with this agreement, for someone who signs as the client; null for none. Read
+ * apart from the agreement, and null when it can't be read: whatever is wrong with it, the agreement still opens.
+ */
+export async function signingRetainer(token: string, key: string | null, inPerson: boolean): Promise<SigningRetainer | null> {
+  if (!isSigningToken(token)) return null;
+  try {
+    return await asLink(key, (q) => signingRetainerOn(q, token, inPerson));
+  } catch (err) {
+    console.error("Couldn't read an agreement's retainer:", err);
+    return null;
   }
 }
 

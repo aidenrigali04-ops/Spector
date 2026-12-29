@@ -21,7 +21,7 @@
 | **27. Open the file after an engagement is signed** | Signing an engagement letter opens one onboarding checklist for the intake owner to confirm. **Built:** branch `agreements/onboarding`, migration `20261224012460` | Slice 24 |
 | Later: AI edits you keep or undo | Waits on live AI and the owner's yes to paid runs | |
 | **28. Fee tables** | A draft or a template has a table of what the firm charges, with a total. **Built:** branch `agreements/fee-table`, no migration | Nothing |
-| 29. A retainer asked for in the agreement | When the last person signs, the client is asked for the retainer, into trust | Slice 28, M5's retainer requests (#356) |
+| **29. A retainer asked for in the agreement** | When the last person signs, the client is asked for the retainer, into trust, and pays it from the page they signed on. **Built:** branch `agreements/retainer-on-signing`, migration `20261228001568` | Slice 28, M5's retainer requests (#356) |
 
 ## Slice 24: Signed copy for people copied in
 
@@ -105,9 +105,22 @@
 - **What it is:** a block of the agreement's text, put in with Fees on the toolbar and changed with Edit fees. Each row is a service, how it's charged (a flat fee, by the hour, or so many at a price each), its price, and what's included. It stands on its own, never inside a list.
 - **Where the arithmetic is:** `packages/core/src/agreements/fee-table.ts`, on Invoicing's `lineAmountCents` and `formatMoney`. Amounts and the total are worked out each time the table is drawn, from its rows. They're never saved, and an amount sent by the browser is dropped.
 - **The total leaves out work by the hour,** and says so under it. A table that's all by the hour has no total.
-- **A price can be left for later.** The table marks it, "What's left" lists it, and the agreement can't be sent until it's there. The server checks this (`feeTableGaps` in `sendAgreementOn`), so it holds for the chat too.
-- **Variables work in it:** `[Matter.Name]` or `{{Matter.Name}}` in a row's words is found, filled and asked for with the text's own. The database looks for blanks only in the text around a table, so the server checks the ones inside.
+- **A price can be left for later.** The table marks it, "What's left" lists it, and the agreement can't be sent until it's there. The server checks this (`feeTableGaps` in `sendAgreementOn`), and since Slice 29 so does the database (`private.agreement_fees_ready`), in the same words.
+- **Variables work in it:** `[Matter.Name]` or `{{Matter.Name}}` in a row's words is found, filled and asked for with the text's own.
 - **Once it's sent it never changes:** its rows are part of the text, which the database locks. The signing page and the signed copy draw the same rows.
 - **It goes everywhere the text goes:** templates, saved clauses, the chat's markup (`[[fees]]`, then a row a line), and Docs, where it becomes a plain table.
 - **Nothing is cut to fit.** A table with more than 30 services, or words that are too long, is refused with the reason, so no fee or term goes missing unseen.
 - **It sets no rates.** A signed table doesn't fill in the matter's rate or fee terms in Invoicing.
+
+## Slice 29: A retainer asked for in the agreement
+
+- **What it is:** a switch in the Send dialog, off unless the sender turns it on: an amount, and how many days after signing it's due. The amount starts as `Fee.Retainer` has it, and the dialog says so when the two differ.
+- **Who can ask:** a lawyer who sees the matter's billing and can work on it. The agreement has to be on an open matter, with someone outside the firm signing as the client (`client`, or `client_2` for a second one). A guarantor or the other side is never asked.
+- **When it's asked:** the database makes the request as the last person signs (`private.agreement_ask_retainer`), due that many days from then. It's one of Invoicing's own requests (Slice 5c), with the agreement's id as its key, so there's never a second one. It's in the name of whoever set it up, whoever signs last. All of it goes into trust.
+- **Where the client sees it:** on the signing page before they sign, and there again once everyone has signed, with "Pay the retainer". It's emailed too where email is on. On the firm's own device, signing in person, there's no button: the host has the link.
+- **It never stops a signature.** If whoever set it up has left, no longer does billing or can't work on the matter, or the matter is closed, the agreement still completes. The agreement's page says why the client wasn't asked, with "Ask for it now" for anyone who can bill on the matter. Whoever set it up is told, with whoever else does the matter's billing when they can't ask themselves, and the firm's owners when nobody else is left to tell. The notice has no amount, and names the agreement and its matter only for someone who can open them.
+- **Sent again, it's asked again:** reverted to a draft, the dialog starts from what was asked before. Each sending sets it or clears it, and nothing changes it once it's out.
+- **One rule for asking:** `private.retainer_ask_as` holds what `public.retainer_ask` did after its own checks, for the member there and for the agreement here.
+- **Not here:** bulk send asks for no retainers, and a template doesn't keep one.
+
+**Tests:** `packages/db/test/agreement-retainers.test.ts`, `retainers.test.ts` in `apps/web/src/server/agreements`, `retainers.test.tsx` in `apps/web/src/components/agreements`, and `e2e/local-signing-retainer.spec.ts`.

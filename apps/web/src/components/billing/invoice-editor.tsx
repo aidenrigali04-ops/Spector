@@ -31,7 +31,9 @@ import type { FlatFee } from "@/lib/billing-lists";
 import type { WorkItem } from "@/lib/billing-time";
 import type { MatterBudget } from "@/server/billing/budget";
 import type { Timekeeper } from "@/server/billing/invoice";
+import { ActivityOptions, TaskOptions } from "./code-options";
 import { BudgetNotice } from "./matter-budget";
+import { NativeSelect } from "./native-select";
 import { UnbilledWork } from "./unbilled-work";
 
 /*
@@ -90,6 +92,9 @@ interface LineState {
   writeDown: string;
   /** Why, for the firm's record. */
   adjustNote: string;
+  /** A time line's UTBMS codes; empty is none. */
+  taskCode: string;
+  activityCode: string;
 }
 
 type Adjust = "none" | "write_down" | "no_charge";
@@ -157,6 +162,8 @@ function initialState(invoice: InvoiceDetail): State {
       adjust: l.noCharge ? "no_charge" : l.listCents != null ? "write_down" : "none",
       writeDown: l.writeDownCents ? moneyText(l.writeDownCents) : "",
       adjustNote: l.adjustNote ?? "",
+      taskCode: l.taskCode ?? "",
+      activityCode: l.activityCode ?? "",
     }),
   );
   const recipients = invoice.recipients.map((r, i): RecipientState => ({ key: lines.length + i, ...r }));
@@ -210,6 +217,8 @@ function reducer(state: State, action: Action): State {
             adjust: "none",
             writeDown: "",
             adjustNote: "",
+            taskCode: "",
+            activityCode: "",
           },
         ],
       };
@@ -233,6 +242,8 @@ function reducer(state: State, action: Action): State {
           adjust: w.billable === "no_charge" ? "no_charge" : "none",
           writeDown: "",
           adjustNote: "",
+          taskCode: w.taskCode ?? "",
+          activityCode: w.activityCode ?? "",
         }),
       );
       return { ...state, nextKey: state.nextKey + added.length, lines: [...state.lines, ...added] };
@@ -389,6 +400,8 @@ function draftOf(state: State, increment: number): DraftInput | null {
       noCharge: read.noCharge,
       writeDownCents: read.writeDownCents,
       adjustNote: read.noCharge || read.writeDownCents > 0 ? line.adjustNote.trim() : "",
+      taskCode: line.taskCode || null,
+      activityCode: line.activityCode || null,
     });
   }
   return {
@@ -521,12 +534,15 @@ const LineRow = memo(function LineRow({
   index,
   increment,
   timekeeperOptions,
+  takesCodes,
   dispatch,
   onOp,
 }: {
   line: LineState;
   index: number;
   increment: number;
+  /** The matter's time is asked for a task and an activity code. */
+  takesCodes: boolean;
   timekeeperOptions: { value: string; label: string }[];
   dispatch: Dispatch<Action>;
   onOp: (op: LineOp, index: number) => void;
@@ -535,6 +551,9 @@ const LineRow = memo(function LineRow({
   const id = useId();
   const read = readLine(line, increment);
   const time = line.kind === "time";
+  // Once shown, they stay, so choosing None doesn't take the field away.
+  const [codesShown, setCodesShown] = useState(line.taskCode !== "" || line.activityCode !== "");
+  const codesOpen = time && (takesCodes || codesShown);
   const patch = (p: Partial<Omit<LineState, "key" | "kind">>) => dispatch({ type: "line", index, patch: p });
   const billed = time && read.minutes !== null ? billableMinutes(read.minutes, increment) : 0;
   const adjust: Adjust = line.kind === "adjustment" ? "none" : line.adjust;
@@ -561,6 +580,7 @@ const LineRow = memo(function LineRow({
                 {adjust === "write_down" ? null : <MenuItem onSelect={() => patch({ adjust: "write_down" })}>Write down</MenuItem>}
                 {adjust === "no_charge" ? null : <MenuItem onSelect={() => patch({ adjust: "no_charge", writeDown: "" })}>No charge</MenuItem>}
                 {adjust === "none" ? null : <MenuItem onSelect={() => patch({ adjust: "none", writeDown: "", adjustNote: "" })}>Bill in full</MenuItem>}
+                {time && !codesOpen ? <MenuItem onSelect={() => setCodesShown(true)}>Add task code</MenuItem> : null}
                 {(time && adjust === "none") || linked ? <MenuSeparator /> : null}
                 {time && adjust === "none" ? <MenuItem onSelect={() => onOp("split", index)}>Split in two…</MenuItem> : null}
                 {linked ? <MenuItem onSelect={() => onOp("move", index)}>Move to another matter…</MenuItem> : null}
@@ -653,6 +673,20 @@ const LineRow = memo(function LineRow({
           {time && read.minutes !== null && billed !== read.minutes ? <span className={CAPTION}>Billed as {formatHours(billed)} h</span> : null}
         </div>
       </div>
+      {codesOpen ? (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Cell caption="Task code">
+            <NativeSelect aria-label={`Line ${n} task code`} value={line.taskCode} onChange={(e) => patch({ taskCode: e.target.value })}>
+              <TaskOptions current={line.taskCode} />
+            </NativeSelect>
+          </Cell>
+          <Cell caption="Activity code">
+            <NativeSelect aria-label={`Line ${n} activity code`} value={line.activityCode} onChange={(e) => patch({ activityCode: e.target.value })}>
+              <ActivityOptions current={line.activityCode} />
+            </NativeSelect>
+          </Cell>
+        </div>
+      ) : null}
       {adjust === "none" ? null : (
         <div className="grid grid-cols-1 items-start gap-3 rounded-sm bg-surface p-2.5 sm:grid-cols-3">
           {adjust === "write_down" ? (
@@ -697,6 +731,7 @@ export function InvoiceEditor({
   creditCents: creditAtLoad = 0,
   budget: budgetAtLoad = null,
   flatFees = [],
+  takesCodes = false,
   emailOn = false,
 }: {
   /** Whether Spector can send email here, so the review can offer "Finalize and send". */
@@ -716,6 +751,8 @@ export function InvoiceEditor({
   budget?: MatterBudget | null;
   /** The firm's flat fees, to add a line from. */
   flatFees?: FlatFee[];
+  /** This matter's time is asked for a task and an activity code. */
+  takesCodes?: boolean;
 }) {
   // Read again with each save: this draft is part of what is used.
   const [budget, setBudget] = useState(budgetAtLoad);
@@ -1146,7 +1183,7 @@ export function InvoiceEditor({
             {state.lines.length ? (
               <ol className="flex flex-col gap-3">
                 {state.lines.map((line, i) => (
-                  <LineRow key={line.key} line={line} index={i} increment={increment} timekeeperOptions={timekeeperOptions} dispatch={dispatch} onOp={openOp} />
+                  <LineRow key={line.key} line={line} index={i} increment={increment} timekeeperOptions={timekeeperOptions} takesCodes={takesCodes} dispatch={dispatch} onOp={openOp} />
                 ))}
               </ol>
             ) : (

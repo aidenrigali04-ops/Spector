@@ -13,7 +13,7 @@ import { foundationOn } from "@/lib/member";
 import { timekeepersOn } from "@/server/billing/invoice";
 import { seesBillingOn } from "@/server/billing/invoices";
 import { hasBillingExports } from "@/server/billing/exports";
-import { billingTodayOn, recordsTimeOn, setsRatesOn, timeMattersOn, workItemsOn } from "@/server/billing/time";
+import { billingTodayOn, recordsTimeOn, setsRatesOn, takesCodesOn, timeMattersOn, workItemsOn } from "@/server/billing/time";
 import { asViewer } from "@/server/sql";
 
 export const metadata: Metadata = { title: "Time" };
@@ -62,6 +62,7 @@ async function Loader({ searchParams }: Pick<PageProps<"/invoices/time">, "searc
         nextWeek: addDays(days[0]!, 7),
         items: items.map((i) => ({ ...i, rateCents: Number(i.rateCents), amountCents: Number(i.amountCents) })),
         matters,
+        codeMatters: await takesCodesOn(q, [...new Set([...matters.map((m) => m.id), ...items.map((i) => i.matterId)])]),
         timekeepers,
         exportsOn,
         viewer: { id: v.id, name: v.name },

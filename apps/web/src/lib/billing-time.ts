@@ -26,6 +26,9 @@ export interface WorkItem {
   billable: BillableKind;
   expenseType: string | null;
   hasReceipt: boolean;
+  /** Time: its UTBMS codes, if it has any. */
+  taskCode: string | null;
+  activityCode: string | null;
   state: WorkState;
   invoiceId: string | null;
   invoiceNumber: string | null;

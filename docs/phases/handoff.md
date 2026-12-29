@@ -151,7 +151,7 @@ Last brought up to date on Dec 29 by Merge desk, after #367 merged. What's open 
 | **M3. Messages** | ✅ Slices 1 to 5 (live channels; the composer; threads, direct messages, Activity, Later and tasks; search, history and holds; channels and the sidebar), 6 (AI, on for the live site since Dec 29) and 7 (acceptance) | Nothing unfinished |
 | **M4. Docs** | ✅ Every slice but the AI one merged. Of that: Ask and Summarize, the selection menu, the firm's records, Help me write, changes in one's own words, and Draft with AI, all on for the live site | The rest of Slice 8 (AI) |
 | **M5. Invoicing** | ✅ Slices 1 to 4, 5a (billing runs), 5b (the Overview, exports, Clients' pages), 5c (matter budgets, retainer requests) and 5d's settings page merged | The rest of 5d (lists, codes, sales tax), then 7; Slice 6 (AI) follows 5. Email needs a mail provider. |
-| **M6. Agreements and the portal** | ✅ Slices 1 to 28 and the client portal merged | Slice 29, a retainer asked for in the agreement, is open (#374) |
+| **M6. Agreements and the portal** | ✅ Slices 1 to 29 and the client portal merged | AI in Agreements (the AI owner's) |
 | **M7. Meetings** | ✅ Slices 1 to 5, R1 to R5, and AI from the typed notes (on for the live site since Dec 29) | Transcription and Zoom wait for the owner |
 | **M8. Review Tables** | ✅ Every slice merged | Nothing open |
 | **S. Site and directory** | ✅ S1 to S28 merged | About waits for the owner. |
@@ -199,7 +199,7 @@ Transcription, recording, Zoom, Gmail and Outlook still wait: they need other pr
 **Who's on what (Dec 29).** A session that finishes its own list takes the next unowned work. What each one is on this minute is under "Right now".
 
 - **The M1 owner session** (it also took over the M6 owner session's list): Clients' AI slice, starting with the Spector brief.
-- **The M3 owner session** (Messages and Meetings): in Agreements, a retainer asked for in the agreement.
+- **The M3 owner session** (Messages and Meetings): nothing open. Agreements' fee tables and retainers are done.
 - **The M5 owner session:** Invoicing's Slices 5 to 7.
 - **The AI owner session:** the shared pattern, Docs' Slice 8, then the AI slices of Agreements, Calendar and Review Tables, in that order. It reviews every other module's AI pull request.
 - **The connector** is built by a session of its own. Ask the owner before you start on it.
@@ -398,8 +398,9 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Slice 5c, first part: matter budgets (#350, migration `20261228001561_matter_budgets.sql`). A fee budget on a matter, how much of it is used, a line on its drafts from 80%, and a notice to whoever leads the matter at 80% and when it is all used. Built: [m5-invoicing.md](m5-invoicing.md), "5c tasks".
 - ✅ Slice 5c, second part: retainer requests (#356, migration `20261228001563_retainer_requests.sql`). Ask a client for money into trust on a matter, by email or with a link; they pay by card or bank transfer on the same payment page, or the firm records a check, wire or cash. Card fees come from operating. A payment now belongs to an invoice or to a request (`payments.invoice_id` can be empty), so anything that reads payments has to allow for that. Built: [m5-invoicing.md](m5-invoicing.md), "Retainer requests: built"; open items: OPEN-ITEMS, "From M5, Slice 5c (retainer requests)".
 - ✅ Slice 5d, first part: Settings, Invoicing (#364, migration `20261228001566_billing_settings.sql`). The number prefix and first number, terms, memo and footer, payment instructions for invoices and for trust, rounding (6, 15 or 30 minutes), approval, reminders and the tax ID. Each invoice keeps the increment it was billed by: read `invoices.time_increment_minutes`, never the firm's, for an invoice's hours. Built: [m5-invoicing.md](m5-invoicing.md), "The settings page: built"; open items: OPEN-ITEMS, "From M5, Slice 5d (billing settings)".
-- 🔄 Slice 5d, second part: the firm's lists (migration `20261228001567_billing_lists.sql`). Expense types with their LEDES codes, and flat fees the editor's Add item offers, each a tab in Settings, Invoicing. `expenses.expense_type` is now a key into `expense_types`: read a type's name from there (`readExpenseTypesOn`), not from core's list. Built: [m5-invoicing.md](m5-invoicing.md), "The firm's lists: built"; open items: OPEN-ITEMS, "From M5, Slice 5d (the firm's lists)".
-- ⬜ The rest of Slice 5d (task and activity codes, then sales tax) and 7 (acceptance). The owner released the hold on Dec 28. Slice 5's tasks are written in the plan before it is built. When Slice 5 merges, tell the AI owner: Slice 6 waits on it.
+- ✅ Slice 5d, second part: the firm's lists (#375, migration `20261228001567_billing_lists.sql`). Expense types with their LEDES codes, and flat fees the editor's Add item offers, each a tab in Settings, Invoicing. `expenses.expense_type` is now a key into `expense_types`: read a type's name from there (`readExpenseTypesOn`), not from core's list. Built: [m5-invoicing.md](m5-invoicing.md), "The firm's lists: built"; open items: OPEN-ITEMS, "From M5, Slice 5d (the firm's lists)".
+- 🔄 Slice 5d, third part: task and activity codes (migration `20261228001570_time_codes.sql`). UTBMS codes on a time entry and on a draft's time line, open from the start on litigation and for clients who take LEDES files, and behind Add task code elsewhere. `time_entry_save` also takes `meeting_id`, for time logged from a meeting. Built: [m5-invoicing.md](m5-invoicing.md), "Task and activity codes: built"; open items: OPEN-ITEMS, "From M5, Slice 5d (task and activity codes)".
+- ⬜ The rest of Slice 5d (sales tax) and 7 (acceptance). The owner released the hold on Dec 28. Slice 5's tasks are written in the plan before it is built. When Slice 5 merges, tell the AI owner: Slice 6 waits on it.
 - ⬜ Slice 6 (AI): the AI owner's, after Slice 5.
 - Money held for a client goes to the trust account and never pays card fees. The plan has the rules.
 
@@ -420,7 +421,7 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
   - ✅ Part 6, the firm's own forms (#273, migration `20261228000320`): the Forms tab in Clients, thirteen ready-made forms, and one link where new clients pick what they need. The rules are under "The firm's own forms" in [phase-3-client-portal.md](phase-3-client-portal.md).
   - ✅ Part 7, the builder (#276, no migration): a form is changed where it stands, by dragging questions in and moving them. An attorney still has to read the thirteen templates.
 - ✅ Slice 28: fee tables (#369, no migration). A table of what the firm charges, in an agreement, a template or a clause: Fees on the toolbar. The total is worked out from the rows with Invoicing's arithmetic and never saved, and a price or variable left empty stops it being sent. How it works is under Slice 28 in [m6-agreements-next.md](m6-agreements-next.md).
-- ⬜ Slice 29: a retainer asked for in the agreement, requested when the last person signs. The M3 owner's, on M5's retainer requests (#356).
+- ✅ Slice 29: a retainer asked for in the agreement (#374, migration `20261228001568_agreement_retainers.sql`). A switch in the Send dialog: the client is asked as the last person signs, into trust, and pays it from the page they signed on. It's one of Invoicing's own requests. If it can't be made the agreement still completes, and whoever set it up is told why. How it works is under Slice 29 in [m6-agreements-next.md](m6-agreements-next.md).
 - ⬜ AI in Agreements: filling in, improving, adding clauses. The AI owner's, right after Docs' writing tasks. What it does and never does is under "AI slices" above.
 
 ### M7. Meetings

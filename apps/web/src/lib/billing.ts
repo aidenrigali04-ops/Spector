@@ -30,6 +30,9 @@ export interface InvoiceLine {
   noCharge?: boolean;
   /** Why, for the firm: never printed on the invoice. */
   adjustNote?: string | null;
+  /** A time line's UTBMS codes, for a LEDES file: never printed on the invoice either. */
+  taskCode?: string | null;
+  activityCode?: string | null;
 }
 
 /** What a written-down or no-charge line says under its description, on the page and on the PDF. Null for a line as recorded. */
@@ -313,5 +316,8 @@ export interface DraftInput {
     noCharge?: boolean;
     writeDownCents?: number;
     adjustNote?: string;
+    /** A time line's UTBMS codes; null is none, whatever its time entry has. Left out, it takes its entry's. */
+    taskCode?: string | null;
+    activityCode?: string | null;
   }[];
 }

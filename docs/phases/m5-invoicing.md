@@ -797,9 +797,34 @@ Four PRs: the **settings page**, the **firm's lists** (expense types and flat fe
 - The local firm starts with three flat fees.
 - **Tests.** `packages/db/test/billing-lists.test.ts` (10), `apps/web/src/server/billing/lists.test.ts` (5) and `apps/web/src/components/billing/billing-lists.test.tsx` (8). Browser: `local-run-lists` (7).
 
+**Task and activity codes: calls made**
+
+- **The codes** are UTBMS's: the litigation, counseling, project and bankruptcy tasks, and activities A101 to A112. A phase that has tasks under it (L100, B200) isn't offered, since a client's system wants the task. A client's own codes and the e-discovery set aren't in it.
+- **Where they are:** on a time entry, and on an invoice's time lines. Both are optional. Expenses and flat fees have none here (a flat fee's line has no place for one in our file yet).
+- **When they show.** The two fields are open on a litigation matter (by its practice area), on any matter of a client that has a LEDES client code, and on an entry that has a code already. Anywhere else, Add task code opens them, so a firm can code its first matter before it has made a LEDES file.
+- **None is an answer.** Today an empty code on a draft's line is filled from its time entry whenever the draft is saved. A line that says what its codes are, none included, now keeps that. A line that says nothing (a billing run's) still takes its entry's.
+- **A line's codes are its own.** Changing them on a draft doesn't change the time entry, as with its words and hours.
+- **They show** beside an entry's words in the Time list and on a draft's line, never on the invoice the client reads. The LEDES file and the time export have them already.
+- **The meeting an entry came from.** `time_entries` also takes an optional `meeting_id`, so Meetings can say which time was logged from a meeting. Moving an entry to another matter clears it.
+
 **Task and activity codes: tasks**
 
-- [ ] **Task and activity codes** on time entries and an invoice's lines (UTBMS), offered on litigation matters and on any matter with a LEDES client code. Then the public pages that say Spector doesn't have them.
+- [x] **Core:** the code sets with their labels, a lookup by code, and the check on one.
+- [x] **Database:** a draft's line keeps the codes it names, none included; whether a matter's fields are open; `time_entries.meeting_id`, taken by `time_entry_save`. Tests: a code changed and cleared on a draft, a run's lines, who may ask about a matter, a meeting on another matter or that the person can't open.
+- [x] **Time entries:** the two fields in the sheet, and the codes in the list.
+- [x] **The editor:** the two fields on a time line, and Add task code in its menu.
+- [x] **Public pages:** the seven that say Spector's LEDES files go out without task codes.
+- [x] **Browser spec:** code an entry, bill it, change one code and clear the other on the draft, and find them in the LEDES file.
+
+**Task and activity codes: built** (`20261228001570_time_codes.sql`)
+
+- Core's `TASK_SETS` and `ACTIVITY_CODES` (`packages/core/src/billing/codes.ts`) are the lists both screens offer. A code from elsewhere that isn't in them stays a choice where it is.
+- `write_invoice_lines` reads a line's `task_code` and `activity_code`. A line that has the keys keeps what they say, none included; a line without them (a billing run's, or a page opened before this went live) takes its entry's.
+- `private.matter_takes_codes` says whether a matter's time is asked for codes. Practice areas are the firm's own words, so it looks for "litigat" and "bankrupt" in them.
+- `time_entry_save` takes `task_code` and `activity_code` when they are sent, and `meeting_id` when an entry is made: a meeting on the same matter that the person can open. Once the entry or the meeting is on another matter, the link is cleared. Its signature is the one it had.
+- The LEDES dialog says where codes go when a file has lines without them.
+- Four of the local firm's entries on the Bellhaven dispute start with codes.
+- **Tests.** `packages/db/test/time-codes.test.ts`, `packages/core/src/billing/codes.test.ts`, `apps/web/src/server/billing/task-codes.test.ts` and `apps/web/src/components/billing/time-sheet.test.tsx`. Browser: `local-run-task-codes` (4).
 
 **Sales tax: tasks**
 

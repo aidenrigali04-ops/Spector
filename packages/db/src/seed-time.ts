@@ -21,6 +21,8 @@ interface SeedEntry {
   minutes: number;
   narrative: string;
   billable?: "billable" | "no_charge" | "non_billable";
+  /** UTBMS task and activity codes, as a firm that bills by LEDES file records them. */
+  codes?: readonly [task: string, activity: string];
 }
 interface SeedExpense {
   by: string;
@@ -40,10 +42,10 @@ export const SEED_TIME = {
     { timekeeper: SAM, cents: 52500, matter: RIDGEWAY_ACQUISITION },
   ],
   entries: [
-    { by: SAM, matter: CONTRACT_DISPUTE, daysAgo: 9, minutes: 126, narrative: "Drafted opposition to the motion to compel" },
-    { by: SAM, matter: CONTRACT_DISPUTE, daysAgo: 8, minutes: 48, narrative: "Call with Morgan Hale on the shipping logs" },
-    { by: DANA, matter: CONTRACT_DISPUTE, daysAgo: 7, minutes: 36, narrative: "Reviewed and revised the opposition" },
-    { by: PRIYA, matter: CONTRACT_DISPUTE, daysAgo: 6, minutes: 90, narrative: "Indexed the produced shipping records" },
+    { by: SAM, matter: CONTRACT_DISPUTE, daysAgo: 9, minutes: 126, narrative: "Drafted opposition to the motion to compel", codes: ["L350", "A103"] },
+    { by: SAM, matter: CONTRACT_DISPUTE, daysAgo: 8, minutes: 48, narrative: "Call with Morgan Hale on the shipping logs", codes: ["L110", "A106"] },
+    { by: DANA, matter: CONTRACT_DISPUTE, daysAgo: 7, minutes: 36, narrative: "Reviewed and revised the opposition", codes: ["L350", "A104"] },
+    { by: PRIYA, matter: CONTRACT_DISPUTE, daysAgo: 6, minutes: 90, narrative: "Indexed the produced shipping records", codes: ["L320", "A110"] },
     { by: SAM, matter: CONTRACT_DISPUTE, daysAgo: 3, minutes: 18, narrative: "Courtesy call to opposing counsel on scheduling", billable: "no_charge" },
     { by: SAM, matter: CONTRACT_DISPUTE, daysAgo: 2, minutes: 72, narrative: "Prepared the deposition outline for the warehouse manager" },
     { by: SAM, matter: CONTRACT_DISPUTE, daysAgo: 1, minutes: 30, narrative: "Internal training on the new e-discovery tool", billable: "non_billable" },
@@ -87,7 +89,7 @@ export async function seedLocalTime(db: SpectorDb, now: Date = new Date()): Prom
   for (const e of SEED_TIME.entries) {
     await db.asMember(e.by, (q) =>
       q.query("select public.time_entry_save(null, null, $1::jsonb)", [
-        JSON.stringify({ matter_id: e.matter, work_date: dayOf(now, e.daysAgo), minutes: e.minutes, narrative: e.narrative, billable: e.billable ?? "billable" }),
+        JSON.stringify({ matter_id: e.matter, work_date: dayOf(now, e.daysAgo), minutes: e.minutes, narrative: e.narrative, billable: e.billable ?? "billable", task_code: e.codes?.[0], activity_code: e.codes?.[1] }),
       ]),
     );
   }

@@ -6,6 +6,7 @@ import { chatOn } from "@/lib/chat-server";
 import { agreementChat } from "@/server/agreements/chat";
 import { filedEngagement } from "@/server/agreements/onboarding";
 import { getAgreementOn } from "@/server/agreements/queries";
+import { agreementRetainerOn } from "@/server/agreements/retainers";
 import { sweepAgreements } from "@/server/agreements/run";
 import { viewOnly } from "@/server/crm/view-only";
 import { asViewer } from "@/server/sql";
@@ -31,6 +32,7 @@ async function Loader({ params, searchParams }: Pick<PageProps<"/agreements/[id]
   try {
     loaded = await asViewer(async (q, viewer) => ({
       agreement: await getAgreementOn(q, viewer, id),
+      retainer: await agreementRetainerOn(q, id),
       reader: { id: viewer.id },
       now: new Date().toISOString(),
       timeZone: viewer.firm.timezone,

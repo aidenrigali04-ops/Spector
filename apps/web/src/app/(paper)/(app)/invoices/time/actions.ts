@@ -1,6 +1,6 @@
 "use server";
 
-import { BILLABLE_KINDS, MAX_CENTS } from "@spector/core";
+import { BILLABLE_KINDS, isActivityCode, isTaskCode, MAX_CENTS } from "@spector/core";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { TimerState, WorkItem } from "@/lib/billing-time";
@@ -54,6 +54,9 @@ const Entry = z.object({
   narrative: z.string().max(2000),
   billable: z.enum(BILLABLE_KINDS),
   rateCents: z.number().int().min(0).max(99_999_999).nullable().optional(),
+  /** Left out, the entry keeps the code it has; null is none. */
+  taskCode: z.string().refine(isTaskCode).nullable().optional(),
+  activityCode: z.string().refine(isActivityCode).nullable().optional(),
 });
 export type EntryInput = z.infer<typeof Entry>;
 
@@ -71,6 +74,8 @@ export async function saveTimeEntry(id: string | null, version: number | null, i
   };
   if (e.timekeeperId) fields.timekeeper_id = e.timekeeperId;
   if (e.rateCents !== undefined && e.rateCents !== null) fields.rate_cents = e.rateCents;
+  if (e.taskCode !== undefined) fields.task_code = e.taskCode;
+  if (e.activityCode !== undefined) fields.activity_code = e.activityCode;
   const { data, error } = await tryAsViewer((q) =>
     row<{ id: string; version: number }>(q, "select id::text as id, version from public.time_entry_save($1, $2, $3::jsonb)", [id, version, JSON.stringify(fields)]),
   );

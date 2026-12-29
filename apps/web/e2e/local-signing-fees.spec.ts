@@ -6,6 +6,9 @@ import { AUTH_STATE, expectAccessible, expectHydrated } from "./docs-support";
  * A fee table in an agreement, from the draft to the signed copy, on local mode's seeded firm: Dana puts one in a copy
  * of the Bellhaven letter, is stopped by the price left out, fills it in and sends it. The client reads the same
  * table on the signing page, on a phone too, and once both have signed it's in the signed copy.
+ *
+ * Its name puts it after local-agreements-onboarding: a run's specs share one database and go in name order, and an
+ * engagement signed here is one more on the lease's matter, where that spec looks for its own alone.
  */
 
 /** Most steps here are a server action on PGlite under next dev: they get longer. */

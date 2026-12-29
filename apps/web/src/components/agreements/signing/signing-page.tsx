@@ -17,6 +17,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { finishSigning, signingPageOpened } from "@/app/(paper)/(sign)/sign/[token]/actions";
+import type { SigningRetainer } from "@/lib/agreement-retainers";
 import { scrollWithin } from "@/lib/scroll-within";
 import type { SigningView } from "@/server/agreements/signing";
 import { Button, Checkbox, Dialog, Menu, MenuContent, MenuItem, MenuTrigger, Skeleton } from "../../ui";
@@ -25,7 +26,7 @@ import { roleName } from "../parties";
 import { DeclineDialog } from "./decline-dialog";
 import { SignatureDialog } from "./signature-dialog";
 import { signatureFont } from "./signature-style";
-import { Consent, fieldName, PANEL_BUTTON, PanelIntro, Signers, stepName, YourPart } from "./signing-panel";
+import { Consent, fieldName, PANEL_BUTTON, PanelIntro, RetainerNote, Signers, stepName, YourPart } from "./signing-panel";
 import { PortalLink, StandingPanel, standingOf } from "./standing";
 
 /*
@@ -56,9 +57,22 @@ const matches = (query: string) => (typeof window !== "undefined" && window.matc
 /**
  * `back` is the agreement's page in Spector, when someone at the firm opened it from there ("Sign now"): a way back
  * in the header, and back there, saying so, once they've signed. `portal` is the firm's client portal, when a client
- * opened it from there: a way back too, for them to take when they're done.
+ * opened it from there: a way back too, for them to take when they're done. `retainer` is what the client is asked to
+ * pay once everyone has signed: said before they sign, and paid from here after.
  */
-export function SigningPage({ token, view, back = null, portal = null }: { token: string; view: SigningView; back?: string | null; portal?: string | null }) {
+export function SigningPage({
+  token,
+  view,
+  retainer = null,
+  back = null,
+  portal = null,
+}: {
+  token: string;
+  view: SigningView;
+  retainer?: SigningRetainer | null;
+  back?: string | null;
+  portal?: string | null;
+}) {
   const router = useRouter();
   const { agreement: a, me, firm } = view;
   const tz = firm.timezone;
@@ -437,6 +451,10 @@ export function SigningPage({ token, view, back = null, portal = null }: { token
 
       <div className="flex flex-1 flex-col lg:flex-row print:block">
         <main className="min-w-0 flex-1 px-2 py-3 sm:px-4 sm:py-6 lg:px-16">
+          {/* Beside the letter it would push the box they tick to agree down under the button; on a phone the panel has it. */}
+          {retainer && canAct && !standing ? (
+            <RetainerNote retainer={retainer} view={view} className="mx-auto mb-4 max-w-[816px] max-lg:hidden print:hidden" />
+          ) : null}
           <article
             aria-label={a.title}
             className="relative mx-auto max-w-[816px] rounded-sm bg-paper px-5 py-8 shadow-[0_1px_3px_rgb(14_20_34/0.10),0_8px_24px_rgb(14_20_34/0.06)] sm:px-[72px] sm:py-[64px] print:shadow-none"
@@ -468,17 +486,18 @@ export function SigningPage({ token, view, back = null, portal = null }: { token
 
         <aside
           aria-label={canAct ? (approving ? "Approve this agreement" : "Sign this agreement") : "This agreement"}
-          className="sticky bottom-0 z-10 flex flex-col gap-3 border-t border-line bg-paper px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgb(14_20_34/0.06)] lg:top-14 lg:bottom-auto lg:h-[calc(100dvh-3.5rem)] lg:w-[328px] lg:shrink-0 lg:gap-5 lg:overflow-y-auto lg:border-t-0 lg:border-l lg:px-5 lg:pt-5 lg:pb-4 lg:shadow-none max-lg:[@media(max-height:30rem)]:static print:hidden"
+          className="sticky bottom-0 z-10 flex flex-col gap-3 border-t border-line bg-paper px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgb(14_20_34/0.06)] lg:top-14 lg:bottom-auto lg:h-[calc(100dvh-3.5rem)] lg:w-[328px] lg:shrink-0 lg:gap-5 lg:scroll-pb-36 lg:overflow-y-auto lg:border-t-0 lg:border-l lg:px-5 lg:pt-5 lg:pb-4 lg:shadow-none max-lg:[@media(max-height:30rem)]:static print:hidden"
         >
           <p aria-live="polite" className="sr-only">
             {said}
           </p>
           {standing ? (
-            <StandingPanel view={view} standing={standing} back={back} portal={portal} arrived={started || finishing} />
+            <StandingPanel view={view} standing={standing} retainer={retainer} back={back} portal={portal} arrived={started || finishing} />
           ) : canAct ? (
             <>
               <div className={clsx(started && "max-lg:hidden")}>
                 <PanelIntro view={view} inSpector={back !== null} approving={approving} />
+                {retainer ? <RetainerNote retainer={retainer} view={view} className="mt-3 lg:hidden" /> : null}
               </div>
               <div className="max-lg:hidden">
                 <YourPart fields={toFill} places={places} isDone={isDone} nextId={started ? (next?.id ?? null) : null} auto={auto} color={color} onGo={goTo} />

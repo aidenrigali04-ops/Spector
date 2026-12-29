@@ -17,7 +17,7 @@ import { emailOn } from "@/server/billing/email";
 import { readInvoiceOn, timekeepersOn, type Timekeeper } from "@/server/billing/invoice";
 import { billableMattersOn } from "@/server/billing/invoices";
 import { readFlatFeesOn } from "@/server/billing/lists";
-import { unbilledOn } from "@/server/billing/time";
+import { takesCodesOn, unbilledOn } from "@/server/billing/time";
 import { viewOnly } from "@/server/crm/view-only";
 import { asViewer } from "@/server/sql";
 
@@ -37,12 +37,12 @@ async function Loader({ params }: Pick<PageProps<"/invoices/[id]/edit">, "params
   if (!foundationOn(process.env)) notFound();
   const { id } = await params;
   const nav = navFeatures(process.env);
-  let loaded: { invoice: InvoiceDetail | null; timekeepers: Timekeeper[]; today: string; me: string; unbilled: WorkItem[]; matters: { id: string; label: string }[]; creditCents: number; budget: MatterBudget | null; flatFees: FlatFee[] };
+  let loaded: { invoice: InvoiceDetail | null; timekeepers: Timekeeper[]; today: string; me: string; unbilled: WorkItem[]; matters: { id: string; label: string }[]; creditCents: number; budget: MatterBudget | null; flatFees: FlatFee[]; takesCodes: boolean };
   try {
     loaded = await asViewer(async (q, v) => {
       const invoice = await readInvoiceOn(q, v.firm.id, id);
-      if (!invoice) return { invoice, timekeepers: [], today: "", me: v.id, unbilled: [], matters: [], creditCents: 0, budget: null, flatFees: [] };
-      const [timekeepers, today, unbilled, matters, creditCents, budget, flatFees] = await Promise.all([
+      if (!invoice) return { invoice, timekeepers: [], today: "", me: v.id, unbilled: [], matters: [], creditCents: 0, budget: null, flatFees: [], takesCodes: false };
+      const [timekeepers, today, unbilled, matters, creditCents, budget, flatFees, coded] = await Promise.all([
         timekeepersOn(q, v.firm.id),
         q.query<{ d: string }>("select private.billing_today($1)::text as d", [v.firm.id]),
         invoice.status === "draft" ? unbilledOn(q, v.firm.id, invoice.matterId) : Promise.resolve([]),
@@ -50,8 +50,9 @@ async function Loader({ params }: Pick<PageProps<"/invoices/[id]/edit">, "params
         invoice.status === "draft" ? clientCreditAvailableOn(q, invoice.id) : 0,
         invoice.status === "draft" ? draftBudgetOn(q, invoice.matterId) : null,
         invoice.status === "draft" ? readFlatFeesOn(q, v.firm.id) : [],
+        invoice.status === "draft" ? takesCodesOn(q, [invoice.matterId]) : [],
       ]);
-      return { invoice, timekeepers, today: today.rows[0]!.d, me: v.id, unbilled, matters, creditCents, budget, flatFees };
+      return { invoice, timekeepers, today: today.rows[0]!.d, me: v.id, unbilled, matters, creditCents, budget, flatFees, takesCodes: coded.length > 0 };
     });
   } catch (err) {
     unstable_rethrow(err);
@@ -64,13 +65,13 @@ async function Loader({ params }: Pick<PageProps<"/invoices/[id]/edit">, "params
       </WithMember>
     );
   }
-  const { invoice, timekeepers, today, me, unbilled, matters, creditCents, budget, flatFees } = loaded;
+  const { invoice, timekeepers, today, me, unbilled, matters, creditCents, budget, flatFees, takesCodes } = loaded;
   if (!invoice) notFound();
   if (invoice.status !== "draft" || (await viewOnly("matter", invoice.matterId))) redirect(`/invoices/${invoice.id}`);
   return (
     <WithMember>
       <PageFrame title="Draft invoice" nav={nav}>
-        <InvoiceEditor key={invoice.id} invoice={invoice} timekeepers={timekeepers} today={today} me={me} unbilled={unbilled} matters={matters} creditCents={creditCents} budget={budget} flatFees={flatFees} emailOn={emailOn(process.env)} />
+        <InvoiceEditor key={invoice.id} invoice={invoice} timekeepers={timekeepers} today={today} me={me} unbilled={unbilled} matters={matters} creditCents={creditCents} budget={budget} flatFees={flatFees} takesCodes={takesCodes} emailOn={emailOn(process.env)} />
       </PageFrame>
     </WithMember>
   );
