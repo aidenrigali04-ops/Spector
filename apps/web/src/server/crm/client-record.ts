@@ -1,6 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import type { Queryable } from "@spector/db";
+import { canTidyNotes } from "@/server/ai/consent";
 import { asViewer, row, rows } from "@/server/sql";
 import { getViewer } from "@/server/viewer";
 import { CLIENT_COLUMNS, toClientRow, type ClientRow, type IndexRow } from "./clients";
@@ -261,14 +262,17 @@ export interface LogChoices {
   members: { id: string; name: string }[];
   /** The person logging: mentions list everyone else. */
   viewerId: string;
+  /** Spector can read a call's or a meeting's notes: the client hasn't said no to AI use. */
+  tidy?: boolean;
 }
 
-export function toLogChoices(record: Pick<ClientRecord, "matters" | "people">, members: Member[], viewerId: string): LogChoices {
+export function toLogChoices(record: Pick<ClientRecord, "client" | "matters" | "people">, members: Member[], viewerId: string): LogChoices {
   return {
     matters: record.matters.map((m) => ({ id: m.id, number: m.number, name: m.name })),
     people: record.people.map((p) => ({ id: p.id, name: p.name, phone: p.phone })),
     members: members.map((m) => ({ id: m.id, name: m.name })),
     viewerId,
+    tidy: canTidyNotes(record.client.aiConsent),
   };
 }
 

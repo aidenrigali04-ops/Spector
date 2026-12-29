@@ -14,6 +14,7 @@ export * from "./answer";
 export * from "./citation";
 export * from "./suggestions";
 export * from "./roles";
+export * from "./ai-fields";
 export * from "./ai-records";
 export * from "./brand";
 export * from "./crm";
