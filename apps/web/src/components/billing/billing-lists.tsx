@@ -17,7 +17,7 @@ const LEDES_LABEL = Object.fromEntries(LEDES_EXPENSE_CODES.map((c) => [c.code, c
 const LEDES_OPTIONS = LEDES_EXPENSE_CODES.map((c) => ({ value: c.code, label: `${c.code} ${c.label}` }));
 
 /** An action's answer, or the words for a request that never came back. */
-async function settle<T>(action: () => Promise<ListResult<T>>): Promise<ListResult<T>> {
+export async function settle<T>(action: () => Promise<ListResult<T>>): Promise<ListResult<T>> {
   try {
     return await action();
   } catch {
@@ -26,7 +26,7 @@ async function settle<T>(action: () => Promise<ListResult<T>>): Promise<ListResu
 }
 
 /** Says what the list is, with its one action. */
-function ListIntro({ children, action }: { children: React.ReactNode; action: React.ReactNode }) {
+export function ListIntro({ children, action }: { children: React.ReactNode; action: React.ReactNode }) {
   return (
     <div className="mb-3 flex items-start justify-between gap-6 max-sm:flex-col max-sm:gap-3">
       <p className="max-w-[60ch] text-sm text-muted">{children}</p>
@@ -36,8 +36,8 @@ function ListIntro({ children, action }: { children: React.ReactNode; action: Re
 }
 
 /** The table's header and last line stay inside the rounded corners. */
-const CARD = "overflow-hidden rounded-lg border border-line bg-card [&_tbody>tr:last-child>td]:border-b-0";
-const ONLY = " Only owners and admins can change it.";
+export const CARD = "overflow-hidden rounded-lg border border-line bg-card [&_tbody>tr:last-child>td]:border-b-0";
+export const ONLY = " Only owners and admins can change it.";
 
 // ───────────────────────────── expense types ─────────────────────────────
 
@@ -302,7 +302,7 @@ function FlatFeeSheet({ fee, onClose }: { fee: FlatFee | null; onClose: () => vo
 // ───────────────────────────── the sheet ─────────────────────────────
 
 /** Saving a sheet's form: null from `save` when it has said what is wrong by itself. */
-function useSaving(onClose: () => void, save: () => Promise<{ ok: true; said: string } | { ok: false; message: string; field?: "name" } | null>) {
+export function useSaving(onClose: () => void, save: () => Promise<{ ok: true; said: string } | { ok: false; message: string; field?: "name" } | null>) {
   const { notify } = useShell();
   const [saving, setSaving] = useState(false);
   const [wrong, setWrong] = useState<{ message: string; field?: "name" } | null>(null);
@@ -324,7 +324,7 @@ function useSaving(onClose: () => void, save: () => Promise<{ ok: true; said: st
   return { saving, submit, nameRef, clear: () => setWrong(null), nameError: wrong?.field === "name" ? wrong.message : undefined, failure: wrong && !wrong.field ? wrong.message : null };
 }
 
-function ListSheet({
+export function ListSheet({
   form,
   title,
   description,

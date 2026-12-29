@@ -1,6 +1,6 @@
 "use client";
 
-import { billableMinutes, formatHours, formatMoney, paymentMethodLabel } from "@spector/core";
+import { billableMinutes, formatHours, formatMoney, paymentMethodLabel, taxLabel } from "@spector/core";
 import { CircleCheck, Clock, Download, Landmark, CreditCard } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useState, useTransition } from "react";
@@ -152,7 +152,7 @@ function InvoiceSide({ token, view }: { token: string; view: PayView }) {
             <li key={i} className="flex gap-4 px-4 py-2.5 text-sm">
               <div className="min-w-0 flex-1">
                 <p className="whitespace-pre-line text-ink">{l.description}</p>
-                <p className="text-xs text-muted">{lineDetail(l, view.timeIncrementMinutes)}</p>
+                <p className="text-xs text-muted">{lineDetail(l, view.timeIncrementMinutes, view.taxName !== null)}</p>
               </div>
               <p className="shrink-0 text-ink tabular-nums">{formatMoney(l.amountCents)}</p>
             </li>
@@ -161,7 +161,7 @@ function InvoiceSide({ token, view }: { token: string; view: PayView }) {
         <dl className="flex flex-col gap-1.5 border-t border-line px-4 py-3 text-sm">
           <Sum label="Subtotal" cents={view.subtotalCents} />
           {view.discountCents > 0 ? <Sum label="Discount" cents={-view.discountCents} /> : null}
-          {view.taxCents > 0 ? <Sum label="Tax" cents={view.taxCents} /> : null}
+          {view.taxName || view.taxCents > 0 ? <Sum label={taxLabel(view.taxName, view.taxPpm)} cents={view.taxCents} /> : null}
           <Sum label="Total" cents={view.totalCents} strong />
           {view.creditNotes.map((n) => (
             <Sum key={n.number} label={`Credit note ${n.number}`} cents={-n.totalCents} />
@@ -180,12 +180,13 @@ function InvoiceSide({ token, view }: { token: string; view: PayView }) {
   );
 }
 
-function lineDetail(l: PayView["lines"][number], increment: number): string {
+function lineDetail(l: PayView["lines"][number], increment: number, hasTax: boolean): string {
   const parts: string[] = [];
   if (l.entryDate) parts.push(formatDay(l.entryDate));
   if (l.timekeeperName) parts.push(l.timekeeperName);
   if (l.kind === "time") parts.push(`${formatHours(billableMinutes(l.minutes ?? 0, increment))} h at ${formatMoney(l.rateCents)}`);
   else if ((l.quantity ?? 1) !== 1) parts.push(`${l.quantity} × ${formatMoney(l.rateCents)}`);
+  if (hasTax && !l.taxed) parts.push("Not taxed");
   return parts.join(" · ");
 }
 

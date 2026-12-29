@@ -85,8 +85,8 @@ export async function readOverviewOn(q: Queryable, firmId: string, period: Overv
       `select m.lead_id::text as "leadId", case when m.lead_id is not null then coalesce(nullif(p.display_name, ''), p.email, 'Former member') end as "leadName",
               nullif(btrim(m.practice_area), '') as area,
               sum(l.worked)::float8 as worked,
-              -- A discount, an adjustment and a credit note take the same part of every line.
-              sum(case when l.lines > 0 then l.timed * greatest(i.total_cents - i.tax_cents - coalesce((to_jsonb(i) ->> 'credited_cents')::bigint, 0), 0) / l.lines else 0 end)::float8 as "timeBilled",
+              -- A discount, an adjustment and a credit note take the same part of every line. Tax isn't fees, billed or given back.
+              sum(case when l.lines > 0 then l.timed * greatest(i.total_cents - i.tax_cents - coalesce((to_jsonb(i) ->> 'credited_cents')::bigint, 0) + c.tax, 0) / l.lines else 0 end)::float8 as "timeBilled",
               sum(i.total_cents - coalesce((to_jsonb(i) ->> 'credited_cents')::bigint, 0))::float8 as invoiced,
               sum(i.amount_paid_cents + coalesce((to_jsonb(i) ->> 'client_credit_cents')::bigint, 0))::float8 as collected
        from public.invoices i
@@ -103,6 +103,9 @@ export async function readOverviewOn(q: Queryable, firmId: string, period: Overv
          from public.invoice_lines x left join public.time_entries e on e.id = x.time_entry_id
          where x.invoice_id = i.id
        ) l
+       cross join lateral (
+         select coalesce(sum((to_jsonb(n) ->> 'tax_cents')::bigint), 0) as tax from public.credit_notes n where n.invoice_id = i.id and n.status = 'issued'
+       ) c
        where i.workspace_id = $1 and i.status in ('open', 'paid', 'uncollectible') and i.issued_on between $2::date and $3::date
        group by m.lead_id, p.display_name, p.email, 3`,
       [firmId, periodStart(period, today), today],
