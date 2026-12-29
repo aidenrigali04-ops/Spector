@@ -16,6 +16,7 @@ import {
   type PageSetup,
 } from "@spector/core/docs";
 import { z } from "zod";
+import { saveDocClause, type ClauseProblem } from "@/server/docs/clauses";
 import { copyDocumentImages } from "@/server/docs/images";
 import { fillNewDocument } from "@/server/docs/templates";
 import { call, row, tryAsViewer, type DbError } from "@/server/sql";
@@ -108,6 +109,19 @@ export async function saveAsTemplate(
   if (error.code === "22023" && (error.message === "has_images" || error.message === "has_suggestions"))
     return { error: error.message };
   return docError(error, "save a template");
+}
+
+/**
+ * Insert > Save as clause: what's selected, as one of the firm's clauses, there for every document and agreement at
+ * once. `text` is the selected blocks as JSON, `schema` the document schema this tab knows.
+ */
+export async function saveAsClause(draft: {
+  title: string;
+  category: string;
+  text: string;
+  schema: number;
+}): Promise<{ id: string } | { error: ClauseProblem }> {
+  return saveDocClause(draft);
 }
 
 /** The gallery's Approve: an admin lets the firm use a waiting template. */

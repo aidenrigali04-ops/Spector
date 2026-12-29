@@ -16,6 +16,7 @@ import { getMarkAttributes, getMarkRange, type Editor } from "@tiptap/core";
 import { redoNoScroll, undoNoScroll } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
+import { canInsertClause } from "./clauses";
 import { chipAttrs, dayIn, ownTimeZone, type ChipAttrs } from "./chips";
 import { copySelection, pasteClipboard, pastePlainClipboard } from "./clipboard";
 import { canInsertContents } from "./extensions/contents";
@@ -161,6 +162,10 @@ export interface DocUi {
   openImageSize: () => void;
   /** Insert > Merge field: the field picker. */
   openMergeField: () => void;
+  /** Insert > Clause: the firm's clause library, searched. */
+  openClauses: () => void;
+  /** Insert > Save as clause: names what's selected and puts it in the library. */
+  saveAsClause: () => void;
   /** File > Save as template: names it and files it in the gallery. */
   saveAsTemplate: () => void;
   /** Where the text's images go up, and how another document's are made this one's. Read once. */
@@ -992,6 +997,24 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
     // Where text goes: not in code.
     isEnabled: (editor) => editor.can().insertContent({ type: MERGE_FIELD, attrs: { key: "Client.Name" } }),
     whyDisabled: () => "Not in code",
+  },
+  clause: {
+    run: (_editor, ui) => {
+      ui.openClauses();
+      return true;
+    },
+    isEnabled: (editor) => canInsertClause(editor.state),
+  },
+  save_clause: {
+    // The text stays as it is: someone who can only read it can still keep a passage for the firm.
+    edits: false,
+    run: (_editor, ui) => {
+      ui.saveAsClause();
+      return true;
+    },
+    // The document's selection, so not while a header is being edited.
+    isEnabled: (editor, ui) => !editor.state.selection.empty && !ui?.nestedEditor(),
+    whyDisabled: () => "Select some text first",
   },
   smart_chips: { run: typeAt },
   "special_characters.section": character("special_characters.section"),

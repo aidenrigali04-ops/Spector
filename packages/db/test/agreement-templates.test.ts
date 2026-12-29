@@ -154,4 +154,51 @@ describe("clauses", () => {
     const theirs = await makeClause(OTTO, "Interest on late bills", other);
     expect(await count(PRIYA, "agreement_clauses", "id = $1", [theirs])).toBe(0);
   });
+
+  describe("one saved from Docs", () => {
+    const LEGAL = {
+      type: "doc",
+      content: [{ type: "orderedList", attrs: { scheme: "legal" }, content: [{ type: "listItem", content: [{ type: "paragraph", content: [{ type: "text", text: "Our terms." }] }] }] }],
+    };
+    const fromDocs = (user: string, title: string, doc: unknown = LEGAL, schema: number | null = 6) =>
+      asUser(user, async (tx) => {
+        const r = await tx.query<{ id: string }>(
+          `insert into public.agreement_clauses (workspace_id, title, category, body, content, doc_content, doc_schema, source)
+           values ($1, $2, 'general', 'Our terms.', $3::jsonb, $4::jsonb, $5, 'firm') returning id`,
+          [firm, title, JSON.stringify(DOC), doc === null ? null : JSON.stringify(doc), schema],
+        );
+        return r.rows[0]!.id;
+      });
+    const kept = async (user: string, id: string) =>
+      asUser(user, async (tx) => (await tx.query<{ doc_content: unknown; doc_schema: number | null }>("select doc_content, doc_schema from public.agreement_clauses where id = $1", [id])).rows[0]);
+
+    it("keeps the document's own text beside the agreement's, for the firm alone", async () => {
+      const id = await fromDocs(PRIYA, "Numbered terms");
+      expect(await kept(SAM, id)).toEqual({ doc_content: LEGAL, doc_schema: 6 });
+      expect(await kept(OTTO, id)).toBeUndefined();
+    });
+
+    it("loses it when the agreement's text changes without it, and not when only the title does", async () => {
+      const id = await fromDocs(PRIYA, "Edited terms");
+      const edit = (sql: string, ...params: unknown[]) => asUser(SAM, (tx) => tx.query(`update public.agreement_clauses set ${sql} where id = $1`, [id, ...params]));
+      // As the library's page saves a new title: the same text with it.
+      await edit("title = 'Renamed terms', content = $2::jsonb, body = 'Our terms.'", JSON.stringify(DOC));
+      expect(await kept(SAM, id)).toEqual({ doc_content: LEGAL, doc_schema: 6 });
+      const other = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "New terms." }] }] };
+      await edit("content = $2::jsonb, body = 'New terms.'", JSON.stringify(other));
+      expect(await kept(SAM, id)).toEqual({ doc_content: null, doc_schema: null });
+      // Both at once, as Docs would save it again.
+      await edit("content = $2::jsonb, doc_content = $3::jsonb, doc_schema = 7", JSON.stringify(DOC), JSON.stringify(LEGAL));
+      expect(await kept(SAM, id)).toEqual({ doc_content: LEGAL, doc_schema: 7 });
+    });
+
+    it("takes a document with the number of its schema, and nothing else", async () => {
+      expect((await refused(fromDocs(PRIYA, "A", {}))).code).toBe("23514");
+      expect((await refused(fromDocs(PRIYA, "A", { type: "doc" }))).code).toBe("23514");
+      expect((await refused(fromDocs(PRIYA, "A", LEGAL, null))).code).toBe("23514");
+      expect((await refused(fromDocs(PRIYA, "A", null))).code).toBe("23514");
+      const long = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "a".repeat(1_000_001) }] }] };
+      expect((await refused(fromDocs(PRIYA, "A", long))).code).toBe("23514");
+    });
+  });
 });

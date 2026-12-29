@@ -113,6 +113,9 @@ describe("the menus", () => {
       "smart_chips",
       "merge_field",
       "—",
+      "clause",
+      "save_clause",
+      "—",
       {
         "Special characters": [
           "special_characters.section",

@@ -106,6 +106,9 @@ const TABLE = [
   // Templates (Slice 6): File > Save as template, and Insert > Merge field.
   { id: "save_as_template", label: "Save as template", keys: null, group: "Common actions" },
   { id: "merge_field", label: "Merge field", keys: null, group: "Common actions" },
+  // The clause library shared with Agreements (Slice 6b): Insert > Clause, and Insert > Save as clause.
+  { id: "clause", label: "Clause", keys: null, group: "Common actions" },
+  { id: "save_clause", label: "Save as clause", keys: null, group: "Common actions" },
   { id: "rename", label: "Rename", keys: null, group: "Common actions" },
   { id: "move", label: "Move", keys: null, group: "Common actions" },
   { id: "trash", label: "Move to trash", keys: null, group: "Common actions" },

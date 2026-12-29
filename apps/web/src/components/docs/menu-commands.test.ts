@@ -97,6 +97,8 @@ function fakeUi(shown: Partial<Record<DocView, boolean>> = {}, inTrash = false) 
     openImageAlt: vi.fn(),
     openImageSize: vi.fn(),
     openMergeField: vi.fn(),
+    openClauses: vi.fn(),
+    saveAsClause: vi.fn(),
     saveAsTemplate: vi.fn(),
     images: { upload: vi.fn(), resolve: vi.fn(async () => ({})), notify: vi.fn() },
     addComment: vi.fn(),

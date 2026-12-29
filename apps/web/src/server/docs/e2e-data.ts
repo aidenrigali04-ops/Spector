@@ -137,6 +137,8 @@ export const e2eOp = z.discriminatedUnion("op", [
   z.object({ op: z.literal("deleteReviewTables"), prefixes: z.array(z.string().min(3)).min(1).max(20) }),
   /** Deletes the firm's own templates named with this prefix (never Spector's starters). */
   z.object({ op: z.literal("deleteTemplates"), prefix: z.string().min(3) }),
+  /** Deletes the firm's own clauses titled with this prefix (never Spector's starters). */
+  z.object({ op: z.literal("deleteClauses"), prefix: z.string().min(3) }),
 ]);
 
 /** The ops that act as a person, under the walls, through the database's own functions. */
@@ -528,6 +530,14 @@ export async function runE2eOp(q: Queryable, op: E2eOp): Promise<unknown> {
       const like = `${op.prefix.replace(/[\\%_]/g, "\\$&")}%`;
       await q.query(
         "delete from public.document_templates where workspace_id = $1 and source = 'firm' and name like $2",
+        [firm, like],
+      );
+      return null;
+    }
+    case "deleteClauses": {
+      const like = `${op.prefix.replace(/[\\%_]/g, "\\$&")}%`;
+      await q.query(
+        "delete from public.agreement_clauses where workspace_id = $1 and source = 'firm' and title like $2",
         [firm, like],
       );
       return null;

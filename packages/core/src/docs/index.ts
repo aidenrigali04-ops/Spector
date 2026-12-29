@@ -1,4 +1,5 @@
 export * from "./build";
+export * from "./clauses";
 export * from "./comments";
 export * from "./suggest-replace";
 export * from "./suggestions";

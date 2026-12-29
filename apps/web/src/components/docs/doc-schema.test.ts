@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { DOC_SCHEMA } from "@spector/core/docs";
+import { CLAUSE_MARKS, CLAUSE_NODES, DOC_SCHEMA } from "@spector/core/docs";
 import { getSchema } from "@tiptap/core";
 import { describe, expect, it } from "vitest";
 import { DOC_EXTENSIONS } from "./doc-body";
@@ -168,5 +168,16 @@ describe("the document schema", () => {
         ],
       }
     `);
+  });
+
+  it("goes into a clause, or is left out of one on purpose: something new has to be put on one side", () => {
+    const schema = getSchema([...DOC_EXTENSIONS, Indent, DocChips({ onOpen: () => undefined, items: () => [], render: () => ({}) })]);
+    // Taken out or turned into text by clauseFromDocs, or refused by clauseBlockers; the page's own parts never get there.
+    const leftOut = {
+      nodes: ["doc", "footnote", "image", "mention", "pageBreak", "tableOfContents"],
+      marks: ["deletion", "insertion", "modification"],
+    };
+    const known = (types: object, kept: ReadonlySet<string>) => Object.keys(types).filter((name) => !kept.has(name)).sort();
+    expect({ nodes: known(schema.nodes, CLAUSE_NODES), marks: known(schema.marks, CLAUSE_MARKS) }).toEqual(leftOut);
   });
 });
