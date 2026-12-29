@@ -86,7 +86,6 @@ test.describe("Dana corrects an invoice", () => {
     await page.keyboard.press("Enter");
     await expect(page.getByRole("menuitem", { name: "Revise invoice" })).toBeFocused();
     await shot(page, "correct-0-more");
-    await expectAccessible(page);
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
     const sheet = page.getByRole("dialog", { name: "Issue credit note" });

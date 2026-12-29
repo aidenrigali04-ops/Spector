@@ -46,7 +46,8 @@ test.describe("as Dana", () => {
     await tabCard(page, "Past due").click();
     await expect(page).toHaveURL(/tab=past_due/);
     await expect(rows(page)).toHaveCount(2);
-    await expect(rows(page).getByTitle("18 days past due")).toHaveCount(2);
+    // The sample invoices count back from the UTC date, a day ahead of the firm's in its evening.
+    await expect(rows(page).getByTitle(/^1[78] days past due$/)).toHaveCount(2);
     await expect(tabCard(page, "Past due")).toHaveAttribute("aria-current", "page");
 
     await tabCard(page, "All").click();

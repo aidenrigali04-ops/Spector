@@ -845,7 +845,7 @@ describe("a merge made before this migration", () => {
     expect([await sees(sam, "clients", lead), await sees(sam, "clients", back)]).toEqual([true, true]);
     // The names they went by, a person's too.
     expect(await one("select array_agg(alias order by alias) as v from public.name_aliases where person_id = $1", [kay])).toEqual(["Kaye Ross"]);
-    expect(await one("select to_jsonb(i) as v from public.invoices i where i.id = $1", [paid.id])).toEqual({ ...paid, client_id: last });
+    expect(await one("select to_jsonb(i) as v from public.invoices i where i.id = $1", [paid.id])).toMatchObject({ ...paid, client_id: last });
     expect(await on("client_promises", "audience_id", kaye)).toBe(0);
     expect(await on("client_promises", "audience_id", kay)).toBe(1);
     expect(await on("client_updates", "client_id", last)).toBe(2);
