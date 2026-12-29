@@ -406,6 +406,10 @@ describe("signing in: the code step", () => {
 });
 
 describe("Spector's attempt limits (review I1: no lockout by strangers)", () => {
+  // Attempts are counted in windows of the clock. The date stands still, so none begins in the middle of a test.
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"] }));
+  afterEach(() => void vi.useRealTimers());
+
   const at = (ip: string) => {
     vi.stubEnv("VERCEL", "1");
     requestHeaders.set("x-real-ip", ip);
