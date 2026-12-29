@@ -24,6 +24,7 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 ## Docs: drafting a whole document (`docs/draft.ts`, `DOC_DRAFT_PROMPT_VERSION`)
 
 - `2026-12-29.1`: first version. Two calls on the quick profile's composer. The plan: a title, up to 20 sections with a line on what each covers, and what the document needs that nothing gives, from the person's request, what they added and the firm's records; a change they ask for sends the plan back with it. Then a section: the approved plan and everything written so far in, blocks out, held to the rules for new text in a document. Code takes typed numbers off a section's name, and says block by block what's in none of its sources. A figure that's only in the plan, or that an earlier section had from nowhere, isn't a source. The records, the request and the plan come first, so every section after the first reads them from the cache. Not run live yet.
+- `2026-12-29.2`: the plan is given the firm's own clauses and templates (up to 40 and 30, each with how it starts) and says which clause a section is, and which template is for the very document asked for. The model only chooses: code takes a clause no section has yet, by its number, and puts its words in from the library with no call. A section the lawyer gave the clause up for stays Spector's when the plan is changed. The section's rules didn't change. Six cases more, 22 in all. Not run live yet.
 
 ## Messages: reading a conversation (`messages/read.ts`, `CONVERSATION_PROMPT_VERSION`)
 

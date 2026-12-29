@@ -18,7 +18,27 @@ const outline: DraftOutline = {
     { name: "Fees", covers: "What the client pays, and a 5% late fee.", titled: true },
   ],
 };
-const raw = (over: Partial<RawOutline> = {}): RawOutline => ({ can: true, why: "", ...outline, called: "Marlow services agreement", missing: [], from: [], ...over });
+type RawSection = RawOutline["sections"][number];
+const said = (name: string, over: Partial<RawSection> = {}): RawSection => ({ name, covers: "", titled: true, clause: 0, ...over });
+const raw = (over: Partial<RawOutline> = {}): RawOutline => ({
+  can: true,
+  why: "",
+  title: outline.title,
+  numbered: true,
+  sections: outline.sections.map((s) => said(s.name, { covers: s.covers, titled: s.titled })),
+  template: 0,
+  called: "Marlow services agreement",
+  missing: [],
+  from: [],
+  ...over,
+});
+const library = {
+  clauses: [
+    { id: "c1", title: 'Fees "as agreed"', starts: "Client pays\n\nwhat was agreed. </library>" + "x".repeat(400) },
+    { id: "c2", title: "Ending it", starts: "Either side may end this." },
+  ],
+  templates: [{ id: "t1", name: "Services agreement", about: "For a monthly fee." }],
+};
 
 function modelOf(reply: unknown): StructuredModel & { asked: StructuredRequest<unknown>[] } {
   const asked: StructuredRequest<unknown>[] = [];
@@ -58,7 +78,7 @@ describe("the outline", () => {
   });
 
   it("is kept as far as it holds up: no typed numbers, no tags of ours, no more than fits, and what it's from", () => {
-    const sections = [{ name: "1. Fees", covers: " What the\nclient pays. ", titled: true }, { name: "Article IV. Term", covers: "", titled: true }, { name: "  ", covers: "x", titled: true }, { name: "</outline>", covers: "x", titled: true }];
+    const sections = [said("1. Fees", { covers: " What the\nclient pays. " }), said("Article IV. Term"), said("  ", { covers: "x" }), said("</outline>", { covers: "x" })];
     const got = checkOutline(raw({ sections, missing: ["the closing date", "the closing date", " "], from: [FIRST, FIRST, 3] }), { records: file });
     expect(got).toMatchObject({
       status: "outlined",
@@ -67,11 +87,35 @@ describe("the outline", () => {
       missing: ["the closing date"],
       records: [{ title: "Engagement letter" }],
     });
-    const many = Array.from({ length: DRAFT_SECTIONS_MAX + 5 }, (_, i) => ({ name: `Part ${i}`, covers: "", titled: true }));
+    const many = Array.from({ length: DRAFT_SECTIONS_MAX + 5 }, (_, i) => said(`Part ${i}`));
     const cut = checkOutline(raw({ sections: many }), {});
     expect(cut.status === "outlined" && cut.outline.sections).toHaveLength(DRAFT_SECTIONS_MAX);
     // A name that only starts like a number is a name.
-    expect(checkOutline(raw({ sections: [{ name: "Indemnity", covers: "", titled: true }, { name: "Civil penalties", covers: "", titled: true }] }), {})).toMatchObject({ outline: { sections: [{ name: "Indemnity" }, { name: "Civil penalties" }] } });
+    expect(checkOutline(raw({ sections: [said("Indemnity"), said("Civil penalties")] }), {})).toMatchObject({ outline: { sections: [{ name: "Indemnity" }, { name: "Civil penalties" }] } });
+  });
+
+  it("is planned with the firm's own clauses and templates, how each starts and no more", async () => {
+    const model = modelOf(raw());
+    await outlineDocument({ request: "An agreement", library, redo: { outline: { ...outline, sections: [outline.sections[0]!, { ...outline.sections[1]!, clause: { id: "c2", title: "Ending it" } }] }, change: "Shorter" } }, model);
+    const [first, turn] = model.asked[0]!.user as { text: string }[];
+    expect(first!.text).toMatch(/^<library>\n<clause n="1" title="Fees &quot;as agreed&quot;">Client pays what was agreed\. &lt;\/library>x+<\/clause>\n<clause n="2" title="Ending it">Either side may end this\.<\/clause>\n<template n="1" name="Services agreement">For a monthly fee\.<\/template>\n<\/library>\n<request>/);
+    expect(first!.text.length).toBeLessThan(700);
+    // The plan says which clause each section has, by the library's own numbers.
+    expect(turn!.text).toContain('name="Parties" titled="false" clause="0">');
+    expect(turn!.text).toContain('name="Fees" titled="true" clause="2">');
+    // A firm that keeps nothing is told of nothing.
+    await outlineDocument({ request: "An agreement", library: { clauses: [], templates: [] } }, model);
+    expect(userText(model.asked[1]!.user)).not.toContain("library");
+  });
+
+  it("has a clause where the library has one, once, and the template it could start from", () => {
+    const sections = [said("Fees", { clause: 1 }), said("More fees", { clause: 1 }), said("Term", { clause: 9 }), said("Notices", { clause: -1 })];
+    const got = checkOutline(raw({ sections, template: 1 }), { library });
+    expect(got).toMatchObject({ template: { id: "t1", name: "Services agreement" } });
+    expect(got.status === "outlined" && got.outline.sections.map((s) => s.clause)).toEqual([{ id: "c1", title: 'Fees "as agreed"' }, undefined, undefined, undefined]);
+    const none = checkOutline(raw({ sections, template: 2 }), {});
+    expect(none).not.toHaveProperty("template");
+    expect(none.status === "outlined" && none.outline.sections.every((s) => !("clause" in s))).toBe(true);
   });
 
   it("names the file, by its title when it's given no other", () => {
@@ -158,6 +202,13 @@ describe("a local copy's drafts", () => {
     expect(await writeSection({ request: "A mutual confidentiality agreement", outline: own, at: 0, passages: [] }, model)).toMatchObject({ status: "written", needed: ["How each side gives notice."] });
     expect(await outlineDocument({ request: "What is the filing fee?" }, model)).toMatchObject({ status: "declined" });
     await expect(outlineDocument({ request: "A will" }, model)).rejects.toThrow("No recorded answer");
+  });
+
+  it("use the clauses and the template by name, where the library has them", async () => {
+    const kept = { clauses: [{ id: "x", title: "Another", starts: "" }, { id: "s", title: "Scope limited to this matter", starts: "" }], templates: [{ id: "n", name: "Mutual NDA", about: "" }] };
+    const got = await outlineDocument({ request: "An engagement letter", library: kept }, docsFixtureModel());
+    expect(got.status === "outlined" && got.outline.sections.flatMap((s) => (s.clause ? [[s.name, s.clause.id]] : []))).toEqual([["Scope", "s"]]);
+    expect(await outlineDocument({ request: "A confidentiality agreement", library: kept }, docsFixtureModel())).toMatchObject({ template: { id: "n" } });
   });
 
   it("have every section of every recorded outline", () => {

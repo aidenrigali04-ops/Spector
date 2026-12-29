@@ -76,7 +76,7 @@ Dec 29, about 4:20 am Pacific, after #363 merged. The newest migration on `main`
 
 | PR | What it brings | Migration | Waits on |
 | --- | --- | --- | --- |
-| #353 | Draft with AI: an outline, then the document, and a word before a draft nobody has read goes out (`docs-draft`) | None | Merge desk |
+| #370 | Draft with AI uses the firm's own clauses and templates (`docs-draft`, already on, so it goes live as it merges) | None | Its checks, then Merge desk |
 | #361 | The Spector brief on a client and a matter (`clients-brief`): the first part of Clients' AI | None | Its browser tests, then Ready |
 | #362 | An import no longer takes two people who share a phone number for one person | `20261228001565` | Its checks, then Ready |
 | #364 | Invoicing's settings page | `20261228001566` | #362, then Ready |
@@ -97,7 +97,7 @@ Dec 29, about 4:20 am Pacific, after #363 merged. The newest migration on `main`
 - **M5:** Slice 7 (acceptance), then Slice 6 (AI).
 - **M3:** Agreements' fee tables and payments, agreed with the M5 owner first: a fee table in an agreement or a template, then a retainer asked for in the agreement.
 - **M1:** the other four parts of Clients' AI slice, after the brief. Log from notes (`clients-log`) comes first.
-- **AI owner:** in Docs, in this order: Draft with AI's last part (the firm's templates and clauses word for word), Proofread, findings, Smart fill, Translate, handing work on through chat's cards, and a side-by-side with Gemini in Google Docs. Agreements comes right after Docs' writing tasks, then Calendar and Review Tables.
+- **AI owner:** in Docs, in this order: Proofread, findings, Smart fill, Translate, handing work on through chat's cards, and a side-by-side with Gemini in Google Docs. Agreements comes right after Docs' writing tasks, then Calendar and Review Tables.
 - **The connector:** the review panel, `find_authorities` and the demo test (see its section below).
 - **Nobody yet:** Case Review.
 
@@ -108,7 +108,7 @@ Dec 29, about 4:20 am Pacific, after #363 merged. The newest migration on `main`
 | `docs-read` | 44 | $0.70 |
 | `docs-rewrite` | 29 | $0.45 |
 | `docs-write` | 18 | $0.25 |
-| `docs-draft` | 16 | $0.25 |
+| `docs-draft` | 22 | $0.35 |
 | `docs-findings` (not merged) | 16 | $0.25 |
 | `messages-read`, `messages-catch-up`, `messages-search`, `messages-tasks` | 51 | $0.85 |
 | `meetings-read`, `meetings-tasks`, `meetings-recap` | 35 | $0.56 |
@@ -355,7 +355,8 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
   - ✅ Task 39, second part: a change in one's own words to what's selected, and new text or a change asked for in the panel, which opens in the document to read first. @ in the panel too (no migration).
   - ✅ Task 40, first part: Draft with AI, from the Docs home or the Insert menu. An outline to change, then the document a section at a time, each paragraph marked until somebody has read it (no migration).
   - ✅ Task 40, second part: a word before a document with unread paragraphs or unfilled blanks is downloaded, printed or shared (no migration, no switch).
-  - ⬜ Next, in order: Draft with AI's last part (40: the firm's templates and clauses word for word), Proofread (43), findings and checks against the records (38), Smart fill, Translate (41), handing work on (44), a side-by-side with Gemini (45).
+  - ✅ Task 40, last part: the firm's clauses put in word for word where one says what a section should, and its template offered for the same document (no migration).
+  - ⬜ Next, in order: Proofread (43), findings and checks against the records (38), Smart fill, Translate (41), handing work on (44), a side-by-side with Gemini (45).
 - The owner has a short private list of other Docs follow-ups. Ask for it.
 
 ### M5. Invoicing
