@@ -43,6 +43,7 @@ import {
 import { firmContext } from "@/lib/firm";
 import { refAllowed, textInSource, type SourceTexts } from "@/lib/selection-source";
 import { errorSummary } from "@/lib/error-summary";
+import { viewOnlyWords } from "@/server/crm/view-only";
 
 /**
  * The matter fact sheet's writes (C5). Each runs as the signed-in member; the database decides who may
@@ -83,6 +84,8 @@ async function change(matterId: string, run: () => Promise<FactChange>): Promise
   try {
     if ((await run()) !== "ok") return { error: FACT_NOT_FOUND_COPY };
   } catch (err) {
+    const words = viewOnlyWords(err);
+    if (words) return { error: words };
     console.error("Changing the fact sheet failed", errorSummary(err));
     return { error: FACT_FAILED_COPY };
   }
@@ -122,6 +125,8 @@ async function changeVersion(matterId: string, run: () => Promise<FactVersionRes
   try {
     result = await run();
   } catch (err) {
+    const words = viewOnlyWords(err);
+    if (words) return { error: words };
     console.error("Changing a fact failed", errorSummary(err));
     return { error: FACT_FAILED_COPY };
   }

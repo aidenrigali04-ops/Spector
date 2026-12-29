@@ -2,6 +2,7 @@
 
 import { z } from "zod";
 import { filedUnread } from "@/server/portal/asks";
+import { viewOnlyWords } from "@/server/crm/view-only";
 import { tryAsViewer, type DbError } from "@/server/sql";
 import { startMatterRecord } from "../matters/[id]/records/actions";
 
@@ -18,6 +19,8 @@ const INVALID = "That can't be saved. Check it and try again.";
 const DAY = z.iso.date();
 
 function refusal(error: DbError, failed: string): string {
+  const words = viewOnlyWords(error);
+  if (words) return words;
   if (error.code === "42501") {
     if (/attorney/i.test(error.message)) return error.message;
     return GONE;

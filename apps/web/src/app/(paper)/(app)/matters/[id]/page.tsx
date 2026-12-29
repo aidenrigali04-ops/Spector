@@ -12,6 +12,7 @@ import { leadShutOut, type LeadShutOut } from "@/server/crm/matter-lead";
 import { getMatterRecord, type MatterRecord } from "@/server/crm/matter-record";
 import { firmMembers, type Member } from "@/server/crm/members";
 import { recordCustom, type RecordCustom } from "@/server/crm/record-custom";
+import { viewOnly, type ViewOnly } from "@/server/crm/view-only";
 import { profileAreas } from "@/server/firm-profile";
 import { getViewer } from "@/server/viewer";
 
@@ -52,6 +53,7 @@ async function MatterRecordLoader({ params, searchParams }: PageProps<"/matters/
     RecordEvents | null,
     MatterFollowThrough | null,
     LeadShutOut,
+    ViewOnly | null,
   ];
   try {
     loaded = await Promise.all([
@@ -64,13 +66,14 @@ async function MatterRecordLoader({ params, searchParams }: PageProps<"/matters/
       eventsForRecord("matter", id),
       matterFollowThrough(id),
       leadShutOut(id),
+      viewOnly("matter", id),
     ]);
   } catch (error) {
     unstable_rethrow(error);
     console.error("Couldn't load a matter's record:", error);
     return <RecordLoadError what="matter" />;
   }
-  const [record, viewer, members, facets, custom, areas, events, followThrough, leadCan] = loaded;
+  const [record, viewer, members, facets, custom, areas, events, followThrough, leadCan, looks] = loaded;
   if (!record) notFound();
   // The practice areas the firm uses, those with a pipeline of their own, and the firm profile's.
   const practices = practiceChoices([...facets.practices, ...record.practiceAreas], areas);
@@ -91,6 +94,7 @@ async function MatterRecordLoader({ params, searchParams }: PageProps<"/matters/
       }}
       followThrough={followThrough}
       leadCan={leadCan}
+      viewOnly={looks}
       viewer={{ id: viewer.id, canReview: viewer.role === "owner" || viewer.role === "admin" || viewer.role === "attorney" }}
       now={new Date().toISOString()}
       timeZone={viewer.firm.timezone}

@@ -6,6 +6,7 @@ import type { Queryable } from "@spector/db";
 import { z } from "zod";
 import { personWithEmail } from "@/server/crm/people";
 import { Where } from "@/server/crm/query";
+import { viewOnlyWords } from "@/server/crm/view-only";
 import { asViewer, row, rows, tryAsViewer } from "@/server/sql";
 
 /*
@@ -130,6 +131,8 @@ export async function addPerson(input: NewPerson): Promise<PersonResult> {
     return { ok: true, id: r.rows[0]!.id };
   });
   if (error) {
+    const words = viewOnlyWords(error);
+    if (words) return { ok: false, message: words };
     if (error.code === "23503") return { ok: false, message: CLIENT_GONE };
     console.error("[spector] Could not add a person", error);
     return { ok: false, message: "Couldn't add the person. Try again." };
@@ -188,6 +191,8 @@ export async function linkPerson(input: { clientId: string; personId: string; ro
     // Their client was deleted, or they were taken off one a moment ago: move them from where they were read.
     return (await moveFrom(q, firm, v, person.client_id)) ? { ok: true } : null;
   });
+  const words = viewOnlyWords(error);
+  if (words) return { ok: false, message: words };
   if (error) console.error("[spector] Could not add a person to a client", error);
   return data ?? { ok: false, message: "Couldn't add the person. Try again." };
 }
@@ -208,6 +213,8 @@ export async function setContactRoles(input: { clientId: string; personId: strin
     return r.affectedRows ?? 0;
   });
   if (error) {
+    const words = viewOnlyWords(error);
+    if (words) return { ok: false, message: words };
     console.error("[spector] Could not set a contact's roles", error);
     return { ok: false, message: "Couldn't change their roles. Try again." };
   }
@@ -230,6 +237,8 @@ export async function unlinkPerson(input: { clientId: string; personId: string }
     return r.affectedRows ?? 0;
   });
   if (error) {
+    const words = viewOnlyWords(error);
+    if (words) return { ok: false, message: words };
     console.error("[spector] Could not take a person off a client", error);
     return { ok: false, message: "Couldn't remove them. Try again." };
   }
@@ -285,6 +294,8 @@ export async function createMatter(input: NewMatter): Promise<MatterResult> {
       return { ok: false, field: "leadId", message: "That colleague is no longer at the firm. Choose another lead." };
     }
     if (error.code === "23503") return { ok: false, message: CLIENT_GONE };
+    const words = viewOnlyWords(error);
+    if (words) return { ok: false, message: words };
     if (error.code === "42501") return { ok: false, message: "Your role can't add matters. Ask an attorney, an admin or the owner." };
     console.error("[spector] Could not create a matter", error);
     return { ok: false, message: "Couldn't create the matter. Try again." };

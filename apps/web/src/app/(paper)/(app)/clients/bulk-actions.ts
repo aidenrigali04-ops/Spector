@@ -4,6 +4,7 @@ import { checkCustomValue, checkProperty, customKey, isBulkEditable, type Checke
 import { z } from "zod";
 import { BULK_LIMIT, matchingRecords, peopleByKind } from "@/server/crm/bulk";
 import { firmProperties } from "@/server/crm/custom-properties";
+import { viewedAmong } from "@/server/crm/view-only";
 import { call, rows, tryAsViewer } from "@/server/sql";
 
 /*
@@ -37,11 +38,13 @@ export type BulkUpdateResult =
       joined: number;
       /** Matters left as they were, because the lead couldn't open them, with the first few's names. */
       refused: { ids: string[]; names: string[] };
+      /** Records shared with the person to view, left as they were. */
+      viewed?: number;
       undo: BulkUndo;
     }
   | { ok: false; message: string };
-/** Why a record is kept: a client's matters, a party on one, or a matter's legal hold. */
-export type KeptFor = "has_matters" | "is_party" | "on_hold";
+/** Why a record is kept: a client's matters, a party on one, a matter's legal hold, or it's only theirs to view. */
+export type KeptFor = "has_matters" | "is_party" | "on_hold" | "view_only";
 export type BulkDeleteResult =
   | { ok: true; deleted: BulkDeleted; refused: { id: string; name: string; reason: KeptFor }[] }
   | { ok: false; message: string };
@@ -99,6 +102,15 @@ async function resolve(object: EditableObject, target: z.infer<typeof Target>): 
   };
 }
 
+/**
+ * The ones the person can work on, and the ones they can only look at. A change to many is one write: the database
+ * would refuse all of it for one of those, so they're left out before it's asked.
+ */
+async function apart(object: EditableObject, ids: string[]): Promise<{ ids: string[]; viewed: string[] }> {
+  const looks = object === "person" ? new Set<string>() : await viewedAmong(object, ids);
+  return looks.size ? { ids: ids.filter((id) => !looks.has(id)), viewed: ids.filter((id) => looks.has(id)) } : { ids, viewed: [] };
+}
+
 const GONE = "That property isn't in use anymore. Reload to see the firm's properties.";
 
 /** How many of the matters left out of a bulk change are named. */
@@ -130,13 +142,14 @@ export async function bulkUpdate(input: { object: EditableObject; target: BulkTa
     const records = await resolve(object.data, target.data);
     if (!records.ok) return records;
     const skipped = records.clients.length;
-    if (!records.ids.length) return { ok: true, changed: 0, unchanged: 0, skipped, joined: 0, refused: { ids: [], names: [] }, undo: [] };
+    const { ids, viewed } = await apart(object.data, records.ids);
+    if (!ids.length) return { ok: true, changed: 0, unchanged: 0, skipped, joined: 0, refused: { ids: [], names: [] }, ...(viewed.length ? { viewed: viewed.length } : {}), undo: [] };
 
     type Answer = { changed: { id: string; before: PropertyValue; team?: "joined" | "promoted" }[]; unchanged: number; refused?: string[] };
     const { data: answer, error } = await tryAsViewer(async (q) => {
       const { refused = [], ...done } = await call<Answer>(q, "public.bulk_update($1, $2::uuid[], $3, $4::jsonb)", [
         object.data,
-        records.ids,
+        ids,
         property.data,
         JSON.stringify(checked.value),
       ]);
@@ -164,6 +177,7 @@ export async function bulkUpdate(input: { object: EditableObject; target: BulkTa
       skipped,
       joined: answer.changed.filter((c) => c.team === "joined").length,
       refused: answer.refused,
+      ...(viewed.length ? { viewed: viewed.length } : {}),
       undo: [...groups.values()],
     };
   } catch (error) {
@@ -237,16 +251,19 @@ export async function bulkDelete(input: { object: EditableObject; target: BulkTa
     const records = await resolve(object.data, target.data);
     if (!records.ok) return records;
 
+    const [mine, theirs] = await Promise.all([apart(object.data, records.ids), apart("client", records.clients)]);
+    const viewed = [...mine.viewed, ...theirs.viewed].map((id) => ({ id, name: "", reason: "view_only" as const }));
+
     type Answer = { deleted: string[]; refused: { id: string; name: string; reason: KeptFor }[] };
     // People's rows and their individual clients go in one transaction: all of them, or none.
     const { data, error } = await tryAsViewer(async (q) => {
       const run = async (kind: EditableObject, ids: string[]): Promise<Answer> =>
         ids.length ? call<Answer>(q, "public.bulk_delete($1, $2::uuid[])", [kind, ids]) : { deleted: [], refused: [] };
-      return { own: await run(object.data, records.ids), clients: await run("client", records.clients) };
+      return { own: await run(object.data, mine.ids), clients: await run("client", theirs.ids) };
     });
     if (error) throw new Error(error.message);
     const { own, clients } = data;
-    return { ok: true, deleted: { ids: own.deleted, clients: clients.deleted }, refused: [...own.refused, ...clients.refused] };
+    return { ok: true, deleted: { ids: own.deleted, clients: clients.deleted }, refused: [...own.refused, ...clients.refused, ...viewed] };
   } catch (error) {
     console.error("[spector] Could not delete records in bulk", error);
     return { ok: false, message: "Couldn't delete them. Try again." };

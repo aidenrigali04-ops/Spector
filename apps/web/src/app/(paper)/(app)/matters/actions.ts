@@ -9,6 +9,7 @@ import type { Queryable } from "@spector/db";
 import type { PartyRole } from "@/server/crm/conflicts";
 import { personWithEmail } from "@/server/crm/people";
 import { Where } from "@/server/crm/query";
+import { viewOnlyWords } from "@/server/crm/view-only";
 import { asViewer, call, row, rows, tryAsViewer } from "@/server/sql";
 import { saveProperty, type SaveResult } from "../clients/property-actions";
 
@@ -22,6 +23,8 @@ import { saveProperty, type SaveResult } from "../clients/property-actions";
 export type MoveResult =
   | { ok: true }
   | { ok: false; reason: "missing" | "stale" | "failed" }
+  /** It was shared with them to view. */
+  | { ok: false; reason: "view_only" }
   /** It closes through its checklist, and opens again with a reason: both on its closing page. */
   | { ok: false; reason: "closing" | "reopening" }
   /** It isn't where the person saw it: where it is now, who moved it there and when. */
@@ -45,6 +48,7 @@ async function move(input: z.infer<typeof Move>): Promise<MoveResult> {
     call<MoveAnswer>(q, "public.move_matter(target => $1, to_stage => $2, expected_stage => $3)", [input.id, input.stageId, input.expectedStageId ?? null]),
   );
   if (error) {
+    if (viewOnlyWords(error)) return { ok: false, reason: "view_only" };
     console.error("[spector] Could not move a matter", error);
     return { ok: false, reason: "failed" };
   }
@@ -165,7 +169,7 @@ export async function fillAndMove(input: { id: string; stageId: string; expected
 }
 
 /** `partial`: the person can't see every party (one is behind a wall), so their search wasn't run or kept. */
-export type SearchResult = { ok: true; hits: number } | { ok: false; reason: "missing" | "partial" | "failed" };
+export type SearchResult = { ok: true; hits: number } | { ok: false; reason: "missing" | "partial" | "view_only" | "failed" };
 
 /** Runs the matter's conflict search: the client's name and each party's. The matter goes to In review. */
 export async function checkConflicts(id: string): Promise<SearchResult> {
@@ -174,6 +178,7 @@ export async function checkConflicts(id: string): Promise<SearchResult> {
     call<{ checked: true; hits: unknown[] } | { checked: false; reason: "missing" | "partial" }>(q, "public.check_matter_conflicts(target => $1)", [id]),
   );
   if (error) {
+    if (viewOnlyWords(error)) return { ok: false, reason: "view_only" };
     console.error("[spector] Could not run a matter's conflict search", error);
     return { ok: false, reason: "failed" };
   }
@@ -197,7 +202,7 @@ export async function decideConflicts(input: { id: string; expected: ConflictsSt
 export type RecheckResult =
   | { ok: true; status: "reopened" | "kept" }
   /** missing: not one this person was asked. decided: answered already (`status` says how). walled: a party they can't see. */
-  | { ok: false; reason: "missing" | "decided" | "reason" | "walled" | "invalid" | "failed"; status?: string };
+  | { ok: false; reason: "missing" | "decided" | "reason" | "walled" | "invalid" | "view_only" | "failed"; status?: string };
 
 const Recheck = z.object({ id: z.uuid(), decision: z.enum(["reopen", "keep"]), reason: z.string().max(2000) });
 
@@ -217,6 +222,7 @@ export async function decideRecheck(input: { id: string; decision: "reopen" | "k
     ),
   );
   if (error) {
+    if (viewOnlyWords(error)) return { ok: false, reason: "view_only" };
     console.error("[spector] Could not answer a conflicts recheck", error);
     return { ok: false, reason: "failed" };
   }
@@ -228,7 +234,7 @@ export async function decideRecheck(input: { id: string; decision: "reopen" | "k
   return { ok: false, reason: answer.reason, ...(answer.status ? { status: answer.status } : {}) };
 }
 
-export type AliasResult = { ok: true } | { ok: false; reason: "invalid" | "missing" | "taken" | "failed" };
+export type AliasResult = { ok: true } | { ok: false; reason: "invalid" | "missing" | "taken" | "view_only" | "failed" };
 
 const Alias = z.object({ kind: z.enum(["person", "client", "party"]), target: z.uuid(), alias: z.string().trim().min(1).max(200) });
 
@@ -244,6 +250,7 @@ export async function addAlias(input: { kind: "person" | "client" | "party"; tar
     ]),
   );
   if (error) {
+    if (viewOnlyWords(error)) return { ok: false, reason: "view_only" };
     console.error("[spector] Could not add an alias", error);
     return { ok: false, reason: "failed" };
   }
@@ -256,6 +263,7 @@ export async function removeAlias(id: string): Promise<AliasResult> {
   if (!z.uuid().safeParse(id).success) return { ok: false, reason: "missing" };
   const { data: answer, error } = await tryAsViewer((q) => call<{ removed: boolean }>(q, "public.remove_name_alias(target => $1)", [id]));
   if (error) {
+    if (viewOnlyWords(error)) return { ok: false, reason: "view_only" };
     console.error("[spector] Could not remove an alias", error);
     return { ok: false, reason: "failed" };
   }
@@ -482,6 +490,8 @@ export async function addParty(input: { matterId: string; role: PartyRole | ""; 
     return { answer, name: !answer.added && answer.reason === "taken" ? await nameOf(q, viewer.firm.id, who) : null };
   });
   if (error) {
+    const words = viewOnlyWords(error);
+    if (words) return { ok: false, message: words };
     console.error("[spector] Could not add a party", error);
     return { ok: false, message: "Couldn't add the party. Try again." };
   }
@@ -534,6 +544,8 @@ export async function changePartyRole(input: { id: string; expected: PartyRole; 
     return { answer, name: !answer.changed && answer.reason === "taken" ? await partyName(q, id) : null };
   });
   if (error) {
+    const words = viewOnlyWords(error);
+    if (words) return { ok: false, message: words };
     console.error("[spector] Could not change a party's role", error);
     return { ok: false, message: "Couldn't change the role. Try again." };
   }
@@ -557,6 +569,8 @@ export async function removeParty(id: string): Promise<PartyDone> {
     ]),
   );
   if (error) {
+    const words = viewOnlyWords(error);
+    if (words) return { ok: false, message: words };
     console.error("[spector] Could not take a party off a matter", error);
     return { ok: false, message: "Couldn't remove them. Try again." };
   }
@@ -571,6 +585,8 @@ export async function restoreParty(id: string): Promise<PartyDone> {
     rows<{ id: string }>(q, "update public.matter_parties set removed_at = null where workspace_id = $1 and id = $2 returning id", [viewer.firm.id, id]),
   );
   if (error) {
+    const words = viewOnlyWords(error);
+    if (words) return { ok: false, message: words };
     console.error("[spector] Could not put a party back on a matter", error);
     return { ok: false, message: "Couldn't put them back. Try again." };
   }

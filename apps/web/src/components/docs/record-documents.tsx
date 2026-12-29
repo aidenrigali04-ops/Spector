@@ -44,7 +44,16 @@ export function readRecordDocuments(kind: "client" | "matter", id: string): Prom
   return list;
 }
 
-export function RecordDocuments({ kind, id }: { kind: "client" | "matter"; id: string }) {
+export function RecordDocuments({
+  kind,
+  id,
+  readOnly = false,
+}: {
+  kind: "client" | "matter";
+  id: string;
+  /** The record is deleted, or only theirs to view: nothing new is filed under it. */
+  readOnly?: boolean;
+}) {
   const router = useRouter();
   const { notify } = useShell();
   const key = `${kind}:${id}`;
@@ -101,16 +110,18 @@ export function RecordDocuments({ kind, id }: { kind: "client" | "matter"; id: s
       title="Documents"
       count={loaded?.count}
       action={
-        <Button
-          variant="ghost"
-          size="xs"
-          disabled={!loaded?.clientId || busy}
-          onClick={create}
-          className="shrink-0"
-        >
-          <Plus aria-hidden />
-          New document
-        </Button>
+        readOnly ? null : (
+          <Button
+            variant="ghost"
+            size="xs"
+            disabled={!loaded?.clientId || busy}
+            onClick={create}
+            className="shrink-0"
+          >
+            <Plus aria-hidden />
+            New document
+          </Button>
+        )
       }
     >
       {result === null ? (
