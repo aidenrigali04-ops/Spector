@@ -4,7 +4,7 @@ import { createTestDb, seedTestFirm, testSpectorDb, type TestPg } from "./harnes
 
 /**
  * After an import Postgres still takes the firm's tables for nearly empty ones, until it counts them again. What it reads
- * for a client's access check and a conflict search doesn't depend on that (20261228001029). Counted in blocks and not in
+ * for a client's access check and a conflict search doesn't depend on that (20261228001038). Counted in blocks and not in
  * seconds, so a slow machine changes nothing. Synthetic names.
  */
 const { dana } = SEED.people;

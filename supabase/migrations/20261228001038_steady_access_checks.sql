@@ -12,10 +12,11 @@
 -- Every answer is the same as before. No table is locked and nothing is stored.
 
 -- ───────────────────────────── 1. who can open it ─────────────────────────────
--- As 20261224012310's.
+-- As 20261228001036's, which keeps their plans in plpgsql.
 create or replace function private.can_read_matter(m uuid)
-returns boolean language sql stable security definer set search_path = '' as $$
-  select exists (
+returns boolean language plpgsql stable security definer set search_path = '' as $$
+begin
+  return exists (
     select 1
     from public.matters x
     join public.workspace_members wm on wm.workspace_id = x.workspace_id and wm.user_id = (select auth.uid())
@@ -28,12 +29,14 @@ returns boolean language sql stable security definer set search_path = '' as $$
         or (x.access = 'team' and private.live_grant(x.id, x.client_id, wm.user_id))
       )
   );
+end;
 $$;
 
--- As 20261224012910's. Who decides for a client that was merged is asked once, and not of every matter.
+-- As 20261228001036's. Who decides for a client that was merged is asked once, and not of every matter.
 create or replace function private.can_read_client(c uuid)
-returns boolean language sql stable security definer set search_path = '' as $$
-  select exists (
+returns boolean language plpgsql stable security definer set search_path = '' as $$
+begin
+  return exists (
     select 1
     from public.clients x
     join public.workspace_members wm on wm.workspace_id = x.workspace_id and wm.user_id = (select auth.uid())
@@ -50,6 +53,7 @@ returns boolean language sql stable security definer set search_path = '' as $$
         )
       )
   );
+end;
 $$;
 
 -- ───────────────────────────── 2. the search ─────────────────────────────
