@@ -56,6 +56,7 @@ const notice = ({ actor, ...n }: Partial<Omit<Notice, "key">> & Pick<Notice, "ki
     share: null,
     cover: null,
     dispute: null,
+    budget: null,
     at: "2026-12-08T14:55:00.123456+00:00",
     read: false,
     href: "/matters/m1",
@@ -350,6 +351,13 @@ describe("Notifications in the rail", () => {
     for (const item of [opened, won, lost]) expect(item!.textContent).not.toContain("Former member");
     // Somebody who doesn't see billing any more is told no amount.
     expect(noticeText({ ...reminders[0]!, dispute: { state: "opened", invoice: null, cents: null, respondBy: null } })).toBe("A client's bank disputes a payment");
+  });
+
+  it("a fee budget's notice says the mark, names the matter and opens it", async () => {
+    const at = (mark: 80 | 100, more: object = {}) => notice({ actor: "", kind: "budget", actorName: "Former member", budget: { mark }, ...more });
+    expect(noticeText(at(80))).toBe("80% of the fee budget is used");
+    expect(noticeText(at(100))).toBe("The fee budget is all used");
+    expect(noticeText(at(100, { count: 2, recordName: null }))).toBe("2 matters have used all of their fee budgets");
   });
 
   it("a deadline's reminder says how far off it is and on which matter, and opens its week with its card", async () => {

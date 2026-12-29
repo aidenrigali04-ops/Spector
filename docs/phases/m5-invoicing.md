@@ -681,16 +681,24 @@ Two PRs: **budgets**, then **retainer requests**.
 - **It warns and never blocks.** Nobody is stopped from recording time or sending an invoice.
 - **Who sets it:** anyone who sees billing for the matter and can do more than view it. The audit log keeps each change. Paralegals and staff don't see it, as they don't see billing.
 - **The lead is told once at 80% and once at 100%.** A new budget starts that over. If nobody leads the matter, its owners and admins are told. Whoever sets a budget that is already past a mark sees it there and isn't also told.
-- **No new table.** `matter_billing` (from exports) holds billing's own facts about a matter, with its access rules and the view-only guard. The budget is four columns on it.
+- **No new table.** `matter_billing` (from exports) holds billing's own facts about a matter, with its access rules and the view-only guard. The budget is two columns on it: the amount, and the mark the lead was last told of.
 
 **Budgets: tasks**
 
-- [ ] **Core:** `budgetState(used, budget)`: the share used, what is left or over, and whether that is under 80%, near or over. Unit tests first.
-- [ ] **Database:** the columns; `private.matter_fees` (issued, on drafts, not billed yet); `matter_budget` to read, `matter_budget_set` to set, change or remove, refusing a stale page; the notice, told from statement triggers on time entries, invoices, and a matter's fee terms. Tests: the sum against each kind of invoice, a walled matter, a paralegal, a viewer, two marks told once each, a raised budget, a matter with no lead, and that a paralegal's own time entry still tells the lead.
-- [ ] **On the matter:** in its Billing section, a bar with what is used of the budget, what is left or over, and Set budget or Change.
-- [ ] **On its drafts:** one line from 80%, counting the draft.
-- [ ] **The notice** in the inbox, opening the matter.
-- [ ] **Seed:** one matter near its budget. **Browser spec:** set one, pass 80% by recording time, see it on the draft, and the lead's notice.
+- [x] **Core:** `budgetState(used, budget)`: the share used, what is left or over, and whether that is under 80%, near or over. Unit tests first.
+- [x] **Database:** the columns; `private.matter_fees` (issued, on drafts, not billed yet); `matter_budget` to read, `matter_budget_set` to set, change or remove, refusing a stale page; the notice, worked out when a change is committed (an invoice's lines and totals are written in steps), from time entries, invoices and a matter's fee terms. Tests: the sum against each kind of invoice, a walled matter, a paralegal, a viewer, two marks told once each, a raised budget, a matter with no lead, and that a paralegal's own time entry still tells the lead.
+- [x] **On the matter:** in its Billing section, a bar with what is used of the budget, what is left or over, and Set budget or Change.
+- [x] **On its drafts:** one line from 80%, counting the draft.
+- [x] **The notice** in the inbox, opening the matter.
+- [x] **Seed:** one matter near its budget. **Browser spec:** set one, pass 80% by recording time, see it on the draft, and the lead's notice.
+
+**Budgets: built** (`20261228001561_matter_budgets.sql`)
+
+- `private.matter_fees(matter)` adds the fees up for the whole matter, whoever's work set it off, so members can't ask it. `matter_budget(matter)` gives the budget and what is used to those who see the matter's billing.
+- The lead is told by `private.tell_budget`, from triggers that run when a change is committed. A rejected change tells nobody.
+- A draft's line counts the draft as it was last saved.
+- On a matter the reader can only view, the Billing section leaves out Not billed yet, since they could bill none of it.
+- **Tests.** `packages/core/src/billing/budget.test.ts` (2), `packages/db/test/matter-budgets.test.ts` (15), `apps/web/src/server/billing/budget.test.ts` (3), `apps/web/src/components/billing/matter-budget.test.tsx` (6), and one each in the record's and the notifications' tests. Browser: `local-run-budgets`.
 
 **Retainer requests: calls made**
 
@@ -705,7 +713,7 @@ Two PRs: **budgets**, then **retainer requests**.
 
 **Retainer requests: tasks**
 
-- [ ] **Database:** `retainer_requests` with row-level security, the view-only guard and its audit lines; payments that belong to a request; its link and page; the events that settle it. Every reader of payments checked: the Payments list, exports, the Overview, the clock, refunds and disputes. Tests: trust only, card fee from operating, paid once under two clicks, a walled matter, a viewer.
+- [ ] **Database:** `retainer_requests` with row-level security, the view-only guard and its audit lines; payments that belong to a request; its link and page; the events that settle it. Every reader of payments checked, since a payment may now have no invoice: its read policy, the Payments list, exports (`paymentSheetOn`), the Overview, the clock, refunds and disputes. The view-only guard on payments, their events and refunds finds the matter through the request too. Tests: trust only, card fee from operating, paid once under two clicks, a walled matter, who can read a payment on a request, and a viewer writing one.
 - [ ] **Asking:** Request retainer from a matter's Billing section and from the Retainers page, with a preview of the email.
 - [ ] **Paying:** the payment page, by card or bank transfer, and Record payment for the rest.
 - [ ] **The list,** with status and search, and the request's own page with its timeline.

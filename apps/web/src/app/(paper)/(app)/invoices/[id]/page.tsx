@@ -11,6 +11,7 @@ import type { CreditNote, InvoiceDetail } from "@/lib/billing";
 import type { InvoiceDispute, InvoicePayment, InvoiceRefund } from "@/lib/billing-pay";
 import { navFeatures } from "@/lib/checks-server";
 import { foundationOn } from "@/lib/member";
+import { draftBudgetOn, type MatterBudget } from "@/server/billing/budget";
 import { readCreditNotesOn } from "@/server/billing/credit-notes";
 import { readInvoiceDisputesOn } from "@/server/billing/disputes";
 import { emailOn, readInvoiceEmailsOn, readReminderSettingsOn } from "@/server/billing/email";
@@ -49,13 +50,14 @@ async function Loader({ params, searchParams }: Pick<PageProps<"/invoices/[id]">
   let emailWaiting = false;
   let remindersOn = false;
   let ledes: LedesSetup | null = null;
+  let budget: MatterBudget | null = null;
   let isAdmin = false;
   try {
     invoice = await asViewer(async (q, v) => {
       const found = await readInvoiceOn(q, v.firm.id, id);
       if (!found) return null;
       isAdmin = administers(v.role);
-      [payments, refunds, disputes, creditNotes, today, emailWaiting, remindersOn, ledes] = await Promise.all([
+      [payments, refunds, disputes, creditNotes, today, emailWaiting, remindersOn, ledes, budget] = await Promise.all([
         found.status === "draft" ? [] : readInvoicePaymentsOn(q, found.id),
         found.status === "draft" ? null : readInvoiceRefundsOn(q, found.id),
         found.status === "draft" ? [] : readInvoiceDisputesOn(q, found.id),
@@ -64,6 +66,7 @@ async function Loader({ params, searchParams }: Pick<PageProps<"/invoices/[id]">
         found.status === "draft" || !emailOn(process.env) ? false : readInvoiceEmailsOn(q, found.id).then((emails) => emails.some((e) => e.status === "queued" || e.status === "sending")),
         found.status === "open" ? readReminderSettingsOn(q, v.firm.id).then((s) => s.on) : false,
         ledesSetupOn(q, found.id),
+        found.status === "draft" ? draftBudgetOn(q, found.matterId) : null,
       ]);
       return found;
     });
@@ -100,6 +103,7 @@ async function Loader({ params, searchParams }: Pick<PageProps<"/invoices/[id]">
           sendNow={sendNow}
           remindersOn={remindersOn}
           ledes={ledes}
+          budget={budget}
           administers={isAdmin}
         />
       </PageFrame>

@@ -69,7 +69,7 @@ Dec 29, about 1:45 am Pacific, after #343 merged, and #342 since. The newest mig
 | --- | --- | --- | --- |
 | M1 | Firm setup 4b: the read-only Viewer level, in six parts | Local, `firm-setup/viewer-v6` | Parts 1 to 4 merged, part 5 (messages and chat, `20261228001560`) is #347. Part 6 (`20261228001562`) turns the level on. Nobody can be given it until then |
 | M4 | Docs AI: findings (Task 38) | Local, `docs/ai-findings` | Parked until the writing tasks are in |
-| M5 | Invoicing 5c: budgets and retainer requests | Local | Next. Its migration takes the next free number when its pull request opens |
+| M5 | Invoicing 5c: matter budgets | Local | In review. Then retainer requests, as `20261228001563` |
 
 **Not started:**
 
@@ -355,8 +355,9 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Slice 5a: billing runs (#331, migration `20261228001550_billing_runs.sql`). Bill clients makes a draft for every matter ticked, with its unbilled work up to a day; the run's page asks for approval, approves, and finalizes and sends them. Built: [m5-invoicing.md](m5-invoicing.md), "Slice 5a: built"; open items: OPEN-ITEMS, "From M5, Slice 5a".
 - ✅ Slice 5b, first part: the billing Overview (#334, no migration). What is owed by age and by client, what was collected each month, what isn't billed yet, and realization and collection by lead attorney or practice area. Built: [m5-invoicing.md](m5-invoicing.md), "Slice 5b: the Overview, built"; open items: OPEN-ITEMS, "From M5, Slice 5b".
 - ✅ Slice 5b, second part: exports (#341, migrations `20261228001557_billing_exports.sql` and `20261228001558_client_due.sql`). Invoices, time, expenses and payments to CSV or Excel, and one issued invoice as a LEDES 1998B file. Built: [m5-invoicing.md](m5-invoicing.md), "Slice 5b: exports, built"; open items: OPEN-ITEMS, "From M5, Slice 5b (exports)".
-- 🔄 Slice 5b, last part: billing on Clients' pages (no migration). A Billing section on a client's and a matter's record, Amount due as a column of the clients list, and overdue invoices under Needs attention. Built: [m5-invoicing.md](m5-invoicing.md), "Slice 5b: billing on Clients' pages, built".
-- ⬜ The rest of Slice 5 (5c budgets and retainer requests, 5d billing settings) and 7 (acceptance). The owner released the hold on Dec 28. Slice 5's tasks are written in the plan before it is built. When Slice 5 merges, tell the AI owner: Slice 6 waits on it.
+- ✅ Slice 5b, last part: billing on Clients' pages (#344, no migration). A Billing section on a client's and a matter's record, Amount due as a column of the clients list, and overdue invoices under Needs attention. Built: [m5-invoicing.md](m5-invoicing.md), "Slice 5b: billing on Clients' pages, built".
+- 🔄 Slice 5c, first part: matter budgets (migration `20261228001561_matter_budgets.sql`). A fee budget on a matter, how much of it is used, a line on its drafts from 80%, and a notice to whoever leads the matter at 80% and when it is all used. Built: [m5-invoicing.md](m5-invoicing.md), "5c tasks".
+- ⬜ The rest of Slice 5 (5c's retainer requests, 5d billing settings) and 7 (acceptance). The owner released the hold on Dec 28. Slice 5's tasks are written in the plan before it is built. When Slice 5 merges, tell the AI owner: Slice 6 waits on it.
 - ⬜ Slice 6 (AI): the AI owner's, after Slice 5.
 - Money held for a client goes to the trust account and never pays card fees. The plan has the rules.
 

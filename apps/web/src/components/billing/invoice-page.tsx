@@ -10,6 +10,7 @@ import { approveInvoice, deleteInvoiceDraft, duplicateInvoice, markInvoiceUncoll
 import { adjustmentText, writtenOffCents, formatDay, formatInstant, formatInstantDay, type CreditNote, type InvoiceDetail, type InvoiceEvent, type InvoiceLine } from "@/lib/billing";
 import { reminderStepText } from "@/lib/billing-email";
 import type { InvoiceDispute, InvoicePayment, InvoiceRefund } from "@/lib/billing-pay";
+import type { MatterBudget } from "@/server/billing/budget";
 import type { LedesSetup } from "@/server/billing/exports";
 import { PageBody } from "../shell/page-body";
 import { Button, Callout, Field, FOCUS_RING, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Table, TBody, TD, TH, THead, Textarea } from "../ui";
@@ -19,6 +20,7 @@ import { DisputeNotice } from "./dispute";
 import { InvoiceCreditNotes } from "./invoice-credit-notes";
 import { InvoicePayments } from "./invoice-payments";
 import { LedesDialog } from "./ledes-dialog";
+import { BudgetNotice } from "./matter-budget";
 import { SendInvoice } from "./send-invoice";
 import { InvoiceStatusBadge } from "./invoice-status-badge";
 
@@ -54,6 +56,7 @@ export function InvoicePage({
   sendNow = false,
   remindersOn = false,
   ledes = null,
+  budget = null,
   administers = false,
 }: {
   invoice: InvoiceDetail;
@@ -76,6 +79,8 @@ export function InvoicePage({
   remindersOn?: boolean;
   /** What a LEDES file of it starts from; null where there can't be one. */
   ledes?: LedesSetup | null;
+  /** A draft's matter's fee budget. */
+  budget?: MatterBudget | null;
   /** Whether the reader is an owner or an admin. */
   administers?: boolean;
 }) {
@@ -257,6 +262,7 @@ export function InvoicePage({
         </div>
         {error ? <Callout tone="danger">{error}</Callout> : null}
         {draft ? <ApprovalCallout invoice={invoice} readOnly={readOnly} note={note} setNote={setNote} /> : null}
+        {draft ? <BudgetNotice budget={budget} /> : null}
         {invoice.status === "void" ? <Callout title="Voided">{invoice.voidReason}</Callout> : null}
         {disputes.map((d) => (
           <DisputeNotice key={d.id} invoice={invoice} readOnly={readOnly} dispute={d} payment={payments.find((p) => p.id === d.paymentId)} today={today} remindersOn={remindersOn} />

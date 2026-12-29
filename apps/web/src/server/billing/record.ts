@@ -2,6 +2,7 @@ import "server-only";
 import type { DisplayStatus } from "@spector/core";
 import type { Queryable } from "@spector/db";
 import { asViewer, row, rows } from "@/server/sql";
+import { matterBudgetOn, type MatterBudget } from "./budget";
 import { hasClientCredit } from "./client-credit";
 import { seesBillingOn } from "./invoices";
 import { hasBillingRuns } from "./runs";
@@ -29,12 +30,17 @@ export interface RecordBilling {
   dueCents: number;
   overdueCents: number;
   overdueCount: number;
-  /** Recorded and on no invoice, to today. Null before the live database has billing runs. */
+  /**
+   * Recorded and on no invoice, to today. Null before the live database has billing runs, and where the reader could
+   * bill none of it: on a matter they can only view.
+   */
   unbilledCents: number | null;
   /** What the firm holds of the client's money as credit. Always 0 on a matter: the credit is the client's. */
   creditCents: number;
   invoices: RecordInvoice[];
   invoiceCount: number;
+  /** A matter's fee budget. Null on a client, and before the live database has budgets. */
+  budget: MatterBudget | null;
 }
 
 const SHOWN = 5;
@@ -46,7 +52,7 @@ export async function recordBillingOn(q: Queryable, firmId: string, kind: "clien
   const table = kind === "client" ? "clients" : "matters";
   if (!(await row(q, `select 1 from public.${table} r where r.id = $1 and r.workspace_id = $2`, [id, firmId]))) return null;
   const mine = kind === "client" ? "v.client_id = $1" : "v.matter_id = $1";
-  const [owed, invoices, unbilled, credit] = await Promise.all([
+  const [owed, invoices, unbilled, credit, budget] = await Promise.all([
     row<{ due: number; overdue: number; late: number; count: number }>(
       q,
       `select coalesce(sum(v.amount_due_cents) filter (where v.status = 'open'), 0)::float8 as due,
@@ -68,8 +74,8 @@ export async function recordBillingOn(q: Queryable, firmId: string, kind: "clien
         ? row<{ cents: number }>(
             q,
             `select coalesce(sum(w.amount_cents), 0)::float8 as cents
-             from public.matters m cross join lateral private.run_work($2, private.billing_today($2), m.id) w
-             where m.workspace_id = $2 and ${kind === "client" ? "m.client_id" : "m.id"} = $1`,
+             from public.matters m left join lateral private.run_work($2, private.billing_today($2), m.id) w on true
+             where m.workspace_id = $2 and not private.views_matter_only(m.id) and ${kind === "client" ? "m.client_id" : "m.id"} = $1 having count(m.id) > 0`,
             [id, firmId],
           )
         : null,
@@ -82,6 +88,7 @@ export async function recordBillingOn(q: Queryable, firmId: string, kind: "clien
           [id, firmId],
         )
       : undefined,
+    kind === "matter" ? matterBudgetOn(q, id) : null,
   ]);
   return {
     dueCents: owed?.due ?? 0,
@@ -91,6 +98,7 @@ export async function recordBillingOn(q: Queryable, firmId: string, kind: "clien
     creditCents: credit?.cents ?? 0,
     invoices,
     invoiceCount: owed?.count ?? 0,
+    budget,
   };
 }
 
