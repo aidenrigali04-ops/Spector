@@ -1,13 +1,15 @@
+"use client";
+
 import { clsx } from "clsx";
 import Link from "next/link";
 import { FOCUS_RING } from "../ui";
 
 /*
- * Billing's own tabs, as Stripe's sub-navigation: Invoices, Payments, Time, Expenses and Rates. Someone who doesn't see
- * billing (a paralegal) has only their Time and Expenses.
+ * Billing's own tabs, as Stripe's sub-navigation: Invoices, Payments, Time, Expenses, Rates and Overview. Someone who
+ * doesn't see billing (a paralegal) has only their Time and Expenses.
  */
 
-export type BillingTab = "invoices" | "payments" | "time" | "expenses" | "rates";
+export type BillingTab = "invoices" | "payments" | "time" | "expenses" | "rates" | "overview";
 
 const TABS: { tab: BillingTab; label: string; href: string; money: boolean }[] = [
   { tab: "invoices", label: "Invoices", href: "/invoices", money: true },
@@ -15,12 +17,21 @@ const TABS: { tab: BillingTab; label: string; href: string; money: boolean }[] =
   { tab: "time", label: "Time", href: "/invoices/time", money: false },
   { tab: "expenses", label: "Expenses", href: "/invoices/expenses", money: false },
   { tab: "rates", label: "Rates", href: "/invoices/rates", money: true },
+  { tab: "overview", label: "Overview", href: "/invoices/overview", money: true },
 ];
+
+/** Where the tabs don't all fit (a phone), the one you're on is in view from the start. */
+function showCurrent(nav: HTMLElement | null) {
+  const here = nav?.querySelector("[aria-current]");
+  if (!nav || !here) return;
+  const past = here.getBoundingClientRect().right - nav.getBoundingClientRect().right;
+  if (past > 0) nav.scrollLeft += past;
+}
 
 export function BillingNav({ current, seesBilling }: { current: BillingTab; seesBilling: boolean }) {
   return (
-    <nav aria-label="Billing" className="-mt-2 border-b border-line">
-      <ul className="flex gap-5">
+    <nav ref={showCurrent} aria-label="Billing" className="scroll-quiet -mx-1 -mt-3 overflow-x-auto px-1 pt-1">
+      <ul className="flex w-max min-w-full gap-5 border-b border-line">
         {TABS.filter((t) => seesBilling || !t.money).map((t) => {
           const here = t.tab === current;
           return (

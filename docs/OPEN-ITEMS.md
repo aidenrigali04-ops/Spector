@@ -957,6 +957,14 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - "Send again" on an invoice with a bank transfer on its way still asks for the whole amount due in the email. A credit note's email takes the transfer off.
 - Revising an uncollectible invoice opens an ordinary draft: finalized, it is outstanding again.
 
+### From M5, Slice 5b (the Overview; 2026-12-28)
+
+- Realization and collection are by the matter's lead, not by who did the work. By timekeeper needs the firm's rule for splitting one payment among the people on an invoice.
+- An invoice paid into trust (an advance) counts as invoiced and collected under Realization and collection, and not in Collected by month.
+- Collected in this month opens the Payments tab, which has no filter by month yet.
+- The Overview reads the firm's invoices when it is opened. A firm with tens of thousands of them may want its yearly figures kept instead of added up each time.
+- An empty task or activity code on a draft's line is filled from its time entry when the draft is saved (Slice 5a). No screen edits codes today; a field for them needs a way to say "none".
+
 ### From M5, Slice 5a (billing runs; 2026-12-28)
 
 - Each invoice in a run is finalized and emailed from the open page, one after another. Leaving the page stops after the one in hand; the rest stay as they were, to tick again.
@@ -1464,3 +1472,14 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - **A change to many that meets a share narrowed that same moment is refused whole,** with "Couldn't change them. Try again." The next try leaves that record out.
 - **An import that would change a client somebody only views refuses that row** and does the rest, as for any other refused row.
 - **On the matters board a viewer can still pick up a card.** It goes back, and says they can view the matter, not change it.
+
+### From M1, the Viewer level, documents and records (2026-12-28)
+
+- **Make a copy stays in a viewer's menus** (the Docs home's and the editor's File menu). A copy is filed where the document is, so on a matter they only view it's refused, and the notice says why. For a document shared with them as a viewer on a matter they work on, it makes the copy.
+- **Somebody can be offered in a comment's Assign list who can only view the matter.** Choosing them says so and saves nothing.
+- **A document's lease isn't taken from somebody at the moment their share is narrowed.** Their next save or heartbeat is refused and the page turns read-only. V5, where the level is given, should drop it then.
+
+### From M1, the Viewer level, dates and the case (2026-12-28)
+
+- **The calendar still offers a viewer an event's controls when it's theirs to run** (they organized it, or were made responsible, before their share was narrowed), and an attorney who views a matter is offered Confirm on its deadlines. Pressing one says they can view the matter, and changes nothing.
+- **An event with no meeting page yet has none for a viewer.** Opening it says to ask somebody who works on the matter to open it first.

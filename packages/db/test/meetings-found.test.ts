@@ -171,3 +171,25 @@ describe("words", () => {
     expect(await asUser(db, DEV, (tx) => titles(tx, IN, [firm, "mine", null, ["'mediation':*"], false, 10]))).toEqual(["Acme kickoff", "Lease walkthrough"]);
   });
 });
+
+// Last: it adds a meeting and a person the tests above don't count.
+describe("a matter shared with somebody to look at", () => {
+  it("they find its meetings as its team does, and nobody else on nothing does", async () => {
+    const VERA = "00000000-0000-4000-8000-0000000c7e06";
+    await createUser(db, VERA, "vera@haleortiz.example");
+    await db.query("insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'attorney')", [firm, VERA]);
+    const matter = await id("insert into public.matters (workspace_id, client_id, name, access, lead_id, created_by) values ($1, $2, 'Acme dock lease', 'team', $3, $3) returning id", [firm, acme, SAM]);
+    const dock = await meeting("Dock call", 1, { matter });
+    await note(dock, SAM, "The dock opens in May.");
+    const finds = (who: string) =>
+      asUser(db, who, async (tx) => ({
+        read: (await tx.query<{ id: string }>("select id from public.meeting_sessions where matter_id = $1", [matter])).rows.map((r) => r.id),
+        found: (await tx.query<{ id: string }>("select id from private.open_meetings($1::uuid[]) x (id)", [[dock]])).rows.map((r) => r.id),
+      }));
+    expect(await finds(VERA)).toEqual({ read: [], found: [] });
+    await db.query("insert into public.access_grants (workspace_id, grantee_id, matter_id, level, granted_by, created_at) values ($1, $2, $3, 'viewer', $4, now())", [firm, VERA, matter, SAM]);
+    expect(await finds(VERA)).toEqual({ read: [dock], found: [dock] });
+    expect(await finds(SAM)).toEqual({ read: [dock], found: [dock] });
+    expect(await finds(DEV)).toEqual({ read: [], found: [] });
+  });
+});

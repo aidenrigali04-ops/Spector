@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { excerpt, matchRanges, modifierAt, named, parseSearch, searchesFor, searchQuery, searchText, searchTimes, suggestSearch, withModifier, wordsIn } from "./search";
+import { excerpt, findsWords, matchRanges, modifierAt, named, parseSearch, searchesFor, searchQuery, searchText, searchTimes, suggestSearch, withModifier, wordsIn } from "./search";
 
 const NY = "America/New_York";
 /** A Thursday. */
@@ -42,6 +42,7 @@ describe("parseSearch", () => {
   it("knows a search that only leaves things out", () => {
     expect(searchesFor(parseSearch("-draft -in:#general"))).toBe(false);
     expect(searchesFor(parseSearch("-draft in:#general"))).toBe(true);
+    expect(["lease", "from:sam lease", '"the lease"', "from:sam", "-draft in:#general", "?"].map((text) => findsWords(parseSearch(text)))).toEqual([true, true, true, false, false, false]);
   });
 });
 

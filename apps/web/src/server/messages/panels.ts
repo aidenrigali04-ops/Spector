@@ -1,5 +1,6 @@
 import "server-only";
 import type { MentionPick, MessageFile, MessageRow, Typed } from "@spector/core/messages";
+import { aiFeatureOn } from "@/lib/ai-features";
 import { asViewer, row, rows } from "@/server/sql";
 import { chipsIn, withNames, type Chips } from "./chips";
 import { authorsOf, type Author } from "./history";
@@ -20,6 +21,12 @@ export interface ComposerData {
   /** Who @ offers: a private conversation's members, or the firm's. */
   people: Person[];
   draft: Typed | null;
+  /** Whether Spector can be asked here, with @Spector. */
+  spector?: boolean;
+  /** Whether it can catch someone up on what's new here. */
+  catchUp?: boolean;
+  /** Whether it can find what's still to be done here. */
+  tasks?: boolean;
 }
 
 export async function composerData(channelId: string): Promise<ComposerData> {
@@ -38,7 +45,7 @@ export async function composerData(channelId: string): Promise<ComposerData> {
     );
     // A thread's draft is read with the thread.
     const draft = await row<Typed>(q, "select d.text, d.mentions from public.message_drafts d where d.channel_id = $1 and d.user_id = $2 and d.thread_parent_id is null", [channelId, viewer.id]);
-    return { people, draft };
+    return { people, draft, spector: aiFeatureOn(process.env, "messages-read"), catchUp: aiFeatureOn(process.env, "messages-catch-up"), tasks: aiFeatureOn(process.env, "messages-tasks") };
   });
 }
 

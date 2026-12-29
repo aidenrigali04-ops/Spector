@@ -3,6 +3,7 @@ import type { AssumptionState, ReviewVerdict, TheoryEvidence, TheoryIssue } from
 import type { Queryable } from "@spector/db";
 import { isUuid } from "./releases";
 import { call, pgCode, row, rows } from "./sql";
+import { viewOnlyWords } from "@/server/crm/view-only";
 
 /*
  * Case theory and intake assumptions (O: Firm operations, slice 7), as the signed-in member: the theory only for the
@@ -224,6 +225,6 @@ export function theoryRefusal(err: unknown): TheoryRefusal {
   const code = pgCode(err);
   if (code === "22023" || code === "23514" || code === "22P02" || code === "22007" || code === "22008") return { error: "invalid", message };
   if (code === "23505") return { error: "conflict", message: "Someone published a newer version while you were writing: have another look first." };
-  if (code === "42501") return { error: "forbidden", message: "You can't do that." };
+  if (code === "42501") return { error: "forbidden", message: viewOnlyWords(err) ?? "You can't do that." };
   return { error: "failed", message: "Something went wrong. Try again." };
 }

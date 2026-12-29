@@ -19,6 +19,7 @@ import { z } from "zod";
 import { saveDocClause, type ClauseProblem } from "@/server/docs/clauses";
 import { copyDocumentImages } from "@/server/docs/images";
 import { fillNewDocument } from "@/server/docs/templates";
+import { onlyViews } from "@/server/crm/view-only";
 import { call, row, tryAsViewer, type DbError } from "@/server/sql";
 
 /*
@@ -45,6 +46,11 @@ function docError(error: DbError, what: string): { error: DocError } {
   return { error: "failed" };
 }
 
+/** The same for what files, renames or removes a document, where they may be able to look at it and no more. */
+type FileError = DocError | "view_only";
+const readsOnly = (error: DbError) => onlyViews(error) || (error.code === "P0001" && error.message === "read_only");
+const fileError = (error: DbError, what: string): { error: FileError } => (readsOnly(error) ? { error: "view_only" } : docError(error, what));
+
 const Id = z.uuid();
 const Filing = z.object({ clientId: z.uuid(), matterId: z.uuid().nullable() });
 const Create = Filing.extend({ templateId: z.uuid().nullable() });
@@ -58,7 +64,7 @@ export async function createDocument(input: {
   clientId: string;
   matterId: string | null;
   templateId: string | null;
-}): Promise<{ id: string; missing: string[] } | { error: DocError }> {
+}): Promise<{ id: string; missing: string[] } | { error: FileError }> {
   const parsed = Create.safeParse(input);
   if (!parsed.success) return { error: "invalid" };
   const { clientId, matterId, templateId } = parsed.data;
@@ -72,7 +78,7 @@ export async function createDocument(input: {
     const { missing } = templateId ? await fillNewDocument(q, viewer, id) : { missing: [] };
     return { id, missing };
   });
-  if (error) return docError(error, "create a document");
+  if (error) return fileError(error, "create a document");
   return data;
 }
 
@@ -142,7 +148,7 @@ export async function removeTemplate(id: string): Promise<{ ok: true } | { error
 export async function moveDocument(
   id: string,
   filing: { clientId: string; matterId: string | null },
-): Promise<{ ok: true } | { error: DocError }> {
+): Promise<{ ok: true } | { error: FileError }> {
   const parsed = Filing.safeParse(filing);
   if (!Id.safeParse(id).success || !parsed.success) return { error: "invalid" };
   const { error } = await tryAsViewer((q) =>
@@ -152,31 +158,31 @@ export async function moveDocument(
       parsed.data.matterId,
     ]),
   );
-  return error ? docError(error, "move a document") : { ok: true };
+  return error ? fileError(error, "move a document") : { ok: true };
 }
 
 /**
  * Makes a copy, "Copy of …", filed where the document is, owned by whoever copied it; its images are copies of the
  * original's, the copy's own.
  */
-export async function copyDocument(id: string): Promise<{ id: string } | { error: DocError }> {
+export async function copyDocument(id: string): Promise<{ id: string } | { error: FileError }> {
   if (!Id.safeParse(id).success) return { error: "invalid" };
   const { data, error } = await tryAsViewer(async (q, viewer) => ({
     id: await call<string>(q, "public.document_copy(doc => $1)", [id]),
     userId: viewer.id,
   }));
-  if (error) return docError(error, "copy a document");
+  if (error) return fileError(error, "copy a document");
   await copyDocumentImages({ userId: data.userId }, data.id);
   return { id: data.id };
 }
 
 /** Puts a document in the trash, where it can be restored for 30 days. */
-export async function removeDocument(id: string): Promise<{ ok: true } | { error: DocError }> {
+export async function removeDocument(id: string): Promise<{ ok: true } | { error: FileError }> {
   if (!Id.safeParse(id).success) return { error: "invalid" };
   const { error } = await tryAsViewer((q) =>
     call<null>(q, "public.document_remove(doc => $1)", [id]),
   );
-  return error ? docError(error, "remove a document") : { ok: true };
+  return error ? fileError(error, "remove a document") : { ok: true };
 }
 
 const Rename = z.object({ id: z.uuid(), title: z.string().max(10_000) });
@@ -188,7 +194,7 @@ const Rename = z.object({ id: z.uuid(), title: z.string().max(10_000) });
 export async function renameDocument(
   id: string,
   title: string,
-): Promise<{ title: string } | { error: "missing" | "failed" }> {
+): Promise<{ title: string } | { error: "missing" | "view_only" | "failed" }> {
   const parsed = Rename.safeParse({ id, title });
   if (!parsed.success) return { error: "failed" };
   const { data, error } = await tryAsViewer((q) =>
@@ -199,6 +205,7 @@ export async function renameDocument(
   );
   if (!error) return { title: data };
   if (error.code === "P0002") return { error: "missing" };
+  if (readsOnly(error)) return { error: "view_only" };
   console.error("[spector] Could not rename a document", error);
   return { error: "failed" };
 }
@@ -255,7 +262,7 @@ export async function starDocument(
 /** Brings a document back from the trash, within 30 days of its removal. */
 export async function restoreDocument(
   id: string,
-): Promise<{ ok: true } | { error: "expired" | "missing" | "failed" }> {
+): Promise<{ ok: true } | { error: "expired" | "missing" | "view_only" | "failed" }> {
   if (!Id.safeParse(id).success) return { error: "missing" };
   const { error } = await tryAsViewer((q) =>
     call<null>(q, "public.document_restore(doc => $1)", [id]),
@@ -263,6 +270,7 @@ export async function restoreDocument(
   if (!error) return { ok: true };
   if (error.code === "P0001" && error.message === "expired") return { error: "expired" };
   if (error.code === "P0002") return { error: "missing" };
+  if (readsOnly(error)) return { error: "view_only" };
   console.error("[spector] Could not restore a document", error);
   return { error: "failed" };
 }

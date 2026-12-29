@@ -1,6 +1,6 @@
 import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { expectHydrated } from "./docs-support";
-import { CHANNELS, choose, composer, expectAccessible, expectMenuAccessible, log, MESSAGES_AUTH, openChannel, openDirect, pageAs, press, ready, said, send, sidebar, toChannel } from "./messages-support";
+import { CHANNELS, choose, composer, expectAccessible, expectMenuAccessible, firstUnread, log, MESSAGES_AUTH, openChannel, openDirect, pageAs, press, ready, said, send, sidebar, toChannel } from "./messages-support";
 
 test.use({ storageState: MESSAGES_AUTH.dana });
 
@@ -88,7 +88,7 @@ test.describe("Messages, as it was asked for", () => {
     await composer(priya).press("Enter");
     for (const p of [page, second]) await expect(row(p, name)).toHaveAccessibleName(new RegExp(`^${name} channel, 1 (mention|unread)`));
     await toChannel(page, name);
-    await expect(page.locator('[role="separator"][aria-label="New messages"] + [role="article"]')).toContainText(`it's the term ${s}`);
+    await expect(firstUnread(page)).toContainText(`it's the term ${s}`);
     for (const p of [page, second]) await expect(row(p, name)).toHaveAccessibleName(`${name} channel`);
 
     // Under the same name as the one above it, so its time is there when you point at it, with the full date on that.
@@ -491,7 +491,7 @@ test.describe("Messages, as it was asked for", () => {
       await key("Escape");
       await expect(panel(page)).toHaveCount(0);
       await last.click({ modifiers: ["Alt"], position: { x: 300, y: 6 } });
-      await expect(page.locator('[role="separator"][aria-label="New messages"] + [role="article"]')).toContainText(`the last ${s}`);
+      await expect(firstUnread(page)).toContainText(`the last ${s}`);
       await expect(row(page, CHANNELS.dispute)).toHaveAccessibleName(`${CHANNELS.dispute} channel, unread`);
     });
     await shortcut("Close the thread, or mark the conversation read", async () => {

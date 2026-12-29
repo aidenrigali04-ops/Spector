@@ -1,7 +1,8 @@
 import { locateOccurrences } from "@spector/core";
 import type { SpectorDb } from "../types";
 import { isUuid } from "./clients";
-import { isRlsRefusal, pgCode, pgConstraint, type Actor } from "./errors";
+import { isRlsRefusal, isViewOnly, pgCode, pgConstraint, type Actor } from "./errors";
+import { refuseIfViewOnly } from "./view-only";
 
 /**
  * A matter's records (track D, slice 1): files the firm received, kept as immutable originals with their text page
@@ -120,9 +121,13 @@ const toRecord = (r: RawRecord): RecordRow => ({
   processedAt: isoOrNull(r.processedAt),
 });
 
-/** A walled or missing matter (the trigger's error), a deleted one, or a row-level security refusal. */
+/**
+ * A walled or missing matter (the trigger's error), a deleted one, or a row-level security refusal. Not a matter they
+ * can look at: that one isn't missing, and the error goes on with the database's words for it.
+ */
 const refused = (err: unknown) => {
   const code = pgCode(err);
+  if (isViewOnly(err)) return false;
   return code === "23503" || code === "23514" || isRlsRefusal(err);
 };
 
@@ -706,8 +711,8 @@ export async function pickRecordPassage(
   if (!isUuid(input.pageId)) return "not_allowed";
   if (![input.revision, input.start, input.end].every(wholeNumber) || input.end <= input.start || !input.quote.trim() || input.quote.length > PASSAGE_QUOTE_MAX) return "invalid";
   const seen = await db.asMember(m.userId, (q) =>
-    q.query<{ text: string; revision: number }>(
-      `select p.text, p.text_revision as revision
+    q.query<{ text: string; revision: number; matterId: string }>(
+      `select p.text, p.text_revision as revision, p.matter_id::text as "matterId"
        from public.evidence_pages p join public.evidence_files f on f.id = p.file_id and f.removed_at is null
        where p.id = $1 and p.workspace_id = $2 and p.quality in ('ok', 'low_confidence')`,
       [input.pageId, m.firmId],
@@ -715,6 +720,7 @@ export async function pickRecordPassage(
   );
   const page = seen.rows[0];
   if (!page) return "not_allowed";
+  await refuseIfViewOnly(db, m, page.matterId);
   if (page.revision !== input.revision) return "stale";
   const places = locateOccurrences(page.text, input.quote);
   if (!places.some((p) => p.start === input.start && p.end === input.end)) return "invalid";

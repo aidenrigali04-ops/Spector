@@ -2,6 +2,8 @@
 
 import { zonedTime } from "@spector/core";
 import {
+  ASK_MAX,
+  askedOf,
   commandsFor,
   composeMessage,
   MESSAGE_LIMIT,
@@ -46,6 +48,7 @@ const NOTHING: Typed = { text: "", mentions: [] };
 const SAVE_AFTER_MS = 800;
 /** @here and @channel ask first when they'd reach more people than this. */
 const ASK_ABOVE = 10;
+const ONLY_YOU = "Only you will see the answer.";
 const STILL_UPLOADING = "Your files are still uploading.";
 
 const keepDraft = (channelId: string, thread: string | null, typed: Typed) => void (thread ? saveDraft(channelId, typed, thread) : saveDraft(channelId, typed)).catch(() => undefined);
@@ -82,6 +85,7 @@ export function Composer({
   onSend,
   onSchedule,
   onCommand,
+  onAsk,
   onEditLast,
   onFocus,
 }: {
@@ -97,6 +101,8 @@ export function Composer({
   onSchedule?: (m: Outgoing, at: string) => Promise<string | null>;
   /** Does what a command asks for. Resolves to why it couldn't, or null. Without it, a command is a message like any other. */
   onCommand?: (asked: Ask) => Promise<string | null>;
+  /** Asks Spector, for a message that begins with its name: nothing is posted. Without it, that's a message like any other. */
+  onAsk?: (question: string, namesRecord: boolean) => void;
   onEditLast: () => void;
   /** Someone is typing here now, of the composers on the screen. */
   onFocus?: () => void;
@@ -122,7 +128,8 @@ export function Composer({
   const update = (typed: Typed) => {
     holdDraft(key, typed, saved !== undefined);
     setNotice(null);
-    if (!thread) announceTyping(channel.id, Boolean(typed.text));
+    // What's asked of Spector is for no one else, that it's being typed included.
+    if (!thread) announceTyping(channel.id, Boolean(typed.text) && !(onAsk && askedOf(typed) !== null));
     clearTimeout(saving.current);
     if (draftWaits(key)) return;
     saving.current = setTimeout(
@@ -133,10 +140,11 @@ export function Composer({
       typed.text ? SAVE_AFTER_MS : 0,
     );
   };
-  const typing = useTyping({ typed, onTyped: update, data, wide: !direct && !thread, commands: onCommand && ((name) => commandsFor(name, direct)) });
+  const typing = useTyping({ typed, onTyped: update, data, wide: !direct && !thread, commands: onCommand && ((name) => commandsFor(name, direct)), spector: Boolean(onAsk) });
   const { field, shift } = typing;
   useImperativeHandle(ref, () => ({ focus: () => field.current?.focus(), attach: (files) => void up.add(files) }));
 
+  const question = onAsk ? askedOf(typed) : null;
   const tooLong = text.length > MESSAGE_LIMIT;
   const ready = (Boolean(text.trim()) || up.files.length > 0) && !tooLong && !up.uploading;
 
@@ -185,6 +193,14 @@ export function Composer({
   const submit = async (when: string | null = null, confirmed = false) => {
     if (when === null && up.uploading) return setNotice(STILL_UPLOADING);
     if (when === null ? !ready : !text.trim() || tooLong) return;
+    if (onAsk && question !== null) {
+      if (up.files.length) return setNotice("Spector can't read files here. Take them off first.");
+      if (when !== null) return setNotice("A question for Spector can't be scheduled.");
+      if (!question) return setNotice("What would you like to ask?");
+      if (question.length > ASK_MAX) return setNotice(`A question can be up to ${ASK_MAX.toLocaleString("en-US")} characters.`);
+      update(NOTHING);
+      return onAsk(question, typed.mentions.some((m) => m.kind && question.includes(`@${m.label}`)));
+    }
     const asked = onCommand || thread ? readCommand(typed, direct, new Date(), timeZone) : null;
     if (asked) {
       if (thread) return setNotice("Commands go in the conversation, not in a thread.");
@@ -226,7 +242,7 @@ export function Composer({
   };
 
   const placeholder = thread ? "Reply…" : `Message ${channel.title}`;
-  const note = tooLong ? MESSAGE_TOO_LONG : (up.problem ?? (notice === STILL_UPLOADING && !up.uploading ? null : notice));
+  const note = tooLong ? MESSAGE_TOO_LONG : (up.problem ?? (notice === STILL_UPLOADING && !up.uploading ? null : notice) ?? (question === null ? null : ONLY_YOU));
   return (
     <div className="relative shrink-0 px-4 pb-4" onFocus={onFocus}>
       <Suggestions typing={typing} className="right-4 left-4" />
@@ -306,10 +322,10 @@ export function Composer({
             {note ?? (text.length >= 39_000 ? `${text.length.toLocaleString("en-US")} / 40,000` : null)}
           </span>
           {/* The field keeps the keyboard, for the next one. */}
-          <Button variant="primary" size="sm" className={onSchedule && "rounded-r-none"} onMouseDown={(e) => e.preventDefault()} onClick={() => void submit()} disabled={!ready}>
-            Send
+          <Button variant="primary" size="sm" className={onSchedule && question === null ? "rounded-r-none" : undefined} onMouseDown={(e) => e.preventDefault()} onClick={() => void submit()} disabled={!ready}>
+            {question === null ? "Send" : "Ask"}
           </Button>
-          {onSchedule ? (
+          {onSchedule && question === null ? (
             <Menu>
               <MenuTrigger asChild>
                 <Button variant="primary" size="sm" className="rounded-l-none border-l border-white/25 px-1.5" aria-label="Schedule for later" disabled={!text.trim() || tooLong}>

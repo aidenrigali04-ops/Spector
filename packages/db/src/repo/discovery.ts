@@ -1,6 +1,6 @@
 import type { SpectorDb } from "../types";
 import { isUuid } from "./clients";
-import { pgCode, pgMessage, type Actor } from "./errors";
+import { isViewOnly, isViewOnlyOwner, pgCode, pgMessage, type Actor } from "./errors";
 
 /**
  * The discovery register (O: firm operations, slice 4): a matter's discovery, received and served, item by item.
@@ -158,6 +158,8 @@ const dayOrNull = (v: string | null | undefined): string | null | false => (v ==
 
 /** Maps a refused write to its outcome; rethrows anything else. */
 function refusal(err: unknown): DiscoveryWrite {
+  // They can only look at this matter, or gave work on it to somebody who can: the database's own words say which.
+  if (isViewOnly(err) || isViewOnlyOwner(err)) throw err;
   const code = pgCode(err);
   const message = pgMessage(err);
   if (code === "42501" && /an attorney/.test(message)) return { outcome: "attorney_only" };

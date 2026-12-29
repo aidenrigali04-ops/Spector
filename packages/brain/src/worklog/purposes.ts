@@ -39,6 +39,16 @@ export const WORK_PURPOSES = [
   "docs_rewrite",
   /** New text for a place in a document, for the person to put in as a suggestion. */
   "docs_write",
+  /** Answering a question about a conversation in Messages, from what was said in it. */
+  "messages_ask",
+  /** Summing up a thread in Messages. */
+  "messages_thread",
+  /** What's new to someone in their conversations in Messages. */
+  "messages_catch_up",
+  /** Answering what was typed in Messages' search, from the messages it found. */
+  "messages_search",
+  /** Finding what someone still has to do in a conversation in Messages. */
+  "messages_tasks",
   /** A call whose caller named no purpose. */
   "unspecified",
 ] as const;
