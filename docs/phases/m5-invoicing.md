@@ -849,7 +849,7 @@ Four PRs: the **settings page**, the **firm's lists** (expense types and flat fe
 - [x] **Exports:** the four columns, and the name in the LEDES file.
 - [x] **Browser spec:** add a rate, bill a draft with one line not taxed, change the rate, credit part of it, export, and remove the rate.
 
-**Sales tax: built** (`20261228001571_sales_tax.sql`)
+**Sales tax: built** (`20261228001573_sales_tax.sql`)
 
 - `tax_rates` holds a firm's rates in millionths (`rate_ppm`: 76,250 is 7.625%), changed only by `tax_rate_save` and `tax_rate_remove`. A removed rate is kept as archived, and adding its name again brings it back.
 - An invoice has `tax_rate_id`, `tax_name`, `tax_ppm` and `taxable_cents`, and a line has `taxed`. **Read an invoice's tax from the invoice, never from the firm's rate.**
