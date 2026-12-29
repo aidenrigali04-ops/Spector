@@ -126,9 +126,11 @@ export {
 } from "./repo/conversations";
 export {
   chatDocument,
+  chatFileTakenOut,
   clearChatDocument,
   deleteConversationWithFiles,
   saveChatDocument,
+  TAKEN_OUT,
   type StoredChatDocument,
 } from "./repo/conversation-documents";
 export {

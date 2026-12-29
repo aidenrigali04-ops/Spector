@@ -24,6 +24,7 @@ import {
   addMessage,
   buildChatContext,
   chatDocument,
+  chatFileTakenOut,
   clearChatDocument,
   deleteConversationWithFiles,
   findRecall,
@@ -53,7 +54,7 @@ import { localDbOn } from "./local-db";
 import { chatTurnCounter, liveChatRefusal } from "./shared-stores";
 import { errorSummary } from "./error-summary";
 import { flushWorkLog, workLogged } from "./work-log";
-import { anyoneDeclinedAi, chatsOfClientsWhoDeclinedAi, textsNamingWhoDeclinedAi } from "@/server/ai/consent";
+import { anyoneDeclinedAi, chatFilesFromBeforeADecline, chatsOfClientsWhoDeclinedAi, textsNamingWhoDeclinedAi } from "@/server/ai/consent";
 import { recallByClientChoice } from "@/server/chat/client-choice";
 
 /**
@@ -399,6 +400,31 @@ export async function removeChatDocument(db: SpectorDb, member: Actor, conversat
 }
 
 /**
+ * Takes out the files kept with the firm's chats from before a client said no to AI use, whoever's chats they are
+ * (`chatFilesFromBeforeADecline`). Each chat still names its document, and asks for it again when it's next read. A file
+ * is marked as taken out only once it is, so one that can't be removed now is tried again the next time this runs.
+ */
+export async function removeFilesFromBeforeADecline(db: SpectorDb, firmId: string, store: DocumentFileStore | null): Promise<void> {
+  if (!store) return;
+  try {
+    for (const ref of await chatFilesFromBeforeADecline(db, firmId)) {
+      try {
+        await store.remove(ref);
+      } catch (err) {
+        // One that is already gone needs no removing.
+        if (await fileThere(store, ref)) {
+          console.error("Removing a stored chat document failed", errorSummary(err));
+          continue;
+        }
+      }
+      await chatFileTakenOut(db, firmId, ref);
+    }
+  } catch (err) {
+    console.error("Taking out the files kept from before a client's choice failed", errorSummary(err));
+  }
+}
+
+/**
  * The turn's documents (brain phase 2, Files API; the text itself is still never stored here, Choice 5). A chat
  * holds one stored document, attached only when the turn carries it or keeps it:
  * - sent with the turn: stored with the chat once (by its hash), then it goes by its file with its text here.
@@ -409,7 +435,8 @@ export async function removeChatDocument(db: SpectorDb, member: Actor, conversat
  *   it is asked for again. One bad file never breaks the chat's later turns;
  * - neither (the chip removed): nothing is attached, and the stored document is cleared with its file (a
  *   retry, which may come from before a reload, clears nothing).
- * The file reference stays on the server: it is never in an event, a stored message or a response.
+ * The file reference stays on the server: it is never in an event, a stored message or a response. `askedAt`: from before
+ * the clients' choices were read for this turn, so a file counts as kept since then and not since it was stored.
  */
 export async function turnDocuments(
   db: SpectorDb,
@@ -418,6 +445,7 @@ export async function turnDocuments(
   turn: Turn,
   store: DocumentFileStore | null,
   signal?: AbortSignal,
+  askedAt: Date = new Date(),
 ): Promise<TurnDocuments> {
   const none: TurnDocuments = { documents: [], documentGone: false };
   if (!turn.document) {
@@ -431,6 +459,10 @@ export async function turnDocuments(
       return none;
     }
     const stored = await chatDocument(db, member, conversationId);
+    if (stored?.gone) {
+      await clearChatDocument(db, member, conversationId, stored.fileRef);
+      return { documents: [], documentGone: true };
+    }
     // Its text isn't kept, so it can't be read again for the name of a client who declined AI use after it was sent: it's
     // asked for again, and read then. Not knowing is the same.
     const declinedSince = stored && (await anyoneDeclinedAi(db, member.firmId, stored.savedAt).catch(() => null));
@@ -452,14 +484,14 @@ export async function turnDocuments(
   try {
     const stored = await chatDocument(db, member, conversationId);
     if (stored?.sha256 === hash) {
-      if (await fileThere(store, stored.fileRef, signal)) return { documents: [{ name, text, fileRef: stored.fileRef }], documentGone: false };
+      if (!stored.gone && (await fileThere(store, stored.fileRef, signal))) return { documents: [{ name, text, fileRef: stored.fileRef }], documentGone: false };
       // Gone: its row is dropped and the text stored again below.
       await clearChatDocument(db, member, conversationId, stored.fileRef);
     }
     const ref = await storeChatDocument(store, text, signal);
     let saved: Awaited<ReturnType<typeof saveChatDocument>>;
     try {
-      saved = await saveChatDocument(db, member, { conversationId, name, sha256: hash, chars: text.length, fileRef: ref });
+      saved = await saveChatDocument(db, member, { conversationId, name, sha256: hash, chars: text.length, fileRef: ref, askedAt });
     } catch (err) {
       await removeFiles(store, [ref]);
       throw err;

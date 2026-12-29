@@ -1,6 +1,7 @@
 import { after, connection } from "next/server";
 import { changeNote, proposedChanges } from "@/server/chat/change-proposals";
 import { turnByClientChoice, type TurnByChoice } from "@/server/chat/client-choice";
+import { takeOutFilesAfterADecline } from "@/server/chat/after-a-decline";
 import { firmLinesForChat } from "@/server/chat/firm-context";
 import {
   profileForMode,
@@ -83,6 +84,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/chats/[id]/
   const { turn } = names;
 
   // The client's own choice on AI use, on every question and before anything of it is sent, stored or counted.
+  const askedAt = new Date();
   let choice: TurnByChoice = { ok: true, named: names.named, memories: readable.memories };
   if (!remember) {
     try {
@@ -115,7 +117,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/chats/[id]/
     checking,
     remember
       ? { documents: [], documentGone: false }
-      : turnDocuments(db, member, id, turn, chatFileStore(process.env), request.signal),
+      : turnDocuments(db, member, id, turn, chatFileStore(process.env), request.signal, askedAt),
   ]);
   if (!built.ok) return error(503, built.message);
   const { check } = built;
@@ -130,6 +132,8 @@ export async function POST(request: Request, ctx: RouteContext<"/api/chats/[id]/
   // A long chat's summarizing is scheduled now, inside the request, and runs once the turn has ended:
   // never delaying the answer.
   const onDone = scheduleSummary(after, db, member, id, model);
+  // A choice saved another way than on the client's page (an import, a merge) is followed here, for all the firm's chats.
+  takeOutFilesAfterADecline(member.firmId);
   const events = runTurn({
     db,
     member,

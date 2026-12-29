@@ -4,6 +4,7 @@ import { checkCustomValue, checkProperty, customKey, isBulkEditable, type Checke
 import { z } from "zod";
 import { BULK_LIMIT, matchingRecords, peopleByKind } from "@/server/crm/bulk";
 import { firmProperties } from "@/server/crm/custom-properties";
+import { takeOutFilesAfterADecline } from "@/server/chat/after-a-decline";
 import { viewedAmong } from "@/server/crm/view-only";
 import { call, rows, tryAsViewer } from "@/server/sql";
 
@@ -127,6 +128,9 @@ async function bulkCheck(object: EditableObject, property: string): Promise<((va
   return def ? (value) => checkCustomValue(def, value) : GONE;
 }
 
+/** Whether a change to many saves a client's AI use as Declined. */
+const declines = (object: EditableObject, property: string, value: unknown) => object === "client" && property === "ai_consent" && value === false;
+
 /** Sets one property on every record of the target the person can change. */
 export async function bulkUpdate(input: { object: EditableObject; target: BulkTarget; property: string; value: PropertyValue }): Promise<BulkUpdateResult> {
   const object = Kind.safeParse(input.object);
@@ -146,7 +150,7 @@ export async function bulkUpdate(input: { object: EditableObject; target: BulkTa
     if (!ids.length) return { ok: true, changed: 0, unchanged: 0, skipped, joined: 0, refused: { ids: [], names: [] }, ...(viewed.length ? { viewed: viewed.length } : {}), undo: [] };
 
     type Answer = { changed: { id: string; before: PropertyValue; team?: "joined" | "promoted" }[]; unchanged: number; refused?: string[] };
-    const { data: answer, error } = await tryAsViewer(async (q) => {
+    const { data: answer, error } = await tryAsViewer(async (q, viewer) => {
       const { refused = [], ...done } = await call<Answer>(q, "public.bulk_update($1, $2::uuid[], $3, $4::jsonb)", [
         object.data,
         ids,
@@ -156,13 +160,14 @@ export async function bulkUpdate(input: { object: EditableObject; target: BulkTa
       const names = refused.length
         ? (await rows<{ name: string }>(q, "select name from public.matters where id = any($1::uuid[]) order by name, id limit $2", [refused, NAMED])).map((m) => m.name)
         : [];
-      return { ...done, refused: { ids: refused, names } };
+      return { ...done, refused: { ids: refused, names }, firmId: viewer.firm.id };
     });
     if (error) {
       if (error.code === "23503") return { ok: false, message: "Choose someone in your firm." };
       if (error.code && BAD_VALUE.has(error.code)) return { ok: false, message: "That value can't be saved. Check it and try again." };
       throw new Error(error.message);
     }
+    if (answer.changed.length && declines(object.data, property.data, checked.value)) takeOutFilesAfterADecline(answer.firmId);
     const groups = new Map<string, BulkUndo[number]>();
     for (const { id, before, team } of answer.changed) {
       const key = JSON.stringify([before, team]);
@@ -222,18 +227,20 @@ export async function bulkRevert(input: { object: EditableObject; property: stri
   }
   if (!saved.ok || changes.length > BULK_LIMIT) return { ok: false, message: "That can't be undone." };
 
-  const { data: answer, error } = await tryAsViewer((q) =>
-    call<{ reverted: number; skipped: number; kept?: number }>(q, "public.bulk_revert($1, $2, $3::jsonb, $4::jsonb)", [
+  const { data: answer, error } = await tryAsViewer(async (q, viewer) => ({
+    ...(await call<{ reverted: number; skipped: number; kept?: number }>(q, "public.bulk_revert($1, $2, $3::jsonb, $4::jsonb)", [
       object.data,
       property.data,
       JSON.stringify(saved.value),
       JSON.stringify(changes),
-    ]),
-  );
+    ])),
+    firmId: viewer.firm.id,
+  }));
   if (error) {
     console.error("[spector] Could not undo a bulk change", error);
     return { ok: false, message: "Couldn't undo. Try again." };
   }
+  if (answer.reverted && changes.some((c) => declines(object.data, property.data, c.before))) takeOutFilesAfterADecline(answer.firmId);
   return { ok: true, count: answer.reverted, skipped: answer.skipped, kept: answer.kept ?? 0 };
 }
 

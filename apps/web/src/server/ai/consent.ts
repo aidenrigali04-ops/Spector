@@ -2,7 +2,7 @@ import "server-only";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fold } from "@spector/core";
-import type { SpectorDb } from "@spector/db";
+import { TAKEN_OUT, type SpectorDb } from "@spector/db";
 import { aiFeatureOn } from "@/lib/ai-features";
 import type { Member } from "@/lib/member";
 import { rows } from "../sql";
@@ -204,6 +204,25 @@ export async function anyoneDeclinedAi(db: SpectorDb, firmId: string, since: str
     rows(q, "select 1 from public.clients where workspace_id = $1 and ai_consent is false and ($2::timestamptz is null or updated_at >= $2::timestamptz) limit 1", [firmId, since]),
   );
   return found.length > 0;
+}
+
+/**
+ * The files kept with the firm's chats from before a client who said no to AI use was last changed (`anyoneDeclinedAi`
+ * with `since`), by their references: their text isn't here to look for the client's name in. Read with the server's own
+ * rights, for the server only.
+ */
+export async function chatFilesFromBeforeADecline(db: SpectorDb, firmId: string): Promise<string[]> {
+  const found = await db.asServer((q) =>
+    rows<{ ref: string }>(
+      q,
+      `select d.file_ref as ref from public.conversation_documents d
+       where d.workspace_id = $1 and d.file_ref <> $2
+         and d.created_at <= (select max(c.updated_at) from public.clients c where c.workspace_id = $1 and c.ai_consent is false)
+       order by d.created_at, d.id`,
+      [firmId, TAKEN_OUT],
+    ),
+  );
+  return found.map((r) => r.ref);
 }
 
 /**
