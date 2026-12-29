@@ -1,5 +1,6 @@
 "use client";
 
+import { clsx } from "clsx";
 import { billableMinutes, disputeIsOpen, formatHours, formatMoney, parseTerms, PAYMENT_METHODS, paymentMethodLabel, refundableCents, taxLabel, termsLabel, type LineKind, type PaymentMethod } from "@spector/core";
 import { ChevronDown } from "lucide-react";
 import Link from "next/link";
@@ -23,6 +24,7 @@ import { LedesDialog } from "./ledes-dialog";
 import { BudgetNotice } from "./matter-budget";
 import { SendInvoice } from "./send-invoice";
 import { InvoiceStatusBadge } from "./invoice-status-badge";
+import { WIDE } from "./phone-row";
 
 const LINK = `rounded-sm hover:underline ${FOCUS_RING}`;
 
@@ -293,7 +295,7 @@ export function InvoicePage({
         <h2 id="invoice-summary" className="text-base font-semibold text-ink">
           Summary
         </h2>
-        <dl className="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-[8rem_1fr]">
+        <dl className="grid grid-cols-[4.5rem_1fr] gap-x-4 gap-y-3 text-sm sm:grid-cols-[8rem_1fr] sm:gap-x-6">
           <Term label="Bill to">
             <p className="font-medium">{invoice.clientName}</p>
             {invoice.clientAddress ? <p className="whitespace-pre-line text-ink-2">{invoice.clientAddress}</p> : null}
@@ -668,25 +670,34 @@ function TimeLines({ lines, increment, hasTax }: { lines: InvoiceLine[]; increme
     <Table label="Professional services">
       <THead>
         <tr>
-          <TH>Date</TH>
-          <TH>Timekeeper</TH>
+          <TH className={WIDE}>Date</TH>
+          <TH className={WIDE}>Timekeeper</TH>
           <TH>Description</TH>
-          <TH align="right">Hours</TH>
-          <TH align="right">Rate</TH>
+          <TH align="right" className={WIDE}>
+            Hours
+          </TH>
+          <TH align="right" className={WIDE}>
+            Rate
+          </TH>
           <TH align="right">Amount</TH>
         </tr>
       </THead>
       <TBody>
         {lines.map((l, i) => (
           <tr key={i}>
-            <TD className="whitespace-nowrap text-ink-2">{l.entryDate ? formatDay(l.entryDate) : "—"}</TD>
-            <TD className="whitespace-nowrap text-ink-2">{l.timekeeperName ?? "—"}</TD>
+            <TD className={clsx("whitespace-nowrap text-ink-2", WIDE)}>{l.entryDate ? formatDay(l.entryDate) : "—"}</TD>
+            <TD className={clsx("whitespace-nowrap text-ink-2", WIDE)}>{l.timekeeperName ?? "—"}</TD>
             <TD className="py-2 whitespace-pre-line">
               {l.description}
+              <LineFacts of={[l.entryDate && formatDay(l.entryDate), l.timekeeperName, `${formatHours(billableMinutes(l.minutes ?? 0, increment))} h at ${formatMoney(l.rateCents)}`]} />
               <Adjusted line={l} hasTax={hasTax} />
             </TD>
-            <TD numeric>{formatHours(billableMinutes(l.minutes ?? 0, increment))}</TD>
-            <TD numeric>{formatMoney(l.rateCents)}</TD>
+            <TD numeric className={WIDE}>
+              {formatHours(billableMinutes(l.minutes ?? 0, increment))}
+            </TD>
+            <TD numeric className={WIDE}>
+              {formatMoney(l.rateCents)}
+            </TD>
             <TD numeric>{l.noCharge ? "No charge" : formatMoney(l.amountCents)}</TD>
           </tr>
         ))}
@@ -701,8 +712,12 @@ function OtherLines({ lines, label, hasTax }: { lines: InvoiceLine[]; label: str
       <THead>
         <tr>
           <TH>Description</TH>
-          <TH align="right">Qty</TH>
-          <TH align="right">Each</TH>
+          <TH align="right" className={WIDE}>
+            Qty
+          </TH>
+          <TH align="right" className={WIDE}>
+            Each
+          </TH>
           <TH align="right">Amount</TH>
         </tr>
       </THead>
@@ -711,16 +726,26 @@ function OtherLines({ lines, label, hasTax }: { lines: InvoiceLine[]; label: str
           <tr key={i}>
             <TD className="py-2 whitespace-pre-line">
               {l.description}
+              {(l.quantity ?? 1) === 1 ? null : <LineFacts of={[`${l.quantity} × ${formatMoney(l.rateCents)}`]} />}
               <Adjusted line={l} hasTax={hasTax} />
             </TD>
-            <TD numeric>{l.quantity ?? 1}</TD>
-            <TD numeric>{formatMoney(l.rateCents)}</TD>
+            <TD numeric className={WIDE}>
+              {l.quantity ?? 1}
+            </TD>
+            <TD numeric className={WIDE}>
+              {formatMoney(l.rateCents)}
+            </TD>
             <TD numeric>{l.noCharge ? "No charge" : formatMoney(l.amountCents)}</TD>
           </tr>
         ))}
       </TBody>
     </Table>
   );
+}
+
+/** What the hidden columns say, under a line's words on a phone, as the payment page has it. */
+function LineFacts({ of }: { of: (string | null)[] }) {
+  return <span className="hidden text-xs whitespace-normal text-muted max-sm:block">{of.filter(Boolean).join(" · ")}</span>;
 }
 
 /** Under an adjusted line, or one that isn't taxed: what the client sees, then the firm's reason, which the client does not. */

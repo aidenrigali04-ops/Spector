@@ -21,7 +21,7 @@ vi.mock("@/lib/member", async (importActual) => ({
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 
 const { asViewer } = await import("@/server/sql");
-const { agreementAction } = await import("@/app/(paper)/(app)/agreements/actions");
+const { agreementAction, saveAgreementBody } = await import("@/app/(paper)/(app)/agreements/actions");
 const { listAgreementsOn } = await import("./queries");
 const { firmHasAgreementsOn, pageLines, previewsOn, templatesToStartOn, waitingOnYouOn } = await import("./desk");
 
@@ -185,7 +185,7 @@ describe("a blank agreement", () => {
   it("is filed as any other, empty, with a line for the client and the firm to sign", async () => {
     as("sam");
     const { agreement_id } = (await act("create_agreement", { template_id: null, client_id: SEED.clients.bellhaven, matter_id: SEED.matters.contractDispute })) as { agreement_id: string };
-    const made = (await act("get_agreement", { agreement_id })) as { title: string; status: string; content: PMDoc; recipients: { role_key: string }[] };
+    const made = (await act("get_agreement", { agreement_id })) as { title: string; status: string; content: PMDoc; body_version: string; recipients: { role_key: string }[] };
     expect(made.status).toBe("draft");
     expect(made.title).toMatch(/^Agreement · /);
     expect(made.content.content[0]).toMatchObject({ type: "paragraph" });
@@ -199,5 +199,9 @@ describe("a blank agreement", () => {
       error: "not_ready",
       message: "It has no text yet: write what they're agreeing to.",
     });
+    // Nor with a blank Spector left in its text, which the client would be asked to sign.
+    const content = { ...made.content, content: [{ type: "paragraph", content: [{ type: "text", text: "We will finish by [NEEDED: the closing date]." }] }, ...made.content.content] };
+    expect(await saveAgreementBody(agreement_id, JSON.stringify(content), made.body_version)).toMatchObject({ ok: true });
+    expect(await agreementAction("send_agreement", { agreement_id })).toMatchObject({ ok: false, error: "not_ready", message: "The text still has a blank for the closing date." });
   });
 });

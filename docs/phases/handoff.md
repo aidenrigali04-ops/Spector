@@ -36,6 +36,7 @@ The product is built as modules, each modeled on a product people already know. 
   - Slice 1 (`integrations/hubspot-connect`, no migration): Connect, the account that's connected, and Disconnect, on HubSpot's page in Integrations. Code: `lib/integrations/` and `api/integrations/callback`. It's off, and HubSpot says "Coming soon", until `WORKOS_API_KEY` and `SPECTOR_INTEGRATIONS=hubspot` are set. Tried for real on localhost (Dec 29); what that turned up is fixed (#355, no migration). What's left before it goes live is in integrations.md, "Before HubSpot is switched on".
   - A member's connections end when they leave the firm, and Slack, DocuSign and Sheets are off the Integrations screen (`integrations/leave-and-tidy`, no migration).
   - Slice 2, part 1 (`integrations/hubspot-into-clients`, no migration): companies and contacts come into Clients at `/clients/imports/hubspot`, with the properties the firm chooses, through the import that exists. How it works and what isn't built yet: integrations.md, "Slice 2, what's built". Still off on the live site.
+  - Slice 2, part 2 (`integrations/from-hubspot`, migration `20261228001574_integration_links.sql`, Dec 29): Spector keeps each client's and person's HubSpot id, so the next import finds them after a rename, and their page says "From HubSpot". A table that points at clients or people from another tool belongs in `integration_links`. Still off on the live site, and tried only with made-up data.
   - Next: what's left of Slice 2, in the order integrations.md gives ("Not built yet").
 
 **Case Review** ([cr-case-review.md](cr-case-review.md)). Open since Dec 28, when the owner asked for every unfinished slice to be finished; nobody has it yet. Slices 1 and 2 overlap M0's D4 to D6, so start by writing down what's really left. Slices 3 to 5 hold the parts that only suit personal injury (chronology, providers, records tracker and bill lines), and other practice areas come later.
@@ -72,7 +73,7 @@ Dec 29, about 7:15 am Pacific, after #378 merged. The newest migration on `main`
 
 - **Docs AI:** Draft with AI writes a whole document from an outline the person edits (#353), and puts in the firm's own clauses and templates word for word (#370). Download, Print and Share say so before a draft nobody has read goes out.
 - **Clients AI:** the Spector brief on a client and a matter (#361).
-- **Agreements:** a fee table in an agreement, a template or a clause, with its total worked out from its rows (#369).
+- **Agreements:** a fee table in an agreement, a template or a clause, with its total worked out from its rows (#369). A client can be asked for a retainer as an agreement is signed (#374, `20261228001568`).
 - **Invoicing:** the firm's settings page (#364, `20261228001566`): numbering, terms, rounding of time, reminders, and what an invoice says.
 - **Imports:** two people who share a phone number stay two people, and a large file is much faster (#362, `20261228001565`).
 - **Verify:** a word-for-word quote that holds square brackets, like an agreement's unfilled blank, is no longer marked Mismatch (#365). Answers saved before keep their old mark.
@@ -96,8 +97,9 @@ Dec 29, about 7:15 am Pacific, after #378 merged. The newest migration on `main`
 
 | PR | What it brings | Migration | Waits on |
 | --- | --- | --- | --- |
+| #386 | Agreements: what's selected in a draft reworded (`agreements-reword`, goes on as it merges) | None | Its checks and browser tests. The AI owner and Merge desk have read it |
 | #383 | Clients: Create client, Create person and Import start from a pasted signature, letter or list (`clients-paste`, goes on as it merges) | None | Its checks and browser tests, and the AI owner's review. Merge desk has read it |
-| #389 | Docs AI: Smart fill. A document's blanks filled from the client's page and the firm's records (`docs-fill`, goes on as it merges) | None | Its checks and browser tests |
+| #393 | Docs AI: Translate document, into a new document in one of 18 languages, with what doesn't match the original marked (`docs-translate`, goes on as it merges) | None | Its checks and browser tests |
 | #278 | Our own copy of the court opinions | At its turn | The owner: it needs a second database. It conflicts with `main`; leave it alone until then |
 
 **Migration numbers already given out:** `20261228001567` to Invoicing's lists (expense types and flat fees), `001568` to #374, `001569` to M1's faster conflict search, `001570` to Invoicing's task and activity codes, and `001573` to its sales tax. The live database takes them in number order, so when a later one is ready first, ask Merge desk to swap.
@@ -116,7 +118,7 @@ Dec 29, about 7:15 am Pacific, after #378 merged. The newest migration on `main`
 - **M5:** the rest of Slice 7 (phones, then acceptance), and Slice 6 (AI), both with the M5 owner session.
 - **M1:** after #383, the last two parts of Clients' AI: Draft a follow-up with Next step, then Filters in words with Cleanup.
 - **Agreements' AI (the M3 owner session),** one pull request each: reword what's selected, write or add a clause, proofread, improve (undefined terms, dates and amounts that disagree, broken cross-references, missing clauses), and fill the blanks once Docs' Smart fill is on `main`. Asking about an agreement is already there, behind ⌘J.
-- **AI owner:** in Docs, in this order: Translate, handing work on through chat's cards, and a side-by-side with Gemini in Google Docs. Then Calendar and Review Tables.
+- **AI owner:** in Docs, in this order: handing work on through chat's cards, and a side-by-side with Gemini in Google Docs. Then Calendar and Review Tables.
 - **The connector:** the review panel, `find_authorities` and the demo test (see its section below).
 - **Nobody yet:** Case Review.
 
@@ -132,6 +134,7 @@ Dec 29, about 7:15 am Pacific, after #378 merged. The newest migration on `main`
 | `docs-findings` | 18 | $0.30 |
 | `docs-records` | 14 | $0.30 |
 | `docs-fill` | 15 | $0.30 |
+| `docs-translate` | 14 | $0.20 |
 | `messages-read`, `messages-catch-up`, `messages-search`, `messages-tasks` | 51 | $0.85 |
 | `meetings-read`, `meetings-tasks`, `meetings-recap` | 35 | $0.56 |
 
@@ -278,6 +281,7 @@ Transcription, recording, Zoom, Gmail and Outlook still wait: they need other pr
 - ✅ Slice 6b, Log from notes (`clients/ai-log`, no migration, switch `clients-log`): in Log call and Log meeting, "Tidy with Spector" writes rough notes out and finds tasks and changes to what's on file. Each is ticked or not, and all of it is saved with the call, or none. **What it may change is a list in code** (`FACTS` in `server/crm/log-notes.ts`): a new built-in property isn't on it until it's added. **`packages/brain/src/features/fields.ts` fills in properties from written words for any product,** and `noted-tasks.ts` is Meetings' rule for tasks, moved so both use it. Not run live: its cases are `packages/evals/datasets/features/clients-log.jsonl`.
 - ✅ Large imports finish (`clients/search-speed`, migration `20261228001572_quick_conflict_search.sql`): adding a client, by hand or in a file, no longer asks who can open every record in the firm. What a search finds is the same, for the same reader. **A rule that looks a name up in the firm should compare the stored folded name for equality first:** Postgres can use an index for that, and runs any other comparison only after the access rules. 5,000 new clients come in just inside the live database's two minutes. A file that needs longer saves nothing and says to split it.
 - ✅ Slice 6c, Smart fill (`clients/ai-fill`, no migration, switch `clients-paste`): Create client, Create person and Import can start from a pasted signature, letterhead, engagement letter or list. Each value shows the words it's from and stays marked until someone has looked at it, and Import ticks nobody by itself. **What it may fill in is a list in code** (`FACTS` in `server/crm/paste.ts`), with no amounts of money. A text that names a client who declined AI use isn't read. Not run live: its cases are `packages/evals/datasets/features/clients-paste.jsonl`.
+- ✅ Undoing an import gives its clients' names back (`clients/undo-gives-names-back`, migration `20261228001575_undo_gives_names_back.sql`), so the same file, or the same HubSpot companies, can come in again. A client deleted by hand still holds its name. **A restore can now be refused with `name_taken`,** when a live client has the name: whatever restores clients has to say so.
 - 🌿 Left of Slice 6: Draft a follow-up with Next step, and Filters in words with Cleanup ([m1-clients-and-matters.md](m1-clients-and-matters.md), "Slice 6: AI in Clients").
 
 ### M2. Calendar
@@ -385,7 +389,8 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
   - ✅ Task 38, first part: what Spector finds in a document. Its defined terms with what's wrong with them, its dates with Add to calendar, and what changed since a version (no migration, switch `docs-findings`).
   - ✅ Task 38, second part: the document checked against the firm's records. Amounts, dates, times and names that differ, each linked to its place and to the record (no migration, the same switch).
   - ✅ Smart fill: a document's blanks filled from the client's page and the firm's records, each beside where it's from, and never a signature (no migration, switch `docs-fill`).
-  - ⬜ Next, in order: Translate (41), handing work on (44), a side-by-side with Gemini (45).
+  - ✅ Task 41: Translate document. A new document beside this one in one of 18 languages, each paragraph marked until somebody has read it, with the figures that don't match the original's (no migration, switch `docs-translate`).
+  - ⬜ Next, in order: handing work on (44), a side-by-side with Gemini (45).
 - The owner has a short private list of other Docs follow-ups. Ask for it.
 
 ### M5. Invoicing
@@ -411,8 +416,9 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Slice 5d, second part: the firm's lists (#375, migration `20261228001567_billing_lists.sql`). Expense types with their LEDES codes, and flat fees the editor's Add item offers, each a tab in Settings, Invoicing. `expenses.expense_type` is now a key into `expense_types`: read a type's name from there (`readExpenseTypesOn`), not from core's list. Built: [m5-invoicing.md](m5-invoicing.md), "The firm's lists: built"; open items: OPEN-ITEMS, "From M5, Slice 5d (the firm's lists)".
 - ✅ Slice 5d, third part: task and activity codes (#380, migration `20261228001570_time_codes.sql`). UTBMS codes on a time entry and on a draft's time line, open from the start on litigation and for clients who take LEDES files, and behind Add task code elsewhere. `time_entry_save` also takes `meeting_id`, for time logged from a meeting. Built: [m5-invoicing.md](m5-invoicing.md), "Task and activity codes: built"; open items: OPEN-ITEMS, "From M5, Slice 5d (task and activity codes)".
 - ✅ Slice 5d, last part: sales tax (#384, migration `20261228001573_sales_tax.sql`). Off until a firm adds a rate in Settings, Invoicing, Sales tax. An invoice has one rate or none and keeps its own copy, a line can be marked Not taxed, and a credit note says how much of it is tax. Fees leave tax out. Built: [m5-invoicing.md](m5-invoicing.md), "Sales tax: built"; open items: OPEN-ITEMS, "From M5, Slice 5d (sales tax)".
-- 🔄 Slice 7, first part: the firm's letterhead (no migration). The brand a firm publishes in Settings, Brand is on its invoice and credit note PDFs, billing emails and payment pages: logo, color, contact lines, sender name and reply-to. **Read it with `letterheadSql` or `letterheadOn` in `apps/web/src/server/billing/letterhead.ts`, which never read the draft.** Built: [m5-invoicing.md](m5-invoicing.md), "7a tasks"; open items: OPEN-ITEMS, "From M5, Slice 7a".
-- ⬜ Slice 7, the rest: phones and what the walk found (7b), then the acceptance list (7c). Tasks are in the plan.
+- ✅ Slice 7, first part: the firm's letterhead (#388, no migration). The brand a firm publishes in Settings, Brand is on its invoice and credit note PDFs, billing emails and payment pages: logo, color, contact lines, sender name and reply-to. **Read it with `letterheadSql` or `letterheadOn` in `apps/web/src/server/billing/letterhead.ts`, which never read the draft.** Built: [m5-invoicing.md](m5-invoicing.md), "7a tasks"; open items: OPEN-ITEMS, "From M5, Slice 7a".
+- 🔄 Slice 7, second part: Invoicing on a phone (no migration). The lists, an invoice, its review, a credit note and the payment page at 390 and 320 pixels. **A new list takes its phone classes from `components/billing/phone-row.tsx`.** Built: [m5-invoicing.md](m5-invoicing.md), "7b tasks".
+- ⬜ Slice 7, the rest: the acceptance list (7c). Tasks are in the plan.
 - ⬜ Slice 6 (AI): the M5 owner session builds it, and the AI owner reviews each pull request. The pre-bill check comes first.
 - Money held for a client goes to the trust account and never pays card fees. The plan has the rules.
 
@@ -434,7 +440,7 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
   - ✅ Part 7, the builder (#276, no migration): a form is changed where it stands, by dragging questions in and moving them. An attorney still has to read the thirteen templates.
 - ✅ Slice 28: fee tables (#369, no migration). A table of what the firm charges, in an agreement, a template or a clause: Fees on the toolbar. The total is worked out from the rows with Invoicing's arithmetic and never saved, and a price or variable left empty stops it being sent. How it works is under Slice 28 in [m6-agreements-next.md](m6-agreements-next.md).
 - ✅ Slice 29: a retainer asked for in the agreement (#374, migration `20261228001568_agreement_retainers.sql`). A switch in the Send dialog: the client is asked as the last person signs, into trust, and pays it from the page they signed on. It's one of Invoicing's own requests. If it can't be made the agreement still completes, and whoever set it up is told why. How it works is under Slice 29 in [m6-agreements-next.md](m6-agreements-next.md).
-- ⬜ AI in Agreements: filling in, improving, adding clauses. The AI owner's, right after Docs' writing tasks. What it does and never does is under "AI slices" above.
+- 🔄 Slice 30: AI in Agreements, in five parts (the M3 owner session's; the AI owner reviews). Part 1 rewords what's selected in a draft, as the lawyer's own edit (switch `agreements-reword`, no migration). Then: writing a clause, spelling and grammar, improving it, and filling it in. How it works is under Slice 30 in [m6-agreements-next.md](m6-agreements-next.md); what it never does is under "AI slices" above.
 
 ### M7. Meetings
 

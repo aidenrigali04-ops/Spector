@@ -7,6 +7,7 @@ import { mergedInto, type ContactRole, type DeletedState, type LogChoices, type 
 import type { PartyRole } from "./conflicts";
 import type { Member } from "./members";
 import { otherNames, type OtherName } from "./other-names";
+import { outsideRecords, type OutsideRecord } from "./outside-records";
 import { getPinned, getTimeline, UUID, type TimelineItem } from "./timeline";
 
 /*
@@ -44,6 +45,7 @@ export interface PersonMatter {
 export interface PersonRecord {
   person: PersonDetail;
   otherNames: OtherName[];
+  outside: OutsideRecord[];
   /** The client they're a contact at; null for someone at no client. */
   client: { id: string; name: string; status: ClientStatus; deleted: boolean; aiConsent: boolean | null } | null;
   matters: PersonMatter[];
@@ -117,6 +119,7 @@ export const getPersonRecord = cache(async (id: string): Promise<PersonRecord | 
       );
       const follow = await oneRow(q, "select record_id from public.follows where user_id = $1 and object = 'person' and record_id = $2", [viewer.id, id]);
       const others = await otherNames(q, "person", id);
+      const outside = await outsideRecords(q, "person", id);
       // Their client, its matters (a note about them can be about one), and the names of who's on the tasks.
       const client = row.client_id
         ? await oneRow<{ id: string | null; name: string | null; status: string | null; deleted_at: string | null; ai_consent: boolean | null }>(
@@ -133,7 +136,7 @@ export const getPersonRecord = cache(async (id: string): Promise<PersonRecord | 
         ? await rows<{ id: string; name: string | null }>(q, "select id, coalesce(nullif(display_name, ''), email) as name from public.profiles where id = any($1::uuid[])", [userIds])
         : [];
       const into = row.deleted_at ? await mergedInto(q, "person", id) : null;
-      return { row, others, parties, tasks, following: follow !== null, client, clientMatters, profiles, into };
+      return { row, others, outside, parties, tasks, following: follow !== null, client, clientMatters, profiles, into };
     }),
     getTimeline(target),
     getPinned(target),
@@ -169,6 +172,7 @@ export const getPersonRecord = cache(async (id: string): Promise<PersonRecord | 
       lastActivityAt: row.last_activity_at,
     },
     otherNames: read.others,
+    outside: read.outside,
     client: c && c.id && c.name && c.status ? { id: c.id, name: c.name, status: c.status as ClientStatus, deleted: c.deleted_at !== null, aiConsent: c.ai_consent } : null,
     matters,
     clientMatters: about.map((m) => ({ id: m.id, number: m.number, name: m.name })),

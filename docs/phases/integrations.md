@@ -2,7 +2,7 @@
 
 **Goal:** a firm that already works in Google, Zoom, HubSpot or QuickBooks connects one of them, and Spector fills itself in. A firm that connects nothing never notices that integrations exist.
 
-**Status (Dec 29):** Slice 1 is merged (#348, #355) and off on the live site. It was tried on localhost with a real WorkOS account and a HubSpot test account. Slice 2 is half built: HubSpot's companies and contacts come into Clients ("Slice 2, what's built" below). Everything else here is planned. The owner asked for this plan on Dec 29.
+**Status (Dec 29):** Slice 1 is merged (#348, #355) and off on the live site. It was tried on localhost with a real WorkOS account and a HubSpot test account. Slice 2 is mostly built: HubSpot's companies and contacts come into Clients, and are known by their HubSpot ids after that ("Slice 2, what's built" below). Everything else here is planned. The owner asked for this plan on Dec 29.
 
 ## Rules
 
@@ -70,6 +70,13 @@ The page is `/clients/imports/hubspot`. **Bring in clients** on HubSpot's connec
 - **"Fill in what's empty" is the default.** `import_records` can only skip or update, so the values Spector has are put back into the rows first. The check lists each value HubSpot has differently.
 - **A contact joins the client its company became,** by HubSpot's company id. With no company, or a client the person can't see, they come in with no client.
 - **Contacts can be clients instead,** for a firm whose clients are individuals. That's one choice for all contacts.
+- **Each record is known by its HubSpot id from then on** (`integration_links`, migration `20261228001574_integration_links.sql`). The next import finds the client or person by it, whatever either side has renamed them to, and the check shows both names. Matching by name, email and phone is for records HubSpot hasn't sent before.
+  - One HubSpot record is one client and one person in a firm, which the database holds to. The exception is a client behind a wall: someone who can't open it gets their own, linked too, and nothing says there's another.
+  - The id goes with its HubSpot account, which the page reads first. If HubSpot won't say which account it is, records still come in, without the link.
+  - Two people can't bring in from the same account at the same moment: the second is asked to wait a minute.
+  - When two clients or two people are merged, the one that's kept has both ids.
+- **A record says where it's from,** under Created: "From HubSpot" if the import made it, "Also in HubSpot" if Spector had it, with a link that opens it there.
+- **Contacts can come in after their companies.** They join the client their company became, even when no companies are ticked this time.
 - **A value that doesn't fit is left out, not the record.** The check lists them. Long text is cut to what the property holds.
 - **Up to 2,000 new clients come in at a time, fewer in a firm with more than 12,500 names** (`hubspotClientsAtOnce`: 1,250 in a firm with 20,000, about 620 with 40,000), each with the people at them. The check says how many wait, and "Check the next ones" carries on with exactly those rows. Each new client's name is searched among everyone the firm has. On CI's Postgres, 2,000 took 37 seconds in an empty firm, 17 with 4,000 names, 37 with 12,000 and 64 with 40,000. Supabase stops a statement at 2 minutes by default (what ours is set to hasn't been checked). Records Spector already has don't count toward it.
 - **Two people who share a name or an office phone stay two people** (`20261228001565_import_shared_phones.sql`). Where a client who is a person has the same name and another email, HubSpot's is left out, under "Someone else has this name".
@@ -78,7 +85,7 @@ The page is `/clients/imports/hubspot`. **Bring in clients** on HubSpot's connec
 
 **Not built yet, in this order:**
 
-1. `integration_links`, "From HubSpot" on a record, and Keep up to date.
+1. Keep up to date.
 2. Background runs, and more than 10,000 companies or contacts at once (until then, a stage is left out and brought in after).
 3. One HubSpot list, and owners as people. Both need more access from HubSpot, so everyone who has connected would have to approve it again.
 4. Showing the full conflict search in the check, not only exact names.
@@ -168,7 +175,7 @@ These three are off the Integrations screen, and Drive has Sheets' place on the 
 ## What gets built once
 
 - **`integration_connections`:** the member or firm, the tool, what they chose, its state. No keys: WorkOS keeps those, and Spector asks for one when it needs it and never stores or logs it.
-- **`integration_links`:** which outside record is which Spector record, and the version last seen. This is what prevents duplicates, stops events bouncing, and makes "From HubSpot" and Undo possible.
+- ✅ **`integration_links`:** which outside record is which Spector record. This is what prevents duplicates, stops events bouncing, and makes "From HubSpot" possible. The version last seen is added with Keep up to date.
 - **Background work** uses the workflow jobs that exist (retries, limits, the recovery list).
 - **One set of screens** for Choose, Check and Keep up to date, which each tool fills in.
 - **Every table** has row-level security and a test, and every import, filing and disconnect is in the audit log.

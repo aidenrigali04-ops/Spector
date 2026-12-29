@@ -52,10 +52,12 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { buildClientsBriefCases } from "./features/clients-brief";
 import { buildDocsFindingsCases } from "./features/docs-findings";
 import { buildDocsFillCases } from "./features/docs-fill";
+import { buildDocsTranslateCases } from "./features/docs-translate";
 import { buildDocsRecordsCases } from "./features/docs-records";
 import { buildClientsLogCases } from "./features/clients-log";
 import { buildClientsPasteCases } from "./features/clients-paste";
 import { buildDocsReadCases } from "./features/docs-read";
+import { buildAgreementsRewordCases } from "./features/agreements-reword";
 import { buildDocsChangeCases } from "./features/docs-change";
 import { buildDocsRewriteCases } from "./features/docs-rewrite";
 import { buildDocsDraftCases } from "./features/docs-draft";
@@ -2310,6 +2312,7 @@ export function writeFeatureSets(): void {
     "docs-findings": buildDocsFindingsCases(),
     "docs-records": buildDocsRecordsCases(),
     "docs-fill": buildDocsFillCases(),
+    "docs-translate": buildDocsTranslateCases(),
     "messages-read": buildMessagesReadCases(),
     "messages-catch-up": buildMessagesCatchUpCases(),
     "messages-search": buildMessagesSearchCases(),
@@ -2318,6 +2321,7 @@ export function writeFeatureSets(): void {
     "meetings-tasks": buildMeetingsTasksCases(),
     "meetings-recap": buildMeetingsRecapCases(),
     "clients-brief": buildClientsBriefCases(),
+    "agreements-reword": buildAgreementsRewordCases(),
     "clients-log": buildClientsLogCases(),
     "clients-paste": buildClientsPasteCases(),
   };

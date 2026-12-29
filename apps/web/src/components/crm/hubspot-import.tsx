@@ -123,7 +123,7 @@ export function HubspotImport({ setup }: { setup: HubspotSetup }) {
       for (const view of included) {
         const records = await read(view);
         if (!records) return;
-        const part = readyPart(setup, plan[view.kind], view, records, views.companies.on);
+        const part = readyPart(setup, plan[view.kind], view, records);
         if (part) ready.push(part);
       }
       if (!ready.length) return setError("There's nothing to bring in from the stages you chose.");
@@ -132,7 +132,7 @@ export function HubspotImport({ setup }: { setup: HubspotSetup }) {
 
   async function checkThese(ready: readonly ReadyPart[]) {
     setBusy({ what: "checking" });
-    const answer = await send({ parts: ready.map((r) => r.part), onMatch, dry: true });
+    const answer = await send({ account: setup.account, parts: ready.map((r) => r.part), onMatch, dry: true });
     if (!answer.ok) return setError(answer.message);
     setLeaveOut(false);
     setDone(null);
@@ -156,7 +156,7 @@ export function HubspotImport({ setup }: { setup: HubspotSetup }) {
           return without(r.part, new Set([...waiting, ...(leaveOut ? adverse.map((a) => a.n) : [])]));
         })
         .filter((p) => p.rows.length > 0);
-      const answer = await send({ parts, onMatch, dry: false });
+      const answer = await send({ account: setup.account, parts, onMatch, dry: false });
       if (!answer.ok) return setError(answer.message);
       setDone(answer.result);
       router.refresh();

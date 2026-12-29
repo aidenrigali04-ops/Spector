@@ -193,7 +193,7 @@ export function CameFrom({ from, records, onGoTo }: { from: readonly PassageLink
 }
 
 /** Under what came back: a change to it in one's own words, the usual ones, and putting it in the text. */
-export function DraftFooter({ busy, canWrite, onSuggest, onStop, onChange, onAgain }: { busy: boolean; canWrite: boolean; onSuggest: () => void; onStop: () => void; onChange: (change: string) => void; onAgain: () => void }) {
+export function DraftFooter({ busy, canWrite, label = SUGGEST_IT, goesIn = "Goes in as your suggestion, to accept or reject.", what = "document", onSuggest, onStop, onChange, onAgain }: { busy: boolean; canWrite: boolean; label?: string; goesIn?: string; what?: string; onSuggest: () => void; onStop: () => void; onChange: (change: string) => void; onAgain: () => void }) {
   const [change, setChange] = useState("");
   if (busy)
     return (
@@ -229,7 +229,7 @@ export function DraftFooter({ busy, canWrite, onSuggest, onStop, onChange, onAga
       </form>
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="primary" size="sm" disabled={!canWrite} onClick={onSuggest}>
-          {SUGGEST_IT}
+          {label}
         </Button>
         <Button size="sm" disabled={!canWrite} onClick={() => onChange("Make it shorter.")}>
           Shorter
@@ -241,7 +241,7 @@ export function DraftFooter({ busy, canWrite, onSuggest, onStop, onChange, onAga
           Try again
         </Button>
       </div>
-      <p className="text-xs text-muted">{canWrite ? "Goes in as your suggestion, to accept or reject." : "You can't edit this document right now."}</p>
+      <p className="text-xs text-muted">{canWrite ? goesIn : `You can't edit this ${what} right now.`}</p>
     </div>
   );
 }

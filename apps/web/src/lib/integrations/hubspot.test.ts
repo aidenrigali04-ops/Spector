@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { HubspotError, lookAt, readRecords, type HubspotDeps } from "./hubspot";
+import { HubspotError, lookAt, readAccount, readRecords, type HubspotDeps } from "./hubspot";
 import { accessToken, pipesIdentity, type PipesDeps } from "./pipes";
 
 /** HubSpot, as what it answers each request; the requests it got. */
@@ -110,5 +110,21 @@ describe("the key to read with", () => {
     expect(await ask(met, [200, { active: false, error: "needs_reauthorization" }])).toEqual({ token: null, why: "expired" });
     // Connected before Spector asked for all it reads now.
     expect(await ask(met, [200, { active: true, access_token: { access_token: "k", missing_scopes: ["crm.objects.contacts.read"] } }])).toEqual({ token: null, why: "expired" });
+  });
+});
+
+describe("whose HubSpot it is", () => {
+  const at = "GET https://api.hubapi.com/account-info/v3/details";
+  const asked = (status: number, body?: unknown) => readAccount(hubspot((path) => (path === at ? [status, body] : [500])).deps);
+
+  it("is its account's id, and where it's opened", async () => {
+    expect(await asked(200, { portalId: 248575020, uiDomain: "app-eu1.hubspot.com" })).toEqual({ id: "248575020", host: "app-eu1.hubspot.com" });
+    expect(await asked(200, { portalId: 5, uiDomain: "hubspot.example" })).toEqual({ id: "5", host: "app.hubspot.com" });
+  });
+
+  it("isn't needed to bring records in, but a connection HubSpot stopped accepting is said", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect([await asked(403), await asked(200, {})]).toEqual([null, null]);
+    await expect(asked(401)).rejects.toBeInstanceOf(HubspotError);
   });
 });
