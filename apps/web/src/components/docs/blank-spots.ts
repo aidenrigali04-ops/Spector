@@ -4,7 +4,7 @@ import type { Node as PMNode } from "@tiptap/pm/model";
 import type { Transaction } from "@tiptap/pm/state";
 import { marksAsTheyAre } from "./extensions/drafted";
 import { dispatchAlone, replaceRange } from "./find-replace";
-import { wordsThere } from "./proof-fixes";
+import { wordsThere, type ReadsAs } from "./proof-fixes";
 import { putInAnew } from "./put-in-anew";
 import type { Spot } from "./rewrite-selection";
 import { textIndex } from "./text-index";
@@ -13,7 +13,7 @@ import { carriedSpots } from "./write-at";
 /*
  * Smart fill (Slice 8), on the editor's side: where each blank is in the text as it's edited, whether it's still to be
  * filled, and filling it. A value goes in the way the person is editing: as their edit, or in Suggesting as their
- * suggestion.
+ * suggestion. `reads` is how the text was read, where its nodes don't say so themselves: an agreement's variables.
  */
 
 /** "open": the blank is there as it was read. "filled": it reads as the value put in. "gone": neither. */
@@ -45,7 +45,8 @@ interface There {
   place: BlankPlace;
 }
 const placesOf = (blanks: readonly DocBlank[]): There[] => blanks.flatMap(({ key, places }) => places.map((place) => ({ ...(key ? { key } : {}), place })));
-const placesIn = (doc: PMNode): There[] => placesOf(blanksIn(doc.toJSON() as DocJSON).blanks);
+const read = (doc: PMNode, reads: ReadsAs | undefined): DocJSON => (reads ? reads(doc.toJSON() as DocJSON) : (doc.toJSON() as DocJSON));
+const placesIn = (doc: PMNode, reads?: ReadsAs): There[] => placesOf(blanksIn(read(doc, reads)).blanks);
 /** What tells a place from another: how it reads, all the words around it, its heading, and its row. */
 const readsLike = ({ key = "", place: { shows, before, after, under = "", row = "" } }: There) => JSON.stringify([key, shows, before, after, under, row]);
 
@@ -54,7 +55,7 @@ const readsLike = ({ key = "", place: { shows, before, after, under = "", row = 
  * taken in order, and only when as many are there now: with one more or one fewer, nobody can tell which is which, and
  * none of them is taken for another.
  */
-function findPlaces(doc: PMNode, places: readonly There[]): (Spot | null)[] {
+function findPlaces(doc: PMNode, places: readonly There[], reads?: ReadsAs): (Spot | null)[] {
   if (!places.length) return [];
   const { blocks } = textIndex(doc);
   const byReading = (these: readonly There[]) => {
@@ -62,7 +63,7 @@ function findPlaces(doc: PMNode, places: readonly There[]): (Spot | null)[] {
     for (const t of these) groups.set(readsLike(t), [...(groups.get(readsLike(t)) ?? []), t]);
     return groups;
   };
-  const [now, all] = [byReading(placesIn(doc)), byReading(places)];
+  const [now, all] = [byReading(placesIn(doc, reads)), byReading(places)];
   return places.map((p) => {
     const [alike, there] = [all.get(readsLike(p))!, now.get(readsLike(p)) ?? []];
     if (alike.length !== there.length) return null;
@@ -74,8 +75,8 @@ function findPlaces(doc: PMNode, places: readonly There[]): (Spot | null)[] {
 
 const NOWHERE: Spot = { from: 0, to: 0 };
 /** Where each blank is, at every place it's in. One that can't be told from another, or isn't there any more, is gone. */
-export function placeBlanks(doc: PMNode, blanks: readonly DocBlank[]): PlacedBlank[] {
-  const spots = findPlaces(doc, placesOf(blanks));
+export function placeBlanks(doc: PMNode, blanks: readonly DocBlank[], reads?: ReadsAs): PlacedBlank[] {
+  const spots = findPlaces(doc, placesOf(blanks), reads);
   let n = 0;
   return blanks.flatMap(({ key, places }, blank) =>
     places.map((place): PlacedBlank => {
@@ -97,9 +98,9 @@ function within(doc: PMNode, { from, to }: Spot, { place: { shows }, key }: Plac
 }
 
 /** Where they are after a change, and what became of each. The same list when nothing changed. */
-export function carryBlanks(tr: Transaction, placed: readonly PlacedBlank[]): readonly PlacedBlank[] {
+export function carryBlanks(tr: Transaction, placed: readonly PlacedBlank[], reads?: ReadsAs): readonly PlacedBlank[] {
   if (!tr.docChanged) return placed;
-  if (putInAnew(tr)) return carriedAnew(tr, placed);
+  if (putInAnew(tr)) return carriedAnew(tr, placed, reads);
   const { mapping } = tr;
   return apart(
     placed.map((p) => {
@@ -116,10 +117,10 @@ export function carryBlanks(tr: Transaction, placed: readonly PlacedBlank[]): re
 }
 
 /** The whole text was put in anew: what's still to be filled is found by how it read there, and what was filled by its paragraph. */
-function carriedAnew(tr: Transaction, placed: readonly PlacedBlank[]): PlacedBlank[] {
+function carriedAnew(tr: Transaction, placed: readonly PlacedBlank[], reads?: ReadsAs): PlacedBlank[] {
   const { blocks } = textIndex(tr.before);
-  const was = placesIn(tr.before);
-  const spots = findPlaces(tr.doc, was);
+  const was = placesIn(tr.before, reads);
+  const spots = findPlaces(tr.doc, was, reads);
   const filled = carriedSpots(tr, placed);
   return apart(
     placed.map((p, i) => {
@@ -144,26 +145,26 @@ export interface FollowedBlanks {
 }
 
 /** Follows the document's blanks from now, when their answers are asked for, or else those of an answer, found by how they read. */
-export function followBlanks(editor: Editor, answered?: readonly DocBlank[]): FollowedBlanks {
+export function followBlanks(editor: Editor, answered?: readonly DocBlank[], reads?: ReadsAs): FollowedBlanks {
   const { doc } = editor.state;
   const told = new Set<() => void>();
   const changed = ({ transaction }: { transaction: Transaction }) => {
     const was = followed.placed;
-    followed.placed = carryBlanks(transaction, was);
+    followed.placed = carryBlanks(transaction, was, reads);
     if (followed.placed !== was) for (const then of told) then();
   };
-  const read = (t: There) => `${t.place.block}:${t.place.start}:${readsLike(t)}`;
+  const where = (t: There) => `${t.place.block}:${t.place.start}:${readsLike(t)}`;
   const followed: FollowedBlanks = {
     editor,
-    placed: answered ? placeBlanks(doc, answered) : placedAsRead(doc, blanksIn(doc.toJSON() as DocJSON).blanks),
+    placed: answered ? placeBlanks(doc, answered, reads) : placedAsRead(doc, blanksIn(read(doc, reads)).blanks),
     take: (blanks) => {
-      const mine = new Map(followed.placed.map((p) => [read(p), p]));
+      const mine = new Map(followed.placed.map((p) => [where(p), p]));
       // The text was edited just before it was read: of those that read alike, nobody can tell which is which.
-      const unsure = new Set(placesOf(blanks).filter((t) => !mine.has(read(t))).map(readsLike));
+      const unsure = new Set(placesOf(blanks).filter((t) => !mine.has(where(t))).map(readsLike));
       followed.placed = blanks.flatMap(({ key, places }, blank) =>
         places.map((place): PlacedBlank => {
           const t = { ...(key ? { key } : {}), place };
-          const own = unsure.has(readsLike(t)) ? undefined : mine.get(read(t));
+          const own = unsure.has(readsLike(t)) ? undefined : mine.get(where(t));
           return { ...(own ?? { put: null, ...NOWHERE, state: "gone" }), ...t, blank };
         }),
       );

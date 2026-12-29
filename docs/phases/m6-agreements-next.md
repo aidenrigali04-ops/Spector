@@ -133,7 +133,7 @@ What it does and never does is the owner's list under "AI slices" in [handoff.md
 2. ✅ **Write or add a clause,** the firm's own word for word where it has one (switch `agreements-write`): below.
 3. ✅ **Spelling and grammar,** as in Docs (switch `agreements-proofread`): below.
 4. ✅ **Improve it:** undefined terms, dates and amounts that disagree, broken cross-references, and clauses the template has that this one lacks, each with a change to make or undo (switch `agreements-improve`): below.
-5. ⬜ **Fill it in** from the client, the matter and their records, after Docs' Smart fill.
+5. ✅ **Fill it in** from the client, the matter and their records, after Docs' Smart fill (switch `agreements-fill`): below.
 
 **The rules every part keeps:**
 
@@ -198,3 +198,17 @@ What it does and never does is the owner's list under "AI slices" in [handoff.md
 **Where the code is:** `packages/core/src/agreements/improve.ts` (what code finds, and the changes), `packages/brain/src/features/agreements/improve.ts`, `app/api/agreements/[id]/improve/route.ts`, `components/agreements/improve-draft.tsx`, `improve-at.ts` and `draft-check.ts` (what this and the proofread share).
 
 **Tests:** `improve-route.test.ts` in `apps/web/src/server/agreements`, `improve-draft.test.tsx` in `apps/web/src/components/agreements`, `improve.test.ts` in core and the brain, twelve constructed cases (`features/agreements-improve.jsonl`), and `e2e/local-spector-agreement.spec.ts`.
+
+### Part 5: Fill it in
+
+- **Where:** "Fill in the blanks" on the toolbar's Spector menu, in Spector's panel, or asked there in words ("fill in what's missing"). The list is Docs' Smart fill's, in the panel.
+- **What a blank is:** a variable with no value, a "[NEEDED: …]" and a line to write on. A variable is listed once, with every place it's in, a fee table's rows too. A signer's field is never one: they're counted, and left. A date variable where people sign, or one named for a signature, is listed for the lawyer to fill by hand, and nothing is looked up for it.
+- **Where a value comes from, in this order.** The client's page, the matter's, the draft's own recipients and the firm's rates answer with no model, and use none of the day's questions. For the rest, the model says which of the client's records answers which blank, and code copies the value out of it. Each value is shown with its record or with whose it is ("Sam Reyes's rate for this matter").
+- **When records differ, the lawyer picks.** That goes for two records, and for who signs here and the first person on the client's page. A blank nothing on file answers stays blank, and is listed.
+- **Whose terms they are:** what another agreement or an invoice charged for other work isn't what this one charges. The prompt says so, and cases check it.
+- **What it reads:** the client's records as the client may be told them (`clientReads`), and those of the matter first. A rate is read as the person asking: one they may not see isn't there.
+- **Nothing goes in until it's pressed,** one at a time or with "Fill all". A variable is set by its action (`set_agreement_variables`), only while it's still empty, and Undo puts back what was there, only while it still has what Spector put in. A blank in the text is the lawyer's edit in the open editor, undone as any edit is.
+
+**Where the code is:** `packages/core/src/agreements/blanks.ts` (`draftBlanks`), `packages/brain/src/features/agreements/fill.ts`, `app/api/agreements/[id]/fill/route.ts`, `server/agreements/fill.ts` (what takes no model), `components/agreements/fill-draft.tsx`, and Docs' `components/docs/blank-fills.tsx` and `blank-spots.ts`, which take a host's own variables.
+
+**Tests:** `fill-route.test.ts` in `apps/web/src/server/agreements`, `fill-draft.test.tsx` in `apps/web/src/components/agreements`, `blanks.test.ts` in core, `fill.test.ts` in the brain, thirteen constructed cases (`features/agreements-fill.jsonl`), and `e2e/local-spector-agreement.spec.ts`.
