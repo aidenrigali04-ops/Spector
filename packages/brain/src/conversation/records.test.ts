@@ -57,6 +57,9 @@ describe("recordExcerpts", () => {
     const cite = (recordRef: string) =>
       (enforceGrounding({ bottomLine: "b", why: [{ point: "p", source: { kind: "record", recordRef, quote: "lumbar strain after a rear-end collision", span: null } }], missing: [], nextStep: "n", notInRecord: false }, context).answer.why[0]!.source as { span: object }).span;
     expect(cite("r1")).toMatchObject({ page: 4, printedPage: "SMITH 000123" });
+    const told = (from: typeof records) => JSON.stringify(answerUserTurn("What happened?", { ...context, records: from }, "2026-12-29"));
+    expect(told(records)).toContain("ER records.pdf");
+    expect(told(records)).toBe(told(records.map(({ printedPage: _printed, ...r }) => r)));
     expect(cite("r2")).not.toHaveProperty("printedPage");
   });
 });
