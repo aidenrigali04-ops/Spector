@@ -461,6 +461,13 @@ describe("a record that came in before", () => {
     expect(await linksOf("client", client)).toHaveLength(1);
   }, 60_000);
 
+  it("is there twice when HubSpot has them twice, the one it was made from first", async () => {
+    const twice = part({ headers: ["Company name", "Domain"], mapping: { "Company name": "name", Domain: "domain" }, ids: ["82", "81"], cells: [["Avocet Rail", "avocet.example"], ["Avocet Rail Co", "avocet.example"]] });
+    expect((await bring([twice]))[0]!.counts).toMatchObject({ created: 1, skipped: 1 });
+    expect(await linksOf("client", (await clientNamed("Avocet Rail"))!.id)).toEqual([{ kind: "company", outside_id: "81", made: false }, { kind: "company", outside_id: "82", made: true }]);
+    expect((await bring([twice]))[0]!.counts).toMatchObject({ created: 0, skipped: 2 });
+  }, 60_000);
+
   it("isn't taken for another account's of the same id", async () => {
     await bring([company("Merlin Rail", "")]);
     account.id = String(Number(account.id) + 1);

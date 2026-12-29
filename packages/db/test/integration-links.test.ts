@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { SEED, type SpectorDb } from "../src";
+import { openHostedDb, SEED, type SpectorDb } from "../src";
 import { createTestDb, createUser, ON_REAL_POSTGRES, seedTestFirm, testSpectorDb, type TestPg } from "./harness";
 
 /**
@@ -87,9 +87,10 @@ describe("one record there", () => {
     expect(await link(dana, { client: b }, "50")).toHaveLength(1);
   });
 
-  // The local database has one connection, so nobody there is ever at it with somebody else.
+  // Two connections: the local database, and the one every other test here shares, have one.
   it.runIf(ON_REAL_POSTGRES)("is one here when two people link it at the same moment", async () => {
     const [a, b] = [await client(), await client()];
+    const second = openHostedDb(process.env.SPECTOR_TEST_DATABASE_URL!, { max: 1 });
     let linked = () => {};
     const underway = new Promise<void>((done) => (linked = done));
     const first = db.asMember(dana, async (q) => {
@@ -98,9 +99,11 @@ describe("one record there", () => {
       await new Promise((done) => setTimeout(done, 500));
     });
     await underway;
-    const second = code(link(sam, { client: b }, "70"));
+    const theirs = code(second.asMember(sam, (q) => q.query("insert into public.integration_links (workspace_id, client_id, tool, account, host, kind, outside_id, made) values ($1, $2, 'hubspot', '248', 'app.hubspot.com', 'company', '70', true)", [firm, b])));
     await first;
-    expect(await second).toBe("23505");
+    // It waited for the first, and then saw it.
+    expect(await theirs).toBe("23505");
+    await second.close();
     expect(await read(sam, "70")).toEqual([a]);
   });
 

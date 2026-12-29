@@ -247,7 +247,7 @@ async function keepLinks(q: Queryable, firm: string, account: HubspotAccount, pa
   const links = part.rows.flatMap((r, i) => {
     const o = byRow.get(r.n);
     const is = itself(o) ?? itself(byRow.get(repeats(o) ?? 0));
-    return is?.record_id ? [{ id: part.ids[i]!, record: is.record_id, made: is.outcome === "created" }] : [];
+    return is?.record_id ? [{ id: part.ids[i]!, record: is.record_id, made: o?.outcome === "created" }] : [];
   });
   if (!links.length) return;
   await q.query(

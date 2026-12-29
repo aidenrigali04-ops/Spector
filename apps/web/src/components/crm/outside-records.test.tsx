@@ -18,11 +18,16 @@ it("shows nothing for a record that isn't linked", () => {
 });
 
 it("says whether they came from HubSpot or are there too, and opens each record", () => {
-  const from = drawn([record({}), record({ id: "2", kind: "contact", made: false, url: "https://app-eu1.hubspot.com/contacts/248/record/0-1/5" })]);
+  const from = drawn([
+    record({}),
+    record({ id: "2", kind: "contact", made: false, url: "https://app-eu1.hubspot.com/contacts/248/record/0-1/5" }),
+    record({ id: "3", made: false, url: "https://app-eu1.hubspot.com/contacts/248/record/0-2/72" }),
+  ]);
   expect(from.querySelector("dt")!.textContent).toBe("From HubSpot");
-  expect([...from.querySelectorAll("a")].map((a) => [a.firstChild!.textContent, a.href, a.target, a.rel])).toEqual([
+  expect([...from.querySelectorAll("a")].map((a) => [a.textContent!.replace("in HubSpot, in a new tab", ""), a.href, a.target, a.rel])).toEqual([
     ["Open company", "https://app-eu1.hubspot.com/contacts/248/record/0-2/71", "_blank", "noopener noreferrer"],
     ["Open contact", "https://app-eu1.hubspot.com/contacts/248/record/0-1/5", "_blank", "noopener noreferrer"],
+    ["Open company 2", "https://app-eu1.hubspot.com/contacts/248/record/0-2/72", "_blank", "noopener noreferrer"],
   ]);
   expect(drawn([record({ made: false })]).querySelector("dt")!.textContent).toBe("Also in HubSpot");
 });
