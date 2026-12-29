@@ -456,10 +456,10 @@ describe("inquiries", () => {
     await onTeam(await matter(team, "team"), dana);
     const who = async (e: string) => [await sees(sam, "events", e), await sees(dana, "events", e), await sees(priya, "events", e)];
     const row = (e: string) => one("select jsonb_build_array(client_id, visibility, title) as v from public.events where id = $1", [e]);
-    // Behind a matter Sam isn't on: Sam's own, and nobody else's.
+    // Behind a matter Sam isn't on: on no client, and read by Sam and by whoever can open the client it was asked for.
     const hidden = await book(team, "Dee Marsh", at(3, "10:00"));
     expect(await row(hidden)).toEqual([null, "private", "Consultation: Dee Marsh"]);
-    expect(await who(hidden)).toEqual([true, false, false]);
+    expect(await who(hidden)).toEqual([true, true, false]);
     // On a client Sam can open: on the client, as any booking is.
     const seen = await book(plain, "Ola Reed", at(3, "11:30"));
     expect(await row(seen)).toEqual([plain, "default", "Consultation: Ola Reed"]);
@@ -845,7 +845,7 @@ describe("a merge made before this migration", () => {
     expect([await sees(sam, "clients", lead), await sees(sam, "clients", back)]).toEqual([true, true]);
     // The names they went by, a person's too.
     expect(await one("select array_agg(alias order by alias) as v from public.name_aliases where person_id = $1", [kay])).toEqual(["Kaye Ross"]);
-    expect(await one("select to_jsonb(i) as v from public.invoices i where i.id = $1", [paid.id])).toEqual({ ...paid, client_id: last });
+    expect(await one("select to_jsonb(i) as v from public.invoices i where i.id = $1", [paid.id])).toMatchObject({ ...paid, client_id: last });
     expect(await on("client_promises", "audience_id", kaye)).toBe(0);
     expect(await on("client_promises", "audience_id", kay)).toBe(1);
     expect(await on("client_updates", "client_id", last)).toBe(2);

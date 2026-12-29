@@ -2,12 +2,12 @@ import { formatMoney } from "@spector/core";
 import { formatDay } from "./billing";
 
 /*
- * The words of billing's emails (M5, slice 3b): an invoice, a reminder, a receipt. Browser-safe, so the Send dialog
+ * The words of billing's emails (M5, slice 3b): an invoice, a reminder, a receipt, a credit note. Browser-safe, so the Send dialog
  * shows exactly what will go. The pay link and the PDF are added by the server when it sends. Nothing here names
  * bank details: how to pay by wire is never put in an email.
  */
 
-export type BillingEmailKind = "invoice" | "reminder" | "receipt";
+export type BillingEmailKind = "invoice" | "reminder" | "receipt" | "credit_note";
 
 export interface EmailRecipient {
   name: string;
@@ -21,7 +21,11 @@ export interface BillingEmailFacts {
   matterName: string;
   totalCents: number;
   amountDueCents: number;
+  /** What credit notes have taken off the invoice. */
+  creditedCents?: number;
   dueOn: string | null;
+  /** The voided invoice this one replaces. */
+  replacesNumber?: string | null;
   to: EmailRecipient[];
   /** Where the client views and pays the invoice; null when there is nothing to pay or no link can be made. */
   payUrl: string | null;
@@ -33,7 +37,12 @@ export interface BillingEmailFacts {
   amountCents?: number | null;
   paidOn?: string | null;
   paidBy?: string | null;
-  /** Whether the invoice's PDF goes with it. */
+  /** Credit notes (their amount is `amountCents`): the number, and the firm's note to the client. */
+  creditNumber?: string | null;
+  creditNote?: string | null;
+  /** Credit notes: a bank transfer on its way, which already covers its part of what is due. */
+  processingCents?: number;
+  /** Whether the PDF goes with it: the invoice's, or the credit note's own. */
   pdfAttached: boolean;
 }
 
@@ -86,10 +95,21 @@ export function billingEmail(f: BillingEmailFacts): BillingEmail {
     if (f.paidOn) facts.push(["Received on", formatDay(f.paidOn)]);
     if (f.paidBy) facts.push(["Paid by", oneLine(f.paidBy)]);
     facts.push(["Invoice", number], ["Balance remaining", owed]);
+  } else if (f.kind === "credit_note") {
+    const credit = formatMoney(f.amountCents ?? 0);
+    const creditNumber = oneLine(f.creditNumber ?? "");
+    const left = f.amountDueCents - (f.processingCents ?? 0);
+    subject = `Credit note from ${firm}: ${credit} off invoice ${number}`;
+    lead = `${firm} has issued credit note ${creditNumber} for ${credit} on invoice ${number}, for ${oneLine(f.matterName)}.${left > 0 ? "" : " Nothing more is due on this invoice."}`;
+    if (f.creditNote?.trim()) lead += `\n\n${f.creditNote.trim()}`;
+    facts.push(["Credit note", creditNumber], ["Credit", credit], ["Invoice", number]);
+    if (f.processingCents) facts.push(["Bank transfer on its way", formatMoney(f.processingCents)]);
+    facts.push(["Amount now due", formatMoney(left)]);
+    if (due && left > 0) facts.push(["Due", due]);
   } else {
     if (f.kind === "invoice") {
       subject = `Invoice ${number} from ${firm}: ${owed} due${due ? ` ${due}` : ""}`;
-      lead = `${firm} has sent you invoice ${number} for ${oneLine(f.matterName)}.`;
+      lead = `${firm} has sent you invoice ${number} for ${oneLine(f.matterName)}.${f.replacesNumber ? ` It replaces invoice ${oneLine(f.replacesNumber)}, which is void.` : ""}`;
     } else if ((f.reminderOffset ?? 0) < 0) {
       subject = `Reminder: invoice ${number} from ${firm} is due${due ? ` ${due}` : " soon"}`;
       lead = `This is a reminder that invoice ${number} from ${firm} is due${due ? ` on ${due}` : " soon"}.`;
@@ -103,12 +123,13 @@ export function billingEmail(f: BillingEmailFacts): BillingEmail {
     }
     facts.push(["Invoice", number], ["Amount due", owed]);
     if (f.amountDueCents !== f.totalCents) facts.push(["Invoice total", formatMoney(f.totalCents)]);
+    if (f.creditedCents) facts.push(["Credited", formatMoney(f.creditedCents)]);
     if (due) facts.push(["Due", due]);
   }
   const note = f.note?.trim() || null;
-  const attached = f.pdfAttached ? "The invoice is attached as a PDF." : null;
+  const attached = f.pdfAttached ? `The ${f.kind === "credit_note" ? "credit note" : "invoice"} is attached as a PDF.` : null;
   const close = "If you have a question about this invoice, reply to this email.";
-  const pay = f.payUrl && f.amountDueCents > 0 ? f.payUrl : null;
+  const pay = f.payUrl && f.amountDueCents - (f.kind === "credit_note" ? (f.processingCents ?? 0) : 0) > 0 ? f.payUrl : null;
 
   const text = [
     greeting(f.to),
@@ -128,7 +149,7 @@ export function billingEmail(f: BillingEmailFacts): BillingEmail {
     `<div style="font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#1a1a1a;max-width:560px">`,
     p(escape(greeting(f.to))),
     note ? p(escape(note).replace(/\n/g, "<br>")) : "",
-    p(escape(lead)),
+    p(escape(lead).replace(/\n/g, "<br>")),
     `<table role="presentation" style="border-collapse:collapse;margin:0 0 16px">${facts
       .map(([k, v]) => `<tr><td style="padding:2px 16px 2px 0;color:#555">${escape(k)}</td><td style="padding:2px 0;font-weight:bold">${escape(v)}</td></tr>`)
       .join("")}</table>`,

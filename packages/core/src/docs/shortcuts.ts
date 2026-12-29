@@ -33,6 +33,8 @@ export interface Shortcut {
   label: string;
   /** Null for a command with no keys (the font, the zoom). */
   keys: ShortcutKeys | null;
+  /** Other keys that do the same, which nothing names: people press them from habit. */
+  also?: Partial<ShortcutKeys>;
   /** Where the shortcut list shows it. */
   group: ShortcutGroup;
   /**
@@ -58,7 +60,8 @@ const TABLE = [
   },
   { id: "select_all", label: "Select all", keys: k("⌘A", "Ctrl+A"), group: "Common actions" },
   { id: "undo", label: "Undo", keys: k("⌘Z", "Ctrl+Z"), group: "Common actions" },
-  { id: "redo", label: "Redo", keys: k("⌘⇧Z", "Ctrl+Y"), group: "Common actions" },
+  // On Windows and Linux both redo, in browsers and in Google Docs.
+  { id: "redo", label: "Redo", keys: k("⌘⇧Z", "Ctrl+Y"), also: { other: "Ctrl+Shift+Z" }, group: "Common actions" },
   { id: "link", label: "Insert link", keys: k("⌘K", "Ctrl+K"), group: "Common actions" },
   { id: "open_link", label: "Open link", keys: k("⌥Enter", "Alt+Enter"), group: "Common actions" },
   {
@@ -733,10 +736,11 @@ type Compiled = { id: ShortcutId; combo: KeyCombo };
 const compiled: Record<Platform, Compiled[]> = { mac: [], other: [] };
 for (const s of SHORTCUTS) {
   if (!s.keys) continue;
-  for (const platform of ["mac", "other"] as const) {
-    const combo = parseKeys(s.keys[platform], platform);
-    if (combo) compiled[platform].push({ id: s.id, combo });
-  }
+  for (const platform of ["mac", "other"] as const)
+    for (const keys of [s.keys[platform], s.also?.[platform]]) {
+      const combo = keys ? parseKeys(keys, platform) : null;
+      if (combo) compiled[platform].push({ id: s.id, combo });
+    }
 }
 
 /** The command these keys are for on this platform, or null. Every modifier must match exactly. */

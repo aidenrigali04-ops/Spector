@@ -42,6 +42,8 @@ export function SendInvoice({
         matterName: invoice.matterName,
         totalCents: invoice.totalCents,
         amountDueCents: invoice.amountDueCents,
+        creditedCents: invoice.creditedCents,
+        replacesNumber: invoice.revisionOf?.number ?? null,
         dueOn: invoice.dueOn,
         to,
         // The address is this site's, known once the page is in a browser.

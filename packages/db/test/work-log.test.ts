@@ -442,7 +442,7 @@ describe("the check's author, for workflow runs", () => {
 
 describe("no provider names or model ids", () => {
   it("the migrations name none", () => {
-    for (const file of [MIGRATION, "20261207200100_ai_work_log_walls.sql", "20261224000200_chat_work_purposes.sql", "20261228001140_product_ai_purposes.sql"]) {
+    for (const file of [MIGRATION, "20261207200100_ai_work_log_walls.sql", "20261224000200_chat_work_purposes.sql", "20261228001028_product_ai_purposes.sql"]) {
       expect(readFileSync(join(MIGRATIONS_DIR, file), "utf8")).not.toMatch(PROVIDER_TERMS);
     }
   });

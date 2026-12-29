@@ -100,6 +100,9 @@ interface RawPayView {
   tax_cents: number;
   total_cents: number;
   amount_paid_cents: number;
+  credited_cents?: number;
+  credit_notes?: { number: string; issued_on: string; total_cents: number }[];
+  replaced?: boolean;
   amount_due_cents: number;
   processing_cents: number;
   has_pdf: boolean;
@@ -125,7 +128,7 @@ export async function readPayPage(token: string, viewed: boolean, env: Env = pro
   if (!isPayLinkToken(token)) return null;
   const raw = await asServer((q) => call<RawPayView | null>(q, "public.pay_page($1, $2)", [token, viewed]), env);
   if (!raw) return null;
-  if (raw.status === "void") return { status: "void", number: raw.number, firmName: raw.firm_name };
+  if (raw.status === "void") return { status: "void", number: raw.number, firmName: raw.firm_name, replaced: raw.replaced === true };
   return {
     status: raw.status as PayView["status"],
     number: raw.number,
@@ -147,6 +150,8 @@ export async function readPayPage(token: string, viewed: boolean, env: Env = pro
     taxCents: Number(raw.tax_cents),
     totalCents: Number(raw.total_cents),
     amountPaidCents: Number(raw.amount_paid_cents),
+    creditedCents: Number(raw.credited_cents ?? 0),
+    creditNotes: (raw.credit_notes ?? []).map((n) => ({ number: n.number, issuedOn: n.issued_on, totalCents: Number(n.total_cents) })),
     amountDueCents: Number(raw.amount_due_cents),
     processingCents: Number(raw.processing_cents),
     hasPdf: raw.has_pdf,

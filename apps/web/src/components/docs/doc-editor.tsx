@@ -48,6 +48,7 @@ import { DOC_COMMAND_EVENT, runCommand, type DocMode, type DocUi } from "./comma
 import { DocDialogs, type DocDialogsHandle } from "./doc-dialogs";
 import { useDocFileActions } from "./doc-file-actions";
 import { DocMenubar } from "./doc-menubar";
+import { focusNext, focusText as focusEditor } from "./focus-next";
 import { GoneNotice, KeptNotice, OutdatedNotice, RemovedNotice, StaleNotice } from "./doc-notices";
 import { whyNotAClause } from "./clause-dialogs";
 import { COMMENT_COLUMN } from "./comment-margin";
@@ -687,11 +688,13 @@ export function DocEditor({
       ? WHOLE_PAGE_WIDTH
       : Math.max(WHOLE_PAGE_WIDTH, box.widthPx * scale + DESK_PADDING);
   // Back to the text, or to the header or footer being edited.
-  const focusText = useCallback(() => {
-    requestAnimationFrame(() => {
-      if (!headers.current?.focus()) editor.current?.commands.focus();
-    });
-  }, []);
+  const focusText = useCallback(
+    () =>
+      focusNext(() => {
+        if (!headers.current?.focus() && editor.current) focusEditor(editor.current);
+      }),
+    [],
+  );
 
   /** Spector closed: the keyboard goes back where it was, or to the text. */
   const closeAssistant = useCallback(() => {

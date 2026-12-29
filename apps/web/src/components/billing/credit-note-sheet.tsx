@@ -1,0 +1,251 @@
+"use client";
+
+import { CREDIT_REASON_LABELS, CREDIT_REASONS, creditableByLine, formatMoney, parseMoney, type CreditReason } from "@spector/core";
+import { useRouter } from "next/navigation";
+import { useMemo, useState, useTransition } from "react";
+import { issueCreditNote, sendCreditNote, type CreditNoteInput } from "@/app/(paper)/(app)/invoices/correction-actions";
+import { formatDay, type CreditNote, type InvoiceDetail } from "@/lib/billing";
+import { useShell } from "../shell/shell-context";
+import { Button, Callout, Checkbox, Field, Input, Segmented, Sheet, Textarea } from "../ui";
+
+/*
+ * Issue credit note (M5, slice 4a), after Stripe's: pick the lines and how much of each, or another amount; say why
+ * (for the firm) and what the client should read; see what the invoice comes to before issuing it.
+ */
+
+/** An amount as it is typed: "1,250.00", without the dollar sign the field already shows. */
+const typed = (cents: number) => formatMoney(cents).replace(/^\$/, "");
+
+export function IssueCreditNote({
+  open,
+  onOpenChange,
+  onCloseAutoFocus,
+  invoice,
+  notes,
+  processingCents,
+  emailOn,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onCloseAutoFocus?: (event: Event) => void;
+  invoice: InvoiceDetail;
+  notes: CreditNote[];
+  /** Bank transfers on their way: that part is already covered. */
+  processingCents: number;
+  emailOn: boolean;
+}) {
+  const owed = invoice.amountDueCents - processingCents;
+  return (
+    <Sheet
+      open={open}
+      onOpenChange={onOpenChange}
+      onCloseAutoFocus={onCloseAutoFocus}
+      width={560}
+      title="Issue credit note"
+      description={`${invoice.number ?? "Invoice"} · ${invoice.clientName} · ${formatMoney(owed)} owed`}
+    >
+      {/* Mounted with the sheet, so each opening starts clean and with its own key. */}
+      <CreditForm invoice={invoice} notes={notes} owed={owed} processingCents={processingCents} emailOn={emailOn} close={() => onOpenChange(false)} />
+    </Sheet>
+  );
+}
+
+function CreditForm({
+  invoice,
+  notes,
+  owed,
+  processingCents,
+  emailOn,
+  close,
+}: {
+  invoice: InvoiceDetail;
+  notes: CreditNote[];
+  owed: number;
+  processingCents: number;
+  emailOn: boolean;
+  close: () => void;
+}) {
+  const router = useRouter();
+  const { notify } = useShell();
+  const [key] = useState(() => crypto.randomUUID());
+  const [picked, setPicked] = useState<Record<string, string>>({});
+  const [otherFor, setOtherFor] = useState("");
+  const [otherAmount, setOtherAmount] = useState("");
+  const [reason, setReason] = useState<CreditReason>("billing_error");
+  const [note, setNote] = useState("");
+  const to = invoice.recipients.filter((r) => r.kind === "to");
+  const canEmail = emailOn && to.length > 0;
+  const [email, setEmail] = useState(canEmail);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+
+  // What each line can still give back: its share of the total, less what credit notes that stand already gave.
+  const lines = useMemo(() => {
+    const shares = creditableByLine(
+      invoice.lines.map((l) => l.amountCents),
+      invoice.totalCents,
+    );
+    const given = new Map<string, number>();
+    for (const n of notes) if (n.status === "issued") for (const l of n.lines) if (l.invoiceLineId) given.set(l.invoiceLineId, (given.get(l.invoiceLineId) ?? 0) + l.amountCents);
+    return invoice.lines.flatMap((line, i) => {
+      const left = shares[i]! - (line.id ? (given.get(line.id) ?? 0) : 0);
+      return line.id && left > 0 ? [{ id: line.id, line, left }] : [];
+    });
+  }, [invoice.lines, invoice.totalCents, notes]);
+
+  const other = otherAmount.trim() === "" ? 0 : parseMoney(otherAmount);
+  const amounts = lines.filter((l) => l.id in picked).map((l) => ({ ...l, cents: parseMoney(picked[l.id]!) }));
+  const total = amounts.reduce((sum, l) => sum + (l.cents ?? 0), 0) + (other ?? 0);
+
+  const problem = (): string | null => {
+    for (const l of amounts) {
+      if (l.cents === null || l.cents <= 0) return `Enter how much of “${short(l.line.description)}” to credit.`;
+      if (l.cents > l.left) return `“${short(l.line.description)}” can be credited for up to ${formatMoney(l.left)}.`;
+    }
+    if (other === null || other < 0) return "Enter the other amount in dollars, like 250.00.";
+    if (other > 0 && otherFor.trim() === "") return "Say what the other amount is for.";
+    if (other === 0 && otherFor.trim() !== "") return "Enter the other amount, or clear what it is for.";
+    if (total <= 0) return "Choose a line to credit, or enter another amount.";
+    if (total > owed) return `That's more than the ${formatMoney(owed)} still owed.`;
+    return null;
+  };
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (pending) return;
+    const wrong = problem();
+    if (wrong) return setError(wrong);
+    setError(null);
+    const input: CreditNoteInput = {
+      reason,
+      note: note.trim(),
+      lines: [
+        ...amounts.map((l) => ({ invoiceLineId: l.id, description: l.line.description.trim(), amountCents: l.cents! })),
+        ...(other ? [{ invoiceLineId: null, description: otherFor.trim(), amountCents: other }] : []),
+      ],
+    };
+    start(async () => {
+      const r = await issueCreditNote(invoice.id, key, input);
+      if (!r.ok) return setError(r.message);
+      const sent = email && canEmail ? await sendCreditNote(r.id) : null;
+      close();
+      if (sent && !sent.ok) notify(`${r.number} was issued, but not emailed. ${sent.message}`, { tone: "danger" });
+      else if (sent && !sent.sent) notify(`${r.number} was issued. The mail server didn't take the email yet; Spector will try again.`, { tone: "danger" });
+      else notify(sent ? `${r.number} issued and emailed` : `${r.number} issued`);
+      router.refresh();
+    });
+  };
+
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-5" noValidate>
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-1.5 text-sm font-medium text-ink">What to credit</legend>
+        {lines.length > 0 ? (
+          <ul className="flex flex-col divide-y divide-line rounded-md border border-line">
+            {lines.map(({ id, line, left }) => {
+              const on = id in picked;
+              const name = line.description.trim() || "Invoice line";
+              return (
+                <li key={id} className="flex items-start gap-3 px-3 py-2.5">
+                  <label className="flex min-w-0 flex-1 items-start gap-3 text-sm">
+                    <Checkbox
+                      className="mt-0.5"
+                      checked={on}
+                      onCheckedChange={(c) =>
+                        setPicked((was) => {
+                          const next = { ...was };
+                          if (c === true) next[id] = typed(left);
+                          else delete next[id];
+                          return next;
+                        })
+                      }
+                    />
+                    <span className="min-w-0">
+                      <span className="line-clamp-2 text-ink">{name}</span>
+                      <span className="block text-xs text-muted">
+                        {[line.entryDate ? formatDay(line.entryDate) : null, line.timekeeperName, left === line.amountCents ? formatMoney(left) : `${formatMoney(left)} left of ${formatMoney(line.amountCents)}`]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    </span>
+                  </label>
+                  {on ? (
+                    <div className="w-32 shrink-0">
+                      <Input
+                        aria-label={`Credit on ${short(name)}`}
+                        inputMode="decimal"
+                        inputSize="sm"
+                        leading="$"
+                        value={picked[id]}
+                        onChange={(e) => setPicked((was) => ({ ...was, [id]: e.target.value }))}
+                      />
+                    </div>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        ) : null}
+        <div className="flex items-start gap-3">
+          <div className="min-w-0 flex-1">
+            <Field label="Another amount, for" optional>
+              {({ id }) => <Input id={id} maxLength={2000} placeholder="Goodwill credit" value={otherFor} onChange={(e) => setOtherFor(e.target.value)} />}
+            </Field>
+          </div>
+          <div className="w-32 shrink-0">
+            <Field label="Amount">{({ id }) => <Input id={id} inputMode="decimal" leading="$" value={otherAmount} onChange={(e) => setOtherAmount(e.target.value)} />}</Field>
+          </div>
+        </div>
+      </fieldset>
+
+      <div className="flex flex-col gap-1.5">
+        <span className="text-sm font-medium text-ink">Reason</span>
+        <Segmented aria-label="Reason" fill value={reason} onValueChange={setReason} options={CREDIT_REASONS.map((value) => ({ value, label: CREDIT_REASON_LABELS[value] }))} />
+        <p className="text-xs text-muted">For the firm&apos;s records. The client doesn&apos;t see it.</p>
+      </div>
+
+      <Field label="Note to the client" optional hint="Printed on the credit note.">
+        {({ id, describedBy }) => <Textarea id={id} aria-describedby={describedBy} rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />}
+      </Field>
+
+      {canEmail ? (
+        <label className="flex items-start gap-2.5 text-sm text-ink">
+          <Checkbox className="mt-0.5" checked={email} onCheckedChange={(c) => setEmail(c === true)} />
+          <span className="min-w-0 break-words">Email it to {to.map((r) => r.email).join(", ")}</span>
+        </label>
+      ) : (
+        <p className="text-xs text-muted">
+          {emailOn ? "This invoice names nobody under Bill to, so it can't be emailed." : "Email isn't set up yet."} You can download the credit note once it is issued.
+        </p>
+      )}
+
+      <dl className="flex flex-col gap-1.5 border-t border-line pt-3 text-sm" aria-live="polite">
+        <Row label="Owed now" cents={owed} />
+        <Row label="This credit note" cents={-total} />
+        <Row label="Owed after" cents={owed - total} strong />
+      </dl>
+      {processingCents > 0 ? <p className="text-xs text-muted">A bank transfer of {formatMoney(processingCents)} is on its way, so that part isn&apos;t credited.</p> : null}
+
+      {error ? <Callout tone="danger">{error}</Callout> : null}
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="ghost" onClick={close}>
+          Cancel
+        </Button>
+        <Button type="submit" variant="primary" disabled={pending}>
+          {total > 0 ? `Issue credit note for ${formatMoney(total)}` : "Issue credit note"}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+const short = (text: string) => (text.length > 60 ? `${text.slice(0, 57).trimEnd()}…` : text);
+
+function Row({ label, cents, strong }: { label: string; cents: number; strong?: boolean }) {
+  return (
+    <div className={`flex justify-between gap-6 ${strong ? "font-semibold text-ink" : "text-ink-2"}`}>
+      <dt>{label}</dt>
+      <dd className="tabular-nums">{formatMoney(cents)}</dd>
+    </div>
+  );
+}

@@ -737,7 +737,7 @@ A new image fits the text's width and 90% of a page's height. A corner drag is o
 
 Built on the pattern in [ai-slices.md](ai-slices.md), in six pull requests:
 
-- **Task 36: Ask and Summarize. Built (2026-12-28), off on the live site** until its live eval passes (`docs-read`). Migration `20261228001140_product_ai_purposes.sql` (work-log names only). The Spector panel beside a document (the title bar's AI button, Tools > Ask Spector, ⌘J), as Agreements has it.
+- **Task 36: Ask and Summarize. Built (2026-12-28), off on the live site** until its live eval passes (`docs-read`). Migration `20261228001028_product_ai_purposes.sql` (work-log names only). The Spector panel beside a document (the title bar's AI button, Tools > Ask Spector, ⌘J), as Agreements has it.
   - Ask answers from this document only. Each point links to its paragraphs: a click goes there and marks it. A number (in figures or in words) or a quotation that isn't in those paragraphs says "Check against the text", with the number or the words. When the document doesn't say, the panel says so.
   - Summarize gives the document's main points, each linked.
   - The text is saved first, then read on the server as the person asking. Anyone who can open the document can ask, a viewer too. Nothing in the document changes. When someone else has saved since the page was opened, the page shows the newer text, so the links land.
