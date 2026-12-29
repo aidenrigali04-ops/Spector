@@ -66,7 +66,7 @@ const post = async (route: typeof followUp, body: unknown, headers: Record<strin
   return { status: res.status, cache: res.headers.get("cache-control"), body: (await res.json()) as Body };
 };
 const toMarcus = () => ({ object: "person", id: marcus });
-const toClient = (id = bellhaven) => ({ object: "client", id });
+const toClient = (id: string = bellhaven) => ({ object: "client", id });
 const drafted = (body: Body) => {
   if (body.draft?.status !== "drafted") throw new Error(`no draft: ${JSON.stringify(body)}`);
   return body.draft;
