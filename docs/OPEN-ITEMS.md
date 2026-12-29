@@ -726,7 +726,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Assigning: a deep link to a resolved thread opens the comment list on Open, where the thread isn't. Editing the first comment doesn't retitle its task. Reopening a thread reopens its task even when the assignee completed it in My tasks.
 - A substitute covering a matter without the tasks action can't resolve an assigned thread there (the task's cover check refuses it), and sees "Couldn't save".
 - Mention notices about a document in the trash stay readable until it's deleted for good.
-- Only someone who can open the document can be assigned it ("can't open this document" beside the box). Covers count, as they do for reading; a walled matter's never do.
+- Only someone who can open the document can be assigned it ("can't open this document" beside the box). Covers and shares count, as they do for reading; on a walled matter neither does.
 
 ### From Docs, the phone layout (M4 Slice 4d, 2026-12-22)
 
@@ -1281,7 +1281,6 @@ Fixed in the same change: a "case: point" list is checked point by point; a Rese
 
 - **There's no undoing a merge.** Restoring the merged record brings it back with its own values and without what moved, as before.
 - **The sheet counts what the person merging can see.** Someone who can't see billing isn't told that invoices or rates move, though they do.
-- **The inquiries list says a consultation isn't booked** to everyone but the attorney who takes it, when that attorney can't open the client the inquiry was merged into: the event is private to them (`server/intake.ts` reads it as the person looking). It could say one is booked, without the time.
 - **Something saved on a matter at the very moment its client is merged can land under the merged client.** The save waits for the merge, then keeps the client it read before it. A trigger that reads the matter's client again after the wait would close it (`portal_invite` does this).
 
 ### From chat reads the firm's records, slice 1 (2026-12-27)
@@ -1368,3 +1367,7 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 
 - **Nobody is told that they cover a matter, or that one was shared with them without their asking.** Both work from the moment they're given, and show in Settings.
 - **A task's reminder still tells no one.** It needs a scheduled job.
+
+### From M1, somebody else's access (2026-12-25)
+
+- **What someone was given stays in their name when their cover or share ends:** they're still a guest of the matter's events and meetings, and its discovery items are still theirs, though they can't open any of it. Only tasks go back to whoever had them. It's the same for somebody taken off a matter's team. A copy leaves them out: one date of a repeating event that's changed on its own, and a meeting's follow-up. Saving the event itself with them still on its guest list is refused, by name.

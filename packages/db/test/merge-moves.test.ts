@@ -456,10 +456,10 @@ describe("inquiries", () => {
     await onTeam(await matter(team, "team"), dana);
     const who = async (e: string) => [await sees(sam, "events", e), await sees(dana, "events", e), await sees(priya, "events", e)];
     const row = (e: string) => one("select jsonb_build_array(client_id, visibility, title) as v from public.events where id = $1", [e]);
-    // Behind a matter Sam isn't on: Sam's own, and nobody else's.
+    // Behind a matter Sam isn't on: on no client, and read by Sam and by whoever can open the client it was asked for.
     const hidden = await book(team, "Dee Marsh", at(3, "10:00"));
     expect(await row(hidden)).toEqual([null, "private", "Consultation: Dee Marsh"]);
-    expect(await who(hidden)).toEqual([true, false, false]);
+    expect(await who(hidden)).toEqual([true, true, false]);
     // On a client Sam can open: on the client, as any booking is.
     const seen = await book(plain, "Ola Reed", at(3, "11:30"));
     expect(await row(seen)).toEqual([plain, "default", "Consultation: Ola Reed"]);
