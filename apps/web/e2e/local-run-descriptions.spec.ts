@@ -13,7 +13,8 @@ const sheet = (page: Page) => page.getByRole("dialog", { name: "Check descriptio
 const line = (page: Page, n: number) => page.getByLabel(`Line ${n} description`, { exact: true });
 const item = (page: Page, n: number) => sheet(page).getByRole("listitem").filter({ hasText: `Line ${n}:` });
 const saved = (page: Page) => expect(page.getByRole("status").filter({ hasText: "Draft saved" })).toBeVisible();
-const total = (page: Page) => page.getByText(/^\$[\d,.]+$/).allTextContents();
+/** The amounts on the page. The list it was opened from stays in the page, hidden, until a reload. */
+const total = (page: Page) => page.getByText(/^\$[\d,.]+$/).filter({ visible: true }).allTextContents();
 
 test.describe("Dana", () => {
   test.use({ storageState: AUTH_STATE.dana, viewport: { width: 1440, height: 900 } });
