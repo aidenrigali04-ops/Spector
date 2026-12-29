@@ -53,13 +53,15 @@ export async function POST(request: Request) {
     const matter = chosen ?? matters.find((m) => m.id === found.is?.id);
     if (!matter) return answer({ status: "which", matters: found.could.flatMap(({ id }) => matters.find((m) => m.id === id) ?? []).map(({ id, label }) => ({ id, label })) });
 
-    const { work, fees, draftId, today } = await asViewer((q) => billableOn(q, member.firmId, matter.id));
+    const { work, billed, fees, draftId, today } = await asViewer((q) => billableOn(q, member.firmId, matter.id));
     const given = work.slice(0, INVOICE_WORDS_WORK);
     if (request.signal.aborted) return answer({ error: FAILED }, 499);
     const run = await runAiFeature({
       feature: "invoices-draft",
       member,
       clientIds: [matter.clientId],
+      // Looked at above, before anything else is read.
+      typed: null,
       matterId: matter.id,
       signal: request.signal,
       recorded: invoicesFixtureModel,
@@ -69,7 +71,7 @@ export async function POST(request: Request) {
     if (!run.ok) return answer({ error: run.message }, run.status);
     if (run.data.status !== "found") return answer({ status: run.data.status });
     const billsTime = runBillsTime(matter.feeTerms);
-    const invoice = invoiceInWords(run.data, { work, given: given.length, billsTime, fees, me: member.userId, today });
+    const invoice = invoiceInWords(run.data, { work, billed, given: given.length, billsTime, fees, me: member.userId, today });
     // The matter chosen on the page is the one billed, whatever the words say. When they say another, that's said first.
     const other = found.is && found.is.id !== matter.id ? matters.find((m) => m.id === found.is?.id) : null;
     if (other) invoice.notes.unshift(`Your words sound like ${other.label}. This is for ${matter.label}, the matter you chose.`);

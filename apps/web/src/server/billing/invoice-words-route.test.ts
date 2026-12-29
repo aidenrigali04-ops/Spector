@@ -36,6 +36,7 @@ vi.mock("@spector/brain", async (importActual) => {
 });
 const { POST } = await import("@/app/api/billing/invoices/words/route");
 const { createInvoiceFromWords } = await import("@/app/(paper)/(app)/invoices/in-words-actions");
+const { finalizeInvoice, voidInvoice } = await import("@/app/(paper)/(app)/invoices/actions");
 
 const ORIGIN = "http://localhost:3000";
 const { firmId } = SEED;
@@ -224,6 +225,23 @@ describe("making the draft", () => {
     const before = await invoices();
     expect(await createInvoiceFromWords(dispute, { ...NOTHING, work: [invoice.work[0]!.id] })).toEqual({ ok: false, message: "Some of this work was billed or changed meanwhile. Read it again." });
     expect(await invoices()).toBe(before);
+  });
+
+  it("says a cost is on another draft, then on the invoice it went out on, and not once that's void", async () => {
+    const id = ((await createInvoiceFromWords(lease, { ...NOTHING, fees: [{ kind: "expense", words: "Courier to the county clerk", cents: 6_150 }] })) as { id: string }).id;
+    parts({ about: ["the lease renewal"], work: "none", fees: [{ words: "the courier", amount: "$61.50", fee: null }] });
+    const said = async () => {
+      const { invoice } = await read("Bill Bellhaven for the lease renewal, $61.50 for the courier", lease);
+      expect(invoice.fees).toMatchObject([{ words: "Courier", cents: 6_150 }]);
+      return invoice.notes;
+    };
+    expect(await said()).toEqual(["An expense of $61.50 (“Courier to the county clerk”) is already on another draft, so “Courier” may be billed twice."]);
+    const [draft] = await server<{ version: number }>("select version::int as version from public.invoices where id = $1", [id]);
+    const { number } = (await finalizeInvoice(id, crypto.randomUUID(), draft!.version)) as { number: string };
+    expect(number).toBeTruthy();
+    expect(await said()).toEqual([`An expense of $61.50 (“Courier to the county clerk”) is already on invoice ${number}, so “Courier” may be billed twice.`]);
+    expect(await voidInvoice(id, "Billed to the wrong matter")).toMatchObject({ ok: true });
+    expect(await said()).toEqual([]);
   });
 
   it("leaves the firm's own terms when none were said", async () => {

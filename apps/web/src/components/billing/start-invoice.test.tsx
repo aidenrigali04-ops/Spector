@@ -103,7 +103,7 @@ describe("starting an invoice", () => {
     await enter();
     expect(sent()).toEqual([["/api/billing/invoices/words", { words: "Bill Bellhaven through the 15th", matterId: null }]]);
     const text = document.querySelector("section")!.textContent!;
-    for (const part of ["Bellhaven · Contract dispute", "2 entries, 2.0 hours, $600.00", "Through Dec 15, 2026", "1 other stays unbilled", "“the travel”", "Dec 4, 2026 · Sam Reyes · Travel to the deposition", "Filing fee, $400.00", "From your words, not from recorded work", "10%", "Net 15", "$1,000.00 before the discount and any tax", "Not used: “cc their accountant”."]) expect(text).toContain(part);
+    for (const part of ["Bellhaven · Contract dispute", "2 time entries, 2.0 hours, $600.00", "Through Dec 15, 2026", "1 other stays unbilled", "“the travel”", "Dec 4, 2026 · Sam Reyes · Travel to the deposition", "Filing fee, $400.00", "From your words, not from recorded work", "10%", "Net 15", "$1,000.00 before the discount and any tax", "Not used: “cc their accountant”."]) expect(text).toContain(part);
     expect(document.querySelector('a[href="/invoices/draft-9/edit"]')).not.toBeNull();
     expect(status()).toBe("Spector has read it. Check it, then create the draft.");
     expect(document.activeElement).toBe(button("Create draft"));
@@ -111,6 +111,21 @@ describe("starting an invoice", () => {
     await press("Create draft");
     expect(words.createInvoiceFromWords).toHaveBeenCalledWith(DISPUTE.id, { work: ["draft", "call"], free: ["call"], fees: [{ kind: "expense", words: "Filing fee", cents: 40_000 }], terms: "net_15", discount: { kind: "percent", basisPoints: 1000 }, memo: null });
     expect(onStarted).toHaveBeenCalledWith("new-1");
+  });
+
+  it("counts the time and the expenses apart, so one kind too many is seen", async () => {
+    const cost = (id: string) => entry(id, { kind: "expense", minutes: null, cents: 4_500 });
+    const work = [entry("draft"), cost("copies"), cost("courier")];
+    for (const [on, says] of [[work, "1 time entry, 2 expenses, 1.5 hours, $690.00"], [work.slice(1, 2), "1 expense, $45.00"]] as const) {
+      answers({ ...READ, invoice: { ...INVOICE, work: [...on], free: [] } });
+      mount();
+      type("Bill Bellhaven");
+      await press("Fill in with Spector");
+      expect(document.querySelector("section")!.textContent).toContain(`Work${says}`);
+      act(() => root?.unmount());
+      root = null;
+      document.body.innerHTML = "";
+    }
   });
 
   it("forgets the reading when the words change or it's dismissed", async () => {

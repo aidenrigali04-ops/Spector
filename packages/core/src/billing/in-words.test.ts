@@ -86,6 +86,12 @@ describe("the terms", () => {
     ["by the end of January", { kind: "date", date: "2027-01-31" }],
   ])("reads “%s”", (words, terms) => expect(dueInWords(words, TODAY)).toEqual(terms));
 
+  it("isn't a day that just went by, taken as next year's", () => {
+    expect(dueInWords("due December 15", TODAY)).toBeNull();
+    expect(dueInWords("due October 15", TODAY)).toBeNull();
+    expect(dueInWords("due March 1", TODAY)).toEqual({ kind: "date", date: "2027-03-01" });
+  });
+
   it.each(["net 10", "in two weeks", "due December 1, 2026", "30 days after the hearing", "in January", "whenever"])("leaves “%s” to the firm's own", (words) => expect(dueInWords(words, TODAY)).toBeNull());
 });
 
@@ -96,10 +102,14 @@ describe("the amounts", () => {
     ["2,500.50", 250_050],
     ["$2.5k", 250_000],
     ["$ 400", 40_000],
-    ["$1,200 for 3 hours", 120_000],
+    ["$5 thousand", 500_000],
+    ["$5 grand", 500_000],
+    ["$2 million", 200_000_000],
+    ["$25 hundred", 250_000],
+    ["$5K flat", 500_000],
     ["Flat fee: 1500", 150_000],
   ])("reads “%s”", (words, cents) => expect(moneyInWords(words)).toBe(cents));
-  it.each(["", "a fair fee", "$500 or $600", "$2,50", "$0", "$1,000,000,000", "$1.2345k", "$12.345"])("doesn't guess at “%s”", (words) => expect(moneyInWords(words)).toBeNull());
+  it.each(["", "a fair fee", "$500 or $600", "$2,50", "$0", "$1,000,000,000", "$1.2345k", "$12.345", "$1,200 for 3 hours", "$150 each", "$150 per page", "$400 an hour", "about $400", "up to $400", "$400ish", "minus $300", "-$300", "50 cents", "€400", "$5 dozen", "$5 thousand thousand"])("doesn't guess at “%s”", (words) => expect(moneyInWords(words)).toBeNull());
 
   it.each([
     ["10% off", { kind: "percent", basisPoints: 1000 }],
@@ -157,7 +167,7 @@ describe("what it comes to", () => {
     { id: "copies", kind: "expense", day: "2026-12-05", who: sam, words: "Copies", minutes: null, cents: 4_500, noCharge: false } satisfies WorkToBill,
   ];
   const nothing: InvoiceWordsFound = { work: "all", days: null, choices: [], fees: [], due: null, discount: null, memo: null, left: [] };
-  const context: InvoiceWordsContext = { work, given: work.length, billsTime: true, fees: [{ id: "review", name: "Lease review", description: "Review of a commercial lease", priceCents: 250_000 }], me: "dana", today: TODAY };
+  const context: InvoiceWordsContext = { work, given: work.length, billsTime: true, billed: [], fees: [{ id: "review", name: "Lease review", description: "Review of a commercial lease", priceCents: 250_000 }], me: "dana", today: TODAY };
   const read = (over: Partial<InvoiceWordsFound>, on: Partial<InvoiceWordsContext> = {}) => invoiceInWords({ ...nothing, ...over }, { ...context, ...on });
   const ids = (got: { work: { id: string }[] }) => got.work.map((w) => w.id);
 
@@ -208,8 +218,8 @@ describe("what it comes to", () => {
     expect(read({ fees: [{ words: "the filing fee", amount: "$400", fee: null }] }).fees).toEqual([{ id: null, kind: "expense", words: "Filing fee", cents: 40_000 }]);
     // The same cost, recorded and typed, isn't billed twice without a word.
     const typed = { words: "the copies", amount: "$45", fee: null };
-    expect(read({ fees: [typed] }).notes).toEqual([expect.stringMatching(/^An expense of \$45\.00 is already recorded \(“Copies”\), so “Copies” may be on the draft twice\.$/)]);
-    expect(read({ work: "none", fees: [typed] }).notes).toEqual([]);
+    expect(read({ fees: [typed] }).notes).toEqual(["An expense of $45.00 is already recorded (“Copies”) and on this draft, so “Copies” may be on it twice."]);
+    expect(read({ work: "none", fees: [typed] }).notes).toEqual(["An expense of $45.00 is already recorded (“Copies”). It isn't on this draft and stays unbilled, so it could be billed again."]);
     const other = read({ work: "none", fees: [{ words: "lease review", amount: "$2,000", fee: "review" }] });
     expect([other.fees[0]!.cents, other.notes]).toEqual([200_000, ["Your flat fee “Lease review” has another price. The draft has the one you typed."]]);
     // Nor are the hours behind a flat fee.
@@ -219,8 +229,37 @@ describe("what it comes to", () => {
     expect(read({ work: "expenses", fees: [flat] }).notes).toEqual([]);
     expect(read({ fees: [{ words: "the closing", amount: null, fee: null }, { words: "the filing", amount: "$200 or $300", fee: null }] })).toMatchObject({
       fees: [],
-      notes: ["“the closing” has no amount, so it isn't on the draft.", "Spector can't read one amount in “$200 or $300”, so “the filing” isn't on the draft."],
+      notes: ["“the closing” has no amount, so it isn't on the draft.", "Spector can't be sure of the amount in “$200 or $300”, so “the filing” isn't on the draft."],
     });
+  });
+
+  it("says where the same cost or fee already is: another draft, or an invoice by its number", () => {
+    const filing = { words: "the filing fee", amount: "$400", fee: null };
+    const at = (number: string | null, over = {}) => ({ kind: "expense" as const, words: "Court filing fee", cents: 40_000, number, ...over });
+    expect(read({ work: "none", fees: [filing] }, { billed: [at(null), at("1042")] }).notes).toEqual([
+      "An expense of $400.00 (“Court filing fee”) is already on another draft, so “Filing fee” may be billed twice.",
+      "An expense of $400.00 (“Court filing fee”) is already on invoice 1042, so “Filing fee” may be billed twice.",
+    ]);
+    // The same thing at another amount, and nothing else of the matter's.
+    expect(read({ work: "none", fees: [filing] }, { billed: [at("1042", { cents: 43_500 }), at("1043", { words: "Courier", cents: 2_500 })] }).notes).toEqual([expect.stringContaining("An expense of $435.00 (“Court filing fee”) is already on invoice 1042")]);
+    expect(read({ work: "none", fees: [{ words: "the lease review", amount: "$2,500", fee: null }] }, { billed: [at("1042", { kind: "flat_fee", words: "Lease review", cents: 250_000 })] }).notes).toEqual([expect.stringContaining("A flat fee of $2,500.00 (“Lease review”) is already on invoice 1042")]);
+    // Named without an amount, it's found all the same.
+    expect(read({ work: "none", fees: [{ words: "the copies", amount: null, fee: null }] }).notes).toEqual(["“the copies” has no amount, so it isn't on the draft.", "An expense of $45.00 is already recorded (“Copies”). It isn't on this draft."]);
+  });
+
+  it("puts on no money that comes off, is the client's to hold, or isn't certain, and says so", () => {
+    const got = (not: "off" | "held" | "unsure", amount: string, words = "it") => read({ work: "none", fees: [{ words, amount, fee: null, not }] });
+    expect(got("off", "minus a $300 credit")).toMatchObject({ fees: [], notes: ["“minus a $300 credit” takes money off, so it isn't on the draft as a charge. You can give a discount in the editor."] });
+    expect(got("held", "a $5,000 retainer")).toMatchObject({ fees: [], notes: ["“a $5,000 retainer” is money to hold for the client, and not a fee yet, so it isn't on the draft. Ask for it under Retainers."] });
+    expect(got("unsure", "$150 each for three")).toMatchObject({ fees: [], notes: ["Spector can't be sure of the amount in “$150 each for three”, so it isn't on the draft."] });
+    // Not at the firm's price for it either.
+    expect(read({ work: "none", fees: [{ words: "the lease review", amount: "$150 each", fee: "review", not: "unsure" }] }).fees).toEqual([]);
+  });
+
+  it("says when a choice is about work that none of is on the draft", () => {
+    const got = read({ work: "none", fees: [{ words: "the lease review", amount: "$100", fee: null }], choices: [{ what: "no_charge", words: "the call", work: ["call"] }] });
+    expect(got.work).toEqual([]);
+    expect(got.notes).toContain("“the call” is about recorded work, and none of that is on this draft.");
   });
 
   it("has the terms, the discount and the note, and says what it can't use", () => {

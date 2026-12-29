@@ -1,5 +1,5 @@
 import { INVOICE_WORDS_PROMPT_VERSION, readInvoiceWords, type FoundInvoiceWords, type StructuredModel } from "@spector/brain";
-import { invoiceInWords, type WorkToBill } from "@spector/core";
+import { invoiceInWords, type AlreadyBilled, type WorkToBill } from "@spector/core";
 import { z } from "zod";
 import { loadJsonl } from "../datasets";
 import { caseMeta, type FeatureEval, type FeatureScore } from "./types";
@@ -13,6 +13,7 @@ import { caseMeta, type FeatureEval, type FeatureScore } from "./types";
 export const INVOICES_DRAFT_DATASET = "features/invoices-draft.jsonl";
 
 const Work = z.object({ id: z.string(), kind: z.enum(["time", "expense"]), day: z.string(), who: z.object({ id: z.string(), name: z.string() }).nullable(), words: z.string(), minutes: z.number().nullable(), cents: z.number(), noCharge: z.boolean() }) satisfies z.ZodType<WorkToBill>;
+const Billed = z.object({ kind: z.enum(["expense", "flat_fee"]), words: z.string(), cents: z.number(), number: z.string().nullable() }) satisfies z.ZodType<AlreadyBilled>;
 export const InvoicesDraftCase = z.object({
   ...caseMeta,
   group: z.enum(["days", "choices", "amounts", "terms", "not-an-invoice", "not-instructions"]),
@@ -21,6 +22,8 @@ export const InvoicesDraftCase = z.object({
   client: z.string(),
   matter: z.string(),
   work: z.array(Work),
+  /** What the matter's other drafts and invoices have. */
+  billed: z.array(Billed),
   fees: z.array(z.object({ id: z.string(), name: z.string(), description: z.string(), priceCents: z.number() })),
   expect: z.union([
     z.object({ status: z.literal("not_an_invoice") }),
@@ -34,6 +37,8 @@ export const InvoicesDraftCase = z.object({
       memo: z.string().nullable(),
       /** Words that have to be said not to have been used. */
       left: z.array(z.string()),
+      /** Words that have to be in what the person is told about an amount. */
+      told: z.array(z.string()),
     }),
   ]),
 });
@@ -52,7 +57,7 @@ export function scoreInvoicesDraftCase({ expect: want, ...c }: InvoicesDraftCase
     const right = found.status === want.status;
     return { pass: right, why: right ? "read as no invoice, as it is" : `read as ${found.status}, not ${want.status}`, got: found };
   }
-  const got = invoiceInWords(found, { work: c.work, given: c.work.length, billsTime: true, fees: c.fees, me: "", today: c.today });
+  const got = invoiceInWords(found, { work: c.work, billed: c.billed, given: c.work.length, billsTime: true, fees: c.fees, me: "", today: c.today });
   const on = got.work.map((w) => w.id);
   const said = (v: unknown) => (typeof v === "string" ? `“${v}”` : JSON.stringify(v));
   const same = (what: string, is: unknown, should: unknown): string[] => (JSON.stringify(is) === JSON.stringify(should) ? [] : [`the ${what} is ${said(is)}, not ${said(should)}`]);
@@ -68,6 +73,7 @@ export function scoreInvoicesDraftCase({ expect: want, ...c }: InvoicesDraftCase
     ...same("note", got.memo, want.memo),
     ...mayBe.filter((w) => !left.includes(w)).map((w) => `it isn't said that “${w}” wasn't used`),
     ...left.filter((w) => !mayBe.includes(w)).map((w) => `“${w}” wasn't used`),
+    ...want.told.filter((t) => !got.notes.some((n) => n.includes(t))).map((t) => `it isn't said: “${t}”`),
   ];
   return { pass: reasons.length === 0, why: reasons.join("; ") || "the draft is the one asked for", got: found };
 }

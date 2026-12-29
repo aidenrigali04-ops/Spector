@@ -106,6 +106,97 @@ describe("the parts of a request", () => {
   });
 });
 
+/** Each of these is a reply that would have put a wrong amount on a client's bill. Code has to see it, whatever the model says. */
+describe("an amount the model got wrong", () => {
+  const fee = (typed: string, words: string, amount: string | null, over: Partial<RawInvoiceWords> = {}) => check(typed, { work: "none", fees: [{ words, amount, fee: null }], ...over });
+  const lines = (got: ReturnType<typeof check>) => (got.status === "found" ? got.fees.filter((f) => f.amount !== null && !f.not) : []);
+  const not = (got: ReturnType<typeof check>) => (got.status === "found" ? got.fees.map((f) => f.not) : []);
+
+  it("isn't cut short of its number word", () => {
+    for (const amount of ["$5", "5"]) {
+      const got = fee("Bill Bellhaven $5 thousand for the lease review", "the lease review", amount);
+      expect(got).toMatchObject({ fees: [] });
+      expect(JSON.stringify(got)).toContain("$5 thousand");
+    }
+    for (const typed of ["$5 grand for the lease review", "$2 million for the lease review", "$25 hundred for the lease review", "$5k for the lease review"]) expect(lines(fee(`Bill Bellhaven ${typed}`, "the lease review", /\$\d+/.exec(typed)![0]))).toEqual([]);
+    expect(lines(fee("Bill Bellhaven $5 thousand for the lease review", "the lease review", "$5 thousand"))).toMatchObject([{ amount: "$5 thousand" }]);
+  });
+
+  it.each([
+    ["Bill Bellhaven for December minus $300 for the late filing", "the late filing", "$300"],
+    ["Bill Bellhaven for December less a $300 credit", "credit", "$300"],
+    ["Bill Bellhaven for December, a $300 refund for the filing", "the filing", "$300"],
+    ["Bill Bellhaven for December, take $300 off the travel", "the travel", "$300"],
+    ["Bill Bellhaven for December and credit them $300 for the travel", "the travel", "$300"],
+    ["Bill Bellhaven for December, -$300 for the travel", "the travel", "$300"],
+    ["Bill Bellhaven for December, $300 they already paid for the travel", "the travel", "$300"],
+  ])("isn't a charge when it comes off: “%s”", (typed, words, amount) => {
+    const got = fee(typed, words, amount);
+    expect(lines(got)).toEqual([]);
+    expect(not(got)).toEqual(["off"]);
+  });
+
+  it.each([
+    ["Bill Bellhaven a $5,000 retainer", "retainer", "$5,000"],
+    ["Bill Bellhaven $5,000 for the retainer", "the retainer", "$5,000"],
+    ["Bill Bellhaven a retainer of $5,000 for the contract dispute", "the contract dispute", "$5,000"],
+    ["Bill Bellhaven a $5,000 trust deposit", "trust deposit", "$5,000"],
+    ["Bill Bellhaven $5,000 to hold in trust for the appeal", "the appeal", "$5,000"],
+  ])("isn't a fee when it's to hold for the client: “%s”", (typed, words, amount) => {
+    const got = fee(typed, words, amount);
+    expect(lines(got)).toEqual([]);
+    expect(not(got)).toEqual(["held"]);
+  });
+  it("is a fee when a retainer agreement is the work", () => expect(lines(fee("Bill Bellhaven $900 for the retainer agreement", "the retainer agreement", "$900"))).toMatchObject([{ amount: "$900" }]));
+
+  it.each([
+    ["Bill Bellhaven $150 each for three court appearances", "three court appearances", "$150"],
+    ["Bill Bellhaven $400 an hour for the travel", "the travel", "$400"],
+    ["Bill Bellhaven $400 per day for the trial", "the trial", "$400"],
+    ["Bill Bellhaven $150 (each) for the hearings", "the hearings", "$150"],
+    ["Bill Bellhaven about $400 for the filing", "the filing", "$400"],
+    ["Bill Bellhaven up to $400 for the filing", "the filing", "$400"],
+    ["Bill Bellhaven $400 or $500 for the filing", "the filing", "$400"],
+    ["Bill Bellhaven half of $400 for the filing", "the filing", "$400"],
+    ["Bill Bellhaven $400 thereabouts for the filing", "the filing", "$400"],
+    // Another thing's price.
+    ["Bill Bellhaven $250 for the motion and $90 for the scan", "the scan", "$250"],
+    ["Bill Bellhaven $250 for the motion and $90 for the scan", "the motion", "$90"],
+  ])("stays off when it can't be read for certain: “%s”", (typed, words, amount) => {
+    const got = fee(typed, words, amount);
+    expect(lines(got)).toEqual([]);
+    expect(not(got)).toEqual(["unsure"]);
+  });
+
+  it("goes on when every word beside it is known", () => {
+    for (const [typed, words, amount] of [
+      ["Bill Bellhaven a flat $2,500 for the lease review, due on receipt", "the lease review", "$2,500"],
+      ["Bill Bellhaven for December plus $400 for the filing fee", "the filing fee", "$400"],
+      ["Bill Bellhaven for December and the filing fee, $400", "the filing fee", "$400"],
+      ["Bill Bellhaven for the lease review at a flat $2,500, net 15", "the lease review", "$2,500"],
+      ["Bill Bellhaven $900 for the credit agreement", "the credit agreement", "$900"],
+      ["Bill Bellhaven a $400 filing fee", "filing fee", "$400"],
+      ["Bill Bellhaven $2,500 per our agreement for the lease review", "the lease review", "$2,500"],
+    ] as const) expect([typed, lines(fee(typed, words, amount))]).toMatchObject([typed, [{ words, amount }]]);
+    expect(lines(check("Bill Bellhaven $250 for the motion and $90 for the scan", { work: "none", fees: [{ words: "the motion", amount: "$250", fee: null }, { words: "the scan", amount: "$90", fee: null }] }))).toHaveLength(2);
+  });
+
+  it("isn't a discount on the whole invoice when it's off one thing, or already paid", () => {
+    expect(check("Bill Bellhaven for December, 20% off the travel", { days: "for December", discount: "20% off" })).toMatchObject({ discount: null });
+    expect(check("Bill Bellhaven for December less the $300 they already paid", { days: "for December", discount: "$300" })).toMatchObject({ discount: null });
+    expect(check("Bill Bellhaven for December with 20% off the whole bill", { days: "for December", discount: "20% off" })).toMatchObject({ discount: "20% off" });
+  });
+
+  it("isn't the days when it's when to pay, nor the other way round", () => {
+    const typed = "Bill Bellhaven through December 15, due January 5";
+    expect(check(typed, { days: "January 5", due: "December 15" })).toMatchObject({ days: null, due: null, left: ["through December 15", "January 5"] });
+  });
+
+  it("doesn't take the work off when only money off is left", () => {
+    expect(check("Bill Bellhaven minus a $300 credit", { work: "none", fees: [{ words: "credit", amount: "$300", fee: null }] })).toMatchObject({ work: "all" });
+  });
+});
+
 describe("the call", () => {
   let asked: StructuredRequest<unknown> | null = null;
   const giving = (raw: RawInvoiceWords): StructuredModel => ({

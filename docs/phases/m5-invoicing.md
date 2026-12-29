@@ -965,7 +965,9 @@ The model writes nothing. It copies out the lawyer's own words for each part, an
 - [x] The fee terms decide what's billed, as in a billing run: on a flat fee, a contingency or pro bono, time stays off the draft and it says so.
 - [x] Terms are the ones an invoice has (on receipt, Net 15, 30, 45 or 60, a date). An amount is one figure in dollars, a discount a percentage or an amount. One of the firm's flat fees goes in at its own price, unless the words give another.
 - [x] Anything that can't be worked out is left as the firm has it, and said, with the words it was about.
-- [x] An amount they type with no entry behind it is a flat fee, or an expense when its words are a cost ("$400 for the filing fee"). It says it's from their words, a cost that's also recorded at the same amount is said, and so are the hours billed beside a flat fee.
+- [x] An amount they type with no entry behind it is a flat fee, or an expense when its words are a cost ("$400 for the filing fee"). It says it's from their words, and the hours billed beside a flat fee are said.
+- [x] **An amount is a charge only for certain** (`packages/brain/src/features/invoices/certain.ts`): every word before it, after it, and between it and what it's for has to be one that code knows leaves it as it is. "Credit them $300", "$150 each", "about $400", "half the $400 filing fee" and a word nobody thought of all stay off the draft, and the page says which words and why. Money off is never a charge, and a retainer or a deposit is never a fee: it points to Retainers. The model's reply isn't trusted for any of this.
+- [x] A cost or a flat fee that's the same as one on the matter already is said, and where that one is: on this draft, unbilled, on another draft, or on an invoice, by its number. One on a void invoice doesn't count.
 
 **The page and its action**
 

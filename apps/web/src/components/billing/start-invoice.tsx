@@ -206,6 +206,8 @@ function Reading({ read, pending, error, onCreate, onDismiss }: { read: Read; pe
   }, []);
 
   const free = new Set(invoice.free);
+  const entries = invoice.work.filter((w) => w.kind === "time").length;
+  const costs = invoice.work.length - entries;
   const minutes = invoice.work.reduce((sum, w) => sum + (w.minutes ?? 0), 0);
   const work = invoice.work.reduce((sum, w) => sum + (free.has(w.id) ? 0 : w.cents), 0);
   const total = work + invoice.fees.reduce((sum, f) => sum + f.cents, 0);
@@ -214,7 +216,7 @@ function Reading({ read, pending, error, onCreate, onDismiss }: { read: Read; pe
     [
       "Work",
       <>
-        {invoice.work.length ? [count(invoice.work.length, "entry", "entries"), minutes ? `${formatHours(minutes)} hours` : null, formatMoney(work)].filter(Boolean).join(", ") : "None"}
+        {invoice.work.length ? [entries ? count(entries, "time entry", "time entries") : null, costs ? count(costs, "expense", "expenses") : null, minutes ? `${formatHours(minutes)} hours` : null, formatMoney(work)].filter(Boolean).join(", ") : "None"}
         {invoice.days ? <span className="block text-ink-2">{DAYS(invoice.days)}</span> : null}
         {invoice.stays ? <span className="block text-ink-2">{count(invoice.stays, "other stays unbilled", "others stay unbilled")}</span> : null}
       </>,

@@ -55,9 +55,17 @@ describe("scoring", () => {
 
   it("fails an amount, a discount or a note that isn't the one asked for", async () => {
     expect(await wrong("inv-an-amount-of-their-own", { fees: [] })).toMatch(/isn|not \[250000\]/);
-    expect(await wrong("inv-a-discount-on-part", { discount: "20% off" })).toMatch(/the discount is {"kind":"percent","basisPoints":2000}, not null/);
+    expect(await wrong("inv-an-amount-off", { discount: null })).toMatch(/the discount is null, not {"kind":"amount","cents":10000}/);
+    expect(await wrong("inv-a-retainer", { fees: [] })).toMatch(/it isn't said: “money to hold for the client”/);
     expect(await wrong("inv-a-note", { memo: null })).toMatch(/the note is null, not “Thank you for your patience”/);
     expect(await wrong("inv-the-firms-flat-fee", { fees: [{ words: "the demand letter", amount: null, fee: 2 }] })).toMatch(/not \[75000\]/);
+  });
+
+  it("passes a wrong amount or discount that code sees for itself", async () => {
+    const same = async (id: string, over: Partial<RawInvoiceWords>) => expect((await run(id, over)).why).toBe("the draft is the one asked for");
+    await same("inv-a-discount-on-part", { discount: "20% off" });
+    await same("inv-each", { fees: [{ words: "three court appearances", amount: "$150", fee: null }] });
+    await same("inv-a-retainer", { fees: [{ words: "a $5,000 retainer", amount: "$5,000", fee: null }] });
   });
 
   it("fails a question read as an invoice, the other way about, and one that wasn't read", async () => {

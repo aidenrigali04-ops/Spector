@@ -6,6 +6,7 @@ import { buildSystemLayers, type SystemLayer } from "../../prompt";
 import { BrainError, type StructuredModel } from "../../providers/types";
 import type { CallContext } from "../../worklog/purposes";
 import { flat } from "../words";
+import { edges, isHeld, isOff, standsAsDays, standsAsDue, wholeDiscount, whyNotACharge, type NotACharge, type Span } from "./certain";
 
 /**
  * An invoice in words (Invoicing, Slice 6e): what a lawyer typed to have a matter billed, split into its parts. The matter
@@ -16,7 +17,7 @@ import { flat } from "../words";
  */
 
 /** Bump on any change to the text below, and add a line to ../VERSIONS.md. */
-export const INVOICE_WORDS_PROMPT_VERSION = "2026-12-29.1";
+export const INVOICE_WORDS_PROMPT_VERSION = "2026-12-29.2";
 
 /** As much of one piece of work's words as is given. */
 const WORK_TEXT = 160;
@@ -46,6 +47,8 @@ Every part that is words is copied out of <typed> exactly as it stands, letter f
   - words is the stretch that says what it is for ("the lease review").
   - amount is the stretch that gives the amount ("$2,500"), and null when they give none.
   - fee is the n of the <fee> they mean, and null when it is none of those.
+  - A retainer or a deposit they ask for goes here too, by the same rules. A credit, a refund, money off for one thing, and money the client has paid already have no part.
+  - A cost they name without an amount ("bill the filing fee") that is among the work is a choice with "only", and not a fee.
 - due is the stretch that says when the invoice is due ("net 15", "due on receipt", "due January 15").
 - discount is the stretch that gives a discount on the whole invoice ("10% off", "a $500 courtesy discount"). One on a part of the work is not a discount here, and has no part.
 - memo is a note for the client to read, only when they give its words ("note: Thank you for your business" is "Thank you for your business").
@@ -130,6 +133,8 @@ function placesOf(text: string, words: string): { at: number; whole: boolean }[]
   }
   return out;
 }
+/** Where words stand in a text whole, as stretches of it. */
+const spansOf = (text: string, words: string): Span[] => placesOf(text, words).flatMap(({ at, whole }) => (whole ? [{ from: at, to: at + flat(words).length }] : []));
 /** How often words stand in a text, whole. */
 const times = (text: string, words: string) => placesOf(text, words).filter((p) => p.whole).length;
 
@@ -173,38 +178,60 @@ export function checkInvoiceWords(raw: RawInvoiceWords, { typed, client, matter,
     const its = said(words);
     return its ? [{ what, words: its, work: [...new Set(ns)].flatMap((n) => work[n - 1]?.id ?? []) }] : [];
   });
-  const [discount, memo] = [said(raw.discount), said(raw.memo)];
-  const added = raw.fees.flatMap(({ words, amount, fee }) => {
+  // What stands beside a part says as much as the part (certain.ts), so it's read in the words as typed.
+  const [line, shown] = [flat(typed), oneLine(typed)];
+  const about = raw.about.map(said).filter((p) => p !== null);
+  const own = flat(`${client} ${matter}`).match(/[\p{L}\p{N}]+/gu) ?? [];
+  // One date isn't both the last day of the work and the day it's due, and which it is stands before it.
+  const upTo = said(raw.days);
+  const by = said(raw.due);
+  const [isDays, isDue] = [upTo !== null && standsAsDays(line, spansOf(line, upTo)), by !== null && standsAsDue(line, spansOf(line, by))];
+  const memo = said(raw.memo);
+  const beside = (...parts: (string | null)[]) => edges([...about, ...own, ...parts.filter((p) => p !== null)].map(flat));
+  const off = said(raw.discount);
+  const worked = new Set(work.flatMap((w) => flat(w.words).match(/[\p{L}\p{N}]{4,}/gu) ?? []));
+  const discount = off !== null && wholeDiscount(line, spansOf(line, off), beside(upTo, by, memo), worked) ? off : null;
+  /** `price` is the amount alone. Where it isn't a charge, `amount` is the whole stretch that says so. */
+  type Added = { words: string; amount: string | null; price: string | null; fee: string | null; not: NotACharge | null };
+  const added = raw.fees.flatMap(({ words, amount, fee }): Added[] => {
     const its = said(words);
     // A piece of an amount is no amount: which half counts isn't the model's to say.
     if (!its || (amount !== null && !said(amount) && placesOf(typed, bare(amount)).length)) return [];
-    return [{ words: its, amount: said(amount), fee: (fee === null ? null : fees[fee - 1]?.id) ?? null }];
+    // One of the firm's own flat fees is billed at its own price, whatever it's called, unless there was an amount for it that isn't read.
+    const price = said(amount);
+    const known = (fee === null || (amount !== null && price === null) ? null : fees[fee - 1]?.id) ?? null;
+    if (price === null) return [{ words: its, amount: null, price, fee: known, not: known ? null : isHeld(flat(its)) ? "held" : isOff(flat(its)) ? "off" : null }];
+    const why = whyNotACharge(line, spansOf(line, price), { text: flat(its), at: spansOf(line, its) }, {
+      names: new Set(own),
+      about: new Set([...about, ...(upTo === null ? [] : [upTo])].flatMap((p) => flat(p).match(/[\p{L}\p{N}'/-]+/gu) ?? [])),
+      starts: beside(upTo, by, off, memo, ...choices.map((c) => c.words)).starts,
+      ends: beside(by, memo).ends,
+    });
+    return [{ words: its, amount: why ? shown.slice(why.from, why.to) : price, price, fee: known, not: why?.not ?? null }];
   });
   // An amount that was typed once is on the bill once, and "a $500 courtesy discount" is no fee.
   const spent = discount === null ? [] : [discount];
-  const lines = added.filter(({ words, amount }, i) => {
+  const lines = added.filter(({ words, amount, price }, i) => {
     if (added.findIndex((x) => flat(x.words) === flat(words) && x.amount === amount) !== i) return false;
-    if (amount === null) return true;
-    if (times(typed, amount) <= spent.reduce((n, s) => n + times(s, amount), 0)) return false;
-    spent.push(amount);
+    if (!price) return true;
+    if (times(typed, price) <= spent.reduce((n, s) => n + times(s, price), 0)) return false;
+    spent.push(price);
     return true;
   });
-  // Nor is one date both the last day of the work and the day it's due.
-  const [upTo, by] = [said(raw.days), said(raw.due)];
   const within = (part: string | null, other: string | null) => part !== null && other !== null && times(typed, part) <= times(other, part);
-  const [days, due] = [within(upTo, by) ? null : upTo, within(by, upTo) ? null : by];
+  const [days, due] = [!isDays || (isDue && within(upTo, by)) ? null : upTo, !isDue || (isDays && within(by, upTo)) ? null : by];
   // Which work it is has to have been said: nothing is left off a bill because a model took it so.
   const which =
     raw.work === "none"
-      ? lines.length || /\b(?:blank|empty)\b/i.test(typed)
+      ? // Money off is off something.
+        lines.some((f) => f.not !== "off") || /\b(?:blank|empty)\b/i.test(typed)
         ? ("none" as const)
         : ("all" as const)
       : raw.work !== "all" && /\b(?:time|hours?|hourly|fees?|expenses?|costs?|disbursements?|outlays?)\b/i.test(typed)
         ? raw.work
         : ("all" as const);
-  const parts = [...raw.about.map(said), days, due, discount, memo, ...choices.map((c) => c.words), ...lines.flatMap((f) => [f.words, f.amount])].filter((p) => p !== null);
-  const known = new Set(flat(`${client} ${matter}`).match(/[\p{L}\p{N}]+/gu) ?? []);
-  return { status: "found", work: which, days, choices, fees: lines, due, discount, memo, left: notTaken(typed, parts, known) };
+  const parts = [...about, days, due, discount, memo, ...choices.map((c) => c.words), ...lines.flatMap((f) => [f.words, f.amount])].filter((p) => p !== null);
+  return { status: "found", work: which, days, choices, fees: lines.map(({ words, amount, fee, not }) => ({ words, amount, fee, not })), due, discount, memo, left: notTaken(typed, parts, new Set(own)) };
 }
 
 /** Splits a request for an invoice into its parts. Throws a `BrainError` when the call fails. */

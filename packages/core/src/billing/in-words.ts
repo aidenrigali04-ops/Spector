@@ -212,6 +212,10 @@ export function daysInWords(words: string, today: string): WorkDays | null {
 
 const NUMBERS: Record<string, number> = { fifteen: 15, thirty: 30, "forty-five": 45, "forty five": 45, sixty: 60 };
 
+const PAY_BY = /^(?:(?:is|are|be|make it|with|payment|payable|due|pay|paid|on|by|no later than|before)\s+)+/;
+/** How long a day of the year that just went by is taken for that one. */
+const GONE_BY = 90 * 86_400_000;
+
 /** When an invoice is due, as words say it, among the terms an invoice has. Null for any other, and for a day gone by. */
 export function dueInWords(words: string, today: string): Terms | null {
   const s = words.toLowerCase().replace(/[“”"]/g, "").replace(/[.;,]+$/, "").replace(/\s+/g, " ").trim();
@@ -223,41 +227,52 @@ export function dueInWords(words: string, today: string): Terms | null {
     return (NET_DAYS as readonly number[]).includes(days) ? { kind: "net", days: days as (typeof NET_DAYS)[number] } : null;
   }
   if (/\b(?:on|upon) receipt\b|\bimmediately\b|\bright away\b/.test(s)) return { kind: "on_receipt" };
-  const day = stretch(s.replace(/^(?:(?:is|are|be|make it|with|payment|payable|due|pay|paid|on|by|no later than|before)\s+)+/, ""), today, "next");
-  return day && day.from === day.to && day.to >= today ? { kind: "date", date: day.to } : null;
+  const day = stretch(s.replace(PAY_BY, ""), today, "next");
+  if (!day || day.from !== day.to || day.to < today) return null;
+  // "Due December 15", typed on January 5, is a day that's gone by, and not the one eleven months from now.
+  const just = new RegExp(`\\b(?:${MONTH})\\b|\\d/\\d`).test(s) ? stretch(s.replace(PAY_BY, ""), today, "past") : null;
+  return just && just.to < today && between(just.to, today) < GONE_BY ? null : { kind: "date", date: day.to };
 }
 
-const MONEY = /\$\s?\d[\d,]*(?:\.\d+)?\s?k?\b|(?<![\w$.,/-])\d[\d,]*(?:\.\d+)?\s?(?:k\b|(?:us )?dollars?\b|usd\b)|(?<![\w$.,/%-])\d[\d,]*(?:\.\d{2})?(?![\w%/-]|[.,]\d)/gi;
+/** What a word after a figure makes of it, in zeros. */
+const ZEROS: Record<string, number> = { hundred: 2, k: 3, thousand: 3, grand: 3, million: 6 };
+const MONEY = new RegExp(`(?:\\$\\s?)?(\\d[\\d,]*(?:\\.\\d+)?)(?:\\s?(${Object.keys(ZEROS).join("|")})(?![\\p{L}\\d]))?(?:\\s?(?:(?:us\\s)?dollars?|usd)(?!\\p{L}))?`, "iu");
+/** What may stand beside a figure and leave it the amount it is. */
+const BESIDE_MONEY = new Set("a add additional all amount an and another at bill charge even exactly extra fee fees fixed flat for further in just more of only our plus price separate the total usual".split(" "));
+const BESIDE_DISCOUNT = new Set([...BESIDE_MONEY, ..."apply balance by client courtesy credit deduct discount everything from full give invoice knock less minus off on professional reduce reduced reduction subtract take their this whole with".split(" ")]);
+/** Whether what's left of some words, around a figure, says nothing more of it. */
+const onlyBeside = (rest: string, beside: ReadonlySet<string>) => !/[^\p{L}\s.,:;()“”"']/u.test(rest) && (rest.toLowerCase().match(/\p{L}+/gu) ?? []).every((w) => beside.has(w));
 
-/** The one amount that words give, in cents: "$2,500", "2500 dollars", "$2.5k". Null for none, and for more than one. */
-export function moneyInWords(words: string): number | null {
-  const said = [...words.matchAll(MONEY)].map((m) => m[0]);
-  // With a dollar sign on one of them, a bare number beside it is something else.
-  const marked = said.filter((s) => /[$k]|dollar|usd/i.test(s));
-  const all = marked.length ? marked : said;
-  if (all.length !== 1) return null;
-  const thousands = /k$/i.test(all[0]!);
-  const figure = all[0]!.replace(/[^\d.,]/g, "").replace(/[.,]+$/, "");
-  if (thousands) {
-    const [whole = "", part = ""] = figure.replace(/,/g, "").split(".");
-    if (part.length > 3) return null;
-    const cents = (Number(whole) * 1000 + Number(part.padEnd(3, "0"))) * 100;
-    return cents > 0 && cents <= MAX_CENTS ? cents : null;
-  }
-  const cents = parseMoney(figure);
-  return cents !== null && cents > 0 ? cents : null;
+/**
+ * The amount that words give, in cents, when it's certain: "$2,500", "2500 dollars", "$2.5k", "$5 thousand". Null for
+ * more than one, and for one with any word beside it that isn't known to leave it as it is: "$150 each", "about $400".
+ */
+export function moneyInWords(words: string, beside: ReadonlySet<string> = BESIDE_MONEY): number | null {
+  const m = MONEY.exec(words);
+  if (!m) return null;
+  const [before, after] = [words.slice(0, m.index), words.slice(m.index + m[0].length)];
+  // ".50", and "$12.345" or "$2.5.1", aren't figures to go by.
+  if (/[.,]$/.test(before) || /^[.,]?\d/.test(after) || !onlyBeside(`${before} ${after}`, beside)) return null;
+  const [whole = "", part = ""] = m[1]!.replace(/,$/, "").split(".");
+  const zeros = m[2] ? ZEROS[m[2].toLowerCase()]! : 0;
+  if (!zeros) return positive(parseMoney(m[1]!.replace(/,$/, "")));
+  // "$2.5k" is whole dollars, and "2,5" is no figure.
+  const dollars = parseMoney(whole);
+  return dollars === null || part.length > zeros ? null : positive(dollars * 10 ** zeros + Number(part.padEnd(zeros, "0") || "0") * 100);
 }
+const positive = (cents: number | null) => (cents !== null && cents > 0 && cents <= MAX_CENTS ? cents : null);
 
 export type WordsDiscount = { kind: "percent"; basisPoints: number } | { kind: "amount"; cents: number };
 
-/** A discount as words give it: "10% off", "a $500 courtesy discount". */
+/** A discount as words give it: "10% off", "a $500 courtesy discount". Null for one on a part of the bill. */
 export function discountInWords(words: string): WordsDiscount | null {
   const percent = [...words.matchAll(/(?<![\d.])(\d{1,3})(?:\.(\d{1,2}))?\s?(?:%|per ?cent\b)/gi)];
   if (percent.length) {
+    if (!onlyBeside(words.replace(percent[0]![0], " "), BESIDE_DISCOUNT)) return null;
     const basisPoints = Number(percent[0]![1]) * 100 + Number((percent[0]![2] ?? "").padEnd(2, "0"));
     return percent.length === 1 && basisPoints > 0 && basisPoints <= 10_000 ? { kind: "percent", basisPoints } : null;
   }
-  const cents = moneyInWords(words);
+  const cents = moneyInWords(words, BESIDE_DISCOUNT);
   return cents === null ? null : { kind: "amount", cents };
 }
 
@@ -320,7 +335,13 @@ export interface InvoiceWordsFound {
   /** `work` holds the ids of the pieces it means. */
   choices: { what: WorkChoice; words: string; work: string[] }[];
   /** Something to bill that isn't recorded work: `words` is what for. `fee` is the id of one of the firm's flat fees. */
-  fees: { words: string; amount: string | null; fee: string | null }[];
+  fees: {
+    words: string;
+    amount: string | null;
+    fee: string | null;
+    /** What was typed says it's no charge: money off, money to hold for the client, or an amount that isn't certain. `amount` is then the whole stretch, with what it's for. */
+    not?: "off" | "held" | "unsure" | null;
+  }[];
   due: string | null;
   discount: string | null;
   memo: string | null;
@@ -346,9 +367,20 @@ export interface InvoiceInWords {
   notes: string[];
 }
 
+/** A cost or a flat fee that's on another invoice of the matter. */
+export interface AlreadyBilled {
+  kind: "expense" | "flat_fee";
+  words: string;
+  cents: number;
+  /** The invoice's number. Null on a draft. */
+  number: string | null;
+}
+
 export interface InvoiceWordsContext {
   /** The matter's unbilled work, in the order a draft has it. */
   work: readonly WorkToBill[];
+  /** What its other drafts and invoices have, the newest first. */
+  billed: readonly AlreadyBilled[];
   /** How many of those the model was given. */
   given: number;
   /** Whether the matter's fee terms bill its time. */
@@ -384,8 +416,28 @@ const asALine = (words: string) => {
   return s ? s[0]!.toUpperCase() + s.slice(1) : "";
 };
 
+/** Names of a charge that don't tell one from another. */
+const ANY_CHARGE = new Set("a an and charge charges cost costs expense expenses fee fees flat for in of on our the to".split(" "));
+/** As many as are said of one charge. */
+const ALREADY = 3;
+
+/** Where a cost or a fee that was typed is on file already: on this draft, still unbilled, or on another invoice of the matter. */
+function alreadyOn(line: string, cents: number | null, kind: "expense" | "flat_fee", { on, work, billed }: { on: readonly WorkToBill[]; work: readonly WorkToBill[]; billed: readonly AlreadyBilled[] }): string[] {
+  const said = plain(line).filter((w) => !ANY_CHARGE.has(w));
+  // The same amount, whatever it's called, or the same thing at any amount.
+  const same = (x: { kind: string; words: string; cents: number }) => x.cents === cents || (x.kind === kind && said.length > 0 && said.every((w) => plain(x.words).includes(w)));
+  const recorded = work.filter((w) => w.kind === "expense" && same(w));
+  return [
+    ...recorded.map((w) => {
+      const it = `An expense of ${formatMoney(w.cents)} is already recorded (“${w.words}”)`;
+      return on.includes(w) ? `${it} and on this draft${cents === null ? "." : `, so “${line}” may be on it twice.`}` : `${it}. It isn't on this draft${cents === null ? "." : " and stays unbilled, so it could be billed again."}`;
+    }),
+    ...billed.filter(same).map((b) => `${b.kind === "expense" ? "An expense" : "A flat fee"} of ${formatMoney(b.cents)} (“${b.words}”) is already on ${b.number ? `invoice ${b.number}` : "another draft"}${cents === null ? "." : `, so “${line}” may be billed twice.`}`),
+  ].slice(0, ALREADY);
+}
+
 /** What a request comes to: the work for the draft, its terms and the rest, and what to know before making it. */
-export function invoiceInWords(found: InvoiceWordsFound, { work, given, billsTime, fees, me, today }: InvoiceWordsContext): InvoiceInWords {
+export function invoiceInWords(found: InvoiceWordsFound, { work, billed, given, billsTime, fees, me, today }: InvoiceWordsContext): InvoiceInWords {
   const notes: string[] = [];
   const days = found.days === null ? null : daysInWords(found.days, today);
   if (found.days !== null && !days) notes.push(`Spector can't work out the days in “${found.days}”, so the work isn't limited by day.`);
@@ -406,6 +458,7 @@ export function invoiceInWords(found: InvoiceWordsFound, { work, given, billsTim
     if (!its.length) notes.push(`None of this work fits “${words}”.`);
     return { what, words, its };
   });
+  if (found.work === "none") for (const { words } of found.choices) notes.push(`“${words}” is about recorded work, and none of that is on this draft.`);
   const only = choices.filter((c) => c.what === "only");
   if (only.length) on = on.filter((w) => only.some((c) => c.its.includes(w)));
   on = on.filter((w) => !choices.some((c) => c.what === "leave_out" && c.its.includes(w)));
@@ -413,19 +466,28 @@ export function invoiceInWords(found: InvoiceWordsFound, { work, given, billsTim
   if (choices.length && given < work.length) notes.push(`Spector read the first ${given} of ${work.length} pieces of work for this. Check the rest.`);
 
   const lines: InvoiceInWords["fees"] = [];
-  for (const { words, amount, fee } of found.fees) {
+  for (const { words, amount, fee, not } of found.fees) {
+    const what = `“${amount ?? words}”`;
+    if (not === "held") {
+      notes.push(`${what} is money to hold for the client, and not a fee yet, so it isn't on the draft. Ask for it under Retainers.`);
+      continue;
+    }
+    if (not === "off") {
+      notes.push(`${what} takes money off, so it isn't on the draft as a charge. You can give a discount in the editor.`);
+      continue;
+    }
     const its = fees.find((f) => f.id === fee) ?? null;
-    const said = amount === null ? null : moneyInWords(amount);
+    const said = amount === null || not ? null : moneyInWords(amount);
     const cents = said ?? (amount === null ? (its?.priceCents ?? null) : null);
     const line = its ? its.description.trim() || its.name : asALine(words);
     if (cents === null || !line) {
-      notes.push(amount === null ? `“${words}” has no amount, so it isn't on the draft.` : `Spector can't read one amount in “${amount}”, so “${words}” isn't on the draft.`);
+      notes.push(amount === null ? `“${words}” has no amount, so it isn't on the draft.` : `Spector can't be sure of the amount in “${amount}”, so ${not ? "it" : `“${words}”`} isn't on the draft.`);
+      notes.push(...alreadyOn(line, null, COSTS.test(line) ? "expense" : "flat_fee", { on, work, billed }));
       continue;
     }
     if (its && its.priceCents !== cents) notes.push(`Your flat fee “${its.name}” has another price. The draft has the one you typed.`);
     const kind = !its && COSTS.test(line) ? "expense" : "flat_fee";
-    const recorded = kind === "expense" ? on.find((w) => w.kind === "expense" && w.cents === cents) : null;
-    if (recorded) notes.push(`An expense of ${formatMoney(cents)} is already recorded (“${recorded.words}”), so “${line}” may be on the draft twice.`);
+    notes.push(...alreadyOn(line, cents, kind, { on, work, billed }));
     lines.push({ id: its?.id ?? null, kind, words: line, cents });
   }
 
@@ -439,7 +501,7 @@ export function invoiceInWords(found: InvoiceWordsFound, { work, given, billsTim
   if (found.due !== null && !terms) notes.push(`“${found.due}” isn't among an invoice's terms (on receipt, Net 15, 30, 45 or 60, or a day to come), so your usual terms stay.`);
   const discount = found.discount === null ? null : discountInWords(found.discount);
   if (found.discount !== null && !discount) notes.push(`Spector can't read a discount in “${found.discount}”, so there's none on the draft.`);
-  for (const words of found.left) notes.push(SENDS.test(words) ? "This only makes a draft. Nothing is sent from here." : `Not used: “${words}”.`);
+  for (const words of found.left) notes.push(SENDS.test(words) ? "This only makes a draft. Nothing is sent from here." : `Not used: “${words}”.${/\bretainers?\b/i.test(words) ? " You can ask for a retainer under Retainers." : ""}`);
   return {
     work: on.slice(0, room),
     free,
