@@ -65,6 +65,8 @@ export async function POST(request: Request): Promise<Response> {
       feature: "calendar-prep",
       member,
       clientIds: [...new Set([page.clientId, ...records.clientIds])],
+      // Nothing is typed for it. What the event says was looked at above.
+      typed: null,
       matterId: of.object === "matter" ? of.id : null,
       signal: request.signal,
       recorded: calendarFixtureModel,

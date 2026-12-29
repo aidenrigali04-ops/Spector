@@ -179,12 +179,22 @@ describe("what a record says", () => {
         [contractDispute, dana],
       )
     ).rows;
-    for (const [no, quality, from] of [[1, "ok", "ocr"], [2, "low_confidence", "ocr"], [3, "typed", "typed"]] as const)
+    for (const [no, quality] of [[1, "ok"], [2, "low_confidence"]] as const)
       await server(
         `insert into public.evidence_pages (file_id, workspace_id, matter_id, page_no, text, text_source, quality, quality_reason)
-         select id, workspace_id, matter_id, $2, 'The harbor master logged the barge Osprey at berth ' || $2::int, $4, $3, case when $3 = 'ok' then null else 'Handwriting' end from public.evidence_files where id = $1`,
-        [file!.id, no, quality, from],
+         select id, workspace_id, matter_id, $2, 'The harbor master logged the barge Osprey at berth ' || $2::int, 'ocr', $3, case when $3 = 'ok' then null else 'Handwriting' end from public.evidence_files where id = $1`,
+        [file!.id, no, quality],
       );
+    // One nobody could read, typed in since, as the database takes it.
+    await db.asServer(async (q) => {
+      const { rows: [page] } = await q.query<{ id: string }>(
+        `insert into public.evidence_pages (file_id, workspace_id, matter_id, page_no, text, text_source, quality, quality_reason)
+         select id, workspace_id, matter_id, 3, '', 'none', 'unreadable', 'Too faint' from public.evidence_files where id = $1 returning id`,
+        [file!.id],
+      );
+      await q.query("select set_config('spector.page_typing', $1, true)", [page!.id]);
+      await q.query("update public.evidence_pages set text = 'The harbor master logged the barge Osprey at berth 3', text_source = 'typed', quality = 'typed', text_revision = text_revision + 1 where id = $1", [page!.id]);
+    });
     try {
       const got = await read(dana, { words: "When was the barge Osprey logged?" });
       expect(got.records.filter((r) => r.kind === "page").map((r) => [r.title, r.mark]).toSorted()).toEqual([
