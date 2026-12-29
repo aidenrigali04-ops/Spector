@@ -65,6 +65,7 @@ import { buildClientsFollowUpCases } from "./features/clients-follow-up";
 import { buildClientsNextStepCases } from "./features/clients-next-step";
 import { buildClientsPasteCases } from "./features/clients-paste";
 import { buildCalendarCreateCases } from "./features/calendar-create";
+import { buildCalendarPrepCases } from "./features/calendar-prep";
 import { buildDocsReadCases } from "./features/docs-read";
 import { buildAgreementsRewordCases } from "./features/agreements-reword";
 import { buildAgreementsWriteCases } from "./features/agreements-write";
@@ -2349,6 +2350,7 @@ export function writeFeatureSets(): void {
     "clients-cleanup": buildClientsCleanupCases(),
     "invoices-prebill": buildInvoicesPrebillCases(),
     "calendar-create": buildCalendarCreateCases(),
+    "calendar-prep": buildCalendarPrepCases(),
     "invoices-time": buildInvoicesTimeCases(),
   };
   for (const [name, cases] of Object.entries(sets)) {

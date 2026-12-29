@@ -4,6 +4,7 @@ import { money } from "@spector/core/agreements";
 import { passagesOf, type DocJSON } from "@spector/core/docs";
 import { noteBlocks, noteLines } from "@spector/core/meetings";
 import { listFacts, listNegotiations, readScoped, searchRecordPages, type Actor, type Queryable, type SpectorDb } from "@spector/db";
+import { PAGE_QUALITY, type PageQuality } from "@/components/records/record-copy";
 import { seesBillingOn } from "@/server/billing/invoices";
 import { unbilledOn } from "@/server/billing/time";
 import { namesWritten, rowLine, STARTERS } from "@/server/chat/firm-context";
@@ -39,6 +40,8 @@ export interface RecordsAsk {
   documents?: readonly string[];
   /** What the person already has open: it isn't read as a record too. */
   except?: string;
+  /** Reads what it's filed to and nobody else: the words are what long texts are read by, and name no one to look up. */
+  only?: true;
   /** The only kinds to read, where not all of them bear on what's asked: the others aren't read, nor said to be missing. */
   kinds?: readonly AiRecordKind[];
   /**
@@ -218,11 +221,14 @@ export function stretches(parts: readonly string[]): [number, number][] {
   return out;
 }
 
+/** What the page viewer says of how a page was read ("Needs review"). Nothing of one that was simply read. */
+const howRead = (quality: PageQuality): string | null => (PAGE_QUALITY[quality].tone === "ok" ? null : PAGE_QUALITY[quality].label);
+
 /** The clients and matters to read, as the person sees them. One they can't open isn't there. */
 async function scopesOf(db: SpectorDb, member: Actor, ask: RecordsAsk): Promise<{ scopes: Scope[]; notes: string[]; zone: string }> {
   const lookedUp = await db
     .asMember(member.userId, async (q) => ({
-      named: await namedIn(q, member.firmId, [ask.words]),
+      named: await namedIn(q, member.firmId, ask.only ? [] : [ask.words]),
       // The latest first. A name two clients share was asked about when it was said.
       before: await namedIn(q, member.firmId, (ask.earlier ?? []).toReversed()),
     }))
@@ -706,7 +712,7 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
   if (reads("page")) await tried("The record", async () => {
     for (const s of matters)
       for (const p of await searchRecordPages(db, member, s.id, ask.words, PAGES))
-        add("page", s, `${p.fileName}, page ${p.pageNo}`, `/matters/${s.id}/records/${p.fileId}?page=${p.pageNo}`, bearing([{ text: p.text }], ask.words, PAGE_MAX)[0]!);
+        add("page", s, `${p.fileName}, page ${p.pageNo}`, `/matters/${s.id}/records/${p.fileId}?page=${p.pageNo}`, bearing([{ text: p.text }], ask.words, PAGE_MAX)[0]!, null, howRead(p.quality));
   });
 
   if (reads("document")) await tried("Documents", async () => {

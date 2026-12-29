@@ -250,7 +250,7 @@ describe("a document against the records", () => {
 
   it("says what to know of a record before it's relied on", () => {
     const records = [{ ...record("fact", "Rent", "Rent: $15,200 [Client-reported]"), mark: "Client-reported" }];
-    expect(comparePairs({ pairs: [pair({ says: "$15,200" })] }, LEASE, records)).toMatchObject({ differ: [{ mark: "Client-reported" }] });
+    expect(comparePairs({ pairs: [pair({ says: "$15,200" })] }, LEASE, records)).toMatchObject({ differ: [{ record: { mark: "Client-reported" } }] });
   });
 
   it("drops what isn't where it's said to be, and counts it", () => {

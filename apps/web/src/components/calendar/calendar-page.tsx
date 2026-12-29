@@ -55,6 +55,7 @@ import { EventCard, type CardTarget } from "./event-card";
 import { canChange } from "./kinds";
 import { lastView, useLastView } from "./last-view";
 import { useCalendarPrefs } from "./prefs";
+import { PrepBrief } from "./prep-brief";
 import { CalendarSettingsDialog } from "./settings-dialog";
 import { MiniMonth } from "./mini-month";
 import { MonthGrid } from "./month-grid";
@@ -108,6 +109,8 @@ export function CalendarView({
   openEvent = null,
   openAt = null,
   inWords = false,
+  prep = false,
+  recap = false,
   week,
 }: {
   /** The view the address asks for. */
@@ -128,6 +131,10 @@ export function CalendarView({
   openAt?: string | null;
   /** Whether Spector can fill quick create in from a title typed in words. */
   inWords?: boolean;
+  /** Whether Spector writes the prep brief of a hearing or a meeting. */
+  prep?: boolean;
+  /** Whether Meetings drafts a recap from a meeting's notes. */
+  recap?: boolean;
   /** Null when the week couldn't be read: the frame stays, with a way to try again. */
   week: Promise<CalendarWeek | null>;
 }) {
@@ -379,6 +386,8 @@ export function CalendarView({
             openEvent={openEvent}
             openAt={openAt}
             inWords={inWords}
+            prep={prep}
+            recap={recap}
             patches={patches}
             taskDone={taskDone}
             onToggleTask={toggleTask}
@@ -501,6 +510,8 @@ function GridFrom({
   openEvent,
   openAt,
   inWords,
+  prep,
+  recap,
   patches,
   taskDone,
   onToggleTask,
@@ -515,6 +526,8 @@ function GridFrom({
   openEvent: string | null;
   openAt: string | null;
   inWords: boolean;
+  prep: boolean;
+  recap: boolean;
   patches: Patch[];
   taskDone: Record<string, boolean>;
   onToggleTask: (task: WeekTask, done: boolean) => void;
@@ -528,6 +541,8 @@ function GridFrom({
   const router = useRouter();
   const { notify } = useShell();
   const [card, setCard] = useState<CardTarget | null>(null);
+  // The event whose prep brief is open: the card gives way to it.
+  const [preparing, setPreparing] = useState<WeekEvent | null>(null);
   // The event being made on the grid, and how many have been, so each draft opens a fresh quick create.
   const [draft, setDraft] = useState<{ n: number; draft: Draft } | null>(null);
   const draftBlock = useRef<HTMLDivElement>(null);
@@ -781,7 +796,18 @@ function GridFrom({
         onConfirm={confirm}
         onRespond={answer}
         onMeeting={openMeeting}
+        onPrep={
+          prep
+            ? (event) => {
+                setCard(null);
+                setPreparing(event);
+              }
+            : undefined
+        }
+        recap={recap}
+        now={now}
       />
+      {preparing ? <PrepBrief key={eventKey(preparing)} event={preparing} viewerId={viewerId} timeZone={timeZone} onClose={() => setPreparing(null)} /> : null}
       {question}
       <QuickCreate
         key={draft?.n ?? 0}

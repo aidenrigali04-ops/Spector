@@ -169,6 +169,53 @@ async function openCard(open: (from: HTMLElement) => NonNullable<Target>, props?
 
 const event = (e: WeekEvent) => (from: HTMLElement) => ({ type: "event" as const, event: e, from });
 
+describe("what Spector does for a meeting", () => {
+  const labels = (card: HTMLElement) => [...card.querySelectorAll("button")].map((b) => b.textContent);
+  const button = (card: HTMLElement, name: string) => [...card.querySelectorAll("button")].find((b) => b.textContent === name);
+  const RECAP = "The recap and what it left to do are with its notes.";
+  const BEFORE = { now: "2026-12-16T14:00:00.000Z", today: "2026-12-16" };
+  const AFTER = { now: "2026-12-16T15:31:00.000Z", today: "2026-12-16" };
+
+  it("offers the prep brief of one that isn't over and is on a matter or a client, and gives way to it", async () => {
+    const onPrep = vi.fn();
+    const { card } = await openCard(event(HEARING), { onPrep, onMeeting: vi.fn(), recap: true, ...BEFORE });
+    expect(card()!.textContent).not.toContain(RECAP);
+    await act(async () => button(card()!, "Prep brief")!.click());
+    expect(onPrep).toHaveBeenCalledExactlyOnceWith(HEARING);
+  });
+
+  it("offers it while the meeting is going on, and on its last day when it's all day", async () => {
+    const { card } = await openCard(event(HEARING), { onPrep: vi.fn(), now: "2026-12-16T15:29:00.000Z", today: "2026-12-16" });
+    expect(labels(card()!)).toContain("Prep brief");
+    act(() => root!.unmount());
+    host.remove();
+    const allDay: WeekEvent = { ...HEARING, allDay: true, startsAt: null, endsAt: null, startDate: "2026-12-16", endDate: "2026-12-17" };
+    const again = await openCard(event(allDay), { onPrep: vi.fn(), ...AFTER });
+    expect(labels(again.card()!)).toContain("Prep brief");
+  });
+
+  it.each<[string, WeekEvent, CardProps]>([
+    ["is over", HEARING, { onPrep: vi.fn(), ...AFTER }],
+    ["is on nothing", { ...HEARING, matter: null, client: null }, { onPrep: vi.fn(), ...BEFORE }],
+    ["is a deadline", DEADLINE, { onPrep: vi.fn(), ...BEFORE }],
+    ["is there while the switch is off", HEARING, { onMeeting: vi.fn(), ...BEFORE }],
+  ])("doesn't for one that %s", async (_, e, props) => {
+    const { card } = await openCard(event(e), props);
+    expect(labels(card()!)).not.toContain("Prep brief");
+  });
+
+  it("says where the recap of one that's over is, only when Meetings drafts one", async () => {
+    const { card } = await openCard(event(HEARING), { onMeeting: vi.fn(), recap: true, ...AFTER });
+    expect(card()!.textContent).toContain(RECAP);
+    expect(labels(card()!)).toContain("Meeting notes");
+    act(() => root!.unmount());
+    host.remove();
+    const off = await openCard(event(HEARING), { onMeeting: vi.fn(), ...AFTER });
+    expect(off.card()!.textContent).not.toContain(RECAP);
+    expect(labels(off.card()!)).toContain("Meeting notes");
+  });
+});
+
 describe("EventCard", () => {
   it("shows a hearing's kind, title, time, place, video link, records, organizer, court and description", async () => {
     const { card } = await openCard(event(HEARING));

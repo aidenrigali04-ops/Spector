@@ -73,6 +73,8 @@ export const AI_FEATURES = [
   "clients-cleanup",
   /** Calendar: an event typed in words in quick create, read into the form for the person to check and save. */
   "calendar-create",
+  /** Calendar: the prep brief of a hearing or a meeting, on its card: what's at stake, what's open and what to bring, each from a record. */
+  "calendar-prep",
 ] as const;
 export type AiFeature = (typeof AI_FEATURES)[number];
 

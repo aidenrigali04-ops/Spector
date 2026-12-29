@@ -149,3 +149,7 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 ## Calendar: an event in words (`calendar/create.ts`, `CALENDAR_CREATE_PROMPT_VERSION`)
 
 - `2026-12-29.1`: first version. One call on the quick profile's composer: one typed line in, and nothing of the firm's. Out come its kind, a title, and the words that are the time, the length, the place, the people, the client or matter, a repeat and anything else worth keeping, each copied as typed. Code drops what wasn't typed, works the day and the hours out from the words, and looks the colleagues and the matter up in what the person can open. Not run live yet.
+
+## Calendar: the prep brief (`calendar/prep.ts`, `CALENDAR_PREP_PROMPT_VERSION`)
+
+- `2026-12-29.1`: first version. One call on the quick profile's composer, when someone asks for it on an event's card: the event, the last contact and the firm's records of its client and matter in, what's at stake, what's still open and what to have in hand out. Each point rests on a record, and one that names none is left out, as is something to bring that rests only on whose matter it is. Figures, days and quotations that aren't in those records are marked. Not run live yet.

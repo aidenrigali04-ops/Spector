@@ -164,6 +164,32 @@ describe("what a record says", () => {
     await server("delete from public.documents where title = 'Standstill terms'");
   });
 
+  it("is a file's page with how it was read, when it wasn't read well", async () => {
+    const [file] = (
+      await server(
+        `insert into public.evidence_files (matter_id, name, sha256, bytes, content_type, storage_path, uploaded_by)
+         values ($1, 'Harbor log.pdf', encode(sha256('harbor log'::bytea), 'hex'), 1000, 'application/pdf', '', $2) returning id`,
+        [contractDispute, dana],
+      )
+    ).rows;
+    for (const [no, quality] of [[1, "ok"], [2, "low_confidence"]] as const)
+      await server(
+        `insert into public.evidence_pages (file_id, workspace_id, matter_id, page_no, text, text_source, quality, quality_reason)
+         select id, workspace_id, matter_id, $2, 'The harbor master logged the barge Osprey at berth ' || $2::int, 'ocr', $3, case when $3 = 'ok' then null else 'Handwriting' end from public.evidence_files where id = $1`,
+        [file!.id, no, quality],
+      );
+    try {
+      const got = await read(dana, { words: "When was the barge Osprey logged?" });
+      expect(got.records.filter((r) => r.kind === "page").map((r) => [r.title, r.mark]).toSorted()).toEqual([
+        ["Harbor log.pdf, page 1", undefined],
+        ["Harbor log.pdf, page 2", "Needs review"],
+      ]);
+    } finally {
+      await server("delete from public.evidence_pages where file_id = $1", [file!.id]);
+      await server("delete from public.evidence_files where id = $1", [file!.id]);
+    }
+  });
+
   it("is said to be a first part, when it's too long to read whole", async () => {
     const text = "The parties agree. ".repeat(20_000);
     await document("Master services agreement", paragraph({ type: "text", text: "The parties agree." }), text);
@@ -293,6 +319,16 @@ describe("names in the words", () => {
     expect(await from("What did Marcus Hale sign?")).toEqual([bellhaven]);
     expect(await from("What is due on 2026-0001?")).toEqual([bellhaven]);
     expect(await from("What does the Lease say about Tenant's Rent, and who is Marcus?")).toEqual([]);
+  });
+
+  it("are looked up for nobody when only what it's filed to is asked for", async () => {
+    const scopes = [{ matterId: contractDispute }];
+    const words = "Ridgeway Holdings LLC closing call, 2026-0003";
+    expect((await read(dana, { scopes, words })).clientIds).toContain(ridgeway);
+    const got = await read(dana, { scopes, words, only: true });
+    expect(got.clientIds).toEqual([bellhaven]);
+    expect(got.records.length).toBeGreaterThan(3);
+    expect(all(got)).not.toMatch(/ridgeway/i);
   });
 
   it("bring the client's matters, and its invoices whichever matter they're on", async () => {

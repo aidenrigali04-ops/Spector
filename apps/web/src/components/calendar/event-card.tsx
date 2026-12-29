@@ -6,7 +6,9 @@ import {
   dueIn,
   eventWhen,
   guestSummary,
+  isPrepared,
   MAX_GUEST_NOTE,
+  notOver,
   parseRule,
   responseLabel,
   shortDate,
@@ -42,6 +44,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import { SpectorMark } from "../brand/logos";
 import { RecordIcon } from "../brand/record-icon";
 import { Popover as RadixPopover } from "radix-ui";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -86,9 +89,6 @@ const DETAILS: { key: "court" | "judge" | "courtroom" | "deponent" | "courtRepor
   { key: "courtReporter", label: "Court reporter" },
 ];
 
-/** The kinds that are a meeting with people, which have notes in Meetings. */
-const HAS_MEETING: ReadonlySet<string> = new Set(["meeting", "hearing", "deposition", "consultation"]);
-
 export function EventCard({
   target,
   timeZone,
@@ -104,6 +104,9 @@ export function EventCard({
   onConfirm,
   onRespond,
   onMeeting,
+  onPrep,
+  recap = false,
+  now = null,
 }: {
   /** The event or busy block whose card is open, and the block it opens beside; null when none is. */
   target: CardTarget | null;
@@ -130,6 +133,12 @@ export function EventCard({
   onRespond?: (event: WeekEvent, response: GuestResponse, note?: string) => void;
   /** Its meeting in Meetings (M7, slice 3): a meeting's, hearing's, deposition's or consultation's, found or made. */
   onMeeting?: (event: WeekEvent) => void;
+  /** Its prep brief, for one that isn't over and is on a client or a matter (Calendar's AI, part 4). */
+  onPrep?: (event: WeekEvent) => void;
+  /** Whether Meetings drafts a recap from a meeting's notes: one that's over says where that is. */
+  recap?: boolean;
+  /** When the page was read, to tell what's over. */
+  now?: string | null;
 }) {
   const titleId = useId();
   const content = useRef<HTMLDivElement>(null);
@@ -140,6 +149,7 @@ export function EventCard({
   const from = card?.from ?? null;
   const calendar = card ? (card.type === "event" ? card.event.calendar : card.busy.calendar) : null;
   const editable = card?.type === "event" && Boolean(canEdit?.(card.event)) ? card.event : null;
+  const ahead = card?.type === "event" && now !== null && notOver(card.event, new Date(now), today ?? now.slice(0, 10));
 
   // A delete takes the event's block away, so the keyboard goes to the next event, the one before, or the week. A
   // deadline asks why first: the card stays under the question, and Cancel leaves both as they were.
@@ -256,12 +266,21 @@ export function EventCard({
             {card.type === "event" && card.event.myResponse !== null && onRespond ? (
               <Going key={card.event.id} event={card.event} note={card.event.guests.find((g) => g.id === viewerId)?.note ?? null} onRespond={onRespond} />
             ) : null}
-            {card.type === "event" && onMeeting && HAS_MEETING.has(card.event.kind) ? (
-              <div className="flex justify-end px-4 pb-4">
-                <Button variant="secondary" size="sm" onClick={() => onMeeting(card.event)}>
-                  <NotebookPen aria-hidden />
-                  Meeting notes
-                </Button>
+            {card.type === "event" && isPrepared(card.event.kind) && (onMeeting || onPrep) ? (
+              <div className="flex flex-wrap items-center justify-end gap-2 px-4 pb-4">
+                {ahead ? null : onMeeting && recap ? <p className="min-w-0 flex-1 text-xs text-muted">The recap and what it left to do are with its notes.</p> : null}
+                {ahead && onPrep && (card.event.matter || card.event.client) ? (
+                  <Button variant="secondary" size="sm" onClick={() => onPrep(card.event)}>
+                    <SpectorMark size={14} />
+                    Prep brief
+                  </Button>
+                ) : null}
+                {onMeeting ? (
+                  <Button variant="secondary" size="sm" onClick={() => onMeeting(card.event)}>
+                    <NotebookPen aria-hidden />
+                    Meeting notes
+                  </Button>
+                ) : null}
               </div>
             ) : null}
             {editable?.deadline ? (

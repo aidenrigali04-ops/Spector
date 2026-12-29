@@ -7,7 +7,7 @@ const LETTER = record("agreement", "Engagement letter", "Our work is billed at $
 const WAIVER = record("agreement", "Conflict waiver", "Our work is billed at $475 per hour, and the retainer is $5,000.", "Not signed by everyone yet");
 const EVENT = record("event", "Mediation", "meeting: Mediation, Fri, Jan 8, 2027, 10:00 AM to Fri, Jan 8, 2027, 4:00 PM, at Mediation center");
 const RECORDS = [LETTER, WAIVER, EVENT];
-const link = ({ kind, title, of, href }: AiRecord) => ({ kind, title, of, href });
+const link = ({ kind, title, of, href, mark }: AiRecord) => ({ kind, title, of, href, ...(mark ? { mark } : {}) });
 
 type Fill = RawFills["fills"][number];
 /** The values for one blank: the records are numbered from 2. */
