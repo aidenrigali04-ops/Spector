@@ -53,7 +53,7 @@ The product is built as modules, each modeled on a product people already know. 
 
 **Paused (owner, Dec 29, about 2:30 pm Pacific).** The owner asked for the open pull requests to be finished and for nothing new to be started. It resumes when the owner says so. What was half-built is on its own branch, listed below under "Paused".
 
-Dec 29, about 3:30 pm Pacific, after #435 merged. The newest migration on `main`, and on the live database, was then `20261228001587_printed_page.sql`. A new one takes `20261228001589` or later: ask Merge desk. **Only Merge desk edits this section,** except E1's updates at its end. In a pull request, change your module's own lines under "Where each module stands" and leave this part alone: its tables were making every open pull request conflict with the next. Where it disagrees with a module's own lines below, this one is newer, and `gh pr list` is newer still.
+Dec 29, about 3:30 pm Pacific, after #436 merged. The newest migration on `main`, and on the live database, was then `20261228001588_review_suggestions.sql`. A new one takes `20261228001589` or later: ask Merge desk. **Only Merge desk edits this section,** except E1's updates at its end. In a pull request, change your module's own lines under "Where each module stands" and leave this part alone: its tables were making every open pull request conflict with the next. Where it disagrees with a module's own lines below, this one is newer, and `gh pr list` is newer still.
 
 **What's finished goes on (owner, Dec 29).** The owner wants everything that works on for the live site, in every product. Leave something off only if it isn't finished, or needs an account, a key or a decision from the owner. Merging puts it in front of firms: there's no later step that catches a mistake.
 
@@ -88,6 +88,7 @@ Dec 29, about 3:30 pm Pacific, after #435 merged. The newest migration on `main`
 - **Calendar AI,** part 4 of 7: a prep brief for a hearing, a deposition, a meeting or a consultation, each point linked to its record (#428).
 - **Invoicing AI:** better words for a draft's time lines and for one time entry, to use or leave (#424). Only words change.
 - **Records:** somebody can type in a page nobody could read, and everything that uses it says a person typed it (#429, `20261228001584`). A citation gives the number printed on the page beside the file's own (#435, `20261228001587`). A quote is found when a line breaks one of its words in two (#426).
+- **Review Tables AI,** part 1: Fill with Spector asks one question of a table's documents, and suggests an answer beside its passage, to accept, change or dismiss (#436, `20261228001588`). **Its switch, `tables-fill`, is off** until the owner has decided on the AI limit: each document is read whole, five a press.
 - **Clients AI:** "Tidy with Spector" comes back once the notes it wouldn't read are changed (#437).
 - **Integrations:** everyone in HubSpot comes in from one press, one group after another while the page is open, with one Undo for all of them. Four slow queries are fixed for a big firm (#434). HubSpot is still off on the live site.
 - **E1:** the hand-off for chat's changes on a confirm card (#438), below.
@@ -168,11 +169,10 @@ Dec 29, about 3:30 pm Pacific, after #435 merged. The newest migration on `main`
 
 | PR | What it brings | Migration | Waits on |
 | --- | --- | --- | --- |
-| #436 | Review Tables: Fill with Spector, part 1. One question asked of the documents, with a suggested answer beside its passage, to accept, change or dismiss (`tables-fill`) | `20261228001588` | `main` merged in, the printed page number, and its last browser run. It goes in with its switch off until the owner has decided on the AI limit |
-| #432 | Invoicing AI: an invoice from words (`invoices-draft`) | None | One more round on amounts it reads wrongly, then a yes from the AI owner and Merge desk. If one is still wrong, it stays a draft until the resume |
+| #432 | Invoicing AI: an invoice from words (`invoices-draft`) | None | Parked as a draft until the resume. It reads most amounts right, and what comes after one still isn't held to the same rule as what comes before: "The filing fee was $400, so keep it off the bill" charges $400 when the model's reply is wrong. The list and the way to close it are in its description. Then a yes from the AI owner and Merge desk |
 | #278 | Our own copy of the court opinions | At its turn | The owner: it needs a second database. It conflicts with `main`; leave it alone until then |
 
-**Migration numbers already given out:** `20261228001588` to M3 (#436). The next free one is `20261228001589`; `001585` and `001586` weren't used, and can't be now. The live database takes them in number order, so when a later one is ready first, ask Merge desk to swap.
+**Migration numbers already given out:** none are waiting. The next free one is `20261228001589`; `001585` and `001586` weren't used, and can't be now. The live database takes them in number order, so when a later one is ready first, ask Merge desk to swap.
 
 **A test whose rows need an order gives each row its own time.** PGlite's clock ticks in milliseconds, so rows saved one after another can share one, and then which comes first is chance. Some tables set `created_at` themselves and ignore the one they're given (`matter_facts` does): there, wait for the clock to tick between rows.
 
@@ -181,7 +181,7 @@ Dec 29, about 3:30 pm Pacific, after #435 merged. The newest migration on `main`
 | Module | What | Branch | Where it stops |
 | --- | --- | --- | --- |
 | AI owner | Calendar AI: "My week" (`calendar-week`) | `calendar/my-week` | Code works out a person's deadlines, double bookings, nearly full days and open tasks, and reads them. No button, panel or AI call yet, and the read has no test. What's left is under item 6 in `m2-calendar.md` on that branch |
-| M3 | Review Tables: Fill with Spector, part 2: a document's row, and every empty cell | `review-tables/fill-rest` | Both work, with unit tests. The browser test is written and hasn't been run, and there are no docs. It's built on #436 as it was before its last changes |
+| M3 | Review Tables: Fill with Spector, part 2: a document's row, and every empty cell | `review-tables/fill-rest` | Both work, with unit tests. The browser test is written and hasn't been run, and there are no docs. It's built on #436 as it was before its last changes, so update it first. Two notes from review go in with it: a number cell drops its unit, and "ten days and thirty days for other defaults" is left out when it could be kept |
 | M5 | Invoicing AI, Slice 6f: reminder drafts for late invoices (`invoices-collections`) | `invoices/slice6f-reminders` | The call and its checks are there. No read of the invoice's facts, route, Send dialog, recordings or eval cases yet |
 
 **Not started:**
@@ -189,6 +189,7 @@ Dec 29, about 3:30 pm Pacific, after #435 merged. The newest migration on `main`
 - **M5,** after the reminder drafts: billing answers in chat.
 - **AI owner,** after "My week": Calendar's parts 2, 3 and 5 ([m2-calendar.md](m2-calendar.md)). Later, a mark in a document that links a statement to the exact passage of a record, the Defense Report for a draft, and a side-by-side with Gemini in Google Docs.
 - **M1:** a source for a typed-in fact, which has a design and no code, and an undo of a bulk change that puts back what it can.
+- **M3:** a mark on a record's citation in an answer about messages (`record.mark` in `packages/core/src/messages/spector.ts`), and test cases for lengths of time in a plan for a new agreement ("a half year", "one and a half years").
 - **A small fix for anyone:** `packages/db/test/agreement-access-codes.test.ts` can fail by chance. It checks that the log never holds the access code, by looking for "ab12", and a random id can have those four characters. Run the job again when it does. The fix is to look only at the details, or for the whole code.
 - **Case Review,** the rest: deleting a closed matter's records for good waits for the owner's decision. Slices 3 to 5 are held until the owner says.
 - **The connector:** the review panel, `find_authorities` and the demo test (see its section below).
