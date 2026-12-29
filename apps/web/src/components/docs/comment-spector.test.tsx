@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import type { CommentReply } from "@spector/core/docs";
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "../ui";
 import { CommentCard } from "./comment-card";
-import type { CommentSpector } from "./comment-spector";
+import type { CommentSpector, UnsentReply } from "./comment-spector";
 import type { ThreadView } from "./comments-data";
 
 /*
@@ -34,7 +34,8 @@ const DRAFTED: CommentReply = { status: "drafted", reply: "It's the $18,500 paid
 const settle = vi.fn<CommentSpector["settle"]>(async () => null);
 const onRead = vi.fn();
 const onGoTo = vi.fn<CommentSpector["onGoTo"]>(() => true);
-const change = vi.fn<NonNullable<CommentSpector["change"]>>(() => null);
+const refused = vi.fn<NonNullable<CommentSpector["change"]>["refused"]>(() => null);
+const change = vi.fn<NonNullable<CommentSpector["change"]>["open"]>();
 const send = vi.fn(async () => true);
 const fetched = vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
 const says = (reply: CommentReply) => Response.json({ reply, revision: 7 });
@@ -52,7 +53,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   settle.mockResolvedValue(null);
   onGoTo.mockReturnValue(true);
-  change.mockReturnValue(null);
+  refused.mockReturnValue(null);
   fetched.mockImplementation(async () => says(DRAFTED));
   vi.stubGlobal("fetch", fetched);
   root = createRoot(document.body.appendChild(document.createElement("div")));
@@ -63,14 +64,26 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const show = (spector: Partial<CommentSpector> | null = {}, thread: Partial<ThreadView> = {}) =>
+/** The card, its reply kept outside it as the page keeps it. */
+function Card({ thread, spector, active }: { thread: Partial<ThreadView>; spector: Partial<CommentSpector> | null; active: boolean }) {
+  const [unsent, setUnsent] = useState<UnsentReply>();
+  return <CommentCard thread={{ ...THREAD, ...thread }} active={active} viewerId="u1" timeZone="America/New_York" canComment send={send} members={[]} onActivate={() => undefined} onReturn={() => document.querySelector<HTMLElement>("#page")!.focus()} unsent={unsent} onUnsent={setUnsent} spector={spector && { docId: "d1", settle, onRead, onGoTo, change: { refused, open: change }, ...spector }} />;
+}
+const show = (spector: Partial<CommentSpector> | null = {}, thread: Partial<ThreadView> = {}, active = true) =>
   act(() =>
     root.render(
       <TooltipProvider>
-        <CommentCard thread={{ ...THREAD, ...thread }} active viewerId="u1" timeZone="America/New_York" canComment send={send} members={[]} onActivate={() => undefined} spector={spector && { docId: "d1", settle, onRead, onGoTo, change, ...spector }} />
+        <button type="button" id="page" />
+        <Card thread={thread} spector={spector} active={active} />
       </TooltipProvider>,
     ),
   );
+/** A reply that comes when it's told to. */
+const slow = () => {
+  let answer!: (r: Response) => void;
+  fetched.mockImplementationOnce(() => new Promise((done) => (answer = done)));
+  return (reply: CommentReply = DRAFTED) => act(async () => answer(says(reply)));
+};
 const button = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === name || b.getAttribute("aria-label") === name);
 const click = (name: string) => act(async () => button(name)!.click());
 const box = () => document.querySelector<HTMLTextAreaElement>("textarea")!;
@@ -116,25 +129,23 @@ describe("a reply drafted in a thread", () => {
   });
 
   it("never goes over what they typed while it was written", async () => {
-    let answer!: (r: Response) => void;
-    fetched.mockImplementationOnce(() => new Promise((done) => (answer = done)));
+    const answer = slow();
     show();
     await click("Draft a reply");
     expect(status()).toBe("Reading the document…");
     type("Never mind, found it.");
-    await act(async () => answer(says(DRAFTED)));
+    await answer();
     expect(box().value).toBe("Never mind, found it.");
     expect(status()).toContain("your words were left as they are");
   });
 
   it("can be stopped, and what comes after is dropped", async () => {
-    let answer!: (r: Response) => void;
-    fetched.mockImplementationOnce(() => new Promise((done) => (answer = done)));
+    const answer = slow();
     show();
     await click("Draft a reply");
     await click("Stop");
     expect(fetched.mock.lastCall![1].signal!.aborted).toBe(true);
-    await act(async () => answer(says(DRAFTED)));
+    await answer();
     expect(box().value).toBe("");
     expect(button("Draft a reply")).toBeDefined();
   });
@@ -146,6 +157,87 @@ describe("a reply drafted in a thread", () => {
     expect(document.body.textContent).toContain("Check against the text: $19,500");
     type("It's the closing one.");
     expect(document.body.textContent).not.toContain("Check against the text");
+  });
+
+  it("is still there when the card is folded and opened again, as what's typed is", async () => {
+    show();
+    type("closing one");
+    await click("Draft a reply");
+    show({}, {}, false);
+    expect(document.querySelector("textarea")).toBeNull();
+    expect(button("Your reply isn't posted yet")).toBeDefined();
+    show();
+    expect(box().value).toBe("It's the $18,500 paid at the closing.");
+    expect(button(`Go to ${PAYMENT.text}`)).toBeDefined();
+    await click("Back to my words");
+    expect(box().value).toBe("closing one");
+    await click("Reply");
+    show({}, {}, false);
+    expect(button("Your reply isn't posted yet")).toBeUndefined();
+  });
+
+  it("asked for again, is written from their words and not from its own last draft", async () => {
+    const invented = { ...DRAFTED, reply: "It's the $19,500 one.", unsure: ["$19,500"] };
+    fetched.mockImplementation(async () => says(invented));
+    show();
+    type("closing one");
+    await click("Draft a reply");
+    await click("Draft a reply");
+    expect(sent()).toEqual({ comment: "t1", words: "closing one" });
+    expect(document.body.textContent).toContain("Check against the text: $19,500");
+    // Changed by them, it's their words now; what was to be checked in it still is.
+    fetched.mockImplementation(async () => says({ ...invented, unsure: [] }));
+    type("It's the $19,500 one, I think.");
+    await click("Draft a reply");
+    expect(sent()).toEqual({ comment: "t1", words: "It's the $19,500 one, I think." });
+    expect(document.body.textContent).toContain("Check against the text: $19,500");
+    await click("Back to my words");
+    expect(box().value).toBe("It's the $19,500 one, I think.");
+  });
+
+  it("can be cleared from the box, their words still a press away", async () => {
+    show();
+    type("closing one");
+    await click("Draft a reply");
+    type("");
+    expect(document.body.textContent).not.toContain("Drafted by Spector");
+    await click("Back to my words");
+    expect(box().value).toBe("closing one");
+  });
+
+  it("ends with Cancel and with Escape, and never takes the keyboard back", async () => {
+    for (const end of [() => click("Cancel"), () => act(() => void box().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })))]) {
+      const answer = slow();
+      show();
+      type("closing one");
+      await click("Draft a reply");
+      await end();
+      expect(fetched.mock.lastCall![1].signal!.aborted).toBe(true);
+      await answer();
+      expect(box().value).toBe("");
+      expect(status()).toBe("");
+      expect(document.activeElement).toBe(document.querySelector("#page"));
+    }
+  });
+
+  it("leaves the keyboard where they've put it meanwhile", async () => {
+    const answer = slow();
+    show();
+    await click("Draft a reply");
+    act(() => document.querySelector<HTMLElement>("#page")!.focus());
+    await answer();
+    expect(box().value).toBe("It's the $18,500 paid at the closing.");
+    expect(document.activeElement).toBe(document.querySelector("#page"));
+  });
+
+  it("is over once they post, whatever was said before", async () => {
+    fetched.mockImplementationOnce(async () => says({ status: "declined", why: "That is yours to decide." }));
+    show();
+    type("Yes, agreed.");
+    await click("Draft a reply");
+    expect(status()).toBe("That is yours to decide.");
+    await click("Reply");
+    expect(status()).toBe("");
   });
 
   it("says why there's none, and leaves the box alone", async () => {
@@ -177,8 +269,9 @@ describe("the change a thread asks for", () => {
     show();
     await click("Make this change");
     expect(change).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "t1" }));
-    change.mockReturnValueOnce("The words this comment was on aren't in the document any more.");
+    refused.mockReturnValueOnce("The words this comment was on aren't in the document any more.");
     await click("Make this change");
+    expect(change).toHaveBeenCalledOnce();
     expect(status()).toBe("The words this comment was on aren't in the document any more.");
     expect(fetched).not.toHaveBeenCalled();
   });

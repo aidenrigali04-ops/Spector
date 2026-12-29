@@ -91,8 +91,8 @@ const line = (s: string) => scrubIdentityLeaks(s.trim(), "auto");
 
 /** What holds up of what came back. */
 export function checkCommentReply(raw: RawCommentReply, { passages, on, thread, words }: Pick<CommentReplyInput, "passages" | "on" | "thread" | "words">): CommentReply {
-  // An @ would name somebody the person didn't.
-  const reply = line(raw.reply).replace(/@(?=[\p{L}])/gu, "");
+  // An @ would tell somebody the person didn't choose to. The one in an email address stays.
+  const reply = line(raw.reply).replace(/(?<![\p{L}\p{N}._%+-])@(?=\p{L})/gu, "");
   if (!raw.can || !reply) return { status: "declined", why: (raw.can ? "" : line(raw.why).replace(/\s+/g, " ").slice(0, 300)) || NO_REPLY };
   const named = [...new Set(raw.passages)].flatMap((n) => passages.find((p) => p.index === n) ?? []);
   const said = plainPassage(-1, [on, ...threadGiven(thread).map((c) => `${c.who}: ${c.body}`), typed(words)].join("\n"));

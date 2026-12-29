@@ -5,8 +5,8 @@ import type { Editor } from "@tiptap/core";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { scrollWithin } from "@/lib/scroll-within";
-import { CommentMargin, CommentPanel, suggestionCardId } from "./comment-margin";
-import type { CommentSpector } from "./comment-spector";
+import { CommentMargin, CommentPanel, suggestionCardId, type CommentList } from "./comment-margin";
+import type { CommentSpector, UnsentReply } from "./comment-spector";
 import { useDocComments, type DocComments, type ThreadView } from "./comments-data";
 import {
   commentRanges,
@@ -31,6 +31,7 @@ import { useSuggestions } from "./suggestion-card";
  * Comment comments on what's selected, or the word at the cursor. Beside the page when the page says there's
  * room (`beside`), else in the comment panel; Open comment history is always the panel. The suggestions'
  * cards (Suggesting mode) are among the threads', active the same way. In Viewing there's nothing beside the page.
+ * A reply typed and not posted is kept with its thread: looking at the text folds the card, and closes the panel.
  */
 
 export interface CommentSurface {
@@ -40,7 +41,7 @@ export interface CommentSurface {
   /** Whether the margin has something to show: an open thread, or a new comment. */
   wantsMargin: boolean;
   addComment: () => void;
-  /** A thread active, at its text or in the comment list (a notice's link). */
+  /** A thread active and in view, beside its text or in the comment list (a notice's link, a point of an answer's). */
   openThread: (id: string) => void;
   openPanel: () => void;
   /** The margin beside the page, at a zoom; null when the comments aren't beside it. */
@@ -85,6 +86,9 @@ export function useCommentSurface({
   const [active, setActive] = useState<string | null>(null);
   const [draft, setDraft] = useState<{ anchor: CommentAnchor } | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
+  const [showing, setShowing] = useState<CommentList>("open");
+  const [unsent, setUnsent] = useState<Readonly<Record<string, UnsentReply>>>({});
+  const keepUnsent = useCallback((thread: string, next: UnsentReply) => setUnsent((all) => ({ ...all, [thread]: next })), []);
   const drafting = draft !== null;
   const suggestions = useSuggestions(editor);
   const suggestionsNow = useRef(suggestions);
@@ -233,32 +237,56 @@ export function useCommentSurface({
     [editor, notify, focusText],
   );
 
-  // A notice's link (/docs/<id>?comment=<thread>): the thread active, at its text when its text is there, else in
-  // the comment list.
+  // A notice's link (/docs/<id>?comment=<thread>), or a point's in an answer: the thread active, its text selected when
+  // it's there, and its card in view: beside the page where cards are, else in the comment list.
+  const { threads } = comments;
   const openThread = useCallback(
     (id: string) => {
-      if (editor && !editor.isDestroyed && commentRanges(editor.state).get(id)) return jump(id);
+      const range = editor && !editor.isDestroyed ? commentRanges(editor.state).get(id) : null;
+      const resolved = threads.some((t) => t.id === id && t.resolvedAt);
+      if (range && !resolved && beside && !viewing) return jump(id);
+      if (range && !resolved) select(range, id);
       setActive(id);
+      setShowing(resolved ? "resolved" : "open");
       setPanelOpen(true);
     },
-    [editor, jump],
+    [editor, jump, select, threads, beside, viewing],
   );
+
+  // Beside the page, a passage is read with the reply that rests on it still open, wherever the passage is.
+  const goBeside = (link: PassageLink) => {
+    const shown = spector?.onGoTo(link) ?? false;
+    if (shown) setActive(active);
+    return shown;
+  };
 
   /** What takes the keyboard once the panel has closed, in place of the text. */
   const onceClosed = useRef<(() => void) | null>(null);
-  // The change goes in the text, and so does the card it's read on: the panel that covers them closes first.
-  const changeFromPanel = (thread: ThreadView) => {
+  /** Closes the panel that covers the text, then does this in it. What it says when it can't is for the page. */
+  const afterPanel = (act: () => string | null) => {
     onceClosed.current = () => {
-      const why = spector?.change?.(thread);
-      if (why) notify(why);
+      const why = act();
+      if (!why) return;
+      notify(why);
+      focusText();
     };
     setPanelOpen(false);
-    return null;
   };
-  const goFromPanel = (link: PassageLink) => {
-    onceClosed.current = () => void (spector?.onGoTo(link) || notify("Those words have changed since Spector read them."));
-    setPanelOpen(false);
-    return true;
+  const inPanel: CommentSpector | null = spector && {
+    ...spector,
+    onGoTo: (link) => {
+      afterPanel(() => (spector.onGoTo(link) ? null : "Those words have changed since Spector read them."));
+      return true;
+    },
+    change: spector.change && {
+      refused: spector.change.refused,
+      open: (thread) =>
+        afterPanel(() => {
+          const why = spector.change!.refused(thread);
+          if (!why) spector.change!.open(thread);
+          return why;
+        }),
+    },
   };
 
   const shared = {
@@ -276,6 +304,8 @@ export function useCommentSurface({
     canReview,
     onAccept: (s: Suggestion) => review(s, true),
     onReject: (s: Suggestion) => review(s, false),
+    unsent,
+    onUnsent: keepUnsent,
   };
   const open = openIds.size;
   const wantsMargin = !viewing && (open > 0 || suggestions.length > 0 || drafting);
@@ -290,12 +320,14 @@ export function useCommentSurface({
     goToSuggestion,
     margin: (zoom) =>
       beside && wantsMargin && !panelOpen ? (
-        <CommentMargin {...shared} spector={spector} onReturn={returnToText} zoom={zoom} />
+        <CommentMargin {...shared} spector={spector && { ...spector, onGoTo: goBeside }} onReturn={returnToText} zoom={zoom} />
       ) : null,
     panel: (
       <CommentPanel
         {...shared}
-        spector={spector && { ...spector, onGoTo: goFromPanel, change: spector.change && changeFromPanel }}
+        spector={inPanel}
+        showing={showing}
+        onShowing={setShowing}
         open={panelOpen}
         onOpenChange={(next) => {
           setPanelOpen(next);

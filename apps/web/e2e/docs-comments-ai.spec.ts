@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { AUTH_STATE, CONTRACT, createTestDocument, deleteDocumentsTitledLike, documentContent, expectAccessible, expectHydrated, shot, type Person, type TestDocContent } from "./docs-support";
+import { AUTH_STATE, CONTRACT, createTestDocument, deleteDocumentsTitledLike, documentContent, expectAccessible, shot, type Person, type TestDocContent } from "./docs-support";
 
 /*
  * Spector on a document's comments (Slice 8, Task 45): a reply drafted into the box and posted by the person, the change
@@ -41,7 +41,7 @@ async function openCommented(page: Page, title: string, comments: { quote: strin
   await sams.context().close();
   await page.goto(`/docs/${id}`);
   await expect(body(page)).toBeVisible();
-  await expectHydrated(page.getByRole("menubar", { name: "Menus" }).getByRole("menuitem", { name: "File", exact: true }));
+  // Drawn by the editor once the page runs, on a phone as on a computer.
   await expect(body(page).locator("[data-comment]")).toHaveCount(comments.length);
   return id;
 }
@@ -68,8 +68,15 @@ test.describe("Spector on comments", () => {
     await expect(body(page)).toBeFocused();
     await expect.poll(() => page.evaluate(() => document.getSelection()!.toString().trim())).toBe(PAYMENT);
 
-    // In the person's own words, which one press brings back.
+    // Looked at, the draft is still there; left for the text, it waits in its thread.
+    await expect(reply(page)).toHaveValue(/^It's the \$18,500 Coastline pays/);
+    await body(page).getByText(CLOSING).click();
+    await expect(reply(page)).toHaveCount(0);
+    await expect(thread(page, ASKED)).toContainText("Your reply isn't posted yet");
     await thread(page, ASKED).click();
+    await expect(reply(page)).toHaveValue(/^It's the \$18,500 Coastline pays/);
+
+    // In the person's own words, which one press brings back.
     await reply(page).fill("the closing one, but lets say so");
     await page.getByRole("button", { name: "Draft a reply" }).click();
     await expect(reply(page)).toHaveValue("It's the payment at the closing. I'd like the text to say so.");
@@ -95,18 +102,21 @@ test.describe("Spector on comments", () => {
   test("the change a comment asks for is read first and goes in as a suggestion; the thread stays open", async ({ page }) => {
     const id = await openCommented(page, "change", [{ quote: "February 12, 2031", body: "Make it February 26, the client is away." }], as);
     await thread(page, "February 26").click();
+    await reply(page).fill("Agreed, doing it now.");
     await page.getByRole("button", { name: "Make this change" }).click();
     const card = page.getByRole("dialog").filter({ has: page.getByRole("button", { name: "Suggest it" }) });
-    await expect(card.locator("ins")).toHaveText(["26"]);
-    await expect(card.locator("del")).toHaveText(["12"]);
+    await expect(card.locator("ins")).toHaveText([/^26,?$/]);
+    await expect(card.locator("del")).toHaveText([/^12,?$/]);
     await expect(body(page).locator("ins, del")).toHaveCount(0);
     await expectAccessible(page);
     await shot(page, "docs-comments-ai-change");
     await card.getByRole("button", { name: "Suggest it" }).click();
-    await expect(body(page).locator("ins")).toHaveText(["26"]);
+    await expect(body(page).locator("ins")).toHaveText([/^26,?$/]);
     await expect.poll(async () => JSON.stringify(await documentContent(id))).toContain('"insertion"');
     await expect(thread(page, "February 26")).toBeVisible();
     await expect(body(page).locator("[data-comment]").first()).toBeVisible();
+    await thread(page, "February 26").click();
+    await expect(reply(page)).toHaveValue("Agreed, doing it now.");
   });
 
   test("what's still open is asked beside the page, and an answer opens the thread it rests on", async ({ page }) => {
@@ -118,19 +128,31 @@ test.describe("Spector on comments", () => {
     await expectAccessible(page);
     await shot(page, "docs-comments-ai-open");
     await panel(page).getByRole("button", { name: /^Sam Reyes's comment on “February 12, 2031”/ }).click();
+    // With the panel beside the page there's no room for cards beside it, so the thread opens in the comment list.
+    await expect(thread(page, "February 26")).toBeVisible();
+    await expect(thread(page, "February 26")).toHaveAttribute("data-active", "true");
     await expect(body(page).locator("[data-comment=active]")).toHaveText("February 12, 2031");
     await expect(page).toHaveURL(/\/docs\/[\w-]+$/);
   });
 });
 
 test.describe("on a phone", () => {
-  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
-  test("a reply is drafted in the comments panel", async ({ page, browser }) => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  test("a reply is drafted in the comment list, and a look at the text keeps it", async ({ page, browser }) => {
     await openCommented(page, "phone", [{ quote: "The payment is by wire", body: "Which payment is this?" }], async (who) => (await browser.newContext({ storageState: AUTH_STATE[who] })).newPage());
-    await body(page).locator("[data-comment]").first().tap();
-    await page.getByRole("button", { name: "Draft a reply" }).tap();
+    const list = page.getByRole("dialog", { name: "Comments" });
+    await page.getByRole("button", { name: /^Open comment history/ }).tap();
+    await list.getByText("Which payment is this?").tap();
+    await list.getByRole("button", { name: "Draft a reply" }).tap();
     await expect(reply(page)).toHaveValue(/^It's the \$18,500 Coastline pays/);
+    // Its text isn't changed with Spector on a phone.
+    await expect(list.getByRole("button", { name: "Make this change" })).toHaveCount(0);
     await expectAccessible(page);
     await shot(page, "docs-comments-ai-phone");
+    await list.getByRole("button", { name: /^Go to Coastline shall pay/ }).tap();
+    await expect(list).toHaveCount(0);
+    await page.getByRole("button", { name: /^Open comment history/ }).tap();
+    await list.getByText("Which payment is this?").tap();
+    await expect(reply(page)).toHaveValue(/^It's the \$18,500 Coastline pays/);
   });
 });

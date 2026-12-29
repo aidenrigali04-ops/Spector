@@ -27,6 +27,12 @@ vi.mock("@/lib/ai-features", async (importActual) => {
   const actual = await importActual<typeof import("@/lib/ai-features")>();
   return { ...actual, aiFeatureOn: ((env, feature) => !off.has(feature) && actual.aiFeatureOn(env, feature)) as typeof actual.aiFeatureOn };
 });
+/** Whether the comments can't be read now. */
+const unread = { now: false };
+vi.mock("./comments", async (importActual) => {
+  const actual = await importActual<typeof import("./comments")>();
+  return { ...actual, listComments: ((...asked) => (unread.now ? Promise.resolve({ error: "failed" }) : actual.listComments(...asked))) as typeof actual.listComments };
+});
 const { POST } = await import("@/app/api/docs/[id]/comment-reply/route");
 const { POST: ASK } = await import("@/app/api/docs/[id]/assistant/route");
 const { changeComments } = await import("./comments");
@@ -167,6 +173,18 @@ describe("a question about the comments", () => {
     expect(records[0]).toMatchObject({ kind: "comment", title: "Sam Reyes's comment on “The payment is by wire”" });
   });
 
+  it("says so when they couldn't be read, and only then", async () => {
+    const id = await newDoc();
+    await comment(id, "Which payment is this?");
+    unread.now = true;
+    try {
+      expect((await ask(id, "What's still open in the comments?")).body.notRead).toContain("The document's comments couldn't be read right now.");
+      expect((await ask(id, "How is it paid?")).body.notRead ?? []).toEqual([]);
+    } finally {
+      unread.now = false;
+    }
+  });
+
   it("reads none where that's off", async () => {
     const id = await newDoc();
     await comment(id, "Which payment is this?");
@@ -198,6 +216,16 @@ describe("the threads as they're given to be read", () => {
     expect(records.map((r) => r.href.split("=")[1])).toEqual(["new", "old", "done"]);
     const many = read(...Array.from({ length: 45 }, (_, i) => thread(`t${i}`)));
     expect([many.records.length, many.left]).toEqual([40, 5]);
+  });
+
+  it("never leave out the reply a thread came to, however long the comments are", () => {
+    const long = (says: string) => `${says} ${"and so on ".repeat(300)}`;
+    const reply = { ...thread("r"), authorName: "Dana Okafor", body: long("Settled at forty-five days,") };
+    const { records } = read(thread("t", { body: long("Thirty days is short,"), replies: [reply] }));
+    expect(records[0]!.text).toContain("Thirty days is short,");
+    expect(records[0]!.text).toContain("Settled at forty-five days,");
+    expect(records[0]!.text).not.toContain("given here");
+    expect(records[0]!.text.length).toBeLessThanOrEqual(2_400);
   });
 
   it("keep a long thread's first comment and its newest replies, and say what's missing", () => {

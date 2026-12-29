@@ -21,14 +21,27 @@ export interface CommentSpector {
   onRead: (revision: number) => void;
   /** Shows a passage in the text; false when its words are gone. */
   onGoTo: (link: PassageLink) => boolean;
-  /** Opens the change a thread asks for. What to say when it can't be, else null. Null where Spector changes nothing. */
-  change: ((thread: ThreadView) => string | null) | null;
+  /** The change a thread asks for. Null where Spector changes nothing. */
+  change: {
+    /** What to say when it can't be made now, else null. */
+    refused: (thread: ThreadView) => string | null;
+    open: (thread: ThreadView) => void;
+  } | null;
+}
+
+/** A reply Spector drafted, and the person's own words it was drafted from. */
+type Drafted = Extract<CommentReply, { status: "drafted" }> & { typed: string };
+
+/** A reply not posted yet: it waits for its thread to be opened again (comment-surface.tsx). */
+export interface UnsentReply {
+  text: string;
+  drafted: Drafted | null;
 }
 
 /** The box the reply is typed in. */
 export interface ReplyBox {
-  text: string;
-  setText: (text: string) => void;
+  unsent: UnsentReply;
+  set: (next: UnsentReply) => void;
   focus: () => void;
 }
 
@@ -40,20 +53,21 @@ const FAILED = "Spector couldn't draft a reply. Try again.";
 const OFFLINE = "Spector couldn't be reached. Check your connection and try again.";
 const TYPED_ON = "You typed more while Spector was writing, so your words were left as they are. Ask again to use them.";
 
-type Drafted = Extract<CommentReply, { status: "drafted" }> & { /** What was in the box before. */ typed: string };
-
+/** Mounted anew once the box is cancelled or posted, which stops what's being written and takes back what was said. */
 export function ReplyWithSpector({ spector, thread, box }: { spector: CommentSpector; thread: ThreadView; box: ReplyBox }) {
+  const { text, drafted } = box.unsent;
   const [busy, setBusy] = useState(false);
-  const [draft, setDraft] = useState<Drafted | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const running = useRef<AbortController | null>(null);
+  const root = useRef<HTMLDivElement>(null);
   const now = useRef(box);
   useEffect(() => {
     now.current = box;
   });
   useEffect(() => () => running.current?.abort(), []);
-  // Posted, or cleared: what was said of it goes too.
-  if (draft && !box.text.trim()) setDraft(null);
+  // A draft nobody touched isn't their words: another is written from what they typed for the first.
+  const asDrafted = drafted !== null && text === drafted.reply;
+  const words = asDrafted ? drafted.typed : text;
 
   const stop = () => {
     running.current?.abort();
@@ -63,7 +77,6 @@ export function ReplyWithSpector({ spector, thread, box }: { spector: CommentSpe
   const ask = async () => {
     const controller = new AbortController();
     running.current = controller;
-    const typed = box.text;
     setBusy(true);
     setNote(null);
     // The button pressed becomes Stop: the keyboard waits in the box.
@@ -80,7 +93,7 @@ export function ReplyWithSpector({ spector, thread, box }: { spector: CommentSpe
       const response = await fetch(`/api/docs/${spector.docId}/comment-reply`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ comment: thread.id, ...(typed.trim() ? { words: typed.trim() } : {}) }),
+        body: JSON.stringify({ comment: thread.id, ...(words.trim() ? { words: words.trim() } : {}) }),
         signal: controller.signal,
       });
       const body = (await response.json().catch(() => null)) as { reply?: CommentReply; revision?: number; error?: string } | null;
@@ -89,21 +102,26 @@ export function ReplyWithSpector({ spector, thread, box }: { spector: CommentSpe
       const reply = response.ok ? body?.reply : undefined;
       if (!reply) return done(body?.error ?? FAILED);
       if (reply.status !== "drafted") return done(reply.status === "declined" ? reply.why : SAY[reply.status]);
-      if (now.current.text !== typed) return done(TYPED_ON);
-      now.current.setText(reply.reply);
-      setDraft({ ...reply, typed });
+      if (now.current.unsent.text !== text) return done(TYPED_ON);
+      // What was to be checked in the last draft still is, where they left it in and it came back.
+      const unsure = [...new Set([...reply.unsure, ...(asDrafted ? [] : (drafted?.unsure ?? [])).filter((said) => reply.reply.includes(said))])];
+      // An emptied box has nothing to go back to: what they typed before is kept.
+      now.current.set({ text: reply.reply, drafted: { ...reply, unsure, typed: words.trim() ? words : (drafted?.typed ?? "") } });
       done(null);
-      now.current.focus();
+      // Unless they've gone on to something else meanwhile.
+      if (root.current?.closest("form")?.contains(document.activeElement)) now.current.focus();
     } catch {
       done(OFFLINE);
     }
   };
 
-  const tooMuch = box.text.trim().length > REPLY_WORDS_MAX;
-  // Once they've changed it, only what's still there is to be checked.
-  const unsure = draft?.unsure.filter((said) => box.text.includes(said)) ?? [];
+  const tooMuch = words.trim().length > REPLY_WORDS_MAX;
+  // An emptied box has no draft in it. Once they've changed one, only what's still there is to be checked.
+  const draft = text.trim() ? drafted : null;
+  const unsure = draft?.unsure.filter((said) => text.includes(said)) ?? [];
+  const change = thread.resolvedAt ? null : spector.change;
   return (
-    <div className="mt-2 flex flex-col items-start gap-1.5">
+    <div ref={root} className="mt-2 flex flex-col items-start gap-1.5">
       <div className="flex flex-wrap items-center gap-1">
         {busy ? (
           <Button type="button" size="sm" variant="ghost" onClick={stop}>
@@ -115,20 +133,30 @@ export function ReplyWithSpector({ spector, thread, box }: { spector: CommentSpe
             Draft a reply
           </Button>
         )}
-        {spector.change && !thread.resolvedAt && !busy ? (
-          <Button type="button" size="sm" variant="ghost" title="Opens as a suggestion, for you to read first" onClick={() => setNote(spector.change!(thread))}>
+        {change && !busy ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            title="Opens as a suggestion, for you to read first"
+            onClick={() => {
+              const why = change.refused(thread);
+              setNote(why);
+              if (!why) change.open(thread);
+            }}
+          >
             <PencilLine aria-hidden />
             Make this change
           </Button>
         ) : null}
-        {draft?.typed.trim() && !busy ? (
+        {drafted?.typed.trim() && text !== drafted.typed && !busy ? (
           <Button
             type="button"
             size="sm"
             variant="ghost"
             onClick={() => {
-              box.setText(draft.typed);
-              setDraft(null);
+              box.set({ text: drafted.typed, drafted: null });
+              setNote(null);
               box.focus();
             }}
           >

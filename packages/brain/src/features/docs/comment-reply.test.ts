@@ -39,6 +39,7 @@ describe("a drafted reply to a comment", () => {
 
   it("mentions nobody: that's for the person to do", () => {
     expect(checkCommentReply(raw({ reply: "@Sam Reyes it's the payment at the closing." }), input())).toMatchObject({ reply: "Sam Reyes it's the payment at the closing." });
+    expect(checkCommentReply(raw({ reply: "They go to notices@bellhaven.example, (@Sam)." }), input())).toMatchObject({ reply: "They go to notices@bellhaven.example, (Sam)." });
   });
 
   it("isn't one when the answer is theirs to give, or nothing came back", () => {

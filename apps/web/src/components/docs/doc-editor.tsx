@@ -920,20 +920,24 @@ export function DocEditor({
   const commentsBeside = paged && areaWidth >= pageSpan + COMMENT_COLUMN;
   // Viewing reads the document, the person keeping the lease if they have it; editing and suggesting write.
   const writable = editable && mode !== "viewing";
-  /** The change a comment asks for, read and put in on the card a selection's change is. What to say when it can't be, else null. */
-  const changeFrom = (thread: ThreadView): string | null => {
-    const now = editor.current;
-    if (!now || !writable) return cantPutIn("make a change");
-    if (phone) return "On a phone, open the document on a computer to change its text with Spector.";
-    if (helpMeWrite.current?.holds() || selectionSpector.current?.holds()) return "There's something open in the document already. Finish with it first.";
-    const range = commentRanges(now.state).get(thread.id);
-    if (!range) return "The words this comment was on aren't in the document any more.";
-    const spots = spotsAround(now.state.doc, range);
-    headers.current?.close();
-    goToSpot(now, spots[0] ?? range, false);
-    helpMeWrite.current?.putAway();
-    selectionSpector.current?.change({ request: changeAskedIn(saidIn(thread)), picks: [], spots, found: true });
-    return null;
+  /** The change a comment asks for, read and put in on the card a selection's change is. */
+  const threadChange = {
+    refused: (thread: ThreadView): string | null => {
+      const now = editor.current;
+      if (!now || !writable) return cantPutIn("make a change");
+      if (helpMeWrite.current?.holds() || selectionSpector.current?.holds()) return "There's something open in the document already. Finish with it first.";
+      return commentRanges(now.state).get(thread.id) ? null : "The words this comment was on aren't in the document any more.";
+    },
+    open: (thread: ThreadView) => {
+      const now = editor.current;
+      const range = now && commentRanges(now.state).get(thread.id);
+      if (!range) return;
+      const spots = spotsAround(now.state.doc, range);
+      headers.current?.close();
+      goToSpot(now, spots[0] ?? range, false);
+      helpMeWrite.current?.putAway();
+      selectionSpector.current?.change({ request: changeAskedIn(saidIn(thread)), picks: [], spots, found: true });
+    },
   };
 
   const comments = useCommentSurface({
@@ -947,7 +951,7 @@ export function DocEditor({
     timeZone: firm.timezone,
     notify,
     focusText,
-    spector: commentSpector && !readOnly ? { docId: doc.id, settle, onRead: catchUp, onGoTo: showPassage, change: rewrite && canEdit ? changeFrom : null } : null,
+    spector: commentSpector && !readOnly ? { docId: doc.id, settle, onRead: catchUp, onGoTo: showPassage, change: rewrite && canEdit && !phone ? threadChange : null } : null,
   });
   // Opened from a notice (/docs/<id>?comment=<thread>): that thread, once the comments and the text are in. A notice
   // clicked with the document already open changes only the address, so it's the address that's watched.

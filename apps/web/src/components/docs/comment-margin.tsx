@@ -12,9 +12,10 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { scrollWithin } from "@/lib/scroll-within";
 import { Segmented, Sheet } from "../ui";
 import { CommentCard, Composer } from "./comment-card";
-import type { CommentSpector } from "./comment-spector";
+import type { CommentSpector, UnsentReply } from "./comment-spector";
 import type { DocComments, ThreadView } from "./comments-data";
 import { commentDraft, commentRanges, type CommentRange } from "./extensions/comments";
 import type { Suggestion } from "./extensions/suggestions";
@@ -69,6 +70,9 @@ export function inTextOrder(
     .sort((a, b) => at(a) - at(b) || a.createdAt.localeCompare(b.createdAt));
 }
 
+/** Which of the threads the panel lists. */
+export type CommentList = "open" | "resolved";
+
 export interface CommentSurfaceProps {
   editor: Editor | null;
   comments: DocComments;
@@ -92,6 +96,9 @@ export interface CommentSurfaceProps {
   onReject: (s: Suggestion) => void;
   /** Spector in the threads; null where that's off. */
   spector: CommentSpector | null;
+  /** The replies typed and not posted, by thread. */
+  unsent: Readonly<Record<string, UnsentReply>>;
+  onUnsent: (thread: string, next: UnsentReply) => void;
 }
 
 /** The comments beside the page. */
@@ -112,6 +119,8 @@ export function CommentMargin({
   onAccept,
   onReject,
   spector,
+  unsent,
+  onUnsent,
   zoom,
 }: CommentSurfaceProps & { zoom: number }) {
   const column = useRef<HTMLDivElement>(null);
@@ -225,6 +234,8 @@ export function CommentMargin({
                 onActivate={() => onActivate(item.id)}
                 onReturn={onReturn}
                 spector={spector}
+                unsent={unsent[item.id]}
+                onUnsent={(next) => onUnsent(item.id, next)}
               />
             ) : item.suggestion ? (
               <SuggestionCard
@@ -285,11 +296,14 @@ function DraftCard({
 
 /**
  * The comments in a panel: the open threads in the order of their text, or the resolved ones; with a new comment
- * being written, its box at the top. Choosing an open thread whose text is there goes to it.
+ * being written, its box at the top. Choosing an open thread whose text is there goes to it. Opened for one thread,
+ * it shows the list that one is in, at that one.
  */
 export function CommentPanel({
   open,
   onOpenChange,
+  showing,
+  onShowing,
   editor,
   comments,
   active,
@@ -307,13 +321,18 @@ export function CommentPanel({
   onAccept,
   onReject,
   spector,
+  unsent,
+  onUnsent,
 }: CommentSurfaceProps & {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  showing: CommentList;
+  onShowing: (list: CommentList) => void;
   /** Goes to a thread's text, the panel closing. */
   onJump: (id: string) => void;
 }) {
-  const [showing, setShowing] = useState<"open" | "resolved">("open");
+  // As the panel opens, the active thread is in view, however many are above it.
+  const atActive = useCallback((node: HTMLDivElement | null) => scrollWithin(node?.querySelector<HTMLElement>("[data-active]"), { block: "nearest" }), []);
   const { ranges } = useRanges(editor);
   const quoteOf = (t: ThreadView) => ({
     text: t.anchor.quote,
@@ -351,7 +370,7 @@ export function CommentPanel({
         onReturn();
       }}
     >
-      <div className="flex flex-col gap-3">
+      <div ref={atActive} className="flex flex-col gap-3">
         {drafting ? (
           <div className="rounded-lg border border-line-strong bg-card p-3" data-thread="draft">
             <Composer
@@ -370,7 +389,7 @@ export function CommentPanel({
           size="sm"
           fill
           value={showing}
-          onValueChange={setShowing}
+          onValueChange={onShowing}
           options={[
             { value: "open", label: "Open" },
             { value: "resolved", label: "Resolved" },
@@ -412,6 +431,8 @@ export function CommentPanel({
               }
               onActivate={() => onActivate(thread.id)}
               spector={spector}
+              unsent={unsent[thread.id]}
+              onUnsent={(next) => onUnsent(thread.id, next)}
             />
             );
           })

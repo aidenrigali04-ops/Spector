@@ -18,7 +18,7 @@ import {
   Popover,
 } from "../ui";
 import { holdFocusOnButtons } from "./card-press";
-import { ReplyWithSpector, type CommentSpector } from "./comment-spector";
+import { ReplyWithSpector, type CommentSpector, type UnsentReply } from "./comment-spector";
 import type { CommentMember, CommentView, DocComments, ThreadView } from "./comments-data";
 
 /*
@@ -48,8 +48,13 @@ export interface CommentCardProps {
   onReturn?: () => void;
   /** Spector drafts a reply here, and opens the change a thread asks for; null where that's off ("docs-comments"). */
   spector?: CommentSpector | null;
+  /** The reply typed here and not posted, kept while the card is folded or away. */
+  unsent?: UnsentReply;
+  onUnsent: (next: UnsentReply) => void;
   className?: string;
 }
+
+const NOTHING: UnsentReply = { text: "", drafted: null };
 
 /** A thread's card. */
 export function CommentCard({
@@ -65,6 +70,8 @@ export function CommentCard({
   onJump,
   onReturn,
   spector = null,
+  unsent = NOTHING,
+  onUnsent,
   className,
 }: CommentCardProps) {
   const resolved = thread.resolvedAt !== null;
@@ -189,6 +196,11 @@ export function CommentCard({
           {thread.replies.length === 1 ? "1 reply" : `${thread.replies.length} replies`}
         </button>
       ) : null}
+      {!active && canComment && unsent.text.trim() ? (
+        <button type="button" className="mt-2 block text-xs font-medium text-ink-2">
+          Your reply isn&apos;t posted yet
+        </button>
+      ) : null}
       {active && canComment ? (
         <div className="mt-3" onClick={(event) => event.stopPropagation()}>
           <Composer
@@ -199,6 +211,7 @@ export function CommentCard({
             members={members}
             onSubmit={(body) => send({ op: "reply", comment: thread.id, body })}
             onCancel={onReturn}
+            kept={{ unsent, set: onUnsent }}
             spector={spector && { spector, thread }}
           />
         </div>
@@ -420,7 +433,7 @@ function firstMentioned(text: string, members: readonly CommentMember[]): Commen
  * A box to write a comment, a reply or an edit in. An @ lists the firm's members. ⌘Enter (Ctrl+Enter) sends it;
  * Esc cancels (with the list open, Esc only closes the list). `folded`: a one-line box whose buttons appear once
  * something's typed in it. `assign`: a new comment that mentions someone can be assigned to them, as Google Docs'
- * "Assign to". What's typed stays when sending fails.
+ * "Assign to". What's typed stays when sending fails, and with `kept` when the box goes away too.
  */
 export function Composer({
   label,
@@ -433,6 +446,7 @@ export function Composer({
   assign = false,
   onSubmit,
   onCancel,
+  kept = null,
   spector = null,
 }: {
   label: string;
@@ -445,10 +459,17 @@ export function Composer({
   assign?: boolean;
   onSubmit: (body: string, assignee?: string) => Promise<string | boolean>;
   onCancel?: () => void;
+  /** Where what's typed is kept, when it's to outlast the box. */
+  kept?: { unsent: UnsentReply; set: (next: UnsentReply) => void } | null;
   /** Spector under the box, for a reply to this thread. */
   spector?: { spector: CommentSpector; thread: ThreadView } | null;
 }) {
-  const [text, setText] = useState(initial);
+  const [own, setOwn] = useState<UnsentReply>({ text: initial, drafted: null });
+  const { unsent, set } = kept ?? { unsent: own, set: setOwn };
+  const { text } = unsent;
+  const setText = (next: string) => set({ ...unsent, text: next });
+  // Each time the box is cancelled or posted, what Spector was doing for it is over.
+  const [round, setRound] = useState(0);
   const [sending, setSending] = useState(false);
   const [focused, setFocused] = useState(autoFocus);
   // Whom "Assign to" is ticked for: ticked for one person, not for whoever the text mentions first later.
@@ -464,16 +485,18 @@ export function Composer({
   const assignee = mentioned?.reads && assigning === mentioned.id ? mentioned : null;
   const go = async () => {
     if (empty || sending) return;
+    setRound((n) => n + 1);
     setSending(true);
     const done = await onSubmit(text.trim(), assignee?.id);
     setSending(false);
     if (done) {
-      setText("");
+      set(NOTHING);
       setAssigning(null);
     }
   };
   const cancel = () => {
-    setText(initial);
+    setRound((n) => n + 1);
+    set({ text: initial, drafted: null });
     setAssigning(null);
     onCancel?.();
   };
@@ -537,7 +560,7 @@ export function Composer({
           </Button>
         </div>
       ) : null}
-      {spector ? <ReplyWithSpector {...spector} box={{ text, setText, focus: () => box.current?.querySelector("textarea")?.focus() }} /> : null}
+      {spector ? <ReplyWithSpector key={round} {...spector} box={{ unsent, set, focus: () => box.current?.querySelector("textarea")?.focus() }} /> : null}
     </form>
   );
 }

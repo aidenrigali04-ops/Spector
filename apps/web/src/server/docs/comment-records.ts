@@ -31,8 +31,9 @@ function textOf(t: ThreadView, when: (at: string) => string): string {
   let left = ONE - head.join("\n").length;
   const kept: string[] = [];
   for (const reply of t.replies.toReversed()) {
-    const line = said(reply);
-    if ((left -= line.length) < 0) break;
+    // The newest is what the thread came to: cut short before it's left out.
+    const line = kept.length ? said(reply) : short(said(reply), left - 1);
+    if ((left -= line.length + 1) < 0) break;
     kept.unshift(line);
   }
   const missing = t.replies.length - kept.length;
@@ -55,10 +56,11 @@ export function threadRecords(threads: readonly ThreadView[], doc: { id: string;
   return { records, left: threads.length - records.length };
 }
 
-/** What a question about the comments is answered from. Null when it's about something else, or there are none. */
+/** What a question about the comments is answered from. Null when it's about something else, or there are none. One that couldn't read them says so. */
 export async function commentsFor(doc: Pick<EditorDoc, "id" | "title">, member: { userId: string }, said: readonly string[], timeZone: string): Promise<{ records: AiRecord[]; notRead: string[] } | null> {
   const found = await listComments(doc.id, member);
-  if (!("threads" in found) || !found.threads.length) return null;
+  if (!("threads" in found)) return asksAboutComments(said) ? { records: [], notRead: ["The document's comments couldn't be read right now."] } : null;
+  if (!found.threads.length) return null;
   const authors = [...new Set(found.threads.flatMap((t) => saidIn(t).map((c) => c.who)))];
   if (!asksAboutComments(said, authors)) return null;
   const { records, left } = threadRecords(found.threads, doc, timeZone);
