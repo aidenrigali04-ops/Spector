@@ -19,7 +19,7 @@
 | **25. A chat that stays with its agreement** | The AI panel's chat comes back on reload, and the chat page links to its agreement. **Built:** branch `agreements/slice25-kept-chat`, migration `20261224012560` | Phase D Slice 1 (both change `conversations`) |
 | 26. Send and sign, end to end (built) | A Playwright test sends an agreement and signs it as the client, on the local database | Nothing |
 | **27. Open the file after an engagement is signed** | Signing an engagement letter opens one onboarding checklist for the intake owner to confirm. **Built:** branch `agreements/onboarding`, migration `20261224012460` | Slice 24 |
-| Later: AI edits you keep or undo | Waits on live AI and the owner's yes to paid runs | |
+| **30. AI in Agreements** | Spector rewords, writes, checks and fills in a draft, each as a change the lawyer keeps or undoes. In five parts, below. Part 1 **built:** branch `agreements/ai-reword`, no migration | The shared AI pattern ([ai-slices.md](ai-slices.md)) |
 | **28. Fee tables** | A draft or a template has a table of what the firm charges, with a total. **Built:** branch `agreements/fee-table`, no migration | Nothing |
 | **29. A retainer asked for in the agreement** | When the last person signs, the client is asked for the retainer, into trust, and pays it from the page they signed on. **Built:** branch `agreements/retainer-on-signing`, migration `20261228001568` | Slice 28, M5's retainer requests (#356) |
 
@@ -124,3 +124,32 @@
 - **Not here:** bulk send asks for no retainers, and a template doesn't keep one.
 
 **Tests:** `packages/db/test/agreement-retainers.test.ts`, `retainers.test.ts` in `apps/web/src/server/agreements`, `retainers.test.tsx` in `apps/web/src/components/agreements`, and `e2e/local-signing-retainer.spec.ts`.
+
+## Slice 30: AI in Agreements
+
+What it does and never does is the owner's list under "AI slices" in [handoff.md](handoff.md). Asking about an agreement and summing it up are chat's, in the panel beside it (Slice 25). The parts, a pull request each:
+
+1. ✅ **Reword what's selected** (switch `agreements-reword`): below.
+2. ⬜ **Write or add a clause,** the firm's own clauses word for word where it has one.
+3. ⬜ **Spelling and grammar,** as in Docs.
+4. ⬜ **Improve it:** undefined terms, dates and amounts that disagree, broken cross-references, and clauses the template has that this one lacks.
+5. ⬜ **Fill it in** from the client, the matter and their records, after Docs' Smart fill.
+
+**The rules every part keeps:**
+
+- **Drafts only.** The server refuses to read an agreement that was sent, or one somebody was only given to look at.
+- **Never a signature,** initials, the date someone signs, a signer's own field, the consent to sign electronically, an access code, an approval or a send. A signer's field reads to Spector as what it is ("[Signature, for Jordan Pike to fill in]"), and it stays where it was.
+- **Two ways a change goes in, and no third.** One used in the open editor is the lawyer's own edit: it's saved by the editor's save (`saveAgreementBody`), which refuses a sent agreement and a save over someone's newer one, and ends an approval of the words before. One made without the editor goes through `runAgreementAction`, as a button's does.
+- **The client reads it.** The records it's written from are read with `clientReads` (`firmRecords`): the client's own, and of those only what they may see. A prompt says so too, but what may not go in is never read.
+
+### Part 1: Reword what's selected
+
+- **Where:** select words in a draft, then the button beside them, or Reword on the toolbar (the keyboard's way, and a phone's). In one of six ways, or in one's own words, and changed again until it's right.
+- **"Use it" is an edit,** not a suggestion: an agreement has no suggestions. Only the words that change are touched, and one undo takes it back. When the text changed meanwhile, nothing goes in, and the words stay in the card to copy.
+- **What it reads:** the agreement as last saved, each value where the text has its variable, and what its fee tables say. For one's own words, the client's records too. A document brought in with @ is read if it's that client's, and the card says that it was.
+- **Values and fields are kept.** A reword that loses one, or moves it, isn't shown (`checkRewrite`). Figures it added or dropped are listed, and what nothing on file gives is a marked blank.
+- **"More protective"** is of the side the firm drafts for: the firm itself in an engagement letter, never by taking a right from the client or limiting what the firm answers to them for.
+
+**Where the code is:** `packages/core/src/agreements/readable.ts` (an agreement as Docs' readers read it), `packages/brain/src/features/agreements/reword.ts`, `server/agreements/reading.ts` and `records.ts`, `components/agreements/reword-at.ts` and `reword-card.tsx`. The card is Docs' own (`components/docs/selection-spector.tsx`).
+
+**Tests:** `reword-route.test.ts` in `apps/web/src/server/agreements` (the route, and the three rules of the save), `reword-at.test.ts` and `reword-card.test.tsx` in `apps/web/src/components/agreements`, `records.test.ts` in `apps/web/src/server/ai`, eleven constructed cases (`features/agreements-reword.jsonl`), and `e2e/local-spector-agreement.spec.ts`.

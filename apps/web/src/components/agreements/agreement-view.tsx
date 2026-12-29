@@ -21,7 +21,6 @@ import {
   variablesIn,
   type PMDoc,
   type PMNode,
-  partyNames,
   reassignedText,
   RECIPIENT_COLORS,
   RECIPIENT_ROLE_LABELS,
@@ -48,9 +47,7 @@ import type { AgreementDetail } from "@/server/agreements/queries";
 import type { ViewOnly } from "@/server/crm/view-only";
 import { ViewOnlyBanner } from "../crm/view-only-banner";
 import { goToSpot } from "../docs/go-to-passage";
-import { focusText } from "../docs/focus-next";
 import type { SelectionControl } from "../docs/selection-spector";
-import { usePhone } from "../docs/use-phone";
 import { useIsWide } from "../shell/use-layout";
 import { useShell } from "../shell/shell-context";
 import { Badge, Button, Callout, Field, IconButton, Input, Segmented, Select, Skeleton, Switch, TabPanel, Tabs, Tip } from "../ui";
@@ -66,7 +63,6 @@ import { HandledNote, MessageActions } from "./outbox";
 import { ProgressChip, ProgressStrip } from "./progress-strip";
 import { RecipientDot } from "./recipients";
 import { names, PassItOnDialog, SendDialog } from "./send-dialog";
-import { goToRead, putInReword } from "./reword-at";
 import { SheetHandle } from "./sheet-handle";
 import { StatusPill } from "./status-pill";
 import { wordsOnPage } from "./words-on-page";
@@ -99,11 +95,7 @@ function goToFees(editor: Editor, problem: string) {
   scrollWithin(drawn, { block: "center" });
 }
 
-/** Spector on what's selected in a draft: the card Docs has, whose rewording goes in as the lawyer's own edit. */
-const SelectionSpector = dynamic(() => import("../docs/selection-spector").then((m) => m.SelectionSpector), { ssr: false });
-const USE_IT = "Use it";
-const READS = "Spector reads this agreement and its client's own records, never the firm's notes. Bring in a document with @.";
-const UNSAVED = "Your latest changes aren't saved, so Spector can't read them. Try again in a moment.";
+const RewordCard = dynamic(() => import("./reword-card").then((m) => m.RewordCard), { ssr: false });
 
 const loadAiPanel = () => import("./ai-panel");
 const AiPanel = dynamic(loadAiPanel, {
@@ -264,8 +256,6 @@ export function AgreementView({
   };
   const { change, flush, settle } = saves;
   const reword = useRef<SelectionControl>(null);
-  const phone = usePhone();
-  const settleToRead = useCallback(async () => ((await settle()) ? null : UNSAVED), [settle]);
   const { notify } = useShell();
   const router = useRouter();
   const page = useRef<HTMLElement>(null);
@@ -440,7 +430,11 @@ export function AgreementView({
           tabIndex={0}
           // Where Docs' tools for a text in an editor look for the page they're over.
           data-doc-desk={draft ? "" : undefined}
-          className="@container/desk scroll-quiet min-h-0 flex-1 overflow-y-auto bg-desk px-3 py-6 focus-visible:-outline-offset-2 md:px-8"
+          className={clsx(
+            "@container/desk scroll-quiet min-h-0 flex-1 overflow-y-auto bg-desk px-3 py-6 focus-visible:-outline-offset-2 md:px-8",
+            // What's brought into view stops under the toolbar, which stays over the top.
+            draft && "scroll-pt-14",
+          )}
         >
           {draft ? (
             <div className="@container/tools sticky top-0 z-20 mx-auto mb-3 flex max-w-[816px] items-center gap-2 rounded-md border border-line bg-paper/95 px-2 py-1.5 shadow-[0_1px_2px_rgb(14_20_34/0.06)] backdrop-blur">
@@ -607,26 +601,14 @@ export function AgreementView({
         ) : null}
       </div>
       {canReword && draft && !covered ? (
-        <SelectionSpector
+        <RewordCard
+          agreement={saved}
+          values={saved.variables}
           editor={editor}
-          docId={saved.id}
-          url={`/api/agreements/${saved.id}/reword`}
-          putIn={putInReword}
-          acceptLabel={USE_IT}
-          what="agreement"
-          hint={READS}
           control={reword}
-          canRewrite={mode === "edit" && saves.status !== "stale" && saves.status !== "locked"}
-          onAsk={null}
-          onWrite={null}
-          quiet={phone || mode !== "edit"}
-          author={{ id: reader.id, name: "" }}
-          settle={settleToRead}
-          onRead={() => {}}
-          onGoTo={(link) => {
-            if (editor && !goToRead(editor, link, saved.variables, partyNames(saved.recipients))) notify("Those words aren't in the agreement's text now.");
-          }}
-          onReturn={() => editor && focusText(editor)}
+          editing={mode === "edit" && saves.status !== "stale" && saves.status !== "locked"}
+          readerId={reader.id}
+          settle={settle}
         />
       ) : null}
       {sending ? (
