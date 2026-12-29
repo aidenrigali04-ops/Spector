@@ -35,6 +35,8 @@ export const AI_FEATURES = [
   "meetings-recap",
   /** Clients: the brief at the top of a client's or a matter's page. */
   "clients-brief",
+  /** Docs: a document's defined terms, its dates, and what changed since a version, in Ask Spector's panel ("docs-read"). */
+  "docs-findings",
 ] as const;
 export type AiFeature = (typeof AI_FEATURES)[number];
 

@@ -1,0 +1,256 @@
+"use client";
+
+import { addDays, zonedParts } from "@spector/core";
+import { versionTime, type ChangeFinding, type DateFinding, type DocChange, type DocFindings, type FindingKind, type PassageLink } from "@spector/core/docs";
+import { useRef, useState, type ReactNode } from "react";
+import { Button, Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger } from "../ui";
+import { PassageButton } from "./passage-button";
+import { askVersions, VERSION_MESSAGES, type VersionView } from "./versions-data";
+
+/*
+ * What Spector finds in a document (Slice 8, Task 38), in its panel: the defined terms, with what's wrong with them
+ * first; the dates, each of which can be put on the calendar; and what changed since a version. Every line links to
+ * the text. A date goes to the calendar's own new-event page, where the person looks at it and saves it.
+ */
+
+/** What to look for. `said` is how the panel shows it was asked. */
+export interface FindingAsk {
+  kind: FindingKind;
+  said: string;
+  /** The version to compare with. */
+  version?: string;
+}
+
+const TERMS: FindingAsk = { kind: "terms", said: "Defined terms" };
+const DATES: FindingAsk = { kind: "dates", said: "Dates and deadlines" };
+export const WHAT_CHANGED = "What changed";
+/** Versions listed in the menu: the latest, and those with a name. */
+const VERSIONS_SHOWN = 15;
+
+export const NONE_FOUND: Record<FindingKind, string> = {
+  terms: "The document doesn't define any terms.",
+  dates: "There are no dates or deadlines in the document.",
+  changes: "The text is the same as it was then.",
+};
+
+/** The three things to look for, above the question box. */
+export function FindingButtons({ docId, timeZone, disabled, onFind }: { docId: string; timeZone: string; disabled: boolean; onFind: (ask: FindingAsk) => void }) {
+  return (
+    <div role="group" aria-label="Find in this document" className="mb-2 flex flex-wrap gap-1.5">
+      {[TERMS, DATES].map((ask) => (
+        <Button key={ask.kind} size="sm" disabled={disabled} onClick={() => onFind(ask)}>
+          {ask.kind === "terms" ? "Defined terms" : "Dates"}
+        </Button>
+      ))}
+      <SinceMenu docId={docId} timeZone={timeZone} disabled={disabled} onFind={onFind} />
+    </div>
+  );
+}
+
+/** What changed since which version: the list is read as the menu opens. */
+function SinceMenu({ docId, timeZone, disabled, onFind }: { docId: string; timeZone: string; disabled: boolean; onFind: (ask: FindingAsk) => void }) {
+  const [versions, setVersions] = useState<VersionView[] | string | null>(null);
+  /** The one picked, looked for once the menu has let go of the keyboard. */
+  const picked = useRef<FindingAsk | null>(null);
+  const read = async () => {
+    setVersions(null);
+    const answer = await askVersions(docId);
+    // The newest is the text as it is.
+    setVersions("error" in answer ? VERSION_MESSAGES[answer.error] : answer.versions.slice(1).filter((v, i) => i < VERSIONS_SHOWN || v.name !== null));
+  };
+  const name = (v: VersionView) => v.name ?? versionTime(new Date(v.savedAt), timeZone);
+  return (
+    <Menu onOpenChange={(open) => void (open && read())}>
+      <MenuTrigger asChild>
+        <Button size="sm" disabled={disabled}>
+          {WHAT_CHANGED}
+        </Button>
+      </MenuTrigger>
+      <MenuContent
+        align="end"
+        className="z-[calc(var(--z-modal)+1)] max-w-72"
+        onCloseAutoFocus={(e) => {
+          if (!picked.current) return;
+          e.preventDefault();
+          onFind(picked.current);
+          picked.current = null;
+        }}
+      >
+        <MenuLabel>Since</MenuLabel>
+        {Array.isArray(versions) && versions.length ? (
+          versions.map((v) => (
+            <MenuItem key={v.id} onSelect={() => void (picked.current = { kind: "changes", said: `What changed since ${name(v)}?`, version: v.id })}>
+              <span className="flex min-w-0 flex-col">
+                <span className="truncate">{name(v)}</span>
+                <span className="truncate text-xs text-muted">{[v.name ? versionTime(new Date(v.savedAt), timeZone) : null, v.authorName].filter(Boolean).join(" · ")}</span>
+              </span>
+            </MenuItem>
+          ))
+        ) : (
+          <MenuItem disabled>{typeof versions === "string" ? versions : versions ? "There's no earlier version yet." : "Reading the versions…"}</MenuItem>
+        )}
+      </MenuContent>
+    </Menu>
+  );
+}
+
+export interface FindingsProps {
+  findings: Extract<DocFindings, { status: "terms" | "dates" | "changes" }>;
+  onGoTo: (link: PassageLink) => void;
+  doc: { title: string; matterId: string | null; timeZone: string };
+}
+
+export function Findings({ findings, onGoTo, doc }: FindingsProps) {
+  if (findings.status === "terms") return <Terms {...findings} onGoTo={onGoTo} />;
+  if (findings.status === "dates")
+    return (
+      <ul className="flex flex-col gap-3">
+        {findings.dates.map((d, i) => (
+          <li key={i} className="flex flex-col gap-1">
+            <p>
+              <strong className="font-semibold">{d.words}</strong>: {d.what}
+            </p>
+            <Links links={[d.from]} onGoTo={onGoTo}>
+              <AddToCalendar date={d} doc={doc} />
+            </Links>
+            <Unsure of={d.unsure} />
+          </li>
+        ))}
+      </ul>
+    );
+  return (
+    <div className="flex flex-col gap-4">
+      <ul className="flex flex-col gap-3">
+        {findings.points.map((point, i) => (
+          <li key={i} className="flex flex-col gap-1">
+            <p>{point.what}</p>
+            <Changes changes={point.changes} onGoTo={onGoTo} />
+            <Unsure of={point.unsure} />
+          </li>
+        ))}
+      </ul>
+      {findings.rest.length ? (
+        <section className="flex flex-col gap-1">
+          <h3 className="text-xs font-semibold text-ink">Also changed</h3>
+          <Changes changes={findings.rest} onGoTo={onGoTo} />
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
+const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${n} times`);
+
+function Terms({ terms, loose, onGoTo }: Extract<DocFindings, { status: "terms" }> & Pick<FindingsProps, "onGoTo">) {
+  const twice = terms.filter((t) => t.defined.length > 1);
+  const unused = terms.filter((t) => t.uses === 0);
+  return (
+    <div className="flex flex-col gap-4">
+      {twice.length || unused.length || loose.length ? (
+        <section className="flex flex-col gap-2">
+          <h3 className="text-xs font-semibold text-ink">To check</h3>
+          <ul className="flex flex-col gap-3">
+            {loose.map((l) => (
+              <li key={`loose ${l.term}`} className="flex flex-col gap-1">
+                <p>
+                  “{l.term}” is used but not defined.{l.meant ? ` It may stand for “${l.meant}”.` : ""}
+                </p>
+                <Links links={l.used} onGoTo={onGoTo} />
+              </li>
+            ))}
+            {twice.map((t) => (
+              <li key={`twice ${t.term}`} className="flex flex-col gap-1">
+                <p>
+                  “{t.term}” is defined {times(t.defined.length)}.
+                </p>
+                <Links links={t.defined} onGoTo={onGoTo} />
+              </li>
+            ))}
+            {unused.map((t) => (
+              <li key={`unused ${t.term}`} className="flex flex-col gap-1">
+                <p>“{t.term}” is defined but never used.</p>
+                <Links links={t.defined} onGoTo={onGoTo} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {terms.length ? (
+        <section className="flex flex-col gap-2">
+          <h3 className="text-xs font-semibold text-ink">Defined in the document</h3>
+          <ul className="flex flex-col gap-3">
+            {terms.map((t) => (
+              <li key={t.term} className="flex flex-col gap-1">
+                <p>
+                  <strong className="font-semibold">{t.term}</strong>: {t.meaning}
+                </p>
+                <Links links={t.defined.slice(0, 1)} onGoTo={onGoTo}>
+                  {t.uses ? <span className="text-xs text-muted">Used {times(t.uses)}</span> : null}
+                </Links>
+                <Unsure of={t.unsure} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
+function Links({ links, onGoTo, children }: { links: readonly PassageLink[]; onGoTo: (link: PassageLink) => void; children?: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      {links.map((link) => (
+        <PassageButton key={link.index} link={link} onGoTo={onGoTo} />
+      ))}
+      {children}
+    </div>
+  );
+}
+
+/** Each change by its words, and where it is now. What was taken out goes to the place it was in. */
+function Changes({ changes, onGoTo }: { changes: ChangeFinding["changes"]; onGoTo: (link: PassageLink) => void }) {
+  const how = (c: DocChange) => (c.before === null ? "Added:" : c.after === null ? "Taken out:" : "Changed:");
+  return (
+    <ul className="flex flex-col gap-1">
+      {changes.map((c) => (
+        <li key={c.n} className="flex min-w-0">
+          {c.at ? (
+            <PassageButton link={{ ...c.at, label: c.label, text: c.after ?? c.before ?? "" }} says={how(c)} onGoTo={() => onGoTo(c.at!)} />
+          ) : (
+            <span className="truncate text-xs text-muted">
+              {how(c)} {c.before}
+            </span>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+const Unsure = ({ of }: { of: readonly string[] }) => (of.length ? <p className="text-xs text-chip-warn-ink">Check against the text: {of.join(", ")}</p> : null);
+
+/** The new-event page with this date filled in, for the person to look over and save. One that has gone by isn't offered. */
+function AddToCalendar({ date: { date, what, words }, doc }: { date: DateFinding; doc: FindingsProps["doc"] }) {
+  if (!date || date < zonedParts(new Date(), doc.timeZone).date) return null;
+  const params = new URLSearchParams({
+    kind: "deadline",
+    allDay: "true",
+    title: what.replace(/\.$/, "").slice(0, 300),
+    start: date,
+    end: addDays(date, 1),
+    description: `From “${doc.title}”: ${words}`,
+    ...(doc.matterId ? { matter: doc.matterId } : {}),
+  });
+  return (
+    <a
+      href={`/calendar/event/new?${params}`}
+      target="_blank"
+      rel="noopener"
+      aria-label={`Add ${words} to the calendar, in a new tab`}
+      className="rounded-sm text-xs text-cta-ink underline-offset-2 hover:underline"
+    >
+      Add to calendar
+    </a>
+  );
+}

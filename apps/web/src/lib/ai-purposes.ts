@@ -27,6 +27,9 @@ const PURPOSES: Record<string, string> = {
   meetings_tasks: "Finding tasks in a meeting's notes",
   meetings_recap: "Drafting a meeting's recap",
   clients_brief: "Writing a client or matter brief",
+  docs_terms: "Listing a document's defined terms",
+  docs_dates: "Listing a document's dates",
+  docs_changes: "Saying what changed in a document",
   unspecified: "Other",
 };
 
