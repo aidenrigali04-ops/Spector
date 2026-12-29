@@ -1055,6 +1055,14 @@ export function InvoiceEditor({
   const [splitHours, setSplitHours] = useState("");
   const [moveTo, setMoveTo] = useState("");
   const [moveNote, setMoveNote] = useState("");
+  /* A line added from the menu gets the keyboard once the menu has closed. */
+  const linesRef = useRef<HTMLOListElement>(null);
+  const lineAdded = useRef(false);
+  const addLine = (line: { kind: LineKind; timekeeper: Timekeeper | null; fee?: FlatFee }) => {
+    lineAdded.current = true;
+    dispatch({ type: "addLine", today, ...line });
+  };
+
   const openOp = useCallback((kind: LineOp | "reprice", index: number) => {
     setOpError(null);
     setOpNote(null);
@@ -1246,7 +1254,7 @@ export function InvoiceEditor({
 
           <Section title="Items">
             {state.lines.length ? (
-              <ol className="flex flex-col gap-3">
+              <ol ref={linesRef} className="flex flex-col gap-3">
                 {state.lines.map((line, i) => (
                   <LineRow key={line.key} line={line} index={i} increment={increment} timekeeperOptions={timekeeperOptions} takesCodes={takesCodes} hasTax={tax !== null} dispatch={dispatch} onOp={openOp} />
                 ))}
@@ -1262,9 +1270,17 @@ export function InvoiceEditor({
                     Add item
                   </Button>
                 </MenuTrigger>
-                <MenuContent>
+                <MenuContent
+                  onCloseAutoFocus={(e) => {
+                    if (!lineAdded.current) return;
+                    lineAdded.current = false;
+                    // On to the new line, which is above the button.
+                    e.preventDefault();
+                    linesRef.current?.querySelector<HTMLElement>(":scope > li:last-child textarea")?.focus();
+                  }}
+                >
                   {LINE_KINDS.map((kind) => (
-                    <MenuItem key={kind} onSelect={() => dispatch({ type: "addLine", kind, today, timekeeper: mine })}>
+                    <MenuItem key={kind} onSelect={() => addLine({ kind, timekeeper: mine })}>
                       {KIND_LABELS[kind]}
                     </MenuItem>
                   ))}
@@ -1273,7 +1289,7 @@ export function InvoiceEditor({
                       <MenuSeparator />
                       <MenuLabel>Your flat fees</MenuLabel>
                       {flatFees.map((fee) => (
-                        <MenuItem key={fee.id} onSelect={() => dispatch({ type: "addLine", kind: "flat_fee", today, timekeeper: null, fee })}>
+                        <MenuItem key={fee.id} onSelect={() => addLine({ kind: "flat_fee", timekeeper: null, fee })}>
                           <span className="min-w-0 flex-1 truncate">{fee.name}</span>
                           <span className="text-muted tabular-nums">{formatMoney(fee.priceCents)}</span>
                         </MenuItem>
