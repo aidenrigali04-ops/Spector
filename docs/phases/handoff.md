@@ -75,11 +75,11 @@ Dec 29, just after midnight Pacific, after #331 merged. The newest migration on 
 | `docs-read`: ask about a document, with the firm's records | 35 | $0.55 | Once the records are in, so it's paid for once |
 | `docs-rewrite`: rewriting what's selected | 17 | $0.25 | Once Task 37 is merged |
 | `docs-findings` | 16 | $0.25 | Once Task 38 is merged |
-| `messages-read`: a question in a conversation, with the firm's records, and a thread's summary | 24 | $0.40 | Now (Messages Slice 6 is merged), all four together: 51 cases, about $0.85 |
+| `messages-read`: a question in a conversation, with the firm's records, and a thread's summary | 24 | $0.40 | When the owner wants it, all four together: 51 cases, about $0.85 |
 | `messages-catch-up` | 9 | $0.15 | With `messages-read` |
 | `messages-search`: an answer from the messages a search finds | 8 | $0.15 | With `messages-read` |
 | `messages-tasks`: action items | 10 | $0.15 | With `messages-read` |
-| `meetings-read`: a question about a meeting, with the firm's records, and its summary | 20 | $0.32 | Once AI in Meetings is merged, all three together: 35 cases, about $0.56 |
+| `meetings-read`: a question about a meeting, with the firm's records, and its summary | 20 | $0.32 | When the owner wants it, all three together: 35 cases, about $0.56 |
 | `meetings-tasks`: what the notes leave to be done | 8 | $0.13 | With `meetings-read` |
 | `meetings-recap`: a draft of the client's recap | 7 | $0.11 | With `meetings-read` |
 
@@ -96,11 +96,11 @@ Last brought up to date on Dec 29 by Merge desk, after #331 merged. What's open 
 | **M0. Chat and Verify** | ✅ D1 to D8, F1 to F3, the chat box, Research's case search, the case index, the new look, and chat reading the firm's records and offering changes on a card | Nothing open. Our own copy of the opinions (#278) waits for the owner |
 | **M1. Clients and matters** | ✅ Every slice but the AI one merged, with O1 to O7 and Firm setup 1 to 5 | Firm setup 4b, the read-only Viewer level, in five pull requests (`phase-1-firm-setup.md`, "Slice 4b: the Viewer level"), then Slice 6 (AI) |
 | **M2. Calendar** | ✅ Every slice merged | Nothing open |
-| **M3. Messages** | ✅ Slices 1 to 5 (live channels; the composer; threads, direct messages, Activity, Later and tasks; search, history and holds; channels and the sidebar), 6 (AI, switched off on the live site) and 7 (acceptance) | The paid test of Slice 6 |
+| **M3. Messages** | ✅ Slices 1 to 5 (live channels; the composer; threads, direct messages, Activity, Later and tasks; search, history and holds; channels and the sidebar), 6 (AI, switched off on the live site) and 7 (acceptance) | "Answer from the messages only", for an answer that used the firm's records |
 | **M4. Docs** | ✅ Every slice but the AI one merged | Slice 8 (AI) |
 | **M5. Invoicing** | ✅ Slices 1 to 4, 5a (billing runs) and the Overview merged | The rest of Slice 5, then 7; Slice 6 (AI) follows 5. Email needs a mail provider. |
 | **M6. Agreements and the portal** | ✅ Slices 1 to 27 and the client portal merged | Fee tables and payments |
-| **M7. Meetings** | ✅ Slices 1 to 5, R1 to R5, and AI from the typed notes (switched off on the live site) | The paid test of its AI, then Post to the matter's channel. Transcription and Zoom wait for the owner |
+| **M7. Meetings** | ✅ Slices 1 to 5, R1 to R5, and AI from the typed notes (switched off on the live site) | Post to the matter's channel. Transcription and Zoom wait for the owner |
 | **M8. Review Tables** | ✅ Every slice merged | Nothing open |
 | **S. Site and directory** | ✅ S1 to S28 merged | About waits for the owner. |
 | **C. The connector** | ✅ Live: checks, a matter's context, first drafts and Word files, from inside ChatGPT, Claude and Cursor | The review panel, `find_authorities`, the demo test |
@@ -365,7 +365,7 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
   - ✅ R3: the right panel: file it, Open in Docs as a memo to file, schedule the follow-up (#197, no migration). Post to the matter's channel can be built now that Messages has channels (post the link, never the notes); Log time can now use M5's time entries (#183); Ask Spector waits on live AI.
   - ✅ R4: the client portal (migration `20261228001042_meeting_shares.sql`): from its panel, a meeting is shared with its client under a name written for them, with a recap. The portal has a Meetings section and a page for each. A recap is a client update tied to its meeting, so anything that lists or counts `client_updates` has it already. `public.portal_meetings` is the only thing that shows a client a meeting: never add the firm's title or notes to it.
   - ✅ R5: across products (migration `20261228001040_meetings_found.sql`): a meeting opens in the preview from its link in Messages, ⌘K finds meetings by title and notes, and the client's record lists them. Meetings' search and folders no longer slow down at a large firm: list meetings through `private.meetings_in` and `private.meeting_folders`, never by reading `meeting_sessions` row by row. A meeting chip in Chat waits for Chat being able to read meetings (live AI); `openRecord({ kind: "meeting", … })` is ready for it.
-- ✅ AI from the typed notes (no migration; the plan is under that name in [m7-meetings.md](m7-meetings.md)): at the top of a meeting's panel, ask about it, sum its notes up or find what they leave to be done; and in Share with the client, a first draft of the recap. Three switches, all off on the live site until their paid test passes: `meetings-read`, `meetings-tasks`, `meetings-recap`. For whoever works on it next:
+- ✅ AI from the typed notes (#345, no migration; the plan is under that name in [m7-meetings.md](m7-meetings.md)): at the top of a meeting's panel, ask about it, sum its notes up or find what they leave to be done; and in Share with the client, a first draft of the recap. Three switches, all off on the live site, never run on a real model: `meetings-read`, `meetings-tasks`, `meetings-recap`. For whoever works on it next:
   - Read a meeting for a model only through `server/meetings/for-spector.ts`. It leaves out every private note, and stops when somebody at the meeting or its client declined AI use. Nothing may tell the model, or the reader, that a private note exists.
   - An answer that was given the firm's records goes only in the asker's private note, because not everyone who can open the meeting may open each record.
   - Nothing here writes by itself. A task is saved in the same dialog as one made by hand, and a recap is sent by the person who read it.

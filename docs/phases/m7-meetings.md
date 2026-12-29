@@ -182,7 +182,7 @@ The owner said yes to the parts that need no AI, transcription or Zoom. Those th
 
 ## AI from the typed notes
 
-The owner opened live AI on 2026-12-28. There is still no recording and no transcript, so this reads what people typed. It's built on the pattern in [ai-slices.md](ai-slices.md), on recordings, with every switch off on the live site until its live eval passes.
+The owner opened live AI on 2026-12-28. There is still no recording and no transcript, so this reads what people typed. It's built on the pattern in [ai-slices.md](ai-slices.md), on recordings, with every switch off on the live site until the owner turns it on. No paid run for now (owner, 2026-12-29).
 
 ### Calls made for this slice
 
@@ -191,6 +191,7 @@ The owner opened live AI on 2026-12-28. There is still no recording and no trans
 - **A recorded "no" to AI use stops it.** When anyone on the meeting refused AI use, or withdrew their consent, nothing is read and the panel says who. When nobody was asked, the notes can be read, because they are the firm's own words and not a recording. Transcripts will need everyone's consent. A client whose own answer to AI use is Declined stops it too, on a meeting filed to them (`server/ai/consent.ts`).
 - **An owner and a date are proposals.** An owner is a colleague the note names, or empty. A date is worked out from the day of the meeting, in its time zone, and shown beside its words. What isn't clear stays empty.
 - **What the client promised is told apart from what the firm did** (`commitment`), as a task made by hand is.
+- **Words crossed out in a line aren't given.** A line crossed out whole is given as crossed out, so a question about it can be answered.
 - **It says when there may be more.** A summary, a list of tasks or a recap that came back as long as it can be says that the notes may have more.
 - **Somebody who can only look at the matter** can ask, and sum the notes up, and keep the answer in their private note. Making tasks and drafting a recap aren't offered to them.
 
@@ -208,7 +209,7 @@ The owner opened live AI on 2026-12-28. There is still no recording and no trans
 
 **Done when:** a meeting with typed notes gives one summary with its lines linked, one firm task and one editable recap, on recordings. Asking twice makes nothing twice. A private note is in none of them.
 
-**Built** (no migration): `packages/brain/src/features/meetings/`, `apps/web/src/server/meetings/for-spector.ts` (what Spector is given, and who may ask: use it for anything else that reads a meeting), `components/meetings/meeting-spector.tsx`. Tests: `src/server/meetings/spector-routes.test.ts` and `e2e/local-meetings-spector.spec.ts`. The live eval has 35 cases: `meetings-read` 20, `meetings-tasks` 8, `meetings-recap` 7.
+**Built** (no migration): `packages/brain/src/features/meetings/`, `apps/web/src/server/meetings/for-spector.ts` (what Spector is given, and who may ask: use it for anything else that reads a meeting), `components/meetings/meeting-spector.tsx`. Tests: `src/server/meetings/spector-routes.test.ts` and `e2e/local-meetings-spector.spec.ts`. The live eval has 35 cases: `meetings-read` 20, `meetings-tasks` 8, `meetings-recap` 7. It hasn't been run.
 
 ### Later
 
