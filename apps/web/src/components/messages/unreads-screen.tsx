@@ -71,7 +71,7 @@ function Screen(props: UnreadsScreenProps) {
     setRead(props.places);
     setShown((held) => shownFrom(held, props));
   }
-  const places = useMemo(() => shown.map(({ place: p }): Place => ({ id: p.id, kind: p.kind, title: p.where, canPost: p.canPost, onHold: p.onHold, matterId: p.matterId })), [shown]);
+  const places = useMemo(() => shown.map(({ place: p }): Place => ({ id: p.id, kind: p.kind, title: p.where, canPost: p.canPost, onlyView: p.onlyView, onHold: p.onHold, matterId: p.matterId })), [shown]);
   return (
     <MessagesProvider
       {...props}

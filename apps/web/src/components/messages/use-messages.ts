@@ -16,6 +16,8 @@ export interface Place {
   kind: ChannelKind;
   title: string;
   canPost: boolean;
+  /** Its matter or client is yours to look at only: nothing in it can be changed, and no work comes from it. */
+  onlyView?: "matter" | "client" | null;
   /** Its matter is on legal hold: nothing in it can be deleted. */
   onHold?: boolean;
   /** The matter it's the channel of. */
@@ -23,6 +25,9 @@ export interface Place {
 }
 
 export const isDirectPlace = (p: Pick<Place, "kind"> | undefined): boolean => Boolean(p && isDirect(p.kind));
+
+/** Why there's nothing to do here for whoever can only look at what the channel is for. */
+export const lookOnly = (record: "matter" | "client", cant: string): string => `You can view this ${record}, so you can read its channel but not ${cant}.`;
 
 export const offline = (what: string) => (): { ok: false; error: string } => ({ ok: false, error: `You're offline. ${what}` });
 

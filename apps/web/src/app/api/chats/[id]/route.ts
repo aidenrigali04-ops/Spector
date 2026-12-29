@@ -18,6 +18,7 @@ const ChatChangeBody = z.union([
 
 const RENAME_BLANK_COPY = "Give the chat a name.";
 const MATTER_REFUSED_COPY = "This chat can't be added to that matter.";
+const MATTER_VIEW_ONLY_COPY = "You can view that matter, not work on it, so a chat you've shared can't be added to it.";
 const MATTER_FIXED_COPY = "This chat is already on a matter.";
 const CLIENT_CHAT_FIXED_COPY = "A client's chat can't be moved to a matter yet.";
 
@@ -55,6 +56,7 @@ export async function PATCH(request: Request, ctx: RouteContext<"/api/chats/[id]
       const r = await fileConversation(c.db, c.member, c.id, change.matterId);
       if (r === "filed") return error(409, MATTER_FIXED_COPY);
       if (r === "client_chat") return error(409, CLIENT_CHAT_FIXED_COPY);
+      if (r === "view_only") return error(403, MATTER_VIEW_ONLY_COPY);
       if (r === "not_allowed") return error(404, MATTER_REFUSED_COPY);
       return r === "ok" ? new Response(null, { status: 204 }) : error(404, CHAT_NOT_FOUND_COPY);
     }

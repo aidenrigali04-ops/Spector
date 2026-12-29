@@ -4,7 +4,7 @@ import type { Queryable } from "@spector/db";
 import { asViewer, rows } from "@/server/sql";
 import type { Viewer } from "@/server/viewer";
 import { authorsOf, clock, type Author } from "./history";
-import { whereOf } from "./names";
+import { CAN_POST, ONLY_VIEWED, whereOf, type OnlyViewed } from "./names";
 import { AFTER_MARK, IS_NEWS, MESSAGE_COLUMNS, OWN_MESSAGES } from "./rows";
 
 /* All unreads: each conversation with something new for the viewer, and what's new in it, as the sidebar counts it. */
@@ -18,6 +18,8 @@ export interface UnreadPlace {
   mentions: number;
   memberCount: number;
   canPost: boolean;
+  /** Its matter or client is the viewer's to look at only. */
+  onlyView: OnlyViewed;
   /** Its matter is on legal hold: nothing in it can be deleted. */
   onHold: boolean;
   matterId: string | null;
@@ -76,7 +78,7 @@ export async function unreadConversations(): Promise<UnreadConversations> {
       q,
       `select c.id, c.kind, ${whereOf("$1")} as where, s.unread_count as unread, s.mention_count as mentions,
               (select count(*)::int from public.channel_members n where n.channel_id = c.id) as "memberCount",
-              private.can_post(c.id) as "canPost", private.channel_held(c.id) as "onHold", c.matter_id as "matterId", s.unread_count > ${EACH} as "hasMore", s.last_read_message_id as was,
+              ${CAN_POST} as "canPost", ${ONLY_VIEWED} as "onlyView", private.channel_held(c.id) as "onHold", c.matter_id as "matterId", s.unread_count > ${EACH} as "hasMore", s.last_read_message_id as was,
               (select m.id from public.channel_messages m where m.channel_id = c.id and (m.thread_parent_id is null or m.also_in_channel)
                order by m.created_at desc, m.id desc limit 1) as newest
        from ${WITH_NEWS}

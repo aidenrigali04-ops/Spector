@@ -50,13 +50,13 @@ function useActions({ message: m, item, onAsk }: ActionsProps): Action[][] {
       { name: "Copy link", Icon: Link2, does: () => copy(`${location.origin}/messages/${m.channelId}?m=${m.id}`) },
       // Pinning needs a conversation that's open to posts.
       where?.canPost && { name: m.pinned ? "Unpin" : "Pin to this conversation", Icon: m.pinned ? PinOff : Pin, does: () => togglePin(m) },
-      where && !isDirectPlace(where) && { name: "Create or link a task", Icon: ListTodo, does: () => onAsk("task") },
-      where && !isDirectPlace(where) && { name: "Create event", Icon: CalendarPlus, does: { opens: () => newEventFrom(m, where) } },
+      where && !isDirectPlace(where) && !where.onlyView && { name: "Create or link a task", Icon: ListTodo, does: () => onAsk("task") },
+      where && !isDirectPlace(where) && !where.onlyView && { name: "Create event", Icon: CalendarPlus, does: { opens: () => newEventFrom(m, where) } },
     ),
     some(
-      mine && { name: "Edit message", Icon: Pencil, does: item.onEdit },
+      mine && !where?.onlyView && { name: "Edit message", Icon: Pencil, does: item.onEdit },
       theirs && m.editedAt !== null && { name: "See earlier versions", Icon: History, does: () => onAsk("versions") },
-      theirs && { name: "Delete message", Icon: Trash2, danger: true, does: () => onAsk("delete"), blocked: where?.onHold ? "On legal hold" : undefined },
+      theirs && !where?.onlyView && { name: "Delete message", Icon: Trash2, danger: true, does: () => onAsk("delete"), blocked: where?.onHold ? "On legal hold" : undefined },
     ),
   ].filter((group) => group.length);
 }

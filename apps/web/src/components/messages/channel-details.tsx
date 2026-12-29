@@ -23,7 +23,7 @@ import { PresenceDot, usePersonState } from "./presence";
 import { TextDialog } from "./text-dialog";
 import { useChosen } from "./use-chosen";
 import { useLoad, Wait } from "./use-load";
-import { offline, useMessages } from "./use-messages";
+import { lookOnly, offline, useMessages } from "./use-messages";
 
 export type DetailsTab = "about" | "members" | "settings";
 
@@ -213,7 +213,7 @@ function Members({ channel: c }: { channel: ChannelView }) {
   };
   return (
     <div className="py-3">
-      {!c.archivedAt && (c.joined || c.manages) && (c.record || c.kind === "open" || c.kind === "private") ? (
+      {!c.archivedAt && !c.onlyView && (c.joined || c.manages) && (c.record || c.kind === "open" || c.kind === "private") ? (
         <div className="px-5 pb-2">
           <Button ref={add} size="sm" onClick={() => setAdding(true)}>
             <UserPlus aria-hidden />
@@ -319,8 +319,12 @@ function Settings({ channel: c, usual, sections }: Pick<ChannelDetailsProps, "ch
         <Mine channel={c} mine={c.mine} usual={usual} sections={sections} />
       ) : (
         <div className="flex flex-col items-start gap-2 text-sm text-muted">
-          {c.archivedAt ? "It’s archived, so it doesn’t notify anyone." : "Join the channel to have it in your sidebar, and to choose when it notifies you."}
-          {c.archivedAt ? null : (
+          {c.archivedAt
+            ? "It’s archived, so it doesn’t notify anyone."
+            : c.onlyView
+              ? lookOnly(c.onlyView, "join it")
+              : "Join the channel to have it in your sidebar, and to choose when it notifies you."}
+          {c.archivedAt || c.onlyView ? null : (
             <Button
               size="sm"
               loading={joining}

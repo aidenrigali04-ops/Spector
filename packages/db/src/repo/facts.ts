@@ -1,6 +1,6 @@
 import type { SpectorDb } from "../types";
 import { isUuid } from "./clients";
-import { isRlsRefusal, pgCode, type Actor } from "./errors";
+import { isRlsRefusal, isViewOnly, pgCode, type Actor } from "./errors";
 
 /**
  * A matter's fact sheet (C5). Every read and write runs as the member, with row-level security
@@ -125,8 +125,8 @@ export async function listFacts(db: SpectorDb, m: Actor, matterId: string, opts:
   }));
 }
 
-/** A walled or missing matter (the trigger's one error) or a row-level security refusal. */
-const refused = (err: unknown) => pgCode(err) === "23503" || isRlsRefusal(err);
+/** A walled or missing matter (the trigger's one error) or a row-level security refusal. One they can only look at is thrown: the database's words say so. */
+const refused = (err: unknown) => !isViewOnly(err) && (pgCode(err) === "23503" || isRlsRefusal(err));
 
 /** Adds a fact the member approves. */
 export async function addFact(

@@ -2,7 +2,7 @@ import "server-only";
 import type { ChannelKind } from "@spector/core/messages";
 import { asViewer, row, rows } from "@/server/sql";
 import { readersOf } from "./channel";
-import { NAME } from "./names";
+import { NAME, ONLY_VIEWED } from "./names";
 import type { Person } from "./panels";
 import { isId } from "./write";
 
@@ -22,6 +22,8 @@ export interface ListedChannel {
   members: number | null;
   joined: boolean;
   archived: boolean;
+  /** Its client or matter is the viewer's to look at only: they read it, and can't join. */
+  onlyView: boolean;
 }
 
 export interface ChannelQuery {
@@ -41,8 +43,12 @@ const PAGE = 50;
 /** The channels open to the viewer, by name, with those whose name begins with the words first. */
 export async function findChannels({ words, show, after }: ChannelQuery, most = PAGE): Promise<ChannelsPage> {
   return asViewer(async (q, viewer) => {
-    const found = await rows<ListedChannel>(q, "select * from public.channel_find($1, $2, $3, $4, $5, $6)", [viewer.firm.id, words.slice(0, 200), show, after?.name ?? null, after?.id ?? null, most + 1]);
-    return { channels: found.slice(0, most), more: found.length > most };
+    const found = await rows<Omit<ListedChannel, "onlyView">>(q, "select * from public.channel_find($1, $2, $3, $4, $5, $6)", [viewer.firm.id, words.slice(0, 200), show, after?.name ?? null, after?.id ?? null, most + 1]);
+    const listed = found.slice(0, most);
+    const records = listed.filter((c) => (c.kind === "client" || c.kind === "matter") && !c.joined).map((c) => c.id);
+    const viewed = records.length ? await rows<{ id: string }>(q, `select c.id from public.channels c where c.id = any ($1::uuid[]) and ${ONLY_VIEWED} is not null`, [records]) : [];
+    const only = new Set(viewed.map((c) => c.id));
+    return { channels: listed.map((c) => ({ ...c, onlyView: only.has(c.id) })), more: found.length > most };
   });
 }
 

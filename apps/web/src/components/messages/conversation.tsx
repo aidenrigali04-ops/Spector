@@ -21,7 +21,7 @@ import { Message, NewLine, useList } from "./message";
 import { usePersonState } from "./presence";
 import { SpectorCard, useSpector } from "./spector";
 import { useCommands } from "./use-commands";
-import { offline, useMessages } from "./use-messages";
+import { lookOnly, offline, useMessages } from "./use-messages";
 
 /** A conversation at its newest message, for someone who otherwise starts where they left off. */
 export const latestOf = (channelId: string) => `/messages/${channelId}?at=latest`;
@@ -383,7 +383,7 @@ export function Conversation({ channel, initial, unread, start, reading, announc
         />
       ) : (
         <p className="m-4 mt-0 rounded-md border border-line bg-surface px-4 py-3 text-sm text-muted" role="status">
-          {channel.archivedAt ? "This channel is archived. Its history stays, and no one can post in it." : "You can't post in this conversation."}
+          {channel.archivedAt ? "This channel is archived. Its history stays, and no one can post in it." : channel.onlyView ? lookOnly(channel.onlyView, "post in it") : "You can't post in this conversation."}
         </p>
       )}
       {commands.dialogs}

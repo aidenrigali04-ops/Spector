@@ -9,6 +9,7 @@ import { firmDbFromEnv } from "@/lib/db";
 import { errorSummary } from "@/lib/error-summary";
 import { currentMember } from "@/lib/member";
 import { pagesNow } from "@/lib/record-readings-server";
+import { viewOnly } from "@/server/crm/view-only";
 import { ChatThread } from "./chat-thread";
 
 /**
@@ -33,11 +34,12 @@ export async function ChatScreen({ id: asked, home }: { id: Promise<string>; hom
   // server) don't depend on each other, so they load together.
   // A chat shared with the member is read-only: no matter context or stored document is read for it.
   // The matter's client, for "Add to client" (a shared chat offers it too); null when the member can't read the matter.
-  const [[context, stored], matterRow, pages, agreement] = await Promise.all([
+  const [[context, stored], matterRow, looks, pages, agreement] = await Promise.all([
     chat.owned
       ? Promise.all([chat.matterId ? buildChatContext(db, member, id, []) : null, chatDocument(db, member, id)])
       : ([null, null] as const),
     chat.matterId ? getMatter(db, member, chat.matterId) : null,
+    chat.matterId ? viewOnly("matter", chat.matterId) : null,
     // The record pages the stored answers quote from, as they read now (D, Slice 3).
     pagesNow(db, member, chat.messages.filter((m) => m.role === "assistant").map((m) => m.content)),
     // Only a link: a chat opens without it (the database can be a deploy behind the code for a few minutes).
@@ -70,6 +72,7 @@ export async function ChatScreen({ id: asked, home }: { id: Promise<string>; hom
               : null
         }
         clientChat={chat.clientId !== null}
+        viewOnly={looks !== null}
         agreement={agreement}
         storedDocument={stored ? { name: stored.name } : null}
         {...(pages === undefined ? {} : { pages })}

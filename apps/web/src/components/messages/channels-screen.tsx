@@ -171,7 +171,7 @@ function Listed({ channel: c, joining, onJoin }: { channel: ListedChannel; joini
           <span className="truncate">{facts}</span>
         </span>
       </Link>
-      {c.joined || c.archived ? null : (
+      {c.joined || c.archived || c.onlyView ? null : (
         <Button size="sm" loading={joining} onClick={onJoin}>
           Join<span className="sr-only"> #{c.name}</span>
         </Button>
