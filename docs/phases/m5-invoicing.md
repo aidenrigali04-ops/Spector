@@ -603,7 +603,7 @@ Four PRs, each something a person can try: **5a** billing runs; **5b** the Overv
 
 ### Slice 5a: built
 
-Migration `20261228001550_billing_runs.sql` (working number). Browser spec `apps/web/e2e/local-run-billing.spec.ts` (5 tests).
+Migration `20261228001550_billing_runs.sql`, live. Browser spec `apps/web/e2e/local-run-billing.spec.ts` (5 tests).
 
 - **Bill clients** (`/invoices/runs`) lists every matter with unbilled work up to a day. A matter that has a draft already, or nothing to charge, starts unticked. What a filter hides isn't billed, even if it is ticked.
 - **A run** (`/invoices/runs/<id>`) groups its invoices: to review, waiting for approval, approved, finalized, paid, void or uncollectible. Each person is offered only what they can do. An invoice's own page links back to its run.
