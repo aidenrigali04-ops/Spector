@@ -46,7 +46,7 @@ import { DOC_COMMAND_EVENT, runCommand, type DocMode, type DocUi } from "./comma
 import { DocDialogs, type DocDialogsHandle } from "./doc-dialogs";
 import { useDocFileActions } from "./doc-file-actions";
 import { DocMenubar } from "./doc-menubar";
-import { focusNext } from "./focus-next";
+import { focusNext, focusText as focusEditor } from "./focus-next";
 import { GoneNotice, KeptNotice, OutdatedNotice, RemovedNotice, StaleNotice } from "./doc-notices";
 import { whyNotAClause } from "./clause-dialogs";
 import { COMMENT_COLUMN } from "./comment-margin";
@@ -671,7 +671,7 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
   const focusText = useCallback(
     () =>
       focusNext(() => {
-        if (!headers.current?.focus()) editor.current?.commands.focus();
+        if (!headers.current?.focus() && editor.current) focusEditor(editor.current);
       }),
     [],
   );

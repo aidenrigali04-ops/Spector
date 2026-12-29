@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { Editor } from "@tiptap/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "../ui";
 import type { DocUi } from "./commands";
 import { DocMenubar } from "./doc-menubar";
-import { focusNext } from "./focus-next";
+import { focusNext, focusText } from "./focus-next";
 
 /*
  * The keyboard after a menu closes: back in the text, unless another menu was opened first. Frames are drawn by hand
@@ -77,4 +78,53 @@ it("leaves a menu opened before it could, open", async () => {
   await frame();
   expect(open()).toBe(1);
   expect(document.activeElement!.closest("[role=menu]")).not.toBeNull();
+});
+
+it("leaves a menu that already has the keyboard alone, when what closed before it hands the keyboard back late", async () => {
+  await press("Format");
+  focusNext(() => text().focus());
+  await frame();
+  expect(open()).toBe(1);
+  expect(document.activeElement!.closest("[role=menu]")).not.toBeNull();
+});
+
+it("moves the keyboard to the text in that frame, not a frame later", () => {
+  const waiting = frames.length;
+  const view = { hasFocus: () => document.activeElement === text(), focus: () => text().focus() };
+  focusText({ isDestroyed: false, view, commands: { scrollIntoView: () => true } } as unknown as Editor);
+  expect(document.activeElement).toBe(text());
+  expect(frames).toHaveLength(waiting);
+});
+
+/*
+ * Closed before its opening animation began, a menu stays on the page until that animation ends (Radix takes it for a
+ * closing one). It's closed: a click that opens a menu meanwhile isn't a click outside it.
+ */
+describe("a menu closed as it was opening", () => {
+  let animation: string;
+  beforeEach(async () => {
+    animation = "none";
+    const real = window.getComputedStyle.bind(window);
+    vi.stubGlobal("getComputedStyle", (el: Element, pseudo?: string) => {
+      const style = real(el, pseudo);
+      return el.getAttribute("role") === "menu" ? new Proxy(style, { get: (s, key) => (key === "animationName" ? animation : Reflect.get(s, key, s)) }) : style;
+    });
+    await press("Edit");
+    animation = "menu-in";
+    await escape();
+    expect(document.querySelector("[role=menu]")?.getAttribute("data-state")).toBe("closed");
+  });
+  const opened = () => [...document.querySelectorAll("[role=menu][data-state=open]")].length;
+
+  it.each(["Edit", "Format"])("doesn't close %s, opened before it's gone", async (name) => {
+    await press(name);
+    expect(trigger(name).dataset.state).toBe("open");
+    expect(opened()).toBe(1);
+  });
+
+  it("still lets a second click on an open menu's name close it", async () => {
+    await press("Edit");
+    await press("Edit");
+    expect(trigger("Edit").dataset.state).toBe("closed");
+  });
 });

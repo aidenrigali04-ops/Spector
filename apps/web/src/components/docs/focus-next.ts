@@ -1,12 +1,21 @@
+import type { Editor } from "@tiptap/react";
+
+/** A menu, or a box from the toolbar, that's open; one that's closing says so in data-state. */
+const OPEN = ":is([role='menu'], [role='listbox'], [role='dialog'])[data-state='open']";
+
 /**
- * Moves the keyboard with `focus` once the browser has drawn, unless a menu was opened meanwhile: the keyboard is in
- * it, and taking it away would close it.
+ * Moves the keyboard with `focus` once the browser has drawn, unless it's in an open menu or box by then: that was
+ * opened meanwhile, and taking the keyboard out of it would close it.
  */
 export function focusNext(focus: () => void): void {
-  const before = document.activeElement;
   requestAnimationFrame(() => {
-    const menu = document.activeElement?.closest("[role='menu']");
-    if (menu && !menu.contains(before)) return;
-    focus();
+    if (!document.activeElement?.closest(OPEN)) focus();
   });
+}
+
+/** The keyboard in the text, now. Tiptap's own focus command waits another frame, in which a menu can be opened. */
+export function focusText(editor: Editor): void {
+  if (editor.isDestroyed || editor.view.hasFocus()) return;
+  editor.view.focus();
+  editor.commands.scrollIntoView();
 }
