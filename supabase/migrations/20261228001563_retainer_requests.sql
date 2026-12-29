@@ -23,6 +23,10 @@ begin
   perform set_config('lock_timeout', '100ms', true);
   for attempt in 1..200 loop
     begin
+      -- On Supabase, `create policy` takes the strongest lock there is on auth.users and other tables of its own.
+      create table private.first_policy ();
+      create policy first on private.first_policy using (true);
+      drop table private.first_policy;
       lock table public.payments, public.email_outbox in access exclusive mode;
       lock table public.payment_provider_events, public.matters, public.workspaces in share row exclusive mode;
       perform set_config('lock_timeout', usual, true);

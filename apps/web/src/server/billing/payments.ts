@@ -36,6 +36,16 @@ export async function readInvoicePaymentsOn(q: Queryable, invoiceId: string): Pr
   return rows<InvoicePayment>(q, `select ${paymentColumns(await hasDisputes(q))} from public.payments p where p.invoice_id = $1 order by p.created_at, p.id`, [invoiceId]);
 }
 
+/** Whether the live database has retainer requests yet: a deploy's code is on for a few minutes before its migration. */
+export async function hasRetainers(q: Queryable): Promise<boolean> {
+  return (await row<{ on: boolean }>(q, `select to_regclass('public.retainer_requests') is not null as "on"`))?.on === true;
+}
+
+/** The payments on a retainer request, oldest first, including those that failed. */
+export async function readRetainerPaymentsOn(q: Queryable, retainerId: string): Promise<InvoicePayment[]> {
+  return rows<InvoicePayment>(q, `select ${paymentColumns(await hasDisputes(q))} from public.payments p where p.retainer_id = $1 order by p.created_at, p.id`, [retainerId]);
+}
+
 /** Whether the live database has refunds yet: a deploy's code is on for a few minutes before its migration. */
 export async function hasRefunds(q: Queryable): Promise<boolean> {
   return (await row<{ on: boolean }>(q, `select to_regclass('public.refunds') is not null as "on"`))?.on === true;
@@ -54,18 +64,19 @@ export async function readInvoiceRefundsOn(q: Queryable, invoiceId: string): Pro
 
 /** The newest 500 payments the member can see, and any older one a bank is deciding on, with the month's figures on the firm's clock. */
 export async function readPaymentsOn(q: Queryable, firmId: string): Promise<{ rows: PaymentListRow[]; summary: PaymentsSummary; today: string }> {
-  const [refunds, disputes] = [await hasRefunds(q), await hasDisputes(q)];
+  const [refunds, disputes, retainers] = [await hasRefunds(q), await hasDisputes(q), await hasRetainers(q)];
   const list = await rows<PaymentListRow>(
     q,
     `with newest as (
        select x.id from public.payments x where x.workspace_id = $1 and x.status <> 'requires_payment_method' order by x.created_at desc, x.id limit 500)
      select ${paymentColumns(disputes)},
             ${refunds ? "(select coalesce(sum(r.amount_cents), 0)::float8 from public.refunds r where r.payment_id = p.id and r.status = 'failed')" : "0"} as "refundNotSentCents",
-            i.id::text as "invoiceId", i.number as "invoiceNumber", c.name as "clientName", m.name as "matterName"
+            i.id::text as "invoiceId", ${retainers ? "p.retainer_id::text" : "null"} as "retainerId", i.number as "invoiceNumber", c.name as "clientName", m.name as "matterName"
        from public.payments p
-       join public.invoices i on i.id = p.invoice_id
-       join public.clients c on c.id = i.client_id
-       join public.matters m on m.id = i.matter_id
+       left join public.invoices i on i.id = p.invoice_id
+       ${retainers ? "left join public.retainer_requests rr on rr.id = p.retainer_id" : ""}
+       join public.matters m on m.id = ${retainers ? "coalesce(i.matter_id, rr.matter_id)" : "i.matter_id"}
+       join public.clients c on c.id = coalesce(i.client_id, m.client_id)
       where p.id in (select n.id from newest n)
          ${disputes ? "or p.id in (select d.payment_id from public.payment_disputes d where d.workspace_id = $1 and d.status in ('needs_response', 'under_review'))" : ""}
       order by p.created_at desc, p.id`,

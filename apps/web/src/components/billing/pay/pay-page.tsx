@@ -9,6 +9,7 @@ import { SpectorWordmark } from "@/components/brand/logos";
 import { Button, Callout, Card, Dialog, FOCUS_RING, Field, Input, Segmented, Skeleton } from "@/components/ui";
 import { formatDay, formatInstant } from "@/lib/billing";
 import { paymentLabel, type PayResult, type PayView } from "@/lib/billing-pay";
+import type { PaidOn } from "@/server/billing/provider";
 
 /*
  * The page a client pays from (M5, slice 3a), after Stripe's hosted invoice page: the invoice on the left (who it's
@@ -23,6 +24,9 @@ const TEST_CARDS = [
   { number: "4000 0000 0000 5126", outcome: "Succeeds; a refund to it fails" },
   { number: "4000 0000 0000 0259", outcome: "Succeeds; then disputed" },
 ] as const;
+
+/** A payment on a retainer request is in trust: refunding it and disputing it aren't simulated, so neither card is offered. */
+const RETAINER_CARDS = TEST_CARDS.slice(0, 3);
 
 const newKey = () => crypto.randomUUID();
 
@@ -41,38 +45,55 @@ export function PayPage({ token, view, online }: { token: string; view: PayView;
           {view.status === "paid" ? (
             <PaidPanel view={view} />
           ) : payable <= 0 ? (
-            <ProcessingPanel view={view} />
+            <ProcessingPanel cents={view.processingCents} settlesOn={view.payments.find((p) => p.status === "processing")?.settlesOn ?? null} />
           ) : online ? (
-            <PayPanel token={token} view={view} payable={payable} />
+            <PayPanel token={token} firmName={view.firmName} payable={payable} />
           ) : (
-            <Card className="items-start gap-2 p-5" data-testid="pay-offline">
-              <h2 className="text-base font-semibold text-ink">{formatMoney(payable)} due</h2>
-              <p className="text-sm text-ink-2">
-                {view.firmName} doesn&apos;t take card or bank payments on this page yet.{" "}
-                {view.paymentInstructions ? "Pay one of the ways below." : `Ask ${view.firmName} how to pay.`}
-              </p>
-            </Card>
+            <OfflinePanel title={`${formatMoney(payable)} due`} firmName={view.firmName} instructions={view.paymentInstructions} />
           )}
           <Refunds view={view} />
-          {view.paymentInstructions && view.status !== "paid" ? (
-            <section aria-labelledby="other-ways" className="flex flex-col gap-1 px-1 text-sm">
-              <h2 id="other-ways" className="font-medium text-ink">
-                {online ? "Other ways to pay" : "How to pay"}
-              </h2>
-              <p className="whitespace-pre-line text-ink-2">{view.paymentInstructions}</p>
-            </section>
-          ) : null}
+          {view.paymentInstructions && view.status !== "paid" ? <OtherWays online={online}>{view.paymentInstructions}</OtherWays> : null}
         </div>
       </main>
-      <footer className="mx-auto flex w-full max-w-[1040px] items-center gap-2 px-4 pb-8 text-xs text-muted md:px-6">
-        <span>Payments by</span>
-        <SpectorWordmark size={14} />
-      </footer>
+      <PayPageFooter />
     </>
   );
 }
 
-function TestModeBanner() {
+export function PayPageFooter() {
+  return (
+    <footer className="mx-auto flex w-full max-w-[1040px] items-center gap-2 px-4 pb-8 text-xs text-muted md:px-6">
+      <span>Payments by</span>
+      <SpectorWordmark size={14} />
+    </footer>
+  );
+}
+
+/** Where the page can't take a payment yet. */
+export function OfflinePanel({ title, firmName, instructions }: { title: string; firmName: string; instructions: string | null }) {
+  return (
+    <Card className="items-start gap-2 p-5" data-testid="pay-offline">
+      <h2 className="text-base font-semibold text-ink">{title}</h2>
+      <p className="text-sm text-ink-2">
+        {firmName} doesn&apos;t take card or bank payments on this page yet. {instructions ? "Pay one of the ways below." : `Ask ${firmName} how to pay.`}
+      </p>
+    </Card>
+  );
+}
+
+/** The firm's own words on paying by check or wire. */
+export function OtherWays({ online, children }: { online: boolean; children: string }) {
+  return (
+    <section aria-labelledby="other-ways" className="flex flex-col gap-1 px-1 text-sm">
+      <h2 id="other-ways" className="font-medium text-ink">
+        {online ? "Other ways to pay" : "How to pay"}
+      </h2>
+      <p className="whitespace-pre-line text-ink-2">{children}</p>
+    </section>
+  );
+}
+
+export function TestModeBanner() {
   return (
     <div role="note" className="border-b border-warn-line bg-warn-soft px-4 py-2 text-center text-sm text-ink">
       <span className="font-semibold">Test mode.</span> No real money moves. Pay with a test card or a test bank transfer.
@@ -166,7 +187,7 @@ function lineDetail(l: PayView["lines"][number], increment: number): string {
   return parts.join(" · ");
 }
 
-function Sum({ label, cents, strong }: { label: string; cents: number; strong?: boolean }) {
+export function Sum({ label, cents, strong }: { label: string; cents: number; strong?: boolean }) {
   return (
     <div className={`flex justify-between gap-6 ${strong ? "font-semibold text-ink" : "text-ink-2"}`}>
       <dt>{label}</dt>
@@ -176,7 +197,7 @@ function Sum({ label, cents, strong }: { label: string; cents: number; strong?: 
 }
 
 /** Card or bank transfer, for what is due now. */
-function PayPanel({ token, view, payable }: { token: string; view: PayView; payable: number }) {
+export function PayPanel({ token, on = "invoice", firmName, payable }: { token: string; on?: PaidOn; firmName: string; payable: number }) {
   const [method, setMethod] = useState<"card" | "bank_transfer">("card");
   return (
     <Card className="gap-4 p-5">
@@ -191,12 +212,13 @@ function PayPanel({ token, view, payable }: { token: string; view: PayView; paya
           { value: "bank_transfer", label: "Bank transfer" },
         ]}
       />
-      {method === "card" ? <CardForm token={token} payable={payable} /> : <BankTransfer token={token} payable={payable} firmName={view.firmName} />}
+      {method === "card" ? <CardForm token={token} on={on} payable={payable} /> : <BankTransfer token={token} on={on} payable={payable} firmName={firmName} />}
     </Card>
   );
 }
 
-function CardForm({ token, payable }: { token: string; payable: number }) {
+function CardForm({ token, on, payable }: { token: string; on: PaidOn; payable: number }) {
+  const cards = on === "retainer" ? RETAINER_CARDS : TEST_CARDS;
   const router = useRouter();
   const [key, setKey] = useState(newKey);
   const [number, setNumber] = useState("");
@@ -227,15 +249,15 @@ function CardForm({ token, payable }: { token: string; payable: number }) {
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (pending) return;
-    const problem = cardProblem(number, expiry, cvc);
+    const problem = cardProblem(cards, number, expiry, cvc);
     if (problem) return setError(problem);
     setError(null);
-    start(async () => settle(await payByCard(token, key, number, payable)));
+    start(async () => settle(await payByCard(token, key, number, payable, on)));
   };
 
   const answer = (approved: boolean) => {
     start(async () => {
-      const r = await authenticateCard(token, key, approved);
+      const r = await authenticateCard(token, key, approved, on);
       setAuthenticating(false);
       settle(r);
     });
@@ -272,7 +294,7 @@ function CardForm({ token, payable }: { token: string; payable: number }) {
       </div>
       <div id={hintId} className="flex flex-col gap-1 rounded-md bg-surface px-3 py-2 text-xs text-ink-2">
         <p className="font-medium text-ink">Test cards</p>
-        {TEST_CARDS.map((c) => (
+        {cards.map((c) => (
           <button
             key={c.number}
             type="button"
@@ -319,7 +341,7 @@ function CardForm({ token, payable }: { token: string; payable: number }) {
   );
 }
 
-function BankTransfer({ token, payable, firmName }: { token: string; payable: number; firmName: string }) {
+function BankTransfer({ token, on, payable, firmName }: { token: string; on: PaidOn; payable: number; firmName: string }) {
   const router = useRouter();
   const [key] = useState(newKey);
   const [error, setError] = useState<string | null>(null);
@@ -328,7 +350,7 @@ function BankTransfer({ token, payable, firmName }: { token: string; payable: nu
     if (pending) return;
     setError(null);
     start(async () => {
-      const r = await payByBankTransfer(token, key, payable);
+      const r = await payByBankTransfer(token, key, payable, on);
       if (!r.ok) {
         setError(r.message);
         if (r.changed) router.refresh();
@@ -343,7 +365,7 @@ function BankTransfer({ token, payable, firmName }: { token: string; payable: nu
         <Landmark aria-hidden className="mt-0.5 size-4 shrink-0 text-icon" />
         <div className="flex flex-col">
           <p className="font-medium text-ink">Test Bank •••• 6789</p>
-          <p className="text-ink-2">Arrives in 3 business days. The invoice shows as processing until then.</p>
+          <p className="text-ink-2">Arrives in 3 business days. {on === "retainer" ? "The request" : "The invoice"} shows as processing until then.</p>
         </div>
       </div>
       <p className="text-xs text-muted">
@@ -418,15 +440,14 @@ function Refunds({ view }: { view: PayView }) {
 }
 
 /** A bank transfer is on its way for everything due: nothing more to pay. */
-function ProcessingPanel({ view }: { view: PayView }) {
-  const transfer = view.payments.find((p) => p.status === "processing");
+export function ProcessingPanel({ cents, settlesOn }: { cents: number; settlesOn: string | null }) {
   return (
     <Card className="items-start gap-3 p-5" data-testid="pay-processing">
       <Clock aria-hidden className="size-8 text-warn" />
       <h2 className="text-base font-semibold text-ink">Payment on its way</h2>
       <p className="text-sm text-ink-2">
-        A bank transfer of {formatMoney(view.processingCents)} is processing
-        {transfer?.settlesOn ? ` and should arrive by ${formatDay(transfer.settlesOn)}` : ""}. Nothing more is due now.
+        A bank transfer of {formatMoney(cents)} is processing
+        {settlesOn ? ` and should arrive by ${formatDay(settlesOn)}` : ""}. Nothing more is due now.
       </p>
     </Card>
   );
@@ -445,10 +466,10 @@ function formatExpiry(v: string): string {
 }
 
 /** What's wrong with the card's fields, checked before anything is sent; null when they look right. */
-function cardProblem(number: string, expiry: string, cvc: string): string | null {
+function cardProblem(cards: readonly { number: string }[], number: string, expiry: string, cvc: string): string | null {
   const digits = number.replace(/\D/g, "");
   if (digits.length < 12) return "Enter the card number.";
-  if (!TEST_CARDS.some((c) => c.number.replace(/\s/g, "") === digits)) return "This is test mode: use one of the test cards below.";
+  if (!cards.some((c) => c.number.replace(/\s/g, "") === digits)) return "This is test mode: use one of the test cards below.";
   const m = /^(\d{2}) \/ (\d{2})$/.exec(expiry);
   if (!m) return "Enter the expiry as MM / YY.";
   const month = Number(m[1]);
