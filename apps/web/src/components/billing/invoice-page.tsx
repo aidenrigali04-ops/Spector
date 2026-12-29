@@ -164,6 +164,14 @@ export function InvoicePage({
                 </Link>
               </p>
             ) : null}
+            {invoice.billingRunId ? (
+              <p className="text-sm text-muted">
+                Made in a{" "}
+                <Link href={`/invoices/runs/${invoice.billingRunId}`} className={`text-ink-2 ${LINK}`}>
+                  billing run
+                </Link>
+              </p>
+            ) : null}
             {invoice.revisedAs ? (
               <p className="text-sm text-muted">
                 Replaced by{" "}

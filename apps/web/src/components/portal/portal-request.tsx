@@ -12,6 +12,7 @@ import { ANSWER_COPY, NOTHING_SENT, type AnswerState } from "./forms";
 import { useFreshOnReturn } from "./portal-account";
 import { PortalFiles } from "./portal-files";
 import { PortalFrame } from "./portal-frame";
+import { BackToPortal } from "./portal-parts";
 import { SentPages } from "./portal-pictures";
 import { SentFrom } from "./portal-sign-in";
 import { useRequestFiles } from "./request-files";
@@ -84,17 +85,6 @@ export function PortalRequestView({
         </div>
       </div>
     </PortalFrame>
-  );
-}
-
-function BackToPortal({ address }: { address: string }) {
-  return (
-    <a
-      href={`/portal/${address}`}
-      className="-mr-2 inline-flex min-h-11 shrink-0 items-center rounded-md px-2 text-[15px] font-semibold underline-offset-[3px] outline-offset-[-2px] outline-current hover:underline focus-visible:outline-2"
-    >
-      Back to your portal
-    </a>
   );
 }
 

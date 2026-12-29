@@ -11,6 +11,10 @@ describe("howItHappened", () => {
     expect(howItHappened({ medium: null, videoUrl: "https://acme.zoom.us/j/123", location: "Room 4" })).toBe("Zoom");
     expect(howItHappened({ medium: null, videoUrl: "https://meet.google.com/abc-defg-hij", location: null })).toBe("Google Meet");
     expect(howItHappened({ medium: null, videoUrl: null, location: "Suffolk Superior Court" })).toBe("In person");
+    // An invitation read from a file has its call as the place. A map isn't a call.
+    expect(howItHappened({ medium: null, videoUrl: null, location: "https://us02web.zoom.us/j/123?pwd=x" })).toBe("Zoom");
+    expect(howItHappened({ medium: null, videoUrl: null, location: "12 Mill Lane, or https://meet.google.com/abc-defg-hij" })).toBe("Google Meet");
+    expect(howItHappened({ medium: null, videoUrl: null, location: "https://maps.example/12-mill-lane" })).toBe("In person");
     expect(howItHappened({ medium: null, videoUrl: null, location: null })).toBeNull();
   });
   it("doesn't take a look-alike host for a known service", () => {

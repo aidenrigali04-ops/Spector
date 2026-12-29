@@ -11,6 +11,7 @@ import { navFeatures } from "@/lib/checks-server";
 import { foundationOn } from "@/lib/member";
 import { toSearchParams } from "@/lib/search-params";
 import { awaitingApprovalOn, billableMattersOn, invoiceFilterChoicesOn, readInvoicesOn, seesBillingOn } from "@/server/billing/invoices";
+import { hasBillingRuns } from "@/server/billing/runs";
 import { recordsTimeOn } from "@/server/billing/time";
 import { asViewer } from "@/server/sql";
 
@@ -38,13 +39,14 @@ async function Loader({ searchParams }: Pick<PageProps<"/invoices">, "searchPara
     loaded = await asViewer(async (q, v) => {
       // Someone who doesn't see billing (a paralegal) opens on their own Time; staff are told it isn't theirs.
       if (!(await seesBillingOn(q, v.firm.id))) return (await recordsTimeOn(q, v.firm.id)) ? ("time" as const) : null;
-      const [list, choices, matters, awaiting] = await Promise.all([
+      const [list, choices, matters, awaiting, runsOn] = await Promise.all([
         readInvoicesOn(q, v.firm.id, v.firm.timezone, query),
         invoiceFilterChoicesOn(q, v.firm.id),
         billableMattersOn(q, v.firm.id),
         awaitingApprovalOn(q, v.firm.id),
+        hasBillingRuns(q),
       ]);
-      return { list, choices, matters, awaiting, timeZone: v.firm.timezone };
+      return { list, choices, matters, awaiting, runsOn, timeZone: v.firm.timezone };
     });
   } catch (err) {
     unstable_rethrow(err);

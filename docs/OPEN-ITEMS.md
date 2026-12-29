@@ -957,6 +957,13 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - "Send again" on an invoice with a bank transfer on its way still asks for the whole amount due in the email. A credit note's email takes the transfer off.
 - Revising an uncollectible invoice opens an ordinary draft: finalized, it is outstanding again.
 
+### From M5, Slice 5a (billing runs; 2026-12-28)
+
+- Each invoice in a run is finalized and emailed from the open page, one after another. Leaving the page stops after the one in hand; the rest stay as they were, to tick again.
+- A run bills one invoice per matter. A client who wants all their matters on one bill gets one each.
+- A run's invoices go out without a note. A note to one client is sent from that invoice's own page.
+- A matter's rates aren't checked before a run: time recorded with no rate goes on the draft at $0.00.
+
 ### From M5, Slice 4d (disputes; 2026-12-28)
 
 - Disputes are simulated. With a real processor, `submitEvidence` and `closeDispute` call Stripe's dispute update and close, the files go to Stripe's file upload first, and the bank's decision comes by webhook weeks later.
@@ -1291,6 +1298,15 @@ Fixed in the same change: a "case: point" list is checked point by point; a Rese
 - **When a lawyer leaves, the people whose link they made see nothing until each uses a new one,** unless another lawyer whose link they used for that client is still there. Each client's record says so, but nothing lists them all, and removing someone from the firm doesn't mention it.
 - **An update marked sent through Portal before this slice shows once a client has a sign-in.** It was marked as sent there, though nothing showed it then.
 - **A client's record names a client as the firm does,** marks and all ("Marla Quince (web inquiry)"), and the portal shows that name. Rename the client before giving them a sign-in.
+
+### From Meetings, R4 (the client portal; 2026-12-25)
+
+- **Sharing a meeting without a recap doesn't count as something to see** when a client's record warns that someone would find nothing in their portal. It counts updates and agreements.
+- **Times in the portal are on the firm's clock,** with the zone named. Nothing says where a client is.
+- **Nothing tells a client a meeting was shared, moved or called off** until they look. It waits for the email integration, as the rest of the portal does.
+- **A recap held for an attorney can't be thrown away,** only sent or left.
+- **At the firm, a meeting's own page keeps its old time when its event moves,** until the meeting is opened from Calendar. The panel says so when a client is shown another time.
+- **"Add to my calendar" is a copy.** If the meeting moves, the portal has the new time and their calendar doesn't, until they add it again.
 
 ### From Phase 3, Slice 4 (one missing item; 2026-12-25)
 

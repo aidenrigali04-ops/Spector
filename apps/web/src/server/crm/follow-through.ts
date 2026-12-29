@@ -70,6 +70,8 @@ export interface ClientUpdate {
   deliveredAt: string | null;
   failedReason: string | null;
   approvedBy: string | null;
+  /** Somebody held it for review: from then on only a reviewer sends it, back in draft too. */
+  wasHeld: boolean;
   createdBy: string;
   createdAt: string;
 }
@@ -215,6 +217,8 @@ type UpdateRow = {
   delivered_at: string | null;
   failed_reason: string | null;
   approved_by: string | null;
+  /** Missing until 20261228001041 is applied. */
+  held_at?: string | null;
   created_by: string;
   created_at: string;
 };
@@ -230,6 +234,7 @@ const toUpdate = (u: UpdateRow): ClientUpdate => ({
   deliveredAt: iso(u.delivered_at),
   failedReason: u.failed_reason,
   approvedBy: u.approved_by,
+  wasHeld: u.status === "held" || Boolean(u.held_at),
   createdBy: u.created_by,
   createdAt: iso(u.created_at)!,
 });
