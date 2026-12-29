@@ -372,10 +372,10 @@ export function DraftPanel({ editor, docId, canWrite, settle, onRead, onNamed, o
                         type="button"
                         disabled={planning}
                         onClick={() => edit(row.key, { written: !row.written })}
+                        aria-label={`${row.written ? `Use the clause: ${row.clause.title}` : "Have Spector write it"}, ${called}`}
                         className="self-start rounded-xs px-1 text-left text-[13px] text-cta-ink hover:underline focus-visible:shadow-focus disabled:text-faint disabled:no-underline"
                       >
                         {row.written ? `Use the clause: ${row.clause.title}` : "Have Spector write it"}
-                        <span className="sr-only">, {called}</span>
                       </button>
                     ) : null}
                   </li>
