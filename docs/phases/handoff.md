@@ -42,7 +42,7 @@ The product is built as modules, each modeled on a product people already know. 
 
 ## Right now
 
-Dec 29, about 3:30 am Pacific, after #358 merged. The newest migration on `main`, and on the live database, was then `20261228001563_retainer_requests.sql`. Merge desk keeps this section, and E1's updates are at its end. Where it disagrees with a module's own lines below, this one is newer, and `gh pr list` is newer still.
+Dec 29, about 4 am Pacific, after #358 merged. The newest migration on `main`, and on the live database, was then `20261228001563_retainer_requests.sql`. Merge desk keeps this section, and E1's updates are at its end. Where it disagrees with a module's own lines below, this one is newer, and `gh pr list` is newer still.
 
 **What's finished goes on (owner, Dec 29).** The owner wants everything that works on for the live site, in every product. Leave something off only if it isn't finished, or needs an account, a key or a decision from the owner. Merging puts it in front of firms: there's no later step that catches a mistake.
 
@@ -55,6 +55,8 @@ Dec 29, about 3:30 am Pacific, after #358 merged. The newest migration on `main`
 - All AI on the live site shares one spend cap, chat included, and stops when it's used up. Raising it is the owner's decision. Keep each call as small as the job allows.
 - **Test a panel with the real cards.** The panel beside an agreement crashed on the live site because its tests put a stand-in where the chat's answer cards go (#358). Outside `AppFrame`, those cards need a `PreviewContext`.
 
+**Two green pull requests can still break `main`.** #352 and #356 each passed their checks, and together they didn't build, so the live site couldn't be updated until #360. Checks run against `main` as it was when they started. So once `main` has moved, merge it into your branch and run `pnpm typecheck` before you mark the pull request Ready. Merge desk checks the two together before merging as well.
+
 **Merged since the last update (after #343).** All of it is live.
 
 - **Agreements:** the AI panel no longer crashes on an answer that quotes the agreement. A quote selects its words on the page, and a case opens its check in the panel (#358).
@@ -63,6 +65,7 @@ Dec 29, about 3:30 am Pacific, after #358 merged. The newest migration on `main`
 - **Meetings AI,** from the typed notes: ask, summary, tasks and the client's recap (#345).
 - **Messages AI:** an answer from the messages alone can be shared, and Spector can be asked where you can't post (#354).
 - **Invoicing:** billing on Clients' pages (#344), matter budgets (#350, `20261228001561`), and retainer requests, paid into trust (#356, `20261228001563`). A payment can now be on a request instead of an invoice, so anything that reads payments has to allow for an empty `invoice_id`.
+- **Meetings:** a meeting's link can be posted to its matter's or client's channel (#357).
 - **Integrations:** connecting your own HubSpot, off on the live site (#348, #355).
 - **Site:** what Spector's LEDES files do and don't have (#351).
 
@@ -73,23 +76,25 @@ Dec 29, about 3:30 am Pacific, after #358 merged. The newest migration on `main`
 | PR | What it brings | Migration | Waits on |
 | --- | --- | --- | --- |
 | #353 | Draft with AI: an outline, then the document (`docs-draft`) | None | Its browser tests, then Ready |
-| #357 | Post a meeting to its matter's channel | None | Its tests, then Ready |
+| #361 | The Spector brief on a client and a matter (`clients-brief`): the first part of Clients' AI | None | Its checks, then Ready |
+| #362 | An import no longer takes two people who share a phone number for one person | `20261228001565` | Its checks, then Ready |
 | #278 | Our own copy of the court opinions | At its turn | The owner: it needs a second database. It conflicts with `main`; leave it alone until then |
 
-**Migration numbers already given out:** `20261228001564` to Invoicing's billing settings. Take a later one, or ask Merge desk to swap.
+**Migration numbers already given out:** `20261228001565` to imports (#362), which merges first; Invoicing's billing settings then take `20261228001566` in place of `001564`. Take a later one, or ask Merge desk to swap.
 
 **Being built, with no pull request yet.** "Local" means it's only on the owner's computer.
 
 | Module | What | Where | State |
 | --- | --- | --- | --- |
-| M1 | Clients' AI, first part: the Spector brief. No migration | Local, `clients/ai-brief` | Its design is agreed with the AI owner |
 | M4 | Docs AI: findings (Task 38) | Local, `docs/ai-findings` | Parked until the writing tasks are in |
-| M5 | Invoicing 5d: billing settings (`20261228001564`) | Local | Started |
-| Integrations | Slice 2: HubSpot into Clients | Local | Started |
+| M5 | Invoicing 5d: billing settings (`20261228001566`) | Local | Started |
+| M7 | Logging one's own time from a meeting, on Invoicing's time entries. No migration | Local | Nearly done |
+| Integrations | Slice 2: HubSpot into Clients | Local | Started; it follows #362 |
 
 **Not started:**
 
 - **M5:** Slice 7 (acceptance), Slice 6 (AI), then Agreements' fee tables and payments. Another session may take the fee tables, if it tells the M5 owner.
+- **M1:** the other four parts of Clients' AI slice, after the brief.
 - **AI owner:** in Docs, in this order: Proofread, findings, Smart fill, Translate, handing work on through chat's cards, and a side-by-side with Gemini in Google Docs. Agreements comes right after Docs' writing tasks, then Calendar and Review Tables.
 - **The connector:** the review panel, `find_authorities` and the demo test (see its section below).
 - **Nobody yet:** Case Review.
@@ -126,11 +131,11 @@ Last brought up to date on Dec 29 by Merge desk, after #358 merged. What's open 
 | **M0. Chat and Verify** | ✅ D1 to D8, F1 to F3, the chat box, Research's case search, the case index, the new look, and chat reading the firm's records and offering changes on a card | Nothing open. Our own copy of the opinions (#278) waits for the owner |
 | **M1. Clients and matters** | ✅ Every slice but the AI one merged, with O1 to O7 and Firm setup 1 to 5, the Viewer level included | Slice 6 (AI), starting with the Spector brief |
 | **M2. Calendar** | ✅ Every slice merged | Nothing open |
-| **M3. Messages** | ✅ Every slice merged, AI included (on for the live site) | Nothing unfinished. Meetings' post to a matter's channel comes next (M7) |
+| **M3. Messages** | ✅ Slices 1 to 5 (live channels; the composer; threads, direct messages, Activity, Later and tasks; search, history and holds; channels and the sidebar), 6 (AI, on for the live site since Dec 29) and 7 (acceptance) | Nothing unfinished |
 | **M4. Docs** | ✅ Every slice but the AI one merged. Of that: Ask and Summarize, the selection menu, the firm's records, Help me write and changes in one's own words, all on for the live site | The rest of Slice 8 (AI) |
 | **M5. Invoicing** | ✅ Slices 1 to 4, 5a (billing runs), 5b (the Overview, exports, Clients' pages) and 5c (matter budgets, retainer requests) merged | 5d (billing settings), then 7; Slice 6 (AI) follows 5. Email needs a mail provider. |
 | **M6. Agreements and the portal** | ✅ Slices 1 to 27 and the client portal merged | Fee tables and payments |
-| **M7. Meetings** | ✅ Slices 1 to 5, R1 to R5, and AI from the typed notes (on for the live site) | Post to the matter's channel (#357). Transcription and Zoom wait for the owner |
+| **M7. Meetings** | ✅ Slices 1 to 5, R1 to R5, and AI from the typed notes (on for the live site since Dec 29) | Log time from a meeting's panel. Transcription and Zoom wait for the owner |
 | **M8. Review Tables** | ✅ Every slice merged | Nothing open |
 | **S. Site and directory** | ✅ S1 to S28 merged | About waits for the owner. |
 | **C. The connector** | ✅ Live: checks, a matter's context, first drafts and Word files, from inside ChatGPT, Claude and Cursor | The review panel, `find_authorities`, the demo test |
@@ -177,7 +182,7 @@ Transcription, recording, Zoom, Gmail and Outlook still wait: they need other pr
 **Who's on what (Dec 29).** A session that finishes its own list takes the next unowned work. What each one is on this minute is under "Right now".
 
 - **The M1 owner session** (it also took over the M6 owner session's list): Clients' AI slice, starting with the Spector brief.
-- **The M3 owner session** (Messages and Meetings): posting a meeting to its matter's channel.
+- **The M3 owner session** (Messages and Meetings): logging time from a meeting.
 - **The M5 owner session:** Invoicing's Slices 5 to 7, then fee tables and payments in Agreements.
 - **The AI owner session:** the shared pattern, Docs' Slice 8, then the AI slices of Agreements, Calendar and Review Tables, in that order. It reviews every other module's AI pull request.
 - **The connector** is built by a session of its own. Ask the owner before you start on it.
@@ -313,7 +318,7 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
   - The composer's field keeps its own text (`typing.tsx`): given a `value`, React would take ⌘Z's steps from it. Change what's in it through `put` or `insert`, which the browser counts as typed.
   - What's drawn for a closed menu is still built on the server, so nothing in one may read `location` or `window` while it's drawn.
   - A context above a page keeps one value for good: `names.tsx` holds a store that whoever reads the names subscribes to. A context whose value changes before the page below has hydrated makes React throw the server's messages away and draw them all again.
-- ✅ Slice 6, AI in Messages (#336, no migration): built, on recordings. @Spector at the start of a message asks it instead of posting; a thread can be summed up; Catch me up is over All unreads and at a channel's New line; a search can be answered from the messages it finds; action items become tasks or deadlines; and the main chat opens inside Messages (`/messages/spector`). Four switches, all on for the live site since Dec 29: `messages-read`, `messages-catch-up`, `messages-search`, `messages-tasks`. For whoever works on it next:
+- ✅ Slice 6, AI in Messages (#336, no migration): built, on recordings. @Spector at the start of a message asks it instead of posting; a thread can be summed up; Catch me up is over All unreads and at a channel's New line; a search can be answered from the messages it finds; action items become tasks or deadlines; and the main chat opens inside Messages (`/messages/spector`). Four switches, all on for the live site since Dec 29 on the owner's word, with no paid test run, so a change here reaches firms once it merges: `messages-read`, `messages-catch-up`, `messages-search`, `messages-tasks`. For whoever works on it next:
   - Nothing here posts, marks read or makes a task by itself. The card shows only to whoever asked, and Share, Make task and the calendar's form are theirs to press.
   - What may be shared is decided in one place, `mayShare` in `server/messages/for-spector.ts`. An answer that was given any of the firm's records isn't to share, whatever it links to: the people in a conversation can read its messages, and not every record. A new thing that an answer can rest on has to be looked at there first. **Answer from the messages only** on such a card asks again without the records (`onlyMessages` in the route), and that one can be shared.
   - `for-spector.ts` is the only reader of messages for AI, and `firmRecords` (`server/ai/records.ts`) the only reader of records. Both read as the person asking.
@@ -398,10 +403,10 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - Redesign, Spector's take on Granola (owner, 2026-12-22): the "M7 owner" session builds the parts that need no AI first, R1 to R5 under "Redesign" in [m7-meetings.md](m7-meetings.md). Transcription, live AI and Zoom wait for the owner.
   - ✅ R1: Home and the shell: the Meetings sidebar, Coming up from Calendar with Take notes, past meetings by day, Quick note, and the Ask bar that opens Chat (#180, migration `20261224005570_meeting_medium.sql`)
   - ✅ R2: the notepad on the Docs editor: chips, a private block, templates, attendee roles, Team notes (#186, migration `20261224005670_meeting_notepad.sql`). Adds `components/docs/notes-body.tsx` (M4 reviews).
-  - ✅ R3: the right panel: file it, Open in Docs as a memo to file, schedule the follow-up (#197, no migration). Post to the matter's channel can be built now that Messages has channels (post the link, never the notes); Log time can now use M5's time entries (#183); Ask Spector waits on live AI.
+  - ✅ R3: the right panel: file it, Open in Docs as a memo to file, schedule the follow-up (#197, no migration). Its link can be posted to its matter's or client's channel (`server/meetings/channel.ts`; the message never holds the title or a note). Log time can now use M5's time entries (#183); Ask Spector came with #345.
   - ✅ R4: the client portal (migration `20261228001042_meeting_shares.sql`): from its panel, a meeting is shared with its client under a name written for them, with a recap. The portal has a Meetings section and a page for each. A recap is a client update tied to its meeting, so anything that lists or counts `client_updates` has it already. `public.portal_meetings` is the only thing that shows a client a meeting: never add the firm's title or notes to it.
   - ✅ R5: across products (migration `20261228001040_meetings_found.sql`): a meeting opens in the preview from its link in Messages, ⌘K finds meetings by title and notes, and the client's record lists them. Meetings' search and folders no longer slow down at a large firm: list meetings through `private.meetings_in` and `private.meeting_folders`, never by reading `meeting_sessions` row by row. A meeting chip in Chat waits for Chat being able to read meetings (live AI); `openRecord({ kind: "meeting", … })` is ready for it.
-- ✅ AI from the typed notes (#345, no migration; the plan is under that name in [m7-meetings.md](m7-meetings.md)): at the top of a meeting's panel, ask about it, sum its notes up or find what they leave to be done; and in Share with the client, a first draft of the recap. Three switches, all on for the live site since Dec 29, tested on recorded replies only: `meetings-read`, `meetings-tasks`, `meetings-recap`. For whoever works on it next:
+- ✅ AI from the typed notes (#345, no migration; the plan is under that name in [m7-meetings.md](m7-meetings.md)): at the top of a meeting's panel, ask about it, sum its notes up or find what they leave to be done; and in Share with the client, a first draft of the recap. Three switches, all on for the live site since Dec 29 on the owner's word, with no paid test run, so a change here reaches firms once it merges: `meetings-read`, `meetings-tasks`, `meetings-recap`. For whoever works on it next:
   - Read a meeting for a model only through `server/meetings/for-spector.ts`. It leaves out every private note, and stops when somebody at the meeting or its client declined AI use. Nothing may tell the model, or the reader, that a private note exists.
   - An answer that was given the firm's records goes only in the asker's private note, because not everyone who can open the meeting may open each record.
   - Nothing here writes by itself. A task is saved in the same dialog as one made by hand, and a recap is sent by the person who read it.
