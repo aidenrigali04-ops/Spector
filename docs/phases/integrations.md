@@ -241,7 +241,7 @@ Part of Slice 2. Turning it on for the live site is the owner's decision.
 - Name the HubSpot account that is connected. WorkOS doesn't pass on its name, so Slice 2 reads it from HubSpot.
 - HubSpot's app is a marketplace app, read-only (companies, contacts and their fields), made with HubSpot's command line tool. Before HubSpot lists it, up to 25 accounts can connect, and only after the owner accepts HubSpot's app policy. Until then only HubSpot's test accounts can.
 - The live site needs WorkOS's Production environment, with its own HubSpot entry. That entry's address goes in the HubSpot app, and `<site>/api/integrations/callback` goes in WorkOS.
-- Must be on the live site first: the fix that lets HubSpot's changes keep coming in after a formatting fix. Keep up to date merged without it (#402). It comes with the HubSpot tab in Data quality (`integrations/differences`).
+- ✅ HubSpot's changes keep coming in after a formatting fix. Keep up to date merged without that (#402), and #413 fixed it.
 - ✅ A browser spec that connects, brings clients in, keeps them up to date, chooses where the two differ, stops, reconnects and disconnects (`e2e/integrations-hubspot.spec.ts`), with a made-up WorkOS and HubSpot. `SPECTOR_E2E_PORT=3500 pnpm e2e:integrations`, or project `integrations` in the Browser tests workflow. The next tool's spec can use the same set-up.
 - Must be done first: one run with a real HubSpot test account. Everything after connecting has been tried only with made-up data.
 - Must be on the live site first: the fix for connecting again within 30 seconds of a check that found HubSpot had stopped. The switch went on saying changes had stopped (#408). It comes with the browser spec (`integrations/browser-spec`).
