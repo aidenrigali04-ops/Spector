@@ -149,7 +149,7 @@ export function DocTitleBar({
           <button
             type="button"
             onClick={onOpenFiling}
-            className="ml-1 flex h-7 max-w-64 min-w-0 shrink items-center gap-1.5 rounded-sm border border-line bg-surface px-2 text-sm text-ink-2 transition-colors hover:border-line-strong hover:bg-surface-strong hover:text-ink max-sm:hidden"
+            className="ml-1 flex h-7 max-w-64 min-w-8 shrink items-center gap-1.5 rounded-sm border border-line bg-surface px-2 text-sm text-ink-2 transition-colors hover:border-line-strong hover:bg-surface-strong hover:text-ink max-sm:hidden"
           >
             {filing.kind === "matter" ? (
               <Briefcase aria-hidden className="size-3.5 shrink-0 text-icon" />
@@ -330,7 +330,8 @@ function DocTitle({
     input.current?.select();
   }, [editing]);
 
-  const heading = "min-w-0 text-lg font-normal text-ink";
+  // Room to read a word of it and to click it, however little there is beside the preview: what it's filed under gives way first.
+  const heading = "min-w-16 text-lg font-normal text-ink";
   if (!onRename) return <h1 className={clsx(heading, "truncate px-1.5")}>{title}</h1>;
 
   const start = () => {
