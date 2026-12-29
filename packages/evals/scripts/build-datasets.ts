@@ -53,6 +53,8 @@ import { buildClientsBriefCases } from "./features/clients-brief";
 import { buildDocsFindingsCases } from "./features/docs-findings";
 import { buildDocsRecordsCases } from "./features/docs-records";
 import { buildClientsLogCases } from "./features/clients-log";
+import { buildClientsFollowUpCases } from "./features/clients-follow-up";
+import { buildClientsNextStepCases } from "./features/clients-next-step";
 import { buildDocsReadCases } from "./features/docs-read";
 import { buildAgreementsRewordCases } from "./features/agreements-reword";
 import { buildDocsChangeCases } from "./features/docs-change";
@@ -2317,6 +2319,8 @@ export function writeFeatureSets(): void {
     "meetings-recap": buildMeetingsRecapCases(),
     "clients-brief": buildClientsBriefCases(),
     "clients-log": buildClientsLogCases(),
+    "clients-follow-up": buildClientsFollowUpCases(),
+    "clients-next-step": buildClientsNextStepCases(),
     "agreements-reword": buildAgreementsRewordCases(),
   };
   for (const [name, cases] of Object.entries(sets)) {

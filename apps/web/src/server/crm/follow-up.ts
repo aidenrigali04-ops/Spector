@@ -75,7 +75,7 @@ export async function latestActivity(db: SpectorDb, member: Reader, of: FollowUp
       q,
       `with its as (
          select a.*, a.marked is not null as kept_in from public.activities a
-         where a.workspace_id = $1 and a.deleted_at is null and not a.pinned and a.occurred_at <= now()
+         where a.workspace_id = $1 and a.deleted_at is null and a.occurred_at <= now() and not exists (select 1 from public.record_pins pin where pin.activity_id = a.id)
            and ${of.object === "person" ? "a.person_id = $2" : "(a.client_id = $2 or a.matter_id in (select m.id from public.matters m where m.client_id = $2))"}
            and (a.matter_id is null or exists (select 1 from public.matters m where m.id = a.matter_id and m.deleted_at is null))
        ), each as (select distinct on (kept_in) * from its order by kept_in, occurred_at desc, id)
