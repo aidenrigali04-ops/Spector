@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import type { WorkflowRunView } from "@spector/core";
 import { getWorkflowRunIn } from "@spector/db";
+import { ViewOnlyBanner } from "@/components/crm/view-only-banner";
 import { PageBody } from "@/components/shell/page-body";
 import { PageFrame } from "@/components/shell/page-frame";
 import { WithMember } from "@/components/shell/signed-in";
@@ -12,6 +13,7 @@ import { ReviewPanel } from "@/components/workflows/review-panel";
 import { navFeatures } from "@/lib/checks-server";
 import { foundationOn } from "@/lib/member";
 import { firmMembers } from "@/server/crm/members";
+import { viewOnly } from "@/server/crm/view-only";
 import { asViewer } from "@/server/sql";
 import { workflowReviewOn } from "@/server/workflows/review";
 
@@ -53,9 +55,12 @@ async function Loader({ params }: Pick<PageProps<"/workflows/runs/[id]">, "param
   }
   // A run the reader can't see reads exactly as one that doesn't exist.
   if (!found.run) notFound();
+  const object = found.run.matterId ? "matter" : "client";
+  const viewed = found.run.viewOnly ? await viewOnly(object, found.run.matterId ?? found.run.clientId) : null;
   return (
     <WithMember>
       <PageFrame title="Review changes" nav={nav}>
+        {viewed ? <ViewOnlyBanner object={object} {...viewed} /> : null}
         <PageBody className="items-start">
           <ReviewPanel initial={found.run} members={members.map((m) => ({ id: m.id, name: m.name }))} timeZone={found.timeZone} />
         </PageBody>

@@ -27,6 +27,11 @@ export function payLinkToken(invoiceId: string, env: Env = process.env): string 
   return createHmac("sha256", sessionSecret(env, localDataDir(env))).update(`invoice-pay-link:${invoiceId}`).digest("base64url");
 }
 
+/** The token in a retainer request's link: its own, so neither opens the other. */
+export function retainerLinkToken(retainerId: string, env: Env = process.env): string {
+  return createHmac("sha256", sessionSecret(env, localDataDir(env))).update(`retainer-pay-link:${retainerId}`).digest("base64url");
+}
+
 /** Whether a string has the shape of a pay link token, checked before anything is looked up. */
 export const isPayLinkToken = (token: string) => TOKEN.test(token);
 

@@ -112,8 +112,8 @@ async function page(Page: (props: never) => unknown, id: string, who: string, qu
   return { html, controls };
 }
 
-/** What somebody who only reads can press: a chat of their own, and ways to see more or less of what's there. */
-const READS = new Set(["Chat", "Compare versions", "Conflicts history", "All properties", "All", "Notes", "Emails", "Calls", "Meetings", "Tasks", "Stages", "Agreements"]);
+/** What somebody who only reads can press: asking to work on it, a chat of their own, and ways to see more or less of what's there. */
+const READS = new Set(["Ask to work on it", "Chat", "Compare versions", "Conflicts history", "All properties", "All", "Notes", "Emails", "Calls", "Meetings", "Tasks", "Stages", "Agreements"]);
 const changes = (controls: string[]) => controls.filter((c) => !READS.has(c) && !/^(Note|Call|Meeting): /.test(c));
 
 describe("a matter's page", () => {
@@ -122,9 +122,10 @@ describe("a matter's page", () => {
     for (const words of ["You can view this matter. Ask Dana Okafor if you need to work on it.", "Dock lease", "Ines Reyes", "Call the clerk", "Read this first"]) expect(seen.html).toContain(words);
     for (const link of ["file", "outbox", "theory"]) expect(seen.html).toContain(`href="/matters/${matter}/${link}"`);
     expect(changes(seen.controls)).toEqual([]);
-    expect(seen.controls).toContain("Chat");
+    expect(seen.controls).toEqual(expect.arrayContaining(["Ask to work on it", "Chat"]));
     const lead = await page(MatterPage, matter, dana);
     expect(lead.html).not.toContain("You can view this matter");
+    expect(lead.controls).not.toContain("Ask to work on it");
     expect(lead.controls).toEqual(expect.arrayContaining(["Note", "Task", "Edit Engagement"]));
   });
 

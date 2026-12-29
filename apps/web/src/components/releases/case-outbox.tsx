@@ -86,7 +86,7 @@ export function CaseOutbox({ matter, documents, facts, releases, viewerId, timeZ
     iso ? new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone }).format(new Date(iso)) : "";
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {viewOnly ? <ViewOnlyBanner object="matter" ask={viewOnly.ask} /> : null}
+      {viewOnly ? <ViewOnlyBanner object="matter" {...viewOnly} /> : null}
       <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-[960px] px-4 pt-4 pb-12 md:px-8">
           <Link href={`/matters/${matter.id}`} className="inline-flex items-center gap-1 text-sm text-muted hover:text-ink">

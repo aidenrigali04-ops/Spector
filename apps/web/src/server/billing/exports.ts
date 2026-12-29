@@ -21,6 +21,7 @@ import {
 import type { Queryable } from "@spector/db";
 import { row, rows } from "../sql";
 import { invoicesForExportOn } from "./invoices";
+import { hasRetainers } from "./payments";
 
 /*
  * Billing's exports (M5, Slice 5b), read as the signed-in member: a file holds only what they can see on the page.
@@ -175,6 +176,7 @@ export async function expenseSheetOn(q: Queryable, firmId: string, days: Days, p
 }
 
 export async function paymentSheetOn(q: Queryable, firmId: string, days: Days): Promise<BillingSheet> {
+  const retainers = await hasRetainers(q);
   const list = await rows<{
     receivedOn: string;
     invoiceNumber: string | null;
@@ -192,14 +194,15 @@ export async function paymentSheetOn(q: Queryable, firmId: string, days: Days): 
     destination: PaymentDestination;
   }>(
     q,
-    `select p.received_on::text as "receivedOn", i.number as "invoiceNumber", c.name as "clientName", m.number as "matterNumber", m.name as "matterName",
+    `select p.received_on::text as "receivedOn", ${retainers ? "case when p.retainer_id is not null then 'Retainer request' else i.number end" : "i.number"} as "invoiceNumber", c.name as "clientName", m.number as "matterNumber", m.name as "matterName",
             p.method, p.reference, p.card_last4 as "cardLast4", p.status, p.amount_cents::float8 as "amountCents",
             coalesce((to_jsonb(p) ->> 'refunded_cents')::float8, 0) as "refundedCents", coalesce((to_jsonb(p) ->> 'disputed_cents')::float8, 0) as "disputedCents",
             p.fee_cents::float8 as "feeCents", p.destination
      from public.payments p
-     join public.invoices i on i.id = p.invoice_id
-     join public.clients c on c.id = i.client_id
-     join public.matters m on m.id = i.matter_id
+     left join public.invoices i on i.id = p.invoice_id
+     ${retainers ? "left join public.retainer_requests rr on rr.id = p.retainer_id" : ""}
+     join public.matters m on m.id = ${retainers ? "coalesce(i.matter_id, rr.matter_id)" : "i.matter_id"}
+     join public.clients c on c.id = coalesce(i.client_id, m.client_id)
      where p.workspace_id = $1 and p.status <> 'requires_payment_method' and p.received_on between $2::date and $3::date
      order by p.received_on, p.created_at, p.id limit $4`,
     [firmId, days.from, days.to, ONE_OVER],

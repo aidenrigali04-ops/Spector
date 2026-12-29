@@ -156,10 +156,11 @@ function words(n: Notice): string | null {
       return `${did} and booked a consultation for ${shortDay(date)} at ${clockLabel(h * 60 + m)}`;
     }
     case "access_request":
-      return `asked for access to ${about(n)}`;
+      return n.access?.toWork ? `asked to work on ${about(n)}` : `asked for access to ${about(n)}`;
     case "access_answer":
-      if (n.access?.answer === "declined") return "Your request for access was declined";
-      return n.key.actor ? `gave you access to ${about(n)}${lasting(n.access?.until)}` : "You can open the matter you asked for now";
+      if (n.access?.answer === "declined") return n.access.toWork && n.key.actor ? `declined your request to work on ${about(n)}` : "Your request for access was declined";
+      if (n.access?.toWork) return n.key.actor ? `let you work on ${about(n)}${lasting(n.access.until)}` : "You can work on the matter you asked about now";
+      return n.key.actor ? `gave you access to ${n.access?.toView ? "view " : ""}${about(n)}${lasting(n.access?.until)}` : "You can open the matter you asked for now";
     case "release": {
       const title = n.release?.title ?? "a package";
       if (n.release?.outcome === "approved") return `approved ${title}: it can go out`;
@@ -170,7 +171,8 @@ function words(n: Notice): string | null {
       return `asked you to see to ${(n.closing && CHECK_NAMES[n.closing.check]) ?? "a check"} so ${about(n)} can close`;
     case "share": {
       const what = n.object === "client" ? `the matters of ${about(n)}` : about(n);
-      return `shared ${what} with you${lasting(n.share?.until)}`;
+      if (n.share?.changed) return n.share.toView ? `changed your share of ${what} to view only` : `let you work on ${what}${lasting(n.share.until)}`;
+      return `shared ${what} with you${n.share?.toView ? " to view" : ""}${lasting(n.share?.until)}`;
     }
     case "cover": {
       const { covering = true, colleague = null, from = null, until = null } = n.cover ?? {};

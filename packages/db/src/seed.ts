@@ -1,6 +1,7 @@
 import { seedLocalAgreements } from "./seed-agreements";
 import { seedLocalDirectory } from "./seed-directory";
 import { seedLocalInvoices } from "./seed-invoices";
+import { seedLocalRetainers } from "./seed-retainers";
 import { seedLocalTime } from "./seed-time";
 import { localEvents } from "./seed-events";
 import { seedLocalMessages } from "./seed-messages";
@@ -78,6 +79,11 @@ export async function seedLocalFirm(db: SpectorDb): Promise<void> {
     await seedLocalInvoices(db);
   } catch (err) {
     console.warn("[spector] The sample invoices were not added", err);
+  }
+  try {
+    await seedLocalRetainers(db);
+  } catch (err) {
+    console.warn("[spector] The sample retainer requests were not added", err);
   }
   try {
     await seedLocalTime(db);

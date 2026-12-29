@@ -189,7 +189,7 @@ describe("who sees and sets a budget", () => {
 
     // On the matter's own activity too, where the rest of its lines stay.
     const activity = async (userId: string) => (await listActivity(db, { userId, firmId } as Parameters<typeof listActivity>[1], dispute, 500)).map((a) => String(a.action));
-    const billing = (a: string) => /^(billing|invoice)\./.test(a);
+    const billing = (a: string) => /^(billing|invoice|retainer)\./.test(a);
     const [hers, danas] = [await activity(priya), await activity(dana)];
     expect(danas.filter(billing)).toEqual(expect.arrayContaining(["billing.budget_set", "billing.rate_set", "invoice.finalized", "invoice.exported"]));
     expect(hers).toEqual(danas.filter((a) => !billing(a)));
