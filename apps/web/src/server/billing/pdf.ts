@@ -9,6 +9,7 @@ import { docDataOf, type CreditNote, type InvoiceDetail } from "@/lib/billing";
 import { localDataDir, localDbOn } from "@/lib/local-db";
 import { supabaseAdmin } from "@/lib/supabase-auth";
 import { row } from "@/server/sql";
+import { drawnLogoBytes } from "./letterhead";
 
 /*
  * A finalized invoice's PDF (M5, slice 1). It is drawn once, by the same component the editor previews with,
@@ -84,9 +85,21 @@ export async function readStoredInvoicePdf(path: string, env: Env = process.env)
   return files ? files.read(path) : null;
 }
 
+/** Draws a document with the firm's logo on it. A logo that can't be drawn never stops a bill: that one has the firm's name. */
+async function withLogo(q: Queryable, invoice: InvoiceDetail, draw: (logoSrc: string | null) => Promise<Buffer>): Promise<Buffer> {
+  const bytes = await drawnLogoBytes(q, invoice.firm.letterhead);
+  if (!bytes) return draw(null);
+  try {
+    return await draw(`data:image/png;base64,${bytes.toString("base64")}`);
+  } catch (error) {
+    console.error("[spector] A firm's logo could not be drawn on a billing PDF", error);
+    return draw(null);
+  }
+}
+
 /** The PDF of an invoice as it stands, drawn now. A draft says DRAFT across the page. */
-export function renderInvoicePdf(invoice: InvoiceDetail): Promise<Buffer> {
-  return renderToBuffer(InvoiceDocument({ data: docDataOf(invoice) }));
+export function renderInvoicePdf(q: Queryable, invoice: InvoiceDetail): Promise<Buffer> {
+  return withLogo(q, invoice, (logoSrc) => renderToBuffer(InvoiceDocument({ data: { ...docDataOf(invoice), logoSrc } })));
 }
 
 /**
@@ -113,7 +126,7 @@ async function keptPdf(path: string, recorded: boolean, draw: () => Promise<Buff
 export async function storedInvoicePdf(q: Queryable, firmId: string, invoice: InvoiceDetail, env: Env = process.env): Promise<Buffer> {
   if (invoice.status === "draft") throw new Error("A draft has no stored PDF.");
   const path = invoicePdfPath(firmId, invoice.id);
-  return keptPdf(path, invoice.hasPdf, () => renderInvoicePdf(invoice), () => row(q, "select 1 as one from public.invoice_set_pdf($1, $2)", [invoice.id, path]), env);
+  return keptPdf(path, invoice.hasPdf, () => renderInvoicePdf(q, invoice), () => row(q, "select 1 as one from public.invoice_set_pdf($1, $2)", [invoice.id, path]), env);
 }
 
 /** The stored PDF of a credit note, beside its invoice's under its own id. */
@@ -122,7 +135,7 @@ export async function storedCreditNotePdf(q: Queryable, firmId: string, invoice:
   return keptPdf(
     path,
     note.hasPdf,
-    () => renderToBuffer(CreditNoteDocument({ data: { note, invoice } })),
+    () => withLogo(q, invoice, (logoSrc) => renderToBuffer(CreditNoteDocument({ data: { note, invoice, logoSrc } }))),
     () => row(q, "select 1 as one from public.credit_note_set_pdf($1, $2)", [note.id, path]),
     env,
   );

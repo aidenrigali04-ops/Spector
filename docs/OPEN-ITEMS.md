@@ -898,7 +898,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 ### From M5, Slice 1 (invoicing: list, editor, invoice page; 2026-12-22)
 
-- The firm's address, phone and logo are not on the invoice: the firm has no such settings yet. The PDF shows the firm's name only.
+- ~~The firm's address, phone and logo are not on the invoice.~~ They are, from the brand the firm publishes (Slice 7a).
 - ~~There is no screen for billing settings.~~ Settings, Invoicing (Slice 5d).
 - The PDF uses the built-in Helvetica, so a name in a script outside Western European letters won't draw. A bundled font fixes it.
 - A void invoice's stored PDF doesn't say VOID.
@@ -1002,6 +1002,13 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - There is no tax report. The invoice export has the taxable amount, the tax, its name and the tax credited, by invoice.
 - A billing run's drafts are finalized with the rate they have. Only the editor says that a rate has changed since.
 - A firm that takes money in as it's paid (cash basis) has to work out the tax due from the payments export itself.
+
+### From M5, Slice 7a (the firm's letterhead on its bills; 2026-12-29)
+
+- A PDF and an email show the firm's name when the logo is an SVG. Drawing one there needs a step that turns it into a picture.
+- PDFs keep the built-in Helvetica, whatever font the brand has: no font file ships with the app.
+- On a dark screen the payment page puts the logo on a white plate. The brand's logo for dark backgrounds is drawn for its color, not for a dark page.
+- Some mail programs list the logo in an email as an attachment too.
 
 ### From M5, Slice 5c (retainer requests; 2026-12-29)
 

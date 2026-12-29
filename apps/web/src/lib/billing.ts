@@ -1,4 +1,5 @@
 import type { CreditReason, Discount, DisplayStatus, InvoiceStatus, LineKind } from "@spector/core";
+import type { Letterhead } from "./billing-letterhead";
 import type { InvoiceTax } from "./billing-tax";
 
 /*
@@ -223,6 +224,8 @@ export interface InvoiceFirm {
   /** Time is billed in steps of this many minutes, rounded up. */
   timeIncrementMinutes: number;
   paymentInstructions: string | null;
+  /** The brand the firm has published, or null. */
+  letterhead?: Letterhead | null;
 }
 
 /** What the PDF is drawn from: the same for the editor's preview and the stored file. */
@@ -252,6 +255,8 @@ export interface InvoiceDocData {
   memo: string | null;
   footer: string | null;
   firm: InvoiceFirm;
+  /** The letterhead's logo to draw, as a data URL. */
+  logoSrc?: string | null;
 }
 
 export function docDataOf(inv: InvoiceDetail): InvoiceDocData {
