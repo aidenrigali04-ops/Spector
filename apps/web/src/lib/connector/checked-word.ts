@@ -33,7 +33,7 @@ const DEFAULT_TITLE = "Checked draft";
 export type CheckedWordAnswer = WordAnswer | { kind: "checked-word"; id: string; url: string; title: string; version: string; changes: number; unplaced: number; flagged: number };
 
 export interface CheckedWordDeps {
-  runs: Pick<RunsDeps, "settings" | "counter" | "store" | "cancel" | "runs" | "now" | "sleep" | "reportUrl" | "maxBytes">;
+  runs: Pick<RunsDeps, "settings" | "counter" | "store" | "cancel" | "runs" | "now" | "sleep" | "reportUrl" | "maxBytes" | "isCheck">;
   /** Whether the run is a Word export's. */
   isExport(runId: string): Promise<boolean>;
   start(input: CheckedWordInput): Promise<string>;
