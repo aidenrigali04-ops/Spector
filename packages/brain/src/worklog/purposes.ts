@@ -113,6 +113,8 @@ export const WORK_PURPOSES = [
   "clients_cleanup",
   /** One line typed in Calendar, split into the parts of an event for the person to check and save. */
   "calendar_create",
+  /** Finding a document's answers to a review table's questions, each with its passage, for a person to accept or not. */
+  "review_tables_fill",
   /** A call whose caller named no purpose. */
   "unspecified",
 ] as const;

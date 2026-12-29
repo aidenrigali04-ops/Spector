@@ -28,6 +28,8 @@ export * from "./meetings/recap";
 export * from "./meetings/recorded";
 export * from "./meetings/tasks";
 export * from "./clients/brief";
+export * from "./tables/fill";
+export * from "./tables/recorded";
 export * from "./clients/cleanup";
 export * from "./clients/filters";
 export * from "./clients/log";
