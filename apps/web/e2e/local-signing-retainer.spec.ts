@@ -6,6 +6,9 @@ import { AUTH_STATE, expectAccessible, expectHydrated } from "./docs-support";
  * A retainer asked for in the agreement, on local mode's seeded firm: Dana turns it on as they send a copy of the
  * Bellhaven letter, the client reads it before signing, and once both have signed the client pays it from the page they
  * signed on, on a phone. The agreement's page says where it stands throughout.
+ *
+ * Its name puts it after local-agreements-onboarding and local-run-retainers: a run's specs share one database and go in
+ * name order, and this one leaves a signed engagement on the lease's matter, a retainer request and money in trust.
  */
 
 /** Most steps here are a server action on PGlite under next dev: they get longer. */

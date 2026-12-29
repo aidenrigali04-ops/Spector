@@ -123,4 +123,4 @@
 - **One rule for asking:** `private.retainer_ask_as` holds what `public.retainer_ask` did after its own checks, for the member there and for the agreement here.
 - **Not here:** bulk send asks for no retainers, and a template doesn't keep one.
 
-**Tests:** `packages/db/test/agreement-retainers.test.ts`, `retainers.test.ts` in `apps/web/src/server/agreements`, `retainers.test.tsx` in `apps/web/src/components/agreements`, and `e2e/local-agreements-retainer.spec.ts`.
+**Tests:** `packages/db/test/agreement-retainers.test.ts`, `retainers.test.ts` in `apps/web/src/server/agreements`, `retainers.test.tsx` in `apps/web/src/components/agreements`, and `e2e/local-signing-retainer.spec.ts`.
