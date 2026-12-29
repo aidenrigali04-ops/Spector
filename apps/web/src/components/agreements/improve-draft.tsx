@@ -76,7 +76,7 @@ const LISTED = new Intl.ListFormat("en-US", { type: "conjunction" });
 /** The most places one way shows before "and 3 more". */
 const SHOWN = 2;
 
-function Found({ found: { gaps, template }, asRead, host }: { found: Extract<DraftGaps, { status: "checked" }>; asRead: Reads; host: ImproveHost }) {
+function Found({ found: { gaps, template, skipped = [] }, asRead, host }: { found: Extract<DraftGaps, { status: "checked" }>; asRead: Reads; host: ImproveHost }) {
   const { editor, why, onShow, toText, onWrite, values } = host;
   const reads = useReadsAs(asRead);
   const { notify } = useShell();
@@ -321,7 +321,8 @@ function Found({ found: { gaps, template }, asRead, host }: { found: Extract<Dra
         </ul>
       ) : null}
       <p className="text-xs text-muted">
-        Checked: terms, amounts and dates that should match, and references{template ? `, and its sections against “${template}”` : ""}.{template ? "" : " It has no template to compare it with."} It isn&apos;t a legal review: read it through before you send it.
+        Checked: terms, amounts and dates that should match, and references{template ? `, and its sections against “${template}”` : ""}.{template ? "" : " It has no template to compare it with."}
+        {skipped.length ? ` Spector didn’t compare ${skipped.map((title) => `“${title}”`).join(", ")} from the template: look at ${skipped.length === 1 ? "that one" : "those"} yourself.` : ""} It isn&apos;t a legal review: read it through before you send it.
       </p>
     </div>
   );

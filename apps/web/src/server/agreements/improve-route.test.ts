@@ -22,6 +22,12 @@ let db: LocalDb;
 let member: MemberRow | null = null;
 /** What the model was given, call by call. */
 const asked: string[] = [];
+/** The lookup of who is named in a text fails. */
+let unread = false;
+vi.mock("../ai/consent", async (importActual) => {
+  const actual = await importActual<typeof import("../ai/consent")>();
+  return { ...actual, textsNamingWhoDeclinedAi: async (...args: Parameters<typeof actual.textsNamingWhoDeclinedAi>) => (unread ? Promise.reject(new Error("no answer")) : actual.textsNamingWhoDeclinedAi(...args)) };
+});
 vi.mock("@/lib/db", () => ({ firmDbOn: () => true, firmDbFromEnv: async () => db }));
 vi.mock("@/lib/member", async (importActual) => {
   const actual = await importActual<typeof import("@/lib/member")>();
@@ -159,6 +165,34 @@ describe("a draft agreement's loose ends", () => {
     const before = (await logged()).length;
     expect((await improve(id)).body.found).toEqual({ status: "empty" });
     expect(await logged()).toHaveLength(before);
+  });
+
+  it("are found without the template's sections that name a client who declined AI use, which it says it didn't compare", async () => {
+    const id = await copy();
+    const { template_id } = await detail(id);
+    const was = (await server("select body as id from public.agreement_templates where id = $1", [template_id])).rows[0]!.id;
+    const name = (await server("select name as id from public.clients where id = $1", [SEED.clients.ridgeway])).rows[0]!.id;
+    const added = "\n\n## Storage\n\nBoxes from Ridgeway Holdings LLC stay in our warehouse until spring.\n\n## Parking\n\nVisitors may park behind the building on weekdays before noon.";
+    await server("update public.agreement_templates set body = body || $2 where id = $1", [template_id, added]);
+    await server("update public.clients set name = 'Ridgeway Holdings LLC' where id = $1", [SEED.clients.ridgeway]);
+    try {
+      expect((await improve(id)).body.found).not.toHaveProperty("skipped");
+      expect(asked.at(-1)).toContain("stay in our warehouse");
+      await server("update public.clients set ai_consent = false where id = $1", [SEED.clients.ridgeway]);
+      expect((await improve(id)).body.found).toMatchObject({ status: "checked", template: "Engagement letter", skipped: ["Storage"] });
+      expect(asked.at(-1)).toContain("park behind the building");
+      expect(asked.at(-1)).not.toMatch(/Ridgeway|warehouse/);
+      // When that can't be looked up, none is compared, and each is said the same way.
+      unread = true;
+      const { found } = (await improve(id)).body as { found: Extract<DraftGaps, { status: "checked" }> };
+      expect(found.skipped).toEqual(expect.arrayContaining(["Storage", "Parking"]));
+      expect(found.gaps.filter((g) => g.kind === "missing")).toEqual([]);
+      expect(asked.at(-1)).not.toMatch(/warehouse|park behind the building/);
+    } finally {
+      unread = false;
+      await server("update public.clients set ai_consent = null, name = $2 where id = $1", [SEED.clients.ridgeway, name]);
+      await server("update public.agreement_templates set body = $2 where id = $1", [template_id, was]);
+    }
   });
 
   it("are only for a draft they can see and change", async () => {
