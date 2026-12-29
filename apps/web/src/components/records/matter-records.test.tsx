@@ -161,12 +161,12 @@ describe("reading a record again", () => {
     listMatterRecords.mockResolvedValue([FAILED]);
     const host = await show();
     expect(host.textContent).toContain(FAILED.failure);
-    await press(/^Try again: ER visit/);
+    await press(/^Try again to read ER visit/);
     expect(document.querySelector("[role=dialog]")!.textContent).toContain("Each scanned page is a paid reading.");
     expect(readMatterRecordAgain).not.toHaveBeenCalled();
     await press(/^Cancel$/);
     expect(readMatterRecordAgain).not.toHaveBeenCalled();
-    await press(/^Try again: ER visit/);
+    await press(/^Try again to read ER visit/);
     await press(/^Try again$/);
     expect(readMatterRecordAgain).toHaveBeenCalledExactlyOnceWith("a");
     expect(document.querySelector("[role=dialog]")).toBeNull();
@@ -177,7 +177,7 @@ describe("reading a record again", () => {
     listMatterRecords.mockResolvedValue([{ ...FAILED, type: WORD_FILE, name: "Lease.docx" }]);
     readMatterRecordAgain.mockResolvedValue({ ok: false, message: "This record was removed, or you no longer have access to it." });
     const host = await show();
-    await press(/^Try again: Lease/);
+    await press(/^Try again to read Lease/);
     expect(readMatterRecordAgain).toHaveBeenCalledExactlyOnceWith("a");
     expect(host.querySelector("[role=alert]")!.textContent).toBe("This record was removed, or you no longer have access to it.");
   });

@@ -142,7 +142,7 @@ test("a record that couldn't be read is tried again, from the list and from its 
   await failRecord(VISIT, "Spector couldn't finish reading this record.");
   await openRecords(page);
   await expect(row(page, VISIT)).toContainText("Couldn't read");
-  await row(page, VISIT).getByRole("button", { name: `Try again: ${VISIT}` }).click();
+  await row(page, VISIT).getByRole("button", { name: `Try again to read ${VISIT}` }).click();
   const dialog = page.getByRole("dialog", { name: `Read ${VISIT} again?` });
   await expect(dialog).toContainText("Each scanned page is a paid reading.");
   await shot(page, "again-3-failed");
@@ -153,7 +153,7 @@ test("a record that couldn't be read is tried again, from the list and from its 
 
   await failRecord(VISIT, "Spector couldn't finish reading this record.");
   await page.reload();
-  const again = page.getByRole("button", { name: `Try again: ${VISIT}` });
+  const again = page.getByRole("button", { name: `Try again to read ${VISIT}` });
   await expectHydrated(again);
   await expectAccessible(page);
   await again.click();

@@ -42,7 +42,7 @@ export function ReadAgain({ record, pages, onDone }: { record: { id: string; nam
     <>
       <Button size="xs" loading={busy && !asking} onClick={() => (record.type === WORD_FILE ? void read() : setAsking(true))}>
         {label}
-        <span className="sr-only">{pages ? ` of ${record.name}` : `: ${record.name}`}</span>
+        <span className="sr-only">{pages ? ` of ${record.name}` : ` to read ${record.name}`}</span>
       </Button>
       {asking ? null : wrong}
       <Dialog

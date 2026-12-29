@@ -41,7 +41,7 @@ The product is built as modules, each modeled on a product people already know. 
   - Slice 2, part 4 (`integrations/stops-and-waiting`, migration `20261228001578_updates_say_when_they_stop.sql`, Dec 29): one notice when a member's HubSpot connection stops (kind `tool_stopped`), and how many new companies and contacts HubSpot has. A link to a tool's page in Integrations is `toolPath` in `lib/integrations/return.ts`. Still off on the live site.
   - Next: what's left of Slice 2, in the order integrations.md gives ("Not built yet").
 
-**Case Review** ([cr-case-review.md](cr-case-review.md)). Open since Dec 28, when the owner asked for every unfinished slice to be finished; nobody has it yet. Slices 1 and 2 overlap M0's D4 to D6, so start by writing down what's really left. Slices 3 to 5 hold the parts that only suit personal injury (chronology, providers, records tracker and bill lines), and other practice areas come later.
+**Case Review** ([cr-case-review.md](cr-case-review.md)). The M1 owner has Slices 1 and 2 since Dec 29; what was left of them is three parts, listed at the top of §3 there. Part 1 (the notice of what's kept, and reading a record again) is built, part 2 (the passage on the page image, printed page numbers) is next, and part 3 (deleting a closed matter's records for good) waits for the owner. Slices 3 to 5 hold the parts that only suit personal injury (chronology, providers, records tracker and bill lines) and wait for the owner; other practice areas come later.
 
 [OPEN-ITEMS.md](../OPEN-ITEMS.md) has the smaller things parked along the way. Each slice adds its own section.
 
@@ -145,7 +145,7 @@ Dec 29, about 9:45 am Pacific, after #402 merged. The newest migration on `main`
 - **Agreements' AI (the M3 owner session),** one pull request each, after #403: improve (undefined terms, dates and amounts that disagree, broken cross-references, missing clauses), then fill the blanks. That one uses Smart fill's `packages/brain/src/features/blanks.ts`. Asking about an agreement is already there, behind ⌘J.
 - **AI owner:** in Docs, after comments, a side-by-side with Gemini in Google Docs. Then Calendar and Review Tables.
 - **The connector:** the review panel, `find_authorities` and the demo test (see its section below).
-- **Nobody yet:** Case Review.
+- **M1 owner:** Case Review, Slices 1 and 2.
 
 **Paid AI tests: none (owner, Dec 29).** None has run, and nothing waits for one. Don't ask for one. The cases are written, so if an answer turns out poor on the live site, this is what it costs to measure that feature. Costs are estimates.
 
@@ -244,7 +244,7 @@ Transcription, recording, Zoom, Gmail and Outlook still wait: they need other pr
 - **The connector** is built by a session of its own. Ask the owner before you start on it.
 - **Merge desk:** merges ready pull requests, pushes their migrations, checks the live site after each, and keeps this file.
 - **Finished:** the client onboarding session (all seven parts of the portal redesign), the S owner (S1 to S28), and M2, M6 and M8 apart from their AI slices.
-- **Open, nobody yet:** Case Review.
+- **M1 owner:** Case Review, Slices 1 and 2.
 - **Waits for the owner:** see "Questions for the owner" at the end.
 
 ### M0. Chat and Verify
