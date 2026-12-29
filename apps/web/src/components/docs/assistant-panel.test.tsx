@@ -5,6 +5,11 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "../ui";
 import { ASK_DOC_LABEL, AssistantPanel, EXPLAIN, SELECTION_PROMPTS, SUMMARIZE } from "./assistant-panel";
+import { HAND_ON } from "./hand-on";
+
+// The cards of work handed on reach the server's actions only when one is confirmed (hand-on.test.tsx).
+vi.mock("@/app/(paper)/(app)/calendar/actions", () => ({ moveEvent: vi.fn() }));
+vi.mock("@/server/chat/change-actions", () => ({ confirmNew: vi.fn(), undoNew: vi.fn() }));
 
 /*
  * Spector beside a document: what it asks the server, what it says of each kind of answer, where a point's links go,
@@ -474,5 +479,68 @@ describe("asking for new text or a change", () => {
     await ask("Translate this into Spanish");
     expect(fetched).toHaveBeenCalledTimes(2);
     expect(onTranslate).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("work to hand on", () => {
+  const ASK = "Make a task for Sam to send the receipts by March 3, 2027";
+  const handOn = { title: "Demand letter" };
+  const task = {
+    kind: "add_task",
+    title: "Send the receipts",
+    on: { clientId: "c1", matterId: "m1", name: "Harbor lease" },
+    assignee: { id: "u2", name: "Sam Reyes" },
+    day: "2027-03-03",
+    notes: "",
+  };
+  const handed = { status: "handed", items: [{ proposal: task, from: [RENT], unsure: [], notes: [] }], cant: [], dropped: 0, people: [{ id: "u1", name: "Dana" }, { id: "u2", name: "Sam Reyes" }] };
+  const comes = (reply: object) => Response.json({ handOn: reply, revision: 7 });
+
+  it("goes to its own route and comes back on cards, each with its way to the passage", async () => {
+    fetched.mockImplementation(async () => comes(handed));
+    show({ handOn });
+    await ask(ASK);
+    expect(fetched.mock.lastCall![0]).toBe("/api/docs/d1/hand-on");
+    expect(sent()).toEqual({ ask: ASK });
+    expect(onRead).toHaveBeenCalledExactlyOnceWith(7);
+    expect(text()).toContain("Make a task on Harbor lease");
+    expect([...document.querySelectorAll("input")].map((i) => i.value)).toEqual(["Send the receipts", "2027-03-03"]);
+    await click("Go to 4.2 Rent is $14,800 a month, due on the first.");
+    expect(onGoTo).toHaveBeenCalledExactlyOnceWith(RENT);
+    expect(document.activeElement).toBe(box());
+  });
+
+  it("is about what's selected when something is, and is offered on an empty panel only where it's on", async () => {
+    fetched.mockImplementation(async () => comes(handed));
+    const targets = [{ index: 3, start: 0, end: 4, text: "Rent" }];
+    show();
+    expect(button(HAND_ON)).toBeUndefined();
+    show({ handOn });
+    expect(button(HAND_ON)).toBeDefined();
+    show({ handOn, subject: { words: "Rent", targets, how: "ask", n: 1 } });
+    await act(async () => void (await new Promise((done) => setTimeout(done, 5))));
+    await ask("Make a task of this");
+    expect(sent()).toEqual({ ask: "Make a task of this", about: targets });
+  });
+
+  it("is asked as a question when there was no work in it, once, and tried again as one", async () => {
+    fetched.mockImplementation(async (url) => (url.endsWith("/hand-on") ? comes({ status: "not_handed" }) : Response.json({ error: "Spector is busy." }, { status: 503 })));
+    show({ handOn });
+    await ask(ASK);
+    expect(fetched.mock.calls.map(([url]) => url)).toEqual(["/api/docs/d1/hand-on", "/api/docs/d1/assistant"]);
+    expect(sent()).toEqual({ kind: "question", question: ASK, earlier: [] });
+    expect(text().split(ASK)).toHaveLength(2);
+    fetched.mockImplementation(async () => says(answered));
+    await click("Try again");
+    expect(fetched.mock.lastCall![0]).toBe("/api/docs/d1/assistant");
+    expect(text()).toContain("The rent is $14,800 a month.");
+  });
+
+  it("is a question like any other where it's off, and so is a question about work already in the text", async () => {
+    show();
+    await ask(ASK);
+    show({ handOn });
+    await ask("What tasks does this leave us?");
+    expect(fetched.mock.calls.map(([url]) => url)).toEqual(["/api/docs/d1/assistant", "/api/docs/d1/assistant"]);
   });
 });
