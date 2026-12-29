@@ -576,6 +576,45 @@ Migration `20261228001037_disputes.sql`. Browser spec `apps/web/e2e/local-refund
 - **Review (one round).** Fixed: credit could be used on an invoice finalized at the moment its payment was disputed; the notices gave the whole disputed amount as owed on the invoice when part of it had been kept as credit; an old payment's dispute was missing from the Payments tab in a firm with more than 500 newer payments; that tab showed the payment's amount, not the dispute's; the drafted answer could say the client opened the invoice when only the firm had; files close to 4.5 MB could be refused by the host with a message about the connection; and line breaks counted twice toward the answer's limit.
 - **Tests.** `packages/core/src/billing/disputes.test.ts` (9), `packages/db/test/disputes.test.ts` (20), `apps/web/src/server/billing/disputes.test.ts` (8), and one in each of the notifications and closing tests.
 
+## Slice 5: billing across the firm
+
+Four PRs, each something a person can try: **5a** billing runs; **5b** the Overview, exports, and billing on Clients' pages; **5c** matter budgets and retainer requests; **5d** the billing settings page.
+
+### Calls made for this slice
+
+- **A run is a batch of ordinary drafts.** One invoice per matter, each with that matter's unbilled work up to a day. After that every invoice is reviewed, approved, finalized, sent, voided or deleted as any other is, and the run's page only gathers them.
+- **Fee terms decide what a run bills.** Time goes on the draft for hourly and retainer matters, and for those with no fee terms set. On flat-fee, contingency and pro bono matters only expenses do: their time isn't billed by the hour. The row says so.
+- **Work up to a day.** The last day of last month, until someone picks another. Later work stays unbilled.
+- **A matter with a draft already** is listed and not ticked, so nobody gets two bills by accident.
+- **What doesn't fit stays unbilled.** An invoice holds 500 lines. A run takes the oldest work first and says what it left.
+- **Each invoice stands alone.** Approving or sending many goes one invoice at a time, from the page, and one that fails is named and doesn't stop the rest. What is done is done: the page shows each invoice's own state, so a run can be picked up later by anyone.
+- **Who runs it:** whoever sees billing, over the matters they can open. A run shows each reader only the invoices they can open, and its counts and totals are of those. Nothing says that there are others.
+- **Realization is billed ÷ worked value; collection is collected ÷ billed.** Worked value is hours at the rate recorded, before write-downs. Both are by the invoice's issue date, so a month's figures settle once its invoices go out.
+- **No trust balance,** as before. A retainer request says what was asked and what came in, not what is left.
+
+### 5a tasks: billing runs
+
+- [ ] **Core:** `lastDayOfLastMonth`, and `runBillsTime` for which fee terms bill time. Unit tests first.
+- [ ] **Database:** `billing_runs` with row-level security; `invoices.billing_run_id`; `billing_run_candidates(through)`, each matter with unbilled work, its hours, amounts, oldest day and whether it has a draft; `billing_run_create(through, matters, key)`, once per key, every draft or none. Tests: a walled matter is never listed or counted, the same work never lands on two invoices, a repeat makes nothing twice, fee terms, and the 500-line limit.
+- [ ] **Server and web:** Bill clients, on Invoices: pick a day, filter by client, lead attorney, practice area and smallest amount, tick matters, create the drafts. The run's page: its invoices by what they wait for, with Ask for approval, Approve, and Finalize and send for those ticked. Past runs.
+- [ ] **E2E** and docs.
+
+### 5b tasks: the Overview, exports, and Clients
+
+- [ ] **Database:** `ar_aging` and the Overview's figures, as functions that read as the member.
+- [ ] **Overview tab:** what is owed by age (current, 1–30, 31–60, 61–90, over 90 days) with the clients behind each, collected this month and in the last twelve, unbilled work by age, and realization and collection by attorney and practice area.
+- [ ] **Exports:** the invoice list as filtered, time, expenses and payments, to CSV and Excel; LEDES 1998B for one invoice, checked against a fixture file.
+- [ ] **Clients** (M1's pages, agreed with its owner first): a Due column, a Billing card on client and matter records, and overdue invoices under Needs attention.
+
+### 5c tasks: budgets and retainer requests
+
+- [ ] **Budgets:** a fee budget on a matter; what is used is billed plus unbilled work; an alert at 80% and at 100%, on the matter, on its drafts and to its lead.
+- [ ] **Retainer requests:** ask a client for money into trust, by email and a payment page; list what was asked and paid. The card fee is from operating, never from trust.
+
+### 5d tasks: billing settings
+
+- [ ] One page for owners and admins: number prefix and starting number, terms, memo, footer, payment instructions, time increment, approval, reminders (moved from the Payments tab), tax rates, flat-fee items and expense types.
+
 ## Slices 2 to 7, outlined
 
 **2. Time, expenses and rates.** Rates: a timekeeper's default with client and matter overrides from a date, on a Rates page under billing settings. The timer sits in the top bar (a few lines in the shell): start, pause and stop, switch matters, one running timer per person, and the elapsed time in the tab's title. The Time tab has a week grid and a list, both by matter. Quick entry, "1.5 smith v jones draft reply to motion", is parsed in core by `parseQuickEntry` into hours, matter and narrative. Each entry has a billable kind (billable, no charge, non-billable), UTBMS task and activity codes on litigation matters, and a status: submitted, then approved by the matter's attorney. The Expenses tab takes receipts by drag or paste into the `receipts` bucket, with expense types. A matter's unbilled work (`matter_wip`) shows on the draft as "+ Add unbilled work (6)"; added entries become linked lines, are billed and locked when the invoice is finalized, and are released if the line is removed or the invoice voided. Pre-bill review on the draft: write down by amount or percent, no charge, move to another matter with a note, split, and Reprice at today's rates. Approval: a billing coordinator asks, the lead attorney sees it under Needs attention and approves or sends it back with a note, and Finalize needs approval when the firm requires it. For paralegals and staff, the module opens on their Time. The seed adds the entries behind every seeded time line and the six unbilled entries on Office lease renewal.
@@ -586,16 +625,24 @@ Migration `20261228001037_disputes.sql`. Browser spec `apps/web/e2e/local-refund
 
 **5. Billing across the firm.** Billing runs: pick matters with unbilled work (by client, lead attorney, practice area or minimum amount), make every draft at once, then work the review queue, approve in bulk and send in bulk. The Overview tab shows aging (current, 1–30, 31–60, 61–90, over 90 days), collected this month, unbilled work, realization (billed ÷ worked value) and collection rate (collected ÷ billed), by attorney and practice area. Export from the list to CSV or Excel with core's `toCsv` and `toXlsx`, and LEDES 1998B for one invoice, pinned by a fixture file. In Clients, a few lines each: a Due column on the client index, a Billing card on client and matter records, and overdue invoices under Needs attention. Matter budgets alert at 80% and 100%. Retainer requests ask for money into trust through the pay page and are listed with no trust balance shown. The billing settings page: prefix and starting number, terms, memo, footer, payment instructions, time increment, approval, reminder schedule, tax rates, flat-fee items and expense types.
 
-**6. AI in Invoicing.** The blueprint's AI table, each a gateway feature with structured output, a versioned prompt, sample fixtures for tests, and an eval set:
+**6. AI in Invoicing.** After Slice 5, following the AI owner's ai-slices.md. Each is a gateway feature with structured output, a versioned prompt, sample fixtures for tests and an eval set. The part that reads the firm's records is shared with the other AI slices; only the billing pieces are added here. Everything is read as the person asking.
 
-- Time suggestions from the day's calendar, email and document work, with drafted narratives, each one for the person to accept.
-- Narrative cleanup in the firm's style, flagging block billing and vague entries.
-- The pre-bill check: duplicates, budget overruns, rate mismatches, block billing, missing codes, and entries on closed matters.
-- Invoice from words: "Bill Acme for the lease work through Friday" makes a draft for a lawyer to review.
-- Collections drafts: reminders written for a lawyer to approve, never sent on their own.
-- Billing answers in the chat ("What does Acme owe?"), reading only what the asker may see.
+- [ ] **The pre-bill check, first.** A draft's lines against the signed engagement agreement and the matter's fee terms (rates, caps, flat fees, expense limits, how often to bill), the calendar and meetings (a hearing billed on a day it was canceled), closed matters and the budget. Code finds duplicates, rate mismatches and overruns; the model only reads terms and narratives. Each finding links to its clause or entry. With no agreement in Spector, "No agreement on file" is a finding of its own, never a clean result.
+- [ ] **Time suggestions.** The person's own day: events, meetings, documents and agreements they worked on and tasks they finished, less what is already logged. Hours come only from something measured (an event, a meeting, a timer). Otherwise they are left empty for the person to fill in.
+- [ ] **Narrative cleanup,** on drafts and unbilled entries only. It can't change hours, date or rate, or add work the entry doesn't mention. It flags block billing, vague entries, and strategy that shouldn't be on a bill.
+- [ ] **Invoice from words.** Finds the client and matter, and asks when more than one fits. Code then picks the unbilled work and applies the fee terms. The result is a draft.
+- [ ] **Collections drafts,** from the invoice, payments, credit, refunds, disputes, earlier reminders, the agreement's late-payment terms, and what the client promised in notes or meetings. No interest or late fee unless the agreement has it. None while a dispute is open, or after one is lost until someone resumes reminders.
+- [ ] **Billing answers in the chat,** from the queries the pages use.
 
-Without a live key, build the UI, the plumbing, the access checks and fixture replays; skip live prompt tuning and live eval runs.
+Rules on top of ai-slices.md:
+
+- Every amount, total, date and rate comes from the database or from code, never from the model.
+- It proposes and a person acts. It never finalizes, sends, records a payment, credits, refunds or touches trust money.
+- What a client will read never carries an internal note, another client's matter or legal strategy.
+- One matter per call, in a billing run too, so nothing crosses between clients.
+- Paralegals and staff get only their own time, with no rates or amounts.
+- A client's no to AI holds for all of it.
+- Live evals run once per feature, after the owner's yes. Until then: the screens, the plumbing, the access checks and fixture replays.
 
 **7. Acceptance.** The side-by-side review against Stripe for every row of the inventory. A VoiceOver pass: amounts read with their currency, status pills carry text, and the editor's preview is labeled. The phone layout, with the list as cards, the invoice page, and the pay page treated as first class because clients pay from their phones. Every keyboard shortcut. And the acceptance list below as Playwright tests.
 
