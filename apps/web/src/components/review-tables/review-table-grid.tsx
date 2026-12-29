@@ -20,7 +20,7 @@ import {
   saveReviewCell,
 } from "@/app/(paper)/(app)/review-tables/actions";
 import { cn } from "@/lib/cn";
-import { cellsOpen } from "@/lib/review-fill";
+import { openCells, type OpenCells } from "@/lib/review-fill";
 import {
   ANSWER_TYPE_LABELS,
   ANSWER_TYPES,
@@ -34,6 +34,7 @@ import {
 } from "@/lib/review-tables";
 import type { AddableRecord, EarlierAnswer, KeptAnswer, ReviewCell, ReviewDocument, ReviewQuestion, ReviewTable, SourcePage } from "@/server/review-tables/queries";
 import type { ReviewSuggestion } from "@/server/review-tables/suggestions";
+import { SpectorMark } from "../brand/logos";
 import { useShell } from "../shell/shell-context";
 import {
   Badge,
@@ -100,7 +101,9 @@ export function ReviewTableGrid({
     return s?.status === "suggested" ? s : null;
   };
   const waiting = fill ? table.documents.reduce((n, d) => n + table.questions.filter((q) => toCheck(d, q)).length, 0) : 0;
-  const openFor = (q: ReviewQuestion) => cellsOpen(table.documents, (row) => cellAt(cellKey(row, q.id)) !== null, (row) => fill?.suggestionAt(cellKey(row, q.id)) ?? null);
+  const openIn = (documents: ReviewDocument[], questions: ReviewQuestion[]) =>
+    openCells(documents, questions, (row, column) => cellAt(cellKey(row, column)) !== null, (row, column) => fill?.suggestionAt(cellKey(row, column)) ?? null);
+  const every = fill ? openIn(table.documents, table.questions) : null;
 
   return (
     <div className="flex w-full flex-col gap-4 px-4 py-6 md:px-6">
@@ -116,6 +119,12 @@ export function ReviewTableGrid({
         {table.documents.length > 0 && table.questions.length > 0 ? <ExportTable tableId={table.id} /> : null}
         {readOnly ? null : (
           <>
+            {fill && every?.asks.length ? (
+              <Button size="sm" disabled={fill.pressed?.running} onClick={() => fill.ask("Every empty cell", every)}>
+                <SpectorMark size={14} />
+                Fill empty cells
+              </Button>
+            ) : null}
             <RenameTable table={table} />
             <AddQuestion tableId={table.id} />
             <AddDocuments table={table} />
@@ -164,7 +173,7 @@ export function ReviewTableGrid({
                         </span>
                       </span>
                       {readOnly && q.history.length === 0 ? null : (
-                        <QuestionActions question={q} timeZone={timeZone} readOnly={readOnly} fill={fill && table.documents.length ? { ...openFor(q), fill } : null} />
+                        <QuestionActions question={q} timeZone={timeZone} readOnly={readOnly} fill={fill && table.documents.length ? { fill, open: openIn(table.documents, [q]) } : null} />
                       )}
                     </span>
                   </th>
@@ -194,7 +203,7 @@ export function ReviewTableGrid({
                             </span>
                           ) : null}
                         </span>
-                        {readOnly ? null : <RowActions document={d} />}
+                        {readOnly ? null : <RowActions document={d} fill={fill && !rowReadOnly && !d.removed ? { fill, open: openIn([d], table.questions) } : null} />}
                       </span>
                     </th>
                     {table.questions.map((q) => {
@@ -540,8 +549,21 @@ function SourcePicker({
   );
 }
 
-/** A document's menu: leave it out of the table with a reason, or bring it back. */
-function RowActions({ document }: { document: ReviewDocument }) {
+/** Fill with Spector, with what a press would ask for. */
+interface FillItem {
+  fill: TableFill;
+  open: OpenCells;
+}
+function FillMenuItem({ title, item: { fill, open } }: { title: string; item: FillItem }) {
+  return (
+    <MenuItem disabled={!open.asks.length || fill.pressed?.running} onSelect={() => fill.ask(title, open)}>
+      {open.asks.length ? "Fill with Spector" : "Nothing left to fill"}
+    </MenuItem>
+  );
+}
+
+/** A document's menu: fill its cells, leave it out of the table with a reason, or bring it back. */
+function RowActions({ document, fill }: { document: ReviewDocument; fill: FillItem | null }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
@@ -562,6 +584,7 @@ function RowActions({ document }: { document: ReviewDocument }) {
           </IconButton>
         </MenuTrigger>
         <MenuContent align="end">
+          {fill ? <FillMenuItem title={document.name} item={fill} /> : null}
           {document.excluded ? (
             <MenuItem onSelect={restore}>Bring back into review</MenuItem>
           ) : (
@@ -837,8 +860,8 @@ function QuestionActions({
   question: ReviewQuestion;
   timeZone: string;
   readOnly: boolean;
-  /** Fill with Spector, with the documents a press would read; null where it's off. */
-  fill: { fill: TableFill; open: string[]; decided: number } | null;
+  /** Null where it's off. */
+  fill: FillItem | null;
 }) {
   const [open, setOpen] = useState<"edit" | "history" | null>(null);
   return (
@@ -850,11 +873,7 @@ function QuestionActions({
           </IconButton>
         </MenuTrigger>
         <MenuContent align="end">
-          {fill ? (
-            <MenuItem disabled={!fill.open.length || fill.fill.pressed?.running} onSelect={() => fill.fill.askColumn(question, fill.open, fill.decided)}>
-              {fill.open.length ? "Fill with Spector" : "Nothing left to fill"}
-            </MenuItem>
-          ) : null}
+          {fill ? <FillMenuItem title={question.question} item={fill} /> : null}
           {readOnly ? null : <MenuItem onSelect={() => setOpen("edit")}>Edit question…</MenuItem>}
           {question.history.length > 0 ? <MenuItem onSelect={() => setOpen("history")}>Earlier versions…</MenuItem> : null}
         </MenuContent>

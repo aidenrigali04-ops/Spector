@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ReviewSuggestion } from "@/server/review-tables/suggestions";
-import { cellsOpen, newPress, notFoundSaid, pressFill, pressSaid, STOPPED, suggestionNotes, type FillPress } from "./review-fill";
+import { newPress, notFoundSaid, openCells, pressFill, pressSaid, STOPPED, suggestionNotes, type FillPress } from "./review-fill";
 
 /* Fill with Spector in a review table: going through a column's documents, and what the screen says of it. */
 
@@ -124,7 +124,17 @@ describe("a press on a question", () => {
       reading: suggestion({ status: "asked", reading: true }),
       "given-up": suggestion({ status: "asked" }),
     };
-    expect(cellsOpen(documents, (row) => row === "answered", (row) => s[row] ?? null)).toEqual({ open: ["empty", "changed", "given-up"], decided: 2 });
+    expect(openCells(documents, [{ id: "q1" }], (row) => row === "answered", (row) => s[row] ?? null)).toEqual({
+      asks: ["empty", "changed", "given-up"].map((row) => ({ row, columns: ["q1"] })),
+      decided: 2,
+    });
+  });
+
+  it("asks a document's questions together, ten at a time, and its others after the other documents", () => {
+    const questions = Array.from({ length: 12 }, (_, i) => ({ id: `q${i + 1}` }));
+    const documents = ["a", "b"].map((id) => ({ id, removed: false, excluded: null }));
+    const { asks } = openCells(documents, questions, (row, column) => row === "b" && ["q1", "q2", "q3"].includes(column), () => null);
+    expect(asks.map((x) => [x.row, x.columns.length, x.columns[0]])).toEqual([["a", 10, "q1"], ["b", 9, "q4"], ["a", 2, "q11"]]);
   });
 });
 

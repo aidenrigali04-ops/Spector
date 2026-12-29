@@ -1,4 +1,4 @@
-import { inItsWords, pagesSaid, TABLE_FILL_AT_ONCE, type TableAnswerType } from "@spector/core";
+import { inItsWords, pagesSaid, TABLE_FILL_AT_ONCE, TABLE_FILL_QUESTIONS_MAX, type TableAnswerType } from "@spector/core";
 import { OFFLINE_COPY } from "@/components/ai/asking";
 import type { ReviewSuggestion } from "@/server/review-tables/suggestions";
 
@@ -153,21 +153,38 @@ export function pressSaid(p: FillPress): string[] {
   ];
 }
 
-/** Which of a table's cells a press on a question asks for, and those it leaves because somebody decided there already. */
-export function cellsOpen(
+/** What a press asks for: a document at a time, with those of its questions that nobody has answered or decided on. */
+export interface OpenCells {
+  asks: DocumentAsk[];
+  /** Cells left alone because a suggestion there was dismissed, or its answer cleared. */
+  decided: number;
+}
+
+/**
+ * The cells a press asks for, over these documents and questions. A document with more questions than one call takes
+ * comes round again after the others, so a press never goes over the same document twice at once.
+ */
+export function openCells(
   documents: readonly { id: string; removed: boolean; excluded: unknown }[],
-  answered: (row: string) => boolean,
-  suggestion: (row: string) => Pick<ReviewSuggestion, "status" | "outdated" | "reading"> | null,
-): { open: string[]; decided: number } {
-  const open: string[] = [];
+  questions: readonly { id: string }[],
+  answered: (row: string, column: string) => boolean,
+  suggestion: (row: string, column: string) => Pick<ReviewSuggestion, "status" | "outdated" | "reading"> | null,
+): OpenCells {
+  const rounds: DocumentAsk[][] = [];
   let decided = 0;
   for (const d of documents) {
-    if (d.removed || d.excluded || answered(d.id)) continue;
-    const s = suggestion(d.id);
-    if (!s || (!s.reading && (s.status === "asked" || s.outdated))) open.push(d.id);
-    else if (s.status === "dismissed" || s.status === "cleared") decided++;
+    if (d.removed || d.excluded) continue;
+    const open: string[] = [];
+    for (const { id } of questions) {
+      if (answered(d.id, id)) continue;
+      const s = suggestion(d.id, id);
+      if (!s || (!s.reading && (s.status === "asked" || s.outdated))) open.push(id);
+      else if (s.status === "dismissed" || s.status === "cleared") decided++;
+    }
+    for (let i = 0; i * TABLE_FILL_QUESTIONS_MAX < open.length; i++)
+      (rounds[i] ??= []).push({ row: d.id, columns: open.slice(i * TABLE_FILL_QUESTIONS_MAX, (i + 1) * TABLE_FILL_QUESTIONS_MAX) });
   }
-  return { open, decided };
+  return { asks: rounds.flat(), decided };
 }
 
 const pages = (nos: readonly number[]) => `${nos.length === 1 ? "Page" : "Pages"} ${pagesSaid(nos)}`;

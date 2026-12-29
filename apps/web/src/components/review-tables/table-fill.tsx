@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { acceptReviewSuggestion, dismissReviewSuggestion } from "@/app/(paper)/(app)/review-tables/actions";
-import { LEFT_OUT_COPY, newPress, notFoundSaid, pressFill, pressSaid, suggestionNotes, type DocumentAsk, type FillPress, type LeftOut } from "@/lib/review-fill";
+import { LEFT_OUT_COPY, newPress, notFoundSaid, pressFill, pressSaid, suggestionNotes, type DocumentAsk, type FillPress, type LeftOut, type OpenCells } from "@/lib/review-fill";
 import { formatAnswer, sourceHref } from "@/lib/review-tables";
 import type { ReviewCell, ReviewDocument, ReviewQuestion } from "@/server/review-tables/queries";
 import type { ReviewSuggestion } from "@/server/review-tables/suggestions";
@@ -15,7 +15,7 @@ import { useShell } from "../shell/shell-context";
 import { Button, FOCUS_RING, IconButton, Spinner } from "../ui";
 
 /*
- * Fill with Spector in a review table: a press on a question reads the documents it has no answer for, and each cell
+ * Fill with Spector in a review table: a press on a question, a document or the whole table reads what has no answer yet, and each cell
  * shows what was found beside its passage, to accept, change or dismiss. Nothing here is an answer until somebody
  * accepts it.
  */
@@ -23,11 +23,12 @@ import { Button, FOCUS_RING, IconButton, Spinner } from "../ui";
 export const cellKey = (rowId: string, columnId: string) => `${rowId}:${columnId}`;
 
 interface Pressed {
-  question: ReviewQuestion;
+  /** What was asked for: a question, a document, or every empty cell. */
+  title: string;
   running: boolean;
   state: FillPress;
-  /** Documents still to read after these. */
-  rest: string[];
+  /** What's still to ask after these. */
+  rest: DocumentAsk[];
 }
 
 export interface TableFill {
@@ -35,8 +36,8 @@ export interface TableFill {
   leftAt: (key: string) => LeftOut | null;
   readingAt: (key: string) => boolean;
   pressed: Pressed | null;
-  /** Reads up to twenty of these documents for one question. */
-  askColumn: (question: ReviewQuestion, rows: readonly string[], decided: number) => void;
+  /** Asks for these, up to twenty documents at a press. */
+  ask: (title: string, open: OpenCells) => void;
   /** Reads one document for one cell, whatever came of it before. */
   askCell: (rowId: string, question: ReviewQuestion) => void;
   stop: () => void;
@@ -54,11 +55,11 @@ export function useTableFill(tableId: string, loaded: readonly ReviewSuggestion[
   const [left, setLeft] = useState<ReadonlyMap<string, LeftOut>>(() => new Map());
   const [reading, setReading] = useState<ReadonlySet<string>>(() => new Set());
   const [pressed, setPressed] = useState<Pressed | null>(null);
-  const column = useRef<AbortController | null>(null);
+  const press = useRef<AbortController | null>(null);
   const cells = useRef(new Set<AbortController>());
   // Leaving the page stops what's being read for it.
   useEffect(() => {
-    const [one, all] = [column, cells.current];
+    const [one, all] = [press, cells.current];
     return () => {
       one.current?.abort();
       for (const c of all) c.abort();
@@ -74,7 +75,7 @@ export function useTableFill(tableId: string, loaded: readonly ReviewSuggestion[
     setLeft((m) => new Map([...m].filter(([k]) => !keys.includes(k))));
     let elsewhere = false;
     const done = (some: readonly string[]) => setReading((r) => new Set([...r].filter((k) => !some.includes(k))));
-    const press = await pressFill(tableId, asks, {
+    const came = await pressFill(tableId, asks, {
       signal,
       decided,
       onPress,
@@ -95,7 +96,7 @@ export function useTableFill(tableId: string, loaded: readonly ReviewSuggestion[
     });
     done(keys);
     if (elsewhere) router.refresh();
-    return press;
+    return came;
   };
 
   return {
@@ -103,15 +104,18 @@ export function useTableFill(tableId: string, loaded: readonly ReviewSuggestion[
     leftAt: (key) => left.get(key) ?? null,
     readingAt: (key) => reading.has(key),
     pressed,
-    askColumn: (question, rows, decided) => {
-      column.current?.abort();
+    ask: (title, { asks, decided }) => {
+      press.current?.abort();
       const controller = new AbortController();
-      column.current = controller;
-      const now = rows.slice(0, TABLE_FILL_DOCUMENTS_MAX);
-      const about = { question, rest: rows.slice(TABLE_FILL_DOCUMENTS_MAX) };
-      const say = (state: FillPress, running: boolean) => column.current === controller && setPressed({ ...about, state, running });
+      press.current = controller;
+      // One round at a time: what's left of a document's questions is asked once the first of them are done.
+      const again = asks.findIndex((a, i) => asks.findIndex((b) => b.row === a.row) !== i);
+      const most = Math.min(TABLE_FILL_DOCUMENTS_MAX, again < 0 ? asks.length : again);
+      const now = asks.slice(0, most);
+      const about = { title, rest: asks.slice(most) };
+      const say = (state: FillPress, running: boolean) => press.current === controller && setPressed({ ...about, state, running });
       say(newPress(now.length, decided), true);
-      void read(now.map((row) => ({ row, columns: [question.id] })), controller.signal, (state) => say(state, true), decided).then((state) => say(state, false));
+      void read(now, controller.signal, (state) => say(state, true), decided).then((state) => say(state, false));
     },
     askCell: (rowId, question) => {
       const controller = new AbortController();
@@ -121,7 +125,7 @@ export function useTableFill(tableId: string, loaded: readonly ReviewSuggestion[
         if (state.ended && !controller.signal.aborted) notify(state.ended);
       });
     },
-    stop: () => column.current?.abort(),
+    stop: () => press.current?.abort(),
     close: () => setPressed(null),
     settle,
   };
@@ -136,13 +140,13 @@ export function FillBar({ fill }: { fill: TableFill }) {
       {p ? (
         <div className="flex flex-wrap items-start gap-x-3 gap-y-2 rounded-md border border-line px-3 py-2 text-sm">
           <div className="min-w-0 flex-1 basis-60 break-words">
-            <p className="font-medium text-ink">{p.question.question}</p>
+            <p className="font-medium text-ink">{p.title}</p>
             {p.running ? (
               <p className="flex items-center gap-2 text-ink-2">
                 <Spinner /> {`${p.state.done} of ${p.state.documents} ${p.state.documents === 1 ? "document" : "documents"} read`}
               </p>
             ) : (
-              <p className="text-ink-2">{pressSaid(p.state).join(" ")}</p>
+              <p className="text-ink-2">{[...pressSaid(p.state), ...(rest.length ? [`${rest.length} more to read.`] : [])].join(" ")}</p>
             )}
           </div>
           {p.running ? (
@@ -153,8 +157,8 @@ export function FillBar({ fill }: { fill: TableFill }) {
           ) : (
             <>
               {rest.length ? (
-                <Button size="sm" onClick={() => fill.askColumn(p.question, rest, 0)}>
-                  {rest.length > TABLE_FILL_DOCUMENTS_MAX ? `Read the next ${TABLE_FILL_DOCUMENTS_MAX}` : `Read the other ${rest.length}`}
+                <Button size="sm" onClick={() => fill.ask(p.title, { asks: rest, decided: 0 })}>
+                  Go on
                 </Button>
               ) : null}
               <IconButton label="Close" size="sm" onClick={fill.close}>

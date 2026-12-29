@@ -199,6 +199,40 @@ describe("a suggestion in a cell", () => {
   });
 });
 
+describe("a press over more than one cell", () => {
+  const TWO = table().questions.concat({ ...table().questions[0]!, id: "q2", question: "How long is the notice?" });
+  const bodies = () => fetched.mock.calls.map(([, init]) => JSON.parse(init.body as string) as { row: string; columns: string[]; again?: boolean });
+  const found = (row: string, columns: string[]) => ({ status: "read", suggestions: columns.map((c) => suggestion({ id: `${row}${c}`, rowId: row, columnId: c })), unchecked: [], unread: [] });
+
+  it("asks each document once for every empty cell, and leaves what's answered, waiting or dismissed", async () => {
+    fetched.mockImplementation(async (_url, init) => {
+      const { row, columns } = JSON.parse(init.body as string) as { row: string; columns: string[] };
+      return Response.json(found(row, columns));
+    });
+    await show([suggestion({ status: "dismissed", rowId: "r2" })], { questions: TWO, cells: [cell({ rowId: "r1", columnId: "q1", began: null })] });
+    await press("Fill empty cells");
+    expect(bodies()).toEqual([{ row: "r1", columns: ["q2"] }, { row: "r2", columns: ["q2"] }]);
+    expect(text()).toContain("Every empty cell");
+    expect(text()).toContain("Spector read 2 documents: 2 suggestions to check. 1 cell was left as it is");
+    // Nothing's left to ask for, so the button goes.
+    expect(button("Fill empty cells")).toBeUndefined();
+  });
+
+  it("reads twenty documents, and goes on when it's told to", async () => {
+    fetched.mockImplementation(async (_url, init) => {
+      const { row, columns } = JSON.parse(init.body as string) as { row: string; columns: string[] };
+      return Response.json(found(row, columns));
+    });
+    await show([], { documents: Array.from({ length: 23 }, (_, i) => ({ id: `r${i + 1}`, fileId: `f${i + 1}`, name: `Letter ${i + 1}`, removed: false, excluded: null })) });
+    await press("Fill empty cells");
+    expect(fetched).toHaveBeenCalledTimes(20);
+    expect(text()).toContain("3 more to read.");
+    await press("Go on");
+    expect(fetched).toHaveBeenCalledTimes(23);
+    expect(new Set(bodies().map((b) => b.row)).size).toBe(23);
+  });
+});
+
 it("isn't there when it's off, for somebody who can only look, or on a document left out", async () => {
   const none = () => {
     expect(text()).not.toMatch(/Spector|to check/);
