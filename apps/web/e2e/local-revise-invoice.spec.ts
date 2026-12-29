@@ -105,7 +105,7 @@ test.describe("Dana corrects an invoice", () => {
     await expect(sheet.getByText(/can be credited for up to \$200\.00/)).toBeVisible();
     await amount.fill("200");
     await sheet.getByRole("textbox", { name: /Note to the client/ }).fill("The reporter was billed on another invoice.");
-    await expect(sheet.getByText("$1,000.00")).toBeVisible();
+    await expect(total(page, "Owed after")).toHaveText("$1,000.00");
     await shot(page, "correct-1-sheet");
     await expectAccessible(page);
     await sheet.getByRole("button", { name: "Issue credit note for $200.00" }).click();
