@@ -15,6 +15,8 @@ import type { SigningView } from "@/server/agreements/signing";
 
 const send = vi.hoisted(() => vi.fn<(name: string, input: Record<string, unknown>) => Promise<{ ok: true; data: object }>>(async () => ({ ok: true, data: {} })));
 vi.mock("@/app/(paper)/(app)/agreements/actions", () => ({ agreementAction: send, approvalStateFor: vi.fn(), markOutboxHandled: vi.fn(), saveAgreementBody: vi.fn() }));
+const askNow = vi.hoisted(() => vi.fn<(id: string) => Promise<{ ok: true } | { ok: false; message: string }>>(async () => ({ ok: true })));
+vi.mock("@/app/(paper)/(app)/agreements/retainer-actions", () => ({ askForRetainerNow: askNow }));
 vi.mock("@/app/(paper)/(app)/agreements/onboarding-actions", () => ({ takeEngagementOffMatter: vi.fn() }));
 vi.mock("@/app/(paper)/(sign)/sign/[token]/actions", () => ({ finishSigning: vi.fn(), declineSigning: vi.fn(), signingPageOpened: vi.fn(async () => {}) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }) }));
@@ -37,7 +39,7 @@ const agreement = (over: object = {}) =>
     recipients: [person("marcus", "Marcus Hale")], me: null, approval: { status: null, approver_id: null, approver_name: null, requested_at: null, decided_at: null, current: false, approver_can_decide: false }, approvers: [], events: [], values: [], outbox: [],
     missing: [], usedVariables: ["Fee.Retainer"], fields: [{ id: "signature-client-1", kind: "signature", role: "client", required: true, label: null }], exclusions: [], canSend: true, ...over,
   }) as unknown as AgreementDetail;
-const asking = (over: Partial<AgreementRetainer> = {}): AgreementRetainer => ({ matterId: "m1", canAsk: true, emailOn: true, asks: null, ...over });
+const asking = (over: Partial<AgreementRetainer> = {}): AgreementRetainer => ({ matterId: "m1", canAsk: true, canAskNow: false, emailOn: true, asks: null, ...over });
 
 let host: HTMLDivElement;
 let root: Root;
@@ -112,7 +114,7 @@ describe("sending", () => {
   });
 
   it("keeps what an earlier sending asked for, and says when no email goes", async () => {
-    open(asking({ emailOn: false, asks: { amountCents: 120_000, dueInDays: 21, unasked: null, request: null } }));
+    open(asking({ emailOn: false, asks: { amountCents: 120_000, dueInDays: 21, unasked: null, askedSince: false, request: null } }));
     expect(toggle()!.getAttribute("aria-checked")).toBe("true");
     expect(amount()!.value).toBe("1,200.00");
     expect(text()).toContain("Email isn't set up, so nothing is sent.");
@@ -131,9 +133,9 @@ describe("sending", () => {
 });
 
 describe("the agreement's page", () => {
-  const show = (status: string, asks: AgreementRetainer["asks"]) => draw(<AgreementView agreement={agreement({ status })} retainer={asking({ asks })} reader={{ id: "u-dana" }} now={NOW} timeZone="America/New_York" />);
+  const show = (status: string, asks: AgreementRetainer["asks"], over: Partial<AgreementRetainer> = {}) => draw(<AgreementView agreement={agreement({ status })} retainer={asking({ asks, ...over })} reader={{ id: "u-dana" }} now={NOW} timeZone="America/New_York" />);
   const section = () => document.querySelector<HTMLElement>('section[aria-label="Retainer"]');
-  const asks = { amountCents: 250_000, dueInDays: 7, unasked: null, request: null };
+  const asks = { amountCents: 250_000, dueInDays: 7, unasked: null, askedSince: false, request: null };
 
   it("says what will be asked, then the request, with the way to it", () => {
     show("sent", asks);
@@ -143,12 +145,36 @@ describe("the agreement's page", () => {
     expect(section()!.querySelector("a")!.getAttribute("href")).toBe("/invoices/retainers/r1");
   });
 
-  it("says why the client wasn't asked, and where to ask", () => {
-    show("completed", { ...asks, unasked: "left" });
+  it("says why the client wasn't asked, and asks now", async () => {
+    show("completed", { ...asks, unasked: "left" }, { canAskNow: true });
     expect(section()!.textContent).toContain("wasn't asked for the $2,500.00 retainer: whoever set it up has left the firm.");
+    askNow.mockResolvedValueOnce({ ok: false, message: "This matter is closed. Reopen it to ask for the retainer." });
+    await press(button("Ask for it now"));
+    expect(askNow).toHaveBeenCalledWith("a1");
+    expect(section()!.querySelector('[role="alert"]')!.textContent).toContain("This matter is closed.");
+    await press(button("Ask for it now"));
+    expect(section()!.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it("sends someone who can't ask now to the matter, and doesn't ask twice for one asked for since", () => {
+    show("completed", { ...asks, unasked: "closed" });
+    expect(button("Ask for it now")).toBeUndefined();
     expect(section()!.querySelector("a")!.getAttribute("href")).toBe("/matters/m1");
     show("completed", { ...asks, unasked: "matter" });
     expect(section()!.querySelector("a")).toBeNull();
+    show("completed", { ...asks, unasked: "left", askedSince: true }, { canAskNow: true });
+    expect(section()!.textContent).toContain("One has been asked for on the matter since.");
+    expect(button("Ask for it now")).toBeUndefined();
+    expect(section()!.querySelector("a")!.getAttribute("href")).toBe("/matters/m1");
+  });
+
+  it("is what shows once it's sent, whichever of the draft's tabs it was sent from", () => {
+    // A finished draft opens on Fields, which a sent agreement doesn't have.
+    show("draft", null);
+    expect(document.querySelector('[role="tab"][aria-selected="true"]')!.textContent).toContain("Fields");
+    show("sent", asks);
+    expect(document.querySelector('[role="tab"][aria-selected="true"]')!.textContent).toContain("Recipients");
+    expect(section()).not.toBeNull();
   });
 
   it("says nothing once it ended unsigned, or when nothing was asked", () => {

@@ -35,6 +35,7 @@ vi.mock("@/server/billing/email", async (original) => ({ ...(await original<type
 
 const { agreementAction } = await import("@/app/(paper)/(app)/agreements/actions");
 const { finishSigning } = await import("@/app/(paper)/(sign)/sign/[token]/actions");
+const { askForRetainerNow } = await import("@/app/(paper)/(app)/agreements/retainer-actions");
 const { signingRetainer, signingView } = await import("./signing");
 const { agreementRetainerOn } = await import("./retainers");
 const { readRetainerPage } = await import("../billing/retainers");
@@ -151,6 +152,26 @@ describe("a retainer asked for in the agreement", () => {
     expect(await agreementAction("send_agreement", { agreement_id: id, retainer: { amount_cents: 0, due_in_days: 14 } })).toMatchObject({ ok: false, error: "invalid" });
   });
 
+  it("is asked for from the agreement's page when it couldn't be as it was signed", async () => {
+    const id = await draft();
+    await agreementAction("send_agreement", { agreement_id: id, retainer: { amount_cents: 500_000, due_in_days: 14 } });
+    const by = await links(id);
+    const role = (to: string) => db.asServer((q) => q.query("update public.workspace_members set role = $1 where workspace_id = $2 and user_id = $3", [to, SEED.firmId, SEED.people.sam]));
+    await role("paralegal");
+    for (const token of by.values()) await signs(token);
+    await role("attorney");
+    member = sam;
+    expect(await retainerOf(id)).toMatchObject({ canAskNow: true, asks: { unasked: "billing", askedSince: false, request: null } });
+    member = priya;
+    expect(await askForRetainerNow(id)).toEqual({ ok: false, message: "You can't bill on this matter, so you can't ask for its retainer." });
+    member = sam;
+    deliver.mockClear();
+    expect(await askForRetainerNow(id)).toEqual({ ok: true });
+    expect(deliver).toHaveBeenCalledOnce();
+    expect(await retainerOf(id)).toMatchObject({ canAskNow: false, asks: { unasked: null, request: { status: "open" } } });
+    expect((await inbox({ unread: true })).filter((n) => n.kind === "retainer_unasked")).toEqual([]);
+  });
+
   it("tells whoever set it up when the client couldn't be asked", async () => {
     const id = await draft();
     await agreementAction("send_agreement", { agreement_id: id, retainer: { amount_cents: 500_000, due_in_days: 14 } });
@@ -162,6 +183,9 @@ describe("a retainer asked for in the agreement", () => {
     expect((await retainerOf(id))!.asks).toMatchObject({ unasked: "closed", request: null });
     const told = (await inbox({ unread: true })).filter((n) => n.kind === "retainer_unasked");
     expect(told).toHaveLength(1);
-    expect(told[0]).toMatchObject({ unasked: "closed", recordName: "Bellhaven contract dispute", href: `/matters/${SEED.matters.contractDispute}` });
+    expect(told[0]).toMatchObject({ unasked: "closed", recordName: "Bellhaven contract dispute", href: `/agreements/${id}` });
+    // Closed, it can't be asked for from here either.
+    expect(await retainerOf(id)).toMatchObject({ canAskNow: false });
+    expect(await askForRetainerNow(id)).toEqual({ ok: false, message: "This matter is closed. Reopen it to ask for the retainer." });
   });
 });

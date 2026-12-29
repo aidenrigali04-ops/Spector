@@ -20,6 +20,8 @@ export async function hasAgreementRetainers(q: Queryable): Promise<boolean> {
 interface Raw {
   matterId: string;
   canAsk: boolean;
+  canAskNow: boolean;
+  askedSince: boolean;
   amountCents: number | null;
   dueInDays: number;
   unasked: UnaskedWhy | null;
@@ -36,6 +38,8 @@ export async function agreementRetainerOn(q: Queryable, agreementId: string, env
     q,
     `select a.matter_id::text as "matterId",
             a.status = 'draft' and private.agreement_can_send(a.workspace_id) and m.status <> 'closed' and m.deleted_at is null and not private.views_matter_only(m.id) as "canAsk",
+            a.status = 'completed' and x.stopped_by is distinct from 'nobody' and m.status <> 'closed' and m.deleted_at is null and not private.views_matter_only(m.id) as "canAskNow",
+            exists (select 1 from public.retainer_requests o where o.matter_id = a.matter_id and o.status <> 'canceled' and o.created_at > a.completed_at) as "askedSince",
             x.amount_cents::float8 as "amountCents", x.due_in_days as "dueInDays", x.stopped_by as "unasked",
             r.id::text as "requestId", r.status, r.due_on::text as "dueOn", r.received_cents::float8 as "receivedCents"
      from public.agreements a join public.matters m on m.id = a.matter_id
@@ -48,6 +52,7 @@ export async function agreementRetainerOn(q: Queryable, agreementId: string, env
   return {
     matterId: r.matterId,
     canAsk: r.canAsk,
+    canAskNow: r.canAskNow && r.unasked !== null,
     emailOn: emailOn(env),
     asks:
       r.amountCents === null
@@ -56,6 +61,7 @@ export async function agreementRetainerOn(q: Queryable, agreementId: string, env
             amountCents: r.amountCents,
             dueInDays: r.dueInDays,
             unasked: r.unasked,
+            askedSince: r.unasked !== null && r.askedSince,
             request: r.requestId ? { id: r.requestId, status: r.status, dueOn: r.dueOn, receivedCents: r.receivedCents } : null,
           },
   };
@@ -73,6 +79,11 @@ export async function setAgreementRetainerOn(
     return;
   }
   await q.query("select public.agreement_retainer_set($1, $2, $3, $4)", [agreementId, asks?.amount_cents ?? null, asks?.due_in_days ?? 0, emailOn(env)]);
+}
+
+/** Asks now for what couldn't be asked for as it was signed, in the reader's own name. */
+export async function askRetainerNowOn(q: Queryable, agreementId: string, env: Env = process.env): Promise<void> {
+  await q.query("select public.agreement_retainer_ask($1, $2)", [agreementId, emailOn(env)]);
 }
 
 interface RawSigning {

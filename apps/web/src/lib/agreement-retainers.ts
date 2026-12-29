@@ -7,7 +7,7 @@ import { formatDay } from "./billing";
  */
 
 /** Why the client wasn't asked once everyone had signed. */
-export type UnaskedWhy = "left" | "billing" | "access" | "closed" | "matter" | "other";
+export type UnaskedWhy = "left" | "billing" | "access" | "closed" | "matter" | "nobody" | "other";
 
 export const UNASKED_BECAUSE: Record<UnaskedWhy, string> = {
   left: "whoever set it up has left the firm",
@@ -15,6 +15,7 @@ export const UNASKED_BECAUSE: Record<UnaskedWhy, string> = {
   access: "whoever set it up can't work on the matter any more",
   closed: "the matter was closed",
   matter: "the matter was deleted",
+  nobody: "nobody outside the firm signed as the client",
   other: "something went wrong",
 };
 
@@ -23,6 +24,8 @@ export interface AgreementRetainer {
   matterId: string;
   /** The reader may ask for one as they send this draft. */
   canAsk: boolean;
+  /** It couldn't be asked for as it was signed, and the reader can ask for it now. */
+  canAskNow: boolean;
   /** The request is emailed when it's made; otherwise its link is copied. */
   emailOn: boolean;
   /** What was set when it was last sent; null for none. */
@@ -31,6 +34,8 @@ export interface AgreementRetainer {
     dueInDays: number;
     /** It wasn't asked for, and why. */
     unasked: UnaskedWhy | null;
+    /** It wasn't, and a retainer has been asked for on the matter since: nobody needs to ask again without looking. */
+    askedSince: boolean;
     /** The request, once everyone has signed. */
     request: { id: string; status: "open" | "paid" | "canceled"; dueOn: string; receivedCents: number } | null;
   } | null;
@@ -59,6 +64,7 @@ export const dueAfterSigning = (days: number): string => (days === 0 ? "due the 
 /** What the firm reads on the agreement's page. */
 export function retainerLine(asks: NonNullable<AgreementRetainer["asks"]>): string {
   const money = formatMoney(asks.amountCents);
+  if (asks.askedSince) return `The client wasn't asked for the ${money} retainer when everyone signed. One has been asked for on the matter since.`;
   if (asks.unasked) return `The client wasn't asked for the ${money} retainer: ${UNASKED_BECAUSE[asks.unasked]}.`;
   const r = asks.request;
   if (!r) return `The client is asked for a ${money} retainer once everyone has signed, ${dueAfterSigning(asks.dueInDays)}.`;

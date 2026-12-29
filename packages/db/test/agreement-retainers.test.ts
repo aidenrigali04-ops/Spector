@@ -95,9 +95,24 @@ const requestOf = async (ag: string) =>
       [ag],
     )
   )[0];
+interface Told {
+  user_id: string;
+  object: string | null;
+  record_id: string | null;
+  agreement_id: string | null;
+  detail: string;
+}
+/** The notices made since: by id, as a member's go when they leave. */
+const since = async () => {
+  const before = new Set((await raw<{ id: string }>("select id::text from public.notifications where kind = 'retainer_unasked'")).map((n) => n.id));
+  return async () => {
+    const rows = await raw<Told & { id: string }>("select id::text, user_id::text, object, record_id::text, agreement_id::text, detail from public.notifications where kind = 'retainer_unasked' order by user_id");
+    return rows.flatMap(({ id, ...n }) => (before.has(id) ? [] : [n]));
+  };
+};
 const unasked = (matter: string | null = null) =>
-  raw<{ user_id: string; object: string | null; record_id: string | null; detail: string }>(
-    `select user_id::text, object, record_id::text, detail from public.notifications where kind = 'retainer_unasked' ${matter ? "and record_id = $1" : ""} order by created_at, user_id`,
+  raw<Told>(
+    `select user_id::text, object, record_id::text, agreement_id::text, detail from public.notifications where kind = 'retainer_unasked' ${matter ? "and record_id = $1" : ""} order by created_at, user_id`,
     matter ? [matter] : [],
   );
 const forSigning = async (t: string) =>
@@ -166,6 +181,12 @@ describe("setting it, as the agreement is sent", () => {
     expect(await refusal(set(sam, await draft({ signers: [{ ...samSigns, as: "client" }] }), 5000))).toMatch(/Nobody signs this as the client/);
   });
 
+  it("needs an address that a request can go to", async () => {
+    const quoted = await draft({ signers: [{ ...ADA, email: '"ada"@example.com' }] });
+    expect(await refusal(set(sam, quoted, 5000))).toMatch(/P0001 agreement_not_ready: .*Check it for quotes and brackets/);
+    expect(await refusal(set(sam, quoted, null))).toBe("ok");
+  });
+
   it("is a lawyer's who can bill on the matter, on a draft only", async () => {
     const ag = await draft();
     expect(await refusal(set(priya, ag, 5000))).toMatch(/^42501: Only a lawyer/);
@@ -194,7 +215,9 @@ describe("setting it, as the agreement is sent", () => {
     expect(await refusal(run(sam, "select private.retainer_ask_as($1, $2, $3, '{}'::jsonb)", [dana, dispute, firmId]))).toMatch(/^42501/);
     expect(await refusal(run(sam, "select private.retainer_asker_stopped($1, $2)", [dana, dispute]))).toMatch(/^42501/);
     expect(await refusal(run(sam, "select * from private.agreement_client_signers($1)", [firmId]))).toMatch(/^42501/);
-    expect(await refusal(run(sam, "select private.tell_retainer_unasked($1, $2, $3, 'left')", [dana, dispute, firmId]))).toMatch(/^42501/);
+    expect(await refusal(run(sam, "select private.tell_retainer_unasked($1, $2, $2, $3, 'left')", [dana, dispute, firmId]))).toMatch(/^42501/);
+    expect(await refusal(run(sam, "select private.agreement_retainer_make($1, $2, false)", [dana, dispute]))).toMatch(/^42501/);
+    expect(await refusal(run(sam, "select private.agreement_retainer_to($1)", [dispute]))).toMatch(/^42501/);
     expect(await refusal(run(sam, "select public.agreement_retainer_for_signing('x')"))).toMatch(/^42501/);
   });
 });
@@ -259,12 +282,12 @@ describe("when it can't be asked for, the agreement is still signed", () => {
     expect(await status(ag)).toBe("completed");
     expect(await requestOf(ag)).toBeUndefined();
     expect(await plan(ag)).toMatchObject({ retainer_id: null, stopped_by: "closed" });
-    expect(await unasked(matter)).toEqual([{ user_id: lou, object: "matter", record_id: matter, detail: "closed" }]);
+    expect(await unasked(matter)).toEqual([{ user_id: lou, object: "matter", record_id: matter, agreement_id: ag, detail: "closed" }]);
   });
 
   it("they no longer do billing: they hear, and so does someone who can ask", async () => {
     const ag = await sent({ by: lou });
-    const before = (await unasked()).length;
+    const news = await since();
     await during(
       ["update public.workspace_members set role = 'paralegal' where workspace_id = $1 and user_id = $2", [firmId, lou]],
       ["update public.workspace_members set role = 'attorney' where workspace_id = $1 and user_id = $2", [firmId, lou]],
@@ -272,14 +295,14 @@ describe("when it can't be asked for, the agreement is still signed", () => {
     );
     expect(await status(ag)).toBe("completed");
     expect(await plan(ag)).toMatchObject({ retainer_id: null, stopped_by: "billing" });
-    const told = (await unasked()).slice(before);
-    expect(told.find((n) => n.user_id === lou)).toEqual({ user_id: lou, object: "matter", record_id: dispute, detail: "billing" });
+    const told = await news();
+    expect(told.find((n) => n.user_id === lou)).toEqual({ user_id: lou, object: "matter", record_id: dispute, agreement_id: ag, detail: "billing" });
     expect(told.some((n) => n.user_id !== lou)).toBe(true);
   });
 
   it("they left the firm: whoever leads the matter hears", async () => {
     const ag = await sent({ by: lou });
-    const before = (await unasked()).length;
+    const news = await since();
     await during(
       ["delete from public.workspace_members where workspace_id = $1 and user_id = $2", [firmId, lou]],
       ["insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'attorney')", [firmId, lou]],
@@ -287,7 +310,7 @@ describe("when it can't be asked for, the agreement is still signed", () => {
     );
     expect(await status(ag)).toBe("completed");
     expect(await plan(ag)).toMatchObject({ stopped_by: "left" });
-    const told = (await unasked()).slice(before);
+    const told = await news();
     expect(told.length).toBeGreaterThan(0);
     expect(told.every((n) => n.user_id !== lou && n.detail === "left")).toBe(true);
   });
@@ -295,15 +318,15 @@ describe("when it can't be asked for, the agreement is still signed", () => {
   it("they were walled off: told without the matter's name", async () => {
     const matter = await newMatter();
     const ag = await sent({ by: lou, matter });
-    const before = (await unasked()).length;
+    const news = await since();
     await pg.query("update public.matters set access = 'walled' where id = $1", [matter]);
     await pg.query("delete from public.matter_team where matter_id = $1 and user_id = $2", [matter, lou]);
     await sign(ag, ADA);
     expect(await status(ag)).toBe("completed");
     expect(await plan(ag)).toMatchObject({ stopped_by: "access" });
-    const told = (await unasked()).slice(before);
-    expect(told.find((n) => n.user_id === lou)).toEqual({ user_id: lou, object: null, record_id: null, detail: "access" });
-    expect(told.find((n) => n.user_id === dana)).toEqual({ user_id: dana, object: "matter", record_id: matter, detail: "access" });
+    const told = await news();
+    expect(told.find((n) => n.user_id === lou)).toEqual({ user_id: lou, object: null, record_id: null, agreement_id: null, detail: "access" });
+    expect(told.find((n) => n.user_id === dana)).toEqual({ user_id: dana, object: "matter", record_id: matter, agreement_id: ag, detail: "access" });
   });
 
   it("they were left with viewing it", async () => {
@@ -317,9 +340,37 @@ describe("when it can't be asked for, the agreement is still signed", () => {
     expect(await plan(ag)).toMatchObject({ stopped_by: "access" });
   });
 
+  it("they left and the matter was deleted: the firm's owners hear, without its name", async () => {
+    const matter = await newMatter();
+    const ag = await sent({ by: lou, matter });
+    const news = await since();
+    await pg.query("update public.matters set deleted_at = now() where id = $1", [matter]);
+    await during(
+      ["delete from public.workspace_members where workspace_id = $1 and user_id = $2", [firmId, lou]],
+      ["insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'attorney')", [firmId, lou]],
+      () => sign(ag, ADA),
+    );
+    expect(await status(ag)).toBe("completed");
+    expect(await plan(ag)).toMatchObject({ stopped_by: "matter" });
+    const owners = await raw<{ id: string }>("select user_id::text as id from public.workspace_members where workspace_id = $1 and role in ('owner', 'admin') order by user_id", [firmId]);
+    const told = await news();
+    expect(owners.length).toBeGreaterThan(0);
+    expect(told).toEqual(owners.map((o) => ({ user_id: o.id, object: null, record_id: null, agreement_id: null, detail: "matter" })));
+  });
+
+  it("the client's place went to someone at the firm", async () => {
+    const ag = await sent({ byEmail: true, signers: [ADA, GIL] });
+    await pg.query("update public.agreement_recipients set email = $2 where agreement_id = $1 and role_key = 'client'", [ag, samSigns.email]);
+    await sign(ag, GIL);
+    await pg.query("select public.agreement_sign($1, $2::jsonb, true, '203.0.113.9', 'Test browser')", [await token(ag, ADA.email), JSON.stringify({ "signature-client-1": { method: "typed", text: "Sam Ortiz" } })]);
+    expect(await status(ag)).toBe("completed");
+    expect(await plan(ag)).toMatchObject({ retainer_id: null, stopped_by: "nobody" });
+    expect(await refusal(run(sam, "select public.agreement_retainer_ask($1)", [ag]))).toMatch(/Nobody outside the firm signed this as the client/);
+  });
+
   it("anything else that goes wrong", async () => {
     const ag = await sent();
-    const before = (await unasked()).length;
+    const news = await since();
     await during(
       ["alter table public.retainer_requests add constraint test_refuses check (amount_cents <> 250000) not valid", []],
       ["alter table public.retainer_requests drop constraint test_refuses", []],
@@ -327,7 +378,7 @@ describe("when it can't be asked for, the agreement is still signed", () => {
     );
     expect(await status(ag)).toBe("completed");
     expect(await plan(ag)).toMatchObject({ retainer_id: null, stopped_by: "other" });
-    expect((await unasked()).slice(before)).toEqual([{ user_id: sam, object: "matter", record_id: dispute, detail: "other" }]);
+    expect(await news()).toEqual([{ user_id: sam, object: "matter", record_id: dispute, agreement_id: ag, detail: "other" }]);
   });
 
   it("the notice can't be written either: the agreement's page still says why", async () => {
@@ -341,6 +392,47 @@ describe("when it can't be asked for, the agreement is still signed", () => {
     );
     expect(await status(ag)).toBe("completed");
     expect(await plan(ag)).toMatchObject({ stopped_by: "closed" });
+  });
+});
+
+describe("asking for it afterwards, from the agreement", () => {
+  const askNow = async (who: string, ag: string, byEmail = false) => (await run<{ id: string }>(who, "select public.agreement_retainer_ask($1, $2)::text as id", [ag, byEmail])).rows[0]!.id;
+  /** One whose lawyer left before it was signed. */
+  const unaskedFor = async (matter = dispute) => {
+    const ag = await sent({ by: lou, days: 5, matter });
+    await during(
+      ["delete from public.workspace_members where workspace_id = $1 and user_id = $2", [firmId, lou]],
+      ["insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'attorney')", [firmId, lou]],
+      () => sign(ag, ADA),
+    );
+    return ag;
+  };
+
+  it("is anyone's who can bill on the matter: one request, in their name, and the notices are done with", async () => {
+    const ag = await unaskedFor();
+    expect(await raw("select 1 from public.notifications where agreement_id = $1 and kind = 'retainer_unasked' and read_at is null", [ag])).not.toEqual([]);
+    const id = await askNow(bea, ag, true);
+    expect(await requestOf(ag)).toMatchObject({ id, amount_cents: 250000, due_on: "2026-12-21", created_by: bea, recipients: [{ name: ADA.name, email: ADA.email }] });
+    expect(await plan(ag)).toEqual({ retainer_id: id, stopped_by: null, amount: 250000 });
+    expect(await raw("select requested_by::text from public.email_outbox where retainer_id = $1", [id])).toEqual([{ requested_by: bea }]);
+    expect(await raw("select 1 from public.notifications where agreement_id = $1 and kind = 'retainer_unasked' and read_at is null", [ag])).toEqual([]);
+    // A second press, whoever's, is the same request.
+    expect(await askNow(sam, ag)).toBe(id);
+    expect(await forSigning(await token(ag, ADA.email))).toMatchObject({ request: { id, status: "open" } });
+  });
+
+  it("isn't for someone who can't bill, on a closed matter, before it's signed, or where nothing was set", async () => {
+    const matter = await newMatter();
+    const ag = await unaskedFor(matter);
+    expect(await refusal(askNow(priya, ag))).toMatch(/^42501: You can't bill on this matter/);
+    await close(matter);
+    expect(await refusal(askNow(sam, ag))).toMatch(/closed\. Reopen it/);
+    expect(await refusal(askNow(sam, await sent()))).toMatch(/no retainer to ask for now/);
+    const plain = await draft();
+    await send(sam, plain);
+    await sign(plain, ADA);
+    expect(await refusal(askNow(sam, plain))).toMatch(/no retainer to ask for now/);
+    expect(await refusal(askNow(sam, "00000000-0000-4000-8000-000000000000"))).toMatch(/P0002 agreement_not_found/);
   });
 });
 

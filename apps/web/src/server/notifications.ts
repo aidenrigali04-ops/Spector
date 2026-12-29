@@ -274,7 +274,7 @@ function hrefOf(r: Row, waiting?: string, invoice?: string): string {
   if (r.kind === "release" && r.record_id) return `/matters/${r.record_id}/outbox#release-${r.grp}`;
   if (r.kind === "closing_check" && r.record_id) return closingHref(r.record_id);
   if (r.kind === "cover") return "/settings/cover";
-  if (r.kind === "retainer_unasked" && (r.count > 1 || !r.record_id)) return "/invoices/retainers";
+  if (r.kind === "retainer_unasked") return r.count === 1 && r.agreement_id ? `/agreements/${r.agreement_id}` : "/invoices/retainers";
   if (r.kind === "dispute") return invoice ? `/invoices/${invoice}` : "/invoices/payments";
   if (r.kind === "sign") return r.count === 1 && r.agreement_id ? `/agreements/${r.agreement_id}` : "/agreements?owner=turn";
   if (r.kind === "approval") return r.count === 1 && r.agreement_id ? `/agreements/${r.agreement_id}` : "/agreements";

@@ -45,7 +45,7 @@ create table public.agreement_retainers (
   set_at timestamptz not null default now(),
   -- The request, once it's made; or why it couldn't be.
   retainer_id uuid,
-  stopped_by text check (stopped_by in ('left', 'billing', 'access', 'closed', 'matter', 'other')),
+  stopped_by text check (stopped_by in ('left', 'billing', 'access', 'closed', 'matter', 'nobody', 'other')),
   check (retainer_id is null or stopped_by is null),
   foreign key (agreement_id, workspace_id) references public.agreements (id, workspace_id) on delete cascade,
   foreign key (retainer_id, workspace_id) references public.retainer_requests (id, workspace_id) on delete cascade
@@ -60,6 +60,9 @@ grant select on public.agreement_retainers to authenticated;
 create policy agreement_retainers_read on public.agreement_retainers for select to authenticated using (
   exists (select 1 from public.agreements a where a.id = agreement_id and private.can_see_invoice_on(a.workspace_id, a.matter_id))
 );
+-- Someone who can only look at the matter changes nothing on it (20261228001551).
+create trigger a_view_only before insert or update or delete on public.agreement_retainers
+  for each row execute function private.refuse_viewer('parent', 'agreements', 'agreement_id');
 
 -- The signers who are asked: who signs as the client (a second one is 'client_2'), and isn't at the firm. A guarantor or
 -- the other side is never asked for the client's retainer.
@@ -80,6 +83,17 @@ end;
 $$;
 revoke all on function private.agreement_client_signers(uuid) from public, anon;
 grant execute on function private.agreement_client_signers(uuid) to authenticated, service_role;
+
+-- Who the request goes to, as public.retainer_ask takes them: up to ten.
+create or replace function private.agreement_retainer_to(p_agreement uuid)
+returns jsonb language plpgsql stable security invoker set search_path = '' as $$
+begin
+  return (select coalesce(jsonb_agg(jsonb_build_object('name', s.name, 'email', s.email)), '[]'::jsonb)
+          from (select * from private.agreement_client_signers(p_agreement) limit 10) s);
+end;
+$$;
+revoke all on function private.agreement_retainer_to(uuid) from public, anon;
+grant execute on function private.agreement_retainer_to(uuid) to authenticated, service_role;
 
 -- Sets what a draft asks for as it's sent, or with no amount, that it asks for nothing. The sender's: a lawyer who sees the
 -- matter's billing and can do more than view it.
@@ -126,6 +140,12 @@ begin
   if not exists (select 1 from private.agreement_client_signers(ag.id)) then
     raise exception 'Nobody signs this as the client, so there''s no one to ask for a retainer.' using errcode = 'P0001', hint = 'agreement_not_ready';
   end if;
+  -- An agreement takes some addresses that a request doesn't: found now, not once the client has signed.
+  begin
+    perform private.retainer_recipients(private.agreement_retainer_to(ag.id));
+  exception when check_violation then
+    raise exception 'A retainer can''t be asked for at the email address of someone who signs as the client. Check it for quotes and brackets.' using errcode = 'P0001', hint = 'agreement_not_ready';
+  end;
   insert into public.agreement_retainers (agreement_id, workspace_id, amount_cents, due_in_days, by_email, set_by)
   values (ag.id, ag.workspace_id, p_amount_cents, p_due_in_days, coalesce(p_by_email, false), me)
   on conflict (agreement_id) do update
@@ -267,30 +287,77 @@ begin
     execute format('alter table public.notifications add constraint %I %s', c.conname, replace(c.def, 'ARRAY[', 'ARRAY[''retainer_unasked''::text, '));
   end loop;
 end $$;
--- It names the matter for someone who can open it, and never the amount.
+-- It names the agreement and its matter for someone who can open them, and never the amount.
+do $$
+declare
+  def text := (select pg_catalog.pg_get_constraintdef(oid) from pg_catalog.pg_constraint
+               where conrelid = 'public.notifications'::regclass and conname = 'notifications_sign_agreement');
+begin
+  if def is null or def !~ '^CHECK \(.*\)$' then
+    raise exception 'notifications has no rule on agreements to add to';
+  end if;
+  alter table public.notifications drop constraint notifications_sign_agreement;
+  execute 'alter table public.notifications add constraint notifications_sign_agreement check (kind = ''retainer_unasked'' or ' || substring(def from 7) || ')';
+end $$;
 alter table public.notifications add constraint notifications_retainer_says check (
-  case kind when 'retainer_unasked' then (object is null or object = 'matter') and detail in ('left', 'billing', 'access', 'closed', 'matter', 'other') else true end is true);
+  case kind when 'retainer_unasked' then (object is null or object = 'matter') and (agreement_id is null) = (record_id is null)
+    and detail in ('left', 'billing', 'access', 'closed', 'matter', 'nobody', 'other') else true end is true);
 
--- Tells whoever set it up. When they can't ask for it any more, also whoever leads the matter, who can.
-create or replace function private.tell_retainer_unasked(p_by uuid, p_matter uuid, p_workspace uuid, p_why text)
+-- Tells whoever set it up. When they can't ask for it any more, also whoever hears of the matter's billing, who can; and
+-- with nobody to tell, the firm's owners and admins.
+create or replace function private.tell_retainer_unasked(p_by uuid, p_agreement uuid, p_matter uuid, p_workspace uuid, p_why text)
 returns void language plpgsql security invoker set search_path = '' as $$
+declare
+  told uuid[];
 begin
   if current_user in ('anon', 'authenticated') then
     raise exception 'only the database tells of a retainer' using errcode = 'insufficient_privilege';
   end if;
-  insert into public.notifications (workspace_id, user_id, kind, object, record_id, detail)
-  select p_workspace, t.who, 'retainer_unasked', case when t.sees then 'matter' end, case when t.sees then p_matter end, p_why
-  from (
-    select wm.user_id as who, exists (select 1 from public.matters m where m.id = p_matter and m.deleted_at is null) and private.agreement_member_reads_matter(wm.user_id, p_matter) as sees
-    from public.workspace_members wm
+  told := array(
+    select wm.user_id from public.workspace_members wm
     where wm.workspace_id = p_workspace
-      and (wm.user_id = p_by
-           or (p_why in ('left', 'billing', 'access') and wm.user_id in (select private.dispute_hearers(p_matter))))
+      and (wm.user_id = p_by or (p_why in ('left', 'billing', 'access') and wm.user_id in (select private.dispute_hearers(p_matter)))));
+  if cardinality(told) = 0 then
+    told := array(select wm.user_id from public.workspace_members wm where wm.workspace_id = p_workspace and wm.role in ('owner', 'admin'));
+  end if;
+  insert into public.notifications (workspace_id, user_id, kind, object, record_id, agreement_id, detail)
+  select p_workspace, t.who, 'retainer_unasked', case when t.sees then 'matter' end, case when t.sees then p_matter end, case when t.sees then p_agreement end, p_why
+  from (
+    select who, exists (select 1 from public.matters m where m.id = p_matter and m.deleted_at is null) and private.agreement_member_reads_matter(who, p_matter) as sees
+    from unnest(told) who
   ) t;
 end;
 $$;
-revoke all on function private.tell_retainer_unasked(uuid, uuid, uuid, text) from public, anon;
-grant execute on function private.tell_retainer_unasked(uuid, uuid, uuid, text) to authenticated, service_role;
+revoke all on function private.tell_retainer_unasked(uuid, uuid, uuid, uuid, text) from public, anon;
+grant execute on function private.tell_retainer_unasked(uuid, uuid, uuid, uuid, text) to authenticated, service_role;
+
+-- Invoicing's request for what an agreement asks, in someone's name: due that many days from today, with the agreement's
+-- id as its key, so an agreement never asks twice. Its callers check that they may.
+create or replace function private.agreement_retainer_make(p_by uuid, p_agreement uuid, p_email boolean)
+returns uuid language plpgsql security invoker set search_path = '' as $$
+declare
+  ask public.agreement_retainers;
+  v_matter uuid;
+  r public.retainer_requests;
+begin
+  if current_user in ('anon', 'authenticated') then
+    raise exception 'only the database asks for an agreement''s retainer' using errcode = 'insufficient_privilege';
+  end if;
+  select * into ask from public.agreement_retainers x where x.agreement_id = p_agreement;
+  select a.matter_id into v_matter from public.agreements a where a.id = p_agreement;
+  r := private.retainer_ask_as(p_by, v_matter, p_agreement,
+    jsonb_build_object(
+      'amount_cents', ask.amount_cents,
+      'due_on', private.billing_today(ask.workspace_id) + ask.due_in_days,
+      'email', p_email,
+      'recipients', private.agreement_retainer_to(p_agreement)),
+    jsonb_build_object('agreement_id', p_agreement));
+  update public.agreement_retainers set retainer_id = r.id, stopped_by = null where agreement_id = p_agreement;
+  return r.id;
+end;
+$$;
+revoke all on function private.agreement_retainer_make(uuid, uuid, boolean) from public, anon;
+grant execute on function private.agreement_retainer_make(uuid, uuid, boolean) to authenticated, service_role;
 
 -- Everyone has signed: the client is asked, once. Nothing here undoes a signature: whatever goes wrong, the agreement is
 -- completed, and whoever set the retainer up is told to ask for it themselves.
@@ -298,7 +365,6 @@ create or replace function private.agreement_ask_retainer()
 returns trigger language plpgsql security definer set search_path = '' as $$
 declare
   ask public.agreement_retainers;
-  r public.retainer_requests;
   why text;
 begin
   begin
@@ -308,25 +374,22 @@ begin
     end if;
     begin
       why := private.retainer_asker_stopped(ask.set_by, new.matter_id);
+      -- The client's place was given to someone at the firm after it was sent.
+      if why is null and not exists (select 1 from private.agreement_client_signers(new.id)) then
+        why := 'nobody';
+      end if;
       if why is null then
-        r := private.retainer_ask_as(ask.set_by, new.matter_id, new.id,
-          jsonb_build_object(
-            'amount_cents', ask.amount_cents,
-            'due_on', private.billing_today(new.workspace_id) + ask.due_in_days,
-            'email', ask.by_email,
-            'recipients', (select jsonb_agg(jsonb_build_object('name', s.name, 'email', s.email))
-                           from (select * from private.agreement_client_signers(new.id) limit 10) s)),
-          jsonb_build_object('agreement_id', new.id));
+        perform private.agreement_retainer_make(ask.set_by, new.id, ask.by_email);
       end if;
     exception when others then
       why := 'other';
       raise warning 'Could not ask for the retainer on agreement %: % (%)', new.id, sqlerrm, sqlstate;
     end;
-    update public.agreement_retainers set retainer_id = case when why is null then r.id end, stopped_by = why where agreement_id = new.id;
     if why is not null then
+      update public.agreement_retainers set stopped_by = why where agreement_id = new.id;
       -- On its own: a notice that can't be written leaves what stopped it on the agreement's page.
       begin
-        perform private.tell_retainer_unasked(ask.set_by, new.matter_id, new.workspace_id, why);
+        perform private.tell_retainer_unasked(ask.set_by, new.id, new.matter_id, new.workspace_id, why);
       exception when others then
         raise warning 'Could not tell of the retainer on agreement %: % (%)', new.id, sqlerrm, sqlstate;
       end;
@@ -341,6 +404,48 @@ revoke all on function private.agreement_ask_retainer() from public, anon, authe
 create trigger agreements_ask_retainer after update of status on public.agreements
   for each row when (new.status = 'completed' and old.status is distinct from new.status)
   execute function private.agreement_ask_retainer();
+
+-- One that couldn't be asked for as it was signed, asked for now by someone who can: from the agreement's page, in their
+-- own name, due the same number of days from today. Asked for already, it's that request.
+create or replace function public.agreement_retainer_ask(p_agreement uuid, p_by_email boolean default false)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare
+  me uuid := (select auth.uid());
+  ag public.agreements;
+  ask public.agreement_retainers;
+  why text;
+  made uuid;
+begin
+  if me is null then
+    raise exception 'sign in to ask for a retainer' using errcode = 'insufficient_privilege';
+  end if;
+  select * into ag from public.agreements a where a.id = p_agreement and a.deleted_at is null for update;
+  if not found or not private.can_see_linked(ag.workspace_id, ag.client_id, ag.matter_id) then
+    raise exception 'agreement not found' using errcode = 'P0002', hint = 'agreement_not_found';
+  end if;
+  why := private.retainer_asker_stopped(me, ag.matter_id);
+  if why = 'closed' then
+    raise exception 'This matter is closed. Reopen it to ask for the retainer.' using errcode = 'P0001', hint = 'agreement_not_ready';
+  elsif why is not null then
+    raise exception 'You can''t bill on this matter, so you can''t ask for its retainer.' using errcode = 'insufficient_privilege';
+  end if;
+  select * into ask from public.agreement_retainers x where x.agreement_id = ag.id;
+  if ask.retainer_id is not null then
+    return ask.retainer_id;
+  end if;
+  if ask.agreement_id is null or ag.status <> 'completed' then
+    raise exception 'This agreement has no retainer to ask for now.' using errcode = 'P0001', hint = 'agreement_not_ready';
+  end if;
+  if not exists (select 1 from private.agreement_client_signers(ag.id)) then
+    raise exception 'Nobody outside the firm signed this as the client. Ask for the retainer on the matter.' using errcode = 'P0001', hint = 'agreement_not_ready';
+  end if;
+  made := private.agreement_retainer_make(me, ag.id, coalesce(p_by_email, false));
+  update public.notifications n set read_at = now() where n.agreement_id = ag.id and n.kind = 'retainer_unasked' and n.read_at is null;
+  return made;
+end;
+$$;
+revoke all on function public.agreement_retainer_ask(uuid, boolean) from public, anon;
+grant execute on function public.agreement_retainer_ask(uuid, boolean) to authenticated, service_role;
 
 -- ───────────────────────────── what the client is shown ─────────────────────────────
 -- For a client's own signing link: what they'll be asked for, and once everyone has signed, the request as it stands. Null
