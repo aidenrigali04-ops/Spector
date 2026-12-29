@@ -53,6 +53,7 @@ import { localDbOn } from "./local-db";
 import { chatTurnCounter, liveChatRefusal } from "./shared-stores";
 import { errorSummary } from "./error-summary";
 import { flushWorkLog, workLogged } from "./work-log";
+import { chatsOfClientsWhoDeclinedAi, textsNamingWhoDeclinedAi } from "@/server/ai/consent";
 
 /**
  * The chat routes' request handling, kept apart from the route files so it can be tested without a server:
@@ -532,6 +533,9 @@ export async function summarizeIfDue(db: SpectorDb, member: Actor, conversationI
   try {
     const due = await summaryDue(db, member, conversationId);
     if (!due) return;
+    // It runs after the answer, on older messages: the client's choice on AI use is read again for them.
+    if ((await chatsOfClientsWhoDeclinedAi(db, member.firmId)).has(conversationId)) return;
+    if ((await textsNamingWhoDeclinedAi(db, member.firmId, due.turns.flatMap((t) => (t.role === "user" ? [t.text] : [])))).size) return;
     const logged = workLogged(model, db, { firmId: member.firmId, memberId: member.userId, conversationId });
     let summary: Awaited<ReturnType<typeof summarizeTurns>>;
     try {
@@ -737,7 +741,12 @@ export async function* runTurn(opts: {
         model,
         check,
         // Earlier work is found as the member, so their walls and shares decide (`findRecall`).
-        recall: (req) => findRecall(db, member, conversationId, req, turn.text),
+        // One about a client who declined AI use is passed over.
+        recall: async (req) => {
+          const without = await chatsOfClientsWhoDeclinedAi(db, member.firmId);
+          const found = await findRecall(db, member, conversationId, req, turn.text, [...without.keys()]);
+          return found.kind === "found" && (await textsNamingWhoDeclinedAi(db, member.firmId, [found.text])).size > 0 ? { kind: "none" } : found;
+        },
         signal: turnSignal,
       },
     );

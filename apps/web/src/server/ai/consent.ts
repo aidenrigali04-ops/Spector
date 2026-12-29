@@ -95,6 +95,82 @@ export async function textsNamingWhoDeclinedAi(db: SpectorDb, firmId: string, te
   return new Set([...new Set(texts)].filter((t) => named(t) !== null));
 }
 
+/** The firm's clients who said no, with the records merged into them: what was read of one of those was read of the client kept. */
+const DECLINED_IDS = `declined as (
+    select c.id from public.clients c where c.workspace_id = $1 and c.ai_consent is false
+    union select r.merged_id from public.record_merges r join declined d on d.id = r.kept_id where r.object = 'client'
+  )`;
+
+/**
+ * Which of these records are of a client who said no to AI use, whatever kind each is: the client, a matter, a document
+ * or an agreement of theirs, or a person at theirs. Read with the server's own rights, as above.
+ */
+export async function recordsOfClientsWhoDeclinedAi(db: SpectorDb, firmId: string, ids: readonly string[]): Promise<Set<string>> {
+  if (!ids.length) return new Set();
+  const found = await db.asServer((q) =>
+    rows<{ id: string }>(
+      q,
+      `with recursive ${DECLINED_IDS}
+       select id from declined where id = any($2::uuid[])
+       union select m.id from public.matters m join declined d on d.id = m.client_id where m.id = any($2::uuid[])
+       union select x.id from public.documents x join declined d on d.id = x.client_id where x.id = any($2::uuid[])
+       union select a.id from public.agreements a join declined d on d.id = a.client_id where a.id = any($2::uuid[])
+       union select p.id from public.people p join declined d on d.id = p.client_id where p.id = any($2::uuid[])`,
+      [firmId, [...new Set(ids)]],
+    ),
+  );
+  return new Set(found.map((r) => r.id));
+}
+
+/**
+ * The firm's chats that are of a client who said no to AI use, and how: "filed" on them (or on a matter or an agreement
+ * of theirs), or "read", since an answer in it read their records or was made from a chat that did. What a chat holds is
+ * given to the model with its next question, so none of these goes on. Read with the server's own rights, as above.
+ */
+export async function chatsOfClientsWhoDeclinedAi(db: SpectorDb, firmId: string): Promise<Map<string, "filed" | "read">> {
+  const found = await db.asServer(async (q) => {
+    // Most firms have none, and then no chat is looked at.
+    if (!(await rows(q, "select 1 from public.clients where workspace_id = $1 and ai_consent is false limit 1", [firmId])).length) return [];
+    return rows<{ id: string; filed: boolean }>(
+      q,
+      `with recursive ${DECLINED_IDS},
+       theirs as (select m.id from public.matters m join declined d on d.id = m.client_id),
+       filed as (
+         select c.id from public.conversations c left join public.agreements a on a.id = c.agreement_id
+         where c.workspace_id = $1 and (c.client_id in (select id from declined) or a.client_id in (select id from declined) or c.matter_id in (select id from theirs))
+       ),
+       read as (
+         select r.conversation_id as id from public.conversation_reads r
+         where r.workspace_id = $1 and (r.client_id in (select id from declined) or r.matter_id in (select id from theirs))
+         union
+         select ms.conversation_id from public.messages ms
+         cross join lateral jsonb_array_elements(case when jsonb_typeof(ms.content->'reads') = 'array' then ms.content->'reads' else '[]'::jsonb end) x
+         join public.documents doc on doc.id::text = x->>'id'
+         where ms.workspace_id = $1 and doc.client_id in (select id from declined)
+       ),
+       reached as (
+         select id from (select id from filed union select id from read) first
+         union
+         select ms.conversation_id from reached t join public.messages ms on ms.workspace_id = $1 and t.id = any(ms.recalled_from)
+       )
+       select t.id, t.id in (select id from filed) as filed from reached t`,
+      [firmId],
+    );
+  });
+  return new Map(found.map((r) => [r.id, r.filed ? "filed" : "read"]));
+}
+
+/** A party as a citation names it: its capitalised words, with the small ones between them. */
+const PARTY = String.raw`\p{Lu}[\p{L}\p{N}.'’&-]*(?:,?\s+(?:\p{Lu}[\p{L}\p{N}.'’&-]*|&|of|the|and|for|ex|rel\.|et|al\.)){0,11}`;
+/** The reporters most cited, as The Bluebook writes them, and the two databases. */
+const REPORTER = String.raw`(?:U\.\s?S\.|S\.\s?Ct\.|L\.\s?Ed\.(?:\s?2d)?|F\.(?:\s?(?:2d|3d|4th))?|F\.\s?Supp\.(?:\s?[23]d)?|F\.\s?App[’']x|F\.R\.D\.|B\.R\.|Fed\.\s?Cl\.|T\.C\.|(?:A|P|So|N\.\s?E|N\.\s?W|S\.\s?E|S\.\s?W|N\.\s?Y\.\s?S|A\.\s?D|N\.\s?Y|Cal|Cal\.\s?App|Cal\.\s?Rptr|Ill|Mass|Ohio\s?St)\.?(?:\s?(?:2d|3d|4th|5th))?|(?:U\.S\.(?:\s?Dist\.|\s?App\.)?\s)?LEXIS|WL)`;
+const CITED_CASE = new RegExp(String.raw`(?:${PARTY}\s+v\.?\s+)?${PARTY},\s+\d{1,4}\s+${REPORTER}\s+(?:at\s+)?\d{1,7}(?![\p{L}\p{N}])`, "gu");
+/** A text without the cases it cites ("Ford Motor Co. v. Montana, 592 U.S. 351"): a case is no client, whoever its parties are. */
+export const withoutCitedCases = (text: string): string => text.replace(CITED_CASE, " … ");
+
+/** `clientInTextWhoDeclinedAi`, for a draft or a question: the cases it cites aren't read for names. */
+export const clientInDraftWhoDeclinedAi = (db: SpectorDb, member: Pick<Member, "userId" | "firmId">, text: string) => clientInTextWhoDeclinedAi(db, member, withoutCitedCases(text));
+
 /** Whether a call's or a meeting's notes can be tidied as they're logged: not for a client who said no. The route checks again. */
 export const canTidyNotes = (aiConsent: boolean | null | undefined): boolean => aiConsent !== false && aiFeatureOn(process.env, "clients-log");
 /** Whether the Email button on a record opens a draft Spector can write: the same. */

@@ -20,7 +20,12 @@ let pathname = "/dashboard";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push, refresh }), usePathname: () => pathname }));
 vi.mock("./app-frame", () => ({ AppFrame: ({ children }: { children: ReactNode }) => <>{children}</> }));
 vi.mock("./chat-column", () => ({
-  ChatColumn: ({ composer }: { composer: ReactNode }) => <>{composer}</>,
+  ChatColumn: ({ composer, notice }: { composer: ReactNode; notice?: ReactNode }) => (
+    <>
+      {composer}
+      <div data-testid="notice">{notice}</div>
+    </>
+  ),
 }));
 let composerProps: { initialText?: string; chat?: ComposerChat } = {};
 vi.mock("@/components/composer/composer", () => ({
@@ -189,6 +194,29 @@ describe("Chat from a matter record", () => {
     act(() => late("c9"));
     expect(pushState).not.toHaveBeenCalled();
     pushState.mockRestore();
+  });
+});
+
+describe("a client who declined AI use", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const NOTICE = "This client declined AI use.";
+
+  it("is said under the box as soon as they're chosen, and not once they aren't", async () => {
+    const fetched = vi.fn<(url: string) => Promise<Response>>(async (url) => Response.json({ notice: url === `/api/chats/choice?matter=${MATTER}` ? NOTICE : null }));
+    vi.stubGlobal("fetch", fetched);
+    const settle = () => act(async () => await new Promise((r) => setTimeout(r, 0)));
+    const said = () => [...document.querySelectorAll('[data-testid="notice"]')].at(-1)!.textContent;
+    mount({ text: "", refs: [], key: 0 }, false, { kind: "matter", matter: { id: MATTER, name: "Lease renewal" }, clientId: CLIENT });
+    await settle();
+    expect(said()).toContain(NOTICE);
+    mount({ text: "", refs: [], key: 0 }, true, { kind: "client", client: { id: TWIN, name: "Someone else" } });
+    await settle();
+    expect(fetched).toHaveBeenLastCalledWith(`/api/chats/choice?client=${TWIN}`, expect.anything());
+    expect(said()).not.toContain(NOTICE);
+    fetched.mockClear();
+    mount({ text: "", refs: [], key: 0 }, true, { kind: "unfiled" });
+    await settle();
+    expect(fetched).not.toHaveBeenCalled();
   });
 });
 

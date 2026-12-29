@@ -6,6 +6,8 @@ const afterTasks: Array<() => unknown> = [];
 const flushAfter = async () => {
   for (const task of afterTasks.splice(0)) await task();
 };
+// A made-up member isn't in the firm database: whose draft it is has its own tests (checks-firm-routes.test.ts).
+vi.mock("@/server/ai/consent", () => ({ clientInDraftWhoDeclinedAi: async () => null }));
 vi.mock("next/server", () => ({ connection: async () => undefined, after: (task: () => unknown) => void afterTasks.push(task) }));
 const start = vi.fn();
 const getRun = vi.fn();
