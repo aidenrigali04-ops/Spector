@@ -4,10 +4,12 @@ import { checkProperty, type Checked, type EditableObject, type PropertyValue } 
 import { clsx } from "clsx";
 import { Check } from "lucide-react";
 import { Select as RadixSelect } from "radix-ui";
-import { useEffect, useId, useRef, useState } from "react";
+import { useContext, useEffect, useId, useRef, useState } from "react";
 import { saveProperty, type SaveResult } from "@/app/(paper)/(app)/clients/property-actions";
 import type { ConflictHit } from "@/server/crm/conflicts";
+import { ShellContext } from "../shell/shell-context";
 import { Button, Checkbox, fieldClass } from "../ui";
+import { joinedText } from "./lead-words";
 
 /*
  * Editing a property where it is, as in HubSpot. The hook owns one property's save: what it shows,
@@ -80,6 +82,7 @@ export function useInlineSave({
   /** After a save (or a refusal), for pages that read the record again. */
   onSaved?: () => void;
 }): InlineSave {
+  const shell = useContext(ShellContext);
   const [state, setStateNow] = useState<SaveState>("idle");
   const current = useRef<SaveState>("idle");
   const setState = (next: SaveState) => {
@@ -145,6 +148,7 @@ export function useInlineSave({
       setConflicts(result.conflicts?.length ? result.conflicts : null);
       setState("saved");
       onSaved?.();
+      if (result.joined) shell?.notify(joinedText(result.joined));
       timer.current = window.setTimeout(() => {
         if (current.current === "saved") setState("idle");
       }, SAVED_MS);

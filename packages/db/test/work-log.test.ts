@@ -106,6 +106,13 @@ describe("recording", () => {
     expect(await refused(recordWork(db, entry({ firstTokenMs: -5 })))).toBe("23514");
   });
 
+  it("takes a product feature's purpose by its shape, and nothing else that isn't listed", async () => {
+    for (const purpose of ["docs_ask", "clients_catch_up", "review_tables_fill_cell"])
+      expect(await refused(recordWork(db, entry({ purpose } as Partial<WorkRecord>))), purpose).toBe("ok");
+    for (const purpose of ["docs", "docs_", "docs_Ask", "sales_ask", "docs_what is the rent", "docs_ask\nmore", "docs_a_long_way_past_it", "chat_other"])
+      expect(await refused(recordWork(db, entry({ purpose } as Partial<WorkRecord>))), purpose).toBe("23514");
+  });
+
   it("has no column for prompts, answers or text", async () => {
     const { rows } = await pg.query<{ c: string }>(
       "select column_name as c from information_schema.columns where table_schema = 'public' and table_name = 'ai_work_log' order by 1",
@@ -435,7 +442,7 @@ describe("the check's author, for workflow runs", () => {
 
 describe("no provider names or model ids", () => {
   it("the migrations name none", () => {
-    for (const file of [MIGRATION, "20261207200100_ai_work_log_walls.sql", "20261224000200_chat_work_purposes.sql"]) {
+    for (const file of [MIGRATION, "20261207200100_ai_work_log_walls.sql", "20261224000200_chat_work_purposes.sql", "20261228001028_product_ai_purposes.sql"]) {
       expect(readFileSync(join(MIGRATIONS_DIR, file), "utf8")).not.toMatch(PROVIDER_TERMS);
     }
   });

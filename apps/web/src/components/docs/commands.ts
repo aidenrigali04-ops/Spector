@@ -192,6 +192,8 @@ export interface DocUi {
   /** View > Mode: Editing, Suggesting or Viewing, this person's, as Google Docs has it. */
   mode: () => DocMode;
   setMode: (mode: DocMode) => void;
+  /** Tools > Ask Spector (⌘J): opens the assistant beside the page, or puts it away. Null where it's off. */
+  toggleAssistant: (() => void) | null;
   /** Tools > Review suggested edits: the count, Accept all, Reject all, and each in turn. */
   reviewSuggestions: () => void;
   /** Who's editing, as a suggestion they make is signed. Read once. */
@@ -1076,6 +1078,15 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
       ui.reviewSuggestions();
       return true;
     },
+  },
+  ask_spector: {
+    edits: false,
+    run: (_, ui) => {
+      ui.toggleAssistant?.();
+      return ui.toggleAssistant !== null;
+    },
+    isEnabled: (_, ui) => !ui?.inTrash(),
+    isShown: (ui) => ui.toggleAssistant !== null,
   },
   // After the caret or what's selected, never over it, the caret into the new note to type it.
   footnote: {

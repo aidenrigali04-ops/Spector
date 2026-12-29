@@ -1,12 +1,12 @@
 import "server-only";
 import { PostgresAttemptLimiter, serverQueryable, type AttemptLimit, type Queryable } from "@spector/db";
 import { authHash, addressKey } from "@/lib/auth-limits";
-import type { InvoicePayment, PaymentListRow, PaymentsSummary, PayView, PayViewVoid } from "@/lib/billing-pay";
+import type { InvoicePayment, InvoiceRefund, PaymentListRow, PaymentsSummary, PayView, PayViewVoid } from "@/lib/billing-pay";
 import { firmDbFromEnv } from "@/lib/db";
 import { localDbOn } from "@/lib/local-db";
 import { call, row, rows } from "@/server/sql";
 import { isPayLinkToken, payLinkHash, payLinkToken } from "./pay-link";
-import { paymentProvider } from "./provider";
+import { paymentProvider, type RefundRef } from "./provider";
 
 /*
  * Getting paid on the server (M5, slice 3a): an invoice's payments and the firm's Payments list, read as the
@@ -19,6 +19,8 @@ type Env = Record<string, string | undefined>;
 const PAYMENT_COLUMNS = `p.id::text as id, p.method::text as method, p.status::text as status, p.amount_cents::float8 as "amountCents",
   p.destination::text as destination, p.fee_cents::float8 as "feeCents", p.received_on::text as "receivedOn", p.reference,
   p.card_last4 as "cardLast4", p.settles_on::text as "settlesOn", p.failure_message as "failureMessage",
+  coalesce((to_jsonb(p) ->> 'refunded_cents')::float8, 0) as "refundedCents",
+  coalesce((to_jsonb(p) ->> 'kept_cents')::float8, 0) as "keptCents",
   (select coalesce(nullif(pr.display_name, ''), pr.email) from public.profiles pr where pr.id = p.created_by) as "createdByName",
   p.created_at as "createdAt"`;
 
@@ -27,11 +29,30 @@ export function readInvoicePaymentsOn(q: Queryable, invoiceId: string): Promise<
   return rows<InvoicePayment>(q, `select ${PAYMENT_COLUMNS} from public.payments p where p.invoice_id = $1 order by p.created_at, p.id`, [invoiceId]);
 }
 
+/** Whether the live database has refunds yet: a deploy's code is on for a few minutes before its migration. */
+export async function hasRefunds(q: Queryable): Promise<boolean> {
+  return (await row<{ on: boolean }>(q, `select to_regclass('public.refunds') is not null as "on"`))?.on === true;
+}
+
+const REFUND_COLUMNS = `r.id::text as id, r.payment_id::text as "paymentId", r.credit_note_id::text as "creditNoteId", r.amount_cents::float8 as "amountCents",
+  r.status, r.method::text as method, r.from_account::text as "fromAccount", r.to_trust as "toTrust", r.reason, r.reference, r.refunded_on::text as "refundedOn",
+  r.settles_on::text as "settlesOn", r.failure_message as "failureMessage",
+  (select coalesce(nullif(pr.display_name, ''), pr.email) from public.profiles pr where pr.id = r.created_by) as "createdByName"`;
+
+/** An invoice's refunds, oldest first; null where the database has none to keep yet. */
+export async function readInvoiceRefundsOn(q: Queryable, invoiceId: string): Promise<InvoiceRefund[] | null> {
+  if (!(await hasRefunds(q))) return null;
+  return rows<InvoiceRefund>(q, `select ${REFUND_COLUMNS} from public.refunds r where r.invoice_id = $1 order by r.created_at, r.id`, [invoiceId]);
+}
+
 /** Every payment the member can see, newest first, with the month's figures on the firm's clock. */
 export async function readPaymentsOn(q: Queryable, firmId: string): Promise<{ rows: PaymentListRow[]; summary: PaymentsSummary; today: string }> {
+  const refunds = await hasRefunds(q);
   const list = await rows<PaymentListRow>(
     q,
-    `select ${PAYMENT_COLUMNS}, i.id::text as "invoiceId", i.number as "invoiceNumber", c.name as "clientName", m.name as "matterName"
+    `select ${PAYMENT_COLUMNS},
+            ${refunds ? "(select coalesce(sum(r.amount_cents), 0)::float8 from public.refunds r where r.payment_id = p.id and r.status = 'failed')" : "0"} as "refundNotSentCents",
+            i.id::text as "invoiceId", i.number as "invoiceNumber", c.name as "clientName", m.name as "matterName"
        from public.payments p
        join public.invoices i on i.id = p.invoice_id
        join public.clients c on c.id = i.client_id
@@ -43,6 +64,15 @@ export async function readPaymentsOn(q: Queryable, firmId: string): Promise<{ ro
   );
   const today = (await row<{ today: string }>(q, "select private.billing_today($1)::text as today", [firmId]))!.today;
   const month = today.slice(0, 7);
+  const refunded = refunds
+    ? await row<{ all: number; trust: number }>(
+        q,
+        `select coalesce(sum(r.amount_cents), 0)::float8 as "all",
+                coalesce(sum(r.amount_cents) filter (where r.from_account = 'trust'), 0)::float8 as trust
+           from public.refunds r where r.workspace_id = $1 and to_char(r.refunded_on, 'YYYY-MM') = $2`,
+        [firmId, month],
+      )
+    : null;
   const inMonth = (p: PaymentListRow) => p.status === "succeeded" && p.receivedOn.slice(0, 7) === month;
   const sum = (xs: PaymentListRow[], f: (p: PaymentListRow) => number) => xs.reduce((t, p) => t + f(p), 0);
   return {
@@ -59,6 +89,8 @@ export async function readPaymentsOn(q: Queryable, firmId: string): Promise<{ ro
         list.filter((p) => inMonth(p) && p.destination === "trust"),
         (p) => p.amountCents,
       ),
+      refundedThisMonthCents: Number(refunded?.all ?? 0),
+      refundedFromTrustThisMonthCents: Number(refunded?.trust ?? 0),
     },
   };
 }
@@ -101,6 +133,8 @@ interface RawPayView {
   total_cents: number;
   amount_paid_cents: number;
   credited_cents?: number;
+  client_credit_cents?: number;
+  kept_cents?: number;
   credit_notes?: { number: string; issued_on: string; total_cents: number }[];
   replaced?: boolean;
   amount_due_cents: number;
@@ -117,6 +151,7 @@ interface RawPayView {
     rate_cents: number;
     amount_cents: number;
   }[];
+  refunds?: { method: PayView["refunds"][number]["method"]; status: PayView["refunds"][number]["status"]; amount_cents: number; refunded_on: string; card_last4: string | null; to_trust: boolean }[];
   payments: { method: PayView["payments"][number]["method"]; status: PayView["payments"][number]["status"]; amount_cents: number; received_on: string; card_last4: string | null; settles_on: string | null }[];
 }
 
@@ -152,6 +187,8 @@ export async function readPayPage(token: string, viewed: boolean, env: Env = pro
     amountPaidCents: Number(raw.amount_paid_cents),
     creditedCents: Number(raw.credited_cents ?? 0),
     creditNotes: (raw.credit_notes ?? []).map((n) => ({ number: n.number, issuedOn: n.issued_on, totalCents: Number(n.total_cents) })),
+    clientCreditCents: Number(raw.client_credit_cents ?? 0),
+    keptCents: Number(raw.kept_cents ?? 0),
     amountDueCents: Number(raw.amount_due_cents),
     processingCents: Number(raw.processing_cents),
     hasPdf: raw.has_pdf,
@@ -165,6 +202,14 @@ export async function readPayPage(token: string, viewed: boolean, env: Env = pro
       quantity: l.quantity,
       rateCents: Number(l.rate_cents),
       amountCents: Number(l.amount_cents),
+    })),
+    refunds: (raw.refunds ?? []).map((r) => ({
+      method: r.method,
+      status: r.status,
+      amountCents: Number(r.amount_cents),
+      refundedOn: r.refunded_on,
+      cardLast4: r.card_last4,
+      toTrust: r.to_trust,
     })),
     payments: raw.payments.map((p) => ({
       method: p.method,
@@ -236,6 +281,36 @@ export async function settleDueTransfers(firmId: string | null, env: Env = proce
     }
   }
   return settled;
+}
+
+/**
+ * Works the refunds that are due, for one firm or all: asks the processor for each it doesn't have yet, and settles
+ * the bank refunds whose day has come. A refund is written down before it is sent, so a run that stops partway is
+ * finished by the next one, and never sent twice. Returns how many moved on.
+ */
+export async function workRefunds(firmId: string | null, env: Env = process.env): Promise<number> {
+  const due = await asServer(
+    async (q) =>
+      (await hasRefunds(q))
+        ? rows<{ id: string; unsent: boolean; method: RefundRef["method"]; cardLast4: string | null }>(
+            q,
+            `select w.provider_id as id, w.unsent, w.method::text as method, w.card_last4 as "cardLast4" from public.refunds_to_work($1) w`,
+            [firmId],
+          )
+        : [],
+    env,
+  );
+  const provider = paymentProvider(env);
+  let worked = 0;
+  for (const r of due) {
+    try {
+      await (r.unsent ? provider.refund(r) : provider.settleRefund(r));
+      worked++;
+    } catch (error) {
+      console.error("[spector] A refund could not be sent or settled", error);
+    }
+  }
+  return worked;
 }
 
 /** Moves a firm's billing clock forward. The caller has checked the member is an admin and the database is local. */

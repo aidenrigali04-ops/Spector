@@ -213,6 +213,7 @@ export function DocDialogs({
         open={opened.shortcuts}
         onOpenChange={setOpen("shortcuts")}
         onCloseAutoFocus={onReturn}
+        ui={ui}
       />
       <MenuSearch
         open={opened.menuSearch}

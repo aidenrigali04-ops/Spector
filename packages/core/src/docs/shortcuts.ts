@@ -164,6 +164,8 @@ const TABLE = [
   { id: "mode.suggesting", label: "Suggesting", keys: k("⌘⌥⇧X", "Ctrl+Alt+Shift+X"), group: "View" },
   { id: "mode.viewing", label: "Viewing", keys: k("⌘⌥⇧C", "Ctrl+Alt+Shift+C"), group: "View" },
   { id: "review_suggestions", label: "Review suggested edits", keys: null, group: "Common actions" },
+  // The assistant (Slice 8): opens beside the page, and closes. The same keys as on an agreement.
+  { id: "ask_spector", label: "Ask Spector", keys: k("⌘J", "Ctrl+J"), group: "Common actions" },
   // Insert > Headers & footers, and Insert > Page numbers: Google Docs' four placements and Page count.
   { id: "headers_footers", label: "Headers & footers", keys: null, group: "Common actions" },
   { id: "header", label: "Header", keys: null, group: "Common actions" },

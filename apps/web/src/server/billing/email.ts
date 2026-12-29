@@ -112,6 +112,7 @@ interface Claimed {
   requestedBy: string | null;
   paymentId: string | null;
   creditNoteId: string | null;
+  refundId: string | null;
 }
 
 /** Where the pay page lives: the site's address, or this computer's on a local database. */
@@ -153,8 +154,19 @@ async function write(q: Queryable, c: Claimed, env: Env): Promise<OutgoingEmail>
       : null;
   const credit = c.kind === "credit_note" ? ((await readCreditNotesOn(q, invoice.id)).find((n) => n.id === c.creditNoteId) ?? null) : null;
   if (c.kind === "credit_note" && !credit) throw new Error("the credit note is gone");
-  const processing = credit ? await row<{ c: number }>(q, "select private.invoice_in_flight_cents($1)::float8 as c", [invoice.id]) : null;
-  const withPdf = c.kind !== "receipt";
+  const refund =
+    c.kind === "refund" && c.refundId
+      ? await row<{ method: string; last4: string | null; arrives: string | null; credit: string | null }>(
+          q,
+          `select r.method::text as method, p.card_last4 as last4, r.settles_on::text as arrives, n.number as credit
+             from public.refunds r join public.payments p on p.id = r.payment_id left join public.credit_notes n on n.id = r.credit_note_id
+            where r.invoice_id = $1 and r.id = $2`,
+          [invoice.id, c.refundId],
+        )
+      : null;
+  if (c.kind === "refund" && !refund) throw new Error("the refund is gone");
+  const processing = credit || refund ? await row<{ c: number }>(q, "select private.invoice_in_flight_cents($1)::float8 as c", [invoice.id]) : null;
+  const withPdf = c.kind !== "receipt" && c.kind !== "refund";
   const pdf = credit ? await storedCreditNotePdf(q, c.firmId, invoice, credit, env) : withPdf ? await storedInvoicePdf(q, c.firmId, invoice, env) : null;
   const words = billingEmail({
     kind: c.kind,
@@ -163,12 +175,18 @@ async function write(q: Queryable, c: Claimed, env: Env): Promise<OutgoingEmail>
     matterName: invoice.matterName,
     totalCents: invoice.totalCents,
     amountDueCents: invoice.amountDueCents,
+    invoiceVoid: invoice.status === "void",
     creditedCents: invoice.creditedCents,
+    clientCreditCents: invoice.clientCreditCents,
     dueOn: invoice.dueOn,
     replacesNumber: invoice.revisionOf?.number ?? null,
-    creditNumber: credit?.number ?? null,
+    creditNumber: credit?.number ?? refund?.credit ?? null,
     creditNote: credit?.note ?? null,
+    keptCents: credit ? credit.keptCents + credit.creditBackCents : 0,
     processingCents: Number(processing?.c ?? 0),
+    refundTo: refund ? (refund.method === "bank_transfer" ? "Your bank account" : paidBy(refund.method, refund.last4)) : null,
+    // A day belongs to a bank transfer; a card's waits only where the bank is refusing it.
+    refundArrivesOn: refund?.method === "bank_transfer" ? refund.arrives : null,
     to: c.to,
     payUrl,
     note: c.note,
@@ -202,7 +220,7 @@ function reason(error: unknown): string {
   if (typeof e.responseCode === "number") return `The mail server answered ${e.responseCode}`;
   if (typeof e.code === "string" && /^[A-Z_]{3,30}$/.test(e.code)) return `The mail server could not be reached (${e.code})`;
   const said = typeof e.message === "string" ? e.message : "";
-  return /^(the invoice is gone|the credit note is gone|the site's address is not set|no mail server is set)$/.test(said) ? said : "The email could not be sent";
+  return /^(the invoice is gone|the credit note is gone|the refund is gone|the site's address is not set|no mail server is set)$/.test(said) ? said : "The email could not be sent";
 }
 
 /**
@@ -222,7 +240,8 @@ export async function deliverDueEmail(firmId: string | null, env: Env = process.
         q,
         `select o.id::text as id, o.workspace_id::text as "firmId", o.invoice_id::text as "invoiceId", o.kind, o.reminder_offset as "reminderOffset",
                 o.amount_cents::float8 as "amountCents", o.to_recipients as "to", o.cc_recipients as cc, o.note, o.requested_by::text as "requestedBy",
-                o.payment_id::text as "paymentId", to_jsonb(o) ->> 'credit_note_id' as "creditNoteId"
+                o.payment_id::text as "paymentId", to_jsonb(o) ->> 'credit_note_id' as "creditNoteId",
+                to_jsonb(o) ->> 'refund_id' as "refundId"
          from public.email_outbox_claim(1, $1) o`,
         [firmId],
       ),

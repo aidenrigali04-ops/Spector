@@ -10,6 +10,8 @@ const PURPOSES: Record<string, string> = {
   support_audit: "Checking support",
   support_tiebreak: "Second look at support",
   treatment_classify: "Checking later treatment",
+  docs_ask: "Answering from a document",
+  docs_summarize: "Summarizing a document",
   unspecified: "Other",
 };
 

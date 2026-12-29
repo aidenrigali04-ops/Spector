@@ -115,6 +115,7 @@ function fakeUi(shown: Partial<Record<DocView, boolean>> = {}, inTrash = false) 
     author: () => null,
     openVersions: vi.fn(),
     nameVersion: vi.fn(),
+    toggleAssistant: vi.fn(),
   } satisfies DocUi;
 }
 

@@ -1,0 +1,328 @@
+"use client";
+
+import { DOC_EARLIER_ANSWER_MAX, DOC_EARLIER_MAX, DOC_QUESTION_MAX, keysFor, matchShortcut, type DocEarlier, type DocPoint, type DocReading, type PassageLink } from "@spector/core/docs";
+import { clsx } from "clsx";
+import { ArrowUp, Square, SquarePen, X } from "lucide-react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { scrollWithin } from "@/lib/scroll-within";
+import { SpectorMark } from "../brand/logos";
+import { NextPrompts } from "../chat/next-prompts";
+import { Button, FOCUS_RING, IconButton } from "../ui";
+import { detectPlatform } from "./platform";
+
+/*
+ * Spector beside a document (Slice 8): its summary, and questions answered from its own text. Each point of an answer
+ * links to the passages it rests on. It reads the document as last saved, so the editor saves first, and it never
+ * changes it. The conversation is this visit's: it isn't kept.
+ */
+
+export const ASSISTANT_WIDTH = 380;
+export const ASK_DOC_LABEL = "Ask Spector about this document";
+export const SUMMARIZE = "Summarize this document";
+export const DOC_PROMPTS = [SUMMARIZE, "What does each side have to do, and by when?", "How does it end?"];
+const OFFLINE_COPY = "Spector couldn't be reached. Check your connection and try again.";
+const MOVED_COPY = "Those words aren't on this page any more. They may have been edited since Spector read them.";
+
+const SAYS: Record<Exclude<DocReading["status"], "answered">, string> = {
+  not_in_document: "The document doesn't say.",
+  unbacked: "Spector had an answer, but couldn't point to where the document says it, so it isn't shown. Try asking about a part of it.",
+  empty: "There's nothing in the document yet.",
+  too_long: "This document is too long to read at once. Copy the part you need into a new document and ask there.",
+  refused: "Spector couldn't answer that. Try asking it another way.",
+};
+
+type Reply = { status: "asking" } | { status: "stopped" } | { status: "failed"; message: string } | DocReading;
+interface Turn {
+  id: number;
+  question: string;
+  reply: Reply;
+}
+
+export interface AssistantPanelProps {
+  docId: string;
+  /** Saves what's typed, since Spector reads the last save. What to say when it couldn't be, else null. */
+  settle: () => Promise<string | null>;
+  /** Told which save of the document an answer read: the page on screen may be behind it. */
+  onRead: (revision: number) => void;
+  /** Shows a passage in the text; false when its words are gone. */
+  onGoTo: (link: PassageLink) => boolean;
+  /** Counts the times it was opened: each puts the keyboard in it. */
+  asked: number;
+  /** On a narrow screen it covers the page, as a dialog. */
+  modal: boolean;
+  /** Closed, and kept as it was: a question on its way is still answered. */
+  hidden: boolean;
+  onClose: () => void;
+}
+
+const answerText = (points: readonly DocPoint[]) => points.map((p) => p.text).join(" ");
+
+/** The last questions that got an answer, for "and the second?" to follow. */
+const earlierOf = (turns: readonly Turn[]): DocEarlier[] =>
+  turns
+    .flatMap((t) => (t.reply.status === "answered" ? [{ question: t.question.slice(0, DOC_QUESTION_MAX), answer: answerText(t.reply.points).slice(0, DOC_EARLIER_ANSWER_MAX) }] : []))
+    .slice(-DOC_EARLIER_MAX);
+
+export function AssistantPanel({ docId, settle, onRead, onGoTo, asked, modal, hidden, onClose }: AssistantPanelProps) {
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [text, setText] = useState("");
+  const [moved, setMoved] = useState(false);
+  const running = useRef<AbortController | null>(null);
+  const made = useRef(0);
+  const panel = useRef<HTMLElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const last = useRef<HTMLElement>(null);
+  const stopper = useRef<HTMLButtonElement>(null);
+  const heading = useId();
+  const latest = turns.at(-1);
+  const busy = latest?.reply.status === "asking";
+
+  // Leaving the document stops what's on its way. The page is kept for the browser's Back, so it says so there.
+  useEffect(() => () => running.current?.abort(), []);
+
+  const reply = (id: number, next: Reply) => {
+    // The Stop button goes with the wait: the keyboard, if it's there, stays in the panel.
+    if (stopper.current && document.activeElement === stopper.current) takeFocus();
+    setTurns((all) => all.map((t) => (t.id === id ? { ...t, reply: next } : t)));
+  };
+
+  async function ask(question: string) {
+    const wanted = question.trim();
+    if (!wanted || busy) return;
+    const id = ++made.current;
+    const controller = new AbortController();
+    running.current = controller;
+    const earlier = earlierOf(turns);
+    setMoved(false);
+    setTurns((all) => [...all, { id, question: wanted, reply: { status: "asking" } }]);
+    // What was pressed (a suggestion, Send, Try again) is gone now.
+    if (document.activeElement !== input.current) takeFocus();
+    // A suggestion picked leaves what they were typing.
+    setText((typed) => (typed.trim() === wanted ? "" : typed));
+    try {
+      const unsaved = await settle();
+      if (unsaved) return reply(id, { status: "failed", message: unsaved });
+      if (controller.signal.aborted) return reply(id, { status: "stopped" });
+      const response = await fetch(`/api/docs/${docId}/assistant`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(wanted === SUMMARIZE ? { kind: "summary" } : { kind: "question", question: wanted, earlier }),
+        signal: controller.signal,
+      });
+      const body = (await response.json().catch(() => null)) as { reading?: DocReading; revision?: number; error?: string } | null;
+      if (controller.signal.aborted) return reply(id, { status: "stopped" });
+      if (response.ok && body?.revision) onRead(body.revision);
+      reply(id, response.ok && body?.reading ? body.reading : { status: "failed", message: body?.error ?? OFFLINE_COPY });
+    } catch {
+      reply(id, controller.signal.aborted ? { status: "stopped" } : { status: "failed", message: OFFLINE_COPY });
+    }
+  }
+
+  const stop = () => {
+    running.current?.abort();
+    if (latest && busy) reply(latest.id, { status: "stopped" });
+    takeFocus();
+  };
+  const again = () => {
+    if (!latest || busy) return;
+    setTurns((all) => all.slice(0, -1));
+    void ask(latest.question);
+  };
+
+  /** Over the page, where a phone's keyboard would cover what it says, the panel itself has the focus. */
+  const takeFocus = () => ((modal ? null : input.current) ?? panel.current)?.focus({ preventScroll: true });
+  useEffect(() => {
+    if (asked > 0 && !hidden) takeFocus();
+    // As it opens, or comes to cover the page: not on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asked, hidden, modal]);
+
+  // Each question, and then its answer, at the top of the panel.
+  useEffect(() => {
+    if (!latest) return;
+    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+    scrollWithin(last.current, { block: "start", behavior: still ? "auto" : "smooth" });
+  }, [latest?.id, latest?.reply.status, latest]);
+
+  const goTo = (link: PassageLink) => {
+    const there = onGoTo(link);
+    setMoved(!there);
+    // Covering the page, it gives way to the text it points at.
+    if (there && modal) onClose();
+  };
+
+  return (
+    <aside
+      ref={panel}
+      tabIndex={-1}
+      aria-labelledby={heading}
+      hidden={hidden}
+      role={modal ? "dialog" : undefined}
+      aria-modal={modal || undefined}
+      onKeyDown={(e) => {
+        // Escape while writing in another script only gives up the word.
+        if (e.defaultPrevented || e.nativeEvent.isComposing) return;
+        if (e.key === "Escape" || matchShortcut(e.nativeEvent, detectPlatform()) === "ask_spector") {
+          e.preventDefault();
+          e.stopPropagation();
+          onClose();
+        } else if (e.key === "Tab" && modal) keepInside(e);
+      }}
+      style={modal ? undefined : { width: ASSISTANT_WIDTH }}
+      className={clsx(
+        "flex min-h-0 shrink-0 flex-col border-line bg-paper outline-none",
+        modal ? "fixed inset-0 z-[var(--z-modal)]" : "border-l",
+        // `hidden` alone loses to `flex`.
+        hidden && "hidden",
+      )}
+    >
+      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line pr-2 pl-4">
+        <SpectorMark size={18} />
+        <h2 id={heading} className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">
+          Spector <span className="text-xs font-normal text-muted">on this document</span>
+        </h2>
+        {latest ? (
+          <IconButton
+            label="Start over"
+            variant="ghost"
+            disabled={busy}
+            onClick={() => {
+              setTurns([]);
+              setMoved(false);
+              takeFocus();
+            }}
+          >
+            <SquarePen aria-hidden />
+          </IconButton>
+        ) : null}
+        <IconButton label="Close Spector" shortcut={keysFor("ask_spector", detectPlatform()) ?? undefined} variant="ghost" onClick={onClose}>
+          <X aria-hidden />
+        </IconButton>
+      </header>
+
+      <div className="scroll-quiet flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-5 py-4 text-sm leading-[1.6] text-ink">
+        {latest ? null : (
+          <>
+            <p className="text-ink-2">Answers come from this document only, with a link to where it says so.</p>
+            <NextPrompts suggestions={DOC_PROMPTS} onPick={(picked) => void ask(picked)} />
+          </>
+        )}
+        {turns.map((turn) => (
+          <section key={turn.id} ref={turn === latest ? last : undefined} aria-label={turn.question} className="flex flex-col gap-3">
+            <p className="self-end rounded-lg bg-surface px-3 py-2 whitespace-pre-wrap text-ink">{turn.question}</p>
+            <div aria-live="polite" aria-busy={turn.reply.status === "asking"}>
+              <Answer reply={turn.reply} onGoTo={goTo} onAgain={turn === latest ? again : undefined} />
+            </div>
+          </section>
+        ))}
+        {moved ? (
+          <p role="alert" className="text-ink-2">
+            {MOVED_COPY}
+          </p>
+        ) : null}
+      </div>
+
+      <footer className="shrink-0 px-3.5 pt-1 pb-3.5">
+        <form
+          className="flex items-end gap-2 rounded-[16px] border border-line-strong bg-paper py-2 pr-2 pl-4 shadow-[0_2px_8px_rgb(14_20_34/0.06)] focus-within:border-cta"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void ask(text);
+          }}
+        >
+          <textarea
+            ref={input}
+            aria-label={ASK_DOC_LABEL}
+            placeholder="Ask about this document"
+            value={text}
+            rows={1}
+            maxLength={DOC_QUESTION_MAX}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              // Enter sends, ⇧Enter is a new line; one that picks a word while writing in another script does neither.
+              if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+              e.preventDefault();
+              void ask(text);
+            }}
+            className="max-h-40 min-h-8 flex-1 resize-none border-0 bg-transparent py-1 text-base text-ink outline-none placeholder:text-faint [field-sizing:content] md:text-sm"
+          />
+          {busy ? (
+            <IconButton key="stop" ref={stopper} label="Stop answering" variant="secondary" onClick={stop}>
+              <Square aria-hidden className="fill-current" />
+            </IconButton>
+          ) : (
+            <Button key="send" type="submit" aria-label="Send" title="Send" variant="primary" size="icon" disabled={!text.trim()}>
+              <ArrowUp aria-hidden />
+            </Button>
+          )}
+        </form>
+      </footer>
+    </aside>
+  );
+}
+
+function Answer({ reply, onGoTo, onAgain }: { reply: Reply; onGoTo: (link: PassageLink) => void; onAgain?: () => void }) {
+  if (reply.status === "asking") return <p className="text-muted">Reading the document…</p>;
+  if (reply.status === "answered")
+    return (
+      <div className="flex flex-col gap-2">
+        <ul className="flex flex-col gap-3">
+          {reply.points.map((point, i) => (
+            <li key={i} className="flex flex-col gap-1">
+              <p>{point.text}</p>
+              <p className="flex flex-wrap gap-x-3 gap-y-1">
+                {point.from.map((link) => (
+                  <PassageButton key={link.index} link={link} onGoTo={onGoTo} />
+                ))}
+              </p>
+              {point.unsure.length ? <p className="text-xs text-chip-warn-ink">Check against the text: {point.unsure.join(", ")}</p> : null}
+            </li>
+          ))}
+        </ul>
+        {reply.dropped ? (
+          <p className="text-xs text-muted">
+            {reply.dropped === 1 ? "One point was" : `${reply.dropped} points were`} left out: Spector couldn&apos;t show where the document says {reply.dropped === 1 ? "it" : "them"}.
+          </p>
+        ) : null}
+      </div>
+    );
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <p className="text-ink-2">{reply.status === "failed" ? reply.message : reply.status === "stopped" ? "Stopped." : SAYS[reply.status]}</p>
+      {onAgain && (reply.status === "failed" || reply.status === "stopped" || reply.status === "unbacked") ? (
+        <Button size="sm" onClick={onAgain}>
+          Try again
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+const SHOWN = 44;
+/** "4.2 Rent is $14,800 a month…": the number the page draws, and the passage's first words. */
+function PassageButton({ link, onGoTo }: { link: PassageLink; onGoTo: (link: PassageLink) => void }) {
+  const words = link.text.replace(/\s+/g, " ").trim();
+  const start = words.length > SHOWN ? `${words.slice(0, SHOWN).replace(/\s+\S*$/, "")}…` : words;
+  return (
+    <button
+      type="button"
+      title={words.slice(0, 400)}
+      aria-label={`Go to ${link.label ? `${link.label} ` : ""}${start || "the footnote"}`}
+      onClick={() => onGoTo(link)}
+      className={clsx("max-w-full truncate rounded-sm text-left text-xs text-cta-ink underline-offset-2 hover:underline", FOCUS_RING)}
+    >
+      {link.label ? <span className="tabular-nums">{link.label} </span> : null}
+      {start || "Footnote"}
+    </button>
+  );
+}
+
+/** Tab goes round inside it while it covers the page. */
+function keepInside(e: KeyboardEvent<HTMLElement>) {
+  const stops = [...e.currentTarget.querySelectorAll<HTMLElement>("button:not(:disabled), textarea")];
+  const [first, end] = [stops[0], stops.at(-1)];
+  const now = document.activeElement;
+  if (e.shiftKey ? now !== first && now !== e.currentTarget : now !== end) return;
+  e.preventDefault();
+  (e.shiftKey ? end : first)?.focus();
+}

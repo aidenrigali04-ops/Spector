@@ -1,3 +1,4 @@
+export * from "./assistant";
 export * from "./build";
 export * from "./clauses";
 export * from "./comments";
@@ -25,6 +26,7 @@ export * from "./numbering";
 export * from "./outline";
 export * from "./page";
 export * from "./paginate";
+export * from "./passages";
 export * from "./recents";
 export * from "./schema";
 export * from "./shortcuts";

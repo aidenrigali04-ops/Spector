@@ -70,7 +70,9 @@ process.env.SPECTOR_DATA_DIR = dataDir;
 afterAll(() => rmSync(dataDir, { recursive: true, force: true }));
 beforeAll(async () => {
   const { localDbFromEnv } = await import("@/lib/local-db");
-  await localDbFromEnv(process.env);
+  const db = await localDbFromEnv(process.env);
+  // The seeded firm makes Sam the contract dispute's lead, so a lead on its team. Here they're a member who doesn't manage it.
+  await db!.asServer((q) => q.query("update public.matter_team set role = 'member' where matter_id = $1 and user_id = $2", [SEED.matters.contractDispute, SEED.people.sam]));
 }, 60_000);
 
 const { ActivityList } = await import("./activity-list");
@@ -138,6 +140,20 @@ describe("Matter page", () => {
     expect(html).not.toContain(">Add<");
     expect(html).not.toContain("Remove");
     expect(html).not.toContain("Save access");
+  });
+
+  it("says who joins the team when a matter that's open to the firm is kept to its team", async () => {
+    const lead = async (who: string) => {
+      const { db } = await firmContext();
+      await db.asServer(async (q) => {
+        // Named as its lead before leading a matter put anybody on its team.
+        await q.query("select set_config('spector.lead_put_back', 'on', true)");
+        await q.query("update public.matters set lead_id = $2 where id = $1", [SEED.matters.contractDispute, who]);
+      });
+      return renderToString(await MatterScreen({ id: SEED.matters.contractDispute }));
+    };
+    expect(await lead(SEED.people.priya)).toContain("The team, the owner and admins. Priya Natarajan, the lead attorney, joins the team.");
+    expect(await lead(SEED.people.sam)).not.toContain("joins the team");
   });
 
   it("as Dana, its lead, offers Add, Remove and Save access", async () => {

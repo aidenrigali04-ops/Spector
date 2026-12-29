@@ -8,6 +8,7 @@ import { useId, useRef, useState } from "react";
 import type { ClientDetail, ClientRecord, LogChoices, MatterSummary, PersonSummary } from "@/server/crm/client-record";
 import type { ConflictHit } from "@/server/crm/conflicts";
 import type { Member } from "@/server/crm/members";
+import type { OtherName } from "@/server/crm/other-names";
 import type { RecordCustom } from "@/server/crm/record-custom";
 import type { InquiryView } from "@/server/intake";
 import { tabTitle } from "@/lib/title";
@@ -26,6 +27,7 @@ import { FormWaiting, SendFormButton } from "./intake-form-link";
 import { TextEditor, useInlineSave } from "./inline-edit";
 import { useClientListHref } from "./list-memory";
 import { ActivityProvider, useActivityActions } from "./log-sheets";
+import { OtherNames } from "./other-names";
 import {
   EditableProperty,
   ON_HOVER,
@@ -141,7 +143,7 @@ export function ClientRecordView({
       }
       details={
         <Section title="About this client">
-          <About client={client} choices={known} custom={custom} members={members} timeZone={timeZone} readOnly={readOnly} onSaved={reread} />
+          <About client={client} names={record.otherNames} choices={known} custom={custom} members={members} timeZone={timeZone} readOnly={readOnly} onSaved={reread} />
         </Section>
       }
       connected={connected}
@@ -225,7 +227,6 @@ export function ClientRecordView({
       />
       <CreateMatterSheet
         client={{ id: client.id, name: client.name, practiceArea: client.practiceArea, responsibleId: client.responsibleId }}
-        numbers={record.matterNumbers}
         attorneys={choices.attorneys}
         practices={choices.practices}
         viewerId={logChoices.viewerId}
@@ -388,6 +389,7 @@ function RenameConflicts({ hits, onDismiss }: { hits: ConflictHit[]; onDismiss: 
 
 function About({
   client,
+  names,
   choices,
   custom,
   members,
@@ -396,6 +398,7 @@ function About({
   onSaved,
 }: {
   client: ClientDetail;
+  names: OtherName[];
   choices: PropertyChoices;
   custom: RecordCustom;
   members: Member[];
@@ -428,6 +431,7 @@ function About({
     <>
       <dl className="flex flex-col gap-3">
         {shown.map(([key, value]) => property(key, value))}
+        <OtherNames of={{ kind: "client", id: client.id, name: client.name }} names={names} readOnly={readOnly} />
         <CustomAbout {...shared} />
         <Prop label="Created">
           <DateCell at={client.createdAt} timeZone={timeZone} />

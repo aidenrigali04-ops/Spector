@@ -29,6 +29,9 @@
  * no network: `-- --records` writes only that file. Each case is a mock record described page by page; the eval
  * draws the PDF from it, so each page's label (blank, rotated, a repeat, legible or not) is true by construction.
  *
+ * An AI feature's cases (`features/<name>.jsonl`) are built from `scripts/features/<name>.ts` with no network:
+ * `-- --features` writes only those files. Each case's label is checked against the case's own document.
+ *
  * Change proposer cases (`changes.seed.jsonl`) are built by `buildChangeCases()` with no network: `-- --changes`
  * writes only that file. Each case's expected proposal (or that none is expected) is checked against the case's own
  * material: the name in the question picks out one record, the old words are in the text once, the new value is
@@ -46,6 +49,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
+import { buildDocsReadCases } from "./features/docs-read";
 
 const EVALS = fileURLToPath(new URL("../", import.meta.url));
 const REPO = fileURLToPath(new URL("../../../", import.meta.url));
@@ -2276,15 +2280,26 @@ export function writeChangesSet(): void {
   console.log(`Change proposers: ${cases.length} constructed cases written.`);
 }
 
+/** Writes each AI feature's cases, `features/<name>.jsonl` (no network). */
+export function writeFeatureSets(): void {
+  const sets = { "docs-read": buildDocsReadCases() };
+  for (const [name, cases] of Object.entries(sets)) {
+    write(`${DATASETS}features/${name}.jsonl`, cases.map((c) => JSON.stringify(c)).join("\n") + "\n");
+    console.log(`Feature ${name}: ${cases.length} constructed cases written.`);
+  }
+}
+
 // Run only as a script: tests import `buildConversationCases` without building anything.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (args.includes("--conversation")) writeConversationSeed();
   else if (args.includes("--treatment")) writeTreatmentSet();
   else if (args.includes("--records")) writeRecordPagesSet();
   else if (args.includes("--changes")) writeChangesSet();
+  else if (args.includes("--features")) writeFeatureSets();
   else {
     await main();
     writeConversationSeed();
     writeChangesSet();
+    writeFeatureSets();
   }
 }

@@ -46,7 +46,7 @@ import { usePlatform } from "./platform";
  */
 
 /** Keys the whole page hears, not only the text. */
-const PAGE_KEYS = new Set<ShortcutId>(["menu_search", "shortcuts", "open"]);
+const PAGE_KEYS = new Set<ShortcutId>(["menu_search", "shortcuts", "open", "ask_spector"]);
 
 const ITEM = clsx(menuItem, "pr-3 aria-disabled:cursor-default aria-disabled:text-faint");
 

@@ -1,0 +1,29 @@
+import "server-only";
+import { chatLiveConfigured, fixtureModeEnabled } from "./checks-server";
+import { localDbOn } from "./local-db";
+
+type Env = Record<string, string | undefined>;
+
+/**
+ * The AI features inside the products, each with its own switch (docs/phases/ai-slices.md). The names are what
+ * SPECTOR_AI_FEATURES lists, separated by commas.
+ */
+export const AI_FEATURES = [
+  /** Docs: a question about the open document, and its summary. */
+  "docs-read",
+] as const;
+export type AiFeature = (typeof AI_FEATURES)[number];
+
+/** Whether features answer from recordings here: development on the local firm database, in fixture mode. */
+export const aiRecorded = (env: Env): boolean => localDbOn(env) && fixtureModeEnabled(env);
+
+/**
+ * Whether a feature is on: always on a local copy, from recordings; on a deployment, only when SPECTOR_AI_FEATURES
+ * names it and live answers are configured as the chat's are (the hosted database and its spend ledger with a cap).
+ * Off, its buttons aren't drawn and its route answers 404.
+ */
+export function aiFeatureOn(env: Env, feature: AiFeature): boolean {
+  if (localDbOn(env)) return aiRecorded(env);
+  const named = (env.SPECTOR_AI_FEATURES ?? "").split(",").some((name) => name.trim() === feature);
+  return named && chatLiveConfigured(env);
+}

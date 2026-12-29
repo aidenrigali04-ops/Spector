@@ -10,6 +10,9 @@ import type { ShortcutGroup } from "../shell/shortcuts";
  * those too. Shown on a document's page only, not the Docs home or the trash.
  */
 
+/** Off in places, and this sheet can't tell where: the shortcut list (⌘/) has it where it's on. */
+const SWITCHED = new Set<string>(["ask_spector"]);
+
 const MAC_MODIFIERS = new Set(["⌘", "⌃", "⌥", "⇧"]);
 /** What main's sheet calls each Mac modifier off a Mac (shell/shortcuts.ts keyName). */
 const OFF_MAC: Record<string, string> = { "⌘": "Ctrl", "⇧": "Shift", "⌥": "Alt" };
@@ -32,7 +35,7 @@ export const DOCUMENT_SHORTCUTS: ShortcutGroup = {
   title: "Documents",
   where: (path) => DOCUMENT_PAGE.test(path),
   items: SHORTCUTS.flatMap((s) => {
-    if (!s.keys) return [];
+    if (!s.keys || SWITCHED.has(s.id)) return [];
     const keys = macKeys(s.keys.mac);
     const other = s.keys.other.split("+");
     const renamed = keys.map((key) => OFF_MAC[key] ?? key);

@@ -1,6 +1,6 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
-import { cardLast4, testCardOutcome } from "@spector/core";
+import { cardLast4, REFUND_FAILS_LAST4, testCardOutcome } from "@spector/core";
 import type { Queryable } from "@spector/db";
 import { z } from "zod";
 import { firmDbFromEnv } from "@/lib/db";
@@ -15,9 +15,11 @@ import { billingWebhookSecret, signEvent, verifyEventSignature } from "./pay-lin
  *   confirmCard   -> stripe.paymentIntents.confirm (Stripe Elements sends the card to Stripe; see OPEN-ITEMS)
  *   authenticate  -> the bank's 3-D Secure page, answered
  *   settle        -> the bank transfer's money arriving
+ *   refund        -> stripe.refunds.create, for a refund the database has already written down
+ *   settleRefund  -> a refund arriving at the client's bank, or coming back from it
  *
- * Whatever happens to a payment reaches Spector as a signed event, applied once by its id
- * (`payment_apply_event`), exactly as Stripe's webhooks would: the simulated processor signs its events and hands
+ * Whatever happens to a payment or a refund reaches Spector as a signed event, applied once by its id
+ * (`payment_apply_event`, `refund_apply_event`), exactly as Stripe's webhooks would: the simulated processor signs its events and hands
  * them to `receiveProviderEvent`, the receiver `/api/billing/events` runs.
  *
  * Who may act on an intent: whoever holds the pay link and the key the page started it with. Together they play
@@ -51,7 +53,21 @@ export interface IntentRef {
   expectedCents?: number;
 }
 
-export type ProviderEventType = "payment_intent.processing" | "payment_intent.requires_action" | "payment_intent.succeeded" | "payment_intent.payment_failed";
+/** A refund the processor is asked to make: Spector's id for it, and how its payment came. */
+export interface RefundRef {
+  /** The processor's id (`re_…`), written before it is asked, so asking twice can't refund twice. */
+  id: string;
+  method: IntentMethod;
+  cardLast4: string | null;
+}
+
+export type ProviderEventType =
+  | "payment_intent.processing"
+  | "payment_intent.requires_action"
+  | "payment_intent.succeeded"
+  | "payment_intent.payment_failed"
+  | "refund.updated"
+  | "refund.failed";
 
 export interface PaymentProvider {
   readonly name: "simulated";
@@ -61,6 +77,8 @@ export interface PaymentProvider {
   confirmCard(ref: IntentRef, cardNumber: string): Promise<PaymentIntent>;
   authenticate(ref: IntentRef, approved: boolean): Promise<PaymentIntent>;
   settle(intentId: string): Promise<void>;
+  refund(ref: RefundRef): Promise<void>;
+  settleRefund(ref: RefundRef): Promise<void>;
 }
 
 /** Why a payment couldn't start or go on, in the words the pay page shows. */
@@ -153,33 +171,46 @@ export class SimulatedProvider implements PaymentProvider {
     await this.emit("payment_intent.succeeded", intentId, {});
   }
 
+  /** A card is refunded at once. A bank transfer takes days, and so does the test card whose refund is refused. */
+  async refund(ref: RefundRef): Promise<void> {
+    const waits = ref.method === "bank_transfer" || ref.cardLast4 === REFUND_FAILS_LAST4;
+    await this.emit("refund.updated", ref.id, { status: waits ? "pending" : "succeeded" });
+  }
+
+  async settleRefund(ref: RefundRef): Promise<void> {
+    if (ref.cardLast4 === REFUND_FAILS_LAST4) await this.emit("refund.failed", ref.id, { status: "failed", message: "The client's bank refused the refund." });
+    else await this.emit("refund.updated", ref.id, { status: "succeeded" });
+  }
+
   /** Signs an event and delivers it, as a webhook would. */
-  private async emit(type: ProviderEventType, intentId: string, object: Record<string, string>): Promise<void> {
+  private async emit(type: ProviderEventType, objectId: string, object: Record<string, string>): Promise<void> {
     const at = this.now() / 1000;
     const body = JSON.stringify({
       id: `evt_sim_${randomBytes(12).toString("hex")}`,
       type,
       created: Math.floor(at),
-      data: { object: { id: intentId, ...object } },
+      data: { object: { id: objectId, ...object } },
     });
     const answer = await receiveProviderEvent(body, signEvent(body, billingWebhookSecret(this.env), at), this.env, at);
     if (answer.status !== 200) throw new Error(`The simulated processor's event was refused (${answer.status}).`);
   }
 }
 
-const HANDLED = new Set(["payment_intent.processing", "payment_intent.requires_action", "payment_intent.succeeded", "payment_intent.payment_failed"]);
+const PAYMENT_EVENTS = new Set(["payment_intent.processing", "payment_intent.requires_action", "payment_intent.succeeded", "payment_intent.payment_failed"]);
+const REFUND_EVENTS = new Set(["refund.updated", "refund.failed"]);
 
 const Event = z.object({
   id: z.string().min(1).max(200),
   type: z.string().min(1).max(100),
   data: z.object({
     object: z.object({
-      id: z.string().regex(/^pi_[A-Za-z0-9_]{1,100}$/),
+      id: z.string().regex(/^(pi|re)_[A-Za-z0-9_]{1,100}$/),
       last4: z
         .string()
         .regex(/^\d{4}$/)
         .optional(),
       message: z.string().max(500).optional(),
+      status: z.string().max(50).optional(),
     }),
   }),
 });
@@ -204,16 +235,18 @@ export async function receiveProviderEvent(body: string, signature: string | nul
     return { status: 400 };
   }
   // A real processor sends many kinds of event. One this doesn't act on is acknowledged, so it isn't sent again.
-  if (!HANDLED.has(parsed.type)) return { status: 200, outcome: "ignored" };
-  const { last4, message } = parsed.data.object;
+  const refund = REFUND_EVENTS.has(parsed.type);
+  if (!refund && !PAYMENT_EVENTS.has(parsed.type)) return { status: 200, outcome: "ignored" };
+  const { id, last4, message, status } = parsed.data.object;
+  if (id.startsWith("re_") !== refund) return { status: 400 };
   try {
     const outcome = await asServer(
       (q) =>
-        call<EventAnswer["outcome"]>(q, "public.payment_apply_event($1, $2, $3, $4::jsonb)", [
+        call<EventAnswer["outcome"]>(q, refund ? "public.refund_apply_event($1, $2, $3, $4::jsonb)" : "public.payment_apply_event($1, $2, $3, $4::jsonb)", [
           parsed.id,
           parsed.type,
-          parsed.data.object.id,
-          JSON.stringify({ ...(last4 ? { last4 } : {}), ...(message ? { message } : {}) }),
+          id,
+          JSON.stringify({ ...(last4 ? { last4 } : {}), ...(message ? { message } : {}), ...(refund && status ? { status } : {}) }),
         ]),
       env,
     );

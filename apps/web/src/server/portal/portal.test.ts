@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as path, resolve } from "node:path";
 import { memberOf, openLocalDb, SEED, seedLocalFirm, type LocalDb, type MemberRow } from "@spector/db";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { EMPTY_FORM, PORTAL_COPY, type PortalFormState } from "@/components/portal/forms";
 
 /**
@@ -178,6 +178,12 @@ describe("a client's own sign-in", () => {
   });
 
   it("stops wrong guesses from one place, and lets the person in from another", async () => {
+    // Guesses are counted by the quarter hour. The date stands still here, so a new one can't begin between two of them.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    });
     vi.stubEnv("VERCEL", "1");
     vi.stubEnv("SPECTOR_SESSION_SECRET", "a secret for this test alone, 32 or more");
     ip = "203.0.113.50";
@@ -185,7 +191,6 @@ describe("a client's own sign-in", () => {
     expect(await signIn(MARCUS.email, "a long enough one")).toEqual({ email: MARCUS.email, error: { field: null, message: PORTAL_COPY.limited } });
     ip = "203.0.113.7";
     expect(await signIn(MARCUS.email, "a long enough one")).toBe(`/portal/${HERE}`);
-    vi.unstubAllEnvs();
   });
 
   it("keeps the password only as a hash", async () => {

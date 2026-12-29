@@ -54,7 +54,7 @@ const FIELDS: BrandKitField[] = [
   "logoDark",
 ];
 const FIELD_WORDS: Record<BrandKitField, string> = {
-  color: "colour",
+  color: "color",
   font: "font",
   portalAddress: "portal address",
   senderName: "sender name",
@@ -66,7 +66,7 @@ const FIELD_WORDS: Record<BrandKitField, string> = {
 };
 const KINDS: PreviewKind[] = ["portal", "email", "invoice"];
 const HEX = /^#[0-9a-f]{6}$/;
-const BAD_COLOR = "Enter a colour as # and six hex digits";
+const BAD_COLOR = "Enter a color as # and six hex digits";
 /** The colour typed, as stored (`#0f766e`), with or without its `#`; null when it isn't one. */
 function typedColor(text: string): string | null {
   const t = text.trim().toLowerCase();
@@ -101,7 +101,7 @@ export function BrandKitForm(props: BrandKitFormProps) {
   if (!props.isFirm)
     return (
       <Callout title="Only a firm has a brand.">
-        The logo, colour and font clients see on the portal, emails and invoices belong to a firm. Switch to your firm
+        The logo, color and font clients see on the portal, emails and invoices belong to a firm. Switch to your firm
         to see or change its brand.
       </Callout>
     );
@@ -114,7 +114,7 @@ function BrandReader({ initial, published, roleLabel, firmName, timeZone, portal
   const kit = published ? kitOf(published) : initial;
   const rows: { label: string; value: ReactNode }[] = [
     {
-      label: "Brand colour",
+      label: "Brand color",
       value: (
         <span className="inline-flex items-center gap-2">
           <span aria-hidden className="size-3.5 rounded-sm border border-line" style={{ background: kit.color }} />
@@ -334,7 +334,7 @@ function BrandEditor({ initial, published, firmName, timeZone, portalDomain }: B
             <LogoTile
               field="logoDark"
               label="Logo for dark backgrounds"
-              hint="The portal's header, in your brand colour."
+              hint="The portal's header, in your brand color."
               id={draft.logoDark}
               background={shades.base}
               uploading={uploading === "logoDark"}
@@ -345,10 +345,10 @@ function BrandEditor({ initial, published, firmName, timeZone, portalDomain }: B
           </div>
         </Section>
 
-        <Section title="Colour and font" description="Buttons, links and highlights take your colour. Spacing and layout stay Spector's.">
+        <Section title="Color and font" description="Buttons, links and highlights take your color. Spacing and layout stay Spector's.">
           <div className="flex flex-col gap-3">
             <Field
-              label="Brand colour"
+              label="Brand color"
               hint={tooLight || !HEX.test(draft.color) ? undefined : `${contrast(draft.color, "#ffffff").toFixed(1)}:1 on white`}
               error={errors.color && !tooLight ? errors.color : undefined}
             >
@@ -371,7 +371,7 @@ function BrandEditor({ initial, published, firmName, timeZone, portalDomain }: B
                   />
                   <input
                     type="color"
-                    aria-label="Pick the brand colour"
+                    aria-label="Pick the brand color"
                     value={HEX.test(draft.color) ? draft.color : saved.color}
                     onChange={(e) => applyColor(e.target.value.toLowerCase())}
                     className="size-8 cursor-pointer rounded-md border border-line bg-card p-0.5"
@@ -387,7 +387,7 @@ function BrandEditor({ initial, published, firmName, timeZone, portalDomain }: B
             {suggestion ? (
               <Callout
                 tone="warn"
-                title="This colour is too light to read on white"
+                title="This color is too light to read on white"
                 action={
                   <Button type="button" size="sm" variant="secondary" onClick={() => applyColor(suggestion)}>
                     Use {suggestion}

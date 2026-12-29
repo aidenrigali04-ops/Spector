@@ -735,6 +735,23 @@ A new image fits the text's width and 90% of a page's height. A corner drag is o
 
 **8. AI in Docs.** New gateway features with structured outputs, versioned prompts, recordings for replay and an eval set each: Ask about the document (links to paragraphs; reads only this document unless asked to use the matter's files), Summarize (each point linked), Defined terms (findings only), List dates (each with Add to calendar once Calendar exists), Compare versions (each change linked), Translate (a new document). The selection menu (rewrite more protective, plainer, shorter or more formal; explain; tighten; expand; insert a clause; ask). Help me write on an empty line. Smart fill. Draft with AI: the dialog, an editable outline, sections arriving one at a time, each AI paragraph marked until edited or accepted, citations marked unchecked until Phase 2, any section redrafted, the draft discarded.
 
+Built on the pattern in [ai-slices.md](ai-slices.md), in six pull requests:
+
+- **Task 36: Ask and Summarize. Built (2026-12-28), off on the live site** until its live eval passes (`docs-read`). Migration `20261228001028_product_ai_purposes.sql` (work-log names only). The Spector panel beside a document (the title bar's AI button, Tools > Ask Spector, ⌘J), as Agreements has it.
+  - Ask answers from this document only. Each point links to its paragraphs: a click goes there and marks it. A number (in figures or in words) or a quotation that isn't in those paragraphs says "Check against the text", with the number or the words. When the document doesn't say, the panel says so.
+  - Summarize gives the document's main points, each linked.
+  - The text is saved first, then read on the server as the person asking. Anyone who can open the document can ask, a viewer too. Nothing in the document changes. When someone else has saved since the page was opened, the page shows the newer text, so the links land.
+  - A paragraph is found again by its words after an edit, or the panel says the words aren't there any more.
+  - The questions stay in the panel until the document is closed. They aren't kept: the chat is for that.
+  - The page gives the panel room, as it does the record preview: in a window with too little left for whole pages, the text takes the width there is. Below 1024px the panel covers the page.
+  - 21 eval cases (`packages/evals/datasets/features/docs-read.jsonl`) on three invented documents: what an answer must say and link to, a suggested change, a whole paragraph that's only suggested, a table with empty cells, two clauses that disagree, a footnote, a blank, questions the document can't answer, and a planted instruction. `evals:features docs-read` runs them live.
+  - Tests: core (passages in order, the way back from a passage to its paragraph), brain (what's kept, dropped and marked, and text that tries to give orders), the switch and the run, the route (walls, another site, a document too long), the panel, the cases and their scoring, `docs-ai.spec.ts` with axe, by keyboard and on a phone.
+- **Task 37: the selection menu.** Rewrite (more protective, plainer, shorter, more formal), tighten, expand, explain, ask. A rewrite goes in as a suggestion.
+- **Task 38: findings.** Defined terms, dates (Add to calendar, confirmed) and Compare versions, each linked.
+- **Task 39: Help me write** on an empty line, and **Smart fill** for merge fields.
+- **Task 40: Draft with AI.** The outline, sections one at a time, each AI paragraph marked until edited or accepted.
+- **Task 41: Translate,** into a new document.
+
 **9. Acceptance.** A side-by-side review against Google Docs' home and editor, the screen-reader pass of the editor and its menus, the phone layout, and the acceptance list below as Playwright tests.
 
 - **Task 34: Acceptance. Built (2026-12-25).** No migration.

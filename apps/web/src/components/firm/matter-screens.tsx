@@ -87,6 +87,8 @@ export async function MatterScreen({ id }: { id: string }) {
   const candidates = people
     .filter((p) => !onTeam.has(p.userId))
     .map((p) => ({ id: p.userId, name: personName(p.name) }));
+  // Everyone at the firm opens it now. Kept to its team, it takes its lead attorney along (20261228001017).
+  const joins = matter.access === "open" ? candidates.find((p) => p.id === matter.leadId)?.name : undefined;
   return (
     <PageFrame title={matter.name} nav={nav()}>
       <PageBody>
@@ -125,7 +127,7 @@ export async function MatterScreen({ id }: { id: string }) {
             candidates={candidates}
             canManage={matter.canManage}
           />
-          {matter.canManage ? <AccessForm matterId={matter.id} access={matter.access} /> : null}
+          {matter.canManage ? <AccessForm matterId={matter.id} access={matter.access} joins={joins} /> : null}
           <Suspense fallback={null}>
             <MatterAccess matterId={matter.id} />
           </Suspense>

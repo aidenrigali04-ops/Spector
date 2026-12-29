@@ -9,6 +9,7 @@ import { WithMember } from "@/components/shell/signed-in";
 import { navFeatures } from "@/lib/checks-server";
 import { foundationOn } from "@/lib/member";
 import { seesBillingOn } from "@/server/billing/invoices";
+import { readClientCreditsOn } from "@/server/billing/client-credit";
 import { readPaymentsOn, settleDueTransfers, simulatedClockOn } from "@/server/billing/payments";
 import { emailOn, readReminderSettingsOn } from "@/server/billing/email";
 import { asViewer } from "@/server/sql";
@@ -40,7 +41,7 @@ async function Loader() {
       // With no scheduler on this computer, transfers whose day has come settle when someone looks.
       if (clock) await settleDueTransfers(loaded.firmId);
       const firmId = loaded.firmId;
-      loaded = { ...loaded, ...(await asViewer((q) => readPaymentsOn(q, firmId))) };
+      loaded = { ...loaded, ...(await asViewer(async (q) => ({ ...(await readPaymentsOn(q, firmId)), clientCredit: await readClientCreditsOn(q, firmId) }))) };
     }
   } catch (err) {
     unstable_rethrow(err);
@@ -56,7 +57,7 @@ async function Loader() {
   return (
     <WithMember>
       <PageFrame title="Payments" nav={nav}>
-        {loaded && "rows" in loaded ? <PaymentsIndex rows={loaded.rows} summary={loaded.summary} today={loaded.today} canMoveClock={loaded.canMoveClock} reminders={loaded.reminders} emailOn={emailOn(process.env)} /> : <InvoicesClosed />}
+        {loaded && "rows" in loaded ? <PaymentsIndex rows={loaded.rows} summary={loaded.summary} today={loaded.today} canMoveClock={loaded.canMoveClock} clientCredit={loaded.clientCredit} reminders={loaded.reminders} emailOn={emailOn(process.env)} /> : <InvoicesClosed />}
       </PageFrame>
     </WithMember>
   );

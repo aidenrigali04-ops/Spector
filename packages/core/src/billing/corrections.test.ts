@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CREDIT_REASONS, CREDIT_REASON_LABELS, creditableByLine, creditNoteNumber } from "./corrections";
+import { allocateRefund, allocateReturn, CREDIT_REASONS, CREDIT_REASON_LABELS, creditableByLine, creditNoteNumber } from "./corrections";
 import { displayStatus } from "./dates";
 import { invoiceTotals } from "./totals";
 
@@ -51,5 +51,68 @@ describe("an invoice closed by credit", () => {
     expect(displayStatus({ status: "paid", dueOn: "2026-12-01", amountPaidCents: 0, creditedCents: 5000 }, at, "America/New_York")).toBe("credited");
     expect(displayStatus({ status: "paid", dueOn: "2026-12-01", amountPaidCents: 100, creditedCents: 5000 }, at, "America/New_York")).toBe("paid");
     expect(displayStatus({ status: "paid", dueOn: "2026-12-01", amountPaidCents: 0 }, at, "America/New_York")).toBe("paid");
+  });
+});
+
+describe("which payments a refund comes from", () => {
+  const paid = [
+    { id: "new", amountCents: 30000, refundedCents: 10000 },
+    { id: "spent", amountCents: 5000, refundedCents: 5000 },
+    { id: "old", amountCents: 50000, refundedCents: 0 },
+  ];
+  it("takes from the newest first, up to what is left of each", () => {
+    expect(allocateRefund(paid, 15000)).toEqual([{ paymentId: "new", amountCents: 15000 }]);
+    expect(allocateRefund(paid, 45000)).toEqual([
+      { paymentId: "new", amountCents: 20000 },
+      { paymentId: "old", amountCents: 25000 },
+    ]);
+    expect(allocateRefund(paid, 70000)).toHaveLength(2);
+  });
+  it("is null when there isn't enough left to give back, and nothing for nothing", () => {
+    expect(allocateRefund(paid, 70001)).toBeNull();
+    expect(allocateRefund([], 1)).toBeNull();
+    expect(allocateRefund(paid, 0)).toEqual([]);
+  });
+});
+
+describe("allocateReturn", () => {
+  const paid = [
+    { id: "card", amountCents: 40000, refundedCents: 10000, keepable: true },
+    { id: "trust", amountCents: 20000, refundedCents: 0, keepable: false },
+    { id: "check", amountCents: 50000, refundedCents: 0, keptCents: 5000, keepable: true },
+  ];
+
+  it("refunds the payments, newest first, and gives the client's credit back only after them", () => {
+    expect(allocateReturn(paid, 7000, 35000, "refund")).toEqual({ refunds: [{ paymentId: "card", amountCents: 30000 }, { paymentId: "trust", amountCents: 5000 }], keeps: [], creditBackCents: 0 });
+    // 30,000 + 20,000 + 45,000 can go back, and then the credit.
+    expect(allocateReturn(paid, 7000, 100000, "refund")).toMatchObject({ creditBackCents: 5000 });
+    expect(allocateReturn(paid, 7000, 102000, "refund")).toMatchObject({ creditBackCents: 7000 });
+    expect(allocateReturn(paid, 7000, 102001, "refund")).toBeNull();
+  });
+
+  it("keeping gives credit back first, holds operating money, and refunds trust money only for what is left", () => {
+    expect(allocateReturn(paid, 7000, 7000, "keep")).toEqual({ refunds: [], keeps: [], creditBackCents: 7000 });
+    expect(allocateReturn(paid, 7000, 60000, "keep")).toEqual({
+      refunds: [],
+      keeps: [{ paymentId: "card", amountCents: 30000 }, { paymentId: "check", amountCents: 23000 }],
+      creditBackCents: 7000,
+    });
+    expect(allocateReturn(paid, 0, 80000, "keep")).toEqual({
+      refunds: [{ paymentId: "trust", amountCents: 5000 }],
+      keeps: [{ paymentId: "card", amountCents: 30000 }, { paymentId: "check", amountCents: 45000 }],
+      creditBackCents: 0,
+    });
+    // A newer payment from trust stays where it is while an older check can be kept.
+    expect(allocateReturn([paid[1]!, paid[2]!], 0, 20000, "keep")).toEqual({ refunds: [], keeps: [{ paymentId: "check", amountCents: 20000 }], creditBackCents: 0 });
+    expect(allocateReturn(paid, 0, 95001, "keep")).toBeNull();
+    expect(allocateReturn(paid, 0, 0, "keep")).toEqual({ refunds: [], keeps: [], creditBackCents: 0 });
+  });
+});
+
+describe("an invoice the client's credit paid", () => {
+  it("is paid, not credited, whatever else was credited on it", () => {
+    const at = new Date("2026-12-28T12:00:00Z");
+    expect(displayStatus({ status: "paid", dueOn: "2026-12-31", amountPaidCents: 0, creditedCents: 500, clientCreditCents: 500 }, at, "UTC")).toBe("paid");
+    expect(displayStatus({ status: "paid", dueOn: "2026-12-31", amountPaidCents: 0, creditedCents: 500, clientCreditCents: 0 }, at, "UTC")).toBe("credited");
   });
 });
