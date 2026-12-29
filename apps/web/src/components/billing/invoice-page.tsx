@@ -1,6 +1,6 @@
 "use client";
 
-import { billableMinutes, formatHours, formatMoney, parseTerms, PAYMENT_METHODS, paymentMethodLabel, refundableCents, termsLabel, type LineKind, type PaymentMethod } from "@spector/core";
+import { billableMinutes, disputeIsOpen, formatHours, formatMoney, parseTerms, PAYMENT_METHODS, paymentMethodLabel, refundableCents, termsLabel, type LineKind, type PaymentMethod } from "@spector/core";
 import { ChevronDown } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -9,11 +9,12 @@ import { reviseInvoice } from "@/app/(paper)/(app)/invoices/correction-actions";
 import { approveInvoice, deleteInvoiceDraft, duplicateInvoice, markInvoiceUncollectible, pauseInvoiceReminders, requestInvoiceApproval, returnInvoice, voidInvoice, type Done } from "@/app/(paper)/(app)/invoices/actions";
 import { adjustmentText, writtenOffCents, formatDay, formatInstant, formatInstantDay, type CreditNote, type InvoiceDetail, type InvoiceEvent, type InvoiceLine } from "@/lib/billing";
 import { reminderStepText } from "@/lib/billing-email";
-import type { InvoicePayment, InvoiceRefund } from "@/lib/billing-pay";
+import type { InvoiceDispute, InvoicePayment, InvoiceRefund } from "@/lib/billing-pay";
 import { PageBody } from "../shell/page-body";
 import { Button, Callout, Field, FOCUS_RING, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Table, TBody, TD, TH, THead, Textarea } from "../ui";
 import { ActionDialog } from "./action-dialog";
 import { IssueCreditNote } from "./credit-note-sheet";
+import { DisputeNotice } from "./dispute";
 import { InvoiceCreditNotes } from "./invoice-credit-notes";
 import { InvoicePayments } from "./invoice-payments";
 import { SendInvoice } from "./send-invoice";
@@ -28,6 +29,8 @@ const SECTIONS: { kind: LineKind; title: string }[] = [
   { kind: "adjustment", title: "Adjustments" },
 ];
 
+const REMINDER_HOLDS: InvoiceEvent["type"][] = ["reminders_paused", "reminders_resumed", "dispute_lost", "client_credit_taken_back"];
+
 /** What the More menu opens. */
 type Step = "revise" | "credit" | "uncollectible" | "void";
 
@@ -39,6 +42,7 @@ export function InvoicePage({
   invoice,
   payments = [],
   refunds = null,
+  disputes = [],
   creditNotes = [],
   today,
   payPath,
@@ -51,6 +55,7 @@ export function InvoicePage({
   payments?: InvoicePayment[];
   /** Null where the database has no refunds yet, so nothing offers one. */
   refunds?: InvoiceRefund[] | null;
+  disputes?: InvoiceDispute[];
   creditNotes?: CreditNote[];
   today: string;
   payPath: string | null;
@@ -73,8 +78,11 @@ export function InvoicePage({
   const termsText = terms ? termsLabel(terms) : "—";
   const writtenOff = writtenOffCents(invoice.lines);
 
-  // Held back for this invoice: the later of "paused" and "resumed" on its timeline.
-  const remindersPaused = invoice.events.filter((e) => e.type === "reminders_paused" || e.type === "reminders_resumed").at(-1)?.type === "reminders_paused";
+  // Held back for this invoice: while a client's bank is deciding, and by the last of these on its timeline until someone
+  // resumes them. private.reminders_paused is the same rule.
+  const deciding = disputes.some((d) => disputeIsOpen(d.status));
+  const held = invoice.events.filter((e) => REMINDER_HOLDS.includes(e.type)).at(-1)?.type ?? "reminders_resumed";
+  const remindersPaused = deciding || held !== "reminders_resumed";
   const setPaused = (paused: boolean) => {
     setError(null);
     start(async () => {
@@ -101,6 +109,7 @@ export function InvoicePage({
   const refundable = refunds === null ? [] : payments.filter((p) => p.status === "succeeded" && refundableCents(p) > 0).reverse();
   const refundedCents = (refunds ?? []).reduce((sum, r) => sum + r.amountCents, 0);
   const keptCents = payments.reduce((sum, p) => sum + p.keptCents, 0);
+  const takenBackCents = payments.reduce((sum, p) => sum + (p.disputeStatus === "lost" ? p.disputedCents : 0), 0);
   const canCredit =
     invoice.canCredit && ((owing && invoice.amountDueCents - processingCents > 0) || ((owing || invoice.status === "paid") && (refundable.length > 0 || invoice.clientCreditCents > 0)));
   const credited = invoice.creditedCents > 0;
@@ -229,7 +238,10 @@ export function InvoicePage({
         {error ? <Callout tone="danger">{error}</Callout> : null}
         {draft ? <ApprovalCallout invoice={invoice} note={note} setNote={setNote} /> : null}
         {invoice.status === "void" ? <Callout title="Voided">{invoice.voidReason}</Callout> : null}
-        {invoice.status === "open" && remindersPaused ? (
+        {disputes.map((d) => (
+          <DisputeNotice key={d.id} invoice={invoice} dispute={d} payment={payments.find((p) => p.id === d.paymentId)} today={today} remindersOn={remindersOn} />
+        ))}
+        {invoice.status === "open" && remindersPaused && !deciding && (remindersOn || held === "reminders_paused") ? (
           <Callout
             title="Reminders are paused for this invoice"
             action={
@@ -238,7 +250,8 @@ export function InvoicePage({
               </Button>
             }
           >
-            No payment reminder goes to the client until they are resumed. Sending the invoice yourself still works.
+            {held === "reminders_paused" ? "" : "The client's bank took back money this invoice was paid with, so talk to the client first. "}No payment reminder goes to the client until they are resumed. Sending the invoice
+            yourself still works.
           </Callout>
         ) : null}
         {emailWaiting ? (
@@ -313,9 +326,10 @@ export function InvoicePage({
           {draft ? null : (
             <>
               {invoice.clientCreditCents > 0 ? <Total label="Paid by the client's credit" cents={invoice.clientCreditCents} /> : null}
-              <Total label="Amount paid" cents={invoice.amountPaidCents + refundedCents + keptCents} />
+              <Total label="Amount paid" cents={invoice.amountPaidCents + refundedCents + keptCents + takenBackCents} />
               {refundedCents > 0 ? <Total label="Refunded" cents={-refundedCents} /> : null}
               {keptCents > 0 ? <Total label="Kept as credit" cents={-keptCents} /> : null}
+              {takenBackCents > 0 ? <Total label="Taken back by the client's bank" cents={-takenBackCents} /> : null}
               {credited ? <Total label="Credit notes" cents={-invoice.creditedCents} /> : null}
               <Total label="Amount due" cents={invoice.amountDueCents} strong />
             </>
@@ -465,6 +479,22 @@ function eventText(event: InvoiceEvent): string {
       return `The client's credit paid ${money(event)} of it`;
     case "client_credit_returned":
       return `${money(event)} went back to the client's credit`;
+    case "client_credit_taken_back":
+      return `${money(event)} of the client's credit used here was taken back: the payment it came from was lost to a dispute`;
+    case "dispute_opened": {
+      const by = detail("respond_by");
+      return `The client's bank disputed ${paymentText(event)}${by ? `. Answer by ${formatDay(by)}` : ""}`;
+    }
+    case "dispute_responded": {
+      const n = typeof event.details.files === "number" ? event.details.files : 0;
+      return `${who} answered the dispute${n > 0 ? ` with ${n === 1 ? "1 file" : `${n} files`}` : ""}`;
+    }
+    case "dispute_accepted":
+      return `${who} accepted the dispute`;
+    case "dispute_won":
+      return `The client's bank decided for the firm: the ${money(event)} stays paid`;
+    case "dispute_lost":
+      return `The client's bank took back ${money(event)}`;
     case "refund_sent":
       return `An email about the refund of ${money(event)} was sent${toText(event)}`;
     case "marked_uncollectible":
@@ -520,7 +550,6 @@ function eventText(event: InvoiceEvent): string {
   }
 }
 
-/** " to a@example.com and b@example.com", from an email event's recipients. */
 /** What a credit note gave back of money already received: ", with $250.00 refunded and $50.00 kept as credit". */
 function givenBack(event: InvoiceEvent): string {
   const part = (key: string, words: string) => (typeof event.details[key] === "number" ? [`${formatMoney(event.details[key] as number)} ${words}`] : []);
@@ -528,6 +557,7 @@ function givenBack(event: InvoiceEvent): string {
   return parts.length === 0 ? "" : `, with ${new Intl.ListFormat("en-US").format(parts)}`;
 }
 
+/** " to a@example.com and b@example.com", from an email event's recipients. */
 function toText(event: InvoiceEvent): string {
   const to = Array.isArray(event.details.to) ? event.details.to.filter((t): t is string => typeof t === "string") : [];
   if (to.length === 0) return "";

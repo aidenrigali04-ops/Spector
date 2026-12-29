@@ -6,6 +6,7 @@ import { firmDbFromEnv } from "@/lib/db";
 import { localDbOn } from "@/lib/local-db";
 import { call, row, rows } from "@/server/sql";
 import { isPayLinkToken, payLinkHash, payLinkToken } from "./pay-link";
+import { hasDisputes } from "./disputes";
 import { paymentProvider, type RefundRef } from "./provider";
 
 /*
@@ -16,17 +17,23 @@ import { paymentProvider, type RefundRef } from "./provider";
 
 type Env = Record<string, string | undefined>;
 
-const PAYMENT_COLUMNS = `p.id::text as id, p.method::text as method, p.status::text as status, p.amount_cents::float8 as "amountCents",
+/** A payment, with where its dispute stands where the database keeps disputes. */
+const paymentColumns = (disputes: boolean) => `p.id::text as id, p.method::text as method, p.status::text as status, p.amount_cents::float8 as "amountCents",
   p.destination::text as destination, p.fee_cents::float8 as "feeCents", p.received_on::text as "receivedOn", p.reference,
   p.card_last4 as "cardLast4", p.settles_on::text as "settlesOn", p.failure_message as "failureMessage",
   coalesce((to_jsonb(p) ->> 'refunded_cents')::float8, 0) as "refundedCents",
   coalesce((to_jsonb(p) ->> 'kept_cents')::float8, 0) as "keptCents",
+  coalesce((to_jsonb(p) ->> 'disputed_cents')::float8, 0) as "disputedCents",
+  ${disputes ? "(select d.amount_cents::float8 from public.payment_disputes d where d.payment_id = p.id)" : "null"} as "disputeAmountCents",
+  ${disputes ? "(select d.status from public.payment_disputes d where d.payment_id = p.id)" : "null"} as "disputeStatus",
+  ${disputes ? "coalesce((select d.fee_cents::float8 from public.payment_disputes d where d.payment_id = p.id), 0)" : "0"} as "disputeFeeCents",
+  ${disputes ? "(select d.respond_by::text from public.payment_disputes d where d.payment_id = p.id and d.status = 'needs_response' and d.responded_at is null)" : "null"} as "disputeRespondBy",
   (select coalesce(nullif(pr.display_name, ''), pr.email) from public.profiles pr where pr.id = p.created_by) as "createdByName",
   p.created_at as "createdAt"`;
 
 /** An invoice's payments, oldest first, including those that failed. */
-export function readInvoicePaymentsOn(q: Queryable, invoiceId: string): Promise<InvoicePayment[]> {
-  return rows<InvoicePayment>(q, `select ${PAYMENT_COLUMNS} from public.payments p where p.invoice_id = $1 order by p.created_at, p.id`, [invoiceId]);
+export async function readInvoicePaymentsOn(q: Queryable, invoiceId: string): Promise<InvoicePayment[]> {
+  return rows<InvoicePayment>(q, `select ${paymentColumns(await hasDisputes(q))} from public.payments p where p.invoice_id = $1 order by p.created_at, p.id`, [invoiceId]);
 }
 
 /** Whether the live database has refunds yet: a deploy's code is on for a few minutes before its migration. */
@@ -45,21 +52,23 @@ export async function readInvoiceRefundsOn(q: Queryable, invoiceId: string): Pro
   return rows<InvoiceRefund>(q, `select ${REFUND_COLUMNS} from public.refunds r where r.invoice_id = $1 order by r.created_at, r.id`, [invoiceId]);
 }
 
-/** Every payment the member can see, newest first, with the month's figures on the firm's clock. */
+/** The newest 500 payments the member can see, and any older one a bank is deciding on, with the month's figures on the firm's clock. */
 export async function readPaymentsOn(q: Queryable, firmId: string): Promise<{ rows: PaymentListRow[]; summary: PaymentsSummary; today: string }> {
-  const refunds = await hasRefunds(q);
+  const [refunds, disputes] = [await hasRefunds(q), await hasDisputes(q)];
   const list = await rows<PaymentListRow>(
     q,
-    `select ${PAYMENT_COLUMNS},
+    `with newest as (
+       select x.id from public.payments x where x.workspace_id = $1 and x.status <> 'requires_payment_method' order by x.created_at desc, x.id limit 500)
+     select ${paymentColumns(disputes)},
             ${refunds ? "(select coalesce(sum(r.amount_cents), 0)::float8 from public.refunds r where r.payment_id = p.id and r.status = 'failed')" : "0"} as "refundNotSentCents",
             i.id::text as "invoiceId", i.number as "invoiceNumber", c.name as "clientName", m.name as "matterName"
        from public.payments p
        join public.invoices i on i.id = p.invoice_id
        join public.clients c on c.id = i.client_id
        join public.matters m on m.id = i.matter_id
-      where p.workspace_id = $1 and p.status <> 'requires_payment_method'
-      order by p.created_at desc, p.id
-      limit 500`,
+      where p.id in (select n.id from newest n)
+         ${disputes ? "or p.id in (select d.payment_id from public.payment_disputes d where d.workspace_id = $1 and d.status in ('needs_response', 'under_review'))" : ""}
+      order by p.created_at desc, p.id`,
     [firmId],
   );
   const today = (await row<{ today: string }>(q, "select private.billing_today($1)::text as today", [firmId]))!.today;
@@ -70,6 +79,13 @@ export async function readPaymentsOn(q: Queryable, firmId: string): Promise<{ ro
         `select coalesce(sum(r.amount_cents), 0)::float8 as "all",
                 coalesce(sum(r.amount_cents) filter (where r.from_account = 'trust'), 0)::float8 as trust
            from public.refunds r where r.workspace_id = $1 and to_char(r.refunded_on, 'YYYY-MM') = $2`,
+        [firmId, month],
+      )
+    : null;
+  const disputeFees = disputes
+    ? await row<{ cents: number }>(
+        q,
+        "select coalesce(sum(d.fee_cents), 0)::float8 as cents from public.payment_disputes d where d.workspace_id = $1 and to_char(d.opened_on, 'YYYY-MM') = $2",
         [firmId, month],
       )
     : null;
@@ -85,6 +101,8 @@ export async function readPaymentsOn(q: Queryable, firmId: string): Promise<{ ro
         (p) => p.amountCents,
       ),
       feesThisMonthCents: sum(list.filter(inMonth), (p) => p.feeCents),
+      disputeFeesThisMonthCents: Number(disputeFees?.cents ?? 0),
+      disputedThisMonthCents: sum(list.filter(inMonth), (p) => p.disputedCents),
       intoTrustThisMonthCents: sum(
         list.filter((p) => inMonth(p) && p.destination === "trust"),
         (p) => p.amountCents,
@@ -152,7 +170,7 @@ interface RawPayView {
     amount_cents: number;
   }[];
   refunds?: { method: PayView["refunds"][number]["method"]; status: PayView["refunds"][number]["status"]; amount_cents: number; refunded_on: string; card_last4: string | null; to_trust: boolean }[];
-  payments: { method: PayView["payments"][number]["method"]; status: PayView["payments"][number]["status"]; amount_cents: number; received_on: string; card_last4: string | null; settles_on: string | null }[];
+  payments: { method: PayView["payments"][number]["method"]; status: PayView["payments"][number]["status"]; amount_cents: number; received_on: string; card_last4: string | null; settles_on: string | null; taken_back_cents?: number | null }[];
 }
 
 /**
@@ -218,6 +236,7 @@ export async function readPayPage(token: string, viewed: boolean, env: Env = pro
       receivedOn: p.received_on,
       cardLast4: p.card_last4,
       settlesOn: p.settles_on,
+      takenBackCents: Number(p.taken_back_cents ?? 0),
     })),
   };
 }

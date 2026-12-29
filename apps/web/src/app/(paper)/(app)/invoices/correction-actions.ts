@@ -4,6 +4,7 @@ import { CREDIT_REASONS, MAX_CENTS } from "@spector/core";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { readCreditNotesOn } from "@/server/billing/credit-notes";
+import { acceptDisputeOn } from "@/server/billing/disputes";
 import { deliverDueEmail, emailOn } from "@/server/billing/email";
 import { readInvoiceOn } from "@/server/billing/invoice";
 import { workRefunds } from "@/server/billing/payments";
@@ -12,8 +13,8 @@ import { row, rows, tryAsViewer, type DbError } from "@/server/sql";
 import type { Done } from "./actions";
 
 /*
- * Correcting an invoice that was already issued (M5, slice 4): a credit note, a refund of money received, and revising
- * it (void and replace). The database checks who may, how much, and what state the invoice is in.
+ * Correcting an invoice that was already issued (M5, slice 4): a credit note, a refund of money received, revising
+ * it (void and replace), and accepting a dispute. The database checks who may, how much, and what state the invoice is in.
  */
 
 const GONE = "This invoice was deleted, or you no longer have access to it.";
@@ -188,6 +189,17 @@ export async function refundClientCredit(creditId: string, key: string, input: C
   const refund = await sendRefunds(data!.invoiceId, key);
   revalidatePath("/invoices");
   return { ok: true, refund };
+}
+
+/**
+ * Accepts a dispute: the client's bank keeps the money and the invoice is owed again. (Answering one carries files, so
+ * it goes through `/api/billing/disputes/[id]/answer`.)
+ */
+export async function acceptDispute(disputeId: string): Promise<Done> {
+  if (!Id.safeParse(disputeId).success) return { ok: false, message: GONE };
+  const r = await acceptDisputeOn(disputeId);
+  if (r.ok) revalidatePath("/invoices");
+  return r.ok ? { ok: true } : r;
 }
 
 const Sent = z.object({ method: z.enum(["check", "wire", "cash"]), reference: z.string().trim().max(200), sentOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) });

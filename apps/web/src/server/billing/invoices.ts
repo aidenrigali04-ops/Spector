@@ -161,7 +161,7 @@ export async function readInvoicesOn(q: Queryable, firmId: string, timeZone: str
             coalesce(sum(r.cents), 0) as received_c
      from public.invoices i
      cross join (select private.billing_today($1) as today) t
-     left join lateral (select sum(p.amount_cents - coalesce((to_jsonb(p) ->> 'refunded_cents')::bigint, 0)) as cents from public.payments p
+     left join lateral (select sum(p.amount_cents - coalesce((to_jsonb(p) ->> 'refunded_cents')::bigint, 0) - coalesce((to_jsonb(p) ->> 'disputed_cents')::bigint, 0)) as cents from public.payments p
                         where p.invoice_id = i.id and p.status = 'succeeded' and p.received_on > t.today - 30) r on true
      where i.workspace_id = $1`,
     [firmId],
