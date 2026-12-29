@@ -40,6 +40,7 @@ describe("the same work", () => {
       ["Negotiation of lease with Smith; revision of same", "Negotiated lease with Smith; revised lease"],
       ["Settlement agreement review and comments", "Reviewed and commented on settlement agreement"],
       ["Mtg with K. Lee", "Meeting with K. Lee"],
+      ["Meet with Dr. Lee", "Met with Dr. Lee"],
     ] as const)
       expect([to, sameWork(to, from)]).toEqual([to, true]);
   });
@@ -143,6 +144,7 @@ describe("another word", () => {
       ["Draft disc responses", "Drafted discussion responses"],
       ["Review ex. 4", "Reviewed expert 4"],
       ["Mtg with K. Lee", "Meeting regarding contract with Lee"],
+      ["Meet with Dr. Lee", "Met with director Lee"],
       ["Conf w/ exp re damages", "Conference with expert regarding expenses and damages"],
       ["Review SEC filing", "Reviewed section filing"],
       ["Rev. def. motion", "Reviewed defense motion"],
@@ -189,6 +191,10 @@ describe("a line", () => {
     expect(without("The client’s case is weak", "case is Weak")).toEqual({ quote: "case is weak", rest: "The client’s" });
     expect(without("Researched weakness", "weak")).toBeNull();
     expect(without("Reviewed lease, our weak point; call", ", our weak point")).toEqual({ quote: ", our weak point", rest: "Reviewed lease ; call" });
+    // What's left of the piece names no work, so it all goes.
+    expect(without("Review motion; our case is weak", "is weak")).toEqual({ quote: "our case is weak", rest: "Review motion;" });
+    expect(without("Our case is weak; review motion", "weak")).toEqual({ quote: "Our case is weak", rest: "; review motion" });
+    expect(without("Review motion; draft weak reply", "weak")).toEqual({ quote: "weak", rest: "Review motion; draft reply" });
   });
 
   it("is passed over when it's answered twice, and one that wasn't given is nobody's", () => {

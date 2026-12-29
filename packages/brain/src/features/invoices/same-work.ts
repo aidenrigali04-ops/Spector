@@ -56,8 +56,8 @@ const ALIKE: readonly ReadonlySet<string>[] = [
   "attend attends attended attending attendance",
   "appear appears appeared appearing appearance",
 ].map((words) => new Set(words.split(" ")));
-/** Short, and no abbreviation. */
-const PLAIN = new Set("no not by my me he she we us am pm if so up out dry try why".split(" "));
+/** Short, and no abbreviation of the work: "Dr. Lee" is no director. */
+const PLAIN = new Set("no not by my me he she we us am pm if so up out dry try why dr mr mrs ms st".split(" "));
 /** What work starts with, on a bill. A line's next piece of work begins at one of these after "and" or a comma. */
 const WORK = /^(?:draft|dft$|revis|review|rev$|rvw$|prep$|prepar|tcw?$|telcon|mtg$|fil(?:e|ed|ing)$|serv(?:e|ed)$|sen[dt]|sign|attend|appear|argu|research|analy|met$|meet|call|telephon|e-?mail|corr(?:$|esp)|conf(?:$|er)|discuss|negotiat|updat|edit|finali|complet|execut|submit|respon|conduct|depos|examin|read|writ|wrote|organi|compil|exchang)/;
 
@@ -244,7 +244,10 @@ export function sameWork(to: string, from: string): boolean {
   return was.every((w) => w.meant || /^\p{N}+$/u.test(w.word) || FILLER.has(w.word) || now.some(({ word }) => backs(w, word)));
 }
 
-/** A line's words without the ones copied from it, which have to be there as they stand; null when they aren't. */
+/**
+ * A line's words without the ones copied from it, which have to be there as they stand; null when they aren't. When what's
+ * left of their piece of the line names no work ("our case" of "our case is weak"), the whole piece goes.
+ */
 export function without(text: string, copied: string): { quote: string; rest: string } | null {
   const plain = (s: string) => s.replace(/[’‘]/g, "'").replace(/[“”]/g, '"').toLowerCase();
   const wanted = flat(copied);
@@ -253,5 +256,10 @@ export function without(text: string, copied: string): { quote: string; rest: st
   // Whole words of it: a letter of the line's right against one of theirs is the same word going on.
   const letter = (c: string | undefined) => c !== undefined && /[\p{L}\p{N}]/u.test(c);
   if ((letter(text[at - 1]) && letter(text[at])) || (letter(text[at + wanted.length]) && letter(text[at + wanted.length - 1]))) return null;
-  return { quote: text.slice(at, at + wanted.length), rest: flat(`${text.slice(0, at)} ${text.slice(at + wanted.length)}`) };
+  let [from, to] = [at, at + wanted.length];
+  const starts = Math.max(text.lastIndexOf(";", from - 1), text.lastIndexOf("\n", from - 1)) + 1;
+  const ends = to + (/[;\n]/.exec(text.slice(to))?.index ?? text.length - to);
+  const kept = plain(`${text.slice(starts, from)} ${text.slice(to, ends)}`).match(/[\p{L}\p{N}]+/gu) ?? [];
+  if ((starts > 0 || ends < text.length) && kept.length && !kept.some((w) => WORK.test(w))) [from, to] = [starts, ends];
+  return { quote: text.slice(from, to).trim(), rest: flat(`${text.slice(0, from)} ${text.slice(to)}`) };
 }
