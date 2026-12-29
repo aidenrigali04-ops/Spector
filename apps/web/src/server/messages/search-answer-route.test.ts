@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import type { FoundAnswer } from "@spector/core/messages";
 import { listWork, memberOf, openLocalDb, SEED, seedLocalFirm, type LocalDb, type MemberRow } from "@spector/db";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { namesDeclinedCopy } from "../ai/consent";
 
 /**
  * Answer from these messages through its route (/api/messages/search-answer), against a local Postgres with the real
@@ -160,6 +161,21 @@ it("leaves out a client who declined AI use and counts their messages, and asks 
     expect(await calls()).toBe(before);
   } finally {
     await consent(SEED.clients.bellhaven, null);
+  }
+});
+
+it("asks nothing with a search that names a client who declined AI use", async () => {
+  as("dana");
+  const id = await say(SEED.people.sam, channels.general, "Lunch with Ridgeway Holdings LLC is at noon.");
+  const before = await calls();
+  await consent(SEED.clients.ridgeway, false);
+  try {
+    expect(await ask("Ridgeway Holdings LLC")).toMatchObject({ status: 403, body: { error: namesDeclinedCopy("Ridgeway Holdings LLC") } });
+    expect(prompts).toEqual([]);
+    expect(await calls()).toBe(before);
+  } finally {
+    await consent(SEED.clients.ridgeway, null);
+    await server("delete from public.channel_messages where id = $1", [id]);
   }
 });
 

@@ -43,6 +43,7 @@ export async function POST(request: Request): Promise<Response> {
       feature: "clients-cleanup",
       member,
       clientIds: found.clientIds,
+      typed: null,
       signal: request.signal,
       recorded: clientsFixtureModel,
       call: (model, context) => readForCleanup({ ...cleanupInput(found), context, signal: request.signal }, model),

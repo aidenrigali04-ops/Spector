@@ -22,6 +22,7 @@ export const POST = meetingRoute("meetings-recap", z.object({}).strict(), async 
     feature: "meetings-recap",
     member,
     clientIds: [client.id],
+    typed: null,
     matterId,
     signal,
     recorded: meetingsFixtureModel,

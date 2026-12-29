@@ -77,6 +77,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/agreements/
       feature: "agreements-fill",
       member,
       clientIds: [...new Set([agreement.client_id, ...(filed?.clientIds ?? [])])],
+      typed: null,
       matterId: agreement.matter_id,
       signal: request.signal,
       recorded: agreementsFixtureModel,

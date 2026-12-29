@@ -10,8 +10,10 @@ import {
   chatsOfClientsWhoDeclinedAi,
   clientInDraftWhoDeclinedAi,
   clientsOnMattersOfWhoDeclinedAi,
+  namesDeclinedCopy,
   peopleOfClientsWhoDeclinedAi,
   recordsOfClientsWhoDeclinedAi,
+  TAKE_OUT,
   textsNamingWhoDeclinedAi,
 } from "@/server/ai/consent";
 import { rows } from "@/server/sql";
@@ -32,8 +34,6 @@ import { rows } from "@/server/sql";
 
 export const CHAT_READ_DECLINED_COPY = "This chat has read the records of a client who declined AI use, so Spector can't go on with it. Start a new chat.";
 export const RECALL_DECLINED_COPY = "One of the chats you picked is about a client who declined AI use, so Spector can't read it. Take it out, then ask again.";
-const TAKE_OUT = "Take it out, then ask again.";
-export const namesDeclinedCopy = (client: string) => `This names ${client}, a client who declined AI use, so Spector didn't read it. ${TAKE_OUT}`;
 export const earlierNamesDeclinedCopy = (client: string) => `Earlier messages here name ${client}, a client who declined AI use, so Spector can't go on with this chat. Start a new chat.`;
 
 const chipDeclinedCopy = ({ kind, label }: Pick<SentChip, "kind" | "label">): string => {

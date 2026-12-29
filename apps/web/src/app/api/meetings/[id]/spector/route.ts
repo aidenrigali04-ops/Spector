@@ -2,6 +2,7 @@ import { askMeeting, meetingGiven, meetingsFixtureModel, summarizeMeeting } from
 import { MEETING_ASK_MAX, MEETING_EARLIER, MEETING_EARLIER_ANSWER_MAX, type MeetingAnswer } from "@spector/core/meetings";
 import { z } from "zod";
 import { firmDbFromEnv } from "@/lib/db";
+import { earlierToAsk } from "@/server/ai/consent";
 import { firmRecords } from "@/server/ai/records";
 import { runAiFeature } from "@/server/ai/run";
 import { answer, meetingRoute } from "@/server/meetings/for-spector";
@@ -32,12 +33,13 @@ const Ask = z.discriminatedUnion("kind", [
 export const POST = meetingRoute("meetings-read", Ask, async ({ ask, member, meeting, signal }) => {
   const { client, matterId } = meeting;
   const db = ask.kind === "question" ? await firmDbFromEnv(process.env) : null;
+  const { earlier, notRead } = db && ask.kind === "question" ? await earlierToAsk(db, member, ask.earlier) : { earlier: [], notRead: [] };
   const filed =
     db && ask.kind === "question"
       ? await firmRecords(db, member, {
           scopes: matterId ? [{ matterId }] : client ? [{ clientId: client.id }] : [],
           words: ask.question,
-          earlier: ask.earlier.map((e) => e.question),
+          earlier: earlier.map((e) => e.question),
           except: meeting.id,
         })
       : undefined;
@@ -46,19 +48,20 @@ export const POST = meetingRoute("meetings-read", Ask, async ({ ask, member, mee
   if (signal.aborted) return answer({ error: "Stopped." }, 499);
   const given = { title: meeting.title, details: meeting.details, reader: meeting.reader, notes: meeting.notes };
   const read = Boolean(filed?.records.length);
-  const about = { keep: read || (ask.kind === "question" && ask.earlier.length) ? "private" : "matter", filed: read, notRead: filed?.notRead ?? [] } as const;
+  const about: Omit<MeetingAnswer, "reading"> = { keep: read || earlier.length ? "private" : "matter", filed: read, notRead: [...notRead, ...(filed?.notRead ?? [])] };
   const it = meetingGiven(given, about.filed);
   if ("stop" in it) return answer<MeetingAnswer>({ ...about, reading: it.stop });
   const run = await runAiFeature({
     feature: "meetings-read",
     member,
     clientIds: [...new Set([...(client ? [client.id] : []), ...(filed?.clientIds ?? [])])],
+    typed: ask.kind === "question" ? ask.question : null,
     matterId,
     signal,
     recorded: meetingsFixtureModel,
     call: (model, context) => {
       const input = { ...given, context, signal };
-      return ask.kind === "summary" ? summarizeMeeting(input, model) : askMeeting({ ...input, question: ask.question, earlier: ask.earlier, records: filed }, model);
+      return ask.kind === "summary" ? summarizeMeeting(input, model) : askMeeting({ ...input, question: ask.question, earlier, records: filed }, model);
     },
   });
   return run.ok ? answer<MeetingAnswer>({ ...about, reading: run.data }) : answer({ error: run.message }, run.status);

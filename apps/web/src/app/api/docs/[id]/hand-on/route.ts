@@ -64,6 +64,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/h
       feature: "docs-hand-on",
       member,
       clientIds: [doc.client.id],
+      typed: ask,
       matterId: doc.matter?.id ?? null,
       signal: request.signal,
       recorded: docsFixtureModel,

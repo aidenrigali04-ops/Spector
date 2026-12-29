@@ -3,9 +3,10 @@ import { DRAFT_COVERS_MAX, DRAFT_NAME_MAX, DRAFT_SECTIONS_MAX, DRAFT_TITLE_MAX, 
 import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { aiFeatureOn } from "@/lib/ai-features";
+import { firmDbFromEnv } from "@/lib/db";
 import { currentMember } from "@/lib/member";
 import { runAiFeature } from "@/server/ai/run";
-import { draftClauseOn, draftLibraryOn, draftTemplateOn, type KeptText } from "@/server/docs/draft-library";
+import { draftClauseOn, draftLibrary, draftTemplateOn, type KeptText } from "@/server/docs/draft-library";
 import { fromThisSite } from "@/server/docs/from-this-site";
 import { Picks, recordsFor } from "@/server/docs/picks";
 import { getDocument } from "@/server/docs/queries";
@@ -91,7 +92,8 @@ export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/d
     if (!clause && passages.length && "stop" in docGiven({ title: doc.title, passages })) return answer({ writing: { status: "too_long" }, revision: doc.revision });
     // The same words for every section, so that the records are the same too: they're then read from the cache.
     const changes = ask.step === "outline" && ask.redo ? [...ask.redo.earlier, ask.redo.change] : [];
-    const filed = await recordsFor(doc, member, { words: [ask.request, ask.known, ...changes].filter(Boolean).join("\n"), picks: ask.picks });
+    const typed = [ask.request, ask.known, ...changes].filter(Boolean).join("\n");
+    const filed = await recordsFor(doc, member, { words: typed, picks: ask.picks });
     // Stopped while the records were read: it uses none of the day's questions.
     if (request.signal.aborted) return answer({ error: FAILED }, 499);
     if (ask.step === "section" && clause) {
@@ -105,6 +107,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/d
       feature: "docs-draft" as const,
       member,
       clientIds: [doc.client.id, ...(filed?.clientIds ?? [])],
+      typed,
       matterId: doc.matter?.id ?? null,
       signal: request.signal,
       recorded: docsFixtureModel,
@@ -112,7 +115,9 @@ export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/d
     const { request: wanted, known } = ask;
     if (ask.step === "outline") {
       const { redo } = ask;
-      const library = await asViewer(draftLibraryOn);
+      const db = await firmDbFromEnv(process.env);
+      if (!db) return answer({ error: FAILED }, 503);
+      const library = await draftLibrary(db, member.firmId);
       const run = await runAiFeature({ ...common, call: (model, context) => outlineDocument({ request: wanted, known, records: filed, library, redo, context, signal: request.signal }, model) });
       return run.ok ? answer({ outlining: run.data, notRead: filed?.notRead }) : answer({ error: run.message }, run.status);
     }

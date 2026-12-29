@@ -3,7 +3,9 @@ import { DOC_ABOUT_MAX, DOC_EARLIER_ANSWER_MAX, DOC_EARLIER_MAX, DOC_EARLIER_UNS
 import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { aiFeatureOn } from "@/lib/ai-features";
+import { firmDbFromEnv } from "@/lib/db";
 import { currentMember } from "@/lib/member";
+import { earlierToAsk } from "@/server/ai/consent";
 import type { FirmRecords } from "@/server/ai/records";
 import { runAiFeature } from "@/server/ai/run";
 import { commentsFor } from "@/server/docs/comment-records";
@@ -46,13 +48,18 @@ const FAILED = "Spector couldn't read the document. Try again.";
 
 type Question = Extract<z.infer<typeof Ask>, { kind: "question" }>;
 
-async function toAnswerFrom(doc: EditorDoc, member: NonNullable<Awaited<ReturnType<typeof currentMember>>>, { question, earlier, picks }: Question): Promise<FirmRecords | undefined> {
+/** What a question is answered from besides the document, and which of the questions before it go with it. */
+async function toAnswerFrom(doc: EditorDoc, member: NonNullable<Awaited<ReturnType<typeof currentMember>>>, { question, earlier: asked, picks }: Question): Promise<{ earlier: Question["earlier"]; records?: FirmRecords; notRead?: string[] }> {
+  const db = await firmDbFromEnv(process.env);
+  if (!db) return { earlier: [] };
+  const { earlier, notRead } = await earlierToAsk(db, member, asked);
   const before = earlier.map((e) => e.question);
   const [filed, comments] = await Promise.all([
     recordsFor(doc, member, { words: question, earlier: before, picks }),
     aiFeatureOn(process.env, "docs-comments") ? getViewer().then(({ firm }) => commentsFor(doc, member, [question, ...before], firm.timezone)) : null,
   ]);
-  return filed && comments ? { ...filed, records: [...comments.records, ...filed.records], notRead: [...comments.notRead, ...filed.notRead] } : filed;
+  const records = filed && comments ? { ...filed, records: [...comments.records, ...filed.records], notRead: [...comments.notRead, ...filed.notRead] } : filed;
+  return { earlier, records, notRead: records && [...notRead, ...records.notRead] };
 }
 
 /**
@@ -84,22 +91,23 @@ export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/a
     const given = docGiven(read);
     if ("stop" in given) return answer({ reading: given.stop, revision: doc.revision });
     // What the client and the matter have on file, for a question, and the document's comments when it's about them. A summary is the document's own.
-    const filed = ask.kind === "question" ? await toAnswerFrom(doc, member, ask) : undefined;
+    const from = ask.kind === "question" ? await toAnswerFrom(doc, member, ask) : { earlier: [] };
     // Stopped while the records were read: it uses none of the day's questions.
     if (request.signal.aborted) return answer({ error: FAILED }, 499);
     const run = await runAiFeature({
       feature: "docs-read",
       member,
-      clientIds: [doc.client.id, ...(filed?.clientIds ?? [])],
+      clientIds: [doc.client.id, ...(from.records?.clientIds ?? [])],
+      typed: ask.kind === "question" ? ask.question : null,
       matterId: doc.matter?.id ?? null,
       signal: request.signal,
       recorded: docsFixtureModel,
       call: (model, context) => {
         const input = { ...read, context, signal: request.signal };
-        return ask.kind === "summary" ? summarizeDocument(input, model) : askDocument({ ...input, question: ask.question, earlier: ask.earlier, about, records: filed }, model);
+        return ask.kind === "summary" ? summarizeDocument(input, model) : askDocument({ ...input, question: ask.question, earlier: from.earlier, about, records: from.records }, model);
       },
     });
-    return run.ok ? answer({ reading: run.data, revision: doc.revision, notRead: filed?.notRead }) : answer({ error: run.message }, run.status);
+    return run.ok ? answer({ reading: run.data, revision: doc.revision, notRead: from.notRead }) : answer({ error: run.message }, run.status);
   } catch (err) {
     unstable_rethrow(err);
     console.error("[spector] Couldn't answer from a document", err);
