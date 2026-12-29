@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { openLocalDb, seedLocalFirm, SEED, type SpectorDb } from "@spector/db";
+import { conversationShares, createConversation, fileCheck, fileConversation, openLocalDb, seedLocalFirm, SEED, setConversationShares, type SpectorDb } from "@spector/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -61,6 +61,17 @@ const { inviteToPortal } = await import("@/server/portal/people");
 const { sendIntakeForm } = await import("@/server/intake-links");
 const { billableMattersOn } = await import("@/server/billing/invoices");
 const { timeMattersOn } = await import("@/server/billing/time");
+const { channelView, recordChannel } = await import("@/server/messages/channel");
+const { findChannels } = await import("@/server/messages/channels");
+const { followedThreads } = await import("@/server/messages/threads");
+const { unreadConversations } = await import("@/server/messages/unreads");
+const channels = await import("@/server/messages/channel-actions");
+const { setTopic } = await import("@/server/messages/actions");
+const { makeTask } = await import("@/server/messages/task-actions");
+const { readConversation } = await import("@/server/messages/sidebar-actions");
+const { filingTargets } = await import("../checks/actions");
+const { approveFactAction } = await import("./[id]/actions");
+const { addNoteFromChat } = await import("@/lib/client-notes-from-chat");
 const { asViewer } = await import("@/server/sql");
 
 const MIGRATIONS = fileURLToPath(new URL("../../../../../../../supabase/migrations/", import.meta.url));
@@ -470,5 +481,104 @@ describe("what leaves the firm, and money", () => {
     const pack = { op: "create" as const, matter_id: matter, kind: "client_message", title: "Demand", purpose: "To send it", document_id: doc };
     expect(await as(ALEX, () => releaseAction(matter, pack))).toMatchObject(no);
     expect(await releaseAction(matter, pack)).toMatchObject({ ok: true });
+  });
+});
+
+describe("its channel, and chats about it", () => {
+  const no = { ok: false, error: MATTER };
+  const DOC = JSON.stringify({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Call the landlord" }] }] });
+  const say = (channel: string) => asViewer(async (x) => (await x.query<{ id: string; at: string }>("select m.id, m.created_at::text as at from public.message_post($1, $2::jsonb, 'Call the landlord', gen_random_uuid()) m", [channel, DOC])).rows[0]!);
+
+  it("the channel is read, says it's theirs to look at, and refuses in the matter's words", async () => {
+    const { client, matter } = await make();
+    await share({ matter }, "member");
+    const channel = (await recordChannel("matter", matter))!;
+    const own = await as(ALEX, () => say(channel));
+    const said = await say(channel);
+    await asViewer((x) => x.query("select public.message_reply($1, $2::jsonb, 'Call the landlord', gen_random_uuid(), null, false)", [own.id, DOC]));
+    expect(await as(ALEX, () => channelView(channel))).toMatchObject({ canPost: true, onlyView: null });
+    await q("update public.access_grants set level = 'viewer' where matter_id = $1", [matter]);
+    // Sam works on it too, and isn't in its channel.
+    await q("insert into public.access_grants (workspace_id, grantee_id, matter_id, level, granted_by, created_at) values ($1, $2, $3, 'member', $4, now())", [SEED.firmId, sam, matter, dana]);
+    await q("delete from public.channel_members where channel_id = $1 and user_id = $2", [channel, sam]);
+
+    expect(await channelView(channel)).toMatchObject({ canPost: true, onlyView: null });
+    await as(ALEX, async () => {
+      expect(await channelView(channel)).toMatchObject({ canPost: false, onlyView: "matter", manages: false, joined: true });
+      expect((await unreadConversations()).places.find((p) => p.id === channel)).toMatchObject({ canPost: false, onlyView: "matter", unread: 1 });
+      expect((await followedThreads()).threads.find((t) => t.channelId === channel)).toMatchObject({ canPost: false, onlyView: "matter" });
+      // What they've read is theirs.
+      expect(await readConversation(channel, { message: said.id })).toMatchObject({ ok: true });
+      expect((await unreadConversations()).places.map((p) => p.id)).not.toContain(channel);
+      expect(await setTopic(channel, "Landlord")).toEqual(no);
+      expect(await channels.addPeople(channel, [sam])).toEqual(no);
+      expect(await makeTask(said.id, said.at, { id: crypto.randomUUID(), title: "Call the landlord", ownerId: ALEX, dueAt: null })).toEqual(no);
+      // Leaving is theirs; coming back isn't.
+      expect(await channels.leaveChannel(channel)).toMatchObject({ ok: true });
+      expect(await channels.joinChannel(channel)).toEqual(no);
+      const listed = (await findChannels({ words: "", show: "matters", after: null })).channels;
+      expect(listed.find((c) => c.id === channel)).toMatchObject({ joined: false, onlyView: true });
+      const clients = (await recordChannel("client", client))!;
+      expect(await channelView(clients)).toMatchObject({ canPost: false, onlyView: "client" });
+      expect(await channels.joinChannel(clients)).toEqual({ ok: false, error: CLIENT });
+    });
+    expect((await findChannels({ words: "", show: "matters", after: null })).channels.find((c) => c.id === channel)).toMatchObject({ onlyView: false });
+  });
+
+  it("a chat of their own is theirs, and isn't shared from there", async () => {
+    const { matter } = await make();
+    await share({ matter }, "member");
+    const alex = { userId: ALEX, firmId: SEED.firmId };
+    const chat = async (matterId: string | null) => {
+      const made = await createConversation(db!, alex, { matterId });
+      if (!("id" in made)) throw new Error("not made");
+      return made.id;
+    };
+    const before = await chat(matter);
+    expect(await setConversationShares(db!, alex, before, { firm: false, members: [dana] })).toBe("ok");
+    expect(await conversationShares(db!, alex, before)).toEqual({ firm: false, members: [dana] });
+    await q("update public.access_grants set level = 'viewer' where matter_id = $1", [matter]);
+
+    const now = await chat(matter);
+    expect(await setConversationShares(db!, alex, now, { firm: false, members: [dana] })).toBe("view_only");
+    expect(await conversationShares(db!, alex, now)).toEqual({ firm: false, members: [], viewOnly: true });
+    // Refused, it's as it was; ended, it's nobody else's.
+    expect(await setConversationShares(db!, alex, before, { firm: true, members: [] })).toBe("view_only");
+    expect(await conversationShares(db!, alex, before)).toEqual({ firm: false, members: [dana], viewOnly: true });
+    expect(await setConversationShares(db!, alex, before, { firm: false, members: [] })).toBe("ok");
+    // One nobody else reads goes on the matter; one that's shared doesn't.
+    expect(await fileConversation(db!, alex, await chat(null), matter)).toBe("ok");
+    const shared = await chat(null);
+    expect(await setConversationShares(db!, alex, shared, { firm: true, members: [] })).toBe("ok");
+    expect(await fileConversation(db!, alex, shared, matter)).toBe("view_only");
+  });
+
+  it("nothing it says is kept on the matter, and it says why", async () => {
+    const { client, matter } = await make();
+    await share({ matter });
+    const alex = { userId: ALEX, firmId: SEED.firmId };
+    const made = await createConversation(db!, alex, { matterId: matter });
+    if (!("id" in made)) throw new Error("not made");
+    const answer = (await q<{ id: string }>("insert into public.messages (conversation_id, workspace_id, role, content) values ($1, $2, 'assistant', '{}'::jsonb) returning id", [made.id, SEED.firmId]))[0]!.id;
+    await as(ALEX, async () => {
+      expect(await approveFactAction(matter, { kind: "other", label: "Rent", value: "$4,000 a month", quote: "" })).toEqual({ ok: false, error: MATTER });
+      const note = await addNoteFromChat(db!, alex, client, new Request("http://localhost/", { method: "POST", body: JSON.stringify({ body: "Rent is $4,000", conversationId: made.id, messageId: answer }) }));
+      expect([note.status, await note.json()]).toEqual([403, { error: MATTER }]);
+    });
+  });
+
+  it("a check isn't filed on it, nor offered to be", async () => {
+    const [viewed, worked] = [await make(), await make()];
+    await share({ matter: viewed.matter });
+    await share({ matter: worked.matter }, "member");
+    const run = `wrun_view_${viewed.matter}`;
+    await q("insert into public.verification_runs (workspace_id, task, spector_model, status, created_by, run_ref) values ($1, 'cite_check', 'auto', 'completed', $2, $3)", [SEED.firmId, ALEX, run]);
+    const alex = { userId: ALEX, firmId: SEED.firmId };
+    expect(await fileCheck(db!, alex, run, viewed.matter)).toBe("view_only");
+    expect(await fileCheck(db!, alex, run, worked.matter)).toBe("ok");
+    const offered = (await as(ALEX, () => filingTargets())).map((t) => t.id);
+    expect(offered).toContain(worked.matter);
+    expect(offered).not.toContain(viewed.matter);
+    expect((await filingTargets()).map((t) => t.id)).toContain(viewed.matter);
   });
 });

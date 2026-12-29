@@ -3,7 +3,7 @@ import { isDirect, retentionScope, type ChannelKind, type NotifyLevel, type Rete
 import type { Queryable } from "@spector/db";
 import { asViewer, call, row, rows } from "@/server/sql";
 import { holdOn, type Hold } from "./holds";
-import { DM_PEOPLE, NAME } from "./names";
+import { CAN_POST, DM_PEOPLE, NAME, ONLY_VIEWED, type OnlyViewed } from "./names";
 import { isId } from "./write";
 
 /*
@@ -34,6 +34,8 @@ export interface ChannelView {
   members: ChannelMember[];
   memberCount: number;
   canPost: boolean;
+  /** What it's for, when the viewer can only look at that: they read the channel, and don't post, join or manage. */
+  onlyView: OnlyViewed;
   /** The viewer is in it. */
   joined: boolean;
   /** The viewer looks after it: its name, who's in it, archiving it. */
@@ -66,8 +68,8 @@ export async function channelView(id: string): Promise<ChannelView | null> {
       `select c.id, c.kind, c.name, c.topic, c.description, c.created_at as "createdAt", c.archived_at as "archivedAt",
               case when c.created_by = $2 then 'You' else coalesce(nullif(p.display_name, ''), p.email) end as "createdBy",
               c.client_id as "clientId", c.matter_id as "matterId", cl.name as "clientName", mt.name as "matterName", c.from_record as "fromRecord",
-              private.can_post(c.id) as "canPost", cm.user_id is not null as joined, cm.last_read_message_id as "lastReadMessageId",
-              private.can_manage_channel(c.id) as manages,
+              ${CAN_POST} as "canPost", ${ONLY_VIEWED} as "onlyView", cm.user_id is not null as joined, cm.last_read_message_id as "lastReadMessageId",
+              private.can_manage_channel(c.id) and ${ONLY_VIEWED} is null as manages,
               (select m.id from public.channel_messages m where m.channel_id = c.id and m.kind = 'merged' order by m.created_at desc, m.id desc limit 1) as "mergedLine",
               case when cm.user_id is not null then json_build_object('notify', cp.notify, 'muted', coalesce(cp.muted, false), 'sectionId', cp.section_id) end as mine
        from public.channels c

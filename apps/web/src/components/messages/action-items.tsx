@@ -141,7 +141,7 @@ function Item({
       {unsure.length ? <p className="text-xs text-chip-warn-ink">Check against the messages: {unsure.join(", ")}</p> : null}
       {task ? (
         <TaskCard message={task.message} task={task.task} />
-      ) : !message || message.deletedAt || !where ? null : deadline ? (
+      ) : !message || message.deletedAt || !where || where.onlyView ? null : deadline ? (
         <Button asChild size="sm" className="mt-1 self-start">
           <Link href={newEventFrom(message, where, { title, day: due?.day ?? null })} prefetch={false}>
             Create event<span className="sr-only">: {text}</span>

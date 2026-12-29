@@ -576,6 +576,28 @@ describe("deleting", () => {
   });
 });
 
+describe("the channel of a matter somebody can only look at", () => {
+  const viewed = { canPost: false, onlyView: "matter" as const, record: { kind: "matter" as const, id: "matter-1", label: "Bell dispute" } };
+  const items = () => [...document.querySelectorAll('[role="menuitem"]')].map((i) => i.textContent);
+
+  it("is read, says why there's nowhere to write, and takes no file", async () => {
+    await show([row("m1", "The lease is signed"), row("m2", "mine", { authorId: "dana" })], null, null, { ...viewed, joined: false });
+    expect(message("m1").textContent).toContain("The lease is signed");
+    expect(document.body.textContent).toContain("You can view this matter, so you can read its channel but not post in it.");
+    expect(document.querySelector("textarea")).toBeNull();
+    expect(button("Join channel")).toBeUndefined();
+    expect(await drop("Plan.pdf")).toBe(false);
+  });
+
+  it("offers on a message what's their own, and nothing that changes it or makes work from it", async () => {
+    await show([row("m1", "mine", { authorId: "dana" })], null, null, viewed);
+    await menu("m1");
+    expect(items()).toEqual(expect.arrayContaining(["Remind me", "Copy link"]));
+    for (const not of ["Edit message", "Delete message", "Pin to this conversation", "Create or link a task", "Create event"]) expect(items()).not.toContain(not);
+    expect(button("Add reaction", message("m1"))).toBeUndefined();
+  });
+});
+
 describe("what an edited message said before", () => {
   const edited = { editedAt: "2026-12-22T15:20:00.000Z" };
   const said = (text: string) => row("m1", text).body;

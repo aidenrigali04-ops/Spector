@@ -20,6 +20,7 @@ import { ProductLogo } from "../brand/logos";
 import { Button, Checkbox, Dialog, Input, menuItem, menuItemDanger, menuLabel, menuSeparator } from "../ui";
 import { ShellContext } from "./shell-context";
 import { TopBarActions, TopBarCrumbs } from "./top-bar-crumbs";
+import { SHARE_VIEW_ONLY_COPY } from "@/lib/chat-sharing";
 import { HOME_PATH } from "@/lib/site-routing";
 
 /** The chat as its menu needs it. */
@@ -455,7 +456,7 @@ interface Person {
  */
 export function ShareDialog({ chatId, onClose }: { chatId: string; onClose: () => void }) {
   const shell = useContext(ShellContext);
-  const [loaded, setLoaded] = useState<{ people: Person[] } | null>(null);
+  const [loaded, setLoaded] = useState<{ people: Person[]; viewOnly?: true } | null>(null);
   const [firm, setFirm] = useState(false);
   const [members, setMembers] = useState<Set<string>>(new Set());
   const [error, setError] = useState("");
@@ -466,12 +467,12 @@ export function ShareDialog({ chatId, onClose }: { chatId: string; onClose: () =
     fetch(`/api/chats/${encodeURIComponent(chatId)}/shares`, { signal: controller.signal, cache: "no-store" })
       .then(async (res) => {
         if (!res.ok) throw new Error();
-        const body = (await res.json()) as { firm: boolean; members: string[]; people: Person[] };
+        const body = (await res.json()) as { firm: boolean; members: string[]; people: Person[]; viewOnly?: true };
         setFirm(body.firm);
         // Only people still at the firm: a share to someone since removed is dropped on the next save.
         const present = new Set(body.people.map((p) => p.id));
         setMembers(new Set(body.members.filter((id) => present.has(id))));
-        setLoaded({ people: body.people });
+        setLoaded({ people: body.people, viewOnly: body.viewOnly });
       })
       .catch(() => {
         if (!controller.signal.aborted) setError("Sharing couldn't be read. Try again.");
@@ -479,12 +480,13 @@ export function ShareDialog({ chatId, onClose }: { chatId: string; onClose: () =
     return () => controller.abort();
   }, [chatId]);
 
-  async function save() {
+  const shared = firm || members.size > 0;
+  async function save(next = { firm, members: [...members] }) {
     setSaving(true);
-    const r = await send(`/api/chats/${encodeURIComponent(chatId)}/shares`, "PUT", { firm, members: [...members] });
+    const r = await send(`/api/chats/${encodeURIComponent(chatId)}/shares`, "PUT", next);
     setSaving(false);
     if (!r.ok) return setError(r.message);
-    shell?.notify(firm || members.size > 0 ? "Sharing saved" : "No longer shared");
+    shell?.notify(next.firm || next.members.length > 0 ? "Sharing saved" : "No longer shared");
     onClose();
   }
 
@@ -497,15 +499,26 @@ export function ShareDialog({ chatId, onClose }: { chatId: string; onClose: () =
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>
-            Cancel
+            {loaded?.viewOnly ? "Close" : "Cancel"}
           </Button>
-          <Button variant="primary" disabled={!loaded || saving} onClick={() => void save()}>
-            Save
-          </Button>
+          {!loaded?.viewOnly ? (
+            <Button variant="primary" disabled={!loaded || saving} onClick={() => void save()}>
+              Save
+            </Button>
+          ) : shared ? (
+            <Button variant="primary" disabled={saving} onClick={() => void save({ firm: false, members: [] })}>
+              Stop sharing
+            </Button>
+          ) : null}
         </>
       }
     >
-      {loaded ? (
+      {loaded?.viewOnly ? (
+        <p className="text-sm text-ink-2">
+          {SHARE_VIEW_ONLY_COPY}
+          {shared ? " This one was shared before that, and you can stop sharing it." : ""}
+        </p>
+      ) : loaded ? (
         <div className="flex flex-col gap-1">
           <label className="flex items-center gap-2.5 rounded-md px-1 py-1.5 text-sm">
             <Checkbox checked={firm} onCheckedChange={(v) => setFirm(v === true)} />

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   CLIENT_TABLE,
+  clientTable,
   colsFor,
   defaultColumns,
   MATTER_TABLE,
@@ -21,6 +22,14 @@ describe("the columns a table shows", () => {
 
   it("puts why a client needs attention beside its status on the Needs attention view", () => {
     expect(keys(CLIENT_TABLE, null, "attention").slice(0, 4)).toEqual(["name", "status", "attention", "attorney"]);
+  });
+
+  it("has Amount due only for someone who sees billing, and only when they choose it", () => {
+    const chosen = [{ key: "due", width: null }, { key: "status", width: null }];
+    expect(keys(clientTable(true), chosen)).toEqual(["name", "due", "status"]);
+    expect(keys(clientTable(false), chosen)).toEqual(["name", "status"]);
+    expect(clientTable(false).columns.some((c) => c.key === "due")).toBe(false);
+    expect(keys(clientTable(true), null)).toEqual(keys(clientTable(false), null));
   });
 
   it("shows what the address names, in its order, with known columns only and fixed ones in their place", () => {

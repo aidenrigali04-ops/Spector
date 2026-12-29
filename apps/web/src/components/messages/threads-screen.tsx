@@ -33,7 +33,7 @@ export function ThreadsScreen(props: ThreadsScreenProps) {
   return <Screen key={bfcacheId} {...props} />;
 }
 
-const placeOf = (t: FollowedThread): Place => ({ id: t.channelId, kind: t.kind, title: t.where, canPost: t.canPost, onHold: t.onHold, matterId: t.matterId });
+const placeOf = (t: FollowedThread): Place => ({ id: t.channelId, kind: t.kind, title: t.where, canPost: t.canPost, onlyView: t.onlyView, onHold: t.onHold, matterId: t.matterId });
 
 function Screen(props: ThreadsScreenProps) {
   // The order holds while you're here, so nothing moves under you.

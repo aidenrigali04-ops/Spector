@@ -1,6 +1,6 @@
 import "server-only";
 import { unstable_rethrow } from "next/navigation";
-import { activityBounds, CLIENT_PROPERTIES, type ClientQuery, type ClientSortKey, type ClientStatus } from "@spector/core";
+import { activityBounds, CLIENT_PROPERTIES, CLIENT_TABLE, shownColumns, type ClientQuery, type ClientSortKey, type ClientStatus } from "@spector/core";
 import type { Queryable } from "@spector/db";
 import { cache } from "react";
 import { asViewer, rows } from "@/server/sql";
@@ -29,6 +29,9 @@ export interface ClientRow {
   unansweredEmails: number;
   /** Its live matters that have sat in their stage past the stage's limit. */
   stalledMatters: number;
+  /** Its open invoices past their due date, and what is due on every open one. 0 for a reader who doesn't see billing, and where no column shows them. */
+  overdueInvoices: number;
+  dueCents: number;
   lastActivityAt: string | null;
   createdAt: string;
   originatingId: string | null;
@@ -63,8 +66,16 @@ const SORT_COLUMN: Record<ClientSortKey, string> = {
   created: "created_at",
 };
 
-/** Overdue tasks, a client email left unanswered for two days, or a matter stalled in its stage. */
-const NEEDS_ATTENTION = "overdue_tasks > 0 or unanswered_emails > 0 or stalled_matters > 0";
+/**
+ * An overdue invoice the reader can see, overdue tasks, a client email left unanswered for two days, or a matter stalled
+ * in its stage: what core's `attention` filter says of the view's counts. The firm's overdue invoices are found once and
+ * not counted for every client, and first, so the client of one is asked nothing more.
+ */
+const needsAttention = (where: Where, firmId: string) => {
+  const firm = where.p(firmId);
+  return `id in (select i.client_id from public.invoices i where i.workspace_id = ${firm} and i.status = 'open' and i.due_on < (select private.billing_today(${firm})))
+          or overdue_tasks > 0 or unanswered_emails > 0 or stalled_matters > 0`;
+};
 
 export type IndexRow = {
   id: string | null;
@@ -81,6 +92,8 @@ export type IndexRow = {
   overdue_tasks: number | null;
   unanswered_emails: number | null;
   stalled_matters: number | null;
+  overdue_invoices?: number | string | null;
+  due_cents?: number | string | null;
   last_activity_at: string | null;
   created_at: string | null;
   originating_id: string | null;
@@ -110,6 +123,8 @@ export function toClientRow(r: IndexRow): ClientRow {
     overdueTasks: r.overdue_tasks ?? 0,
     unansweredEmails: r.unanswered_emails ?? 0,
     stalledMatters: r.stalled_matters ?? 0,
+    overdueInvoices: Number(r.overdue_invoices ?? 0),
+    dueCents: Number(r.due_cents ?? 0),
     lastActivityAt: r.last_activity_at,
     createdAt: r.created_at!,
     originatingId: r.originating_id,
@@ -134,7 +149,7 @@ export async function narrowClients(q: Queryable, where: Where, query: ClientQue
   if (filters) where.and(filters);
   if (query.view === "mine") where.and(`responsible_id = ${where.p(viewer.id)}`);
   else if (query.view === "leads") where.and("status = 'lead'");
-  else if (query.view === "attention") where.and(NEEDS_ATTENTION);
+  else if (query.view === "attention") where.and(needsAttention(where, viewer.firm.id));
   where.search(query.q);
   if (query.attorney.length) where.and(`responsible_id = any(${where.p(query.attorney)}::uuid[])`);
   if (query.status.length) where.and(`status::text = any(${where.p(query.status)}::text[])`);
@@ -161,9 +176,11 @@ export async function listClients(query: ClientQuery, read: IndexRead = {}): Pro
   return asViewer(async (q, viewer) => {
     const where = await narrowClients(q, new Where(), query, viewer);
     if (read.ids) where.and(`id = any(${where.p([...read.ids])}::uuid[])`);
+    // Adding up each client's invoices takes time, so only for a table that shows them.
+    const owed = shownColumns(CLIENT_TABLE, query.cols, query.view).some((c) => c.key === "due" || c.key === "attention");
     const got = await pageOf<IndexRow>(q, {
       from: "public.client_index",
-      columns: `${CLIENT_COLUMNS}, ${await shownCustomSql(q, viewer, "client", query.cols)}`,
+      columns: `${CLIENT_COLUMNS}, ${owed ? "overdue_invoices, due_cents, " : ""}${await shownCustomSql(q, viewer, "client", query.cols)}`,
       where,
       order: clientOrder(query, await customOrderSql(q, viewer, "client", query.sort)),
       page: query.page,
@@ -179,7 +196,7 @@ export const clientCounts = cache(async (): Promise<{ total: number; attention: 
     const all = new Where();
     all.and(`workspace_id = ${all.p(viewer.firm.id)}`);
     const attention = new Where();
-    attention.and(`workspace_id = ${attention.p(viewer.firm.id)}`).and(NEEDS_ATTENTION);
+    attention.and(`workspace_id = ${attention.p(viewer.firm.id)}`).and(needsAttention(attention, viewer.firm.id));
     return { total: await countOf(q, "public.client_index", all), attention: await countOf(q, "public.client_index", attention) };
   }),
 );

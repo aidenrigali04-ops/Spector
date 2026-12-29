@@ -96,15 +96,13 @@ const NOT_GUARDED: Record<string, string> = {
   channel_prefs: "each person's own",
   record_exports: "the log of who exported what. A viewer may export what they can read",
   people: "the firm's. Which client they're a contact of, and as what, is guarded by those columns: tried below",
+  message_drafts: "each person's own: what they began to write",
+  saved_messages: "each person's own",
+  thread_follows: "each person's own: which threads they follow, and what they've read",
+  messages: "what's said in a chat of their own. A chat shared with them is only read, whoever they are",
+  conversation_documents: "a file they put in a chat of their own",
+  ai_work_log: "the log of what Spector was asked. Only the database writes it, and a viewer may ask about the matter",
   profile_requests: "a lawyer's own: somebody wrote to them in the directory. It names the client they became",
-};
-/** Whose turn comes with a later pull request (docs/phases/phase-1-firm-setup.md, slice 4b). The last one leaves this empty. */
-const STILL_TO_DO: Record<string, string[]> = {
-  "V5, messages and chat": [
-    "channels", "channel_members", "channel_messages", "message_edits", "channel_redirects", "channel_typing", "message_drafts", "message_files", "message_mentions", "message_pins", "message_records",
-    "message_reactions", "message_tasks", "saved_messages", "scheduled_messages", "thread_follows",
-    "conversations", "conversation_documents", "conversation_shares", "messages", "verification_runs", "check_results", "citations", "run_events", "ai_work_log",
-  ],
 };
 
 describe("every table that hangs on a matter, or on a client", () => {
@@ -128,13 +126,11 @@ describe("every table that hangs on a matter, or on a client", () => {
     )).rows;
 
   it("is guarded, or somebody said why not", async () => {
-    const todo = Object.values(STILL_TO_DO).flat();
     const open = (await linked()).filter((r) => !r.guarded).map((r) => r.t);
     // A new table lands here: give it the guard (private.refuse_viewer), or say above whose own it is.
-    expect(open.filter((t) => !(t in NOT_GUARDED) && !todo.includes(t))).toEqual([]);
-    // And the lists name nothing that's guarded by now, or gone.
-    expect([...Object.keys(NOT_GUARDED), ...todo].filter((t) => !open.includes(t))).toEqual([]);
-    expect(new Set(todo).size).toBe(todo.length);
+    expect(open.filter((t) => !(t in NOT_GUARDED))).toEqual([]);
+    // And the list names nothing that's guarded by now, or gone.
+    expect(Object.keys(NOT_GUARDED).filter((t) => !open.includes(t))).toEqual([]);
   });
 
   it("is refused by the guard before anything else is said of the write", async () => {
@@ -245,6 +241,11 @@ describe("a matter somebody can view", () => {
     parent.portal_access = await one("insert into public.portal_access (workspace_id, client_id, email, name) values ($1, $2, 'ada@acme.example', 'Ada Moss') returning id as v", [firm, c]);
     parent.workflow_runs = await one("insert into public.workflow_runs (workspace_id, client_id, matter_id, title, created_by) values ($1, $2, $3, 'After the call', $4) returning id as v", [firm, c, m, dana]);
     parent.workflow_proposals = await one("insert into public.workflow_proposals (workspace_id, run_id, position, kind, client_id, matter_id, created_by) values ($1, $2, 0, 'task.create', $3, $4, $5) returning id as v", [firm, parent.workflow_runs, c, m, dana]);
+    parent.channels = await one("select id as v from public.channels where matter_id = $1", [m]);
+    parent.channel_messages = await one("insert into public.channel_messages (workspace_id, channel_id, author_id, body_text) values ($1, $2, $3, 'The dock opens in May') returning id as v", [firm, parent.channels, dana]);
+    parent.conversations = await one("insert into public.conversations (workspace_id, matter_id, created_by) values ($1, $2, $3) returning id as v", [firm, m, dana]);
+    parent.verification_runs = await one("insert into public.verification_runs (workspace_id, matter_id, task, spector_model, status, created_by) values ($1, $2, 'cite_check', 'auto', 'completed', $3) returning id as v", [firm, m, dana]);
+    parent.citations = await one("insert into public.citations (run_id, workspace_id, raw_text) values ($1, $2, '1 F.4th 1') returning id as v", [parent.verification_runs, firm]);
     // An invoice's own functions write what's under it, and a client's account asks for what's in the portal. Only that
     // each hangs on this matter counts here, so they're put in without them.
     await pg.transaction(async (tx) => {
@@ -272,6 +273,7 @@ describe("a matter somebody can view", () => {
     for (const { t, how } of guarded) {
       const [kind, table, column] = how.split("\\000");
       if (kind === "matter" || kind === "client" || kind === "record" || t === "name_aliases" || t === "people" || t === "meeting_notes") continue; // Below, each its own way.
+      if (t === "conversations") continue; // A chat of their own about it is theirs: tried below, with sharing it.
       if (t === "matter_onboarding_steps") continue; // A signed engagement's: private.onboarding_member_reads' tests make one.
       if (kind === "parent" && !parent[table!]) throw new Error(`${t} is guarded through ${table}: make one above, to try it`);
       const [col, value] = kind === "parent" ? [column!, parent[table!]!] : ofClient.has(t) ? ["client_id", c] : ["matter_id", m];
@@ -524,7 +526,10 @@ describe("dates and meetings on a matter somebody can view", () => {
   it("what they say for themself is said on nothing but these", async () => {
     // Every table it answers for has the guard, or the answer would never be asked for.
     const listed = [...(await one<string>("select prosrc as v from pg_proc where oid = 'private.says_for_themself(text, text, uuid, jsonb, jsonb)'::regprocedure")).matchAll(/when '(\w+)' then/g)].map((x) => x[1]!);
-    expect(listed.sort()).toEqual(["event_guests", "event_occurrence_answers", "meeting_consents", "meeting_notes", "meeting_participants", "timers"]);
+    expect(listed.sort()).toEqual([
+      "channel_members", "channel_messages", "channel_typing", "conversation_shares", "conversations", "event_guests", "event_occurrence_answers",
+      "meeting_consents", "meeting_notes", "meeting_participants", "message_files", "scheduled_messages", "timers",
+    ]);
     expect(await one("select private.says_for_themself('events', 'UPDATE', $1, '{}', '{}') as v", [ALEX])).toBe(false);
   });
 });
@@ -668,6 +673,106 @@ describe("what leaves the firm, and money, on a matter somebody can view", () =>
     expect(await hint(as(ALEX, "select public.decide_agreement_approval($1, true) as v", [letter]))).toBe("approval_approver");
     // What they approved is asked of somebody else before it goes.
     expect(await hint(as(sam, "select public.hand_off_release($1, $2, 'marked') as v", [other, await seen(other)]))).toBe("release_approver_gone");
+  });
+});
+
+describe("the channel of a matter somebody can view, and their own chats about it", () => {
+  let c: string, m: string, room: string, team: string, said: string, own: string;
+  const DOC = JSON.stringify({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "On my way" }] }] });
+  const post = "select (public.message_post($1, $2::jsonb, 'On my way', gen_random_uuid())).id as v";
+  const schedule = "select (public.message_schedule($1, $2::jsonb, 'On my way', now() + interval '1 hour')).id as v";
+  const does = (sql: string, params: unknown[]) => inside(ALEX, (tx) => tx.query(sql, params));
+  beforeAll(async () => {
+    c = await client();
+    m = await matter(c);
+    room = await one("select id as v from public.channels where matter_id = $1", [m]);
+    team = await one("insert into public.channels (workspace_id, kind, name, created_by) values ($1, 'open', 'viewers-too', $2) returning id as v", [firm, dana]);
+    // What they said and joined while they worked on it.
+    await share(ALEX, { matter: m }, "member");
+    own = await as(ALEX, post, [room, DOC]);
+    said = await as(dana, post, [room, DOC]);
+    await pg.query("update public.access_grants set level = 'viewer' where matter_id = $1", [m]);
+  });
+
+  it("they read it, and write nothing in it, their own old message included", async () => {
+    expect(await as(ALEX, "select count(*)::int as v from public.channel_messages where channel_id = $1 and kind = 'message'", [room])).toBe(2);
+    const tries: [string, string, unknown[]][] = [
+      ["a message", post, [room, DOC]],
+      ["one for later", schedule, [room, DOC]],
+      ["a reply", "select public.message_reply($1, $2::jsonb, 'Yes', gen_random_uuid(), null, false)", [said, DOC]],
+      ["an edit", "select public.message_edit($1, $2::jsonb, 'Changed')", [own, DOC.replace("On my way", "Changed")]],
+      ["taking theirs back", "select public.message_delete($1)", [own]],
+      ["a reaction", "select public.message_react($1, '👍', true)", [said]],
+      ["a pin", "select public.message_pin($1, true)", [said]],
+      ["the topic", "select public.channel_set_topic($1, 'Dock')", [room]],
+      ["a file", "select public.message_file_start($1, 'Plan.pdf', 'application/pdf', 100, null, null)", [room]],
+      ["typing", "select public.channel_set_typing($1, true)", [room]],
+      ["who's in it", "insert into public.channel_members (channel_id, workspace_id, user_id) values ($1, $2, $3)", [room, firm, sam]],
+    ];
+    for (const [what, sql, params] of tries) expect([what, await does(sql, params)]).toEqual([what, "view_only"]);
+    // Elsewhere they write as ever.
+    expect(await does(post, [team, DOC])).toBe("ok");
+  });
+
+  it("the client's channel follows its matters", async () => {
+    const theirs = await one("select id as v from public.channels where client_id = $1", [c]);
+    expect(await does(post, [theirs, DOC])).toBe("view_only");
+  });
+
+  it("what they've read, follow, saved and began is theirs, and so is leaving", async () => {
+    const mine: [string, string, unknown[]][] = [
+      ["reading", "select public.channel_mark_read($1, $2)", [room, said]],
+      ["marking all read", "select public.message_mark_all_read($1, now())", [firm]],
+      ["saving one", "select public.message_save($1, 'in_progress')", [said]],
+      ["following a thread", "select public.thread_set_following($1, true)", [said]],
+      ["a draft", "select public.message_save_draft($1, 'Not sent', '[]'::jsonb)", [room]],
+      ["leaving", "select public.channel_leave($1)", [room]],
+    ];
+    for (const [what, sql, params] of mine) expect([what, await does(sql, params)]).toEqual([what, "ok"]);
+    // How far somebody else has read isn't theirs, nor who manages the channel.
+    expect(await does("update public.channel_members set last_read_at = now() where channel_id = $1 and user_id = $2", [room, dana])).toBe("view_only");
+    expect(await does("update public.channel_members set role = 'manager' where channel_id = $1 and user_id = $2", [room, ALEX])).toBe("view_only");
+    expect(await does("insert into public.channel_messages (workspace_id, channel_id, author_id, kind, body_text) values ($1, $2, $3, 'left', 'left')", [firm, room, dana])).toBe("view_only");
+  });
+
+  it("a message they scheduled before isn't sent, and says why; or they call it off", async () => {
+    const at = async () => {
+      await pg.query("update public.access_grants set level = 'member' where matter_id = $1", [m]);
+      const id = await as<string>(ALEX, schedule, [room, DOC]);
+      await pg.query("update public.access_grants set level = 'viewer' where matter_id = $1", [m]);
+      return id;
+    };
+    const [due, off] = [await at(), await at()];
+    expect(await as(ALEX, "select public.message_unschedule($1)::text as v", [off])).toBeDefined();
+    await pg.query("update public.scheduled_messages set send_at = now() - interval '1 minute' where id = $1", [due]);
+    const before = await one<number>("select count(*)::int as v from public.channel_messages where channel_id = $1", [room]);
+    await pg.transaction((tx) => tx.query("select private.deliver_scheduled($1)", [due]));
+    expect((await pg.query("select failure, sent_at from public.scheduled_messages where id = $1", [due])).rows).toEqual([{ failure: "You can view this matter, not change it.", sent_at: null }]);
+    expect(await one("select count(*)::int as v from public.channel_messages where channel_id = $1", [room])).toBe(before);
+  });
+
+  it("a chat of their own about it is theirs, and isn't shared on it", async () => {
+    const chat = (at: string | null) => as<string>(ALEX, "insert into public.conversations (workspace_id, matter_id, created_by) values ($1, $2, $3) returning id as v", [firm, at, ALEX]);
+    const about = await chat(m);
+    const tell = (id: string, who: string | null) => as(ALEX, "insert into public.conversation_shares (workspace_id, conversation_id, member_id) values ($1, $2, $3) returning conversation_id as v", [firm, id, who]);
+    expect(await outcome(as(ALEX, "insert into public.messages (conversation_id, workspace_id, role, content, created_by) values ($1, $2, 'user', to_jsonb('What is due?'::text), $3) returning id as v", [about, firm, ALEX]))).toBe("ok");
+    expect(await outcome(as(ALEX, "update public.conversations set title = 'Rent' where id = $1 returning id as v", [about]))).toBe("ok");
+    expect(await outcome(tell(about, null))).toBe("view_only");
+    expect(await outcome(tell(about, dana))).toBe("view_only");
+    // Nor by sharing one first, and putting it on the matter after.
+    const [loose, shared] = [await chat(null), await chat(null)];
+    expect(await outcome(tell(shared, dana))).toBe("ok");
+    const file = (id: string) => outcome(as(ALEX, "update public.conversations set matter_id = $2 where id = $1 returning id as v", [id, m]));
+    expect([await file(loose), await file(shared)]).toEqual(["ok", "view_only"]);
+    // One they'd shared while they worked on it can be taken back.
+    await pg.query("insert into public.conversation_shares (workspace_id, conversation_id, member_id, created_by) values ($1, $2, null, $3)", [firm, about, ALEX]);
+    expect(await outcome(as(ALEX, "delete from public.conversation_shares where conversation_id = $1 returning conversation_id as v", [about]))).toBe("ok");
+    expect(await outcome(as(ALEX, "delete from public.conversations where id = $1 returning id as v", [about]))).toBe("ok");
+  });
+
+  it("a check of their own isn't filed on it", async () => {
+    const run = await as<string>(ALEX, "insert into public.verification_runs (workspace_id, task, spector_model, status, created_by) values ($1, 'cite_check', 'auto', 'completed', $2) returning id as v", [firm, ALEX]);
+    expect(await outcome(as(ALEX, "update public.verification_runs set matter_id = $2 where id = $1 returning id as v", [run, m]))).toBe("view_only");
   });
 });
 

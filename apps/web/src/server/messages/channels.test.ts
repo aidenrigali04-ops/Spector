@@ -119,6 +119,8 @@ beforeAll(async () => {
   const files = readdirSync(MIGRATIONS).filter((f) => f.endsWith(".sql")).sort();
   for (const f of files.slice(0, files.findIndex((f) => f.endsWith("_messages_records.sql")))) symlinkSync(join(MIGRATIONS, f), join(before, f));
   db = await openLocalDb(join(dir, "db"), before);
+  // Asked of every channel, and in the database since 20261228001551: here they answer what they do for anyone with no such share.
+  for (const f of ["views_matter_only(m uuid)", "views_client_only(c uuid)"]) await server(`create function private.${f} returns boolean language sql stable as 'select false'`);
   await server("insert into auth.users (id, email) values ($1, 'old@example.com'), ($2, 'older@example.com')", [OLD_USER, OLDER_USER]);
   await server("insert into public.workspaces (id, kind, name, created_by) values ($1, 'org', 'Old firm', $2)", [OLD_FIRM, OLD_USER]);
   await server("insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'member')", [OLD_FIRM, OLDER_USER]);
