@@ -4,7 +4,7 @@ import { AUTH_STATE, CONTRACT, createTestDocument, deleteDocumentsTitledLike, do
 /*
  * Draft with AI (Slice 8, Task 40): Dana starts a contract from the Docs home, changes its outline, and Spector writes it
  * section by section; each paragraph is marked until it's kept or changed. A letter started from the Insert menu is
- * stopped, gone on with after a reload, and taken out. The answers are recordings (packages/evals/fixtures/features).
+ * stopped, taken out, and gone on with after a reload. The answers are recordings (packages/evals/fixtures/features).
  */
 
 const PREFIX = "Draft spec:";
@@ -110,7 +110,7 @@ test.describe("Draft with AI", () => {
     await expect(unread(page)).toHaveCount(0);
   });
 
-  test("from the Insert menu: stopped, gone on with after a reload, and taken out for another outline", async ({ page }) => {
+  test("from the Insert menu: stopped, taken out, and gone on with after a reload", async ({ page }) => {
     await openEmpty(page, "a letter");
     const insert = page.getByRole("menubar", { name: "Menus" }).getByRole("menuitem", { name: "Insert", exact: true });
     await expectHydrated(insert);
@@ -129,18 +129,25 @@ test.describe("Draft with AI", () => {
     await expect(page.getByRole("heading", { level: 1 }).first()).toHaveText(`${PREFIX} a letter`);
 
     // The third section is held up, and they stop there.
-    let asked = 0;
     await page.route("**/api/docs/*/draft", async (route) => {
-      if (++asked === 3) return;
-      await route.continue();
+      if ((route.request().postDataJSON() as { at?: number }).at !== 2) await route.continue();
     });
-    await panel(page).getByRole("button", { name: "Write the draft" }).click();
-    await expect(panel(page)).toContainText("Writing What comes next, 3 of 4", { timeout: 60_000 });
-    await expect(body(page)).toContainText("Our motion to compel is set for a hearing");
-    await expect(band(page)).toHaveCount(0);
-    await shot(page, "docs-draft-writing");
-    await panel(page).getByRole("button", { name: "Stop" }).click();
-    await expect(band(page)).toBeVisible();
+    const writeAndStop = async () => {
+      await panel(page).getByRole("button", { name: "Write the draft" }).click();
+      await expect(panel(page)).toContainText("Writing What comes next, 3 of 4", { timeout: 60_000 });
+      await expect(body(page)).toContainText("Our motion to compel is set for a hearing");
+      await expect(band(page)).toHaveCount(0);
+      await panel(page).getByRole("button", { name: "Stop" }).click();
+      await expect(band(page)).toBeVisible();
+    };
+    await writeAndStop();
+    await shot(page, "docs-draft-stopped");
+    // What it wrote comes out, and the outline is there to change.
+    await panel(page).getByRole("button", { name: "Take it out and change the outline" }).click();
+    await expect(names(page)).toHaveCount(4);
+    await expect(body(page)).toHaveText("");
+    await expect(band(page)).toBeHidden();
+    await writeAndStop();
     await page.unroute("**/api/docs/*/draft");
 
     await page.reload();

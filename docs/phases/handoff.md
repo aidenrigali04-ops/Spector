@@ -54,7 +54,7 @@ Dec 29, about 1:45 am Pacific, after #343 merged, and #342 since. The newest mig
 
 | PR | What it brings | Migration | Waits on |
 | --- | --- | --- | --- |
-| #349 | Docs AI: a change in one's own words, on what's selected or from the panel (Task 39, second part), off on the live site | None | Its browser tests, then Ready |
+| #PRNUM | Docs AI: Draft with AI (Task 40, first part), an outline and then the document section by section, off on the live site | None | Its browser tests, then Ready |
 | #278 | Our own copy of the court opinions | At its turn | The owner: it needs a second database. It conflicts with `main`; leave it alone until then |
 | #344 | Invoicing 5b, last part: billing on Clients' pages | None | Its browser tests, then Ready |
 | #345 | AI in Meetings, from the typed notes, off on the live site | None | #340 first, then `main` merged in and Ready |
@@ -74,7 +74,7 @@ Dec 29, about 1:45 am Pacific, after #343 merged, and #342 since. The newest mig
 - **M5:** the rest of Slice 5 (budgets and retainer requests; billing settings), Slice 7 (acceptance), Slice 6 (AI), then Agreements' fee tables and payments. Another session may take the fee tables, if it tells the M5 owner.
 - **M1:** Clients' AI slice, after the Viewer level.
 - **M3:** posting a meeting to its matter's channel, and asking again from the messages only when an answer in Messages used the firm's records.
-- **AI owner:** in Docs, in this order: Help me write, Draft with AI, Proofread, findings, Smart fill, Translate, handing work on through chat's cards, and a side-by-side with Gemini in Google Docs. Agreements comes right after Docs' writing tasks, then Calendar and Review Tables.
+- **AI owner:** in Docs, in this order: Draft with AI's second part (the firm's templates and clauses word for word), Proofread, findings, Smart fill, Translate, handing work on through chat's cards, and a side-by-side with Gemini in Google Docs. Agreements comes right after Docs' writing tasks, then Calendar and Review Tables.
 - **The connector:** the review panel, `find_authorities` and the demo test (see its section below).
 - **Nobody yet:** Case Review.
 
@@ -85,6 +85,7 @@ Dec 29, about 1:45 am Pacific, after #343 merged, and #342 since. The newest mig
 | `docs-read`: ask about a document, with the firm's records, or ask for new text or a change | 44 | $0.70 | Once Task 39's second part is merged, so it's paid for once |
 | `docs-rewrite`: rewriting what's selected, from the menu and in one's own words | 29 | $0.45 | Once Task 39's second part is merged |
 | `docs-write`: Help me write | 18 | $0.25 | Once Help me write is merged |
+| `docs-draft`: Draft with AI, the outline and the sections | 16 | $0.25 | Once Draft with AI's second part is merged |
 | `docs-findings` | 16 | $0.25 | Once Task 38 is merged |
 | `messages-read`: a question in a conversation, with the firm's records, and a thread's summary | 24 | $0.40 | When the owner wants it, all four together: 51 cases, about $0.85 |
 | `messages-catch-up` | 9 | $0.15 | With `messages-read` |
@@ -94,7 +95,7 @@ Dec 29, about 1:45 am Pacific, after #343 merged, and #342 since. The newest mig
 | `meetings-tasks`: what the notes leave to be done | 8 | $0.13 | With `meetings-read` |
 | `meetings-recap`: a draft of the client's recap | 7 | $0.11 | With `meetings-read` |
 
-Draft with AI, Proofread and every other module's have no cases yet.
+Proofread and every other module's have no cases yet.
 
 ### E1's updates
 
@@ -328,13 +329,14 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Slice 7: Word, PDF and print (#160, no migration). Its open items are in OPEN-ITEMS under "From Docs Word, PDF and print".
 - ✅ Slice 9: acceptance, and what the side-by-side with Google Docs found missing (no migration). Its open items are in OPEN-ITEMS under "From Docs acceptance".
 - ✅ Two fixes the browser tests on Linux found: Ctrl+Shift+Z redoes on Windows and Linux, as Ctrl+Y does, and a menu opened just after another closed stays open (no migration).
-- 🔄 Slice 8: AI in Docs. The AI owner's, in six pull requests ([m4-docs.md](m4-docs.md), Tasks 36 to 41), each off on the live site until its live eval passes. The pattern every AI slice follows is [ai-slices.md](ai-slices.md).
+- 🔄 Slice 8: AI in Docs. The AI owner's, task by task ([m4-docs.md](m4-docs.md), Tasks 36 to 45), each off on the live site until its live eval passes. The pattern every AI slice follows is [ai-slices.md](ai-slices.md).
   - ✅ Task 36: ask about the document and its summary (migration `20261228001028_product_ai_purposes.sql`). Its open items are in OPEN-ITEMS under "From the Docs assistant".
   - ✅ Task 37: Spector on what's selected: rewrites that go in as suggestions, Explain and Ask (no migration).
   - ✅ Task 42: a question is answered from the firm's records too, read as the person asking (no migration). Every product's AI reads them through `server/ai/records.ts`; how is in [ai-slices.md](ai-slices.md).
   - ✅ Task 39, first part: Help me write at the cursor, with @ to bring in a client, matter or document (no migration).
   - ✅ Task 39, second part: a change in one's own words to what's selected, and new text or a change asked for in the panel, which opens in the document to read first. @ in the panel too (no migration).
-  - ⬜ Next, in order: Draft with AI (40), Proofread (43), findings and checks against the records (38), Smart fill, Translate (41), handing work on (44), a side-by-side with Gemini (45).
+  - ✅ Task 40, first part: Draft with AI, from the Docs home or the Insert menu. An outline to change, then the document a section at a time, each paragraph marked until somebody has read it (no migration).
+  - ⬜ Next, in order: Draft with AI's second part (40: the firm's templates and clauses word for word, a section written again, a word before an unread draft is shared), Proofread (43), findings and checks against the records (38), Smart fill, Translate (41), handing work on (44), a side-by-side with Gemini (45).
 - The owner has a short private list of other Docs follow-ups. Ask for it.
 
 ### M5. Invoicing

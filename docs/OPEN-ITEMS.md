@@ -1429,7 +1429,7 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 
 ### From the Docs assistant (M4 Slice 8, 2026-12-28)
 
-- **Off on the live site.** Each needs a live eval with the owner's yes, then its name in `SPECTOR_AI_FEATURES`: `docs-read` (44 cases), `docs-rewrite` (29) and `docs-write` (18), with `pnpm --filter @spector/evals evals:features <name>`.
+- **Off on the live site.** Each needs a live eval with the owner's yes, then its name in `SPECTOR_AI_FEATURES`: `docs-read` (44 cases), `docs-rewrite` (29), `docs-write` (18) and `docs-draft` (16), with `pnpm --filter @spector/evals evals:features <name>`.
 - A client or matter is found by its name only when it's written with capitals ("What does Ridgeway owe?"). In small letters it isn't, and the answer is about the document's own client. Choosing one with @ settles it.
 - The records are up to 28,000 characters: the latest of each kind, and the parts of long texts that bear on the question. What was left out is said. A search over all of a matter's documents is the chat's.
 - What's read of the calendar runs to about two months ahead.
@@ -1449,6 +1449,10 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - What's asked for in the panel takes the place of a Help me write request that was typed and closed.
 - Words selected and moved since are found again by the server at the nearest paragraph that has them (`selectedRuns`). A single common word can be found in the wrong one.
 - **Open it again** in the panel asks for the text again. It doesn't bring back the draft that was closed.
+- **Draft with AI** keeps what's on its way (the request, the outline, how far it got) in the tab. Closed before it's finished, the document stays with what was written, and the outline is gone.
+- Draft with AI doesn't write tables, bold or italic, as Help me write doesn't. A fee schedule comes as a list.
+- A section is written from the outline and the sections before it, so a later one that changes a defined term doesn't go back and change the earlier ones.
+- Nothing says a document has unread paragraphs before it's shared, printed or downloaded. That's Draft with AI's second part.
 - Ask Spector (⌘J) is in Docs' own list of shortcuts (⌘/), not in the app's (?), which can't tell where a feature is off. Add it there once the switch is on everywhere.
 
 ### From M1, whoever something waits on is told (2026-12-25)
