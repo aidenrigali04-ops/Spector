@@ -19,6 +19,7 @@ import { connectableTool } from "@/lib/integrations/settings";
 import type { KeepUpToDate } from "@/lib/integrations/tools";
 import { call, rows, tryAsMember } from "@/server/sql";
 import type { Viewer } from "@/server/viewer";
+import { hubspotDifferences } from "./hubspot-differences";
 import { importRecords, KIND, type Row } from "./hubspot-import";
 import { firmPeople, HUBSPOT_CHANGES_FILE, liveProperties } from "./imports";
 
@@ -56,21 +57,27 @@ class Leave extends Error {
 
 const MINE = "workspace_id = $1 and user_id = (select auth.uid()) and tool = 'hubspot'";
 
-/** How it stands for a member; null when there's nothing to keep up to date, as they've brought nothing in. */
-export async function readUpdates(member: UpdatesMember): Promise<KeepUpToDate | null> {
+/** How it stands for a member; null when there's nothing to keep up to date, as they've brought nothing in. What differs is counted for the switch alone: it reads every record that came from HubSpot. */
+export async function readUpdates(member: UpdatesMember, { differing = false } = {}): Promise<KeepUpToDate | null> {
   if (!connectableTool("hubspot", process.env) || !member.imports) return null;
-  const read = await tryAsMember(member.userId, (q) => standing(q, member.firmId));
+  const read = await tryAsMember(member.userId, (q) => standing(q, member.firmId, differing));
   if (read.error) throw new Error(`Could not read what's kept up to date (${read.error.code ?? "no code"})`);
   return read.data;
 }
-async function standing(q: Queryable, firm: string): Promise<KeepUpToDate | null> {
-  const [now] = await rows<Omit<KeepUpToDate, "waiting"> & { waiting: Waiting }>(
+async function standing(q: Queryable, firm: string, count = true): Promise<KeepUpToDate | null> {
+  const [now] = await rows<Omit<KeepUpToDate, "waiting" | "differing"> & { waiting: Waiting }>(
     q,
     `select is_on as "on", stopped, checked_at as "checkedAt", changed, waiting from public.integration_updates where ${MINE}`,
     [firm],
   );
-  // Counted by the checks: with none running, what was new then says nothing of now.
-  return now ? { ...now, waiting: now.on && !now.stopped ? waitingText(now.waiting) : null } : null;
+  if (!now) return null;
+  const differing = count ? await hubspotDifferences(q, firm) : null;
+  return {
+    ...now,
+    // Counted by the checks: with none running, what was new then says nothing of now.
+    waiting: now.on && !now.stopped ? waitingText(now.waiting) : null,
+    differing: differing?.rows.length ? { n: differing.rows.length, more: differing.limited } : null,
+  };
 }
 
 /** For each kind, how many are new in HubSpot since they last brought some in; `more` when there are more than were counted. */

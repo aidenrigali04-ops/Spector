@@ -67,6 +67,8 @@ The page is `/clients/imports/hubspot`. **Bring in clients** on HubSpot's connec
 | `packages/core/src/crm/import/hubspot-updates.ts` | Which of HubSpot's later changes are taken |
 | `server/crm/hubspot-updates.ts` | Keep up to date: the switch, and the check for changes |
 | `components/integrations/keep-up-to-date.tsx` | The switch, on HubSpot's page in Integrations and at the end of an import |
+| `server/crm/hubspot-differences.ts` | The details that aren't what HubSpot has |
+| `components/crm/hubspot-differences.tsx` | The HubSpot tab in Data quality, which lists them |
 
 - **The browser reads HubSpot once** and sends the same rows to the check and the import. The access token stays on the server and is asked for each time.
 - **The check is the whole import, rolled back.** So the counts it shows are the counts the import gives.
@@ -98,11 +100,21 @@ The page is `/clients/imports/hubspot`. **Bring in clients** on HubSpot's connec
 - **An import is saved some time after its records were read,** and a check may have gone past that moment. So saving one makes everybody's checks of that account look again from when it was read (`integration_updates_look_from`).
 - **New companies and contacts are counted, not brought in.** Each check counts those made in HubSpot since they last brought some in, in the stages they chose and not already in Spector. The switch says how many, and so does HubSpot's row in Import. It counts up to 1,000 of each. If HubSpot won't say, the changes still come in and the last count stays.
 - **HubSpot is asked what changed since the last check,** and then read only for the records Spector has. Where it would be quicker, or more than 10,000 changed, it reads all of Spector's instead.
+- **A detail written another way isn't a change.** Phone numbers, an email's capitals and spacing are compared as Data quality writes them (`sameDetail`), so accepting a formatting fix doesn't stop HubSpot's later changes to that detail.
+
+**The details that differ** (migration `20261228001582_dismiss_a_hubspot_difference.sql`):
+
+- **A HubSpot tab in Data quality,** only in a firm that has brought something in from HubSpot. The switch counts them and opens the tab (`/clients/data-quality?show=hubspot`).
+- **A detail is listed when Spector's isn't what HubSpot last gave:** somebody changed or cleared it, an import left Spector's own, or an import from HubSpot was undone. HubSpot isn't asked, so the list is as new as the last check or import.
+- **"Use HubSpot's" is an edit like any other,** in the detail's history, with Undo. From then on HubSpot's changes to that detail come in again. "Use HubSpot's for all" does every one shown.
+- **"Keep Spector's" takes it off the list for the firm** until either value changes, with Undo. It's kept with both values in `data_quality_dismissals`, as `hubspot:<property>`.
+- **Not listed:** a record they can't open or can only view, a property that's archived, and a client who came from two HubSpot companies and has either one's value. Names never are, as nothing from HubSpot renames anyone.
+- With 10,000 clients from HubSpot it took 2 seconds on a busy laptop, most of it the access check that every list of clients makes.
 
 **Not built yet, in this order:**
 
-1. For Keep up to date: a list of the values that differ with "Use HubSpot's", and checks while nobody is using Spector.
-2. A browser spec for the HubSpot import and its switch, with a made-up HubSpot. It comes before the owner is asked to switch HubSpot on.
+1. A browser spec for the HubSpot import, its switch and the HubSpot tab, with a made-up HubSpot. It comes before the owner is asked to switch HubSpot on.
+2. For Keep up to date: checks while nobody is using Spector.
 3. Background runs, and more than 10,000 companies or contacts at once (until then, a stage is left out and brought in after).
 4. One HubSpot list, and owners as people. Both need more access from HubSpot, so everyone who has connected would have to approve it again.
 5. Showing the full conflict search in the check, not only exact names.
@@ -230,6 +242,8 @@ Part of Slice 2. Turning it on for the live site is the owner's decision.
 - Name the HubSpot account that is connected. WorkOS doesn't pass on its name, so Slice 2 reads it from HubSpot.
 - HubSpot's app is a marketplace app, read-only (companies, contacts and their fields), made with HubSpot's command line tool. Before HubSpot lists it, up to 25 accounts can connect, and only after the owner accepts HubSpot's app policy. Until then only HubSpot's test accounts can.
 - The live site needs WorkOS's Production environment, with its own HubSpot entry. That entry's address goes in the HubSpot app, and `<site>/api/integrations/callback` goes in WorkOS.
+- Must be on the live site first: the fix that lets HubSpot's changes keep coming in after a formatting fix. Keep up to date merged without it (#402). It comes with the HubSpot tab in Data quality (`integrations/differences`).
+- Must be done first: the browser spec for the import, the switch and the HubSpot tab, and one run with a real HubSpot test account. Everything after connecting has been tried only with made-up data.
 - ✅ A member's connections end when they leave the firm (`lib/integrations/leaving.ts`). If WorkOS can't be reached then, the log says so. The connection stays at WorkOS, and nothing uses it.
 
 ## Approvals to start early

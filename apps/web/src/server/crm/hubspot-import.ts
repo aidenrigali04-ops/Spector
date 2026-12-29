@@ -6,8 +6,10 @@ import {
   hubspotClientsAtOnce,
   importFields,
   IMPORT_LIMITS,
+  isDay,
   mappingProblem,
   propertyOptions,
+  shortDate,
   toRemember,
   type FileRow,
   type HubspotChosen,
@@ -203,9 +205,11 @@ const trimmed = (v: unknown) => (typeof v === "string" ? v.trim() : v);
 const isBlank = (v: unknown) => v === null || v === undefined || trimmed(v) === "";
 const replacesOurs = (c: { before: unknown; after: unknown }) => !isBlank(c.before) && !(typeof c.before === "string" && trimmed(c.before) === trimmed(c.after));
 
-/** A saved value as a person reads it. */
-function said(field: ImportField | undefined, value: unknown): string {
-  if (field?.custom) return customValueText(field.custom, value) ?? "";
+/** A saved value as a person reads it. `people` names whoever at the firm a property may hold. */
+export function said(field: ImportField | undefined, value: unknown, people?: ReadonlyMap<string, string>): string {
+  if (field?.custom) return customValueText(field.custom, value, { day: shortDate, nameOf: (id) => people?.get(id) }) ?? "";
+  if (field?.type === "person") return people?.get(String(value)) ?? "Former member";
+  if (field?.type === "date" && isDay(String(value))) return shortDate(String(value));
   return field?.options?.find((o) => o.value === value)?.label ?? String(value);
 }
 
