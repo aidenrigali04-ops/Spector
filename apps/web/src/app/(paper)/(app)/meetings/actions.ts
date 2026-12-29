@@ -16,6 +16,7 @@ import {
   parseMeetingInput,
   QUICK_NOTES,
   parseParticipantInput,
+  TASK_WORDS_MAX,
   type MeetingInputField,
   type NoteVisibility,
 } from "@spector/core/meetings";
@@ -352,7 +353,7 @@ export type ActionItemResult =
 const ActionInput = z.object({
   meetingId: z.uuid(),
   noteId: z.uuid().nullable(),
-  text: z.string().trim().min(1, "Select the words the task comes from.").max(1000, "Select fewer words: a line or two."),
+  text: z.string().trim().min(1, "Select the words the task comes from.").max(TASK_WORDS_MAX, "Select fewer words: a line or two."),
   title: z.string().trim().min(1, "Give the task a title.").max(300, "Keep the title under 300 characters."),
   assigneeId: z.uuid(),
   dueAt: z.iso.datetime({ offset: true }),

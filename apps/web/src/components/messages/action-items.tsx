@@ -4,11 +4,12 @@ import { fold, shortDay } from "@spector/core";
 import { namesDeclined, type ActionItem, type ActionItems, type MessageRow, type MessageTask } from "@spector/core/messages";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { useAsking } from "@/components/ai/asking";
+import { Dropped, SpectorFrame } from "@/components/ai/spector-frame";
 import { Button } from "@/components/ui";
-import { useAsking } from "./asking";
 import { newEventFrom } from "./from-message";
 import { TaskCard } from "./message";
-import { Dropped, SaidLinks, SpectorFrame } from "./spector-frame";
+import { SaidLinks } from "./said-points";
 import { useMessages } from "./use-messages";
 
 /*

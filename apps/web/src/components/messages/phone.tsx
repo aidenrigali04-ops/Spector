@@ -193,6 +193,8 @@ export function useWriting() {
     onBlur: (e: FocusEvent) => {
       if (e.currentTarget.contains(e.relatedTarget)) return;
       at.current.left = true;
+      // The browser can have put it there before React was listening (a field in the page's own HTML that takes it).
+      setWriting(true);
       settle();
     },
   };

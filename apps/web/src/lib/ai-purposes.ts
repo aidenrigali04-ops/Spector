@@ -19,6 +19,10 @@ const PURPOSES: Record<string, string> = {
   messages_catch_up: "Catching up on messages",
   messages_search: "Answering from a messages search",
   messages_tasks: "Finding action items in messages",
+  meetings_ask: "Answering from a meeting's notes",
+  meetings_summarize: "Summing up a meeting's notes",
+  meetings_tasks: "Finding tasks in a meeting's notes",
+  meetings_recap: "Drafting a meeting's recap",
   unspecified: "Other",
 };
 

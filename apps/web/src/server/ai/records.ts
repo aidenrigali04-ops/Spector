@@ -2,10 +2,12 @@ import "server-only";
 import { DISPLAY_STATUS_LABELS, displayStatus, FACT_LABEL_WORDS, formatMoney, occurrences, parseRule, type InvoiceStatus, type Occurrence, type Series, type AiRecord, type AiRecordKind, type ReaderName, type ReadRow, type ReadScope } from "@spector/core";
 import { money } from "@spector/core/agreements";
 import { passagesOf, type DocJSON } from "@spector/core/docs";
+import { noteBlocks, noteLines } from "@spector/core/meetings";
 import { listFacts, listNegotiations, readScoped, searchRecordPages, type Actor, type Queryable, type SpectorDb } from "@spector/db";
 import { seesBillingOn } from "@/server/billing/invoices";
 import { unbilledOn } from "@/server/billing/time";
 import { namesWritten, rowLine, STARTERS } from "@/server/chat/firm-context";
+import { meetingsThatRefusedAi } from "@/server/meetings/ai-consent";
 import { rows } from "@/server/sql";
 import { bearing, stemsOf } from "./bearing";
 import { clientsWhoDeclinedAi } from "./consent";
@@ -17,7 +19,8 @@ import { clientsWhoDeclinedAi } from "./consent";
  * Everything is read as the person asking, under row-level security: a record behind a wall, a limited document or an
  * invoice they may not see is as absent as one that isn't there, and nothing says otherwise. A client who said no to
  * AI use is left out before anything of theirs is read. What couldn't be read is named in `notRead`. Never read:
- * a client's settlement instructions and counsel's notes on an offer, private meeting notes, mail and messages.
+ * a client's settlement instructions and counsel's notes on an offer, private meeting notes, the notes of a meeting where
+ * someone said no to AI use, mail and messages.
  *
  * An answer that uses any of these is for the person who asked: others in a conversation may not be able to open them.
  * Nothing here calls a model, and nothing here changes a record.
@@ -256,6 +259,18 @@ const DOCUMENT = `d.id::text as id, d.title, d.updated_at::text as updated, left
   case when d.content::text ~ '"type": ?"(insertion|deletion)"' then d.content end as content`;
 /** Its plain text has suggested words run into those they'd replace: read as it stands, and `SUGGESTED` says so. */
 const standing = <T extends DocumentRow>(d: T): T => (d.content ? { ...d, text: asItStands(d.content).slice(0, TEXT_READ) } : d);
+/** A meeting's shared note. `doc` only when something in it is crossed out: that no longer stands, and its plain text has it. */
+interface NoteRow {
+  body: string;
+  doc: object | null;
+}
+const noteAsItStands = (n: NoteRow): string =>
+  n.doc
+    ? noteLines(noteBlocks(n))
+        .filter((l) => !l.crossed)
+        .map((l) => l.stands ?? l.text)
+        .join("\n")
+    : n.body;
 const SUGGESTED = (d: DocumentRow) => (d.content ? "some are open, and aren't in this text" : null);
 
 type Picked = DocumentRow & { clientId: string; client: string; of: string };
@@ -515,16 +530,22 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
   }
 
   await tried("Meetings", async () => {
-    const all = await asMember((q) =>
-      rows<{ id: string; clientId: string; matterId: string | null; title: string; starts: string; text: string }>(
+    const found = await asMember((q) =>
+      rows<{ id: string; clientId: string; matterId: string | null; title: string; starts: string; notes: NoteRow[] }>(
         q,
         `select s.id::text as id, s.client_id::text as "clientId", s.matter_id::text as "matterId", s.title, s.starts_at::text as starts,
-                left(coalesce((select string_agg(n.body, E'\\n' order by n.created_at) from public.meeting_notes n where n.session_id = s.id and n.visibility = 'matter'), ''), ${TEXT_READ}) as text
-         from public.meeting_sessions s where ${filed("s")} and s.state <> 'canceled' order by s.starts_at desc, s.id limit ${ROWS + 1}`,
-        ids,
+                coalesce((select json_agg(json_build_object('body', left(n.body, ${TEXT_READ}), 'doc', case when n.doc::text ~ '"type": ?"strike"' then n.doc end) order by n.created_at)
+                          from public.meeting_notes n where n.session_id = s.id and n.visibility = 'matter'), '[]') as notes
+         from public.meeting_sessions s where ${filed("s")} and s.state <> 'canceled' and s.id::text is distinct from $4 order by s.starts_at desc, s.id limit ${ROWS + 1}`,
+        [...ids, ask.except ?? null],
       ),
     );
-    const kept = latest("Meetings", all);
+    const all = found.map(({ notes, ...s }) => ({ ...s, text: notes.map(noteAsItStands).join("\n").slice(0, TEXT_READ) }));
+    const listed = latest("Meetings", all);
+    const refused = await meetingsThatRefusedAi(db, member.firmId, listed.map((s) => s.id));
+    const unread = listed.filter((s) => refused.has(s.id) && s.text.trim()).map((s) => `“${flat(s.title)}”, ${day(s.starts)}`);
+    if (unread.length) notRead.add(`Notes weren't read where someone in the meeting said no to AI use: ${unread.join("; ")}.`);
+    const kept = listed.map((s) => (refused.has(s.id) ? { ...s, text: "" } : s));
     const texts = bearing(kept, ask.words, MEETINGS_MAX);
     kept.forEach((s, i) => add("meeting", of(s), s.title, `/meetings/${s.id}`, [`Meeting, ${day(s.starts)}.`, texts[i]].filter(Boolean).join("\n")));
   });

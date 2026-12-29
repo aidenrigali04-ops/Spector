@@ -2,10 +2,11 @@
 
 import { messageTime, namesDeclined, type CatchUp, type CaughtUp, type MessageRow } from "@spector/core/messages";
 import Link from "next/link";
+import { useAsking } from "@/components/ai/asking";
+import { Dropped, SpectorFrame } from "@/components/ai/spector-frame";
 import { Button, FOCUS_RING } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import { useAsking } from "./asking";
-import { Dropped, SaidPoints, SpectorFrame } from "./spector-frame";
+import { SaidPoints } from "./said-points";
 
 /*
  * Catch me up (Slice 6): what was asked of someone, decided and changed in what's new to them, in one channel from its

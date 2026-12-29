@@ -9,6 +9,7 @@ import { zonedParts, zonedTime } from "../crm/time";
 import { searchQuery, wordsIn } from "../messages/search";
 
 export * from "./on-calendar";
+export * from "./spector";
 
 export const MEETING_STATES = ["scheduled", "completed", "canceled"] as const;
 export type MeetingState = (typeof MEETING_STATES)[number];
@@ -410,7 +411,7 @@ const line = (label: string, value: string) => ({ type: "paragraph", content: [b
 const heading = (text: string) => ({ type: "heading", attrs: { level: 2 }, content: [{ type: "text", text }] });
 
 /** A note's blocks: what the notepad saved, else its words a line at a time; nothing when it's empty. */
-function noteBlocks(note: { doc: object | null; body: string }): object[] {
+export function noteBlocks(note: { doc: object | null; body: string }): object[] {
   const content = (note.doc as { content?: unknown } | null)?.content;
   if (Array.isArray(content) && note.body.trim()) return content as object[];
   return note.body.trim() ? textBlocks(note.body.trim()) : [];

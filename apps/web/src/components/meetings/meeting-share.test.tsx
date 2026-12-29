@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
+import type { RecapDraft } from "@spector/core/meetings";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MeetingDetail, MeetingNote } from "@/server/meetings/queries";
 import type { MeetingSharing } from "@/server/meetings/share";
 
@@ -19,6 +20,8 @@ vi.mock("@/components/viewer", () => ({ useViewer: () => ({ role }) }));
 vi.mock("@/components/portal/portal-audience", () => ({ PortalAudience: () => <>Jordan Pike sees it there once it&apos;s sent.</> }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 
+const settle = vi.fn(async () => true);
+const fetched = vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
 const { recapLines, ShareWithClient } = await import("./meeting-share");
 
 const note = (body: string, visibility: "matter" | "private"): MeetingNote => ({ id: body, author: { id: "d", name: "Dana Okafor" }, body, doc: null, visibility, revision: 1, updatedAt: "2026-12-18T16:00:00Z" });
@@ -61,14 +64,17 @@ beforeEach(() => {
   root = createRoot(host);
   for (const f of [shareMeeting, unshareMeeting, sendHeldRecap]) f.mockReset().mockResolvedValue({ ok: true });
   notify.mockReset();
+  settle.mockReset().mockResolvedValue(true);
+  fetched.mockReset();
+  vi.stubGlobal("fetch", fetched);
 });
 afterEach(() => {
   act(() => root.unmount());
   document.body.innerHTML = "";
 });
 
-const show = (sharing: MeetingSharing, meeting: Partial<MeetingDetail> = {}) =>
-  act(() => root.render(<ShareWithClient meeting={{ ...MEETING, ...meeting }} sharing={sharing} now="2026-12-25T15:00:00Z" actionClass="" subClass="" />));
+const show = (sharing: MeetingSharing, meeting: Partial<MeetingDetail> = {}, drafts = false) =>
+  act(() => root.render(<ShareWithClient meeting={{ ...MEETING, ...meeting }} sharing={sharing} drafts={drafts} settle={settle} now="2026-12-25T15:00:00Z" actionClass="" subClass="" />));
 const button = (name: string, within: ParentNode = document) => [...within.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name)!;
 const press = (name: string, within?: ParentNode) => act(async () => button(name, within).click());
 const dialog = () => document.querySelector<HTMLElement>("[role=dialog]")!;
@@ -220,4 +226,111 @@ it("asks before it's taken out, and says what stays", async () => {
   expect(unshareMeeting).toHaveBeenCalledWith("g1");
   expect(notify).toHaveBeenCalledWith("Taken out of their portal");
   expect(dialog()).toBeNull();
+});
+
+describe("a draft from Spector", () => {
+  const DRAFT: RecapDraft = { status: "drafted", text: "The hearing is March 3.\n\nWe will send the lease by Friday.", unsure: ["March 3"], leftOut: ["They may settle low"], dropped: 0 };
+  const replies = (draft: RecapDraft) => fetched.mockImplementation(async () => Response.json(draft));
+  const box = () => dialog().querySelector("textarea")!;
+  /** "Have an attorney read it first": the last of the form's boxes to tick. */
+  const held = () => [...dialog().querySelectorAll("[role=checkbox]")].at(-1)!.getAttribute("aria-checked");
+
+  it("fills the empty box, asks for an attorney's reading, and says what to check and what was kept out", async () => {
+    replies(DRAFT);
+    show(SHARED, {}, true);
+    await press("Write a recap");
+    await press("Draft with Spector");
+    expect(settle).toHaveBeenCalledOnce();
+    expect(fetched).toHaveBeenCalledWith("/api/meetings/g1/recap", expect.objectContaining({ body: "{}" }));
+    expect(box().value).toBe("The hearing is March 3.\n\nWe will send the lease by Friday.");
+    expect(held()).toBe("true");
+    expect(dialog().textContent).toContain("Check against the notes: March 3");
+    expect(dialog().textContent).toContain("One line was kept out as the firm's own");
+    expect(shareMeeting).not.toHaveBeenCalled();
+    // Closed and opened again, it still asks for an attorney.
+    await press("Cancel", dialog());
+    await press("Write a recap");
+    expect(held()).toBe("true");
+    await submit();
+    expect(shareMeeting).toHaveBeenCalledWith("g1", expect.objectContaining({ recap: DRAFT.status === "drafted" ? DRAFT.text : "", hold: true }));
+  });
+
+  it("never writes over words that are there", async () => {
+    replies(DRAFT);
+    show(SHARED, {}, true);
+    await press("Write a recap");
+    type(box(), "My own words.");
+    expect(button("Draft with Spector")).toBeUndefined();
+    type(box(), "");
+    let come = (_: Response) => {};
+    fetched.mockImplementation(() => new Promise<Response>((r) => (come = r)));
+    await press("Draft with Spector");
+    type(box(), "My own words.");
+    await act(async () => come(Response.json(DRAFT)));
+    expect(box().value).toBe("My own words.");
+    expect(held()).toBe("false");
+    expect(dialog().textContent).toContain("You wrote something first, so the draft wasn't put in.");
+  });
+
+  it("isn't asked for, or put in, once the dialog was closed on it: the words there now are the person's", async () => {
+    replies(DRAFT);
+    show(SHARED, {}, true);
+    for (const at of ["saving", "writing"] as const) {
+      let go = () => {};
+      if (at === "saving") settle.mockImplementationOnce(() => new Promise<boolean>((r) => (go = () => r(true))));
+      else fetched.mockImplementationOnce(() => new Promise<Response>((r) => (go = () => r(Response.json(DRAFT)))));
+      await press("Write a recap");
+      await press("Draft with Spector");
+      await press("Cancel", dialog());
+      await press("Write a recap");
+      type(box(), "My own words.");
+      await act(async () => go());
+      expect(fetched).toHaveBeenCalledTimes(at === "saving" ? 0 : 1);
+      expect(box().value).toBe("My own words.");
+      type(box(), "");
+      await press("Cancel", dialog());
+    }
+  });
+
+  it("reads only notes that are saved, and says why there's no draft", async () => {
+    settle.mockResolvedValue(false);
+    show(SHARED, {}, true);
+    await press("Write a recap");
+    await press("Draft with Spector");
+    expect(fetched).not.toHaveBeenCalled();
+    expect(dialog().textContent).toContain("Your latest notes aren't saved yet");
+    settle.mockResolvedValue(true);
+    replies({ status: "nothing", leftOut: ["They may settle low"] });
+    await press("Draft with Spector");
+    expect(box().value).toBe("");
+    expect(dialog().textContent).toContain("Spector found nothing in the shared notes for the client.");
+    expect(dialog().textContent).toContain("They may settle low");
+    replies({ status: "unbacked" });
+    await press("Draft with Spector");
+    expect(dialog().textContent).toContain("couldn't point to where it comes from");
+    expect(dialog().textContent).not.toContain("found nothing");
+  });
+
+  it("leaves off what a recap can't hold, and says so", async () => {
+    replies({ status: "drafted", text: `${"a".repeat(3000)}\n\n${"b".repeat(3000)}`, unsure: [], leftOut: [], dropped: 2, full: true });
+    show(SHARED, {}, true);
+    await press("Write a recap");
+    await press("Draft with Spector");
+    expect(box().value).toBe("a".repeat(3000));
+    expect(dialog().textContent).toContain("its last part was left off");
+    expect(dialog().textContent).toContain("2 paragraphs were left out");
+    expect(dialog().textContent).toContain("the notes may have more for the client");
+  });
+
+  it("isn't offered while it's off, before the meeting, or when someone in it said no to AI use", async () => {
+    const guest = { id: "p1", name: "Marcus Hale", consent: { ai_use: { state: "refused" } } } as MeetingDetail["participants"][number];
+    const soon = { startsAt: "2027-01-05T15:00:00Z", endsAt: "2027-01-05T16:00:00Z", state: "scheduled" as const };
+    for (const [sharing, over, on] of [[SHARED, {}, false], [{ ...SHARED, when: soon }, soon, true], [SHARED, { participants: [guest] }, true]] as const) {
+      show(sharing, over as Partial<MeetingDetail>, on);
+      await press("Write a recap");
+      expect(dialog()).not.toBeNull();
+      expect(button("Draft with Spector")).toBeUndefined();
+      await press("Cancel", dialog());
+    }
+  });
 });

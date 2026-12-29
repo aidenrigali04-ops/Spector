@@ -33,3 +33,15 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 ## Messages: action items (`messages/tasks.ts`, `TASKS_PROMPT_VERSION`)
 
 - `2026-12-28.1`: first version. One call on the quick profile's composer: what's still to be done in a conversation, who has it and the words for when, as the messages have them. Code drops an item that names no message, and leaves an owner or a time empty when the item's own messages don't have those words. It works out the day itself. Not run live yet.
+
+## Meetings: reading the notes (`meetings/read.ts`, `MEETING_PROMPT_VERSION`)
+
+- `2026-12-29.1`: first version. Two calls on the quick profile's composer: a question answered from the notes typed at a meeting and from the firm's records, and the notes summed up as what was decided, what comes next, what is still open and what else was noted. Each person's shared notes go in as numbered lines under their name, with ticked and crossed-out lines marked, beside the meeting's details. Private notes are never given. Each point names the lines, or the records, it rests on, and what holds up is decided as for a document. Not run live yet.
+
+## Meetings: tasks in the notes (`meetings/tasks.ts`, `MEETING_TASKS_PROMPT_VERSION`)
+
+- `2026-12-29.1`: first version. One call on the quick profile's composer: what the notes leave to be done, who has it, the words for when, and whether it's the firm's to do or the client's promise. Code drops an item that names no line, leaves an owner or a time empty when the item's own lines don't have those words, and works out the day itself. Not run live yet.
+
+## Meetings: the client's recap (`meetings/recap.ts`, `MEETING_RECAP_PROMPT_VERSION`)
+
+- `2026-12-29.1`: first version. One call on the quick profile's composer: a recap for the client, from the shared notes, for someone at the firm to change. The model lists the lines it kept out as the firm's own, and code drops a paragraph that rests on one of them. It isn't given the firm's own title for the meeting, or how it's filed. Not run live yet.

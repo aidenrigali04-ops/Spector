@@ -1,10 +1,12 @@
 "use client";
 
 import { calendarDate, exactTime, zonedTime } from "@spector/core";
-import { Check, Share2 } from "lucide-react";
+import { refusedAi, type RecapDraft } from "@spector/core/meetings";
+import { Check, Share2, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useId, useRef, useState, useTransition } from "react";
+import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { sendHeldRecap, shareMeeting, unshareMeeting } from "@/app/(paper)/(app)/meetings/actions";
+import { useAsking } from "@/components/ai/asking";
 import { PortalAudience } from "@/components/portal/portal-audience";
 import { useShell } from "@/components/shell/shell-context";
 import { Button, Callout, Checkbox, Dialog, Field, Input, Textarea } from "@/components/ui";
@@ -61,18 +63,28 @@ function whenTheySee(m: MeetingDetail, when: MeetingSharing["when"]): string | n
 interface Draft {
   recap: string;
   attempt: string;
+  /** An attorney reads it before it goes. */
+  hold: boolean;
+  /** What Spector said of the draft it wrote, while that's what is there or it was changed from it. */
+  drafted?: { unsure: string[]; leftOut: string[]; dropped: number; more: boolean; cut: boolean };
 }
 const LOST = "Couldn't reach Spector. Check your connection and try again.";
 
 export function ShareWithClient({
   meeting: m,
   sharing,
+  drafts: canDraft,
+  settle,
   now,
   actionClass,
   subClass,
 }: {
   meeting: MeetingDetail;
   sharing: MeetingSharing;
+  /** Spector can write a first draft of the recap. */
+  drafts: boolean;
+  /** Saves the notes on the page, and says whether they're all saved. */
+  settle: () => Promise<boolean>;
   now: string;
   /** The panel's look for something to do, and for the line under it. */
   actionClass: string;
@@ -106,7 +118,7 @@ export function ShareWithClient({
   /** The notes save as they're typed, and the page doesn't read them back: their lines are read as this opens. */
   const write = () => {
     const key = keyOf(client.id, m.matter?.id ?? null);
-    setDrafts((d) => (d[key] ? d : { ...d, [key]: { recap: "", attempt: crypto.randomUUID() } }));
+    setDrafts((d) => (d[key] ? d : { ...d, [key]: { recap: "", attempt: crypto.randomUUID(), hold: false } }));
     setTo({ client, matterId: m.matter?.id ?? null });
     router.refresh();
   };
@@ -192,7 +204,9 @@ export function ShareWithClient({
             sharing={sharing}
             now={now}
             draft={drafts[key]}
-            onRecap={(recap) => setDrafts((d) => ({ ...d, [key]: { ...d[key]!, recap } }))}
+            canDraft={canDraft && !refusedAi(m.participants).length}
+            settle={settle}
+            onDraft={(change) => setDrafts((d) => ({ ...d, [key]: { ...d[key]!, ...change } }))}
             onCancel={close}
             onDone={(said) => {
               setDrafts((d) => Object.fromEntries(Object.entries(d).filter(([k]) => k !== key)));
@@ -232,8 +246,10 @@ function ShareForm({
   moved,
   sharing: { share, place, recaps, when },
   now,
-  draft: { recap, attempt },
-  onRecap,
+  draft: { recap, attempt, hold, drafted },
+  canDraft,
+  settle,
+  onDraft,
   onCancel,
   onDone,
 }: {
@@ -245,7 +261,9 @@ function ShareForm({
   sharing: MeetingSharing;
   now: string;
   draft: Draft;
-  onRecap: (text: string) => void;
+  canDraft: boolean;
+  settle: () => Promise<boolean>;
+  onDraft: (change: Partial<Draft>) => void;
   onCancel: () => void;
   onDone: (said: string) => void;
 }) {
@@ -255,7 +273,6 @@ function ShareForm({
   const [placed, setWithPlace] = useState<boolean | null>(null);
   const title = named ?? share?.title ?? `Meeting with ${m.organizer.name}`;
   const withPlace = placed ?? share?.withPlace ?? true;
-  const [hold, setHold] = useState(false);
   const [error, setError] = useState<{ message: string; field?: "title" | "recap" } | null>(null);
   const [pending, start] = useTransition();
   const box = useRef<HTMLTextAreaElement>(null);
@@ -310,10 +327,11 @@ function ShareForm({
             value={recap}
             maxLength={RECAP_MAX}
             rows={6}
-            onChange={(e) => onRecap(e.currentTarget.value)}
+            onChange={(e) => onDraft({ recap: e.currentTarget.value, ...(e.currentTarget.value.trim() ? {} : { drafted: undefined }) })}
           />
         )}
       </Field>
+      {canDraft && !toCome && !moved ? <DraftWithSpector meetingId={m.id} empty={!some} drafted={drafted} settle={settle} onDraft={onDraft} onDone={() => box.current?.focus()} /> : null}
       {lines.length ? (
         <div role="group" aria-labelledby={linesId} className="-mt-1">
           <p id={linesId} className="text-xs text-muted">
@@ -328,7 +346,7 @@ function ShareForm({
                   aria-label={`Add “${l}”`}
                   className="shrink-0 rounded-sm text-xs leading-[18px] text-cta-ink hover:underline focus-visible:outline-2 focus-visible:outline-cta"
                   onClick={() => {
-                    onRecap(`${recap.trimEnd()}${some ? "\n" : ""}${l}`.slice(0, RECAP_MAX));
+                    onDraft({ recap: `${recap.trimEnd()}${some ? "\n" : ""}${l}`.slice(0, RECAP_MAX) });
                     // Its button leaves the list, so the keyboard goes where the words went.
                     box.current?.focus();
                   }}
@@ -342,7 +360,7 @@ function ShareForm({
       ) : null}
       {some ? (
         <label className="flex items-start gap-2 text-sm text-ink">
-          <Checkbox className="mt-0.5" checked={hold} onCheckedChange={(on) => setHold(on === true)} />
+          <Checkbox className="mt-0.5" checked={hold} onCheckedChange={(on) => onDraft({ hold: on === true })} />
           <span>
             Have an attorney read it first
             <span className="mt-0.5 block text-xs text-muted">Settlement offers, advice and strategy go to an attorney before the client.</span>
@@ -366,5 +384,135 @@ function ShareForm({
         </Button>
       </div>
     </form>
+  );
+}
+
+/** As many of the draft's paragraphs as a recap holds. */
+function fitted(text: string): { recap: string; cut: boolean } {
+  const kept: string[] = [];
+  for (const p of text.split("\n\n")) {
+    if ([...kept, p].join("\n\n").length > RECAP_MAX) return { recap: kept.join("\n\n") || text.slice(0, RECAP_MAX), cut: true };
+    kept.push(p);
+  }
+  return { recap: text, cut: false };
+}
+
+const NO_DRAFT: Record<Exclude<RecapDraft["status"], "drafted">, string> = {
+  nothing: "Spector found nothing in the shared notes for the client.",
+  unbacked: "Spector wrote something, but couldn't point to where it comes from in the notes, so it isn't shown. Try again.",
+  empty: "Nothing is written in the shared notes yet.",
+  too_long: "The shared notes are too long to read at once.",
+  refused: "Spector couldn't write one from these notes.",
+};
+
+/**
+ * A first draft of the recap, from the notes shared with the matter (AI from the typed notes). It fills the box for the
+ * person to change, with an attorney's reading asked for, and says what to check and what it kept out. It never writes
+ * over words that are there.
+ */
+function DraftWithSpector({
+  meetingId,
+  empty,
+  drafted,
+  settle,
+  onDraft,
+  onDone,
+}: {
+  meetingId: string;
+  empty: boolean;
+  drafted: Draft["drafted"];
+  settle: () => Promise<boolean>;
+  onDraft: (change: Partial<Draft>) => void;
+  onDone: () => void;
+}) {
+  const viewer = useViewer();
+  const { asked, now, send, dismiss } = useAsking<object, { draft: RecapDraft }>(`${viewer.id}:meeting:${meetingId}:recap`, (body) => (body.status ? { draft: body as unknown as RecapDraft } : null));
+  /** Why a draft wasn't written, or wasn't put in the box. */
+  const [not, setNot] = useState<"unsaved" | "written" | null>(null);
+  const boxIsEmpty = useRef(empty);
+  useEffect(() => {
+    boxIsEmpty.current = empty;
+  }, [empty]);
+  // The dialog closed on it: a draft that came later would have nobody looking at it, and the box may be another's.
+  const leave = useRef(dismiss);
+  const gone = useRef(false);
+  useEffect(() => {
+    const drop = leave.current;
+    gone.current = false;
+    return () => {
+      gone.current = true;
+      drop();
+    };
+  }, []);
+  const reply = asked?.reply;
+  const write = async () => {
+    setNot(null);
+    const kept = await settle();
+    if (gone.current) return;
+    if (!kept) return setNot("unsaved");
+    await send({}, `/api/meetings/${meetingId}/recap`, {});
+    if (gone.current) return;
+    const came = now()?.reply;
+    if (came?.status !== "read" || came.draft.status !== "drafted") return;
+    if (!boxIsEmpty.current) return setNot("written");
+    const { recap, cut } = fitted(came.draft.text);
+    onDraft({ recap, hold: true, drafted: { unsure: came.draft.unsure, leftOut: came.draft.leftOut, dropped: came.draft.dropped, more: came.draft.full ?? false, cut } });
+    onDone();
+  };
+  const said =
+    not === "unsaved"
+      ? "Your latest notes aren't saved yet, so Spector can't read them. Save them first."
+      : not === "written"
+        ? "You wrote something first, so the draft wasn't put in. Empty the box to draft again."
+        : reply?.status === "failed"
+          ? reply.message
+          : reply?.status === "read" && reply.draft.status !== "drafted"
+            ? NO_DRAFT[reply.draft.status]
+            : null;
+  const leftOut = drafted?.leftOut ?? (reply?.status === "read" && reply.draft.status === "nothing" ? reply.draft.leftOut : []);
+  return (
+    <div className="-mt-2 flex flex-col gap-1.5 text-xs text-muted">
+      {empty ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" size="sm" variant="secondary" loading={reply?.status === "asking"} onClick={() => void write()}>
+            <Sparkles aria-hidden className="size-3.5" />
+            Draft with Spector
+          </Button>
+          {reply?.status === "asking" ? (
+            <Button type="button" size="sm" variant="ghost" onClick={dismiss}>
+              Stop
+            </Button>
+          ) : (
+            <span>From the shared notes. You change it before it goes.</span>
+          )}
+        </div>
+      ) : null}
+      <div role="status" className="flex flex-col gap-1">
+        {said ? <p className="text-ink-2">{said}</p> : null}
+        {drafted ? <p>Spector drafted this from the shared notes. Read it against them before it goes.</p> : null}
+        {drafted?.unsure.length ? <p className="text-chip-warn-ink">Check against the notes: {drafted.unsure.join(", ")}</p> : null}
+        {drafted?.dropped ? (
+          <p className="text-chip-warn-ink">
+            {drafted.dropped === 1 ? "One paragraph was" : `${drafted.dropped} paragraphs were`} left out: Spector couldn&apos;t rest {drafted.dropped === 1 ? "it" : "them"} on a line for the client. Check the notes for what&apos;s missing.
+          </p>
+        ) : null}
+        {drafted?.cut ? <p>The draft was longer than a recap can be, so its last part was left off.</p> : null}
+        {drafted?.more ? <p>That&apos;s as much as Spector writes at once, so the notes may have more for the client.</p> : null}
+      </div>
+      {leftOut.length ? (
+        <details>
+          <summary className="cursor-pointer rounded-sm text-ink-2 focus-visible:outline-2 focus-visible:outline-cta">
+            {leftOut.length === 1 ? "One line was" : `${leftOut.length} lines were`} kept out as the firm&apos;s own
+          </summary>
+          <ul className="mt-1 list-disc pl-5">
+            {leftOut.map((l, i) => (
+              <li key={i} className="break-words">
+                {l}
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+    </div>
   );
 }

@@ -49,6 +49,14 @@ export const WORK_PURPOSES = [
   "messages_search",
   /** Finding what someone still has to do in a conversation in Messages. */
   "messages_tasks",
+  /** Answering a question on a meeting's page, from its typed notes and the firm's records. */
+  "meetings_ask",
+  /** Summing up a meeting's typed notes. */
+  "meetings_summarize",
+  /** Finding what a meeting's notes leave to be done, for a person to make tasks of. */
+  "meetings_tasks",
+  /** Drafting the recap a meeting's client reads, for a person to edit and send. */
+  "meetings_recap",
   /** A call whose caller named no purpose. */
   "unspecified",
 ] as const;

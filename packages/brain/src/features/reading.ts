@@ -65,3 +65,6 @@ export function reading(raw: RawReading, passages: readonly DocPassage[], max: n
   }
   return points.length ? { status: "answered", points, dropped } : { status: "unbacked" };
 }
+
+/** Whether a list came back at the most that's listed at once, so there may be more than it says. */
+export const isFull = (lists: readonly (readonly unknown[])[], max: number): { full?: true } => (lists.some((l) => l.length >= max) ? { full: true } : {});
