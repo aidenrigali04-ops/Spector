@@ -75,7 +75,6 @@ Dec 29, about 1:45 am Pacific, after #343 merged, and #342 since. The newest mig
 
 - **M5:** the rest of Slice 5 (budgets and retainer requests; billing settings), Slice 7 (acceptance), Slice 6 (AI), then Agreements' fee tables and payments. Another session may take the fee tables, if it tells the M5 owner.
 - **M1:** Clients' AI slice, after the Viewer level.
-- **M3:** logging time from a meeting, on Invoicing's time entries.
 - **AI owner:** in Docs, in this order: Help me write, Draft with AI, Proofread, findings, Smart fill, Translate, handing work on through chat's cards, and a side-by-side with Gemini in Google Docs. Agreements comes right after Docs' writing tasks, then Calendar and Review Tables.
 - **The connector:** the review panel, `find_authorities` and the demo test (see its section below).
 - **Nobody yet:** Case Review.
@@ -123,7 +122,7 @@ Last brought up to date on Dec 29 by Merge desk, after #343 merged. What's open 
 | **M4. Docs** | ✅ Every slice but the AI one merged | Slice 8 (AI) |
 | **M5. Invoicing** | ✅ Slices 1 to 4, 5a (billing runs), the Overview and exports merged | The rest of Slice 5, then 7; Slice 6 (AI) follows 5. Email needs a mail provider. |
 | **M6. Agreements and the portal** | ✅ Slices 1 to 27 and the client portal merged | Fee tables and payments |
-| **M7. Meetings** | ✅ Slices 1 to 5, R1 to R5, and AI from the typed notes (on for the live site since Dec 29) | Log time from a meeting's panel. Transcription and Zoom wait for the owner |
+| **M7. Meetings** | ✅ Slices 1 to 5, R1 to R5, and AI from the typed notes (on for the live site since Dec 29) | Transcription and Zoom wait for the owner |
 | **M8. Review Tables** | ✅ Every slice merged | Nothing open |
 | **S. Site and directory** | ✅ S1 to S28 merged | About waits for the owner. |
 | **C. The connector** | ✅ Live: checks, a matter's context, first drafts and Word files, from inside ChatGPT, Claude and Cursor | The review panel, `find_authorities`, the demo test |
@@ -391,7 +390,7 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - Redesign, Spector's take on Granola (owner, 2026-12-22): the "M7 owner" session builds the parts that need no AI first, R1 to R5 under "Redesign" in [m7-meetings.md](m7-meetings.md). Transcription, live AI and Zoom wait for the owner.
   - ✅ R1: Home and the shell: the Meetings sidebar, Coming up from Calendar with Take notes, past meetings by day, Quick note, and the Ask bar that opens Chat (#180, migration `20261224005570_meeting_medium.sql`)
   - ✅ R2: the notepad on the Docs editor: chips, a private block, templates, attendee roles, Team notes (#186, migration `20261224005670_meeting_notepad.sql`). Adds `components/docs/notes-body.tsx` (M4 reviews).
-  - ✅ R3: the right panel: file it, Open in Docs as a memo to file, schedule the follow-up (#197, no migration). Its link can be posted to its matter's or client's channel (`server/meetings/channel.ts`; the message never holds the title or a note). Log time can now use M5's time entries (#183); Ask Spector came with #345.
+  - ✅ R3: the right panel: file it, Open in Docs as a memo to file, schedule the follow-up (#197, no migration). Its link can be posted to its matter's or client's channel (`server/meetings/channel.ts`; the message never holds the title or a note). One's own time on it is logged from there too (`server/meetings/time.ts`, saved with Invoicing's `time_entry_save`); an entry doesn't remember its meeting until M5 adds a column for it. Ask Spector came with #345.
   - ✅ R4: the client portal (migration `20261228001042_meeting_shares.sql`): from its panel, a meeting is shared with its client under a name written for them, with a recap. The portal has a Meetings section and a page for each. A recap is a client update tied to its meeting, so anything that lists or counts `client_updates` has it already. `public.portal_meetings` is the only thing that shows a client a meeting: never add the firm's title or notes to it.
   - ✅ R5: across products (migration `20261228001040_meetings_found.sql`): a meeting opens in the preview from its link in Messages, ⌘K finds meetings by title and notes, and the client's record lists them. Meetings' search and folders no longer slow down at a large firm: list meetings through `private.meetings_in` and `private.meeting_folders`, never by reading `meeting_sessions` row by row. A meeting chip in Chat waits for Chat being able to read meetings (live AI); `openRecord({ kind: "meeting", … })` is ready for it.
 - ✅ AI from the typed notes (#345, no migration; the plan is under that name in [m7-meetings.md](m7-meetings.md)): at the top of a meeting's panel, ask about it, sum its notes up or find what they leave to be done; and in Share with the client, a first draft of the recap. Three switches, all on for the live site since Dec 29 on the owner's word, with no paid test run, so a change here reaches firms once it merges: `meetings-read`, `meetings-tasks`, `meetings-recap`. For whoever works on it next:
