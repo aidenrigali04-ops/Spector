@@ -1,5 +1,6 @@
 "use client";
 
+import { LANGUAGE, staysAsWas } from "@spector/core/docs";
 import type { Editor } from "@tiptap/core";
 import { useEditorState } from "@tiptap/react";
 import { Button } from "../ui";
@@ -25,15 +26,16 @@ export interface DraftReviewProps {
 }
 
 export function DraftReview({ editor, canWrite, onGoTo, progress, onOpenDraft }: DraftReviewProps) {
-  const { left, toCheck, here } = useEditorState({
+  const { left, toCheck, here, translated } = useEditorState({
     editor,
     selector: ({ editor: now }) => {
       const all = now.isDestroyed ? [] : draftedIn(now.state);
       const at = all.length ? draftedHere(now) : null;
-      return { left: all.length, toCheck: all.filter((b) => b.checks.length).length, here: at ? at.checks : null };
+      return { left: all.length, toCheck: all.filter((b) => b.checks.length).length, here: at ? at.checks : null, translated: !now.isDestroyed && Boolean(now.state.doc.attrs[LANGUAGE]) };
     },
   });
   if (!left && !progress) return null;
+  const off = here?.filter((c) => !staysAsWas(c)) ?? [];
   const next = () => {
     const block = nextDrafted(editor);
     if (block) onGoTo({ from: block.pos + 1, to: block.pos + 1 });
@@ -49,13 +51,29 @@ export function DraftReview({ editor, canWrite, onGoTo, progress, onOpenDraft }:
           `Spector is writing ${progress.name}, ${progress.at + 1} of ${progress.of}.`
         ) : progress ? (
           `This draft isn't finished: ${progress.at} of its ${progress.of} sections are done.`
+        ) : here?.length && translated ? (
+          here.some(staysAsWas) ? (
+            <>
+              This is as it was in the original, or part of it is. See whether it needs translating.
+              {off.length ? (
+                <>
+                  {" "}
+                  Check <span className="font-medium">{off.join(", ")}</span> against the original too.
+                </>
+              ) : null}
+            </>
+          ) : (
+            <>
+              Check <span className="font-medium">{here.join(", ")}</span> against the original. Spector translated this, and the two don&apos;t match there.
+            </>
+          )
         ) : here?.length ? (
           <>
             Check <span className="font-medium">{here.join(", ")}</span>. Spector wrote it, and nothing it was given says so.
           </>
         ) : (
           <>
-            Spector put {count(left)} here that nobody has read yet.
+            {translated ? `Spector translated ${count(left)} here that nobody has read yet.` : `Spector put ${count(left)} here that nobody has read yet.`}
             {toCheck ? ` ${toCheck === 1 ? "One has" : `${toCheck} have`} something to check.` : null}
           </>
         )}

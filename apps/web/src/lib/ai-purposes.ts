@@ -17,6 +17,7 @@ const PURPOSES: Record<string, string> = {
   docs_outline: "Planning a document",
   docs_section: "Drafting a section of a document",
   docs_proofread: "Proofreading a document",
+  docs_translate: "Translating a document",
   messages_ask: "Answering from a conversation",
   messages_thread: "Summing up a thread",
   messages_catch_up: "Catching up on messages",
