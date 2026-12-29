@@ -23,9 +23,9 @@ describe("the parts of a request", () => {
   });
 
   it("are dropped when nobody typed them, and what was typed is then said not to be used", () => {
-    expect(check(TYPED, { ...right, days: "through December 31", due: "net 30", discount: "15% off", memo: "Thank you" })).toMatchObject({ days: null, due: null, discount: null, memo: null, left: ["through December 15", "net 15", "10%"] });
+    expect(check(TYPED, { ...right, days: "through December 31", due: "net 30", discount: "15% off", memo: "Thank you" })).toMatchObject({ days: null, due: null, discount: null, memo: null, left: ["through December 15", "net 15", "10% off"] });
     expect(check("Bill Bellhaven $2,500, due January 5, 2027", { work: "none" })).toMatchObject({ left: ["$2,500", "January 5, 2027"] });
-    expect(check(TYPED, { ...right, choices: [{ what: "leave_out", words: "the copies", work: [3] }] })).toMatchObject({ choices: [], left: ["travel"] });
+    expect(check(TYPED, { ...right, choices: [{ what: "leave_out", words: "the copies", work: [3] }] })).toMatchObject({ choices: [], left: ["leave out the travel"] });
   });
 
   it("never have a word on the bill that nobody typed, that something was done least of all", () => {
@@ -50,8 +50,8 @@ describe("the parts of a request", () => {
     expect(fee("Bill Bellhaven $2,500 for the lease review", "$2", { fee: 1 })).toMatchObject({ fees: [] });
     for (const [typed, amount] of [["$2,500.50 for the lease review", "$2,500"], ["$2 million for the lease review", "$2"], ["$2,500-3,000 for the lease review", "$2,500"]] as const) expect(fee(typed, amount)).toMatchObject({ fees: [] });
     expect(fee("Bill Bellhaven $2,500, for the lease review.", "$2,500")).toMatchObject({ fees: [{ amount: "$2,500" }], left: [] });
-    expect(check("Bill Bellhaven, 10.5% off", { discount: "5% off" })).toMatchObject({ discount: null, left: ["10.5%"] });
-    expect(check("Bill Bellhaven, 10% off", { discount: "10" })).toMatchObject({ discount: null, left: ["10%"] });
+    expect(check("Bill Bellhaven, 10.5% off", { discount: "5% off" })).toMatchObject({ discount: null, left: ["10.5% off"] });
+    expect(check("Bill Bellhaven, 10% off", { discount: "10" })).toMatchObject({ discount: null, left: ["10% off"] });
     expect(check("Bill Bellhaven net 15, 10% off", { due: "net 15", discount: "10% off" })).toMatchObject({ due: "net 15", discount: "10% off", left: [] });
   });
 
@@ -185,6 +185,56 @@ describe("an amount the model got wrong", () => {
     expect(check("Bill Bellhaven for December, 20% off the travel", { days: "for December", discount: "20% off" })).toMatchObject({ discount: null });
     expect(check("Bill Bellhaven for December less the $300 they already paid", { days: "for December", discount: "$300" })).toMatchObject({ discount: null });
     expect(check("Bill Bellhaven for December with 20% off the whole bill", { days: "for December", discount: "20% off" })).toMatchObject({ discount: "20% off" });
+  });
+
+  it.each([
+    ["Bill Bellhaven for December, don't give 10% off", "10% off", "don't give 10% off"],
+    ["Bill Bellhaven for December and never give 10% off", "10% off", "never give 10% off"],
+    ["Bill Bellhaven for December plus 10%", "10%", "10%"],
+    ["Bill Bellhaven for December, last invoice had 10% off", "10% off", "last invoice had / 10% off"],
+    ["Bill Bellhaven for December, 10% off if they pay by Friday", "10% off", "10% off if they pay by Friday"],
+    ["Bill Bellhaven for December, they asked for 10% off", "10% off", "10% off"],
+    ["Bill Bellhaven for December, 10% off?", "10% off", "10% off"],
+  ])("isn't a discount nobody asked to give: “%s”", (typed, discount, left) => {
+    const got = check(typed, { days: "for December", discount });
+    expect(got).toMatchObject({ discount: null });
+    expect(got.status === "found" && got.left.join(" / ")).toContain(left);
+  });
+  it.each(["with 10% off", ", 10% off", ", less 10%", ", take 10% off", ", please give them a 10% courtesy discount"])("is a discount in “%s”", (its) => {
+    const discount = /(?:a )?10%(?: off| courtesy discount)?/.exec(its)![0];
+    expect(check(`Bill Bellhaven for December${its.startsWith(",") ? "" : " "}${its}`, { days: "for December", discount })).toMatchObject({ discount, left: [] });
+  });
+
+  it("is never one of the firm's flat fees at its price unless the words ask for one of it", () => {
+    const flat = (typed: string, words: string) => check(typed, { work: "none", fees: [{ words, amount: null, fee: 1 }] });
+    for (const [typed, words, not] of [
+      ["Bill Bellhaven our flat fee for two lease reviews", "lease reviews", "unsure"],
+      ["Bill Bellhaven our flat fee for two lease reviews", "two lease reviews", "unsure"],
+      ["Bill Bellhaven half our flat fee for the lease review", "the lease review", "unsure"],
+      ["Bill Bellhaven for December but waive the lease review fee", "the lease review fee", "off"],
+      ["Bill Bellhaven for December but not the lease review fee", "the lease review fee", "unsure"],
+      ["Bill Bellhaven for December, leave out the travel and the lease review fee", "the lease review fee", "unsure"],
+      ["Bill Bellhaven our lease review fee, $600", "lease review fee", "unsure"],
+      ["Bill Bellhaven our lease review fee, no charge", "lease review fee", "free"],
+      ["Bill Bellhaven our lease review fee?", "lease review fee", "unsure"],
+    ] as const) {
+      const got = flat(typed, words);
+      expect([typed, got.status === "found" && got.fees[0]?.not]).toEqual([typed, not]);
+    }
+    for (const [typed, words] of [
+      ["Bill Bellhaven our flat fee for the lease review and nothing else", "the lease review"],
+      ["Bill Bellhaven for the lease review at our usual flat fee", "the lease review"],
+      ["Bill Bellhaven the firm's flat-fee lease review", "lease review"],
+      ["Bill Bellhaven our lease review fee, $90 for the scan", "lease review fee"],
+    ] as const) expect([typed, flat(typed, words)]).toMatchObject([typed, { fees: [{ fee: "review", amount: null, not: null }] }]);
+  });
+
+  it("leaves nothing that says no unsaid", () => {
+    const scan = { work: "none" as const, fees: [{ words: "the scan", amount: "$300", fee: null }] };
+    expect(check("Bill Bellhaven $300 for the scan and take $300 off", { ...scan, fees: [...scan.fees, ...scan.fees] })).toMatchObject({ fees: [{ amount: "$300", not: null }], left: ["take $300 off"] });
+    expect(check("Bill Bellhaven for December, no expenses", { days: "for December" })).toMatchObject({ left: ["no expenses"] });
+    expect(check("Bill Bellhaven for the time in December and not the expenses", { work: "time", days: "in December" })).toMatchObject({ work: "time", left: [] });
+    expect(check("Bill Bellhaven for December, leave out the travel, no charge for the call", { days: "for December", choices: [{ what: "leave_out", words: "the travel", work: [2] }, { what: "no_charge", words: "the call", work: [1] }] })).toMatchObject({ left: [] });
   });
 
   it("isn't the days when it's when to pay, nor the other way round", () => {

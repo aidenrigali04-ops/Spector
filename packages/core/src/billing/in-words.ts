@@ -251,6 +251,8 @@ export function moneyInWords(words: string, beside: ReadonlySet<string> = BESIDE
   const m = MONEY.exec(words);
   if (!m) return null;
   const [before, after] = [words.slice(0, m.index), words.slice(m.index + m[0].length)];
+  // "30" is as well the days in "net 30", and "1042" an invoice. "10-K" and "8k" are filings.
+  if (!/[$a-z]/i.test(m[0]) || /^(?:6|8|10|11)\s?k$/i.test(m[0])) return null;
   // ".50", and "$12.345" or "$2.5.1", aren't figures to go by.
   if (/[.,]$/.test(before) || /^[.,]?\d/.test(after) || !onlyBeside(`${before} ${after}`, beside)) return null;
   const [whole = "", part = ""] = m[1]!.replace(/,$/, "").split(".");
@@ -340,7 +342,7 @@ export interface InvoiceWordsFound {
     amount: string | null;
     fee: string | null;
     /** What was typed says it's no charge: money off, money to hold for the client, or an amount that isn't certain. `amount` is then the whole stretch, with what it's for. */
-    not?: "off" | "held" | "unsure" | null;
+    not?: "off" | "held" | "free" | "unsure" | null;
   }[];
   due: string | null;
   discount: string | null;
@@ -474,6 +476,10 @@ export function invoiceInWords(found: InvoiceWordsFound, { work, billed, given, 
     }
     if (not === "off") {
       notes.push(`${what} takes money off, so it isn't on the draft as a charge. You can give a discount in the editor.`);
+      continue;
+    }
+    if (not === "free") {
+      notes.push(`${what} isn't to be charged, by your words, so it isn't on the draft.`);
       continue;
     }
     const its = fees.find((f) => f.id === fee) ?? null;

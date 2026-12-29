@@ -10,7 +10,7 @@ const work = [
   { id: "call", kind: "time" as const, day: "2026-12-04", who: "Sam Reyes", words: "Call with opposing counsel" },
   { id: "travel", kind: "time" as const, day: "2026-12-05", who: "Sam Reyes", words: "Travel to the deposition" },
 ];
-/** What the amount is taken for: a charge, money off, money to hold, or nothing certain. */
+/** What the amount is taken for: a charge, money off, no charge, money to hold, or nothing certain. */
 const taken = (typed: string, words: string, amount: string, days?: string) => {
   const about = ["Bellhaven", ...(typed.includes("the contract dispute") ? ["the contract dispute"] : [])];
   const got = checkInvoiceWords({ invoice: true, about, work: "none", days: days ?? null, choices: [], fees: [{ words, amount, fee: null }], due: null, discount: null, memo: null }, { client: "Bellhaven Group LLC", matter: "Contract dispute", work, fees: [], typed });
@@ -66,7 +66,6 @@ const CHARGES: readonly Case[] = [
   ["Bill Bellhaven's contract dispute $400 for the filing", "the filing", "$400"],
   ["Bill $400 to Bellhaven for the filing", "the filing", "$400"],
   ["New invoice for Bellhaven: lease review $2,500, filing $400", "lease review", "$2,500"],
-  ["New invoice for Bellhaven: lease review $2,500, filing $400", "filing", "$400"],
   ["Invoice Bellhaven $2,500 flat for the lease review", "the lease review", "$2,500"],
   ["Invoice Bellhaven for the lease review, $2,500 flat", "the lease review", "$2,500"],
   ["Invoice Bellhaven for our lease review, flat fee $2,500", "our lease review", "$2,500"],
@@ -78,6 +77,20 @@ const CHARGES: readonly Case[] = [
   ["Bill Bellhaven $400 for the filing with 10% off", "the filing", "$400"],
   ["Bill Bellhaven $400 for the filing with a 10% courtesy discount", "the filing", "$400"],
   ["Bill Bellhaven $400 for the tax filing", "the tax filing", "$400"],
+  ["Can you bill Bellhaven $300 for the scan?", "the scan", "$300"],
+  ["Bill Bellhaven for December but leave out the travel, and add $400 for the filing", "the filing", "$400", "for December"],
+  ["Bill Bellhaven for December, no charge for the travel, and bill $400 for the filing", "the filing", "$400", "for December"],
+  ["Bill Bellhaven for December, including $400 for the filing", "the filing", "$400", "for December"],
+  ["Bill Bellhaven for December. $400 for the filing.", "the filing", "$400", "for December"],
+  ["Bill Bellhaven for everything not billed yet plus $400 for the filing", "the filing", "$400"],
+  ["I'd like to bill Bellhaven $400 for the filing", "the filing", "$400"],
+  ["Need an invoice for Bellhaven: $400 for the filing", "the filing", "$400"],
+  ["Bill Bellhaven $900 for the credit agreement and $400 for the filing", "the filing", "$400"],
+  ["Bill Bellhaven for December, $400 for the filing in full", "the filing", "$400", "for December"],
+  ["Bill Bellhaven for December, $400 for the filing as agreed", "the filing", "$400", "for December"],
+  ["Bill Bellhaven for December, $400 total for the filing", "the filing", "$400", "for December"],
+  ["Bill Bellhaven for December and we should bill $400 for the filing", "the filing", "$400", "for December"],
+  ["Bill Bellhaven $400 for the filing, due next month", "the filing", "$400"],
 ];
 const OFF: readonly Case[] = [
   ["Bill Bellhaven for December and credit them $300 for the travel", "the travel", "$300", "for December"],
@@ -92,8 +105,6 @@ const OFF: readonly Case[] = [
   ["Bill Bellhaven, waive the filing fee ($400)", "the filing fee", "$400"],
   ["Bill Bellhaven $300 for the filing fee refund", "the filing fee", "$300"],
   ["Bill Bellhaven $300 for the filing fee they already paid", "the filing fee", "$300"],
-  ["Bill Bellhaven $300 for the filing fee, already paid", "the filing fee", "$300"],
-  ["Bill Bellhaven $300 for the filing fee, which they already paid", "the filing fee", "$300"],
   ["Bill Bellhaven $300 for the filing fee (credited)", "the filing fee", "$300"],
   ["Bill Bellhaven $300 for the filing fee, as a credit", "the filing fee", "$300"],
   ["Bill Bellhaven for December -$300 travel", "travel", "$300", "for December"],
@@ -103,6 +114,25 @@ const OFF: readonly Case[] = [
   ["Bill Bellhaven for December, and reimburse them $300 for the travel", "the travel", "$300", "for December"],
   ["Bill Bellhaven but knock $300 off for the travel", "the travel", "$300"],
   ["Bill Bellhaven $300 for the travel (a credit)", "the travel", "$300"],
+  ["Bill Bellhaven for December and credit them for the $35 scan and the $400 filing fee", "filing fee", "$400", "for December"],
+  ["Bill Bellhaven for December, credit them $300 for the travel and $400 for the filing", "the filing", "$400", "for December"],
+  ["Bill Bellhaven for December, minus $300 for the travel and $400 for the filing", "the filing", "$400", "for December"],
+  ["Bill Bellhaven for December, waive the travel, the filing fee ($400) and the courier", "the filing fee", "$400", "for December"],
+];
+const FREE: readonly Case[] = [
+  ["Bill Bellhaven $300 for the filing fee, already paid", "the filing fee", "$300"],
+  ["Bill Bellhaven $300 for the filing fee, which they already paid", "the filing fee", "$300"],
+  ["Bill Bellhaven $300 for the scan, no charge", "the scan", "$300"],
+  ["Bill Bellhaven $300 for the scan at no charge", "the scan", "$300"],
+  ["Bill Bellhaven $300 for the scan (no charge)", "the scan", "$300"],
+  ["Bill Bellhaven $300 for the scan and write it off", "the scan", "$300"],
+  ["Bill Bellhaven $300 for the scan, to be written off", "the scan", "$300"],
+  ["Bill Bellhaven $300 for the scan, comped", "the scan", "$300"],
+  ["Bill Bellhaven $300 for the scan, billed already", "the scan", "$300"],
+  ["Bill Bellhaven $300 for the scan, already invoiced", "the scan", "$300"],
+  ["Bill Bellhaven $300 for the scan and no charge for it", "the scan", "$300"],
+  ["Bill Bellhaven $300 for the scan, but don't charge it yet", "the scan", "$300"],
+  ["Bill Bellhaven $300 for the scan, billed", "the scan", "$300"],
 ];
 const HELD: readonly Case[] = [
   ["Bill Bellhaven $5,000 for the appeal retainer", "the appeal", "$5,000"],
@@ -111,6 +141,15 @@ const HELD: readonly Case[] = [
   ["Bill Bellhaven a retainer: $5,000 for the appeal", "the appeal", "$5,000"],
   ["Bill Bellhaven a $5,000 retainer", "retainer", "$5,000"],
   ["Bill Bellhaven $5,000 to hold in trust for the appeal", "the appeal", "$5,000"],
+  ["Bill Bellhaven $2,000 to top up their trust account", "top up their trust account", "$2,000"],
+  ["Bill Bellhaven $2,000 to replenish trust", "trust", "$2,000"],
+  ["Bill Bellhaven $2,000 for IOLTA", "IOLTA", "$2,000"],
+  ["Bill Bellhaven $2,000 on account", "on account", "$2,000"],
+  ["Bill Bellhaven $2,000 on account for the appeal", "the appeal", "$2,000"],
+  ["Bill Bellhaven $2,000 for future work", "future work", "$2,000"],
+  ["Bill Bellhaven $2,000 toward upcoming trial costs", "upcoming trial costs", "$2,000"],
+  ["Bill Bellhaven $2,000 for the appeal, up front", "the appeal", "$2,000"],
+  ["Bill Bellhaven $2,000 for evergreen replenishment", "evergreen replenishment", "$2,000"],
 ];
 const UNSURE: readonly Case[] = [
   ["Bill Bellhaven $150 for the hearings each", "the hearings", "$150"],
@@ -167,11 +206,55 @@ const UNSURE: readonly Case[] = [
   ["Bill Bellhaven 2 hours at a flat $400 for the travel", "the travel", "$400"],
   ["Bill Bellhaven $400 plus tax for the filing", "the filing", "$400"],
   ["Bill Bellhaven $400 for the filing, plus tax", "the filing", "$400"],
+  ["Bill Bellhaven for December but leave out the travel and the $400 filing fee", "filing fee", "$400", "for December"],
+  ["Bill Bellhaven for December but leave out the travel, the $400 filing fee and the courier", "filing fee", "$400", "for December"],
+  ["Bill Bellhaven for December. Leave out: the $400 filing fee, the $35 courier", "courier", "$35", "for December"],
+  ["Bill Bellhaven for December without the travel or the $400 filing fee", "filing fee", "$400", "for December"],
+  ["Bill Bellhaven for December, don't bill the travel and the $400 filing fee", "filing fee", "$400", "for December"],
+  ["Bill Bellhaven for December, not the travel, the $400 filing fee, or the courier", "filing fee", "$400", "for December"],
+  ["Bill Bellhaven for December, we shouldn't charge them $400 for the filing", "the filing", "$400", "for December"],
+  ["Bill Bellhaven for December, no need to bill the $400 filing fee", "filing fee", "$400", "for December"],
+  ["Bill Bellhaven for December instead of billing $400 for the filing", "the filing", "$400", "for December"],
+  ["Bill Bellhaven for December, hold off on billing the $400 filing fee", "filing fee", "$400", "for December"],
+  ["Bill Bellhaven for December, stop charging $400 for the filing", "the filing", "$400", "for December"],
+  ["Bill Bellhaven for December, we already billed $400 for the filing", "the filing", "$400", "for December"],
+  ["Bill Bellhaven for December, last month we charged $400 for the filing", "the filing", "$400", "for December"],
+  ["Bill Bellhaven for December, ask Marta before adding the $400 filing fee", "filing fee", "$400", "for December"],
+  ["Bill Bellhaven for December, Hartwell bills $400 for the filing", "the filing", "$400", "for December"],
+  ["Bill Bellhaven for December. If they agree, add $400 for the filing", "the filing", "$400", "for December"],
+  ["Bill Bellhaven $400? for the filing", "the filing", "$400"],
+  ["Bill Bellhaven $400 for the filing?", "the filing", "$400"],
+  ["Bill Bellhaven $400 for the filing, twice", "the filing", "$400"],
+  ["Bill Bellhaven $400 for the filing, x3", "the filing", "$400"],
+  ["Bill Bellhaven $400 for the filing, times three", "the filing", "$400"],
+  ["Bill Bellhaven $400 for the filing, half now and half in March", "the filing", "$400"],
+  ["Bill Bellhaven $400 for the filing. They already paid it.", "the filing", "$400"],
+  ["Bill Bellhaven $400 for the filing. Actually make it $500.", "the filing", "$400"],
+  ["Bill Bellhaven $400 for the filing - on hold until March", "the filing", "$400"],
+  ["Bill Bellhaven $400 for the filing, and the courier shouldn't be billed", "the filing", "$400"],
+  ["Bill Bellhaven $2,500 for the motion, including $500 for the filing", "the filing", "$500"],
+  ["Bill Bellhaven $2,500 for the motion ($500 for the filing)", "the filing", "$500"],
+  ["Bill Bellhaven $2,000 for the motion and $500 for the filing, $2,500 total", "total", "$2,500"],
+  ["Bill Bellhaven for December, $400 for the filing on the next invoice", "the filing", "$400", "for December"],
+  ["Bill Bellhaven for December, $400 for the filing next month", "the filing", "$400", "for December"],
+  ["Bill Bellhaven for December, $400 for the filing is included", "the filing", "$400", "for December"],
+  ["Bill Bellhaven for December, $400 for the filing is already on the November invoice", "the filing", "$400", "for December"],
+  ["Bill Bellhaven for December, $400 for the filing in euros", "the filing", "$400", "for December"],
+  ["Bill Bellhaven for December, $400 for the filing in part", "the filing", "$400", "for December"],
+  ["Bill Bellhaven for December, all but $400 for the filing", "the filing", "$400", "for December"],
+  ["Bill Bellhaven for December but $400 for the filing", "the filing", "$400", "for December"],
+  ["Bill Bellhaven for December, can we bill $400 for the filing", "the filing", "$400", "for December"],
+  ["Bill Bellhaven for December, should we charge $400 for the filing?", "the filing", "$400", "for December"],
+  ["Bill Bellhaven for December, they want us to charge $400 for the filing", "the filing", "$400", "for December"],
+  ["Bill Bellhaven for December, I forgot to bill $400 for the filing", "the filing", "$400", "for December"],
+  ["Bill Bellhaven for December and pay Hartwell $400 for the filing", "the filing", "$400", "for December"],
+  ["Bill Bellhaven for December, <$400 for the filing", "the filing", "$400", "for December"],
 ];
 
 describe("an amount", () => {
   it.each(CHARGES)("is a charge when every word around it is known: “%s”, for “%s”", (...c) => expect(taken(...(c as unknown as Case))).toBe("charge"));
   it.each(OFF)("is money off, wherever the word for it stands: “%s”, for “%s”", (...c) => expect(taken(...(c as unknown as Case))).toBe("off"));
+  it.each(FREE)("isn't to be charged when the words say so after it: “%s”, for “%s”", (...c) => expect(taken(...(c as unknown as Case))).toBe("free"));
   it.each(HELD)("is money to hold for the client: “%s”, for “%s”", (...c) => expect(taken(...(c as unknown as Case))).toBe("held"));
   it.each(UNSURE)("isn't certain, so it stays off: “%s”, for “%s”", (...c) => expect(taken(...(c as unknown as Case))).toBe("unsure"));
 

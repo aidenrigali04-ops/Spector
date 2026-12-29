@@ -6,7 +6,7 @@ import { buildSystemLayers, type SystemLayer } from "../../prompt";
 import { BrainError, type StructuredModel } from "../../providers/types";
 import type { CallContext } from "../../worklog/purposes";
 import { flat } from "../words";
-import { edges, isHeld, isOff, standsAsDays, standsAsDue, wholeDiscount, whyNotACharge, type NotACharge, type Span } from "./certain";
+import { edges, isHeld, isOff, noes, saysMore, standsAsDays, standsAsDue, wholeDiscount, whyNotACharge, whyNotTheFee, type NotACharge, type Span } from "./certain";
 
 /**
  * An invoice in words (Invoicing, Slice 6e): what a lawyer typed to have a matter billed, split into its parts. The matter
@@ -99,7 +99,7 @@ function turn({ typed, client, matter, work, fees }: InvoiceWordsInput): string 
 
 /** Words that ask for an invoice, or join its parts: nothing is lost when no part has them. */
 const NOT_MISSED = new Set(
-  "a about add all also amount an and any anything apart are as at be bill billable billed billing bills but by can case charge charged charging charges client cost costs could courtesy create discount do don't dont draft due entries everything except else exclude excluding expense expenses fee fees flat for from full get give goes going hello her hey hi him his hours i in include including invoice invoiced is it its just keep leave leaving let lets make matter me memo minus my need new next no not note nothing of off omit on one only open or our out outstanding over payable please plus prepare put recorded rest same saying say set should skip so some start subtract take terms thank thanks that the their them then there these they this those time to total unbilled us use usual want waive was we were which with without work would write you your".split(" "),
+  "a about add all also amount an and any anything apart are as at be bill billable billed billing bills but by can case charge charged charging charges client cost costs could courtesy create discount do don't dont draft due entries everything except else exclude excluding expense expenses fee fees firm flat for from full get give goes going hello her hey hi him his hours i in include including invoice invoiced is it its just keep leave leaving less let lets make matter me memo minus my need new next no not note nothing of off omit on one only open or our out outstanding over payable please plus prepare put recorded rest same saying say set should skip so some start subtract take terms thank thanks that the their them then there these they this those time to total unbilled us use usual want waive was we were which with without work would write you your".split(" "),
 );
 
 const MONTH = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?";
@@ -139,12 +139,14 @@ const spansOf = (text: string, words: string): Span[] => placesOf(text, words).f
 const times = (text: string, words: string) => placesOf(text, words).filter((p) => p.whole).length;
 
 /** The stretches that no part took up, each as it was typed. */
-function notTaken(typed: string, parts: readonly string[], known: ReadonlySet<string>): string[] {
+function notTaken(typed: string, parts: readonly string[], known: ReadonlySet<string>, quiet: readonly string[], kind: boolean): string[] {
   const line = flat(typed);
   const taken = new Array<boolean>(line.length).fill(false);
   for (const part of parts) for (const { at, whole } of placesOf(line, part)) if (whole) taken.fill(true, at, at + flat(part).length);
   const shown = oneLine(typed);
   const left: string[] = [];
+  // "No charge" is made of small words, and it's never passed over.
+  const no = noes(line, (at) => taken[at]!, quiet.flatMap((q) => spansOf(line, q)), kind);
   let [from, to] = [-1, 0];
   const close = () => {
     if (from >= 0) left.push(shown.slice(from, to));
@@ -152,7 +154,11 @@ function notTaken(typed: string, parts: readonly string[], known: ReadonlySet<st
   };
   for (const m of line.matchAll(/[\p{L}\p{N}]+(?:'\p{L}+)?/gu)) {
     const word = m[0].replace(/'s$/, "");
-    if (taken[m.index]) close();
+    const its = no.find((x) => m.index >= x.from && m.index < x.to);
+    if (its) {
+      if (from !== its.from) close();
+      [from, to] = [its.from, its.to];
+    } else if (taken[m.index]) close();
     // Between two that count, a small word is part of the stretch.
     else if (NOT_MISSED.has(m[0]) || NOT_MISSED.has(word)) continue;
     else if (known.has(word)) close();
@@ -193,20 +199,25 @@ export function checkInvoiceWords(raw: RawInvoiceWords, { typed, client, matter,
   const discount = off !== null && wholeDiscount(line, spansOf(line, off), beside(upTo, by, memo), worked) ? off : null;
   /** `price` is the amount alone. Where it isn't a charge, `amount` is the whole stretch that says so. */
   type Added = { words: string; amount: string | null; price: string | null; fee: string | null; not: NotACharge | null };
+  const wordsOf = (p: string) => flat(p).match(/[\p{L}\p{N}'$%/-]+/gu) ?? [];
   const added = raw.fees.flatMap(({ words, amount, fee }): Added[] => {
     const its = said(words);
     // A piece of an amount is no amount: which half counts isn't the model's to say.
     if (!its || (amount !== null && !said(amount) && placesOf(typed, bare(amount)).length)) return [];
+    const near = {
+      names: new Set(own),
+      about: new Set(about.flatMap(wordsOf)),
+      items: new Set(raw.fees.filter((f) => f.words !== words).flatMap((f) => [f.words, f.amount ?? ""].flatMap(wordsOf))),
+      starts: beside(upTo, by, off, memo, ...choices.map((c) => c.words)).starts,
+      // A part that says more than its own kind isn't stepped over: "leave out the travel through December" isn't the days.
+      skip: [...[upTo, by, memo].filter((p) => p !== null && !saysMore(flat(p))), discount].flatMap((p) => (p === null ? [] : spansOf(line, p))),
+    };
+    const what = { text: flat(its), at: spansOf(line, its) };
     // One of the firm's own flat fees is billed at its own price, whatever it's called, unless there was an amount for it that isn't read.
     const price = said(amount);
     const known = (fee === null || (amount !== null && price === null) ? null : fees[fee - 1]?.id) ?? null;
-    if (price === null) return [{ words: its, amount: null, price, fee: known, not: known ? null : isHeld(flat(its)) ? "held" : isOff(flat(its)) ? "off" : null }];
-    const why = whyNotACharge(line, spansOf(line, price), { text: flat(its), at: spansOf(line, its) }, {
-      names: new Set(own),
-      about: new Set([...about, ...(upTo === null ? [] : [upTo])].flatMap((p) => flat(p).match(/[\p{L}\p{N}'/-]+/gu) ?? [])),
-      starts: beside(upTo, by, off, memo, ...choices.map((c) => c.words)).starts,
-      ends: beside(by, memo).ends,
-    });
+    if (price === null && known === null) return [{ words: its, amount: null, price, fee: null, not: isHeld(what.text) ? "held" : isOff(what.text) ? "off" : null }];
+    const why = price === null ? whyNotTheFee(line, what, flat(fees[fee! - 1]!.name), near) : whyNotACharge(line, spansOf(line, price), what, near);
     return [{ words: its, amount: why ? shown.slice(why.from, why.to) : price, price, fee: known, not: why?.not ?? null }];
   });
   // An amount that was typed once is on the bill once, and "a $500 courtesy discount" is no fee.
@@ -231,7 +242,7 @@ export function checkInvoiceWords(raw: RawInvoiceWords, { typed, client, matter,
         ? raw.work
         : ("all" as const);
   const parts = [...about, days, due, discount, memo, ...choices.map((c) => c.words), ...lines.flatMap((f) => [f.words, f.amount])].filter((p) => p !== null);
-  return { status: "found", work: which, days, choices, fees: lines.map(({ words, amount, fee, not }) => ({ words, amount, fee, not })), due, discount, memo, left: notTaken(typed, parts, new Set(own)) };
+  return { status: "found", work: which, days, choices, fees: lines.map(({ words, amount, fee, not }) => ({ words, amount, fee, not })), due, discount, memo, left: notTaken(typed, parts, new Set(own), [...choices.map((c) => c.words), ...(discount === null ? [] : [discount])], which !== "all") };
 }
 
 /** Splits a request for an invoice into its parts. Throws a `BrainError` when the call fails. */

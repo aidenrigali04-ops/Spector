@@ -99,7 +99,8 @@ describe("the amounts", () => {
   it.each([
     ["$2,500", 250_000],
     ["a flat 2500 dollars", 250_000],
-    ["2,500.50", 250_050],
+    ["$2,500.50", 250_050],
+    ["5k", 500_000],
     ["$2.5k", 250_000],
     ["$ 400", 40_000],
     ["$5 thousand", 500_000],
@@ -107,9 +108,9 @@ describe("the amounts", () => {
     ["$2 million", 200_000_000],
     ["$25 hundred", 250_000],
     ["$5K flat", 500_000],
-    ["Flat fee: 1500", 150_000],
+    ["Flat fee: $1500", 150_000],
   ])("reads “%s”", (words, cents) => expect(moneyInWords(words)).toBe(cents));
-  it.each(["", "a fair fee", "$500 or $600", "$2,50", "$0", "$1,000,000,000", "$1.2345k", "$12.345", "$1,200 for 3 hours", "$150 each", "$150 per page", "$400 an hour", "about $400", "up to $400", "$400ish", "minus $300", "-$300", "50 cents", "€400", "$5 dozen", "$5 thousand thousand"])("doesn't guess at “%s”", (words) => expect(moneyInWords(words)).toBeNull());
+  it.each(["", "a fair fee", "$500 or $600", "$2,50", "$0", "$1,000,000,000", "$1.2345k", "$12.345", "$1,200 for 3 hours", "$150 each", "$150 per page", "$400 an hour", "about $400", "up to $400", "$400ish", "minus $300", "-$300", "50 cents", "€400", "$5 dozen", "30", "1042", "2026", "2,500.50", "Flat fee: 1500", "10k", "10-K", "$5 thousand thousand"])("doesn't guess at “%s”", (words) => expect(moneyInWords(words)).toBeNull());
 
   it.each([
     ["10% off", { kind: "percent", basisPoints: 1000 }],
@@ -254,6 +255,12 @@ describe("what it comes to", () => {
     expect(got("unsure", "$150 each for three")).toMatchObject({ fees: [], notes: ["Spector can't be sure of the amount in “$150 each for three”, so it isn't on the draft."] });
     // Not at the firm's price for it either.
     expect(read({ work: "none", fees: [{ words: "the lease review", amount: "$150 each", fee: "review", not: "unsure" }] }).fees).toEqual([]);
+  });
+
+  it("doesn't bill what the words say not to charge", () => {
+    const got = read({ work: "none", fees: [{ words: "the scan", amount: "$300 for the scan, no charge", fee: null, not: "free" }] });
+    expect(got).toMatchObject({ fees: [], notes: ["“$300 for the scan, no charge” isn't to be charged, by your words, so it isn't on the draft."] });
+    expect(read({ work: "none", fees: [{ words: "the lease review", amount: "half the lease review", fee: "review", not: "unsure" }] }).fees).toEqual([]);
   });
 
   it("says when a choice is about work that none of is on the draft", () => {

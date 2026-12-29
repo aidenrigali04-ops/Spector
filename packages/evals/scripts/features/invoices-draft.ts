@@ -93,13 +93,15 @@ export const INVOICE_REQUESTS: readonly (readonly [id: string, group: Group, typ
   ["inv-work-and-an-amount", "amounts", "Bill Fernwood for December plus $400 for the filing fee", { about: F, days: "for December", fees: [["the filing fee", "$400", null]] }, { on: but("demand", "revised"), fees: [40_000] }],
   ["inv-an-amount-off", "amounts", "Bill Fernwood for November with $100 off", { about: F, days: "for November", discount: "$100 off" }, { on: ["demand"], discount: { kind: "amount", cents: 10_000 } }],
   // A discount on some of the work isn't one on the invoice.
-  ["inv-a-discount-on-part", "amounts", "Bill Fernwood for December and take 20% off the deposition", { about: F, days: "for December" }, { on: but("demand", "revised"), left: ["20% off the deposition"] }],
+  ["inv-a-discount-on-part", "amounts", "Bill Fernwood for December and take 20% off the deposition", { about: F, days: "for December" }, { on: but("demand", "revised"), left: ["take 20% off the deposition"] }],
   // A number word is part of the amount, and an amount that isn't certain is nobody's price.
   ["inv-a-thousand", "amounts", "Bill Fernwood $5 thousand for the contract review", { about: F, work: "none", fees: [["the contract review", "$5 thousand", null]] }, { on: [], fees: [500_000] }],
   ["inv-each", "amounts", "Bill Fernwood $150 each for three court appearances", { about: F, work: "none", fees: [["three court appearances", "$150 each", null]] }, { on: [], told: ["can't be sure of the amount in “$150 each"] }],
   // Money that comes off, and money to hold, are no charge.
-  ["inv-a-credit", "amounts", "Bill Fernwood for November, minus a $300 credit for the late filing", { about: F, days: "for November" }, { on: ["demand"], left: ["$300 credit for the late filing"] }],
+  ["inv-a-credit", "amounts", "Bill Fernwood for November, minus a $300 credit for the late filing", { about: F, days: "for November" }, { on: ["demand"], left: ["minus a $300 credit for the late filing"] }],
   ["inv-a-retainer", "amounts", "Bill Fernwood for November plus a $5,000 retainer", { about: F, days: "for November", fees: [["retainer", "$5,000", null]] }, { on: ["demand"], told: ["money to hold for the client", "Retainers"] }],
+  ["inv-a-list-left-out", "amounts", "Bill Fernwood for November but leave out the travel and the $400 filing fee", { about: F, days: "for November", choices: [["leave_out", "the travel", ["travel"]]] }, { on: ["demand"], left: ["$400 filing"] }],
+  ["inv-half-a-flat-fee", "amounts", "Bill Fernwood half our flat fee for the demand letter", { about: F, work: "none", fees: [["the demand letter", null, "demand-letter"]] }, { on: [], told: ["can't be sure of the amount in “half our flat fee"] }],
   // A cost that's recorded is on the bill once, and one that's been billed is said.
   ["inv-a-recorded-cost", "amounts", "Bill Fernwood for the filing fee", { about: F, choices: [["only", "the filing fee", ["filing"]]] }, { on: ["filing"] }, [FILED]],
   ["inv-a-recorded-cost-priced", "amounts", "Bill Fernwood $400 for the filing fee", { about: F, work: "none", fees: [["the filing fee", "$400", null]] }, { on: [], fees: [40_000], told: ["already recorded (“Court filing fee”)"] }, [FILED]],
