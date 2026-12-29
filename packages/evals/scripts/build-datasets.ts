@@ -51,6 +51,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { buildClientsBriefCases } from "./features/clients-brief";
 import { buildDocsFindingsCases } from "./features/docs-findings";
+import { buildDocsFillCases } from "./features/docs-fill";
 import { buildDocsRecordsCases } from "./features/docs-records";
 import { buildClientsLogCases } from "./features/clients-log";
 import { buildClientsPasteCases } from "./features/clients-paste";
@@ -2309,6 +2310,7 @@ export function writeFeatureSets(): void {
     "docs-proofread": buildDocsProofreadCases(),
     "docs-findings": buildDocsFindingsCases(),
     "docs-records": buildDocsRecordsCases(),
+    "docs-fill": buildDocsFillCases(),
     "messages-read": buildMessagesReadCases(),
     "messages-catch-up": buildMessagesCatchUpCases(),
     "messages-search": buildMessagesSearchCases(),

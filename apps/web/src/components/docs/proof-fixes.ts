@@ -25,7 +25,7 @@ export interface PlacedFix extends Spot {
 }
 
 /** The words from one place to another in a paragraph, without those only suggested in, or out; null across two of them. */
-function wordsThere(doc: PMNode, { from, to }: Spot, without: "insertion" | "deletion"): string | null {
+export function wordsThere(doc: PMNode, { from, to }: Spot, without: "insertion" | "deletion"): string | null {
   if (from >= to || to > doc.content.size || !doc.resolve(from).sameParent(doc.resolve(to))) return null;
   let words = "";
   doc.nodesBetween(from, to, (node, pos) => {

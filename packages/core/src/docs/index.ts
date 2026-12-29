@@ -1,4 +1,5 @@
 export * from "./assistant";
+export * from "./blanks";
 export * from "./build";
 export * from "./clauses";
 export * from "./comments";

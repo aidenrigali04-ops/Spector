@@ -1,6 +1,7 @@
 import { RECORD_VALUES, WRITTEN_KINDS } from "@spector/core/docs";
 import { z } from "zod";
 import { FixtureFeatureModel, readRecording, type RecordedReply } from "../fixture";
+import type { RawFills } from "../blanks";
 import type { RawChange } from "./change";
 import type { RawOutline } from "./draft";
 import type { RawChanges, RawDates, RawTerms } from "./findings";
@@ -325,6 +326,31 @@ export function recordedChecks(recordings: readonly RecordedCheck[]): RecordedRe
   };
 }
 
+/**
+ * Recorded fills (`packages/evals/fixtures/features/docs-fill.json`), for blanks that read as `asks` or have `beside`
+ * around them: each value by its words, in the records that have them.
+ */
+const RecordedFill = z.object({
+  asks: z.string().optional(),
+  beside: z.string().optional(),
+  says: z.array(z.object({ words: z.string(), kind: z.enum([...RECORD_VALUES, "text"]) })),
+});
+export type RecordedFill = z.infer<typeof RecordedFill>;
+
+export function recordedFills(recordings: readonly RecordedFill[]): RecordedReply {
+  return (user): RawFills => {
+    const records = recordsIn(user, 0);
+    const blanks = [...user.matchAll(/^<blank n="(\d+)"(?: asks="([^"]*)")?[^>]*>([\s\S]*?)<\/blank>$/gm)].map((m) => ({ n: Number(m[1]), asks: m[2] ?? "", around: m[3]! }));
+    return {
+      fills: blanks.flatMap(({ n, asks, around }) => {
+        const r = recordings.find((x) => (x.asks === undefined ? x.beside !== undefined && plain(around).includes(plain(x.beside)) : plain(asks) === plain(x.asks)));
+        return (r?.says ?? []).flatMap(({ words, kind }) => records.filter((x) => plain(x.text).includes(plain(words))).map((x) => ({ blank: n, record: x.n, says: words, kind })));
+      }),
+    };
+  };
+}
+
+export const loadRecordedFills = (): RecordedFill[] => z.array(RecordedFill).parse(readRecording("docs-fill"));
 export const loadRecordedChecks = (): RecordedCheck[] => z.array(RecordedCheck).parse(readRecording("docs-records"));
 export const loadRecordedFindings = (): RecordedFindings[] => z.array(RecordedFindings).parse(readRecording("docs-findings"));
 export const loadRecordedReadings = (): RecordedReading[] => z.array(RecordedReading).parse(readRecording("docs-read"));
@@ -344,6 +370,7 @@ export function docsFixtureModel(): FixtureFeatureModel {
   let proofs: RecordedReply | undefined;
   let findings: ReturnType<typeof recordedFindings> | undefined;
   let checks: RecordedReply | undefined;
+  let fills: RecordedReply | undefined;
   const find = () => (findings ??= recordedFindings(loadRecordedFindings()));
   const draft = () => (drafts ??= recordedDrafts(loadRecordedDrafts()));
   const read = () => (readings ??= recordedReadings(loadRecordedReadings()));
@@ -359,6 +386,7 @@ export function docsFixtureModel(): FixtureFeatureModel {
     docs_dates: (user) => find().docs_dates(user),
     docs_changes: (user) => find().docs_changes(user),
     docs_records: (user) => (checks ??= recordedChecks(loadRecordedChecks()))(user),
+    docs_fill: (user) => (fills ??= recordedFills(loadRecordedFills()))(user),
     docs_proofread: (user) => (proofs ??= recordedProofs(loadRecordedProofs()))(user),
   });
 }

@@ -73,6 +73,8 @@ export const WORK_PURPOSES = [
   "docs_changes",
   /** Checking an open document's amounts, dates, times and names against the firm's records. */
   "docs_records",
+  /** Finding what the firm's records have for the blanks of a document (Smart fill). */
+  "docs_fill",
   /** Rewording what's selected in a draft agreement, for the lawyer to use or not. */
   "agreements_reword",
   /** Rough notes of a call or a meeting, written out as it's logged, with what they leave to be done and what has changed. */
