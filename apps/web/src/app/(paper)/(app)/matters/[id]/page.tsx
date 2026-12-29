@@ -4,6 +4,7 @@ import { notFound, unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
 import { MatterRecordView } from "@/components/crm/matter-record";
 import { RecordLoadError, RecordSkeleton } from "@/components/crm/record-frame";
+import { aiFeatureOn } from "@/lib/ai-features";
 import { matterTab } from "@/lib/matter-tabs";
 import { eventsForRecord, type RecordEvents } from "@/server/calendar/search";
 import { clientFacets } from "@/server/crm/clients";
@@ -95,6 +96,7 @@ async function MatterRecordLoader({ params, searchParams }: PageProps<"/matters/
       followThrough={followThrough}
       leadCan={leadCan}
       viewOnly={looks}
+      brief={aiFeatureOn(process.env, "clients-brief")}
       viewer={{ id: viewer.id, canReview: viewer.role === "owner" || viewer.role === "admin" || viewer.role === "attorney" }}
       now={new Date().toISOString()}
       timeZone={viewer.firm.timezone}
