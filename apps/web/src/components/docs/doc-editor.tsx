@@ -4,9 +4,11 @@ import {
   DOC_SCHEMA,
   IMAGE_TYPES,
   addedSince,
+  changeAskedIn,
   documentLanguage,
   fitZoom,
   pageBox,
+  saidIn,
   textWidthInches,
   upgradeLegacyIndents,
   type DocJSON,
@@ -62,10 +64,11 @@ import { GoneNotice, KeptNotice, OutdatedNotice, RemovedNotice, StaleNotice } fr
 import { whyNotAClause } from "./clause-dialogs";
 import { COMMENT_COLUMN } from "./comment-margin";
 import { useCommentSurface } from "./comment-surface";
+import type { ThreadView } from "./comments-data";
 import { acceptAllSuggestions, rejectAllSuggestions } from "./extensions/suggestions";
 import { ModeMenu } from "./mode-menu";
 import { PhoneCommentButton, PhoneMenu } from "./phone-menu";
-import { goToPassage, goToSpot, spotsOfPassages, spotsOfTargets } from "./go-to-passage";
+import { goToPassage, goToSpot, spotsAround, spotsOfPassages, spotsOfTargets } from "./go-to-passage";
 import { spotsOf, targetsAt, wordsAt } from "./rewrite-selection";
 import type { Brought } from "../ai/bring-in";
 import type { AssistantSubject } from "./assistant-panel";
@@ -104,7 +107,7 @@ import { useKeptText } from "./use-kept-text";
 import { useDocView } from "./use-doc-view";
 import { NameVersionDialog, VersionHistory } from "./version-history";
 import { askVersions, VERSION_MESSAGES } from "./versions-data";
-import { movedAnchors } from "./extensions/comments";
+import { commentRanges, movedAnchors } from "./extensions/comments";
 import type { SpellingHost } from "./extensions/spelling";
 import { FirmDictionaryDialog, SpellCheckCard, SpellMenu, useSpelling } from "./spelling";
 import { downloadDocument } from "./doc-download";
@@ -181,6 +184,7 @@ export function DocEditor({
   fill = false,
   translate = false,
   handOn = false,
+  commentSpector = false,
   findings = false,
 }: {
   doc: EditorDoc;
@@ -200,6 +204,8 @@ export function DocEditor({
   translate?: boolean;
   /** Whether Spector sets up tasks, events, time, messages and agreements from it ("docs-hand-on"), in Ask Spector's panel. */
   handOn?: boolean;
+  /** Whether Spector drafts replies to comments, opens the change one asks for and answers about them ("docs-comments"). */
+  commentSpector?: boolean;
   /** Whether Ask Spector's panel lists terms, dates and changes ("docs-findings"). */
   findings?: boolean;
 }) {
@@ -426,7 +432,7 @@ export function DocEditor({
   const openTranslate = useCallback((wanted: LanguageId | null) => {
     headers.current?.close();
     setTranslating((was) => ({ open: true, wanted, n: (was?.n ?? 0) + 1 }));
-  }, []);
+  }, [setTranslating]);
   const [headerEditor, setHeaderEditor] = useState<Editor | null>(null);
   // What the commands read of the page now: the editor reads `ui` once, so it can't hold state.
   const now = useRef({ inTrash: false, shown: viewShown });
@@ -914,6 +920,22 @@ export function DocEditor({
   const commentsBeside = paged && areaWidth >= pageSpan + COMMENT_COLUMN;
   // Viewing reads the document, the person keeping the lease if they have it; editing and suggesting write.
   const writable = editable && mode !== "viewing";
+  /** The change a comment asks for, read and put in on the card a selection's change is. What to say when it can't be, else null. */
+  const changeFrom = (thread: ThreadView): string | null => {
+    const now = editor.current;
+    if (!now || !writable) return cantPutIn("make a change");
+    if (phone) return "On a phone, open the document on a computer to change its text with Spector.";
+    if (helpMeWrite.current?.holds() || selectionSpector.current?.holds()) return "There's something open in the document already. Finish with it first.";
+    const range = commentRanges(now.state).get(thread.id);
+    if (!range) return "The words this comment was on aren't in the document any more.";
+    const spots = spotsAround(now.state.doc, range);
+    headers.current?.close();
+    goToSpot(now, spots[0] ?? range, false);
+    helpMeWrite.current?.putAway();
+    selectionSpector.current?.change({ request: changeAskedIn(saidIn(thread)), picks: [], spots, found: true });
+    return null;
+  };
+
   const comments = useCommentSurface({
     docId: doc.id,
     editor: liveEditor,
@@ -925,6 +947,7 @@ export function DocEditor({
     timeZone: firm.timezone,
     notify,
     focusText,
+    spector: commentSpector && !readOnly ? { docId: doc.id, settle, onRead: catchUp, onGoTo: showPassage, change: rewrite && canEdit ? changeFrom : null } : null,
   });
   // Opened from a notice (/docs/<id>?comment=<thread>): that thread, once the comments and the text are in. A notice
   // clicked with the document already open changes only the address, so it's the address that's watched.
@@ -1564,6 +1587,7 @@ export function DocEditor({
             fillAsks={fillAsks}
             onTranslate={translate && !removed ? openTranslate : null}
             handOn={handOn && !removed ? { title } : null}
+            comments={commentSpector ? { open: comments.open, has: (id) => threadList.some((t) => t.id === id), onOpen: openThread } : null}
             findIn={findings ? { title, matterId: doc.matter?.id ?? null, timeZone: firm.timezone } : null}
             modal={!wide}
             hidden={!assistantOpen}

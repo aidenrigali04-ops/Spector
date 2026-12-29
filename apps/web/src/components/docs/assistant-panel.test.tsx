@@ -4,7 +4,7 @@ import { act, Activity, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "../ui";
-import { ASK_DOC_LABEL, AssistantPanel, EXPLAIN, SELECTION_PROMPTS, SUMMARIZE } from "./assistant-panel";
+import { ASK_DOC_LABEL, AssistantPanel, EXPLAIN, OPEN_COMMENTS, SELECTION_PROMPTS, SUMMARIZE } from "./assistant-panel";
 import { HAND_ON } from "./hand-on";
 
 // The cards of work handed on reach the server's actions only when one is confirmed (hand-on.test.tsx).
@@ -150,6 +150,28 @@ describe("asking about the document", () => {
     fetched.mockResolvedValueOnce(Response.json({ reading: { status: "not_in_document" }, revision: 7, notRead: ["Tasks couldn't be read right now."] }));
     await ask("Who is on it?");
     expect(text()).toContain("neither do the records you can open.Tasks couldn't be read right now.");
+  });
+
+  it("asks what's open in the comments where some are, and opens the one an answer rests on in the page", async () => {
+    const onOpen = vi.fn();
+    const comments = { open: 1, has: (id: string) => id === "0c1", onOpen };
+    show({ comments: { ...comments, open: 0 } });
+    expect(button(OPEN_COMMENTS)).toBeUndefined();
+    show({ comments });
+    const record = (id: string) => ({ kind: "comment" as const, title: `Sam's comment ${id}`, of: "Lease", href: `/docs/d1?comment=${id}` });
+    fetched.mockResolvedValueOnce(says({ status: "answered", points: [{ text: "The rent is still asked about.", from: [], records: [record("0c1"), record("0c2")], unsure: [] }], dropped: 0 }));
+    await click(OPEN_COMMENTS);
+    expect(sent()).toMatchObject({ kind: "question", question: OPEN_COMMENTS });
+    await click("Sam's comment 0c1");
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith("0c1");
+    expect(onClose).not.toHaveBeenCalled();
+    // One the page doesn't have opens like any other record.
+    expect([...document.querySelectorAll<HTMLAnchorElement>("aside a")].map((a) => a.getAttribute("href"))).toEqual(["/docs/d1?comment=0c2"]);
+    // Over the page, the panel makes way for the thread first.
+    show({ comments, modal: true });
+    await click("Sam's comment 0c1");
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(onOpen).toHaveBeenCalledTimes(2);
   });
 
   it("shows the server's own words when it refuses, and offers to try again when it can't be reached", async () => {

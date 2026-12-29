@@ -54,6 +54,7 @@ import { buildDocsFindingsCases } from "./features/docs-findings";
 import { buildDocsFillCases } from "./features/docs-fill";
 import { buildDocsTranslateCases } from "./features/docs-translate";
 import { buildDocsHandOnCases } from "./features/docs-hand-on";
+import { buildDocsCommentsCases } from "./features/docs-comments";
 import { buildDocsRecordsCases } from "./features/docs-records";
 import { buildClientsLogCases } from "./features/clients-log";
 import { buildClientsPasteCases } from "./features/clients-paste";
@@ -2315,6 +2316,7 @@ export function writeFeatureSets(): void {
     "docs-fill": buildDocsFillCases(),
     "docs-translate": buildDocsTranslateCases(),
     "docs-hand-on": buildDocsHandOnCases(),
+    "docs-comments": buildDocsCommentsCases(),
     "messages-read": buildMessagesReadCases(),
     "messages-catch-up": buildMessagesCatchUpCases(),
     "messages-search": buildMessagesSearchCases(),

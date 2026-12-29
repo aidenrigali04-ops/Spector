@@ -1,0 +1,21 @@
+[
+  {
+    "when": "Which payment is this?",
+    "reply": "It's the $18,500 Coastline pays Bellhaven at the closing, in the paragraph just above this one.",
+    "from": [
+      "Coastline shall pay Bellhaven $18,500"
+    ]
+  },
+  {
+    "when": "Which payment is this?",
+    "words": "the closing one, but lets say so",
+    "reply": "It's the payment at the closing. I'd like the text to say so.",
+    "from": [
+      "Coastline shall pay Bellhaven $18,500"
+    ]
+  },
+  {
+    "when": "Is $18,500 enough?",
+    "why": "Whether the amount is enough is yours to decide. Type what you think, and Spector will write it out."
+  }
+]

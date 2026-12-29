@@ -18,6 +18,7 @@ import {
   Popover,
 } from "../ui";
 import { holdFocusOnButtons } from "./card-press";
+import { ReplyWithSpector, type CommentSpector } from "./comment-spector";
 import type { CommentMember, CommentView, DocComments, ThreadView } from "./comments-data";
 
 /*
@@ -45,6 +46,8 @@ export interface CommentCardProps {
   onJump?: () => void;
   /** Back to the text, the keyboard with it. */
   onReturn?: () => void;
+  /** Spector drafts a reply here, and opens the change a thread asks for; null where that's off ("docs-comments"). */
+  spector?: CommentSpector | null;
   className?: string;
 }
 
@@ -61,6 +64,7 @@ export function CommentCard({
   quote,
   onJump,
   onReturn,
+  spector = null,
   className,
 }: CommentCardProps) {
   const resolved = thread.resolvedAt !== null;
@@ -195,6 +199,7 @@ export function CommentCard({
             members={members}
             onSubmit={(body) => send({ op: "reply", comment: thread.id, body })}
             onCancel={onReturn}
+            spector={spector && { spector, thread }}
           />
         </div>
       ) : null}
@@ -428,6 +433,7 @@ export function Composer({
   assign = false,
   onSubmit,
   onCancel,
+  spector = null,
 }: {
   label: string;
   placeholder?: string;
@@ -439,6 +445,8 @@ export function Composer({
   assign?: boolean;
   onSubmit: (body: string, assignee?: string) => Promise<string | boolean>;
   onCancel?: () => void;
+  /** Spector under the box, for a reply to this thread. */
+  spector?: { spector: CommentSpector; thread: ThreadView } | null;
 }) {
   const [text, setText] = useState(initial);
   const [sending, setSending] = useState(false);
@@ -529,6 +537,7 @@ export function Composer({
           </Button>
         </div>
       ) : null}
+      {spector ? <ReplyWithSpector {...spector} box={{ text, setText, focus: () => box.current?.querySelector("textarea")?.focus() }} /> : null}
     </form>
   );
 }

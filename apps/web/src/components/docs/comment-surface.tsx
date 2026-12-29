@@ -1,12 +1,13 @@
 "use client";
 
-import type { CommentAnchor } from "@spector/core/docs";
+import type { CommentAnchor, PassageLink } from "@spector/core/docs";
 import type { Editor } from "@tiptap/core";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { scrollWithin } from "@/lib/scroll-within";
 import { CommentMargin, CommentPanel, suggestionCardId } from "./comment-margin";
-import { useDocComments, type DocComments } from "./comments-data";
+import type { CommentSpector } from "./comment-spector";
+import { useDocComments, type DocComments, type ThreadView } from "./comments-data";
 import {
   commentRanges,
   commentTarget,
@@ -63,6 +64,7 @@ export function useCommentSurface({
   focusText,
   canReview,
   viewing,
+  spector = null,
 }: {
   docId: string;
   editor: Editor | null;
@@ -76,6 +78,8 @@ export function useCommentSurface({
   timeZone: string;
   notify: (message: string) => void;
   focusText: () => void;
+  /** Spector in the threads; null where that's off. */
+  spector?: CommentSpector | null;
 }): CommentSurface {
   const comments = useDocComments(docId, notify);
   const [active, setActive] = useState<string | null>(null);
@@ -240,6 +244,23 @@ export function useCommentSurface({
     [editor, jump],
   );
 
+  /** What takes the keyboard once the panel has closed, in place of the text. */
+  const onceClosed = useRef<(() => void) | null>(null);
+  // The change goes in the text, and so does the card it's read on: the panel that covers them closes first.
+  const changeFromPanel = (thread: ThreadView) => {
+    onceClosed.current = () => {
+      const why = spector?.change?.(thread);
+      if (why) notify(why);
+    };
+    setPanelOpen(false);
+    return null;
+  };
+  const goFromPanel = (link: PassageLink) => {
+    onceClosed.current = () => void (spector?.onGoTo(link) || notify("Those words have changed since Spector read them."));
+    setPanelOpen(false);
+    return true;
+  };
+
   const shared = {
     editor,
     comments,
@@ -269,17 +290,22 @@ export function useCommentSurface({
     goToSuggestion,
     margin: (zoom) =>
       beside && wantsMargin && !panelOpen ? (
-        <CommentMargin {...shared} onReturn={returnToText} zoom={zoom} />
+        <CommentMargin {...shared} spector={spector} onReturn={returnToText} zoom={zoom} />
       ) : null,
     panel: (
       <CommentPanel
         {...shared}
+        spector={spector && { ...spector, onGoTo: goFromPanel, change: spector.change && changeFromPanel }}
         open={panelOpen}
         onOpenChange={(next) => {
           setPanelOpen(next);
           if (!next && drafting && !beside) endDraft();
         }}
-        onReturn={focusText}
+        onReturn={() => {
+          const next = onceClosed.current;
+          onceClosed.current = null;
+          (next ?? focusText)();
+        }}
         onJump={jump}
       />
     ),

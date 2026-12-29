@@ -5,6 +5,7 @@ import type { RawFills } from "../blanks";
 import type { RawChange } from "./change";
 import type { RawOutline } from "./draft";
 import type { RawChanges, RawDates, RawTerms } from "./findings";
+import type { RawCommentReply } from "./comment-reply";
 import type { RawHandOn } from "./hand-on";
 import type { RawPairs } from "./record-check";
 import type { RawProof } from "./proofread";
@@ -419,6 +420,30 @@ export function recordedHandOns(recordings: readonly RecordedHandOn[]): Recorded
 }
 
 export const loadRecordedHandOns = (): RecordedHandOn[] => z.array(RecordedHandOn).parse(readRecording("docs-hand-on"));
+
+/**
+ * Recorded replies (`packages/evals/fixtures/features/docs-comments.json`), for a thread that has the words in `when` and,
+ * where there's `words`, for what the person typed. Each rests on the first passage with each of the words in `from`.
+ */
+const RecordedCommentReply = z.object({ when: z.string(), words: z.string().default(""), reply: z.string().default(""), from: z.array(z.string()).default([]), why: z.string().default("") });
+export type RecordedCommentReply = z.infer<typeof RecordedCommentReply>;
+
+export function recordedCommentReplies(recordings: readonly RecordedCommentReply[]): RecordedReply {
+  return (user): RawCommentReply => {
+    const passages = passagesIn(user);
+    const thread = plain(/^<thread>([\s\S]*)^<\/thread>$/m.exec(user)?.[1] ?? "");
+    const words = plain(/^<words>([\s\S]*)<\/words>$/m.exec(user)?.[1] ?? "");
+    const r = recordings.find((x) => thread.includes(plain(x.when)) && plain(x.words) === words);
+    return {
+      can: Boolean(r?.reply),
+      reply: r?.reply ?? "",
+      passages: (r?.from ?? []).flatMap((at) => passages.filter((p) => plain(p.text).includes(plain(at))).slice(0, 1).map((p) => p.n)),
+      why: r?.why ?? "",
+    };
+  };
+}
+
+export const loadRecordedCommentReplies = (): RecordedCommentReply[] => z.array(RecordedCommentReply).parse(readRecording("docs-comments"));
 export const loadRecordedTranslations = (): RecordedTranslation[] => z.array(RecordedTranslation).parse(readRecording("docs-translate"));
 export const loadRecordedFills = (): RecordedFill[] => z.array(RecordedFill).parse(readRecording("docs-fill"));
 export const loadRecordedChecks = (): RecordedCheck[] => z.array(RecordedCheck).parse(readRecording("docs-records"));
@@ -443,6 +468,7 @@ export function docsFixtureModel(): FixtureFeatureModel {
   let fills: RecordedReply | undefined;
   let translations: RecordedReply | undefined;
   let handOns: RecordedReply | undefined;
+  let replies: RecordedReply | undefined;
   const find = () => (findings ??= recordedFindings(loadRecordedFindings()));
   const draft = () => (drafts ??= recordedDrafts(loadRecordedDrafts()));
   const read = () => (readings ??= recordedReadings(loadRecordedReadings()));
@@ -461,6 +487,7 @@ export function docsFixtureModel(): FixtureFeatureModel {
     docs_fill: (user) => (fills ??= recordedFills(loadRecordedFills()))(user),
     docs_translate: (user) => (translations ??= recordedTranslations(loadRecordedTranslations()))(user),
     docs_hand_on: (user) => (handOns ??= recordedHandOns(loadRecordedHandOns()))(user),
+    docs_comment_reply: (user) => (replies ??= recordedCommentReplies(loadRecordedCommentReplies()))(user),
     docs_proofread: (user) => (proofs ??= recordedProofs(loadRecordedProofs()))(user),
   });
 }

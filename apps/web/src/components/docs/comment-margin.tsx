@@ -14,6 +14,7 @@ import {
 } from "react";
 import { Segmented, Sheet } from "../ui";
 import { CommentCard, Composer } from "./comment-card";
+import type { CommentSpector } from "./comment-spector";
 import type { DocComments, ThreadView } from "./comments-data";
 import { commentDraft, commentRanges, type CommentRange } from "./extensions/comments";
 import type { Suggestion } from "./extensions/suggestions";
@@ -89,6 +90,8 @@ export interface CommentSurfaceProps {
   canReview: boolean;
   onAccept: (s: Suggestion) => void;
   onReject: (s: Suggestion) => void;
+  /** Spector in the threads; null where that's off. */
+  spector: CommentSpector | null;
 }
 
 /** The comments beside the page. */
@@ -108,6 +111,7 @@ export function CommentMargin({
   canReview,
   onAccept,
   onReject,
+  spector,
   zoom,
 }: CommentSurfaceProps & { zoom: number }) {
   const column = useRef<HTMLDivElement>(null);
@@ -220,6 +224,7 @@ export function CommentMargin({
                 members={comments.members}
                 onActivate={() => onActivate(item.id)}
                 onReturn={onReturn}
+                spector={spector}
               />
             ) : item.suggestion ? (
               <SuggestionCard
@@ -301,6 +306,7 @@ export function CommentPanel({
   canReview,
   onAccept,
   onReject,
+  spector,
 }: CommentSurfaceProps & {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -405,6 +411,7 @@ export function CommentPanel({
                 !thread.resolvedAt && ranges.get(thread.id) ? () => onJump(thread.id) : undefined
               }
               onActivate={() => onActivate(thread.id)}
+              spector={spector}
             />
             );
           })
