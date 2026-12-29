@@ -901,12 +901,14 @@ Every invoicing page was walked at 1440, 390 and 320 pixels beside Stripe's (202
 
 ### 7b tasks: phones, and what the walk found
 
-- [ ] Invoices, Payments and Retainers are cards below 640 pixels, each a link with the amount, status, client, matter and date.
-- [ ] An invoice's lines are a list on a phone, as on the payment page. The summary keeps its two columns.
-- [ ] The payment page on a phone: the amount, then paying, then the details.
-- [ ] The buttons of Review invoice, and the reasons of a credit note, fit at 320 pixels. So does New entry on Time.
-- [ ] Payments are listed by the day they were received, newest first.
-- [ ] The editor's box for a line's words has a label of its own.
+- [x] Invoices, Payments and Retainers fit below 640 pixels as the client and matter lists do: a row keeps its amount, its status and its name, with the client and the day under the name, and the whole row opens it (`phone-row.tsx`).
+- [x] An invoice's lines keep their words and amount, with the day, the person, the hours and the rate under them, as on the payment page. The summary keeps its two columns.
+- [x] The payment page on a phone: the amount, then paying, then the details. A retainer request's page is the same.
+- [x] The buttons of Review invoice, and the reasons of a credit note, fit at 320 pixels. So do New entry on Time, the test clock and the status tiles.
+- [x] Payments are listed by the day they were received, newest first.
+- [x] The editor's box for a line's words: nothing to do. It already has a label of its own, which the walk's tool didn't see.
+
+`e2e/local-run-phones.spec.ts` opens each of these at 390 and 320 pixels and checks that nothing sticks out, with the accessibility check on each.
 
 ### 7c tasks: the acceptance list
 

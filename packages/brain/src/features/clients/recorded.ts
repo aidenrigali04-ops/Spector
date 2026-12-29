@@ -4,7 +4,9 @@ import { FixtureFeatureModel, readRecording, type RecordedReply } from "../fixtu
 import type { RawClientBrief } from "./brief";
 import type { RawClientCleanup } from "./cleanup";
 import type { RawClientFilters } from "./filters";
+import type { RawFollowUp } from "./follow-up";
 import type { RawClientLog } from "./log";
+import type { RawNextStep } from "./next-step";
 import type { RawClientPaste } from "./paste";
 
 /**
@@ -103,6 +105,47 @@ export function recordedPastes(recordings: readonly RecordedPaste[]): RecordedRe
   };
 }
 
+/** A follow-up is found by who it's to and by words in the note. What a paragraph rests on, a line or a record, is named by words it holds. */
+const RecordedFollowUp = z.object({ to: z.string(), when: z.string(), subject: z.string(), points: z.array(z.object({ text: z.string(), from: z.array(z.string()) })), leftOut: z.array(z.string()) });
+export type RecordedFollowUp = z.infer<typeof RecordedFollowUp>;
+
+export function recordedFollowUps(recordings: readonly RecordedFollowUp[]): RecordedReply {
+  return (user): RawFollowUp => {
+    const lines = [...user.matchAll(/^<(?:details|p) n="(\d+)">([\s\S]*?)<\/(?:details|p)>$/gm)].map((m) => ({ n: Number(m[1]), text: unescaped(m[2]!) }));
+    const held = (words: string) => [...lines, ...recordsIn(user)].find((l) => plain(l.text).includes(plain(words)))?.n;
+    const to = unescaped(user.match(/<email to="([^"]*)"/)?.[1] ?? "");
+    const recorded = recordings.find((r) => plain(r.to) === plain(to) && lines.some((l) => plain(l.text).includes(plain(r.when))));
+    // One nobody recorded gives back what was written down: a shape to look at and not an email.
+    if (!recorded) return { found: true, subject: "Following up", points: (lines.length > 1 ? lines.slice(1, 3) : lines).map((l) => ({ text: l.text, passages: [l.n] })), leftOut: [] };
+    return {
+      found: true,
+      subject: recorded.subject,
+      points: recorded.points.flatMap((p) => {
+        const passages = p.from.map(held);
+        return passages.every((n) => n !== undefined) ? [{ text: p.text, passages: passages as number[] }] : [];
+      }),
+      leftOut: recorded.leftOut.flatMap((words) => held(words) ?? []),
+    };
+  };
+}
+
+/** A next step is found by whose it is. `open` names the open task that already is it. */
+const RecordedNextStep = z.object({ about: z.string(), task: z.string(), reason: z.string(), from: z.array(z.string()), open: z.string().optional() });
+export type RecordedNextStep = z.infer<typeof RecordedNextStep>;
+
+export function recordedNextSteps(recordings: readonly RecordedNextStep[]): RecordedReply {
+  return (user): RawNextStep => {
+    const given = recordsIn(user);
+    const held = (words: string) => given.find((r) => plain(r.text).includes(plain(words)))?.n;
+    const about = unescaped(user.match(/<stalled about="([^"]*)"/)?.[1] ?? "");
+    const recorded = recordings.find((r) => plain(about).includes(plain(r.about)) && r.from.every((words) => held(words) !== undefined));
+    if (recorded) return { found: true, task: recorded.task, points: [{ text: recorded.reason, passages: recorded.from.map((words) => held(words)!) }], open: recorded.open === undefined ? null : (held(recorded.open) ?? null) };
+    // A matter nobody recorded one of: what the firm is waiting for there, by name.
+    const waiting = given.find((r) => r.kind === "waiting");
+    return waiting ? { found: true, task: `Ask about ${waiting.title}`, points: [{ text: `The firm is waiting for ${waiting.title}.`, passages: [waiting.n] }], open: null } : { found: false, task: "", points: [], open: null };
+  };
+}
+
 /** Words for a list are found by what was typed, and a filter by its label. */
 const RecordedFilters = z.object({
   of: z.enum(["clients", "people", "matters"]),
@@ -157,20 +200,26 @@ export function recordedCleanup(recorded: RecordedCleanup): RecordedReply {
 
 export const loadRecordedCleanup = (): RecordedCleanup => RecordedCleanup.parse(readRecording("clients-cleanup"));
 export const loadRecordedFilters = (): RecordedFilters[] => z.array(RecordedFilters).parse(readRecording("clients-filters"));
-export const loadRecordedLogs = (): RecordedLog[] => z.array(RecordedLog).parse(readRecording("clients-log"));
 export const loadRecordedPastes = (): RecordedPaste[] => z.array(RecordedPaste).parse(readRecording("clients-paste"));
+export const loadRecordedFollowUps = (): RecordedFollowUp[] => z.array(RecordedFollowUp).parse(readRecording("clients-follow-up"));
+export const loadRecordedNextSteps = (): RecordedNextStep[] => z.array(RecordedNextStep).parse(readRecording("clients-next-step"));
+export const loadRecordedLogs = (): RecordedLog[] => z.array(RecordedLog).parse(readRecording("clients-log"));
 export const loadRecordedBriefs = (): RecordedBrief[] => z.array(RecordedBrief).parse(readRecording("clients-brief"));
 
 /** What answers in Clients on a local copy. Reads the recordings on first use. */
 export function clientsFixtureModel(): FixtureFeatureModel {
   let brief: RecordedReply | undefined;
   let log: RecordedReply | undefined;
+  let followUp: RecordedReply | undefined;
+  let nextStep: RecordedReply | undefined;
   let paste: RecordedReply | undefined;
   let filters: RecordedReply | undefined;
   let cleanup: RecordedReply | undefined;
   return new FixtureFeatureModel({
     clients_brief: (user) => (brief ??= recordedBriefs(loadRecordedBriefs()))(user),
     clients_log: (user) => (log ??= recordedLogs(loadRecordedLogs()))(user),
+    clients_follow_up: (user) => (followUp ??= recordedFollowUps(loadRecordedFollowUps()))(user),
+    clients_next_step: (user) => (nextStep ??= recordedNextSteps(loadRecordedNextSteps()))(user),
     clients_paste: (user) => (paste ??= recordedPastes(loadRecordedPastes()))(user),
     clients_filters: (user) => (filters ??= recordedFilters(loadRecordedFilters()))(user),
     clients_cleanup: (user) => (cleanup ??= recordedCleanup(loadRecordedCleanup()))(user),

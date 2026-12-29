@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound, unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
 import { AgreementView, AgreementViewSkeleton } from "@/components/agreements/agreement-view";
+import { aiFeatureOn } from "@/lib/ai-features";
 import { chatOn } from "@/lib/chat-server";
 import { agreementChat } from "@/server/agreements/chat";
 import { filedEngagement } from "@/server/agreements/onboarding";
@@ -55,6 +56,7 @@ async function Loader({ params, searchParams }: Pick<PageProps<"/agreements/[id]
       filed={filed}
       justSigned={signed === "1"}
       chatOn={chatOn(process.env)}
+      canReword={aiFeatureOn(process.env, "agreements-reword")}
       openAi={ai === "1"}
       keptChat={agreementChat(id)}
     />

@@ -1,4 +1,5 @@
 export * from "./assistant";
+export * from "./blanks";
 export * from "./build";
 export * from "./clauses";
 export * from "./comments";
@@ -27,6 +28,7 @@ export * from "./numbering";
 export * from "./outline";
 export * from "./page";
 export * from "./paginate";
+export { readsAs } from "./lines";
 export * from "./passages";
 export * from "./proofread";
 export * from "./findings";
@@ -41,3 +43,4 @@ export * from "./styles";
 export * from "./text";
 export * from "./time";
 export * from "./toolbar";
+export * from "./translate";

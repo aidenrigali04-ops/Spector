@@ -236,6 +236,8 @@ describe("the menus", () => {
       "review_suggestions",
       "—",
       "ask_spector",
+      "fill_blanks",
+      "translate_document",
       { "Rewrite what's selected": ["rewrite.words", "rewrite.protective", "rewrite.plainer", "rewrite.shorter", "rewrite.formal", "rewrite.tighten", "rewrite.expand"] },
       "explain_selection",
       "ask_selection",

@@ -38,6 +38,14 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 
 - `2026-12-29.1`: first version. One call on the quick profile's composer. The document and the records of its client and matter in; pairs out, each an amount, a date, a time or a name copied from the document beside the same thing copied from a record. The model doesn't say whether they match. Code finds each copy where it's said to be and compares the two however they're written. A pair it can't compare is given to the person as one to look at. Not run live yet.
 
+## Docs: filling in the blanks (`docs/fill.ts` and `blanks.ts`, `DOC_FILL_PROMPT_VERSION`)
+
+- `2026-12-29.1`: first version. One call on the quick profile's composer, and none when the client's and the matter's own pages answer every blank. The blanks with the words around each, and the records of the document's client and matter in; out, which record answers which blank, with the value copied from it. The document itself isn't sent. Code finds each value whole in the record it names, puts the ones that say the same together, and gives them all when records differ. Not run live yet.
+
+## Docs: translating (`docs/translate.ts`, `DOC_TRANSLATE_PROMPT_VERSION`)
+
+- `2026-12-29.1`: first version. One call on the quick profile's composer for each part of a document, up to 8,000 characters or 60 passages. The part's passages, with what isn't words and what looks different in tags, and how earlier parts put their terms; out, each passage once and the terms new in it. Code puts back everything that isn't words. It leaves a passage in its own language when something it holds is gone, and lists each figure, month and citation that isn't the original's, and words that lost their look. The eval cases don't judge how well it reads. Not run live yet.
+
 ## Messages: reading a conversation (`messages/read.ts`, `CONVERSATION_PROMPT_VERSION`)
 
 - `2026-12-28.1`: first version. Two calls on the quick profile's composer: a question answered from the conversation it was asked in, and a thread summed up as what was decided, what is open and what else was said. The messages go in numbered, with who said each and when, and each point names the messages it rests on. What holds up is decided as for a document. Not run live yet.
@@ -68,6 +76,10 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 
 - `2026-12-29.1`: first version. One call on the quick profile's composer: a recap for the client, from the shared notes, for someone at the firm to change. The model lists the lines it kept out as the firm's own, and code drops a paragraph that rests on one of them. It isn't given the firm's own title for the meeting, or how it's filed. Not run live yet.
 
+## Agreements: rewording a selection (`agreements/reword.ts`, `AGREEMENT_REWORD_PROMPT_VERSION`)
+
+- `2026-12-29.1`: first version. One call on the quick profile's composer, for the menu's ways and for a lawyer's own words, on an agreement that's still a draft. It uses Docs' rewrite for the stretches, the ways and the checks (`docs/rewrite.ts`, `docs/change.ts`), and says what an agreement is: the client is bound by it, so nothing a signer fills in, nothing of the firm's own notes or strategy, and no word on whether it's valid. Not run live yet.
+
 ## Clients: the brief (`clients/brief.ts`, `CLIENT_BRIEF_PROMPT_VERSION`)
 
 - `2026-12-29.1`: first version. One call on the quick profile's composer: three to five sentences on a client or a matter, as what's next, what's waiting and on whom, and what changed since the last contact. It's given the firm's records alone, with the last contact, worked out in code, as the first of them. Code drops a sentence that names no record, and one said to have changed since the contact that rests only on what came before it. Not run live yet.
@@ -75,6 +87,14 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 ## Clients: log from notes (`clients/log.ts`, `CLIENT_LOG_PROMPT_VERSION`)
 
 - `2026-12-29.1`: first version. One call on the quick profile's composer: rough notes of a call or a meeting, written out as a note, with what they leave to be done and what they say has changed on file. Tasks are kept by the same code as Meetings' (`noted-tasks.ts`), and changes by the code any filled-in property goes through (`fields.ts`). Code drops a sentence that rests on no line of the notes, and says which figures weren't typed and which lines were left out. Not run live yet.
+
+## Clients: a follow-up email (`clients/follow-up.ts`, `CLIENT_FOLLOW_UP_PROMPT_VERSION`)
+
+- `2026-12-29.1`: first version. One call on the quick profile's composer: the email that follows the latest call, meeting or note, for the person asking to change and send. The note goes in as numbered lines, beside what the client may see of their own file (the matter, agreements and invoices they've been given) and the last two updates that went to them, for their tone. The model lists the lines it kept out as the firm's own. Code drops a paragraph that rests on one of them or on nothing, or that has a date, an amount or a quotation what it rests on doesn't have. The greeting and the sign-off are code's. Not run live yet.
+
+## Clients: the next step (`clients/next-step.ts`, `CLIENT_NEXT_STEP_PROMPT_VERSION`)
+
+- `2026-12-29.1`: first version. One call on the quick profile's composer: one task for a matter that has stalled, and the reason, from the firm's records and where the matter stands, worked out in code. Code drops one whose reason names no record, and keeps an open task it names as the same step only when that record is an open task. Not run live yet.
 
 ## Clients: Smart fill (`clients/paste.ts`, `CLIENT_PASTE_PROMPT_VERSION`)
 

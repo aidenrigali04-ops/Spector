@@ -1,4 +1,5 @@
 import {
+  documentLanguage,
   fitImage,
   headerFooterSetOf,
   headingLevelOf,
@@ -15,6 +16,7 @@ import {
   type DocJSON,
   type DocStyle,
   type DocStyles,
+  type LanguageId,
   type NamedStyle,
   type NumberingScheme,
   type PageSetup,
@@ -136,6 +138,8 @@ export interface HeaderParagraph {
 
 export interface ExportModel {
   title: string;
+  /** The language it was translated into, for a word processor's own spell check; null for English. */
+  language: LanguageId | null;
   page: {
     /** Twips. */
     width: number;
@@ -842,6 +846,7 @@ export function exportModel(input: {
   const paper = pageInches(pageSetup);
   return {
     title: input.title,
+    language: (documentLanguage(content)?.id as LanguageId | undefined) ?? null,
     page: {
       width: twips(paper.width),
       height: twips(paper.height),

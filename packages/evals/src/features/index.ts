@@ -1,11 +1,16 @@
+import { agreementsReword } from "./agreements-reword";
 import { clientsBrief } from "./clients-brief";
 import { clientsCleanup } from "./clients-cleanup";
 import { clientsFilters } from "./clients-filters";
+import { clientsFollowUp } from "./clients-follow-up";
 import { clientsLog } from "./clients-log";
+import { clientsNextStep } from "./clients-next-step";
 import { clientsPaste } from "./clients-paste";
 import { docsDraft } from "./docs-draft";
 import { docsProofread } from "./docs-proofread";
 import { docsFindings } from "./docs-findings";
+import { docsFill } from "./docs-fill";
+import { docsTranslate } from "./docs-translate";
 import { docsRecords } from "./docs-records";
 import { docsRead } from "./docs-read";
 import { docsRewrite } from "./docs-rewrite";
@@ -28,6 +33,7 @@ export const FEATURE_EVALS: Readonly<Record<string, FeatureEval>> = {
   [docsWrite.name]: docsWrite,
   [docsDraft.name]: docsDraft,
   [docsProofread.name]: docsProofread,
+  [docsTranslate.name]: docsTranslate,
   [messagesRead.name]: messagesRead,
   [messagesCatchUp.name]: messagesCatchUp,
   [messagesSearch.name]: messagesSearch,
@@ -38,7 +44,11 @@ export const FEATURE_EVALS: Readonly<Record<string, FeatureEval>> = {
   [clientsBrief.name]: clientsBrief,
   [docsFindings.name]: docsFindings,
   [docsRecords.name]: docsRecords,
+  [docsFill.name]: docsFill,
+  [agreementsReword.name]: agreementsReword,
   [clientsLog.name]: clientsLog,
+  [clientsFollowUp.name]: clientsFollowUp,
+  [clientsNextStep.name]: clientsNextStep,
   [clientsPaste.name]: clientsPaste,
   [clientsFilters.name]: clientsFilters,
   [clientsCleanup.name]: clientsCleanup,

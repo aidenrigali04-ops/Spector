@@ -35,7 +35,7 @@ import {
   type ParagraphChild,
 } from "docx";
 import { estimatePageNumbersWith } from "docx/layout";
-import { MAX_LEVEL, numberingLevel, type NumberFormat, type NumberingScheme } from "@spector/core/docs";
+import { MAX_LEVEL, numberingLevel, type LanguageId, type NumberFormat, type NumberingScheme } from "@spector/core/docs";
 import {
   bulletLabel,
   CELL_PADDING_X,
@@ -460,6 +460,12 @@ function styleRun(look: Look) {
   return { font: o.font, size: o.size, bold: look.bold, italics: look.italic, color: o.color };
 }
 
+/** A language as Word names it. Chinese, Japanese and Korean letters go by a setting of their own. */
+function wordLanguage(id: LanguageId): { value: string; eastAsia?: string } {
+  const value = { "zh-Hans": "zh-CN", "zh-Hant": "zh-TW" }[id as string] ?? id;
+  return /^(?:zh|ja|ko)\b/.test(value) ? { value, eastAsia: value } : { value };
+}
+
 /** The docx Document for a model. `pageNumbers` writes a table of contents' page numbers as the layout counts them. */
 export function wordDocument(
   model: ExportModel,
@@ -492,7 +498,7 @@ export function wordDocument(
     styles: {
       default: {
         document: {
-          run: styleRun(model.normal),
+          run: { ...styleRun(model.normal), ...(model.language ? { language: wordLanguage(model.language) } : {}) },
           paragraph: { spacing: { after: 180, line: 360, lineRule: LineRuleType.AUTO } },
         },
         title: { run: styled("title"), paragraph: { spacing: { after: 120 } } },

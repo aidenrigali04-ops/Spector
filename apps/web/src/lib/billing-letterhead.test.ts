@@ -18,6 +18,8 @@ describe("a letterhead's logo", () => {
     expect(drawnLogo(letterhead({ ...png, type: "image/svg+xml" }))).toBeNull();
     expect(drawnLogo(letterhead({ ...png, width: 3000, height: 2000 }))).not.toBeNull();
     expect(drawnLogo(letterhead({ ...png, width: 9000, height: 9000 }))).toBeNull();
+    // One that doesn't say how large it is could be any size.
+    for (const size of [{ width: null }, { height: null }, { width: 0 }]) expect(drawnLogo(letterhead({ ...png, ...size }))).toBeNull();
     expect(drawnLogo(letterhead())).toBeNull();
     expect(drawnLogo(null)).toBeNull();
   });

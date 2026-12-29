@@ -19,6 +19,8 @@ export const AI_FEATURES = [
   "docs-draft",
   /** Docs: Proofread, which lists a document's slips to fix. */
   "docs-proofread",
+  /** Docs: a document translated into a new one, from Tools > Translate document. */
+  "docs-translate",
   /** Messages: a question about the open conversation, and a thread's summary. */
   "messages-read",
   /** Messages: what's new since someone was last there, in one channel or all of them. */
@@ -37,8 +39,16 @@ export const AI_FEATURES = [
   "clients-brief",
   /** Docs: a document's defined terms, its dates, and what changed since a version, in Ask Spector's panel ("docs-read"). */
   "docs-findings",
+  /** Docs: a document's blanks filled in from the firm's records, each beside where it's from (Smart fill). */
+  "docs-fill",
+  /** Agreements: what's selected in a draft reworded, to use or not. */
+  "agreements-reword",
   /** Clients: rough notes of a call or a meeting, written out as it's logged, with tasks and changes to accept. */
   "clients-log",
+  /** Clients: a draft of the email that follows a call, a meeting or a note, for a person to change and send themselves. */
+  "clients-follow-up",
+  /** Clients: what to do next on a stalled matter, with the reason, to make a task of. */
+  "clients-next-step",
   /** Clients: a pasted signature, letterhead or engagement letter, read into Create client, Create person and Import. */
   "clients-paste",
   /** Clients: what a list should show, said in its search box, as the list's own filters. */

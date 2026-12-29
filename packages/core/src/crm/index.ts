@@ -6,6 +6,7 @@ export * from "./time";
 export * from "./changed";
 export * from "./properties";
 export * from "./brief";
+export * from "./follow-up";
 export * from "./log";
 export * from "./paste";
 export * from "./custom-properties";

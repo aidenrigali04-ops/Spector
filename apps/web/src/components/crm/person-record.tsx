@@ -2,13 +2,14 @@
 
 import type { PropertyValue } from "@spector/core";
 import { clsx } from "clsx";
-import { CalendarDays, ListTodo, Mail, NotebookPen, Phone } from "lucide-react";
+import { CalendarDays, ListTodo, NotebookPen, Phone } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 import type { LogChoices } from "@/server/crm/client-record";
 import type { Member } from "@/server/crm/members";
 import type { OtherName } from "@/server/crm/other-names";
+import type { OutsideRecord } from "@/server/crm/outside-records";
 import type { RecordCustom } from "@/server/crm/record-custom";
 import type { PersonDetail, PersonRecord } from "@/server/crm/person-record";
 import type { RecordRef } from "@/server/crm/timeline";
@@ -18,11 +19,13 @@ import { DateCell } from "./cells";
 import { useListHref } from "./list-memory";
 import { ActivityProvider, useActivityActions } from "./log-sheets";
 import { OtherNames } from "./other-names";
+import { OutsideRecords } from "./outside-records";
 import { EditableProperty, propertyDef, ReadOnlyProperty, RecordAnnouncer, type PropertyChoices } from "./properties";
 import { ContactLines, OPPOSED, PARTY_ROLE, Prop, STATUS_WORD, UpcomingTasks, WorkLine } from "./record-parts";
 import { DeletedBanner, RecordActionsMenu } from "./record-actions";
 import { RecordActivities } from "./record-activities";
 import { AllProperties, CustomAbout } from "./record-custom";
+import { EmailAction } from "./email-action";
 import { QuickAction, Quiet, RecentActivity, RecordCrumbs, RecordFrame, Section, SubHeading } from "./record-frame";
 import { TaskProvider, useTaskActions, type TaskContext } from "./task-sheet";
 import { TimelineSubject } from "./timeline";
@@ -45,6 +48,7 @@ export function PersonRecordView({
   custom,
   members,
   logChoices,
+  followUps = false,
   now,
   timeZone,
 }: {
@@ -54,6 +58,8 @@ export function PersonRecordView({
   members: Member[];
   /** What Note, Call, Meeting and Task offer: the matters they can be about, and who can be mentioned. */
   logChoices: LogChoices;
+  /** Whether Email opens a sheet Spector can draft in: its switch is on, and they're at a client who hasn't said no to AI use. */
+  followUps?: boolean;
   now: string;
   timeZone: string;
 }) {
@@ -69,10 +75,10 @@ export function PersonRecordView({
     <TimelineSubject value={target}>
       <RecordFrame
         banner={deleted ? <DeletedBanner target={target} name={person.name} deleted={deleted} now={now} timeZone={timeZone} onRestored={reread} /> : null}
-        identity={<Identity record={record} taskContext={taskContext} timeZone={timeZone} readOnly={readOnly} onSaved={reread} />}
+        identity={<Identity record={record} taskContext={taskContext} timeZone={timeZone} emails={{ viewerId: logChoices.viewerId, drafts: followUps }} readOnly={readOnly} onSaved={reread} />}
         details={
           <Section title="About this person">
-            <About person={person} names={record.otherNames} hasClient={record.client !== null} custom={custom} members={members} timeZone={timeZone} readOnly={readOnly} onSaved={reread} />
+            <About person={person} names={record.otherNames} outside={record.outside} hasClient={record.client !== null} custom={custom} members={members} timeZone={timeZone} readOnly={readOnly} onSaved={reread} />
           </Section>
         }
         connected={<Connected record={record} />}
@@ -116,12 +122,15 @@ function Identity({
   record,
   taskContext,
   timeZone,
+  emails,
   readOnly,
   onSaved,
 }: {
   record: PersonRecord;
   taskContext: TaskContext;
   timeZone: string;
+  /** Who is writing, and whether Spector can draft for them. */
+  emails: { viewerId: string; drafts: boolean };
   readOnly: boolean;
   onSaved: () => void;
 }) {
@@ -165,11 +174,11 @@ function Identity({
       <ContactLines email={person.email} phone={person.phone} className="mt-3" />
 
       {/* As HubSpot's contact: log what happened with them, or reach them. Call opens Log call, which
-          dials from the sheet; Email stays a mail link until Messages can write one. */}
+          dials from the sheet; Email opens one to write in, where Spector can draft. */}
       {readOnly ? null : (
         <div role="group" aria-label="Quick actions" className="mt-4 grid auto-cols-fr grid-flow-col gap-1">
           <QuickAction Icon={NotebookPen} label="Note" onClick={(el) => log?.("note", el)} />
-          <QuickAction Icon={Mail} label="Email" href={person.email ? `mailto:${person.email}` : undefined} unavailable="No email on file" />
+          <EmailAction object="person" id={person.id} name={person.name} email={person.email} {...emails} />
           <QuickAction Icon={Phone} label="Call" onClick={(el) => log?.("call", el)} />
           <QuickAction Icon={ListTodo} label="Task" onClick={(el) => tasks?.create(taskContext, el)} />
           <QuickAction Icon={CalendarDays} label="Meeting" onClick={(el) => log?.("meeting", el)} />
@@ -182,6 +191,7 @@ function Identity({
 function About({
   person,
   names,
+  outside,
   hasClient,
   custom,
   members,
@@ -191,6 +201,7 @@ function About({
 }: {
   person: PersonDetail;
   names: OtherName[];
+  outside: OutsideRecord[];
   /** Contact roles are roles at a client: someone at none has none to set. */
   hasClient: boolean;
   custom: RecordCustom;
@@ -224,6 +235,7 @@ function About({
         <Prop label="Created">
           <DateCell at={person.createdAt} timeZone={timeZone} />
         </Prop>
+        <OutsideRecords records={outside} />
       </dl>
       <AllProperties {...shared} name={person.name} choices={NO_CHOICES} builtIn={shown.map(([key, value]) => ({ def: propertyDef("person", key), value }))} />
     </>
