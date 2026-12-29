@@ -185,6 +185,18 @@ describe("recording time", () => {
     await run(sam, "select public.time_entry_delete($1)", [e.id]);
   });
 
+  it("shows a paralegal the time they recorded, at what it is billed for, on the Time page's view", async () => {
+    // The firm bills in tenths of an hour, which a paralegal can't read in the settings: 42 minutes at $225.00.
+    const read = (who: string) => run<{ minutes: number; amount: number; state: string }>(who, "select minutes, amount_cents::int as amount, state from public.work_items where kind = 'time' and person_id = $1 order by minutes desc", [priya]);
+    const hers = (await read(priya)).rows;
+    expect(hers).toHaveLength((await one<{ n: number }>(priya, "select count(*)::int as n from public.time_entries")).n);
+    expect(hers[0]).toMatchObject({ minutes: 42, state: "unbilled" });
+    expect(hers).toEqual((await read(dana)).rows);
+    expect(hers[0]!.amount).toBeGreaterThan(0);
+    // The settings themselves stay closed to her.
+    expect((await run(priya, "select 1 from public.billing_settings where workspace_id = $1", [firmId])).rows).toHaveLength(0);
+  });
+
   it("each sees their own time; billing and attorneys see the matter's; nobody sees across the wall or the firm", async () => {
     const seen = async (who: string) => (await one<{ n: number }>(who, "select count(*)::int as n from public.time_entries")).n;
     const all = (await pg.query<{ n: number }>("select count(*)::int as n from public.time_entries")).rows[0]!.n;
