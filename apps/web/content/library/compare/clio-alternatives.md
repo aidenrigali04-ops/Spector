@@ -6,7 +6,7 @@ keyword: clio alternatives
 pillar: Running a firm
 standfirst: What each one does better than Clio, what you give up, and the sums for a five-person firm.
 date: 2026-12-23
-updated: 2026-12-23
+updated: 2026-12-29
 verified: 2026-12-23
 legal: no
 ---
@@ -89,7 +89,7 @@ Formerly Zola Suite. Email, accounting and LEDES invoices are built into its fir
 
 This is our product, so weigh that. Spector does legal research and runs six checks on every citation, including whether the case exists and whether the quotation is exact. It drafts on request, and its editor opens and saves Word files. Intake forms create leads with a conflict search already run. Calendar, e-signing and invoices are part of it. One plan has everything.
 
-**You give up:** trust accounting, online payment, LEDES, a client portal login and Clio's integration list. A firm that holds client funds needs a separate system for them.
+**You give up:** trust accounting, online payment, task codes in LEDES files, a client portal login and Clio's integration list. A firm that holds client funds needs a separate system for them.
 
 ![One client in Spector with two matters, two agreements, nine documents and three invoices](/site/shots/client-record.webp#1656x1000 "A client’s record in Spector. The client and matters are a sample.")
 
