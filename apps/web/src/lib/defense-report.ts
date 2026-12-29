@@ -267,6 +267,7 @@ const COMPARED = "A member compared the passage with the original page.";
 /** What a page's reading says of a quote on it, in words, the same on the chat card and in the report. */
 export const READING_WORDS: Partial<Record<SupportReason, string>> = {
   source_doubtful: "This page was hard to read, so its text may not match the page. Compare the passage with the original page before relying on it.",
+  source_typed: "Spector couldn't read this page, so a person typed in its text. Compare the passage with the original page before relying on it.",
   reading_unknown: "Nothing shows how well this page was read when the quote was taken. Compare the passage with the original page before relying on it.",
   passage_ambiguous: "These words appear more than once on this page, and nobody has said which place the quote means. Open the page and choose the place.",
   reading_disputed: "A member compared this passage with the original page and found the text differs.",

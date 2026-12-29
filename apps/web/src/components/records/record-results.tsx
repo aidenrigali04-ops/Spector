@@ -199,10 +199,10 @@ function Found({ record: r, words, matters, Heading }: { record: FoundRecord; wo
                     </>
                   ) : null}
                   <Words words={b.words} />
-                  {b.quality === "low_confidence" ? (
+                  {b.quality === "low_confidence" || b.quality === "typed" ? (
                     <>
                       {" "}
-                      <Badge tone={PAGE_QUALITY.low_confidence.tone}>{PAGE_QUALITY.low_confidence.label}</Badge>
+                      <Badge tone={PAGE_QUALITY[b.quality].tone}>{PAGE_QUALITY[b.quality].label}</Badge>
                     </>
                   ) : null}
                 </span>

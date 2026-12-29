@@ -67,3 +67,18 @@ describe("citations for a spreadsheet", () => {
     expect(rows[1]![2]).toBe("'-5 degrees at intake");
   });
 });
+
+describe("a citation from a page a person typed in", () => {
+  const typed = { ...SPAN, quality: "low_confidence" as const, typed: true, revision: 2 };
+  it("says so in the text and in the spreadsheet", () => {
+    const c = portableCitation(typed, "Filed under seal.", ORIGIN);
+    expect(c).toMatchObject({ typed: true, revision: 2 });
+    expect(citationText(c)).toMatch(/^ER notes\.pdf, p\. 4, typed by a person.*: "Filed under seal\." https:/);
+    expect(readCsv(citationsCsv([c]))[1]![3]).toBe("2, typed by a person");
+  });
+  it("leaves the mark off every other page", () => {
+    const c = portableCitation(SPAN, "Lumbar strain.", ORIGIN);
+    expect(c).not.toHaveProperty("typed");
+    expect(citationText(c)).not.toContain("typed");
+  });
+});

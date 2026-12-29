@@ -18,7 +18,7 @@ const cell = (over: Partial<ReviewCell>): ReviewCell => ({
   seen: "x",
   ...over,
 });
-const source = { pageNo: 3, start: 10, end: 18, quote: "Delaware", linkedByName: "Sam Reyes", linkedAt: AT, revision: 2, stale: false };
+const source = { pageNo: 3, start: 10, end: 18, quote: "Delaware", linkedByName: "Sam Reyes", linkedAt: AT, revision: 2, stale: false, typed: false };
 const review = { decision: "reviewed" as const, reason: null, byName: "Sam Reyes", at: AT, outdated: false };
 const question = (over: Partial<ReviewTable["questions"][number]>) => ({
   id: "q1",
@@ -67,6 +67,13 @@ describe("a cell's review state", () => {
 });
 
 describe("the export's rows", () => {
+  it("say that a source's page was typed by a person", () => {
+    const one = (typed: boolean) =>
+      reviewExportRows(table({ questions: [question({})], documents: [{ id: "r1", fileId: "f1", name: "Fax.pdf", removed: false, excluded: null }], cells: [cell({ source: { ...source, typed } })] }), "https://spector.test", TZ)[1]!.at(-1);
+    expect(one(true)).toMatch(/^Fax\.pdf, p\. 3, typed by a person/);
+    expect(one(false)).not.toContain("typed by a person");
+  });
+
   it("give each question its answer, review state and source, and blanks where nothing was answered", () => {
     const rows = reviewExportRows(
       table({
