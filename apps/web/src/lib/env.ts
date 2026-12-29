@@ -44,6 +44,16 @@ export const ConnectorEnv = z.object({
 export type ConnectorEnv = z.infer<typeof ConnectorEnv>;
 
 /**
+ * Members connecting their own tools (HubSpot first), through WorkOS Pipes. WorkOS has nothing to do with signing in
+ * to Spector. Off unless there is a key and the tool is named in SPECTOR_INTEGRATIONS (lib/integrations/settings).
+ */
+export const IntegrationsEnv = z.object({
+  WORKOS_API_KEY: z.string().trim().optional(),
+  /** The tools members can connect, by their id in components/integrations/integrations.ts, separated by commas. */
+  SPECTOR_INTEGRATIONS: z.string().trim().optional(),
+});
+
+/**
  * Cite-check settings (Task 11). Checks are off by default: the routes answer 404 and the UI keeps the
  * sample run. They also stay off in a production deployment until a durable run counter exists (Task 15;
  * see `checksEnabled`). Fixture mode (development only) runs checks on the eval fixtures and the fixture

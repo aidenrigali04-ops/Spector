@@ -3,9 +3,11 @@
 import { SpectorMark } from "@/components/brand/logos";
 import { FOCUS_RING } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { connectTool, disconnectTool, toolStatus, type ToolStatus } from "@/lib/integrations/actions";
+import { readReturn, type ConnectResult } from "@/lib/integrations/return";
 import { ArrowLeft, ArrowUpRight, ChevronRight, Search, X } from "lucide-react";
 import { Dialog } from "radix-ui";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from "react";
 import {
   categoryLabel,
   COMING_SOON,
@@ -54,10 +56,27 @@ export function IntegrationsButton({
     setOwn(next);
     onPage?.(next);
   };
+  // Back from a tool's own consent screen: its page opens again and says how it went, once.
+  const [result, setResult] = useState<ConnectResult | null>(null);
+  const comeBack = useEffectEvent(() => {
+    const back = readReturn(window.location.href);
+    if (!back) return;
+    window.history.replaceState(window.history.state, "", back.rest);
+    setResult(back.result);
+    setShown(back.tool);
+  });
+  useEffect(() => {
+    const timer = setTimeout(() => comeBack(), 0);
+    return () => clearTimeout(timer);
+  }, []);
   const used = first.flatMap((id) => INTEGRATIONS.find((t) => t.id === id) ?? []);
   const stack = [...used, ...STACK_TOOLS.filter((t) => !used.includes(t))].slice(0, STACK_TOOLS.length);
   return (
-    <Dialog.Root open={shown !== null} onOpenChange={(open) => setShown(open ? "all" : null)}>
+    <Dialog.Root open={shown !== null} onOpenChange={(open) => {
+        setResult(null);
+        setShown(open ? "all" : null);
+      }}
+    >
       <Dialog.Trigger
         type="button"
         title={INTEGRATIONS_TITLE}
@@ -87,7 +106,7 @@ export function IntegrationsButton({
             aria-describedby={undefined}
             className="relative flex h-dvh w-full max-w-[920px] animate-pop flex-col overflow-hidden bg-paper text-ink shadow-modal outline-none sm:h-[min(880px,100%)] sm:rounded-3xl"
           >
-            <Panel start={shown === "all" ? null : shown} />
+            <Panel start={shown === "all" ? null : shown} result={result} />
           </Dialog.Content>
         </Dialog.Overlay>
       </Dialog.Portal>
@@ -96,7 +115,7 @@ export function IntegrationsButton({
 }
 
 /** The overlay's two views. What was searched, and where the list was, are kept while a tool's page is open. */
-function Panel({ start }: { start: string | null }) {
+function Panel({ start, result }: { start: string | null; result: ConnectResult | null }) {
   const [shown, setShown] = useState<Integration | null>(() => INTEGRATIONS.find((t) => t.id === start) ?? null);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<IntegrationCategory | null>(null);
@@ -107,6 +126,7 @@ function Panel({ start }: { start: string | null }) {
     return (
       <ToolPage
         tool={shown}
+        result={shown.id === start && from === null ? result : null}
         onBack={() => {
           setFrom(shown.id);
           setShown(null);
@@ -268,9 +288,57 @@ function Directory({
   );
 }
 
-function ToolPage({ tool, onBack }: { tool: Integration; onBack: () => void }) {
+type Doing = "connect" | "disconnect" | null;
+
+/** What to say about a connection: how the last step went, or how things stand. */
+export function connectionLine(name: string, status: ToolStatus, said: ConnectResult | "disconnected" | "stuck" | null): string {
+  if (!status.on) return `Connecting ${name} is coming soon. Nothing is shared until you connect it yourself.`;
+  if (said === "stuck") return `${name} couldn't be disconnected. Try again in a moment.`;
+  if (said === "failed") return `${name} wasn't connected. Try again in a moment.`;
+  if (said === "cancelled") return `You didn't finish connecting ${name}, so nothing is shared.`;
+  if ("failed" in status) return `Spector couldn't check your ${name} connection. Try again in a moment.`;
+  const c = status.connection;
+  if (c?.expired) return `${name} stopped accepting the connection. Connect it again to carry on.`;
+  if (c) return `${c.account ? `Connected to ${c.account}.` : `${name} is connected.`} Only you can use this connection.`;
+  if (said === "disconnected") return `${name} is disconnected. To remove Spector there too, open your connected apps in ${name}.`;
+  return `You'll approve this in ${name}. Nothing is shared until you do.`;
+}
+
+function ToolPage({ tool, result, onBack }: { tool: Integration; result: ConnectResult | null; onBack: () => void }) {
   const back = useRef<HTMLButtonElement>(null);
   useEffect(() => back.current?.focus({ preventScroll: true }), []);
+  const [status, setStatus] = useState<ToolStatus>({ on: false });
+  const [said, setSaid] = useState<Parameters<typeof connectionLine>[2]>(result);
+  const [doing, setDoing] = useState<Doing>(null);
+  useEffect(() => {
+    let here = true;
+    toolStatus(tool.id).then(
+      (s) => here && setStatus(s),
+      () => undefined,
+    );
+    return () => {
+      here = false;
+    };
+  }, [tool.id]);
+  const connection = status.on && !("failed" in status) ? status.connection : null;
+  const connected = connection !== null && !connection.expired;
+
+  async function connect() {
+    setDoing("connect");
+    setSaid(null);
+    const started = await connectTool(tool.id).catch(() => ({ ok: false as const }));
+    // The button stays busy while the browser leaves for the tool's own page.
+    if (started.ok) return window.location.assign(started.url);
+    setDoing(null);
+    setSaid("failed");
+  }
+  async function disconnect() {
+    setDoing("disconnect");
+    const { ok } = await disconnectTool(tool.id).catch(() => ({ ok: false }));
+    if (ok) setStatus({ on: true, connection: null });
+    setSaid(ok ? "disconnected" : "stuck");
+    setDoing(null);
+  }
   return (
     <>
       <div className="flex items-center justify-between border-b border-line py-3 pr-4 pl-3 sm:pr-6">
@@ -299,17 +367,25 @@ function ToolPage({ tool, onBack }: { tool: Integration; onBack: () => void }) {
               <Dialog.Title className="text-3xl font-semibold">{tool.name}</Dialog.Title>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="inline-flex h-6 items-center rounded-full bg-surface px-3 text-xs font-medium text-ink-2">{tool.type}</span>
-                <Soon />
+                {connected ? <Connected /> : status.on ? null : <Soon />}
               </div>
               <p className="text-md text-ink-2">{tool.summary}</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                disabled
-                className="h-11 rounded-full bg-surface px-6 text-base font-semibold text-muted"
+                disabled={!status.on || doing !== null}
+                aria-busy={doing !== null}
+                onClick={connected ? disconnect : connect}
+                className={cn(
+                  "h-11 rounded-full px-6 text-base font-semibold transition-colors",
+                  status.on && !connected
+                    ? "bg-cta text-cta-fg enabled:cursor-pointer enabled:hover:bg-cta-hover disabled:opacity-60"
+                    : "bg-surface text-muted enabled:cursor-pointer enabled:text-ink enabled:hover:bg-surface-2",
+                  FOCUS_RING,
+                )}
               >
-                Connect
+                {doing === "connect" ? "Connecting…" : doing === "disconnect" ? "Disconnecting…" : connected ? "Disconnect" : connection?.expired ? "Connect again" : "Connect"}
               </button>
               <a
                 href={`https://${tool.site}`}
@@ -326,13 +402,13 @@ function ToolPage({ tool, onBack }: { tool: Integration; onBack: () => void }) {
               </a>
             </div>
           </div>
-          <p className="text-base text-muted">
-            Connecting {tool.name} is coming soon. Nothing is shared until you connect it yourself.
+          <p role="status" className="text-base text-muted">
+            {connectionLine(tool.name, status, said)}
           </p>
           <Facts
             title="What it will do"
             facts={[
-              ["Status", COMING_SOON],
+              ["Status", connected ? "Connected" : status.on ? "Not connected" : COMING_SOON],
               ["Access", tool.access],
               ["Syncs", tool.syncs],
               ["Used for", tool.usedFor],
@@ -382,6 +458,15 @@ function Soon({ className }: { className?: string }) {
     >
       <span aria-hidden className="size-1.5 rounded-full bg-warn-mark" />
       {COMING_SOON}
+    </span>
+  );
+}
+
+function Connected() {
+  return (
+    <span className="inline-flex h-6 items-center gap-1.5 rounded-full bg-ok-soft px-2 text-xs font-medium text-ok">
+      <span aria-hidden className="size-1.5 rounded-full bg-ok-mark" />
+      Connected
     </span>
   );
 }

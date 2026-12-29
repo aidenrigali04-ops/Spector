@@ -1,9 +1,17 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ToolStatus } from "@/lib/integrations/actions";
 import { findIntegrations, INTEGRATIONS, STACK_TOOLS } from "./integrations";
 import { IntegrationsButton } from "./integrations-overlay";
+
+const server = vi.hoisted(() => ({
+  toolStatus: vi.fn<(id: string) => Promise<ToolStatus>>(async () => ({ on: false })),
+  connectTool: vi.fn<(id: string) => Promise<{ ok: true; url: string } | { ok: false }>>(async () => ({ ok: false })),
+  disconnectTool: vi.fn(async () => ({ ok: true })),
+}));
+vi.mock("@/lib/integrations/actions", () => server);
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -75,5 +83,56 @@ describe("the integrations overlay", () => {
     expect(dialog()!.textContent).toContain("No integrations match “zzz”.");
     act(() => named(`Show all ${INTEGRATIONS.length}`).click());
     expect(cards()).toHaveLength(INTEGRATIONS.length);
+  });
+});
+
+describe("connecting a tool that is turned on", () => {
+  const openTool = async (id: string) => {
+    await open();
+    act(() => cards().find((c) => c.dataset.tool === id)!.click());
+    await flush();
+  };
+  const press = async (name: string) => {
+    act(() => named(name).click());
+    await flush();
+  };
+
+  it("offers Connect, and says so when it couldn't start", async () => {
+    server.toolStatus.mockResolvedValueOnce({ on: true, connection: null });
+    await openTool("hubspot");
+    expect(dialog()!.textContent).not.toContain("Coming soon");
+    expect(dialog()!.textContent).toContain("You'll approve this in HubSpot. Nothing is shared until you do.");
+    await press("Connect");
+    expect(server.connectTool).toHaveBeenCalledWith("hubspot");
+    expect(dialog()!.querySelector('[role="status"]')!.textContent).toBe("HubSpot wasn't connected. Try again in a moment.");
+  });
+
+  it("names the account that is connected, and disconnects it", async () => {
+    server.toolStatus.mockResolvedValueOnce({ on: true, connection: { account: "Hale & Co", expired: false } });
+    await openTool("hubspot");
+    expect(dialog()!.textContent).toContain("Connected to Hale & Co. Only you can use this connection.");
+    await press("Disconnect");
+    expect(dialog()!.textContent).toContain("HubSpot is disconnected.");
+    expect(named("Connect")).toBeTruthy();
+  });
+
+  it("asks to connect again when the tool stopped accepting it", async () => {
+    server.toolStatus.mockResolvedValueOnce({ on: true, connection: { account: null, expired: true } });
+    await openTool("hubspot");
+    expect((named("Connect again") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("opens at the tool on the way back, says how it went, and cleans the address", async () => {
+    act(() => root!.unmount());
+    window.history.replaceState(null, "", "/dashboard?integration=hubspot&result=cancelled&keep=1");
+    server.toolStatus.mockResolvedValueOnce({ on: true, connection: null });
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    act(() => root!.render(<IntegrationsButton />));
+    await flush();
+    await flush();
+    expect(dialog()!.querySelector("h2")!.textContent).toBe("HubSpot");
+    expect(dialog()!.textContent).toContain("You didn't finish connecting HubSpot, so nothing is shared.");
+    expect(window.location.search).toBe("?keep=1");
+    window.history.replaceState(null, "", "/");
   });
 });

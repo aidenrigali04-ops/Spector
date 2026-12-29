@@ -1,6 +1,6 @@
 /**
- * The tools Spector will connect to, as the Integrations overlay lists them. None can be connected yet, so every one
- * says "Coming soon" and is described by what it will do. When a connection ships, give its entry a way to connect.
+ * The tools Spector will connect to, as the Integrations overlay lists them. Each card says "Coming soon", and each is
+ * described by what it will do. A tool turned on in lib/integrations/settings (HubSpot) can be connected on its page.
  * To add a tool: one entry here, and its drawing in logos.tsx (else its initials show).
  */
 
