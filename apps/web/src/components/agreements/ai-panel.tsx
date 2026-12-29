@@ -310,7 +310,7 @@ function Panel({
                   <li key={t.problem}>
                     {t.variable ? `${variableInfo(t.variable).label} is empty.` : t.problem}{" "}
                     <button type="button" onClick={() => onFix(t)} className="font-medium text-cta-ink underline-offset-2 hover:underline">
-                      {FIX[t.fix]}
+                      {t.blank ? FIX.variables : FIX[t.fix]}
                     </button>
                   </li>
                 ))}

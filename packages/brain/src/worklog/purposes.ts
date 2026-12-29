@@ -79,6 +79,8 @@ export const WORK_PURPOSES = [
   "docs_records",
   /** Finding what the firm's records have for the blanks of a document (Smart fill). */
   "docs_fill",
+  /** Rewording what's selected in a draft agreement, for the lawyer to use or not. */
+  "agreements_reword",
   /** Rough notes of a call or a meeting, written out as it's logged, with what they leave to be done and what has changed. */
   "clients_log",
   /** Something pasted (a signature, a letterhead, an engagement letter), read for the client or the people it's about. */

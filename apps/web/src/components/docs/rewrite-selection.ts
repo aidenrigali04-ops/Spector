@@ -135,7 +135,7 @@ function readAt(doc: ProseMirrorNode, { from, to }: Spot, kept: readonly Kept[])
  * New words look like those they take the place of, in what those have in common (one bold word doesn't make the rest
  * bold), or like those before them; they're no part of a link they only stand by.
  */
-function marksFor(doc: ProseMirrorNode, from: number, to: number, start: number): readonly Mark[] {
+export function marksFor(doc: ProseMirrorNode, from: number, to: number, start: number): readonly Mark[] {
   const marks = (pos: number) => (doc.nodeAt(pos)?.isText ? doc.nodeAt(pos)!.marks : []);
   if (from < to) {
     let shared = marks(from);

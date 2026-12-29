@@ -135,7 +135,7 @@ export function recordedRewrites(recordings: readonly RecordedRewrite[]): Record
  * A recorded change to a selection, asked for in one's own words (`packages/evals/fixtures/features/docs-change.json`):
  * for a request that has the words in `when`, on a selection, or a draft of it, that has those in `on`.
  */
-const RecordedChange = RecordedRewrite.omit({ how: true }).extend({
+export const RecordedChange = RecordedRewrite.omit({ how: true }).extend({
   on: z.string(),
   newText: z.boolean().default(false),
   /** The passages and records its facts are from, by words they hold. */

@@ -9,6 +9,7 @@ import { useId, useState } from "react";
 import type { LogChoices } from "@/server/crm/client-record";
 import type { Member } from "@/server/crm/members";
 import type { OtherName } from "@/server/crm/other-names";
+import type { OutsideRecord } from "@/server/crm/outside-records";
 import type { RecordCustom } from "@/server/crm/record-custom";
 import type { PersonDetail, PersonRecord } from "@/server/crm/person-record";
 import type { RecordRef } from "@/server/crm/timeline";
@@ -18,6 +19,7 @@ import { DateCell } from "./cells";
 import { useListHref } from "./list-memory";
 import { ActivityProvider, useActivityActions } from "./log-sheets";
 import { OtherNames } from "./other-names";
+import { OutsideRecords } from "./outside-records";
 import { EditableProperty, propertyDef, ReadOnlyProperty, RecordAnnouncer, type PropertyChoices } from "./properties";
 import { ContactLines, OPPOSED, PARTY_ROLE, Prop, STATUS_WORD, UpcomingTasks, WorkLine } from "./record-parts";
 import { DeletedBanner, RecordActionsMenu } from "./record-actions";
@@ -72,7 +74,7 @@ export function PersonRecordView({
         identity={<Identity record={record} taskContext={taskContext} timeZone={timeZone} readOnly={readOnly} onSaved={reread} />}
         details={
           <Section title="About this person">
-            <About person={person} names={record.otherNames} hasClient={record.client !== null} custom={custom} members={members} timeZone={timeZone} readOnly={readOnly} onSaved={reread} />
+            <About person={person} names={record.otherNames} outside={record.outside} hasClient={record.client !== null} custom={custom} members={members} timeZone={timeZone} readOnly={readOnly} onSaved={reread} />
           </Section>
         }
         connected={<Connected record={record} />}
@@ -182,6 +184,7 @@ function Identity({
 function About({
   person,
   names,
+  outside,
   hasClient,
   custom,
   members,
@@ -191,6 +194,7 @@ function About({
 }: {
   person: PersonDetail;
   names: OtherName[];
+  outside: OutsideRecord[];
   /** Contact roles are roles at a client: someone at none has none to set. */
   hasClient: boolean;
   custom: RecordCustom;
@@ -224,6 +228,7 @@ function About({
         <Prop label="Created">
           <DateCell at={person.createdAt} timeZone={timeZone} />
         </Prop>
+        <OutsideRecords records={outside} />
       </dl>
       <AllProperties {...shared} name={person.name} choices={NO_CHOICES} builtIn={shown.map(([key, value]) => ({ def: propertyDef("person", key), value }))} />
     </>
