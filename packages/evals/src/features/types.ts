@@ -1,4 +1,5 @@
 import type { StructuredModel } from "@spector/brain";
+import { AI_RECORD_KINDS } from "@spector/core";
 import { z } from "zod";
 import { LabelBasis } from "../schema";
 
@@ -10,6 +11,12 @@ export const caseMeta = {
   reviewed: z.boolean(),
   reviewer: z.string().optional(),
 };
+
+/** One of the firm's records, as a case gives it. */
+export const AiRecordCase = z.object({ kind: z.enum(AI_RECORD_KINDS), title: z.string(), of: z.string(), href: z.string(), text: z.string(), at: z.string().optional() });
+
+/** Patterns to look for in what came back. */
+export const PatternList = z.array(z.string().min(1).refine((v) => { try { return Boolean(new RegExp(v)); } catch { return false; } }, "not a pattern"));
 
 export interface FeatureScore {
   pass: boolean;

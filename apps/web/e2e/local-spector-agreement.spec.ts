@@ -1,35 +1,32 @@
-import { expect as baseExpect, test, type Page } from "@playwright/test";
+import { expect as baseExpect, test, type Locator, type Page } from "@playwright/test";
 import { LETTER, LETTER_ID, openAgreement } from "./agreements-support";
 import { AUTH_STATE, expectAccessible, expectHydrated } from "./docs-support";
 
 /*
- * Spector rewording what's selected in a draft agreement (AI in Agreements, part 1), on local mode's seeded firm with
- * recorded answers: from the button beside the words and from the toolbar, read first, put in as the lawyer's own edit
- * and saved. On a copy of the seeded letter: other specs count on the letter itself.
+ * Spector on a draft agreement (AI in Agreements), on local mode's seeded firm with recorded answers. Part 1 rewords
+ * what's selected, from the button beside the words and from the toolbar. Part 2 finds or writes a clause, from the
+ * toolbar and from the clause library. Either is read first, then goes in as the lawyer's own edit and is saved. Each on
+ * its own copy of the seeded letter: other specs count on the letter itself.
  */
 
 const expect = baseExpect.configure({ timeout: 45_000 });
 test.setTimeout(240_000);
 test.use({ storageState: AUTH_STATE.dana, viewport: { width: 1440, height: 900 } });
 
-const TITLE = "Engagement letter · Bellhaven reworded";
 const ENDING = "You may end our representation at any time.";
 const SHORTER = "Otherwise it ends when the work described above is done.";
 const IN_WRITING = "You may end our representation at any time by telling us in writing.";
 
 const text = (page: Page) => page.getByRole("textbox", { name: "Agreement text" });
-const toolbar = (page: Page) => page.getByRole("button", { name: "Reword what's selected" });
+const toolbar = (page: Page) => page.getByRole("button", { name: "Write or reword with Spector" });
 const own = (page: Page) => page.getByRole("dialog", { name: "Change what's selected" });
 const saved = (page: Page) => expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
-const select = async (page: Page, words: string) => {
-  await text(page).getByText(words).click({ clickCount: 3 });
-  await expect(toolbar(page)).toBeEnabled();
-};
+const select = (page: Page, words: string) => text(page).getByText(words).click({ clickCount: 3 });
 const shot = async (page: Page, name: string) => {
-  if (process.env.SPECTOR_E2E_SHOTS) await page.screenshot({ path: `${process.env.SPECTOR_E2E_SHOTS}/agreement-reword-${name}.png` });
+  if (process.env.SPECTOR_E2E_SHOTS) await page.screenshot({ path: `${process.env.SPECTOR_E2E_SHOTS}/agreement-${name}.png` });
 };
-
-test("what's selected in a draft is reworded, read first, and saved as the lawyer's own edit", async ({ page }) => {
+/** Opens a copy of the seeded letter, with a name of its own. */
+const openCopy = async (page: Page, title: string) => {
   await openAgreement(page, LETTER_ID, LETTER);
   const more = page.getByRole("button", { name: "More actions" });
   await expectHydrated(more);
@@ -37,27 +34,41 @@ test("what's selected in a draft is reworded, read first, and saved as the lawye
   await page.getByRole("menuitem", { name: "Duplicate" }).click();
   await expect(page.getByRole("heading", { level: 1, name: `Copy of ${LETTER}` })).toBeVisible();
   const name = page.getByRole("textbox", { name: "Agreement name" });
-  await name.fill(TITLE);
+  await name.fill(title);
   const renamed = page.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/agreements/"));
   await name.press("Enter");
   await renamed;
+  await expect(text(page)).toBeVisible();
+};
+/** On a phone, all of the card is on the screen, and nothing pushes the page sideways. */
+const fitsPhone = async (page: Page, card: Locator) => {
+  const box = (await card.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(390);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+};
+
+test("what's selected in a draft is reworded, read first, and saved as the lawyer's own edit", async ({ page }) => {
+  await openCopy(page, "Engagement letter · Bellhaven reworded");
   const url = page.url();
 
+  // With nothing selected there's nothing to reword.
+  await toolbar(page).click();
+  await expect(page.getByRole("menuitem", { name: "In your own words" })).toBeDisabled();
+  await page.keyboard.press("Escape");
   // From the button beside the words, in one of the menu's ways.
-  await expect(text(page)).toBeVisible();
-  await expect(toolbar(page)).toBeDisabled();
   await select(page, ENDING);
   await page.getByRole("button", { name: "Spector, on what's selected" }).click();
   await expect(page.getByRole("menuitem", { name: "Plainer" })).toBeVisible();
   await expectAccessible(page);
-  await shot(page, "menu");
+  await shot(page, "reword-menu");
   await page.getByRole("menuitem", { name: "Shorter" }).click();
   const card = page.getByRole("dialog", { name: "Shorter" });
   await expect(card.locator("ins").first()).toBeVisible();
   await expect(card).toBeFocused();
   await expect(text(page)).not.toContainText(SHORTER);
   await expectAccessible(page);
-  await shot(page, "card");
+  await shot(page, "reword-card");
   await card.getByRole("button", { name: "Use it" }).click();
   await expect(card).toBeHidden();
   await expect(text(page)).toContainText(SHORTER);
@@ -70,6 +81,7 @@ test("what's selected in a draft is reworded, read first, and saved as the lawye
   await select(page, ENDING);
   await toolbar(page).focus();
   await page.keyboard.press("Enter");
+  await expect(page.getByRole("menuitem", { name: "In your own words" })).toBeEnabled();
   await page.getByRole("menuitem", { name: "In your own words" }).press("Enter");
   await expect(own(page).getByRole("textbox", { name: "What to change" })).toBeFocused();
   await expect(own(page)).toContainText("never the firm's notes");
@@ -81,7 +93,7 @@ test("what's selected in a draft is reworded, read first, and saved as the lawye
   await page.keyboard.press("Enter");
   await expect(own(page).locator("ins")).toContainText(["by telling us in writing"]);
   await expectAccessible(page);
-  await shot(page, "own-words");
+  await shot(page, "reword-own-words");
   await own(page).getByRole("button", { name: "Use it" }).click();
   await expect(text(page)).toContainText(IN_WRITING);
   await saved(page);
@@ -96,12 +108,95 @@ test("what's selected in a draft is reworded, read first, and saved as the lawye
   await toolbar(page).click();
   await page.getByRole("menuitem", { name: "In your own words" }).click();
   await expect(own(page).getByRole("textbox", { name: "What to change" })).toBeFocused();
-  const box = (await own(page).boundingBox())!;
-  expect(box.x).toBeGreaterThanOrEqual(0);
-  expect(box.x + box.width).toBeLessThanOrEqual(390);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await fitsPhone(page, own(page));
   await expectAccessible(page);
-  await shot(page, "phone");
+  await shot(page, "reword-phone");
   await page.keyboard.press("Escape");
   await expect(own(page)).toBeHidden();
+});
+
+const FEE_DISPUTES = "whose decision binds us both";
+const NEW_ONE = "we will talk it through with you first";
+const LATE = "unpaid 15 days after it is due carries a late charge of [NEEDED: the late charge's rate]";
+
+test("a clause is the library's own where it has one, and written where it doesn't, with its blanks left to fill", async ({ page }) => {
+  await openCopy(page, "Engagement letter · Bellhaven with clauses");
+  const url = page.url();
+  const card = page.getByRole("dialog", { name: "Write a clause" });
+  const request = card.getByRole("textbox", { name: "What to write" });
+  const draft = card.locator("[data-written]");
+
+  // Every button of the toolbar is in view beside the tools.
+  expect(await page.getByRole("toolbar", { name: "Formatting" }).evaluate((bar) => bar.scrollWidth - bar.clientWidth)).toBeLessThanOrEqual(0);
+  // From the toolbar, with the keyboard alone: the library has this one.
+  await toolbar(page).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("menuitem", { name: "Write a clause…" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(request).toBeFocused();
+  await expect(card).toContainText("Your clause library comes first.");
+  await expectAccessible(page);
+  await shot(page, "write-ask");
+  await page.keyboard.type("What happens if we disagree about our fees");
+  await page.keyboard.press("Enter");
+  await expect(draft).toContainText(FEE_DISPUTES);
+  await expect(card).toContainText("Spector's starter clause “Fee disputes go to arbitration”, word for word.");
+  await expect(text(page)).not.toContainText(FEE_DISPUTES);
+  await expectAccessible(page);
+  await shot(page, "write-kept");
+  await card.getByRole("button", { name: "Use it" }).click();
+  await expect(card).toBeHidden();
+  await expect(text(page)).toContainText(FEE_DISPUTES);
+  await expect(text(page)).toBeFocused();
+  // One undo takes it back.
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(text(page)).not.toContainText(FEE_DISPUTES);
+
+  // Not the library's words, but new ones.
+  await toolbar(page).click();
+  await page.getByRole("menuitem", { name: "Write a clause…" }).click();
+  await request.fill("What happens if we disagree about our fees");
+  await page.keyboard.press("Enter");
+  await card.getByRole("button", { name: "Write a new one" }).click();
+  await expect(draft).toContainText(NEW_ONE);
+  await expect(card).not.toContainText("word for word");
+  await card.getByRole("button", { name: "Use it" }).click();
+  await expect(text(page)).toContainText(NEW_ONE);
+
+  // The library is searched for one it doesn't have.
+  await page.getByRole("button", { name: "Clause", exact: true }).click();
+  await page.getByRole("searchbox", { name: "Search clauses" }).fill("late fee");
+  await expect(page.getByText("No clause matches “late fee”.")).toBeVisible();
+  await page.getByRole("button", { name: "Write one with Spector" }).click();
+  await expect(draft).toContainText("[NEEDED: number of days]");
+  await expect(card).toContainText("Left blank for you: number of days, the late charge's rate");
+  await expectAccessible(page);
+  await shot(page, "write-blanks");
+  await card.getByRole("textbox", { name: "What to change" }).fill("Make it after 15 days");
+  await page.keyboard.press("Enter");
+  await expect(draft).toContainText(LATE);
+  await card.getByRole("button", { name: "Use it" }).click();
+  await expect(text(page)).toContainText(LATE);
+  await saved(page);
+  await page.goto(url);
+  await expect(text(page)).toContainText(LATE);
+  await expect(text(page)).toContainText(NEW_ONE);
+  await expect(text(page)).not.toContainText(FEE_DISPUTES);
+
+  // On a phone. A line to sign on is never written.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectHydrated(toolbar(page));
+  await toolbar(page).click();
+  await page.getByRole("menuitem", { name: "Write a clause…" }).click();
+  await expect(request).toBeFocused();
+  await fitsPhone(page, card);
+  await expectAccessible(page);
+  await page.keyboard.type("Add a signature block for Jordan");
+  await page.keyboard.press("Enter");
+  await expect(card).toContainText("Signatures are placed from the Fields tab.");
+  await fitsPhone(page, card);
+  await expectAccessible(page);
+  await shot(page, "write-phone");
+  await page.keyboard.press("Escape");
+  await expect(card).toBeHidden();
 });

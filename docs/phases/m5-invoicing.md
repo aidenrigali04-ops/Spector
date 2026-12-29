@@ -966,7 +966,7 @@ Every invoicing page was walked at 1440, 390 and 320 pixels beside Stripe's (202
 
 ### 7c tasks: the acceptance list
 
-- [ ] Every row of Acceptance below names the test that proves it, and the ones that had none get one: `local-z-billing-acceptance.spec.ts` in the browser, `amounts.test.ts` for the shared money cases.
+- [x] Every row of Acceptance below names the test that proves it, and the ones that had none get one: `local-z-billing-acceptance` in the browser, `amounts.test.ts` for the shared money cases, `billing-paralegal.test.ts` for every table and function, and `invoice-number-race.sh` for ten invoices finalized at once.
 
 ## Slices 2 to 7, outlined
 
@@ -1001,18 +1001,28 @@ Rules on top of ai-slices.md:
 
 ## Acceptance
 
-M5 is done when each of these passes as a Playwright test on the seeded data, and the full gates are green.
+M5 is done when each of these passes on the seeded data, and the full gates are green. Under each is the test that proves it (Slice 7c): browser specs are in `apps/web/e2e`, database tests in `packages/db/test`, server tests in `apps/web/src/server/billing`.
 
-- [ ] A week of logged work on Office lease renewal becomes a draft that the attorney reviews and approves; it's sent, paid with 4242 4242 4242 4242 on the pay page, and shows as paid on Acme's record, with the invoice and the receipt in Mailpit.
-- [ ] The list's tabs, counts and totals match the seeded data and change as soon as an invoice changes state.
-- [ ] Every amount agrees to the cent in the editor, the PDF, the email, the pay page and the database, for every case in `money-cases.json`.
-- [ ] Numbers stay gap-free and unique when ten drafts are finalized at once, and a voided invoice keeps its number.
-- [ ] A finalized invoice can't change by any path; corrections go through credit notes or revision, and both show on the timeline.
-- [ ] A paralegal sees their own time and expenses and nothing else of billing, on every page, address and function.
-- [ ] The pay link shows one invoice to whoever holds it and nothing else; a void or paid invoice can't be paid; the amount always comes from the server.
-- [ ] The declined and authentication cards behave as they do in Stripe, and a retried payment charges once.
-- [ ] Reminders go out on the firm's schedule on the simulated clock, once each, and stop when the invoice is paid or voided.
-- [ ] Every page passes axe, works by keyboard alone, and holds up at 390 pixels wide.
+- [x] A week of logged work becomes a draft that the attorney reviews and approves; it's sent, paid with 4242 4242 4242 4242 on the pay page, and shows as paid on the client's record, with the invoice and the receipt emailed.
+  - `local-z-billing-acceptance` ("a week of work", "approved, sent and paid"). It bills Ridgeway's acquisition: Dana leads both that and the lease, but only on the acquisition does somebody else prepare the bill for Dana's approval. Local mode writes each email to a folder, and the test reads them there.
+- [x] The list's tabs, counts and totals match the seeded data and change as soon as an invoice changes state.
+  - `local-invoices` and `billing.test.ts` for the seeded counts and totals; `local-z-billing-acceptance` for the counts before and after sending and paying.
+- [x] Every amount agrees to the cent in the editor, the PDF, the email, the pay page and the database, for every case in `money-cases.json`.
+  - `amounts.test.ts`: each case is saved, finalized, read back from the PDF's own words, emailed and opened by its link. The editor adds up with the function that `packages/core/src/billing/money.test.ts` holds to the same cases, and the database's own sums are in `invoices.test.ts`.
+- [x] Numbers stay gap-free and unique when ten drafts are finalized at once, and a voided invoice keeps its number.
+  - `supabase/tests/invoice-number-race.sh`: ten connections at one moment on a real Postgres, on every pull request. A failed finalize uses no number: `invoices.test.ts`.
+- [x] A finalized invoice can't change by any path; corrections go through credit notes or revision, and both show on the timeline.
+  - `invoices.test.ts` ("a finalized invoice is locked"), `credit-notes.test.ts`, and in the browser `local-z-billing-acceptance`, `local-revise-invoice` and `local-refunds-credit`.
+- [x] A paralegal sees their own time and expenses and nothing else of billing, on every page, address and function.
+  - `billing-paralegal.test.ts` asks every table, view and function that touches billing, from the database's own lists, so one added later fails until it has an answer. `local-z-billing-acceptance` opens every page under Invoices and its settings the same way.
+- [x] The pay link shows one invoice to whoever holds it and nothing else; a void or paid invoice can't be paid; the amount always comes from the server.
+  - `payments.test.ts` in the database ("the pay link", "the processor") and on the server; `local-z-billing-acceptance` for a paid and a voided invoice's link.
+- [x] The declined and authentication cards behave as they do in Stripe, and a retried payment charges once.
+  - `payments.test.ts` in both places, `local-payments`, and a double press on Pay in `local-z-billing-acceptance`.
+- [x] Reminders go out on the firm's schedule on the simulated clock, once each, and stop when the invoice is paid or voided.
+  - `invoice-email.test.ts` ("reminders"), `email.test.ts` and `local-send-invoice`.
+- [x] Every page passes axe, works by keyboard alone, and holds up at 390 pixels wide.
+  - `local-z-billing-acceptance` opens every page for axe and at 390 pixels, and writes and finalizes an invoice without a mouse; `local-run-phones` goes down to 320 pixels. What a screen reader says has been checked by name and role, not yet by a person listening.
 
 ### Skipped until a live AI key
 

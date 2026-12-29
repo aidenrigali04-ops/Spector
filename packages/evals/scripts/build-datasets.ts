@@ -53,11 +53,15 @@ import { buildClientsBriefCases } from "./features/clients-brief";
 import { buildDocsFindingsCases } from "./features/docs-findings";
 import { buildDocsFillCases } from "./features/docs-fill";
 import { buildDocsTranslateCases } from "./features/docs-translate";
+import { buildDocsHandOnCases } from "./features/docs-hand-on";
 import { buildDocsRecordsCases } from "./features/docs-records";
 import { buildClientsLogCases } from "./features/clients-log";
+import { buildClientsFollowUpCases } from "./features/clients-follow-up";
+import { buildClientsNextStepCases } from "./features/clients-next-step";
 import { buildClientsPasteCases } from "./features/clients-paste";
 import { buildDocsReadCases } from "./features/docs-read";
 import { buildAgreementsRewordCases } from "./features/agreements-reword";
+import { buildAgreementsWriteCases } from "./features/agreements-write";
 import { buildDocsChangeCases } from "./features/docs-change";
 import { buildDocsRewriteCases } from "./features/docs-rewrite";
 import { buildDocsDraftCases } from "./features/docs-draft";
@@ -2313,6 +2317,7 @@ export function writeFeatureSets(): void {
     "docs-records": buildDocsRecordsCases(),
     "docs-fill": buildDocsFillCases(),
     "docs-translate": buildDocsTranslateCases(),
+    "docs-hand-on": buildDocsHandOnCases(),
     "messages-read": buildMessagesReadCases(),
     "messages-catch-up": buildMessagesCatchUpCases(),
     "messages-search": buildMessagesSearchCases(),
@@ -2322,7 +2327,10 @@ export function writeFeatureSets(): void {
     "meetings-recap": buildMeetingsRecapCases(),
     "clients-brief": buildClientsBriefCases(),
     "agreements-reword": buildAgreementsRewordCases(),
+    "agreements-write": buildAgreementsWriteCases(),
     "clients-log": buildClientsLogCases(),
+    "clients-follow-up": buildClientsFollowUpCases(),
+    "clients-next-step": buildClientsNextStepCases(),
     "clients-paste": buildClientsPasteCases(),
   };
   for (const [name, cases] of Object.entries(sets)) {
