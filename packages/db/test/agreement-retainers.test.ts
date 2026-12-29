@@ -398,7 +398,7 @@ describe("when it can't be asked for, the agreement is still signed", () => {
 describe("asking for it afterwards, from the agreement", () => {
   const askNow = async (who: string, ag: string, byEmail = false) => (await run<{ id: string }>(who, "select public.agreement_retainer_ask($1, $2)::text as id", [ag, byEmail])).rows[0]!.id;
   /** One whose lawyer left before it was signed. */
-  const unaskedFor = async (matter = dispute) => {
+  const unaskedFor = async (matter: string = dispute) => {
     const ag = await sent({ by: lou, days: 5, matter });
     await during(
       ["delete from public.workspace_members where workspace_id = $1 and user_id = $2", [firmId, lou]],
