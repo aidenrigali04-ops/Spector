@@ -69,7 +69,7 @@ Ours. The AI isn't a separate assistant: it researches with each citation checke
 
 The price is $195 a month after a 7-day trial, and for a whole firm we agree a plan with you.
 
-What you'd lose coming from MyCase: online payments, trust accounting, client text messages, a client portal login, and task codes in LEDES files. If your firm holds client money every week, stay where you are or keep a separate trust system. We'd rather say it now than after you've moved.
+What you'd lose coming from MyCase: online payments, trust accounting, client text messages, and a client portal login. If your firm holds client money every week, stay where you are or keep a separate trust system. We'd rather say it now than after you've moved.
 
 ## When to stay with MyCase
 

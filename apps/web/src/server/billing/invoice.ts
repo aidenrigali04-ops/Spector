@@ -120,7 +120,8 @@ export async function readInvoiceOn(q: Queryable, firmId: string, id: string): P
       `select l.id::text as id, l.kind::text as kind, l.entry_date::text as "entryDate", l.timekeeper_id::text as "timekeeperId",
               l.timekeeper_name as "timekeeperName", l.description, l.minutes, l.quantity, l.rate_cents as "rateCents",
               l.amount_cents as "amountCents", l.time_entry_id::text as "timeEntryId", l.expense_id::text as "expenseId",
-              l.list_cents as "listCents", l.write_down_cents as "writeDownCents", l.no_charge as "noCharge", l.adjust_note as "adjustNote"
+              l.list_cents as "listCents", l.write_down_cents as "writeDownCents", l.no_charge as "noCharge", l.adjust_note as "adjustNote",
+              l.task_code as "taskCode", l.activity_code as "activityCode"
        from public.invoice_lines l where l.invoice_id = $1 order by l.position`,
       [id],
     ),

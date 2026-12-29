@@ -68,7 +68,7 @@ That's what we built Spector for. It checks each citation in six ways, including
 
 ![A citation check in Spector: one case not found, one quotation that doesn’t match, and one verified](/site/shots/cites.webp#1656x1000 "A citation check in Spector. The firm and the brief are a sample.")
 
-It isn't the choice if you need trust accounting, LEDES files with task codes, online payments or automatic court-rule deadlines. Practice systems with those features have AI too: MyCase calls its version [8am IQ](https://www.mycase.com/pricing/), and Smokeball has [Archie](https://www.smokeball.com/pricing).
+It isn't the choice if you need trust accounting, online payments or automatic court-rule deadlines. Practice systems with those features have AI too: MyCase calls its version [8am IQ](https://www.mycase.com/pricing/), and Smokeball has [Archie](https://www.smokeball.com/pricing).
 
 ```next
 ```

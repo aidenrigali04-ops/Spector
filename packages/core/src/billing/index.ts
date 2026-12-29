@@ -8,6 +8,7 @@ export * from "./payments";
 export * from "./corrections";
 export * from "./disputes";
 export * from "./runs";
+export * from "./codes";
 export * from "./ledes";
 export * from "./overview";
 export * from "./budget";

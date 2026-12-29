@@ -89,7 +89,7 @@ Both go further on workflow and billing rules than a five-person firm needs. Cen
 
 We make Spector, so apply the same doubt you'd apply to any vendor. It's strongest where the others are thin: an editor for legal documents, answers that name the passage they came from, and a check on every citation before you file. Clients, conflicts, matters, calendar, e-signature, time and invoices are in the same place at one price.
 
-Here's what it doesn't have. There's no trust accounting and no online payment collection, so you'd keep client money in your accounting system. Its LEDES files don't carry task codes yet, and it doesn't calculate court deadlines from rules. If those are daily needs, pick from the products above.
+Here's what it doesn't have. There's no trust accounting and no online payment collection, so you'd keep client money in your accounting system. It doesn't calculate court deadlines from rules. If those are daily needs, pick from the products above.
 
 ```next
 Clients, matters, documents, signing, deadlines and invoices on one record, with a lawyer’s approval before anything leaves the firm.
