@@ -20,6 +20,7 @@ import { docsHandOn } from "./docs-hand-on";
 import { docsComments } from "./docs-comments";
 import { docsRecords } from "./docs-records";
 import { invoicesPrebill } from "./invoices-prebill";
+import { invoicesTime } from "./invoices-time";
 import { docsRead } from "./docs-read";
 import { docsRewrite } from "./docs-rewrite";
 import { docsWrite } from "./docs-write";
@@ -68,6 +69,7 @@ export const FEATURE_EVALS: Readonly<Record<string, FeatureEval>> = {
   [clientsFilters.name]: clientsFilters,
   [clientsCleanup.name]: clientsCleanup,
   [invoicesPrebill.name]: invoicesPrebill,
+  [invoicesTime.name]: invoicesTime,
 };
 
 export interface FeatureOutcome extends FeatureScore {

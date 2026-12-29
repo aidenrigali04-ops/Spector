@@ -208,7 +208,7 @@ async function namedIn(q: Queryable, firmId: string, texts: readonly string[]): 
 }
 
 /** Every stretch of a run of capitalized words that may be a name, the longest first: not one that starts with "Compare the". */
-function stretches(parts: readonly string[]): [number, number][] {
+export function stretches(parts: readonly string[]): [number, number][] {
   const out: [number, number][] = [];
   for (let size = parts.length; size > 0; size--)
     for (let from = 0; from + size <= parts.length; from++) {

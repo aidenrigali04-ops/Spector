@@ -911,7 +911,14 @@ Where it is: the rules in `packages/core/src/billing/day.ts`, the reading in `ap
 
 **Second part: the words** (switch `invoices-time`): Spector writes the descriptions of one matter's things, from what was done that day. It never fills in hours.
 
-- [ ] Its tasks come here before it's built.
+- [x] On a matter in "From your day", one press has Spector write its descriptions, from the things themselves: what the person added or changed in a document that day, the shared notes of a meeting they were at, what they typed about a call, an event's title, a finished task, what they did with an agreement. One matter and one call a press (`POST /api/billing/time/words`), read again as the person asking.
+- [x] Never hours: the answer has no place for them. A description that names a length of time, an amount of money, or a figure, a day or a quotation its own source doesn't have is dropped, as is one that says something was filed, served or signed when the source doesn't, or that names another client. The first words stay in its place, and it's said.
+- [x] A client will read it, so it says what was worked on and not what was thought: no strategy, no view of the judge or the other side, no settlement position. Cases for each, and for a source with instructions in it.
+- [x] What's written goes only into fields the person hasn't typed in, says it was written by Spector until it's changed, and can be put back. Nothing is recorded until they press Record.
+- [x] A client who said no to AI is refused before anything is given to a model. A meeting where someone said no has its notes left out, and the person is told. So are private notes left out, and what was too long to read whole is said.
+- [x] Tests: what's kept and dropped, the route (walls, off, declined, nothing written), the sheet, a browser spec on recordings, and the cases.
+
+Where it is: the call and what's kept of its answer in `packages/brain/src/features/invoices/day-words.ts`, what each thing holds and the check for other clients' names in `apps/web/src/server/billing/day-words.ts`, the route, and `WriteWords` in `components/billing/day-sheet.tsx`. At most twelve things are written at once; the button then offers the rest.
 
 ### 6d to 6g
 

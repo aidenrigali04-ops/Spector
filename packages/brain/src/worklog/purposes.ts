@@ -95,6 +95,8 @@ export const WORK_PURPOSES = [
   "agreements_draft",
   /** Finding a signed agreement's billing terms, to compare a draft invoice with. */
   "invoices_prebill",
+  /** Writing what a person did on a matter in a day, for their time entries. */
+  "invoices_time",
   /** Rough notes of a call or a meeting, written out as it's logged, with what they leave to be done and what has changed. */
   "clients_log",
   /** Drafting the email that follows a call, a meeting or a note, for a person to change and send themselves. */
