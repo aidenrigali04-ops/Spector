@@ -821,7 +821,6 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 ### From D, Slice 6 (the exact passage; 2026-12-21)
 
-- The page image shows no highlight: nothing records where on the image a passage is. The columns for it (`image_region`, `printed_page`, `line_from`, `line_to`) exist and nothing fills them.
 - A choice of place is shared by every answer that quotes the same words on that page. An answer that meant the other place can't say so for itself.
 - A quote is placed at the first place its words stand. The model isn't asked which place it read, so a repeated sentence always starts as Needs review.
 - Words that repeat with different wording around them still count as repeats when the quote is short ("Yes."). There is no minimum length before the page asks.
@@ -1699,6 +1698,15 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - Two people of one last name whose first names look nothing alike ("Bob" and "Robert") are read together only at the same client.
 - Cleanup reads the first 5,000 clients and the first 5,000 people by name.
 - What Cleanup found is kept while the page is open, and is gone on a reload. What was accepted or dismissed stays.
+
+### From Case Review, the passage on the page's image (2026-12-29)
+
+- A scan's passage is marked only in its text. Marking it on the image needs a reader that says where each word is, and a measured set of scans to trust it by.
+- Where a page's words stand is read from the original each time a page with its own text is opened, and isn't stored, so it works for records added before this too. The verify service downloads the whole original for it, so on a very large record the marks come a few seconds after the page. It uses the same few places as reading records does; when they're taken, the caption says the passage couldn't be marked.
+- `evidence_spans` still has `image_region`, `printed_page`, `line_from` and `line_to`, and nothing fills them. They'd be needed only to keep a place without its original.
+- The number printed on a page is shown under its image. A copied citation and the Defense Report still give the page's place in the file only.
+- A printed number is given only when it's certain. Roman numerals, a number up the side of a page, and one in a line with other words ("Smith deposition 12") aren't recognized. A production number needs the page before or after to go on counting, so a one-page record's isn't given.
+- A page whose text was corrected has no marks on its image: the places are in the text it had.
 
 ### From Case Review, what's kept and a second reading (2026-12-29)
 
