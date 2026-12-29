@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { markupToDoc, partyNames, readableBody, type PMDoc } from "@spector/core/agreements";
-import type { DocFix, DocJSON, DocProof } from "@spector/core/docs";
+import { markupToDoc, partyNames, type PMDoc } from "@spector/core/agreements";
+import type { DocFix, DocProof } from "@spector/core/docs";
 import type { Editor } from "@tiptap/core";
-import { act, useCallback, useState } from "react";
+import { act, Activity, useCallback, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "../ui";
@@ -15,12 +15,14 @@ import { CheckText, useTextCheck } from "./check-text";
  */
 
 vi.mock("@/app/(paper)/(app)/agreements/actions", () => ({ findClauses: vi.fn(async () => []), saveClause: vi.fn() }));
+const scrolled = vi.hoisted(() => vi.fn<(el: HTMLElement | null, how: { block: string }) => void>());
+vi.mock("@/lib/scroll-within", () => ({ scrollWithin: scrolled }));
 const { default: AgreementEditor } = await import("./agreement-editor");
 
 const DRAFT = markupToDoc("# Letter\n\nWe will send {{Client.Name}} a invoice each month.\n\nThe principle contact is {{Contact.Name}}, who will recieve it.\n\nSigned: [[signature:client]]");
 const VALUES = { "Client.Name": "Tidewell", "Contact.Name": "Jordan Pike" };
 const RECIPIENTS = [{ role_key: "client", name: "Jordan Pike" }];
-const reads = (content: DocJSON) => readableBody(content as PMDoc, VALUES, partyNames(RECIPIENTS)) as DocJSON;
+const READS = { values: VALUES, roles: partyNames(RECIPIENTS) };
 const FACTS = { variables: VALUES, recipients: [], roleLabels: {} };
 const fix = (index: number, start: number, was: string, now: string, before: string, after: string, look?: DocFix["look"]): DocFix => ({ index, start, end: start + was.length, was, now, before, after, ...(look ? { look } : {}) });
 /** As the server gives them: the words around each have the values, not the variables. */
@@ -34,6 +36,8 @@ const FOUND: DocProof = {
   next: null,
   skipped: ["fees"],
 };
+
+const found = (proof: DocProof = FOUND, reads = READS) => Response.json({ proof, reads });
 
 const fetched = vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
 const changed = vi.fn<(doc: PMDoc) => void>();
@@ -63,12 +67,19 @@ function Page({ asks, why }: { asks: number; why: string | null }) {
   return (
     <TooltipProvider>
       <AgreementEditor doc={DRAFT} facts={FACTS} onChange={changed} onReady={onReady} />
-      <CheckText checking={checking} host={{ editor: ready, why, reads, onShow }} />
+      <CheckText checking={checking} host={{ editor: ready, why, onShow }} />
     </TooltipProvider>
   );
 }
-const show = async (props: Partial<{ asks: number; why: string | null }> = {}) => {
-  await act(async () => root.render(<Page asks={0} why={null} {...props} />));
+/** `away`: another page is on screen, and Next keeps this one, hidden, for the browser's Back. */
+const show = async ({ away = false, ...props }: Partial<{ asks: number; why: string | null; away: boolean }> = {}) => {
+  await act(async () =>
+    root.render(
+      <Activity mode={away ? "hidden" : "visible"}>
+        <Page asks={0} why={null} {...props} />
+      </Activity>,
+    ),
+  );
   // One asked for on the toolbar starts once the page is drawn.
   await act(async () => void (await new Promise((done) => setTimeout(done, 5))));
 };
@@ -81,7 +92,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   settle.mockResolvedValue(true);
   vi.stubGlobal("fetch", fetched);
-  fetched.mockImplementation(async () => Response.json({ proof: FOUND }));
+  fetched.mockImplementation(async () => found());
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
 afterEach(() => {
@@ -133,9 +144,77 @@ describe("proofreading a draft", () => {
     expect(section().getAttribute("aria-busy")).toBe("true");
     await click("Stop");
     expect(fetched.mock.lastCall![1].signal!.aborted).toBe(true);
-    await act(async () => answer(Response.json({ proof: FOUND })));
+    await act(async () => answer(found()));
     expect(section().textContent).not.toContain("slips found");
     expect(button("Proofread it")).toBeDefined();
+  });
+
+  it("stops when the page is left, and can be asked for again when it's back: nothing failed", async () => {
+    await show();
+    // Once while it was saving, and once while it was read.
+    let saved: (ok: boolean) => void = () => {};
+    settle.mockImplementationOnce(() => new Promise((done) => (saved = done)));
+    fetched.mockImplementationOnce((_, init) => new Promise((_done, stopped) => init.signal!.addEventListener("abort", () => stopped(new DOMException("Aborted", "AbortError")))));
+    for (const [i, asked] of [0, 1].entries()) {
+      await click("Proofread it");
+      expect(fetched).toHaveBeenCalledTimes(asked);
+      await show({ away: true });
+      await act(async () => saved(true));
+      await show();
+      expect([i, section().getAttribute("aria-busy"), section().textContent]).toEqual([i, null, "Proofread itSpelling, grammar and slips, each to fix or leave."]);
+    }
+    await click("Proofread it");
+    expect(section().textContent).toContain("3 slips found.");
+  });
+
+  it("finds its words by the values they were read with, whatever the page has", async () => {
+    const [first, ...others] = (FOUND as Extract<DocProof, { status: "checked" }>).fixes;
+    fetched.mockResolvedValueOnce(found({ ...FOUND, fixes: [{ ...first!, before: "We will send Tidewell Marine LLC " }, ...others] } as DocProof, { ...READS, values: { ...VALUES, "Client.Name": "Tidewell Marine LLC" } }));
+    await show();
+    await click("Proofread it");
+    await click("Fix “a”");
+    expect(lines()[1]).toBe("We will send <Client.Name> an invoice each month.");
+  });
+
+  it("a long one is read a part at a time: what was found stays while the rest is read, or can't be, and the rest starts where it was", async () => {
+    const [a, principle, recieve] = (FOUND as Extract<DocProof, { status: "checked" }>).fixes;
+    fetched.mockResolvedValueOnce(found({ status: "checked", fixes: [a!], next: 2, skipped: [] }));
+    await show();
+    await click("Proofread it");
+    // A long list is looked at from its start.
+    expect(scrolled).toHaveBeenLastCalledWith(section(), { block: "start" });
+    fetched.mockResolvedValueOnce(Response.json({ error: "That's all of today's questions." }, { status: 429 }));
+    await click("Proofread the rest");
+    expect(JSON.parse(fetched.mock.lastCall![1].body as string)).toEqual({ from: 2 });
+    expect(section().textContent).toContain("That's all of today's questions.");
+    expect(button("Fix “a”")).toBeDefined();
+
+    // Stopped, it's all still there. A paragraph taken out above it since doesn't make it skip one.
+    fetched.mockImplementationOnce(() => new Promise(() => {}));
+    await click("Proofread the rest");
+    expect(section().textContent).toContain("Reading it for slips…");
+    expect(button("Proofread the rest")!.disabled).toBe(true);
+    await click("Stop");
+    expect(section().textContent).toContain("One slip found.");
+    act(() => void editor.commands.deleteRange({ from: 0, to: editor.state.doc.firstChild!.nodeSize }));
+    fetched.mockResolvedValueOnce(found({ status: "checked", fixes: [{ ...principle!, index: 1 }, { ...recieve!, index: 1 }], next: null, skipped: [] }));
+    await click("Proofread the rest");
+    expect(JSON.parse(fetched.mock.lastCall![1].body as string)).toEqual({ from: 1 });
+    expect(section().textContent).toContain("One slip found.");
+    expect(section().textContent).toContain("2 slips found.");
+    expect(button("Proofread the rest")).toBeUndefined();
+    await click("Fix “a”");
+    await click("Fix “recieve”");
+    expect(lines().slice(0, 2)).toEqual(["We will send <Client.Name> an invoice each month.", "The principle contact is <Contact.Name>, who will receive it."]);
+
+    // Read again from the start, one list takes the place of both, once it's in.
+    fetched.mockResolvedValueOnce(Response.json({ error: "Try again later." }, { status: 429 }));
+    await click("Proofread it again");
+    expect(section().textContent).toContain("2 slips found.");
+    fetched.mockResolvedValueOnce(found({ status: "checked", fixes: [], next: null, skipped: [] }));
+    await click("Proofread it again");
+    expect(section().textContent).toContain("Spector found nothing to fix.");
+    expect(section().textContent).not.toContain("slips found.");
   });
 
   it("says why when it can't: not saved, refused, nothing to read, or no text to change now", async () => {
@@ -147,9 +226,9 @@ describe("proofreading a draft", () => {
     settle.mockResolvedValue(true);
     for (const [response, says] of [
       [Response.json({ error: "This agreement has been sent, so its text can't change." }, { status: 409 }), "This agreement has been sent, so its text can't change."],
-      [Response.json({ proof: { status: "empty" } }), "There's no text in it to proofread yet."],
-      [Response.json({ proof: { status: "refused" } }), "Spector couldn't proofread this agreement."],
-      [Response.json({ proof: { status: "checked", fixes: [], next: null, skipped: [] } }), "Spector found nothing to fix."],
+      [found({ status: "empty" }), "There's no text in it to proofread yet."],
+      [found({ status: "refused" }), "Spector couldn't proofread this agreement."],
+      [found({ status: "checked", fixes: [], next: null, skipped: [] }), "Spector found nothing to fix."],
     ] as const) {
       fetched.mockResolvedValueOnce(response);
       await click("Proofread it again");
