@@ -68,6 +68,13 @@ test("a retainer goes out with the agreement and is paid from the signed page", 
     expect(await fitsAcross(small)).toBe(true);
     await expectAccessible(small);
     await shot(small, "3-phone-before");
+    // A short laptop window: the note is above the letter, and leaves the box they tick to agree clear of the button.
+    await small.setViewportSize({ width: 1280, height: 720 });
+    await expect(small.getByRole("main").getByRole("region", { name: "Retainer" })).toBeVisible();
+    await expect(small.getByRole("region", { name: "Retainer" })).toHaveCount(1);
+    await expectAccessible(small);
+    await shot(small, "3-wide-before");
+    await small.setViewportSize({ width: 390, height: 844 });
 
     await asTheClient(browser, link);
     await openAgreement(page, id, title);

@@ -451,6 +451,10 @@ export function SigningPage({
 
       <div className="flex flex-1 flex-col lg:flex-row print:block">
         <main className="min-w-0 flex-1 px-2 py-3 sm:px-4 sm:py-6 lg:px-16">
+          {/* Beside the letter it would push the box they tick to agree down under the button; on a phone the panel has it. */}
+          {retainer && canAct && !standing ? (
+            <RetainerNote retainer={retainer} view={view} className="mx-auto mb-4 max-w-[816px] max-lg:hidden print:hidden" />
+          ) : null}
           <article
             aria-label={a.title}
             className="relative mx-auto max-w-[816px] rounded-sm bg-paper px-5 py-8 shadow-[0_1px_3px_rgb(14_20_34/0.10),0_8px_24px_rgb(14_20_34/0.06)] sm:px-[72px] sm:py-[64px] print:shadow-none"
@@ -482,7 +486,7 @@ export function SigningPage({
 
         <aside
           aria-label={canAct ? (approving ? "Approve this agreement" : "Sign this agreement") : "This agreement"}
-          className="sticky bottom-0 z-10 flex flex-col gap-3 border-t border-line bg-paper px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgb(14_20_34/0.06)] lg:top-14 lg:bottom-auto lg:h-[calc(100dvh-3.5rem)] lg:w-[328px] lg:shrink-0 lg:gap-5 lg:overflow-y-auto lg:border-t-0 lg:border-l lg:px-5 lg:pt-5 lg:pb-4 lg:shadow-none max-lg:[@media(max-height:30rem)]:static print:hidden"
+          className="sticky bottom-0 z-10 flex flex-col gap-3 border-t border-line bg-paper px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgb(14_20_34/0.06)] lg:top-14 lg:bottom-auto lg:h-[calc(100dvh-3.5rem)] lg:w-[328px] lg:shrink-0 lg:gap-5 lg:scroll-pb-36 lg:overflow-y-auto lg:border-t-0 lg:border-l lg:px-5 lg:pt-5 lg:pb-4 lg:shadow-none max-lg:[@media(max-height:30rem)]:static print:hidden"
         >
           <p aria-live="polite" className="sr-only">
             {said}
@@ -493,7 +497,7 @@ export function SigningPage({
             <>
               <div className={clsx(started && "max-lg:hidden")}>
                 <PanelIntro view={view} inSpector={back !== null} approving={approving} />
-                {retainer ? <RetainerNote retainer={retainer} view={view} className="mt-3" /> : null}
+                {retainer ? <RetainerNote retainer={retainer} view={view} className="mt-3 lg:hidden" /> : null}
               </div>
               <div className="max-lg:hidden">
                 <YourPart fields={toFill} places={places} isDone={isDone} nextId={started ? (next?.id ?? null) : null} auto={auto} color={color} onGo={goTo} />
