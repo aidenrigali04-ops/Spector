@@ -165,7 +165,7 @@ The owner said yes to the parts that need no AI, transcription or Zoom. Those th
 
 **Done when:** a call's recap, made from a shared line, reaches the client on a phone, and the panel says it did. Nothing the server sends them has the firm's title or notes. A meeting to come goes in their calendar. Taken out, it's gone, and its address says so.
 
-**Built** (migration `20261228001270_meeting_shares.sql`: `meeting_shares`, `meeting_recaps` and `public.portal_meetings`; database test `packages/db/test/meeting-shares.test.ts`; `packages/core/src/meetings/on-calendar.test.ts`; `src/server/portal/meetings.test.ts`; browser test `e2e/local-meetings-portal.spec.ts`).
+**Built** (migration `20261228001041_meeting_shares.sql`: `meeting_shares`, `meeting_recaps` and `public.portal_meetings`; database test `packages/db/test/meeting-shares.test.ts`; `packages/core/src/meetings/on-calendar.test.ts`; `src/server/portal/meetings.test.ts`; browser test `e2e/local-meetings-portal.spec.ts`).
 
 ### R5: Across products
 
