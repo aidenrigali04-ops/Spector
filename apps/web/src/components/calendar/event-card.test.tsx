@@ -173,7 +173,7 @@ it("opens beside its event, or below it on a phone, where there's no room beside
   await openCard(event(HEARING));
   expect(document.querySelector("[data-side]")?.getAttribute("data-side")).toBe("right");
   act(() => root?.unmount());
-  root = null;
+  root = undefined;
   document.body.innerHTML = "";
   const width = vi.spyOn(window, "innerWidth", "get").mockReturnValue(375);
   try {
