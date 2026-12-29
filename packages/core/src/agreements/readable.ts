@@ -37,3 +37,7 @@ export function readableBody(doc: PMDoc, values: VariableValues, roles: Readonly
 /** What each fee table in it says, a line for each row and its total: a table has no text of its own to read. */
 export const feeLinesIn = (doc: PMDoc, values: VariableValues): string[] =>
   [...walk(doc)].flatMap((n) => (n.type === FEE_TABLE ? feeTableLines(fillFeeRows(feeRowsOf(n), values)) : []));
+
+/** Whose each party's fields are, by the party's key: the name of the person who signs as it. */
+export const partyNames = (recipients: readonly { role_key: string | null; name: string }[]): Record<string, string> =>
+  Object.fromEntries(recipients.toReversed().flatMap((r) => (r.role_key ? [[r.role_key, r.name]] : [])));

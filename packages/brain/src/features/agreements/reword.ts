@@ -1,4 +1,4 @@
-import { WRITE_CHANGES_MAX, WRITE_REQUEST_MAX, type DocRewrite } from "@spector/core/docs";
+import { WRITE_CHANGES_MAX, WRITE_REQUEST_MAX, type DocRewrite, type RewriteStyle } from "@spector/core/docs";
 import { escapeText } from "../../citecheck/prompts/escape";
 import { AUTHORITY_MARK, NEEDED_MARK } from "../../conversation/matter-draft";
 import { BRAIN_PROFILES } from "../../profiles";
@@ -55,6 +55,13 @@ ${theRecords("agreement")}
 - newText is true only when can is false because new text beside the selection is what was asked for.
 - Do not name or describe any AI system.`;
 
+/** The menu's ways, as Docs has them, but for whose side "more protective" is on: often the agreement is with the client. */
+const WAYS: Record<RewriteStyle, string> = {
+  ...HOW,
+  protective:
+    "More protective of the side the firm drafts for. Where the agreement is between the firm and its own client (an engagement letter, a fee agreement, a waiver), that is the firm: say plainly what the passage leaves open (what the work covers, who decides, when payment is due, what happens when it is not paid), and never take a right away from the client or limit what the firm answers to them for. Where the agreement is with someone else, it is the client named in <client>: narrow what that party must do, widen or firm up what it is owed, close gaps the other side could use, add the qualifiers a careful drafter would (written notice, reasonableness, no waiver). Do not invent amounts, dates, periods or facts: where a new number is needed, write a blank in square brackets, like [number of days]. If the passage and the agreement do not show whose side that is, do not guess: set can to false and say so in why.",
+};
+
 export const agreementRewordSystemLayers = (): SystemLayer[] =>
   buildSystemLayers({ rolePlaybook: PLAYBOOK, evidence: "chat", spectorModel: "auto", mode: "work", jurisdiction: null });
 
@@ -64,7 +71,7 @@ export type AgreementRewordInput = DocChangeInput;
 const text = (s: string) => escapeText(s, TAGS);
 
 function rewordTurn({ passages, pieces, style, words, draft, client, records }: AgreementRewordInput): string {
-  const asks = [...(style ? [HOW[style]] : []), ...words.slice(-WRITE_CHANGES_MAX).map((w) => w.trim().slice(0, WRITE_REQUEST_MAX))];
+  const asks = [...(style ? [WAYS[style]] : []), ...words.slice(-WRITE_CHANGES_MAX).map((w) => w.trim().slice(0, WRITE_REQUEST_MAX))];
   return [
     ...(records?.records.length ? [recordsBlock(records.records, firstRecord(passages), records.today, TAGS)] : []),
     ...(client ? [`<client>${text(client)}</client>`] : []),
