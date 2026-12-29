@@ -38,6 +38,28 @@ export async function peopleOfClientsWhoDeclinedAi(db: SpectorDb, firmId: string
   return new Set(rows.map((r) => r.id));
 }
 
+/** Which of these matters are for a client who said no to AI use. Read with the server's own rights, as above. */
+export async function mattersWhoseClientDeclinedAi(db: SpectorDb, firmId: string, matterIds: readonly string[]): Promise<Set<string>> {
+  if (!matterIds.length) return new Set();
+  const { rows } = await db.asServer((q) =>
+    q.query<{ id: string }>("select m.id from public.matters m join public.clients c on c.id = m.client_id where m.workspace_id = $1 and m.id = any($2::uuid[]) and c.ai_consent is false", [firmId, [...new Set(matterIds)]]),
+  );
+  return new Set(rows.map((r) => r.id));
+}
+
+/**
+ * Whether the client this matter is for said no to AI use. For what's read or run on one matter: a page of its records,
+ * a chat about it, a draft from it. Read with the server's own rights, as above, so nobody has to be signed in and no
+ * wall can hide a no. A matter that isn't there throws, as a failed look does: neither passes for "didn't decline".
+ */
+export async function matterClientDeclinedAi(db: SpectorDb, firmId: string, matterId: string): Promise<boolean> {
+  const { rows } = await db.asServer((q) =>
+    q.query<{ declined: boolean }>("select c.ai_consent is false as declined from public.matters m join public.clients c on c.id = m.client_id where m.workspace_id = $1 and m.id = $2", [firmId, matterId]),
+  );
+  if (!rows[0]) throw new Error("Whether this matter's client declined AI use couldn't be looked up");
+  return rows[0].declined;
+}
+
 const plain = (s: string) => fold(s).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 /** A name without the ending a letterhead may leave out ("LLC"). */
 const short = (name: string) => plain(name).replace(/( (?:llc|l l c|inc|incorporated|co|corp|corporation|company|ltd|limited|llp|lp|pllc|pc|plc))+$/, "");

@@ -102,7 +102,7 @@ export function logTimeOnMeeting(id: string, shown: TimeShown, entry: { minutes:
     const time = await timeOn(q, viewer, id);
     if (!time || time.closed || time.matter.id !== shown.matter || time.day !== shown.day || time.logged !== shown.logged) return { saved: false, time };
     await q.query("select public.time_entry_save(null, null, $1::jsonb)", [
-      JSON.stringify({ matter_id: time.matter.id, work_date: time.day, minutes: entry.minutes, narrative: entry.narrative.trim(), billable: entry.billable }),
+      JSON.stringify({ matter_id: time.matter.id, work_date: time.day, minutes: entry.minutes, narrative: entry.narrative.trim(), billable: entry.billable, meeting_id: id }),
     ]);
     return { saved: true };
   });

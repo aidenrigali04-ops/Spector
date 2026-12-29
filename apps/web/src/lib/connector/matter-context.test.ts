@@ -3,6 +3,8 @@ import type { ConnectorLink } from "@spector/db";
 import {
   clip,
   CONTEXT_INSTRUCTION,
+  DECLINED_LEFT_OUT,
+  DECLINED_MATTER_COPY,
   matchMatters,
   matterContext,
   matterText,
@@ -73,6 +75,20 @@ describe("opening a matter", () => {
     expect(await matterContext(d, MEMBER, "coastline", undefined)).toMatchObject({ kind: "choose", why: "several", matters: [ALL[0], ALL[2]] });
     expect(await matterContext(d, MEMBER, "northgate", undefined)).toMatchObject({ kind: "choose", why: "no_match", asked: "northgate", matters: ALL });
     expect(m.read).not.toHaveBeenCalled();
+  });
+  it("doesn't open or offer a matter whose client declined AI use, and says why", async () => {
+    const declined = (...ids: string[]) => ({ list: vi.fn(async () => ALL.map((x) => (ids.includes(x.id) ? { ...x, declined: true as const } : x))) });
+    const one = deps(declined("m3"));
+    const no = { kind: "message", text: DECLINED_MATTER_COPY };
+    expect(await matterContext(one.d, MEMBER, "Coastline insurance claim", undefined)).toEqual(no);
+    const several = await matterContext(one.d, MEMBER, "coastline", undefined);
+    expect(several).toEqual({ kind: "choose", why: "several", asked: "coastline", matters: [ALL[0]], leftOut: true });
+    expect(matterText(several)).toContain(DECLINED_LEFT_OUT);
+    expect(await matterContext(one.d, MEMBER, undefined, undefined)).toEqual({ kind: "choose", why: "none_named", asked: null, matters: [ALL[0], ALL[1]], leftOut: true });
+    expect(await matterContext(deps(declined("m1", "m2", "m3")).d, MEMBER, undefined, undefined)).toEqual(no);
+    expect(one.m.read).not.toHaveBeenCalled();
+    // Nothing is said of it when nobody declined.
+    expect(matterText(await matterContext(deps().d, MEMBER, undefined, undefined))).not.toContain("declined");
   });
   it("a demo link opens the sample matter whatever was asked for, and never a firm", async () => {
     const { d, s } = deps();

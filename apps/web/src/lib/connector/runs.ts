@@ -9,6 +9,7 @@ import { CHECKS_UNAVAILABLE_COPY } from "@/lib/check-viewer";
 import { STOP_REASON, UPLOAD_LIMIT_BYTES, type DailyRunCounter } from "@/lib/checks-server";
 import { firmDbFromEnv } from "@/lib/db";
 import { connectorDemoCounter, connectorRunCounter } from "@/lib/shared-stores";
+import { clientInTextWhoDeclinedAi } from "@/server/ai/consent";
 import { connectorSettings, type ConnectorSettings } from "./settings";
 
 type Env = Record<string, string | undefined>;
@@ -37,6 +38,8 @@ export const TOO_LONG_COPY = `This draft is over Spector's ${Math.round(UPLOAD_L
 export const DEMO_CAP_COPY = "Spector's free demo has reached today's checks. Try again tomorrow, or sign in at Spector to keep going.";
 export const LINK_CAP_COPY = "This link has reached today's checks. It resets tomorrow.";
 export const NOT_FOUND_COPY = "This check wasn't found.";
+/** Without the client's name: the text may give them away by an email alone. */
+export const DECLINED_TEXT_COPY = "This text names a client who declined AI use, so Spector didn't check it. Their choice is under AI use on their page in Spector.";
 
 /** What a connector tool answers: a check's findings, or one plain sentence. */
 export type ConnectorAnswer =
@@ -49,6 +52,8 @@ export interface RunsDeps {
   settings: ConnectorSettings;
   /** The largest draft, in bytes: the site's own limit for pasted text. */
   maxBytes: number;
+  /** Whether a text names a client who declined AI use, among those this member can open. */
+  declined(member: { userId: string; firmId: string }, text: string): Promise<boolean>;
   /** A day's checks under `key`: a demo link's id, or `member:<user id>`. */
   counter(key: string, cap: number): DailyRunCounter;
   /** All demo links together (`connectorDemoCounter`). */
@@ -71,6 +76,11 @@ export function runsDepsFromEnv(env: Env = process.env, origin: string = ""): Ru
   return {
     settings: connectorSettings(env),
     maxBytes: UPLOAD_LIMIT_BYTES,
+    declined: async (member, text) => {
+      const db = await firmDbFromEnv(env);
+      if (!db) throw new Error("No firm database");
+      return (await clientInTextWhoDeclinedAi(db, member, text)) !== null;
+    },
     counter: (linkId, cap) => connectorRunCounter(linkId, cap, env),
     demoCounter: (cap) => connectorDemoCounter(cap, env),
     start: (c) => startCheckRun(env, { documentName: c.name, text: c.text, mode: c.mode }),
@@ -142,6 +152,8 @@ export async function startConnectorCheck(deps: RunsDeps, link: ConnectorLink, t
   let runId: string;
   try {
     const member = memberOfLink(link);
+    // Before the count: a text that may not be read isn't one of the day's checks.
+    if (member && (await deps.declined(member, draft))) return message(DECLINED_TEXT_COPY);
     // A member is counted as a person: five links, or a link turned off and remade, are still one day's checks.
     const counted = member ? deps.counter(`member:${member.userId}`, deps.settings.memberDailyRuns) : deps.counter(link.id, deps.settings.demoDailyRuns);
     if (!(await counted.tryStart())) return message(LINK_CAP_COPY);
