@@ -1,0 +1,8 @@
+[
+  {
+    "when": "I'm fine on 2.3",
+    "asked": [],
+    "decided": [{ "text": "Priya is taking 5.1, with redlines by Thursday.", "from": ["can you take 5.1", "Redlines by Thursday"] }],
+    "changed": [{ "text": "Sam is fine with 2.3 as it is.", "from": ["I'm fine on 2.3"] }]
+  }
+]

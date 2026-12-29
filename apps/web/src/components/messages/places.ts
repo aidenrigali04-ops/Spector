@@ -5,3 +5,7 @@ const VIEWS = ["home", "unreads", "threads", "dms", "activity", "later", "drafts
 export const HOME = "/messages/home";
 
 export const isView = (path: string): boolean => path === "/messages" || VIEWS.includes(path.split("/")[2] ?? "");
+
+/** Your chats with Spector. Opened from the sidebar as a conversation is. */
+export const SPECTOR = "/messages/spector";
+export const spectorChat = (id: string): string => `${SPECTOR}/${encodeURIComponent(id)}`;

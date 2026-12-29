@@ -56,7 +56,6 @@ Dec 29, just after midnight Pacific, after #331 merged. The newest migration on 
 | Module | What | Where | State |
 | --- | --- | --- | --- |
 | M1 | Firm setup 4b: the read-only Viewer level, in five parts | Local, `firm-setup/viewer-v3` | Parts 1 to 3 (the matter; documents and records; dates and the case) built, as `20261228001551` to `001553`. Parts 4 (agreements, portal, mail, invoices, workflows) and 5 (messages, chat, turning it on) not started. Nobody can be given the level until part 5 |
-| M3 | Messages Slice 6 (AI), now one pull request | `messages/slice6-ai` | Asking in a conversation, a thread's summary and Catch me up built on recordings. Next, the firm's records in Ask, through #332's reader. Left after that: action items, and Spector opening inside Messages. A migration, if it needs one, takes `20261228001555` |
 | M4 | Docs AI: findings (Task 38) | Local, `docs/ai-findings` | Parked until the writing tasks are in |
 | M5 | Invoicing 5b: the Overview | Local | In progress, no migration. Then budgets and retainer requests, as `20261228001554` |
 
@@ -76,7 +75,10 @@ Dec 29, just after midnight Pacific, after #331 merged. The newest migration on 
 | `docs-read`: ask about a document, with the firm's records | 35 | $0.55 | Once the records are in, so it's paid for once |
 | `docs-rewrite`: rewriting what's selected | 17 | $0.25 | Once Task 37 is merged |
 | `docs-findings` | 16 | $0.25 | Once Task 38 is merged |
-| Messages: asking and summaries, and Catch me up | 24 so far, more to come | Not worked out | All together, from the M3 owner |
+| `messages-read`: a question in a conversation, with the firm's records, and a thread's summary | 24 | $0.40 | Once Messages Slice 6 is merged, all four together: 51 cases, about $0.85 |
+| `messages-catch-up` | 9 | $0.15 | With `messages-read` |
+| `messages-search`: an answer from the messages a search finds | 8 | $0.15 | With `messages-read` |
+| `messages-tasks`: action items | 10 | $0.15 | With `messages-read` |
 
 The writing features (Help me write, Draft with AI, Proofread) and every other module's have no cases yet.
 
@@ -278,7 +280,11 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
   - The composer's field keeps its own text (`typing.tsx`): given a `value`, React would take ⌘Z's steps from it. Change what's in it through `put` or `insert`, which the browser counts as typed.
   - What's drawn for a closed menu is still built on the server, so nothing in one may read `location` or `window` while it's drawn.
   - A context above a page keeps one value for good: `names.tsx` holds a store that whoever reads the names subscribes to. A context whose value changes before the page below has hydrated makes React throw the server's messages away and draw them all again.
-- 🔄 Slice 6, AI in Messages: in progress on `messages/slice6-ai`.
+- 🔄 Slice 6, AI in Messages (#336, `messages/slice6-ai`, no migration): built, on recordings. @Spector at the start of a message asks it instead of posting; a thread can be summed up; Catch me up is over All unreads and at a channel's New line; a search can be answered from the messages it finds; action items become tasks or deadlines; and the main chat opens inside Messages (`/messages/spector`). Four switches, all off on the live site until their paid test passes: `messages-read`, `messages-catch-up`, `messages-search`, `messages-tasks`. For whoever works on it next:
+  - Nothing here posts, marks read or makes a task by itself. The card shows only to whoever asked, and Share, Make task and the calendar's form are theirs to press.
+  - What may be shared is decided in one place, `mayShare` in `server/messages/for-spector.ts`. An answer that was given any of the firm's records isn't to share, whatever it links to: the people in a conversation can read its messages, and not every record. A new thing that an answer can rest on has to be looked at there first. Next: **Answer from the messages only** on such a card, which asks again without the records and can be shared.
+  - `for-spector.ts` is the only reader of messages for AI, and `firmRecords` (`server/ai/records.ts`) the only reader of records. Both read as the person asking.
+  - Its browser walk is `local-messages-spector.spec.ts`, with the records specs and not the Messages project: a production build refuses recordings. A page that was left stays in the document, hidden, so look for what's visible.
 
 ### M4. Docs
 

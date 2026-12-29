@@ -142,12 +142,15 @@ export function useList(
 }
 
 /** The New line: what came after you last looked. */
-export function NewLine({ ref }: { ref?: React.Ref<HTMLDivElement> }) {
+export function NewLine({ ref, children }: { ref?: React.Ref<HTMLDivElement>; /** Something to do about all of it. */ children?: React.ReactNode }) {
   return (
-    // At the top of a view, it's below the day's label.
-    <div ref={ref} className="flex scroll-mt-10 items-center gap-2 px-5 py-1" role="separator" aria-label="New messages">
-      <span className="h-px flex-1 bg-danger" />
-      <span className="text-xs font-semibold text-danger">New</span>
+    <div className="flex items-center gap-2 px-5 py-1">
+      {/* At the top of a view, it's below the day's label. */}
+      <div ref={ref} className="flex flex-1 scroll-mt-11 items-center gap-2" role="separator" aria-label="New messages">
+        <span className="h-px flex-1 bg-danger" />
+        <span className="text-xs font-semibold text-danger">New</span>
+      </div>
+      {children}
     </div>
   );
 }
@@ -388,7 +391,8 @@ function ThreadLine({ message: m }: { message: MessageRow }) {
 }
 
 /** A task made from the message, or linked to it: what it is, whose and when it's due, and a box to finish it. */
-function TaskCard({ message, task: t }: { message: MessageRow; task: MessageTask }) {
+/** A task made from a message or linked to it, to finish from here. */
+export function TaskCard({ message, task: t }: { message: MessageRow; task: MessageTask }) {
   const { me, names, now, timeZone, finishTask } = useMessages();
   const done = Boolean(t.doneAt);
   const late = !done && t.dueAt !== null && Date.parse(t.dueAt) < now.getTime();
