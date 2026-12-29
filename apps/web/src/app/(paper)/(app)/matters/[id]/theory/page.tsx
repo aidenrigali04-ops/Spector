@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound, unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
 import { TheoryScreen, TheorySkeleton } from "@/components/theory/theory-screen";
+import { viewOnly } from "@/server/crm/view-only";
 import { asViewer } from "@/server/sql";
 import { theoryPageOn } from "@/server/theory";
 
@@ -19,17 +20,20 @@ export default function MatterTheoryPage({ params }: PageProps<"/matters/[id]/th
 
 async function Loader({ params }: Pick<PageProps<"/matters/[id]/theory">, "params">) {
   const { id } = await params;
-  let loaded;
+  let loaded, looks;
   try {
-    loaded = await asViewer(async (q, v) => {
-      const page = await theoryPageOn(q, id);
-      return page ? { ...page, timeZone: v.firm.timezone } : null;
-    });
+    [loaded, looks] = await Promise.all([
+      asViewer(async (q, v) => {
+        const page = await theoryPageOn(q, id);
+        return page ? { ...page, timeZone: v.firm.timezone } : null;
+      }),
+      viewOnly("matter", id),
+    ]);
   } catch (error) {
     unstable_rethrow(error);
     console.error("Couldn't load a matter's theory:", error);
     throw error;
   }
   if (!loaded) notFound();
-  return <TheoryScreen {...loaded} />;
+  return <TheoryScreen {...loaded} viewOnly={looks} />;
 }

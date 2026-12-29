@@ -1,6 +1,7 @@
 import "server-only";
 import { consentStanding, howItHappened, sortForView, type Attendance, type MeetingMedium, type MeetingTemplate, type ParticipantRole, type ConsentPurpose, type ConsentRecord, type ConsentStanding, type MeetingState, type MeetingView, type NoteVisibility } from "@spector/core/meetings";
 import type { ActionItem } from "@/app/(paper)/(app)/meetings/actions";
+import { type ViewOnly, viewOnly } from "@/server/crm/view-only";
 import { asViewer, row, rows } from "@/server/sql";
 
 /*
@@ -97,7 +98,10 @@ export interface MeetingNote {
 
 /** One meeting, its notes the person can read, and whether they run it. */
 export interface MeetingDetail extends Omit<MeetingRow, "notes"> {
+  /** Theirs to run: they organize it, and work on its matter or client. */
   mine: boolean;
+  /** They can only look at its matter or client (Firm setup, Slice 4b): their private notes and own answers stay theirs. */
+  viewOnly: ViewOnly | null;
   /** The template its notes follow (R2). */
   template: MeetingTemplate | null;
   /** How it happens: its own medium, else its event's video link or place ("Zoom", "Phone"); null when nothing says. */
@@ -138,9 +142,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** A meeting by id, or null when it doesn't exist or the person can't open it: the two look the same. */
 export async function meetingDetail(id: string): Promise<MeetingDetail | null> {
   if (!UUID.test(id)) return null;
-  return asViewer(async (q, viewer) => {
+  const detail = await asViewer(async (q, viewer) => {
     const meeting = await row<
-      Omit<MeetingDetail, "mine" | "notes" | "how" | "medium"> & { organizerId: string; medium: MeetingMedium | null; videoUrl: string | null; location: string | null }
+      Omit<MeetingDetail, "mine" | "viewOnly" | "notes" | "how" | "medium"> & { organizerId: string; medium: MeetingMedium | null; videoUrl: string | null; location: string | null }
     >(
       q,
       `select ${MEETING_SELECT}, s.organizer_id as "organizerId", s.completed_at as "completedAt", s.template, s.medium,
@@ -197,4 +201,8 @@ export async function meetingDetail(id: string): Promise<MeetingDetail | null> {
     );
     return { ...rest, how: howItHappened({ medium, videoUrl, location }), medium, mine: organizerId === viewer.id, notes, participants, tasks };
   });
+  if (!detail) return null;
+  // Its matter says who works on it; a meeting with a client alone, the client.
+  const only = detail.matter ? await viewOnly("matter", detail.matter.id) : detail.client ? await viewOnly("client", detail.client.id) : null;
+  return { ...detail, mine: detail.mine && !only, viewOnly: only };
 }

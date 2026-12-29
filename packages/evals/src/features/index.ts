@@ -1,5 +1,8 @@
 import { docsRead } from "./docs-read";
 import { docsRewrite } from "./docs-rewrite";
+import { meetingsRead } from "./meetings-read";
+import { meetingsRecap } from "./meetings-recap";
+import { meetingsTasks } from "./meetings-tasks";
 import { messagesCatchUp } from "./messages-catch-up";
 import { messagesRead } from "./messages-read";
 import { messagesSearch } from "./messages-search";
@@ -16,6 +19,9 @@ export const FEATURE_EVALS: Readonly<Record<string, FeatureEval>> = {
   [messagesCatchUp.name]: messagesCatchUp,
   [messagesSearch.name]: messagesSearch,
   [messagesTasks.name]: messagesTasks,
+  [meetingsRead.name]: meetingsRead,
+  [meetingsTasks.name]: meetingsTasks,
+  [meetingsRecap.name]: meetingsRecap,
 };
 
 export interface FeatureOutcome extends FeatureScore {

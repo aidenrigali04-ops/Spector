@@ -23,6 +23,7 @@ import { setTaskDone } from "@/app/(paper)/(app)/clients/task-actions";
 import { setMeetingState, setMeetingTemplate, updateMeeting } from "@/app/(paper)/(app)/meetings/actions";
 import { useShell } from "@/components/shell/shell-context";
 import { cardHref } from "@/components/calendar/occurrence";
+import { ViewOnlyBanner } from "@/components/crm/view-only-banner";
 import { goToPassage } from "@/components/docs/go-to-passage";
 import { NotesBody } from "@/components/docs/notes-body";
 import { Badge, Button, Callout, Dialog, Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger } from "@/components/ui";
@@ -71,7 +72,9 @@ export function MeetingPage({
   const view = meetingView(m, new Date(now));
   const mine = m.notes.filter((n) => n.author.id === viewerId);
   const team = m.notes.filter((n) => n.author.id !== viewerId && n.visibility === "matter");
-  const [showing, setShowing] = useState<"mine" | "team">("mine");
+  // Somebody who can only look at its matter reads the team's notes first; what they write is private.
+  const readOnly = m.viewOnly !== null;
+  const [showing, setShowing] = useState<"mine" | "team">(readOnly && team.length ? "team" : "mine");
   /** The editors on the page: the person's two notes, and the team's by the note's id while they're showing. */
   const editors = useRef(new Map<string, Editor>());
   const editorOf = (key: string) => {
@@ -145,6 +148,7 @@ export function MeetingPage({
           </Button>
         ) : null}
       </div>
+      {m.viewOnly ? <ViewOnlyBanner object={m.matter ? "matter" : "client"} ask={m.viewOnly.ask} /> : null}
       <div className="flex min-h-0 flex-1">
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto">
@@ -210,6 +214,7 @@ export function MeetingPage({
               onTaskMade={notify}
               onEditor={(note, e) => void editors.current.set(note, e)}
               saves={saves}
+              readOnly={readOnly}
             />
           </div>
           {showing === "team" ? (
@@ -225,7 +230,7 @@ export function MeetingPage({
             />
           ) : null}
 
-          <ActionItems tasks={m.tasks} timeZone={m.timeZone} />
+          <ActionItems tasks={m.tasks} readOnly={readOnly} timeZone={m.timeZone} />
 
           <PeopleSection
             meetingId={m.id}
@@ -240,7 +245,7 @@ export function MeetingPage({
           <MeetingPanel {...panel} className="mt-10 lg:hidden" />
         </div>
       </div>
-      <NotesPill showing={showing} onShow={setShowing} team={team.length} template={template} onTemplate={useTemplate} />
+      <NotesPill showing={showing} onShow={setShowing} team={team.length} template={template} onTemplate={readOnly ? undefined : useTemplate} />
         </div>
         <MeetingPanel
           {...panel}
@@ -347,7 +352,8 @@ function NotesPill({
   onShow: (v: "mine" | "team") => void;
   team: number;
   template: MeetingTemplate | null;
-  onTemplate: (t: MeetingTemplate) => void;
+  /** Left out for somebody who can only look: there's no notepad to put the headings in. */
+  onTemplate?: (t: MeetingTemplate) => void;
 }) {
   const tab = (v: "mine" | "team", label: string) => (
     <button
@@ -363,6 +369,14 @@ function NotesPill({
     <div role="toolbar" aria-label="Notes" className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-0.5 rounded-full border border-line bg-paper p-1 shadow-float md:bottom-5">
       {tab("mine", "My notes")}
       {team ? tab("team", `Team notes · ${team}`) : null}
+      {onTemplate ? <TemplateMenu template={template} onTemplate={onTemplate} /> : null}
+    </div>
+  );
+}
+
+function TemplateMenu({ template, onTemplate }: { template: MeetingTemplate | null; onTemplate: (t: MeetingTemplate) => void }) {
+  return (
+    <>
       <span aria-hidden className="mx-1 h-5 w-px bg-line" />
       <Menu>
         <MenuTrigger className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] whitespace-nowrap text-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-cta">
@@ -379,7 +393,7 @@ function NotesPill({
           ))}
         </MenuContent>
       </Menu>
-    </div>
+    </>
   );
 }
 
@@ -435,7 +449,7 @@ function StateBar({ meeting: m, view }: { meeting: MeetingDetail; view: ReturnTy
               It didn&apos;t happen
             </Button>
           </div>
-        ) : (
+        ) : m.viewOnly ? null : (
           <p className="mt-1">{m.organizer.name} can mark it completed.</p>
         )}
       </Callout>
@@ -464,7 +478,7 @@ function StateBar({ meeting: m, view }: { meeting: MeetingDetail; view: ReturnTy
 }
 
 /** Tasks made from the notes (slice 4): each with its owner, due day and the words it came from; checked off here too. */
-function ActionItems({ tasks, timeZone }: { tasks: MeetingDetail["tasks"]; timeZone: string }) {
+function ActionItems({ tasks, readOnly, timeZone }: { tasks: MeetingDetail["tasks"]; readOnly: boolean; timeZone: string }) {
   const [pending, start] = useTransition();
   const [failed, setFailed] = useState<string | null>(null);
   if (!tasks.length) return null;
@@ -480,6 +494,7 @@ function ActionItems({ tasks, timeZone }: { tasks: MeetingDetail["tasks"]; timeZ
               type="checkbox"
               className="mt-1 size-4 accent-[var(--color-cta)]"
               checked={t.done}
+              disabled={readOnly}
               aria-label={`${t.done ? "Mark not done" : "Mark done"}: ${t.title}`}
               onChange={(e) =>
                 start(async () => {

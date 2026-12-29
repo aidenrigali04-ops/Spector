@@ -2,6 +2,7 @@ import "server-only";
 import { LOCK_LEASE_MS, type DocJSON } from "@spector/core/docs";
 import type { Queryable } from "@spector/db";
 import { z } from "zod";
+import { onlyViews } from "@/server/crm/view-only";
 import { call, row, rows, tryAsMember, type DbError } from "@/server/sql";
 
 /*
@@ -161,7 +162,7 @@ function lockError(error: DbError): LockResult {
   if (LEASE_MISSING.has(error.code ?? "")) return { lock: { kind: "off" } };
   if (error.code === "P0002") return { error: "missing" };
   if (error.code === "P0001" && error.message === "removed") return { error: "removed" };
-  if (error.code === "P0001" && error.message === "read_only") return { error: "read_only" };
+  if ((error.code === "P0001" && error.message === "read_only") || onlyViews(error)) return { error: "read_only" };
   if (error.code === "22P02") return { error: "invalid" };
   console.error("[spector] Could not keep a document's lease", error);
   return { error: "failed" };

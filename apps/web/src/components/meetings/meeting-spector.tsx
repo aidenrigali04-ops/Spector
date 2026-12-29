@@ -104,7 +104,9 @@ export function MeetingSpector({
   const [making, setMaking] = useState<ProposedTask | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const refused = refusedAi(m.participants).map((p) => p.name);
-  if (!ai.read && !ai.tasks) return null;
+  // Somebody who can only look at the matter asks and reads; a task would be the matter's.
+  const tasks = ai.tasks && !m.viewOnly;
+  if (!ai.read && !tasks) return null;
   if (refused.length)
     return (
       <>
@@ -168,7 +170,7 @@ export function MeetingSpector({
               <Sparkles aria-hidden className="size-3.5" />
               Summarize
             </Button>
-            {ai.tasks ? <FindTasks onClick={find} /> : null}
+            {tasks ? <FindTasks onClick={find} /> : null}
           </div>
           <p className="px-2 text-xs text-muted">Reads the shared notes{m.client ? ", and for a question the firm's records too" : ""}. Private notes stay out.</p>
         </form>
@@ -180,6 +182,7 @@ export function MeetingSpector({
       <Answer
         reading={reading}
         notes={notes}
+        onlyViews={m.viewOnly !== null}
         onAgain={(it) => void read(it)}
         go={go}
         onDone={back}
@@ -214,12 +217,15 @@ const CARD = "max-h-[60vh]";
 function Answer({
   reading: { asked, stop, dismiss },
   notes,
+  onlyViews,
   onAgain,
   go,
   onDone,
 }: {
   reading: ReturnType<typeof useAsking<Question, MeetingAnswer>>;
   notes: NotesOnPage;
+  /** They can only look at the matter: what they keep is their own. */
+  onlyViews: boolean;
   onAgain: (it: Question) => void;
   go: (line: NoteLink) => void;
   onDone: () => void;
@@ -229,7 +235,7 @@ function Answer({
   if (!asked) return null;
   const { reply, question } = asked;
   const said = note?.about === reply ? note : null;
-  const answered = reply.status === "read" && reply.reading.status === "answered" ? { points: reply.reading.points, keep: reply.keep } : null;
+  const answered = reply.status === "read" && reply.reading.status === "answered" ? { points: reply.reading.points, keep: onlyViews ? ("private" as const) : reply.keep } : null;
   const add = () => {
     if (!answered) return;
     const came = notes.add(answered.keep, answerBlocks(answered.points, question));
@@ -280,7 +286,7 @@ function Answer({
               </Button>
             ) : null}
             <p role="status" className="min-w-0 flex-1 basis-full text-xs text-muted">
-              {said?.text ?? (answered?.keep === "private" ? "Not everyone who can open this meeting may open the firm's records it was given, so it's kept in your private notes." : null)}
+              {said?.text ?? (answered?.keep === "private" && !onlyViews ? "Not everyone who can open this meeting may open the firm's records it was given, so it's kept in your private notes." : null)}
             </p>
           </>
         )

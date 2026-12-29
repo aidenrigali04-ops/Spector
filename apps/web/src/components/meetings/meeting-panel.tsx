@@ -54,10 +54,15 @@ export function MeetingPanel({
       <MeetingSpector meeting={m} ai={ai} notes={notes} viewerId={viewerId} members={members} headingClass={HEADING} />
       <h2 className={HEADING}>Filed</h2>
       <Filed meeting={m} now={now} confirmMove={confirmMove} />
-      <h2 className={cn(HEADING, "mt-4")}>Share and move</h2>
-      {sharing ? <ShareWithClient meeting={m} sharing={sharing} drafts={ai.recap} settle={notes.settle} now={now} actionClass={ACTION} subClass={SUB} /> : null}
-      <OpenInDocs meeting={m} />
-      <FollowUp meeting={m} />
+      {/* All of it changes the matter or the client, so not for somebody who can only look at it. */}
+      {m.viewOnly ? null : (
+        <>
+          <h2 className={cn(HEADING, "mt-4")}>Share and move</h2>
+          {sharing ? <ShareWithClient meeting={m} sharing={sharing} drafts={ai.recap} settle={notes.settle} now={now} actionClass={ACTION} subClass={SUB} /> : null}
+          <OpenInDocs meeting={m} />
+          <FollowUp meeting={m} />
+        </>
+      )}
     </aside>
   );
 }

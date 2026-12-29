@@ -51,7 +51,7 @@ const show = (over: Partial<MeetingDetail> = {}, ai = { read: true, tasks: true,
     root.render(
       <TooltipProvider>
         <MeetingSpector
-          meeting={{ id, client: { id: "c1", name: "Bellhaven" }, participants: [], tasks: [], timeZone: "America/New_York", ...over } as unknown as MeetingDetail}
+          meeting={{ id, viewOnly: null, client: { id: "c1", name: "Bellhaven" }, participants: [], tasks: [], timeZone: "America/New_York", ...over } as unknown as MeetingDetail}
           ai={ai}
           notes={notes}
           viewerId="dana"
@@ -241,6 +241,17 @@ describe("what it offers", () => {
     expect(button("Find tasks")).toBeUndefined();
     expect(button("Summarize")).toBeDefined();
     show({}, { read: false, tasks: false, recap: true });
+    expect(page()).toBe("");
+  });
+
+  it("is reading alone for somebody who can only look at the matter: what they keep is their own", async () => {
+    answers(SUMMED);
+    show({ viewOnly: { ask: "Dana Okafor" } });
+    expect(button("Find tasks")).toBeUndefined();
+    await click("Summarize");
+    await click("Add to my private notes");
+    expect(notes.add).toHaveBeenCalledWith("private", expect.anything());
+    show({ viewOnly: { ask: null } }, { read: false, tasks: true, recap: true });
     expect(page()).toBe("");
   });
 
