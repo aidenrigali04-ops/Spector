@@ -1,0 +1,13 @@
+[
+  {
+    "when": "invoice each month, and you agree to pay",
+    "fixes": [
+      { "was": "send you a invoice", "now": "send you an invoice" },
+      { "was": "of reciept", "now": "of receipt" },
+      { "was": "in the the lease dispute", "now": "in the lease dispute" },
+      { "was": "Either you nor", "now": "Neither you nor" },
+      { "was": "write for Belhaven in", "now": "write for Bellhaven in" }
+    ]
+  },
+  { "when": "FIRST AMENDMENT TO LEASE" }
+]

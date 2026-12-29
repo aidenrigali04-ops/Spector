@@ -1,6 +1,6 @@
 "use client";
 
-import { DOC_ABOUT_MAX, DOC_EARLIER_ANSWER_MAX, DOC_EARLIER_MAX, DOC_EARLIER_UNSURE_MAX, DOC_QUESTION_MAX, DOC_UNSURE_CHARS, firstPart, keysFor, matchShortcut, type DocAnswer, type DocEarlier, type DocPoint, type DocReading, type DocToDo, type PassageLink, type RewriteTarget } from "@spector/core/docs";
+import { asksToProofread, DOC_ABOUT_MAX, DOC_EARLIER_ANSWER_MAX, DOC_EARLIER_MAX, DOC_EARLIER_UNSURE_MAX, DOC_QUESTION_MAX, DOC_UNSURE_CHARS, firstPart, keysFor, matchShortcut, type DocAnswer, type DocEarlier, type DocPoint, type DocProof, type DocReading, type DocToDo, type PassageLink, type RewriteTarget } from "@spector/core/docs";
 import { ArrowUp, Square, SquarePen, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { scrollWithin } from "@/lib/scroll-within";
@@ -11,13 +11,14 @@ import { Button, IconButton } from "../ui";
 import { useBringIn } from "./ask-fields";
 import { PassageButton } from "./passage-button";
 import { detectPlatform } from "./platform";
+import { Proofed, PROOFREAD, PROOFREAD_REST, type ProofHost } from "./proofread";
 import { SpectorPanel } from "./spector-panel";
 
 /*
  * Spector beside a document (Slice 8): its summary, and questions answered from its own text, from what the firm has on
  * file for its client and matter, and from what's brought in with @. Each point of an answer links to the passages and
  * the records it rests on. Asked for new text or a change, it opens that in the document, in the cards that write there
- * (Task 39). It reads the document as last saved, so the editor saves first, and it never changes it. The conversation
+ * (Task 39). It proofreads the document too (Task 43, proofread.tsx). It reads the document as last saved, so the editor saves first, and it changes nothing itself. The conversation
  * is this visit's: it isn't kept.
  */
 
@@ -58,13 +59,15 @@ const TO_DO: Record<DocToDo["todo"], { opened: string; waits: string; at: string
 /** Something to be done in the document: whether it was opened there, or why it couldn't be. */
 type ToDo = DocToDo & { opened: boolean; cant: string | null };
 /** `notRead`: what of the firm's records the answer went without. */
-type Reply = { status: "asking" } | { status: "stopped" } | { status: "failed"; message: string } | (DocReading & { notRead?: readonly string[] }) | ToDo;
+type Reply = { status: "asking" } | { status: "stopped" } | { status: "failed"; message: string } | (DocReading & { notRead?: readonly string[] }) | ToDo | DocProof;
 interface Turn {
   id: number;
   question: string;
   /** What was selected, when it was about that and not the document. */
   about: Selected | null;
   picks: readonly Brought[];
+  /** A proofread, and the paragraph it starts from, when it isn't a question. */
+  proofFrom?: number;
   reply: Reply;
 }
 
@@ -96,6 +99,10 @@ export interface AssistantPanelProps {
   asked: number;
   /** The selected words the next question is about; an explanation is asked for at once. */
   subject?: AssistantSubject | null;
+  /** What a proofread's fixes are made in; null where Spector doesn't proofread ("docs-proofread"), or this person can't edit. */
+  proof?: ProofHost | null;
+  /** Counts the times a proofread was asked for from the menus. */
+  proofAsks?: number;
   /** On a narrow screen it covers the page, as a dialog. */
   modal: boolean;
   /** Closed, and kept as it was: a question on its way is still answered. */
@@ -125,7 +132,7 @@ const earlierOf = (turns: readonly Turn[]): DocEarlier[] =>
     })
     .slice(-DOC_EARLIER_MAX);
 
-export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, onToDo, asked, subject = null, modal, hidden, onClose }: AssistantPanelProps) {
+export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, onToDo, asked, subject = null, proof = null, proofAsks = 0, modal, hidden, onClose }: AssistantPanelProps) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [text, setText] = useState("");
   /** What the next question is about, until it's sent or taken off. */
@@ -161,44 +168,49 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
     return { ...todo, opened: cant === null, cant };
   };
 
-  async function ask(question: string, on = about, brought = picks) {
+  function ask(question: string, on = about, brought = picks) {
     const wanted = question.trim();
     if (!wanted || busy) return;
+    // Something else picked since stays, for the next question.
+    setAbout((now) => (now === on ? null : now));
+    // A suggestion picked leaves what they were typing.
+    setText((typed) => (typed.trim() === wanted ? "" : typed));
+    if (proof && !on && asksToProofread(wanted)) return proofread(wanted);
+    const earlier = earlierOf(turns);
+    void send(
+      { question: wanted, about: on, picks: brought },
+      "assistant",
+      wanted === SUMMARIZE && !on
+        ? { kind: "summary" }
+        : { kind: "question", question: wanted, earlier, ...(on ? { about: firstPart(on.targets, DOC_ABOUT_MAX) } : {}), ...(brought.length ? { picks: brought.map(({ kind, id: of }) => ({ kind, id: of })) } : {}) },
+    );
+  }
+
+  const proofread = (question: string, from = 0) => void send({ question, about: null, picks: [], proofFrom: from }, "proofread", { from });
+
+  /** Asks one of the document's routes, and shows what comes back as the panel's next turn. */
+  async function send(turn: Omit<Turn, "id" | "reply">, route: "assistant" | "proofread", asking: unknown) {
     const id = ++made.current;
     const controller = new AbortController();
     running.current = controller;
-    const earlier = earlierOf(turns);
     setMoved(false);
-    setTurns((all) => [...all, { id, question: wanted, about: on, picks: brought, reply: { status: "asking" } }]);
-    // Something else picked since stays, for the next question.
-    setAbout((now) => (now === on ? null : now));
+    setTurns((all) => [...all, { ...turn, id, reply: { status: "asking" } }]);
     // What was pressed (a suggestion, Send, Try again) is gone now.
     if (document.activeElement !== input.current) takeFocus();
-    // A suggestion picked leaves what they were typing.
-    setText((typed) => (typed.trim() === wanted ? "" : typed));
     try {
       const unsaved = await settle();
       if (unsaved) return reply(id, { status: "failed", message: unsaved });
       if (controller.signal.aborted) return reply(id, { status: "stopped" });
-      const response = await fetch(`/api/docs/${docId}/assistant`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(
-          wanted === SUMMARIZE && !on
-            ? { kind: "summary" }
-            : { kind: "question", question: wanted, earlier, ...(on ? { about: firstPart(on.targets, DOC_ABOUT_MAX) } : {}), ...(brought.length ? { picks: brought.map(({ kind, id: of }) => ({ kind, id: of })) } : {}) },
-        ),
-        signal: controller.signal,
-      });
-      const body = (await response.json().catch(() => null)) as { reading?: DocAnswer; revision?: number; notRead?: string[]; error?: string } | null;
+      const response = await fetch(`/api/docs/${docId}/${route}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(asking), signal: controller.signal });
+      const body = (await response.json().catch(() => null)) as { reading?: DocAnswer; proof?: DocProof; revision?: number; notRead?: string[]; error?: string } | null;
       if (controller.signal.aborted) return reply(id, { status: "stopped" });
       if (response.ok && body?.revision) onRead(body.revision);
-      const reading = response.ok ? body?.reading : undefined;
-      if (reading?.status !== "to_do") return reply(id, reading ? { ...reading, notRead: body?.notRead } : { status: "failed", message: body?.error ?? OFFLINE_COPY });
+      const got = response.ok ? (body?.reading ?? body?.proof) : undefined;
+      if (got?.status !== "to_do") return reply(id, got ? (got.status === "checked" ? got : { ...got, notRead: body?.notRead }) : { status: "failed", message: body?.error ?? OFFLINE_COPY });
       // Only while they wait for it: someone who went on in the text, or began on the next question, isn't taken from it.
       const waits = panel.current?.contains(document.activeElement) && !input.current?.value && !now.current.about;
       // Where nothing can write, that's said at once: it takes nobody anywhere.
-      reply(id, waits || !now.current.writes ? toDo(reading, on, brought, false) : { ...reading, opened: false, cant: null });
+      reply(id, waits || !now.current.writes ? toDo(got, turn.about, turn.picks, false) : { ...got, opened: false, cant: null });
     } catch {
       reply(id, controller.signal.aborted ? { status: "stopped" } : { status: "failed", message: OFFLINE_COPY });
     }
@@ -212,7 +224,8 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
   const again = () => {
     if (!latest || busy) return;
     setTurns((all) => all.slice(0, -1));
-    void ask(latest.question, latest.about, latest.picks);
+    if (latest.proofFrom !== undefined) proofread(latest.question, latest.proofFrom);
+    else ask(latest.question, latest.about, latest.picks);
   };
 
   const openNow = (turn: Turn, todo: DocToDo) => {
@@ -237,7 +250,7 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
     const timer = setTimeout(() => {
       taken.current = subject.n;
       const picked = { words: subject.words.slice(0, DOC_ABOUT_MAX), targets: subject.targets };
-      if (subject.how === "explain" && !busy) return void ask(EXPLAIN, picked);
+      if (subject.how === "explain" && !busy) return ask(EXPLAIN, picked);
       setAbout(picked);
       if (subject.how === "explain") setText((typed) => typed || EXPLAIN);
     });
@@ -245,6 +258,20 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
     // Once for each pick, not for each render between.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [subject]);
+
+  // Asked for from the menus. While something else is on its way, it waits in the box.
+  const takenProof = useRef(0);
+  useEffect(() => {
+    if (!proofAsks || takenProof.current === proofAsks) return;
+    const timer = setTimeout(() => {
+      takenProof.current = proofAsks;
+      if (busy) setText((typed) => typed || PROOFREAD);
+      else proofread(PROOFREAD);
+    });
+    return () => clearTimeout(timer);
+    // Once for each time, not for each render between.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [proofAsks]);
 
   // Each question, and then its answer, at the top of the panel.
   useEffect(() => {
@@ -258,6 +285,10 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
     setMoved(!there);
     // Covering the page, it gives way to the text it points at.
     if (there && modal) onClose();
+  };
+  const showFix: ProofHost["onShow"] = (spot) => {
+    proof?.onShow(spot);
+    if (modal) onClose();
   };
 
   return (
@@ -295,7 +326,7 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
           <>
             <p className="text-ink-2">Answers come from this document and from the records you can open on its client and matter, with a link to each source.</p>
             {writes ? <p className="text-ink-2">Ask for new text or a change too. It opens in the document, for you to read before it goes in.</p> : null}
-            <NextPrompts suggestions={about ? SELECTION_PROMPTS : DOC_PROMPTS} onPick={(picked) => void ask(picked)} />
+            <NextPrompts suggestions={about ? SELECTION_PROMPTS : proof ? [...DOC_PROMPTS, PROOFREAD] : DOC_PROMPTS} onPick={(picked) => ask(picked)} />
           </>
         )}
         {turns.map((turn) => (
@@ -305,12 +336,16 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
               <p className="whitespace-pre-wrap text-ink">{turn.question}</p>
             </div>
             <div aria-live="polite" aria-busy={turn.reply.status === "asking"}>
-              <Answer
-                reply={turn.reply}
-                onGoTo={goTo}
-                onAgain={turn === latest ? again : undefined}
-                onOpen={writes ? (todo) => openNow(turn, todo) : undefined}
-              />
+              {turn.reply.status === "checked" ? (
+                proof ? <Proofed proof={turn.reply} host={{ ...proof, onShow: (spot) => showFix(spot) }} onRest={busy ? null : (from) => proofread(PROOFREAD_REST, from)} /> : null
+              ) : (
+                <Answer
+                  reply={turn.reply}
+                  onGoTo={goTo}
+                  onAgain={turn === latest ? again : undefined}
+                  onOpen={writes ? (todo) => openNow(turn, todo) : undefined}
+                />
+              )}
             </div>
           </section>
         ))}
@@ -349,7 +384,7 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
           className="flex items-end gap-2 rounded-[16px] border border-line-strong bg-paper py-2 pr-2 pl-2 shadow-[0_2px_8px_rgb(14_20_34/0.06)] focus-within:border-cta"
           onSubmit={(e) => {
             e.preventDefault();
-            void ask(text);
+            ask(text);
           }}
         >
           {bringIn}
@@ -365,7 +400,7 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
               // Enter sends, ⇧Enter is a new line; one that picks a word while writing in another script does neither.
               if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
               e.preventDefault();
-              void ask(text);
+              ask(text);
             }}
             className="max-h-40 min-h-8 flex-1 resize-none border-0 bg-transparent py-1 text-base text-ink outline-none placeholder:text-faint [field-sizing:content] md:text-sm"
           />
@@ -384,7 +419,7 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
   );
 }
 
-function Answer({ reply, onGoTo, onAgain, onOpen }: { reply: Reply; onGoTo: (link: PassageLink) => void; onAgain?: () => void; onOpen?: (todo: DocToDo) => void }) {
+function Answer({ reply, onGoTo, onAgain, onOpen }: { reply: Exclude<Reply, { status: "checked" }>; onGoTo: (link: PassageLink) => void; onAgain?: () => void; onOpen?: (todo: DocToDo) => void }) {
   if (reply.status === "asking") return <p className="text-muted">Reading the document…</p>;
   if (reply.status === "to_do") {
     const { opened, waits, at, open } = TO_DO[reply.todo];

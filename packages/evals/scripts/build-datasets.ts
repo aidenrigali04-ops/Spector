@@ -53,6 +53,7 @@ import { buildDocsReadCases } from "./features/docs-read";
 import { buildDocsChangeCases } from "./features/docs-change";
 import { buildDocsRewriteCases } from "./features/docs-rewrite";
 import { buildDocsDraftCases } from "./features/docs-draft";
+import { buildDocsProofreadCases } from "./features/docs-proofread";
 import { buildDocsWriteCases } from "./features/docs-write";
 import { buildMeetingsReadCases } from "./features/meetings-read";
 import { buildMeetingsRecapCases } from "./features/meetings-recap";
@@ -2299,6 +2300,7 @@ export function writeFeatureSets(): void {
     "docs-change": buildDocsChangeCases(),
     "docs-write": buildDocsWriteCases(),
     "docs-draft": buildDocsDraftCases(),
+    "docs-proofread": buildDocsProofreadCases(),
     "messages-read": buildMessagesReadCases(),
     "messages-catch-up": buildMessagesCatchUpCases(),
     "messages-search": buildMessagesSearchCases(),

@@ -107,3 +107,14 @@ export function proofPart(content: DocJSON, from = 0): ProofPart {
   }
   return { pieces, next: null, skipped: [...skipped] };
 }
+
+/** Words that name what a proofread looks for, and the words a request for one is made of besides. */
+const SLIPS = new Set("proofread proofreading spelling misspelling misspellings misspelled typo typos grammar grammatical punctuation".split(" "));
+const AROUND_SLIPS = new Set(
+  "a all and any agreement are can change check clean contract correct could do document doc draft entire error errors every find fix fixing for give go have help here i in is issue issues it its just let letter look make me memo mistake mistakes my need of on or over page paragraph please problem problems run spector text the there this through to up want whole will with word words would you".split(" "),
+);
+/** Whether a request is for the whole document to be proofread, and for nothing else: "fix the typos", "can you proofread this?" */
+export function asksToProofread(request: string): boolean {
+  const words = request.toLowerCase().replace(/proof[- ]read/g, "proofread").match(/[\p{L}\p{N}'’]+/gu) ?? [];
+  return words.some((w) => SLIPS.has(w)) && words.every((w) => SLIPS.has(w) || AROUND_SLIPS.has(w));
+}

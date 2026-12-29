@@ -113,6 +113,8 @@ const TABLE = [
     keys: null,
     group: "Common actions",
   },
+  // Spelling, grammar and slips, found by Spector and fixed one at a time or together (Slice 8, Task 43).
+  { id: "proofread", label: "Proofread with AI", keys: null, group: "Common actions" },
   { id: "firm_dictionary", label: "Firm dictionary", keys: null, group: "Common actions" },
   { id: "new_document", label: "New document", keys: null, group: "Common actions" },
   { id: "make_copy", label: "Make a copy", keys: null, group: "Common actions" },

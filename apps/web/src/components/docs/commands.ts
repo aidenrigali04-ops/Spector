@@ -202,6 +202,8 @@ export interface DocUi {
   helpMeWrite: (() => void) | null;
   /** Insert > Draft with AI: a whole document from a request, beside the page; null where that's off. */
   draftWithAi: (() => void) | null;
+  /** Tools > Spelling and grammar > Proofread with AI: what it finds is listed beside the page; null where that's off. */
+  proofread: (() => void) | null;
   /** Rewrites what's selected, as a suggestion to look at first: one of the menu's ways, or with null in their own words. Null where that's off. */
   rewriteSelection: ((style: RewriteStyle | null) => void) | null;
   /** Explains what's selected, or takes a question about it, beside the page; null where Ask Spector is off. */
@@ -1181,6 +1183,14 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
       return ui.draftWithAi !== null;
     },
     isShown: (ui) => ui.draftWithAi !== null,
+    inHeader: "off",
+  },
+  proofread: {
+    run: (_editor, ui) => {
+      ui.proofread?.();
+      return ui.proofread !== null;
+    },
+    isShown: (ui) => ui.proofread !== null,
     inHeader: "off",
   },
   clause: {
