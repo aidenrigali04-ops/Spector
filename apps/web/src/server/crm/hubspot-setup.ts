@@ -1,6 +1,6 @@
 import "server-only";
 import type { CustomProperty, HubspotKind } from "@spector/core";
-import { lookAt, type HubspotLook } from "@/lib/integrations/hubspot";
+import { lookAt, readAccount, type HubspotAccount, type HubspotLook } from "@/lib/integrations/hubspot";
 import { withHubspot, type HubspotTrouble } from "@/lib/integrations/hubspot-reader";
 import { asViewer, row } from "@/server/sql";
 import { administers, getViewer } from "@/server/viewer";
@@ -9,6 +9,7 @@ import { HUBSPOT_FILE } from "./imports";
 
 /** What the "Bring in from HubSpot" page starts with. */
 export interface HubspotSetup {
+  account: HubspotAccount | null;
   looks: Record<HubspotKind, HubspotLook>;
   /** The firm's properties of each kind, archived ones too. */
   defs: Record<"client" | "person", CustomProperty[]>;
@@ -25,8 +26,8 @@ export async function hubspotSetup(): Promise<{ ok: true; setup: HubspotSetup } 
   if (!administers(viewer.role) && viewer.role !== "attorney") return { ok: false, why: "not_allowed" };
   const [read, firm] = await Promise.all([
     withHubspot(async (deps) => {
-      const [companies, contacts] = await Promise.all([lookAt(deps, "companies"), lookAt(deps, "contacts")]);
-      return { companies, contacts };
+      const [account, companies, contacts] = await Promise.all([readAccount(deps), lookAt(deps, "companies"), lookAt(deps, "contacts")]);
+      return { account, looks: { companies, contacts } };
     }),
     asViewer(async (q, v) => {
       const last = async (kind: HubspotKind) =>
@@ -42,5 +43,5 @@ export async function hubspotSetup(): Promise<{ ok: true; setup: HubspotSetup } 
     }),
   ]);
   if (!read.ok) return read;
-  return { ok: true, setup: { looks: read.data, ...firm, canMake: administers(viewer.role), timeZone: viewer.firm.timezone } };
+  return { ok: true, setup: { ...read.data, ...firm, canMake: administers(viewer.role), timeZone: viewer.firm.timezone } };
 }
