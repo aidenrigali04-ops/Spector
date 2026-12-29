@@ -23,6 +23,7 @@ import { IntegrationLogo } from "./logos";
 export const INTEGRATIONS_TITLE = "Integrations";
 export const INTEGRATIONS_INTRO =
   "Bring your mail, files, CRM and billing into Spector. Nothing is shared until you connect it yourself.";
+export const LOST_COPY = "That took too long, so nothing was connected. Open the tool and connect it again.";
 export const BRANDS_COPY =
   "Brand names and logos belong to their owners. Listing an integration doesn't mean Spector is affiliated with or endorsed by them.";
 
@@ -136,6 +137,7 @@ function Panel({ start, result }: { start: string | null; result: ConnectResult 
   }
   return (
     <Directory
+      lost={start === null && result !== null}
       query={query}
       onQuery={setQuery}
       category={category}
@@ -151,6 +153,7 @@ function Panel({ start, result }: { start: string | null; result: ConnectResult 
 }
 
 function Directory({
+  lost,
   query,
   onQuery,
   category,
@@ -160,6 +163,8 @@ function Directory({
   onScrolled,
   onOpen,
 }: {
+  /** They came back from a tool Spector no longer knows they were connecting: it took too long, or another browser. */
+  lost: boolean;
   query: string;
   onQuery: (q: string) => void;
   category: IntegrationCategory | null;
@@ -211,6 +216,7 @@ function Directory({
             className="h-12 w-full rounded-xl border border-line-strong bg-card pr-4 pl-12 text-md text-ink outline-none placeholder:text-faint focus:border-ring focus:shadow-halo"
           />
         </div>
+        {lost ? <p className="shrink-0 text-base text-ink-2">{LOST_COPY}</p> : null}
         <div role="group" aria-label="Category" className="flex shrink-0 flex-wrap gap-2">
           {chips.map((c) => {
             const on = c.id === category;

@@ -165,6 +165,13 @@ HubSpot goes first because it's half built and fills an empty Spector. Zoom link
 
 **AI stays off on the live site** until the owner turns it on, as everywhere else. No paid run without a yes.
 
+## Before HubSpot is switched on
+
+Part of Slice 2. Turning it on for the live site is the owner's decision.
+
+- Try Slice 1 with a real WorkOS account and a real HubSpot: connect, cancel, an expired connection, and disconnect. That includes whether WorkOS accepts the made-up `example.com` address it is given for each member.
+- End a member's connections when they leave the firm.
+
 ## Approvals to start early
 
 These take outside companies time, so they shouldn't wait for the code.

@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ToolStatus } from "@/lib/integrations/actions";
 import { findIntegrations, INTEGRATIONS, STACK_TOOLS } from "./integrations";
-import { IntegrationsButton } from "./integrations-overlay";
+import { IntegrationsButton, LOST_COPY } from "./integrations-overlay";
 
 const server = vi.hoisted(() => ({
   toolStatus: vi.fn<(id: string) => Promise<ToolStatus>>(async () => ({ on: false })),
@@ -133,6 +133,20 @@ describe("connecting a tool that is turned on", () => {
     expect(dialog()!.querySelector("h2")!.textContent).toBe("HubSpot");
     expect(dialog()!.textContent).toContain("You didn't finish connecting HubSpot, so nothing is shared.");
     expect(window.location.search).toBe("?keep=1");
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("says nothing was connected when the attempt was lost, and only then", async () => {
+    await open();
+    expect(dialog()!.textContent).not.toContain(LOST_COPY);
+    act(() => root!.unmount());
+    window.history.replaceState(null, "", "/dashboard?integration=all&result=failed");
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    act(() => root!.render(<IntegrationsButton />));
+    await flush();
+    await flush();
+    expect(cards()).toHaveLength(INTEGRATIONS.length);
+    expect(dialog()!.textContent).toContain(LOST_COPY);
     window.history.replaceState(null, "", "/");
   });
 });
