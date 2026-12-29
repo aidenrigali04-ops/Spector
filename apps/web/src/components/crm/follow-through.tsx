@@ -251,7 +251,7 @@ export function MatterFollowThroughView({
             ))}
           </ul>
         ) : (
-          <Quiet>Nothing open. Add what the firm is waiting for, from whom, and when to check.</Quiet>
+          <Quiet>{readOnly ? "Nothing open." : "Nothing open. Add what the firm is waiting for, from whom, and when to check."}</Quiet>
         )}
       </section>
 

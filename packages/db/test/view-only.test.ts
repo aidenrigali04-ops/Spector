@@ -4,7 +4,7 @@ import { asUser, createTestDb, createUser, seedTestFirm, testSpectorDb, type Tes
 
 /**
  * Firm setup slice 4b: a share to look at and not work on. Who it leaves looking, the guard on the tables, and that no
- * table is forgotten. Nothing gives the level yet, so the shares here are written straight into the table.
+ * table is forgotten. The shares here are written straight into the table; giving one is viewer-level.test.ts.
  */
 const { dana, sam, priya } = SEED.people;
 const firm = SEED.firmId;

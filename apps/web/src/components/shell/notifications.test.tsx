@@ -292,6 +292,26 @@ describe("Notifications in the rail", () => {
     expect(share({ object: "client", recordId: "c1", recordName: "Ridgeway Holdings LLC" }, null)).toBe("shared the matters of Ridgeway Holdings LLC with you");
   });
 
+  it("a share says when it's to view, and when what it lets them do has changed", () => {
+    const share = (of: Partial<NonNullable<Notice["share"]>>, n: Partial<Notice> = {}) =>
+      noticeText(notice({ actor: "u-dana", kind: "share", actorName: "Dana Okafor", share: { until: null, ...of }, ...n }));
+    expect(share({ toView: true, until: "2027-06-30" })).toBe("shared Bellhaven contract dispute with you to view until June 30, 2027");
+    expect(share({ toView: true, changed: true })).toBe("changed your share of Bellhaven contract dispute to view only");
+    expect(share({ toView: false, changed: true })).toBe("let you work on Bellhaven contract dispute");
+    expect(share({ toView: true }, { object: "client", recordId: "c1", recordName: "Ridgeway Holdings LLC" })).toBe("shared the matters of Ridgeway Holdings LLC with you to view");
+  });
+
+  it("asking to work on a matter reads as that, and so does the answer", () => {
+    const said = (kind: "access_request" | "access_answer", of: Partial<NonNullable<Notice["access"]>>, actor = "u-dana") =>
+      noticeText(notice({ actor, kind, access: { answer: null, why: null, until: null, ...of } }));
+    expect(said("access_request", { toWork: true })).toBe("asked to work on Bellhaven contract dispute");
+    expect(said("access_answer", { toWork: true, answer: "approved" })).toBe("let you work on Bellhaven contract dispute");
+    expect(said("access_answer", { toWork: true, answer: "declined" })).toBe("declined your request to work on Bellhaven contract dispute");
+    expect(said("access_answer", { toView: true, answer: "approved" })).toBe("gave you access to view Bellhaven contract dispute");
+    // Whoever answered can't be named: nor is the matter.
+    expect(said("access_answer", { toWork: true, answer: "approved" }, "")).toBe("You can work on the matter you asked about now");
+  });
+
   it("a cover says who covers for whom and until when, with what came with it, and names no matter", async () => {
     const cover = (of: Partial<NonNullable<Notice["cover"]>>) =>
       notice({
