@@ -16,6 +16,7 @@ import { CreateClientProvider } from "@/components/crm/create-client-dialog";
 import { FirmPropertiesProvider } from "@/components/crm/custom-index";
 import { IndexStateProvider, RecordCount, RecordIndex } from "@/components/crm/record-index";
 import { SavedViews } from "@/components/crm/view-tabs";
+import { viewerSeesBilling } from "@/server/billing/invoices";
 import { clientCounts, clientFacets, createClientOptions, listClients, type Option } from "@/server/crm/clients";
 import { indexProperties } from "@/server/crm/custom-properties";
 import { firmSegments } from "@/server/crm/filters";
@@ -63,7 +64,7 @@ async function ClientsIndex({
   searchParams: PageProps<"/clients">["searchParams"];
 }) {
   const address = toSearchParams(await searchParams);
-  const [{ query, missing }, views, tabs, viewer, counts, facets, segments, own] = await Promise.all([
+  const [{ query, missing }, views, tabs, viewer, counts, facets, segments, own, seesBilling] = await Promise.all([
     resolveView("client", address, parseClientQuery),
     viewsFor("client"),
     tabsFor("client"),
@@ -72,6 +73,7 @@ async function ClientsIndex({
     clientFacets(),
     firmSegments("client"),
     indexProperties("client"),
+    viewerSeesBilling(),
   ]);
   return (
     <FirmPropertiesProvider defs={own.defs} members={own.members}>
@@ -79,8 +81,8 @@ async function ClientsIndex({
         <SavedViews object="client" firm={viewer.firm.name} views={views} tabs={tabs} missing={missing}>
           <ClientViewTabs attention={counts.attention} />
           <ClientToolbar attorneys={facets.attorneys} practices={facets.practices} segments={segments.map((s) => ({ id: s.id, name: s.name, kind: s.kind }))} />
-          <Suspense fallback={<ClientResultsSkeleton cols={query.cols} view={query.view} />}>
-            <ClientResults query={query} firmIsEmpty={counts.total === 0} choices={facets} />
+          <Suspense fallback={<ClientResultsSkeleton cols={query.cols} view={query.view} seesBilling={seesBilling} />}>
+            <ClientResults query={query} firmIsEmpty={counts.total === 0} choices={facets} seesBilling={seesBilling} />
           </Suspense>
         </SavedViews>
       </IndexStateProvider>
@@ -92,11 +94,13 @@ async function ClientResults({
   query,
   firmIsEmpty,
   choices,
+  seesBilling,
 }: {
   query: ClientQuery;
   firmIsEmpty: boolean;
   /** For cells edited in place: the attorneys who can be picked, and the firm's practice areas. */
   choices: { attorneys: Option[]; practices: string[] };
+  seesBilling: boolean;
 }) {
   let loaded: [Awaited<ReturnType<typeof listClients>>, Awaited<ReturnType<typeof getViewer>>];
   try {
@@ -117,6 +121,7 @@ async function ClientResults({
       timeZone={viewer.firm.timezone}
       firmIsEmpty={firmIsEmpty}
       choices={choices}
+      seesBilling={seesBilling}
     />
   );
 }

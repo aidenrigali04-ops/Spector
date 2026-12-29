@@ -16,6 +16,8 @@ export interface TableColumn {
   align?: "right";
   /** Always shown, in its place, first: a record's name, and a matter's number before it. */
   fixed?: true;
+  /** The firm's money: only for people who see billing. */
+  billing?: true;
 }
 
 export interface TableColumns {
@@ -50,12 +52,18 @@ export const CLIENT_TABLE: TableColumns = {
     { key: "overdue_tasks", label: "Overdue tasks", width: 136, align: "right" },
     { key: "unanswered_emails", label: "Unanswered emails", width: 168, align: "right" },
     { key: "stalled_matters", label: "Stalled matters", width: 144, align: "right" },
+    { key: "due", label: "Amount due", width: 192, align: "right", billing: true },
     { key: "created", label: "Created", width: 128 },
   ],
   defaults: CLIENT_DEFAULTS,
   // Needs attention says why, beside the status.
   viewDefaults: { attention: ["status", "attention", ...CLIENT_DEFAULTS.slice(1)] },
 };
+
+const CLIENT_TABLE_WITHOUT_BILLING: TableColumns = { ...CLIENT_TABLE, columns: CLIENT_TABLE.columns.filter((c) => !c.billing) };
+
+/** The clients table for this reader: someone who doesn't see billing isn't offered its columns, shown them or given them in an export. */
+export const clientTable = (seesBilling: boolean): TableColumns => (seesBilling ? CLIENT_TABLE : CLIENT_TABLE_WITHOUT_BILLING);
 
 export const PERSON_TABLE: TableColumns = {
   columns: [
