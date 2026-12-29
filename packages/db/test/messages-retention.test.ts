@@ -337,10 +337,21 @@ describe("a legal hold", () => {
     await read(RACHEL, "update public.matters set deleted_at = null where id = $1", [lease.id]);
   });
 
-  it("doesn't stop a matter being closed", async () => {
-    await hold(RACHEL, lease.id);
-    await read(RACHEL, "update public.matters set status = 'closed' where id = $1", [lease.id]);
-    await read(RACHEL, "update public.matters set status = 'open' where id = $1", [lease.id]);
+  it("doesn't stop a matter being closed, once a lawyer says why it stays, or opened again", async () => {
+    const { id } = await matter("Harbor sublease", RACHEL, "open");
+    await db.query("update public.matters set practice_area = 'Real estate', fee_terms = 'hourly' where id = $1", [id]);
+    const answer = (kind: string, what: string, why: string | null = null, seen: string | null = null) => read(RACHEL, "select public.answer_closing_check($1, $2, $3, $4, $5)", [id, kind, what, why, seen]);
+    const close = async () => (await read<{ r: unknown }>(RACHEL, "select public.close_matter($1) as r", [id]))[0]!.r;
+    await hold(RACHEL, id);
+    for (const kind of ["held_money", "closing_letter", "originals"]) await answer(kind, "done");
+    expect(await close()).toEqual({ closed: false, reason: "unsettled", left: ["hold"] });
+    const { checks } = (await read<{ r: { checks: { kind: string; seen: string }[] } }>(RACHEL, "select public.matter_closing($1) as r", [id]))[0]!.r;
+    await answer("hold", "exception", "It outlasts the matter", checks.find((c) => c.kind === "hold")!.seen);
+    const held = () => one("select m.status, count(h.id)::int as holds from public.matters m left join public.matter_holds h on h.matter_id = m.id and h.released_at is null where m.id = $1 group by m.id", [id]);
+    expect(await close()).toEqual({ closed: true });
+    expect(await held()).toEqual({ status: "closed", holds: 1 });
+    expect(await read(RACHEL, "select public.reopen_matter($1, 'The landlord appealed') as r", [id])).toEqual([{ r: { reopened: true } }]);
+    expect(await held()).toEqual({ status: "open", holds: 1 });
   });
 });
 
