@@ -12,6 +12,7 @@ import { useShell } from "../shell/shell-context";
 import { Button, Checkbox, Dialog, DialogClose, Field, floating, Input, menuItem, menuLabel, menuSeparator, Select, Spinner } from "../ui";
 import { ExportDialog } from "./export-dialog";
 import { useBulkProperties } from "./custom-index";
+import { leadText, noneLedText } from "./lead-words";
 import { NO_VALUE, propertyDef, valueText, type PropertyChoices, type PropertyDef } from "./properties";
 import { PersonValue } from "./record-parts";
 import { IndexToolbar, useIndexSelection } from "./record-index";
@@ -100,17 +101,23 @@ export function BulkBar({ object, noun, params, choices, assign, segments, inSeg
 
   const target = (): BulkTarget => (all ? { params, expected: total } : { ids: [...selection.ids] });
 
-  /** Sets one property on every selected record; false, with why, if nothing changed. */
-  const update = async (property: string, value: PropertyValue, said: (n: number, skipped: number) => string, done: string): Promise<string | null> => {
+  /**
+   * Sets one property on every selected record; `words` is how its value reads. Returns why nothing changed, or null
+   * once done.
+   */
+  const update = async (property: string, value: PropertyValue, words: string, said: (n: number, skipped: number) => string, done: string): Promise<string | null> => {
     setBusy(true);
     try {
       const result = await bulkUpdate({ object, target: target(), property, value });
       if (!result.ok) return result.message;
-      clear();
+      // None of the matters can be led by them as it is: the selection stays, for someone else.
+      if (result.refused.ids.length && !result.changed && !result.unchanged) return noneLedText(words, result.refused);
+      // The ones left out stay selected, the way to find them again; with none left out this lets go of them all.
+      selection.select(new Set(result.refused.ids));
       router.refresh();
       const undo = result.undo;
       notify(
-        said(result.changed + result.unchanged, result.skipped),
+        leadText(said(result.changed + result.unchanged, result.skipped), words, result),
         result.changed
           ? {
               undo: {
@@ -133,7 +140,7 @@ export function BulkBar({ object, noun, params, choices, assign, segments, inSeg
 
   const assignTo = async (member: { value: string; label: string }) => {
     if (!assign) return;
-    const failed = await update(assign.property, member.value, (n) => `Assigned ${number(n)} ${word(n)} to ${member.label}`, "Assignment undone");
+    const failed = await update(assign.property, member.value, member.label, (n) => `Assigned ${number(n)} ${word(n)} to ${member.label}`, "Assignment undone");
     if (failed) notify(failed, { tone: "danger" });
   };
 
@@ -341,11 +348,13 @@ export function BulkBar({ object, noun, params, choices, assign, segments, inSeg
           busy={busy}
           onClose={() => setEditing(false)}
           onApply={async (def, value) => {
+            const words = valueText(def, value, firmOwn.choicesFor(def, choices));
             const failed = await update(
               def.key,
               value,
+              words,
               (n, skipped) => {
-                const set = value === null ? `Cleared ${def.label} on` : `Set ${def.label} to ${valueText(def, value, firmOwn.choicesFor(def, choices))} on`;
+                const set = value === null ? `Cleared ${def.label} on` : `Set ${def.label} to ${words} on`;
                 const kept = skipped ? `. ${number(skipped)} ${skipped === 1 ? "is a client: edit it" : "are clients: edit them"} in Clients` : "";
                 return `${set} ${number(n)} ${word(n)}${kept}`;
               },

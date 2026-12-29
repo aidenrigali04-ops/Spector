@@ -4,7 +4,7 @@ import { checkCustomValue, checkProperty, customKey, isBulkEditable, type Checke
 import { z } from "zod";
 import { BULK_LIMIT, matchingRecords, peopleByKind } from "@/server/crm/bulk";
 import { firmProperties } from "@/server/crm/custom-properties";
-import { call, tryAsViewer } from "@/server/sql";
+import { call, rows, tryAsViewer } from "@/server/sql";
 
 /*
  * An index's bulk bar, as HubSpot's: assign, edit, delete and restore many records at once, each
@@ -16,8 +16,11 @@ import { call, tryAsViewer } from "@/server/sql";
 /** Rows chosen on a page, or every row the address's view and filters match (`expected` of them, then). */
 export type BulkTarget = { ids: string[] } | { params: string; expected: number };
 
-/** What the changed records held, grouped by value: what Undo puts back. */
-export type BulkUndo = { before: PropertyValue; ids: string[] }[];
+/**
+ * What the changed records held, grouped by value: what Undo puts back. For a matter's lead attorney, also the place
+ * the change gave them on its team, which goes with it.
+ */
+export type BulkUndo = { before: PropertyValue; ids: string[]; team?: "joined" | "promoted" }[];
 
 /** Deleted records by kind: People's rows include individual clients, which are clients. */
 export type BulkDeleted = { ids: string[]; clients: string[] };
@@ -30,6 +33,10 @@ export type BulkUpdateResult =
       unchanged: number;
       /** Individual clients among People's rows: they aren't people, and keep their values. */
       skipped: number;
+      /** Matters whose team the new lead attorney joined. */
+      joined: number;
+      /** Matters left as they were, because the lead couldn't open them, with the first few's names. */
+      refused: { ids: string[]; names: string[] };
       undo: BulkUndo;
     }
   | { ok: false; message: string };
@@ -94,6 +101,9 @@ async function resolve(object: EditableObject, target: z.infer<typeof Target>): 
 
 const GONE = "That property isn't in use anymore. Reload to see the firm's properties.";
 
+/** How many of the matters left out of a bulk change are named. */
+const NAMED = 2;
+
 /**
  * Whether a property can be set in bulk, and how a value of it is saved: one of Spector's own by its rules, one of
  * the firm's own (`properties.<key>`) by its live property, as the record checks it. Null: it can't be set in bulk.
@@ -120,29 +130,42 @@ export async function bulkUpdate(input: { object: EditableObject; target: BulkTa
     const records = await resolve(object.data, target.data);
     if (!records.ok) return records;
     const skipped = records.clients.length;
-    if (!records.ids.length) return { ok: true, changed: 0, unchanged: 0, skipped, undo: [] };
+    if (!records.ids.length) return { ok: true, changed: 0, unchanged: 0, skipped, joined: 0, refused: { ids: [], names: [] }, undo: [] };
 
-    const { data: answer, error } = await tryAsViewer((q) =>
-      call<{ changed: { id: string; before: PropertyValue }[]; unchanged: number }>(q, "public.bulk_update($1, $2::uuid[], $3, $4::jsonb)", [
+    type Answer = { changed: { id: string; before: PropertyValue; team?: "joined" | "promoted" }[]; unchanged: number; refused?: string[] };
+    const { data: answer, error } = await tryAsViewer(async (q) => {
+      const { refused = [], ...done } = await call<Answer>(q, "public.bulk_update($1, $2::uuid[], $3, $4::jsonb)", [
         object.data,
         records.ids,
         property.data,
         JSON.stringify(checked.value),
-      ]),
-    );
+      ]);
+      const names = refused.length
+        ? (await rows<{ name: string }>(q, "select name from public.matters where id = any($1::uuid[]) order by name, id limit $2", [refused, NAMED])).map((m) => m.name)
+        : [];
+      return { ...done, refused: { ids: refused, names } };
+    });
     if (error) {
       if (error.code === "23503") return { ok: false, message: "Choose someone in your firm." };
       if (error.code && BAD_VALUE.has(error.code)) return { ok: false, message: "That value can't be saved. Check it and try again." };
       throw new Error(error.message);
     }
-    const groups = new Map<string, { before: PropertyValue; ids: string[] }>();
-    for (const { id, before } of answer.changed) {
-      const key = JSON.stringify(before);
-      const group = groups.get(key) ?? { before, ids: [] };
+    const groups = new Map<string, BulkUndo[number]>();
+    for (const { id, before, team } of answer.changed) {
+      const key = JSON.stringify([before, team]);
+      const group = groups.get(key) ?? { before, ids: [], ...(team ? { team } : {}) };
       group.ids.push(id);
       groups.set(key, group);
     }
-    return { ok: true, changed: answer.changed.length, unchanged: answer.unchanged, skipped, undo: [...groups.values()] };
+    return {
+      ok: true,
+      changed: answer.changed.length,
+      unchanged: answer.unchanged,
+      skipped,
+      joined: answer.changed.filter((c) => c.team === "joined").length,
+      refused: answer.refused,
+      undo: [...groups.values()],
+    };
   } catch (error) {
     console.error("[spector] Could not change records in bulk", error);
     return { ok: false, message: "Couldn't change them. Try again." };
@@ -154,17 +177,17 @@ export async function bulkUpdate(input: { object: EditableObject; target: BulkTa
  * set is only compared with what each record holds now, never written: it's read as bulkUpdate saved it (roles in
  * their one order, text trimmed, an amount as a number), so a record still holding it is one nobody has changed. For
  * one of the firm's own properties, what each record held goes back only if the live property can still hold it; the
- * database decides, and counts the rest as kept.
+ * database decides, and counts the rest as kept. A place on a matter's team that the change gave its lead goes too.
  */
 export async function bulkRevert(input: { object: EditableObject; property: string; value: PropertyValue; undo: BulkUndo }): Promise<BulkReverted> {
   const object = Kind.safeParse(input.object);
   const property = Property.safeParse(input.property);
-  const undo = z.array(z.object({ before: z.json(), ids: Ids })).safeParse(input.undo);
+  const undo = z.array(z.object({ before: z.json(), ids: Ids, team: z.enum(["joined", "promoted"]).optional() })).safeParse(input.undo);
   if (!object.success || !property.success || !undo.success) return { ok: false, message: "That can't be undone." };
 
   const key = customKey(property.data);
   let saved: Checked;
-  let changes: { id: string; before: unknown }[];
+  let changes: { id: string; before: unknown; team?: "joined" | "promoted" }[];
   if (key !== null) {
     const def = (await firmProperties(object.data)).find((d) => d.key === key && !d.archived);
     if (!def) return { ok: false, message: GONE };
@@ -177,10 +200,10 @@ export async function bulkRevert(input: { object: EditableObject; property: stri
     saved = check(input.value);
     // What each record held goes back as a change would save it; a value no change could save doesn't go back.
     changes = [];
-    for (const { before, ids } of undo.data) {
+    for (const { before, ids, team } of undo.data) {
       const held = before === null ? { ok: true as const, value: null } : check(before);
       if (!held.ok) return { ok: false, message: "That can't be undone." };
-      for (const id of ids) changes.push({ id, before: held.value ?? null });
+      for (const id of ids) changes.push({ id, before: held.value ?? null, ...(team ? { team } : {}) });
     }
   }
   if (!saved.ok || changes.length > BULK_LIMIT) return { ok: false, message: "That can't be undone." };

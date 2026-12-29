@@ -471,7 +471,6 @@ The shell's screens (Clients, Matters, the pipeline board, settings, the record 
   - Dark mode went with the classic layout; the shell is light only.
 - Conflict search runs as the member, so matters walled off from that member don't show as conflicts. Whether a conflict check must see past a wall (and how to show it without leaking the matter) is a legal-practice decision.
 - A matter made from the shell gets the backend's default access, team only. The shell assumed open to the firm.
-- The shell's `lead_id` on a matter and the backend's `matter_team` lead are two records of the same thing. Pick one.
 - The command palette and several module screens still show sample data.
 - The local seed is back (`pnpm db:seed`, 2026-12-07): Hale & Ortiz LLP on the local stack through `SpectorDb`, with accounts made by Supabase Auth's admin API. Docs seed rows are not in it yet. The shell's development sign-in shortcut (`SPECTOR_DEV_SIGN_IN_AS`) did not come over: on the stack every sign-in is a password, then an emailed code.
 - The settings page's AI test call was removed (it called a provider from the page). The AI page now lists the work log only.
@@ -1377,4 +1376,10 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - **A number that ends in letters ("2026-0041-JD") is never offered,** and neither is one for a new client in a firm that numbers by client: only a person knows what comes next there. The field stays blank and says so.
 - **Nothing records who added an other name or took one off.** The page's other properties have a history; this needs a trigger on `public.name_aliases` that writes to the audit log.
 - **Removing a stage moves its matters even where the new stage requires something they don't have** (`public.save_pipeline`).
-- **Undoing a bulk edit fails as a whole** when one record can't take its old value back (`public.bulk_revert`).
+
+### From M1, whoever leads a matter can open it (2026-12-25)
+
+- **Taking a matter's lead attorney off its team asks nothing.** They stay named as its lead, and the matter's page says they can't open it. The same when a matter is walled and its lead isn't on the team.
+- **A lead who opens the matter through a cover or a share can't once it ends.** The page says so then.
+- **Whoever led before stays on the team as a lead** until someone takes them off.
+- **A client's responsible attorney isn't given anything to open.** One who's on none of the client's matters can't open the client while all of them are kept to their teams.
