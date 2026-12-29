@@ -59,6 +59,7 @@ const UNSAVED = "Your latest notes aren't saved yet, so Spector can't read them.
 const SAYS: Record<Exclude<MeetingReading["status"], "answered" | "not_noted">, string> = {
   unbacked: "Spector had an answer, but couldn't point to where it comes from, so it isn't shown. Try asking about a part of it.",
   empty: "Nothing is written in these notes yet.",
+  nothing: "There's nothing in these notes to sum up yet.",
   too_long: "These notes are too long to read at once.",
   refused: "Spector couldn't answer that. Try asking it another way.",
 };
@@ -103,6 +104,8 @@ export function MeetingSpector({
   const [typed, setTyped] = useState("");
   const [making, setMaking] = useState<ProposedTask | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
+  /** The last thing asked for: one before it that's still waiting on a save gives way. */
+  const turn = useRef(0);
   const refused = refusedAi(m.participants).map((p) => p.name);
   // Somebody who can only look at the matter asks and reads; a task would be the matter's.
   const tasks = ai.tasks && !m.viewOnly;
@@ -116,19 +119,26 @@ export function MeetingSpector({
     );
 
   const once = async (ask: () => Promise<void>) => {
-    if (!(await notes.settle())) return notify(UNSAVED);
+    const mine = ++turn.current;
+    const kept = await notes.settle();
+    if (mine !== turn.current) return;
+    if (!kept) return notify(UNSAVED);
     await ask();
     // A colleague may have typed since the page opened: what was read is what a link should find.
     router.refresh();
   };
-  const read = (it: Question) =>
-    once(() => reading.send(it, `/api/meetings/${m.id}/spector`, it.question === null ? { kind: "summary" } : { kind: "question", question: it.question, earlier: it.earlier }));
+  const send = (it: Question) =>
+    reading.send(it, `/api/meetings/${m.id}/spector`, it.question === null ? { kind: "summary" } : { kind: "question", question: it.question, earlier: it.earlier });
+  const read = (it: Question) => once(() => send(it));
   const askIt = () => {
     const question = typed.trim();
     if (!question) return box.current?.focus();
-    const was = reading.now();
-    setTyped("");
-    void read({ question, earlier: was ? andBefore(was) : [] });
+    void once(() => {
+      const was = reading.now();
+      // It stays in the box until it's asked: notes that can't be saved would lose it.
+      setTyped((now) => (now.trim() === question ? "" : now));
+      return send({ question, earlier: was ? andBefore(was) : [] });
+    });
   };
   const find = () => void once(() => finding.send({}, `/api/meetings/${m.id}/tasks`, {}));
   const back = () => box.current?.focus();
@@ -407,7 +417,7 @@ function Tasks({
                 <Found
                   key={i}
                   item={item}
-                  task={taskMadeOf(
+                  already={taskMadeOf(
                     item,
                     tasks,
                     found.items.filter((x) => x.from[0]!.note === item.from[0]!.note && x.from[0]!.index === item.from[0]!.index).length === 1,
@@ -427,7 +437,10 @@ function Tasks({
   );
 }
 
-function Found({ item, task, go, onMake }: { item: ProposedTask; task: MeetingDetail["tasks"][number] | null; go: (line: NoteLink) => void; onMake: () => void }) {
+type MadeTask = MeetingDetail["tasks"][number];
+const itsOwner = (task: MadeTask) => `${task.owner}${task.done ? ", done" : ""}`;
+
+function Found({ item, already: { made, near }, go, onMake }: { item: ProposedTask; already: { made: MadeTask | null; near: MadeTask | null }; go: (line: NoteLink) => void; onMake: () => void }) {
   const { text, from, unsure, who, owner, due, whose: its } = item;
   const when = due ? `“${due.words}”${due.day ? `, ${shortDay(due.day)}` : ""}` : "no date";
   return (
@@ -439,10 +452,14 @@ function Found({ item, task, go, onMake }: { item: ProposedTask; task: MeetingDe
       </p>
       <Lines from={from} go={go} />
       <Unsure words={unsure} />
-      {task ? (
+      {near ? (
+        <p className="mt-1 text-xs text-ink-2">
+          This line has a task: {near.title}, {itsOwner(near)}
+        </p>
+      ) : null}
+      {made ? (
         <p className="mt-1 text-xs text-ok">
-          Already a task{fold(task.title) === fold(text) ? "" : `: ${task.title}`}, {task.owner}
-          {task.done ? ", done" : ""}
+          Already a task{fold(made.title) === fold(text) ? "" : `: ${made.title}`}, {itsOwner(made)}
         </p>
       ) : (
         <Button size="sm" className="mt-1 self-start" onClick={onMake}>

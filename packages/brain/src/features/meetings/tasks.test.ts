@@ -1,4 +1,4 @@
-import { noteBlocks, noteLines, type GivenNote } from "@spector/core/meetings";
+import { noteBlocks, noteLines, TASK_WORDS_MAX, type GivenNote } from "@spector/core/meetings";
 import { describe, expect, it } from "vitest";
 import { BrainError, type StructuredModel } from "../../providers/types";
 import { draftRecap, type RawMeetingRecap } from "./recap";
@@ -37,6 +37,23 @@ describe("what the notes leave to be done", () => {
     expect(await find({ passages: [2], text: "Send them", words: "Marcus promised the receipts" }, { passages: [2], text: "Serve them", words: "Sam to serve the disclosures" })).toMatchObject({ items: [{ words: "Marcus will send the receipts by Friday, Sam to serve the disclosures." }, { words: "Sam to serve the disclosures" }] });
   });
 
+  it("never gives two things the same words, which would be one task", async () => {
+    const line = "Marcus will send the receipts by Friday, Sam to serve the disclosures.";
+    const both = await find({ text: "Send the receipts", passages: [2], words: line }, { text: "Serve the disclosures", passages: [2], words: "Sam serves them" });
+    expect(both).toMatchObject({ items: [{ words: "Send the receipts" }, { words: "Serve the disclosures" }] });
+  });
+
+  it("makes a task of a line or two, however long the line is", async () => {
+    const long = `${"We went over the file again. ".repeat(50)}I'll call the clerk. We broke at noon.`;
+    const from = (words: string) => findMeetingTasks({ ...input, notes: [note("n1", "Dana Okafor", long)] }, answering({ items: [item({ passages: [2], words })] }));
+    expect(await from("I'll call the clerk.")).toMatchObject({ items: [{ words: "I'll call the clerk." }] });
+    // Words that aren't in it: the start of the line, whole words.
+    const cut = await from("Phone the court");
+    if (cut.status !== "found") throw new Error(cut.status);
+    expect(cut.items[0]!.words.length).toBeLessThanOrEqual(TASK_WORDS_MAX);
+    expect(long.startsWith(`${cut.items[0]!.words} `)).toBe(true);
+  });
+
   it("leaves out a name or a day its lines don't have, one that rests on no line, and the same one twice", async () => {
     expect(await find({ who: "Priya", when: "by Monday" })).toMatchObject({ items: [{ who: null, when: null }] });
     expect(await find({ who: "Marcus Hale" })).toMatchObject({ items: [{ who: "Marcus Hale" }] });
@@ -59,12 +76,20 @@ describe("a draft of the recap", () => {
       text: "Discovery ends March 12.\n\nPlease send the receipts by June 9.",
       unsure: ["9"],
       leftOut: ["Internal: our delay claim is thin."],
+      dropped: 0,
     });
   });
 
   it("loses a paragraph that rests on a line kept out of it, or on none", async () => {
-    expect(await draft({ points: [{ text: "Discovery ends March 12, and the claim is thin.", passages: [5, 3] }, { text: "We hope for the best.", passages: [] }], leftOut: [3] })).toEqual({ status: "nothing", leftOut: ["Internal: our delay claim is thin."] });
+    expect(await draft({ points: [{ text: "Discovery ends March 12, and the claim is thin.", passages: [5, 3] }, { text: "We hope for the best.", passages: [] }], leftOut: [3] })).toEqual({ status: "unbacked" });
     expect(await draft({ found: false })).toEqual({ status: "nothing", leftOut: [] });
+  });
+
+  it("counts what it lost, and doesn't say there's nothing when none of it named a line", async () => {
+    const [ends, thin, send] = [{ text: "Discovery ends March 12.", passages: [5] }, { text: "The claim is thin.", passages: [3] }, { text: "Please send the receipts by Friday.", passages: [] }];
+    expect(await draft({ points: [ends, thin, send], leftOut: [3] })).toMatchObject({ status: "drafted", text: "Discovery ends March 12.", dropped: 2 });
+    expect(await draft({ points: [send] })).toEqual({ status: "unbacked" });
+    expect(await draft({ points: [thin], leftOut: [3] })).toMatchObject({ status: "nothing", leftOut: [expect.stringContaining("thin")] });
   });
 });
 

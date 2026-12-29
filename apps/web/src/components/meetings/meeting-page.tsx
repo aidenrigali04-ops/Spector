@@ -71,7 +71,10 @@ export function MeetingPage({
   };
   const view = meetingView(m, new Date(now));
   const mine = m.notes.filter((n) => n.author.id === viewerId);
-  const team = m.notes.filter((n) => n.author.id !== viewerId && n.visibility === "matter");
+  const shared = mine.find((n) => n.visibility === "matter") ?? null;
+  // The one in the notepad. Two tabs can each have started one: the other is read with the team's.
+  const [open, setOpen] = useState(shared?.id ?? null);
+  const team = m.notes.filter((n) => n.visibility === "matter" && n.id !== open);
   // Somebody who can only look at its matter reads the team's notes first; what they write is private.
   const readOnly = m.viewOnly !== null;
   const [showing, setShowing] = useState<"mine" | "team">(readOnly && team.length ? "team" : "mine");
@@ -87,7 +90,7 @@ export function MeetingPage({
   const notes: NotesOnPage = {
     settle: async () => (await saves.current?.()) ?? true,
     goTo: (line) => {
-      const team = line.of === "team";
+      const team = line.note !== open;
       // Its note has to be on the page before it can be scrolled to.
       flushSync(() => setShowing(team ? "team" : "mine"));
       const editor = editorOf(team ? line.note : "matter");
@@ -206,13 +209,14 @@ export function MeetingPage({
           <div hidden={showing !== "mine"}>
             <NotesEditor
               meetingId={m.id}
-              shared={mine.find((n) => n.visibility === "matter") ?? null}
+              shared={shared}
               personal={mine.find((n) => n.visibility === "private") ?? null}
               members={members}
               viewerId={viewerId}
               timeZone={m.timeZone}
               onTaskMade={notify}
               onEditor={(note, e) => void editors.current.set(note, e)}
+              onShared={setOpen}
               saves={saves}
               readOnly={readOnly}
             />
@@ -220,6 +224,7 @@ export function MeetingPage({
           {showing === "team" ? (
             <TeamNotes
               notes={team}
+              viewerId={viewerId}
               timeZone={m.timeZone}
               onEditor={(id, e) => {
                 editors.current.set(id, e);
@@ -317,8 +322,8 @@ function Chips({ meeting: m, template, onEdit }: { meeting: MeetingDetail; templ
   );
 }
 
-/** Colleagues' shared notes, read only, each with who wrote it and when. */
-function TeamNotes({ notes, timeZone, onEditor }: { notes: MeetingDetail["notes"]; timeZone: string; onEditor: (id: string, editor: Editor) => void }) {
+/** The shared notes that aren't in the notepad, read only, each with who wrote it and when. */
+function TeamNotes({ notes, viewerId, timeZone, onEditor }: { notes: MeetingDetail["notes"]; viewerId: string; timeZone: string; onEditor: (id: string, editor: Editor) => void }) {
   return (
     <section aria-labelledby="team-notes" className="mt-6">
       <h2 id="team-notes" className="text-sm font-semibold text-ink">
@@ -330,9 +335,9 @@ function TeamNotes({ notes, timeZone, onEditor }: { notes: MeetingDetail["notes"
           // Read again when its author has changed it.
           <li key={`${n.id}:${n.revision}`}>
             <p className="text-xs text-muted">
-              {n.author.name} · edited {exactTime(new Date(n.updatedAt), timeZone)}
+              {n.author.id === viewerId ? "You, in another note" : n.author.name} · edited {exactTime(new Date(n.updatedAt), timeZone)}
             </p>
-            <NotesBody label={`${n.author.name}'s notes`} content={noteContent(n)} editable={false} onReady={(e) => onEditor(n.id, e)} className="mt-1" />
+            <NotesBody label={n.author.id === viewerId ? "Your other notes" : `${n.author.name}'s notes`} content={noteContent(n)} editable={false} onReady={(e) => onEditor(n.id, e)} className="mt-1" />
           </li>
         ))}
       </ul>

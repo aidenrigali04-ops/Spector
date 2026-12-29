@@ -139,6 +139,31 @@ describe("a summary", () => {
     await click("Summarize");
     expect(fetched).not.toHaveBeenCalled();
     expect(notify).toHaveBeenCalledWith(expect.stringContaining("aren't saved yet"));
+    // A question stays where it was typed, to be asked again.
+    await ask("Who pays?");
+    expect(fetched).not.toHaveBeenCalled();
+    expect(document.querySelector("textarea")!.value).toBe("Who pays?");
+  });
+
+  it("says there's nothing to sum up without offering it again", async () => {
+    answers({ status: "nothing" });
+    show();
+    await click("Summarize");
+    expect(page()).toContain("There's nothing in these notes to sum up yet.");
+    expect(button("Try again")).toBeUndefined();
+  });
+
+  it("gives way, while the notes are being saved, to what's asked after it", async () => {
+    answers(SUMMED);
+    let save = () => {};
+    notes.settle.mockImplementationOnce(() => new Promise<boolean>((r) => (save = () => r(true))));
+    show();
+    await ask("Who pays?");
+    await click("Summarize");
+    await act(async () => save());
+    expect(fetched).toHaveBeenCalledOnce();
+    expect(sent().body).toEqual({ kind: "summary" });
+    expect(document.querySelector("textarea")!.value).toBe("Who pays?");
   });
 });
 
@@ -208,6 +233,16 @@ describe("tasks", () => {
     await click("Make task: Send the receipts");
     expect(document.querySelector<HTMLInputElement>("[role=dialog] input[type=date]")!.value).toBe("");
     expect(document.querySelector("[role=dialog]")!.textContent).toContain("Marcus will send the receipts.");
+  });
+
+  it("can still be made when their line has a task that may be another thing, which is said", async () => {
+    const line = "Dana to call the clerk; Marcus will send the receipts.";
+    finds({ status: "found", items: [{ ...MARCUS, words: line, from: [{ ...LINE, index: 1, text: line }] }], dropped: 0 });
+    show({ tasks: [{ id: "t1", title: "Call the clerk", owner: "Dana Okafor", dueAt: null, done: true, commitment: "firm", fromText: "Dana to call the clerk" }] as unknown as MeetingDetail["tasks"] });
+    await click("Find tasks");
+    expect(page()).toContain("This line has a task: Call the clerk, Dana Okafor, done");
+    expect(page()).not.toContain("Already a task");
+    expect(button("Make task: Send the receipts")).toBeDefined();
   });
 
   it("are none when the notes leave nothing to do, which isn't said when something was left out", async () => {

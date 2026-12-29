@@ -11,7 +11,7 @@ export const maxDuration = 300;
 
 /**
  * What a meeting's shared notes leave to be done: {} in, tasks to offer out (packages/brain/src/features/meetings/tasks.ts).
- * Who has it is the one member of the firm by that name, and its day is counted from the meeting's. Nothing is made: a
+ * Who has it is the one person by that name, when they're the firm's, and its day is counted from the meeting's. Nothing is made: a
  * task is, when the person saves it.
  */
 export const POST = meetingRoute("meetings-tasks", z.object({}).strict(), async ({ member, meeting, signal }) => {
@@ -30,13 +30,13 @@ export const POST = meetingRoute("meetings-tasks", z.object({}).strict(), async 
   });
   if (!run.ok) return answer({ error: run.message }, run.status);
   if (run.data.status !== "found") return answer<MeetingTasks>(run.data);
-  const members = await firmMembers();
+  const people = [...(await firmMembers()).map((m) => ({ id: m.id, name: m.name })), ...meeting.guests.map((name) => ({ id: null, name }))];
   const items = run.data.items.map(({ when, ...item }): ProposedTask => {
-    // Someone at the firm, and only when one person has that name.
-    const who = item.who ? named(item.who, members, (m) => m.name) : [];
+    // Someone at the firm, and only when nobody else there or at the meeting has that name. A client's promise is nobody's here.
+    const [who, another] = item.who && item.whose === "firm" ? named(item.who, people, (p) => p.name) : [];
     return {
       ...item,
-      owner: who.length === 1 ? { id: who[0]!.id, name: who[0]!.name } : null,
+      owner: who?.id && !another ? { id: who.id, name: who.name } : null,
       due: when ? { words: when, day: daySaid(when, meeting.startsAt, meeting.timeZone) } : null,
     };
   });

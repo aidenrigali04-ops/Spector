@@ -111,8 +111,8 @@ export interface MeetingInput {
   signal?: AbortSignal;
 }
 
-/** A line as it's given, with the note it's in. The details are in none. */
-interface Given {
+/** A line as it's given, with the note it's in: `passage` as it stands, and `line` as it's written. The details are in none. */
+export interface Given {
   passage: DocPassage;
   note: GivenNote | null;
   line: NoteLine | null;
@@ -128,9 +128,11 @@ export function meetingGiven(input: Pick<MeetingInput, "title" | "details" | "re
     block.push(`<notes by="${escapeAttr(note.by)}">`);
     for (const line of note.lines) {
       const n = given.length + 1;
-      given.push({ passage: { ...line, index: n }, note, line });
+      // Words crossed out in it no longer stand: they aren't given, and a figure among them isn't in the notes.
+      const { stands = wordsOf(line.runs) } = line;
+      given.push({ passage: { ...line, index: n, text: stands, runs: [{ text: stands }] }, note, line });
       const attrs = [`n="${n}"`, line.label ? `label="${escapeAttr(line.label)}"` : "", line.kind === "heading" ? 'heading="true"' : "", line.done ? 'done="true"' : "", line.crossed ? 'crossed="true"' : ""];
-      block.push(`<p ${attrs.filter(Boolean).join(" ")}>${text(wordsOf(line.runs))}</p>`);
+      block.push(`<p ${attrs.filter(Boolean).join(" ")}>${text(stands)}</p>`);
     }
     block.push("</notes>");
   }
@@ -223,9 +225,9 @@ export async function summarizeMeeting(input: MeetingInput, model: StructuredMod
     const lines = it.given.map((g) => g.passage);
     const parts = MEETING_PARTS.map((part) => ({ part, read: reading({ found: true, points: data[part] }, lines, MEETING_PART_POINTS) }));
     const points = parts.flatMap(({ part, read }) => (read.status === "answered" ? inNotes(read.points, it.given, part) : []));
-    if (!points.length) return { status: "unbacked" };
     // A part whose every point named no line has them all left out.
     const dropped = parts.reduce((n, { part, read }) => n + (read.status === "answered" ? read.dropped : data[part].filter((p) => p.text.trim()).length), 0);
+    if (!points.length) return { status: dropped ? "unbacked" : "nothing" };
     return { status: "answered", points, dropped, ...isFull(MEETING_PARTS.map((part) => data[part]), MEETING_PART_POINTS) };
   } catch (err) {
     return orRefused(err);

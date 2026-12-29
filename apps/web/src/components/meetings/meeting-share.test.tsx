@@ -229,7 +229,7 @@ it("asks before it's taken out, and says what stays", async () => {
 });
 
 describe("a draft from Spector", () => {
-  const DRAFT: RecapDraft = { status: "drafted", text: "The hearing is March 3.\n\nWe will send the lease by Friday.", unsure: ["March 3"], leftOut: ["They may settle low"] };
+  const DRAFT: RecapDraft = { status: "drafted", text: "The hearing is March 3.\n\nWe will send the lease by Friday.", unsure: ["March 3"], leftOut: ["They may settle low"], dropped: 0 };
   const replies = (draft: RecapDraft) => fetched.mockImplementation(async () => Response.json(draft));
   const box = () => dialog().querySelector("textarea")!;
   /** "Have an attorney read it first": the last of the form's boxes to tick. */
@@ -272,6 +272,26 @@ describe("a draft from Spector", () => {
     expect(dialog().textContent).toContain("You wrote something first, so the draft wasn't put in.");
   });
 
+  it("isn't asked for, or put in, once the dialog was closed on it: the words there now are the person's", async () => {
+    replies(DRAFT);
+    show(SHARED, {}, true);
+    for (const at of ["saving", "writing"] as const) {
+      let go = () => {};
+      if (at === "saving") settle.mockImplementationOnce(() => new Promise<boolean>((r) => (go = () => r(true))));
+      else fetched.mockImplementationOnce(() => new Promise<Response>((r) => (go = () => r(Response.json(DRAFT)))));
+      await press("Write a recap");
+      await press("Draft with Spector");
+      await press("Cancel", dialog());
+      await press("Write a recap");
+      type(box(), "My own words.");
+      await act(async () => go());
+      expect(fetched).toHaveBeenCalledTimes(at === "saving" ? 0 : 1);
+      expect(box().value).toBe("My own words.");
+      type(box(), "");
+      await press("Cancel", dialog());
+    }
+  });
+
   it("reads only notes that are saved, and says why there's no draft", async () => {
     settle.mockResolvedValue(false);
     show(SHARED, {}, true);
@@ -285,15 +305,20 @@ describe("a draft from Spector", () => {
     expect(box().value).toBe("");
     expect(dialog().textContent).toContain("Spector found nothing in the shared notes for the client.");
     expect(dialog().textContent).toContain("They may settle low");
+    replies({ status: "unbacked" });
+    await press("Draft with Spector");
+    expect(dialog().textContent).toContain("couldn't point to where it comes from");
+    expect(dialog().textContent).not.toContain("found nothing");
   });
 
   it("leaves off what a recap can't hold, and says so", async () => {
-    replies({ status: "drafted", text: `${"a".repeat(3000)}\n\n${"b".repeat(3000)}`, unsure: [], leftOut: [], full: true });
+    replies({ status: "drafted", text: `${"a".repeat(3000)}\n\n${"b".repeat(3000)}`, unsure: [], leftOut: [], dropped: 2, full: true });
     show(SHARED, {}, true);
     await press("Write a recap");
     await press("Draft with Spector");
     expect(box().value).toBe("a".repeat(3000));
     expect(dialog().textContent).toContain("its last part was left off");
+    expect(dialog().textContent).toContain("2 paragraphs were left out");
     expect(dialog().textContent).toContain("the notes may have more for the client");
   });
 

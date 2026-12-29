@@ -165,11 +165,12 @@ describe("NotesEditor", () => {
 });
 
 describe("saving before Spector reads", () => {
-  it("saves both notes at once, and says whether all that's typed is saved", async () => {
+  it("saves both notes at once, and says whether the shared one is saved: it's the only one Spector reads", async () => {
+    const onShared = vi.fn();
     const saves = createRef<() => Promise<boolean>>();
     const host = document.body.appendChild(document.createElement("div"));
     root = createRoot(host);
-    act(() => root!.render(<NotesEditor meetingId={MEETING} shared={null} personal={null} saves={saves} />));
+    act(() => root!.render(<NotesEditor meetingId={MEETING} shared={null} personal={null} saves={saves} onShared={onShared} />));
     expect(await saves.current!()).toBe(true);
     expect(saveNote).not.toHaveBeenCalled();
     const type = (label: string, value: string) =>
@@ -180,10 +181,18 @@ describe("saving before Spector reads", () => {
       });
     type("Notes", "Cutoff is March 12.");
     type("Private notes", "Floor is low.");
-    saveNote.mockResolvedValue({ ok: false, message: "Couldn't save your notes." });
+    const saving = (shared: boolean) =>
+      saveNote.mockImplementation(async ({ visibility }: { visibility: string }) => ((visibility === "matter") === shared ? { ok: true, id: visibility === "matter" ? NOTE : "p1" } : { ok: false, message: "Couldn't save your notes." }));
+    saving(false);
     await act(async () => expect(await saves.current!()).toBe(false));
-    saveNote.mockResolvedValue({ ok: true, id: NOTE });
+    expect(saveNote).toHaveBeenCalledTimes(2);
+    expect(onShared).not.toHaveBeenCalled();
+    saving(true);
+    type("Private notes", "Floor is very low.");
     await act(async () => expect(await saves.current!()).toBe(true));
-    expect(saveNote).toHaveBeenCalledTimes(4);
+    // The page is told which note it is, once.
+    type("Notes", "Cutoff is March 15.");
+    await act(async () => expect(await saves.current!()).toBe(true));
+    expect(onShared.mock.calls).toEqual([[NOTE]]);
   });
 });

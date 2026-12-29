@@ -44,6 +44,7 @@ export function NotesEditor({
   timeZone = "UTC",
   onTaskMade,
   onEditor,
+  onShared,
   saves,
   readOnly = false,
 }: {
@@ -59,19 +60,28 @@ export function NotesEditor({
   onTaskMade?: (message: string) => void;
   /** Each editor, once it's made: for a template's headings, and what Spector adds or points to. */
   onEditor?: (note: NoteVisibility, editor: Editor) => void;
-  /** Saves both notes now, and says whether all that's typed is saved. */
+  /** Which note the shared one is, once it's first saved. */
+  onShared?: (id: string) => void;
+  /** Saves both notes now, and says whether the shared one is all saved: it's the only one Spector reads. */
   saves?: Ref<() => Promise<boolean>>;
   /** They can only look at the matter (Firm setup, Slice 4b): the notepad is the team's, and private notes stay theirs. */
   readOnly?: boolean;
 }) {
   const [selected, setSelected] = useState<{ text: string; block: NoteVisibility } | null>(null);
   const [making, setMaking] = useState<{ text: string; noteId: string | null } | null>(null);
-  const notepad = useNoteSaver(meetingId, shared, "matter");
+  const notepad = useNoteSaver(meetingId, shared, "matter", onShared);
   const mine = useNoteSaver(meetingId, personal, "private");
   const blocks = { matter: notepad, private: mine };
   const { flush: saveShared } = notepad;
   const { flush: savePrivate } = mine;
-  useImperativeHandle(saves, () => async () => (await Promise.all([saveShared(), savePrivate()])).every(Boolean), [saveShared, savePrivate]);
+  useImperativeHandle(
+    saves,
+    () => () => {
+      void savePrivate();
+      return saveShared();
+    },
+    [saveShared, savePrivate],
+  );
 
   return (
     <section aria-label="Notes" className="mt-6">
@@ -172,7 +182,7 @@ interface Saver {
  * Keeps one note saved: a rest in typing saves it, leaving the page saves it, and one save runs at a time, in order,
  * so a later one waits for the first's note id. Its visibility is fixed: the notepad is shared, the block private.
  */
-function useNoteSaver(meetingId: string, note: OpenNote | null, visibility: NoteVisibility): Saver {
+function useNoteSaver(meetingId: string, note: OpenNote | null, visibility: NoteVisibility, onMade?: (id: string) => void): Saver {
   const [status, setStatus] = useState<Status>("saved");
   const [message, setMessage] = useState<string | null>(null);
   const [tooLong, setTooLong] = useState(false);
@@ -181,6 +191,10 @@ function useNoteSaver(meetingId: string, note: OpenNote | null, visibility: Note
   const saving = useRef<Promise<void> | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const dirty = useRef(false);
+  const made = useRef(onMade);
+  useEffect(() => {
+    made.current = onMade;
+  }, [onMade]);
 
   const flush = useCallback(async () => {
     window.clearTimeout(timer.current);
@@ -205,6 +219,7 @@ function useNoteSaver(meetingId: string, note: OpenNote | null, visibility: Note
         message: "Couldn't save your notes. Check your connection and try again.",
       }));
       if (r.ok) {
+        if (id.current !== r.id) made.current?.(r.id);
         id.current = r.id;
         setMessage(null);
         setStatus(dirty.current ? "unsaved" : "saved");

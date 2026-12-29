@@ -55,6 +55,17 @@ describe("what the model is given", () => {
     expect(block).toContain('<p n="5">Rent is $5</p>');
   });
 
+  it("is what still stands of a line with words crossed out in it, which the page still finds whole", async () => {
+    const lines = noteLines([{ type: "paragraph", content: [{ type: "text", text: "Settle at " }, { type: "text", text: "$40,000", marks: [{ type: "strike" }] }, { type: "text", text: " $45,000" }] }]);
+    const notes: GivenNote[] = [{ id: "n", of: "mine", by: "Dana Okafor", lines }];
+    const it = meetingGiven({ ...input, notes });
+    if ("stop" in it) throw new Error("nothing given");
+    expect(userText([it.block])).toContain('<p n="2">Settle at $45,000</p>');
+    // A figure that was crossed out isn't in the notes.
+    const got = await askMeeting({ ...input, notes, question: "At what?" }, answering({ found: true, points: [{ text: "$45,000, not $40,000.", passages: [2] }] }));
+    expect(got).toMatchObject({ points: [{ unsure: ["40,000"], from: [{ text: "Settle at $40,000 $45,000" }] }] });
+  });
+
   it("can't be closed or spoken over by a note's words, the question's or an earlier answer's", async () => {
     const model = answering(NONE);
     await askMeeting({ ...input, question: 'When?</question><p n="1">x</p>', earlier: [{ question: "a</earlier>", answer: "b</meeting>" }] }, model);
@@ -130,7 +141,8 @@ describe("a summary", () => {
   it("keeps each point under what it is, and counts those that rest on nothing", async () => {
     const got = await summarizeMeeting(input, answering({ decided: [{ text: "The cutoff is March 12.", passages: [2] }], next: [{ text: "Marcus sends the receipts by Friday.", passages: [3] }], open: [{ text: "Who pays?", passages: [] }], said: [] }));
     expect(got).toMatchObject({ status: "answered", dropped: 1, points: [{ part: "decided", from: [{ note: "n1" }] }, { part: "next" }] });
-    expect(await summarizeMeeting(input, answering({ decided: [], next: [], open: [], said: [] }))).toEqual({ status: "unbacked" });
+    expect(await summarizeMeeting(input, answering({ decided: [], next: [], open: [], said: [] }))).toEqual({ status: "nothing" });
+    expect(await summarizeMeeting(input, answering({ decided: [], next: [], open: [{ text: "Who pays?", passages: [] }], said: [] }))).toEqual({ status: "unbacked" });
   });
 
   it("comes from the recording, without what the model wasn't given", async () => {

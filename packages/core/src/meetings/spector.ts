@@ -26,12 +26,18 @@ export interface NoteLine extends DocPassage {
   done?: true;
   /** All of it is crossed out. */
   crossed?: true;
+  /** What's left of it, when only some of its words are crossed out: those no longer stand. */
+  stands?: string;
 }
 
+const struck = (n: DocJSON): boolean => n.marks?.some((m) => m.type === "strike") ?? false;
 const crossedOut = (block: DocJSON): boolean => {
   const words = (block.content ?? []).filter((n) => n.text?.trim());
-  return words.length > 0 && words.every((n) => n.marks?.some((m) => m.type === "strike"));
+  return words.length > 0 && words.every(struck);
 };
+/** The same blocks, without the words crossed out in a line that has others. */
+const standing = (node: DocJSON): DocJSON =>
+  node.content ? { ...node, content: TEXT_BLOCK_TYPES.has(node.type ?? "") ? (crossedOut(node) ? node.content : node.content.filter((n) => !struck(n))) : node.content.map(standing) } : node;
 
 /** Which of a note's text blocks are ticked off, or crossed out, by their place among them. */
 function settledBlocks(content: DocJSON): Map<number, Pick<NoteLine, "done" | "crossed">> {
@@ -54,7 +60,11 @@ function settledBlocks(content: DocJSON): Map<number, Pick<NoteLine, "done" | "c
 export function noteLines(blocks: readonly object[]): NoteLine[] {
   const content: DocJSON = { type: "doc", content: blocks as DocJSON[] };
   const settled = settledBlocks(content);
-  return passagesOf(content).map((p) => ({ ...p, ...settled.get(p.index) }));
+  const left = new Map(passagesOf(standing(content)).map((p) => [p.index, p.text.replace(/\s+/g, " ").trim()]));
+  return passagesOf(content).map((p) => {
+    const stands = left.get(p.index) ?? "";
+    return { ...p, ...settled.get(p.index), ...(stands === p.text.replace(/\s+/g, " ").trim() ? {} : { stands }) };
+  });
 }
 
 /** The longest question asked of a meeting, and how much of what was asked before goes with it. */
@@ -95,6 +105,8 @@ export type MeetingReading =
   | { status: "not_noted" }
   /** An answer came back, and nothing in it pointed to a line or a record. */
   | { status: "unbacked" }
+  /** Something is written, and there's nothing in it to sum up: a template's headings. */
+  | { status: "nothing" }
   /** Nothing is written yet. */
   | { status: "empty" }
   | { status: "too_long" }
@@ -157,7 +169,7 @@ export interface NotedTask {
   /** The lines it rests on. The first is the one a task is made from. */
   from: NoteLink[];
   unsure: string[];
-  /** The words a task is made from: that line, or this task's part of it when the line holds more than one. */
+  /** The words a task is made from: that line, or this task's part of it when the line holds more than one, or is too long. */
   words: string;
   /** Who has it, as the notes name them. */
   who: string | null;
@@ -181,16 +193,28 @@ export type MeetingTasks =
 
 /** The most tasks found at once. */
 export const MEETING_TASKS_MAX = 12;
+/** The most words of a note a task is made from, in characters: a line or two. */
+export const TASK_WORDS_MAX = 1_000;
 
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
+const SMALL_WORDS = new Set(["the", "and", "for", "our", "their", "with"]);
+const telling = (s: string) => new Set((s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length > 2 && !SMALL_WORDS.has(w)));
+/** Whether two titles are of one thing to do: every telling word of the shorter is in the other. */
+const sameDeed = (a: string, b: string): boolean => {
+  const [short, long] = [telling(a), telling(b)].toSorted((x, y) => x.size - y.size) as [Set<string>, Set<string>];
+  return short.size > 0 && [...short].every((w) => long.has(w));
+};
 
 /**
- * The task these words already are, among those made from the meeting's notes: made from the same words, or from a part
- * of them when nothing else was found in the line.
+ * The task a found one already is, among those made from the meeting's notes: made from the same words, or from a part
+ * of its line when it's the same thing to do. `near` is one made from its line that may be another thing to do, when
+ * nothing else was found in the line to say whose it is.
  */
-export function taskMadeOf<T extends { fromText: string }>(item: Pick<NotedTask, "words">, tasks: readonly T[], alone: boolean): T | null {
-  const words = oneLine(item.words);
-  return tasks.find((t) => oneLine(t.fromText) === words) ?? (alone ? (tasks.find((t) => oneLine(t.fromText) && words.includes(oneLine(t.fromText))) ?? null) : null);
+export function taskMadeOf<T extends { title: string; fromText: string }>(item: Pick<NotedTask, "text" | "words" | "from">, tasks: readonly T[], alone: boolean): { made: T | null; near: T | null } {
+  const [words, line] = [oneLine(item.words), oneLine(item.from[0]?.text ?? item.words)];
+  const inLine = tasks.filter((t) => oneLine(t.fromText) && line.includes(oneLine(t.fromText)));
+  const made = tasks.find((t) => oneLine(t.fromText) === words) ?? inLine.find((t) => sameDeed(t.title, item.text)) ?? null;
+  return { made, near: made || !alone ? null : (inLine[0] ?? null) };
 }
 
 /** A draft of the recap for the meeting's client, from the shared notes alone. Nothing is sent: a person reads it first. */
@@ -202,11 +226,15 @@ export type RecapDraft =
       unsure: string[];
       /** Lines kept out of it because they read as the firm's own: strategy, advice, what's said among colleagues. */
       leftOut: string[];
+      /** Paragraphs taken out: they named no line, or rested on one kept out. */
+      dropped: number;
       /** It's as long as a draft gets, so the notes may say more. */
       full?: true;
     }
   /** Nothing in the notes is for the client. */
   | { status: "nothing"; leftOut: string[] }
+  /** Something was written, and none of it pointed to a line. */
+  | { status: "unbacked" }
   | { status: "empty" }
   | { status: "too_long" }
   | { status: "refused" };

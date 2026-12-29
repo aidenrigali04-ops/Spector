@@ -209,6 +209,20 @@ describe("finding tasks", () => {
     expect(await kept()).toEqual(was);
   });
 
+  it("names nobody at the firm when a guest at the meeting has that name too", async () => {
+    as("dana");
+    const guest = await server<{ id: string }>(
+      "insert into public.meeting_participants (session_id, workspace_id, guest_name, added_by) values ($1, $2, 'Sam Lee', $3) returning id",
+      [meetings.conference, SEED.firmId, dana],
+    );
+    try {
+      const { body } = await ask<MeetingTasks>("tasks", meetings.conference);
+      expect(body).toMatchObject({ items: [{ owner: null }, { text: "Serve the amended disclosures", who: "Sam", owner: null }] });
+    } finally {
+      await server("delete from public.meeting_participants where id = $1", [guest[0]!.id]);
+    }
+  });
+
   it("finds none in a meeting nobody has written about, without a call", async () => {
     as("dana");
     expect((await ask<MeetingTasks>("tasks", meetings.blank)).body).toEqual({ status: "empty" });

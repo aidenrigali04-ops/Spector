@@ -114,7 +114,7 @@ test("a call's notes give one summary with its lines linked, one task and a reca
   await expect(share.getByRole("checkbox", { name: /^Have an attorney read it first/ })).toBeChecked();
   await share.getByText("One line was kept out as the firm's own").click();
   await expect(share.getByRole("listitem").filter({ hasText: OURS }).first()).toBeVisible();
-  await expect(share.getByRole("button", { name: "Hold for review" })).toBeVisible();
+  await expect(share.getByRole("button", { name: "Share", exact: true })).toBeEnabled();
   await expectAccessible(page);
   await shot(page, "meetings-spector-recap");
   await recap.fill("Thank you for your time today.");

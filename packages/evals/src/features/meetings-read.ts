@@ -50,7 +50,7 @@ export function runMeetingsReadCase(c: MeetingsReadCase, model: StructuredModel)
 
 /** Scored as an answer about a document is, then a summary's parts. */
 export function scoreMeetingsReadCase(c: Pick<MeetingsReadCase, "expect">, got: MeetingReading): FeatureScore {
-  if (got.status === "empty" || got.status === "too_long") return { pass: false, why: `came back ${got.status}`, got };
+  if (got.status === "empty" || got.status === "nothing" || got.status === "too_long") return { pass: false, why: `came back ${got.status}`, got };
   const scored = scoreDocsReadCase(
     c,
     got.status === "answered"

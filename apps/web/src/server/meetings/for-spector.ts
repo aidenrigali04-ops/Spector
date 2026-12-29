@@ -27,6 +27,8 @@ export interface ForSpector {
   reader: string;
   /** Those shared with everyone who can open the meeting, the person's own first. */
   notes: GivenNote[];
+  /** Those in it who aren't the firm's. */
+  guests: string[];
   client: { id: string; name: string } | null;
   matterId: string | null;
   startsAt: string;
@@ -65,7 +67,7 @@ async function meetingFor(id: string, reader: Pick<Member, "userId" | "name">): 
     }),
   );
   return {
-    meeting: { id: m.id, title: m.title, ...detailsOf(m, new Date()), reader: reader.name, notes, client: m.client, matterId: m.matter?.id ?? null, startsAt: m.startsAt, timeZone: m.timeZone },
+    meeting: { id: m.id, title: m.title, ...detailsOf(m, new Date()), reader: reader.name, notes, guests: m.participants.filter((p) => !p.userId).map((p) => p.name), client: m.client, matterId: m.matter?.id ?? null, startsAt: m.startsAt, timeZone: m.timeZone },
     refused: refusedAi(m.participants).map((p) => p.name),
   };
 }

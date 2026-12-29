@@ -1,4 +1,4 @@
-import { MEETING_TASKS_MAX, type NotedTask } from "@spector/core/meetings";
+import { MEETING_TASKS_MAX, TASK_WORDS_MAX, type NoteLink, type NotedTask } from "@spector/core/meetings";
 import { z } from "zod";
 import { BRAIN_PROFILES } from "../../profiles";
 import type { SystemLayer } from "../../prompt";
@@ -51,6 +51,9 @@ const says = (text: string, words: string) => {
   return false;
 };
 
+/** As much of a long line as a task is made from. */
+const cut = (s: string) => (s.length > TASK_WORDS_MAX ? s.slice(0, TASK_WORDS_MAX).replace(/\s+\S*$/, "") : s);
+
 /** Finds what the notes leave to be done. Throws a `BrainError` when the call fails. */
 export async function findMeetingTasks(input: MeetingInput, model: StructuredModel): Promise<FoundMeetingTasks> {
   const it = meetingGiven(input);
@@ -74,7 +77,10 @@ export async function findMeetingTasks(input: MeetingInput, model: StructuredMod
     throw err;
   }
   const lines = it.given.map((g) => g.passage);
-  const kept: (NotedTask & { part: string })[] = [];
+  /** A line as it stands: without what's crossed out in it. */
+  const stands = (l: NoteLink) => it.given.find((g) => g.note?.id === l.note && g.line?.index === l.index)?.passage.text ?? l.text;
+  /** `part`: this task's own words in its line, when they're there. */
+  const kept: (NotedTask & { part: string | null })[] = [];
   let dropped = 0;
   for (const { text, passages, words, who, when, whose } of raw.items) {
     if (!text.trim()) continue;
@@ -95,19 +101,22 @@ export async function findMeetingTasks(input: MeetingInput, model: StructuredMod
       text: line,
       from: its,
       unsure: point.unsure,
-      words: first.text.trim(),
-      part: says(first.text, words) ? words.trim() : first.text.trim(),
+      words: stands(first).trim(),
+      part: says(stands(first), words) ? words.trim() : null,
       // Who and when hold only as the notes have them.
-      who: who && (says(input.details, who) || its.some((l) => says(l.by, who) || says(l.text, who))) ? who.trim() : null,
-      when: when && its.some((l) => says(l.text, when)) ? when.trim() : null,
+      who: who && (says(input.details, who) || its.some((l) => says(l.by, who) || says(stands(l), who))) ? who.trim() : null,
+      when: when && its.some((l) => says(stands(l), when)) ? when.trim() : null,
       whose,
     });
   }
-  // A line that holds one thing to do is what its task is made from, the same each time it's asked. One that holds more
-  // gives each its own part, or the second would be taken for the first.
-  const items = kept.map(({ part, ...item }) => {
-    const shares = kept.filter((x) => x.from[0]!.note === item.from[0]!.note && x.from[0]!.index === item.from[0]!.index).length > 1;
-    return shares ? { ...item, words: part } : item;
+  // A line that holds one thing to do is what its task is made from, the same each time it's asked. One that holds more,
+  // or is longer than a task is made from, gives each its own part of it.
+  const sameLine = (a: NotedTask, b: NotedTask) => a.from[0]!.note === b.from[0]!.note && a.from[0]!.index === b.from[0]!.index;
+  const own = kept.map((item) => {
+    const shares = kept.some((x) => x !== item && sameLine(x, item));
+    return cut(((shares || item.words.length > TASK_WORDS_MAX) && item.part) || item.words);
   });
+  // Two with the same words would be one task: each of those goes by what it is instead.
+  const items = kept.map(({ part: _, ...item }, i) => ({ ...item, words: kept.some((x, k) => k !== i && sameLine(x, item) && flat(own[k]!) === flat(own[i]!)) ? item.text : own[i]! }));
   return { status: "found", items, dropped, ...isFull([raw.items], MEETING_TASKS_MAX) };
 }

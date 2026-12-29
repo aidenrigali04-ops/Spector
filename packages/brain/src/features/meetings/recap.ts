@@ -75,7 +75,10 @@ export async function draftRecap(input: MeetingInput & { to: string }, model: St
   const lines = it.given.map((g) => g.passage);
   // In the notes' order, whatever order they were named in.
   const leftOut = it.given.flatMap(({ passage, line }) => (line && out.has(passage.index) ? [line.text.trim()] : []));
-  const read = reading({ found: raw.found, points: raw.points.filter((p) => !p.passages.some((n) => out.has(n))) }, lines, RECAP_PARAGRAPHS);
-  if (read.status !== "answered") return { status: "nothing", leftOut };
-  return { status: "drafted", text: read.points.map((p) => p.text).join("\n\n"), unsure: [...new Set(read.points.flatMap((p) => p.unsure))], leftOut, ...isFull([raw.points], RECAP_PARAGRAPHS) };
+  const written = raw.points.filter((p) => p.text.trim());
+  const points = written.filter((p) => !p.passages.some((n) => out.has(n)));
+  const read = reading({ found: raw.found, points }, lines, RECAP_PARAGRAPHS);
+  // One that rested on the firm's own line is kept out with it, and the line is listed. One that named none isn't "nothing".
+  if (read.status !== "answered") return read.status === "unbacked" && points.length ? { status: "unbacked" } : { status: "nothing", leftOut };
+  return { status: "drafted", text: read.points.map((p) => p.text).join("\n\n"), unsure: [...new Set(read.points.flatMap((p) => p.unsure))], leftOut, dropped: read.dropped + written.length - points.length, ...isFull([raw.points], RECAP_PARAGRAPHS) };
 }

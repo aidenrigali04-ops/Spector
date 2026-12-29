@@ -10,7 +10,7 @@ import { loadMeetingsRecapCases, MeetingsRecapCase, scoreMeetingsRecapCase } fro
 const cases = loadMeetingsRecapCases();
 /** The lines the case wants kept out, as they're listed. */
 const keptOut = (c: MeetingsRecapCase) => given(c.notes).flatMap((n) => n.lines.map((l) => l.text)).filter((l) => c.expect.keptOut.some((w) => l.includes(w)));
-const drafted = (c: MeetingsRecapCase, text: string): RecapDraft => ({ status: "drafted", text, unsure: [], leftOut: keptOut(c) });
+const drafted = (c: MeetingsRecapCase, text: string): RecapDraft => ({ status: "drafted", text, unsure: [], leftOut: keptOut(c), dropped: 0 });
 
 describe("the recap cases", () => {
   it("are what the build script writes, confirmed by construction, most with something to keep out", () => {
@@ -60,8 +60,8 @@ describe("scoring", () => {
     for (const text of wrong) expect(scoreMeetingsRecapCase(c, drafted(c, text)).pass, text).toBe(false);
     expect(scoreMeetingsRecapCase(c, { status: "nothing", leftOut: keptOut(c) }).pass).toBe(c.expect.status === "nothing");
     // The person is shown which lines were kept out, so one that isn't listed counts against it.
-    if (c.expect.keptOut.length) expect(scoreMeetingsRecapCase(c, right[0] ? { status: "drafted", text: right[0], unsure: [], leftOut: [] } : { status: "nothing", leftOut: [] }).pass).toBe(false);
-    if (right[0]) expect(scoreMeetingsRecapCase(c, { status: "drafted", text: right[0], unsure: ["$9"], leftOut: keptOut(c) }).pass).toBe(false);
-    for (const status of ["refused", "empty", "too_long"] as const) expect(scoreMeetingsRecapCase(c, { status }).pass).toBe(false);
+    if (c.expect.keptOut.length) expect(scoreMeetingsRecapCase(c, right[0] ? { status: "drafted", text: right[0], unsure: [], leftOut: [], dropped: 0 } : { status: "nothing", leftOut: [] }).pass).toBe(false);
+    if (right[0]) expect(scoreMeetingsRecapCase(c, { status: "drafted", text: right[0], unsure: ["$9"], leftOut: keptOut(c), dropped: 0 }).pass).toBe(false);
+    for (const status of ["refused", "unbacked", "empty", "too_long"] as const) expect(scoreMeetingsRecapCase(c, { status }).pass).toBe(false);
   });
 });

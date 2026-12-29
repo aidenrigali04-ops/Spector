@@ -66,7 +66,7 @@ interface Draft {
   /** An attorney reads it before it goes. */
   hold: boolean;
   /** What Spector said of the draft it wrote, while that's what is there or it was changed from it. */
-  drafted?: { unsure: string[]; leftOut: string[]; more: boolean; cut: boolean };
+  drafted?: { unsure: string[]; leftOut: string[]; dropped: number; more: boolean; cut: boolean };
 }
 const LOST = "Couldn't reach Spector. Check your connection and try again.";
 
@@ -399,6 +399,7 @@ function fitted(text: string): { recap: string; cut: boolean } {
 
 const NO_DRAFT: Record<Exclude<RecapDraft["status"], "drafted">, string> = {
   nothing: "Spector found nothing in the shared notes for the client.",
+  unbacked: "Spector wrote something, but couldn't point to where it comes from in the notes, so it isn't shown. Try again.",
   empty: "Nothing is written in the shared notes yet.",
   too_long: "The shared notes are too long to read at once.",
   refused: "Spector couldn't write one from these notes.",
@@ -432,22 +433,30 @@ function DraftWithSpector({
   useEffect(() => {
     boxIsEmpty.current = empty;
   }, [empty]);
-  // The dialog closed on it: a draft that came later would have nobody looking at it.
+  // The dialog closed on it: a draft that came later would have nobody looking at it, and the box may be another's.
   const leave = useRef(dismiss);
+  const gone = useRef(false);
   useEffect(() => {
     const drop = leave.current;
-    return () => drop();
+    gone.current = false;
+    return () => {
+      gone.current = true;
+      drop();
+    };
   }, []);
   const reply = asked?.reply;
   const write = async () => {
     setNot(null);
-    if (!(await settle())) return setNot("unsaved");
+    const kept = await settle();
+    if (gone.current) return;
+    if (!kept) return setNot("unsaved");
     await send({}, `/api/meetings/${meetingId}/recap`, {});
+    if (gone.current) return;
     const came = now()?.reply;
     if (came?.status !== "read" || came.draft.status !== "drafted") return;
     if (!boxIsEmpty.current) return setNot("written");
     const { recap, cut } = fitted(came.draft.text);
-    onDraft({ recap, hold: true, drafted: { unsure: came.draft.unsure, leftOut: came.draft.leftOut, more: came.draft.full ?? false, cut } });
+    onDraft({ recap, hold: true, drafted: { unsure: came.draft.unsure, leftOut: came.draft.leftOut, dropped: came.draft.dropped, more: came.draft.full ?? false, cut } });
     onDone();
   };
   const said =
@@ -482,6 +491,11 @@ function DraftWithSpector({
         {said ? <p className="text-ink-2">{said}</p> : null}
         {drafted ? <p>Spector drafted this from the shared notes. Read it against them before it goes.</p> : null}
         {drafted?.unsure.length ? <p className="text-chip-warn-ink">Check against the notes: {drafted.unsure.join(", ")}</p> : null}
+        {drafted?.dropped ? (
+          <p className="text-chip-warn-ink">
+            {drafted.dropped === 1 ? "One paragraph was" : `${drafted.dropped} paragraphs were`} left out: Spector couldn&apos;t rest {drafted.dropped === 1 ? "it" : "them"} on a line for the client. Check the notes for what&apos;s missing.
+          </p>
+        ) : null}
         {drafted?.cut ? <p>The draft was longer than a recap can be, so its last part was left off.</p> : null}
         {drafted?.more ? <p>That&apos;s as much as Spector writes at once, so the notes may have more for the client.</p> : null}
       </div>

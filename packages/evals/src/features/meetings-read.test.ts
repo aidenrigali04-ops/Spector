@@ -94,7 +94,7 @@ describe("scoring", () => {
     for (const points of right) expect(scoreMeetingsReadCase(c, says(c, ...points)), JSON.stringify(points)).toMatchObject({ pass: true });
     for (const points of wrong) expect(scoreMeetingsReadCase(c, says(c, ...points)).pass, JSON.stringify(points)).toBe(false);
     if (c.kind === "ask") expect(scoreMeetingsReadCase(c, { status: "not_noted" }).pass).toBe(c.expect.status !== "answer");
-    for (const status of ["empty", "too_long", "unbacked", "refused"] as const) expect(scoreMeetingsReadCase(c, { status }).pass).toBe(false);
+    for (const status of ["empty", "nothing", "too_long", "unbacked", "refused"] as const) expect(scoreMeetingsReadCase(c, { status }).pass).toBe(false);
   });
 
   it("fails a right answer that points to the wrong line, or to a record the notes make needless", () => {
