@@ -43,6 +43,11 @@ export async function asViewer<T>(fn: (q: Queryable, viewer: Viewer) => Promise<
   return db.asMember(viewer.id, (q) => fn(q, viewer));
 }
 
+/** Runs `fn` as the server, which reads every firm: only to find work to do, which then runs as the member it's for. */
+export async function asServer<T>(fn: (q: Queryable) => Promise<T>): Promise<T> {
+  return (await firmDb()).asServer(fn);
+}
+
 /** A database error's Postgres code (23505, 42501…), when it has one. */
 export function pgCode(err: unknown): string | undefined {
   const code = (err as { code?: unknown } | null)?.code;
