@@ -159,7 +159,8 @@ test.describe("Dana sees it come in", () => {
     await expectHydrated(cancel);
     await cancel.click();
     await page.getByRole("dialog", { name: "Cancel this request?" }).getByRole("button", { name: "Cancel request" }).click();
-    await expect(page.getByText("Canceled", { exact: true })).toBeVisible();
+    // The list is kept, hidden, behind the page: its filter says Canceled too.
+    await expect(page.getByText("Canceled", { exact: true }).filter({ visible: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Record payment" })).toHaveCount(0);
   });
 
