@@ -113,13 +113,12 @@ The page is `/clients/imports/hubspot`. **Bring in clients** on HubSpot's connec
 
 **Not built yet, in this order:**
 
-1. A browser spec for the HubSpot import, its switch and the HubSpot tab, with a made-up HubSpot. It comes before the owner is asked to switch HubSpot on.
-2. For Keep up to date: checks while nobody is using Spector.
-3. Background runs, and more than 10,000 companies or contacts at once (until then, a stage is left out and brought in after).
-4. One HubSpot list, and owners as people. Both need more access from HubSpot, so everyone who has connected would have to approve it again.
-5. Showing the full conflict search in the check, not only exact names.
-6. A connection for the whole firm.
-7. AI suggesting matches that names miss.
+1. For Keep up to date: checks while nobody is using Spector.
+2. Background runs, and more than 10,000 companies or contacts at once (until then, a stage is left out and brought in after).
+3. One HubSpot list, and owners as people. Both need more access from HubSpot, so everyone who has connected would have to approve it again.
+4. Showing the full conflict search in the check, not only exact names.
+5. A connection for the whole firm.
+6. AI suggesting matches that names miss.
 
 ### Zoom, in Calendar and Meetings
 
@@ -243,7 +242,9 @@ Part of Slice 2. Turning it on for the live site is the owner's decision.
 - HubSpot's app is a marketplace app, read-only (companies, contacts and their fields), made with HubSpot's command line tool. Before HubSpot lists it, up to 25 accounts can connect, and only after the owner accepts HubSpot's app policy. Until then only HubSpot's test accounts can.
 - The live site needs WorkOS's Production environment, with its own HubSpot entry. That entry's address goes in the HubSpot app, and `<site>/api/integrations/callback` goes in WorkOS.
 - Must be on the live site first: the fix that lets HubSpot's changes keep coming in after a formatting fix. Keep up to date merged without it (#402). It comes with the HubSpot tab in Data quality (`integrations/differences`).
-- Must be done first: the browser spec for the import, the switch and the HubSpot tab, and one run with a real HubSpot test account. Everything after connecting has been tried only with made-up data.
+- ✅ A browser spec that connects, brings clients in, keeps them up to date, chooses where the two differ, stops, reconnects and disconnects (`e2e/integrations-hubspot.spec.ts`), with a made-up WorkOS and HubSpot. `SPECTOR_E2E_PORT=3500 pnpm e2e:integrations`, or project `integrations` in the Browser tests workflow. The next tool's spec can use the same set-up.
+- Must be done first: one run with a real HubSpot test account. Everything after connecting has been tried only with made-up data.
+- Must be on the live site first: the fix for connecting again within 30 seconds of a check that found HubSpot had stopped. The switch went on saying changes had stopped (#408). It comes with the browser spec (`integrations/browser-spec`).
 - ✅ A member's connections end when they leave the firm (`lib/integrations/leaving.ts`). If WorkOS can't be reached then, the log says so. The connection stays at WorkOS, and nothing uses it.
 
 ## Approvals to start early
