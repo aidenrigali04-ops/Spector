@@ -5,15 +5,16 @@ import Link from "next/link";
 import { FOCUS_RING } from "../ui";
 
 /*
- * Billing's own tabs, as Stripe's sub-navigation: Invoices, Payments, Time, Expenses, Rates and Overview. Someone who
- * doesn't see billing (a paralegal) has only their Time and Expenses.
+ * Billing's own tabs, as Stripe's sub-navigation: Invoices, Payments, Retainers, Time, Expenses, Rates and Overview.
+ * Someone who doesn't see billing (a paralegal) has only their Time and Expenses.
  */
 
-export type BillingTab = "invoices" | "payments" | "time" | "expenses" | "rates" | "overview";
+export type BillingTab = "invoices" | "payments" | "retainers" | "time" | "expenses" | "rates" | "overview";
 
 const TABS: { tab: BillingTab; label: string; href: string; money: boolean }[] = [
   { tab: "invoices", label: "Invoices", href: "/invoices", money: true },
   { tab: "payments", label: "Payments", href: "/invoices/payments", money: true },
+  { tab: "retainers", label: "Retainers", href: "/invoices/retainers", money: true },
   { tab: "time", label: "Time", href: "/invoices/time", money: false },
   { tab: "expenses", label: "Expenses", href: "/invoices/expenses", money: false },
   { tab: "rates", label: "Rates", href: "/invoices/rates", money: true },

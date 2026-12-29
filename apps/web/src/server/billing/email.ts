@@ -2,14 +2,14 @@ import "server-only";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Queryable } from "@spector/db";
-import { billingEmail, type BillingEmailKind, type EmailRecipient } from "@/lib/billing-email";
+import { billingEmail, retainerEmail, type BillingEmailKind, type EmailRecipient, type RetainerEmailKind } from "@/lib/billing-email";
 import { firmDbFromEnv } from "@/lib/db";
 import { siteUrl } from "@/lib/env";
 import { localDataDir, localDbOn } from "@/lib/local-db";
 import { row, rows } from "@/server/sql";
 import { readCreditNotesOn } from "./credit-notes";
 import { readInvoiceOn } from "./invoice";
-import { payLinkHash, payLinkToken } from "./pay-link";
+import { payLinkHash, payLinkToken, retainerLinkToken } from "./pay-link";
 import { storedCreditNotePdf, storedInvoicePdf } from "./pdf";
 
 /*
@@ -38,7 +38,7 @@ export interface OutgoingEmail {
 /** A local email as kept on disk: the PDF's bytes are counted, not kept. */
 export interface LocalEmail extends Omit<OutgoingEmail, "attachments"> {
   id: string;
-  kind: BillingEmailKind;
+  kind: BillingEmailKind | RetainerEmailKind;
   at: string;
   attachments: { filename: string; bytes: number }[];
 }
@@ -71,7 +71,7 @@ export function readLocalEmails(env: Env = process.env): LocalEmail[] {
     .sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
 }
 
-async function hand(mail: OutgoingEmail, id: string, kind: BillingEmailKind, env: Env): Promise<void> {
+async function hand(mail: OutgoingEmail, id: string, kind: LocalEmail["kind"], env: Env): Promise<void> {
   const server = smtp(env);
   if (server) {
     const { createTransport } = await import("nodemailer");
@@ -99,11 +99,12 @@ async function hand(mail: OutgoingEmail, id: string, kind: BillingEmailKind, env
   writeFileSync(join(localDir(env), `${kept.at.replace(/[:.]/g, "-")}-${id}.json`), JSON.stringify(kept, null, 2));
 }
 
-interface Claimed {
+/** One email to send: about an invoice, or about a retainer request. */
+type Claimed = ClaimedFor & ({ kind: BillingEmailKind; invoiceId: string } | { kind: RetainerEmailKind; retainerId: string });
+
+interface ClaimedFor {
   id: string;
   firmId: string;
-  invoiceId: string;
-  kind: BillingEmailKind;
   reminderOffset: number | null;
   amountCents: number | null;
   to: EmailRecipient[];
@@ -125,8 +126,73 @@ const paidBy = (method: string, last4: string | null) => (method === "card" && l
 
 const named = (r: EmailRecipient) => ({ name: r.name.replace(/[\r\n"<>]/g, " ").trim(), address: r.email });
 
-/** Writes one claimed email: the invoice as it stands now, its pay link, and its PDF. */
+const aboutRetainer = (c: Claimed): c is Extract<Claimed, { retainerId: string }> => c.kind === "retainer" || c.kind === "retainer_receipt";
+
+/** The address a reply goes to: whoever asked for this email or, for one nobody asked for, whoever last sent one about the same thing. */
+async function replyTo(q: Queryable, about: "invoice_id" | "retainer_id", id: string, requestedBy: string | null): Promise<string | null> {
+  const sender = await row<{ email: string | null }>(
+    q,
+    `select p.email from public.profiles p
+     where p.id = coalesce($1::uuid, (select o.requested_by from public.email_outbox o
+                                      where o.${about} = $2 and o.requested_by is not null order by o.created_at desc limit 1))`,
+    [requestedBy, id],
+  );
+  return sender?.email && ADDRESS.test(sender.email) ? sender.email : null;
+}
+
+const fromFirm = (firmName: string, env: Env) => ({ name: firmName.replace(/[\r\n"<>]/g, " ").trim(), address: smtp(env)?.from ?? "billing@spector.local" });
+
+/** Writes an email about a retainer request as it stands now, with the link it is paid from. */
+async function writeRetainer(q: Queryable, c: Extract<Claimed, { retainerId: string }>, env: Env): Promise<OutgoingEmail> {
+  const r = await row<{ firmName: string; matterName: string; amountCents: number; leftCents: number; dueOn: string; note: string | null; open: boolean; askedBy: string | null }>(
+    q,
+    `select w.name as "firmName", m.name as "matterName", r.amount_cents::float8 as "amountCents", private.retainer_left_cents(r.id)::float8 as "leftCents",
+            r.due_on::text as "dueOn", r.note, r.status = 'open' as "open", r.created_by::text as "askedBy"
+     from public.retainer_requests r join public.matters m on m.id = r.matter_id join public.workspaces w on w.id = r.workspace_id where r.id = $1`,
+    [c.retainerId],
+  );
+  if (!r) throw new Error("the request is gone");
+  let payUrl: string | null = null;
+  if (r.open && r.leftCents > 0) {
+    const base = baseUrl(env);
+    if (!base) throw new Error("the site's address is not set");
+    const token = retainerLinkToken(c.retainerId, env);
+    await q.query("select public.retainer_pay_link_register($1, $2)", [c.retainerId, payLinkHash(token)]);
+    payUrl = `${base.replace(/\/$/, "")}/pay/${token}`;
+  }
+  const payment = c.paymentId
+    ? await row<{ on: string; method: string; last4: string | null }>(
+        q,
+        `select p.received_on::text as "on", p.method::text as method, p.card_last4 as last4 from public.payments p where p.retainer_id = $1 and p.id = $2`,
+        [c.retainerId, c.paymentId],
+      )
+    : null;
+  return {
+    from: fromFirm(r.firmName, env),
+    to: c.to.map(named),
+    cc: c.cc.map(named),
+    replyTo: (await replyTo(q, "retainer_id", c.retainerId, c.requestedBy)) ?? (await replyTo(q, "retainer_id", c.retainerId, r.askedBy)),
+    ...retainerEmail({
+      kind: c.kind,
+      firmName: r.firmName,
+      matterName: r.matterName,
+      amountCents: r.amountCents,
+      leftCents: r.leftCents,
+      dueOn: r.dueOn,
+      to: c.to,
+      payUrl,
+      note: r.note,
+      paidCents: c.amountCents,
+      paidOn: payment?.on ?? null,
+      paidBy: payment ? paidBy(payment.method, payment.last4) : null,
+    }),
+    attachments: [],
+  };
+}
+
+/** Writes one claimed email about an invoice as it stands now, with its pay link and its PDF. */
 async function write(q: Queryable, c: Claimed, env: Env): Promise<OutgoingEmail> {
+  if (aboutRetainer(c)) return writeRetainer(q, c, env);
   const invoice = await readInvoiceOn(q, c.firmId, c.invoiceId);
   if (!invoice || !invoice.number) throw new Error("the invoice is gone");
   const base = baseUrl(env);
@@ -196,19 +262,11 @@ async function write(q: Queryable, c: Claimed, env: Env): Promise<OutgoingEmail>
     paidBy: payment ? paidBy(payment.method, payment.last4) : null,
     pdfAttached: withPdf,
   });
-  // A reply goes to whoever sent it; a reminder's or a receipt's, to whoever last sent this invoice.
-  const sender = await row<{ email: string | null }>(
-    q,
-    `select p.email from public.profiles p
-     where p.id = coalesce($1::uuid, (select o.requested_by from public.email_outbox o
-                                      where o.invoice_id = $2 and o.requested_by is not null order by o.created_at desc limit 1))`,
-    [c.requestedBy, invoice.id],
-  );
   return {
-    from: { name: invoice.firm.name.replace(/[\r\n"<>]/g, " ").trim(), address: smtp(env)?.from ?? "billing@spector.local" },
+    from: fromFirm(invoice.firm.name, env),
     to: c.to.map(named),
     cc: c.cc.map(named),
-    replyTo: sender?.email && ADDRESS.test(sender.email) ? sender.email : null,
+    replyTo: await replyTo(q, "invoice_id", invoice.id, c.requestedBy),
     ...words,
     attachments: pdf ? [{ filename: `${credit ? "Credit note" : "Invoice"} ${(credit?.number ?? invoice.number).replace(/[^A-Za-z0-9-]/g, "-")}.pdf`, content: pdf, contentType: "application/pdf" }] : [],
   };
@@ -220,7 +278,7 @@ function reason(error: unknown): string {
   if (typeof e.responseCode === "number") return `The mail server answered ${e.responseCode}`;
   if (typeof e.code === "string" && /^[A-Z_]{3,30}$/.test(e.code)) return `The mail server could not be reached (${e.code})`;
   const said = typeof e.message === "string" ? e.message : "";
-  return /^(the invoice is gone|the credit note is gone|the refund is gone|the site's address is not set|no mail server is set)$/.test(said) ? said : "The email could not be sent";
+  return /^(the invoice is gone|the credit note is gone|the refund is gone|the request is gone|the site's address is not set|no mail server is set)$/.test(said) ? said : "The email could not be sent";
 }
 
 /**
@@ -238,7 +296,7 @@ export async function deliverDueEmail(firmId: string | null, env: Env = process.
     const [c] = await db.asServer((q) =>
       rows<Claimed>(
         q,
-        `select o.id::text as id, o.workspace_id::text as "firmId", o.invoice_id::text as "invoiceId", o.kind, o.reminder_offset as "reminderOffset",
+        `select o.id::text as id, o.workspace_id::text as "firmId", o.invoice_id::text as "invoiceId", to_jsonb(o) ->> 'retainer_id' as "retainerId", o.kind, o.reminder_offset as "reminderOffset",
                 o.amount_cents::float8 as "amountCents", o.to_recipients as "to", o.cc_recipients as cc, o.note, o.requested_by::text as "requestedBy",
                 o.payment_id::text as "paymentId", to_jsonb(o) ->> 'credit_note_id' as "creditNoteId",
                 to_jsonb(o) ->> 'refund_id' as "refundId"

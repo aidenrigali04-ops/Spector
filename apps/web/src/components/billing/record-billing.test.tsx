@@ -31,6 +31,8 @@ const LOADED: Loaded = {
   ],
   invoiceCount: 7,
   budget: null,
+  retainers: null,
+  canAskRetainer: false,
 };
 
 let RecordBilling: typeof import("./record-billing").RecordBilling;
