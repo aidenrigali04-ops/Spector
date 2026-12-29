@@ -15,7 +15,7 @@ Recording, transcripts and AI summaries come later and plug into the same record
 
 ## Global constraints
 
-- No AI, no Zoom and no transcripts. Manual notes only.
+- No Zoom and no transcripts. Manual notes only. AI reads the typed notes since the owner opened it on 2026-12-28 (see "AI from the typed notes").
 - A scheduled meeting is never treated as attended or billable on its own.
 - Consent is per participant, per purpose, and has a time. An invitation is never consent.
 - Migrations sort after the newest on `origin/main`. Every new table gets RLS and a test in `packages/db/test/`.
@@ -179,6 +179,36 @@ The owner said yes to the parts that need no AI, transcription or Zoom. Those th
 **Done when:** ⌘K finds a meeting by a word only its note has. The meeting's link in the matter's channel opens it beside the conversation, note and all. A colleague who opens the same card sees the meeting without the private note, and can't find it by that note's words. The client's record lists the meeting.
 
 **Built** (migration `20261228001040_meetings_found.sql`: two word indexes and three functions, no table; database test `packages/db/test/meetings-found.test.ts`, which holds the functions to the row policies for five people; browser test `e2e/local-meetings-across.spec.ts`).
+
+## AI from the typed notes
+
+The owner opened live AI on 2026-12-28. There is still no recording and no transcript, so this reads what people typed. It's built on the pattern in [ai-slices.md](ai-slices.md), on recordings, with every switch off on the live site until its live eval passes.
+
+### Calls made for this slice
+
+- **It reads the notes shared with the matter, and no private note.** Not a colleague's, and not the asking person's own either: a private note is never given to the model, so nothing of one can come back in an answer, a task or a recap. The panel says so under the box.
+- **A question is answered from the firm's records too** (`server/ai/records.ts`): the client's, the matter's and their files', read as the person asking. Not everyone who can open a meeting may open each record. So once records were given, an answer can be added only to the asker's private note. So can the answer to a question that follows another. A summary is given no records, and goes in the shared note.
+- **A recorded "no" to AI use stops it.** When anyone on the meeting refused AI use, or withdrew their consent, nothing is read and the panel says who. When nobody was asked, the notes can be read, because they are the firm's own words and not a recording. Transcripts will need everyone's consent. A client whose own answer to AI use is Declined stops it too, on a meeting filed to them (`server/ai/consent.ts`).
+- **An owner and a date are proposals.** An owner is a colleague the note names, or empty. A date is worked out from the day of the meeting, in its time zone, and shown beside its words. What isn't clear stays empty.
+- **What the client promised is told apart from what the firm did** (`commitment`), as a task made by hand is.
+- **It says when there may be more.** A summary, a list of tasks or a recap that came back as long as it can be says that the notes may have more.
+- **Somebody who can only look at the matter** can ask, and sum the notes up, and keep the answer in their private note. Making tasks and drafting a recap aren't offered to them.
+
+### Tasks
+
+| Task | Switch | Log names |
+| --- | --- | --- |
+| **1. Ask about a meeting, and its summary** | `meetings-read` | `meetings_ask`, `meetings_summarize` |
+| **2. Proposed tasks** | `meetings-tasks` | `meetings_tasks` |
+| **3. A draft of the recap** | `meetings-recap` | `meetings_recap` |
+
+- [x] **Task 1: Ask, and Summarize.** At the top of the meeting's right panel. A summary has what was decided, what comes next and what is still open, each linked to its line, which the page scrolls to and selects. **Add to my notes** puts it at the end of the person's own note, once.
+- [x] **Task 2: Proposed tasks.** **Find tasks** lists each with its line, owner, date and whose promise it is. **Make task** opens the dialog filled in, and saving it is `makeTaskFromNote`: the same words never make two tasks, and one like it already on the matter is offered instead. One already made says so.
+- [x] **Task 3: A draft of the recap.** In Share with the client, **Draft with Spector** writes the recap from the shared notes, for the person to change. "Have an attorney read it first" is ticked. The lines it kept out as the firm's own are listed under it. It's never put over words that are there, and nothing is sent until they press the button.
+
+**Done when:** a meeting with typed notes gives one summary with its lines linked, one firm task and one editable recap, on recordings. Asking twice makes nothing twice. A private note is in none of them.
+
+**Built** (no migration): `packages/brain/src/features/meetings/`, `apps/web/src/server/meetings/for-spector.ts` (what Spector is given, and who may ask: use it for anything else that reads a meeting), `components/meetings/meeting-spector.tsx`. Tests: `src/server/meetings/spector-routes.test.ts` and `e2e/local-meetings-spector.spec.ts`. The live eval has 35 cases: `meetings-read` 20, `meetings-tasks` 8, `meetings-recap` 7.
 
 ### Later
 
