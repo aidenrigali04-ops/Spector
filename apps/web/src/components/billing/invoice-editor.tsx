@@ -732,7 +732,7 @@ const LineRow = memo(function LineRow({
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex items-baseline justify-between gap-4 text-sm">
-      <dt className="text-muted">{label}</dt>
+      <dt className="shrink-0 text-muted">{label}</dt>
       <dd className="min-w-0 text-right text-ink tabular-nums">{children}</dd>
     </div>
   );
@@ -1414,7 +1414,8 @@ export function InvoiceEditor({
         title="Review invoice"
         footer={
           <>
-            <Button variant="ghost" disabled={finalizing} onClick={closeReview}>
+            {/* On a phone the corner's × does this, and the two ways to finalize have the room. */}
+            <Button variant="ghost" className="max-sm:hidden" disabled={finalizing} onClick={closeReview}>
               Keep editing
             </Button>
             {invoice.canFinalize ? (
