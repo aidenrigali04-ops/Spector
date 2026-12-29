@@ -46,10 +46,13 @@ export interface RefundablePayment {
   refundedCents: number;
   /** What the firm holds of it as the client's credit. */
   keptCents?: number;
+  /** What the client's bank has taken back, or holds while it decides. */
+  disputedCents?: number;
 }
 
 /** What is left of a payment to give back. */
-export const refundableCents = (p: RefundablePayment) => Math.max(0, p.amountCents - p.refundedCents - (p.keptCents ?? 0));
+export const refundableCents = (p: RefundablePayment) =>
+  Math.max(0, p.amountCents - p.refundedCents - (p.keptCents ?? 0) - (p.disputedCents ?? 0));
 
 /**
  * Which payments a refund comes from: `payments` newest first, each up to what is left of it. Null when there isn't
