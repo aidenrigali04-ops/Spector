@@ -1623,3 +1623,11 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - Only text can be pasted. A letterhead that's a picture, a PDF or a Word file can't be read in the form.
 - Import from pasted text brings in 50 clients or people at once, and doesn't put a person at a client. A client's page does.
 - A client who declined AI use is found in a text by name, website or email. A name of one word without its ending ("Northwind" for Northwind LLC) counts only on a line of its own. One mentioned only by a nickname, or by a contact's name alone, isn't found.
+
+### From Docs AI, handing work on (2026-12-29)
+
+- A card for an event has no guests, place, reminder or repeat, and one for time has no task code and is billable: they're set where it's made. A task can't be given to a client.
+- A message goes in the matter's channel, or the client's when the document is on no matter. It can't go to one colleague.
+- The next question in the panel isn't told what was put on cards, so "make it Tuesday" is read as being about the document. The card itself can be changed.
+- A day the document counts from something else ("within ten days after the payment") is left open, even where the document gives the day it counts from.
+- Home's chat doesn't offer these cards yet: it changes what's there, and drafts messages. The cards and what confirms them are shared, so it needs only its own prompt to.
