@@ -309,6 +309,7 @@ Transcription, recording, Zoom, Gmail and Outlook still wait: they need other pr
 - ✅ One blue mark, the same widths and headings on every page, and faster navigation (#257). One icon for each kind of record, `RecordIcon` in `components/brand/record-icon.tsx` (#286): use it wherever a record is drawn.
 - ✅ `/api/health` also says when the database's disk is filling up (#264), and answers 503 at 80%. Nothing watches it yet.
 - ✅ Chat follows AI use on the client's page (no migration), as every other AI feature does. `apps/web/src/server/chat/client-choice.ts` decides on every question, before a model is called, and the box says so before anyone types (`GET /api/chats/choice`). A new way for chat to read something goes through it. A member's citation check follows the choice too, by the names in the draft.
+- ✅ A chat's kept files follow the client's AI use at once (no migration, no switch). When Declined is saved, on the client's page or on many at once, the files the firm's chats kept from before are removed. Each chat still names its document and asks for it again. The same check runs with every chat question, and any later change to that client's page counts too. The code is `removeFilesFromBeforeADecline` in `apps/web/src/lib/chat-server.ts`.
 - Every slice on M0's D and F lists has merged. The three F switches (`SPECTOR_WORKFLOW_READERS`, `SPECTOR_WORKFLOW_REVIEW`, `SPECTOR_WORKFLOW_EVENTS`) are unset on the hosted site.
 
 ### M1. Clients and matters, firm operations, intake and firm setup

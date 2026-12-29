@@ -3,6 +3,7 @@
 import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { stopText } from "@/components/crm/merge-rows";
+import { takeOutFilesAfterADecline } from "@/server/chat/after-a-decline";
 import { mergeCandidates, mergePreview, type DuplicateRecord, type MergeObject, type MergePreview, type MergeStop } from "@/server/crm/merge";
 import { viewOnlyWords } from "@/server/crm/view-only";
 import { call, tryAsViewer } from "@/server/sql";
@@ -50,9 +51,10 @@ export async function mergeRecords(input: { object: MergeObject; keep: string; o
   const parsed = z.object({ object: Object_, keep: Id, other: Id, take: Take }).safeParse(input);
   if (!parsed.success) return { ok: false, reason: "failed", message: REFUSED.failed };
   const { object, keep, other, take } = parsed.data;
-  const { data, error } = await tryAsViewer((q) =>
-    call<{ merged: boolean; reason?: MergeRefusal; moved?: Record<string, number> }>(q, "public.merge_records($1, $2, $3, $4)", [object, keep, other, take]),
-  );
+  const { data, error } = await tryAsViewer(async (q, viewer) => ({
+    ...(await call<{ merged: boolean; reason?: MergeRefusal; moved?: Record<string, number> }>(q, "public.merge_records($1, $2, $3, $4)", [object, keep, other, take])),
+    firmId: viewer.firm.id,
+  }));
   if (error) {
     const words = viewOnlyWords(error);
     if (words) return { ok: false, reason: "failed", message: words };
@@ -62,7 +64,11 @@ export async function mergeRecords(input: { object: MergeObject; keep: string; o
     console.error("[spector] Couldn't merge two records", error);
     return { ok: false, reason: "failed", message: REFUSED.failed };
   }
-  if (data.merged) return { ok: true, moved: data.moved ?? {} };
+  if (data.merged) {
+    // The client that's kept may have declined AI use, or goes by more names now.
+    if (object === "client") takeOutFilesAfterADecline(data.firmId);
+    return { ok: true, moved: data.moved ?? {} };
+  }
   const reason = data.reason ?? "failed";
   if (reason === "restricted" || reason === "apart" || reason === "walled") return { ok: false, reason, message: stopText(object, reason) };
   if (reason === "different_clients") return { ok: false, reason, message: "These two work at different clients. People at two clients aren't merged: they may be two people." };
