@@ -33,6 +33,8 @@ const SAYS: Record<Exclude<DocWriting["status"], "written" | "declined">, string
 export interface WriteControl {
   /** Opens it at the caret (Insert > Help me write), or with a request made elsewhere, for the place it's for: that one is written at once. */
   open: (asked?: { request: string; picks: readonly Brought[]; at: number }) => void;
+  /** Puts it away for another card. What it asks and its drafts are there when it's opened again. */
+  putAway: () => void;
 }
 
 export interface HelpMeWriteProps {
@@ -168,6 +170,10 @@ export function HelpMeWrite({ editor, docId, control, canWrite, quiet, settle, o
       setPicks(asked.picks);
       setDrafts([]);
       void write({ request: asked.request, picks: asked.picks }, true);
+    },
+    putAway: () => {
+      stop();
+      setOpen(false);
     },
   }));
 

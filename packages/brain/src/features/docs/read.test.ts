@@ -2,7 +2,7 @@ import { doc, footnote, heading, numbered, para, passagesOf, type DocJSON } from
 import { describe, expect, it } from "vitest";
 import { BrainError, userText, type StructuredModel, type StructuredRequest } from "../../providers/types";
 import { FixtureFeatureModel, NoRecordingError } from "../fixture";
-import { askDocument, docAskSystemLayers, documentBlock, docSummarySystemLayers, summarizeDocument, type DocAsk, type RawAnswer } from "./read";
+import { askDocument, docAskSystemLayers, documentBlock, docSummarySystemLayers, summarizeDocument, type DocAsk, type RawDocAnswer } from "./read";
 import type { RawReading } from "../reading";
 import { docsFixtureModel, loadRecordedReadings, recordedReadings } from "./recorded";
 
@@ -17,7 +17,7 @@ const LEASE = passagesOf(
 );
 
 /** A model that answers `data`, and keeps what it was asked. */
-function answering(answer: RawReading & Partial<RawAnswer>): StructuredModel & { asked: StructuredRequest<unknown>[] } {
+function answering(answer: RawReading & Partial<RawDocAnswer>): StructuredModel & { asked: StructuredRequest<unknown>[] } {
   const asked: StructuredRequest<unknown>[] = [];
   const data = { todo: "answer" as const, request: "", at: [], ...answer };
   return {
@@ -124,7 +124,7 @@ describe("what is kept of an answer", () => {
 
   describe("that asks for something to be done", () => {
     const earlier = [{ question: "Should rent bear a late fee?", answer: "The lease has none. Rent is $14,800 a month." }];
-    const say = (answer: Partial<RawAnswer>, over: Partial<DocAsk> = {}) => askDocument({ title: "Lease", passages: LEASE, question: "Add one, after ten days", ...over }, answering({ found: false, points: [], ...answer }));
+    const say = (answer: Partial<RawDocAnswer>, over: Partial<DocAsk> = {}) => askDocument({ title: "Lease", passages: LEASE, question: "Add one, after ten days", ...over }, answering({ found: false, points: [], ...answer }));
 
     it("is handed on with where it goes: one place for new text, each passage for a change, and none it wasn't given", async () => {
       expect(await say({ todo: "write", at: [2, 1, 99] })).toEqual({ status: "to_do", todo: "write", request: "Add one, after ten days", at: [{ index: 2, label: "2.", text: "Tenant may leave on thirty days' notice." }] });

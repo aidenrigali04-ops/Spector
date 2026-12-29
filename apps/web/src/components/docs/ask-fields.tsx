@@ -4,7 +4,7 @@ import { WRITE_PICKS_MAX, WRITE_REQUEST_MAX, type PassageLink } from "@spector/c
 import type { RecordLink } from "@spector/core";
 import { clsx } from "clsx";
 import { ArrowUp, ChevronLeft, ChevronRight } from "lucide-react";
-import { useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { BringIn, BroughtIn, type Brought } from "../ai/bring-in";
 import { RecordLinks } from "../ai/record-links";
 import { Button, FOCUS_RING, IconButton } from "../ui";
@@ -12,7 +12,7 @@ import { PassageButton } from "./passage-button";
 
 /*
  * What Help me write and a change to a selection share (Slice 8, Task 39): the box a request is typed in, what's asked
- * of a draft that came back, which draft is shown, and what it's from.
+ * of a draft that came back, which draft is shown, and what it's from. The assistant's box takes an @ the same way.
  */
 
 export const CHANGE_LABEL = "What to change";
@@ -27,6 +27,73 @@ const sends = (e: KeyboardEvent, send: () => void) => {
   e.preventDefault();
   send();
 };
+
+/**
+ * The @ button of a box that's typed in. An @ typed there opens its search too, and what's picked is named in its place:
+ * `onChange` is the box's.
+ */
+export function useBringIn({
+  field,
+  text,
+  onText,
+  limit,
+  picks,
+  onPicks,
+  disabled,
+}: {
+  field: RefObject<HTMLTextAreaElement | null>;
+  text: string;
+  onText: (text: string) => void;
+  /** The most the box holds. */
+  limit: number;
+  picks: readonly Brought[];
+  onPicks: (picks: readonly Brought[]) => void;
+  disabled: boolean;
+}): { onChange: (e: ChangeEvent<HTMLTextAreaElement>) => void; button: ReactNode } {
+  const [picking, setPicking] = useState(false);
+  /** Where the @ was typed: what's picked is named there. */
+  const typed = useRef<number | null>(null);
+  const caret = useRef<number | null>(null);
+  return {
+    onChange: (e) => {
+      const { value, selectionStart: end } = e.target;
+      const at = end - 1;
+      if (value.length === text.length + 1 && value[at] === "@" && !/\S/.test(value[at - 1] ?? "") && picks.length < WRITE_PICKS_MAX && !disabled) {
+        typed.current = at;
+        setPicking(true);
+      }
+      onText(value);
+    },
+    button: (
+      <BringIn
+        open={picking}
+        onOpenChange={(open) => {
+          if (open) typed.current = null;
+          setPicking(open);
+        }}
+        picked={picks}
+        max={WRITE_PICKS_MAX}
+        disabled={disabled}
+        onPick={(pick) => {
+          const at = typed.current;
+          onPicks([...picks, pick]);
+          if (at !== null && text[at] === "@") {
+            onText(`${text.slice(0, at)}${pick.label}${text.slice(at + 1)}`.slice(0, limit));
+            caret.current = at + pick.label.length;
+          }
+          setPicking(false);
+        }}
+        onCloseAutoFocus={(e) => {
+          e.preventDefault();
+          const end = caret.current;
+          caret.current = null;
+          field.current?.focus({ preventScroll: true });
+          if (end !== null) field.current?.setSelectionRange(end, end);
+        }}
+      />
+    ),
+  };
+}
 
 /** A request in one's own words, and what's brought into it with @. */
 export function RequestField({
@@ -53,10 +120,7 @@ export function RequestField({
   busy: boolean;
   onSend: () => void;
 }) {
-  const [picking, setPicking] = useState(false);
-  /** Where the @ was typed: what's picked is named there. */
-  const typed = useRef<number | null>(null);
-  const caret = useRef<number | null>(null);
+  const { onChange, button } = useBringIn({ field, text: request, onText: onRequest, limit: WRITE_REQUEST_MAX, picks, onPicks, disabled: busy });
   return (
     <div className="flex flex-col gap-2">
       <textarea
@@ -67,45 +131,12 @@ export function RequestField({
         rows={3}
         maxLength={WRITE_REQUEST_MAX}
         readOnly={busy}
-        onChange={(e) => {
-          const { value, selectionStart: end } = e.target;
-          const at = end - 1;
-          if (value.length === request.length + 1 && value[at] === "@" && !/\S/.test(value[at - 1] ?? "") && picks.length < WRITE_PICKS_MAX) {
-            typed.current = at;
-            setPicking(true);
-          }
-          onRequest(value);
-        }}
+        onChange={onChange}
         onKeyDown={(e) => sends(e, onSend)}
         className={clsx(FIELD, "max-h-48 min-h-[62px] py-2")}
       />
       <div className="flex items-start gap-2">
-        <BringIn
-          open={picking}
-          onOpenChange={(open) => {
-            if (open) typed.current = null;
-            setPicking(open);
-          }}
-          picked={picks}
-          max={WRITE_PICKS_MAX}
-          disabled={busy}
-          onPick={(pick) => {
-            const at = typed.current;
-            onPicks([...picks, pick]);
-            if (at !== null && request[at] === "@") {
-              onRequest(`${request.slice(0, at)}${pick.label}${request.slice(at + 1)}`.slice(0, WRITE_REQUEST_MAX));
-              caret.current = at + pick.label.length;
-            }
-            setPicking(false);
-          }}
-          onCloseAutoFocus={(e) => {
-            e.preventDefault();
-            const end = caret.current;
-            caret.current = null;
-            field.current?.focus({ preventScroll: true });
-            if (end !== null) field.current?.setSelectionRange(end, end);
-          }}
-        />
+        {button}
         <div className="min-w-0 flex-1 self-center">
           {picks.length ? (
             <BroughtIn picked={picks} onRemove={busy ? undefined : (id) => onPicks(picks.filter((p) => p.id !== id))} />

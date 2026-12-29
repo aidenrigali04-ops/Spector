@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { para, rewritePieces, type DocJSON, type DocRewrite, type RewriteTarget } from "@spector/core/docs";
+import { numbered, para, rewritePieces, type DocJSON, type DocRewrite, type RewriteTarget } from "@spector/core/docs";
 import { Editor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 import { act, createRef, type ComponentProps } from "react";
@@ -9,7 +9,8 @@ import { TooltipProvider } from "../ui";
 import { DOC_EXTENSIONS } from "./doc-body";
 import { suggestionsIn } from "./extensions/suggestions";
 import { CHANGE_LABEL, SUGGEST_IT } from "./ask-fields";
-import { OWN_WORDS, SELECTION_LABEL, SelectionSpector, type SelectionControl } from "./selection-spector";
+import { FOUND_WORDS, OWN_WORDS, SELECTION_LABEL, SelectionSpector, type SelectionControl } from "./selection-spector";
+import { textIndex } from "./text-index";
 
 /*
  * Spector on what's selected: the button and its menu, what's sent, the card a rewrite comes back in, and that only
@@ -366,5 +367,39 @@ describe("the button by the selection", () => {
     expect(named(SELECTION_LABEL)).toBeUndefined();
     await show({ canRewrite: false, onAsk: null });
     expect(named(SELECTION_LABEL)).toBeUndefined();
+  });
+});
+
+describe("a change asked for beside the document", () => {
+  const picks = [{ kind: "client" as const, id: "c1", label: "Ridgeway Holdings LLC" }];
+
+  it("is made at once to every passage it's for, each with its number, and is undone in one step", async () => {
+    act(() => void editor.commands.setContent({ type: "doc", content: [numbered(["Provider shall give notice.", "Fees are due monthly.", "Tenant shall pay."])] }));
+    await show();
+    const spots = [0, 2].map((i) => {
+      const { pos, start, end } = textIndex(editor.state.doc).blocks[i]!;
+      return { from: pos, to: pos + end - start };
+    });
+    await act(async () => control.current!.change({ request: "Say must for shall", picks, spots, found: true }));
+    expect(JSON.parse(fetched.mock.lastCall![1].body as string)).toEqual({
+      words: ["Say must for shall"],
+      picks: [{ kind: "client", id: "c1" }],
+      targets: [{ index: 0, start: 0, end: 27, text: "Provider shall give notice." }, { index: 2, start: 0, end: 17, text: "Tenant shall pay." }],
+    });
+    expect(card()!.getAttribute("aria-label") ?? card()!.textContent).toContain(FOUND_WORDS);
+    expect([...card()!.querySelectorAll("[data-rewrite-piece]")].map((p) => p.textContent)).toEqual(["1.Provider shallmust give notice.", "3.Tenant shallmust pay."]);
+    await click(SUGGEST_IT);
+    expect(suggestionsIn(editor.state.doc)).toHaveLength(2);
+    act(() => void editor.commands.undo());
+    expect(suggestionsIn(editor.state.doc)).toHaveLength(0);
+  });
+
+  it("keeps what was selected as what's selected, and is put away for another card", async () => {
+    await show();
+    await act(async () => control.current!.change({ request: "Say must for shall", picks: [], spots: [{ from: 1, to: 28 }], found: false }));
+    expect(card()!.textContent).toContain(OWN_WORDS);
+    await act(async () => control.current!.putAway());
+    expect(card()).toBeNull();
+    expect(onReturn).not.toHaveBeenCalled();
   });
 });

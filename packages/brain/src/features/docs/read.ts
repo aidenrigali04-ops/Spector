@@ -85,8 +85,8 @@ ${HOW_TO_ANSWER}
 
 const RawReading = rawReading(DOC_ANSWER_MAX_POINTS);
 /** A question's: an answer, or what is to be done and where. */
-export const RawAnswer = RawReading.extend({ todo: z.enum(["answer", "write", "change"]), request: z.string(), at: z.array(z.number()) });
-export type RawAnswer = z.infer<typeof RawAnswer>;
+export const RawDocAnswer = RawReading.extend({ todo: z.enum(["answer", "write", "change"]), request: z.string(), at: z.array(z.number()) });
+export type RawDocAnswer = z.infer<typeof RawDocAnswer>;
 
 const layers = (rolePlaybook: string): SystemLayer[] =>
   buildSystemLayers({ rolePlaybook, evidence: "chat", spectorModel: "auto", mode: "work", jurisdiction: null });
@@ -158,7 +158,7 @@ export interface DocAsk extends DocReadInput {
 }
 
 /** What's to be done, and where: in passages it was given, and none beside what's selected. */
-function toDo(raw: RawAnswer, todo: DocToDo["todo"], { question, passages, about }: DocAsk, earlier: readonly DocEarlier[]): DocToDo {
+function toDo(raw: RawDocAnswer, todo: DocToDo["todo"], { question, passages, about }: DocAsk, earlier: readonly DocEarlier[]): DocToDo {
   const at = about?.length ? [] : passages.filter((p) => raw.at.includes(p.index)).map(({ index, label, text: words }) => ({ index, label, text: words }));
   // Said out only for what it leans on, and in nobody's figures but theirs: what's written from it takes it at its word.
   const [asked, full] = [question.trim(), raw.request.trim()];
@@ -185,7 +185,7 @@ export async function askDocument(input: DocAsk, model: StructuredModel): Promis
       binding: profile.composer,
       system: docAskSystemLayers(),
       user: [doc.block, { type: "text", text: askBlock(input.question.trim().slice(0, DOC_QUESTION_MAX), earlier, input.about ?? [], filed) }],
-      schema: RawAnswer,
+      schema: RawDocAnswer,
       maxTokens: profile.composerMaxTokens,
       ...(input.signal ? { signal: input.signal } : {}),
       context: { ...input.context, purpose: "docs_ask" },

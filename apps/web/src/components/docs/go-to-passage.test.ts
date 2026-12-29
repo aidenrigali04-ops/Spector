@@ -3,7 +3,7 @@ import { passagesOf, type DocJSON } from "@spector/core/docs";
 import { Editor, type JSONContent } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { afterEach, describe, expect, it } from "vitest";
-import { goToPassage } from "./go-to-passage";
+import { goToPassage, goToSpot, spotsOfPassages, spotsOfTargets } from "./go-to-passage";
 
 /* Where an answer's link goes: its passage's own words, wherever they are now, and nowhere once they're gone. */
 
@@ -40,5 +40,30 @@ describe("going to a passage", () => {
     expect(selected(e)).toBe("Rent is $14,800.");
     e.commands.insertContent("Rent is $15,000.");
     expect(goToPassage(e, link)).toBe(false);
+  });
+});
+
+describe("where something is to be done", () => {
+  const at = (e: Editor, spots: { from: number; to: number }[] | null) => spots?.map(({ from, to }) => e.state.doc.textBetween(from, to));
+
+  it("is every passage as it is now, after an edit above them, or nowhere when one was changed", () => {
+    const e = open(p("The parties agree."), p("Rent is $14,800."), p("Notice is thirty days."));
+    const links = [passage(e, "Rent"), passage(e, "Notice")];
+    e.commands.insertContentAt(0, { type: "paragraph", content: [{ type: "text", text: "New first line." }] });
+    const spots = spotsOfPassages(e.state.doc, links);
+    expect(at(e, spots)).toEqual(["Rent is $14,800.", "Notice is thirty days."]);
+    goToSpot(e, { from: spots![0]!.to, to: spots![0]!.to });
+    e.commands.insertContent(" Late rent bears interest.");
+    expect(e.getText()).toContain("Rent is $14,800. Late rent bears interest.");
+    expect(spotsOfPassages(e.state.doc, links)).toBeNull();
+    expect(spotsOfPassages(e.state.doc, [])).toEqual([]);
+  });
+
+  it("is the words that were selected, only while they're there", () => {
+    const e = open(p("The parties agree."), p("Rent is $14,800."));
+    const on = [{ index: 1, start: 8, end: 15, text: "$14,800" }];
+    expect(at(e, spotsOfTargets(e.state.doc, on))).toEqual(["$14,800"]);
+    e.commands.insertContentAt(0, { type: "paragraph", content: [{ type: "text", text: "New first line." }] });
+    expect(spotsOfTargets(e.state.doc, on)).toBeNull();
   });
 });

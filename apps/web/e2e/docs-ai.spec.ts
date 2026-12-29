@@ -381,3 +381,61 @@ test.describe("on a phone", () => {
     await expect(body(page).getByText(EXIT)).toBeInViewport();
   });
 });
+
+test.describe("Asking beside the document for new text or a change", () => {
+  test.use({ storageState: AUTH_STATE.dana, viewport: { width: 1440, height: 900 } });
+  const write = (page: Page) => page.getByRole("dialog", { name: "Help me write" });
+  const change = (page: Page) => page.getByRole("dialog", { name: "Change the document" });
+
+  test("opens it in the text, to read before it goes in", async ({ page }) => {
+    await openDocument(page, "asked beside it");
+    await body(page).click();
+    await page.keyboard.press("ControlOrMeta+j");
+    await expect(question(page)).toBeFocused();
+    await page.keyboard.type("Add a late fee clause after the rent");
+    await page.keyboard.press("Enter");
+    // After the rent, wherever the caret was, and its own number there.
+    await expect(write(page).locator("[data-written]")).toContainText("Late charge.");
+    await expect(write(page).locator("[data-written]")).toContainText("3.");
+    await expect(write(page)).toBeFocused();
+    await expect(panel(page)).toContainText("Spector is writing it in the document.");
+    await expect(body(page).locator("ins, del")).toHaveCount(0);
+    await expectAccessible(page);
+    await shot(page, "docs-ai-panel-write");
+    await write(page).getByRole("button", { name: "Suggest it" }).click();
+    await expect(body(page).locator("ins").last()).toContainText("Late charge.");
+
+    await question(page).fill("Make the tenant's notice at least 30 days");
+    await question(page).press("Enter");
+    await expect(change(page).locator("ins")).toHaveText(["at least 30 days' "]);
+    await expect(panel(page)).toContainText("Spector is making the change in the document.");
+    await expectAccessible(page);
+    await shot(page, "docs-ai-panel-change");
+    await change(page).getByRole("button", { name: "Suggest it" }).click();
+    await expect(body(page).getByText("at least 30 days'")).toBeVisible();
+    await expect(change(page)).toBeHidden();
+  });
+
+  test("gives way to it in a narrow window, and brings in a file with @", async ({ page }) => {
+    await page.setViewportSize({ width: 820, height: 900 });
+    await openDocument(page, "asked over it");
+    await body(page).click();
+    await page.keyboard.press("ControlOrMeta+j");
+    const over = page.getByRole("dialog", { name: /^Spector/ });
+    await expect(over).toBeVisible();
+    await question(page).fill("Add a late fee clause after the rent");
+    await over.getByRole("button", { name: "Bring in a client, matter or document (@)" }).click();
+    await page.getByRole("combobox", { name: "Clients, matters and documents" }).fill("Demand letter");
+    await expect(page.getByRole("option").first()).toContainText("Demand letter to Coastline");
+    await page.keyboard.press("Enter");
+    await expect(over.getByRole("list", { name: "Brought in" })).toContainText("Demand letter to Coastline");
+    await expect(question(page)).toBeFocused();
+    await expectAccessible(page);
+    await shot(page, "docs-ai-panel-bring-in");
+    await page.keyboard.press("Enter");
+    await expect(over).toBeHidden();
+    await expect(write(page).locator("[data-written]")).toContainText("Late charge.");
+    await expect(write(page)).toBeFocused();
+    await shot(page, "docs-ai-panel-narrow");
+  });
+});

@@ -1,13 +1,12 @@
 import { askDocument, docGiven, docsFixtureModel, summarizeDocument } from "@spector/brain";
-import { DOC_ABOUT_MAX, DOC_EARLIER_ANSWER_MAX, DOC_EARLIER_MAX, DOC_QUESTION_MAX, passagesOf, selectedRuns, type DocReading } from "@spector/core/docs";
+import { DOC_ABOUT_MAX, DOC_EARLIER_ANSWER_MAX, DOC_EARLIER_MAX, DOC_QUESTION_MAX, passagesOf, selectedRuns, type DocAnswer } from "@spector/core/docs";
 import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { aiFeatureOn } from "@/lib/ai-features";
-import { firmDbFromEnv } from "@/lib/db";
 import { currentMember } from "@/lib/member";
-import { firmRecords } from "@/server/ai/records";
 import { runAiFeature } from "@/server/ai/run";
 import { fromThisSite } from "@/server/docs/from-this-site";
+import { Picks, recordsFor } from "@/server/docs/picks";
 import { getDocument } from "@/server/docs/queries";
 import { stretch, STRETCH_CHANGED } from "@/server/docs/stretches";
 
@@ -16,7 +15,7 @@ export const maxDuration = 300;
 
 /** Private to the person who asked: no shared cache may keep it. */
 const PRIVATE = { "Cache-Control": "private, no-store" };
-const answer = (body: { reading: DocReading; revision: number; notRead?: string[] } | { error: string }, status = 200) => Response.json(body, { status, headers: PRIVATE });
+const answer = (body: { reading: DocAnswer; revision: number; notRead?: string[] } | { error: string }, status = 200) => Response.json(body, { status, headers: PRIVATE });
 
 const Ask = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("summary") }).strict(),
@@ -34,6 +33,7 @@ const Ask = z.discriminatedUnion("kind", [
         .array(z.object({ question: z.string().max(DOC_QUESTION_MAX), answer: z.string().max(DOC_EARLIER_ANSWER_MAX) }).strict())
         .max(DOC_EARLIER_MAX)
         .default([]),
+      picks: Picks,
     })
     .strict(),
 ]);
@@ -42,9 +42,11 @@ const NOT_FOUND = "This document isn't available.";
 const FAILED = "Spector couldn't read the document. Try again.";
 
 /**
- * Ask Spector about a document, or for its summary: { kind, question, about, earlier } in, { reading, revision, notRead }
- * out (packages/brain/src/features/docs/read.ts). A question is answered from the firm's records on its client and
- * matter too, and on those it names (server/ai/records.ts); `notRead` is what of them wasn't read. The document is read
+ * Ask Spector about a document, or for its summary: { kind, question, about, earlier, picks } in, { reading, revision,
+ * notRead } out (packages/brain/src/features/docs/read.ts). A question is answered from the firm's records on its client
+ * and matter too, on those it names and on what's brought in with @ (server/docs/picks.ts); `notRead` is what of them
+ * wasn't read. One that asks for new text or a change comes back as that, and where, to be done in the document:
+ * nothing is written here. The document is read
  * here, as the person asking, from its last save: the editor saves first; `revision` is the save it read. What's
  * selected is read from it too: the browser only says where. It changes nothing. One behind a wall, or in the trash, is
  * as absent as one that isn't there.
@@ -68,16 +70,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/a
     const given = docGiven(read);
     if ("stop" in given) return answer({ reading: given.stop, revision: doc.revision });
     // What the client and the matter have on file, for a question. A summary is the document's own.
-    const db = ask.kind === "question" ? await firmDbFromEnv(process.env) : null;
-    const filed =
-      db && ask.kind === "question"
-        ? await firmRecords(db, member, {
-            scopes: [doc.matter ? { matterId: doc.matter.id } : { clientId: doc.client.id }],
-            words: ask.question,
-            earlier: ask.earlier.map((e) => e.question),
-            except: id,
-          })
-        : undefined;
+    const filed = ask.kind === "question" ? await recordsFor(doc, member, { words: ask.question, earlier: ask.earlier.map((e) => e.question), picks: ask.picks }) : undefined;
     // Stopped while the records were read: it uses none of the day's questions.
     if (request.signal.aborted) return answer({ error: FAILED }, 499);
     const run = await runAiFeature({

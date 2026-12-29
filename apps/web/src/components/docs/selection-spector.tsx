@@ -1,6 +1,6 @@
 "use client";
 
-import { REWRITE_STYLES, rewriteParts, shortcut, WRITE_CHANGES_MAX, type DocRewrite, type Kept, type PassageLink, type RewriteStyle } from "@spector/core/docs";
+import { passagesOf, REWRITE_STYLES, rewriteParts, shortcut, WRITE_CHANGES_MAX, type DocJSON, type DocRewrite, type Kept, type PassageLink, type RewriteStyle } from "@spector/core/docs";
 import type { Editor } from "@tiptap/core";
 import type { Transaction } from "@tiptap/pm/state";
 import { clsx } from "clsx";
@@ -24,6 +24,8 @@ import { boxOf, FLOATING, GAP, SpectorCard, useFloatingSpot } from "./spector-ca
 export const SELECTION_LABEL = "Spector, on what's selected";
 /** The card a change in their own words is asked for in. */
 export const OWN_WORDS = "Change what's selected";
+/** The same, for passages Spector found when the change was asked for beside the document. */
+export const FOUND_WORDS = "Change the document";
 const OFFLINE = "Spector couldn't be reached. Check your connection and try again.";
 /** Beside the end of what's selected, or over it where there's no room under. */
 const bySelection = (editor: Editor, desk: DOMRect | null) => {
@@ -48,6 +50,10 @@ export const rewriteLabel = (style: RewriteStyle) => shortcut(`rewrite.${style}`
 export interface SelectionControl {
   /** Rewrites what's selected (Tools > Rewrite what's selected): in one of the menu's ways, or with null in their own words. */
   rewrite: (style: RewriteStyle | null) => void;
+  /** Makes a change asked for beside the document, at once, to these places. `found`: Spector found them, and nobody selected them. */
+  change: (asked: { request: string; picks: readonly Brought[]; spots: readonly Spot[]; found: boolean }) => void;
+  /** Puts the card away for another one. */
+  putAway: () => void;
 }
 
 export interface SelectionSpectorProps {
@@ -80,7 +86,8 @@ interface Ask {
   /** Each stretch as it came back last, when that's what is to be changed. */
   draft?: readonly string[];
 }
-type Rewritten = Extract<DocRewrite, { status: "rewritten" }> & { notRead: readonly string[]; ask: Ask };
+/** `labels`: the number printed beside each paragraph it's from, when more than what's selected may be changed. */
+type Rewritten = Extract<DocRewrite, { status: "rewritten" }> & { notRead: readonly string[]; ask: Ask; labels: ReadonlyMap<number, string> };
 /** What's said in place of a rewrite. `write`: new text was asked for, which Help me write does. */
 interface Note {
   text: string;
@@ -93,7 +100,7 @@ const begun = ({ style, words, picks }: Ask): Ask => ({ style, picks, words: sty
 
 export function SelectionSpector({ editor, docId, control, canRewrite, onAsk, onWrite, quiet, author, settle, onRead, onGoTo, onReturn }: SelectionSpectorProps) {
   /** The open card: the way it rewrites, or null for their own words. `n` counts them. */
-  const [card, setCard] = useState<{ style: RewriteStyle | null; n: number } | null>(null);
+  const [card, setCard] = useState<{ style: RewriteStyle | null; found: boolean; n: number } | null>(null);
   const [request, setRequest] = useState("");
   const [picks, setPicks] = useState<readonly Brought[]>([]);
   /** Every rewrite of this selection, and the one shown. */
@@ -131,7 +138,7 @@ export function SelectionSpector({ editor, docId, control, canRewrite, onAsk, on
     [],
   );
 
-  const run = async (ask: Ask, before: readonly Rewritten[]) => {
+  const run = async (ask: Ask, before: readonly Rewritten[], found = card?.found ?? false) => {
     if (!editor || editor.isDestroyed) return;
     running.current?.abort();
     const controller = new AbortController();
@@ -155,6 +162,7 @@ export function SelectionSpector({ editor, docId, control, canRewrite, onAsk, on
     const [now, kept] = same ? [ask, before] : [begun(ask), []];
     spots.current = picked.map((p) => p.spot);
     readAs.current = reads;
+    const labels = new Map(found ? passagesOf(editor.state.doc.toJSON() as DocJSON).flatMap((p) => (p.label ? [[p.index, p.label]] : [])) : []);
     try {
       const unsaved = await settle();
       if (controller.signal.aborted) return;
@@ -178,7 +186,7 @@ export function SelectionSpector({ editor, docId, control, canRewrite, onAsk, on
       const notRead = body?.notRead ?? [];
       if (rewrite.status === "declined") return done({ text: rewrite.why, notRead, ...(rewrite.write ? { write: now.words.at(-1) } : {}) });
       if (rewrite.status !== "rewritten") return done({ text: SAYS[rewrite.status], notRead });
-      setDrafts([...kept, { ...rewrite, notRead, ask: now }]);
+      setDrafts([...kept, { ...rewrite, notRead, ask: now, labels }]);
       setShown(kept.length);
       setAsking(false);
       done(null);
@@ -187,27 +195,37 @@ export function SelectionSpector({ editor, docId, control, canRewrite, onAsk, on
     }
   };
 
-  const open = (style: RewriteStyle | null) => {
+  const open = (style: RewriteStyle | null, asked?: Parameters<SelectionControl["change"]>[0]) => {
     if (!editor || editor.isDestroyed) return;
     running.current?.abort();
-    spots.current = targetsAt(editor.state.doc, spotsOf(editor.state)).map((p) => p.spot);
-    setCard({ style, n: ++cards.current });
+    spots.current = targetsAt(editor.state.doc, asked?.spots ?? spotsOf(editor.state)).map((p) => p.spot);
+    setCard({ style, found: asked?.found ?? false, n: ++cards.current });
     setDrafts([]);
     setShown(0);
     setBusy(false);
     setNote(null);
     setAsking(style === null);
-    if (style) void run({ style, words: [], picks: [] }, []);
+    if (asked) {
+      setRequest(asked.request);
+      setPicks(asked.picks);
+      void run({ style: null, words: [asked.request], picks: asked.picks }, [], asked.found);
+    } else if (style) void run({ style, words: [], picks: [] }, [], false);
     // What was typed before is there, to send or to type over.
     else requestAnimationFrame(() => field.current?.select());
   };
-  useImperativeHandle(control, () => ({ rewrite: open }));
-
   const stop = () => {
     running.current?.abort();
     waiting.current = false;
     setBusy(false);
   };
+  useImperativeHandle(control, () => ({
+    rewrite: (style) => open(style),
+    change: (asked) => open(null, asked),
+    putAway: () => {
+      stop();
+      setCard(null);
+    },
+  }));
   const close = () => {
     stop();
     setCard(null);
@@ -243,12 +261,13 @@ export function SelectionSpector({ editor, docId, control, canRewrite, onAsk, on
   return (
     <SpectorCard
       key={card.n}
-      title={card.style ? rewriteLabel(card.style) : OWN_WORDS}
+      title={card.style ? rewriteLabel(card.style) : card.found ? FOUND_WORDS : OWN_WORDS}
       stage={`${asking ? "ask" : reading ? `draft ${shown}` : note ? "note" : ""}${busy ? " working" : ""}`}
       working={busy}
       closeLabel={reading ? "Discard" : "Close"}
       aside={reading && drafts.length > 1 ? <Which shown={shown} of={drafts.length} disabled={busy} onShow={setShown} /> : null}
-      anchor={() => boxOf(editor, spots.current)}
+      // The first of what was found: the rest may be pages away.
+      anchor={() => boxOf(editor, card.found ? spots.current.slice(0, 1) : spots.current)}
       focus={field}
       onClose={close}
       footer={
@@ -421,13 +440,14 @@ function SelectionButton({
 }
 
 /** What a rewrite changes, paragraph by paragraph, and what to check in it. */
-function Changes({ draft: { pieces, added, dropped, needed = [], from = [], records = [], notRead, ask }, onGoTo }: { draft: Rewritten; onGoTo: (link: PassageLink) => void }) {
+function Changes({ draft: { pieces, added, dropped, needed = [], from = [], records = [], notRead, ask, labels }, onGoTo }: { draft: Rewritten; onGoTo: (link: PassageLink) => void }) {
   const changed = pieces.filter((p) => p.before !== p.after);
   const same = pieces.length - changed.length;
   return (
     <div className="flex flex-col gap-3">
       {changed.map((piece) => (
         <p key={piece.index} data-rewrite-piece="" className="leading-[1.6] break-words whitespace-pre-wrap">
+          {labels.has(piece.index) ? <span className="mr-1.5 text-muted">{labels.get(piece.index)}</span> : null}
           {rewriteParts(piece.before, piece.after).map((part, i) =>
             part.kind === "same" ? (
               <span key={i}>{withKept(part.text, piece.kept)}</span>

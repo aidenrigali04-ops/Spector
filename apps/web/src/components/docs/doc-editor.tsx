@@ -10,8 +10,10 @@ import {
   upgradeLegacyIndents,
   type DocJSON,
   type DocStyles,
+  type DocToDo,
   type PageSetup,
   type PassageLink,
+  type RewriteTarget,
   type ShortcutId,
 } from "@spector/core/docs";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
@@ -56,8 +58,9 @@ import { useCommentSurface } from "./comment-surface";
 import { acceptAllSuggestions, rejectAllSuggestions } from "./extensions/suggestions";
 import { ModeMenu } from "./mode-menu";
 import { PhoneCommentButton, PhoneMenu } from "./phone-menu";
-import { goToPassage } from "./go-to-passage";
+import { goToPassage, goToSpot, spotsOfPassages, spotsOfTargets } from "./go-to-passage";
 import { spotsOf, targetsAt, wordsAt } from "./rewrite-selection";
+import type { Brought } from "../ai/bring-in";
 import type { AssistantSubject } from "./assistant-panel";
 import type { WriteControl } from "./help-me-write";
 import type { SelectionControl } from "./selection-spector";
@@ -772,6 +775,33 @@ export function DocEditor({
     return there;
   }, []);
 
+  /** Asked for beside the page, and done in the text by the cards that write there. What to say when it can't be, else null. */
+  const openToDo = (todo: DocToDo, on: readonly RewriteTarget[] | null, picks: readonly Brought[]): string | null => {
+    const now = editor.current;
+    const writing = todo.todo === "write";
+    if (!(writing ? write : rewrite)) return "Spector answers questions here. It can't write in the document yet.";
+    if (!now || !writable) return "You can't edit this document right now, so nothing can be put in it.";
+    const spots = on ? spotsOfTargets(now.state.doc, on) : spotsOfPassages(now.state.doc, todo.at);
+    if (!spots) return "The words this is for have changed since Spector read them. Ask again for the document as it is now.";
+    headers.current?.close();
+    // Covering the page, it gives way to it, and the card has the keyboard.
+    beforeAssistant.current = null;
+    if (!wide) setAssistantOpen(false);
+    const { request } = todo;
+    if (writing) {
+      // Nowhere in particular: where the caret is.
+      const at = spots.at(-1)?.to ?? now.state.selection.to;
+      goToSpot(now, { from: at, to: at });
+      selectionSpector.current?.putAway();
+      helpMeWrite.current?.open({ request, picks, at });
+    } else {
+      if (spots[0]) goToSpot(now, spots[0]);
+      helpMeWrite.current?.putAway();
+      selectionSpector.current?.change({ request, picks, spots, found: !on });
+    }
+    return null;
+  };
+
   // The comments: beside the page where the desk has room for a card beside it, else in a panel. Anyone who can
   // read the document comments on it, editing or not; not in the trash.
   const readOnly = removed || lost;
@@ -1393,6 +1423,8 @@ export function DocEditor({
             settle={settle}
             onRead={catchUp}
             onGoTo={showPassage}
+            writes={(write || rewrite) && !readOnly}
+            onToDo={openToDo}
             asked={assistantAsks}
             subject={subject}
             modal={!wide}

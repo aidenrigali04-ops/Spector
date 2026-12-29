@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { DocReading } from "@spector/core/docs";
+import type { DocAnswer, DocReading } from "@spector/core/docs";
 import { act, Activity, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -21,7 +21,7 @@ const onRead = vi.fn();
 const onGoTo = vi.fn<Props["onGoTo"]>(() => true);
 const onClose = vi.fn();
 const fetched = vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
-const says = (reading: DocReading) => Response.json({ reading, revision: 7 });
+const says = (reading: DocAnswer) => Response.json({ reading, revision: 7 });
 let root: Root;
 
 beforeAll(() => {
@@ -342,5 +342,81 @@ describe("the panel", () => {
     await click("Go to 4.2 Rent is $14,800 a month, due on the first.");
     expect(onClose).not.toHaveBeenCalled();
     expect(document.querySelector("[role=alert]")!.textContent).toContain("aren't on this page any more");
+  });
+});
+
+describe("asking for new text or a change", () => {
+  const LATE = "Add a late fee clause";
+  const write: DocAnswer = { status: "to_do", todo: "write", request: LATE, at: [RENT] };
+  const onToDo = vi.fn<NonNullable<Props["onToDo"]>>(() => null);
+  beforeEach(() => void onToDo.mockReturnValue(null));
+
+  it("opens it in the document, to read there, and tells a later question what was asked for", async () => {
+    fetched.mockImplementation(async () => says(write));
+    show({ writes: true, onToDo });
+    expect(text()).toContain("Ask for new text or a change too.");
+    await ask(LATE);
+    expect(onToDo).toHaveBeenCalledExactlyOnceWith(write, null, []);
+    expect(text()).toContain("Spector is writing it in the document. Read it there first");
+    await click("Go to 4.2 Rent is $14,800 a month, due on the first.");
+    expect(onGoTo).toHaveBeenCalledExactlyOnceWith(RENT);
+    await click("Open it again");
+    expect(onToDo).toHaveBeenCalledTimes(2);
+    await ask("And make it 5%");
+    expect(sent()).toMatchObject({ earlier: [{ question: LATE, answer: `Opened in the document, to be written there after 4.2: ${LATE}` }] });
+  });
+
+  it("waits to be opened when they've gone back to the text meanwhile", async () => {
+    const page = document.body.appendChild(document.createElement("button"));
+    fetched.mockImplementation(async () => (page.focus(), says(write)));
+    show({ writes: true, onToDo });
+    await ask(LATE);
+    expect(onToDo).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(page);
+    expect(text()).toContain("That's new text for the document.");
+    await click("Write it");
+    expect(onToDo).toHaveBeenCalledOnce();
+    expect(text()).toContain("Spector is writing it in the document.");
+  });
+
+  it("says why it can't be done, and tries again when it can", async () => {
+    fetched.mockImplementation(async () => says({ status: "to_do", todo: "change", request: "Make it 45 days", at: [RENT] }));
+    onToDo.mockReturnValue("You can't edit this document right now.");
+    show({ writes: true, onToDo });
+    await ask("Make it 45 days");
+    expect(text()).toContain("You can't edit this document right now.");
+    onToDo.mockReturnValue(null);
+    await click("Make the change");
+    expect(text()).toContain("Spector is making the change in the document.");
+  });
+
+  it("is done to what's selected, and to nothing when no words were found for it", async () => {
+    const change: DocAnswer = { status: "to_do", todo: "change", request: "Make it 45 days", at: [] };
+    fetched.mockImplementation(async () => says(change));
+    const targets = [{ index: 3, start: 0, end: 4, text: "Rent" }];
+    show({ writes: true, onToDo, subject: { words: "Rent", targets, how: "ask", n: 1 } });
+    await act(async () => void (await new Promise((done) => setTimeout(done, 5))));
+    await ask("Make it 45 days");
+    expect(onToDo).toHaveBeenCalledExactlyOnceWith(change, targets, []);
+    await ask("Make the rent 45 days");
+    expect(onToDo).toHaveBeenCalledOnce();
+    expect(text()).toContain("Spector couldn't tell which words to change.");
+  });
+
+  it("goes with what's brought in with @, which stays for the next question until it's taken out", async () => {
+    fetched.mockImplementation(async (url) => (url.includes("/assistant") ? says(write) : Response.json({ results: { document: [{ id: "d9", label: "Demand letter", detail: null }] } })));
+    show({ writes: true, onToDo });
+    await click("Bring in a client, matter or document (@)");
+    await act(async () => void (await new Promise((done) => setTimeout(done, 30))));
+    await act(async () => document.querySelector<HTMLElement>("[role=option]")!.click());
+    const brought = [{ kind: "document", id: "d9" }];
+    await ask(LATE);
+    expect(sent()).toMatchObject({ picks: brought });
+    expect(onToDo).toHaveBeenCalledExactlyOnceWith(write, null, [{ ...brought[0], label: "Demand letter" }]);
+    await ask("And the notice?");
+    expect(sent()).toMatchObject({ picks: brought });
+    await click("Take out Demand letter");
+    await ask("And the rent?");
+    expect(sent()).not.toHaveProperty("picks");
   });
 });
