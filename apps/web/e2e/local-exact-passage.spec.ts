@@ -5,7 +5,8 @@ import { AUTH_STATE, expectAccessible, expectHydrated, LEASE, matterIdByNumber }
  * The exact passage (track D, slice 6), on local mode's seeded firm. A lease page holds the same sentence twice,
  * under a page header and beside an accented name. A link to the sentence can't say which place was meant, so the
  * page numbers both and asks; Dana chooses the second, and the link opens there from then on. Words that stand
- * once (the header, the accented name) open where they are with nothing asked. Pages are read by the verify
+ * once (the header, the accented name) open where they are with nothing asked. The passage is marked on the page's
+ * image as well, and the number printed on the page is given (Case Review, slice 2). Pages are read by the verify
  * service (`pnpm verify:dev`); without it there is no page, and the test stops after the upload.
  */
 
@@ -91,12 +92,19 @@ test.describe("opening the exact passage, as Dana", () => {
     await expect(page.locator("mark#passage")).toHaveText(SIGNER);
     await expect(page.getByRole("region", { name: /These words appear/ })).toHaveCount(0);
 
+    // Marked on the page's image too, where its words are, and the page's own number is given: it's page 1 of the file.
+    const onImage = page.getByTestId("passage-on-image");
+    await expect(onImage).toHaveCount(1);
+    await expect(page.getByText("The number printed on it is 3. The passage is marked on it.")).toBeVisible();
+
     // The sentence stands twice, the second time broken over a line: both places are numbered and the page asks.
     const sentence = linkTo(SENTENCE);
     await page.goto(`${sentence}#passage`);
     const choice = page.getByRole("region", { name: "These words appear 2 times on this page" });
     await expect(choice).toBeVisible();
     await expect(pageText.locator("mark")).toHaveCount(2);
+    await expect(onImage).toHaveCount(3);
+    await expect(onImage.filter({ hasText: "2" })).toHaveCount(1);
     await expect(choice.getByRole("listitem")).toHaveCount(2);
     await expect(choice.getByRole("listitem").nth(1)).toContainText("Renewal term");
     await expectHydrated(choice.getByRole("button", { name: /This one\s*\(place 2\)/ }));
@@ -127,6 +135,20 @@ test.describe("opening the exact passage, as Dana", () => {
     await page.getByRole("navigation", { name: "Show" }).getByRole("link", { name: "Image", exact: true }).click();
     await expect(pageText).toBeHidden();
     await expect(page.getByRole("img", { name: "Image of page 1" }).or(page.getByText("The page image isn't available."))).toBeVisible();
+    // The chosen place's two lines, the sixth and the seventh on the page: 162 and 180 points down of its 792.
+    await expect(onImage).toHaveCount(2);
+    const down = await onImage.evaluateAll((marks) =>
+      marks.map((m) => {
+        const [box, image] = [m.getBoundingClientRect(), m.closest("figure")!.querySelector("img")!.getBoundingClientRect()];
+        return { top: ((box.top - image.top) / image.height) * 792, bottom: ((box.bottom - image.top) / image.height) * 792 };
+      }),
+    );
+    [162, 180].forEach((baseline, i) => {
+      expect(down[i]!.top).toBeGreaterThan(baseline - 14);
+      expect(down[i]!.top).toBeLessThan(baseline - 6);
+      expect(down[i]!.bottom).toBeGreaterThan(baseline - 1);
+      expect(down[i]!.bottom).toBeLessThan(baseline + 6);
+    });
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/passage-3-image.png`, fullPage: true });
     await page.getByRole("navigation", { name: "Show" }).getByRole("link", { name: "Text", exact: true }).click();
     await expect(page.locator("mark#passage")).toBeVisible();

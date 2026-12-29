@@ -235,6 +235,7 @@ export {
   finishRecordProcessing,
   getRecord,
   listRecordPages,
+  recordPageText,
   listRecords,
   RECORD_KINDS,
   RECORD_MAX_BYTES,
