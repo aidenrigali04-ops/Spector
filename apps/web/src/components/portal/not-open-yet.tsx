@@ -7,7 +7,7 @@ export function NotOpenYet({ canPublish }: { canPublish: boolean }) {
       {canPublish ? (
         <>
           Your clients can sign in once your firm&apos;s brand is published: it gives the portal its address.{" "}
-          <Link href="/settings/brand" className="rounded-sm text-cta-ink hover:underline hover:underline-offset-2">
+          <Link href="/settings/brand" className="rounded-sm font-medium text-cta-ink underline decoration-cta-line underline-offset-4 hover:decoration-current">
             Go to Brand
           </Link>
         </>
