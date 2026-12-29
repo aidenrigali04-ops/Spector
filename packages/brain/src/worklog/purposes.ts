@@ -91,6 +91,8 @@ export const WORK_PURPOSES = [
   "clients_next_step",
   /** Something pasted (a signature, a letterhead, an engagement letter), read for the client or the people it's about. */
   "clients_paste",
+  /** One line typed in Calendar, split into the parts of an event for the person to check and save. */
+  "calendar_create",
   /** A call whose caller named no purpose. */
   "unspecified",
 ] as const;

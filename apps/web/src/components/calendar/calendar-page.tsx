@@ -3,6 +3,7 @@
 import {
   addDays,
   calendarHref,
+  longDay,
   MAX_GUESTS,
   ownDays,
   printHref,
@@ -106,6 +107,7 @@ export function CalendarView({
   now = null,
   openEvent = null,
   openAt = null,
+  inWords = false,
   week,
 }: {
   /** The view the address asks for. */
@@ -124,6 +126,8 @@ export function CalendarView({
   openEvent?: string | null;
   /** Which occurrence of it, for a repeating event (`?at=`, its original start). */
   openAt?: string | null;
+  /** Whether Spector can fill quick create in from a title typed in words. */
+  inWords?: boolean;
   /** Null when the week couldn't be read: the frame stays, with a way to try again. */
   week: Promise<CalendarWeek | null>;
 }) {
@@ -374,6 +378,7 @@ export function CalendarView({
             viewerId={viewerId}
             openEvent={openEvent}
             openAt={openAt}
+            inWords={inWords}
             patches={patches}
             taskDone={taskDone}
             onToggleTask={toggleTask}
@@ -495,6 +500,7 @@ function GridFrom({
   viewerId,
   openEvent,
   openAt,
+  inWords,
   patches,
   taskDone,
   onToggleTask,
@@ -508,6 +514,7 @@ function GridFrom({
   viewerId: string;
   openEvent: string | null;
   openAt: string | null;
+  inWords: boolean;
   patches: Patch[];
   taskDone: Record<string, boolean>;
   onToggleTask: (task: WeekTask, done: boolean) => void;
@@ -783,13 +790,17 @@ function GridFrom({
         timeZone={timeZone}
         onClose={() => setDraft(null)}
         onSaved={(_, kind) => {
+          const day = draft?.draft.day;
           setDraft(null);
-          notify(kind === "deadline" ? "Deadline saved" : "Event saved");
+          // Typed in words, it can be on a day that isn't on screen.
+          notify(`${kind === "deadline" ? "Deadline" : "Event"} saved${day && !days.includes(day) ? ` for ${longDay(day)}` : ""}`);
         }}
         onMore={(fields) => router.push(newEventHref(fields))}
         members={calendars.filter((c) => c.group === "firm").map((c) => ({ id: c.id.slice(7), name: c.name }))}
         organizerId={viewerId}
         initialGuests={meeting}
+        inWords={inWords}
+        onDraft={(next) => setDraft((d) => d && { ...d, draft: next })}
       />
     </div>
   );

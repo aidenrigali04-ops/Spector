@@ -55,6 +55,8 @@ export const AI_FEATURES = [
   "clients-next-step",
   /** Clients: a pasted signature, letterhead or engagement letter, read into Create client, Create person and Import. */
   "clients-paste",
+  /** Calendar: an event typed in words in quick create, read into the form for the person to check and save. */
+  "calendar-create",
 ] as const;
 export type AiFeature = (typeof AI_FEATURES)[number];
 

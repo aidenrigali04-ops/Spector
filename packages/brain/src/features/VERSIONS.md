@@ -108,3 +108,7 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 ## Clients: Smart fill (`clients/paste.ts`, `CLIENT_PASTE_PROMPT_VERSION`)
 
 - `2026-12-29.1`: first version. One call on the quick profile's composer: a pasted email signature, letterhead, engagement letter or list of contacts, read for the clients or the people in it. The model says who they are and which words give each detail. Code reads each value out of those words (`fields.ts`), joins an address that runs over lines, and leaves out the firm itself and its people. Not run live yet.
+
+## Calendar: an event in words (`calendar/create.ts`, `CALENDAR_CREATE_PROMPT_VERSION`)
+
+- `2026-12-29.1`: first version. One call on the quick profile's composer: one typed line in, and nothing of the firm's. Out come its kind, a title, and the words that are the time, the length, the place, the people, the client or matter, a repeat and anything else worth keeping, each copied as typed. Code drops what wasn't typed, works the day and the hours out from the words, and looks the colleagues and the matter up in what the person can open. Not run live yet.

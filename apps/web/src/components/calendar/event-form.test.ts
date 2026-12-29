@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { copyOf, formOf, inputOf, newEvent, returnDay, withStart, type EditorEvent } from "./event-form";
+import { copyOf, formOf, inputOf, newEvent, returnDay, slotOf, takenBack, WHEN_FIELDS, withStart, withWords, type EditorEvent } from "./event-form";
 
 /*
  * The event editor's fields (M2, Slice 2): an event read into dates and clock times in its own zone, and back;
@@ -212,5 +212,41 @@ describe("copyOf", () => {
 
   it("doesn't copy a deadline", () => {
     expect(copyOf({ ...original, id: "e1", kind: "deadline" }, DEV)).toBeNull();
+  });
+});
+
+describe("an event read from words", () => {
+  const f = formOf(timed);
+  const sam = { id: "7f309c62-4d5e-4f70-8182-93a4b5c6d7e8", name: "Sam Reyes" };
+  const read = { kind: "meeting" as const, title: "Prep", when: { day: "2026-12-17", start: 600, end: 660, minutes: null }, location: "Room 2", description: "Bring the exhibits", matter: null, matters: [], guests: [sam], notes: [] };
+  const to = { allDay: false as const, day: "2026-12-17", start: 600, end: 660 };
+
+  it("starts from where the form has the event, and from nowhere while its start isn't whole", () => {
+    expect(slotOf({ ...f, startDay: "2026-12-16", startTime: "14:00", endDay: "2026-12-16", endTime: "15:30", allDay: false })).toEqual({ allDay: false, day: "2026-12-16", start: 840, end: 930 });
+    expect(slotOf({ ...f, startDay: "2026-12-16", allDay: true })).toEqual({ allDay: true, day: "2026-12-16" });
+    // Past midnight, the grid has it to the end of its first day.
+    expect(slotOf({ ...f, allDay: false, startDay: "2026-12-16", startTime: "22:00", endDay: "2026-12-17", endTime: "01:00" })).toMatchObject({ start: 1320, end: 1440 });
+    expect(slotOf({ ...f, allDay: false, startTime: "" })).toBeNull();
+    expect(slotOf({ ...f, startDay: "" })).toBeNull();
+  });
+
+  it("goes in the form's own fields, and ends at midnight on the next day", () => {
+    expect(withWords(f, read, to)).toMatchObject({ title: "Prep", startDay: "2026-12-17", startTime: "10:00", endDay: "2026-12-17", endTime: "11:00", location: "Room 2" });
+    expect(withWords(f, read, { ...to, start: 1380, end: 1440 })).toMatchObject({ startTime: "23:00", endDay: "2026-12-18", endTime: "00:00" });
+    expect(withWords({ ...f, location: "Main office", description: "Parking at the back" }, read, to)).toMatchObject({ location: "Main office", description: "Parking at the back; Bring the exhibits" });
+  });
+
+  it("leaves the time alone when the words have none", () => {
+    const { startDay, startTime, endDay, endTime } = f;
+    expect(withWords(f, { ...read, when: { day: null, start: null, end: null, minutes: null } }, { allDay: false, day: startDay, start: 0, end: 60 })).toMatchObject({ startDay, startTime, endDay, endTime });
+  });
+
+  it("is taken back without what was changed since: the time as one, the guests one by one", () => {
+    const filled = withWords(f, read, to);
+    expect(takenBack(filled, filled, f, WHEN_FIELDS)).toEqual(f);
+    const priya = { id: "6e2f8b51-3c4d-4e6f-9071-8293a4b5c6d7", name: "Priya Shah", response: "needs_action" as const, note: null };
+    const changed = takenBack({ ...filled, endTime: "11:30", guests: [...filled.guests, priya] }, filled, f, WHEN_FIELDS);
+    expect(changed).toMatchObject({ title: f.title, startDay: "2026-12-17", startTime: "10:00", endTime: "11:30", location: f.location });
+    expect(changed.guests).toEqual([...f.guests, priya]);
   });
 });

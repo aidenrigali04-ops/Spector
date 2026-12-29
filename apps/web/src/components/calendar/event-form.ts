@@ -11,7 +11,9 @@ import {
   zonedParts,
   zonedTime,
   type EventInput,
+  type EventInWords,
   type EventKind,
+  type Slot,
 } from "@spector/core";
 import type { EditableEvent } from "@/server/calendar/event";
 import type { Guest, Named } from "@/server/calendar/week";
@@ -361,4 +363,55 @@ export function copyOf(e: EditableEvent, organizer: Named): EditorEvent | null {
     occurrence: null,
     firstOccurrence: false,
   };
+}
+
+/** Where the form has the event, on its first day; null while its start isn't whole. */
+export function slotOf(f: EventForm): Slot | null {
+  if (!isCalendarDate(f.startDay)) return null;
+  if (f.allDay) return { allDay: true, day: f.startDay };
+  if (!/^\d{2}:\d{2}$/.test(f.startTime)) return null;
+  const start = minutesOf(f.startTime);
+  const end = f.endDay === f.startDay && /^\d{2}:\d{2}$/.test(f.endTime) ? minutesOf(f.endTime) : DAY_MINUTES;
+  return { allDay: false, day: f.startDay, start, end: end > start ? end : Math.min(start + 60, DAY_MINUTES) };
+}
+
+/** What was typed already, with what the words add. */
+export const alsoSaid = (typed: string, more: string | null): string => [typed.trim(), more].filter(Boolean).join("; ");
+export const alsoInvited = (guests: readonly Guest[], more: EventInWords["guests"]): Guest[] => [
+  ...guests,
+  ...more.filter((g) => !guests.some((x) => x.id === g.id)).map(({ id, name }): Guest => ({ id, name, response: "needs_action", note: null })),
+];
+
+/** The form filled in with an event read from words (in-words.tsx), at `to`. What the person had filled in stays. */
+export function withWords(f: EventForm, event: EventInWords, to: Slot): EventForm {
+  const { day, start, minutes } = event.when;
+  const moves = day !== null || start !== null || minutes !== null || to.allDay !== f.allDay;
+  const midnight = !to.allDay && to.end >= DAY_MINUTES;
+  return {
+    ...(moves ? withStart(f, to.day, to.allDay ? f.startTime : clockOf(to.start)) : f),
+    ...(moves ? { allDay: to.allDay, endDay: midnight ? addDays(to.day, 1) : to.day } : {}),
+    ...(moves && !to.allDay ? { endTime: midnight ? "00:00" : clockOf(to.end) } : {}),
+    kind: event.kind,
+    title: event.title,
+    location: f.location.trim() ? f.location : (event.location ?? ""),
+    description: alsoSaid(f.description, event.description),
+    ...(event.matter && !f.matter ? { matter: event.matter, client: null } : {}),
+    guests: alsoInvited(f.guests, event.guests),
+  };
+}
+
+/** What a time is made of: taken back together, or not at all. */
+export const WHEN_FIELDS = ["allDay", "startDay", "startTime", "endDay", "endTime", "recurrence", "lastStart"] as const;
+
+/**
+ * A form as it's now, without what Spector filled in: each field is what it was, but for one the person has changed
+ * since. The fields in `together` go back only when all of them are as they were filled in, and guests one by one.
+ */
+export function takenBack<F extends { guests: Guest[] }>(now: F, filled: F, before: F, together: readonly (keyof F)[] = []): F {
+  const same = (key: keyof F) => now[key] === filled[key];
+  const all = together.every(same);
+  const back = { ...now };
+  for (const key of Object.keys(filled) as (keyof F)[]) if (together.includes(key) ? all : same(key)) back[key] = before[key];
+  const among = (guests: readonly Guest[], id: string) => guests.some((g) => g.id === id);
+  return { ...back, guests: now.guests.filter((g) => among(before.guests, g.id) || !among(filled.guests, g.id)) };
 }

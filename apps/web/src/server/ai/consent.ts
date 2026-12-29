@@ -71,6 +71,46 @@ export async function clientInTextWhoDeclinedAi(db: SpectorDb, member: Pick<Memb
   return found?.name ?? null;
 }
 
+/** First words of a company's name that could be said of anything. */
+const ANY_COMPANY = new Set("allied american atlantic central city coastal county eastern federal first general global golden grand great green international metro midwest national north northern pacific premier royal second south southern standard state the united universal valley west western".split(" "));
+
+/**
+ * The same for one line in somebody's own words, which name a client as people say it ("the Ridgeway call"): by the word
+ * a company's name begins with or a person's last name, by somebody at theirs, or by a matter of theirs. It stops a
+ * little more than it has to, and only for a client who said no.
+ */
+export async function clientMeantWhoDeclinedAi(db: SpectorDb, member: Pick<Member, "userId" | "firmId">, line: string): Promise<string | null> {
+  const named = await clientInTextWhoDeclinedAi(db, member, line);
+  if (named) return named;
+  const declined = await db.asMember(member.userId, (q) =>
+    rows<{ name: string; person: boolean; others: string[] | null; people: string[] | null; matters: string[] | null }>(
+      q,
+      `select c.name, c.kind::text = 'person' as person,
+         (select array_agg(a.alias) from public.name_aliases a where a.client_id = c.id) as others,
+         (select array_agg(p.first_name || ' ' || p.last_name) from public.people p where p.client_id = c.id and p.deleted_at is null and p.last_name is not null) as people,
+         (select array_agg(n) from public.matters m cross join lateral unnest(array[m.name, m.number]) n where m.client_id = c.id and m.deleted_at is null) as matters
+       from public.clients c
+       where c.workspace_id = $1 and c.deleted_at is null and c.ai_consent is false
+       order by c.name`,
+      [member.firmId],
+    ),
+  );
+  const said = ` ${plain(line.replace(/['’]s\b/g, ""))} `;
+  const has = (words: string) => words !== "" && said.includes(` ${words} `);
+  const found = declined.find((c) => {
+    const known = [c.name, ...(c.others ?? [])].map((name) => {
+      const its = short(name).replace(/^the /, "").split(" ");
+      return c.person ? its.at(-1)! : its[0]!;
+    });
+    return (
+      known.some((word) => word.length > 2 && !ANY_COMPANY.has(word) && has(word)) ||
+      // One word ("Lease") could be any matter's.
+      [...(c.people ?? []), ...(c.matters ?? [])].map(plain).some((name) => name.includes(" ") && has(name))
+    );
+  });
+  return found?.name ?? null;
+}
+
 /** Whether a call's or a meeting's notes can be tidied as they're logged: not for a client who said no. The route checks again. */
 export const canTidyNotes = (aiConsent: boolean | null | undefined): boolean => aiConsent !== false && aiFeatureOn(process.env, "clients-log");
 /** Whether the Email button on a record opens a draft Spector can write: the same. */

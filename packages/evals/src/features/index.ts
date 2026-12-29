@@ -1,5 +1,6 @@
 import { agreementsReword } from "./agreements-reword";
 import { agreementsWrite } from "./agreements-write";
+import { calendarCreate } from "./calendar-create";
 import { clientsBrief } from "./clients-brief";
 import { clientsFollowUp } from "./clients-follow-up";
 import { clientsLog } from "./clients-log";
@@ -52,6 +53,7 @@ export const FEATURE_EVALS: Readonly<Record<string, FeatureEval>> = {
   [clientsFollowUp.name]: clientsFollowUp,
   [clientsNextStep.name]: clientsNextStep,
   [clientsPaste.name]: clientsPaste,
+  [calendarCreate.name]: calendarCreate,
 };
 
 export interface FeatureOutcome extends FeatureScore {
