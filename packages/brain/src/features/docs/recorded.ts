@@ -5,6 +5,7 @@ import type { RawFills } from "../blanks";
 import type { RawChange } from "./change";
 import type { RawOutline } from "./draft";
 import type { RawChanges, RawDates, RawTerms } from "./findings";
+import type { RawHandOn } from "./hand-on";
 import type { RawPairs } from "./record-check";
 import type { RawProof } from "./proofread";
 import type { RawDocAnswer } from "./read";
@@ -377,6 +378,47 @@ export function recordedTranslations(recordings: readonly RecordedTranslation[])
   };
 }
 
+/**
+ * Recorded work handed on (`packages/evals/fixtures/features/docs-hand-on.json`), by what was asked, for a document that
+ * has the words in `when`. Each item rests on the first passage with each of the words in `from`, and names its template.
+ * Anything else that's asked comes back as none of these.
+ */
+const RecordedHandOn = z.object({
+  ask: z.string(),
+  when: z.string().default(""),
+  items: z.array(
+    z.object({
+      kind: z.enum(["task", "event", "time", "message", "agreement"]),
+      text: z.string(),
+      from: z.array(z.string()).default([]),
+      who: z.string().nullable().default(null),
+      when: z.string().nullable().default(null),
+      hours: z.string().nullable().default(null),
+      event: z.enum(["deadline", "hearing", "deposition", "meeting", "consultation"]).nullable().default(null),
+      template: z.string().nullable().default(null),
+    }),
+  ),
+});
+export type RecordedHandOn = z.infer<typeof RecordedHandOn>;
+
+export function recordedHandOns(recordings: readonly RecordedHandOn[]): RecordedReply {
+  return (user): RawHandOn => {
+    const passages = passagesIn(user);
+    const ask = plain(/^<ask>([\s\S]*)<\/ask>$/m.exec(user)?.[1] ?? "");
+    const templates = [...user.matchAll(/^<template n="(\d+)" name="([^"]*)"\/>$/gm)].map((m) => ({ n: Number(m[1]), name: plain(m[2]!) }));
+    const at = (words: string) => passages.filter((p) => plain(p.text).includes(plain(words))).slice(0, 1);
+    const r = recordings.find((x) => plain(x.ask) === ask && (!x.when || at(x.when).length));
+    return {
+      items: (r?.items ?? []).map(({ from, template, ...item }) => ({
+        ...item,
+        passages: from.flatMap((words) => at(words).map((p) => p.n)),
+        template: template === null ? null : (templates.find((t) => t.name === plain(template))?.n ?? null),
+      })),
+    };
+  };
+}
+
+export const loadRecordedHandOns = (): RecordedHandOn[] => z.array(RecordedHandOn).parse(readRecording("docs-hand-on"));
 export const loadRecordedTranslations = (): RecordedTranslation[] => z.array(RecordedTranslation).parse(readRecording("docs-translate"));
 export const loadRecordedFills = (): RecordedFill[] => z.array(RecordedFill).parse(readRecording("docs-fill"));
 export const loadRecordedChecks = (): RecordedCheck[] => z.array(RecordedCheck).parse(readRecording("docs-records"));
@@ -400,6 +442,7 @@ export function docsFixtureModel(): FixtureFeatureModel {
   let checks: RecordedReply | undefined;
   let fills: RecordedReply | undefined;
   let translations: RecordedReply | undefined;
+  let handOns: RecordedReply | undefined;
   const find = () => (findings ??= recordedFindings(loadRecordedFindings()));
   const draft = () => (drafts ??= recordedDrafts(loadRecordedDrafts()));
   const read = () => (readings ??= recordedReadings(loadRecordedReadings()));
@@ -417,6 +460,7 @@ export function docsFixtureModel(): FixtureFeatureModel {
     docs_records: (user) => (checks ??= recordedChecks(loadRecordedChecks()))(user),
     docs_fill: (user) => (fills ??= recordedFills(loadRecordedFills()))(user),
     docs_translate: (user) => (translations ??= recordedTranslations(loadRecordedTranslations()))(user),
+    docs_hand_on: (user) => (handOns ??= recordedHandOns(loadRecordedHandOns()))(user),
     docs_proofread: (user) => (proofs ??= recordedProofs(loadRecordedProofs()))(user),
   });
 }
