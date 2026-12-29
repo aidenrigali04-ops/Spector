@@ -131,7 +131,8 @@ test.describe("Spector on comments", () => {
     // With the panel beside the page there's no room for cards beside it, so the thread opens in the comment list.
     await expect(thread(page, "February 26")).toBeVisible();
     await expect(thread(page, "February 26")).toHaveAttribute("data-active", "true");
-    await expect(body(page).locator("[data-comment=active]")).toHaveText("February 12, 2031");
+    // The list covers the text, which is out of reach by its role until it closes.
+    await expect(page.locator("[data-doc-text] [data-comment=active]")).toHaveText("February 12, 2031");
     await expect(page).toHaveURL(/\/docs\/[\w-]+$/);
   });
 });
