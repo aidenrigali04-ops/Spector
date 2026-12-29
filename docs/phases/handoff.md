@@ -95,7 +95,7 @@ Last brought up to date on Dec 29 by Merge desk, after #331 merged. What's open 
 | **M2. Calendar** | ✅ Every slice merged | Nothing open |
 | **M3. Messages** | ✅ Slices 1 to 5 (live channels; the composer; threads, direct messages, Activity, Later and tasks; search, history and holds; channels and the sidebar) and 7 (acceptance) | Slice 6 (AI), in progress |
 | **M4. Docs** | ✅ Every slice but the AI one merged | Slice 8 (AI) |
-| **M5. Invoicing** | ✅ Slices 1 to 4, 5a (billing runs) and the Overview merged | The rest of Slice 5, then 7; Slice 6 (AI) follows 5. Email needs a mail provider. |
+| **M5. Invoicing** | ✅ Slices 1 to 4, 5a (billing runs), the Overview and exports merged | The rest of Slice 5, then 7; Slice 6 (AI) follows 5. Email needs a mail provider. |
 | **M6. Agreements and the portal** | ✅ Slices 1 to 27 and the client portal merged | Fee tables and payments |
 | **M7. Meetings** | Slices 1 to 5 and R1 to R5 merged | Post to the matter's channel. Transcription, live AI and Zoom wait for the owner |
 | **M8. Review Tables** | ✅ Every slice merged | Nothing open |
