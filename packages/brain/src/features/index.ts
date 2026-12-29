@@ -44,6 +44,7 @@ export * from "./agreements/write";
 export * from "./invoices/day-words";
 export * from "./invoices/narratives";
 export * from "./invoices/recorded";
+export * from "./invoices/reminder";
 export * from "./invoices/terms";
 export * from "./calendar/create";
 export * from "./calendar/recorded";

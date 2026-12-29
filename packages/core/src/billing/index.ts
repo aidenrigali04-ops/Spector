@@ -17,4 +17,5 @@ export * from "./prebill";
 export * from "./day";
 export * from "./day-words";
 export * from "./narratives";
+export * from "./reminder";
 export * from "./terms";

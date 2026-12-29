@@ -3,6 +3,7 @@ import { z } from "zod";
 import { FixtureFeatureModel, readRecording, type RecordedReply } from "../fixture";
 import type { RawDayWords } from "./day-words";
 import type { RawNarratives } from "./narratives";
+import type { RawReminder } from "./reminder";
 import type { RawInvoiceTerms } from "./terms";
 
 /** Terms recorded for an agreement that has the words `when`; a line of the invoice is found by who did it, its kind and its words. */
@@ -74,13 +75,32 @@ export function recordedNarratives(recordings: readonly RecordedNarrative[]): Re
 
 export const loadRecordedNarratives = (): RecordedNarrative[] => z.array(RecordedNarrative).parse(readRecording("invoices-narratives"));
 
+/** Recorded for an invoice whose number, client or matter is `when`, or that has a fact with those words. Each paragraph names what it rests on by words in it. */
+const RecordedReminder = z.object({ when: z.string(), points: z.array(z.object({ text: z.string(), from: z.array(z.string()) })), leftOut: z.array(z.string()).default([]) });
+export type RecordedReminder = z.infer<typeof RecordedReminder>;
+
+export function recordedReminders(recordings: readonly RecordedReminder[]): RecordedReply {
+  return (user): RawReminder | null => {
+    const facts = [...user.matchAll(/^<fact n="(\d+)"([^>]*)>([\s\S]*?)<\/fact>$/gm)].map((m) => ({ n: Number(m[1]), text: plain(`${m[2]} ${m[3]}`) }));
+    const all = plain(user);
+    const r = recordings.find((x) => all.includes(plain(x.when)));
+    if (!r) return null;
+    const on = (words: readonly string[]) => facts.filter((f) => words.some((w) => f.text.includes(plain(w)))).map((f) => f.n);
+    return { found: r.points.length > 0, points: r.points.map((p) => ({ text: p.text, passages: on(p.from) })), leftOut: on(r.leftOut) };
+  };
+}
+
+export const loadRecordedReminders = (): RecordedReminder[] => z.array(RecordedReminder).parse(readRecording("invoices-collections"));
+
 /** What answers in Invoicing on a local copy. Reads the recordings on first use. */
 export function invoicesFixtureModel(): FixtureFeatureModel {
   let terms: RecordedReply | undefined;
   let words: RecordedReply | undefined;
   let narratives: RecordedReply | undefined;
+  let reminders: RecordedReply | undefined;
   return new FixtureFeatureModel({
     invoices_prebill: (user) => (terms ??= recordedTerms(loadRecordedTerms()))(user),
+    invoices_collections: (user) => (reminders ??= recordedReminders(loadRecordedReminders()))(user),
     invoices_narratives: (user) => (narratives ??= recordedNarratives(loadRecordedNarratives()))(user),
     invoices_time: (user) => (words ??= recordedDayWords(loadRecordedDayWords()))(user),
   });
