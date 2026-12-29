@@ -154,6 +154,23 @@ describe("the switch", () => {
     }
   });
 
+  it("is looked at again from an earlier moment for whoever has it, and never from a later one", async () => {
+    const [acc, other] = [account(), account()];
+    for (const a of [acc, other]) await bring(dana, a);
+    await pg.query("update public.integration_updates set since = '{\"companies\": \"2026-12-29T12:00:00+00:00\", \"contacts\": \"2026-12-29T12:00:00+00:00\"}' where account = any($1)", [[acc, other]]);
+    const from = (who: string, moment: string) => as(who, "select public.integration_updates_look_from($1, 'hubspot', $2, 'companies', $3)::text as v", [firm, acc, moment]);
+    const since = async (a: string) => {
+      const s = await one<Record<string, string>>("select since as v from public.integration_updates where account = $1", [a]);
+      return [s.companies, s.contacts].map((t) => new Date(t!).toISOString().slice(11, 16));
+    };
+    await from(sam, "2026-12-29T12:30:00Z");
+    expect(await since(acc)).toEqual(["12:00", "12:00"]);
+    await from(sam, "2026-12-29T11:00:00Z");
+    expect([await since(acc), await since(other)]).toEqual([["11:00", "12:00"], ["12:00", "12:00"]]);
+    expect([await code(from(priya, "2026-12-29T10:00:00Z")), await code(from(OUTSIDER, "2026-12-29T10:00:00Z"))]).toEqual(["42501", "42501"]);
+    expect(await since(acc)).toEqual(["11:00", "12:00"]);
+  });
+
   it("lets one of two tabs look, and nobody again for an hour", async () => {
     const acc = account();
     await bring(dana, acc);

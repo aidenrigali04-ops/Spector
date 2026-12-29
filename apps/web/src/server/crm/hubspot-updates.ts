@@ -150,7 +150,7 @@ export async function checkHubspot(member: UpdatesMember, asked = false): Promis
     if (!read.ok || typeof read.data === "string") return "failed";
     const theirs = read.data;
 
-    const saved = await tryAsMember(userId, (q) => save(q, member, claim, theirs));
+    const saved = await tryAsMember(userId, (q) => save(q, member, claim, ids, theirs));
     if (!saved.error) return { changed: saved.data };
     return saved.error.code === "SPLVE" ? "not_now" : failed(saved.error.code);
   } catch (err) {
@@ -181,18 +181,25 @@ async function linkedIds(q: Queryable, firm: string, claim: Claimed, kind: Hubsp
  * Saves the changes, what HubSpot gave, and how far this looked, or none of them: a value saved without what HubSpot gave
  * would count as somebody's own from then on. Held against a colleague taking over while HubSpot was being read.
  */
-async function save(q: Queryable, member: UpdatesMember, claim: Claimed, theirs: readonly Theirs[]): Promise<number> {
+async function save(q: Queryable, member: UpdatesMember, claim: Claimed, ids: Record<HubspotKind, string[]>, theirs: readonly Theirs[]): Promise<number> {
   const [lock] = await rows<{ ok: boolean }>(q, "select pg_try_advisory_xact_lock(private.integration_lock($1, 'hubspot', $2)) as ok", [member.firmId, claim.account]);
   if (!lock!.ok) throw new Leave();
-  const on = await q.query(`select 1 from public.integration_updates where ${MINE} and account = $2 and is_on for update`, [member.firmId, claim.account]);
+  const on = await q.query<{ since: Claimed["since"] }>(`select since from public.integration_updates where ${MINE} and account = $2 and is_on for update`, [member.firmId, claim.account]);
   if (!on.rows.length) throw new Leave();
+  // An import saved since this began may have brought in records it didn't ask about, read before it: the next look starts
+  // where this one did.
+  const looked: HubspotKind[] = [];
+  for (const { kind } of theirs) {
+    const asked = new Set(ids[kind]);
+    if (on.rows[0]!.since[kind] === claim.since[kind] && (await linkedIds(q, member.firmId, claim, kind)).every((id) => asked.has(id))) looked.push(kind);
+  }
   let changed = 0;
   for (const kind of theirs) if (kind.records.length) changed += await saveKind(q, member, claim.account, kind);
   await q.query(
     `update public.integration_updates set checked_at = now(), changed = $3, stopped = null,
        since = since || coalesce((select jsonb_object_agg(k, $5::timestamptz - interval '5 minutes') from unnest($4::text[]) k), '{}'::jsonb)
      where ${MINE} and account = $2`,
-    [member.firmId, claim.account, changed, theirs.map((t) => t.kind), claim.at],
+    [member.firmId, claim.account, changed, looked, claim.at],
   );
   return changed;
 }

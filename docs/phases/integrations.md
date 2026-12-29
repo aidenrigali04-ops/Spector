@@ -95,6 +95,7 @@ The page is `/clients/imports/hubspot`. **Bring in clients** on HubSpot's connec
 - **The values, what HubSpot gave, and how far it looked are saved together or not at all.** A value saved without what HubSpot gave would count as somebody's own from then on.
 - **One person keeps an account up to date in a firm** (`start_integration_updates`). A colleague who turns it on is told who does. They take over if the other's connection has gone, if that person may no longer import, or if theirs hasn't finished a check for 7 days.
 - **When the connection stops,** the switch says so, and it carries on by itself once HubSpot is connected again. If HubSpot only fails to answer, the next check starts from the same moment, so nothing is missed.
+- **An import is saved some time after its records were read,** and a check may have gone past that moment. So saving one makes everybody's checks of that account look again from when it was read (`integration_updates_look_from`).
 - **HubSpot is asked what changed since the last check,** and then read only for the records Spector has. Where it would be quicker, or more than 10,000 changed, it reads all of Spector's instead.
 
 **Not built yet, in this order:**

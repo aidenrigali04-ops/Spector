@@ -313,7 +313,9 @@ async function keepChosen(q: Queryable, firm: string, account: HubspotAccount, p
     columns: part.headers.flatMap((h, i) => (mapping[h] ? [{ source: part.sources[i]!, key: mapping[h] }] : [])),
     stages: part.stages,
   };
-  // A stage left out this time was brought in before, or never was. Where its changes were looked at up to stands.
+  // They were read a while ago. Whoever keeps this account up to date looks again from then, as a check may have been past it.
+  await q.query("select public.integration_updates_look_from($1, 'hubspot', $2, $3, least($4::timestamptz, now()) - interval '5 minutes')", [firm, account.id, part.from, readFrom]);
+  // A stage left out this time was brought in before, or never was.
   await q.query(
     `insert into public.integration_updates as u (workspace_id, tool, account, chosen, since)
      values ($1, 'hubspot', $2, jsonb_build_object($3::text, $4::jsonb), jsonb_build_object($3::text, least($5::timestamptz, now()) - interval '5 minutes'))

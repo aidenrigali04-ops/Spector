@@ -69,7 +69,7 @@ export async function disconnectTool(id: string): Promise<{ ok: boolean }> {
     const viewer = await getViewer();
     await endConnection(pipesFromEnv(), { userId: viewer.id, firmId: viewer.firm.id }, tool);
     // What came in stays, and nothing more does. If this fails, the next look finds the connection gone.
-    await setUpdates(updatesMember(viewer), false);
+    if (tool === "hubspot") await setUpdates(updatesMember(viewer), false);
     return { ok: true };
   } catch (err) {
     unstable_rethrow(err);

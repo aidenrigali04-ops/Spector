@@ -7,7 +7,9 @@
 -- 1. integration_links.seen: what HubSpot last gave for that client or person.
 -- 2. integration_updates: what a member brought in from an account, whether it's kept up to date, and how that's going.
 --    Theirs alone: it runs as them, with their own connection, while they're using Spector.
--- 3. start_integration_updates: one person keeps an account up to date in a firm, and a colleague takes over when theirs
+-- 3. integration_updates_look_from: an import's records were read a while before they're saved, so whoever keeps the account up
+--    to date looks again from then.
+-- 4. start_integration_updates: one person keeps an account up to date in a firm, and a colleague takes over when theirs
 --    isn't working.
 
 -- ───────────────────────────── 1. what the tool last gave ─────────────────────────────
@@ -32,7 +34,7 @@ create policy integration_links_update on public.integration_links for update to
 
 -- ───────────────────────────── 2. the switch ─────────────────────────────
 create table public.integration_updates (
-  workspace_id uuid not null,
+  workspace_id uuid not null references public.workspaces (id) on delete cascade,
   user_id uuid not null default auth.uid(),
   tool text not null check (tool in ('hubspot')),
   account text not null check (account ~ '^[A-Za-z0-9_-]{1,64}$'),
@@ -75,7 +77,23 @@ create policy integration_updates_update on public.integration_updates for updat
 create policy integration_updates_delete on public.integration_updates for delete to authenticated
   using (user_id = (select auth.uid()));
 
--- ───────────────────────────── 3. turning it on, or taking over ─────────────────────────────
+-- ───────────────────────────── 3. looking again ─────────────────────────────
+-- What changed there between an import's reading and its saving may have been looked at already, before the import wrote an
+-- older value over it or brought in the record. Never moves anyone's on, and tells the caller nothing.
+create or replace function public.integration_updates_look_from(target_workspace uuid, which_tool text, which_account text, kind text, moment timestamptz)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if not private.can_create_in_firm(target_workspace) then
+    raise exception 'You can''t import into this firm' using errcode = '42501';
+  end if;
+  update public.integration_updates u set since = u.since || jsonb_build_object(kind, moment)
+  where u.workspace_id = target_workspace and u.tool = which_tool and u.account = which_account and (u.since ->> kind)::timestamptz > moment;
+end;
+$$;
+revoke all on function public.integration_updates_look_from(uuid, text, text, text, timestamptz) from public, anon;
+grant execute on function public.integration_updates_look_from(uuid, text, text, text, timestamptz) to authenticated;
+
+-- ───────────────────────────── 4. turning it on, or taking over ─────────────────────────────
 -- Turns the caller's own on. If a colleague's is on, it's their id that comes back, and nothing changes; unless theirs isn't
 -- working: the connection has gone, they may no longer import, or it hasn't finished a check for a week (it runs while they
 -- use Spector). Then theirs is turned off, and says why.

@@ -26,6 +26,8 @@ const hubspot = {
   companies: new Map<string, Record<string, string>>(),
   contacts: new Map<string, Record<string, string>>(),
   asked: [] as { kind: string; properties: string[]; ids: string[]; since: string }[],
+  /** When a record last changed there. One that isn't here is always among what's changed. */
+  changedAt: new Map<string, number>(),
   meanwhile: null as null | (() => Promise<unknown>),
 };
 const property = (name: string, p: object = {}) => ({ name, label: name, type: "string", fieldType: "text", options: [], own: false, calculated: false, readOnly: false, money: false, ...p });
@@ -40,7 +42,7 @@ vi.mock("@/lib/integrations/hubspot", async (original) => ({
   readChanged: async (_: unknown, kind: "companies" | "contacts", properties: string[], ids: string[], since: Date) => {
     hubspot.asked.push({ kind, properties, ids: [...ids].sort(), since: since.toISOString() });
     await hubspot.meanwhile?.();
-    return ids.flatMap((id) => (hubspot[kind].has(id) ? [{ id, values: hubspot[kind].get(id)! }] : []));
+    return ids.flatMap((id) => (hubspot[kind].has(id) && (hubspot.changedAt.get(id) ?? Infinity) >= since.getTime() ? [{ id, values: hubspot[kind].get(id)! }] : []));
   },
 }));
 process.env.WORKOS_API_KEY = "sk_test_stand_in";
@@ -60,7 +62,7 @@ const who = (userId = signedIn, imports = true) => ({ userId, firmId: SEED.firmI
 
 const COLUMNS = { companies: { name: "name", phone: "phone", industry: "industry", lifecyclestage: "status" }, contacts: { firstname: "first_name", lastname: "last_name", email: "email", phone: "phone" } };
 /** Brings in HubSpot's records of a kind as they are now, as the import page sends them. */
-async function bring(kind: "companies" | "contacts", ids: string[], onMatch: "fill" | "skip" | "update" = "fill") {
+async function bring(kind: "companies" | "contacts", ids: string[], onMatch: "fill" | "skip" | "update" = "fill", readFrom = new Date()) {
   const headers = Object.keys(COLUMNS[kind]);
   const status: Record<string, string> = { lead: "Lead", customer: "Client" };
   const part: HubspotImportPart = {
@@ -76,7 +78,7 @@ async function bring(kind: "companies" | "contacts", ids: string[], onMatch: "fi
     sources: headers,
     stages: { lead: "lead", customer: "client" },
   };
-  const done = await importFromHubspot({ account: { id: hubspot.account, host: "app.hubspot.com" }, readFrom: new Date().toISOString(), parts: [part], onMatch, dry: false }, { userId: signedIn, firmId: SEED.firmId });
+  const done = await importFromHubspot({ account: { id: hubspot.account, host: "app.hubspot.com" }, readFrom: readFrom.toISOString(), parts: [part], onMatch, dry: false }, { userId: signedIn, firmId: SEED.firmId });
   if (!done.ok) throw new Error(done.message);
   return done.result.parts[0]!;
 }
@@ -119,6 +121,7 @@ beforeEach(async () => {
   Object.assign(hubspot, { account: String(Number(hubspot.account) + 1), trouble: null, asked: [], meanwhile: null });
   hubspot.companies.clear();
   hubspot.contacts.clear();
+  hubspot.changedAt.clear();
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -245,6 +248,30 @@ describe("when it looks", () => {
     expect(await look()).toEqual({ changed: 1 });
   });
 
+  it("looks again from when an import's records were read, though a check has been past that since", async () => {
+    const c = await company();
+    const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+    await q("update public.integration_updates set since = jsonb_build_object('companies', now() - interval '2 hours', 'contacts', now() - interval '3 hours')");
+    // The import page read HubSpot an hour ago. It changed half an hour ago, and a check brought that.
+    const old = hubspot.companies.get(c.id)!;
+    c.there({ phone: tel("0199") });
+    hubspot.changedAt.set(c.id, ago(30).getTime());
+    expect(await look()).toEqual({ changed: 1 });
+    // What the page read is brought in now, over the newer value.
+    const now = hubspot.companies.get(c.id)!;
+    hubspot.companies.set(c.id, old);
+    await bring("companies", [c.id], "update", ago(60));
+    hubspot.companies.set(c.id, now);
+    expect((await c.here()).phone).toBe(tel("0100"));
+    expect(await one("select (since ->> 'contacts')::timestamptz < now() - interval '2 hours' as v from public.integration_updates")).toBe(true);
+    expect(await look()).toEqual({ changed: 1 });
+    expect((await c.here()).phone).toBe(tel("0199"));
+    // An import read since then doesn't move it on: only a check does.
+    const since = await one("select since as v from public.integration_updates");
+    await bring("companies", [c.id]);
+    expect(await one("select since as v from public.integration_updates")).toEqual(since);
+  });
+
   it("says why it has stopped, and carries on once they've connected again", async () => {
     const c = await company();
     c.there({ phone: tel("0199") });
@@ -321,6 +348,40 @@ describe("whose it is", () => {
     hubspot.meanwhile = () => setUpdates(who(sam), false);
     expect(await look(who(sam))).toBe("not_now");
     expect((await c.here()).phone).toBe(tel("0199"));
+  });
+
+  it("looks again from when a colleague's import was read, and at what one brought in meanwhile", async () => {
+    const c = await company();
+    const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+    // Dana's check has brought a change that Sam's page, read before it, then writes over.
+    const old = hubspot.companies.get(c.id)!;
+    c.there({ phone: tel("0199") });
+    hubspot.changedAt.set(c.id, ago(30).getTime());
+    await q("update public.integration_updates set since = jsonb_build_object('companies', now() - interval '2 hours')");
+    expect(await look(who(dana))).toEqual({ changed: 1 });
+    const now = hubspot.companies.get(c.id)!;
+    hubspot.companies.set(c.id, old);
+    signedIn = sam;
+    await bring("companies", [c.id], "update", ago(60));
+    hubspot.companies.set(c.id, now);
+    expect((await c.here()).phone).toBe(tel("0100"));
+    expect(await look(who(dana))).toEqual({ changed: 1 });
+    expect((await c.here()).phone).toBe(tel("0199"));
+
+    // Sam brings one in while Dana's is asking HubSpot, which has changed since Sam's page read it.
+    const late = `late${n}`;
+    hubspot.companies.set(late, { name: `Petrel ${n} Cargo`, phone: tel("0500") });
+    hubspot.meanwhile = async () => {
+      hubspot.meanwhile = null;
+      await bring("companies", [late], "fill", ago(1));
+      hubspot.companies.set(late, { name: `Petrel ${n} Cargo`, phone: tel("0501") });
+      hubspot.changedAt.set(late, Date.now());
+    };
+    await q("update public.integration_updates set since = jsonb_build_object('companies', now() - interval '20 minutes') where user_id = $1", [dana]);
+    expect(await look(who(dana))).toEqual({ changed: 0 });
+    expect(await one("select (since ->> 'companies')::timestamptz < now() - interval '19 minutes' as v from public.integration_updates where user_id = $1", [dana])).toBe(true);
+    expect(await look(who(dana))).toEqual({ changed: 1 });
+    expect((await client(`Petrel ${n} Cargo`)).phone).toBe(tel("0501"));
   });
 
   it("saves the values, what HubSpot gave and how far it looked together, or none of them", async () => {
