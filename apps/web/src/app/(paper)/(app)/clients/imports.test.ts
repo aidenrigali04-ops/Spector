@@ -29,6 +29,7 @@ vi.mock("@/lib/member", () => ({
 
 const { importFile, importHistory, importRun } = await import("@/server/crm/imports");
 const { loadImportSetup, undoImport } = await import("./import-actions");
+const { restoreRecord } = await import("./record-actions");
 const { POST } = await import("@/app/api/crm/imports/route");
 
 const MIGRATIONS = fileURLToPath(new URL("../../../../../../../supabase/migrations/", import.meta.url));
@@ -138,6 +139,18 @@ describe("a 200-row CSV with two of the firm's clients", () => {
     expect(await clientCount()).toBe(before - 198);
     expect((await importRun(run))!.run.undoneBy).toBe("Dana Okafor");
     expect(await undoImport(run)).toEqual({ ok: false, message: "This import has already been undone." });
+  }, 120_000);
+
+  it("comes in again after Undo, and one of the undone clients can't be restored beside its new self", async () => {
+    const [undone] = await q<{ id: string }>("select id from public.clients where name = 'Harborview Client 1'");
+    const again = await importFile(request(await file("clients.csv", csv), mapping), member());
+    if (!again.ok) throw new Error(again.message);
+    expect(again.result.counts).toEqual({ created: 198, updated: 0, skipped: 2, refused: 0 });
+    expect(await restoreRecord({ object: "client", id: undone!.id })).toEqual({ ok: false, reason: "name_taken" });
+    // As it was for the tests after this one.
+    expect(await undoImport(again.result.run!)).toMatchObject({ ok: true, undone: { deleted: 198 } });
+    expect(await restoreRecord({ object: "client", id: undone!.id })).toEqual({ ok: true });
+    await q("update public.clients set deleted_at = now() where id = $1", [undone!.id]);
   }, 120_000);
 });
 
