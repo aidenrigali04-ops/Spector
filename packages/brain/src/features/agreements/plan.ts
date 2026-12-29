@@ -254,11 +254,12 @@ export function checkAgreementPlan(raw: RawAgreementPlan, input: AgreementPlanIn
       const place = named && has(named) ? named : sections.find(has);
       if (place) return { kind: "change", section: place };
       if (how !== "there") return { kind: "add", section: named };
-      const denies = sections.find((s) => things.every((t) => saysOf(s, t) === "denies"));
+      const denying = sections.filter((s) => things.every((t) => saysOf(s, t) === "denies"));
       // Nor is it known not to be in what wasn't read.
-      if (!denies) return { kind: partly ? "add" : "there", section: denies };
-      // Ruled out, but not as they'd have it: "no hiring for two years" where the section says 18 months.
-      return { kind: lacks(said, places, `${denies.title}\n${denies.text}\n${typed}`) ? "change" : "there", section: denies };
+      if (!denying.length) return { kind: partly ? "add" : "there", section: undefined };
+      // Ruled out, but by none of them as they'd have it: "no hiring for two years" where the section says 18 months.
+      const asAsked = denying.find((s) => !lacks(said, places, `${s.title}\n${s.text}\n${typed}`));
+      return asAsked ? { kind: "there", section: asAsked } : { kind: "change", section: denying.find((s) => s === named) ?? denying[0] };
     }
     if (!named) return { kind: "add", section: undefined };
     // A figure, a name or a place of theirs that the section doesn't have, and that goes in none of its blanks, isn't there.

@@ -135,6 +135,10 @@ describe("a plan that came back", () => {
       expect([words, ...kind(words, same)]).toEqual([words, "there", "Limits"]);
     }
     expect(kind("no late fees", "No late fees are charged.")).toEqual(["there", "Limits"]);
+    // Any of the sections that rule it out may be the one that does it as they asked.
+    const during = "No hiring for 30 days.\n\n## Afterwards\n\n";
+    expect(kind("no hiring for two years", `${during}No hiring for two years.`)).toEqual(["there", "Afterwards"]);
+    expect(kind("no hiring for two years", `${during}No hiring for a year.`)).toEqual(["change", "Limits"]);
   });
 
   it("tells a figure by what it counts", () => {
