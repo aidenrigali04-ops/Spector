@@ -430,7 +430,7 @@ function Changes({ pieces, added, dropped }: { pieces: readonly RewrittenPiece[]
             part.kind === "same" ? (
               <span key={i}>{withKept(part.text, piece.kept)}</span>
             ) : part.kind === "added" ? (
-              <ins key={i} className="bg-ok-soft text-ok underline decoration-ok-mark">
+              <ins key={i} className="bg-ok-soft text-ok underline decoration-ok-mark [del+&]:ml-0.5">
                 {part.text}
               </ins>
             ) : (

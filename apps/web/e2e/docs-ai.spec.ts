@@ -126,7 +126,8 @@ test.describe("Spector beside a document", () => {
 });
 
 test.describe("Spector on what's selected", () => {
-  test.use({ storageState: AUTH_STATE.dana });
+  // Wide enough for the suggestion's card beside the page.
+  test.use({ storageState: AUTH_STATE.dana, viewport: { width: 1440, height: 900 } });
   const spector = (page: Page) => page.getByRole("button", { name: "Spector, on what's selected" });
   const card = (page: Page) => page.getByRole("dialog", { name: "Plainer" });
   const selectNotice = async (page: Page) => {
