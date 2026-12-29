@@ -3,6 +3,7 @@ import { bodyText, doc, para, proofAround, proofPart, type DocFix, type DocJSON 
 import { Editor } from "@tiptap/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { DOC_EXTENSIONS } from "./doc-body";
+import { DocChips } from "./extensions/mention";
 import { acceptAllSuggestions, rejectAllSuggestions, setSuggesting, Suggesting, suggestionsIn } from "./extensions/suggestions";
 import { blockAt, blockFrom, carryFixes, carryPlace, makeFixes, placeFixes, type PlacedFix } from "./proof-fixes";
 
@@ -17,7 +18,7 @@ afterEach(() => {
 });
 /** The document open, with these fixes ("was > now", each in the first paragraph that has it) followed as it's edited. */
 function open(content: DocJSON, ...fixes: string[]): Editor {
-  const e = (editor = new Editor({ extensions: [...DOC_EXTENSIONS, Suggesting.configure({ author: () => me })], content }));
+  const e = (editor = new Editor({ extensions: [...DOC_EXTENSIONS, DocChips({ onOpen: () => undefined, items: () => [], render: () => ({}) }), Suggesting.configure({ author: () => me })], content }));
   placed = placeFixes(e.state.doc, found(content, ...fixes));
   e.on("transaction", ({ transaction }) => void (placed = carryFixes(transaction, placed)));
   return e;
@@ -145,6 +146,22 @@ describe("a proofread's fixes", () => {
     e = open(doc(para("It are due."), para("It are due.")));
     const second = found(doc(para("It are due."), para("x")), "are > is").map((f) => ({ ...f, index: 1 }));
     expect(placeFixes(e.state.doc, second)[0]!.from).toBeGreaterThan(e.state.doc.child(0).nodeSize);
+  });
+
+  it("are found and made beside a chip, a footnote, a line break and what's only suggested", () => {
+    const t = (text: string, ...marks: string[]) => ({ type: "text", text, ...(marks.length ? { marks: marks.map((type) => ({ type, ...(type === "deletion" ? { attrs: { id: "s1" } } : {}) })) } : {}) });
+    const content: DocJSON = doc({
+      type: "paragraph",
+      content: [t("We recieve "), { type: "mention", attrs: { kind: "client", id: "c1", label: "Bellhaven Marine" } }, t(" and pay"), { type: "footnote", content: [t("Monthly.")] }, t(" the the fee."), { type: "hardBreak" }, t("It are due"), t(" soon", "deletion"), t(".")],
+    });
+    const fixes = found(content, ...ALL);
+    const e = open(content, ...ALL);
+    expect(states()).toEqual(["open", "open", "open"]);
+    e.commands.insertContentAt(0, "<p>It are due.</p>");
+    expect(placeFixes(e.state.doc, fixes).map((p) => p.state)).toEqual(["open", "open", "open"]);
+    expect(makeFixes(e, placed)).toBe(3);
+    expect(text().split("\n").slice(1).join(" ")).toMatch(/^We receive @?Bellhaven Marine and pay.* the fee\. It is due/);
+    expect(text()).toMatch(/^It are due\.\n/);
   });
 
   it("know where the rest of a long document starts, whatever was edited before it", () => {
