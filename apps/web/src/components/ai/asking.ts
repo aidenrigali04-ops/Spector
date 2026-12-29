@@ -8,7 +8,7 @@ import { useSyncExternalStore } from "react";
  * afresh, and a page can show the same answer in two places.
  */
 
-const OFFLINE_COPY = "Spector couldn't be reached. Check your connection and try again.";
+export const OFFLINE_COPY = "Spector couldn't be reached. Check your connection and try again.";
 
 export type Reply<Answer> =
   | { status: "asking" }
