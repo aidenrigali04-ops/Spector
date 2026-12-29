@@ -42,8 +42,8 @@ Every tool uses the same steps and the same screens, so the second one a firm co
 
 - **Companies and contacts** become clients and people through the import that exists (`server/crm/imports.ts`): the same duplicate check, the same history, the same Undo. HubSpot replaces the file.
 - **Properties are chosen on one screen, in three groups:**
-  - *Goes to a property you have.* HubSpot's Phone number goes to Phone. Change it from a menu.
-  - *New in Spector.* Spector creates these, with HubSpot's name, type and choices. Each row shows three real values and how many records have one. Rename it or change its type before it's made.
+  - *Your properties.* HubSpot's Phone number goes to Phone. Change it from a menu.
+  - *New properties.* Spector creates these, with HubSpot's name, type and choices. Each row shows three real values and how many records have one. Rename it or change its type before it's made.
   - *Left out.* Empty properties, HubSpot's own bookkeeping, and calculated ones. Any can be ticked.
 - **What starts ticked:** properties the firm made itself, and standard ones filled in on at least one record in ten. A firm with 300 properties should start near 20.
 - **Types.** Text, number, date and single choice carry over. A currency becomes money. Yes or no becomes a choice. An owner becomes a person, matched by email to a member. Spector has no multiple choice, so those arrive as text, and the row says so.
@@ -71,13 +71,15 @@ The page is `/clients/imports/hubspot`. **Bring in clients** on HubSpot's connec
 - **A contact joins the client its company became,** by HubSpot's company id. With no company, or a client the person can't see, they come in with no client.
 - **Contacts can be clients instead,** for a firm whose clients are individuals. That's one choice for all contacts.
 - **A value that doesn't fit is left out, not the record.** The check lists them. Long text is cut to what the property holds.
+- **1,000 new clients come in at a time** (`HUBSPOT_CLIENTS_AT_ONCE`), each with the people at them. The check says how many wait, and "Check the next ones" carries on with exactly those rows. Each new client's name is searched among everyone the firm has, so the time grows with the firm. Records Spector already has don't count toward it.
+- **Two people who share a name or an office phone stay two people** (`20261228001565_import_shared_phones.sql`). Where a client who is a person has the same name and another email, HubSpot's is left out, under "Someone else has this name".
 - **Undo** on the last screen takes back both imports, people first. New properties stay.
 - **An exact name match with an adverse party** is shown in the check, with "Leave it out". The firm's full conflict search still runs on each new client as it's saved, as in every import.
 
 **Not built yet, in this order:**
 
 1. `integration_links`, "From HubSpot" on a record, and Keep up to date.
-2. Background runs, and more records than one import holds.
+2. Background runs, and more than 10,000 companies or contacts at once (until then, a stage is left out and brought in after).
 3. One HubSpot list, and owners as people. Both need more access from HubSpot, so everyone who has connected would have to approve it again.
 4. Showing the full conflict search in the check, not only exact names.
 5. A connection for the whole firm.
