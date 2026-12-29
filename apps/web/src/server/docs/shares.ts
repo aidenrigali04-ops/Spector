@@ -2,6 +2,7 @@ import "server-only";
 import type { Queryable } from "@spector/db";
 import { z } from "zod";
 import { DOC_ROLES, isDocRole, type DocRole } from "@/components/docs/roles";
+import { onlyViews } from "@/server/crm/view-only";
 import { rows, tryAsMember, type DbError } from "@/server/sql";
 
 /*
@@ -113,6 +114,7 @@ const SHARES_MISSING = new Set(["42883", "42P01", "42703"]);
 function sharesError(error: DbError): { error: SharesFailure } {
   if (SHARES_MISSING.has(error.code ?? "")) return { error: "off" };
   if (error.code === "P0002") return { error: "missing" };
+  if (onlyViews(error)) return { error: "read_only" };
   if (error.code === "P0001") {
     if (error.message === "removed") return { error: "removed" };
     if (error.message === "read_only") return { error: "read_only" };

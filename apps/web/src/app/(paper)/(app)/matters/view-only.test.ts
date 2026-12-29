@@ -23,6 +23,8 @@ let signedIn: string = dana;
 const viewer = () => ({ id: signedIn, role: ROLES[signedIn], firm: { id: SEED.firmId, name: SEED.firmName, timezone: "America/New_York" } });
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ refresh: () => {}, revalidatePath: () => {} }));
+vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), connection: async () => {} }));
+vi.mock("@/lib/member", async (original) => ({ ...(await original<typeof import("@/lib/member")>()), requireMember: async () => ({ userId: signedIn, firmId: SEED.firmId, role: ROLES[signedIn] }) }));
 vi.mock("@/lib/db", () => ({ firmDbOn: () => true, firmDbFromEnv: async () => db }));
 vi.mock("@/server/viewer", () => ({ administers: (role: string) => role === "owner" || role === "admin", getViewer: async () => viewer() }));
 
@@ -35,6 +37,16 @@ const { createWaitingItem } = await import("../clients/follow-through-actions");
 const { deleteRecord, setFollowing } = await import("../clients/record-actions");
 const { addParty, checkConflicts, moveMatter } = await import("./actions");
 const { viewOnly } = await import("@/server/crm/view-only");
+const docs = await import("../docs/actions");
+const { saveDocumentText } = await import("@/server/docs/save");
+const { lockDocument } = await import("@/server/docs/locks");
+const { changeComments } = await import("@/server/docs/comments");
+const { changeShares } = await import("@/server/docs/shares");
+const { listRecentDocuments } = await import("@/server/docs/queries");
+const { parseDocsHomeQuery } = await import("@spector/core/docs");
+const tables = await import("../review-tables/actions");
+const records = await import("./[id]/records/actions");
+const reviews = await import("./[id]/records/review-actions");
 
 const MIGRATIONS = fileURLToPath(new URL("../../../../../../../supabase/migrations/", import.meta.url));
 const MATTER = "You can view this matter, not change it.";
@@ -197,5 +209,99 @@ it("a wait and a note say it too", async () => {
     const wait = await createWaitingItem({ matterId: matter, expectedResult: "Signed lease", counterparty: "Acme", ownerId: dana, reviewOn: "2027-01-15" });
     const note = await logActivity({ kind: "note", target: { object: "matter", id: matter }, body: "Spoke to them" });
     expect([wait, note]).toEqual([{ ok: false, message: MATTER }, { ok: false, message: MATTER }]);
+  });
+});
+
+describe("its documents and records", () => {
+  const ANCHOR = { quote: "Rent", prefix: "", suffix: " is due", from: 1, to: 5 };
+  const id = async (made: Promise<{ id: string } | { error: string }>) => {
+    const r = await made;
+    if ("error" in r) throw new Error(r.error);
+    return r.id;
+  };
+
+  it("a document is read, and what would change it says so", async () => {
+    const [seen, own] = [await make(), await make()];
+    await share({ matter: seen.matter });
+    await share({ matter: own.matter }, "member");
+    const doc = await id(docs.createDocument({ clientId: seen.client, matterId: seen.matter, templateId: null }));
+    const theirs = await as(ALEX, () => id(docs.createDocument({ clientId: own.client, matterId: own.matter, templateId: null })));
+    const me = { userId: ALEX };
+    await as(ALEX, async () => {
+      const view_only = { error: "view_only" };
+      expect(await docs.renameDocument(doc, "Mine")).toEqual(view_only);
+      expect(await docs.moveDocument(doc, { clientId: own.client, matterId: own.matter })).toEqual(view_only);
+      expect(await docs.moveDocument(theirs, { clientId: seen.client, matterId: seen.matter })).toEqual(view_only);
+      expect(await docs.copyDocument(doc)).toEqual(view_only);
+      expect(await docs.removeDocument(doc)).toEqual(view_only);
+      expect(await docs.createDocument({ clientId: seen.client, matterId: seen.matter, templateId: null })).toEqual(view_only);
+      expect(await docs.starDocument(doc, true)).toEqual({ ok: true });
+      expect(await docs.renameDocument(theirs, "Still mine")).toEqual({ title: "Still mine" });
+      // The editor's own calls answer as they do to anybody a document is shared with as a viewer.
+      const content = { type: "doc", content: [{ type: "paragraph" }] };
+      expect(await saveDocumentText(doc, { schema: 99, revision: 0, attempt: crypto.randomUUID(), content }, me)).toEqual({ error: "read_only" });
+      expect(await lockDocument(doc, { op: "acquire" }, me)).toEqual({ error: "read_only" });
+      expect(await changeComments(doc, { op: "add", anchor: ANCHOR, body: "A word" }, me)).toEqual({ error: "read_only" });
+    });
+    expect(await docs.removeDocument(doc)).toEqual({ ok: true });
+    expect(await as(ALEX, () => docs.restoreDocument(doc))).toEqual({ error: "view_only" });
+    expect(await docs.restoreDocument(doc)).toEqual({ ok: true });
+    // A comment is assigned to somebody who works on the matter.
+    expect(await changeComments(doc, { op: "add", anchor: ANCHOR, body: "Can you look? @Alex Kim", assignee: ALEX }, { userId: dana })).toEqual({ error: "cant_work" });
+  });
+
+  it("the Docs home says which ones", async () => {
+    const [seen, own] = [await make(), await make()];
+    await share({ matter: own.matter }, "member");
+    const mine = await id(docs.createDocument({ clientId: own.client, matterId: own.matter, templateId: null }));
+    const look = await id(docs.createDocument({ clientId: own.client, matterId: own.matter, templateId: null }));
+    const doc = await id(docs.createDocument({ clientId: seen.client, matterId: seen.matter, templateId: null }));
+    const flags = () => as(ALEX, async () => Object.fromEntries((await listRecentDocuments(parseDocsHomeQuery(new URLSearchParams()))).docs.map((d) => [d.id, d.readOnly])));
+    // Shared as a viewer of one document, with no share to view anywhere else.
+    await q("update public.access_grants set revoked_at = now(), revoked_by = $2 where grantee_id = $1 and level = 'viewer'", [ALEX, dana]);
+    await changeShares(look, { op: "share", person: ALEX, role: "viewer" }, { userId: dana });
+    expect(await flags()).toMatchObject({ [mine]: false, [look]: true });
+    await share({ matter: seen.matter });
+    expect(await flags()).toMatchObject({ [mine]: false, [look]: true, [doc]: true });
+  });
+
+  it("a review table and a record say it in the matter's words", async () => {
+    const { matter } = await make();
+    await share({ matter });
+    const table = await tables.createReviewTable({ matterId: matter, name: "Lease terms" });
+    if (!table.ok) throw new Error(table.message);
+    const file = (await q<{ id: string }>(
+      "insert into public.evidence_files (workspace_id, matter_id, name, sha256, bytes, content_type, storage_path, status, page_count, uploaded_by) values ($1, $2, 'Lease.pdf', repeat('b', 64), 100, 'application/pdf', 'x/lease.pdf', 'ready', 1, $3) returning id", [SEED.firmId, matter, dana]))[0]!.id;
+    const waiting = (await q<{ id: string }>(
+      "insert into public.evidence_files (workspace_id, matter_id, name, sha256, bytes, content_type, storage_path, status, uploaded_by) values ($1, $2, 'Next.pdf', repeat('c', 64), 100, 'application/pdf', 'x/next.pdf', 'queued', $3) returning id", [SEED.firmId, matter, dana]))[0]!.id;
+    const page = (await q<{ id: string }>(
+      "insert into public.evidence_pages (workspace_id, matter_id, file_id, page_no, text, text_source, quality) values ($1, $2, $3, 1, 'Rent is due. Rent is due.', 'layer', 'ok') returning id", [SEED.firmId, matter, file]))[0]!.id;
+    const no = { ok: false, message: MATTER };
+    await as(ALEX, async () => {
+      expect(await tables.createReviewTable({ matterId: matter, name: "Mine" })).toEqual(no);
+      expect(await tables.renameReviewTable(table.id, "Mine")).toEqual(no);
+      expect(await tables.addReviewQuestion(table.id, { question: "When is rent due?", answerType: "text", choices: null })).toEqual(no);
+      expect(await tables.addReviewDocuments(table.id, [file])).toEqual(no);
+      expect(await records.removeMatterRecord(file)).toEqual(no);
+      expect(await records.comparePageWithImage({ pageId: page, revision: 1, start: 0, end: 12, outcome: "matches" })).toEqual(no);
+      expect(await records.correctPageText({ pageId: page, revision: 1, text: "Rent was due.", reason: "Misread" })).toEqual(no);
+      expect(await records.choosePassage({ pageId: page, revision: 1, quote: "Rent is due.", start: 0, end: 12 })).toEqual(no);
+      expect(await records.startMatterRecord(waiting)).toEqual(no);
+      expect(await reviews.startMatterReview(matter)).toEqual(no);
+    });
+    const review = await reviews.startMatterReview(matter);
+    if (!review.ok) throw new Error(review.message);
+    const going = review.view.review.id;
+    expect(await as(ALEX, () => reviews.continueMatterReview(going))).toEqual(no);
+    expect(await reviews.continueMatterReview(going)).toMatchObject({ ok: true, view: { review: { counts: { analyzed: 1 } } } });
+    const again = await reviews.startMatterReview(matter);
+    if (!again.ok) throw new Error(again.message);
+    const failed = again.view.review.id;
+    await q("update public.record_review_pages set outcome = 'failed', failure = 'Not read', decided_at = now() where review_id = $1", [failed]);
+    expect(await as(ALEX, () => reviews.retryMatterReview(failed))).toEqual(no);
+    expect(await reviews.retryMatterReview(failed)).toMatchObject({ ok: true, view: { review: { counts: { failed: 0 } } } });
+    expect(await tables.addReviewQuestion(table.id, { question: "When is rent due?", answerType: "text", choices: null })).toMatchObject({ ok: true });
+    expect(await records.removeMatterRecord(file)).toEqual({ ok: true });
+    expect(await as(ALEX, () => records.restoreMatterRecord(file))).toEqual(no);
   });
 });

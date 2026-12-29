@@ -25,6 +25,7 @@ import {
   removeWithNotice,
   restoreUndo,
   starWithNotice,
+  VIEW_ONLY_DOC,
 } from "./file-calls";
 import { FileUnderDialog } from "./file-under-dialog";
 import { filingLabel, type DocFiling } from "./filing";
@@ -206,6 +207,8 @@ export function Recents({
       notify(
         result.error === "missing"
           ? "This document was removed, so it can't be renamed."
+          : result.error === "view_only"
+            ? VIEW_ONLY_DOC
           : "Couldn't rename the document. Try again.",
         { tone: "danger" },
       );

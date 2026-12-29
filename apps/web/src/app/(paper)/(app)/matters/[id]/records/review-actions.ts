@@ -14,6 +14,7 @@ import { pageMatchesQuestion } from "@spector/core";
 import { z } from "zod";
 import { errorSummary } from "@/lib/error-summary";
 import { firmContext } from "@/lib/firm";
+import { viewOnlyWords } from "@/server/crm/view-only";
 
 /*
  * "Review all records" (phase D, slice 5). Every action runs as the signed-in member: the database decides who may
@@ -62,6 +63,8 @@ export async function startMatterReview(matterId: string, refreshFrom?: string):
     const v = await view(started.id);
     return v ? { ok: true, view: v } : { ok: false, message: NOT_AVAILABLE };
   } catch (err) {
+    const viewed = viewOnlyWords(err);
+    if (viewed) return { ok: false, message: viewed };
     console.error("Couldn't start a record review", errorSummary(err));
     return { ok: false, message: FAILED };
   }
@@ -82,6 +85,8 @@ export async function continueMatterReview(reviewId: string): Promise<ReviewResu
     if (!run.review) return { ok: false, message: NOT_AVAILABLE };
     return { ok: true, view: { review: run.review, pages: await listRecordReviewPages(db, member, reviewId) } };
   } catch (err) {
+    const viewed = viewOnlyWords(err);
+    if (viewed) return { ok: false, message: viewed };
     console.error("Couldn't continue a record review", errorSummary(err));
     return { ok: false, message: FAILED };
   }
@@ -96,6 +101,8 @@ export async function retryMatterReview(reviewId: string): Promise<ReviewResult>
     const v = await view(reviewId);
     return v ? { ok: true, view: v } : { ok: false, message: NOT_AVAILABLE };
   } catch (err) {
+    const viewed = viewOnlyWords(err);
+    if (viewed) return { ok: false, message: viewed };
     console.error("Couldn't retry a record review", errorSummary(err));
     return { ok: false, message: FAILED };
   }

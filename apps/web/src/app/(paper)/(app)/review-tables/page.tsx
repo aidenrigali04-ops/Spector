@@ -7,6 +7,7 @@ import { PageFrame } from "@/components/shell/page-frame";
 import { WithMember } from "@/components/shell/signed-in";
 import { navFeatures } from "@/lib/checks-server";
 import { foundationOn } from "@/lib/member";
+import { viewedAmong } from "@/server/crm/view-only";
 import { listReviewTablesOn, mattersForTablesOn } from "@/server/review-tables/queries";
 import { asViewer } from "@/server/sql";
 
@@ -31,6 +32,9 @@ async function Loader() {
       const [tables, matters] = await Promise.all([listReviewTablesOn(q, v.firm.id), mattersForTablesOn(q, v.firm.id)]);
       return { tables, matters, timeZone: v.firm.timezone };
     });
+    // A table isn't made on a matter they can only look at.
+    const viewed = await viewedAmong("matter", loaded.matters.map((m) => m.id));
+    loaded.matters = loaded.matters.filter((m) => !viewed.has(m.id));
   } catch (err) {
     unstable_rethrow(err);
     console.error("Couldn't load review tables:", err);
