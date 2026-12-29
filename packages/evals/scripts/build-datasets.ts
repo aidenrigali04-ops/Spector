@@ -52,6 +52,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { buildClientsBriefCases } from "./features/clients-brief";
 import { buildDocsFindingsCases } from "./features/docs-findings";
 import { buildDocsRecordsCases } from "./features/docs-records";
+import { buildClientsFiltersCases } from "./features/clients-filters";
 import { buildClientsLogCases } from "./features/clients-log";
 import { buildClientsPasteCases } from "./features/clients-paste";
 import { buildDocsReadCases } from "./features/docs-read";
@@ -2318,6 +2319,7 @@ export function writeFeatureSets(): void {
     "clients-brief": buildClientsBriefCases(),
     "clients-log": buildClientsLogCases(),
     "clients-paste": buildClientsPasteCases(),
+    "clients-filters": buildClientsFiltersCases(),
   };
   for (const [name, cases] of Object.entries(sets)) {
     write(`${DATASETS}features/${name}.jsonl`, cases.map((c) => JSON.stringify(c)).join("\n") + "\n");

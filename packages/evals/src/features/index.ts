@@ -1,4 +1,5 @@
 import { clientsBrief } from "./clients-brief";
+import { clientsFilters } from "./clients-filters";
 import { clientsLog } from "./clients-log";
 import { clientsPaste } from "./clients-paste";
 import { docsDraft } from "./docs-draft";
@@ -38,6 +39,7 @@ export const FEATURE_EVALS: Readonly<Record<string, FeatureEval>> = {
   [docsRecords.name]: docsRecords,
   [clientsLog.name]: clientsLog,
   [clientsPaste.name]: clientsPaste,
+  [clientsFilters.name]: clientsFilters,
 };
 
 export interface FeatureOutcome extends FeatureScore {
