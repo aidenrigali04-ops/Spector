@@ -171,9 +171,10 @@ $$;
 -- ───────────────────────────── 3. a taken name ─────────────────────────────
 -- As 20261206900200's, which says why this isn't a unique index and what the lock is for: a client the person can't open
 -- neither blocks a name nor shows that it's there. Two names that are the same but for case are the same folded, so the
--- folded one narrows it down to one or two, and the rule is still lower(name). All but a name with an å, which can also be
--- typed as the sign for an ångström, and that folds to something else: those are compared as before. Deleted clients count,
--- as they did; apart, so that each half has its index.
+-- folded one narrows it down to one or two, and the rule is still lower(name). All but two letters: an å can also be typed as
+-- the sign for an ångström, and the small letter of a Turkish İ is an i with a dot of its own (U+0307), and neither folds
+-- to the same as the other way to write it. A name with one of those is compared as before. Deleted clients count, as they
+-- did; apart, so that each half has its index.
 create or replace function private.client_name_free()
 returns trigger language plpgsql set search_path = '' as $$
 declare
@@ -183,7 +184,7 @@ begin
   perform pg_catalog.pg_advisory_xact_lock(
     pg_catalog.hashtextextended(new.workspace_id::text || '/' || pg_catalog.lower(new.name), 0)
   );
-  if position('å' in lower(new.name)) > 0 then
+  if position('å' in lower(new.name)) > 0 or position('i' || chr(775) in lower(new.name)) > 0 then
     taken := exists (
       select 1 from public.clients c
       where c.workspace_id = new.workspace_id and lower(c.name) = lower(new.name) and c.id <> new.id

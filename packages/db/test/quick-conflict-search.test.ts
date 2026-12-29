@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -5,7 +6,7 @@ import { SEED, type SpectorDb } from "../src/index";
 import { createTestDb, createUser, MIGRATIONS_DIR, seedTestFirm, testSpectorDb, type TestPg } from "./harness";
 
 /**
- * A conflict search compares the names before it asks who may open the records (20261228001569). It finds what the search
+ * A conflict search compares the names before it asks who may open the records (20261228001572). It finds what the search
  * before it found: both are asked the same names of the same firm, by readers who can open different parts of it. And it
  * reads as much as what it finds, not as much as the firm has. Synthetic names.
  */
@@ -178,13 +179,24 @@ describe("a taken name", () => {
   });
 
   it("folds every letter the same in either case, which is what finds it", async () => {
-    // The sign for an ångström is the one that doesn't: a name with an å is compared as it always was.
+    // Two don't: the sign for an ångström, and İ, where Postgres gives its small letter a dot of its own (as real Postgres
+    // does, and PGlite doesn't). A name with either is compared as it always was.
     const odd = await pg.query<{ letter: string }>(
       `select chr(c) as letter from generate_series(1, 200000) c
        where c not between 55296 and 57343 and lower(chr(c)) <> chr(c) and private.fold(chr(c)) <> private.fold(lower(chr(c)))`);
-    expect(odd.rows.map((r) => r.letter)).toEqual(["\u212b"]);
-    await pg.query("insert into public.clients (workspace_id, kind, name, status, created_by) values ($1, 'organization', $2, 'client', $3)", [firm, "\u212bngstr\u00f6m Labs", dana]);
-    expect(await add(dana, "\u00e5ngstr\u00d6m labs")).toMatch(/already exists/);
+    const letters = odd.rows.map((r) => r.letter);
+    expect(letters).toContain("\u212b");
+    expect(letters.filter((l) => l !== "\u212b" && l !== "\u0130")).toEqual([]);
+    // Whichever way it's on file, the other way is the same name.
+    for (const name of ["\u212bngstr\u00f6m Labs", "\u0130stanbul Foods"]) {
+      const small = (await pg.query<{ small: string }>("select lower($1::text) as small", [name])).rows[0]!.small;
+      for (const [onFile, typed] of [[name, small], [small, name]]) {
+        const id = randomUUID();
+        await pg.query("insert into public.clients (id, workspace_id, kind, name, status, created_by) values ($1, $2, 'organization', $3, 'client', $4)", [id, firm, onFile, dana]);
+        expect(await add(dana, typed!), `${typed} beside ${onFile}`).toMatch(/already exists/);
+        await pg.query("update public.clients set name = $2 where id = $1", [id, `Gone ${id}`]);
+      }
+    }
   });
 });
 
