@@ -105,7 +105,7 @@ export function ImportPaste({ object, defs, busy, onReady, onCancel }: { object:
                                 <span>
                                   Or <span className="text-ink-2">{pastedText(f, v.value)}</span>
                                 </span>
-                                <Button variant="link" size="sm" className="h-auto p-0 text-xs" aria-label={`Use ${pastedText(f, v.value)} for ${name}'s ${f.label}`} onClick={() => setPicks((all) => ({ ...all, [`${i}:${f.property}`]: n }))}>
+                                <Button variant="link" size="sm" className="h-auto min-h-6 p-0 text-xs" aria-label={`Use this: ${pastedText(f, v.value)}, for ${name}'s ${f.label}`} onClick={() => setPicks((all) => ({ ...all, [`${i}:${f.property}`]: n }))}>
                                   Use this
                                 </Button>
                               </span>

@@ -126,7 +126,7 @@ describe("Create client", () => {
     expect(under("name")).toBe("“Northlake Cold Storage, Inc.”Looked at");
     expect(field("Name").className).not.toContain("bg-cta-soft");
     // Choosing the other number, and typing over the email, are both looking.
-    await press("Use (206) 555-0163 for Phone");
+    await press("Use this: (206) 555-0163, for Phone");
     expect(field("Phone").value).toBe("(206) 555-0163");
     expect(under("phone")).toContain("Looked at");
     await type(field("Email"), "accounts@northlakecold.example");
@@ -177,7 +177,7 @@ describe("Create client", () => {
     expect([field("Name").value, field("Email").value, field("Phone").value]).toEqual(["Northlake", "office@northlakecold.example", "(206) 555-0150"]);
     expect(under("name")).toBe("What you pasted says Northlake Cold Storage, Inc.Use this");
     expect(text()).toContain("Still to look at: Phone and Address.");
-    await press("Use Northlake Cold Storage, Inc. for Name");
+    await press("Use this: Northlake Cold Storage, Inc., for Name");
     expect(field("Name").value).toBe("Northlake Cold Storage, Inc.");
     // Undo takes back what was filled in, and not what was typed.
     await press("Undo");
@@ -261,7 +261,7 @@ describe("Import", () => {
     await paste("Read it");
     expect(text()).toContain("Spector found 3 clients in what you pasted.");
     expect(buttons("Review")[0]!.disabled).toBe(true);
-    await press("Use (206) 555-0163 for Northlake Cold Storage, Inc.'s Phone");
+    await press("Use this: (206) 555-0163, for Northlake Cold Storage, Inc.'s Phone");
     for (const i of [0, 2]) await act(async () => document.querySelector<HTMLButtonElement>(`[data-pasted="${i}"] [role=checkbox]`)!.click());
     await press("Review 2 clients");
     expect(imported).toEqual([{

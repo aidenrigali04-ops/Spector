@@ -295,7 +295,7 @@ function From({ mark: { field, pick, state }, onLooked, onChoose }: { mark: Mark
         <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
           <span className="min-w-0 break-words">“{at!.words}”</span>
           {state === "check" ? (
-            <Button variant="link" size="sm" className="h-auto shrink-0 p-0 text-xs" data-look aria-label={`Looks right: ${field.label}`} onClick={(e) => (nextLook(e.currentTarget), onLooked())}>
+            <Button variant="link" size="sm" className="h-auto min-h-6 shrink-0 p-0 text-xs" data-look aria-label={`Looks right: ${field.label}`} onClick={(e) => (nextLook(e.currentTarget), onLooked())}>
               Looks right
             </Button>
           ) : (
@@ -312,7 +312,7 @@ function From({ mark: { field, pick, state }, onLooked, onChoose }: { mark: Mark
             {state === "offer" ? "What you pasted says " : "Or "}
             <span className="text-ink-2">{pastedText(field, v.value)}</span>
           </span>
-          <Button variant="link" size="sm" className="h-auto shrink-0 p-0 text-xs" aria-label={`Use ${pastedText(field, v.value)} for ${field.label}`} onClick={() => onChoose(v.i)}>
+          <Button variant="link" size="sm" className="h-auto min-h-6 shrink-0 p-0 text-xs" aria-label={`Use this: ${pastedText(field, v.value)}, for ${field.label}`} onClick={() => onChoose(v.i)}>
             Use this
           </Button>
         </span>

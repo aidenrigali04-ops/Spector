@@ -152,6 +152,11 @@ describe("who may ask", () => {
     for (const text of [`Regards,\n${name.toUpperCase()}`, "BELLHAVEN MARINE SUPPLY\nPier 4", "ops@mail.bellhaven.example", "see https://www.bellhaven.example/team.", "Office@Bellhaven-Marine.example", "Marcus Hale <marcus.hale@personal.example>"])
       expect(await ask({ text }), text).toMatchObject({ status: 403, body: { error: `This names ${name}, a client who declined AI use, so Spector didn't read it.` } });
     expect(prompts).toEqual([]);
+    // A name of one word, without its ending, only as a line of its own.
+    await server("insert into public.name_aliases (workspace_id, client_id, alias, created_by) select workspace_id, id, 'Bluewater LLC', $2 from public.clients where id = $1", [bellhaven, dana]);
+    for (const text of ["BLUEWATER\nPier 4", "Dana Lee | Bluewater | Seattle", "We act for Bluewater, LLC."]) expect((await ask({ text })).status, text).toBe(403);
+    expect(prompts).toEqual([]);
+    expect((await ask({ text: "Bluewater views from the office" })).status).toBe(200);
     // Part of its name, or an address that only ends like its own, is someone else.
     for (const text of ["Bellhaven Bakery", "hello@notbellhaven.example"]) expect((await ask({ text })).status, text).toBe(200);
   });

@@ -1583,4 +1583,4 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 
 - Only text can be pasted. A letterhead that's a picture, a PDF or a Word file can't be read in the form.
 - Import from pasted text brings in 50 clients or people at once, and doesn't put a person at a client. A client's page does.
-- A client who declined AI use is found in a text by name, website or email. One mentioned only by a nickname, or by a contact's name alone, isn't.
+- A client who declined AI use is found in a text by name, website or email. A name of one word without its ending ("Northwind" for Northwind LLC) counts only on a line of its own. One mentioned only by a nickname, or by a contact's name alone, isn't found.

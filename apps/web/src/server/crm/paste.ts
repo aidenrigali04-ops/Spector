@@ -1,16 +1,16 @@
 import "server-only";
-import { checkCustomValue, checkProperty, customKey, customName, fold, type Checked, type PasteField, type PropertyValue } from "@spector/core";
+import { checkCustomValue, checkProperty, customKey, customName, type Checked, type PasteField, type PropertyValue } from "@spector/core";
 import type { Queryable, SpectorDb } from "@spector/db";
 import { z } from "zod";
 import { aiFeatureOn } from "@/lib/ai-features";
 import type { Member } from "@/lib/member";
-import { call, row, rows } from "../sql";
+import { call, row } from "../sql";
 import { firmProperties } from "./custom-properties";
 
 /*
  * What reading something pasted needs beside it (packages/brain/src/features/clients/paste.ts), when a client or a person
- * is added from an email signature, a letterhead or an engagement letter: the properties it may fill in, who at the firm
- * is never who's added, and which clients in it said no to AI use. And the save of what the form has no box for.
+ * is added from an email signature, a letterhead or an engagement letter: the properties it may fill in, and who may ask.
+ * And the save of what the form has no box for. Which clients in it said no to AI use is in ../ai/consent.
  */
 
 export type PasteObject = "client" | "person";
@@ -64,51 +64,6 @@ export async function pasteFields(object: PasteObject): Promise<{ fields: PasteF
       return def ? checkCustomValue(def, value) : { ok: false, message: "This property can't be filled in here." };
     },
   };
-}
-
-const plain = (s: string) => fold(s).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-/** A name without the ending a letterhead may leave out ("LLC"), when enough of it is left to tell it from other words. */
-const known = (name: string) => {
-  const whole = plain(name);
-  const short = whole.replace(/( (?:llc|l l c|inc|incorporated|co|corp|corporation|company|ltd|limited|llp|lp|pllc|pc|plc))+$/, "");
-  return short.includes(" ") ? short : whole;
-};
-
-interface Declined {
-  name: string;
-  domain: string | null;
-  names: string[] | null;
-  emails: string[] | null;
-}
-
-/**
- * The first client in a text who said no to AI use, by any name they go by, their website, or an email of theirs or of
- * someone at theirs. Read as the person asking: one they can't open isn't found, because saying that a text can't be
- * read would tell them of a client behind a wall.
- */
-export async function declinedIn(db: SpectorDb, member: Pick<Member, "userId" | "firmId">, text: string): Promise<string | null> {
-  const declined = await db.asMember(member.userId, (q) =>
-    rows<Declined>(
-      q,
-      `select c.name, c.domain,
-         (select array_agg(a.alias) from public.name_aliases a where a.client_id = c.id) as names,
-         array_remove((select array_agg(p.email) from public.people p where p.client_id = c.id and p.deleted_at is null) || c.email, null) as emails
-       from public.clients c
-       where c.workspace_id = $1 and c.deleted_at is null and c.ai_consent is false
-       order by c.name`,
-      [member.firmId],
-    ),
-  );
-  if (!declined.length) return null;
-  const said = ` ${plain(text)} `;
-  const addresses = (text.toLowerCase().match(/[^\s<>()[\],;:"“”/]+\.[^\s<>()[\],;:"“”/]+/g) ?? []).map((a) => a.replace(/[.]+$/, ""));
-  const found = declined.find(
-    (c) =>
-      [c.name, ...(c.names ?? [])].some((n) => known(n) && said.includes(` ${known(n)} `)) ||
-      (c.emails ?? []).some((e) => addresses.includes(e.toLowerCase())) ||
-      (c.domain && addresses.some((a) => a === c.domain || a.endsWith(`.${c.domain}`) || a.endsWith(`@${c.domain}`))),
-  );
-  return found?.name ?? null;
 }
 
 /** Whether they can open the client someone is added to. */

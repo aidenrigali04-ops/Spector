@@ -64,7 +64,7 @@ test("a client is made from a pasted signature, once what was filled in has been
   await expectAccessible(page);
   await shot(page, "fill-1-client");
 
-  await sheet.getByRole("button", { name: "Use (206) 555-0163 for Phone" }).click();
+  await sheet.getByRole("button", { name: "Use this: (206) 555-0163, for Phone" }).click();
   await sheet.getByRole("button", { name: "Looks right: Name" }).click();
   await expect(sheet.getByRole("button", { name: "Looks right: Email" })).toBeFocused();
   await sheet.getByRole("button", { name: "Create client" }).click();

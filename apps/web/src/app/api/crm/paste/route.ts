@@ -5,10 +5,10 @@ import { z } from "zod";
 import { aiFeatureOn } from "@/lib/ai-features";
 import { firmDbFromEnv } from "@/lib/db";
 import { currentMember } from "@/lib/member";
-import { AI_DECLINED_COPY, clientsWhoDeclinedAi } from "@/server/ai/consent";
+import { AI_DECLINED_COPY, clientInTextWhoDeclinedAi, clientsWhoDeclinedAi } from "@/server/ai/consent";
 import { runAiFeature } from "@/server/ai/run";
 import { firmMembers } from "@/server/crm/members";
-import { declinedIn, opensClient, pasteFields } from "@/server/crm/paste";
+import { opensClient, pasteFields } from "@/server/crm/paste";
 import { PRIVATE } from "@/server/crm/route-guard";
 import { viewOnly } from "@/server/crm/view-only";
 import { fromThisSite } from "@/server/docs/from-this-site";
@@ -51,7 +51,7 @@ export async function POST(request: Request): Promise<Response> {
       if ((await clientsWhoDeclinedAi(db, member.firmId, [clientId])).size) return answer({ error: AI_DECLINED_COPY }, 403);
     }
     if (!text.trim()) return answer<PasteDraft>({ status: "empty" });
-    const declined = await declinedIn(db, member, text);
+    const declined = await clientInTextWhoDeclinedAi(db, member, text);
     if (declined) return answer({ error: `This names ${declined}, a client who declined AI use, so Spector didn't read it.` }, 403);
     const { fields, check } = await pasteFields(object);
     const people = (await firmMembers()).map(({ name, email }) => ({ name, email }));
