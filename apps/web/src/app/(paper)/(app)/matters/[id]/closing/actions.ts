@@ -4,6 +4,7 @@ import { REQUIRABLE_PROPERTIES, type RequirableProperty } from "@spector/core";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { ASKED_CHECKS, READ_CHECKS } from "@/lib/closing";
+import { viewOnlyWords } from "@/server/crm/view-only";
 import { call, tryAsViewer } from "@/server/sql";
 
 /*
@@ -35,6 +36,8 @@ const listed = (words: string[]) => new Intl.ListFormat("en-US").format(words);
 async function save(what: string, sql: string, params: unknown[]): Promise<Done> {
   const { data, error } = await tryAsViewer((q) => call<{ saved: boolean; reason?: string }>(q, sql, params));
   if (error) {
+    const words = viewOnlyWords(error);
+    if (words) return { ok: false, message: words };
     console.error(`[spector] Couldn't ${what}`, error);
     return { ok: false, message: FAILED };
   }
@@ -89,6 +92,8 @@ export async function closeMatter(matterId: string): Promise<Done> {
   for (let attempt = 1; ; attempt++) {
     const { data, error } = await tryAsViewer((q) => call<{ closed: boolean } & Moved>(q, "public.close_matter($1)", [matterId]));
     if (error) {
+      const words = viewOnlyWords(error);
+      if (words) return { ok: false, message: words };
       console.error("[spector] Couldn't close a matter", error);
       return { ok: false, message: "The matter didn't close. Try again." };
     }
@@ -110,6 +115,8 @@ export async function reopenMatter(matterId: string, why: string): Promise<Done>
   if (!Id.safeParse(matterId).success) return { ok: false, message: FAILED };
   const { data, error } = await tryAsViewer((q) => call<{ reopened: boolean } & Moved>(q, "public.reopen_matter($1, $2)", [matterId, reason.data || null]));
   if (error) {
+    const words = viewOnlyWords(error);
+    if (words) return { ok: false, message: words };
     console.error("[spector] Couldn't reopen a matter", error);
     return { ok: false, message: "The matter didn't open again. Try again." };
   }

@@ -198,6 +198,47 @@ The form: Name; Time zone (a searchable select of the IANA list, cities first); 
 - **Migration** `20261228001018_told_of_shares_and_covers.sql`: the kinds `share` and `cover`, and `notifications.access_grant_id` and `cover_id`. What stood before tells nobody.
 - **Checked:** db `share-cover-notices`; the panel's and the server's own tests; and `local-access.spec.ts`, where Dana shares one matter with Sam and has Priya cover another.
 
+## Slice 4b: the Viewer level (plan, 2026-12-28)
+
+A matter, or all of a client's, can be shared with somebody to look at and not work on: a partner who wants to follow a case, a new associate reading in, an outside reviewer with a seat at the firm. Today a share always lets them work on it as its team does.
+
+**What the firm gets**
+- Sharing, and answering a request, ask "Can view" or "Can work on it". A share can be changed from one to the other. Shares there are already stay "Can work on it".
+- A viewer opens everything the team opens: records, documents, dates, messages, facts. Nothing there can be changed, and the page says why once, at the top: "You can view this matter. Ask Dana Okafor if you need to work on it." The button there asks for the wider level, as a request for access does.
+- Controls a viewer can't use aren't shown. One that's reached another way (an old tab, a link, the API) is refused with the same words.
+- What's a person's own stays theirs: private chats about the matter, what they've read, pins, drafts of messages never sent, their notification settings, their request for access.
+
+**Rules**
+- **The widest way in counts.** Viewer applies only when a view-only share is the sole way in. The team, the firm's owner and admins, an open matter, a live cover or a working share all give more.
+- A walled matter is still never shared, to view or to work.
+- A client's page follows its matters: whoever can work on none of those they open can't change the client.
+- Nothing is given to a viewer to do: they can't be made a task's owner, a reviewer, an approver or the lead. They can be invited to an event, and answer.
+
+**How**
+- `private.views_matter_only(m)` says it of whoever is signed in, `private.member_views_only(who, m)` of somebody else. They sit beside `can_read_matter` and `agreement_member_reads_matter`, which don't change: a viewer reads what a member reads.
+- **One guard, on the tables.** `private.refuse_viewer()` is a trigger before insert, update and delete, as `private.check_cover_write` is for a cover without tasks. It finds the matter from the row, or from the row's parent named in the trigger's arguments. It runs inside the database's own functions too, so the 218 that write don't change one by one. Writes by the server itself, with nobody signed in, pass.
+- **It's asked before the write and again after it.** Before (`a_view_only`, first of the table's triggers), so its words come first. After (`a_view_only_after`), because another trigger may settle whose row it is in between: one puts a merged client's new rows on the client that was kept. A row written without its matter, which a trigger fills in from its parent, is guarded through that parent, or the first check finds no matter to ask about. The test tries each such table that way.
+- **No table is forgotten.** A test reads the catalog for every table that has a `matter_id` or hangs, however many steps down, on one that does (146 today), and each has to be guarded, or be on a short list of a person's own things, with the reason. A new module's table fails the test until its author chooses.
+- **Off until the end.** Until the last pull request, `access_grants.level` takes "viewer" only from the tests, and no function gives it. So each pull request can go live by itself and changes nothing for anyone.
+
+**Pull requests, in order.** Each guards its tables, hides its controls, and tests both through the page's own actions.
+
+- [x] **V1. The rule, and the matter itself.** The level, both functions, the guard and the catalog test, with every table not guarded yet on a "still to do" list. Guarded: `matters`, `matter_team`, `matter_parties`, `matter_holds`, `matter_facts`, `fact_versions`, `matter_closings` and its two, `matter_onboardings` and its steps, `tasks`, `activities`, `name_aliases`, conflicts (`conflict_*`), `clients`, `client_updates`, `client_promises`, `client_instructions`, `waiting_items` and its parts, `record_pins`, `cover_task_moves`, merges, and who a client's contacts are (`people`). The matter's page, its file and the client's page in view-only form. A change to many records leaves the ones they view. `access_grants` and covers need no guard: their functions ask who may decide on the matter.
+- [ ] **V2. Documents and records.** `documents` and what hangs on them (versions, comments, images, edit requests, shares, the lease), `evidence_*`, `record_reviews` and pages, review tables. A viewer opens a document as Docs' own viewer role does, whatever role its sharing gives them.
+- [ ] **V3. Dates and the case.** `events` and their guests, deadlines and reminders, `schedule_changes`, meetings with notes and participants, `discovery_*`, `negotiations`, `offer_*`, `case_theory_versions`, intake assumptions and reviews. Answering an invitation stays theirs.
+- [ ] **V4. What leaves the firm, and money.** `agreements` and what hangs on them, `portal_*`, `release_*`, `mail_*`, `invoices` with lines and payments, `time_entries`, `expenses`, `billing_rates`, `workflow_*`.
+- [ ] **V5. Messages, chat, and turning it on.** `channels` and messages (they read a matter's channel and don't post), a chat that writes to the matter, `ai_work_log`. Then the "still to do" list is empty, the test insists on it, and sharing, requests, notices and Settings → Access offer the level.
+
+**Settled here, so nobody has to guess later**
+- A viewer may ask Spector about the matter in a private chat. It reads as they do. It can't share the chat with the matter's team, save a fact or a document, or act on a card.
+- Time: a viewer can't log time on the matter. Reading time is billed by somebody who works on it.
+- Changing a share from working to viewing hands their open tasks to nobody. The page lists them to be given to someone else, as ending a cover does.
+
+**Tests**
+- Database: for every guarded table, a viewer's insert, update and delete are refused with 42501 and hint `view_only`, and the same writes pass for a member's share. A random firm with every mix of ways in checks "the widest counts" against what each person can do.
+- Real Postgres in CI, and a race: a share narrowed while its holder saves.
+- Browser: Dana shares the lease renewal with Sam to view. Sam opens every tab, finds nothing to press, asks to work on it, and Dana widens it.
+
 ### As built (Slice 5)
 
 - **Three places to look.** "Search these records" on a matter's Records tab, "This record" in the page viewer (every page with the words, and Next match), and ⌘K, whose Records group ends in "See every match" (`/matters/records`, every matter you can open).

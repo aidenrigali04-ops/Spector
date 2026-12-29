@@ -112,12 +112,13 @@ export function BulkBar({ object, noun, params, choices, assign, segments, inSeg
       if (!result.ok) return result.message;
       // None of the matters can be led by them as it is: the selection stays, for someone else.
       if (result.refused.ids.length && !result.changed && !result.unchanged) return noneLedText(words, result.refused);
+      if (result.viewed && !result.changed && !result.unchanged) return `You can view ${result.viewed === 1 ? `this ${noun[0]}` : `these ${noun[1]}`}, not change ${result.viewed === 1 ? "it" : "them"}.`;
       // The ones left out stay selected, the way to find them again; with none left out this lets go of them all.
       selection.select(new Set(result.refused.ids));
       router.refresh();
       const undo = result.undo;
       notify(
-        leadText(said(result.changed + result.unchanged, result.skipped), words, result),
+        leadText(said(result.changed + result.unchanged, result.skipped), words, result) + viewedText(result.viewed),
         result.changed
           ? {
               undo: {
@@ -457,10 +458,20 @@ function NewSegmentDialog({
   );
 }
 
+/** After what a change to many did: the ones it left alone, because they were shared to view. */
+const viewedText = (n = 0) => (n ? `. ${n.toLocaleString("en-US")} ${n === 1 ? "is" : "are"} yours to view, not change` : "");
+
 /** "Deleted 23 clients. 2 weren't: they have matters". */
 function deletedText(object: EditableObject, noun: [string, string], deleted: number, refused: KeptFor[]): string {
   const word = (n: number) => (n === 1 ? noun[0] : noun[1]);
   const done = `Deleted ${deleted.toLocaleString("en-US")} ${word(deleted)}`;
+  const looks = refused.filter((r) => r === "view_only").length;
+  if (looks) {
+    // The rest says its own reason; these come after it.
+    const rest = refused.filter((r) => r !== "view_only");
+    if (!deleted && !rest.length) return `You can view ${looks === 1 ? `this ${noun[0]}` : `these ${noun[1]}`}, not delete ${looks === 1 ? "it" : "them"}`;
+    return deletedText(object, noun, deleted, rest) + viewedText(looks);
+  }
   const kept = refused.length;
   if (!kept) return done;
   const one = kept === 1;

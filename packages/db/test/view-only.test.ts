@@ -1,0 +1,415 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import { SEED, type SpectorDb } from "../src";
+import { asUser, createTestDb, createUser, seedTestFirm, testSpectorDb, type TestPg, type TestTx } from "./harness";
+
+/**
+ * Firm setup slice 4b: a share to look at and not work on. Who it leaves looking, the guard on the tables, and that no
+ * table is forgotten. Nothing gives the level yet, so the shares here are written straight into the table.
+ */
+const { dana, sam, priya } = SEED.people;
+const firm = SEED.firmId;
+const ALEX = "5eed0000-0000-4000-8000-0000000a1e00"; // attorney, on no matter's team
+const MORGAN = "5eed0000-0000-4000-8000-00000000a6a0"; // admin
+
+let pg: TestPg;
+let db: SpectorDb;
+let n = 0;
+const one = async <T>(sql: string, params: unknown[] = []) => (await pg.query<{ v: T }>(sql, params)).rows[0]?.v as T;
+const as = <T>(who: string, sql: string, params: unknown[] = []) => db.asMember(who, async (q) => (await q.query<{ v: T }>(sql, params)).rows[0]?.v as T);
+const outcome = async (p: Promise<unknown>) => p.then(() => "ok", (e: Error & { code?: string; hint?: string }) => (e.hint?.startsWith("view_only") ? e.hint : `${e.code} ${e.message}`));
+
+const client = (name = `Marlowe Freight ${++n}`) =>
+  one<string>("insert into public.clients (workspace_id, kind, name, status, created_by) values ($1, 'organization', $2, 'client', $3) returning id as v", [firm, name, dana]);
+const matter = (c: string, access = "team") =>
+  one<string>("insert into public.matters (workspace_id, client_id, name, access, lead_id, created_by) values ($1, $2, $3, $4, $5, $5) returning id as v", [firm, c, `Matter ${++n}`, access, dana]);
+const person = (name: string) =>
+  one<string>("insert into public.people (workspace_id, first_name, last_name, created_by) values ($1, $2, 'Reyes', $3) returning id as v", [firm, name, dana]);
+const share = (who: string, at: { matter?: string; client?: string }, level: "viewer" | "member" = "viewer", o: { ends?: number; revoked?: boolean } = {}) =>
+  one<string>(
+    `insert into public.access_grants (workspace_id, grantee_id, matter_id, client_id, level, granted_by, created_at, ends_at, revoked_at, revoked_by)
+     values ($1, $2, $3, $4, $5, $6, now() - interval '2 days', now() + make_interval(days => $7), case when $8 then now() end, case when $8 then $6::uuid end) returning id as v`,
+    [firm, who, at.matter ?? null, at.client ?? null, level, dana, o.ends ?? null, o.revoked ?? false]);
+async function cover(who: string, m: string, o: { actions?: string[]; over?: boolean } = {}) {
+  const id = await one<string>(
+    `insert into public.covers (workspace_id, principal_id, substitute_id, granted_by, actions, starts_at, expires_at)
+     values ($1, $2, $3, $2, $4::text[], now() - interval '5 days', now() + make_interval(days => $5)) returning id as v`,
+    [firm, dana, who, o.actions ?? ["tasks"], o.over ? -1 : 3]);
+  await pg.query("insert into public.cover_matters (cover_id, matter_id, workspace_id) values ($1, $2, $3)", [id, m, firm]);
+  return id;
+}
+const onTeam = (who: string, m: string) => pg.query("insert into public.matter_team (matter_id, user_id, role, added_by) values ($1, $2, 'member', $3)", [m, who, dana]);
+const task = (m: string | null, who: string = dana, c: string | null = null) =>
+  one<string>("insert into public.tasks (workspace_id, matter_id, client_id, title, assignee_id, created_by) values ($1, $2, $3, 'Call the clerk', $4, $5) returning id as v", [firm, m, c, who, dana]);
+/** Signed in as somebody, with the rights of the database's own functions: what a write inside one of them meets. */
+const inside = async (who: string, work: (tx: TestTx) => Promise<unknown>) => {
+  const undo = new Error("undo");
+  return outcome(
+    pg.transaction(async (tx) => {
+      await tx.query("select set_config('request.jwt.claim.sub', $1, true)", [who]);
+      await work(tx);
+      throw undo;
+    }).catch((e) => { if (e !== undo) throw e; }),
+  );
+};
+
+beforeAll(async () => {
+  pg = await createTestDb();
+  await seedTestFirm(pg);
+  db = testSpectorDb(pg);
+  for (const [id, email] of [[ALEX, "alex"], [MORGAN, "morgan"]] as const) await createUser(pg, id, `${email}@example.com`);
+  await pg.query("insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'attorney'), ($1, $3, 'admin')", [firm, ALEX, MORGAN]);
+  await pg.query("update public.workspace_members set created_at = now() - interval '1 year' where workspace_id = $1", [firm]);
+}, 120_000);
+
+// ───────────────────────────── every table has an answer ─────────────────────────────
+
+/** A person's own things about a matter, or what only its managers and the database write. None needs the guard. */
+const NOT_GUARDED: Record<string, string> = {
+  access_grants: "written by the access functions, which ask private.can_decide_access: a viewer never manages the matter",
+  access_requests: "a viewer's own: it's how they ask to work on the matter",
+  audit_events: "the log. Only the database writes it",
+  cover_matters: "written by grant_cover, which asks for a way in without a cover or a share",
+  notifications: "each person's own",
+  document_user_state: "each person's own: what they starred and where they were",
+  conversation_reads: "the log of what a chat read. A viewer's own chats read the matter",
+  conversation_marks: "each person's own",
+  answer_feedback: "each person's own",
+  member_memories: "each person's own",
+  channel_prefs: "each person's own",
+};
+/** Whose turn comes with a later pull request (docs/phases/phase-1-firm-setup.md, slice 4b). The last one leaves this empty. */
+const STILL_TO_DO: Record<string, string[]> = {
+  "V2, documents and records": [
+    "documents", "document_comments", "document_comment_reactions", "document_edit_requests", "document_images", "document_locks", "document_shares", "document_versions",
+    "evidence_files", "evidence_page_comparisons", "evidence_page_texts", "evidence_pages", "evidence_spans", "record_review_pages", "record_reviews",
+    "review_cells", "review_columns", "review_decisions", "review_rows", "review_tables",
+  ],
+  "V3, dates and the case": [
+    "events", "event_guests", "event_occurrence_answers", "deadline_reminders", "deadline_reviews", "schedule_changes", "schedule_change_rows",
+    "meeting_sessions", "meeting_notes", "meeting_note_revisions", "meeting_participants", "meeting_consents", "meeting_shares", "meeting_recaps",
+    "discovery_extensions", "discovery_items", "discovery_objections", "discovery_production_links", "discovery_response_versions", "discovery_reviews", "discovery_sets",
+    "negotiations", "offer_counsel_notes", "offer_events", "case_theory_versions", "theory_review_items",
+    "intake_assumptions", "intake_assumption_revisions", "intake_inquiries", "intake_reviews",
+  ],
+  "V4, what leaves the firm, and money": [
+    "agreements", "agreement_access_codes", "agreement_access_grants", "agreement_approvals", "agreement_events", "agreement_field_values",
+    "agreement_host_sessions", "agreement_outbox", "agreement_recipients",
+    "portal_requests", "portal_request_notes", "portal_uploads", "release_requests", "release_attachments", "release_events", "release_facts", "release_handoffs", "release_recipients",
+    "mail_threads", "mail_messages", "email_outbox",
+    "credit_notes", "credit_note_lines", "refunds", "client_credits", "client_credit_uses", "payment_disputes", "payment_dispute_files",
+    "invoices", "invoice_events", "invoice_lines", "invoice_pay_links", "invoice_recipients", "payments", "payment_provider_events", "billing_rates", "time_entries", "expenses", "timers",
+    "workflow_events", "workflow_jobs", "workflow_proposals", "workflow_runs", "workflow_decisions", "workflow_outbox", "workflow_proposal_revisions", "workflow_receipts",
+  ],
+  "V5, messages and chat": [
+    "channels", "channel_members", "channel_messages", "message_edits", "channel_redirects", "channel_typing", "message_drafts", "message_files", "message_mentions", "message_pins", "message_records",
+    "message_reactions", "message_tasks", "saved_messages", "scheduled_messages", "thread_follows",
+    "conversations", "conversation_documents", "conversation_shares", "messages", "verification_runs", "check_results", "citations", "run_events", "ai_work_log",
+  ],
+};
+
+describe("every table that hangs on a matter", () => {
+  // tgtype: for each row (1), before (2), on insert (4), delete (8) and update (16).
+  const ON_EVERY_WRITE = 1 + 2 + 4 + 8 + 16;
+  const linked = async () =>
+    (await pg.query<{ t: string; guarded: boolean }>(
+      `with recursive tabs as (
+         select c.oid, c.relname::text as t,
+           c.relname = 'matters' or exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'matter_id' and not a.attisdropped) as m
+         from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p')),
+       -- All the way down: a reaction hangs on a comment, which hangs on a document, which has a matter.
+       hangs as (
+         select oid from tabs where m
+         union
+         select k.conrelid from pg_constraint k join hangs h on h.oid = k.confrelid where k.contype = 'f')
+       select d.t, exists (select 1 from pg_trigger g where g.tgrelid = d.oid and g.tgfoid = 'private.refuse_viewer()'::regprocedure and g.tgtype = $1 and g.tgenabled = 'O') as guarded
+       from tabs d join hangs h on h.oid = d.oid
+       order by 1`,
+      [ON_EVERY_WRITE],
+    )).rows;
+
+  it("is guarded, or somebody said why not", async () => {
+    const todo = Object.values(STILL_TO_DO).flat();
+    const open = (await linked()).filter((r) => !r.guarded).map((r) => r.t);
+    // A new table lands here: give it the guard (private.refuse_viewer), or say above whose own it is.
+    expect(open.filter((t) => !(t in NOT_GUARDED) && !todo.includes(t))).toEqual([]);
+    // And the lists name nothing that's guarded by now, or gone.
+    expect([...Object.keys(NOT_GUARDED), ...todo].filter((t) => !open.includes(t))).toEqual([]);
+    expect(new Set(todo).size).toBe(todo.length);
+  });
+
+  it("is refused by the guard before anything else is said of the write", async () => {
+    const late = await pg.query<{ t: string; first: string }>(
+      `select c.relname::text as t, (select min(g.tgname::text collate "C") from pg_trigger g where g.tgrelid = c.oid and not g.tgisinternal and g.tgtype & 2 = 2) as first
+       from pg_class c where exists (select 1 from pg_trigger g where g.tgrelid = c.oid and g.tgfoid = 'private.refuse_viewer()'::regprocedure)`);
+    expect(late.rows.filter((r) => r.first !== "a_view_only")).toEqual([]);
+  });
+
+  it("and is asked again of the row as it's written, where the row says whose it is: another trigger may have moved it", async () => {
+    const once = await pg.query<{ t: string }>(
+      `select g.tgrelid::regclass::text as t from pg_trigger g
+       where g.tgfoid = 'private.refuse_viewer()'::regprocedure and g.tgname = 'a_view_only' and (g.tgnargs = 0 or encode(g.tgargs, 'escape') = 'matter\\000')
+         -- for each row (1), after (not 2), on insert (4) and update (16); the same columns.
+         and not exists (select 1 from pg_trigger a where a.tgrelid = g.tgrelid and a.tgfoid = g.tgfoid and a.tgtype = 1 + 4 + 16 and a.tgargs = g.tgargs
+                         and a.tgattr::text = g.tgattr::text and a.tgenabled = 'O')`);
+    expect(once.rows).toEqual([]);
+  });
+});
+
+// ───────────────────────────── who only looks ─────────────────────────────
+
+describe("the widest way in counts", () => {
+  const cases: [string, boolean, boolean, (c: string, m: string) => Promise<unknown>][] = [
+    ["a share to view", true, true, (_c, m) => share(ALEX, { matter: m })],
+    ["a share to view all of the client's matters", true, true, (c) => share(ALEX, { client: c })],
+    ["both of those", true, true, async (c, m) => { await share(ALEX, { matter: m }); await share(ALEX, { client: c }); }],
+    ["a share to work on it", true, false, (_c, m) => share(ALEX, { matter: m }, "member")],
+    ["the client to view and the matter to work on", true, false, async (c, m) => { await share(ALEX, { client: c }); await share(ALEX, { matter: m }, "member"); }],
+    ["the matter to view and the client to work on", true, false, async (c, m) => { await share(ALEX, { matter: m }); await share(ALEX, { client: c }, "member"); }],
+    ["to view, and a share to work that ended", true, true, async (c, m) => { await share(ALEX, { matter: m }); await share(ALEX, { client: c }, "member", { ends: -1 }); }],
+    ["to view, and a share to work that was revoked", true, true, async (c, m) => { await share(ALEX, { matter: m }); await share(ALEX, { client: c }, "member", { revoked: true }); }],
+    ["to view, and on the team", true, false, async (_c, m) => { await share(ALEX, { matter: m }); await onTeam(ALEX, m); }],
+    ["to view, and covering for its lead", true, false, async (_c, m) => { await share(ALEX, { matter: m }); await cover(ALEX, m); }],
+    ["to view, and a cover that's over", true, true, async (_c, m) => { await share(ALEX, { matter: m }); await cover(ALEX, m, { over: true }); }],
+    ["a share to view that ended", false, false, (_c, m) => share(ALEX, { matter: m }, "viewer", { ends: -1 })],
+    ["nothing", false, false, async () => {}],
+    ["to view a matter that's open to the firm since", true, false, async (_c, m) => { await share(ALEX, { matter: m }); await pg.query("update public.matters set access = 'open' where id = $1", [m]); }],
+    ["to view a matter that's walled since", false, false, async (_c, m) => { await share(ALEX, { matter: m }); await pg.query("update public.matters set access = 'walled' where id = $1", [m]); }],
+  ];
+  it.each(cases)("%s", async (_what, reads, looks, give) => {
+    const c = await client();
+    const m = await matter(c);
+    await give(c, m);
+    expect([await as(ALEX, "select private.can_read_matter($1) as v", [m]), await as(ALEX, "select private.views_matter_only($1) as v", [m])]).toEqual([reads, looks]);
+    expect(await one("select private.member_views_only($1, $2) as v", [ALEX, m])).toBe(looks);
+    // The client follows: it's the one matter they could open.
+    expect(await as(ALEX, "select private.views_client_only($1) as v", [c])).toBe(looks);
+    expect(await one("select private.member_views_client_only($1, $2) as v", [ALEX, c])).toBe(looks);
+  });
+
+  it("an owner or an admin works on whatever they open, and nobody asks it of somebody else", async () => {
+    const m = await matter(await client());
+    await share(MORGAN, { matter: m });
+    expect(await as(MORGAN, "select private.views_matter_only($1) as v", [m])).toBe(false);
+    expect(await outcome(as(ALEX, "select private.member_views_only($1, $2) as v", [MORGAN, m]))).toContain("42501");
+    expect(await outcome(as(ALEX, "select private.member_views_client_only($1, $2) as v", [MORGAN, m]))).toContain("42501");
+  });
+
+  it("a client they work on one matter of is theirs to change", async () => {
+    const c = await client();
+    await share(ALEX, { client: c });
+    const [seen, worked] = [await matter(c), await matter(c)];
+    expect(await as(ALEX, "select private.views_client_only($1) as v", [c])).toBe(true);
+    await onTeam(ALEX, worked);
+    expect(await as(ALEX, "select private.views_client_only($1) as v", [c])).toBe(false);
+    expect(await as(ALEX, "select private.views_matter_only($1) as v", [seen])).toBe(true);
+  });
+});
+
+// ───────────────────────────── the guard ─────────────────────────────
+
+describe("a matter somebody can view", () => {
+  let c: string, m: string, parent: Record<string, string>;
+  beforeAll(async () => {
+    c = await client();
+    m = await matter(c);
+    await share(ALEX, { matter: m });
+    await share(sam, { matter: m }, "member");
+    parent = {
+      matter_closings: await one("insert into public.matter_closings (workspace_id, matter_id, version) values ($1, $2, 1) returning id as v", [firm, m]),
+      waiting_items: await one("insert into public.waiting_items (workspace_id, matter_id, expected_result, counterparty, review_on, owner_id, created_by) values ($1, $2, 'Signed lease', 'Acme', current_date, $3, $3) returning id as v", [firm, m, dana]),
+      negotiations: await one("insert into public.negotiations (workspace_id, matter_id, title) values ($1, $2, 'Lease buyout') returning id as v", [firm, m]),
+      matter_parties: await one("insert into public.matter_parties (workspace_id, matter_id, person_id, role, created_by) values ($1, $2, $3, 'witness', $4) returning id as v", [firm, m, await person("Ines"), dana]),
+    };
+  });
+
+  it("takes no write to any guarded table, even inside the database's own functions", async () => {
+    const guarded = (await pg.query<{ t: string; how: string }>(
+      `select g.tgrelid::regclass::text as t, encode(g.tgargs, 'escape') as how from pg_trigger g where g.tgfoid = 'private.refuse_viewer()'::regprocedure and g.tgname = 'a_view_only' order by 1`)).rows;
+    expect(guarded.length).toBeGreaterThan(20);
+    const said: Record<string, string> = {};
+    for (const { t, how } of guarded) {
+      const [kind, table, column] = how.split("\\000");
+      if (kind === "matter" || kind === "client" || kind === "record" || t === "name_aliases" || t === "people") continue; // Below, each its own way.
+      if (t === "matter_onboarding_steps") continue; // A signed engagement's: private.onboarding_member_reads' tests make one.
+      if (kind === "parent" && !parent[table!]) throw new Error(`${t} is guarded through ${table}: make one above, to try it`);
+      const [col, value] = kind === "parent" ? [column!, parent[table!]!] : ["matter_id", m];
+      for (const [who, name] of [[ALEX, "viewer"], [sam, "worker"]] as const) {
+        const got = await inside(who, (tx) => tx.query(`insert into public.${t} (${col}) values ($1)`, [value]));
+        if ((got === "view_only") !== (name === "viewer")) said[`${t}, ${name}`] = got;
+      }
+    }
+    expect(said).toEqual({});
+  });
+
+  it("can't be changed, worked on or added to by them, and can by whoever shares its work", async () => {
+    const t = await task(m);
+    const tries: [string, string, unknown[]][] = [
+      ["a task", "insert into public.tasks (workspace_id, matter_id, title) values ($1, $2, 'Ask for the file') returning id as v", [firm, m]],
+      ["a task's end", "update public.tasks set completed_at = now() where id = $1 returning id as v", [t]],
+      ["a call", "insert into public.activities (workspace_id, matter_id, kind, body) values ($1, $2, 'note', 'Spoke to them') returning id as v", [firm, m]],
+      ["a wait", "insert into public.waiting_items (workspace_id, matter_id, expected_result, counterparty, review_on) values ($1, $2, 'A reply', 'Acme', current_date) returning id as v", [firm, m]],
+      ["its name", "update public.matters set name = 'Mine now' where id = $1 returning id as v", [m]],
+    ];
+    for (const [what, sql, params] of tries) {
+      expect([what, await outcome(asUser(pg, ALEX, (tx) => tx.query(sql, params)))]).toEqual([what, "view_only"]);
+      expect([what, await outcome(asUser(pg, sam, (tx) => tx.query(sql, params)))]).toEqual([what, "ok"]);
+    }
+    // A member deletes a task by marking it; a function that takes the row away meets the guard as well.
+    expect(await inside(ALEX, (tx) => tx.query("delete from public.tasks where id = $1", [t]))).toBe("view_only");
+    // They read all of it as the team does.
+    expect(await as(ALEX, "select title as v from public.tasks where id = $1", [t])).toBe("Call the clerk");
+  });
+
+  it("isn't left by moving a row off it, or entered by moving one on", async () => {
+    const theirs = await task(null, ALEX);
+    const its = await task(m);
+    expect(await inside(ALEX, (tx) => tx.query("update public.tasks set matter_id = $2 where id = $1", [theirs, m]))).toBe("view_only");
+    expect(await inside(ALEX, (tx) => tx.query("update public.tasks set matter_id = null where id = $1", [its]))).toBe("view_only");
+    expect(await inside(ALEX, (tx) => tx.query("update public.tasks set title = 'My own' where id = $1", [theirs]))).toBe("ok");
+  });
+
+  it("and whoever works on another matter of the client makes a new one there", async () => {
+    const c = await client();
+    await share(ALEX, { client: c });
+    await matter(c);
+    await onTeam(ALEX, await matter(c));
+    const made = await outcome(asUser(pg, ALEX, (tx) => tx.query("insert into public.matters (workspace_id, client_id, name, access, lead_id) values ($1, $2, 'Another', 'team', $3)", [firm, c, ALEX])));
+    expect(made).toBe("ok");
+  });
+
+  it("isn't reached by the name of a client merged into its own", async () => {
+    const [kept, gone] = [await client(), await client()];
+    await matter(kept);
+    await as(dana, "select public.merge_records('client', $1, $2) as v", [kept, gone]);
+    await share(ALEX, { client: kept });
+    const note = (who: string) => inside(who, (tx) => tx.query("insert into public.activities (workspace_id, client_id, kind, body) values ($1, $2, 'note', 'Spoke to them')", [firm, gone]));
+    expect([await note(ALEX), await note(sam)]).toEqual(["view_only", "ok"]);
+  });
+
+  it("keeps its parties' other names", async () => {
+    const add = (tx: TestTx) => tx.query("insert into public.name_aliases (workspace_id, party_id, alias) values ($1, $2, 'Old Harbor')", [firm, parent.matter_parties]);
+    expect(await inside(ALEX, add)).toBe("view_only");
+    expect(await inside(sam, add)).not.toBe("view_only");
+  });
+
+  it("keeps the note on top of it, and of its client: that's everybody's, not each person's own", async () => {
+    const at = { matter: m, client: c };
+    for (const object of ["matter", "client"] as const) {
+      const note = await one<string>(`insert into public.activities (workspace_id, ${object}_id, kind, body, created_by) values ($1, $2, 'note', 'Read this first', $3) returning id as v`, [firm, at[object], dana]);
+      const pin = (tx: TestTx) => tx.query("insert into public.record_pins (workspace_id, object, record_id, activity_id) values ($1, $2, $3, $4)", [firm, object, at[object], note]);
+      expect([object, await outcome(asUser(pg, ALEX, pin)), await outcome(asUser(pg, sam, pin))]).toEqual([object, "view_only", "ok"]);
+      await pg.query("insert into public.record_pins (workspace_id, object, record_id, activity_id, pinned_by) values ($1, $2, $3, $4, $5)", [firm, object, at[object], note, dana]);
+      expect([object, await outcome(asUser(pg, ALEX, (tx) => tx.query("delete from public.record_pins where object = $1 and record_id = $2", [object, at[object]])))]).toEqual([object, "view_only"]);
+    }
+  });
+
+  it("lets their client be, and a new matter for it", async () => {
+    expect(await inside(ALEX, (tx) => tx.query("update public.clients set name = 'Mine' where id = $1", [c]))).toBe("view_only");
+    expect(await inside(ALEX, (tx) => tx.query("insert into public.matters (workspace_id, client_id, name) values ($1, $2, 'Another')", [firm, c]))).toBe("view_only");
+    expect(await inside(ALEX, (tx) => tx.query("insert into public.client_updates (client_id) values ($1)", [c]))).toBe("view_only");
+    expect(await inside(sam, (tx) => tx.query("update public.clients set name = 'Ours' where id = $1", [c]))).toBe("ok");
+    // Who its contacts are is the client's. The person is the firm's, and anybody's to keep up to date.
+    const ines = await person("Ines");
+    expect(await inside(ALEX, (tx) => tx.query("update public.people set client_id = $2 where id = $1", [ines, c]))).toBe("view_only");
+    await pg.query("update public.people set client_id = $2 where id = $1", [ines, c]);
+    expect(await inside(ALEX, (tx) => tx.query("update public.people set client_id = null where id = $1", [ines]))).toBe("view_only");
+    expect(await inside(ALEX, (tx) => tx.query("update public.people set phone = '212 555 0100' where id = $1", [ines]))).toBe("ok");
+    expect(await inside(sam, (tx) => tx.query("update public.people set client_id = null where id = $1", [ines]))).toBe("ok");
+  });
+
+  it("is written by the server, and by whoever else, as before", async () => {
+    expect(await outcome(task(m))).toBe("ok");
+    const own = await matter(await client());
+    await onTeam(ALEX, own);
+    expect(await outcome(asUser(pg, ALEX, (tx) => tx.query("insert into public.tasks (workspace_id, matter_id, title) values ($1, $2, 'On my own matter')", [firm, own])))).toBe("ok");
+  });
+
+  it("goes back to being theirs to work on the moment the share says so, and stops when it ends", async () => {
+    const it = await matter(await client());
+    const id = await share(ALEX, { matter: it });
+    const write = () => outcome(asUser(pg, ALEX, (tx) => tx.query("insert into public.tasks (workspace_id, matter_id, title) values ($1, $2, 'Now')", [firm, it])));
+    expect(await write()).toBe("view_only");
+    await pg.query("update public.access_grants set level = 'member' where id = $1", [id]);
+    expect(await write()).toBe("ok");
+    await pg.query("update public.access_grants set level = 'viewer', ends_at = now() - interval '1 second' where id = $1", [id]);
+    expect(await write()).toMatch(/^42501/);
+  });
+});
+
+describe("work isn't given to somebody who can only look", () => {
+  it("a task, a wait and a promise", async () => {
+    const c = await client();
+    const m = await matter(c);
+    await share(ALEX, { matter: m });
+    await share(sam, { matter: m }, "member");
+    const give = (who: string) => outcome(asUser(pg, dana, (tx) => tx.query("insert into public.tasks (workspace_id, matter_id, title, assignee_id) values ($1, $2, 'Draft it', $3)", [firm, m, who])));
+    expect([await give(ALEX), await give(sam)]).toEqual(["view_only_owner", "ok"]);
+    const t = await task(m);
+    expect(await outcome(asUser(pg, dana, (tx) => tx.query("update public.tasks set assignee_id = $2 where id = $1", [t, ALEX])))).toBe("view_only_owner");
+    expect(await inside(dana, (tx) => tx.query("insert into public.waiting_items (workspace_id, matter_id, expected_result, counterparty, review_on, backup_id) values ($1, $2, 'A reply', 'Acme', current_date, $3)", [firm, m, ALEX]))).toBe("view_only_owner");
+    expect(await inside(dana, (tx) => tx.query("insert into public.client_promises (client_id, matter_id, owner_id) values ($1, $2, $3)", [c, m, ALEX]))).toBe("view_only_owner");
+    // What they had before they could only look stays with them, and somebody else can still change it.
+    const had = await task(m, ALEX);
+    expect(await outcome(asUser(pg, dana, (tx) => tx.query("update public.tasks set title = 'Draft it by Friday' where id = $1", [had])))).toBe("ok");
+  });
+});
+
+describe("what goes on around them", () => {
+  it("an ended cover is settled by whoever's page comes first, a viewer's too", async () => {
+    const m = await matter(await client());
+    await share(ALEX, { matter: m });
+    const id = await cover(priya, m, { over: true });
+    const t = await task(m, priya);
+    await pg.query(
+      `insert into public.cover_task_moves (workspace_id, cover_id, task_id, matter_id, original_assignee, request_revision, moved_revision, status, requested_by, decided_by, decided_at)
+       select $1, $2, $3, $4, $5, revision, revision, 'approved', $5, $5, now() from public.tasks where id = $3`, [firm, id, t, m, dana]);
+    expect(await as<number>(ALEX, "select public.settle_covers($1) as v", [firm])).toBeGreaterThan(0);
+    expect(await one("select assignee_id as v from public.tasks where id = $1", [t])).toBe(dana);
+    // And that opened nothing for them.
+    expect(await outcome(as(ALEX, "update public.tasks set title = 'Mine' where id = $1 returning id as v", [t]))).toBe("view_only");
+  });
+
+  it("two contacts are merged though one is on a matter they view, and a client they view isn't", async () => {
+    const m = await matter(await client());
+    await share(ALEX, { matter: m });
+    const [keep, gone] = [await person("Rosa"), await person("Rosa")];
+    await pg.query("insert into public.matter_parties (workspace_id, matter_id, person_id, role, created_by) values ($1, $2, $3, 'witness', $4)", [firm, m, gone, dana]);
+    expect(await outcome(as(ALEX, "select public.merge_records('person', $1, $2) as v", [keep, gone]))).toBe("ok");
+    expect(await one("select count(*)::int as v from public.matter_parties where matter_id = $1 and person_id = $2", [m, keep])).toBe(1);
+    const [seen, other] = [await client("Pellworth Marine"), await client("Pellworth Marine Holdings")];
+    await share(ALEX, { matter: await matter(seen) });
+    expect(await outcome(as(ALEX, "select public.merge_records('client', $1, $2) as v", [other, seen]))).toBe("view_only");
+  });
+
+  it("a cover without tasks isn't widened by a share to view", async () => {
+    const m = await matter(await client());
+    await cover(ALEX, m, { actions: [] });
+    await share(ALEX, { matter: m });
+    const write = () => outcome(asUser(pg, ALEX, (tx) => tx.query("insert into public.tasks (workspace_id, matter_id, title) values ($1, $2, 'x')", [firm, m])));
+    expect(await write()).toContain("doesn't include working its tasks");
+    await pg.query("update public.access_grants set level = 'member' where matter_id = $1", [m]);
+    expect(await write()).toBe("ok");
+  });
+
+  it("a change to many is refused whole when one of them is only theirs to view, so whoever asks leaves those out", async () => {
+    const [c, other] = [await client(), await client()];
+    const [seen, own] = [await matter(c), await matter(other)];
+    await share(ALEX, { matter: seen });
+    await onTeam(ALEX, own);
+    const change = (ids: string[]) => outcome(as(ALEX, "select public.bulk_update('matter', $1::uuid[], 'jurisdiction', to_jsonb('NY'::text)) as v", [ids]));
+    const held = () => one("select array[(select jurisdiction from public.matters where id = $1), (select jurisdiction from public.matters where id = $2)] as v", [seen, own]);
+    expect([await change([own, seen]), await held()]).toEqual(["view_only", [null, null]]);
+
+    const among = (who: string, object: string, ids: string[]) => as(who, "select coalesce(array_agg(x), '{}') as v from private.view_only_among($1, $2::uuid[]) x", [object, ids]);
+    expect([await among(ALEX, "matter", [own, seen]), await among(ALEX, "client", [other, c])]).toEqual([[seen], [c]]);
+    expect([await among(dana, "matter", [own, seen]), await among(ALEX, "person", [seen])]).toEqual([[], []]);
+    expect([await change([own]), await held()]).toEqual(["ok", [null, "NY"]]);
+  });
+
+  it("nothing gives the level yet", async () => {
+    const m = await matter(await client());
+    const id = await as<string>(dana, "select public.share_matter($1, $2) as v", [m, ALEX]);
+    expect(await one("select level as v from public.access_grants where id = $1", [id])).toBe("member");
+    expect(await outcome(as(dana, "update public.access_grants set level = 'viewer' where id = $1 returning id as v", [id]))).toContain("42501");
+  });
+});

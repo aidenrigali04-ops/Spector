@@ -6,6 +6,7 @@ import { CircleCheck, Lock, TriangleAlert } from "lucide-react";
 import { useRef, useState, useTransition } from "react";
 import { checkConflicts, decideConflicts, type SearchResult } from "@/app/(paper)/(app)/matters/actions";
 import type { SaveResult } from "@/app/(paper)/(app)/clients/property-actions";
+import { VIEW_ONLY } from "@/lib/view-only";
 import type { MatterConflictHit, MatterDetail } from "@/server/crm/matter-record";
 import { Badge, Button, type BadgeTone } from "../ui";
 import { ConflictHitItem } from "./conflict-hits";
@@ -90,7 +91,7 @@ export function ConflictsPanel({
       }
       setDoing(null);
       if (result.ok) announce(`Search finished: ${found(result.hits)}`);
-      else setFailure(result.reason === "missing" ? GONE : result.reason === "partial" ? WALLED : "Couldn't run the conflict search. Try again.");
+      else setFailure(result.reason === "missing" ? GONE : result.reason === "partial" ? WALLED : result.reason === "view_only" ? VIEW_ONLY.matter : "Couldn't run the conflict search. Try again.");
     });
   };
 

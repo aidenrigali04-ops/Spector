@@ -4,6 +4,7 @@ import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { stopText } from "@/components/crm/merge-rows";
 import { mergeCandidates, mergePreview, type DuplicateRecord, type MergeObject, type MergePreview, type MergeStop } from "@/server/crm/merge";
+import { viewOnlyWords } from "@/server/crm/view-only";
 import { call, tryAsViewer } from "@/server/sql";
 
 /*
@@ -53,6 +54,8 @@ export async function mergeRecords(input: { object: MergeObject; keep: string; o
     call<{ merged: boolean; reason?: MergeRefusal; moved?: Record<string, number> }>(q, "public.merge_records($1, $2, $3, $4)", [object, keep, other, take]),
   );
   if (error) {
+    const words = viewOnlyWords(error);
+    if (words) return { ok: false, reason: "failed", message: words };
     // A value the database won't hold (an archived option picked a moment after it was archived), or a record
     // that changed as it merged: nothing moved.
     if (error.code === "23514" || error.code === "40001") return { ok: false, reason: "failed", message: "A picked value can't be saved any more. Review the merge and try again." };
