@@ -14,6 +14,7 @@ import { ActionItemsCard, useActionItems } from "./action-items";
 import { Composer, type ComposerHandle, type Outgoing } from "./composer";
 import { useLive } from "./live";
 import { Message, NewLine, useList } from "./message";
+import { NoComposer } from "./no-composer";
 import { BACK } from "./phone";
 import { SpectorCard, useSpector } from "./spector";
 import { SpectorMenu } from "./spector-menu";
@@ -288,9 +289,9 @@ export function Thread({
       {channel.canPost ? (
         <Composer ref={box} channel={channel} thread={rootId} data={{ ...data, draft }} timeZone={timeZone} autoFocus={autoFocus} onSend={send} onAsk={data.spector ? (question, namesRecord) => void spector.ask(question, namesRecord) : undefined} onEditLast={list.editLast} onFocus={onFocus} />
       ) : (
-        <p className="m-4 mt-0 rounded-md border border-line bg-surface px-4 py-3 text-sm text-muted" role="status">
+        <NoComposer ref={box} onAsk={data.spector ? (question) => void spector.ask(question) : undefined}>
           {channel.archivedAt ? "This channel is archived, and no one can reply in it." : channel.onlyView ? lookOnly(channel.onlyView, "reply in it") : "You can't reply in this conversation."}
-        </p>
+        </NoComposer>
       )}
     </aside>
   );

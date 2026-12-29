@@ -52,6 +52,8 @@ export const SEED_TIME = {
     { by: SAM, matter: RIDGEWAY_ACQUISITION, daysAgo: 6, minutes: 150, narrative: "Reviewed the seller's disclosure schedules" },
     { by: SAM, matter: RIDGEWAY_ACQUISITION, daysAgo: 2, minutes: 60, narrative: "Call with the seller's counsel on indemnity caps" },
   ] satisfies SeedEntry[],
+  /** The contract dispute's fee budget. */
+  budgetCents: 27_500_00,
   expenses: [
     { by: SAM, matter: CONTRACT_DISPUTE, daysAgo: 8, type: "courier", description: "Courier: records to the court reporter", quantity: 1, unitCents: 4500 },
     { by: PRIYA, matter: CONTRACT_DISPUTE, daysAgo: 5, type: "filing_fee", description: "Motion filing fee", quantity: 1, unitCents: 6000 },
@@ -96,4 +98,13 @@ export async function seedLocalTime(db: SpectorDb, now: Date = new Date()): Prom
       ]),
     );
   }
+  // The dispute is a little past 80% of its fee budget, and Sam, who leads it, was told of that before today.
+  await db.asServer((q) =>
+    q.query("insert into public.matter_billing (matter_id, workspace_id, fee_budget_cents, fee_budget_told, updated_by) values ($1, $2, $3, 80, $4) on conflict (matter_id) do nothing", [
+      CONTRACT_DISPUTE,
+      FIRM,
+      SEED_TIME.budgetCents,
+      DANA,
+    ]),
+  );
 }

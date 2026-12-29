@@ -2,7 +2,7 @@
 
 import { US_STATES, clockLabel, exactTime, formatMoney, fullDate, relativeTime, shortDay, zonedParts } from "@spector/core";
 import { clsx } from "clsx";
-import { BadgeCheck, Bell, Circle, CircleCheck, Flag, Hourglass, Landmark, LockKeyhole, LockKeyholeOpen, Settings } from "lucide-react";
+import { BadgeCheck, Bell, Circle, CircleCheck, Flag, Gauge, Hourglass, Landmark, LockKeyhole, LockKeyholeOpen, Settings } from "lucide-react";
 import Link from "next/link";
 import { Popover as RadixPopover } from "radix-ui";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -26,7 +26,8 @@ import { useShell } from "./shell-context";
  * a client sent for something they were asked for (client portal, Slice 4) is from them, with its matter under it. An
  * intake form is from whoever sent it, with what they wrote, and opens the lead it made. Someone asking for access to a
  * matter says why; the answer, declined, names neither the matter nor who said no. A share and a cover say until when.
- * A dispute is from no one: the client's bank opens it and decides, and it opens the invoice.
+ * A dispute is from no one: the client's bank opens it and decides, and it opens the invoice. Nor is a fee budget, which
+ * opens the matter.
  */
 
 type Tab = "unread" | "all";
@@ -69,7 +70,7 @@ export function noticeBy(n: Notice): string {
 }
 
 /** A notice no one sent, or that doesn't say who did: a deadline's reminder, an agreement that expired, a request that was declined. It reads on its own, with its record under it. */
-const fromNoOne = (n: Notice) => n.kind === "deadline" || n.kind === "agreement_expired" || n.kind === "bar_check" || n.kind === "dispute" || (n.kind === "access_answer" && !n.key.actor) || words(n) === null;
+const fromNoOne = (n: Notice) => n.kind === "deadline" || n.kind === "agreement_expired" || n.kind === "bar_check" || n.kind === "dispute" || n.kind === "budget" || (n.kind === "access_answer" && !n.key.actor) || words(n) === null;
 
 /** The notice in words, after the name noticeBy gives; one that no one sent, in words of its own. */
 export const noticeText = (n: Notice): string => words(n) ?? "There's something new here. Reload the page to see what it is.";
@@ -184,6 +185,11 @@ function words(n: Notice): string | null {
       if (n.dispute?.state === "won") return `You won the dispute${on}: the firm keeps ${money}`;
       if (n.dispute?.state === "lost") return `You lost the dispute${on}: the client's bank took back ${money}`;
       return `A client's bank disputes ${n.dispute?.cents ? money : "a payment"}${on}${n.dispute?.respondBy ? `. Answer by ${shortDay(n.dispute.respondBy)}` : ""}`;
+    }
+    case "budget": {
+      const all = n.budget?.mark === 100;
+      if (n.count > 1) return `${about(n)} have used ${all ? "all" : "80%"} of their fee budgets`;
+      return all ? "The fee budget is all used" : "80% of the fee budget is used";
     }
     case "agreement_expired":
       return n.count > 1 ? `${n.count} agreements expired before they were finished` : `Expired before it was finished: ${n.ending?.title ?? "an agreement"}`;
@@ -456,6 +462,10 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
                           className={clsx("mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full", n.dispute?.state === "opened" ? "bg-danger-soft text-danger" : "bg-surface text-icon")}
                         >
                           <Landmark className="size-3.5" />
+                        </span>
+                      ) : n.kind === "budget" ? (
+                        <span aria-hidden className={clsx("mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full", n.budget?.mark === 100 ? "bg-danger-soft text-danger" : "bg-warn-soft text-warn")}>
+                          <Gauge className="size-3.5" />
                         </span>
                       ) : n.kind === "access_answer" && fromNoOne(n) ? (
                         <span aria-hidden className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-surface text-icon">
