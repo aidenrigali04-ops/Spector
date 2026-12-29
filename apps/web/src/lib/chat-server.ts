@@ -53,7 +53,8 @@ import { localDbOn } from "./local-db";
 import { chatTurnCounter, liveChatRefusal } from "./shared-stores";
 import { errorSummary } from "./error-summary";
 import { flushWorkLog, workLogged } from "./work-log";
-import { chatsOfClientsWhoDeclinedAi, textsNamingWhoDeclinedAi } from "@/server/ai/consent";
+import { anyoneDeclinedAi, chatsOfClientsWhoDeclinedAi, textsNamingWhoDeclinedAi } from "@/server/ai/consent";
+import { recallByClientChoice } from "@/server/chat/client-choice";
 
 /**
  * The chat routes' request handling, kept apart from the route files so it can be tested without a server:
@@ -430,6 +431,13 @@ export async function turnDocuments(
       return none;
     }
     const stored = await chatDocument(db, member, conversationId);
+    // Its text isn't kept, so it can't be read again for the name of a client who declined AI use after it was sent: it's
+    // asked for again, and read then. Not knowing is the same.
+    const declinedSince = stored && (await anyoneDeclinedAi(db, member.firmId, stored.savedAt).catch(() => null));
+    if (stored && declinedSince !== false) {
+      if (declinedSince) await removeChatDocument(db, member, conversationId, store).catch((err: unknown) => console.error("Clearing a chat's document failed", errorSummary(err)));
+      return { documents: [], documentGone: true };
+    }
     if (stored && (await fileThere(store, stored.fileRef, signal))) {
       return { documents: [{ name: stored.name, text: null, fileRef: stored.fileRef, chars: stored.chars }], documentGone: false };
     }
@@ -534,8 +542,8 @@ export async function summarizeIfDue(db: SpectorDb, member: Actor, conversationI
     const due = await summaryDue(db, member, conversationId);
     if (!due) return;
     // It runs after the answer, on older messages: the client's choice on AI use is read again for them.
-    if ((await chatsOfClientsWhoDeclinedAi(db, member.firmId)).has(conversationId)) return;
-    if ((await textsNamingWhoDeclinedAi(db, member.firmId, due.turns.flatMap((t) => (t.role === "user" ? [t.text] : [])))).size) return;
+    if ((await chatsOfClientsWhoDeclinedAi(db, member.firmId, [conversationId])).size) return;
+    if ((await textsNamingWhoDeclinedAi(db, member.firmId, due.turns.flatMap((t) => (t.role === "user" ? [t.text] : [])), "asClient")).size) return;
     const logged = workLogged(model, db, { firmId: member.firmId, memberId: member.userId, conversationId });
     let summary: Awaited<ReturnType<typeof summarizeTurns>>;
     try {
@@ -742,11 +750,7 @@ export async function* runTurn(opts: {
         check,
         // Earlier work is found as the member, so their walls and shares decide (`findRecall`).
         // One about a client who declined AI use is passed over.
-        recall: async (req) => {
-          const without = await chatsOfClientsWhoDeclinedAi(db, member.firmId);
-          const found = await findRecall(db, member, conversationId, req, turn.text, [...without.keys()]);
-          return found.kind === "found" && (await textsNamingWhoDeclinedAi(db, member.firmId, [found.text])).size > 0 ? { kind: "none" } : found;
-        },
+        recall: (req) => recallByClientChoice(db, member, (without) => findRecall(db, member, conversationId, req, turn.text, without)),
         signal: turnSignal,
       },
     );

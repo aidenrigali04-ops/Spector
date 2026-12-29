@@ -31,6 +31,7 @@ import { firmDbFromEnv } from "@/lib/db";
 import { ChecksEnv } from "@/lib/env";
 import { errorSummary } from "@/lib/error-summary";
 import { currentMember } from "@/lib/member";
+import { withoutClientsWhoDeclinedAi } from "@/server/ai/consent";
 import { namedInTurn } from "@/server/composer/turn";
 
 /**
@@ -138,7 +139,8 @@ export async function POST(request: Request, ctx: RouteContext<"/api/chats/[id]/
     documentGone,
     model,
     // A change the member asks for (moving an event) is proposed on a card and made only when they confirm it.
-    changes: (logged) => proposedChanges(turn.text, readable.timezone, logged),
+    // None is looked for in the records of a client who declined AI use.
+    changes: (logged) => proposedChanges(turn.text, readable.timezone, logged, (found, of) => withoutClientsWhoDeclinedAi(db, member.firmId, found, of)),
     // The answer is told whether a card offers the change, or it says Spector can't make one, or hedges.
     changeNote: (offered) => changeNote(turn.text, offered),
     check,

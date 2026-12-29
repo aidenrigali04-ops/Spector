@@ -1,12 +1,15 @@
 import "server-only";
 import type { ConversationContext as TurnContext } from "@spector/brain";
+import type { RecallResult } from "@spector/core";
 import { isUuid, type Actor, type SpectorDb } from "@spector/db";
 import type { Turn } from "@/lib/chat-server";
 import type { SentChip } from "@/lib/smart/sent";
 import {
   AI_DECLINED_COPY,
+  anyoneDeclinedAi,
   chatsOfClientsWhoDeclinedAi,
   clientInDraftWhoDeclinedAi,
+  clientsOnMattersOfWhoDeclinedAi,
   peopleOfClientsWhoDeclinedAi,
   recordsOfClientsWhoDeclinedAi,
   textsNamingWhoDeclinedAi,
@@ -40,7 +43,7 @@ const chipDeclinedCopy = ({ kind, label }: Pick<SentChip, "kind" | "label">): st
 
 /** Why this chat asks a model nothing, whatever is asked in it; null when it does. */
 export async function chatDeclined(db: SpectorDb, firmId: string, conversationId: string): Promise<string | null> {
-  const why = (await chatsOfClientsWhoDeclinedAi(db, firmId)).get(conversationId);
+  const why = (await chatsOfClientsWhoDeclinedAi(db, firmId, [conversationId])).get(conversationId);
   return why === undefined ? null : why === "filed" ? AI_DECLINED_COPY : CHAT_READ_DECLINED_COPY;
 }
 
@@ -56,40 +59,84 @@ export interface AskedTurn {
 
 export type TurnByChoice = { ok: false; message: string } | { ok: true; named: AskedTurn["named"]; memories: string[] };
 
+/** What was written in these chats: their titles, their questions with the names of what was sent, and what they were summed up as. */
+async function writtenIn(db: SpectorDb, firmId: string, chatIds: readonly string[]): Promise<Map<string, string>> {
+  const found = await db.asServer((q) =>
+    rows<{ id: string; said: string }>(
+      q,
+      `select c.id, concat_ws(E'\\n\\n', c.title, c.summary, (
+         select string_agg(concat_ws(E'\\n', ms.content->>'text', ms.content->'document'->>'name'), E'\\n\\n' order by ms.created_at) from public.messages ms where ms.conversation_id = c.id and ms.role = 'user')) as said
+       from public.conversations c where c.workspace_id = $1 and c.id = any($2::uuid[])`,
+      [firmId, [...new Set(chatIds)]],
+    ),
+  );
+  return new Map(found.map((r) => [r.id, r.said]));
+}
+
+/** What a chip may be a record of: each was opened as the member before this (server/composer/turn.ts). Any other says no id that was looked at. */
+const RECORDS: ReadonlySet<SentChip["kind"]> = new Set(["person", "client", "matter", "document"]);
+
 /** Whether a question may go to a model, or why not, and then what may go with it. Throws when it can't be told: nothing is sent then. */
 export async function turnByClientChoice(db: SpectorDb, member: Actor, { conversationId, turn, documents, named, ctx }: AskedTurn): Promise<TurnByChoice> {
   const no = (message: string): TurnByChoice => ({ ok: false, message });
-  const chats = await chatsOfClientsWhoDeclinedAi(db, member.firmId);
+  if (!(await anyoneDeclinedAi(db, member.firmId))) return { ok: true, named, memories: ctx.memories };
+  const picked = (turn.recall ?? []).filter(isUuid);
+  const chats = await chatsOfClientsWhoDeclinedAi(db, member.firmId, [conversationId, ...picked]);
   const here = chats.get(conversationId);
   if (here) return no(here === "filed" ? AI_DECLINED_COPY : CHAT_READ_DECLINED_COPY);
 
   // What was picked for it: names in the box, documents, other chats.
-  const chips = (turn.chips ?? []).filter((c) => c.id !== null && isUuid(c.id));
+  const chips = (turn.chips ?? []).filter((c) => RECORDS.has(c.kind) && c.id !== null && isUuid(c.id));
   const reads = turn.reads ?? [];
   const declined = await recordsOfClientsWhoDeclinedAi(db, member.firmId, [...chips.map((c) => c.id!), ...reads.map((r) => r.id)]);
   const chip = chips.find((c) => declined.has(c.id!));
   if (chip) return no(chipDeclinedCopy(chip));
   const read = reads.find((r) => declined.has(r.id));
   if (read) return no(chipDeclinedCopy({ kind: "document", label: read.name }));
-  const picked = (turn.recall ?? []).filter((id) => chats.has(id));
+  const names = (texts: readonly string[]) => clientInDraftWhoDeclinedAi(db, member, texts.join("\n\n"));
   // Said only of a chat they can open; one they can't is not found, as it always is.
-  if (picked.length > 0 && (await db.asMember(member.userId, (q) => rows(q, "select 1 from public.conversations where workspace_id = $1 and id = any($2::uuid[]) limit 1", [member.firmId, picked]))).length > 0) {
-    return no(RECALL_DECLINED_COPY);
-  }
+  const opens = picked.length ? (await db.asMember(member.userId, (q) => rows<{ id: string }>(q, "select id from public.conversations where workspace_id = $1 and id = any($2::uuid[])", [member.firmId, picked]))).map((c) => c.id) : [];
+  if (opens.some((id) => chats.has(id)) || (opens.length && (await names([...(await writtenIn(db, member.firmId, opens)).values()])))) return no(RECALL_DECLINED_COPY);
 
   // What was written or sent with it, and what was written here before.
-  const names = (texts: readonly string[]) => clientInDraftWhoDeclinedAi(db, member, texts.join("\n\n"));
-  const inTurn = await names([turn.text, turn.document?.name ?? "", turn.document?.text ?? "", ...documents.map((d) => d.text)]);
+  const inTurn = await names([turn.text, turn.document?.name ?? "", turn.document?.text ?? "", ...documents.flatMap((d) => [d.name, d.text])]);
   if (inTurn) return no(namesDeclinedCopy(inTurn));
   const { opening, summary, turns } = ctx.history;
   const before = await names([opening ?? "", summary ?? "", ...turns.flatMap((t) => (t.role === "user" ? [t.text] : []))]);
   if (before) return no(earlierNamesDeclinedCopy(before));
 
-  // Someone on a matter of theirs may be named here; what they are to that matter isn't said.
-  const people = await peopleOfClientsWhoDeclinedAi(db, member.firmId, chips.flatMap((c) => (c.kind === "person" ? [c.id!] : [])));
-  const unsaid = new Set(chips.filter((c) => people.has(c.id!)).map((c) => c.label));
-  const forgotten = await textsNamingWhoDeclinedAi(db, member.firmId, ctx.memories);
-  return { ok: true, named: named.filter((n) => !unsaid.has(n.name)), memories: ctx.memories.filter((m) => !forgotten.has(m)) };
+  // Someone on a matter of theirs may be named here, and so may a client who is; what they are to that matter isn't said.
+  const of = (kind: SentChip["kind"]) => chips.flatMap((c) => (c.kind === kind ? [c.id!] : []));
+  const onTheirs = new Set([...(await peopleOfClientsWhoDeclinedAi(db, member.firmId, of("person"))), ...(await clientsOnMattersOfWhoDeclinedAi(db, member.firmId, of("client")))]);
+  const unsaid = new Set(chips.filter((c) => onTheirs.has(c.id!)).map((c) => c.label));
+  const naming = await textsNamingWhoDeclinedAi(db, member.firmId, [...ctx.memories, ...named.map((n) => n.is)], "asClient");
+  return { ok: true, named: named.filter((n) => !unsaid.has(n.name) && !naming.has(n.is)), memories: ctx.memories.filter((m) => !naming.has(m)) };
+}
+
+/** How many chats of clients who declined are passed over before nothing is said to be found. */
+const PASSED_OVER = 8;
+
+/**
+ * Earlier work, as `find` finds it, from no chat that wouldn't go on itself: one of a client who declined AI use, or one
+ * whose questions or answer name them. Those are passed over without a word, whether or not the person can open the client.
+ */
+export async function recallByClientChoice(db: SpectorDb, { firmId }: Pick<Actor, "firmId">, find: (without: string[]) => Promise<RecallResult>): Promise<RecallResult> {
+  if (!(await anyoneDeclinedAi(db, firmId))) return find([]);
+  const without = new Set<string>();
+  for (let i = 0; i <= PASSED_OVER; i++) {
+    const found = await find([...without]);
+    if (found.kind === "none") return found;
+    const ids = (found.kind === "found" ? [found.source] : found.options).map((s) => s.conversationId);
+    // This chat's own earlier answers are found whatever is left out.
+    if (ids.some((id) => without.has(id))) break;
+    const texts = await writtenIn(db, firmId, ids);
+    if (found.kind === "found") texts.set(ids[0]!, `${texts.get(ids[0]!) ?? ""}\n\n${found.text}`);
+    const [chats, naming] = [await chatsOfClientsWhoDeclinedAi(db, firmId, ids), await textsNamingWhoDeclinedAi(db, firmId, [...texts.values()], "asClient")];
+    const theirs = ids.filter((id) => chats.has(id) || naming.has(texts.get(id) ?? ""));
+    if (!theirs.length) return found;
+    for (const id of theirs) without.add(id);
+  }
+  return { kind: "none" };
 }
 
 /**

@@ -29,6 +29,9 @@ const nextConfig: NextConfig = {
     // The dictionary the page underlines by, which a proofread goes by too (server/docs/misspelled.ts).
     "/api/docs/[[]id[]]/proofread": ["./public/spelling/en-US.*"],
     "/api/agreements/[[]id[]]/proofread": ["./public/spelling/en-US.*"],
+    // Which clients' names are everyday words too, for a question and a draft (server/ai/consent.ts).
+    "/api/chats/[[]id[]]/messages": ["./public/spelling/en-US.dic"],
+    "/api/checks": ["./public/spelling/en-US.dic"],
   },
   // What the build would pack because a page might open it, and a deployed site never does. On Vercel the pages share one
   // function, so each would carry it. `next/og` draws a share picture with sharp (20 MB) when it's there and with its own
