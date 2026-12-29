@@ -5,7 +5,7 @@ import { draftRecap, type RawMeetingRecap } from "./recap";
 import { meetingsFixtureModel } from "./recorded";
 import { findMeetingTasks, type RawMeetingTasks } from "./tasks";
 
-const note = (id: string, by: string, body: string, of: GivenNote["of"] = "mine"): GivenNote => ({ id, of, by, lines: noteLines(noteBlocks({ doc: null, body })) });
+const note = (id: string, by: string, body: string): GivenNote => ({ id, of: "mine", by, lines: noteLines(noteBlocks({ doc: null, body })) });
 const input = {
   title: "Conference",
   details: "Tuesday, December 22, 2026. In it: Dana Okafor (firm), Marcus Hale (client).",
@@ -65,16 +65,6 @@ describe("a draft of the recap", () => {
   it("loses a paragraph that rests on a line kept out of it, or on none", async () => {
     expect(await draft({ points: [{ text: "Discovery ends March 12, and the claim is thin.", passages: [5, 3] }, { text: "We hope for the best.", passages: [] }], leftOut: [3] })).toEqual({ status: "nothing", leftOut: ["Internal: our delay claim is thin."] });
     expect(await draft({ found: false })).toEqual({ status: "nothing", leftOut: [] });
-  });
-
-  it("never gives the model a private note, even one it's handed", async () => {
-    const seen: string[] = [];
-    const model: StructuredModel = { generate: async (req) => (seen.push(JSON.stringify(req.user)), { data: req.schema.parse({ found: false, points: [], leftOut: [] }), usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }, servedByFallback: false }) };
-    await draftRecap({ ...input, notes: [...input.notes, note("n2", "Dana Okafor", "Floor is $38,000.", "private")], to: "Bellhaven" }, model);
-    expect(seen[0]).toContain("Cutoff is March 12");
-    expect(seen[0]).not.toContain("38,000");
-    expect(await draftRecap({ ...input, notes: [note("n2", "Dana Okafor", "Floor is $38,000.", "private")], to: "Bellhaven" }, model)).toEqual({ status: "empty" });
-    expect(seen).toHaveLength(1);
   });
 });
 

@@ -4,8 +4,8 @@ import { BRAIN_PROFILES } from "../../profiles";
 import type { SystemLayer } from "../../prompt";
 import { BrainError, type StructuredModel } from "../../providers/types";
 import type { CallContext } from "../../worklog/purposes";
-import { rawReading, reading } from "../reading";
-import { conversationsGiven, HOW_TO_ANSWER, isFull, layers, linked, passages, SEVERAL, THE_CONVERSATION, type SaidIn } from "./read";
+import { isFull, rawReading, reading } from "../reading";
+import { conversationsGiven, HOW_TO_ANSWER, layers, linked, passages, SEVERAL, THE_CONVERSATION, type SaidIn } from "./read";
 
 /**
  * Catch me up (M3 Slice 6): what's new to someone in each of their conversations, in one call. Each conversation's

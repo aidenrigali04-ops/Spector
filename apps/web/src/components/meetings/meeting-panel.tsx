@@ -18,9 +18,10 @@ import type { MeetingDetail } from "@/server/meetings/queries";
 import type { MeetingSharing } from "@/server/meetings/share";
 import { MeetingForm } from "./meeting-form";
 import { ShareWithClient } from "./meeting-share";
+import { MeetingSpector, type MeetingAi, type NotesOnPage } from "./meeting-spector";
 
 /*
- * The meeting's right panel (redesign R3): where it's filed, then what to do with it next. It opens in Docs as a
+ * The meeting's right panel (redesign R3): Spector on its notes, where it's filed, then what to do with it next. It opens in Docs as a
  * memo to file, its follow-up goes on Calendar with the same people and matter, and its client sees it in their portal,
  * recap and all, when someone shares it (R4). Posting to the matter's channel and logging time wait for Messages
  * channels and time entries, so they aren't offered. On a wide screen the panel sits beside the notes; on a narrow
@@ -29,11 +30,19 @@ import { ShareWithClient } from "./meeting-share";
 export function MeetingPanel({
   meeting: m,
   sharing,
+  ai,
+  notes,
+  viewerId,
+  members,
   now,
   confirmMove,
   className,
 }: {
   meeting: MeetingDetail;
+  ai: MeetingAi;
+  notes: NotesOnPage;
+  viewerId: string;
+  members: { id: string; name: string }[];
   /** Null when it can't be told how it's shared: sharing isn't offered then. */
   sharing: MeetingSharing | null;
   now: string;
@@ -42,10 +51,11 @@ export function MeetingPanel({
 }) {
   return (
     <aside aria-label="File and share" className={cn("flex flex-col gap-1", className)}>
+      <MeetingSpector meeting={m} ai={ai} notes={notes} viewerId={viewerId} members={members} headingClass={HEADING} />
       <h2 className={HEADING}>Filed</h2>
       <Filed meeting={m} now={now} confirmMove={confirmMove} />
       <h2 className={cn(HEADING, "mt-4")}>Share and move</h2>
-      {sharing ? <ShareWithClient meeting={m} sharing={sharing} now={now} actionClass={ACTION} subClass={SUB} /> : null}
+      {sharing ? <ShareWithClient meeting={m} sharing={sharing} drafts={ai.recap} settle={notes.settle} now={now} actionClass={ACTION} subClass={SUB} /> : null}
       <OpenInDocs meeting={m} />
       <FollowUp meeting={m} />
     </aside>

@@ -1,9 +1,10 @@
 "use client";
 
 import { messageTime, type ConversationReading, type FoundAnswer } from "@spector/core/messages";
+import { useAsking } from "@/components/ai/asking";
+import { Dropped, SpectorFrame } from "@/components/ai/spector-frame";
 import { Button } from "@/components/ui";
-import { useAsking } from "./asking";
-import { Dropped, SaidPoints, SpectorFrame } from "./spector-frame";
+import { SaidPoints } from "./said-points";
 
 /*
  * Answer from these messages (Slice 6): what was typed in the search box, answered from what the search finds, for

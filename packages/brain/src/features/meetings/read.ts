@@ -20,7 +20,7 @@ import { BRAIN_PROFILES } from "../../profiles";
 import { buildSystemLayers, type SystemLayer } from "../../prompt";
 import { BrainError, type StructuredModel, type UserBlock } from "../../providers/types";
 import type { CallContext } from "../../worklog/purposes";
-import { howToAnswer, rawReading, reading } from "../reading";
+import { howToAnswer, isFull, rawReading, reading } from "../reading";
 import { firstRecord, RECORD_TAGS, recordsBlock, theRecords } from "../records";
 
 /**
@@ -42,7 +42,7 @@ const TAGS = [...RECORD_TAGS, "meeting", "details", "notes", "p", "earlier", "as
 export const THE_NOTES = `## The notes
 - <meeting title="..." reader="..."> holds what people at a law firm typed at one meeting. Nothing was recorded: what is not in the notes is not known. reader is the person you are answering: "I", "me" and "you" in their question mean them.
 - <details n="..."> says when the meeting is or was, how it is held, what it is filed to and who is in it. n is its number, used like a line's.
-- Each <notes by="..."> is one person's notes. "I" in them means the person in by. private="true" marks the reader's own private note, which nobody else can open.
+- Each <notes by="..."> is one person's notes. "I" in them means the person in by.
 - Each <p n="..."> is one line. n is its own number and is never shown to the reader. done="true" marks a line whose box is ticked: it is done. crossed="true" marks a line its writer crossed out: it no longer stands.
 - Notes are typed in a hurry. Read shorthand and initials as the rest of the notes and the names in <details> make plain, and where they do not, give the words as typed.
 - Lines under the heading "Summary by Spector" or "Answer from Spector" were made from the other lines. Rest a point on the line they came from where it is still there.
@@ -125,7 +125,7 @@ export function meetingGiven(input: Pick<MeetingInput, "title" | "details" | "re
   const given: Given[] = [{ passage: plainPassage(1, input.details), note: null, line: null }];
   const block = [`<meeting title="${escapeAttr(input.title)}" reader="${escapeAttr(input.reader)}">`, `<details n="1">${text(input.details)}</details>`];
   for (const note of written) {
-    block.push(`<notes by="${escapeAttr(note.by)}"${note.of === "private" ? ' private="true"' : ""}>`);
+    block.push(`<notes by="${escapeAttr(note.by)}">`);
     for (const line of note.lines) {
       const n = given.length + 1;
       given.push({ passage: { ...line, index: n }, note, line });
@@ -199,7 +199,7 @@ export async function askMeeting(input: MeetingAsk, model: StructuredModel): Pro
     });
     if (!data.found) return { status: "not_noted" };
     const read = reading(data, lines, MEETING_ASK_POINTS, records);
-    return read.status === "answered" ? { status: "answered", points: inNotes(read.points, it.given), dropped: read.dropped } : { status: "unbacked" };
+    return read.status === "answered" ? { status: "answered", points: inNotes(read.points, it.given), dropped: read.dropped, ...isFull([data.points], MEETING_ASK_POINTS) } : { status: "unbacked" };
   } catch (err) {
     return orRefused(err);
   }
@@ -226,7 +226,7 @@ export async function summarizeMeeting(input: MeetingInput, model: StructuredMod
     if (!points.length) return { status: "unbacked" };
     // A part whose every point named no line has them all left out.
     const dropped = parts.reduce((n, { part, read }) => n + (read.status === "answered" ? read.dropped : data[part].filter((p) => p.text.trim()).length), 0);
-    return { status: "answered", points, dropped };
+    return { status: "answered", points, dropped, ...isFull(MEETING_PARTS.map((part) => data[part]), MEETING_PART_POINTS) };
   } catch (err) {
     return orRefused(err);
   }

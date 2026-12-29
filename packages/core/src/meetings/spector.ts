@@ -9,8 +9,8 @@ import { TEXT_BLOCK_TYPES } from "../docs/text";
  * (packages/brain/src/features/meetings), and only the person who asked sees them.
  */
 
-/** Whose a note is, for the person asking: their shared one, their private one, or a colleague's shared one. */
-export type NoteOf = "mine" | "private" | "team";
+/** Whose a shared note is, for the person asking. A private note is never given, their own included. */
+export type NoteOf = "mine" | "team";
 
 /** A note as Spector is given it. */
 export interface GivenNote {
@@ -89,8 +89,8 @@ export interface MeetingPoint {
 }
 
 export type MeetingReading =
-  /** `dropped`: points left out because they named nothing they rest on. */
-  | { status: "answered"; points: MeetingPoint[]; dropped: number }
+  /** `dropped`: points left out because they named nothing they rest on. `full`: as many came back as are listed at once. */
+  | { status: "answered"; points: MeetingPoint[]; dropped: number; full?: true }
   /** The notes don't say, and no record does, in what was read. */
   | { status: "not_noted" }
   /** An answer came back, and nothing in it pointed to a line or a record. */
@@ -108,7 +108,10 @@ export interface MeetingAsked {
 /** What the page is sent for a question or a summary. */
 export interface MeetingAnswer {
   reading: MeetingReading;
-  /** Which note it can be added to. An answer from a private note, or from the firm's records, isn't for the shared one. */
+  /**
+   * Which of the person's notes it can be added to. One that was given the firm's records, or follows an answer that may
+   * have been, isn't for the shared note: not everyone who opens the meeting may open each record.
+   */
   keep: "matter" | "private";
   /** Whether any of the firm's records were read for it. */
   filed: boolean;
@@ -119,9 +122,9 @@ export interface MeetingAnswer {
 /** Who said no to AI use at this meeting, or took their yes back. With anyone here, Spector doesn't read its notes. */
 export const refusedAi = <P extends { consent: { ai_use: { state: string } } }>(people: readonly P[]): P[] => people.filter((p) => ["refused", "withdrawn"].includes(p.consent.ai_use.state));
 
-/** Why Spector isn't reading a meeting's notes, by the names of those who said no. */
+/** Why Spector isn't reading a meeting's notes, by the names of those who said no when they're known. */
 export const refusedCopy = (names: readonly string[]): string =>
-  `${new Intl.ListFormat("en").format(names)} said no to AI use in this meeting, so Spector doesn't read its notes. It's under Consent on this page.`;
+  `${names.length ? new Intl.ListFormat("en").format(names) : "Someone"} said no to AI use in this meeting, so Spector doesn't read its notes. It's under Consent on this page.`;
 
 /** The points of an answer, a summary's under what they are. */
 export function inMeetingParts(points: readonly MeetingPoint[]): { part: MeetingPart | null; points: MeetingPoint[] }[] {
@@ -173,8 +176,8 @@ export interface ProposedTask extends Omit<NotedTask, "when"> {
 }
 
 export type MeetingTasks =
-  /** No items when there's nothing left to do. `dropped`: left out because they named no line. */
-  { status: "found"; items: ProposedTask[]; dropped: number } | { status: "empty" } | { status: "too_long" } | { status: "refused" };
+  /** No items when there's nothing left to do. `dropped`: left out because they named no line. `full`: as many came back as are listed at once. */
+  { status: "found"; items: ProposedTask[]; dropped: number; full?: true } | { status: "empty" } | { status: "too_long" } | { status: "refused" };
 
 /** The most tasks found at once. */
 export const MEETING_TASKS_MAX = 12;
@@ -199,6 +202,8 @@ export type RecapDraft =
       unsure: string[];
       /** Lines kept out of it because they read as the firm's own: strategy, advice, what's said among colleagues. */
       leftOut: string[];
+      /** It's as long as a draft gets, so the notes may say more. */
+      full?: true;
     }
   /** Nothing in the notes is for the client. */
   | { status: "nothing"; leftOut: string[] }

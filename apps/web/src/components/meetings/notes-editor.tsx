@@ -3,7 +3,7 @@
 import { MAX_NOTE, textBlocks, type NoteVisibility } from "@spector/core/meetings";
 import type { Editor, JSONContent } from "@tiptap/react";
 import { Lock } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { saveNote } from "@/app/(paper)/(app)/meetings/actions";
 import { NotesBody } from "@/components/docs/notes-body";
 import { Button } from "@/components/ui";
@@ -43,7 +43,8 @@ export function NotesEditor({
   viewerId = "",
   timeZone = "UTC",
   onTaskMade,
-  onNotepad,
+  onEditor,
+  saves,
 }: {
   meetingId: string;
   /** The person's shared note, if they've written one. */
@@ -55,14 +56,19 @@ export function NotesEditor({
   viewerId?: string;
   timeZone?: string;
   onTaskMade?: (message: string) => void;
-  /** The notepad's editor, once it's made: for a template's headings. */
-  onNotepad?: (editor: Editor) => void;
+  /** Each editor, once it's made: for a template's headings, and what Spector adds or points to. */
+  onEditor?: (note: NoteVisibility, editor: Editor) => void;
+  /** Saves both notes now, and says whether all that's typed is saved. */
+  saves?: Ref<() => Promise<boolean>>;
 }) {
   const [selected, setSelected] = useState<{ text: string; block: NoteVisibility } | null>(null);
   const [making, setMaking] = useState<{ text: string; noteId: string | null } | null>(null);
   const notepad = useNoteSaver(meetingId, shared, "matter");
   const mine = useNoteSaver(meetingId, personal, "private");
   const blocks = { matter: notepad, private: mine };
+  const { flush: saveShared } = notepad;
+  const { flush: savePrivate } = mine;
+  useImperativeHandle(saves, () => async () => (await Promise.all([saveShared(), savePrivate()])).every(Boolean), [saveShared, savePrivate]);
 
   return (
     <section aria-label="Notes" className="mt-6">
@@ -76,7 +82,7 @@ export function NotesEditor({
         onChange={(doc, text) => notepad.change(doc, text)}
         onSelect={(text) => setSelected(text ? { text, block: "matter" } : null)}
         onBlur={() => void notepad.flush()}
-        onReady={onNotepad}
+        onReady={(e) => onEditor?.("matter", e)}
         describedBy="notepad-hint"
         className="min-h-[220px]"
       />
@@ -100,6 +106,7 @@ export function NotesEditor({
           onChange={(doc, text) => mine.change(doc, text)}
           onSelect={(text) => setSelected(text ? { text, block: "private" } : null)}
           onBlur={() => void mine.flush()}
+          onReady={(e) => onEditor?.("private", e)}
           className="min-h-[56px]"
         />
         <NoteError saver={mine} id="private-error" />
@@ -146,7 +153,8 @@ interface Saver {
   message: string | null;
   tooLong: boolean;
   change: (doc: JSONContent, text: string) => void;
-  flush: () => Promise<void>;
+  /** Whether all that's typed is saved. */
+  flush: () => Promise<boolean>;
   noteId: () => string | null;
 }
 
@@ -167,16 +175,16 @@ function useNoteSaver(meetingId: string, note: OpenNote | null, visibility: Note
   const flush = useCallback(async () => {
     window.clearTimeout(timer.current);
     while (saving.current) await saving.current;
-    if (!dirty.current) return;
+    if (!dirty.current) return true;
     // Nothing written yet and no note: nothing to save.
     if (!id.current && !latest.current.text.trim()) {
       dirty.current = false;
       setStatus("saved");
-      return;
+      return true;
     }
     if (latest.current.text.length > MAX_NOTE) {
       setStatus("failed");
-      return;
+      return false;
     }
     dirty.current = false;
     const sent = latest.current;
@@ -199,6 +207,7 @@ function useNoteSaver(meetingId: string, note: OpenNote | null, visibility: Note
     saving.current = run;
     await run;
     saving.current = null;
+    return !dirty.current;
   }, [meetingId, visibility]);
 
   const change = useCallback(

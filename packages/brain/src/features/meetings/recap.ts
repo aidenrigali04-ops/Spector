@@ -4,7 +4,7 @@ import { escapeAttr } from "../../citecheck/prompts/escape";
 import { BRAIN_PROFILES } from "../../profiles";
 import type { SystemLayer } from "../../prompt";
 import { BrainError, type StructuredModel } from "../../providers/types";
-import { rawReading, reading } from "../reading";
+import { isFull, rawReading, reading } from "../reading";
 import { meetingGiven, meetingLayers, THE_NOTES, type MeetingInput } from "./read";
 
 /**
@@ -51,7 +51,7 @@ export type RawMeetingRecap = z.infer<typeof RawMeetingRecap>;
 
 /** Drafts the recap for `to`. Throws a `BrainError` when the call fails. */
 export async function draftRecap(input: MeetingInput & { to: string }, model: StructuredModel): Promise<RecapDraft> {
-  const it = meetingGiven({ ...input, notes: input.notes.filter((n) => n.of !== "private") });
+  const it = meetingGiven(input);
   if ("stop" in it) return { status: it.stop.status === "too_long" ? "too_long" : "empty" };
   const profile = BRAIN_PROFILES.lyxe;
   let raw: RawMeetingRecap;
@@ -77,5 +77,5 @@ export async function draftRecap(input: MeetingInput & { to: string }, model: St
   const leftOut = it.given.flatMap(({ passage, line }) => (line && out.has(passage.index) ? [line.text.trim()] : []));
   const read = reading({ found: raw.found, points: raw.points.filter((p) => !p.passages.some((n) => out.has(n))) }, lines, RECAP_PARAGRAPHS);
   if (read.status !== "answered") return { status: "nothing", leftOut };
-  return { status: "drafted", text: read.points.map((p) => p.text).join("\n\n"), unsure: [...new Set(read.points.flatMap((p) => p.unsure))], leftOut };
+  return { status: "drafted", text: read.points.map((p) => p.text).join("\n\n"), unsure: [...new Set(read.points.flatMap((p) => p.unsure))], leftOut, ...isFull([raw.points], RECAP_PARAGRAPHS) };
 }

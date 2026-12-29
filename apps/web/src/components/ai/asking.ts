@@ -3,8 +3,9 @@
 import { useSyncExternalStore } from "react";
 
 /*
- * What someone has asked Spector in Messages, and what came of it: an answer in a conversation (spector.tsx), or what's
- * new (catch-up.tsx). It's held here and not on the page because following an answer to its message opens a page afresh.
+ * What someone has asked Spector beside their work, and what came of it: in a conversation, over what's new in Messages,
+ * on a meeting. It's held here and not on the page, because following an answer to where it's from can open the page
+ * afresh, and a page can show the same answer in two places.
  */
 
 const OFFLINE_COPY = "Spector couldn't be reached. Check your connection and try again.";

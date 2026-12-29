@@ -3,8 +3,8 @@ import { z } from "zod";
 import { BRAIN_PROFILES } from "../../profiles";
 import type { SystemLayer } from "../../prompt";
 import { BrainError, type StructuredModel } from "../../providers/types";
-import { reading } from "../reading";
-import { conversationGiven, isFull, layers, linked, passages, THE_CONVERSATION, type ConversationInput } from "./read";
+import { isFull, reading } from "../reading";
+import { conversationGiven, layers, linked, passages, THE_CONVERSATION, type ConversationInput } from "./read";
 
 /**
  * Action items (M3 Slice 6): what's still to be done in a conversation, for a person to make tasks of. The model says

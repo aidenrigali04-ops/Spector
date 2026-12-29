@@ -19,6 +19,7 @@ export function MakeTask({
   meetingId,
   noteId,
   text,
+  proposed,
   members,
   viewerId,
   timeZone,
@@ -29,6 +30,8 @@ export function MakeTask({
   /** The note the words are from, once it's saved. */
   noteId: string | null;
   text: string;
+  /** What Spector read in them, to be checked here before it's a task. What the notes don't say is null. */
+  proposed?: { title: string; ownerId: string | null; day: string | null; commitment: "firm" | "client" };
   members: { id: string; name: string }[];
   viewerId: string;
   timeZone: string;
@@ -36,10 +39,10 @@ export function MakeTask({
   onMade: (message: string) => void;
 }) {
   const today = zonedParts(new Date(), timeZone).date;
-  const [title, setTitle] = useState(() => firstLine(text));
-  const [assignee, setAssignee] = useState(viewerId);
-  const [date, setDate] = useState(() => addDays(today, 1));
-  const [commitment, setCommitment] = useState<"firm" | "client">("firm");
+  const [title, setTitle] = useState(() => proposed?.title ?? firstLine(text));
+  const [assignee, setAssignee] = useState(proposed?.ownerId ?? viewerId);
+  const [date, setDate] = useState(() => (proposed ? (proposed.day && proposed.day >= today ? proposed.day : "") : addDays(today, 1)));
+  const [commitment, setCommitment] = useState<"firm" | "client">(proposed?.commitment ?? "firm");
   const [error, setError] = useState<{ field?: "title" | "dueAt"; message: string } | null>(null);
   const [found, setFound] = useState<{ kind: "existing" | "similar"; item: ActionItem } | null>(null);
   const [pending, start] = useTransition();

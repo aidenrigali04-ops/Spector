@@ -11,25 +11,32 @@ import {
   templateBlocks,
   type MeetingState,
   type MeetingTemplate,
+  type NoteLink,
 } from "@spector/core/meetings";
 import { exactTime, timeRange, zonedParts } from "@spector/core";
 import type { Editor, JSONContent } from "@tiptap/react";
 import { ArrowLeft, CalendarDays, ChevronDown, LayoutTemplate, Pencil } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState, useTransition } from "react";
+import { flushSync } from "react-dom";
 import { setTaskDone } from "@/app/(paper)/(app)/clients/task-actions";
 import { setMeetingState, setMeetingTemplate, updateMeeting } from "@/app/(paper)/(app)/meetings/actions";
 import { useShell } from "@/components/shell/shell-context";
 import { cardHref } from "@/components/calendar/occurrence";
+import { goToPassage } from "@/components/docs/go-to-passage";
 import { NotesBody } from "@/components/docs/notes-body";
 import { Badge, Button, Callout, Dialog, Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import type { MeetingDetail } from "@/server/meetings/queries";
 import type { MeetingSharing } from "@/server/meetings/share";
+import { addToNote } from "./add-to-note";
 import { MeetingForm } from "./meeting-form";
 import { MeetingPanel } from "./meeting-panel";
+import type { MeetingAi, NotesOnPage } from "./meeting-spector";
 import { noteContent, NotesEditor } from "./notes-editor";
 import { PeopleSection } from "./people-section";
+
+const NO_AI: MeetingAi = { read: false, tasks: false, recap: false };
 
 /**
  * One meeting, as Granola opens it (redesign R2): a big title over a row of chips (when and how, the matter, the
@@ -40,12 +47,14 @@ import { PeopleSection } from "./people-section";
 export function MeetingPage({
   meeting: m,
   sharing = null,
+  ai = NO_AI,
   now,
   viewerId,
   members,
 }: {
   meeting: MeetingDetail;
   sharing?: MeetingSharing | null;
+  ai?: MeetingAi;
   now: string;
   viewerId: string;
   members: { id: string; name: string }[];
@@ -63,12 +72,38 @@ export function MeetingPage({
   const mine = m.notes.filter((n) => n.author.id === viewerId);
   const team = m.notes.filter((n) => n.author.id !== viewerId && n.visibility === "matter");
   const [showing, setShowing] = useState<"mine" | "team">("mine");
-  const notepad = useRef<Editor | null>(null);
+  /** The editors on the page: the person's two notes, and the team's by the note's id while they're showing. */
+  const editors = useRef(new Map<string, Editor>());
+  const editorOf = (key: string) => {
+    const editor = editors.current.get(key);
+    return editor && !editor.isDestroyed ? editor : null;
+  };
+  const saves = useRef<() => Promise<boolean>>(null);
+  /** A line of the team's notes to show, once their editor is there. */
+  const wanted = useRef<NoteLink | null>(null);
+  const notes: NotesOnPage = {
+    settle: async () => (await saves.current?.()) ?? true,
+    goTo: (line) => {
+      const team = line.of === "team";
+      // Its note has to be on the page before it can be scrolled to.
+      flushSync(() => setShowing(team ? "team" : "mine"));
+      const editor = editorOf(team ? line.note : "matter");
+      if (editor) return goToPassage(editor, line);
+      wanted.current = line;
+      return m.notes.some((n) => n.id === line.note);
+    },
+    add: (note, blocks) => {
+      const editor = editorOf(note);
+      if (!editor) return "failed";
+      flushSync(() => setShowing("mine"));
+      return addToNote(editor, blocks);
+    },
+  };
   const [template, setTemplate] = useState<MeetingTemplate | null>(m.template);
 
   const useTemplate = async (t: MeetingTemplate) => {
     setShowing("mine");
-    const editor = notepad.current;
+    const editor = editorOf("matter");
     if (editor) {
       const blocks = templateBlocks(t) as JSONContent[];
       if (editor.isEmpty) editor.chain().setContent({ type: "doc", content: blocks }, { emitUpdate: true }).focus("end").run();
@@ -80,6 +115,8 @@ export function MeetingPage({
       if (!r.ok) notify(r.message);
     }
   };
+
+  const panel = { meeting: m, sharing, ai, notes, viewerId, members, now, confirmMove };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -171,10 +208,22 @@ export function MeetingPage({
               viewerId={viewerId}
               timeZone={m.timeZone}
               onTaskMade={notify}
-              onNotepad={(e) => (notepad.current = e)}
+              onEditor={(note, e) => void editors.current.set(note, e)}
+              saves={saves}
             />
           </div>
-          {showing === "team" ? <TeamNotes notes={team} timeZone={m.timeZone} /> : null}
+          {showing === "team" ? (
+            <TeamNotes
+              notes={team}
+              timeZone={m.timeZone}
+              onEditor={(id, e) => {
+                editors.current.set(id, e);
+                if (wanted.current?.note !== id) return;
+                if (!goToPassage(e, wanted.current)) notify("That line isn't in the notes any more.");
+                wanted.current = null;
+              }}
+            />
+          ) : null}
 
           <ActionItems tasks={m.tasks} timeZone={m.timeZone} />
 
@@ -188,16 +237,13 @@ export function MeetingPage({
             members={members}
           />
 
-          <MeetingPanel meeting={m} sharing={sharing} now={now} confirmMove={confirmMove} className="mt-10 lg:hidden" />
+          <MeetingPanel {...panel} className="mt-10 lg:hidden" />
         </div>
       </div>
       <NotesPill showing={showing} onShow={setShowing} team={team.length} template={template} onTemplate={useTemplate} />
         </div>
         <MeetingPanel
-          meeting={m}
-          sharing={sharing}
-          now={now}
-          confirmMove={confirmMove}
+          {...panel}
           className="scroll-quiet hidden w-[320px] shrink-0 overflow-y-auto border-l border-line bg-surface px-3 py-4 lg:flex"
         />
       </div>
@@ -267,7 +313,7 @@ function Chips({ meeting: m, template, onEdit }: { meeting: MeetingDetail; templ
 }
 
 /** Colleagues' shared notes, read only, each with who wrote it and when. */
-function TeamNotes({ notes, timeZone }: { notes: MeetingDetail["notes"]; timeZone: string }) {
+function TeamNotes({ notes, timeZone, onEditor }: { notes: MeetingDetail["notes"]; timeZone: string; onEditor: (id: string, editor: Editor) => void }) {
   return (
     <section aria-labelledby="team-notes" className="mt-6">
       <h2 id="team-notes" className="text-sm font-semibold text-ink">
@@ -276,11 +322,12 @@ function TeamNotes({ notes, timeZone }: { notes: MeetingDetail["notes"]; timeZon
       {notes.length === 0 ? <p className="mt-2 text-sm text-muted">No one else has shared notes on this meeting.</p> : null}
       <ul className="mt-3 space-y-6">
         {notes.map((n) => (
-          <li key={n.id}>
+          // Read again when its author has changed it.
+          <li key={`${n.id}:${n.revision}`}>
             <p className="text-xs text-muted">
               {n.author.name} · edited {exactTime(new Date(n.updatedAt), timeZone)}
             </p>
-            <NotesBody label={`${n.author.name}'s notes`} content={noteContent(n)} editable={false} className="mt-1" />
+            <NotesBody label={`${n.author.name}'s notes`} content={noteContent(n)} editable={false} onReady={(e) => onEditor(n.id, e)} className="mt-1" />
           </li>
         ))}
       </ul>

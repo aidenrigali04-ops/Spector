@@ -3,7 +3,7 @@ import { z } from "zod";
 import { BRAIN_PROFILES } from "../../profiles";
 import type { SystemLayer } from "../../prompt";
 import { BrainError, type StructuredModel } from "../../providers/types";
-import { reading } from "../reading";
+import { isFull, reading } from "../reading";
 import { inNotes, meetingGiven, meetingLayers, THE_NOTES, type MeetingInput } from "./read";
 
 /**
@@ -41,7 +41,7 @@ export const RawMeetingTasks = z.object({
 });
 export type RawMeetingTasks = z.infer<typeof RawMeetingTasks>;
 
-export type FoundMeetingTasks = { status: "found"; items: NotedTask[]; dropped: number } | { status: "empty" } | { status: "too_long" } | { status: "refused" };
+export type FoundMeetingTasks = { status: "found"; items: NotedTask[]; dropped: number; full?: true } | { status: "empty" } | { status: "too_long" } | { status: "refused" };
 
 const flat = (s: string) => s.replace(/[’‘]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, " ").trim().toLowerCase();
 /** Whether it's there word for word, and not as a part of a longer word. */
@@ -109,5 +109,5 @@ export async function findMeetingTasks(input: MeetingInput, model: StructuredMod
     const shares = kept.filter((x) => x.from[0]!.note === item.from[0]!.note && x.from[0]!.index === item.from[0]!.index).length > 1;
     return shares ? { ...item, words: part } : item;
   });
-  return { status: "found", items, dropped };
+  return { status: "found", items, dropped, ...isFull([raw.items], MEETING_TASKS_MAX) };
 }
