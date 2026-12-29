@@ -117,8 +117,8 @@ export function ledesName(name: string): string {
   return [suffix ? `${last} ${suffix}` : last, parts.join(" ")].filter(Boolean).join(", ").slice(0, 30);
 }
 
-/** Eight characters that stay the same for a person: what the firm registers them under with a client's system. */
-export const ledesTimekeeperId = (userId: string) => userId.replace(/-/g, "").slice(0, 8).toUpperCase();
+/** Twelve characters that stay the same for a person: what the firm registers them under with a client's system. */
+export const ledesTimekeeperId = (userId: string) => userId.slice(-12).toUpperCase();
 
 const day = (iso: string) => iso.replace(/-/g, "");
 /** "1234.50", with a plain minus. */

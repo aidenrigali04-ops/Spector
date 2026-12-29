@@ -1,7 +1,7 @@
 "use client";
 
 import { LEDES_CODE_MAX, ledesGaps, ledesTimekeeperId } from "@spector/core";
-import { useId, useState, useTransition } from "react";
+import { type ChangeEvent, useId, useState, useTransition } from "react";
 import { exportLedes, type LedesResult } from "@/app/(paper)/(app)/invoices/export-actions";
 import { saveFile } from "@/lib/save-file";
 import type { LedesSetup } from "@/server/billing/exports";
@@ -39,6 +39,10 @@ export function LedesDialog({
   const [failed, setFailed] = useState<Extract<LedesResult, { ok: false }> | null>(null);
   const [busy, start] = useTransition();
   const says = (field: "taxId" | "clientCode" | "matterCode") => (failed?.field === field ? failed.message : undefined);
+  const typed = (field: "taxId" | "clientCode" | "matterCode", set: (value: string) => void) => (e: ChangeEvent<HTMLInputElement>) => {
+    set(e.target.value);
+    if (failed?.field === field) setFailed(null);
+  };
   const needsOwner = !setup.taxId && !administers;
 
   const gaps = ledesGaps(setup.lines);
@@ -85,14 +89,14 @@ export function LedesDialog({
         {needsOwner ? <Callout tone="warn" title="The firm's tax ID isn't set">Every LEDES file carries it. An owner or an admin can enter it by exporting this invoice once.</Callout> : null}
         {administers ? (
           <Field label="Firm's tax ID" hint="Kept for every LEDES file the firm makes." error={says("taxId")}>
-            {({ id, describedBy, invalid }) => <Input id={id} aria-describedby={describedBy} invalid={invalid} inputMode="numeric" autoComplete="off" placeholder="12-3456789" value={taxId} onChange={(e) => setTaxId(e.target.value)} />}
+            {({ id, describedBy, invalid }) => <Input id={id} aria-describedby={describedBy} invalid={invalid} inputMode="numeric" autoComplete="off" placeholder="12-3456789" value={taxId} onChange={typed("taxId", setTaxId)} />}
           </Field>
         ) : null}
         <Field label="Client ID" hint="The code for this client that their billing system expects, usually in their instructions to outside counsel." error={says("clientCode")}>
-          {({ id, describedBy, invalid }) => <Input id={id} aria-describedby={describedBy} invalid={invalid} maxLength={LEDES_CODE_MAX} autoComplete="off" value={clientCode} onChange={(e) => setClientCode(e.target.value)} />}
+          {({ id, describedBy, invalid }) => <Input id={id} aria-describedby={describedBy} invalid={invalid} maxLength={LEDES_CODE_MAX} autoComplete="off" value={clientCode} onChange={typed("clientCode", setClientCode)} />}
         </Field>
         <Field label="Client's matter number" optional hint="Leave it empty if the client gives none." error={says("matterCode")}>
-          {({ id, describedBy, invalid }) => <Input id={id} aria-describedby={describedBy} invalid={invalid} maxLength={LEDES_CODE_MAX} autoComplete="off" value={matterCode} onChange={(e) => setMatterCode(e.target.value)} />}
+          {({ id, describedBy, invalid }) => <Input id={id} aria-describedby={describedBy} invalid={invalid} maxLength={LEDES_CODE_MAX} autoComplete="off" value={matterCode} onChange={typed("matterCode", setMatterCode)} />}
         </Field>
         {gaps.noTask || gaps.noKeeper ? (
           <Callout tone="warn" title="Some clients' systems may refuse this file">

@@ -94,7 +94,7 @@ describe("Export LEDES file", () => {
   it("says what a client's system may refuse, and how the timekeepers are named", async () => {
     show();
     expect(text()).toContain("2 of the 3 time lines have no task code.");
-    expect(text()).toContain("Dana OkaforDA000000");
+    expect(text()).toContain("Dana Okafor0000000000D1");
     // The firm's tax ID is the owner's and admins' to see and change.
     expect(field("Firm's tax ID")).toBeNull();
     show({ lines: [line({ taskCode: null })] });
@@ -120,6 +120,10 @@ describe("Export LEDES file", () => {
     const input = field("Client ID")!;
     expect(input.getAttribute("aria-invalid")).toBe("true");
     expect(document.getElementById(input.getAttribute("aria-describedby")!)!.textContent).toBe("Enter the code this client's billing system expects.");
+    // And takes it back as soon as the field is typed in.
+    await type(input, "B");
+    expect(input.getAttribute("aria-invalid")).not.toBe("true");
+    expect(text()).not.toContain("Enter the code this client's billing system expects.");
   });
 
   it("asks someone who can't set the tax ID to have an owner do it", () => {

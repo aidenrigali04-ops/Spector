@@ -620,7 +620,7 @@ Migration `20261228001550_billing_runs.sql`, live. Browser spec `apps/web/e2e/lo
 
 - [x] **Core and server:** the ages, periods and rates in core; the figures read as the member from the tables, with no database functions of their own, so there is no migration.
 - [x] **Overview tab:** what is owed by age (not due yet, 1–30, 31–60, 61–90, over 90 days) with the clients behind each, collected this month and in the last twelve, unbilled work by age, and realization and collection by attorney and practice area.
-- [ ] **Exports,** as its own PR:
+- [x] **Exports,** as its own PR:
   - **Lists:** Export on Invoices (the list as filtered), and on Time, Expenses and Payments (between two days, mine or everyone's as the page shows), to CSV or Excel. Up to 10,000 rows. Each export is in the audit log, with how many rows and never what was in them. A person exports only what they can see.
   - **LEDES 1998B** for one issued invoice, from its menu, checked against a fixture file. The first export asks for what Spector doesn't hold: the firm's tax ID (an owner or admin sets it once), the client's code and the client's own matter number (kept on the matter).
   - **How an invoice maps to LEDES:** time is a fee line with its hours, rate and codes; an expense has the code for its type; a flat fee, an adjustment and a discount are invoice-level adjustments, as the format has it. The format has no field for tax, so tax is an expense line of its own. The lines always add up to the invoice's total. Payments and credit notes aren't in the file.
@@ -643,6 +643,18 @@ No migration. Browser spec `apps/web/e2e/local-run-overview.spec.ts` (5 tests).
 - **Realization and collection** by lead attorney or practice area, for the last 12 months, this year, or the last 90 days.
 - **Review (one round).** Three findings, all fixed: time recorded before its person had a rate made realization too high; the page said everything was billed when the work left had no rate yet; and on a phone each bar was drawn on its own width.
 - **Tests.** `packages/core/src/billing/overview.test.ts` (5), `apps/web/src/server/billing/overview.test.ts` (6) and `apps/web/src/components/billing/billing-overview.test.tsx` (7).
+
+### Slice 5b: exports, built
+
+Migration `20261228001557_billing_exports.sql`. Browser spec `apps/web/e2e/local-run-exports.spec.ts` (6 tests).
+
+- **Export** on Invoices takes the list as filtered, every page of it. On Time, Expenses and Payments it asks for two days; Time starts from the week shown, the others from this month. Time and expenses are mine or everyone's as the page shows.
+- **CSV or Excel.** Amounts are plain numbers with two decimals, days are dates, hours are decimal. Up to 10,000 rows; over that it says so and makes no file.
+- **An expense's amount** is what it cost, whether or not the client pays it; the Billable column says which.
+- **The audit log** says "Exported 12 invoices to Excel", and for LEDES names the invoice, on its matter.
+- **LEDES 1998B** is in an issued invoice's More menu. It asks for the firm's tax ID, the client's code and the client's matter number, keeps them, and starts the client's next matter from the same code. Before the download it says which time lines have no task code or timekeeper, and lists the timekeeper IDs the file uses, for the firm to register with the client.
+- **A LEDES file is never wrong about the total.** If the lines didn't add up to the invoice, no file would be made.
+- **Tests.** `packages/core/src/billing/ledes.test.ts` (14, against `ledes-1998b.txt`, written by hand from the LEDES field list), `packages/db/test/billing-exports.test.ts` (7), `apps/web/src/server/billing/exports.test.ts` (7) and `apps/web/src/components/billing/export-dialogs.test.tsx` (6).
 
 ### 5c tasks: budgets and retainer requests
 

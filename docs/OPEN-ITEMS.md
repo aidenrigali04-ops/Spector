@@ -957,6 +957,13 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - "Send again" on an invoice with a bank transfer on its way still asks for the whole amount due in the email. A credit note's email takes the transfer off.
 - Revising an uncollectible invoice opens an ordinary draft: finalized, it is outstanding again.
 
+### From M5, Slice 5b (exports; 2026-12-29)
+
+- LEDES 1998B has no field for tax, so tax goes out as an expense line, code E124. A client who needs tax fields takes LEDES 1998BI, which Spector doesn't write.
+- A timekeeper's classification (partner, associate, paralegal) is left empty in a LEDES file: Spector doesn't record it. Some clients' systems ask for it.
+- LEDES task and activity codes come from the time entry. No screen shows or edits them on a time entry or a line yet, so most files will say that codes are missing.
+- The LEDES file is the invoice as issued. Payments, credit notes and client credit aren't in it.
+
 ### From M5, Slice 5b (the Overview; 2026-12-28)
 
 - Realization and collection are by the matter's lead, not by who did the work. By timekeeper needs the firm's rule for splitting one payment among the people on an invoice.
