@@ -174,6 +174,22 @@ describe("what a person did on a day", () => {
     await server("delete from public.events where id = $1", [weekly]);
   });
 
+  it("names nobody in the words for a private event, or for a meeting made from one", async () => {
+    const event1 = await event(dispute, "2026-02-19T14:00:00Z", "2026-02-19T15:00:00Z", { kind: "deposition", title: "Quinlan deposition" });
+    await server("update public.events set deponent = 'Mara Quinlan' where id = $1", [event1]);
+    const event2 = await event(dispute, "2026-02-19T16:00:00Z", "2026-02-19T17:00:00Z", { kind: "meeting" });
+    await guest(event2, sam);
+    const event3 = await event(dispute, "2026-02-19T18:00:00Z", "2026-02-19T19:00:00Z", { kind: "meeting" });
+    const met = await meeting(dispute, "2026-02-19T18:00:00Z", "2026-02-19T19:00:00Z", { event: event3 });
+    await server("insert into public.meeting_participants (session_id, workspace_id, guest_name, added_by) values ($1, $2, 'Mara Quinlan', $3)", [met, firmId, dana]);
+    const words = async () => (await read("2026-02-19")).things.map((t) => t.words);
+    expect(await words()).toEqual(["Attended deposition of Mara Quinlan", "Meeting with Sam Reyes", "Meeting with Mara Quinlan"]);
+    await server("update public.events set visibility = 'private' where id = any($1::uuid[])", [[event1, event2, event3]]);
+    expect(await words()).toEqual(["Attended deposition", "Meeting", "Meeting"]);
+    // The person still sees which it was.
+    expect((await read("2026-02-19")).things[0]!.title).toBe("Quinlan deposition");
+  });
+
   it("starts two things at once with no hours", async () => {
     await event(dispute, "2026-02-10T14:00:00Z", "2026-02-10T15:00:00Z");
     await meeting(lease, "2026-02-10T14:30:00Z", "2026-02-10T15:30:00Z");
