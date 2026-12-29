@@ -620,7 +620,11 @@ Migration `20261228001550_billing_runs.sql`, live. Browser spec `apps/web/e2e/lo
 
 - [x] **Core and server:** the ages, periods and rates in core; the figures read as the member from the tables, with no database functions of their own, so there is no migration.
 - [x] **Overview tab:** what is owed by age (not due yet, 1–30, 31–60, 61–90, over 90 days) with the clients behind each, collected this month and in the last twelve, unbilled work by age, and realization and collection by attorney and practice area.
-- [ ] **Exports:** the invoice list as filtered, time, expenses and payments, to CSV and Excel; LEDES 1998B for one invoice, checked against a fixture file.
+- [ ] **Exports,** as its own PR:
+  - **Lists:** Export on Invoices (the list as filtered), and on Time, Expenses and Payments (between two days, mine or everyone's as the page shows), to CSV or Excel. Up to 10,000 rows. Each export is in the audit log, with how many rows and never what was in them. A person exports only what they can see.
+  - **LEDES 1998B** for one issued invoice, from its menu, checked against a fixture file. The first export asks for what Spector doesn't hold: the firm's tax ID (an owner or admin sets it once), the client's code and the client's own matter number (kept on the matter).
+  - **How an invoice maps to LEDES:** time is a fee line with its hours, rate and codes; an expense has the code for its type; a flat fee, an adjustment and a discount are invoice-level adjustments, as the format has it. The format has no field for tax, so tax is an expense line of its own. The lines always add up to the invoice's total. Payments and credit notes aren't in the file.
+  - **What the file can't say** is shown before it is downloaded, such as time lines with no task code, which many clients' systems refuse.
 - [ ] **Clients** (M1's pages, agreed with its owner on Dec 28), as its own PR:
   - **Billing card** beside `RecordAgreements` on the client and matter records. It loads its own data and only reads and links, so each file gains an import and a line.
   - **Due column:** in `CLIENT_TABLE.columns` (`packages/core/src/crm/columns.ts`) and not in `CLIENT_DEFAULTS`, so people choose it in Edit columns. Someone who can't see billing isn't offered it, and the export (`server/crm/export.ts`) never gives it to them.

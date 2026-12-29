@@ -23,6 +23,7 @@ import { STATUS_TONES, formatDay, formatInstantDay } from "@/lib/billing";
 import type { AwaitingApproval, Choice, InvoiceList, InvoiceRow } from "@/server/billing/invoices";
 import { Pagination } from "../crm/pagination";
 import { BillingNav } from "./billing-nav";
+import { ExportButton } from "./export-dialog";
 import { MoneyBar } from "./money-bar";
 import { Badge, Button, Callout, Chip, Dialog, EmptyState, Field, FOCUS_RING, Input, Popover, Select, Table, TBody, TD, TH, THead } from "../ui";
 
@@ -54,6 +55,7 @@ export function InvoicesIndex({
   matters,
   awaiting = [],
   runsOn = false,
+  exportsOn = false,
   timeZone,
 }: {
   query: InvoiceQuery;
@@ -64,6 +66,8 @@ export function InvoicesIndex({
   awaiting?: AwaitingApproval[];
   /** Whether the database has billing runs yet. */
   runsOn?: boolean;
+  /** Whether the database can record an export yet. */
+  exportsOn?: boolean;
   timeZone: string;
 }) {
   const router = useRouter();
@@ -128,6 +132,7 @@ export function InvoicesIndex({
       <BillingNav current="invoices" seesBilling />
       <div className="flex flex-wrap items-center gap-3">
         <p className="mr-auto text-sm text-muted">{DESCRIPTION}</p>
+        {exportsOn ? <ExportButton of={{ list: "invoices", params: invoiceQueryToParams(query).toString(), count: list.total }} /> : null}
         {runsOn ? <BillClientsLink /> : null}
         <CreateInvoice matters={matters} />
       </div>

@@ -24,6 +24,7 @@ import type { Timekeeper } from "@/server/billing/invoice";
 import { useShell } from "../shell/shell-context";
 import { Badge, Button, Callout, Dialog, EmptyState, Field, FOCUS_RING, Input, Segmented, Sheet, Textarea } from "../ui";
 import { BillingNav } from "./billing-nav";
+import { ExportButton } from "./export-dialog";
 import { NativeSelect } from "./native-select";
 import { TIMER_EVENT } from "./timer-control";
 
@@ -56,6 +57,7 @@ export function TimeSheet({
   seesBilling,
   administers,
   everyone,
+  exportsOn = false,
 }: {
   days: string[];
   today: string;
@@ -68,6 +70,8 @@ export function TimeSheet({
   seesBilling: boolean;
   administers: boolean;
   everyone: boolean;
+  /** Whether the database can record an export yet. */
+  exportsOn?: boolean;
 }) {
   const [sheet, setSheet] = useState<SheetState | null>(null);
   const who = everyone ? "&who=all" : "";
@@ -135,6 +139,7 @@ export function TimeSheet({
               <span className="font-semibold text-ink tabular-nums">{formatMoney(billableCents)}</span> billable
             </span>
           ) : null}
+          {exportsOn ? <ExportButton size="sm" of={{ list: "time", today, everyone, from: days[0]!, to: days.at(-1)! }} /> : null}
           <Button variant="primary" size="sm" onClick={() => setSheet({ entry: null, matterId: matters[0]?.id ?? "", day: defaultDay })} disabled={matters.length === 0}>
             <Plus aria-hidden className="size-4" />
             New entry

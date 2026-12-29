@@ -10,6 +10,7 @@ import { approveInvoice, deleteInvoiceDraft, duplicateInvoice, markInvoiceUncoll
 import { adjustmentText, writtenOffCents, formatDay, formatInstant, formatInstantDay, type CreditNote, type InvoiceDetail, type InvoiceEvent, type InvoiceLine } from "@/lib/billing";
 import { reminderStepText } from "@/lib/billing-email";
 import type { InvoiceDispute, InvoicePayment, InvoiceRefund } from "@/lib/billing-pay";
+import type { LedesSetup } from "@/server/billing/exports";
 import { PageBody } from "../shell/page-body";
 import { Button, Callout, Field, FOCUS_RING, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Table, TBody, TD, TH, THead, Textarea } from "../ui";
 import { ActionDialog } from "./action-dialog";
@@ -17,6 +18,7 @@ import { IssueCreditNote } from "./credit-note-sheet";
 import { DisputeNotice } from "./dispute";
 import { InvoiceCreditNotes } from "./invoice-credit-notes";
 import { InvoicePayments } from "./invoice-payments";
+import { LedesDialog } from "./ledes-dialog";
 import { SendInvoice } from "./send-invoice";
 import { InvoiceStatusBadge } from "./invoices-index";
 
@@ -32,7 +34,7 @@ const SECTIONS: { kind: LineKind; title: string }[] = [
 const REMINDER_HOLDS: InvoiceEvent["type"][] = ["reminders_paused", "reminders_resumed", "dispute_lost", "client_credit_taken_back"];
 
 /** What the More menu opens. */
-type Step = "revise" | "credit" | "uncollectible" | "void";
+type Step = "revise" | "credit" | "ledes" | "uncollectible" | "void";
 
 /**
  * One invoice: its amount and status, what can be done to it, who it bills, its lines, its payments, its credit notes
@@ -50,6 +52,8 @@ export function InvoicePage({
   emailWaiting = false,
   sendNow = false,
   remindersOn = false,
+  ledes = null,
+  administers = false,
 }: {
   invoice: InvoiceDetail;
   payments?: InvoicePayment[];
@@ -67,6 +71,10 @@ export function InvoicePage({
   sendNow?: boolean;
   /** Whether the firm's payment reminders are on, as far as this person can see. */
   remindersOn?: boolean;
+  /** What a LEDES file of it starts from; null where there can't be one. */
+  ledes?: LedesSetup | null;
+  /** Whether the reader is an owner or an admin. */
+  administers?: boolean;
 }) {
   const router = useRouter();
   const [reason, setReason] = useState("");
@@ -221,6 +229,7 @@ export function InvoicePage({
                     <MenuItem asChild>
                       <a href={`/invoices/${invoice.id}/pdf?download=1`}>Download PDF</a>
                     </MenuItem>
+                    {ledes ? <MenuItem onSelect={choose("ledes")}>Export LEDES file</MenuItem> : null}
                     {invoice.status === "open" && remindersOn && !remindersPaused ? <MenuItem onSelect={() => setPaused(true)}>Pause reminders</MenuItem> : null}
                     {canVoid || invoice.status === "open" ? <MenuSeparator /> : null}
                     {invoice.status === "open" ? <MenuItem onSelect={choose("uncollectible")}>Mark uncollectible</MenuItem> : null}
@@ -415,6 +424,7 @@ export function InvoicePage({
           }}
         />
       ) : null}
+      {ledes ? <LedesDialog {...stepProps("ledes")} invoiceId={invoice.id} number={invoice.number ?? ""} setup={ledes} administers={administers} /> : null}
       {canCredit ? <IssueCreditNote {...stepProps("credit")} invoice={invoice} notes={creditNotes} refundable={refundable} processingCents={processingCents} emailOn={emailOn} /> : null}
     </PageBody>
   );

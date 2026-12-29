@@ -13,10 +13,12 @@ import { foundationOn } from "@/lib/member";
 import { readCreditNotesOn } from "@/server/billing/credit-notes";
 import { readInvoiceDisputesOn } from "@/server/billing/disputes";
 import { emailOn, readInvoiceEmailsOn, readReminderSettingsOn } from "@/server/billing/email";
+import { ledesSetupOn, type LedesSetup } from "@/server/billing/exports";
 import { readInvoiceOn } from "@/server/billing/invoice";
 import { payLinkToken } from "@/server/billing/pay-link";
 import { readInvoicePaymentsOn, readInvoiceRefundsOn } from "@/server/billing/payments";
 import { asViewer, row } from "@/server/sql";
+import { administers } from "@/server/viewer";
 
 export const metadata: Metadata = { title: "Invoice" };
 
@@ -44,11 +46,14 @@ async function Loader({ params, searchParams }: Pick<PageProps<"/invoices/[id]">
   let today = "";
   let emailWaiting = false;
   let remindersOn = false;
+  let ledes: LedesSetup | null = null;
+  let isAdmin = false;
   try {
     invoice = await asViewer(async (q, v) => {
       const found = await readInvoiceOn(q, v.firm.id, id);
       if (!found) return null;
-      [payments, refunds, disputes, creditNotes, today, emailWaiting, remindersOn] = await Promise.all([
+      isAdmin = administers(v.role);
+      [payments, refunds, disputes, creditNotes, today, emailWaiting, remindersOn, ledes] = await Promise.all([
         found.status === "draft" ? [] : readInvoicePaymentsOn(q, found.id),
         found.status === "draft" ? null : readInvoiceRefundsOn(q, found.id),
         found.status === "draft" ? [] : readInvoiceDisputesOn(q, found.id),
@@ -56,6 +61,7 @@ async function Loader({ params, searchParams }: Pick<PageProps<"/invoices/[id]">
         row<{ d: string }>(q, "select private.billing_today($1)::text as d", [v.firm.id]).then((r) => r!.d),
         found.status === "draft" || !emailOn(process.env) ? false : readInvoiceEmailsOn(q, found.id).then((emails) => emails.some((e) => e.status === "queued" || e.status === "sending")),
         found.status === "open" ? readReminderSettingsOn(q, v.firm.id).then((s) => s.on) : false,
+        ledesSetupOn(q, found.id),
       ]);
       return found;
     });
@@ -88,6 +94,8 @@ async function Loader({ params, searchParams }: Pick<PageProps<"/invoices/[id]">
           emailWaiting={emailWaiting}
           sendNow={sendNow}
           remindersOn={remindersOn}
+          ledes={ledes}
+          administers={isAdmin}
         />
       </PageFrame>
     </WithMember>
