@@ -32,6 +32,7 @@ export * from "./clients/follow-up";
 export * from "./clients/next-step";
 export * from "./clients/paste";
 export * from "./clients/recorded";
+export * from "./agreements/fill";
 export * from "./agreements/improve";
 export * from "./agreements/recorded";
 export * from "./agreements/reword";

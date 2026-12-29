@@ -24,6 +24,7 @@ import {
   sectionsLike,
   sectionsNamed,
   sectionsOf,
+  variableInfo,
   variablesIn,
   type AgreementField,
   type AgreementsQuery,
@@ -717,6 +718,7 @@ export async function setAgreementVariablesOn(
   reader: AgreementReader,
   agreementId: string,
   values: VariableValues,
+  expected: VariableValues = {},
 ): Promise<VariableValues> {
   const a = await row<{ content: PMDoc; variables: VariableValues }>(
     q,
@@ -725,6 +727,8 @@ export async function setAgreementVariablesOn(
     [reader.firm.id, agreementId],
   );
   if (!a) throw new AgreementNotFound();
+  const other = Object.entries(expected).find(([k, v]) => (a.variables[k] ?? "").trim() !== v.trim());
+  if (other) throw new AgreementInvalid(`${variableInfo(other[0]).label} has been changed since. It was left as it is now.`);
   const next: VariableValues = { ...a.variables };
   for (const [k, v] of Object.entries(values)) {
     if (v.trim()) next[k] = v.trim();

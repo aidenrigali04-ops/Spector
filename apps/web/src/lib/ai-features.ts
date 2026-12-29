@@ -51,6 +51,8 @@ export const AI_FEATURES = [
   "agreements-proofread",
   /** Agreements: a draft's loose ends, each with a change to make or leave: terms, values and references, and what its template has. */
   "agreements-improve",
+  /** Agreements: a draft's blanks filled in from its client's records, each beside where it's from. */
+  "agreements-fill",
   /** Clients: rough notes of a call or a meeting, written out as it's logged, with tasks and changes to accept. */
   "clients-log",
   /** Clients: a draft of the email that follows a call, a meeting or a note, for a person to change and send themselves. */

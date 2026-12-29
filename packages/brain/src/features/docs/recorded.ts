@@ -332,7 +332,7 @@ export function recordedChecks(recordings: readonly RecordedCheck[]): RecordedRe
  * Recorded fills (`packages/evals/fixtures/features/docs-fill.json`), for blanks that read as `asks` or have `beside`
  * around them: each value by its words, in the records that have them.
  */
-const RecordedFill = z.object({
+export const RecordedFill = z.object({
   asks: z.string().optional(),
   beside: z.string().optional(),
   says: z.array(z.object({ words: z.string(), kind: z.enum([...RECORD_VALUES, "text"]) })),

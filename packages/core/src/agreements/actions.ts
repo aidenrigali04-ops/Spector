@@ -200,12 +200,13 @@ export const AGREEMENT_ACTIONS = {
   },
   set_agreement_variables: {
     title: "Fill variables",
-    description: "Set the values of a draft's variables (for example Fee.Retainer = \"$5,000\"). An empty value clears one.",
+    description: "Set the values of a draft's variables (for example Fee.Retainer = \"$5,000\"). An empty value clears one. With expected, nothing is set unless each value named there still reads as it says (empty for one that's empty): for a change made from what was read a while ago.",
     effect: "write",
     approval: "none",
     input: z.object({
       agreement_id: id,
       values: z.record(z.string().regex(VARIABLE_KEY), z.string().max(2000)),
+      expected: z.record(z.string().regex(VARIABLE_KEY), z.string().max(2000)).optional(),
     }),
   },
   add_agreement_recipient: {
