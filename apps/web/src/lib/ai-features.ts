@@ -71,6 +71,8 @@ export const AI_FEATURES = [
   "clients-filters",
   /** Clients: Look for more on the Data quality page, which proposes duplicates, names and roles to accept one by one. */
   "clients-cleanup",
+  /** Calendar: an event typed in words in quick create, read into the form for the person to check and save. */
+  "calendar-create",
 ] as const;
 export type AiFeature = (typeof AI_FEATURES)[number];
 

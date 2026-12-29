@@ -3,6 +3,7 @@ import { agreementsImprove } from "./agreements-improve";
 import { agreementsReword } from "./agreements-reword";
 import { agreementsProofread } from "./agreements-proofread";
 import { agreementsWrite } from "./agreements-write";
+import { calendarCreate } from "./calendar-create";
 import { clientsBrief } from "./clients-brief";
 import { clientsCleanup } from "./clients-cleanup";
 import { clientsFilters } from "./clients-filters";
@@ -67,6 +68,7 @@ export const FEATURE_EVALS: Readonly<Record<string, FeatureEval>> = {
   [clientsFilters.name]: clientsFilters,
   [clientsCleanup.name]: clientsCleanup,
   [invoicesPrebill.name]: invoicesPrebill,
+  [calendarCreate.name]: calendarCreate,
   [invoicesTime.name]: invoicesTime,
 };
 

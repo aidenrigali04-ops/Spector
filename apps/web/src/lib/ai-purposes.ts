@@ -48,6 +48,7 @@ const PURPOSES: Record<string, string> = {
   clients_paste: "Reading a pasted signature or letter",
   clients_filters: "Turning words into a list's filters",
   clients_cleanup: "Looking for records to clean up",
+  calendar_create: "Reading an event typed in words",
   unspecified: "Other",
 };
 
