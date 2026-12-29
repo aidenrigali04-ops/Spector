@@ -100,7 +100,7 @@ function News({ news, inChannel, rows }: { news: CatchUp; inChannel: boolean; ro
                 </h4>
               )}
               <SaidPoints points={p.points} channelId={p.id} rows={rows} to={news.to} titles={inChannel ? "h4" : "h5"} />
-              <Dropped count={p.dropped} />
+              <Dropped count={p.dropped} full={p.full} />
               <HowMuch place={p} />
             </div>
           ))

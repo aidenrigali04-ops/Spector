@@ -96,7 +96,7 @@ afterEach(() => {
 
 describe("the card", () => {
   it("offers each as a task filled in, with who, the words for when and the day they come to", async () => {
-    answering(found([REDLINE, { ...REDLINE, text: "Call the clerk", title: null, owner: null, due: { words: "soon", day: null } }], { dropped: 1, since: "Mon, Dec 1, 9:00 AM" }));
+    answering(found([REDLINE, { ...REDLINE, text: "Call the clerk", title: null, owner: null, due: { words: "soon", day: null } }], { dropped: 1, full: true, since: "Mon, Dec 1, 9:00 AM" }));
     await show();
     await find();
     expect(fetched.mock.calls[0]![0]).toBe("/api/messages/c1/tasks");
@@ -105,6 +105,7 @@ describe("the card", () => {
     expect(items()[1]!.textContent).toContain("No owner, “soon”");
     expect(items()[0]!.querySelector("a")!.getAttribute("href")).toBe("/messages/c1?m=m1");
     expect(card()!.textContent).toContain("One item was left out");
+    expect(card()!.textContent).toContain("there may be more");
     expect(card()!.textContent).toContain("Spector read back to Mon, Dec 1, 9:00 AM");
     // Kept on the screen, so a task made from one shows here too.
     expect(learn).toHaveBeenCalledWith([ASKED, COURT], []);
@@ -158,6 +159,11 @@ describe("the card", () => {
     await show();
     await find();
     expect(card()!.textContent).toContain("Nobody has something left to do");
+    // What was left out may be something to do.
+    answering(found([], { dropped: 2 }));
+    await find();
+    expect(card()!.textContent).not.toContain("Nobody has something left to do");
+    expect(card()!.textContent).toContain("2 items were left out");
     answering({ error: "Spector isn't available right now." }, 503);
     await find();
     expect(button("Try again")).toBeTruthy();

@@ -4,7 +4,7 @@ import type { SystemLayer } from "../../prompt";
 import { BrainError, type StructuredModel } from "../../providers/types";
 import type { CallContext } from "../../worklog/purposes";
 import { reading } from "../reading";
-import { ASK_MAX_POINTS, conversationsGiven, HOW_TO_ANSWER, layers, linked, passages, RawAnswer, SEVERAL, text, THE_CONVERSATION, type SaidIn } from "./read";
+import { ASK_MAX_POINTS, conversationsGiven, HOW_TO_ANSWER, isFull, layers, linked, passages, RawAnswer, SEVERAL, text, THE_CONVERSATION, type SaidIn } from "./read";
 
 /**
  * Answers from a search (M3 Slice 6): what was typed in Messages' search box, answered from the messages it found. They
@@ -67,7 +67,7 @@ export async function answerFromFound(input: FoundInput, model: StructuredModel)
     if (got.status !== "answered") return { reading: { status: "unbacked" }, read };
     const at = new Map(messages.map(({ m, place }) => [m.id, { channelId: place.id, where: place.where }]));
     const points = linked(got.points, said).map((p) => ({ ...p, from: p.from.map((m) => ({ ...m, ...at.get(m.id) })) }));
-    return { reading: { status: "answered", points, dropped: got.dropped, since: null }, read };
+    return { reading: { status: "answered", points, dropped: got.dropped, ...isFull([data.points], ASK_MAX_POINTS), since: null }, read };
   } catch (err) {
     if (err instanceof BrainError && err.code === "refusal") return { reading: { status: "refused" }, read };
     throw err;

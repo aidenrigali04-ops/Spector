@@ -139,7 +139,9 @@ describe("Spector's answer", () => {
     expect(card()!.textContent).toContain("Check against where it comes from: 500");
     expect(card()!.textContent).toContain("Spector couldn't show where it comes from.");
     expect(card()!.textContent).toContain("they said no to AI use");
+    expect(card()!.textContent).toContain("Spector read the firm's records for this");
     expect(card()!.textContent).toContain("can't be shared");
+    expect(card()!.textContent).not.toContain("there may be more");
     expect(button("Share here")).toBeUndefined();
     expect(button("Copy")).toBeDefined();
   });

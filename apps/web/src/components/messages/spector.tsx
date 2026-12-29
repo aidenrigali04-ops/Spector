@@ -34,6 +34,12 @@ const SAYS: Record<Exclude<ConversationReading["status"], "answered">, string> =
 const notSaid = ({ filed, notRead }: Pick<SpectorAnswer, "filed" | "notRead">) =>
   filed ? "The messages and records Spector read don't say." : `${SAYS.not_said}${notRead.length ? "" : " Name a client or matter, and it reads the firm's records on them too."}`;
 
+/** Why an answer isn't to share. */
+const keptCopy = (filed: boolean) =>
+  filed
+    ? "Spector read the firm's records for this, and not everyone here may be able to open them, so it can't be shared."
+    : "It names a record that not everyone here may be able to open, or follows an answer that did, so it can't be shared.";
+
 interface Question {
   /** Null for a thread's summary. */
   question: string | null;
@@ -161,7 +167,7 @@ export function SpectorCard({
             </Button>
           ) : null}
           <p role="status" className={cn("min-w-0 flex-1 text-xs", said?.stale ? "text-danger" : "text-muted")}>
-            {said?.text ?? (answered && canPost && !answered.share ? "It names or rests on a record that not everyone here may be able to open, so it can't be shared." : null)}
+            {said?.text ?? (answered && canPost && !answered.share ? keptCopy(answered.filed) : null)}
           </p>
         </>
       }
@@ -191,7 +197,7 @@ function Answer({ reply, channelId, rows }: { reply: Reply<SpectorAnswer>; chann
   return (
     <div className="flex flex-col gap-2.5">
       <SaidPoints points={reading.points} channelId={channelId} rows={rows} to={read.to} />
-      <Dropped count={reading.dropped} />
+      <Dropped count={reading.dropped} full={reading.full} />
       {back}
     </div>
   );

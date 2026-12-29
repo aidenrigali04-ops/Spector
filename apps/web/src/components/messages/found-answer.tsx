@@ -73,7 +73,7 @@ function Said({ found: { reading, to, read, of, leftOut } }: { found: FoundAnswe
       {reading.status === "answered" ? (
         <>
           <SaidPoints points={reading.points} channelId={null} rows={[]} to={to} />
-          <Dropped count={reading.dropped} />
+          <Dropped count={reading.dropped} full={reading.full} />
         </>
       ) : (
         <p className="text-ink-2">{SAYS[reading.status]}</p>

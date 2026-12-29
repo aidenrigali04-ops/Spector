@@ -1,5 +1,4 @@
 import "server-only";
-import type { RecordLink } from "@spector/core";
 import { CONVERSATION_MESSAGES, daySaid, named as whoIs, saidAt, type ActionItem, type ConversationReading, type EarlierAsked, type MessageRecord, type MessageRow, type SaidMessage, type ToDo } from "@spector/core/messages";
 import { firmDbFromEnv } from "@/lib/db";
 import { asViewer, row, rows } from "@/server/sql";
@@ -31,8 +30,6 @@ export interface ForSpector {
   hasOlder: boolean;
   /** How many weren't read, since they name a client who declined AI use. */
   leftOut: number;
-  /** The client's or matter's name, when the channel is filed to one: everyone in it may open that. */
-  about: string | null;
   /** The records its chips name, by message, but the one the channel is filed to: not everyone in it may open these. */
   named: ReadonlyMap<string, readonly string[]>;
   /** When the oldest of them was said, and the database's time just before they were read. */
@@ -86,10 +83,9 @@ export async function conversationFor(channelId: string, threadId: string | null
   if (!isId(channelId) || (threadId !== null && !isId(threadId))) return null;
   const found = await asViewer(async (q, viewer) => {
     const asOf = await clock(q);
-    const channel = await row<Pick<ForSpector, "where" | "clientId" | "matterId" | "about">>(
+    const channel = await row<Pick<ForSpector, "where" | "clientId" | "matterId">>(
       q,
-      `select ${whereOf("$1")} as where, ${CLIENT_OF} as "clientId", c.matter_id as "matterId",
-              coalesce((select mt.name from public.matters mt where mt.id = c.matter_id), (select cl.name from public.clients cl where cl.id = c.client_id)) as about
+      `select ${whereOf("$1")} as where, ${CLIENT_OF} as "clientId", c.matter_id as "matterId"
        from public.channels c
        where c.id = $2 and c.workspace_id = $3
          and ($4::uuid is null or exists (select 1 from public.channel_messages t where t.id = $4 and t.channel_id = c.id and t.thread_parent_id is null))`,
@@ -128,36 +124,29 @@ export async function conversationFor(channelId: string, threadId: string | null
   return { ...conversation, messages: messages.filter((m) => !unread.has(m.id)), leftOut: unread.size };
 }
 
-/** "Falcon acquisition" of "Matter 2026-0003 Falcon acquisition". */
-const bare = (name: string) => name.replace(/^(Matter \S+|Client|People at) /, "");
-
 /**
- * Whether an answer may be posted to the conversation it was read from. The people there could read every message it
- * rests on, but not each record those name: a chip hides its name from whoever may not open it, and an answer's plain
- * words wouldn't. Nor every one of the firm's `records` it was given: an answer that rests on one stays with the person
- * who asked, and so does one that has a record's name, or a figure or quotation, that its messages don't. The question is
- * posted with it, so the same goes for what that names, and an answer that follows one that wasn't to share isn't either.
+ * Whether an answer may be posted to the conversation it was read from. One that was given any of the firm's records
+ * stays with the person who asked, whatever it links to: not everyone there may open each of them, and words taken from
+ * one needn't say so. The people there could read every message it rests on, but not each record those name: a chip hides
+ * its name from whoever may not open it, and an answer's plain words wouldn't. The question is posted with it, so the
+ * same goes for what that names, and an answer that follows one that wasn't to share isn't either.
  */
 export function mayShare(
   reading: ConversationReading,
-  { named, messages, about, clientId }: Pick<ForSpector, "named" | "messages" | "about" | "clientId">,
-  { question, namesRecord = false, earlier = [], records = [], clientIds = [] }: {
+  named: ForSpector["named"],
+  { question, namesRecord = false, earlier = [], records }: {
     question: string | null;
     /** A record was picked in it with @. */
     namesRecord?: boolean;
     earlier?: readonly Pick<EarlierAsked, "kept">[];
-    records?: readonly RecordLink[];
-    /** Whose records those are. */
-    clientIds?: readonly string[];
+    /** How many of the firm's records it was given. */
+    records: number;
   },
 ): boolean {
-  if (reading.status !== "answered" || namesRecord || earlier.some((e) => e.kept) || clientIds.some((id) => id !== clientId)) return false;
-  const { points } = reading;
-  if (points.some((p) => p.records?.length || (records.length && p.unsure.length) || p.from.some((m) => named.has(m.id)))) return false;
-  const words = [question ?? "", ...points.map((p) => p.text)].join("\n").toLowerCase();
-  const heard = [about ?? "", ...messages.map((m) => m.text)].join("\n").toLowerCase();
-  const unheard = records.flatMap((r) => [bare(r.title), bare(r.of)]).filter((name) => !heard.includes(name.toLowerCase()));
-  return ![...[...named.values()].flat(), ...unheard].some((name) => words.includes(name.toLowerCase()));
+  if (reading.status !== "answered" || records > 0 || namesRecord || earlier.some((e) => e.kept)) return false;
+  if (reading.points.some((p) => p.records?.length || p.from.some((m) => named.has(m.id)))) return false;
+  const words = [question ?? "", ...reading.points.map((p) => p.text)].join("\n").toLowerCase();
+  return ![...named.values()].flat().some((name) => words.includes(name.toLowerCase()));
 }
 
 /**

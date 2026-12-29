@@ -139,12 +139,16 @@ export const SaidLinks = ({ from, channelId, rows, to }: { from: readonly SaidLi
 );
 
 /** Points that named nothing they rest on aren't shown: that there were some is. */
-export const Dropped = ({ count, of = "point" }: { count: number; of?: "point" | "item" }) =>
-  count ? (
-    <p className="text-xs text-muted">
-      {count === 1 ? `One ${of} was` : `${count} ${of}s were`} left out: Spector couldn&apos;t show where {count === 1 ? "it comes" : "they come"} from.
-    </p>
-  ) : null;
+export const Dropped = ({ count, full = false, of = "point" }: { count: number; /** There are as many as are listed at once. */ full?: boolean; of?: "point" | "item" }) => (
+  <>
+    {count ? (
+      <p className="text-xs text-muted">
+        {count === 1 ? `One ${of} was` : `${count} ${of}s were`} left out: Spector couldn&apos;t show where {count === 1 ? "it comes" : "they come"} from.
+      </p>
+    ) : null}
+    {full ? <p className="text-xs text-muted">That&apos;s as much as Spector lists at once, so there may be more.</p> : null}
+  </>
+);
 
 /** "Sam Ortiz, Mon, Dec 28, 2:14 PM", and where when that isn't here: to the message. */
 function SaidBy({ message: { id, by, at, text, where, channelId: its }, channelId, since }: { message: SaidLink; channelId: string | null; since: string | null }) {

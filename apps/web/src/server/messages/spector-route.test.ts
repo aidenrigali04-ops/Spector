@@ -107,12 +107,14 @@ describe("asking in a conversation", () => {
     const [was, before] = [await state(), await calls()];
     const { status, cache, body } = await ask(channels.dispute);
     expect(status).toBe(200);
+    expect(body.filed).toBe(true);
     expect(cache).toContain("no-store");
     expect(body.reading).toMatchObject({ status: "answered", dropped: 0, since: null });
     if (body.reading?.status !== "answered") throw new Error("no answer");
     expect(body.reading.points[0]!.from[0]).toMatchObject({ id: await idOf("Redlines by Thursday"), by: people.priya.name, text: "On it. Redlines by Thursday." });
     expect(body.reading.points.flatMap((p) => p.unsure)).toEqual([]);
-    expect(body.share).toBe(true);
+    // Its points link messages alone, and it's still for whoever asked: the firm's records were given with it.
+    expect(body.share).toBe(false);
     expect(await state()).toEqual(was);
     expect(await calls()).toBe(before + 1);
     expect((await listWork(db, people.dana, { limit: 1 }))[0]).toMatchObject({ purpose: "messages_ask", memberId: dana, matterId: SEED.matters.contractDispute, costUsd: 0, outcome: "ok" });
@@ -235,9 +237,6 @@ describe("answering from the firm's records", () => {
     if (body.reading?.status !== "answered") throw new Error("no answer");
     expect(body.reading.points).toMatchObject([{ from: [], unsure: [], records: [{ kind: "agreement", title: expect.stringContaining("Engagement letter"), href: expect.stringMatching(/^\/agreements\//) }] }]);
     expect(body).toMatchObject({ share: false, filed: true, notRead: [] });
-    // One that rests on messages alone may still be shared, though the records were read for it.
-    expect((await ask(channels.dispute)).body.share).toBe(true);
-    expect(prompts[1]!.includes("<records ")).toBe(true);
   });
 
   it("reads the client a question names in a channel that's about nobody, and those of the questions before it", async () => {
@@ -249,7 +248,7 @@ describe("answering from the firm's records", () => {
 
   it("gives a thread's summary none of them", async () => {
     as("dana");
-    await ask(channels.dispute, { kind: "summary", thread: markup });
+    expect((await ask(channels.dispute, { kind: "summary", thread: markup })).body).toMatchObject({ filed: false, share: true });
     expect(prompts[0]!.includes("<records ")).toBe(false);
   });
 
@@ -282,33 +281,31 @@ describe("answering from the firm's records", () => {
 describe("what may be shared", () => {
   const link = { kind: "agreement" as const, title: "Fee agreement", of: "Matter 2026-0001 Coastline dispute", href: "/agreements/1" };
   const message = { id: "1", by: "Priya", at: "Monday", text: "Redlines by Thursday.", threadId: null };
-  const may = (over: object, records = [link], text = message.text, more: Partial<Parameters<typeof mayShare>[2]> = {}) =>
-    mayShare(
-      { status: "answered", points: [{ text: "Priya has the redlines.", from: [message], unsure: [], ...over }], dropped: 0, since: null },
-      { named: new Map(), messages: [{ ...message, text }], about: null, clientId: "c1" },
-      { question: "Who has them?", records, clientIds: ["c1"], ...more },
-    );
+  const may = (over: object = {}, more: Partial<Parameters<typeof mayShare>[2]> = {}, named: Parameters<typeof mayShare>[1] = new Map()) =>
+    mayShare({ status: "answered", points: [{ text: "Priya has the redlines.", from: [message], unsure: [], ...over }], dropped: 0, since: null }, named, { question: "Who has them?", records: 0, ...more });
 
-  it("is an answer that rests on messages, and says nothing only a record does", () => {
-    expect(may({})).toBe(true);
+  it("is an answer from the messages alone", () => {
+    expect(may()).toBe(true);
+    expect(may({ unsure: ["$450"] })).toBe(true);
+    expect(mayShare({ status: "not_said", since: null }, new Map(), { question: "Who?", records: 0 })).toBe(false);
+  });
+
+  it("is never one that was given the firm's records, though every point links messages and names no record", () => {
+    expect(may({}, { records: 1 })).toBe(false);
     expect(may({ records: [link] })).toBe(false);
-    expect(may({ text: "Priya has the redlines to the fee agreement." })).toBe(false);
-    // Said in the conversation too: everyone there has heard it.
-    expect(may({ text: "Priya has the redlines to the fee agreement." }, [link], "The fee agreement's redlines by Thursday.")).toBe(true);
-    // A figure its messages don't have may be a record's.
-    expect(may({ unsure: ["$450"] })).toBe(false);
-    expect(may({ unsure: ["$450"] }, [])).toBe(true);
-    // A matter's name, without its number.
-    expect(may({ text: "Priya has the redlines for the Coastline dispute." })).toBe(false);
+  });
+
+  it("isn't one that rests on, or has the name of, a record a message names by its chip", () => {
+    expect(may({}, {}, new Map([["1", ["Falcon acquisition"]]]))).toBe(false);
+    expect(may({ text: "Priya has the falcon acquisition." }, {}, new Map([["2", ["Falcon acquisition"]]]))).toBe(false);
+    expect(may({}, {}, new Map([["2", ["Falcon acquisition"]]]))).toBe(true);
   });
 
   it("isn't one whose question names a record, or that follows an answer that wasn't", () => {
-    expect(may({}, [link], message.text, { question: "Who has the fee agreement?" })).toBe(false);
-    expect(may({}, [], message.text, { question: "Who has @Falcon?", namesRecord: true })).toBe(false);
-    // It took another client's records to answer: the question, or one before it, named that client.
-    expect(may({}, [link], message.text, { clientIds: ["c1", "c2"] })).toBe(false);
-    expect(may({}, [], message.text, { earlier: [{}, { kept: true }] })).toBe(false);
-    expect(may({}, [], message.text, { earlier: [{}] })).toBe(true);
+    expect(may({}, { question: "Who has the Falcon acquisition?" }, new Map([["2", ["Falcon acquisition"]]]))).toBe(false);
+    expect(may({}, { question: "Who has @Falcon?", namesRecord: true })).toBe(false);
+    expect(may({}, { earlier: [{}, { kept: true }] })).toBe(false);
+    expect(may({}, { earlier: [{}] })).toBe(true);
   });
 });
 

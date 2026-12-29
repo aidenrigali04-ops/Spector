@@ -77,7 +77,14 @@ describe("what isn't in an item's own messages", () => {
 
 it("says a thing once, and no more than there's room for", async () => {
   expect((await found(item({}), item({ text: "check the notice dates." }), item({ text: " " }))).items).toHaveLength(1);
-  expect((await found(...Array.from({ length: TASKS_MAX + 3 }, (_, i) => item({ text: `Check date ${"abcdefghijklmnopq"[i]}` })))).items).toHaveLength(TASKS_MAX);
+  const many = (n: number) => found(...Array.from({ length: n }, (_, i) => item({ text: `Check date ${"abcdefghijklmnopq"[i]}` })));
+  // The model is told to stop there too, so a full list may not be all of it.
+  for (const n of [TASKS_MAX, TASKS_MAX + 3]) {
+    const got = await many(n);
+    expect(got.items).toHaveLength(TASKS_MAX);
+    expect(got.full).toBe(true);
+  }
+  expect((await many(TASKS_MAX - 1)).full).toBeUndefined();
 });
 
 it("has nothing to do, is empty, refuses or fails, each told apart", async () => {

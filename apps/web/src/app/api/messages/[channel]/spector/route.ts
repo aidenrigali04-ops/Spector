@@ -42,7 +42,7 @@ const FAILED = "Spector couldn't read the conversation. Try again.";
  * Ask Spector in a conversation, or for a thread's summary: { kind, thread, question, earlier } in, { reading, read,
  * share, filed, notRead } out (packages/brain/src/features/messages/read.ts). The messages are read here, as the person asking.
  * A question is answered from the firm's records too, on the client or matter the channel is about and those it names
- * (server/ai/records.ts); `notRead` is what of them wasn't read, and an answer that rests on any isn't to share. The
+ * (server/ai/records.ts); `notRead` is what of them wasn't read, and an answer that was given any isn't to share. The
  * answer goes to them alone: nothing is posted, nobody is told, and nothing is marked read. A conversation that isn't
  * open to them is as absent as one that isn't there.
  */
@@ -57,7 +57,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/messages/[c
     const ask = body.data;
     const conversation = await conversationFor((await ctx.params).channel, ask.thread);
     if (!conversation) return answer({ error: CLOSED }, 404);
-    const { clientId, matterId, named, about: ofRecord, leftOut, from, asOf, ...given } = conversation;
+    const { clientId, matterId, named, leftOut, from, asOf, ...given } = conversation;
     const read = { from, to: asOf };
     // A thread's summary is what was said in it, and nothing else.
     const db = ask.kind === "question" ? await firmDbFromEnv(process.env) : null;
@@ -89,7 +89,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/messages/[c
     });
     if (!run.ok) return answer({ error: run.message }, run.status);
     const asked = ask.kind === "question" ? ask : { question: null };
-    return answer({ ...about, reading: run.data, share: mayShare(run.data, { named, messages: given.messages, about: ofRecord, clientId }, { ...asked, records: filed?.records, clientIds: filed?.clientIds }) });
+    return answer({ ...about, reading: run.data, share: mayShare(run.data, named, { ...asked, records: filed?.records.length ?? 0 }) });
   } catch (err) {
     unstable_rethrow(err);
     console.error("[spector] Couldn't answer from a conversation", err);

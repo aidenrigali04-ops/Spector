@@ -4,7 +4,7 @@ import { BRAIN_PROFILES } from "../../profiles";
 import type { SystemLayer } from "../../prompt";
 import { BrainError, type StructuredModel } from "../../providers/types";
 import { reading } from "../reading";
-import { conversationGiven, layers, linked, passages, THE_CONVERSATION, type ConversationInput } from "./read";
+import { conversationGiven, isFull, layers, linked, passages, THE_CONVERSATION, type ConversationInput } from "./read";
 
 /**
  * Action items (M3 Slice 6): what's still to be done in a conversation, for a person to make tasks of. The model says
@@ -41,7 +41,7 @@ export const RawTasks = z.object({
 export type RawTasks = z.infer<typeof RawTasks>;
 
 /** `since` is as in a `ConversationReading`. */
-export type FoundTasks = { status: "found"; items: ToDo[]; dropped: number; since: string | null } | { status: "empty" } | { status: "refused" };
+export type FoundTasks = { status: "found"; items: ToDo[]; dropped: number; full?: true; since: string | null } | { status: "empty" } | { status: "refused" };
 
 const flat = (s: string) => s.replace(/[’‘]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, " ").trim().toLowerCase();
 /** Whether it's said there word for word, and not as a part of a longer word. */
@@ -103,5 +103,5 @@ export async function findTasks(input: ConversationInput, model: StructuredModel
       deadline,
     });
   }
-  return { status: "found", items, dropped, since: it.since };
+  return { status: "found", items, dropped, ...isFull([raw.items], TASKS_MAX), since: it.since };
 }

@@ -2,7 +2,7 @@ import type { AiRecord } from "@spector/core";
 import { CONVERSATION_MESSAGES, CONVERSATION_READ_MAX, type SaidMessage } from "@spector/core/messages";
 import { describe, expect, it } from "vitest";
 import { BrainError, userText, type StructuredModel, type StructuredRequest } from "../../providers/types";
-import { askConversation, conversationAskLayers, summarizeThread, threadSummaryLayers, type ConversationInput } from "./read";
+import { ASK_MAX_POINTS, askConversation, conversationAskLayers, PART_MAX_POINTS, summarizeThread, threadSummaryLayers, type ConversationInput } from "./read";
 import { loadRecordedConversations, messagesFixtureModel } from "./recorded";
 
 const said = (id: string, by: string, text: string, more: Partial<SaidMessage> = {}): SaidMessage => ({ id, by, at: "Thu, Dec 3, 2:14 PM", text, ...more });
@@ -150,6 +150,15 @@ describe("what's kept of an answer", () => {
   it("drops a point that names no message it was given, and says how many", async () => {
     expect(await ask([{ text: "They agreed.", passages: [] }, { text: "They settled.", passages: [99] }, { text: "Dana would offer $25,000.", passages: [2] }])).toMatchObject({ status: "answered", dropped: 2, points: [{ text: "Dana would offer $25,000." }] });
     expect(await ask([{ text: "They agreed.", passages: [99] }])).toEqual({ status: "unbacked" });
+  });
+
+  it("says when it has as many points as it holds, a summary's in any part", async () => {
+    const many = (n: number) => Array.from({ length: n }, () => ({ text: "Dana would offer $25,000.", passages: [2] }));
+    expect(await ask(many(ASK_MAX_POINTS))).toMatchObject({ full: true });
+    expect(await ask(many(ASK_MAX_POINTS - 1))).not.toHaveProperty("full");
+    const summed = (n: number) => summarizeThread(CHANNEL, answering({ decided: [], open: many(n), said: many(1) }));
+    expect(await summed(PART_MAX_POINTS)).toMatchObject({ full: true });
+    expect(await summed(PART_MAX_POINTS - 1)).not.toHaveProperty("full");
   });
 
   it("marks a figure or a quotation that isn't in the messages it names; when they were said counts as said", async () => {

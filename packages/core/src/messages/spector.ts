@@ -63,7 +63,7 @@ export interface SaidPoint {
 
 export type ConversationReading =
   /** `dropped`: points left out because they named nothing they rest on. `since`: when the oldest message read was said, when there are older ones it didn't read. */
-  | { status: "answered"; points: SaidPoint[]; dropped: number; since: string | null }
+  | { status: "answered"; points: SaidPoint[]; dropped: number; /** It has as many points as one holds: there may be more. */ full?: true; since: string | null }
   /** Nobody said it, and no record says it, in what was read. */
   | { status: "not_said"; since: string | null }
   /** An answer came back, and nothing in it pointed to a message or a record. */
@@ -87,7 +87,7 @@ export interface ConversationSpan {
 export interface SpectorAnswer {
   reading: ConversationReading;
   read: ConversationSpan;
-  /** Whether it may be posted to the conversation: not when it rests on, or names, a record that some people there may not open. */
+  /** Whether it may be posted to the conversation: not when it was given the firm's records, or names one that some people there may not open. */
   share: boolean;
   /** Whether any of the firm's records were read for it. */
   filed: boolean;
@@ -151,6 +151,8 @@ export interface CaughtUp {
   /** None when nothing said there asks for them, settles or changes anything. */
   points: SaidPoint[];
   dropped: number;
+  /** As in `ConversationReading`. */
+  full?: true;
   /** How many of its new messages were read, the latest, and how many there are. */
   read: number;
   of: number;
@@ -228,6 +230,8 @@ export type ActionItems = {
       items: ActionItem[];
       /** Left out because they named no message. */
       dropped: number;
+      /** There are as many as are listed at once: there may be more. */
+      full?: true;
       /** As in `ConversationReading`. */
       since: string | null;
       /** The messages they rest on. */

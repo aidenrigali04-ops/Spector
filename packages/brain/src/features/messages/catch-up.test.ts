@@ -1,7 +1,7 @@
 import { CONVERSATION_READ_MAX, type SaidMessage } from "@spector/core/messages";
 import { describe, expect, it } from "vitest";
 import { BrainError, userText, type StructuredModel, type StructuredRequest } from "../../providers/types";
-import { catchUp, type CatchUpInput, type NewIn, type RawCatchUp } from "./catch-up";
+import { CATCH_UP_MAX_POINTS, catchUp, type CatchUpInput, type NewIn, type RawCatchUp } from "./catch-up";
 import { messagesFixtureModel } from "./recorded";
 
 const said = (id: string, by: string, text: string, more: Partial<SaidMessage> = {}): SaidMessage => ({ id, by, at: "Thu, Dec 3, 2:14 PM", text, ...more });
@@ -90,6 +90,13 @@ describe("what is kept of the answer", () => {
   it("marks a figure that isn't in the messages it names", async () => {
     const got = await catchUp(INPUT, answering([{ conversation: 1, decided: [point("The rent is $14,200.", 2)] }]));
     expect(got!.places[0]!.points[0]!.unsure).toEqual(["14,200"]);
+  });
+
+  it("says when a part has as many points as it holds", async () => {
+    const many = (n: number) => Array.from({ length: n }, (_, i) => point(`The rent is $13,900 ${"abcdefghijklmnopq"[i]}.`, 2));
+    const full = async (n: number) => (await catchUp(INPUT, answering([{ conversation: 1, decided: many(n), changed: many(1) }])))!.places.map((p) => p.full);
+    expect(await full(CATCH_UP_MAX_POINTS)).toEqual([true, ...INPUT.places.slice(1).map(() => undefined)]);
+    expect(await full(CATCH_UP_MAX_POINTS - 1)).toEqual(INPUT.places.map(() => undefined));
   });
 
   it("ignores a conversation that wasn't given", async () => {

@@ -5,7 +5,7 @@ import type { SystemLayer } from "../../prompt";
 import { BrainError, type StructuredModel } from "../../providers/types";
 import type { CallContext } from "../../worklog/purposes";
 import { rawReading, reading } from "../reading";
-import { conversationsGiven, HOW_TO_ANSWER, layers, linked, passages, SEVERAL, THE_CONVERSATION, type SaidIn } from "./read";
+import { conversationsGiven, HOW_TO_ANSWER, isFull, layers, linked, passages, SEVERAL, THE_CONVERSATION, type SaidIn } from "./read";
 
 /**
  * Catch me up (M3 Slice 6): what's new to someone in each of their conversations, in one call. Each conversation's
@@ -86,7 +86,8 @@ export async function catchUp(input: CatchUpInput, model: StructuredModel): Prom
           return read.status === "answered" ? linked(read.points.map((p) => ({ ...p, from: p.from.map((f) => ({ ...f, index: f.index - from })) })), messages, part) : [];
         });
         const read = messages.filter((m) => !place.own?.includes(m.id)).length;
-        return { id: place.id, where: place.where, points, dropped, read, of: Math.max(place.of, read) };
+        const full = isFull(CATCH_UP_PARTS.map((part) => said.flatMap((c) => c[part])), CATCH_UP_MAX_POINTS);
+        return { id: place.id, where: place.where, points, dropped, ...full, read, of: Math.max(place.of, read) };
       }),
     };
   } catch (err) {

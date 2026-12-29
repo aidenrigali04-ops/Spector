@@ -3,8 +3,9 @@ import { AUTH_STATE, expectAccessible, expectHydrated, shot } from "./docs-suppo
 
 /*
  * Asking Spector in a conversation (M3 Slice 6): Dana asks with @Spector in the seeded contract dispute's channel, follows
- * the answer to the message it rests on, and shares it; Sam, in the same channel, sees nothing until then. An answer from
- * the firm's records opens the record, and isn't to share. A thread is summed up on a phone. What's new to her is told
+ * the answer to the message it rests on. The firm's records were read for it, so it isn't to share, and one that rests on
+ * a record opens it. A thread's summary is given none: she shares it, and Sam, in the same channel, sees nothing until
+ * then. A thread is summed up on a phone. What's new to her is told
  * from All unreads, and in a channel from its New line. A search is answered from the messages it finds. What's still to
  * be done in a channel is found, and one of it made a task. And the main chat opens inside Messages. The answers are
  * recordings (packages/evals/fixtures/features/messages-*.json), so this is the page and its links, not what a model
@@ -22,14 +23,20 @@ const opened = async (page: Page) => {
   await expectHydrated(box(page));
 };
 
+/** The markup's thread, which grows as answers are shared in it. */
+const openThread = async (page: Page) => {
+  await log(page).getByRole("button", { name: /^\d+ replies/ }).first().click();
+  const thread = page.getByRole("complementary", { name: "Thread" });
+  // The dev server compiles what a thread needs when the first one opens.
+  await expect(thread.getByText("That's narrower than our last draft.")).toBeVisible({ timeout: 60_000 });
+  return thread;
+};
+
 // The dev server compiles each page on first open.
 test.setTimeout(180_000);
 test.use({ storageState: AUTH_STATE.dana });
 
-test("Dana asks in a channel, follows the answer to its message, and shares it with whoever is there", async ({ page, browser }) => {
-  const sams = await browser.newContext({ storageState: AUTH_STATE.sam });
-  const sam = await sams.newPage();
-  await opened(sam);
+test("Dana asks in a channel, and follows the answer to its message", async ({ page }) => {
   await opened(page);
 
   await box(page).click();
@@ -53,13 +60,27 @@ test("Dana asks in a channel, follows the answer to its message, and shares it w
   await expect(card(page)).toContainText("Priya is taking 5.1");
   await expect(log(page).getByText("On it. Redlines by Thursday.")).toBeInViewport();
 
-  await expect(sam.getByText("Spector’s answer to")).toHaveCount(0);
+  // The matter's records were read for it, and not everyone in a channel may open each.
+  await expect(card(page)).toContainText("Spector read the firm's records for this");
+  await expect(card(page).getByRole("button", { name: "Share here" })).toHaveCount(0);
+});
+
+test("a thread's summary is shared in the thread, and nobody sees it until then", async ({ page, browser }) => {
+  const sams = await browser.newContext({ storageState: AUTH_STATE.sam });
+  const sam = await sams.newPage();
+  await opened(sam);
+  await opened(page);
+  const [hers, his] = [await openThread(page), await openThread(sam)];
+  await hers.getByRole("button", { name: "Ask Spector" }).click();
+  await page.getByRole("menuitem", { name: "Summarize this thread" }).click();
+  await expect(card(page)).toContainText("Still open");
+  await expect(his.getByText("Spector’s summary of this thread:")).toHaveCount(0);
   await expect(card(sam)).toHaveCount(0);
-  await card(page).getByRole("button", { name: "Share here" }).click();
+  await card(page).getByRole("button", { name: "Share in the thread" }).click();
   await expect(card(page)).toHaveCount(0);
-  await expect(log(page).getByText(`Spector’s answer to “${QUESTION}”:`)).toBeVisible();
-  await expect(log(sam).getByText(`Spector’s answer to “${QUESTION}”:`)).toBeVisible({ timeout: 30_000 });
-  await expect(log(sam).getByRole("link", { name: /^Priya .*(AM|PM)$/ }).first()).toHaveAttribute("href", /\/messages\/[0-9a-f-]+\?m=[0-9a-f-]+$/);
+  await expect(hers.getByText("Spector’s summary of this thread:").first()).toBeVisible();
+  await expect(his.getByText("Spector’s summary of this thread:").first()).toBeVisible({ timeout: 30_000 });
+  await expect(his.getByRole("link", { name: /^(Priya|Sam|Dana) .*(AM|PM)$/ }).first()).toHaveAttribute("href", /\/messages\/[0-9a-f-]+\?m=[0-9a-f-]+$/);
   await sams.close();
 });
 
@@ -84,10 +105,7 @@ test("a question nobody answered in the channel is answered from the firm's reco
 test("a thread is summed up on a phone, by its parts, and dismissed", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await opened(page);
-  await log(page).getByRole("button", { name: /^3 replies/ }).first().click();
-  const thread = page.getByRole("complementary", { name: "Thread" });
-  // The dev server compiles what a thread needs when the first one opens.
-  await expect(thread.getByText("That's narrower than our last draft.")).toBeVisible({ timeout: 60_000 });
+  const thread = await openThread(page);
   await thread.getByRole("button", { name: "Ask Spector" }).click();
   await page.getByRole("menuitem", { name: "Summarize this thread" }).click();
   await expect(card(page)).toContainText("Still open");

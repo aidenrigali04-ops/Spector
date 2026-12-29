@@ -70,7 +70,7 @@ function Items({ found, onDone }: { found: Extract<ActionItems, { status: "found
   /** The task each was made into here, by its place in the list: its title may have been changed on the way. */
   const [made, setMade] = useState<Readonly<Record<number, string>>>({});
   // From further back than the page may have. The screen keeps them now, so a task made of one shows here too.
-  const { items, messages, since, dropped, read, leftOut } = found;
+  const { items, messages, since, dropped, full, read, leftOut } = found;
   useEffect(() => learn(messages, []), [learn, messages]);
   const row = (id: string) => rows.find((r) => r.id === id) ?? messages.find((r) => r.id === id);
   return (
@@ -89,10 +89,10 @@ function Items({ found, onDone }: { found: Extract<ActionItems, { status: "found
             />
           ))}
         </ul>
-      ) : (
+      ) : dropped ? null : (
         <p className="text-ink-2">Nobody has something left to do, in the messages Spector read.</p>
       )}
-      <Dropped count={dropped} of="item" />
+      <Dropped count={dropped} full={full} of="item" />
       {since ? <p className="text-xs text-muted">Spector read back to {since}, and nothing before it.</p> : null}
       {leftOut ? <p className="text-xs text-muted">{namesDeclined(leftOut)}</p> : null}
     </div>

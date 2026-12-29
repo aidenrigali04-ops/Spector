@@ -200,6 +200,9 @@ export const linked = (points: readonly DocPoint[], given: readonly SaidMessage[
     ...(part ? { part } : {}),
   }));
 
+/** Said when a list came back as long as it may be. A model told to stop there stops there, so there may be more. */
+export const isFull = (lists: readonly (readonly unknown[])[], max: number): { full?: true } => (lists.some((l) => l.length >= max) ? { full: true } : {});
+
 /** A refusal is an answer the page can say; every other failure is the caller's to report. */
 const orRefused = (err: unknown): ConversationReading => {
   if (err instanceof BrainError && err.code === "refusal") return { status: "refused" };
@@ -243,7 +246,7 @@ export async function askConversation(input: ConversationAsk, model: StructuredM
     });
     if (!data.found) return { status: "not_said", since: it.since };
     const read = reading(data, messages, ASK_MAX_POINTS, records);
-    return read.status === "answered" ? { status: "answered", points: linked(read.points, it.given), dropped: read.dropped, since: it.since } : { status: "unbacked" };
+    return read.status === "answered" ? { status: "answered", points: linked(read.points, it.given), dropped: read.dropped, ...isFull([data.points], ASK_MAX_POINTS), since: it.since } : { status: "unbacked" };
   } catch (err) {
     return orRefused(err);
   }
@@ -270,7 +273,7 @@ export async function summarizeThread(input: ConversationInput, model: Structure
     if (!points.length) return { status: "unbacked" };
     // A part whose every point named no message has them all left out.
     const dropped = parts.reduce((n, { part, read }) => n + (read.status === "answered" ? read.dropped : data[part].filter((p) => p.text.trim()).length), 0);
-    return { status: "answered", points, dropped, since: it.since };
+    return { status: "answered", points, dropped, ...isFull(SUMMARY_PARTS.map((part) => data[part]), PART_MAX_POINTS), since: it.since };
   } catch (err) {
     return orRefused(err);
   }
