@@ -52,6 +52,8 @@ const note = (kind: PortalRequest["notes"][number]["kind"], body: string | null 
 
 /** The server and storage, by hand: files get places u1, u2…; `looked` is what's found in the next one. */
 let calls: string[];
+/** How many of them haven't been answered yet. */
+let unanswered: number;
 let place: { ok: false; why: string } | { ok: true; id: string; looked: Looked } | null;
 let looked: Looked | { ok: false; why: string };
 let offline: boolean;
@@ -68,19 +70,28 @@ class FakePut {
   onerror?: () => void;
   onabort?: () => void;
   body = "";
+  /** Sent, and nothing has been heard back. */
+  waiting = false;
   open() {}
   setRequestHeader() {}
   send(body: Blob) {
     puts.push(this);
+    this.waiting = true;
     void body.text().then((t) => {
       this.body = t;
     });
     if (through) this.arrive();
   }
   abort() {
+    this.waiting = false;
     this.onabort?.();
   }
+  fail() {
+    this.waiting = false;
+    this.onerror?.();
+  }
   arrive(status = 200) {
+    this.waiting = false;
     this.status = status;
     this.onload?.();
   }
@@ -93,6 +104,7 @@ beforeAll(() => {
 });
 beforeEach(() => {
   calls = [];
+  unanswered = 0;
   puts = [];
   place = null;
   looked = { pages: 1, checks: [] };
@@ -105,9 +117,14 @@ beforeEach(() => {
     "fetch",
     vi.fn(async (url: string, init: RequestInit) => {
       calls.push(`${init.method} ${url.replace("/portal/fenwick-doyle/", "").replace(ASKED.id, "it")}`);
-      if (offline) throw new TypeError("Failed to fetch");
-      if (url.endsWith("/files")) return Response.json(place ?? { ok: true, id: `u${++n}`, uploadUrl: "https://storage.example/put" });
-      return Response.json(init.method === "DELETE" ? { ok: out } : "ok" in looked ? looked : { ok: true, ...looked });
+      unanswered++;
+      try {
+        if (offline) throw new TypeError("Failed to fetch");
+        if (url.endsWith("/files")) return Response.json(place ?? { ok: true, id: `u${++n}`, uploadUrl: "https://storage.example/put" });
+        return Response.json(init.method === "DELETE" ? { ok: out } : "ok" in looked ? looked : { ok: true, ...looked });
+      } finally {
+        unanswered--;
+      }
     }),
   );
   let src = 0;
@@ -126,11 +143,21 @@ afterEach(() => {
 const show = (over: Partial<PortalRequest> = {}, say: "none" | null = null) => act(() => root.render(<PortalRequestView address="fenwick-doyle" firm={FIRM} request={{ ...ASKED, ...over }} say={say} now="2026-12-27T15:00:00Z" />));
 const buttons = (scope: ParentNode = host) => [...scope.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent!.trim());
 const button = (name: string) => [...host.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent!.trim()) === name)!;
-const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 5))));
+const turn = () => act(async () => void (await new Promise((r) => setTimeout(r, 5))));
+/** The files whose rows say they're on their way. */
+const moving = () => [...host.querySelectorAll("[aria-labelledby=files] li")].filter((li) => /Getting it ready…|Adding it…|Checking it…/.test(li.textContent!)).length;
 /**
- * Waits until what is shown says `text`, then checks it does. An upload goes through several awaited steps, and on a
- * slow machine one turn of the loop isn't always enough for all of them (seen on CI, 2026-12-28).
+ * Until everything asked is answered and no file is on its way, but for those the test holds: two are sent at a time,
+ * and the rest wait in line. An upload goes through several awaited steps, and on a slow machine one turn of the loop
+ * isn't always enough for them. One left behind would go on in the next test, and take its first place (seen on CI,
+ * 2026-12-28 and 29).
  */
+async function settle() {
+  const busy = () => unanswered > 0 || puts.filter((p) => p.waiting).length < Math.min(2, moving());
+  await turn();
+  for (let i = 0; i < 200 && busy(); i++) await turn();
+}
+/** Waits until what is shown says `text`, then checks it does. */
 async function shows(read: () => string, text: string) {
   for (let i = 0; i < 200 && !read().includes(text); i++) await settle();
   expect(read()).toContain(text);
@@ -271,7 +298,7 @@ describe("one thing the firm asked for", () => {
     through = false;
     show();
     await choose("January.pdf");
-    await act(async () => puts[0]!.onerror!());
+    await act(async () => puts[0]!.fail());
     await shows(row, TROUBLE.offline);
     await press("Send to Fenwick & Doyle");
     expect(host.querySelector("[role=alert]")!.textContent).toBe(ANSWER_COPY.stuck);
