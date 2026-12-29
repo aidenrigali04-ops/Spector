@@ -164,6 +164,17 @@ describe("time from one's own day", () => {
     expect(push).toHaveBeenCalledWith("/invoices/time?week=2026-12-20");
   });
 
+  it("gives the keyboard back to its button when it closes", async () => {
+    for (const close of [() => click(button("Cancel", sheet())), () => act(async () => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })))]) {
+      await open();
+      expect(sheet().contains(document.activeElement)).toBe(true);
+      await close();
+      expect(sheet()).toBeNull();
+      await act(async () => new Promise((done) => setTimeout(done)));
+      expect(document.activeElement).toBe(button("From your day"));
+    }
+  });
+
   it("says when a day can't be read, and tries again", async () => {
     readDayTime.mockRejectedValueOnce(new TypeError("Failed to fetch"));
     await open();

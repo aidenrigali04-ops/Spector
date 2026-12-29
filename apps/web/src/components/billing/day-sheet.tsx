@@ -93,74 +93,73 @@ export function DaySheet({ me, day: startsOn, week }: { me: string; /** The day 
   };
 
   return (
-    <>
-      <Button
-        size="sm"
-        onClick={() => {
-          setOpen(true);
-          read(startsOn);
-        }}
-      >
-        <Sun aria-hidden className="size-4" />
-        From your day
-      </Button>
-      <Sheet
-        open={open}
-        onOpenChange={(to) => (saving ? undefined : setOpen(to))}
-        width={640}
-        title="Time from your day"
-        description="What you did on your matters. Only what has hours is recorded."
-        footer={
-          <>
-            {/* The button says what it will record; a change to it is read out here. */}
-            <span role="status" className="sr-only">
-              {time && chosen.length ? `${count(chosen.length)} with hours, ${formatHours(minutes)} in all` : ""}
-            </span>
-            <Button onClick={() => setOpen(false)} disabled={saving}>
-              Cancel
-            </Button>
-            <Button variant="primary" onClick={record} loading={saving} disabled={chosen.length === 0}>
-              {chosen.length ? `Record ${count(chosen.length)}, ${formatHours(minutes)} h` : "Record"}
-            </Button>
-          </>
-        }
-      >
-        <div ref={list} className="flex flex-col gap-5">
-          <div className="flex items-center gap-1">
-            <DayButton label="The day before" disabled={saving} onClick={() => read(addDays(day, -1))}>
-              <ChevronLeft aria-hidden className="size-4" />
-            </DayButton>
-            <h3 aria-live="polite" className="min-w-36 text-center text-sm font-semibold text-ink tabular-nums">
-              {weekday(day)}, {formatDay(day)}
-            </h3>
-            <DayButton label="The day after" disabled={saving || !time || day >= time.today} onClick={() => read(addDays(day, 1))}>
-              <ChevronRight aria-hidden className="size-4" />
-            </DayButton>
-          </div>
-          {error ? (
-            <div className="flex flex-wrap items-center gap-3">
-              <p role="alert" className="text-sm text-danger">
-                {error}
-              </p>
-              {time ? null : (
-                <Button size="sm" onClick={() => read(day)} loading={reading}>
-                  Try again
-                </Button>
-              )}
-            </div>
-          ) : null}
-          {!time && !error ? (
-            <p role="status" className="text-sm text-muted">
-              Reading your day.
-            </p>
-          ) : null}
-          {time && things.length === 0 ? <p className="text-sm text-ink-2">Nothing left to log for this day. Meetings, events, calls, documents, agreements and finished tasks on your matters show here.</p> : null}
-          {time?.matters.map((m) => (
-            <MatterThings key={m.id} matter={m} things={things.filter((t) => t.matterId === m.id)} time={time} of={of} type={type} wrong={(t) => wrong[keyOf(t)]} disabled={saving} />
-          ))}
+    <Sheet
+      open={open}
+      onOpenChange={(to) => {
+        if (saving) return;
+        setOpen(to);
+        if (to) read(startsOn);
+      }}
+      // Its trigger, so the keyboard comes back to it when the sheet closes.
+      trigger={
+        <Button size="sm">
+          <Sun aria-hidden className="size-4" />
+          From your day
+        </Button>
+      }
+      width={640}
+      title="Time from your day"
+      description="What you did on your matters. Only what has hours is recorded."
+      footer={
+        <>
+          {/* The button says what it will record; a change to it is read out here. */}
+          <span role="status" className="sr-only">
+            {time && chosen.length ? `${count(chosen.length)} with hours, ${formatHours(minutes)} in all` : ""}
+          </span>
+          <Button onClick={() => setOpen(false)} disabled={saving}>
+            Cancel
+          </Button>
+          <Button variant="primary" onClick={record} loading={saving} disabled={chosen.length === 0}>
+            {chosen.length ? `Record ${count(chosen.length)}, ${formatHours(minutes)} h` : "Record"}
+          </Button>
+        </>
+      }
+    >
+      <div ref={list} className="flex flex-col gap-5">
+        <div className="flex items-center gap-1">
+          <DayButton label="The day before" disabled={saving} onClick={() => read(addDays(day, -1))}>
+            <ChevronLeft aria-hidden className="size-4" />
+          </DayButton>
+          <h3 aria-live="polite" className="min-w-36 text-center text-sm font-semibold text-ink tabular-nums">
+            {weekday(day)}, {formatDay(day)}
+          </h3>
+          <DayButton label="The day after" disabled={saving || !time || day >= time.today} onClick={() => read(addDays(day, 1))}>
+            <ChevronRight aria-hidden className="size-4" />
+          </DayButton>
         </div>
-      </Sheet>
-    </>
+        {error ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <p role="alert" className="text-sm text-danger">
+              {error}
+            </p>
+            {time ? null : (
+              <Button size="sm" onClick={() => read(day)} loading={reading}>
+                Try again
+              </Button>
+            )}
+          </div>
+        ) : null}
+        {!time && !error ? (
+          <p role="status" className="text-sm text-muted">
+            Reading your day.
+          </p>
+        ) : null}
+        {time && things.length === 0 ? <p className="text-sm text-ink-2">Nothing left to log for this day. Meetings, events, calls, documents, agreements and finished tasks on your matters show here.</p> : null}
+        {time?.matters.map((m) => (
+          <MatterThings key={m.id} matter={m} things={things.filter((t) => t.matterId === m.id)} time={time} of={of} type={type} wrong={(t) => wrong[keyOf(t)]} disabled={saving} />
+        ))}
+      </div>
+    </Sheet>
   );
 }
 
