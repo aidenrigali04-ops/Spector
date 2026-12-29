@@ -1553,3 +1553,9 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - An invoice doesn't say when it was paid, nor an agreement when it was opened or declined, so the brief can't tell whether that was before the last contact. It lets such a sentence through, and the record it links to shows the day.
 - A client update or a promise about the whole client, on no matter, has no place on the client's page (Slice 8 left that card for later). The brief links the promise to the waiting list, and the update to the client's page.
 - A brief on a client reads its three latest open matters, as every AI feature does, and says when there are more.
+
+### From M1, Log from notes (2026-12-29)
+
+- Notes are read as they're logged. A call that's on the record already can't be tidied, and neither can a plain note.
+- The notes that aren't showing when the call is logged aren't kept: the record has the tidied ones or the typed ones, not both.
+- A change to one of the firm's own properties whose old value is an archived option shows that option's key, not its name.

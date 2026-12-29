@@ -208,7 +208,7 @@ export function MatterRecordView({
           ]}
         >
           <TabPanel value="overview" className="pt-5">
-            {brief && !matter.deleted ? <SpectorBrief object="matter" id={matter.id} viewerId={viewer.id} timeZone={timeZone} onAsk={chat} className="mb-6" /> : null}
+            {brief && !matter.deleted ? <SpectorBrief object="matter" id={matter.id} viewerId={viewer.id} timeZone={timeZone} declined={client.aiConsent === false} onAsk={chat} className="mb-6" /> : null}
             {followThrough ? (
               <div className="mb-8">
                 <MatterFollowThroughView

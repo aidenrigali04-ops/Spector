@@ -2,6 +2,7 @@ import { BRIEF_PARTS } from "@spector/core";
 import { z } from "zod";
 import { FixtureFeatureModel, readRecording, type RecordedReply } from "../fixture";
 import type { RawClientBrief } from "./brief";
+import type { RawClientLog } from "./log";
 
 /**
  * Clients' recordings (`packages/evals/fixtures/features/clients-*.json`). A brief is found by whose page it is, and
@@ -39,10 +40,48 @@ export function recordedBriefs(recordings: readonly RecordedBrief[]): RecordedRe
   };
 }
 
+/** Notes as they're logged are found by words in them. Lines are named by words they hold, and a field by whose it is and its label. */
+const RecordedLog = z.object({
+  when: z.string(),
+  note: z.array(z.object({ text: z.string(), from: z.array(z.string()) })),
+  tasks: z.array(z.object({ text: z.string(), from: z.array(z.string()), words: z.string().optional(), who: z.string().nullable(), due: z.string().nullable(), whose: z.enum(["firm", "client"]) })),
+  fields: z.array(z.object({ of: z.string(), label: z.string(), from: z.string(), words: z.string(), option: z.string().optional() })),
+});
+export type RecordedLog = z.infer<typeof RecordedLog>;
+
+/** Notes nobody recorded are written out as they stand, a line at a time: a shape to look at. */
+export function recordedLogs(recordings: readonly RecordedLog[]): RecordedReply {
+  return (user): RawClientLog => {
+    const lines = [...user.matchAll(/^<p n="(\d+)">([\s\S]*?)<\/p>$/gm)].map((m) => ({ n: Number(m[1]), text: unescaped(m[2]!) }));
+    const listed = [...user.matchAll(/^<field n="(\d+)" of="([^"]*)" label="([^"]*)"/gm)].map((m) => ({ n: Number(m[1]), of: unescaped(m[2]!), label: unescaped(m[3]!) }));
+    const held = (words: string) => lines.find((l) => plain(l.text).includes(plain(words)));
+    const recorded = recordings.find((r) => held(r.when));
+    if (!recorded) return { note: lines.map((l) => ({ text: `${l.text.charAt(0).toUpperCase()}${l.text.slice(1).replace(/(?<![.!?])$/, ".")}`, passages: [l.n] })), tasks: [], fields: [] };
+    const resting = <T extends { from: string[] }>(points: readonly T[]) =>
+      points.flatMap((point) => {
+        const from = point.from.map(held);
+        return from.every((l) => l !== undefined) ? [{ point, lines: from as { n: number; text: string }[] }] : [];
+      });
+    return {
+      note: resting(recorded.note).map(({ point, lines: its }) => ({ text: point.text, passages: its.map((l) => l.n) })),
+      tasks: resting(recorded.tasks).map(({ point: { text, words, who, due, whose }, lines: its }) => ({ text, passages: its.map((l) => l.n), words: words ?? its[0]!.text, who, when: due, whose })),
+      fields: recorded.fields.flatMap(({ of, label, from, words, option }) => {
+        const [field, line] = [listed.find((f) => plain(f.of) === plain(of) && plain(f.label) === plain(label)), held(from)];
+        return field && line ? [{ field: field.n, passage: line.n, words, option: option ?? null }] : [];
+      }),
+    };
+  };
+}
+
+export const loadRecordedLogs = (): RecordedLog[] => z.array(RecordedLog).parse(readRecording("clients-log"));
 export const loadRecordedBriefs = (): RecordedBrief[] => z.array(RecordedBrief).parse(readRecording("clients-brief"));
 
 /** What answers in Clients on a local copy. Reads the recordings on first use. */
 export function clientsFixtureModel(): FixtureFeatureModel {
   let brief: RecordedReply | undefined;
-  return new FixtureFeatureModel({ clients_brief: (user) => (brief ??= recordedBriefs(loadRecordedBriefs()))(user) });
+  let log: RecordedReply | undefined;
+  return new FixtureFeatureModel({
+    clients_brief: (user) => (brief ??= recordedBriefs(loadRecordedBriefs()))(user),
+    clients_log: (user) => (log ??= recordedLogs(loadRecordedLogs()))(user),
+  });
 }
