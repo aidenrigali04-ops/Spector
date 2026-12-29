@@ -27,9 +27,20 @@ const STATUS_TONE: Record<PaymentStatus, BadgeTone> = {
 };
 
 /** A payment's status, as Stripe says it: one that went back, in full or in part, says so. */
-export function PaymentStatusBadge({ payment: p }: { payment: Pick<InvoicePayment, "status" | "amountCents" | "refundedCents"> }) {
+export function PaymentStatusBadge({ payment: p }: { payment: Pick<InvoicePayment, "status" | "amountCents" | "refundedCents" | "disputeStatus"> }) {
+  if (p.disputeStatus === "lost") return <Badge tone="danger">Dispute lost</Badge>;
+  if (p.disputeStatus !== null && p.disputeStatus !== "won") return <Badge tone="danger">Disputed</Badge>;
   if (p.refundedCents > 0) return <Badge tone="neutral">{p.refundedCents < p.amountCents ? "Partly refunded" : "Refunded"}</Badge>;
   return <Badge tone={STATUS_TONE[p.status]}>{PAYMENT_STATUS_LABELS[p.status]}</Badge>;
+}
+
+/** Where a payment's dispute stands, under the payment in a list. */
+export function DisputeNote({ payment: p }: { payment: Pick<InvoicePayment, "disputeStatus" | "disputeRespondBy" | "disputedCents"> }) {
+  if (p.disputeStatus === null) return null;
+  if (p.disputeRespondBy) return <p className="text-xs text-danger">Answer the client&apos;s bank by {formatDay(p.disputeRespondBy)}</p>;
+  if (p.disputeStatus === "won") return <p className="text-xs text-muted">Dispute won</p>;
+  if (p.disputeStatus === "lost") return <p className="text-xs text-danger">The client&apos;s bank took back {formatMoney(p.disputedCents)}</p>;
+  return <p className="text-xs text-muted">The client&apos;s bank is deciding</p>;
 }
 
 const REFUND_TONE: Record<RefundStatus, BadgeTone> = { pending: "warn", succeeded: "ok", failed: "danger" };
@@ -93,7 +104,9 @@ export function InvoicePayments({
                   <TD className="py-2">
                     <p className="text-ink">{paymentLabel(p, paymentMethodLabel)}</p>
                     {p.feeCents > 0 ? <p className="text-xs text-muted">Card fee {formatMoney(p.feeCents)}, from operating</p> : null}
+                    {p.disputeFeeCents > 0 ? <p className="text-xs text-muted">Dispute fee {formatMoney(p.disputeFeeCents)}, from operating</p> : null}
                     {p.keptCents > 0 ? <p className="text-xs text-muted">{formatMoney(p.keptCents)} kept as the client&apos;s credit</p> : null}
+                    <DisputeNote payment={p} />
                     {p.status === "failed" && p.failureMessage ? <p className="text-xs text-danger">{p.failureMessage}</p> : null}
                     {p.status === "processing" && p.settlesOn ? <p className="text-xs text-muted">Arrives by {formatDay(p.settlesOn)}</p> : null}
                   </TD>

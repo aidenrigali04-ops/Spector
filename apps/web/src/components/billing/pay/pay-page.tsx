@@ -21,6 +21,7 @@ const TEST_CARDS = [
   { number: "4000 0000 0000 0002", outcome: "Declined" },
   { number: "4000 0000 0000 3220", outcome: "Asks to authenticate" },
   { number: "4000 0000 0000 5126", outcome: "Succeeds; a refund to it fails" },
+  { number: "4000 0000 0000 0259", outcome: "Succeeds; the bank then disputes it" },
 ] as const;
 
 const newKey = () => crypto.randomUUID();
@@ -84,6 +85,8 @@ function InvoiceSide({ token, view }: { token: string; view: PayView }) {
   const address = view.billTo?.client_address ?? null;
   const credited = view.creditedCents > 0;
   const refunded = view.refunds.reduce((sum, r) => sum + r.amountCents, 0);
+  const takenBack = view.payments.reduce((sum, p) => sum + p.takenBackCents, 0);
+  const paid = view.amountPaidCents + refunded + view.keptCents + takenBack;
   return (
     <section aria-labelledby="pay-invoice" className="flex min-w-0 flex-col gap-6">
       <div className="flex flex-col gap-1">
@@ -141,9 +144,10 @@ function InvoiceSide({ token, view }: { token: string; view: PayView }) {
             <Sum key={n.number} label={`Credit note ${n.number}`} cents={-n.totalCents} />
           ))}
           {view.clientCreditCents > 0 ? <Sum label="Paid by your credit" cents={-view.clientCreditCents} /> : null}
-          {view.amountPaidCents + refunded + view.keptCents > 0 ? <Sum label="Paid" cents={-(view.amountPaidCents + refunded + view.keptCents)} /> : null}
+          {paid > 0 ? <Sum label="Paid" cents={-paid} /> : null}
           {refunded > 0 ? <Sum label="Refunded" cents={refunded} /> : null}
           {view.keptCents > 0 ? <Sum label="Kept as your credit" cents={view.keptCents} /> : null}
+          {takenBack > 0 ? <Sum label="Returned to you by your bank" cents={takenBack} /> : null}
           <Sum label="Amount due" cents={view.amountDueCents} strong />
         </dl>
       </Card>
@@ -379,6 +383,7 @@ function PaidPanel({ view }: { view: PayView }) {
             <li key={i} className="flex justify-between gap-4 py-2">
               <span className="text-ink-2">
                 {formatDay(p.receivedOn)} · {paymentLabel({ method: p.method, reference: null, cardLast4: p.cardLast4 }, paymentMethodLabel)}
+                {p.takenBackCents > 0 ? " · Returned by your bank" : ""}
               </span>
               <span className="text-ink tabular-nums">{formatMoney(p.amountCents)}</span>
             </li>

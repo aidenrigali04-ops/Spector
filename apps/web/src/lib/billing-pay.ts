@@ -1,4 +1,4 @@
-import type { LineKind, PaymentDestination, PaymentMethod, PaymentStatus, RefundStatus } from "@spector/core";
+import type { DisputeReason, DisputeStatus, LineKind, PaymentDestination, PaymentMethod, PaymentStatus, RefundStatus } from "@spector/core";
 
 /*
  * What the screens of getting paid (M5, slice 3a) read: an invoice's payments, the firm's Payments list, and the
@@ -24,6 +24,36 @@ export interface InvoicePayment {
   refundedCents: number;
   /** What the firm keeps of it as the client's credit, used since or not. */
   keptCents: number;
+  /** What the client's bank holds of it while it decides a dispute, or took back when the firm lost one. */
+  disputedCents: number;
+  /** Where its dispute stands, and the last day to answer it. Null when it was never disputed. */
+  disputeStatus: DisputeStatus | null;
+  /** What the processor charged for the dispute, from operating. */
+  disputeFeeCents: number;
+  disputeRespondBy: string | null;
+}
+
+/** A dispute: a client's bank asking for a payment back, as the firm sees it. */
+export interface InvoiceDispute {
+  id: string;
+  paymentId: string;
+  status: DisputeStatus;
+  reason: DisputeReason;
+  amountCents: number;
+  /** The processor's fee, always from operating. */
+  feeCents: number;
+  openedOn: string;
+  /** The last day the bank takes an answer. */
+  respondBy: string;
+  /** The day the bank is expected to decide, once it has the answer. */
+  decidesOn: string | null;
+  closedOn: string | null;
+  answer: string | null;
+  respondedOn: string | null;
+  respondedByName: string | null;
+  /** The firm let the bank keep the money. */
+  accepted: boolean;
+  files: { id: string; name: string; sizeBytes: number }[];
 }
 
 /** Money given back from one payment, as the firm sees it. */
@@ -70,6 +100,8 @@ export interface ClientCreditRow {
   matterName: string;
   /** Access to the matter is limited, so only its own invoices use this credit. */
   matterOnly: boolean;
+  /** The payment it came from is disputed: it can't be used or refunded until the client's bank decides. */
+  held: boolean;
   canRefund: boolean;
   method: PaymentMethod;
   reference: string | null;
@@ -91,6 +123,10 @@ export interface PaymentsSummary {
   processingCents: number;
   /** Card fees this month, all charged to operating. */
   feesThisMonthCents: number;
+  /** Fees for disputes opened this month, also charged to operating. */
+  disputeFeesThisMonthCents: number;
+  /** Of what was received this month, what clients' banks hold or took back. */
+  disputedThisMonthCents: number;
   /** Into trust this month (retainers and advances). */
   intoTrustThisMonthCents: number;
   /** Refunded this month, by the day it was refunded; and how much of it came out of trust. */
@@ -143,7 +179,7 @@ export interface PayView {
   }[];
   /** What went back to the client. One their bank refused is still on its way to them. */
   refunds: { method: PaymentMethod; status: "pending" | "succeeded"; amountCents: number; refundedOn: string; cardLast4: string | null; toTrust: boolean }[];
-  payments: { method: PaymentMethod; status: PaymentStatus; amountCents: number; receivedOn: string; cardLast4: string | null; settlesOn: string | null }[];
+  payments: { method: PaymentMethod; status: PaymentStatus; amountCents: number; receivedOn: string; cardLast4: string | null; settlesOn: string | null; /** What the client's bank took back of it. */ takenBackCents: number }[];
 }
 
 /** A link to a void invoice: it says so, and whether a corrected one was issued in its place. */
