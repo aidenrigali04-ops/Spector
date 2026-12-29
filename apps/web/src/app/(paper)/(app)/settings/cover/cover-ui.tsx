@@ -2,6 +2,7 @@
 
 import type { Cover, CoverMatter, CoverMove, MovableTask } from "@spector/db";
 import { useEffect, useState, useTransition } from "react";
+import { untilWords } from "@/components/access/access-ui";
 import { Badge, Button, Callout, Checkbox, Dialog, EmptyState, Field, Input, Radios, Select, Textarea, type BadgeTone } from "@/components/ui";
 import { formatWhen } from "../settings-ui";
 import {
@@ -241,7 +242,6 @@ function CoverCard({
   const act = (fn: () => Promise<CoverResult>) => start(async () => onResult(await fn()));
   const matterName = (id: string) => cover.matters.find((m) => m.id === id)?.name ?? "";
   const canEnd = cover.state !== "ended" && (canEndAny || viewerId === cover.grantedBy || viewerId === cover.principalId);
-  const until = formatWhen(cover.expiresAt, timeZone);
   const actions = [cover.actions.includes("tasks") ? "works tasks" : null, cover.actions.includes("activity") ? "logs activity" : null].filter(Boolean);
 
   return (
@@ -252,7 +252,7 @@ function CoverCard({
             {nameOf(cover.substituteId)} covers for {nameOf(cover.principalId)}
           </h2>
           <p className="mt-0.5 text-xs text-muted">
-            {cover.endedAt ? `Ended ${formatWhen(cover.endedAt, timeZone)}` : `Until ${until}`}
+            {cover.endedAt ? `Ended ${formatWhen(cover.endedAt, timeZone)}` : untilWords(cover.expiresAt, timeZone)}
             {" · "}Reads the matters{actions.length ? `, ${actions.join(" and ")}` : ""}
             {" · "}Granted by {nameOf(cover.grantedBy)}
           </p>

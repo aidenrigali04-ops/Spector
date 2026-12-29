@@ -478,9 +478,9 @@ describe("the intake form", () => {
 describe("asking for access", () => {
   const { leaseRenewal } = SEED.matters;
   const ask = (who: string, matter: string, note: string) => db!.asMember(who, (q) => q.query("select public.request_matter_access($1, $2)", [matter, note]));
-  const answer = (matter: string, approve: boolean) =>
+  const answer = (matter: string, approve: boolean, until: string | null = null) =>
     db!.asMember(dana, (q) =>
-      q.query("select public.decide_access_request(r.id, $2) from public.access_requests r where r.matter_id = $1 and r.status = 'pending'", [matter, approve]),
+      q.query("select public.decide_access_request(r.id, $2, $3::timestamptz) from public.access_requests r where r.matter_id = $1 and r.status = 'pending'", [matter, approve, until]),
     );
 
   it("tells the lead who asks and why, and whoever asked what came of it", async () => {
@@ -488,15 +488,15 @@ describe("asking for access", () => {
     expect(await inbox({ unread: true })).toEqual([
       expect.objectContaining({
         kind: "access_request", actorName: "Sam Reyes", recordName: "Bellhaven lease renewal", href: "/settings/access", read: false,
-        access: { answer: null, why: "Covering the Pier 4 closing" },
+        access: { answer: null, why: "Covering the Pier 4 closing", until: null },
       }),
     ]);
-    await answer(leaseRenewal, true);
+    await answer(leaseRenewal, true, "2030-01-15T04:59:59Z");
     // Dealt with, so it's read, and only that.
     expect(await inbox({ unread: true })).toEqual([]);
     expect(await inbox({ unread: false })).toEqual([expect.objectContaining({ kind: "access_request", read: true })]);
     expect(await as(sam, () => inbox({ unread: true }))).toEqual([
-      expect.objectContaining({ kind: "access_answer", actorName: "Dana Okafor", recordName: "Bellhaven lease renewal", href: `/matters/${leaseRenewal}`, access: { answer: "approved", why: "Covering the Pier 4 closing" } }),
+      expect.objectContaining({ kind: "access_answer", actorName: "Dana Okafor", recordName: "Bellhaven lease renewal", href: `/matters/${leaseRenewal}`, access: { answer: "approved", why: "Covering the Pier 4 closing", until: "2030-01-14" } }),
     ]);
   });
 
@@ -505,12 +505,63 @@ describe("asking for access", () => {
     await answer(ridgewayAcquisition, false);
     const [notice, ...rest] = await as(priya, () => inbox({ unread: true }));
     expect(rest).toEqual([]);
-    expect(notice).toMatchObject({ kind: "access_answer", object: null, recordId: null, recordName: null, href: "/settings/access", access: { answer: "declined", why: "Diligence binder index" } });
+    expect(notice).toMatchObject({ kind: "access_answer", object: null, recordId: null, recordName: null, href: "/settings/access", access: { answer: "declined", why: "Diligence binder index", until: null } });
     expect(JSON.stringify(notice)).not.toMatch(/Ridgeway|Dana/);
     expect(JSON.stringify(notice)).not.toContain(ridgewayAcquisition);
     // Marked by its request, like any other.
     await as(priya, () => actions.markRead(notice!.key));
     expect(await as(priya, unreadCount)).toBe(0);
+  });
+});
+
+describe("shares and covers", () => {
+  const { leaseRenewal } = SEED.matters;
+  /** The moment the 14th of January 2030 ends in New York, as each form sends it: that day's last second, or the next one's first. */
+  const [LAST, NEXT] = ["2030-01-15T04:59:59Z", "2030-01-15T05:00:00Z"];
+
+  it("a share says what was shared and its last day, and opens the matter or the client", async () => {
+    await db!.asMember(dana, (q) => q.query("select public.share_matter($1, $2, $3::timestamptz)", [leaseRenewal, sam, LAST]));
+    await db!.asMember(dana, (q) => q.query("select public.share_client($1, $2, $3::timestamptz)", [ridgeway, sam, NEXT]));
+    const [client, matter, ...rest] = await as(sam, () => inbox({ unread: true }));
+    expect(rest).toEqual([]);
+    expect(client).toMatchObject({ kind: "share", actorName: "Dana Okafor", object: "client", href: `/clients/${ridgeway}`, share: { until: "2030-01-14" } });
+    expect(matter).toMatchObject({ kind: "share", object: "matter", recordName: "Bellhaven lease renewal", href: `/matters/${leaseRenewal}`, share: { until: "2030-01-14" }, cover: null });
+    await as(sam, () => actions.markRead(matter!.key));
+    expect(await as(sam, unreadCount)).toBe(1);
+    await db!.asServer((q) => q.query("delete from public.access_grants"));
+  });
+
+  it("a cover says for whom, from when and until when, names no matter, and opens Settings → Cover", async () => {
+    const now = Date.now();
+    const cover = (by: string, who: string, starts: string | null, note: string | null) =>
+      db!.asMember(by, (q) =>
+        q.query("select public.grant_cover($1, $2, $3::uuid[], $4::timestamptz, '{tasks}', $5::timestamptz, 'return', $6)", [
+          priya, who, [leaseRenewal], new Date(now + 5 * 86_400_000).toISOString(), starts, note,
+        ]),
+      );
+    const day = (at: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date(at));
+    const until = day(now + 5 * 86_400_000 - 1000);
+
+    await cover(priya, sam, new Date(now + 2 * 86_400_000).toISOString(), "Back on the 12th.\nThe landlord calls on Fridays.");
+    const [asked, ...none] = await as(sam, () => inbox({ unread: true }));
+    expect(none).toEqual([]);
+    expect(asked).toMatchObject({
+      kind: "cover", actorName: "Priya Natarajan", object: null, recordId: null, recordName: null, href: "/settings/cover",
+      cover: { covering: true, colleague: null, from: day(now + 2 * 86_400_000), until, note: "Back on the 12th." },
+    });
+    expect(JSON.stringify(asked)).not.toMatch(/Bellhaven/);
+    expect(JSON.stringify(asked)).not.toContain(leaseRenewal);
+
+    // Set up by somebody else, each is told of the other.
+    await cover(dana, sam, null, null);
+    expect((await as(sam, () => inbox({ unread: true })))[0]).toMatchObject({ actorName: "Dana Okafor", cover: { covering: true, colleague: "Priya Natarajan", from: null, until } });
+    expect(await as(priya, () => inbox({ unread: true }))).toEqual([expect.objectContaining({ actorName: "Dana Okafor", cover: { covering: false, colleague: "Sam Reyes", from: null, until, note: null } })]);
+    // And by whoever covers, the colleague hears it from them.
+    await db!.asServer((q) => q.query("delete from public.notifications"));
+    await cover(dana, dana, null, null);
+    expect(await inbox({ unread: true })).toEqual([]);
+    expect((await as(priya, () => inbox({ unread: true })))[0]).toMatchObject({ actorName: "Dana Okafor", cover: { covering: false, colleague: null } });
+    await db!.asServer((q) => q.query("delete from public.covers"));
   });
 });
 

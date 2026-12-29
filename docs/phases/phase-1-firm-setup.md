@@ -190,6 +190,14 @@ The form: Name; Time zone (a searchable select of the IANA list, cities first); 
 - **Migration** `20261228000910_access_notices.sql`: the kinds `access_request` and `access_answer`, and `notifications.access_request_id`. Requests already waiting get their notices when it runs.
 - **Checked:** db `access-notices`; the panel's and the server's own tests; and `local-access.spec.ts`, where whoever is asked, approved or declined opens the notice.
 
+### As built (Slice 4b: whoever is given something is told)
+
+- **A share** is told to whoever it's given to, by whoever shared it, with its last day. It opens the matter or the client. A new share in its place brings its own notice, and one that somebody ends takes its notice along. Somebody who asked for the matter hears once: the answer, with its last day, or the share when a colleague had already given one.
+- **A cover** is told to whoever covers, and to the colleague they cover for when somebody else set it up: from when, until when, and what was written with it. It opens Settings → Cover and names no matter, since whoever covers can't open them until the cover starts. Once the cover has ended, the notice is read.
+- **They come with "Assignments"** in Settings → Notifications. Nobody hears of what they did themselves.
+- **Migration** `20261228001018_told_of_shares_and_covers.sql`: the kinds `share` and `cover`, and `notifications.access_grant_id` and `cover_id`. What stood before tells nobody.
+- **Checked:** db `share-cover-notices`; the panel's and the server's own tests; and `local-access.spec.ts`, where Dana shares one matter with Sam and has Priya cover another.
+
 ### As built (Slice 5)
 
 - **Three places to look.** "Search these records" on a matter's Records tab, "This record" in the page viewer (every page with the words, and Next match), and ⌘K, whose Records group ends in "See every match" (`/matters/records`, every matter you can open).

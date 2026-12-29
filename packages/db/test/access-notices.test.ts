@@ -201,7 +201,7 @@ describe("the answer", () => {
     }
   });
 
-  it("declined once they can open it: says so, by whoever shared it", async () => {
+  it("declined once they can open it: says so, unless whoever shared it had", async () => {
     // Rachel shares the matter, and Sam declines the request that was still listed.
     const [shared, whole] = [await matter("team", SAM, [[SAM, "lead"]]), await matter("team", SAM, [[SAM, "lead"]])];
     for (const m of [shared, whole]) await ask(m);
@@ -209,7 +209,8 @@ describe("the answer", () => {
     // And this one went to the whole firm.
     await db.query("update public.matters set access = 'open' where id = $1", [whole]);
     for (const m of [shared, whole]) expect(await decide(m, SAM, false)).toBe("declined");
-    expect(await reads(PRIYA, shared)).toEqual([{ kind: "access_answer", record: shared, by: RACHEL, detail: null }]);
+    // Rachel's share told them already (20261228001018).
+    expect(await reads(PRIYA, shared)).toEqual([]);
     expect(await reads(PRIYA, whole)).toEqual([{ kind: "access_answer", record: whole, by: null, detail: null }]);
   });
 
