@@ -17,6 +17,8 @@ export interface KeepUpToDate {
   /** When it last looked, and how many clients and people that changed. */
   checkedAt: string | null;
   changed: number;
+  /** What's new at the tool since they last brought some in, as it's said: "2 companies and 5 contacts". Null when nothing is. */
+  waiting: string | null;
 }
 /** `keeper` is the colleague who keeps the same account up to date already. */
 export type KeepAnswer = { ok: true; now: KeepUpToDate | null } | { ok: false; keeper: string | null };

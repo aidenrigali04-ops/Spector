@@ -38,6 +38,7 @@ The product is built as modules, each modeled on a product people already know. 
   - Slice 2, part 1 (`integrations/hubspot-into-clients`, no migration): companies and contacts come into Clients at `/clients/imports/hubspot`, with the properties the firm chooses, through the import that exists. How it works and what isn't built yet: integrations.md, "Slice 2, what's built". Still off on the live site.
   - Slice 2, part 2 (`integrations/from-hubspot`, migration `20261228001574_integration_links.sql`, Dec 29): Spector keeps each client's and person's HubSpot id, so the next import finds them after a rename, and their page says "From HubSpot". A table that points at clients or people from another tool belongs in `integration_links`. Still off on the live site, and tried only with made-up data.
   - Slice 2, part 3 (`integrations/keep-up-to-date`, migration `20261228001576_keep_up_to_date.sql`, Dec 29): a switch that brings later changes in HubSpot to the clients and people that came from it, unless someone changed them in Spector. It runs after the Clients page is sent (`after()` in `clients/page.tsx`), and what it changes is an import with Undo. Any new way to import from a tool has to save `integration_links.seen` in the same transaction as the values. Still off on the live site, and tried only with made-up data.
+  - Slice 2, part 4 (`integrations/stops-and-waiting`, migration `20261228001578_updates_say_when_they_stop.sql`, Dec 29): one notice when a member's HubSpot connection stops (kind `tool_stopped`), and how many new companies and contacts HubSpot has. A link to a tool's page in Integrations is `toolPath` in `lib/integrations/return.ts`. Still off on the live site.
   - Next: what's left of Slice 2, in the order integrations.md gives ("Not built yet").
 
 **Case Review** ([cr-case-review.md](cr-case-review.md)). Open since Dec 28, when the owner asked for every unfinished slice to be finished; nobody has it yet. Slices 1 and 2 overlap M0's D4 to D6, so start by writing down what's really left. Slices 3 to 5 hold the parts that only suit personal injury (chronology, providers, records tracker and bill lines), and other practice areas come later.
@@ -136,7 +137,7 @@ Dec 29, about 9:45 am Pacific, after #402 merged. The newest migration on `main`
 | --- | --- | --- | --- |
 | M5 | Time suggestions from the person's own day (Slice 6c, `20261228001577`) | `invoices/slice6c-day` | Migration written and read. The screen comes next |
 | M4 | Spector in a document's comments (`docs-comments`, Task 45) | Local | Being built |
-| Integrations | A notice when a connected tool stops, and how many new companies wait (`20261228001578`) | Local | Being built. A real HubSpot run needs the owner's approval of a HubSpot test account, and a browser spec for the import comes before it's switched on |
+| Integrations | HubSpot: the list of values that differ, with "Use HubSpot's", then a browser spec with a made-up HubSpot | Local | Next. The spec comes before HubSpot is switched on. A real HubSpot run needs the owner's approval of a HubSpot test account |
 
 **Not started:**
 

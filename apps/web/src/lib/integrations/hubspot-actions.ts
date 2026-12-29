@@ -2,6 +2,8 @@
 
 import type { HubspotRecord } from "@spector/core";
 import { z } from "zod";
+import { readUpdates, updatesMember } from "@/server/crm/hubspot-updates";
+import { getViewer } from "@/server/viewer";
 import { readRecords } from "./hubspot";
 import { withHubspot, type HubspotTrouble } from "./hubspot-reader";
 
@@ -23,7 +25,9 @@ export async function readFromHubspot(ask: z.infer<typeof Ask>): Promise<{ ok: t
   return read.ok ? { ok: true, ...read.data } : read;
 }
 
-/** Whether the member has HubSpot connected, for Import to offer it. Nothing is asked where HubSpot is off. */
-export async function hubspotConnected(): Promise<boolean> {
-  return (await withHubspot(async () => true)).ok;
+/** For Import to offer HubSpot, with what's new there: null when the member hasn't connected it. Nothing is asked where HubSpot is off. */
+export async function hubspotForImport(): Promise<{ waiting: string | null } | null> {
+  const read = await withHubspot(async () => updatesMember(await getViewer()));
+  if (!read.ok) return null;
+  return { waiting: await readUpdates(read.data).then((now) => now?.waiting ?? null, () => null) };
 }

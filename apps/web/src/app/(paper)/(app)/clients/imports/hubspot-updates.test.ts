@@ -29,6 +29,10 @@ const hubspot = {
   /** When a record last changed there. One that isn't here is always among what's changed. */
   changedAt: new Map<string, number>(),
   meanwhile: null as null | (() => Promise<unknown>),
+  /** Those made there lately, in every stage, and how each time they were asked for. */
+  made: { companies: [] as string[], contacts: [] as string[], more: false },
+  askedNew: [] as { kind: string; stages: string[]; since: string }[],
+  newFails: null as Error | null,
 };
 const property = (name: string, p: object = {}) => ({ name, label: name, type: "string", fieldType: "text", options: [], own: false, calculated: false, readOnly: false, money: false, ...p });
 vi.mock("@/lib/integrations/hubspot-reader", () => ({
@@ -39,6 +43,11 @@ vi.mock("@/lib/integrations/hubspot", async (original) => ({
   readAccount: async () => ({ id: hubspot.account, host: "app.hubspot.com" }),
   readProperties: async (_: unknown, kind: string) =>
     kind === "companies" ? [property("name"), property("phone"), property("industry"), property("lifecyclestage", { type: "enumeration" })] : [property("firstname"), property("lastname"), property("email"), property("phone")],
+  readNew: async (_: unknown, kind: "companies" | "contacts", stages: string[], since: Date) => {
+    hubspot.askedNew.push({ kind, stages: [...stages].sort(), since: since.toISOString() });
+    if (hubspot.newFails) throw hubspot.newFails;
+    return { ids: hubspot.made[kind], more: hubspot.made.more };
+  },
   readChanged: async (_: unknown, kind: "companies" | "contacts", properties: string[], ids: string[], since: Date) => {
     hubspot.asked.push({ kind, properties, ids: [...ids].sort(), since: since.toISOString() });
     await hubspot.meanwhile?.();
@@ -51,6 +60,8 @@ process.env.SPECTOR_INTEGRATIONS = "hubspot";
 const { importFromHubspot } = await import("@/server/crm/hubspot-import");
 const { checkHubspot, readUpdates, setUpdates } = await import("@/server/crm/hubspot-updates");
 const { importHistory } = await import("@/server/crm/imports");
+const { inbox } = await import("@/server/notifications");
+const { HubspotError } = await import("@/lib/integrations/hubspot");
 const { undoImport } = await import("../import-actions");
 
 const MIGRATIONS = fileURLToPath(new URL("../../../../../../../../supabase/migrations/", import.meta.url));
@@ -62,7 +73,7 @@ const who = (userId = signedIn, imports = true) => ({ userId, firmId: SEED.firmI
 
 const COLUMNS = { companies: { name: "name", phone: "phone", industry: "industry", lifecyclestage: "status" }, contacts: { firstname: "first_name", lastname: "last_name", email: "email", phone: "phone" } };
 /** Brings in HubSpot's records of a kind as they are now, as the import page sends them. */
-async function bring(kind: "companies" | "contacts", ids: string[], onMatch: "fill" | "skip" | "update" = "fill", readFrom = new Date()) {
+async function bring(kind: "companies" | "contacts", ids: string[], onMatch: "fill" | "skip" | "update" = "fill", readFrom = new Date(), stages: HubspotImportPart["stages"] = { lead: "lead", customer: "client" }) {
   const headers = Object.keys(COLUMNS[kind]);
   const status: Record<string, string> = { lead: "Lead", customer: "Client" };
   const part: HubspotImportPart = {
@@ -76,7 +87,7 @@ async function bring(kind: "companies" | "contacts", ids: string[], onMatch: "fi
     ids,
     companies: null,
     sources: headers,
-    stages: { lead: "lead", customer: "client" },
+    stages,
   };
   const done = await importFromHubspot({ account: { id: hubspot.account, host: "app.hubspot.com" }, readFrom: readFrom.toISOString(), parts: [part], onMatch, dry: false }, { userId: signedIn, firmId: SEED.firmId });
   if (!done.ok) throw new Error(done.message);
@@ -118,7 +129,7 @@ afterAll(async () => {
 beforeEach(async () => {
   signedIn = dana;
   await q("delete from public.integration_updates");
-  Object.assign(hubspot, { account: String(Number(hubspot.account) + 1), trouble: null, asked: [], meanwhile: null });
+  Object.assign(hubspot, { account: String(Number(hubspot.account) + 1), trouble: null, asked: [], meanwhile: null, made: { companies: [], contacts: [], more: false }, askedNew: [], newFails: null });
   hubspot.companies.clear();
   hubspot.contacts.clear();
   hubspot.changedAt.clear();
@@ -407,5 +418,113 @@ describe("whose it is", () => {
     await company();
     expect(await q("select account from public.integration_updates")).toEqual([{ account: "777777" }]);
     expect(first).not.toBe("777777");
+  });
+});
+
+describe("what's new in HubSpot", () => {
+  const waiting = async (member = who()) => (await readUpdates(member))?.waiting;
+  const at = (kind = "companies") => one<string>("select chosen -> $1 ->> 'at' as v from public.integration_updates where user_id = $2", [kind, signedIn]);
+
+  it("is counted by each look, less what has come in, and is nothing once they've brought some in", async () => {
+    const c = await company();
+    expect(await waiting()).toBeNull();
+    hubspot.made.companies = [c.id, "new1", "new2"];
+    expect(await look()).toEqual({ changed: 0 });
+    expect(await waiting()).toBe("2 companies");
+    expect(hubspot.askedNew).toEqual([{ kind: "companies", stages: ["customer", "lead"], since: new Date(await at()).toISOString() }]);
+    hubspot.companies.set("new1", { name: `Newly ${n} Made`, phone: tel("0301"), lifecyclestage: "lead" });
+    await bring("companies", ["new1"]);
+    expect(await waiting()).toBeNull();
+    expect(await look()).toEqual({ changed: 0 });
+    expect(await waiting()).toBe("1 company");
+  });
+
+  it("is said in words, for both kinds", async () => {
+    await company();
+    hubspot.contacts.set("p1", { firstname: "Ada", lastname: `Quill ${n}`, email: `ada${n}@tern.example` });
+    await bring("contacts", ["p1"]);
+    Object.assign(hubspot.made, { companies: ["x1"], contacts: ["x2", "x3"] });
+    await look();
+    expect(await waiting()).toBe("1 company and 2 contacts");
+    hubspot.made.more = true;
+    await look();
+    expect(await waiting()).toBe("more than 1 company and more than 2 contacts");
+  });
+
+  it("goes back to what they last saw of a stage they left out this time", async () => {
+    const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000);
+    const c = await company();
+    await bring("companies", [c.id], "fill", ago(5));
+    const first = await at();
+    await bring("companies", [c.id], "fill", ago(3), { lead: "lead" });
+    expect(await at()).toBe(first);
+    await bring("companies", [c.id], "fill", ago(1), { lead: "lead", customer: "client" });
+    expect(Date.parse(await at())).toBeGreaterThan(Date.parse(first));
+  });
+
+  it("isn't written over by a look that began before they brought some in", async () => {
+    const c = await company();
+    hubspot.made.companies = ["new9"];
+    hubspot.meanwhile = () => bring("companies", [c.id]);
+    expect(await look()).toEqual({ changed: 0 });
+    expect(await waiting()).toBeNull();
+  });
+
+  it("stays as it was when HubSpot won't say, and what has changed comes in all the same", async () => {
+    const c = await company();
+    hubspot.made.companies = ["new9"];
+    await look();
+    hubspot.newFails = new HubspotError("search", 400);
+    c.there({ phone: tel("0199") });
+    expect(await look()).toEqual({ changed: 1 });
+    expect(await waiting()).toBe("1 company");
+  });
+
+  it("isn't said while nothing is being looked at", async () => {
+    await company();
+    hubspot.made.companies = ["new9"];
+    await look();
+    hubspot.trouble = "expired";
+    await look();
+    expect(await waiting()).toBeNull();
+    hubspot.trouble = null;
+    await look();
+    expect(await waiting()).toBe("1 company");
+    await setUpdates(who(), false);
+    expect(await waiting()).toBeNull();
+  });
+});
+
+describe("a notice that it has stopped", () => {
+  const told = async () => (await inbox({ unread: true })).filter((x) => x.kind === "tool_stopped");
+
+  it("comes once, opens the tool's page, and is settled when it's going again", async () => {
+    await q("delete from public.notifications where kind = 'tool_stopped'");
+    await company();
+    expect(await told()).toEqual([]);
+    for (const why of ["expired", "expired", "not_connected"] as const) {
+      hubspot.trouble = why;
+      expect(await look()).toBe("stopped");
+    }
+    expect(await told()).toMatchObject([{ count: 1, object: null, recordName: null, tool: { id: "hubspot", name: "HubSpot" }, href: "/dashboard?integration=hubspot" }]);
+    signedIn = sam;
+    expect(await told()).toEqual([]);
+    signedIn = dana;
+    hubspot.trouble = null;
+    expect(await look()).toEqual({ changed: 0 });
+    expect(await told()).toEqual([]);
+    // It stops again another day: that's another notice.
+    hubspot.trouble = "expired";
+    await look();
+    expect(await told()).toHaveLength(1);
+    await setUpdates(who(), false);
+    expect(await told()).toEqual([]);
+  });
+
+  it("doesn't come when HubSpot only didn't answer", async () => {
+    await company();
+    hubspot.trouble = "failed";
+    expect(await look()).toBe("failed");
+    expect(await told()).toEqual([]);
   });
 });
