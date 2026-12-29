@@ -1,5 +1,5 @@
 import { DOC_HAND_ON_PROMPT_VERSION, EVENT_TYPES, findHandOn, type FoundHandOn, type FoundWork, type StructuredModel } from "@spector/brain";
-import { clockSaid, minutesSaid, passagesOf, workDay, type DocJSON } from "@spector/core/docs";
+import { dayWorked, minutesSaid, passagesOf, timeOn, workDay, type DocJSON } from "@spector/core/docs";
 import { z } from "zod";
 import { loadJsonl } from "../datasets";
 import { caseMeta, type FeatureEval, type FeatureScore } from "./types";
@@ -66,8 +66,8 @@ const line = (it: FoundWork) => `${it.kind} “${it.text}”`;
 
 /** What's wrong with an item, held to what it should be. */
 function faults(c: DocsHandOnCase, it: FoundWork, want: HandOnExpected): string[] {
-  const day = workDay(it.when, new Date(c.now), c.timeZone);
-  const time = it.when ? clockSaid(it.when.words) : null;
+  const now = new Date(c.now);
+  const { day, time } = timeOn(it.when?.words ?? "", (it.kind === "time" ? dayWorked : workDay)(it.when, now, c.timeZone), now, c.timeZone);
   const minutes = it.hours ? minutesSaid(it.hours) : null;
   const template = it.template === null ? null : (c.templates[it.template] ?? null);
   const said = (what: string, got: unknown, right: unknown) => (JSON.stringify(got) === JSON.stringify(right) ? [] : [`${what} is ${JSON.stringify(got)}, not ${JSON.stringify(right)}`]);

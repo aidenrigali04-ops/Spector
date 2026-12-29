@@ -66,7 +66,7 @@ export function changeTitle(p: ChangeProposal): string {
   if (p.kind === "draft_message") return `Draft a message in the ${name || "firm"} channel`;
   if (p.kind === "set_field") return `Change ${p.label.toLowerCase()} of ${name || `this ${p.object}`}`;
   if (p.kind === "add_task") return `Make a task on ${p.on.name}`;
-  if (p.kind === "add_event") return `Put a ${p.type} on the calendar`;
+  if (p.kind === "add_event") return `Put a ${p.type} on the calendar for ${p.on.name}`;
   if (p.kind === "log_time") return `Log time on ${p.on.name}`;
   if (p.kind === "start_agreement") return `Start an agreement for ${p.on.name}`;
   if (p.change.action === "rename") return `Rename ${name || "this agreement"}`;
@@ -82,6 +82,7 @@ const onDay = (day: string | null, time: { from: string; to: string } | null = n
 export function changeWaits(p: ChangeProposal): string | null {
   if ((p.kind === "add_task" || p.kind === "add_event" || p.kind === "start_agreement") && !p.title.trim()) return "Give it a title.";
   if (p.kind === "add_event" && !p.day) return "Choose the day.";
+  if (p.kind === "add_event" && p.time?.from === "23:59") return "11:59 PM is the end of the day. Clear the start to put it on all day.";
   if (p.kind === "add_event" && p.time && p.time.to <= p.time.from) return "It ends before it starts.";
   if (p.kind === "log_time" && !p.minutes) return "Say how long it took.";
   if (p.kind === "draft_message" && !p.text.trim()) return "Write the message.";
@@ -94,8 +95,8 @@ export function changeLines(p: ChangeProposal, timeZone?: string): { label: stri
   if (p.kind === "draft_message") return [{ label: "Channel", text: quoted(p.title) }, { label: "Message", text: quoted(p.text, 1200) }];
   if (p.kind === "set_field") return [{ label: "Now", text: p.was ? quoted(p.was) : "(empty)" }, { label: "New", text: quoted(p.value) }];
   if (p.kind === "edit_document") return [{ label: "Now", text: quoted(p.find) }, { label: "Suggested", text: p.replace ? quoted(p.replace) : "(taken out)" }];
-  if (p.kind === "add_task") return [{ label: "Task", text: quoted(p.title) }, { label: "For", text: p.assignee.name }, { label: "Due", text: onDay(p.day) }];
-  if (p.kind === "add_event") return [{ label: "Title", text: quoted(p.title) }, { label: "When", text: onDay(p.day, p.time) }, { label: "On", text: p.on.name }];
+  if (p.kind === "add_task") return [{ label: "Task", text: quoted(p.title) }, { label: "For", text: p.assignee.name }, { label: "Due", text: `${onDay(p.day)}${p.day && p.time ? `, ${clockTime(p.time)}` : ""}${p.day && p.remind ? ", with a reminder" : ""}` }];
+  if (p.kind === "add_event") return [{ label: "Title", text: quoted(p.title) }, { label: "When", text: onDay(p.day, p.time) }];
   if (p.kind === "log_time") return [{ label: "Time", text: p.minutes ? `${formatHours(p.minutes)} h, ${onDay(p.day)}` : onDay(p.day) }, { label: "Work", text: p.title ? quoted(p.title, 600) : "(nothing written)" }];
   if (p.kind === "start_agreement") return [{ label: "Title", text: quoted(p.title) }, { label: "From", text: p.template?.name ?? "Blank" }];
   const c = p.change;

@@ -205,9 +205,9 @@ describe("a message draft to confirm", () => {
 
 describe("a card for something new", () => {
   const on = { clientId: "44444444-4444-4444-8444-444444444444", matterId: "55555555-5555-4555-8555-555555555555", name: "Harbor lease" };
-  const task = { kind: "add_task" as const, title: "Send the receipts", on, assignee: { id: "88888888-8888-4888-8888-888888888888", name: "Sam Reyes" }, day: "2027-03-03", notes: "" };
+  const task = { kind: "add_task" as const, title: "Send the receipts", on, assignee: { id: "88888888-8888-4888-8888-888888888888", name: "Sam Reyes" }, day: "2027-03-03", time: null, remind: false, notes: "" };
   const event = { kind: "add_event" as const, title: "Closing", on, type: "meeting" as const, day: "2027-03-03", time: { from: "14:00", to: "15:30" }, notes: "" };
-  const made = "77777777-7777-4777-8777-777777777777";
+  const made = { id: "77777777-7777-4777-8777-777777777777", as: "2027-03-01 09:00:00+00" };
 
   it("says what it makes, for whom and when, makes it on Confirm, and Undo takes back that one", async () => {
     confirmNew.mockResolvedValue({ ok: true, href: `/matters/${on.matterId}`, made });
@@ -230,7 +230,7 @@ describe("a card for something new", () => {
     confirmNew.mockResolvedValue({ ok: true, href: "/calendar", made });
     undoNew.mockResolvedValueOnce({ ok: false, message: "Try again." }).mockResolvedValueOnce({ ok: true });
     render(<ChangeProposals proposals={[event]} />);
-    expect(button("Confirm")!.getAttribute("aria-label")).toBe("Confirm: Put a meeting on the calendar, Closing");
+    expect(button("Confirm")!.getAttribute("aria-label")).toBe("Confirm: Put a meeting on the calendar for Harbor lease, Closing");
     await press("Confirm");
     await press("Undo");
     expect(document.querySelector("[role=alert]")!.textContent).toBe("Try again.");

@@ -62,7 +62,7 @@ test.describe("handing work on", () => {
     await expectAccessible(page);
     await shot(page, "docs-hand-on");
 
-    await receipts.getByLabel("Task").fill("Send the hand-on receipts");
+    await receipts.getByRole("textbox", { name: "Task", exact: true }).fill("Send the hand-on receipts");
     await receipts.getByLabel("For").selectOption({ label: "Sam Reyes" });
     await confirm(receipts).click();
     await expect(receipts).toContainText("Task made.");
@@ -93,11 +93,11 @@ test.describe("handing work on", () => {
     await expect(card.getByLabel("Ends")).toHaveValue("11:00");
     await card.getByRole("button", { name: /^Go to / }).click();
     await expect(body(page).getByText("The closing takes place")).toBeInViewport();
-    await card.getByLabel("Title").fill("Hand-on closing");
+    await card.getByRole("textbox", { name: "Title", exact: true }).fill("Hand-on closing");
     await confirm(card).click();
     await expect(card).toContainText("On the calendar.");
     const event = await opened(page, card, "Open the event");
-    await expect(event.getByText("Hand-on closing").first()).toBeVisible();
+    await expect(event.getByRole("textbox", { name: "Title" })).toHaveValue("Hand-on closing");
     await event.close();
     await card.getByRole("button", { name: /^Undo/ }).click();
     await expect(card).toContainText("Taken off the calendar.");

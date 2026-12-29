@@ -1,6 +1,7 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
+import { z } from "zod";
 import { addDays, ChangeProposal, zonedTime } from "@spector/core";
 import { DOC_SCHEMA, newSuggestionId, suggestReplace } from "@spector/core/docs";
 import { createEvent, deleteEvent } from "@/app/(paper)/(app)/calendar/actions";
@@ -106,9 +107,20 @@ export async function confirmMessageDraft(raw: unknown, back = false): Promise<C
 
 /** A task's due time when only its day is chosen, on the firm's clocks, as everywhere tasks are made. */
 const DUE_TIME = "09:00";
+const Id = z.string().uuid();
 const NOT_MADE = "Couldn't make that. Check the card and try again.";
 
-export type MadeResult = { ok: true; href: string; made: string } | { ok: false; message: string };
+/** What a card made, and when it was last changed: once somebody has changed it since, Undo leaves it. */
+export interface Made {
+  id: string;
+  as: string;
+}
+export type MadeResult = { ok: true; href: string; made: Made } | { ok: false; message: string };
+type NewKind = "add_task" | "add_event" | "log_time" | "start_agreement";
+const TABLE: Record<NewKind, string> = { add_task: "tasks", add_event: "events", log_time: "time_entries", start_agreement: "agreements" };
+/** When it was last changed. Null when it's gone, or isn't theirs to see. */
+const lastChanged = (kind: NewKind, id: string): Promise<string | null> =>
+  asViewer(async (q) => (await rows<{ at: string }>(q, `select updated_at::text as at from public.${TABLE[kind]} where id = $1${kind === "log_time" ? "" : " and deleted_at is null"}`, [id]))[0]?.at ?? null);
 
 /**
  * Makes what a card proposes (a task, an event, a time entry, a draft agreement) as the signed-in member, through that
@@ -118,11 +130,12 @@ export async function confirmNew(raw: unknown): Promise<MadeResult> {
   const parsed = ChangeProposal.safeParse(raw);
   if (!parsed.success) return { ok: false, message: NOT_MADE };
   const p = parsed.data;
-  const made = (r: { ok: true; id: string } | { ok: false; message: string }, href: (id: string) => string): MadeResult => (r.ok ? { ok: true, href: href(r.id), made: r.id } : { ok: false, message: r.message });
+  const made = async (r: { ok: true; id: string } | { ok: false; message: string }, href: (id: string) => string): Promise<MadeResult> =>
+    r.ok ? { ok: true, href: href(r.id), made: { id: r.id, as: (await lastChanged(p.kind as NewKind, r.id)) ?? "" } } : { ok: false, message: r.message };
   if (p.kind === "add_task") {
     const { timezone } = (await getViewer()).firm;
     const target = p.on.matterId ? { object: "matter" as const, id: p.on.matterId } : { object: "client" as const, id: p.on.clientId };
-    const r = await createTask({ title: p.title, dueAt: p.day ? zonedTime(p.day, DUE_TIME, timezone) : null, reminder: "none", assigneeId: p.assignee.id, target, notes: p.notes });
+    const r = await createTask({ title: p.title, dueAt: p.day ? zonedTime(p.day, p.time ?? DUE_TIME, timezone) : null, reminder: p.day && p.remind ? "at_due" : "none", assigneeId: p.assignee.id, target, notes: p.notes });
     return made(r, () => (p.on.matterId ? `/matters/${p.on.matterId}` : `/clients/${p.on.clientId}`));
   }
   if (p.kind === "add_event") {
@@ -141,13 +154,23 @@ export async function confirmNew(raw: unknown): Promise<MadeResult> {
     const r = await runAgreementAction("create_agreement", { template_id: p.template?.id ?? null, client_id: p.on.clientId, matter_id: p.on.matterId, title: p.title }, "chat");
     if (!r.ok) return { ok: false, message: r.message };
     const { agreement_id: id } = r.data as { agreement_id: string };
-    return { ok: true, href: `/agreements/${id}`, made: id };
+    return made({ ok: true, id }, () => `/agreements/${id}`);
   }
   return { ok: false, message: NOT_MADE };
 }
 
-/** Takes back what a card made, through the same product's own delete: each can be restored there for as long as it says. */
-export async function undoNew(kind: "add_task" | "add_event" | "log_time" | "start_agreement", id: string): Promise<{ ok: true } | { ok: false; message: string }> {
+const CHANGED_SINCE: Record<NewKind, string> = {
+  add_task: "The task has been changed since. Open it to delete it.",
+  add_event: "The event has been changed since. Open it to delete it.",
+  log_time: "The time entry has been changed since. Open your time to delete it.",
+  start_agreement: "The agreement has been changed since. Open it to delete it.",
+};
+
+/** Takes back what a card made, through the same product's own delete, while it's still as it was made. */
+export async function undoNew(kind: NewKind, { id, as }: Made): Promise<{ ok: true } | { ok: false; message: string }> {
+  if (!Object.hasOwn(TABLE, kind) || !Id.safeParse(id).success) return { ok: false, message: NOT_MADE };
+  const now = await lastChanged(kind, id);
+  if (now !== null && now !== as) return { ok: false, message: CHANGED_SINCE[kind] };
   const r =
     kind === "add_task"
       ? await deleteTask(id)

@@ -30,7 +30,7 @@ import {
   SUGGESTED_COPY,
   UNDO_CHANGE_COPY,
 } from "@/lib/change-copy";
-import { confirmAgreementChange, confirmDocumentEdit, confirmFieldChange, confirmMessageDraft, confirmNew, undoNew } from "@/server/chat/change-actions";
+import { confirmAgreementChange, confirmDocumentEdit, confirmFieldChange, confirmMessageDraft, confirmNew, undoNew, type Made } from "@/server/chat/change-actions";
 import type { ChangeProposal } from "@spector/core";
 import { Check } from "lucide-react";
 import Link from "next/link";
@@ -39,12 +39,12 @@ import { Fragment, useId, useRef, useState, type ReactNode } from "react";
 type ItemState =
   | { state: "open" }
   | { state: "working" }
-  | { state: "done"; href?: string; made?: string }
+  | { state: "done"; href?: string; made?: Made }
   | { state: "undone" }
-  | { state: "failed"; error: string; undoing?: boolean; href?: string; made?: string }
+  | { state: "failed"; error: string; undoing?: boolean; href?: string; made?: Made }
   | { state: "dismissed" };
 
-type Outcome = { ok: true; href?: string; made?: string } | { ok: false; message: string };
+type Outcome = { ok: true; href?: string; made?: Made } | { ok: false; message: string };
 
 type NewKind = keyof typeof MADE_COPY;
 /** A card for something new, and not a change to what's there. */
@@ -54,8 +54,8 @@ const isNew = (p: ChangeProposal): p is Extract<ChangeProposal, { kind: NewKind 
 const cardName = (p: ChangeProposal) => (isNew(p) && p.title ? `${changeTitle(p)}, ${p.title}` : changeTitle(p));
 
 /** Makes the change (or, for a move, takes it back) through its section's own action. `made`: what it had made. */
-async function apply(p: ChangeProposal, back: boolean, made?: string): Promise<Outcome> {
-  if (isNew(p)) return back ? undoNew(p.kind, made ?? "") : confirmNew(p);
+async function apply(p: ChangeProposal, back: boolean, made?: Made): Promise<Outcome> {
+  if (isNew(p)) return back ? undoNew(p.kind, made ?? { id: "", as: "" }) : confirmNew(p);
   if (p.kind === "move_event") {
     const r = await moveEvent(p.eventId, back ? p.from : p.to);
     return r.ok ? { ok: true } : { ok: false, message: r.message };
@@ -130,6 +130,13 @@ export function ChangeProposals({
     }
   }
 
+  /** The keyboard goes on to the next card, or back to the one before. */
+  function dismiss(i: number) {
+    const next = shown.find((x) => x.i > i) ?? shown.findLast((x) => x.i < i);
+    if (next) cards.current.get(next.i)?.focus({ preventScroll: true });
+    set(i, { state: "dismissed" });
+  }
+
   const shown = proposals.map((p, i) => ({ p, i, s: items[i] ?? { state: "open" as const } })).filter((x) => x.s.state !== "dismissed");
 
   return (
@@ -153,7 +160,7 @@ export function ChangeProposals({
                   ref={(li) => void (li ? cards.current.set(i, li) : cards.current.delete(i))}
                   tabIndex={-1}
                   data-kind={p.kind}
-                  className="flex flex-col gap-2 outline-none"
+                  className="flex flex-col gap-2 rounded-md"
                 >
                   <p className="text-sm font-medium break-words">{changeTitle(p)}</p>
                   {under?.(i)}
@@ -193,13 +200,13 @@ export function ChangeProposals({
                         </Button>
                       ) : (
                         <>
-                          <Button variant="secondary" size="sm" disabled={busy || waits !== null} aria-label={`${CONFIRM_CHANGE_COPY}: ${cardName(p)}`} onClick={() => void run(i, false)}>
+                          <Button variant="secondary" size="sm" disabled={busy || waits !== null} aria-label={`${CONFIRM_CHANGE_COPY}: ${cardName(p)}`} aria-describedby={`${headingId}-${i}`} onClick={() => void run(i, false)}>
                             {CONFIRM_CHANGE_COPY}
                           </Button>
-                          <Button variant="ghost" size="sm" disabled={busy} aria-label={`${DISMISS_CHANGE_COPY}: ${cardName(p)}`} onClick={() => set(i, { state: "dismissed" })}>
+                          <Button variant="ghost" size="sm" disabled={busy} aria-label={`${DISMISS_CHANGE_COPY}: ${cardName(p)}`} onClick={() => dismiss(i)}>
                             {DISMISS_CHANGE_COPY}
                           </Button>
-                          <span className="text-xs text-muted">{waits ?? (p.kind === "edit_document" ? EDIT_NOTE : p.kind === "draft_message" ? DRAFT_NOTE : CHANGE_NOTE)}</span>
+                          <span id={`${headingId}-${i}`} className="text-xs text-muted">{waits ?? (p.kind === "edit_document" ? EDIT_NOTE : p.kind === "draft_message" ? DRAFT_NOTE : CHANGE_NOTE)}</span>
                         </>
                       )}
                     </div>

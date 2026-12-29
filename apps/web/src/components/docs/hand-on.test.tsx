@@ -23,7 +23,7 @@ const PEOPLE = [{ id: "u1", name: "Dana Okafor" }, { id: "u2", name: "Sam Reyes"
 const PLACE = { index: 3, label: "4.2", text: "The tenant shall send the receipts." };
 const on = { clientId: "c1", matterId: "m1", name: "Harbor lease" };
 const wholeFirm = { clientId: "c1", matterId: null, name: "Harbor Supply" };
-const task = { kind: "add_task" as const, title: "Send the receipts", on, assignee: PEOPLE[1]!, day: "2027-03-03", notes: "" };
+const task = { kind: "add_task" as const, title: "Send the receipts", on, assignee: PEOPLE[1]!, day: "2027-03-03", time: null, remind: false, notes: "" };
 const event = { kind: "add_event" as const, title: "Closing", on, type: "meeting" as const, day: "2027-03-03", time: null, notes: "" };
 const time = { kind: "log_time" as const, title: "Drafting the letter", on, day: "2026-12-29", minutes: null };
 const item = (proposal: HandOnItem["proposal"], over: Partial<HandOnItem> = {}): HandOnItem => ({ proposal, from: [], unsure: [], notes: [], ...over });
@@ -34,7 +34,7 @@ const onGoTo = vi.fn();
 beforeAll(() => void ((globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true));
 beforeEach(() => {
   vi.clearAllMocks();
-  confirmNew.mockResolvedValue({ ok: true, href: "/matters/m1", made: "n1" });
+  confirmNew.mockResolvedValue({ ok: true, href: "/matters/m1", made: { id: "n1", as: "then" } });
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
 afterEach(() => {
@@ -87,6 +87,36 @@ describe("cards of work from a document", () => {
     expect(confirmNew).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: "Call the tenant", day: null }));
     expect(field("Task").value).toBe("Send the receipts");
     expect(buttons("Confirm")).toHaveLength(1);
+  });
+
+  it("is due at the time it's given, with a reminder for whoever it's for when that's asked", async () => {
+    show([item({ ...task, remind: true }), item({ ...task, day: null, remind: true })]);
+    expect(text()).toContain("Remind Sam Reyes when it's due, at 9:00 AM");
+    expect(text()).toContain("Choose the day it's due to be reminded.");
+    set(field("Time"), "15:00");
+    set(field<HTMLSelectElement>("For") as never, "u1");
+    expect(text()).toContain("Remind me when it's due");
+    expect(text()).not.toContain("9:00 AM");
+    await press("Confirm");
+    expect(confirmNew).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ time: "15:00", remind: true }));
+    expect(text()).toContain("Mar 3, 2027, 3:00 PM, with a reminder");
+  });
+
+  it("keeps an event's own notes beside the link, and can't begin one at the last minute of a day", async () => {
+    show([item({ ...event, notes: "By 11:59 PM." })]);
+    set(field("Starts"), "23:59");
+    expect(text()).toContain("Clear the start to put it on all day.");
+    expect(buttons("Confirm")[0]!.disabled).toBe(true);
+    set(field("Starts"), "");
+    await press("Confirm");
+    expect(confirmNew).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ time: null, notes: `By 11:59 PM.\nFrom “Demand letter”: ${LINK}` }));
+  });
+
+  it("moves the keyboard on when one is dismissed", async () => {
+    show([item(task), item(event)]);
+    await press("Dismiss");
+    expect(document.activeElement).toBe(document.querySelector("li"));
+    expect(document.activeElement!.textContent).toContain("Put a meeting on the calendar for Harbor lease");
   });
 
   it("gives an event an hour from the time it's given, and none until there's a day", async () => {

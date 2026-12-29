@@ -6,7 +6,7 @@ import { useState, type ReactNode } from "react";
 import { KIND } from "../calendar/kinds";
 import { ChangeProposals } from "../chat/change-proposals";
 import { NativeSelect } from "../billing/native-select";
-import { Field, Input, Textarea } from "../ui";
+import { Checkbox, Field, Input, Textarea } from "../ui";
 import { PassageButton } from "./passage-button";
 
 /*
@@ -27,11 +27,12 @@ const hourOn = (time: string) => (time < "23:00" ? `${String(Number(time.slice(0
 function withLink(p: HandOnProposal, doc: { id: string; title: string }): HandOnProposal {
   const link = `${location.origin}/docs/${doc.id}`;
   if (p.kind === "draft_message") return { ...p, text: `${p.text}\n${link}` };
-  if (p.kind === "add_task" || p.kind === "add_event") return { ...p, notes: p.on.matterId ? `From “${doc.title}”: ${link}` : `From a document: ${link}` };
+  if (p.kind === "add_task" || p.kind === "add_event") return { ...p, notes: [p.notes, p.on.matterId ? `From “${doc.title}”: ${link}` : `From a document: ${link}`].filter(Boolean).join("\n") };
   return p;
 }
 
-export function HandOnCards({ work, doc, onGoTo }: { work: Extract<HandOn, { status: "handed" }>; doc: { id: string; title: string }; onGoTo: (link: PassageLink) => void }) {
+/** `alone`: something was brought in with @, and only the document was read. */
+export function HandOnCards({ work, doc, alone = false, onGoTo }: { work: Extract<HandOn, { status: "handed" }>; doc: { id: string; title: string }; alone?: boolean; onGoTo: (link: PassageLink) => void }) {
   const [proposals, setProposals] = useState<readonly HandOnProposal[]>(() => work.items.map((it) => withLink(it.proposal, doc)));
   const { items, cant, dropped, full, people } = work;
   const change = (i: number, next: HandOnProposal) => setProposals((all) => all.map((p, k) => (k === i ? next : p)));
@@ -75,6 +76,7 @@ export function HandOnCards({ work, doc, onGoTo }: { work: Extract<HandOn, { sta
       {items.length && dropped ? (
         <p className="text-xs text-muted">{dropped === 1 ? "One more was" : `${dropped} more were`} left out: Spector couldn&apos;t find where the document says {dropped === 1 ? "it" : "them"}.</p>
       ) : null}
+      {alone ? <p className="text-xs text-muted">Only this document was read for this, and not what you brought in with @.</p> : null}
       {full ? <p className="text-xs text-muted">There may be more. Select a part of the document and ask about that.</p> : null}
     </div>
   );
@@ -106,7 +108,16 @@ function Fields({ p, people, disabled, onChange }: { p: HandOnProposal; people: 
             )}
           </Small>
           {day(p.day, (d) => onChange({ ...p, day: d || null }), "Due", true)}
+          {p.day ? <Small label="Time" optional>{(id) => <Input id={id} type="time" value={p.time ?? ""} disabled={disabled} onChange={(e) => onChange({ ...p, time: e.target.value || null })} />}</Small> : null}
         </div>
+        {p.day ? (
+          <label className="flex w-fit cursor-pointer items-center gap-2 text-sm text-ink-2">
+            <Checkbox checked={p.remind} disabled={disabled} onCheckedChange={(on) => onChange({ ...p, remind: on === true })} />
+            Remind {p.assignee.id === people[0]?.id ? "me" : p.assignee.name} when it&apos;s due{p.time ? "" : ", at 9:00 AM"}
+          </label>
+        ) : p.remind ? (
+          <p className="text-xs text-ink-2">Choose the day it&apos;s due to be reminded.</p>
+        ) : null}
       </div>
     );
   if (p.kind === "add_event")

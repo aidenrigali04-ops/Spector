@@ -1,7 +1,7 @@
 import "server-only";
 import type { FoundHandOn, FoundWork, SaidWords } from "@spector/brain";
 import { zonedParts } from "@spector/core";
-import { clockSaid, minutesSaid, sameWork, workDay, type HandOn, type HandOnItem, type HandOnProposal } from "@spector/core/docs";
+import { dayWorked, minutesSaid, sameWork, timeOn, workDay, type HandOn, type HandOnItem, type HandOnProposal } from "@spector/core/docs";
 import { named } from "@spector/core/messages";
 import type { Queryable } from "@spector/db";
 import { formatDay } from "@/lib/billing";
@@ -24,13 +24,15 @@ export interface HandOnContext {
   /** The firm's people, the person asking first. */
   people: readonly Person[];
   templates: readonly { id: string; name: string }[];
-  /** The matter's channel, or the client's: null when there's none they may open. */
+  /** The matter's own channel, or the client's for a document on no matter: null when there's none they may open. */
   channel: { id: string; name: string } | null;
   /** What's open on the matter already, or on the client. */
   tasks: readonly { title: string; who: string | null; day: string | null }[];
   events: readonly { title: string; day: string }[];
   now: Date;
   timeZone: string;
+  /** What they asked, in their words. */
+  ask: string;
 }
 
 /** As many of the firm's templates as are named to a model, and only for a request that may be for one. */
@@ -42,15 +44,14 @@ export async function templatesFor(q: Queryable, firmId: string, ask: string): P
   return rows(q, `select id, name from public.agreement_templates where workspace_id is null or workspace_id = $1 order by workspace_id is null, name, id limit ${TEMPLATES}`, [firmId]);
 }
 
-/** What's on the document's matter already, or on its client when it's on no matter: its channel, open tasks and coming events. */
+/**
+ * What's on the document's matter already, or on its client when it's on no matter: its channel, open tasks and coming events.
+ * A matter without a channel has none: more people may be in the client's than may open the matter.
+ */
 export async function alreadyOn(q: Queryable, firmId: string, { client, matter }: Filed, today: string): Promise<Pick<HandOnContext, "channel" | "tasks" | "events">> {
   const [column, id] = matter ? ["matter_id", matter.id] : ["client_id", client.id];
   const own = matter ? "" : "and matter_id is null";
-  const channel = await row<{ id: string; matter_id: string | null }>(
-    q,
-    `select id, matter_id from public.channels where workspace_id = $1 and archived_at is null and (matter_id = $2::uuid or client_id = $3) order by matter_id is null limit 1`,
-    [firmId, matter?.id ?? null, client.id],
-  );
+  const channel = await row<{ id: string }>(q, `select id from public.channels where workspace_id = $1 and ${column} = $2 ${own} and archived_at is null limit 1`, [firmId, id]);
   const tasks = await rows<{ title: string; who: string | null; day: string | null }>(
     q,
     `select t.title, coalesce(nullif(p.display_name, ''), p.email) as who, (t.due_at at time zone w.timezone)::date::text as day
@@ -66,9 +67,10 @@ export async function alreadyOn(q: Queryable, firmId: string, { client, matter }
      order by day limit 200`,
     [firmId, id, today],
   );
-  return { channel: channel ? { id: channel.id, name: channel.matter_id ? matter!.title || matter!.number : client.name } : null, tasks, events };
+  return { channel: channel ? { id: channel.id, name: matter ? matter.title || matter.number : client.name } : null, tasks, events };
 }
 
+const REMIND = /\bremind(?:ers?)?\b/i;
 const MYSELF = /^(?:me|myself|i|us)$/i;
 
 /** Who a task is for: the one colleague by that name, or whoever asked, and what to say when it couldn't be told. */
@@ -87,7 +89,7 @@ function item(found: FoundWork, context: HandOnContext): HandOnItem | { cant: st
   const today = zonedParts(now, timeZone).date;
   const on = { clientId: doc.client.id, matterId: doc.matter?.id ?? null, name: (doc.matter ? doc.matter.title || doc.matter.number : doc.client.name).slice(0, 300) };
   const notes: string[] = [];
-  const day = workDay(found.when, now, timeZone);
+  const { day, time, notes: clocks } = timeOn(found.when?.words ?? "", workDay(found.when, now, timeZone), now, timeZone);
   const gone = day !== null && day < today;
   /** Why there's no day on the card, when words said something of one. */
   const noDay = () => {
@@ -102,24 +104,31 @@ function item(found: FoundWork, context: HandOnContext): HandOnItem | { cant: st
       const who = assignee(found.who, people);
       if (who.note) notes.push(who.note);
       noDay();
+      notes.push(...clocks);
       const like = context.tasks.find((t) => sameWork(t.title, title));
       if (like) notes.push(`There's an open task like this: “${like.title}”${like.who ? `, for ${like.who}` : ""}${like.day ? `, due ${formatDay(like.day)}` : ""}.`);
-      return card({ kind: "add_task", title, on, assignee: { id: who.is.id, name: who.is.name.slice(0, 300) }, day: gone ? null : day, notes: "" });
+      return card({ kind: "add_task", title, on, assignee: { id: who.is.id, name: who.is.name.slice(0, 300) }, day: gone ? null : day, time: time && time.from, remind: REMIND.test(context.ask), notes: "" });
     }
     case "event": {
       noDay();
+      notes.push(...clocks);
+      // Nothing on a calendar can begin at the last minute of a day.
+      const allDay = time?.from === "23:59";
+      if (allDay) notes.push("It's on all day, since 11:59 PM is the end of the day. The time is in its notes.");
       const there = context.events.filter((e) => e.day === day).map((e) => `“${e.title}”`);
       if (there.length) notes.push(`Already on the calendar that day: ${there.slice(0, 3).join(", ")}.`);
-      return card({ kind: "add_event", title: found.text.slice(0, 300), on, type: found.event, day: gone ? null : day, time: found.when ? clockSaid(found.when.words) : null, notes: "" });
+      return card({ kind: "add_event", title: found.text.slice(0, 300), on, type: found.event, day: gone ? null : day, time: allDay ? null : time, notes: allDay ? "By 11:59 PM." : "" });
     }
     case "time": {
       if (!on.matterId) return { cant: "Time goes on a matter, and this document isn't on one. File it to its matter first." };
-      if (found.when && !day) notes.push(`“${found.when.words}” isn't a day Spector can work out, so it's on today.`);
+      const worked = dayWorked(found.when, now, timeZone);
       // Work isn't recorded before it's done.
-      return card({ kind: "log_time", title: found.text.slice(0, 2000), on, day: day && day <= today ? day : today, minutes: found.hours ? minutesSaid(found.hours) : null });
+      const ahead = worked !== null && worked > today;
+      if (found.when && (ahead || !worked)) notes.push(`“${found.when.words}” ${ahead ? "hasn't come yet" : "isn't a day Spector can work out"}, so it's on today.`);
+      return card({ kind: "log_time", title: found.text.slice(0, 2000), on, day: ahead ? today : (worked ?? today), minutes: found.hours ? minutesSaid(found.hours) : null });
     }
     case "message":
-      if (!channel) return { cant: `There's no channel for ${doc.matter ? "this matter or its client" : "this client"} that you can open.` };
+      if (!channel) return { cant: `There's no open channel for this ${doc.matter ? "matter" : "client"} that you can write in.` };
       return card({ kind: "draft_message", channelId: channel.id, title: channel.name.slice(0, 300), text: found.text.slice(0, 3500) });
     case "agreement": {
       const template = found.template === null ? null : (templates[found.template] ?? null);

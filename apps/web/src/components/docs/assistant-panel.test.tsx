@@ -491,6 +491,8 @@ describe("work to hand on", () => {
     on: { clientId: "c1", matterId: "m1", name: "Harbor lease" },
     assignee: { id: "u2", name: "Sam Reyes" },
     day: "2027-03-03",
+    time: null,
+    remind: false,
     notes: "",
   };
   const handed = { status: "handed", items: [{ proposal: task, from: [RENT], unsure: [], notes: [] }], cant: [], dropped: 0, people: [{ id: "u1", name: "Dana" }, { id: "u2", name: "Sam Reyes" }] };
@@ -504,7 +506,7 @@ describe("work to hand on", () => {
     expect(sent()).toEqual({ ask: ASK });
     expect(onRead).toHaveBeenCalledExactlyOnceWith(7);
     expect(text()).toContain("Make a task on Harbor lease");
-    expect([...document.querySelectorAll("input")].map((i) => i.value)).toEqual(["Send the receipts", "2027-03-03"]);
+    expect([...document.querySelectorAll("input")].map((i) => i.value)).toEqual(["Send the receipts", "2027-03-03", ""]);
     await click("Go to 4.2 Rent is $14,800 a month, due on the first.");
     expect(onGoTo).toHaveBeenCalledExactlyOnceWith(RENT);
     expect(document.activeElement).toBe(box());

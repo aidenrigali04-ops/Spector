@@ -222,7 +222,8 @@ export const ChangeProposal = z.discriminatedUnion("kind", [
     value: z.string().trim().min(1).max(300),
   }),
   // Work handed on from a document (Docs, Slice 8). What isn't known yet is null, for the person to choose on the card.
-  z.object({ kind: z.literal("add_task"), title: Title, on: FiledTo, assignee: z.object({ id: z.string().uuid(), name: z.string().max(300) }), day: Day.nullable(), notes: z.string().max(5000) }),
+  // `time` is when it's due that day, in the firm's zone; null for the usual time. `remind` is then too.
+  z.object({ kind: z.literal("add_task"), title: Title, on: FiledTo, assignee: z.object({ id: z.string().uuid(), name: z.string().max(300) }), day: Day.nullable(), time: Clock.nullable(), remind: z.boolean(), notes: z.string().max(5000) }),
   // `from` and `to` are the clock's, in the firm's zone; null for all day.
   z.object({
     kind: z.literal("add_event"),

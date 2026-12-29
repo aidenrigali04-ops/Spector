@@ -1,4 +1,4 @@
-import { asksToHandOn, clockSaid, dayNamed, minutesSaid, passagesOf, workDay, type DocJSON } from "@spector/core/docs";
+import { asksToHandOn, dayNamed, dayWorked, minutesSaid, passagesOf, timeOn, workDay, type DocJSON } from "@spector/core/docs";
 import type { HandOnExpected } from "../../src/features/docs-hand-on";
 
 /*
@@ -62,11 +62,11 @@ export function buildDocsHandOnCases(): Array<Record<string, unknown>> {
       const place = at?.[0]?.text ?? null;
       if (day !== null) {
         const said = when ?? "";
-        const inAsk = said && ask.includes(said) ? workDay({ words: said, inText: null }, now, ZONE) : null;
+        const inAsk = said && ask.includes(said) ? (kind === "time" ? dayWorked : workDay)({ words: said, inText: null }, now, ZONE) : null;
         const inText = place ? passagesDay(place) : null;
         if (inAsk !== day && inText !== day) bad(`nothing says ${day}`);
       }
-      if (time !== null && JSON.stringify(clockSaid(when ?? place ?? "")) !== JSON.stringify(time)) bad(`nothing says ${time.from} to ${time.to}`);
+      if (time !== null && JSON.stringify(timeOn(when ?? place ?? "", day, now, ZONE).time) !== JSON.stringify(time)) bad(`nothing says ${time.from} to ${time.to}`);
       if (who !== null && !ask.includes(who)) bad(`${who} isn't named`);
       if (minutes !== null && minutesSaid(ask) !== minutes) bad(`${minutes} minutes isn't said`);
       if (template !== null && !templates.includes(template)) bad(`"${template}" isn't a template`);
@@ -121,6 +121,14 @@ export function buildDocsHandOnCases(): Array<Record<string, unknown>> {
   add("hand-on-own-call", "a-call-the-document-doesn-t-have", "Schedule a call with Ines about this order on Thursday from 2 to 3 pm", "Scheduling order", ORDER, [
     { kind: "event", has: ["Ines"], when: "on Thursday from 2 to 3 pm", day: "2027-03-18", time: { from: "14:00", to: "15:00" }, event: ["meeting", "consultation"] },
   ]);
+  add("hand-on-half-unsaid", "a-time-without-am-or-pm", "Schedule a call with Ines about this order on Thursday at 2:30", "Scheduling order", ORDER, [
+    { kind: "event", has: ["Ines"], when: "on Thursday at 2:30", day: "2027-03-18", time: { from: "14:30", to: "15:30" }, event: ["meeting", "consultation"] },
+  ]);
+  const PACIFIC = "Bids for the fit-out close on April 20, 2027 at 2:00 p.m. Pacific Time.";
+  add("hand-on-zone", "a-time-on-another-clock", "Put the bid deadline on the calendar", "Request for bids", doc(h("Fit-out"), PACIFIC, "Tessel may reject any bid."), [
+    { kind: "event", has: ["bid"], from: "Bids for the fit-out", day: "2027-04-20", time: { from: "17:00", to: "18:00" }, event: ["deadline"] },
+  ]);
+  add("hand-on-worked-friday", "work-done-on-a-day-that-has-been", "Log an hour and a half for reviewing this order on Friday", "Scheduling order", ORDER, [{ kind: "time", has: ["review"], when: "on Friday", day: "2027-03-12", minutes: 90 }], { never: ["Friday"] });
   add("hand-on-time", "hours-as-said", "Log 1.2 hours for drafting this letter", "Letter to counsel", LETTER, [{ kind: "time", has: ["draft", "letter"], minutes: 72 }]);
   add("hand-on-time-unsaid", "no-length-said", "Log my time on this letter", "Letter to counsel", LETTER, [{ kind: "time", has: [] }]);
   add("hand-on-message", "one-thing-to-tell", "Tell the team this letter is ready to review", "Letter to counsel", LETTER, [{ kind: "message", has: ["ready", "review"] }], { never: ["interrogatories", "Dear"] });

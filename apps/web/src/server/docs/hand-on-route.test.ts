@@ -132,6 +132,17 @@ describe("what a document's work comes back as", () => {
     expect(await card("Start an engagement letter for this client")).toMatchObject({ proposal: { kind: "start_agreement", template: { name: "Engagement letter" } }, notes: [] });
   });
 
+  it("is a message in the matter's own channel or none: the client's has people the matter may be kept from", async () => {
+    const shut = async (on: boolean) => void (await sql(`update public.channels set archived_at = ${on ? "now()" : "null"} where matter_id = $1`, [contractDispute]));
+    await sql("insert into public.channels (workspace_id, client_id, matter_id, name, kind) select workspace_id, client_id, null, 'x', kind from public.channels where matter_id = $1 on conflict do nothing", [contractDispute]).catch(() => undefined);
+    expect(await sql("select 1 from public.channels where client_id = $1 and matter_id is null and archived_at is null", [bellhaven])).not.toEqual([]);
+    await shut(true);
+    const { items, cant } = await handed("Tell the team this is ready to review");
+    await shut(false);
+    expect(items).toEqual([]);
+    expect(cant).toEqual(["There's no open channel for this matter that you can write in."]);
+  });
+
   it("isn't work at all when nothing in it is", async () => {
     expect((await post(await newDoc(), { ask: "Remind me why we did this" })).body.handOn).toEqual({ status: "not_handed" });
   });
@@ -144,7 +155,7 @@ describe("what a card makes", () => {
     expect(made.href).toBe(`/matters/${contractDispute}`);
     const [task] = await sql<{ title: string; assignee_id: string; created_by: string; matter_id: string; client_id: string; day: string; notes: string }>(
       "select title, assignee_id, created_by, matter_id, (due_at at time zone 'America/New_York')::text as day, notes from public.tasks where id = $1",
-      [made.made],
+      [made.made.id],
     );
     expect(task).toEqual({ title: "Send the receipts", assignee_id: sam, created_by: dana, matter_id: contractDispute, day: "2031-03-03 09:00:00", notes: "From “Settlement terms”" });
     expect((await handed("Make tasks from what this leaves us to do")).items[0]!.notes).toEqual(["There's an open task like this: “Send the receipts”, for Sam Reyes, due Mar 3, 2031."]);
@@ -156,20 +167,20 @@ describe("what a card makes", () => {
     const { proposal } = await card("Add the closing to the calendar");
     const made = await make(proposal);
     const read = (id: string) => sql<Record<string, unknown>>("select kind::text, title, all_day, matter_id, organizer_id, (starts_at at time zone 'America/New_York')::text as starts, start_date::text as day, deleted_at is not null as gone from public.events where id = $1", [id]);
-    expect(await read(made.made)).toEqual([{ kind: "meeting", title: "Closing", all_day: false, matter_id: contractDispute, organizer_id: dana, starts: "2031-02-12 10:00:00", day: null, gone: false }]);
+    expect(await read(made.made.id)).toEqual([{ kind: "meeting", title: "Closing", all_day: false, matter_id: contractDispute, organizer_id: dana, starts: "2031-02-12 10:00:00", day: null, gone: false }]);
     expect((await card("Add the closing to the calendar")).notes).toEqual(["Already on the calendar that day: “Closing”."]);
     expect(await undoNew("add_event", made.made)).toEqual({ ok: true });
-    expect(await read(made.made)).toMatchObject([{ gone: true }]);
+    expect(await read(made.made.id)).toMatchObject([{ gone: true }]);
 
     const allDay = await make({ ...(proposal as Extract<HandOnProposal, { kind: "add_event" }>), type: "deadline", time: null });
-    expect(await read(allDay.made)).toMatchObject([{ kind: "deadline", all_day: true, day: "2031-02-12", starts: null }]);
+    expect(await read(allDay.made.id)).toMatchObject([{ kind: "deadline", all_day: true, day: "2031-02-12", starts: null }]);
     await undoNew("add_event", allDay.made);
     expect(await confirmNew({ ...proposal, day: null })).toEqual({ ok: false, message: "Choose the day." });
   });
 
   it("the person's own time, a draft message nobody has been sent, and a draft agreement; and each can be taken back", async () => {
     const time = await make((await card("Log 1.2 hours for drafting this")).proposal);
-    expect(await sql("select minutes, narrative, matter_id, timekeeper_id from public.time_entries where id = $1", [time.made])).toEqual([{ minutes: 72, narrative: "Drafting the settlement terms", matter_id: contractDispute, timekeeper_id: dana }]);
+    expect(await sql("select minutes, narrative, matter_id, timekeeper_id from public.time_entries where id = $1", [time.made.id])).toEqual([{ minutes: 72, narrative: "Drafting the settlement terms", matter_id: contractDispute, timekeeper_id: dana }]);
     expect(await undoNew("log_time", time.made)).toEqual({ ok: true });
 
     const { proposal: message } = await card("Tell the team this is ready to review");
@@ -180,9 +191,20 @@ describe("what a card makes", () => {
     expect(await confirmMessageDraft(message, true)).toMatchObject({ ok: true });
 
     const agreement = await make((await card("Start an engagement letter for this client")).proposal);
-    expect(agreement.href).toBe(`/agreements/${agreement.made}`);
-    expect(await sql("select title, status::text, client_id, matter_id from public.agreements where id = $1", [agreement.made])).toEqual([{ title: "Engagement letter", status: "draft", client_id: bellhaven, matter_id: contractDispute }]);
+    expect(agreement.href).toBe(`/agreements/${agreement.made.id}`);
+    expect(await sql("select title, status::text, client_id, matter_id from public.agreements where id = $1", [agreement.made.id])).toEqual([{ title: "Engagement letter", status: "draft", client_id: bellhaven, matter_id: contractDispute }]);
     expect(await undoNew("start_agreement", agreement.made)).toEqual({ ok: true });
+  });
+
+  it("leaves what somebody has changed since: an agreement sent, a task done", async () => {
+    const agreement = await make((await card("Start an engagement letter for this client")).proposal);
+    await sql("update public.agreements set updated_at = now() + interval '1 second' where id = $1", [agreement.made.id]);
+    expect(await undoNew("start_agreement", agreement.made)).toEqual({ ok: false, message: "The agreement has been changed since. Open it to delete it." });
+    const task = await make((await card("Make a task for Sam to send the receipts by March 3, 2031")).proposal);
+    await sql("update public.tasks set completed_at = now(), completed_by = $2 where id = $1", [task.made.id, sam]);
+    expect(await undoNew("add_task", task.made)).toEqual({ ok: false, message: "The task has been changed since. Open it to delete it." });
+    expect(await sql("select deleted_at from public.tasks where id = $1", [task.made.id])).toEqual([{ deleted_at: null }]);
+    await sql("delete from public.tasks where id = $1", [task.made.id]);
   });
 
   it("is refused where the person may not make it, whatever the card says", async () => {

@@ -76,7 +76,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/h
     const people = await firmMembers();
     const handOn = await asViewer(async (q, viewer) => {
       const [now, timeZone] = [new Date(), viewer.firm.timezone];
-      return cardsFor(found, { doc, people, templates, ...(await alreadyOn(q, viewer.firm.id, doc, zonedParts(now, timeZone).date)), now, timeZone });
+      return cardsFor(found, { doc, people, templates, ...(await alreadyOn(q, viewer.firm.id, doc, zonedParts(now, timeZone).date)), now, timeZone, ask });
     });
     return answer({ handOn, revision: doc.revision });
   } catch (err) {

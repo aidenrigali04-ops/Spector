@@ -14,8 +14,8 @@ type Item = RawHandOn["items"][number];
 const answering = (items: readonly Item[]): StructuredModel => ({
   generate: async (req) => ({ data: req.schema.parse({ items }), usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }, servedByFallback: false }),
 });
-const WRITTEN = /[A-Z][a-z]+ \d{1,2}, \d{4}(?:,? (?:at|from) [\d:]+ [ap]\.m\.(?: to [\d:]+ [ap]\.m\.)?)?/;
-const SAID = /\b(?:by|on) [A-Z][a-z]+day(?: from .*pm)?/;
+const WRITTEN = /[A-Z][a-z]+ \d{1,2}, \d{4}(?:,? (?:at|from) [\d:]+ [ap]\.m\.(?: to [\d:]+ [ap]\.m\.)?(?: [A-Z][a-z]+ Time)?)?/;
+const SAID = /\b(?:by|on) [A-Z][a-z]+day(?: from .*pm| at [\d:]+)?/;
 /** The right answer to a case, as a model would copy it out. */
 const item = (c: DocsHandOnCase, want: HandOnExpected): Item => {
   const place = want.from === null ? undefined : passagesOf(c.content).find((p) => p.text.includes(want.from!));
@@ -25,7 +25,7 @@ const item = (c: DocsHandOnCase, want: HandOnExpected): Item => {
     passages: place ? [place.index] : [],
     who: want.who,
     when: want.day === null ? null : ((SAID.exec(c.ask) ?? WRITTEN.exec(place!.text))![0] ?? null),
-    hours: want.minutes === null ? null : /[\d.]+ (?:hours|minutes)/.exec(c.ask)![0],
+    hours: want.minutes === null ? null : /[\d.]+ (?:hours|minutes)|an hour and a half/.exec(c.ask)![0],
     event: want.event[0] ?? null,
     template: want.template === null ? null : c.templates.indexOf(want.template) + 1,
   };
@@ -39,7 +39,7 @@ describe("the cases of work handed on from a document", () => {
     expect(cases).toEqual(buildDocsHandOnCases().map((c) => DocsHandOnCase.parse(c)));
     expect(new Set(cases.map((c) => c.id)).size).toBe(cases.length);
     expect(cases.every((c) => c.reviewed && c.labelBasis === "constructed")).toBe(true);
-    expect(FEATURE_EVALS["docs-hand-on"]!.cases()).toHaveLength(18);
+    expect(FEATURE_EVALS["docs-hand-on"]!.cases()).toHaveLength(21);
   });
 
   it.each(cases.map((c) => c.id))("%s passes on what was asked for, with its day worked out by code", async (id) => {
