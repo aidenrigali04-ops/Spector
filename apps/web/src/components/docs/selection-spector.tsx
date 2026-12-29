@@ -3,12 +3,13 @@
 import { REWRITE_STYLES, rewriteParts, shortcut, type DocRewrite, type Kept, type RewriteStyle, type RewrittenPiece } from "@spector/core/docs";
 import type { Editor } from "@tiptap/core";
 import type { Transaction } from "@tiptap/pm/state";
-import { MessageCircleQuestion, Sparkles, X } from "lucide-react";
-import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
-import { SpectorMark, WorkingMark } from "../brand/logos";
-import { Button, IconButton, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "../ui";
+import { MessageCircleQuestion, Sparkles } from "lucide-react";
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
+import { SpectorMark } from "../brand/logos";
+import { Button, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "../ui";
 import type { SuggestionAuthor } from "./extensions/suggestions";
 import { holdWords, spotsOf, suggestRewrite, targetsAt, type Spot } from "./rewrite-selection";
+import { boxOf, FLOATING, GAP, SpectorCard, useFloatingSpot, type ScreenBox } from "./spector-card";
 
 /*
  * Spector on what's selected (Slice 8, Task 37): a button by the end of the selection, its menu, and the card a rewrite
@@ -18,6 +19,17 @@ import { holdWords, spotsOf, suggestRewrite, targetsAt, type Spot } from "./rewr
 export const SELECTION_LABEL = "Spector, on what's selected";
 export const SUGGEST_IT = "Suggest it";
 const OFFLINE = "Spector couldn't be reached. Check your connection and try again.";
+/** Beside the end of what's selected, or over it where there's no room under. */
+const bySelection = (editor: Editor, desk: DOMRect | null) => {
+  const spots = spotsOf(editor.state);
+  const box = holdWords(editor.state.doc, spots) ? boxOf(editor, spots) : null;
+  if (!box || (desk && (box.bottom < desk.top || box.bottom > desk.bottom))) return null;
+  const below = box.bottom + GAP;
+  return {
+    left: Math.min(box.end + GAP, (desk?.right ?? window.innerWidth) - FLOATING - 20),
+    top: below + FLOATING > (desk?.bottom ?? window.innerHeight) ? box.top - FLOATING - GAP : below,
+  };
+};
 const MOVED = "The text changed since Spector read it, so this can't go in. Try again for one that fits.";
 const SAYS: Record<Exclude<DocRewrite["status"], "rewritten" | "declined">, string> = {
   unchanged: "It already reads that way. There's nothing to change.",
@@ -146,23 +158,6 @@ export function SelectionSpector({ editor, docId, control, canRewrite, onAsk, qu
 
 /* ───────────────────────────── the button ───────────────────────────── */
 
-const BUTTON = 32;
-const GAP = 6;
-
-/** Where these places are on the screen: the top of the first line, the bottom of the last, and where that ends. */
-function boxOf(editor: Editor, spots: readonly Spot[]): { left: number; top: number; bottom: number; end: number } | null {
-  const [first, last] = [spots[0], spots.at(-1)];
-  if (!first || !last || editor.isDestroyed) return null;
-  try {
-    const from = editor.view.coordsAtPos(first.from, 1);
-    const to = editor.view.coordsAtPos(last.to, -1);
-    return { left: Math.min(from.left, to.left), top: from.top, bottom: to.bottom, end: to.right };
-  } catch {
-    // Not laid out now.
-    return null;
-  }
-}
-
 /** By the end of what's selected, once the mouse is up; gone while it's off the screen, or the keyboard is elsewhere. */
 function SelectionButton({
   editor,
@@ -177,64 +172,10 @@ function SelectionButton({
   onAsk: ((how: "explain" | "ask") => void) | null;
   onReturn: () => void;
 }) {
-  const [at, setAt] = useState<{ left: number; top: number } | null>(null);
   const [open, setOpen] = useState(false);
-  const root = useRef<HTMLButtonElement>(null);
   /** A menu item was picked: what it opened has the keyboard. */
   const picked = useRef(false);
-
-  useEffect(() => {
-    let frame = 0;
-    let pressed = false;
-    const place = () => {
-      if (editor.isDestroyed) return;
-      const spots = spotsOf(editor.state);
-      const here = editor.isFocused || root.current === document.activeElement;
-      const box = !pressed && here && holdWords(editor.state.doc, spots) ? boxOf(editor, spots) : null;
-      const desk = editor.view.dom.closest("[data-doc-desk]")?.getBoundingClientRect();
-      if (!box || (desk && (box.bottom < desk.top || box.bottom > desk.bottom))) return setAt(null);
-      const edge = desk?.right ?? window.innerWidth;
-      const left = Math.round(Math.min(box.end + GAP, edge - BUTTON - 20));
-      const below = Math.round(box.bottom + GAP);
-      const top = below + BUTTON > (desk?.bottom ?? window.innerHeight) ? Math.round(box.top - BUTTON - GAP) : below;
-      setAt((was) => (was && was.left === left && was.top === top ? was : { left, top }));
-    };
-    const later = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(place);
-    };
-    const down = (e: Event) => {
-      if (root.current?.contains(e.target as Node)) return;
-      pressed = true;
-      later();
-    };
-    const up = () => {
-      pressed = false;
-      later();
-    };
-    later();
-    editor.on("selectionUpdate", later);
-    editor.on("update", later);
-    editor.on("focus", later);
-    editor.on("blur", later);
-    window.addEventListener("scroll", later, true);
-    window.addEventListener("resize", later);
-    window.addEventListener("pointerdown", down, true);
-    window.addEventListener("pointerup", up, true);
-    window.addEventListener("pointercancel", up, true);
-    return () => {
-      cancelAnimationFrame(frame);
-      editor.off("selectionUpdate", later);
-      editor.off("update", later);
-      editor.off("focus", later);
-      editor.off("blur", later);
-      window.removeEventListener("scroll", later, true);
-      window.removeEventListener("resize", later);
-      window.removeEventListener("pointerdown", down, true);
-      window.removeEventListener("pointerup", up, true);
-      window.removeEventListener("pointercancel", up, true);
-    };
-  }, [editor]);
+  const { at, root } = useFloatingSpot(editor, bySelection);
 
   // Kept where it was while its menu has the keyboard.
   const [held, setHeld] = useState(at);
@@ -265,7 +206,7 @@ function SelectionButton({
           tabIndex={-1}
           onMouseDown={(e) => e.preventDefault()}
           className="fixed z-[var(--z-float)] inline-flex items-center justify-center rounded-full border border-line-strong bg-card shadow-modal transition-colors hover:bg-surface data-[state=open]:bg-surface"
-          style={{ left: spot.left, top: spot.top, width: BUTTON, height: BUTTON }}
+          style={{ left: spot.left, top: spot.top, width: FLOATING, height: FLOATING }}
         >
           <SpectorMark size={16} />
         </button>
@@ -308,11 +249,6 @@ function SelectionButton({
 
 /* ───────────────────────────── the card ───────────────────────────── */
 
-const CARD_WIDTH = 440;
-const EDGE = 12;
-/** Less room than this under the text, and more above it: the card goes above. */
-const ROOM = 300;
-
 function RewriteCard({
   card: { style, result },
   anchor,
@@ -322,83 +258,27 @@ function RewriteCard({
   onClose,
 }: {
   card: Card;
-  anchor: () => ReturnType<typeof boxOf>;
+  anchor: () => ScreenBox | null;
   canSuggest: boolean;
   onSuggest: (pieces: readonly RewrittenPiece[]) => void;
   onAgain: () => void;
   onClose: () => void;
 }) {
-  const box = useRef<HTMLDivElement>(null);
-  const heading = useId();
-  const [place, setPlace] = useState<React.CSSProperties>({ visibility: "hidden" });
-  const find = useRef(anchor);
-  // It opens by the text and stays there, so the document can be read around it.
-  useLayoutEffect(() => {
-    const put = () => {
-      const at = find.current();
-      const { innerWidth: w, innerHeight: h } = window;
-      const width = Math.min(CARD_WIDTH, w - 2 * EDGE);
-      const left = Math.max(EDGE, Math.min(at?.left ?? (w - width) / 2, w - width - EDGE));
-      const under = Math.max(EDGE, Math.min((at?.bottom ?? h / 3) + 8, h - EDGE));
-      const over = Math.max(0, Math.min(at?.top ?? 0, h) - 8);
-      if (h - under < ROOM && over > h - under) setPlace({ left, width, bottom: h - over, maxHeight: over - EDGE });
-      else setPlace({ left, width, top: Math.min(under, h - ROOM), maxHeight: h - Math.min(under, h - ROOM) - EDGE });
-    };
-    put();
-    window.addEventListener("resize", put);
-    return () => window.removeEventListener("resize", put);
-  }, []);
-  // After the menu it was picked from has let the keyboard go.
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => box.current?.focus({ preventScroll: true }));
-    return () => cancelAnimationFrame(frame);
-  }, []);
-  // A button that goes with the answer leaves the keyboard on the card.
-  useEffect(() => {
-    if (document.activeElement === document.body) box.current?.focus({ preventScroll: true });
-  }, [result.status]);
-
   const again = (
     <Button size="sm" onClick={onAgain}>
       Try again
     </Button>
   );
   return (
-    <div
-      ref={box}
-      role="dialog"
-      aria-labelledby={heading}
-      tabIndex={-1}
-      data-rewrite-card=""
-      style={place}
-      onKeyDown={(e) => {
-        if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
-        e.preventDefault();
-        e.stopPropagation();
-        onClose();
-      }}
-      className="fixed z-[var(--z-float)] flex flex-col rounded-lg border border-line-strong bg-card text-sm text-ink shadow-modal outline-none"
-    >
-      <header className="flex items-center gap-2 py-2 pr-2 pl-4">
-        {result.status === "working" ? <WorkingMark size={16} /> : <SpectorMark size={16} />}
-        <h2 id={heading} className="min-w-0 flex-1 truncate font-semibold">
-          {rewriteLabel(style)}
-        </h2>
-        <IconButton label={result.status === "rewritten" ? "Discard" : "Close"} shortcut="Esc" size="sm" onClick={onClose}>
-          <X aria-hidden />
-        </IconButton>
-      </header>
-      <div className="scroll-quiet min-h-0 overflow-y-auto px-4 pb-3" aria-live="polite" aria-busy={result.status === "working"}>
-        {result.status === "rewritten" ? (
-          <Changes pieces={result.pieces} added={result.added} dropped={result.dropped} />
-        ) : (
-          <p className="text-ink-2">
-            {result.status === "working" ? "Rewriting…" : result.status === "failed" ? result.message : result.status === "declined" ? result.why : SAYS[result.status]}
-          </p>
-        )}
-      </div>
-      <footer className="flex items-center gap-2 border-t border-line px-4 py-3">
-        {result.status === "rewritten" ? (
+    <SpectorCard
+      title={rewriteLabel(style)}
+      stage={result.status}
+      working={result.status === "working"}
+      closeLabel={result.status === "rewritten" ? "Discard" : "Close"}
+      anchor={anchor}
+      onClose={onClose}
+      footer={
+        result.status === "rewritten" ? (
           <>
             <Button variant="primary" size="sm" disabled={!canSuggest} onClick={() => onSuggest(result.pieces)}>
               {SUGGEST_IT}
@@ -412,9 +292,17 @@ function RewriteCard({
           </Button>
         ) : (
           again
-        )}
-      </footer>
-    </div>
+        )
+      }
+    >
+      {result.status === "rewritten" ? (
+        <Changes pieces={result.pieces} added={result.added} dropped={result.dropped} />
+      ) : (
+        <p className="text-ink-2">
+          {result.status === "working" ? "Rewriting…" : result.status === "failed" ? result.message : result.status === "declined" ? result.why : SAYS[result.status]}
+        </p>
+      )}
+    </SpectorCard>
   );
 }
 

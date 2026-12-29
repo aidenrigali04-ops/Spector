@@ -79,6 +79,8 @@ export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/w
           except: id,
         })
       : undefined;
+    // Stopped while the records were read: it uses none of the day's questions.
+    if (request.signal.aborted) return answer({ error: "Spector couldn't write this. Try again." }, 499);
     // The nearest passage at or above the caret's block: one with nothing in it has none of its own.
     const after = ask.after === null ? null : (passages.findLast((p) => p.index <= ask.after!)?.index ?? null);
     const run = await runAiFeature({

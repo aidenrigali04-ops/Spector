@@ -1,7 +1,7 @@
 import type { DocJSON } from "@spector/core/docs";
 import type { Editor } from "@tiptap/core";
 import { Fragment, type Node as PMNode, type ResolvedPos } from "@tiptap/pm/model";
-import { Selection, TextSelection, type EditorState } from "@tiptap/pm/state";
+import { Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { CellSelection } from "@tiptap/pm/tables";
 import { PAGE_BREAK_INSERTED } from "./extensions/page-break";
 
@@ -70,12 +70,8 @@ function spotFor($to: ResolvedPos, nodes: PMNode[]): Spot | null {
   return null;
 }
 
-/**
- * Puts a clause's blocks in after the block the caret is in, the caret at their end: one undo step, and one suggestion
- * while suggesting. False when this document can't hold them (a clause from a newer build).
- */
-export function insertClause(editor: Editor, blocks: readonly DocJSON[]): boolean {
-  const { state } = editor;
+/** The edit that puts these blocks in after the block at `at`, and where they are in it; null when they can't go there. */
+export function clauseEdit(state: EditorState, blocks: readonly DocJSON[], at: number = state.selection.to): { tr: Transaction; from: number; to: number } | null {
   let nodes: PMNode[];
   try {
     nodes = blocks.map((block) => {
@@ -84,11 +80,10 @@ export function insertClause(editor: Editor, blocks: readonly DocJSON[]): boolea
       return node;
     });
   } catch {
-    return false;
+    return null;
   }
-  if (!nodes.length || !editor.isEditable) return false;
-  const spot = spotFor(state.selection.$to, nodes);
-  if (!spot) return false;
+  const spot = nodes.length ? spotFor(state.doc.resolve(Math.min(at, state.doc.content.size)), nodes) : null;
+  if (!spot) return null;
   const tr = state.tr.replaceWith(spot.from, spot.to, spot.content);
   const end = spot.from + spot.content.size;
   if (spot.needsLine) {
@@ -97,7 +92,17 @@ export function insertClause(editor: Editor, blocks: readonly DocJSON[]): boolea
   } else tr.setSelection(Selection.near(tr.doc.resolve(end), -1));
   // The caret is followed once the pages are laid out, as after a page break. Only the desk scrolls.
   tr.setMeta(PAGE_BREAK_INSERTED, true);
-  editor.view.dispatch(tr);
+  return { tr, from: spot.from, to: end };
+}
+
+/**
+ * Puts a clause's blocks in after the block the caret is in, the caret at their end: one undo step, and one suggestion
+ * while suggesting. False when this document can't hold them (a clause from a newer build).
+ */
+export function insertClause(editor: Editor, blocks: readonly DocJSON[]): boolean {
+  const edit = editor.isEditable ? clauseEdit(editor.state, blocks) : null;
+  if (!edit) return false;
+  editor.view.dispatch(edit.tr);
   return true;
 }
 
