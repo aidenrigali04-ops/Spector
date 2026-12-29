@@ -52,6 +52,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { buildDocsReadCases } from "./features/docs-read";
 import { buildDocsChangeCases } from "./features/docs-change";
 import { buildDocsRewriteCases } from "./features/docs-rewrite";
+import { buildDocsDraftCases } from "./features/docs-draft";
 import { buildDocsWriteCases } from "./features/docs-write";
 import { buildMessagesCatchUpCases } from "./features/messages-catch-up";
 import { buildMessagesReadCases } from "./features/messages-read";
@@ -2294,6 +2295,7 @@ export function writeFeatureSets(): void {
     "docs-rewrite": buildDocsRewriteCases(),
     "docs-change": buildDocsChangeCases(),
     "docs-write": buildDocsWriteCases(),
+    "docs-draft": buildDocsDraftCases(),
     "messages-read": buildMessagesReadCases(),
     "messages-catch-up": buildMessagesCatchUpCases(),
     "messages-search": buildMessagesSearchCases(),

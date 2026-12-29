@@ -111,3 +111,9 @@ export function draftedLeft(content: DocJSON): DraftedLeft {
   visit(content);
   return left;
 }
+
+/** What's still to check in what Spector wrote: no source for anything it writes next. */
+export function draftedDoubts(content: DocJSON): string[] {
+  const all = TEXT_BLOCK_TYPES.has(content.type ?? "") ? (draftedOf(content.attrs?.[DRAFTED]) ?? []) : [];
+  return [...new Set([...all, ...(content.content ?? []).flatMap(draftedDoubts)])];
+}

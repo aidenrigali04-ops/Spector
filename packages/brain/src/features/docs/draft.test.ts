@@ -98,8 +98,8 @@ describe("a section", () => {
 
   it("says, block by block, what's in none of its sources; the plan isn't one", async () => {
     const got = await write([block("Client pays $4,200 a month.", [FIRST]), block("A late amount bears 5%."), block("It renews each year.")], { records: file });
-    expect(got.blocks.map((b) => b.unsure)).toEqual([[], ["5%"].map((x) => expect.stringContaining(x.slice(0, 1))), []]);
-    expect(got.unsure).toHaveLength(1);
+    expect(got.blocks.map((b) => b.unsure)).toEqual([[], ["5"], []]);
+    expect(got.unsure).toEqual(["5"]);
     expect(got.records).toMatchObject([{ title: "Engagement letter" }]);
     // Said by the person, in what they asked or in what they added, it's theirs.
     expect((await write([block("A late amount bears 5%.")], { known: "Late fee is 5%" })).unsure).toEqual([]);

@@ -21,6 +21,10 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 
 - `2026-12-28.1`: first version. One call on the quick profile's composer. A request in the person's own words, the place the new text goes, the document's passages and the firm's records in; blocks out (paragraphs, headings, list items), each naming what its facts came from. What nothing gives is a `[NEEDED: …]` blank, and a case nothing names is an `[AUTHORITY NEEDED: …]` one. A change ("shorter", or their own words) sends the draft back with it, and with the changes made before. Code takes off numbers and bullets typed into a block, and lists the blanks and every day, figure, quotation and citation that isn't in what was asked for or in what the block names. Not run live yet.
 
+## Docs: drafting a whole document (`docs/draft.ts`, `DOC_DRAFT_PROMPT_VERSION`)
+
+- `2026-12-29.1`: first version. Two calls on the quick profile's composer. The plan: a title, up to 20 sections with a line on what each covers, and what the document needs that nothing gives, from the person's request, what they added and the firm's records; a change they ask for sends the plan back with it. Then a section: the approved plan and everything written so far in, blocks out, held to the rules for new text in a document. Code takes typed numbers off a section's name, and says block by block what's in none of its sources. A figure that's only in the plan, or that an earlier section had from nowhere, isn't a source. The records, the request and the plan come first, so every section after the first reads them from the cache. Not run live yet.
+
 ## Messages: reading a conversation (`messages/read.ts`, `CONVERSATION_PROMPT_VERSION`)
 
 - `2026-12-28.1`: first version. Two calls on the quick profile's composer: a question answered from the conversation it was asked in, and a thread summed up as what was decided, what is open and what else was said. The messages go in numbered, with who said each and when, and each point names the messages it rests on. What holds up is decided as for a document. Not run live yet.
