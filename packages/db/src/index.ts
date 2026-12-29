@@ -9,6 +9,7 @@ export { findRecall, RECALL_TIE, saveRecalledFrom } from "./repo/recall";
 export { isSeedPerson, SEED, SEED_PEOPLE, seedLocalFirm, type SeedPerson } from "./seed";
 export { SEED_AGREEMENTS, SEED_CONTACTS } from "./seed-agreements";
 export { SEED_INVOICES, seedLocalInvoices, type SeedInvoice } from "./seed-invoices";
+export { seedLocalRetainers } from "./seed-retainers";
 export { SEED_TIME, seedLocalTime } from "./seed-time";
 export { SEED_CHANNELS } from "./seed-messages";
 export { firmsOf, listFirmPeople, listLocalSignUps, listSeedMembers, memberOf, recordSession, type FirmPerson, type MemberRow } from "./repo/members";

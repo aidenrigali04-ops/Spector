@@ -48,8 +48,13 @@ export interface PaymentIntent {
   failureMessage: string | null;
 }
 
+/** What a payment is for: an invoice, or a retainer request, whose money goes into trust. */
+export type PaidOn = "invoice" | "retainer";
+
 /** Who started an intent: the pay link's token and the page's idempotency key. */
 export interface IntentRef {
+  /** What the link is to; an invoice when it isn't said. */
+  on?: PaidOn;
   token: string;
   key: string;
   /** What the page showed the client they would pay. A new payment for any other amount is refused. */
@@ -143,16 +148,17 @@ export class SimulatedProvider implements PaymentProvider {
 
   async createIntent(ref: IntentRef, method: IntentMethod): Promise<PaymentIntent> {
     try {
-      const row = await asServer((q) => call<PaymentRow>(q, "public.payment_start($1, $2::public.payment_method, $3::uuid, $4::bigint)", [ref.token, method, ref.key, ref.expectedCents ?? null]), this.env);
+      const row = await asServer((q) => call<PaymentRow>(q, `public.${ref.on === "retainer" ? "retainer_payment_start" : "payment_start"}($1, $2::public.payment_method, $3::uuid, $4::bigint)`, [ref.token, method, ref.key, ref.expectedCents ?? null]), this.env);
       return intentOf(row);
     } catch (error) {
       const said = (error as Error).message ?? "";
+      const it = ref.on === "retainer" ? "request" : "invoice";
       if (pgCode(error) === "23503") throw new PayError("not_found", "This payment link isn't valid.");
       if (pgCode(error) === "23514") {
-        if (/already processing/.test(said)) throw new PayError("in_flight", "A payment for this invoice is already on its way.");
+        if (/already processing/.test(said)) throw new PayError("in_flight", `A payment for this ${it} is already on its way.`);
         if (/amount to pay changed/.test(said)) throw new PayError("amount_changed", "The amount due has changed, so nothing was charged. Check the new amount, then pay.");
         if (/another payment/.test(said)) throw new PayError("wrong_step", "Something went wrong. Reload the page and try again.");
-        throw new PayError("not_payable", "This invoice can no longer be paid here.");
+        throw new PayError("not_payable", `This ${it} can no longer be paid here.`);
       }
       throw error;
     }
@@ -166,7 +172,8 @@ export class SimulatedProvider implements PaymentProvider {
     const last4 = cardLast4(cardNumber);
     if (outcome === "succeeds") {
       await this.emit("payment_intent.succeeded", intent.id, { last4 });
-      if (last4 === DISPUTED_LAST4) await this.openDispute(intent.id);
+      // A dispute belongs to an invoice's payment: the retainer page doesn't offer the card that opens one.
+      if (last4 === DISPUTED_LAST4 && ref.on !== "retainer") await this.openDispute(intent.id);
     }
     else if (outcome === "declined") await this.emit("payment_intent.payment_failed", intent.id, { last4, message: "Your card was declined." });
     else await this.emit("payment_intent.requires_action", intent.id, { last4 });

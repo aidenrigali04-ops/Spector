@@ -1,10 +1,12 @@
 import "server-only";
 import type { DisplayStatus } from "@spector/core";
 import type { Queryable } from "@spector/db";
+import type { RetainerRow } from "@/lib/billing-retainers";
 import { asViewer, row, rows } from "@/server/sql";
 import { matterBudgetOn, type MatterBudget } from "./budget";
 import { hasClientCredit } from "./client-credit";
 import { seesBillingOn } from "./invoices";
+import { openRetainersOn } from "./retainers";
 import { hasBillingRuns } from "./runs";
 
 /*
@@ -41,6 +43,10 @@ export interface RecordBilling {
   invoiceCount: number;
   /** A matter's fee budget. Null on a client, and before the live database has budgets. */
   budget: MatterBudget | null;
+  /** Retainer requests still waiting for money. Null before the live database has them. */
+  retainers: RetainerRow[] | null;
+  /** Whether the reader can ask for one here: on a matter they can do more than view. */
+  canAskRetainer: boolean;
 }
 
 const SHOWN = 5;
@@ -52,7 +58,7 @@ export async function recordBillingOn(q: Queryable, firmId: string, kind: "clien
   const table = kind === "client" ? "clients" : "matters";
   if (!(await row(q, `select 1 from public.${table} r where r.id = $1 and r.workspace_id = $2`, [id, firmId]))) return null;
   const mine = kind === "client" ? "v.client_id = $1" : "v.matter_id = $1";
-  const [owed, invoices, unbilled, credit, budget] = await Promise.all([
+  const [owed, invoices, unbilled, credit, budget, retainers, asks] = await Promise.all([
     row<{ due: number; overdue: number; late: number; count: number }>(
       q,
       `select coalesce(sum(v.amount_due_cents) filter (where v.status = 'open'), 0)::float8 as due,
@@ -89,6 +95,8 @@ export async function recordBillingOn(q: Queryable, firmId: string, kind: "clien
         )
       : undefined,
     kind === "matter" ? matterBudgetOn(q, id) : null,
+    openRetainersOn(q, firmId, kind, id),
+    kind === "matter" ? row<{ ok: boolean }>(q, `select m.status <> 'closed' and m.deleted_at is null and not private.views_matter_only(m.id) as ok from public.matters m where m.id = $1`, [id]) : null,
   ]);
   return {
     dueCents: owed?.due ?? 0,
@@ -99,6 +107,8 @@ export async function recordBillingOn(q: Queryable, firmId: string, kind: "clien
     invoices,
     invoiceCount: owed?.count ?? 0,
     budget,
+    retainers,
+    canAskRetainer: retainers !== null && asks?.ok === true,
   };
 }
 
