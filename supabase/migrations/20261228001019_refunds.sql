@@ -337,7 +337,7 @@ revoke all on function public.refunds_to_work(uuid) from public, anon;
 grant execute on function public.refunds_to_work(uuid) to authenticated, service_role;
 
 -- ───────────────────────────── credit notes ─────────────────────────────
--- As 20261228001050's, and on a paid invoice too: `refunds` gives back what the credit takes past what is owed.
+-- As 20261228001016's, and on a paid invoice too: `refunds` gives back what the credit takes past what is owed.
 create or replace function public.credit_note_issue(p_invoice uuid, p_key uuid, p_fields jsonb)
 returns public.credit_notes language plpgsql security definer set search_path = '' as $$
 declare
@@ -459,7 +459,7 @@ begin
 end;
 $$;
 
--- As 20261228001050's, but not one that refunded money.
+-- As 20261228001016's, but not one that refunded money.
 create or replace function public.credit_note_void(p_credit_note uuid, p_reason text)
 returns public.credit_notes language plpgsql security definer set search_path = '' as $$
 declare
@@ -498,7 +498,7 @@ end;
 $$;
 
 -- ───────────────────────────── the client's side, and email ─────────────────────────────
--- As 20261228001050's, with what went back.
+-- As 20261228001016's, with what went back.
 create or replace function public.pay_page(p_token text, p_viewed boolean default false)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
@@ -579,7 +579,7 @@ begin
 end;
 $$;
 
--- As 20261228001050's, with refunds.
+-- As 20261228001016's, with refunds.
 create or replace function public.email_outbox_claim(p_limit integer default 20, p_workspace uuid default null)
 returns setof public.email_outbox language plpgsql security definer set search_path = '' as $$
 declare
@@ -674,7 +674,7 @@ begin
 end;
 $$;
 
--- As 20261228001050's, with what the new rows mean.
+-- As 20261228001016's, with what the new rows mean.
 create or replace function private.audit_invoice_event()
 returns trigger language plpgsql security definer set search_path = '' as $$
 declare
