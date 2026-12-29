@@ -139,7 +139,7 @@ export function MatterRecordView({
           matter.deleted ? (
             <DeletedBanner target={target} name={`${matter.name} (${matter.number})`} deleted={matter.deleted} now={now} timeZone={timeZone} onRestored={reread} />
           ) : viewOnly ? (
-            <ViewOnlyBanner object="matter" ask={viewOnly.ask} />
+            <ViewOnlyBanner object="matter" {...viewOnly} />
           ) : null
         }
         identity={

@@ -22,7 +22,7 @@ export function MatterAccessView({ matterId, access, timeZone }: { matterId: str
         ) : (
           <ul className={LIST}>
             {access.shares.map((s) => (
-              <ShareRow key={s.id} share={s} timeZone={timeZone} canEnd={access.canDecide} />
+              <ShareRow key={s.id} share={s} timeZone={timeZone} canEnd={access.canDecide} team={access.team.filter((p) => p.id !== s.granteeId)} />
             ))}
           </ul>
         )}

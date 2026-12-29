@@ -1292,7 +1292,6 @@ Fixed in the same change: a "case: point" list is checked point by point; a Rese
 
 ### From M1, Slice 4 (shares and access requests; 2026-12-24)
 
-- **A share to view can't be given yet.** The rule and its guard on the matter, its client and what belongs to them are in (Slice 4b, V1). Documents, dates, money and messages come next, a pull request each, and the last one offers the level.
 - **A request can outlive its reason.** When whoever asked gets in another way (they're added to the team, or the matter opens to the firm), or the matter is deleted, the request stays waiting until somebody answers it.
 
 ### From M6, Slice 27 (after an engagement is signed; 2026-12-25)
@@ -1498,21 +1497,21 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 
 - **Make a copy stays in a viewer's menus** (the Docs home's and the editor's File menu). A copy is filed where the document is, so on a matter they only view it's refused, and the notice says why. For a document shared with them as a viewer on a matter they work on, it makes the copy.
 - **Somebody can be offered in a comment's Assign list who can only view the matter.** Choosing them says so and saves nothing.
-- **A document's lease isn't taken from somebody at the moment their share is narrowed.** Their next save or heartbeat is refused and the page turns read-only. V6, where the level is given, should drop it then.
 
 ### From M1, the Viewer level, dates and the case (2026-12-28)
 
 - **The calendar still offers a viewer an event's controls when it's theirs to run** (they organized it, or were made responsible, before their share was narrowed), and an attorney who views a matter is offered Confirm on its deadlines. Pressing one says they can view the matter, and changes nothing.
 - **An event with no meeting page yet has none for a viewer.** Opening it says to ask somebody who works on the matter to open it first.
 
-### From M1, the Viewer level, what leaves the firm and money (2026-12-29)
-
-- **Somebody's own time and expenses from before their share was narrowed still show Edit and Delete** on the Time and Expenses pages. Pressing one says they can view the matter, and changes nothing. The entry can still be billed by somebody who works on the matter.
-- **New agreement still lists a client's matters that its maker can only view.** Choosing one is refused, and says why.
-- **A run of Spector's proposed steps still shows Approve and Skip to somebody who can only view its matter.** Pressing one says so. `canApprove` in `packages/db/src/repo/workflows.ts` goes by role only.
-
 ### From M1, the Viewer level, messages and chat (2026-12-29)
 
 - **Somebody who only views can't ask @Spector in the matter's channel,** since the composer is where it's typed. They can find action items from the channel's header, and ask about the matter in a chat of their own.
 - **Add to matter still lists matters they only view.** A chat nobody else reads goes on one. One they've shared is refused, and says why.
 - **In a chat started on Home, facts are still offered under the first answers** on a matter they only view. Add says they can view the matter, and changes nothing. Opened again, the chat doesn't offer them.
+
+### From M1, the Viewer level, turned on (2026-12-29)
+
+- **Deadlines somebody is responsible for are listed when their share is narrowed, not given on there.** Each opens in the calendar, where somebody else is made responsible for it. Tasks are given on from the list.
+- **All of somebody's open tasks on it go to one person.** To split them, change who has a task on the matter's Overview first.
+- **What's left with somebody is shown where the share is,** on the matter's file and in Settings → Access. Nobody is reminded of it.
+- **A share that runs out lists nothing.** Their open tasks stay theirs, as before there were levels, though they can't open the matter.

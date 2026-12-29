@@ -73,7 +73,7 @@ export function TheoryScreen({ matter, theory, assumptions, reviews, people, tim
           </Link>
           <h1 className="mt-2 text-xl font-semibold text-ink">Theory</h1>
         </div>
-        {viewOnly ? <ViewOnlyBanner object="matter" ask={viewOnly.ask} /> : null}
+        {viewOnly ? <ViewOnlyBanner object="matter" {...viewOnly} /> : null}
         {theory ? (
           <CaseTheory matterId={matter.id} versions={theory.versions} review={theory.review} readOnly={readOnly} when={when} />
         ) : (

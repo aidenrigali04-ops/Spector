@@ -157,7 +157,9 @@ export function ReviewPanel({ initial, members, timeZone }: { initial: WorkflowR
           {run.createdBy ? ` · proposed by ${run.createdBy}` : ""} · {instant(run.createdAt, timeZone)}
         </p>
         <p className="text-sm text-muted" aria-live="polite">
-          {left === 0 ? "Every change here has been decided." : `${left} of ${run.proposals.length} still to decide. Nothing is saved until you approve it.`}
+          {left === 0
+            ? "Every change here has been decided."
+            : `${left} of ${run.proposals.length} still to decide. Nothing is saved until ${run.viewOnly ? "somebody who works on it approves" : "you approve"} it.`}
         </p>
       </header>
 
@@ -247,7 +249,7 @@ export function ReviewPanel({ initial, members, timeZone }: { initial: WorkflowR
                     </p>
                   ) : null}
 
-                  {p.status !== "applied" && editing !== p.id ? (
+                  {p.status !== "applied" && editing !== p.id && !run.viewOnly ? (
                     <div className="flex flex-wrap items-center gap-2">
                       {p.status !== "skipped" ? (
                         <Button variant="primary" size="sm" disabled={busy !== null || !p.canApprove} onClick={() => decide(p, "approve")} aria-label={`${p.status === "failed" ? "Try again" : "Approve"}: ${summary(p)}`}>

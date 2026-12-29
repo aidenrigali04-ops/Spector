@@ -63,7 +63,8 @@ export async function getWorkflowRunIn(q: Queryable, m: Actor, id: string): Prom
   const run = (
     await q.query<Omit<WorkflowRunView, "proposals">>(
       `select r.id::text as id, r.title, r.client_id::text as "clientId", c.name as "clientName", r.matter_id::text as "matterId",
-              x.name as "matterName", ${name("r.created_by")} as "createdBy", ${stamp("r.created_at")} as "createdAt"
+              x.name as "matterName", ${name("r.created_by")} as "createdBy", ${stamp("r.created_at")} as "createdAt",
+              case when r.matter_id is null then private.views_client_only(r.client_id) else private.views_matter_only(r.matter_id) end as "viewOnly"
        from public.workflow_runs r
        join public.clients c on c.id = r.client_id
        left join public.matters x on x.id = r.matter_id
@@ -75,7 +76,7 @@ export async function getWorkflowRunIn(q: Queryable, m: Actor, id: string): Prom
   const proposals = (
     await q.query<ProposalView>(
       `select p.id::text as id, p.kind, p.status, p.revision, p.required_role as "requiredRole",
-              private.workflow_role_ok(p.workspace_id, p.required_role) as "canApprove",
+              private.workflow_role_ok(p.workspace_id, p.required_role) and not $3::boolean as "canApprove",
               now.payload, case when p.revision > 1 then first.payload end as "firstProposed", now.sources,
               case when p.kind = 'task.create' and (now.payload ->> 'assigneeId') ~ '^[0-9a-fA-F-]{36}$'
                    then ${name("(now.payload ->> 'assigneeId')::uuid")} end as "ownerName",
@@ -89,7 +90,7 @@ export async function getWorkflowRunIn(q: Queryable, m: Actor, id: string): Prom
        left join public.workflow_receipts rc on rc.proposal_id = p.id
        where p.run_id = $1 and p.workspace_id = $2
        order by p.position`,
-      [id, m.firmId],
+      [id, m.firmId, run.viewOnly],
     )
   ).rows;
   return { ...run, proposals };
