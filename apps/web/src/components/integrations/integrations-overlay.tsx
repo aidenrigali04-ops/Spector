@@ -3,7 +3,7 @@
 import { SpectorMark } from "@/components/brand/logos";
 import { FOCUS_RING } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import { readReturn, rememberLeft, takeLeft, type ConnectResult } from "@/lib/integrations/return";
+import { onOpenHere, readReturn, rememberLeft, takeLeft, type ConnectResult } from "@/lib/integrations/return";
 import type { ToolConnections, ToolStatus } from "@/lib/integrations/tools";
 import { ArrowLeft, ArrowUpRight, ChevronRight, Search, X } from "lucide-react";
 import Link from "next/link";
@@ -62,21 +62,24 @@ export function IntegrationsButton({
     setOwn(next);
     onPage?.(next);
   };
-  // Back from a tool's own consent screen: its page opens again and says how it went, once. With no answer in the
-  // address they came back by the browser's Back, so they didn't finish.
+  // Back from a tool's own consent screen: its page opens again and says how it went, once. With nothing in the address
+  // they came back by the browser's Back, so they didn't finish. A link to a tool's page opens it, with nothing to say.
   const [result, setResult] = useState<ConnectResult | null>(null);
   const [visit, setVisit] = useState(0);
+  const openAt = useEffectEvent((tool: string, ended: ConnectResult | null) => {
+    setResult(ended);
+    setVisit((v) => v + 1);
+    setShown(tool);
+  });
   const comeBack = useEffectEvent(() => {
     const back = readReturn(window.location.href);
     const left = takeLeft();
     // Null, so Next.js keeps the cleaned address too: with its own state it would put the answer back later.
     if (back) window.history.replaceState(null, "", back.rest);
     const tool = back?.tool ?? left;
-    if (!tool) return;
-    setResult(back?.result ?? "cancelled");
-    setVisit((v) => v + 1);
-    setShown(tool);
+    if (tool) openAt(tool, back ? back.result : "cancelled");
   });
+  useEffect(() => onOpenHere((tool) => openAt(tool, null)), []);
   useEffect(() => {
     const timer = setTimeout(() => comeBack(), 0);
     // The browser may bring the page back exactly as it was left, still busy connecting.

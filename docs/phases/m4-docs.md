@@ -871,6 +871,31 @@ Built on the pattern in [ai-slices.md](ai-slices.md), one pull request a task. O
     - Whatever the document leaves to another party isn't offered. A client who declined AI use stops it.
     - 21 eval cases (`docs-hand-on.jsonl`, about $0.35): one side's duties and not the other's, days written and days that hang on something else, a colleague named, a selection, court dates with times, a time without AM or PM, one on another clock, hours said and unsaid, work done on a past day, a message, the right template of three and none, two things in one request, a question that begins like a request, and an instruction inside the document.
 - **Task 45: side by side with Gemini in Google Docs.** What's missing is built or listed before Slice 8 is called done.
+  - **Compared on 2026-12-29** with Google's own help pages for Gemini in Docs and its 2026 updates.
+
+    | Gemini in Google Docs | Docs with Spector |
+    | --- | --- |
+    | A side panel that answers, summarizes and suggests what to ask | Ask Spector (Task 36). Each point links to its passage. |
+    | Bring in files with @ | @ for clients, matters and documents (Tasks 39 and 42), and the firm's records without being asked. |
+    | Help me write, at the cursor | Help me write (Task 39). |
+    | A whole first draft | Draft with AI (Task 40), from an outline, the firm's clauses first. |
+    | Rewrite, shorten, change the tone, or one's own request | The selection menu (Tasks 37 and 39). It always goes in as a suggestion. |
+    | Proofread | Proofread (Task 43). |
+    | Fill in a template | Smart fill, with each value copied from its record. |
+    | Translate the document | Translate document (Task 41). |
+    | Sum up comments, find what's open, act on them | **Built with this task,** below. |
+    | Not in Gemini | Checked against the firm's records and defined terms (Task 38), and work handed on to tasks, the calendar, time, messages and agreements (Task 44). |
+
+  - **Missing, and listed** in [OPEN-ITEMS](../OPEN-ITEMS.md), "From Docs AI, beside Gemini": writing in the style of another document, a selection made into a list or a table, reading aloud, dictation, pictures and diagrams, saved prompts, a thumbs up or down, help about Docs itself.
+  - **Left out on purpose:** answers from the web in this panel (that's Research, in the chat), and Gemini's actions in Drive, Gmail, Sheets and Slides.
+  - **Comments: built (2026-12-29).** No migration. Its switch is `docs-comments`.
+    - **Draft a reply,** under the box in a thread. It's written from the document, the thread and what the person typed ("the closing one, but lets say so"), and goes in the box for them to change and post. Back to my words undoes it. It links to the passages it rests on, and says which figures are in none of them. A yes, a no or a doubt they typed stays one.
+    - **It doesn't decide for them.** Where the comment asks for a decision or for something to be done, or the document doesn't say, it says so and writes nothing.
+    - **It never uses the firm's other records,** since everyone who can open the document reads its comments.
+    - **Make this change** puts what the thread asks for on the selection's own change card, for the paragraphs the comment is on. It's read first and goes in as a suggestion, and the thread stays open. This part needs `docs-rewrite` on, and someone who can edit.
+    - **"What's still open in the comments?"** is suggested in Ask Spector's panel when a thread is open, and any question about the comments is answered from them. A point opens the thread it rests on. This part needs `docs-read` on. Threads go to the model only for a question about them, 40 at most, open ones first.
+    - A client who declined AI use stops all of it.
+    - 13 eval cases (`docs-comments.jsonl`, about $0.20), and three more in `docs-read.jsonl` for questions about comments.
 
 **9. Acceptance.** A side-by-side review against Google Docs' home and editor, the screen-reader pass of the editor and its menus, the phone layout, and the acceptance list below as Playwright tests.
 

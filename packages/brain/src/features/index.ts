@@ -16,6 +16,7 @@ export * from "./docs/proofread";
 export * from "./docs/rewrite";
 export * from "./docs/translate";
 export * from "./docs/hand-on";
+export * from "./docs/comment-reply";
 export * from "./docs/write";
 export * from "./messages/read";
 export * from "./messages/catch-up";

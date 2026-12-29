@@ -1163,6 +1163,25 @@ What Google Docs has and Docs leaves out, and why. None of it is on the blueprin
 - A day the document counts from something else ("within ten days after the payment") is left open, even where the document gives the day it counts from.
 - Home's chat doesn't offer these cards yet: it changes what's there, and drafts messages. The cards and what confirms them are shared, so it needs only its own prompt to.
 
+### From Docs AI, beside Gemini in Google Docs (2026-12-29)
+
+Gemini has these and Docs doesn't. Most useful to a lawyer first:
+
+- Write in the style of another document ("like our last demand letter"). Draft with AI takes the firm's template and clauses, and @ brings in a document's words, not its manner.
+- A selection made into a list or a table, two paragraphs made one, or a paragraph split, on request. A change keeps the paragraphs it was given.
+- Prompts a person or the firm saves and picks again.
+- A thumbs up or down on an answer. Without it nobody hears of a bad one.
+- Reading aloud, and dictation. The computer's own both work in the page.
+- Questions about Docs itself ("how do I add a header?"). Search the menus finds the command.
+- Pictures and diagrams.
+
+Comments:
+
+- Spector doesn't write comments of its own ("read this and comment on what's unusual"). What it finds is in the panel, with Proofread and the check against the records.
+- A reply rests on the thread's own document. Someone who wants the firm's records asks in the panel.
+- Make this change isn't on a phone, like every other change by Spector.
+- None of it has been run on the real model.
+
 ### From S, Slice 18 (legal templates; 2026-12-23)
 
 **For the lawyer who reads the library.** Every template is at `/legal-templates/<slug>`. All 683 law links were opened in December 2026 except Delaware's code site and one USCIS policy page, which refuse automatic checks. The Texas, Florida, California, New York and federal figures on the linked pages were read against the law's own text.
@@ -1680,3 +1699,8 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - Two people of one last name whose first names look nothing alike ("Bob" and "Robert") are read together only at the same client.
 - Cleanup reads the first 5,000 clients and the first 5,000 people by name.
 - What Cleanup found is kept while the page is open, and is gone on a reload. What was accepted or dismissed stays.
+
+### From Case Review, record reading and the client's AI choice (2026-12-29)
+
+- A scanned page that wasn't read because its client declined AI use stays unread if they allow it later. Removing the record and adding it again reads it, and a page's text can always be typed in.
+- The connector doesn't open a matter whose client declined, so its citations can't be checked together with that matter's facts. The citations alone can be, if the text doesn't name the client.

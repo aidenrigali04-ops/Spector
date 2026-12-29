@@ -54,10 +54,12 @@ import { buildDocsFindingsCases } from "./features/docs-findings";
 import { buildDocsFillCases } from "./features/docs-fill";
 import { buildDocsTranslateCases } from "./features/docs-translate";
 import { buildDocsHandOnCases } from "./features/docs-hand-on";
+import { buildDocsCommentsCases } from "./features/docs-comments";
 import { buildDocsRecordsCases } from "./features/docs-records";
 import { buildClientsCleanupCases } from "./features/clients-cleanup";
 import { buildClientsFiltersCases } from "./features/clients-filters";
 import { buildInvoicesPrebillCases } from "./features/invoices-prebill";
+import { buildInvoicesTimeCases } from "./features/invoices-time";
 import { buildClientsLogCases } from "./features/clients-log";
 import { buildClientsFollowUpCases } from "./features/clients-follow-up";
 import { buildClientsNextStepCases } from "./features/clients-next-step";
@@ -2322,6 +2324,7 @@ export function writeFeatureSets(): void {
     "docs-fill": buildDocsFillCases(),
     "docs-translate": buildDocsTranslateCases(),
     "docs-hand-on": buildDocsHandOnCases(),
+    "docs-comments": buildDocsCommentsCases(),
     "messages-read": buildMessagesReadCases(),
     "messages-catch-up": buildMessagesCatchUpCases(),
     "messages-search": buildMessagesSearchCases(),
@@ -2340,6 +2343,7 @@ export function writeFeatureSets(): void {
     "clients-filters": buildClientsFiltersCases(),
     "clients-cleanup": buildClientsCleanupCases(),
     "invoices-prebill": buildInvoicesPrebillCases(),
+    "invoices-time": buildInvoicesTimeCases(),
   };
   for (const [name, cases] of Object.entries(sets)) {
     write(`${DATASETS}features/${name}.jsonl`, cases.map((c) => JSON.stringify(c)).join("\n") + "\n");

@@ -899,7 +899,7 @@ No model, no switch and no migration, so it also runs for a client who said no t
 
 Two parts, so the first is of use to a client who said no to AI, and to a firm before the switch is on.
 
-**First part: time from your day, by code** (no model, no switch, migration `20261228001577_time_from_the_day.sql`).
+**First part: time from your day, by code** (no model, no switch, migration `20261228001580_time_from_the_day.sql`).
 
 - [x] On Time, "From your day" lists what the person did on their matters on a day, matter by matter: meetings, events, calls and meetings they wrote up in Clients, documents they saved, agreements they prepared or sent, and tasks they finished. Only matters they can record time on, and only what they can open.
 - [x] The hours start from what was measured: a meeting's, an event's or a call's own length. Two things at once start empty, each saying what the other was, so two clients are never billed for one hour without somebody deciding so. A document says when it was open that day, and its hours are for the person to fill in.

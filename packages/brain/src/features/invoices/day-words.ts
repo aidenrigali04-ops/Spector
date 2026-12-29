@@ -116,8 +116,10 @@ const DONE: readonly (readonly [RegExp, RegExp])[] = [
   [/\bsettled\b/i, /\bsettle\b/i],
   [/\b(?:finali[sz]ed|completed|finished)\b/i, /\b(?:finali[sz]e|complete|finish)\b/i],
 ];
-/** Whether the thing itself says it was done: "to file by Friday" isn't filed. */
-const wasDone = (w: DayWork, source: string, [said, asked]: (typeof DONE)[number]) => said.test(`${w.name}\n${w.first}\n${w.text}`) || (w.kind === "task" && asked.test(source));
+const NOT_YET = /\b(?:be|not|never|once|if|until|unless|before|should|must|needs?)\b|n['’]t\b/i;
+/** Whether the thing itself says it was done: "to file by Friday" isn't filed, and neither is "to be filed Friday". */
+const wasDone = (w: DayWork, source: string, [said, asked]: (typeof DONE)[number]) =>
+  [w.name, w.first, ...w.text.split(/[.!?;]\s|\n/)].some((s) => said.test(s) && !NOT_YET.test(s.slice(0, s.search(said)))) || (w.kind === "task" && asked.test(source));
 
 /** Capitalized on many a bill without being anybody's name. */
 const COMMON = new Set("court judge counsel plaintiff plaintiffs defendant defendants client section exhibit schedule board state county district united states".split(" "));

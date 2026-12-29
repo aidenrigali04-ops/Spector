@@ -19,6 +19,7 @@ const PURPOSES: Record<string, string> = {
   docs_proofread: "Proofreading a document",
   docs_translate: "Translating a document",
   docs_hand_on: "Setting up work from a document",
+  docs_comment_reply: "Drafting a reply to a comment",
   messages_ask: "Answering from a conversation",
   messages_thread: "Summing up a thread",
   messages_catch_up: "Catching up on messages",

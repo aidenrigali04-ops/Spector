@@ -57,6 +57,7 @@ describe("a description", () => {
   it("is dropped when it says something was done that its thing doesn't", () => {
     for (const words of ["Filed the answer", "Finalized and served the answer", "Drafted the answer and sent it to Coldwell", "Argued the answer", "Completed the answer"]) expect(kept(words)).toBe("dropped");
     expect(kept("Finalized and filed the answer", work({ text: "Finalized. Filed with the clerk June 9." }))).toBe("Finalized and filed the answer");
+    for (const text of ["To be filed Friday.", "Not filed yet.", "Revised it before it is filed.", "It hasn't been filed"]) expect(kept("Filed the answer", work({ text }))).toBe("dropped");
     // Still to do, unless it was a task and it's finished.
     const file = { name: "File the answer", first: "", text: "Sign and serve by Friday" };
     expect(kept("Filed the answer", work({ ...file, did: "" }))).toBe("dropped");

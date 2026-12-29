@@ -17,6 +17,7 @@ import {
   writeRecordPages,
   type SpectorDb,
 } from "@spector/db";
+import { matterClientDeclinedAi } from "@/server/ai/consent";
 import { fixtureModeEnabled } from "./checks-server";
 import { firmDbFromEnv } from "./db";
 import { evidenceStore, type EvidenceStore } from "./evidence-storage";
@@ -47,10 +48,14 @@ export function recordsClientFromEnv(env: Env = process.env): RecordsClient {
   return createRecordsClient({ url, key });
 }
 
+/** Why a scanned page has no text when its client said no to AI use: said beside the page, like any other reason. */
+export const DECLINED_PAGE = "This client declined AI use, so Spector didn't read this page's image.";
+
 /**
  * The dependencies of a record's processing (brain `ingestBatch`): the firm database as the server, the record
  * store, the verify service and the page reader. Without a model key (fixture mode on this computer) a page that
- * needs its image read is marked unreadable, never guessed. Throws a configuration error (shown only as "Spector
+ * needs its image read is marked unreadable, never guessed, and so is one of a client who declined AI use. That's asked
+ * before each page, so a no said while a long record is being read stops the rest. Throws a configuration error (shown only as "Spector
  * is not fully configured yet.") when the database, the store or the verify service is missing, or a live call
  * would bypass production's spend ledger.
  */
@@ -79,6 +84,7 @@ export async function ingestDeps(actor: IngestActor, env: Env = process.env, par
     readPages: (req) => records.readPages(req),
     pageImage: (path) => store.readBase64(path),
     async readImage(png, claim) {
+      if (await matterClientDeclinedAi(db, actor.firmId, claim.matterId)) return { text: "", legibility: "illegible", reason: DECLINED_PAGE };
       if (!model) throw new PageUnreadableError("No live AI key: the page image isn't read.");
       return readPageImage(model, png, { firmId: actor.firmId, memberId: actor.memberId, matterId: claim.matterId });
     },

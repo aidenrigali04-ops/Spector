@@ -94,18 +94,20 @@ The page is `/clients/imports/hubspot`. **Bring in clients** on HubSpot's connec
 - **What it changes is an import,** called "HubSpot company changes" or "HubSpot contact changes" in Import history. If nothing changed, nothing is listed. Undo works, and the next check doesn't put back what Undo took away.
 - **The values, what HubSpot gave, and how far it looked are saved together or not at all.** A value saved without what HubSpot gave would count as somebody's own from then on.
 - **One person keeps an account up to date in a firm** (`start_integration_updates`). A colleague who turns it on is told who does. They take over if the other's connection has gone, if that person may no longer import, or if theirs hasn't finished a check for 7 days.
-- **When the connection stops,** the switch says so, and it carries on by itself once HubSpot is connected again. If HubSpot only fails to answer, the next check starts from the same moment, so nothing is missed.
+- **When the connection stops,** they get one notice, which opens HubSpot's page in Integrations, and the switch says so too (`20261228001578_updates_say_when_they_stop.sql`). There's no second notice while it stays stopped, and none when they turned it off or disconnected HubSpot themselves. It carries on by itself once HubSpot is connected again, and an unread notice is then marked read. If HubSpot only fails to answer, the next check starts from the same moment, so nothing is missed.
 - **An import is saved some time after its records were read,** and a check may have gone past that moment. So saving one makes everybody's checks of that account look again from when it was read (`integration_updates_look_from`).
+- **New companies and contacts are counted, not brought in.** Each check counts those made in HubSpot since they last brought some in, in the stages they chose and not already in Spector. The switch says how many, and so does HubSpot's row in Import. It counts up to 1,000 of each. If HubSpot won't say, the changes still come in and the last count stays.
 - **HubSpot is asked what changed since the last check,** and then read only for the records Spector has. Where it would be quicker, or more than 10,000 changed, it reads all of Spector's instead.
 
 **Not built yet, in this order:**
 
-1. For Keep up to date: one notification when the connection stops, a list of the values that differ with "Use HubSpot's", how many new companies are waiting, and checks while nobody is using Spector.
-2. Background runs, and more than 10,000 companies or contacts at once (until then, a stage is left out and brought in after).
-3. One HubSpot list, and owners as people. Both need more access from HubSpot, so everyone who has connected would have to approve it again.
-4. Showing the full conflict search in the check, not only exact names.
-5. A connection for the whole firm.
-6. AI suggesting matches that names miss.
+1. For Keep up to date: a list of the values that differ with "Use HubSpot's", and checks while nobody is using Spector.
+2. A browser spec for the HubSpot import and its switch, with a made-up HubSpot. It comes before the owner is asked to switch HubSpot on.
+3. Background runs, and more than 10,000 companies or contacts at once (until then, a stage is left out and brought in after).
+4. One HubSpot list, and owners as people. Both need more access from HubSpot, so everyone who has connected would have to approve it again.
+5. Showing the full conflict search in the check, not only exact names.
+6. A connection for the whole firm.
+7. AI suggesting matches that names miss.
 
 ### Zoom, in Calendar and Meetings
 
