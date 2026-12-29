@@ -87,7 +87,7 @@ test("a call's notes give one summary with its lines linked, one task and a reca
   // What's left to be done, and one of it a task.
   await spector(page).getByRole("button", { name: "Find tasks" }).click();
   const item = answer.getByRole("listitem").filter({ hasText: "Serve the amended disclosures" });
-  await expect(item).toContainText("“by January 15”, Jan 15");
+  await expect(item).toContainText(/“by January 15”, \w{3}, Jan 15/);
   await expect(answer.getByRole("listitem").filter({ hasText: "Send the signed delivery receipts" })).toContainText("Client's promise");
   await item.getByRole("button", { name: /^Make task/ }).click();
   const dialog = page.getByRole("dialog", { name: "Make a task" });
