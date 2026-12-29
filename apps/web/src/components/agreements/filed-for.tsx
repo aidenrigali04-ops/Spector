@@ -38,6 +38,10 @@ export interface StartedFrom {
   initialSigner: string | null;
 }
 
+/** What an agreement is called when they don't say: its template and whose it is, no longer than a name may be. */
+export const calledFor = (template: string, whose: string | null) => (whose ? `${template} · ${whose}` : template).slice(0, NAME_MAX).trim();
+export const NAME_MAX = 200;
+
 export function useFiledFor({ initialClient, initialMatter, initialSigner }: StartedFrom): FiledFor {
   const [client, setClient] = useState<PickedClient | null>(initialClient);
   const [fetched, setFetched] = useState<Fetched | null>(null);

@@ -281,18 +281,14 @@ export function AgreementView({
   const reword = useRef<SelectionControl>(null);
   const writer = useRef<WriteControl>(null);
   /** The card for a clause, where the caret is, or for a request made elsewhere: one card at a time, and on a narrow screen the tools step aside. */
-  const openClause: WriteControl["open"] = (asked) => {
+  const askForClause: WriteControl["open"] = (asked) => {
     reword.current?.putAway();
     if (!wide) setSheet(false);
     setMode("edit");
     requestAnimationFrame(() => writer.current?.open(asked));
   };
-  /** What was asked for as the draft was made and its template lacks, still to put in ("agreements-draft"). A card opened for anything else isn't for a row of it. */
+  /** What was asked for as the draft was made and its template lacks, still to put in ("agreements-draft"). */
   const plan = useKeptPlan(saved.id);
-  const askForClause: WriteControl["open"] = (asked) => {
-    plan.opened(null);
-    openClause(asked);
-  };
   /** Why a fix can't go into the text now; null when it can. */
   const cantFix = editing ? null : saves.status === "stale" || saves.status === "locked" ? SAVE_LABEL[saves.status] : "Go back to Edit to make these.";
   /** Shows a place in the text. On a narrow screen Spector steps aside for it. */
@@ -495,7 +491,6 @@ export function AgreementView({
                   onReword={
                     canReword
                       ? (style) => {
-                          plan.opened(null);
                           writer.current?.putAway();
                           reword.current?.rewrite(style);
                         }
@@ -690,7 +685,7 @@ export function AgreementView({
                       editor,
                       why: cantFix,
                       toText,
-                      onWrite: canWrite ? openClause : null,
+                      onWrite: canWrite ? askForClause : null,
                       onReword: canReword
                         ? ({ request, spots }) => {
                             writer.current?.putAway();
@@ -720,10 +715,8 @@ export function AgreementView({
           editing={editing}
           readerId={reader.id}
           settle={settle}
-          // For the same row of the plan, when it was opened for one.
-          onWrite={canWrite ? openClause : null}
-          onPut={(pieces) => plan.wentIn("reworded", wordsOfReword(pieces))}
-          onAway={() => plan.opened(null)}
+          onWrite={canWrite ? askForClause : null}
+          onPut={(pieces, request) => plan.wentIn(request, "spector", wordsOfReword(pieces))}
         />
       ) : null}
       {canWrite && draft && !covered ? (
@@ -734,8 +727,7 @@ export function AgreementView({
           control={writer}
           editing={editing}
           settle={settle}
-          onPut={(writing) => plan.wentIn(writing.kept ? "library" : "written", wordsOfWriting(writing))}
-          onAway={() => plan.opened(null)}
+          onPut={(writing, request) => plan.wentIn(request, writing.kept ? "library" : "spector", wordsOfWriting(writing))}
         />
       ) : null}
       {sending ? (

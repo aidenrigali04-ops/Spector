@@ -31,7 +31,7 @@ export interface PlanHost extends Omit<DraftHost, "onShow"> {
 
 const quoted = (words: readonly string[]) => words.map((w) => `“${w}”`).join(" ");
 
-export function PlanDraft({ kept: { plan, opened, set, forget }, host }: { kept: PlanKept; host: PlanHost }) {
+export function PlanDraft({ kept: { plan, set, forget }, host }: { kept: PlanKept; host: PlanHost }) {
   const { editor, why, toText, onWrite, onReword, values } = host;
   const { notify } = useShell();
   const list = useRef<HTMLUListElement>(null);
@@ -46,38 +46,32 @@ export function PlanDraft({ kept: { plan, opened, set, forget }, host }: { kept:
     const to = (row.section === null ? null : planSection(text, row.section, values))?.to ?? textEnd(text);
     return Math.max(posOf(editor!.state.doc, to) - 1, 0);
   };
-  const write = (row: PlanRow, at: number) => {
-    if (!editor || !onWrite) return;
-    toText(() => {
-      onWrite({ request: askedFor(row), picks: [], at: placeFor(row) });
-      opened(at);
-    });
+  const write = (row: PlanRow) => {
+    if (editor && onWrite) toText(() => onWrite({ request: askedFor(row), picks: [], at: placeFor(row) }));
   };
-  /** The words of its section in the text now. Null when it isn't there under that name. */
-  const wordsOf = (row: PlanRow): Spot[] | null => {
-    if (!editor || row.section === null) return null;
-    const place = planSection(docOf(editor), row.section, values);
+  /** Its section's own part of the text now, which the template says otherwise in. Null when it isn't there under that name. */
+  const placeOf = (row: PlanRow): Spot | null => {
+    const place = editor && row.section !== null ? planSection(docOf(editor), row.section, values) : null;
     if (!place) return null;
-    const { doc: text } = editor.state;
-    // Its heading stays: what's under it is what says otherwise.
-    const from = row.section === "" ? place.from : place.from + 1;
-    const spot = { from: posOf(text, Math.min(from, place.to)), to: posOf(text, place.to) };
-    const spots = targetsAt(text, [spot]).map((t) => t.spot);
-    return spots.length ? spots : null;
+    const { doc: text } = editor!.state;
+    const { from, to } = place.says.to > place.says.from ? place.says : place;
+    return { from: posOf(text, from), to: posOf(text, to) };
   };
-  const GONE = "That section isn't in the agreement under that name now.";
   const show = (row: PlanRow) =>
     toText(() => {
-      const spots = wordsOf(row);
-      if (!spots) return notify(GONE);
-      goToSpot(editor!, { from: spots[0]!.from, to: spots.at(-1)!.to });
+      const place = placeOf(row);
+      if (place) goToSpot(editor!, place);
+      else notify("That section isn't in the agreement under that name now.");
     });
-  const change = (row: PlanRow, at: number) =>
+  const change = (row: PlanRow) =>
     toText(() => {
-      const spots = wordsOf(row);
-      if (!spots) return notify(GONE);
-      onReword?.({ request: askedFor(row), spots });
-      opened(at);
+      const place = placeOf(row);
+      if (!place) return notify("That section isn't in the agreement under that name now.");
+      const spots = targetsAt(editor!.state.doc, [place]).map((t) => t.spot);
+      if (spots.length) return onReword?.({ request: askedFor(row), spots });
+      // A fee table's amounts are set in the table.
+      goToSpot(editor!, place);
+      notify("There are no words to change there. If it's a fee table, change it in the table.");
     });
   /** Leaves a row out or brings it back, with the keyboard on what's next in it. */
   const setRow = (at: number, state: PlanRow["state"]) => {
@@ -101,11 +95,11 @@ export function PlanDraft({ kept: { plan, opened, set, forget }, host }: { kept:
           const gone = row.state === "in" && doc !== null && !stillIn(doc, row);
           const act =
             row.kind === "change" ? onReword && (
-              <Button size="sm" disabled={why !== null || !editor} aria-label={`Change it: ${row.name}`} onClick={() => change(row, at)}>
+              <Button size="sm" disabled={why !== null || !editor} aria-label={`Change it: ${row.name}`} onClick={() => change(row)}>
                 Change it
               </Button>
             ) : onWrite ? (
-              <Button size="sm" disabled={why !== null || !editor} aria-label={`Write it: ${row.name}`} onClick={() => write(row, at)}>
+              <Button size="sm" disabled={why !== null || !editor} aria-label={`Write it: ${row.name}`} onClick={() => write(row)}>
                 Write it
               </Button>
             ) : null;

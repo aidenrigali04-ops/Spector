@@ -57,8 +57,8 @@ beforeAll(() => {
   } as unknown as typeof ResizeObserver;
 });
 
-function Page({ id, why, writes }: { id: string; why: string | null; writes: boolean }) {
-  const [, setDoc] = useState<PMDoc>(DRAFT);
+function Page({ id, why, writes, draft }: { id: string; why: string | null; writes: boolean; draft: PMDoc }) {
+  const [, setDoc] = useState<PMDoc>(draft);
   const [ready, setReady] = useState<Editor | null>(null);
   const onReady = useCallback((e: Editor | null) => {
     setReady(e);
@@ -71,7 +71,7 @@ function Page({ id, why, writes }: { id: string; why: string | null; writes: boo
   return (
     <ShellContext.Provider value={{ notify } as unknown as ContextType<typeof ShellContext>}>
       <TooltipProvider>
-        <AgreementEditor doc={DRAFT} facts={{ variables: {}, recipients: [], roleLabels: {} }} onChange={setDoc} onReady={onReady} />
+        <AgreementEditor key={id} doc={draft} facts={{ variables: {}, recipients: [], roleLabels: {} }} onChange={setDoc} onReady={onReady} />
         <PlanDraft kept={plan} host={{ editor: ready, why, toText: (show) => show(), onWrite: writes ? onWrite : null, onReword: writes ? onReword : null, values: {} }} />
       </TooltipProvider>
     </ShellContext.Provider>
@@ -81,11 +81,11 @@ function Page({ id, why, writes }: { id: string; why: string | null; writes: boo
 let n = 0;
 let id = "";
 const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 20))));
-async function open({ why = null as string | null, writes = true, plan = PLAN } = {}) {
+async function open({ why = null as string | null, writes = true, plan = PLAN, draft = DRAFT } = {}) {
   id = `a-${(n += 1)}`;
   const keep = planToKeep(plan);
   if (keep) keepPlan(id, keep);
-  act(() => root.render(<Page id={id} why={why} writes={writes} />));
+  act(() => root.render(<Page id={id} why={why} writes={writes} draft={draft} />));
   await settle();
 }
 const list = () => document.querySelector("section[aria-label='What you asked for']");
@@ -96,10 +96,10 @@ const press = async (label: string) => {
 };
 const has = (label: string) => document.querySelector(`button[aria-label="${label}"]`) !== null;
 /** What the card does as its words are used: they go in, and the row is told. */
-const goesIn = async (writing: ReturnType<typeof written>, at: number) => {
+const goesIn = async (writing: ReturnType<typeof written>, { request, at }: { request: string; at: number }) => {
   await act(async () => {
     expect(IN_AN_AGREEMENT.putIn(editor, writing, at)).toBe(true);
-    kept.wentIn("written", wordsOfWriting(writing));
+    kept.wentIn(request, "spector", wordsOfWriting(writing));
   });
   await settle();
 };
@@ -135,7 +135,7 @@ describe("what was asked for and the template lacks", () => {
     expect(onWrite).toHaveBeenCalledTimes(1);
     const { request, picks, at } = onWrite.mock.calls[0]![0] as { request: string; picks: unknown[]; at: number };
     expect([request, picks]).toEqual(["Late fees: a late fee of 1%", []]);
-    await goesIn(written("Late payment", "A late invoice bears 1% a month."), at);
+    await goesIn(written("Late payment", "A late invoice bears 1% a month."), { request, at });
     const text = () => editor.state.doc.textBetween(0, editor.state.doc.content.size, "|");
     expect(text().indexOf("Late payment")).toBeGreaterThan(text().indexOf("within 30 days"));
     expect(text().indexOf("Late payment")).toBeLessThan(text().indexOf("Ending"));
@@ -146,13 +146,13 @@ describe("what was asked for and the template lacks", () => {
     await press("Write it: Mediation");
     const second = onWrite.mock.calls[1]![0] as { request: string; at: number };
     expect(second.request).toBe("Mediation: How a dispute is settled.");
-    await goesIn(written("Disputes", "The parties mediate first."), second.at);
+    await goesIn(written("Disputes", "The parties mediate first."), second);
     expect(text().indexOf("Disputes")).toBeGreaterThan(text().indexOf("Either side may end this."));
     expect(text().indexOf("Disputes")).toBeLessThan(text().indexOf("Client"));
 
     // The library's own is told from what Spector wrote.
     await press("Write it: in blue ink");
-    act(() => kept.wentIn("library", "The parties mediate first."));
+    act(() => kept.wentIn("in blue ink", "library", "The parties mediate first."));
     expect(row("in blue ink").textContent).toContain("Added, word for word from the clause library");
 
     // It says so once its words are gone again, and can be written anew.
@@ -171,7 +171,7 @@ describe("what was asked for and the template lacks", () => {
     const piece = { before: "Each invoice is due within 30 days.", after: "Each invoice is due within 15 days.", kept: [] };
     await act(async () => {
       editor.commands.insertContentAt(spots[1]!, piece.after);
-      kept.wentIn("reworded", wordsOfReword([piece] as never));
+      kept.wentIn(request, "spector", wordsOfReword([piece] as never));
     });
     await settle();
     expect(row("Invoices").textContent).toContain("Changed");
@@ -191,21 +191,38 @@ describe("what was asked for and the template lacks", () => {
     expect(notify).toHaveBeenCalledWith("That section isn't in the agreement under that name now.");
     // A new clause goes at the end of the words instead.
     await press("Write it: Late fees");
-    await goesIn(written("Late payment", "A late invoice bears 1% a month."), (onWrite.mock.calls[0]![0] as { at: number }).at);
+    await goesIn(written("Late payment", "A late invoice bears 1% a month."), onWrite.mock.calls[0]![0] as { request: string; at: number });
     const text = editor.state.doc.textBetween(0, editor.state.doc.content.size, "|");
     expect(text.indexOf("Late payment")).toBeGreaterThan(text.indexOf("Either side may end this."));
   });
 
-  it("isn't marked by what a card opened for something else put in, nor once the card was closed", async () => {
+  it("is marked only by what its own request put in, whenever the card is opened again for it", async () => {
     await open();
     await press("Write it: Late fees");
-    act(() => kept.opened(null));
-    act(() => kept.wentIn("written", "Something else"));
+    act(() => kept.wentIn("a confidentiality clause", "spector", "Something else"));
     expect(has("Write it: Late fees")).toBe(true);
-    // A reworded place is no new clause.
-    await press("Write it: Late fees");
-    act(() => kept.wentIn("reworded", "Something else"));
-    expect(has("Write it: Late fees")).toBe(true);
+    // The card was closed, and its draft used later from the toolbar.
+    act(() => kept.wentIn("Late fees: a late fee of 1%", "spector", ""));
+    expect(has("Write it: Late fees")).toBe(false);
+  });
+
+  it("is changed in a section's own words, not in those of the smaller sections in it, and in one that opens in bold", async () => {
+    const nested = markupToDoc("# Letter\n\n## Terms\n\nEach invoice is due within 30 days.\n\n### Costs\n\nThe client pays filing fees.\n\n## Ending\n\nEither side may end this.");
+    const part = (section: string) => ({ ...PLAN, parts: [{ ...PLAN.parts[0]!, section }], unplaced: [], signing: [] });
+    const said = () => (onReword.mock.lastCall![0] as { spots: { from: number; to: number }[] }).spots.map((s) => editor.state.doc.textBetween(s.from, s.to));
+    await open({ plan: part("Terms"), draft: nested });
+    await press("Change it: Invoices");
+    expect(said()).toEqual(["Each invoice is due within 30 days."]);
+    await open({ plan: part("Invoices"), draft: markupToDoc("Dear Jordan:\n\n**Work.** We review the lease.\n\n**Invoices.** Each invoice is due within 30 days.\n\n**Ending.** Either side may end this.") });
+    await press("Change it: Invoices");
+    expect(said()).toEqual(["Invoices. Each invoice is due within 30 days."]);
+  });
+
+  it("sends the lawyer to a fee table, which is changed in the text", async () => {
+    await open({ draft: markupToDoc("# Letter\n\n## Fees\n\n[[fees]]\nReview | flat | 5,000 | One round\n\n## Ending\n\nEither side may end this.") });
+    await press("Change it: Invoices");
+    expect(onReword).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledWith("There are no words to change there. If it's a fee table, change it in the table.");
   });
 
   it("can be left out and brought back, and the list put away once nothing's left", async () => {

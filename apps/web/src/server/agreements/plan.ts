@@ -13,8 +13,8 @@ import { clientForAgreementOn, type AgreementReader } from "./queries";
  * draft is the template itself, by the same action as one picked by hand (`create_agreement`).
  */
 
-/** The most that are read for one request. What's sent of them is less (packages/brain/src/features/agreements/plan.ts). */
-const READ = 100;
+/** The most that are read for one request. Each is sent by name, and as many with their text as there's room for (packages/brain/src/features/agreements/plan.ts). */
+const READ = 200;
 
 async function templatesOn(q: Queryable, reader: AgreementReader, id: string | null): Promise<OfferedTemplate[]> {
   const found = await rows<{ id: string; name: string; about: string; source: string; body: string; content: PMDoc | null }>(

@@ -183,6 +183,32 @@ describe("a new agreement in the lawyer's words", () => {
     expect(askedWith()).toHaveLength(2);
   });
 
+  it("leaves an answer to words that were changed meanwhile, and asks again when they press it", async () => {
+    await open();
+    let come: (r: Response) => void = () => {};
+    fetched.mockReturnValueOnce(new Promise((r) => (come = r)));
+    await describeIt();
+    expect(says()).toContain("Reading your templates…");
+    await type(document.querySelector("textarea")!, "Hourly, $5,000 retainer, and no arbitration");
+    expect(says()).not.toContain("Reading your templates…");
+    await act(async () => come(Response.json({ planning: { status: "planned", plan: PLAN } })));
+    await settle();
+    expect(says()).not.toContain("The closest of your templates.");
+    plans({ status: "planned", plan: PLAN });
+    await press("Find a template");
+    expect(askedWith().at(-1)).toMatchObject({ request: "Hourly, $5,000 retainer, and no arbitration" });
+    expect(says()).toContain("The closest of your templates.");
+  });
+
+  it("suggests no name longer than one may be", async () => {
+    clientForAgreement.mockResolvedValue({ client: { id: "c-1", name: "Bellhaven" }, matters: [{ id: "m-1", number: "1", title: "In re ".repeat(33), closed: false }], people: [] });
+    await open();
+    plans({ status: "planned", plan: PLAN });
+    await describeIt();
+    await press("Create agreement");
+    expect((agreementAction.mock.calls[0]![1] as { title: string }).title.length).toBeLessThanOrEqual(200);
+  });
+
   it("asks whose it is before anything is sent", async () => {
     await open(true, null);
     await describeIt();

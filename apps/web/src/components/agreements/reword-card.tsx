@@ -25,7 +25,6 @@ export function RewordCard({
   settle,
   onWrite = null,
   onPut,
-  onAway,
 }: {
   agreement: Pick<AgreementDetail, "id" | "recipients">;
   values: VariableValues;
@@ -38,10 +37,8 @@ export function RewordCard({
   settle: () => Promise<boolean>;
   /** Hands a request for new text after what's selected to the card for that; null where that's off. */
   onWrite?: ComponentProps<typeof SelectionSpector>["onWrite"];
-  /** The changes that just went into the text from it. */
-  onPut?: (pieces: readonly RewrittenPiece[]) => void;
-  /** It was closed, or what it had went in. */
-  onAway?: () => void;
+  /** The changes that just went into the text from it, and what they were asked for by. */
+  onPut?: (pieces: readonly RewrittenPiece[], request: string) => void;
 }) {
   const { notify } = useShell();
   const phone = usePhone();
@@ -51,9 +48,9 @@ export function RewordCard({
       editor={editor}
       docId={agreement.id}
       url={`/api/agreements/${agreement.id}/reword`}
-      putIn={(into, pieces, spots) => {
+      putIn={(into, pieces, spots, request) => {
         const went = putInReword(into, pieces, spots, reads);
-        if (went) onPut?.(pieces);
+        if (went) onPut?.(pieces, request);
         return went;
       }}
       acceptLabel={USE_IT}
@@ -72,10 +69,7 @@ export function RewordCard({
       onGoTo={(link) => {
         if (editor && !goToRead(editor, link, reads)) notify(GONE);
       }}
-      onReturn={() => {
-        onAway?.();
-        if (editor) focusText(editor);
-      }}
+      onReturn={() => editor && focusText(editor)}
     />
   );
 }

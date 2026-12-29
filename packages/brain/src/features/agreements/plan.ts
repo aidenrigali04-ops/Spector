@@ -4,7 +4,7 @@ import {
   PLAN_NAME_MAX,
   PLAN_PARTS_MAX,
   placeOfWords,
-  wholeWords,
+  wholeFigure,
   wordsAt,
   type AgreementPlan,
   type AgreementPlanning,
@@ -43,7 +43,7 @@ const PLAYBOOK = `# Role: Planner of an agreement (prompt v${AGREEMENT_PLAN_PROM
 A lawyer needs an agreement and says what it is for. The law firm keeps templates that its agreements are made from. You say which template is the closest, and sort what the lawyer asked for by what that template says of it. The template goes in as it is, and somebody else writes what it lacks later: you write no text of the agreement.
 
 ## What you are given
-- <templates>, where there are any, holds the firm's templates. Each has its number n, its name, by ("firm" for the firm's own, "starter" for one that came with the product) and what it is for. Each <section n="..." title="..."> in it is a section with its text: one with no title is what comes before the first. cut="yes" means only the start of the text is given. Each <blank n="..." name="..."> is a value somebody fills in later, and stands in the text as its name in square brackets, like [Hourly rate].
+- <templates>, where there are any, holds the firm's templates. Each has its number n, its name, by ("firm" for the firm's own, "starter" for one that came with the product) and what it is for. Each <section n="..." title="..."> in it is a section with its text: one with no title is what comes before the first. cut="yes" means only the start of the text is given. A template with text="no" is one there was no room for: choose it by its name and what it is for, as you would another. Each <blank n="..." name="..."> is a value somebody fills in later, and stands in the text as its name in square brackets, like [Hourly rate].
 - <client> is the firm's client it is made for.
 - <request> is what the lawyer wants, in their own words.
 - <use template="n"/>, where it is there, says that the lawyer has chosen that template. <use template="none"/> says that they want none.
@@ -121,7 +121,10 @@ const asked = (s: string) => s.trim().slice(0, WRITE_REQUEST_MAX);
 const TEMPLATES_MAX = 80_000;
 const TEMPLATE_MAX = 12_000;
 
-type Shown = OfferedTemplate & { block: string };
+/** `whole` is false for one that's given by its name alone, since the others took the room. */
+type Shown = OfferedTemplate & { block: string; whole: boolean };
+
+const opening = (t: OfferedTemplate, n: number) => `<template n="${n}" name="${escapeAttr(t.name)}" by="${t.by}" about="${escapeAttr(t.about)}"`;
 
 /** A template as the model reads it. Every section's title is there; past `max`, only how its text starts. */
 function templateBlock(t: OfferedTemplate, n: number, max: number): string {
@@ -131,26 +134,20 @@ function templateBlock(t: OfferedTemplate, n: number, max: number): string {
     left -= said.length;
     return `<section n="${i + 1}" title="${escapeAttr(p.title)}"${said.length < p.text.length ? ' cut="yes"' : ""}>${text(said)}</section>`;
   });
-  return [
-    `<template n="${n}" name="${escapeAttr(t.name)}" by="${t.by}" about="${escapeAttr(t.about)}">`,
-    ...sections,
-    ...t.blanks.map((b, i) => `<blank n="${i + 1}" name="${escapeAttr(b.label)}"/>`),
-    "</template>",
-  ].join("\n");
+  return [`${opening(t, n)}>`, ...sections, ...t.blanks.map((b, i) => `<blank n="${i + 1}" name="${escapeAttr(b.label)}"/>`), "</template>"].join("\n");
 }
 
-/** The templates that are given, in the order they came. Only one of these can be named. */
+/** The templates that are given, in the order they came: each by name, and as many with their text as there's room for. Only one of these can be named. */
 function shownOf({ templates, use }: Pick<AgreementPlanInput, "templates" | "use">): Shown[] {
   if (use === null) return [];
   const one = use === undefined ? undefined : templates.filter((t) => t.id === use);
-  const out: Shown[] = [];
   let left = TEMPLATES_MAX;
-  for (const t of one ?? templates) {
-    const block = templateBlock(t, out.length + 1, one ? TEMPLATES_MAX : TEMPLATE_MAX);
-    if (!one && (left -= block.length) < 0) break;
-    out.push({ ...t, block });
-  }
-  return out;
+  return (one ?? templates).map((t, i) => {
+    const block = templateBlock(t, i + 1, one ? TEMPLATES_MAX : TEMPLATE_MAX);
+    const whole = one !== undefined || block.length <= left;
+    if (whole) left -= block.length;
+    return { ...t, whole, block: whole ? block : `${opening(t, i + 1)} text="no"/>` };
+  });
 }
 
 /** One line of what came back, no longer than it may be; empty when a tag of ours is left in it. */
@@ -160,6 +157,10 @@ const line = (raw: string, max: number): string => (OWN_TAG.test(raw) ? "" : scr
 const NUMBER = /^(?:(?:section|article)\s+)?(?:\d{1,2}(?:\.\d{1,2})*|[ivxlc]+)[.):]\s+(?=\S)/i;
 /** Something they want left out: only then can a template that says nothing of it say it already. */
 const NOT_WANTED = /(?<![\p{L}\p{N}])(?:no|not|none|never|without|except|excluding|omit|skip|remove|drop|delete|leave|don['’]?t|doesn['’]?t|isn['’]?t)(?![\p{L}\p{N}])/iu;
+
+/** A limit on what they do want: "no later than 15 days", "not to exceed $5,000". */
+const LIMIT = /(?<![\p{L}\p{N}])(?:no|not)\s+(?:(?:to\s+)?(?:be\s+)?(?:later|earlier|sooner|more|less|fewer|greater|longer|higher|lower)(?:\s+than)?|to\s+exceed|exceeding|over|under|above|below)(?![\p{L}\p{N}])/giu;
+const notWanted = (said: string) => NOT_WANTED.test(said.replace(LIMIT, " "));
 
 /** What holds up of the plan that came back. */
 export function checkAgreementPlan(raw: RawAgreementPlan, input: AgreementPlanInput): AgreementPlanning {
@@ -175,7 +176,7 @@ export function checkAgreementPlan(raw: RawAgreementPlan, input: AgreementPlanIn
     const b = template?.blanks[blank - 1];
     const found = b && !values.has(b.key) ? placeOfWords(request, words) : null;
     if (!b || !found) continue;
-    const place = wholeWords(request, found);
+    const place = wholeFigure(request, found);
     values.set(b.key, { ...b, value: wordsAt(request, place), place });
   }
   const signing = found(raw.signing);
@@ -201,10 +202,10 @@ export function checkAgreementPlan(raw: RawAgreementPlan, input: AgreementPlanIn
       ? "add"
       : section
         ? // A figure of theirs that the section doesn't have, and that goes in none of its blanks, isn't there.
-          p.how === "there" && !NOT_WANTED.test(said) && notIn(said, `${section.title}\n${section.text}\n${given}`).length
+          p.how === "there" && !notWanted(said) && notIn(said, `${section.title}\n${section.text}\n${given}`).length
           ? "change"
           : p.how
-        : p.how === "there" && NOT_WANTED.test(said)
+        : p.how === "there" && notWanted(said)
           ? "there"
           : "add";
     rows.push({ kind, name, words: [], covers: covers && !notIn(covers, request).length ? covers : "", section: section ? section.title : null, places });
@@ -213,15 +214,22 @@ export function checkAgreementPlan(raw: RawAgreementPlan, input: AgreementPlanIn
 
   const kindOf = found(raw.kind);
   const wanted = rows.filter((r) => r.kind !== "there" || r.places.length).slice(0, PLAN_PARTS_MAX);
+  // Words beside one the template says already may be what it doesn't say: they're listed, and never taken for said.
+  const there = wanted.filter((r) => r.kind === "there");
   const { parts: grown, unplaced } = leftUnsaid(
     request,
-    wanted.flatMap((r) => r.places),
-    [...kindOf, ...signing, ...[...values.values()].map((v) => v.place)],
-    // A blank's own name beside its value says no more than the value does: "a $5,000 retainer", "$350 an hour".
-    [...(input.client ? [input.client] : []), ...(input.known ?? []), ...(template ? [template.name] : []), ...[...values.values()].flatMap((v) => (/\brate\b/i.test(v.label) ? [v.label, "hour"] : [v.label]))],
+    wanted.flatMap((r) => (r.kind === "there" ? [] : r.places)),
+    [
+      ...kindOf,
+      ...signing,
+      ...there.flatMap((r) => r.places),
+      // A blank's own name says no more than its value does: "a $5,000 retainer", "$350 an hour", "3-year".
+      ...[...values.values()].map((v) => ({ ...v.place, beside: [v.label, v.label.replace(/s\b/g, ""), ...(/\brate\b/i.test(v.label) ? ["hour hr hourly"] : [])] })),
+    ],
+    [...(input.client ? [input.client] : []), ...(input.known ?? []), ...(template ? [template.name] : [])],
   );
   let g = 0;
-  const parts = wanted.map(({ places, ...part }): PlanPart => ({ ...part, words: places.map(() => grown[g++]!).map((s) => wordsAt(request, s)) }));
+  const parts = wanted.map(({ places, ...part }): PlanPart => ({ ...part, words: places.map((s) => (part.kind === "there" ? s : grown[g++]!)).map((s) => wordsAt(request, s)) }));
   const called = template ? "" : line(raw.called, PLAN_NAME_MAX);
   const plan: AgreementPlan = {
     template: template ? { id: template.id, name: template.name } : null,
@@ -255,6 +263,9 @@ export async function planAgreement(input: AgreementPlanInput, model: Structured
       ...(input.signal ? { signal: input.signal } : {}),
       context: { ...input.context, purpose: "agreements_draft" },
     });
+    // The closest was given by its name alone: it's read now, and what was asked for is sorted by what it says.
+    const named = data.can && input.use === undefined ? shown[data.template - 1] : undefined;
+    if (named && !named.whole) return await planAgreement({ ...input, use: named.id }, model);
     return checkAgreementPlan(data, input);
   } catch (err) {
     return orRefused(err);

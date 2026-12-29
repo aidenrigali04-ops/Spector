@@ -61,7 +61,7 @@ describe("a plan that came back", () => {
   });
 
   it("says what the request asks for that it left out", () => {
-    expect(planned(raw({ parts: [], signing: [] })).unplaced).toEqual(["he pays within 15 days", "Add a late fee of 1% a month", "No arbitration", "Both he", "his wife sign it"]);
+    expect(planned(raw({ parts: [], signing: [] })).unplaced).toEqual(["he pays within 15 days", "Add a late fee of 1% a month", "No arbitration", "his wife sign it"]);
   });
 
   it("drops words that aren't in the request, and the same ones a second time", () => {
@@ -76,6 +76,25 @@ describe("a plan that came back", () => {
     expect(kinds({ name: "Fees", words: ["Hourly at $350"], how: "there", section: 2 })).toBe("there");
     expect(kinds({ name: "Late fees", words: ["a late fee of 1% a month"], how: "there", section: 0 })).toBe("add");
     expect(kinds({ name: "Late fees", words: ["a late fee of 1% a month"], how: "change", section: 9 })).toBe("add");
+  });
+
+  it("takes a limit for what they want, and not for something to leave out", () => {
+    const of = (request: string, words: string, section: number) => planned(raw({ parts: [part({ words: [words], how: "there", section })], values: [], signing: [] }), input({ request })).parts[0]!.kind;
+    expect(of("Invoices are due no later than 15 days", "Invoices are due no later than 15 days", 3)).toBe("change");
+    expect(of("Costs not to exceed $500", "Costs not to exceed $500", 0)).toBe("add");
+    expect(of("No 2% late fee", "No 2% late fee", 0)).toBe("there");
+  });
+
+  it("lists what's beside something the template says already, and never takes it for said", () => {
+    const got = planned(raw({ kind: [], values: [], signing: [], parts: [part({ name: "Invoices", words: ["invoices due in 30 days"], how: "there", section: 3 })] }), input({ request: "A late fee of 2% on invoices due in 30 days" }));
+    expect(got.parts).toEqual([expect.objectContaining({ kind: "there", words: ["invoices due in 30 days"] })]);
+    expect(got.unplaced).toEqual(["A late fee of 2% on"]);
+  });
+
+  it("gives a value without what it's for each of, which isn't left over either", () => {
+    const got = planned(raw({ kind: ["Engagement letter"], parts: [], signing: [], values: [{ blank: 1, words: "$350" }] }), input({ request: "Engagement letter at $350/hr" }));
+    expect(got.values).toEqual([{ key: "Fee.HourlyRate", label: "Hourly rate", value: "$350" }]);
+    expect(got.unplaced).toEqual([]);
   });
 
   it("names nothing with a figure the lawyer didn't give", () => {
@@ -158,16 +177,32 @@ describe("the call", () => {
     expect(none).toContain('<use template="none"/>');
   });
 
-  it("keeps every section's title of a template that's cut, and leaves out those that don't fit", async () => {
+  it("keeps every section's title of a template that's cut, and gives those that don't fit by name", async () => {
     const long = (i: number) => template(`t${i}`, `Template ${i}`, `# T\n\n## First\n\n${"word ".repeat(3_000)}\n\n## Last\n\nThe end.`);
-    const { sent } = await asks(input({ templates: Array.from({ length: 12 }, (_, i) => long(i)) }));
+    const templates = Array.from({ length: 12 }, (_, i) => long(i));
+    const { sent } = await asks(input({ templates }));
     expect(sent).toContain('title="First" cut="yes"');
     expect(sent).toContain('title="Last" cut="yes"></section>');
-    const given = sent.match(/<template n=/g)!.length;
-    expect(given).toBeGreaterThan(3);
-    expect(given).toBeLessThan(12);
+    expect(sent.match(/<template n=/g)).toHaveLength(12);
+    const byName = sent.match(/text="no"/g)!.length;
+    expect(byName).toBeGreaterThan(3);
+    expect(byName).toBeLessThan(9);
+    expect(sent).toMatch(/<template n="12" name="Template 11" [^>]*text="no"\/>/);
     // Asked about alone, it's whole.
     expect((await asks(input({ templates: [long(1)], use: "t1" }))).sent).toContain("The end.");
+
+    // The closest is one of those: it's read before anything is said of it.
+    const calls: string[] = [];
+    const model: StructuredModel = {
+      generate: async (req) => {
+        calls.push(userText(req.user));
+        return { data: req.schema.parse(raw({ template: calls.length === 1 ? 12 : 1, values: [], parts: [part({ words: ["he pays within 15 days"], section: 2 })] })), usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }, servedByFallback: false };
+      },
+    };
+    const got = await planAgreement(input({ templates }), model);
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toContain("The end.");
+    expect(got).toMatchObject({ status: "planned", plan: { template: { id: "t11" }, parts: [{ section: "Last" }] } });
   });
 
   it("answers a refusal, and passes on a failure", async () => {

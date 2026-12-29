@@ -11,7 +11,7 @@ import type { AgreementTemplate } from "@/server/agreements/queries";
 import { OFFLINE_COPY } from "../ai/asking";
 import { useShell } from "../shell/shell-context";
 import { Button, Callout, DialogClose, Field, Input, Menu, MenuContent, MenuItem, MenuTrigger, Textarea } from "../ui";
-import { FiledUnder, PICK_A_CLIENT, SignsForClient, signsForClient, useFiledFor, type FiledFor, type StartedFrom } from "./filed-for";
+import { calledFor, FiledUnder, NAME_MAX, PICK_A_CLIENT, SignsForClient, signsForClient, useFiledFor, type FiledFor, type StartedFrom } from "./filed-for";
 import { keepPlan, planToKeep } from "./plan-rows";
 
 /*
@@ -45,6 +45,8 @@ export function DescribeAgreement({ templates, onBack, ...from }: StartedFrom & 
   const [note, setNote] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
   const running = useRef<AbortController | null>(null);
+  /** What's being read. */
+  const reads = useRef("");
   useEffect(() => () => running.current?.abort(), []);
 
   const { client, matter } = filed;
@@ -57,6 +59,7 @@ export function DescribeAgreement({ templates, onBack, ...from }: StartedFrom & 
     running.current?.abort();
     const asked = new AbortController();
     running.current = asked;
+    reads.current = of;
     setBusy(true);
     setNote(null);
     const done = (says: string | null) => {
@@ -87,6 +90,12 @@ export function DescribeAgreement({ templates, onBack, ...from }: StartedFrom & 
     running.current?.abort();
     setBusy(false);
   };
+  // Words changed since, or another client: an answer to what they were would open over what they are.
+  useEffect(() => {
+    if (!busy || reads.current === of) return;
+    running.current?.abort();
+    setBusy(false);
+  }, [busy, of]);
 
   if (reading && planned)
     return (
@@ -256,7 +265,7 @@ function Plan({
   const { template, parts, unplaced, signing } = plan;
   const others = templates.filter((t) => t.id !== template?.id);
   const called = template?.name ?? (plan.called || "Agreement");
-  const suggested = whose ? `${called} · ${whose}` : called;
+  const suggested = calledFor(called, whose);
   const roles = template ? templates.find((t) => t.id === template.id)?.roles : BLANK_ROLES;
   const asksWho = !roles || signsForClient(roles);
   const toDo = parts.some((p) => p.kind !== "there") || unplaced.length > 0;
@@ -376,7 +385,7 @@ function Plan({
         </p>
       ) : null}
       {data && asksWho ? <SignsForClient filed={filed} /> : null}
-      <Field label="Name">{({ id }) => <Input id={id} value={title} placeholder={suggested} onChange={(e) => setTitle(e.target.value)} maxLength={200} />}</Field>
+      <Field label="Name">{({ id }) => <Input id={id} value={title} placeholder={suggested} onChange={(e) => setTitle(e.target.value)} maxLength={NAME_MAX} />}</Field>
 
       {error ? <Callout tone="danger">{error}</Callout> : null}
       {toDo ? <p className="text-xs text-muted">What&apos;s to add or change is written on the draft, one at a time, when you ask for it. You read each before it goes in.</p> : null}

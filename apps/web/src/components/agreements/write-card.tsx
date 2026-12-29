@@ -32,7 +32,6 @@ export function WriteCard({
   editing,
   settle,
   onPut,
-  onAway,
 }: {
   agreement: Pick<AgreementDetail, "id" | "recipients">;
   values: VariableValues;
@@ -42,19 +41,17 @@ export function WriteCard({
   editing: boolean;
   /** Saves what's typed: false when it couldn't be. */
   settle: () => Promise<boolean>;
-  /** What just went into the text from it. */
-  onPut?: (writing: Parameters<WriteInto["putIn"]>[1]) => void;
-  /** It was closed, or what it had went in. */
-  onAway?: () => void;
+  /** What just went into the text from it, and what it was asked for by. */
+  onPut?: (writing: Parameters<WriteInto["putIn"]>[1], request: string) => void;
 }) {
   const { notify } = useShell();
   const phone = usePhone();
   const into = useMemo<WriteInto>(
     () => ({
       ...IN_AN_AGREEMENT,
-      putIn: (into, writing, at) => {
-        const went = IN_AN_AGREEMENT.putIn(into, writing, at);
-        if (went) onPut?.(writing);
+      putIn: (into, writing, at, request) => {
+        const went = IN_AN_AGREEMENT.putIn(into, writing, at, request);
+        if (went) onPut?.(writing, request ?? "");
         return went;
       },
     }),
@@ -75,10 +72,7 @@ export function WriteCard({
       onGoTo={(link) => {
         if (editor && !goToRead(editor, link, { values, roles: partyNames(agreement.recipients) })) notify(GONE);
       }}
-      onReturn={() => {
-        onAway?.();
-        if (editor) focusText(editor);
-      }}
+      onReturn={() => editor && focusText(editor)}
     />
   );
 }

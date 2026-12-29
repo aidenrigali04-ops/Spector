@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { markupToDoc } from "./markup";
-import { askedFor, blanksToAnswer, leftUnsaid, placeOfWords, planSection, templateParts, wholeWords, wordsAt } from "./plan";
+import { askedFor, blanksToAnswer, leftUnsaid, placeOfWords, planSection, templateParts, wholeFigure, wordsAt } from "./plan";
 
 const LETTER = markupToDoc(
   [
@@ -29,6 +29,12 @@ describe("a template to plan from", () => {
     expect(templateParts(markupToDoc("Just a line."))).toEqual([{ title: "", text: "Just a line." }]);
   });
 
+  it("reads what a section that opens in bold says beside its heading", () => {
+    const letter = markupToDoc("Dear Jordan:\n\n**Work.** We review the lease.\n\n**Invoices.** Each is due within 30 days.\n\n**Ending.** Either side may end this.");
+    expect(templateParts(letter).at(2)).toEqual({ title: "Invoices", text: "Invoices. Each is due within 30 days." });
+    expect(planSection(letter, "Invoices")).toEqual({ from: 2, to: 3, says: { from: 2, to: 3 } });
+  });
+
   it("asks only for the blanks its record doesn't fill", () => {
     expect(blanksToAnswer(LETTER)).toEqual([
       { key: "Fee.HourlyRate", label: "Hourly rate" },
@@ -38,9 +44,9 @@ describe("a template to plan from", () => {
 
   it("has a section where the draft has one of that name, and only one", () => {
     const at = (title: string) => planSection(LETTER, title);
-    expect(at("Ending the engagement")).toEqual({ from: 6, to: 8 });
+    expect(at("Ending the engagement")).toEqual({ from: 6, to: 8, says: { from: 7, to: 8 } });
     // With the smaller one in it.
-    expect(at("Fees")).toEqual({ from: 2, to: 6 });
+    expect(at("Fees")).toEqual({ from: 2, to: 6, says: { from: 3, to: 4 } });
     expect(at("")).toMatchObject({ from: 1, to: 2 });
     expect(at("Costs")).toBeNull();
     expect(planSection(markupToDoc("# Letter\n\n## Fees\n\nOne.\n\n## Fees\n\nTwo."), "Fees")).toBeNull();
@@ -62,16 +68,31 @@ describe("words of the request", () => {
     expect(at("a retainer")).toBeNull();
   });
 
+  it("are never a piece of another figure", () => {
+    const of = (request: string, words: string) => {
+      const s = placeOfWords(request, words);
+      return s && request.slice(s.from, s.to + 6);
+    };
+    expect(of("A $3,000 penalty, for 3 years", "3")).toBe("3 years");
+    expect(of("A fee of 1.5% after 5 days", "5")).toBe("5 days");
+    expect(of("A fee of 1.5%", "1")).toBeNull();
+  });
+
   it("are the next place that has them when the first is taken", () => {
     const first = placeOfWords(says, "1%")!;
     expect(placeOfWords(says, "1%", [first])!.from).toBeGreaterThan(first.to);
   });
 
   it("are a value as it was typed", () => {
-    const value = (request: string, words: string) => wordsAt(request, wholeWords(request, placeOfWords(request, words)!));
+    const value = (request: string, words: string) => wordsAt(request, wholeFigure(request, placeOfWords(request, words)!));
     expect(value("Hourly at $350, please", "350")).toBe("$350");
     expect(value("a third (33.3%) of it", "33.3")).toBe("33.3%");
     expect(value("a retainer of $5,000.", "$5,000")).toBe("$5,000");
+    expect(value("a $5k retainer", "$5k")).toBe("$5k");
+    expect(value("up to $2 million in all", "$2")).toBe("$2 million");
+    // What it's for each of is the template's to say, beside its blank.
+    expect(value("at $350/hr", "$350")).toBe("$350");
+    expect(value("a 3-year NDA", "3")).toBe("3");
     expect(value("for the Bellhaven  contract dispute.", "the bellhaven contract dispute")).toBe("the Bellhaven contract dispute");
   });
 });
@@ -94,6 +115,12 @@ describe("what the plan leaves out", () => {
     expect(left("A letter, 5,000", [], []).unplaced).toEqual(["5,000"]);
   });
 
+  it("isn't hidden by one word of a name, only by the name", () => {
+    const names = ["Harbor lease indemnity dispute", "Marcus Hale"];
+    expect(left("A letter for the harbor lease. Add indemnity", [], [], names).unplaced).toEqual(["Add indemnity"]);
+    expect(left("A letter for Marcus, for Hale's agreement", [], [], names).unplaced).toEqual([]);
+  });
+
   it("goes with the row it's a part of", () => {
     expect(left("Add a late fee of 1% a month on anything overdue; that's all", ["late fee of 1%"])).toMatchObject({ words: ["late fee of 1% a month on anything overdue"], unplaced: [] });
     expect(left("If it ends early, unused hours are refunded", ["refunded"]).words).toEqual(["unused hours are refunded"]);
@@ -104,4 +131,8 @@ it("is asked for in the lawyer's words, under its name", () => {
   expect(askedFor({ name: "Late fees", words: ["a late fee of 1%", "on anything overdue"], covers: "" })).toBe("Late fees: a late fee of 1%; on anything overdue");
   expect(askedFor({ name: "Term", words: [], covers: "How long it lasts." })).toBe("Term: How long it lasts.");
   expect(askedFor({ name: "Term", words: [], covers: "" })).toBe("Term");
+  expect(askedFor({ name: "Invoices", words: ["invoices are due in 15 days"], covers: "" })).toBe("invoices are due in 15 days");
+  // Their own words are never cut to make room for its name.
+  const long = "an indemnity ".repeat(153).trim();
+  expect(askedFor({ name: "Indemnification", words: [long], covers: "" })).toBe(long);
 });

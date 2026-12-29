@@ -108,7 +108,7 @@ export function buildAgreementsDraftCases(): Array<Record<string, unknown>> {
       parts: [
         ["due in 15 days", "change", "Invoices"],
         ["late fees of 1.5% a month", "add"],
-        ["either side can end it by written notice", "there", "Ending the engagement"],
+        ["either side can end it by written notice at any time", "there", "Ending the engagement"],
       ],
       values: { "Hourly rate": "$350", Retainer: "$5,000" },
     },

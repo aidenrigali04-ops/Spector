@@ -1,8 +1,8 @@
 "use client";
 
-import { walk, type AgreementPlan, type PlanPart, type PMDoc } from "@spector/core/agreements";
+import { askedFor, walk, type AgreementPlan, type PlanPart, type PMDoc } from "@spector/core/agreements";
 import type { DocWriting, RewrittenPiece } from "@spector/core/docs";
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useMemo } from "react";
 import { usePersistentState } from "@/lib/use-persistent-state";
 
 /*
@@ -63,10 +63,8 @@ function planFrom(kept: string): KeptPlan | null {
 /** The plan kept for a draft, and what's done to its rows. */
 export interface PlanKept {
   plan: KeptPlan | null;
-  /** A card was opened for this row, or, with null, for something else. What goes in from it is the row's. */
-  opened: (row: number | null) => void;
-  /** What a card put in the text, by its words: a reworded place is only a changed row's. */
-  wentIn: (how: "library" | "written" | "reworded", words: string) => void;
+  /** What a card put in the text, by its words. It's a row's when it was asked for by that row's own request. */
+  wentIn: (request: string, by: NonNullable<PlanRow["by"]>, words: string) => void;
   set: (row: number, state: PlanRow["state"]) => void;
   forget: () => void;
 }
@@ -74,18 +72,12 @@ export interface PlanKept {
 export function useKeptPlan(agreementId: string): PlanKept {
   const [kept, setKept] = usePersistentState(keyOf(agreementId), "", { session: true });
   const plan = useMemo(() => planFrom(kept), [kept]);
-  const open = useRef<number | null>(null);
   const change = useCallback((at: number, to: Partial<PlanRow>) => plan && setKept(JSON.stringify({ ...plan, rows: plan.rows.map((r, i) => (i === at ? { ...r, ...to } : r)) })), [plan, setKept]);
   return {
     plan,
-    opened: (row) => {
-      open.current = row;
-    },
-    wentIn: (how, put) => {
-      const row = open.current;
-      if (row === null || (how === "reworded" && plan?.rows[row]?.kind !== "change")) return;
-      open.current = null;
-      change(row, { state: "in", put, by: how === "library" ? how : "spector" });
+    wentIn: (request, by, put) => {
+      const row = plan?.rows.findIndex((r) => askedFor(r) === request) ?? -1;
+      if (row >= 0) change(row, { state: "in", put, by });
     },
     set: (row, state) => change(row, { state, put: "", by: null }),
     forget: () => setKept(""),

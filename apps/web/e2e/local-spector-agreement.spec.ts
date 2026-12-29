@@ -440,10 +440,11 @@ test("a new agreement is made from the lawyer's words: the template named first 
 
   // What the template says otherwise is changed in its own words, read first.
   await list.getByRole("button", { name: "Change it: Invoices" }).click();
-  await expect(own(page).locator("ins")).toContainText(["15"]);
+  const change = page.getByRole("dialog", { name: "Change the agreement" });
+  await expect(change.locator("ins")).toContainText(["15"]);
   await expect(text(page)).toContainText("each is due within 30 days.");
   await shot(page, "plan-change");
-  await own(page).getByRole("button", { name: "Use it" }).click();
+  await change.getByRole("button", { name: "Use it" }).click();
   await expect(text(page)).toContainText("each is due within 15 days.");
   await expect(list.getByRole("listitem").nth(0)).toContainText("Changed");
 

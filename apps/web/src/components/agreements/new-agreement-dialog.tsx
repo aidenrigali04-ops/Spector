@@ -12,7 +12,7 @@ import { useShell } from "../shell/shell-context";
 import { Button, Callout, Dialog, DialogClose, Field, Input, pillClasses, Skeleton } from "../ui";
 import { BLANK } from "./blank";
 import { DESCRIBE_IT, DescribeAgreement } from "./describe-agreement";
-import { FiledUnder, PICK_A_CLIENT, SignsForClient, signsForClient, useFiledFor, type StartedFrom } from "./filed-for";
+import { calledFor, FiledUnder, NAME_MAX, PICK_A_CLIENT, SignsForClient, signsForClient, useFiledFor, type StartedFrom } from "./filed-for";
 
 /*
  * New agreement, as PandaDoc's "Create new document": pick a template from the gallery (search and categories) or a
@@ -221,7 +221,7 @@ function Filing({ template, onBack, ...from }: StartedFrom & { template: Agreeme
   const [title, setTitle] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [creating, startCreating] = useTransition();
-  const suggested = filed.whose ? `${template.name} · ${filed.whose}` : template.name;
+  const suggested = calledFor(template.name, filed.whose);
 
   const create = () => {
     if (!client) {
@@ -262,7 +262,7 @@ function Filing({ template, onBack, ...from }: StartedFrom & { template: Agreeme
           {signsForClient(template.roles) ? <SignsForClient filed={filed} /> : null}
 
           <Field label="Name">
-            {({ id }) => <Input id={id} value={title} placeholder={suggested} onChange={(e) => setTitle(e.target.value)} maxLength={200} />}
+            {({ id }) => <Input id={id} value={title} placeholder={suggested} onChange={(e) => setTitle(e.target.value)} maxLength={NAME_MAX} />}
           </Field>
         </>
       ) : null}
