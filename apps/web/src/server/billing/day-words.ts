@@ -31,8 +31,6 @@ export interface DayWorkFound {
   kept: { key: string; kept: DayWordsKept }[];
 }
 
-const byId = <T extends { id: string }>(all: readonly T[]) => new Map(all.map((x) => [x.id, x]));
-
 /** Those of these events and meetings that not everyone on the matter can open. */
 async function privateOf(q: Queryable, things: readonly DayThing[]): Promise<Set<string>> {
   const ids = (kind: DayThing["kind"]) => things.filter((t) => t.kind === kind).map((t) => t.id);
@@ -78,7 +76,7 @@ const linesOf = ({ text, content }: Saved): string[] =>
  * What the person wrote in a document between two times: the lines of theirs that the save before didn't have. A
  * colleague may have saved in between, so each stretch of the person's own saves is set beside what it started from.
  */
-async function writtenIn(q: Queryable, document: string, me: string, from: string, to: string): Promise<string> {
+async function writtenIn(q: Queryable, document: string, me: string, from: string, to: string): Promise<{ text: string; started: boolean }> {
   const saves = await rows<{ id: string; mine: boolean; before: string | null }>(
     q,
     `select v.id::text as id, v.author_id is not distinct from $2::uuid and v.saved_at >= $3 and v.started_at < $4 as mine,
@@ -110,7 +108,7 @@ async function writtenIn(q: Queryable, document: string, me: string, from: strin
     last = new Set(after);
   }
   // What they took out again that day isn't what they wrote.
-  return [...wrote].filter((l) => last?.has(l)).join("\n");
+  return { text: [...wrote].filter((l) => last?.has(l)).join("\n"), started: stretchesOfMine[0]?.from === null };
 }
 
 /** What was typed about a call, or a task's own details. */
@@ -126,7 +124,7 @@ async function typedOf(q: Queryable, things: readonly DayThing[]): Promise<Map<s
   return new Map(found.map((f) => [f.key, f.text]));
 }
 
-const DID: Partial<Record<DayThing["kind"], string>> = { meeting: "attended it", event: "attended it", document: "wrote in it that day", task: "finished it" };
+const DID: Partial<Record<DayThing["kind"], string>> = { meeting: "attended it", event: "attended it", task: "finished it" };
 
 /** Null when none of these are in the person's day on this matter any more, or they can't open it. */
 export async function dayWorkOn(q: Queryable, viewer: Pick<Viewer, "id" | "firm">, ask: { day: string; matterId: string; things: readonly string[] }): Promise<DayWorkFound | null> {
@@ -145,8 +143,9 @@ export async function dayWorkOn(q: Queryable, viewer: Pick<Viewer, "id" | "firm"
   const work: DayWorkGiven[] = [];
   for (const t of read) {
     const key = dayKey(t);
-    const all = t.kind === "document" ? await writtenIn(q, t.id, viewer.id, from, to) : t.kind === "meeting" ? (notes.get(t.id) ?? "") : (typed.get(key) ?? "");
-    work.push({ key, id: t.id, kind: t.kind, what: t.what, name: t.title, did: DID[t.kind] ?? "", first: t.words, ...workThatFits(all) });
+    const wrote = t.kind === "document" ? await writtenIn(q, t.id, viewer.id, from, to) : null;
+    const did = wrote ? (wrote.started ? "started it that day" : "changed it that day") : (DID[t.kind] ?? "");
+    work.push({ key, id: t.id, kind: t.kind, what: t.what, name: t.title, did, first: t.words, ...workThatFits(wrote?.text ?? notes.get(t.id) ?? typed.get(key) ?? "") });
   }
   return {
     matterId: ask.matterId,
@@ -157,23 +156,35 @@ export async function dayWorkOn(q: Queryable, viewer: Pick<Viewer, "id" | "firm"
 }
 
 /** Capitalized words together, which a name may be in. */
-const RUN = /\b[A-Z][\p{L}\p{N}'’&.-]*(?:\s+(?:&\s+)?[A-Z][\p{L}\p{N}'’&.-]*)*/gu;
+const RUN = /(?<![\p{L}\p{N}])[\p{Lu}\p{N}][\p{L}\p{N}'’&.-]*(?:\s+(?:&\s+)?\p{Lu}[\p{L}\p{N}'’&.-]*)*/gu;
+/** A word of a name without what the sentence put on it: "Halden's", "Halden,". */
+const bare = (word: string) => word.replace(/[.,;:]+$/, "").replace(/['’]s?$/, "");
 
 /**
  * Which of these descriptions name another client of the firm, by its name, how its name starts, or a name it's also
- * known by. This matter's own client and the parties on it may be named, whoever else's client they are. Looked up as
- * the person asking. The call itself drops a name that isn't in what it was given.
+ * known by. This matter's own client and the parties on it may be named, whoever else's client they are, and so may the
+ * firm's own people. Looked up as the person asking. The call itself drops a name that isn't in what it was given.
  */
 export async function namesAnotherClient(q: Queryable, firmId: string, matterId: string, words: readonly string[]): Promise<boolean[]> {
-  const runs = words.map((w) => (w.match(RUN) ?? []).map((run) => run.replace(/['’]s?$/, "").replace(/[.,;:]+$/, "").split(/\s+/)));
-  const cut = runs.map((all) => [...new Set(all.flatMap((parts) => stretches(parts).map((s) => parts.slice(...s).join(" "))))]);
+  const colleagues = await rows<{ name: string }>(q, "select p.display_name as name from public.workspace_members w join public.profiles p on p.id = w.user_id where w.workspace_id = $1 and p.display_name like '% %'", [firmId]);
+  const cut = words.map((w) => {
+    // "Dana Okafor" is a colleague, and not the client whose name starts with Dana.
+    const others = colleagues.reduce((left, { name }) => left.replaceAll(name, "·"), w);
+    const runs = (others.match(RUN) ?? []).map((run) => run.split(/\s+/).map(bare));
+    return [...new Set(runs.flatMap((parts) => stretches(parts).map((s) => parts.slice(...s).join(" "))))];
+  });
   const asked = [...new Set(cut.flat())];
   if (!asked.length) return words.map(() => false);
   const folded = new Map((await rows<{ asked: string; f: string }>(q, "select asked, private.fold(asked) as f from unnest($1::text[]) as asked", [asked])).map((n) => [n.asked, n.f]));
-  const names = [...new Set(folded.values())];
-  // Compared with nothing but = and ^@ on what's folded already, as records.ts does: then the names are matched before anyone's rights are checked.
-  const clients = await rows<{ id: string; name: string }>(q, "select c.id::text as id, c.name_folded as name from public.clients c where c.workspace_id = $1 and c.deleted_at is null and c.name_folded ^@ any($2::text[])", [firmId, names]);
-  const also = await rows<{ id: string; name: string }>(q, "select a.client_id::text as id, a.alias_folded as name from public.name_aliases a where a.workspace_id = $1 and a.client_id is not null and a.alias_folded ^@ any($2::text[])", [firmId, names]);
+  const names = [...new Set(folded.values())].filter(Boolean);
+  // Compared with nothing but ^@ on what's folded already, as records.ts does: then the names are matched before anyone's rights are checked.
+  const known = await rows<{ id: string; name: string }>(
+    q,
+    `select c.id::text as id, c.name_folded as name from public.clients c where c.workspace_id = $1 and c.deleted_at is null and c.name_folded ^@ any($2::text[])
+     union all
+     select a.client_id::text, a.alias_folded from public.name_aliases a where a.workspace_id = $1 and a.client_id is not null and a.alias_folded ^@ any($2::text[])`,
+    [firmId, names],
+  );
   const ours = await rows<{ id: string | null; name: string | null }>(
     q,
     `select m.client_id::text as id, c.name_folded as name from public.matters m join public.clients c on c.id = m.client_id where m.id = $1
@@ -181,9 +192,8 @@ export async function namesAnotherClient(q: Queryable, firmId: string, matterId:
      select p.client_id::text, coalesce(private.fold(p.organization), pe.name_folded) from public.matter_parties p left join public.people pe on pe.id = p.person_id where p.matter_id = $1`,
     [matterId],
   );
-  const own = byId(ours.flatMap(({ id }) => (id ? [{ id }] : [])));
-  const starts = (name: string, f: string) => name.startsWith(f) && !/^[a-z0-9]/.test(name.slice(f.length));
-  const known = [...clients, ...also];
-  const isAnother = (f: string) => known.some((c) => !own.has(c.id) && starts(c.name, f)) && !known.some((c) => own.has(c.id) && starts(c.name, f)) && !ours.some((o) => o.name && starts(o.name, f));
+  const own = new Set(ours.map((o) => o.id));
+  const starts = (name: string | null, f: string) => name !== null && name.startsWith(f) && !/^[\p{L}\p{N}]/u.test(name.slice(f.length));
+  const isAnother = (f: string) => known.some((c) => starts(c.name, f)) && !known.some((c) => own.has(c.id) && starts(c.name, f)) && !ours.some((o) => starts(o.name, f));
   return cut.map((all) => all.some((name) => isAnother(folded.get(name)!)));
 }
