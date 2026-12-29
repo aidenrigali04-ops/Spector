@@ -198,6 +198,33 @@ describe("Threads", () => {
     expect(text()).toContain("At noon.");
   });
 
+  it("asks Spector from a reply, and never posts what it's asked", async () => {
+    const asked = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () => Response.json({ reading: { status: "answered", points: [{ text: "2.3 is new.", from: [], unsure: [] }], dropped: 0, since: null }, read: { from: null, to: now }, share: true, filed: false, notRead: [] }));
+    const was = globalThis.fetch;
+    globalThis.fetch = asked as unknown as typeof fetch;
+    const question = async () => {
+      await type(document.querySelector("textarea")!, "@Spector is 2.3 new?");
+      await press("Enter", document.querySelector("textarea")!);
+      await settled();
+    };
+    try {
+      // Before it's known whether Spector can be asked here, and after.
+      let known: (data: unknown) => void = () => {};
+      threads.composerFor.mockImplementationOnce(() => new Promise((yes) => (known = yes)) as never);
+      await show(screen([followed("a", "#bell", terms[1]!.createdAt)], terms));
+      await click(button("Reply to the thread in #bell"));
+      await question();
+      await act(async () => known({ ok: true, data: { people: [], draft: null, spector: true } }));
+      await question();
+      expect(asked.mock.calls.map(([url, init]) => [url, JSON.parse(init.body as string)])).toMatchObject(Array(2).fill(["/api/messages/c/spector", { kind: "question", thread: "a", question: "is 2.3 new?" }]));
+      expect(text()).toContain("2.3 is new.");
+      expect(text()).toContain("Only you can see this");
+      expect(button("Share in the thread")).toBeTruthy();
+    } finally {
+      globalThis.fetch = was;
+    }
+  });
+
   it("lets go of the threads of a conversation that isn't theirs to read anymore", async () => {
     await show(screen([followed("b", "#firm", lunch[1]!.createdAt, { channelId: "c2" }), followed("a", "#bell", terms[1]!.createdAt)], [...terms, ...lunch.map((m) => ({ ...m, channelId: "c2" }))]));
     expect(cards()).toEqual(["#firm", "#bell"]);

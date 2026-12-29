@@ -119,9 +119,10 @@ interface Opening extends Partial<ChannelView> {
   start?: string | null;
   prefs?: Partial<MessagePrefs>;
   hasOlder?: boolean;
+  catchUp?: boolean;
 }
 let root: Root;
-const show = (messages: MessageRow[], target: string | null = null, thread: ThreadPage | null = null, { canModerate = false, unread = null, start = null, prefs, hasOlder = false, ...channel }: Opening = {}) =>
+const show = (messages: MessageRow[], target: string | null = null, thread: ThreadPage | null = null, { canModerate = false, unread = null, start = null, prefs, hasOlder = false, catchUp = false, ...channel }: Opening = {}) =>
   act(async () =>
     root.render(
       <TooltipProvider>
@@ -134,7 +135,7 @@ const show = (messages: MessageRow[], target: string | null = null, thread: Thre
             } as unknown as ChannelView
           }
           initial={{ messages, authors: people, asOf: "2026-12-22T16:00:00.000Z", hasOlder }}
-          composer={{ people: [], draft: null }}
+          composer={{ people: [], draft: null, catchUp }}
           opened={{ message: target ? { id: target, at: target } : null, start, thread }}
           unread={unread}
           me={people[0]!}
@@ -322,6 +323,26 @@ describe("what's new", () => {
     arrive({ message: row("m4", "four"), people });
     expect(listed(document)).toEqual(["m1", "New", "m2", "m3", "m4"]);
     expect(server.markRead).toHaveBeenLastCalledWith("c", "m4");
+  });
+
+  it("can be summed up from the New line, once there's more than a few and it isn't a direct message", async () => {
+    const asked = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () => Response.json({ status: "nothing", leftOut: { direct: 0, declined: 0, further: false } }));
+    vi.stubGlobal("fetch", asked);
+    const many = Array.from({ length: 7 }, (_, i) => row(`m${i + 1}`, `note ${i + 1}`));
+    const from = (id: string) => ({ unread: { id, at: "2026-12-22T15:02:00Z", count: 6 }, lastReadMessageId: "m1", catchUp: true });
+    await show(many, null, null, from("m2"));
+    await click(button("Catch me up"));
+    expect(asked.mock.calls[0]![0]).toBe("/api/messages/catch-up");
+    expect(JSON.parse(asked.mock.calls[0]![1].body as string)).toEqual({ at: { channel: "c", since: "m2" } });
+    expect(document.body.textContent).toContain("There's nothing new here for Spector to read.");
+    await click(button("Dismiss"));
+    for (const opening of [from("m3"), { ...from("m2"), catchUp: false }, { ...from("m2"), kind: "group_dm" as const }]) {
+      act(() => root.unmount());
+      root = createRoot(document.body.appendChild(document.createElement("div")));
+      await show(many, null, null, opening);
+      expect(listed(document)).toContain("New");
+      expect(button("Catch me up")).toBeUndefined();
+    }
   });
 
   it("isn't read while another client's messages are joining it, until the page has them too", async () => {

@@ -12,6 +12,7 @@ import {
   listRecords,
   PASSAGE_QUOTE_MAX,
   pickRecordPassage,
+  refuseIfViewOnly,
   removeRecord,
   restoreRecord,
   startRecordProcessing,
@@ -23,6 +24,7 @@ import { errorSummary } from "@/lib/error-summary";
 import { evidenceStore } from "@/lib/evidence-storage";
 import { firmContext } from "@/lib/firm";
 import { RECORD_FILE_TYPES, RECORD_MAX_BYTES, type RecordFileType } from "@/lib/record-files";
+import { viewOnlyWords } from "@/server/crm/view-only";
 import { ingestRecordWorkflow } from "@/workflows/ingest-record";
 
 /*
@@ -117,6 +119,8 @@ export async function fileMatterRecord(
     if (filed.outcome === "not_allowed") return { ok: false, message: NOT_AVAILABLE };
     return { ok: true, id: filed.id, uploadUrl: await store.signUpload(filed.storagePath) };
   } catch (err) {
+    const viewed = viewOnlyWords(err);
+    if (viewed) return { ok: false, message: viewed };
     console.error("Couldn't file a record", errorSummary(err));
     return { ok: false, message: FAILED };
   }
@@ -132,6 +136,7 @@ export async function startMatterRecord(id: string): Promise<Done> {
   try {
     const record = await getRecord(db, member, id);
     if (!record || record.removedAt) return { ok: false, message: RECORD_GONE };
+    await refuseIfViewOnly(db, member, record.matterId);
     if (record.status !== "queued" || !(await startRecordProcessing(db, id))) return { ok: true };
     try {
       await start(ingestRecordWorkflow, [{ fileId: id, firmId: member.firmId, memberId: member.userId }]);
@@ -141,6 +146,8 @@ export async function startMatterRecord(id: string): Promise<Done> {
     }
     return { ok: true };
   } catch (err) {
+    const viewed = viewOnlyWords(err);
+    if (viewed) return { ok: false, message: viewed };
     console.error("Couldn't start reading a record", errorSummary(err));
     return { ok: false, message: FAILED };
   }
@@ -153,6 +160,8 @@ export async function removeMatterRecord(id: string): Promise<Done> {
   try {
     return (await removeRecord(db, member, id)) === "ok" ? { ok: true } : { ok: false, message: RECORD_GONE };
   } catch (err) {
+    const viewed = viewOnlyWords(err);
+    if (viewed) return { ok: false, message: viewed };
     console.error("Couldn't remove a record", errorSummary(err));
     return { ok: false, message: FAILED };
   }
@@ -167,6 +176,8 @@ export async function restoreMatterRecord(id: string): Promise<Done> {
       ? { ok: true }
       : { ok: false, message: "This record can't be restored: it was removed more than 30 days ago, or the same file was added again." };
   } catch (err) {
+    const viewed = viewOnlyWords(err);
+    if (viewed) return { ok: false, message: viewed };
     console.error("Couldn't restore a record", errorSummary(err));
     return { ok: false, message: FAILED };
   }
@@ -200,6 +211,8 @@ export async function comparePageWithImage(input: z.input<typeof Comparison>): P
   try {
     return readingDone(await compareRecordPage(db, member, parsed.data), "That passage isn't on this page's text.");
   } catch (err) {
+    const viewed = viewOnlyWords(err);
+    if (viewed) return { ok: false, message: viewed };
     console.error("Recording a page comparison failed", errorSummary(err));
     return { ok: false, message: FAILED };
   }
@@ -213,6 +226,8 @@ export async function correctPageText(input: z.input<typeof Correction>): Promis
   try {
     return readingDone(await correctRecordPageText(db, member, parsed.data), "Change the text before saving, and say why.");
   } catch (err) {
+    const viewed = viewOnlyWords(err);
+    if (viewed) return { ok: false, message: viewed };
     console.error("Correcting a page's text failed", errorSummary(err));
     return { ok: false, message: FAILED };
   }
@@ -240,6 +255,8 @@ export async function choosePassage(input: z.input<typeof Choice>): Promise<Done
     if (r === "not_allowed") return { ok: false, message: RECORD_GONE };
     return { ok: false, message: r === "not_repeated" ? "These words appear only once on this page now, so there is nothing to choose." : "That place isn't on this page's text." };
   } catch (err) {
+    const viewed = viewOnlyWords(err);
+    if (viewed) return { ok: false, message: viewed };
     console.error("Recording a chosen passage failed", errorSummary(err));
     return { ok: false, message: FAILED };
   }

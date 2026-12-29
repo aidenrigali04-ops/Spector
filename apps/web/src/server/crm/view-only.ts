@@ -53,11 +53,16 @@ export async function viewedAmong(object: ViewedRecord, ids: string[]): Promise<
   return new Set(data?.map((r) => r.id));
 }
 
+/** The database refused because they can only look at the matter or the client: `private.refuse_viewer`'s hint. */
+export const onlyViews = (error: unknown): boolean => (error as { hint?: unknown } | null)?.hint === "view_only";
+/** Or it was work for somebody else, who can only look: `private.refuse_viewer_owner`'s. */
+export const theyOnlyView = (error: unknown): boolean => (error as { hint?: unknown } | null)?.hint === "view_only_owner";
+
 /**
  * What the database said when somebody who can only look tried to change something, or was given work: its own words,
  * written for people. Undefined for any other error.
  */
 export function viewOnlyWords(error: unknown): string | undefined {
-  const { hint, message } = (error ?? {}) as { hint?: unknown; message?: unknown };
-  return (hint === "view_only" || hint === "view_only_owner") && typeof message === "string" ? message : undefined;
+  const { message } = (error ?? {}) as { message?: unknown };
+  return (onlyViews(error) || theyOnlyView(error)) && typeof message === "string" ? message : undefined;
 }

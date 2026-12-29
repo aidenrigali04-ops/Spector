@@ -33,6 +33,7 @@ const doc = (id: string, starred: boolean): HomeDoc => ({
   filing: { client: { id: "c1", name: "Bellhaven" }, matter: null },
   owner: { name: "Dana Okafor", me: true },
   starred,
+  readOnly: false,
   at: "2026-12-25T15:00:00.000Z",
   modifiedInstead: false,
   group: "today",
@@ -87,16 +88,32 @@ function mount(docs: HomeDoc[], query: Partial<DocsHomeQuery> = {}) {
 const row = (id: string) => document.querySelector<HTMLElement>(`[data-doc="${id}"]`);
 const marked = (id: string) => row(id)?.querySelector("[data-col='title']")?.textContent?.includes("Starred") ?? null;
 
-async function choose(id: string, item: string) {
+async function openMenu(id: string) {
   act(() => {
     row(id)!.querySelector("a")!.dispatchEvent(new KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true }));
   });
   await flush();
+}
+
+async function choose(id: string, item: string) {
+  await openMenu(id);
   const found = [...document.querySelectorAll<HTMLElement>("[role='menuitem']")].find((i) => i.textContent === item);
   expect(found, item).toBeDefined();
   act(() => found!.click());
   await flush();
 }
+
+const items = () => [...document.querySelectorAll<HTMLElement>("[role='menuitem']")].map((i) => i.textContent);
+
+it("a document that's only theirs to read has a menu without what would change it", async () => {
+  mount([{ ...doc("a", false), readOnly: true }, doc("b", false)]);
+  await openMenu("a");
+  expect(items()).toEqual(["Star", "Open in new tab", "Make a copy"]);
+  act(() => document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  await flush();
+  await openMenu("b");
+  expect(items()).toEqual(["Rename", "Move", "Star", "Open in new tab", "Make a copy", "Remove"]);
+});
 
 describe("Starred on the Docs home", () => {
   it("stars a document from its row's menu, and takes the star back off when it couldn't be saved", async () => {

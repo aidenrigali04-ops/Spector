@@ -41,7 +41,8 @@ export function DocRowMenu({
   onCloseAutoFocus,
   className,
 }: {
-  doc: { id: string; title: string; starred: boolean };
+  /** `readOnly`: only what changes nothing about it is offered. */
+  doc: { id: string; title: string; starred: boolean; readOnly: boolean };
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** An item was picked; the menu is closing. */
@@ -75,14 +76,18 @@ export function DocRowMenu({
           className={clsx(floating, "w-52")}
           onCloseAutoFocus={onCloseAutoFocus}
         >
-          <DropdownMenu.Item className={menuItem} onSelect={() => onChoose("rename")}>
-            <PencilLine aria-hidden />
-            Rename
-          </DropdownMenu.Item>
-          <DropdownMenu.Item className={menuItem} onSelect={() => onChoose("move")}>
-            <FolderInput aria-hidden />
-            Move
-          </DropdownMenu.Item>
+          {doc.readOnly ? null : (
+            <>
+              <DropdownMenu.Item className={menuItem} onSelect={() => onChoose("rename")}>
+                <PencilLine aria-hidden />
+                Rename
+              </DropdownMenu.Item>
+              <DropdownMenu.Item className={menuItem} onSelect={() => onChoose("move")}>
+                <FolderInput aria-hidden />
+                Move
+              </DropdownMenu.Item>
+            </>
+          )}
           <DropdownMenu.Item className={menuItem} onSelect={() => onChoose("star")}>
             <Star aria-hidden className={clsx(doc.starred && "fill-current")} />
             {doc.starred ? "Unstar" : "Star"}
@@ -97,11 +102,15 @@ export function DocRowMenu({
             <Copy aria-hidden />
             Make a copy
           </DropdownMenu.Item>
-          <DropdownMenu.Separator className={menuSeparator} />
-          <DropdownMenu.Item className={menuItemDanger} onSelect={() => onChoose("remove")}>
-            <Trash2 aria-hidden />
-            Remove
-          </DropdownMenu.Item>
+          {doc.readOnly ? null : (
+            <>
+              <DropdownMenu.Separator className={menuSeparator} />
+              <DropdownMenu.Item className={menuItemDanger} onSelect={() => onChoose("remove")}>
+                <Trash2 aria-hidden />
+                Remove
+              </DropdownMenu.Item>
+            </>
+          )}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>

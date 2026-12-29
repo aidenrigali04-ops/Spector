@@ -25,6 +25,7 @@ import { randomUUID } from "node:crypto";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { createEvent } from "@/app/(paper)/(app)/calendar/actions";
+import { onlyViews, viewOnlyWords } from "@/server/crm/view-only";
 import { meetingDetail } from "@/server/meetings/queries";
 import { call, tryAsViewer, type DbError } from "@/server/sql";
 import { getViewer } from "@/server/viewer";
@@ -43,6 +44,8 @@ const NOT_YOURS = "Only the person running this meeting can change it.";
 
 /** What a database refusal means to the person. */
 function said(error: DbError, fallback = FAILED): { ok: false; message: string; field?: MeetingInputField } {
+  const looks = viewOnlyWords(error);
+  if (looks) return { ok: false, message: looks };
   if (error.code === "23503") return { ok: false, field: "link", message: "That matter can't be found." };
   if (error.code === "42501") return { ok: false, field: "link", message: "You can't link a client or matter you can't open." };
   if (error.code === "23514" && /before it starts/.test(error.message)) return { ok: false, message: "A meeting can't be completed before it starts." };
@@ -128,6 +131,8 @@ export async function updateMeeting(id: string, raw: unknown, { moveConfirmed = 
 }
 
 const NO_EVENT = "That event can't be found, or you can't open it.";
+/** Opening an event's meeting makes it the first time, which takes somebody who works on the matter. */
+const NO_MEETING_YET = "There's no meeting page for this event yet. Ask someone who works on the matter to open it first.";
 
 /**
  * The meeting for one time of a calendar event, found or made (slice 3): the same meeting from the calendar, the
@@ -140,6 +145,7 @@ export async function openMeetingForEvent(eventId: string, occurrence: unknown):
   if (error) {
     if (error.code === "P0002") return { ok: false, message: NO_EVENT };
     if (error.code === "23514") return { ok: false, message: error.message };
+    if (onlyViews(error)) return { ok: false, message: NO_MEETING_YET };
     console.error("[spector] Couldn't open an event's meeting", error);
     return { ok: false, message: "Couldn't open the meeting. Try again." };
   }
@@ -176,6 +182,8 @@ const NOTE = z.object({
 /** The most a note's document may weigh, as the database checks it. */
 const MAX_NOTE_DOC = 1_000_000;
 const NOTE_FAILED = "Couldn't save your notes. Try again.";
+/** Somebody who can only look at the matter keeps notes for themself. */
+const ONLY_YOUR_NOTES = "You can view this matter, not change it. Your own notes on this meeting stay private.";
 
 /**
  * Saves the person's notes on a meeting. The first save writes the note; each later one changes that same note,
@@ -210,6 +218,7 @@ export async function saveNote(raw: unknown): Promise<NoteResult> {
     return null;
   });
   if (error) {
+    if (onlyViews(error)) return { ok: false, message: ONLY_YOUR_NOTES };
     if (error.code === "42501" || error.code === "23503") return { ok: false, message: "This meeting can't be found." };
     console.error("[spector] Note save refused", error);
     return { ok: false, message: NOTE_FAILED };
@@ -247,7 +256,7 @@ export async function addParticipant(meetingId: string, raw: unknown): Promise<P
     if (error.code === "23505") return { ok: false, message: "They're already in this meeting." };
     if (error.code === "23514" && /can open/.test(error.message)) return { ok: false, message: "They can't open this meeting's client or matter, so they can't be added." };
     if (error.code === "23503") return { ok: false, message: "They aren't a member of the firm." };
-    if (error.code === "42501") return { ok: false, message: NOT_RUNNING };
+    if (error.code === "42501") return { ok: false, message: viewOnlyWords(error) ?? NOT_RUNNING };
     console.error("[spector] Couldn't add a participant", error);
     return { ok: false, message: "Couldn't add them. Try again." };
   }
@@ -261,6 +270,8 @@ export async function removeParticipant(participantId: string): Promise<PeopleRe
   const { data, error } = await tryAsViewer(async (q) => (await q.query("delete from public.meeting_participants where id = $1", [participantId])).affectedRows ?? 0);
   if (error) {
     if (error.code === "23503") return { ok: false, message: "Their consent is on record, so they stay in the meeting." };
+    const looks = viewOnlyWords(error);
+    if (looks) return { ok: false, message: looks };
     console.error("[spector] Couldn't remove a participant", error);
     return { ok: false, message: "Couldn't remove them. Try again." };
   }
@@ -412,7 +423,7 @@ export async function makeTaskFromNote(raw: unknown): Promise<ActionItemResult> 
   });
   if (error) {
     if (error.code === "23503") return { ok: false, message: "The owner, the meeting or the note was removed. Check it and try again." };
-    if (error.code === "42501") return { ok: false, message: "You can't add a task to this meeting's matter." };
+    if (error.code === "42501") return { ok: false, message: viewOnlyWords(error) ?? "You can't add a task to this meeting's matter." };
     if (error.code === "23505") return { ok: false, message: "These words are already a task." };
     if (error.code === "23514") return { ok: false, message: "That task is on another matter. Link a task on the meeting's matter, or make a new one." };
     console.error("[spector] Couldn't make a task from a note", error);
@@ -443,7 +454,7 @@ export async function setParticipantRole(participantId: string, role: unknown): 
     async (q) => (await q.query("update public.meeting_participants set role = $2 where id = $1", [participantId, role])).affectedRows ?? 0,
   );
   if (error) {
-    if (error.code === "42501") return { ok: false, message: NOT_YOURS };
+    if (error.code === "42501") return { ok: false, message: viewOnlyWords(error) ?? NOT_YOURS };
     console.error("[spector] Role change refused", error);
     return { ok: false, message: FAILED };
   }
@@ -554,7 +565,7 @@ export async function openMemoInDocs(
   });
   if (error) {
     if (["P0002", "42501"].includes(error.code ?? ""))
-      return { ok: false, message: "You can't make a document for this client or matter." };
+      return { ok: false, message: viewOnlyWords(error) ?? "You can't make a document for this client or matter." };
     console.error("[spector] Couldn't make a memo from a meeting", error);
     return { ok: false, message: MEMO_FAILED };
   }
@@ -713,7 +724,7 @@ export async function shareMeeting(id: string, raw: unknown): Promise<ShareResul
     if (error.message === ENDED) return { ok: false, message: "Someone took it out of the portal since you opened this. Reload the page to share it again." };
     if (error.message === OTHER_WORDS) return { ok: false, message: "This recap already went through, as it was before you changed it. Reload the page to see it, and write another if it needs more." };
     if (error.code === "23514" && error.message.startsWith("File the meeting")) return { ok: false, message: error.message };
-    if (["42501", "23503"].includes(error.code ?? "")) return { ok: false, message: "You can't share this meeting with its client." };
+    if (["42501", "23503"].includes(error.code ?? "")) return { ok: false, message: viewOnlyWords(error) ?? "You can't share this meeting with its client." };
     console.error("[spector] Couldn't share a meeting", error);
     return { ok: false, message: SHARE_FAILED };
   }
@@ -729,6 +740,8 @@ export async function unshareMeeting(id: string): Promise<{ ok: true } | { ok: f
     async (q) => (await q.query("update public.meeting_shares set ended_at = now() where meeting_id = $1 and ended_at is null", [id])).affectedRows ?? 0,
   );
   if (error) {
+    const looks = viewOnlyWords(error);
+    if (looks) return { ok: false, message: looks };
     console.error("[spector] Couldn't take a meeting out of the portal", error);
     return { ok: false, message: "Couldn't take it out of the portal. Try again." };
   }
@@ -751,7 +764,7 @@ export async function sendHeldRecap(updateId: string): Promise<{ ok: true } | { 
       ).affectedRows ?? 0,
   );
   if (error) {
-    if (error.code === "42501") return { ok: false, message: /attorney/i.test(error.message) ? error.message : gone };
+    if (error.code === "42501") return { ok: false, message: viewOnlyWords(error) ?? (/attorney/i.test(error.message) ? error.message : gone) };
     // The triggers' own refusals are written for people ("A sent update can't be changed.").
     if (error.code === "23514" && /^[A-Z].*\.$/.test(error.message)) return { ok: false, message: error.message };
     console.error("[spector] Couldn't send a held recap", error);

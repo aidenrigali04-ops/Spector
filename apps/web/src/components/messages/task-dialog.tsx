@@ -9,7 +9,7 @@ import type { TaskOptions } from "@/server/messages/tasks";
 import type { Result } from "@/server/messages/write";
 import { titleFrom } from "./from-message";
 import type { DialogProps } from "./message-dialogs";
-import { offline, useMessages } from "./use-messages";
+import { offline, useMessages, type Asking } from "./use-messages";
 
 /** A task's due time when only its day is chosen, on the firm's clocks, as everywhere tasks are made. */
 const DUE_TIME = "09:00";
@@ -18,16 +18,17 @@ const DUE_TIME = "09:00";
  * Makes a task from a message, or links one that's already there. The person says what it is, who does it and when.
  * Then they're asked, apart, whether to tell the thread.
  */
-export function TaskDialog({ message: m, onClose, onCloseAutoFocus }: DialogProps) {
+export function TaskDialog({ message: m, onClose, onCloseAutoFocus, proposed, onMade }: DialogProps & Pick<Asking, "proposed" | "onMade">) {
   const { me, names, timeZone, now, place, learn } = useMessages();
   const where = place(m.channelId);
   const isPrivate = where?.kind === "private";
   const [options, setOptions] = useState<Result<TaskOptions> | null>(null);
   const [mode, setMode] = useState<"new" | "existing">("new");
   // Fewer people read a private channel than may see the task, so its words aren't copied for them.
-  const [title, setTitle] = useState(() => (isPrivate ? "" : titleFrom(m, where?.matterId)));
-  const [owner, setOwner] = useState(me.id);
-  const [due, setDue] = useState("");
+  const [title, setTitle] = useState(() => (isPrivate ? "" : (proposed?.title ?? titleFrom(m, where?.matterId))));
+  const [owner, setOwner] = useState(proposed?.ownerId ?? me.id);
+  // A day that has passed is nothing to be due on.
+  const [due, setDue] = useState(() => (proposed?.day && proposed.day >= zonedParts(now, timeZone).date ? proposed.day : ""));
   const [picked, setPicked] = useState<string | null>(null);
   const [linked, setLinked] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -58,7 +59,11 @@ export function TaskDialog({ message: m, onClose, onCloseAutoFocus }: DialogProp
     then();
   };
   // A thread is told where someone may post; the task is made either way.
-  const done = (task: string) => (where?.canPost ? setLinked(task) : onClose());
+  const done = (task: string) => {
+    onMade?.(task);
+    if (where?.canPost) setLinked(task);
+    else onClose();
+  };
   const make = () =>
     run(
       () => makeTask(m.id, seen, { id: ids.task, title, ownerId: owner, dueAt: due ? zonedTime(due, DUE_TIME, timeZone) : null }),

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { CHANNELS, choose, composer, expectAccessible, log, MESSAGES_AUTH, openChannel, pageAs, press, ready, said, send, sidebar } from "./messages-support";
+import { CHANNELS, choose, composer, expectAccessible, firstUnread, log, MESSAGES_AUTH, openChannel, pageAs, press, ready, said, send, sidebar } from "./messages-support";
 
 test.use({ storageState: MESSAGES_AUTH.dana });
 
@@ -180,7 +180,7 @@ test.describe("Messages' own views", () => {
     await openChannel(page, CHANNELS.general);
     await expect(unread).toBeVisible();
     await openChannel(page, CHANNELS.client);
-    await expect(page.locator('[role="separator"][aria-label="New messages"] + [role="article"]')).toContainText(`read me again ${s}`);
+    await expect(firstUnread(page)).toContainText(`read me again ${s}`);
     await expect(unread).toHaveCount(0);
     await sam.context().close();
   });

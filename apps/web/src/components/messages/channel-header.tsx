@@ -9,12 +9,22 @@ import type { ChannelView } from "@/server/messages/channel";
 import { TopicDialog, type DetailsTab } from "./channel-details";
 import { Back } from "./phone";
 import { useSearch } from "./search-box";
+import { SpectorMenu } from "./spector-menu";
 
 /**
  * The conversation's header: its name and its people's faces, which open its details, its topic, the record as a chip
  * (opens the preview), and a search of it.
  */
-export function ChannelHeader({ channel, onDetails }: { channel: ChannelView; onDetails: (tab: DetailsTab) => void }) {
+export function ChannelHeader({
+  channel,
+  onDetails,
+  onActionItems,
+}: {
+  channel: ChannelView;
+  onDetails: (tab: DetailsTab) => void;
+  /** Has Spector look for what's still to be done here, where it can. */
+  onActionItems?: () => void;
+}) {
   const { openRecord } = useShell();
   const { open: openSearch } = useSearch();
   const Icon =
@@ -64,6 +74,7 @@ export function ChannelHeader({ channel, onDetails }: { channel: ChannelView; on
           {channel.memberCount}
           <span className="sr-only">{channel.memberCount === 1 ? " member" : " members"}</span>
         </button>
+        <SpectorMenu choices={onActionItems ? [{ name: "Find action items", does: onActionItems }] : []} />
         <IconButton label="Search in this conversation" onClick={() => openSearch(`${searchPart({ key: "in", value: searchName(channel), quoted: false, not: false })} `)} className="-mr-1.5">
           <Search />
         </IconButton>

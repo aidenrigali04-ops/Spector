@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { CHANNELS, log, MESSAGES_AUTH, openChannel, pageAs, send, sidebar } from "./messages-support";
+import { CHANNELS, firstUnread, log, MESSAGES_AUTH, openChannel, pageAs, send, sidebar } from "./messages-support";
 
 test.use({ storageState: MESSAGES_AUTH.dana });
 
@@ -19,7 +19,7 @@ test.describe("the message list", () => {
     await openChannel(page, CHANNELS.client);
     const newLine = log(page).getByRole("separator", { name: "New messages" });
     await expect(newLine).toBeVisible();
-    const first = page.locator('[role="separator"][aria-label="New messages"] + [role="article"]');
+    const first = firstUnread(page);
     await expect(first).toContainText(`unread one ${stamp}`);
     // Settled at the bottom, the channel is read; the New line stays until you leave.
     await expect(sidebar(page).getByRole("link", { name: `${CHANNELS.client} channel` })).not.toHaveAttribute("data-unread", "true");

@@ -26,6 +26,14 @@ export const isDirectPlace = (p: Pick<Place, "kind"> | undefined): boolean => Bo
 
 export const offline = (what: string) => (): { ok: false; error: string } => ({ ok: false, error: `You're offline. ${what}` });
 
+export interface ProposedTask {
+  /** Null when its words name a record that not everyone may open: then it starts from the message, as any does. */
+  title: string | null;
+  ownerId: string | null;
+  /** "2026-12-31". */
+  day: string | null;
+}
+
 /** Something to ask about a message in a dialog, and where the keyboard goes when it's answered. */
 export interface Asking {
   about: "delete" | "remind" | "task" | "versions";
@@ -34,6 +42,9 @@ export interface Asking {
   back: () => void;
   /** On to what's typed next, once the message is gone. */
   onward: () => void;
+  /** What a task starts as, when Spector found it (action-items.tsx), and what to do once there is one. */
+  proposed?: ProposedTask;
+  onMade?: (task: string) => void;
 }
 
 export interface MessagesApi {

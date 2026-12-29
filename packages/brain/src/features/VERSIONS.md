@@ -15,3 +15,21 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 ## Docs: writing something new (`docs/write.ts`, `DOC_WRITE_PROMPT_VERSION`)
 
 - `2026-12-28.1`: first version. One call on the quick profile's composer. A request in the person's own words, the place the new text goes, the document's passages and the firm's records in; blocks out (paragraphs, headings, list items), each naming what its facts came from. What nothing gives is a `[NEEDED: …]` blank, and a case nothing names is an `[AUTHORITY NEEDED: …]` one. A change ("shorter", or their own words) sends the draft back with it, and with the changes made before. Code takes off numbers and bullets typed into a block, and lists the blanks and every day, figure, quotation and citation that isn't in what was asked for or in what the block names. Not run live yet.
+
+## Messages: reading a conversation (`messages/read.ts`, `CONVERSATION_PROMPT_VERSION`)
+
+- `2026-12-28.1`: first version. Two calls on the quick profile's composer: a question answered from the conversation it was asked in, and a thread summed up as what was decided, what is open and what else was said. The messages go in numbered, with who said each and when, and each point names the messages it rests on. What holds up is decided as for a document. Not run live yet.
+- `2026-12-28.2`: a question is answered from the firm's records too (`<records>`, `features/records.ts`), numbered on from the messages. What was said comes first; a record is used for what nobody said, and to compare the two. A thread's summary is unchanged but for the version. Not run live yet.
+
+## Messages: what's new (`messages/catch-up.ts`, `CATCH_UP_PROMPT_VERSION`)
+
+- `2026-12-29.1`: the reader's own later messages, in the channel and in the threads of what's new, are given too, so that something they've already answered isn't told as asked of them. Not run live yet.
+- `2026-12-28.1`: first version. One call on the quick profile's composer for all of a person's conversations with something new, each in a block of its own with its messages numbered on from the one before. What was asked of the reader, what was decided and what changed, by conversation. Code drops a point that names no message of its own conversation. Not run live yet.
+
+## Messages: an answer from a search (`messages/search.ts`, `FOUND_PROMPT_VERSION`)
+
+- `2026-12-28.1`: first version. One call on the quick profile's composer: what was typed in the search box, answered from the messages the search found, each in its own conversation's block. The answer says which conversation a point is from, and doesn't join two of them. What holds up is decided as for a document. Not run live yet.
+
+## Messages: action items (`messages/tasks.ts`, `TASKS_PROMPT_VERSION`)
+
+- `2026-12-28.1`: first version. One call on the quick profile's composer: what's still to be done in a conversation, who has it and the words for when, as the messages have them. Code drops an item that names no message, and leaves an owner or a time empty when the item's own messages don't have those words. It works out the day itself. Not run live yet.

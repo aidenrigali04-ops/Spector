@@ -23,7 +23,7 @@ export function MessageDialogs({ asking, onClose }: { asking: Asking; onClose: (
       after.current();
     },
   };
-  if (asking.about === "task") return <TaskDialog {...props} />;
+  if (asking.about === "task") return <TaskDialog {...props} proposed={asking.proposed} onMade={asking.onMade} />;
   if (asking.about === "versions") return <VersionsDialog {...props} />;
   if (asking.about === "remind")
     return <RemindDialog current={message.saved?.remindAt ?? null} timeZone={timeZone} onSet={(at) => remind(message, at)} onClose={onClose} onCloseAutoFocus={props.onCloseAutoFocus} />;

@@ -25,6 +25,7 @@ export function PassageChoice({
   places,
   picked,
   timeZone,
+  readOnly = false,
 }: {
   pageId: string;
   revision: number;
@@ -33,6 +34,8 @@ export function PassageChoice({
   picked: { start: number; end: number; byName: string; at: string } | null;
   /** The firm's time zone: the choice's date is the firm's day. */
   timeZone: string;
+  /** The matter was shared with the reader to look at: the places are listed, and somebody who works on it chooses. */
+  readOnly?: boolean;
 }) {
   const chosenOn = picked ? new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone }).format(new Date(picked.at)) : "";
   const router = useRouter();
@@ -56,7 +59,7 @@ export function PassageChoice({
       </h3>
       <p className="text-sm text-ink-2">
         {picked
-          ? `${picked.byName || "A member"} chose the place the quote means on ${chosenOn}. It is highlighted in the text. Choose another place if that is wrong.`
+          ? `${picked.byName || "A member"} chose the place the quote means on ${chosenOn}. It is highlighted in the text.${readOnly ? "" : " Choose another place if that is wrong."}`
           : "Which place does the quote mean? Until a member chooses, an answer that quotes these words stays Needs review. The places are numbered in the text."}
       </p>
       <ol className="flex flex-col gap-2">
@@ -72,7 +75,7 @@ export function PassageChoice({
               </p>
               {chosen ? (
                 <span className="shrink-0 text-sm font-medium text-ink">Chosen</span>
-              ) : (
+              ) : readOnly ? null : (
                 <Button size="sm" variant="secondary" disabled={pending} onClick={() => choose(p, i + 1)}>
                   This one<span className="sr-only">(place {i + 1})</span>
                 </Button>

@@ -18,6 +18,7 @@ import {
 import { z } from "zod";
 import { errorSummary } from "@/lib/error-summary";
 import { firmContext } from "@/lib/firm";
+import { viewOnlyWords } from "@/server/crm/view-only";
 
 /*
  * Offers and client instructions (O: firm operations, slice 3). Each action runs as the signed-in member; the database
@@ -64,6 +65,8 @@ async function run(what: string, invalid: string, fn: (ctx: Awaited<ReturnType<t
   try {
     return answer(await fn(ctx), invalid);
   } catch (err) {
+    const looks = viewOnlyWords(err);
+    if (looks) return { ok: false, message: looks };
     console.error(`Couldn't ${what}`, errorSummary(err));
     return { ok: false, message: FAILED };
   }

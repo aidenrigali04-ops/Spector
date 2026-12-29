@@ -53,6 +53,10 @@ import { buildDocsReadCases } from "./features/docs-read";
 import { buildDocsChangeCases } from "./features/docs-change";
 import { buildDocsRewriteCases } from "./features/docs-rewrite";
 import { buildDocsWriteCases } from "./features/docs-write";
+import { buildMessagesCatchUpCases } from "./features/messages-catch-up";
+import { buildMessagesReadCases } from "./features/messages-read";
+import { buildMessagesSearchCases } from "./features/messages-search";
+import { buildMessagesTasksCases } from "./features/messages-tasks";
 
 const EVALS = fileURLToPath(new URL("../", import.meta.url));
 const REPO = fileURLToPath(new URL("../../../", import.meta.url));
@@ -2285,7 +2289,16 @@ export function writeChangesSet(): void {
 
 /** Writes each AI feature's cases, `features/<name>.jsonl` (no network). */
 export function writeFeatureSets(): void {
-  const sets = { "docs-read": buildDocsReadCases(), "docs-rewrite": buildDocsRewriteCases(), "docs-change": buildDocsChangeCases(), "docs-write": buildDocsWriteCases() };
+  const sets = {
+    "docs-read": buildDocsReadCases(),
+    "docs-rewrite": buildDocsRewriteCases(),
+    "docs-change": buildDocsChangeCases(),
+    "docs-write": buildDocsWriteCases(),
+    "messages-read": buildMessagesReadCases(),
+    "messages-catch-up": buildMessagesCatchUpCases(),
+    "messages-search": buildMessagesSearchCases(),
+    "messages-tasks": buildMessagesTasksCases(),
+  };
   for (const [name, cases] of Object.entries(sets)) {
     write(`${DATASETS}features/${name}.jsonl`, cases.map((c) => JSON.stringify(c)).join("\n") + "\n");
     console.log(`Feature ${name}: ${cases.length} constructed cases written.`);

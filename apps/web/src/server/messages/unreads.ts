@@ -1,6 +1,8 @@
 import "server-only";
 import type { ChannelKind, MessageRow } from "@spector/core/messages";
+import type { Queryable } from "@spector/db";
 import { asViewer, rows } from "@/server/sql";
+import type { Viewer } from "@/server/viewer";
 import { authorsOf, clock, type Author } from "./history";
 import { whereOf } from "./names";
 import { AFTER_MARK, IS_NEWS, MESSAGE_COLUMNS, OWN_MESSAGES } from "./rows";
@@ -41,6 +43,31 @@ export interface UnreadConversations {
 const PLACES = 20;
 const EACH = 20;
 
+/** SQL: the viewer's conversations with something new, each of `s` (channel_sidebar) with its `c`. A muted one is here for a mention alone. */
+export const WITH_NEWS = `public.channel_sidebar s join public.channels c on c.id = s.channel_id
+       where s.workspace_id = $2 and s.unread_count > 0 and (s.mention_count > 0 or not s.muted)`;
+
+/** Of what's new to the viewer in these conversations: the ids of the first few in each, or of the latest few. */
+export const newIn = async (q: Queryable, viewer: Viewer, channels: readonly string[], each: number, end: "first" | "latest"): Promise<string[]> =>
+  channels.length
+    ? (
+        await rows<{ id: string }>(
+          q,
+          `select x.id from public.channel_members cm
+           left join public.channel_messages mk on mk.id = cm.last_read_message_id
+           left join public.channel_prefs cp on cp.channel_id = cm.channel_id and cp.user_id = cm.user_id
+           cross join lateral (
+             select m.id from public.channel_messages m
+             where m.channel_id = cm.channel_id and m.kind = 'message' and m.deleted_at is null and ${OWN_MESSAGES}
+               and ${IS_NEWS} and ${AFTER_MARK}
+             order by ${end === "first" ? "m.created_at, m.id" : "m.created_at desc, m.id desc"} limit $3
+           ) x
+           where cm.user_id = $1 and cm.channel_id = any ($2::uuid[])`,
+          [viewer.id, channels, each],
+        )
+      ).map((m) => m.id)
+    : [];
+
 /** What waits for the viewer first (direct messages, and mentions), then the rest, the latest first. */
 export async function unreadConversations(): Promise<UnreadConversations> {
   return asViewer(async (q, viewer) => {
@@ -52,30 +79,13 @@ export async function unreadConversations(): Promise<UnreadConversations> {
               private.can_post(c.id) as "canPost", private.channel_held(c.id) as "onHold", c.matter_id as "matterId", s.unread_count > ${EACH} as "hasMore", s.last_read_message_id as was,
               (select m.id from public.channel_messages m where m.channel_id = c.id and (m.thread_parent_id is null or m.also_in_channel)
                order by m.created_at desc, m.id desc limit 1) as newest
-       from public.channel_sidebar s join public.channels c on c.id = s.channel_id
-       where s.workspace_id = $2 and s.unread_count > 0 and (s.mention_count > 0 or not s.muted)
+       from ${WITH_NEWS}
        order by s.mention_count > 0 or c.kind in ('dm', 'group_dm') desc, s.last_message_at desc, c.id limit ${PLACES + 1}`,
       [viewer.id, viewer.firm.id],
     );
     const places = found.slice(0, PLACES);
-    const messages = places.length
-      ? await rows<MessageRow>(
-          q,
-          `select ${MESSAGE_COLUMNS} from public.channel_messages m where m.id in (
-             select x.id from public.channel_members cm
-             left join public.channel_messages mk on mk.id = cm.last_read_message_id
-             left join public.channel_prefs cp on cp.channel_id = cm.channel_id and cp.user_id = cm.user_id
-             cross join lateral (
-               select m.id from public.channel_messages m
-               where m.channel_id = cm.channel_id and m.kind = 'message' and m.deleted_at is null and ${OWN_MESSAGES}
-                 and ${IS_NEWS} and ${AFTER_MARK}
-               order by m.created_at, m.id limit ${EACH}
-             ) x
-             where cm.user_id = $1 and cm.channel_id = any ($2::uuid[])
-           ) order by m.created_at, m.id`,
-          [viewer.id, places.map((p) => p.id)],
-        )
-      : [];
+    const news = await newIn(q, viewer, places.map((p) => p.id), EACH, "first");
+    const messages = news.length ? await rows<MessageRow>(q, `select ${MESSAGE_COLUMNS} from public.channel_messages m where m.id = any ($1::uuid[]) order by m.created_at, m.id`, [news]) : [];
     return { places, messages, authors: await authorsOf(q, messages), asOf, more: found.length > PLACES };
   });
 }

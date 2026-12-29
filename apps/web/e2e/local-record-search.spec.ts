@@ -8,6 +8,7 @@ import { addMatter, AUTH_STATE, createTestClient, deleteClientsWithDocumentsName
  * Priya, a paralegal, finds the first matter's pages and nothing of the second: its words, its record's name and its
  * address answer as words nobody wrote. Pages are read by the verify service; without it the walk is skipped, and says so.
  * How words are matched and counted is proven in packages/db/test/record-search.test.ts.
+ * The counts are the whole firm's, so the word looked for is one no other spec puts in a record.
  */
 
 /** A PDF with one line of text per page, built here so the test needs no fixture file. */
@@ -90,60 +91,60 @@ test.describe("as Dana", () => {
 
   test("finds a word on a matter's records, and follows it from page to page", async ({ page }) => {
     test.skip(!(await verifyRunning()), "The verify service isn't running, so no page is read: there is nothing to search.");
-    await addRecords(page, quiet.id, [[REPORT, ["Examined by Dr. Ostrander for lumbar pain and sarcoidosis."]]]);
+    await addRecords(page, quiet.id, [[REPORT, ["Examined by Dr. Ostrander for thoracic pain and sarcoidosis."]]]);
     report = (await page.getByRole("link", { name: REPORT }).getAttribute("href"))!;
     await addRecords(page, open.id, [
-      [CHART, ["Intake form, dock foreman.", "Knee exam normal.", "Lumbar strain after the fall.", "Medication list.", "Lumbar pain is better with therapy.", "Discharged. No lumbar tenderness."]],
-      [BILLS, ["Therapy for the lumbar spine, 45 minutes, $180.00.", "Neck/back care. Balance due $1,200.50."]],
+      [CHART, ["Intake form, dock foreman.", "Knee exam normal.", "Thoracic strain after the fall.", "Medication list.", "Thoracic pain is better with therapy.", "Discharged. No thoracic tenderness."]],
+      [BILLS, ["Therapy for the thoracic spine, 45 minutes, $180.00.", "Neck/back care. Balance due $1,200.50."]],
     ]);
 
     const urls = addresses(page);
-    await box(page, "Search these records").fill("lumbar");
+    await box(page, "Search these records").fill("thoracic");
     await expect(page.getByText("2 records, 4 pages")).toBeVisible();
     await expect(page.getByRole("listitem").getByRole("heading", { level: 3 })).toHaveText([CHART, BILLS], { useInnerText: true });
     await expect(page.getByText("Ostrander")).toHaveCount(0);
     await expectAccessible(page);
     await shot(page, "s5-1-tab");
-    await box(page, "Search these records").fill('"lumbar pain"');
+    await box(page, "Search these records").fill('"thoracic pain"');
     await expect(page.getByText("1 record, 1 page")).toBeVisible();
-    await expect(page.locator("li mark")).toHaveText(["Lumbar pain"]);
+    await expect(page.locator("li mark")).toHaveText(["Thoracic pain"]);
     // An amount however it's written, and words with only a stroke between them.
     await box(page, "Search these records").fill("back 1200.50");
     await expect(page.locator("li mark")).toHaveText(["back", "1,200.50"]);
-    await box(page, "Search these records").fill("lumbar");
+    await box(page, "Search these records").fill("thoracic");
     await expect(page.getByText("2 records, 4 pages")).toBeVisible();
 
     await page.getByRole("link", { name: /^Page 5/ }).click();
-    await expect(page).toHaveURL(/\/records\/[0-9a-f-]{36}\?p=5#find=lumbar$/);
+    await expect(page).toHaveURL(/\/records\/[0-9a-f-]{36}\?p=5#find=thoracic$/);
     await expect(page.getByRole("heading", { level: 1, name: CHART })).toBeVisible();
-    await expect(found(page)).toHaveText(["Lumbar"]);
+    await expect(found(page)).toHaveText(["Thoracic"]);
     const finder = page.getByRole("search", { name: "This record" });
     await expect(finder).toContainText("On 3 pages, this one included");
     await expectAccessible(page);
     await shot(page, "s5-2-page");
     await finder.getByRole("link", { name: "Next match" }).click();
     await expect(page.getByRole("heading", { name: "Page 6 of 6" })).toBeVisible();
-    await expect(found(page)).toHaveText(["lumbar"]);
+    await expect(found(page)).toHaveText(["thoracic"]);
     // Enter goes on, round to the first; and other words are looked for from here.
     await finder.getByRole("searchbox").press("Enter");
     await expect(page.getByRole("heading", { name: "Page 3 of 6" })).toBeVisible();
-    await expect(found(page)).toHaveText(["Lumbar"]);
+    await expect(found(page)).toHaveText(["Thoracic"]);
     await finder.getByRole("searchbox").fill("knee");
     await expect(finder).toContainText("Only on page 2");
     await expect(found(page)).toHaveCount(0);
 
     // Back on the tab, with the same search.
-    await finder.getByRole("searchbox").fill("lumbar");
+    await finder.getByRole("searchbox").fill("thoracic");
     await expect(finder).toContainText("On 3 pages, this one included");
     await page.getByRole("link", { name: "Back to the matter" }).click();
     await expect(page.getByText("2 records, 4 pages")).toBeVisible();
-    await expect(box(page, "Search these records")).toHaveValue("lumbar");
+    await expect(box(page, "Search these records")).toHaveValue("thoracic");
     // The words went to the server in no address, and a reload keeps them.
-    expect(urls.filter((u) => /lumbar|knee/i.test(u))).toEqual([]);
+    expect(urls.filter((u) => /thoracic|knee/i.test(u))).toEqual([]);
     await page.reload();
     await expect(page.getByText("2 records, 4 pages")).toBeVisible();
-    await box(page, "Search these records").fill("lumbago");
-    await expect(page.getByRole("heading", { name: "Nothing found for “lumbago”" })).toBeVisible();
+    await box(page, "Search these records").fill("thoracotomy");
+    await expect(page.getByRole("heading", { name: "Nothing found for “thoracotomy”" })).toBeVisible();
   });
 
   test("finds it across every matter, from ⌘K", async ({ page }) => {
@@ -151,12 +152,12 @@ test.describe("as Dana", () => {
     await page.goto(`/matters/${open.id}`);
     await expectHydrated(page.getByRole("tab", { name: "Records" }));
     await page.keyboard.press("ControlOrMeta+k");
-    await page.getByRole("combobox").fill("lumbar");
+    await page.getByRole("combobox").fill("thoracic");
     await expect(page.getByRole("option", { name: /^Ostrander report\.pdf/ })).toBeVisible();
     await expect(page.getByRole("option", { name: /^Harbor clinic chart\.pdf/ })).toBeVisible();
     await shot(page, "s5-3-palette");
     await page.getByRole("option", { name: /^See every match/ }).click();
-    await expect(page).toHaveURL(/\/matters\/records#find=lumbar$/);
+    await expect(page).toHaveURL(/\/matters\/records#find=thoracic$/);
     await expect(page.getByRole("heading", { level: 1, name: "Search records" })).toBeVisible();
     await expect(page.getByText("3 records, 5 pages")).toBeVisible();
     await expect(page.getByRole("link", { name: `${quiet.number} Quiet settlement` })).toHaveAttribute("href", `/matters/${quiet.id}`);
@@ -177,7 +178,7 @@ test.describe("as Priya, who can't open the quiet matter", () => {
 
   test("finds what they can open, and nothing that hints at the rest", async ({ page }) => {
     test.skip(!report, "needs the records from the first test");
-    await page.goto("/matters/records#find=lumbar");
+    await page.goto("/matters/records#find=thoracic");
     await expect(page.getByText("2 records, 4 pages")).toBeVisible();
     await expect(page.getByText(/Ostrander|Quiet settlement/)).toHaveCount(0);
 

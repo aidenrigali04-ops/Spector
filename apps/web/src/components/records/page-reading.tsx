@@ -35,6 +35,7 @@ export function PageReading({
   comparisons,
   corrections,
   timeZone,
+  readOnly = false,
 }: {
   pageId: string;
   pageNo: number;
@@ -46,6 +47,8 @@ export function PageReading({
   corrections: PageCorrection[];
   /** The firm's time zone: a comparison's date is the firm's day, not the server's. */
   timeZone: string;
+  /** The matter was shared with the reader to look at: what others found is shown, and there's nothing to answer. */
+  readOnly?: boolean;
 }) {
   const day = dayIn(timeZone);
   const router = useRouter();
@@ -88,40 +91,45 @@ export function PageReading({
     });
   }
 
+  if (readOnly && comparisons.length === 0 && corrections.length === 0) return null;
   return (
     <section aria-labelledby="reading-heading" className="flex flex-col gap-3 rounded-sm border border-line p-3">
       <h3 id="reading-heading" className="text-sm font-semibold text-ink">
-        Check the text against the {against}
+        {readOnly ? `The text and the ${against}` : `Check the text against the ${against}`}
       </h3>
-      <p className="text-sm text-ink-2">
-        Does {what} match the {against === "image" ? "page image" : "original"}? Your answer is kept with your name for this version of the text.
-      </p>
-      <div className="flex flex-wrap gap-2">
-        <Button size="sm" disabled={pending} onClick={() => compare("matches")}>
-          It matches
-        </Button>
-        <Button size="sm" variant="secondary" disabled={pending} onClick={() => compare("differs")}>
-          It differs
-        </Button>
-        {editing ? null : (
-          <Button
-            ref={opener}
-            size="sm"
-            variant="ghost"
-            disabled={pending}
-            onClick={() => {
-              setDraft(text);
-              setBegunOn(revision);
-              setEditing(true);
-            }}
-          >
-            Correct the text
-          </Button>
-        )}
-      </div>
-      <p role="status" className={message?.tone === "error" ? "text-sm text-danger" : "text-sm text-ink-2"}>
-        {message?.text ?? ""}
-      </p>
+      {readOnly ? null : (
+        <>
+          <p className="text-sm text-ink-2">
+            Does {what} match the {against === "image" ? "page image" : "original"}? Your answer is kept with your name for this version of the text.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" disabled={pending} onClick={() => compare("matches")}>
+              It matches
+            </Button>
+            <Button size="sm" variant="secondary" disabled={pending} onClick={() => compare("differs")}>
+              It differs
+            </Button>
+            {editing ? null : (
+              <Button
+                ref={opener}
+                size="sm"
+                variant="ghost"
+                disabled={pending}
+                onClick={() => {
+                  setDraft(text);
+                  setBegunOn(revision);
+                  setEditing(true);
+                }}
+              >
+                Correct the text
+              </Button>
+            )}
+          </div>
+          <p role="status" className={message?.tone === "error" ? "text-sm text-danger" : "text-sm text-ink-2"}>
+            {message?.text ?? ""}
+          </p>
+        </>
+      )}
 
       {editing ? (
         <div className="flex flex-col gap-3">

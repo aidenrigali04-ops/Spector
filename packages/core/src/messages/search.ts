@@ -129,6 +129,9 @@ export function searchQuery(parts: readonly SearchPart[]): string | null {
   return out.length ? out.join(" & ") : null;
 }
 
+/** Whether a search has words to find, and not only filters or what to leave out. */
+export const findsWords = (parts: readonly SearchPart[]): boolean => searchQuery(parts.filter((p) => !p.not)) !== null;
+
 /** Where a text has the words searched for, in order, so they can be marked. */
 export function matchRanges(text: string, parts: readonly SearchPart[]): [number, number][] {
   const found = wordsIn(text);

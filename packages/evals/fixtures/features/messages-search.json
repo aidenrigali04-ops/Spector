@@ -1,0 +1,12 @@
+[
+  {
+    "question": "Bellhaven",
+    "when": "annual review is booked for January",
+    "found": true,
+    "points": [
+      { "text": "In #bellhaven-marine-supply-inc, Dana said the annual review is booked for January and asked Sam for the open matters list.", "from": ["annual review is booked for January"] },
+      { "text": "Bellhaven's counsel sent a markup on the settlement terms, Sam said.", "from": ["sent their markup on the settlement terms"] },
+      { "text": "In #firm-general, Sam said they will be in on the 26th for the Bellhaven filing.", "from": ["I'll be in on the 26th"] }
+    ]
+  }
+]
