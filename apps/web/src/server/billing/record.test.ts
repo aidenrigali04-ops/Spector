@@ -157,4 +157,17 @@ describe("the clients list", () => {
     as("priya");
     expect(await found()).toEqual([]);
   });
+
+  it("leaves out what isn't billed yet on a matter the reader can only view, since they could bill none of it", async () => {
+    as("sam");
+    expect(await recordBilling("matter", leaseRenewal)).toBeNull();
+    await db.asServer((q) =>
+      q.query("insert into public.access_grants (workspace_id, grantee_id, matter_id, level, granted_by) values ($1, $2, $3, 'viewer', $4)", [firmId, sam, leaseRenewal, dana]),
+    );
+    const viewed = await recordBilling("matter", leaseRenewal);
+    expect(viewed).toMatchObject({ unbilledCents: null, budget: { canSet: false } });
+    expect(viewed!.invoiceCount).toBeGreaterThan(0);
+    expect((await recordBilling("matter", contractDispute))!.unbilledCents).toBeGreaterThan(0);
+    await db.asServer((q) => q.query("delete from public.access_grants where grantee_id = $1 and matter_id = $2", [sam, leaseRenewal]));
+  });
 });

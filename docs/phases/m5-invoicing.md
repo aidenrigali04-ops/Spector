@@ -672,8 +672,53 @@ The view's columns came with the exports (`20261228001558_client_due.sql`), so t
 
 ### 5c tasks: budgets and retainer requests
 
-- [ ] **Budgets:** a fee budget on a matter; what is used is billed plus unbilled work; an alert at 80% and at 100%, on the matter, on its drafts and to its lead.
-- [ ] **Retainer requests:** ask a client for money into trust, by email and a payment page; list what was asked and paid. The card fee is from operating, never from trust.
+Two PRs: **budgets**, then **retainer requests**.
+
+**Budgets: calls made**
+
+- **A budget is for fees,** as clients set them: time and flat fees, before tax. Expenses don't count, and the page says so.
+- **Used is billed plus not billed yet:** fees on issued invoices after discounts, adjustments and credit notes, fees on drafts, and unbilled time by the rule a billing run has. A void invoice doesn't count, and its work is unbilled again. On flat-fee, contingency and pro bono matters time isn't billed by the hour, so only what is invoiced counts.
+- **It warns and never blocks.** Nobody is stopped from recording time or sending an invoice.
+- **Who sets it:** anyone who sees billing for the matter and can do more than view it. The audit log keeps each change. Paralegals and staff don't see it, as they don't see billing.
+- **The lead is told once at 80% and once at 100%.** A new budget starts that over. If nobody leads the matter, its owners and admins are told. Whoever sets a budget that is already past a mark sees it there and isn't also told.
+- **No new table.** `matter_billing` (from exports) holds billing's own facts about a matter, with its access rules and the view-only guard. The budget is two columns on it: the amount, and the mark the lead was last told of.
+
+**Budgets: tasks**
+
+- [x] **Core:** `budgetState(used, budget)`: the share used, what is left or over, and whether that is under 80%, near or over. Unit tests first.
+- [x] **Database:** the columns; `private.matter_fees` (issued, on drafts, not billed yet); `matter_budget` to read, `matter_budget_set` to set, change or remove, refusing a stale page; the notice, worked out when a change is committed (an invoice's lines and totals are written in steps), from time entries, invoices and a matter's fee terms. Tests: the sum against each kind of invoice, a walled matter, a paralegal, a viewer, two marks told once each, a raised budget, a matter with no lead, and that a paralegal's own time entry still tells the lead.
+- [x] **On the matter:** in its Billing section, a bar with what is used of the budget, what is left or over, and Set budget or Change.
+- [x] **On its drafts:** one line from 80%, counting the draft.
+- [x] **The notice** in the inbox, opening the matter.
+- [x] **Seed:** one matter near its budget. **Browser spec:** set one, pass 80% by recording time, see it on the draft, and the lead's notice.
+
+**Budgets: built** (`20261228001561_matter_budgets.sql`)
+
+- `private.matter_fees(matter)` adds the fees up for the whole matter, whoever's work set it off, so members can't ask it. `matter_budget(matter)` gives the budget and what is used to those who see the matter's billing.
+- The lead is told by `private.tell_budget`, from triggers that run when a change is committed. A rejected change tells nobody.
+- A draft's line counts the draft as it was last saved.
+- Billing lines in the audit log are read by whoever sees billing (`audit_billing_select`): `billing.`, `invoice.` and `retainer.` actions.
+- On a matter the reader can only view, the Billing section leaves out Not billed yet, since they could bill none of it.
+- **Tests.** `packages/core/src/billing/budget.test.ts` (2), `packages/db/test/matter-budgets.test.ts` (20), `apps/web/src/server/billing/budget.test.ts` (4), `apps/web/src/components/billing/matter-budget.test.tsx` (6), and one each in the record's and the notifications' tests. Browser: `local-run-budgets`.
+
+**Retainer requests: calls made**
+
+- **A request is for one matter,** with an amount, an optional note to the client and a day to pay by. It isn't an invoice: nothing is earned, so it never counts as billed, collected or overdue in the Overview.
+- **The money goes into trust, whole.** A payment belongs to an invoice or to a request, never both, and one on a request can only go to trust. A card's fee is charged to operating, as for every payment, and the client pays exactly what was asked.
+- **The same payment page and processor** as an invoice, with its own link. It names the matter and the firm, and says the money is held in trust for the client until it's earned.
+- **Email** goes to the outbox. There is no mail provider yet, so nothing leaves until there is one; the link can be copied.
+- **Asked and paid, never a balance.** A Retainers page lists each request with what was asked, what came in and when. What is left in trust stays in the firm's trust accounting, and the page says so.
+- **Part payments** by check, wire or cash are recorded by hand, up to what was asked. Online, the client pays the rest at once.
+- **A request can be canceled** while nothing is on its way. What has already come in stays recorded.
+- **Not in it:** reminders for requests, evergreen retainers that ask by themselves when trust runs low (Spector doesn't know the balance), and refunds from trust.
+
+**Retainer requests: tasks**
+
+- [ ] **Database:** `retainer_requests` with row-level security, the view-only guard and its audit lines; payments that belong to a request; its link and page; the events that settle it. Every reader of payments checked, since a payment may now have no invoice: its read policy, the Payments list, exports (`paymentSheetOn`), the Overview, the clock, refunds and disputes. The view-only guard on payments, their events and refunds finds the matter through the request too. Tests: trust only, card fee from operating, paid once under two clicks, a walled matter, who can read a payment on a request, and a viewer writing one.
+- [ ] **Asking:** Request retainer from a matter's Billing section and from the Retainers page, with a preview of the email.
+- [ ] **Paying:** the payment page, by card or bank transfer, and Record payment for the rest.
+- [ ] **The list,** with status and search, and the request's own page with its timeline.
+- [ ] **Seed and browser spec:** ask, pay as the client, see it in the list, and see that the card fee is the firm's.
 
 ### 5d tasks: billing settings
 

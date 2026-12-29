@@ -972,6 +972,13 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - The Overview reads the firm's invoices when it is opened. A firm with tens of thousands of them may want its yearly figures kept instead of added up each time.
 - An empty task or activity code on a draft's line is filled from its time entry when the draft is saved (Slice 5a). No screen edits codes today; a field for them needs a way to say "none".
 
+### From M5, Slice 5c (budgets; 2026-12-29)
+
+- **The matters list doesn't show budgets.** A column with how much is used, and a filter for matters near or over, would find them without opening each one.
+- **One amount for the whole matter.** Corporate clients often budget by phase or by year, and some cap expenses too.
+- **Bill clients doesn't mention a budget.** Each draft it makes does.
+- **Once told, a lead isn't told again** if an invoice is voided and the work later passes the same mark, until the budget changes.
+
 ### From M5, Slice 5a (billing runs; 2026-12-28)
 
 - Each invoice in a run is finalized and emailed from the open page, one after another. Leaving the page stops after the one in hand; the rest stay as they were, to tick again.

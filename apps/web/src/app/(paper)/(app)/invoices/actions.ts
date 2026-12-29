@@ -4,6 +4,7 @@ import { LINE_KINDS, MAX_CENTS, parseTerms } from "@spector/core";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { DraftInput } from "@/lib/billing";
+import { draftBudgetOn, type MatterBudget } from "@/server/billing/budget";
 import { clientCreditAvailableOn, hasClientCredit } from "@/server/billing/client-credit";
 import { deliverDueEmail, emailOn } from "@/server/billing/email";
 import { readInvoiceOn } from "@/server/billing/invoice";
@@ -111,7 +112,7 @@ export async function saveInvoiceDraft(
   id: string,
   version: number,
   input: DraftInput,
-): Promise<Done<{ version: number; lineAmounts: number[]; subtotalCents: number; discountCents: number; totalCents: number }>> {
+): Promise<Done<{ version: number; lineAmounts: number[]; subtotalCents: number; discountCents: number; totalCents: number; budget: MatterBudget | null }>> {
   const parsed = Draft.safeParse(input);
   if (!Id.safeParse(id).success) return { ok: false, message: GONE };
   if (!parsed.success || !Number.isInteger(version)) {
@@ -143,14 +144,15 @@ export async function saveInvoiceDraft(
     adjust_note: l.adjustNote?.trim() || null,
   }));
   const { data, error } = await tryAsViewer(async (q) => {
-    const saved = await row<{ version: number; subtotalCents: number; discountCents: number; totalCents: number }>(
+    const saved = await row<{ version: number; matterId: string; subtotalCents: number; discountCents: number; totalCents: number }>(
       q,
-      `select version, subtotal_cents as "subtotalCents", discount_cents as "discountCents", total_cents as "totalCents"
+      `select version, matter_id::text as "matterId", subtotal_cents as "subtotalCents", discount_cents as "discountCents", total_cents as "totalCents"
        from public.invoice_save_draft($1, $2, $3::jsonb, $4::jsonb)`,
       [id, version, JSON.stringify(fields), JSON.stringify(lines)],
     );
     const amounts = await q.query<{ a: number }>("select amount_cents as a from public.invoice_lines where invoice_id = $1 order by position", [id]);
-    return { ...saved!, lineAmounts: amounts.rows.map((r) => Number(r.a)) };
+    // What this draft does to its matter's fee budget, so the editor's line about it keeps up.
+    return { ...saved!, lineAmounts: amounts.rows.map((r) => Number(r.a)), budget: await draftBudgetOn(q, saved!.matterId) };
   });
   if (error) return refusal(error, "save a draft invoice");
   return {
@@ -160,6 +162,7 @@ export async function saveInvoiceDraft(
     subtotalCents: Number(data.subtotalCents),
     discountCents: Number(data.discountCents),
     totalCents: Number(data.totalCents),
+    budget: data.budget,
   };
 }
 
