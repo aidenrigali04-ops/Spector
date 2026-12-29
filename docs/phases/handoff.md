@@ -123,7 +123,7 @@ Dec 29, about 1 pm Pacific, after #420 merged. The newest migration on `main`, a
 
 **Merged earlier on Dec 29 (after #363).** All of it is live.
 
-- **Docs AI:** Draft with AI writes a whole document from an outline the person edits (#353), and puts in the firm's own clauses and templates word for word (#370). Both the library and the request go by clients' AI choices. Download, Print and Share say so before a draft nobody has read goes out.
+- **Docs AI:** Draft with AI writes a whole document from an outline the person edits (#353), and puts in the firm's own clauses and templates word for word (#370). The library goes by clients' AI choices, and so does what's typed in any product's AI box. Download, Print and Share say so before a draft nobody has read goes out.
 - **Clients AI:** the Spector brief on a client and a matter (#361).
 - **Agreements:** a fee table in an agreement, a template or a clause, with its total worked out from its rows (#369). A client can be asked for a retainer as an agreement is signed (#374, `20261228001568`).
 - **Invoicing:** the firm's settings page (#364, `20261228001566`): numbering, terms, rounding of time, reminders, and what an invoice says.
