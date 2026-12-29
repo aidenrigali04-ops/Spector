@@ -17,11 +17,21 @@ export class XmlError extends Error {}
 /** No part of a Word file Docs reads holds more elements than this. */
 const MAX_ELEMENTS = 3_000_000;
 
+/** What an element without attributes, or with nothing in it, has. A large file has a million, and they're all these. */
+const NO_ATTRS: Record<string, string> = Object.freeze({});
+const NO_CHILDREN = Object.freeze([]) as unknown as XmlNode[];
+
+/** Most elements have one child, and an array that is pushed to is given room for seventeen. */
+function put(parent: XmlElement, node: XmlNode) {
+  if (parent.children === NO_CHILDREN) parent.children = [node];
+  else parent.children.push(node);
+}
+
 const NAMED: Record<string, string> = { lt: "<", gt: ">", amp: "&", quot: '"', apos: "'" };
 
 function decode(text: string): string {
   if (!text.includes("&")) return text;
-  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, ref: string) => {
+  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]{1,30});/gi, (whole, ref: string) => {
     if (ref[0] === "#") {
       const code = ref[1] === "x" || ref[1] === "X" ? parseInt(ref.slice(2), 16) : parseInt(ref.slice(1), 10);
       return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : "";
@@ -51,7 +61,7 @@ export function parseXml(text: string): XmlElement {
     } else if (text.startsWith("<![CDATA[", lt)) {
       const end = text.indexOf("]]>", lt + 9);
       if (end < 0) throw new XmlError("An unclosed CDATA section.");
-      stack[stack.length - 1]!.children.push(text.slice(lt + 9, end));
+      put(stack[stack.length - 1]!, text.slice(lt + 9, end));
       at = end + 3;
     } else if (text.startsWith("<?", lt)) {
       const end = text.indexOf("?>", lt + 2);
@@ -74,11 +84,11 @@ export function parseXml(text: string): XmlElement {
       const space = inner.search(/[\s/]/);
       const name = space < 0 ? inner : inner.slice(0, space);
       if (!name) throw new XmlError("A tag without a name.");
-      const attrs: Record<string, string> = {};
+      const attrs = space < 0 ? NO_ATTRS : {};
       if (space >= 0) readAttributes(inner, space, attrs);
-      const el: XmlElement = { name, attrs, children: [] };
+      const el: XmlElement = { name, attrs, children: NO_CHILDREN };
       if (++count > MAX_ELEMENTS) throw new XmlError("Too many elements.");
-      stack[stack.length - 1]!.children.push(el);
+      put(stack[stack.length - 1]!, el);
       if (!selfClosing) stack.push(el);
       at = end + 1;
     }
@@ -124,7 +134,8 @@ function readAttributes(inner: string, from: number, attrs: Record<string, strin
     }
     const close = inner.indexOf(quote, k + 1);
     if (close < 0) return;
-    attrs[name] = decode(inner.slice(k + 1, close));
+    // One with a name this long is never asked for, and thousands of such names are slow to tell apart.
+    if (name.length < 1000) attrs[name] = decode(inner.slice(k + 1, close));
     i = close + 1;
   }
 }
@@ -144,7 +155,7 @@ function tagEnd(text: string, from: number): number {
 
 function pushText(parent: XmlElement, raw: string) {
   if (parent.name === "#root") return;
-  parent.children.push(decode(raw));
+  put(parent, decode(raw));
 }
 
 /** A name without its prefix: "p" for "w:p". */
@@ -169,7 +180,7 @@ export function kid(el: XmlElement | undefined, name: string): XmlElement | unde
 export function attr(el: XmlElement | undefined, name: string): string | undefined {
   if (!el) return undefined;
   if (name in el.attrs) return el.attrs[name];
-  for (const [key, value] of Object.entries(el.attrs)) if (local(key) === name) return value;
+  for (const key of Object.keys(el.attrs)) if (local(key) === name) return el.attrs[key];
   return undefined;
 }
 

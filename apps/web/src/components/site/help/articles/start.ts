@@ -65,13 +65,13 @@ export const START: HelpArticle[] = [
     slug: "find-anything",
     group: "start",
     ask: "find something quickly",
-    short: "Press ⌘K, or Ctrl K on Windows, from anywhere. Type part of a name, a matter number or a title.",
+    short: "Press ⌘K, or Ctrl K on Windows, from anywhere. Type part of a name, a matter number or a title, or words from a record.",
     also: "search look up lookup shortcut keyboard command k client matter document where is locate jump open",
     from: "/dashboard",
     steps: [
       { say: "Press **Search** on the left, or **⌘K** from anywhere (Ctrl K on Windows).", at: button("Search ⌘K") },
-      { say: "Type part of a name, a number or a title.", at: picker("Search chats, clients, matters and actions"), type: "bellhaven" },
-      { say: "Press the one you want. Clients come first, then matters and documents.", at: option("Bellhaven contract dispute", { begins: true }) },
+      { say: "Type part of a name, a number or a title.", at: picker("Search chats, clients, matters, records and actions"), type: "bellhaven" },
+      { say: "Press the one you want. Clients come first, then matters, documents and records.", at: option("Bellhaven contract dispute", { begins: true }) },
     ],
     done: { say: "It opens, ready to work on.", at: heading("Bellhaven contract dispute") },
     notes: [

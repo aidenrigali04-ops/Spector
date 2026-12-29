@@ -7,6 +7,15 @@ import type { VerifyRecordPagesRequest, VerifyRecordPagesResponse } from "./inge
  * (it doesn't match what was filed, it isn't a readable PDF): `VerifyRejectedError`, so the record fails with
  * that reason. Anything else is the service being unavailable: `VerifyUnavailableError`, so the step retries.
  */
+
+/** The service will take these pages later: its places are taken (it reads a few batches at a time), or it's starting. */
+export class VerifyBusyError extends VerifyUnavailableError {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "VerifyBusyError";
+  }
+}
+
 export interface RecordsClient {
   readPages(req: VerifyRecordPagesRequest): Promise<VerifyRecordPagesResponse>;
 }
@@ -45,7 +54,8 @@ export function createRecordsClient(options: { url: string; key: string; fetch?:
           signal: AbortSignal.timeout(options.timeoutMs ?? RECORDS_TIMEOUT_MS),
         });
       } catch (error) {
-        throw new VerifyUnavailableError("verify service is unreachable", { cause: error });
+        const late = error instanceof Error && error.name === "TimeoutError";
+        throw new (late ? VerifyUnavailableError : VerifyBusyError)("verify service is unreachable", { cause: error });
       }
       if (res.status === 422) {
         let detail: unknown;
@@ -56,7 +66,10 @@ export function createRecordsClient(options: { url: string; key: string; fetch?:
         }
         throw new VerifyRejectedError(422, typeof detail === "string" && detail.trim() ? detail : "The record couldn't be read.");
       }
-      if (!res.ok) throw new VerifyUnavailableError(`verify service returned HTTP ${res.status}`);
+      if (!res.ok) {
+        const later = res.headers.has("retry-after") || [429, 502, 504].includes(res.status);
+        throw new (later ? VerifyBusyError : VerifyUnavailableError)(`verify service returned HTTP ${res.status}`);
+      }
       const parsed = response.safeParse(await res.json().catch(() => null));
       if (!parsed.success) throw new VerifyUnavailableError("verify service returned an unexpected response", { cause: parsed.error });
       return parsed.data;

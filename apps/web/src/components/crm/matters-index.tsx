@@ -477,7 +477,7 @@ function MattersEmpty({ firmIsEmpty, query, onClear }: { firmIsEmpty: boolean; q
 export function MatterActions() {
   return (
     <>
-      <IndexMenu />
+      <IndexMenu records="/matters/records" />
       <CreateMatterButton />
     </>
   );

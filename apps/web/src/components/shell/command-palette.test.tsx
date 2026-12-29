@@ -115,7 +115,7 @@ describe("the command palette in Messages", () => {
     const more = vi.fn(async () => [{ id: "c2", label: "lease-questions", detail: "You aren’t in it", art: null, run: vi.fn() }]);
     offerFinder({ here: (typed) => (typed === "lease" ? [{ id: "c1", label: "bellhaven-lease-renewal", detail: "Unread", art: null, run }] : []), more });
     await typeInto(MEMBER, "lease");
-    expect(document.querySelector("input")!.getAttribute("aria-label")).toBe("Search conversations, chats, clients, matters and actions");
+    expect(document.querySelector("input")!.getAttribute("aria-label")).toBe("Search conversations, chats, clients, matters, records and actions");
     expect(options().slice(0, 2)).toEqual([expect.stringMatching(/^bellhaven-lease-renewal.*Unread/), expect.stringMatching(/^lease-questions.*You aren’t in it/)]);
     expect(more).toHaveBeenCalledExactlyOnceWith("lease");
     act(() => document.querySelector<HTMLElement>("[role=option]")!.click());
@@ -125,7 +125,7 @@ describe("the command palette in Messages", () => {
 
   it("says nothing of conversations on any other page", async () => {
     await typeInto(MEMBER, "lease");
-    expect(document.querySelector("input")!.getAttribute("aria-label")).toBe("Search chats, clients, matters and actions");
+    expect(document.querySelector("input")!.getAttribute("aria-label")).toBe("Search chats, clients, matters, records and actions");
     expect(options().join()).not.toContain("lease-questions");
   });
 });
