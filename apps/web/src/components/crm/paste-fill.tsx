@@ -277,12 +277,15 @@ export function usePasteFill({ on, object, clientId, noun, form }: { on: boolean
     },
     notice:
       stopped && left.length ? (
-        <p role="alert" className="text-sm font-medium text-ink">
+        <p ref={intoView} role="alert" className="text-sm font-medium text-ink">
           Not saved yet. Look at what Spector filled in: {names}. Then press {noun} again.
         </p>
       ) : null,
   };
 }
+
+/** It comes at the end of a form that can be longer than its sheet, and the button that was pressed is outside it. */
+const intoView = (el: HTMLElement | null) => el?.scrollIntoView?.({ block: "nearest" });
 
 /** Where a value is from, and the others there are to choose from. */
 function From({ mark: { field, pick, state }, onLooked, onChoose }: { mark: Mark; onLooked: () => void; onChoose: (pick: number) => void }) {

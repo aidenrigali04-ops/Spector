@@ -145,7 +145,13 @@ describe("Create client", () => {
     await press("Fill from pasted text");
     await paste();
     await press("Looks right: Name");
+    // The form can be longer than its sheet: what stopped it is brought to where it's seen.
+    const shown: Element[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      shown.push(this);
+    };
     await press("Create client");
+    expect(shown.map((el) => el.getAttribute("role"))).toEqual(["alert"]);
     expect(createClient).not.toHaveBeenCalled();
     expect(document.querySelector("[role=alert]")!.textContent).toBe("Not saved yet. Look at what Spector filled in: Email, Phone, and Address. Then press Create client again.");
     await press("Create client");
