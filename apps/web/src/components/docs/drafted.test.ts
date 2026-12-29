@@ -4,7 +4,7 @@ import { Editor } from "@tiptap/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { setStyle } from "./commands";
 import { DOC_EXTENSIONS } from "./doc-body";
-import { draftedHere, keepDrafted, nextDrafted, putSection, removeDrafted, type Written } from "./drafted";
+import { draftedHere, isBlank, keepDrafted, nextDrafted, putSection, putTemplate, removeDrafted, type Written } from "./drafted";
 import { replaceDocument } from "./extensions/document";
 import { draftedIn } from "./extensions/drafted";
 import { setFind } from "./extensions/find-highlight";
@@ -43,7 +43,7 @@ function edit(content: DocJSON[] = [para("")]): Editor {
   return editor;
 }
 /** Puts a section in as the panel does: the title with the first. */
-const put = (e: Editor, at: number, blocks: WrittenBlock[], { plan = outline, id = "d1", first = at === 0, named = undefined as Extract<Written, { blocks: unknown }>["named"] } = {}) => putSection(e, plan, at, { blocks, named }, { id, first });
+const put = (e: Editor, at: number, blocks: WrittenBlock[], { plan = outline, id = "d1", first = at === 0, named = undefined as Written["named"] } = {}) => putSection(e, plan, at, { blocks, named }, { id, first });
 const drafted = (e = edit(), id = "d1") => {
   [parties, fees, term].forEach((blocks, at) => expect(put(e, at, blocks, { id })).toBe(true));
   return e;
@@ -277,5 +277,53 @@ describe("reading what's left", () => {
     expect(words(e)).toHaveLength(ALL.length + 1);
     expect(words(e).slice(0, ALL.length)).toEqual(ALL);
     expect(e.state.doc.attrs.headingNumbering).toBe("legal");
+  });
+});
+
+describe("a clause of the library", () => {
+  const clause: DocJSON[] = [
+    para("In witness whereof:"),
+    para(""),
+    { type: "horizontalRule" },
+    { type: "codeBlock", content: [{ type: "text", text: "By: ____" }] },
+    { type: "table", content: [{ type: "tableRow", content: [para("Name"), para("")].map((p) => ({ type: "tableCell", content: [p] })) }] },
+  ];
+
+  it("comes out whole, its empty lines, rules, code and table too", () => {
+    const e = edit();
+    expect(putSection(e, { ...outline, title: "" }, 0, { clause }, { id: "d1", first: true })).toBe(true);
+    expect(unread(e)).toEqual(["In witness whereof:", "By: ____", "Name"]);
+    expect(removeDrafted(e, "d1")).toBe(true);
+    expect(isBlank(e)).toBe(true);
+  });
+
+  it("leaves a rule a person put after it", () => {
+    const e = edit();
+    putSection(e, { ...outline, title: "" }, 0, { clause: [para("In witness whereof:")] }, { id: "d1", first: true });
+    e.commands.insertContentAt(e.state.doc.content.size, [{ type: "horizontalRule" }, para("Mine.")]);
+    removeDrafted(e, "d1");
+    expect(e.state.doc.children.map((n) => n.type.name)).toEqual(["horizontalRule", "paragraph"]);
+  });
+
+  it("has what to check in the title over it", () => {
+    const e = edit();
+    putSection(e, { ...outline, title: "Services for $45,000" }, 0, { clause: [para("Between us.")], named: { title: ["$45,000"], section: [] } }, { id: "d1", first: true });
+    expect(draftedIn(e.state).map((b) => b.checks)).toEqual([["$45,000"], []]);
+  });
+});
+
+describe("a template", () => {
+  const template: DocJSON = { type: "doc", content: [para("This agreement is with Marlow.")] };
+  const styles = { normal: { fontFamily: "Georgia" } };
+
+  it("keeps the firm's styles when it has none, and has its own when it does", () => {
+    const e = edit();
+    e.view.dispatch(e.state.tr.setDocAttribute("styles", styles));
+    expect(putTemplate(e, template)).toBe(true);
+    expect(e.state.doc.attrs.styles).toEqual(styles);
+    const own = edit();
+    own.view.dispatch(own.state.tr.setDocAttribute("styles", styles));
+    putTemplate(own, { ...template, attrs: { styles: { normal: { fontFamily: "Arial" } } } });
+    expect(own.state.doc.attrs.styles).toEqual({ normal: { fontFamily: "Arial" } });
   });
 });

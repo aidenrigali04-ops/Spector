@@ -1,4 +1,4 @@
-import { clauseSection, DRAFT_ID, DRAFTED, DRAFT_SCHEME, draftedSection, draftTitle, type DocJSON, type DraftOutline, type WrittenBlock } from "@spector/core/docs";
+import { clauseSection, DRAFT_ID, DRAFTED, DRAFT_SCHEME, draftedOf, draftedSection, draftTitle, type DocJSON, type DraftOutline, type WrittenBlock } from "@spector/core/docs";
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Node as PMNode } from "@tiptap/pm/model";
@@ -24,13 +24,10 @@ const hasHeadings = (doc: PMNode) => {
 };
 
 /** What a section is: what Spector wrote for it, or a clause of the library as it's kept. */
-export type Written =
-  | {
-      blocks: readonly WrittenBlock[];
-      /** What to check in the document's title and in the section's name. */
-      named?: { title: string[]; section: string[] };
-    }
-  | { clause: readonly DocJSON[] };
+export type Written = ({ blocks: readonly WrittenBlock[] } | { clause: readonly DocJSON[] }) & {
+  /** What to check in the document's title and in the section's name. */
+  named?: { title: string[]; section: string[] };
+};
 
 /**
  * Puts a section of the outline at the document's end, every paragraph in it marked unread and as this draft's; the
@@ -45,8 +42,9 @@ export function putSection(editor: Editor, outline: DraftOutline, at: number, wr
   if (!section) return false;
   const numbered = outline.numbered && (doc.attrs.headingNumbering !== null || !hasHeadings(doc));
   const title = first ? outline.title.trim() : "";
-  const named = "clause" in written ? undefined : written.named;
-  const body = "clause" in written ? clauseSection(section, written.clause, { numbered, id }) : draftedSection(section, written.blocks, { numbered, id, unsure: named?.section });
+  const { named } = written;
+  const how = { numbered, id, unsure: named?.section };
+  const body = "clause" in written ? clauseSection(section, written.clause, how) : draftedSection(section, written.blocks, how);
   const nodes = nodesOf(state, [...(title ? draftTitle(title, id, named?.title) : []), ...body]);
   if (!nodes?.length) return false;
   // The empty line a document starts with, or ends on, is where it goes: above it, when someone is about to type there.
@@ -64,10 +62,14 @@ export function putSection(editor: Editor, outline: DraftOutline, at: number, wr
 /** Whether there's nothing in the document yet, so a template can be all of it. */
 export const isBlank = (editor: Editor): boolean => editor.state.doc.childCount === 1 && blankLine(editor.state.doc.firstChild);
 
-/** Starts the document from a template: its text and its settings, as a document made from it has them. One undo step. */
+/**
+ * Starts the document from a template: its text and its settings. A template with no styles of its own has the ones the
+ * document began with, the firm's, as a document made from it does. One undo step.
+ */
 export function putTemplate(editor: Editor, content: DocJSON): boolean {
   if (editor.isDestroyed || !editor.isEditable || !isBlank(editor) || !canShow(editor, content)) return false;
-  return replaceDocument(editor, content, { emitUpdate: true });
+  const styles = content.attrs?.styles ?? (editor.state.doc.attrs.styles as unknown);
+  return replaceDocument(editor, { ...content, attrs: { ...content.attrs, ...(styles ? { styles } : {}) } }, { emitUpdate: true });
 }
 
 /** The paragraph to read after the one the caret is in; the first again after the last. */
@@ -100,26 +102,37 @@ const hasSuggestion = (node: PMNode) => {
 };
 
 /**
- * Takes out what Spector wrote for one draft that nobody kept, changed, or suggested a change to. A list item or a list
- * with something of a person's in it stays, and so does another draft. The numbering goes with the last heading.
+ * Takes out what Spector wrote for one draft that nobody kept, changed, or suggested a change to: its empty lines too,
+ * and a rule between two parts that go. A list item, a list or a table with something of a person's in it stays, and so
+ * does another draft. The numbering goes with the last heading.
  */
 export function removeDrafted(editor: Editor, id: string): boolean {
   if (editor.isDestroyed || !editor.isEditable) return false;
   const { state } = editor;
-  const starts = new Set(draftedIn(state).flatMap((b) => (b.id === id && !hasSuggestion(state.doc.nodeAt(b.pos)!) ? [b.pos] : [])));
-  if (!starts.size) return false;
+  if (!draftedIn(state).some((b) => b.id === id && !hasSuggestion(state.doc.nodeAt(b.pos)!))) return false;
   const all = (node: PMNode, pos: number): boolean => {
-    if (node.isTextblock) return starts.has(pos);
+    if (node.isTextblock) return node.attrs[DRAFT_ID] === id && draftedOf(node.attrs[DRAFTED]) !== null && !hasSuggestion(node);
     let every = node.childCount > 0;
     node.forEach((child, offset) => void (every &&= all(child, pos + 1 + offset)));
     return every;
   };
   const gone: { from: number; to: number }[] = [];
+  /** A rule after something that goes: it goes too when what's after it does, or nothing is. */
+  let rule: { from: number; to: number } | null = null;
   state.doc.descendants((node, pos) => {
-    if (!all(node, pos)) return !node.isTextblock;
-    gone.push({ from: pos, to: pos + node.nodeSize });
+    const at = { from: pos, to: pos + node.nodeSize };
+    if (node.type.name === "horizontalRule") {
+      if (gone.at(-1)?.to === pos) rule = at;
+      return false;
+    }
+    const goes = all(node, pos);
+    if (rule && goes && rule.to === pos) gone.push(rule);
+    rule = null;
+    if (!goes) return !node.isTextblock;
+    gone.push(at);
     return false;
   });
+  if (rule) gone.push(rule);
   const { tr } = state;
   for (const { from, to } of gone.reverse()) tr.delete(from, to);
   if (tr.doc.attrs.headingNumbering === DRAFT_SCHEME && !hasHeadings(tr.doc)) tr.setDocAttribute("headingNumbering", null);

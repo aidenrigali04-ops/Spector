@@ -233,9 +233,20 @@ export async function outlineDocument(input: DocOutlineInput, model: StructuredM
   }
 }
 
+const saidIn = ({ request, known = "" }: Pick<DocSectionInput, "request" | "known">) => `${asked(request)}\n${asked(known)}`;
+
+/** What to check in the document's title and in a section's name: they go in the document too, where the sections after read them, and the outline they're from is no source. */
+export function namedIn(input: Pick<DocSectionInput, "outline" | "at" | "passages" | "request" | "known" | "records" | "doubted">): { title: string[]; section: string[] } {
+  const { outline, at, passages, records, doubted = [] } = input;
+  const theirs = [plainPassage(-1, saidIn(input)), ...recordPassages(records?.records ?? [], RECORDS_FROM)];
+  const given = [...theirs, ...passages];
+  const nowhere = (words: string) => [...new Set([...unbacked(words, given, given, { today: records?.today }), ...stillThere(doubted, words, theirs)])];
+  return { title: nowhere(outline.title), section: nowhere(outline.sections[at]?.name ?? "") };
+}
+
 /** Writes one section of the outline. Each block says what in it is unsure. Throws a `BrainError` when the call fails. */
 export async function writeSection(input: DocSectionInput, model: StructuredModel): Promise<DocWriting> {
-  const { outline, at, passages, request, known = "", records, doubted } = input;
+  const { outline, at, passages, records, doubted } = input;
   if (!outline.sections[at]) return { status: "unusable" };
   const doc = passages.length ? docGiven({ title: outline.title || "Draft", passages }, TAGS) : null;
   if (doc && "stop" in doc) return { status: "too_long" };
@@ -256,14 +267,10 @@ export async function writeSection(input: DocSectionInput, model: StructuredMode
       context: { ...input.context, purpose: "docs_section" },
     });
     // The plan is the person's to approve and not a source: a figure that's only there is one to check.
-    const said = `${asked(request)}\n${asked(known)}`;
+    const said = saidIn(input);
     const written = checkWriting(data, { passages, request: said, records }, { tags: TAGS, first: RECORDS_FROM, doubted, each: true });
     if (written.status !== "written") return written;
-    // Its title and the section's name go in the document too, where the sections after this one read them.
-    const theirs = [plainPassage(-1, said), ...recordPassages(records?.records ?? [], RECORDS_FROM)];
-    const given = [...theirs, ...passages];
-    const nowhere = (words: string) => [...new Set([...unbacked(words, given, given, { today: records?.today }), ...stillThere(doubted ?? [], words, theirs)])];
-    return { ...written, named: { title: nowhere(outline.title), section: nowhere(outline.sections[at].name) } };
+    return { ...written, named: namedIn(input) };
   } catch (err) {
     if (err instanceof BrainError && err.code === "refusal") return { status: "refused" };
     throw err;

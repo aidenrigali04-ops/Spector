@@ -69,12 +69,35 @@ describe("a section that's a clause of the library", () => {
   });
 });
 
+describe("a clause's numbers", () => {
+  const p = (text: string): DocJSON => ({ type: "paragraph", content: [{ type: "text", text }] });
+  const h = (text: string): DocJSON => ({ type: "heading", attrs: { level: 2 }, content: [{ type: "text", text }] });
+  const drawn = (content: DocJSON[]) => numberDocument({ type: "doc", attrs: { headingNumbering: "legal" }, content }).map((b) => b.label);
+
+  it("are for what's under a heading: an opening or a signature block has none", () => {
+    const out = clauseSection({ ...section, titled: false }, [p("IN WITNESS WHEREOF, the parties sign."), p("By: ____"), h("Exhibits"), p("As attached.")], legal);
+    expect(out.map((n) => n.type)).toEqual(["paragraph", "paragraph", "heading", "orderedList"]);
+    expect(drawn(out)).toEqual(["1.", "1.1"]);
+  });
+
+  it("aren't drawn beside those typed in it, and one typed before its heading gives way", () => {
+    const out = clauseSection(section, [h("4. Confidentiality"), p("4.1 The Recipient keeps it secret."), p("(a) keep it safe.")], legal);
+    expect(out.map(words)).toEqual(["Confidentiality", "4.1 The Recipient keeps it secret.", "(a) keep it safe."]);
+    expect(drawn(out)).toEqual(["1."]);
+    // Where the document draws none, its own stays.
+    expect(words(clauseSection(section, [h("4. Confidentiality"), p("Kept secret.")], plain)[0]!)).toBe("4. Confidentiality");
+  });
+});
+
 describe("the document's title and a section's name", () => {
   it("say what in them nothing gives, as a paragraph does", () => {
     const title = draftTitle("Note for $45,000", "d1", ["$45,000"]);
     const named = draftedSection({ ...section, name: "Payment by June 5" }, blocks.slice(0, 1), { ...plain, unsure: ["June 5"] });
     expect(named[0]!.attrs).toEqual({ level: 2, [DRAFTED]: ["June 5"], [DRAFT_ID]: "d1" });
     expect(draftedDoubts({ type: "doc", content: [...title, ...named] })).toEqual(["$45,000", "June 5", "$4,200"]);
+    // Over a clause too: its name is the outline's, and its words are the library's.
+    const over = clauseSection({ ...section, name: "Payment by June 5" }, [{ type: "paragraph", content: [{ type: "text", text: "Billed monthly." }] }], { ...plain, unsure: ["June 5"] });
+    expect(over.map((n) => n.attrs?.[DRAFTED])).toEqual([["June 5"], []]);
   });
 });
 
@@ -124,6 +147,7 @@ describe("what's left before it goes to anyone", () => {
 
   it("leaves out a blank that's only suggested, and is nothing for a finished document", () => {
     const suggested: DocJSON = { type: "paragraph", content: [{ type: "text", text: "Paid" }, { type: "text", text: " by [NEEDED: the date]", marks: [{ type: "insertion", attrs: { id: "s1" } }] }] };
-    expect(unfinishedIn(doc(suggested, line("All of it is a person's own.")))).toBeNull();
+    const field: DocJSON = { type: "paragraph", content: [{ type: "mergeField", attrs: { key: "Fee.HourlyRate" }, marks: [{ type: "insertion", attrs: { id: "s2" } }] }] };
+    expect(unfinishedIn(doc(suggested, field, line("All of it is a person's own.")))).toBeNull();
   });
 });
