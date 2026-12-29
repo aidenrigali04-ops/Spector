@@ -10,6 +10,7 @@ export * from "./improve";
 export * from "./list-query";
 export * from "./markup";
 export * from "./onboarding";
+export * from "./plan";
 export { AT_THE_END, fieldPlaces } from "./places";
 export * from "./readable";
 export * from "./report";
