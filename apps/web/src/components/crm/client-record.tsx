@@ -13,6 +13,7 @@ import type { RecordCustom } from "@/server/crm/record-custom";
 import type { InquiryView } from "@/server/intake";
 import { tabTitle } from "@/lib/title";
 import { RecordAgreements } from "../agreements/record-agreements";
+import { RecordBilling } from "../billing/record-billing";
 import { RecordDocuments } from "../docs/record-documents";
 import { ClientPortal } from "../portal/client-portal";
 import { AddPersonSheet } from "./add-person";
@@ -613,6 +614,7 @@ function Connected({
 
       <RecordDocuments kind="client" id={clientId} readOnly={!onAdd} />
       <RecordAgreements kind="client" id={clientId} readOnly={!onAdd} />
+      <RecordBilling kind="client" id={clientId} />
       <ClientPortal clientId={clientId} clientName={clientName} contacts={shown} timeZone={timeZone} readOnly={!onAdd} />
 
       <Section title="People" count={shown.length} action={onAdd ? <AddButton label="Add person" onClick={(el) => onAdd("person", el)} /> : null}>

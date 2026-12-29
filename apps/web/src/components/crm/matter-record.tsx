@@ -20,6 +20,7 @@ import { tabTitle } from "@/lib/title";
 import { MatterDiscovery } from "../discovery/matter-discovery";
 import { MatterRecords } from "../records/matter-records";
 import { RecordAgreements } from "../agreements/record-agreements";
+import { RecordBilling } from "../billing/record-billing";
 import { RecordDocuments } from "../docs/record-documents";
 import { useShell } from "../shell/shell-context";
 import { MatterNegotiations } from "../negotiations/matter-negotiations";
@@ -639,6 +640,7 @@ function Connected({
 
       <RecordDocuments kind="matter" id={matterId} readOnly={!onAdd} />
       <RecordAgreements kind="matter" id={matterId} choices={choices} readOnly={!onAdd} />
+      <RecordBilling kind="matter" id={matterId} />
     </>
   );
 }

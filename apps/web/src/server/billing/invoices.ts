@@ -1,7 +1,8 @@
 import "server-only";
 import { INVOICE_PAGE_SIZE, type DisplayStatus, type InvoiceQuery, type InvoiceSort, type InvoiceTab } from "@spector/core";
 import type { Queryable } from "@spector/db";
-import { row, rows } from "@/server/sql";
+import { cache } from "react";
+import { asViewer, row, rows } from "@/server/sql";
 
 /*
  * The invoices list (M5, slice 1). Every read runs as the signed-in member: the database decides who sees money
@@ -61,6 +62,9 @@ export interface Choice {
 export async function seesBillingOn(q: Queryable, firmId: string): Promise<boolean> {
   return (await row<{ ok: boolean }>(q, "select private.can_see_billing($1) as ok", [firmId]))?.ok === true;
 }
+
+/** The same, for a page that reads nothing else of billing. Asked once a request. */
+export const viewerSeesBilling = cache((): Promise<boolean> => asViewer((q, viewer) => seesBillingOn(q, viewer.firm.id)));
 
 const TAB_SQL: Record<InvoiceTab, string> = {
   all: "true",

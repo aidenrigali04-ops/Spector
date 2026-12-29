@@ -20,7 +20,7 @@ import { InvoiceCreditNotes } from "./invoice-credit-notes";
 import { InvoicePayments } from "./invoice-payments";
 import { LedesDialog } from "./ledes-dialog";
 import { SendInvoice } from "./send-invoice";
-import { InvoiceStatusBadge } from "./invoices-index";
+import { InvoiceStatusBadge } from "./invoice-status-badge";
 
 const LINK = `rounded-sm hover:underline ${FOCUS_RING}`;
 

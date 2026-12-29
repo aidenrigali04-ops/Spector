@@ -2,7 +2,7 @@
 
 import {
   CLIENT_PROPERTIES,
-  CLIENT_TABLE,
+  clientTable,
   clientQueryToParams,
   clientViewParams,
   DEFAULT_CLIENT_QUERY,
@@ -29,7 +29,7 @@ import type { ClientRow, Option } from "@/server/crm/clients";
 import { useShell } from "../shell/shell-context";
 import { Avatar, Button, EmptyState, floating, menuItem, menuSeparator, Monogram } from "../ui";
 import { ImportButton } from "./import-sheet";
-import { AttentionCell, CopyCellButton, CountCell, DateCell, MattersCell, STATUS_LABELS, TextCell, TimeCell } from "./cells";
+import { AttentionCell, CopyCellButton, CountCell, DateCell, DueCell, MattersCell, STATUS_LABELS, TextCell, TimeCell } from "./cells";
 import { useCurrentIndexEditor, useTableColumns } from "./edit-columns";
 import { ExportDialog, useCurrentIndexExport, useIndexExport, type IndexExport } from "./export-dialog";
 import { IndexTable, IndexTableSkeleton, type IndexColumn } from "./index-table";
@@ -202,6 +202,7 @@ export function ClientsTable({
   timeZone,
   firmIsEmpty,
   choices,
+  seesBilling,
 }: {
   rows: ClientRow[];
   total: number;
@@ -214,6 +215,8 @@ export function ClientsTable({
   firmIsEmpty: boolean;
   /** Who can be picked as an attorney, and the firm's practice areas, for cells edited in place. */
   choices: Omit<PropertyChoices, "names">;
+  /** Whether the reader sees billing: only then is Amount due theirs to show. */
+  seesBilling: boolean;
 }) {
   const { query, navigate, pending } = useIndexState<ClientQuery>();
   const { preview, openRecord } = useShell();
@@ -244,9 +247,9 @@ export function ClientsTable({
     );
     return {
       status: { sort: { key: "status", first: "asc" }, render: (r) => editable(r, "status", r.status) },
-      // Why it needs attention: its overdue tasks, unanswered emails and stalled matters.
+      // Why it needs attention: its overdue invoices and tasks, unanswered emails and stalled matters.
       attention: {
-        render: (r) => <AttentionCell overdueTasks={r.overdueTasks} unansweredEmails={r.unansweredEmails} stalledMatters={r.stalledMatters} />,
+        render: (r) => <AttentionCell overdueInvoices={r.overdueInvoices} overdueTasks={r.overdueTasks} unansweredEmails={r.unansweredEmails} stalledMatters={r.stalledMatters} />,
       },
       attorney: { sort: { key: "attorney", first: "asc" }, render: (r) => editable(r, "responsible_id", r.responsibleId) },
       originating: { render: (r) => editable(r, "originating_id", r.originatingId) },
@@ -269,6 +272,7 @@ export function ClientsTable({
       overdue_tasks: { render: (r) => <CountCell value={r.overdueTasks} /> },
       unanswered_emails: { render: (r) => <CountCell value={r.unansweredEmails} /> },
       stalled_matters: { render: (r) => <CountCell value={r.stalledMatters} /> },
+      due: { render: (r) => <DueCell cents={r.dueCents} overdue={r.overdueInvoices} /> },
       created: { sort: { key: "created", first: "desc" }, render: (r) => <DateCell at={r.createdAt} timeZone={timeZone} /> },
     };
   }, [now, timeZone, choices]);
@@ -278,7 +282,7 @@ export function ClientsTable({
     navigate(next, clientQueryToParams(next), history);
   };
 
-  const table = useCustomTable(CLIENT_TABLE);
+  const table = useCustomTable(clientTable(seesBilling));
   const custom = useCustomCells<ClientRow>("client", clientName, timeZone);
   const { columns, widthOf, resize, editor } = useTableColumns<ClientRow>({
     table,
@@ -405,7 +409,7 @@ function ClientsEmpty({
   if (query.view === "attention") {
     return (
       <EmptyState title="Nothing needs attention">
-        Clients with an overdue task, an email waiting two days for a reply, or a matter stalled in its stage show up here.
+        Clients with an overdue invoice or task, an email waiting two days for a reply, or a matter stalled in its stage show up here.
       </EmptyState>
     );
   }
@@ -522,8 +526,8 @@ export function ClientsIndexFallback() {
 }
 
 /** The rows' shape while they load: the columns the address asks for, at their widths. */
-export function ClientResultsSkeleton({ cols = null, view }: { cols?: ColumnSpec[] | null; view?: string }) {
-  const [name, ...rest] = shownColumns(useCustomTable(CLIENT_TABLE), cols, view);
+export function ClientResultsSkeleton({ cols = null, view, seesBilling = false }: { cols?: ColumnSpec[] | null; view?: string; seesBilling?: boolean }) {
+  const [name, ...rest] = shownColumns(useCustomTable(clientTable(seesBilling)), cols, view);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <IndexTableSkeleton name={{ header: name!.label, width: name!.width }} columns={rest.map((c) => ({ key: c.key, header: c.label, width: c.width, align: c.align }))} />
