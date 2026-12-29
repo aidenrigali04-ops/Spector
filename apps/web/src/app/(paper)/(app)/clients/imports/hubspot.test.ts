@@ -483,14 +483,15 @@ describe("a record that came in before", () => {
     expect(await one("select client_id as v from public.people where email = 'late@bellhaven.example'")).toBe(SEED.clients.bellhaven);
   }, 60_000);
 
-  it("is brought in again once it's deleted, and is the new one from then on", async () => {
+  it("is brought in again after Undo, under the same name, and is the new one from then on", async () => {
     await bring([company("Plover Rail", "")]);
+    const first = (await clientNamed("Plover Rail"))!.id;
     await undoImport((await importHistory())[0]!.id);
-    // Under another name: a deleted client keeps its own, as it does from anyone adding one by hand.
-    expect((await bring([company("Plover Lines", "")]))[0]!.counts).toMatchObject({ created: 1 });
-    const second = (await clientNamed("Plover Lines"))!.id;
+    expect((await bring([company("Plover Rail", "")]))[0]!.counts).toMatchObject({ created: 1, refused: 0 });
+    const second = await one("select id as v from public.clients where name = 'Plover Rail' and deleted_at is null");
+    expect(second).not.toBe(first);
     expect((await bring([company("Plover Group", "555-0101")]))[0]!.counts).toMatchObject({ created: 0, updated: 1 });
-    expect(await clientNamed("Plover Lines")).toMatchObject({ id: second, phone: "555-0101" });
+    expect(await one("select phone as v from public.clients where id = $1", [second])).toBe("555-0101");
   }, 60_000);
 
   it("behind a wall is brought in as if it had never been, and nothing says why", async () => {
