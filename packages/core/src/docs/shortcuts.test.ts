@@ -61,7 +61,7 @@ describe("the shortcut table", () => {
       // A capitalization is called as it leaves the text.
       if (s.id.startsWith("case.")) continue;
       // Sentence case: only the first letter is a capital (numbers, "&", a quoted style's name and a product's name aside).
-      expect(s.label.replace(/"[^"]*"/g, '""').replace("Microsoft Word", "Microsoft").slice(1)).not.toMatch(/\b[A-Z][a-z]/);
+      expect(s.label.replace(/"[^"]*"/g, '""').replace("Microsoft Word", "Microsoft").replace("Ask Spector", "Ask").slice(1)).not.toMatch(/\b[A-Z][a-z]/);
       expect(s.group.length).toBeGreaterThan(0);
     }
   });

@@ -11,6 +11,7 @@ import {
   type DocJSON,
   type DocStyles,
   type PageSetup,
+  type PassageLink,
   type ShortcutId,
 } from "@spector/core/docs";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
@@ -40,6 +41,7 @@ import type { EditorDoc } from "@/server/docs/queries";
 import { ProductLogo } from "../brand/logos";
 import { useShell } from "../shell/shell-context";
 import { TopBarCrumbs } from "../shell/top-bar-crumbs";
+import { useIsWide } from "../shell/use-layout";
 import { Button, buttonClass } from "../ui";
 import { useViewer } from "../viewer";
 import { DOC_COMMAND_EVENT, runCommand, type DocMode, type DocUi } from "./commands";
@@ -54,6 +56,7 @@ import { useCommentSurface } from "./comment-surface";
 import { acceptAllSuggestions, rejectAllSuggestions } from "./extensions/suggestions";
 import { ModeMenu } from "./mode-menu";
 import { PhoneCommentButton, PhoneMenu } from "./phone-menu";
+import { goToPassage } from "./go-to-passage";
 import { usePhone } from "./use-phone";
 import { SuggestionReview } from "./suggestion-review";
 import { DocOutline, OUTLINE_WIDTH, type OutlineRoom } from "./doc-outline";
@@ -110,6 +113,11 @@ const DocToolbar = dynamic(() => import("./doc-toolbar"), {
   loading: () => <DocToolbarSkeleton />,
 });
 
+/** Spector beside the page: it loads the first time it's opened. */
+const UNSAVED_COPY = "Your latest changes aren't saved yet. Try again in a moment.";
+const CANT_SAVE_COPY = "Your latest changes can't be saved, so Spector can't read them. Copy what you need, then reload the page.";
+const AssistantPanel = dynamic(() => import("./assistant-panel").then((m) => m.AssistantPanel), { ssr: false });
+
 const UNTITLED = "Untitled document";
 
 /** A title as the database keeps it: trimmed, cut at 200 characters, never empty. */
@@ -142,7 +150,14 @@ const TEMPLATE_PROBLEMS: Record<TemplateError, string> = {
   failed: "Couldn't save the template. Try again.",
 };
 
-export function DocEditor({ doc }: { doc: EditorDoc }) {
+export function DocEditor({
+  doc,
+  assistant = false,
+}: {
+  doc: EditorDoc;
+  /** Whether Spector answers about a document here (lib/ai-features.ts "docs-read"). */
+  assistant?: boolean;
+}) {
   const { openRecord, notify } = useShell();
   const viewer = useViewer();
   const { firm } = viewer;
@@ -316,6 +331,12 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
     open: () => {},
     can: () => false,
   });
+  // Spector beside the page (Tools > Ask Spector, ⌘J), as the commands reach it. Once opened it's kept, closed or not.
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const [assistantAsks, setAssistantAsks] = useState(0);
+  const beforeAssistant = useRef<HTMLElement | null>(null);
+  const toggleAssistant = useRef(() => {});
+  const wide = useIsWide();
   // View > Mode (Editing, Suggesting, Viewing), and Tools > Review suggested edits.
   const [pickedMode, changeMode] = useState<DocMode>("editing");
   // Someone who may only view or comment views it, whatever was picked.
@@ -535,6 +556,7 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
       mode: () => modeNow.current,
       setMode: changeMode,
       reviewSuggestions: () => setReviewing(true),
+      toggleAssistant: assistant ? () => toggleAssistant.current() : null,
       author: () => ({ id: viewer.id, name: viewer.name }),
       phone: () => phoneNow.current,
       openVersions: () => {
@@ -553,6 +575,7 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
       mayEditFirmStyles,
       saveStyles,
       notify,
+      assistant,
       viewer.id,
       viewer.name,
       saves,
@@ -672,6 +695,46 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
       }),
     [],
   );
+
+  /** Spector closed: the keyboard goes back where it was, or to the text. */
+  const closeAssistant = useCallback(() => {
+    setAssistantOpen(false);
+    requestAnimationFrame(() => {
+      const back = beforeAssistant.current;
+      beforeAssistant.current = null;
+      if (back?.isConnected && back !== document.body && !back.isContentEditable) back.focus({ preventScroll: true });
+      else focusText();
+    });
+  }, [focusText]);
+  useEffect(() => {
+    toggleAssistant.current = () => {
+      if (assistantOpen) return closeAssistant();
+      beforeAssistant.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setAssistantOpen(true);
+      setAssistantAsks((n) => n + 1);
+    };
+  });
+  /** What Spector reads is the last save, so what's typed saves first. */
+  const settle = useCallback(async () => {
+    await saves.flush();
+    if (!saves.dirty()) return null;
+    return savingStopped(saves.getStatus()) ? CANT_SAVE_COPY : UNSAVED_COPY;
+  }, [saves]);
+  /** An answer read a newer save than the page shows (someone else edited it): the page catches up, so its links land. */
+  const catchUp = useCallback(
+    (revision: number) => {
+      if (revision > saves.revision) router.refresh();
+    },
+    [saves, router],
+  );
+  /** To a passage an answer rests on: in the body's text, and the keyboard stays there. */
+  const showPassage = useCallback((link: PassageLink) => {
+    if (!editor.current) return false;
+    headers.current?.close();
+    const there = goToPassage(editor.current, link);
+    if (there) beforeAssistant.current = null;
+    return there;
+  }, []);
 
   // The comments: beside the page where the desk has room for a card beside it, else in a panel. Anyone who can
   // read the document comments on it, editing or not; not in the trash.
@@ -1106,6 +1169,7 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
               <PhoneMenu editor={liveEditor} ui={ui} onReturn={focusText} />
             </>
           }
+          assistant={assistant && !readOnly ? { open: assistantOpen, onToggle: () => toggleAssistant.current() } : undefined}
           onHistory={ui.openVersions}
           access={role}
           onShare={readOnly ? undefined : () => setSharing(true)}
@@ -1196,93 +1260,108 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
           onDiscard={discardKept}
         />
       ) : null}
-      <div ref={area} className="relative flex min-h-0 flex-1">
-        <DocCanvas ref={canvas} pageless={pageless}>
-          <DocColumn pageless={pageless}>
-            <PagedSheet
-              editor={liveEditor}
-              editable={writable}
-              paged={paged}
-              zoom={scale}
-              box={box}
-              pageless={pageless}
-              ui={ui}
-              control={headers}
-              onNestedEditor={setHeaderEditor}
-            >
-              <DocBody
-                content={currentContent}
-                editable={writable}
-                mode={mode}
-                busy={deciding}
-                onReady={onReady}
-                onChange={onChange}
-                ui={ui}
-                textWidth={textWidth}
-              />
-            </PagedSheet>
-            {/* Drawn above the page, reached after the text. */}
-            {pageless || !showRuler ? null : (
-              <DocRuler
+      <div className="flex min-h-0 flex-1">
+        <div ref={area} className="relative flex min-h-0 min-w-0 flex-1">
+          <DocCanvas ref={canvas} pageless={pageless}>
+            <DocColumn pageless={pageless}>
+              <PagedSheet
                 editor={liveEditor}
+                editable={writable}
+                paged={paged}
+                zoom={scale}
                 box={box}
-                scale={scale}
-                textWidth={textWidth}
-                // It sets the text's paragraphs, not those of a header or a footnote being edited.
-                editable={writable && !headerEditor}
-              />
-            )}
-          </DocColumn>
-          {/* Beside the page, reached after the text and the ruler. */}
-          {comments.margin(scale)}
-        </DocCanvas>
-        {reviewing ? (
-          <SuggestionReview
-            suggestions={comments.suggestions}
-            canReview={writable}
-            onAcceptAll={() => {
-              if (liveEditor && acceptAllSuggestions(liveEditor))
-                notify("Accepted every suggestion.");
-            }}
-            onRejectAll={() => {
-              if (liveEditor && rejectAllSuggestions(liveEditor))
-                notify("Rejected every suggestion.");
-            }}
-            onGoTo={comments.goToSuggestion}
-            onClose={() => {
-              setReviewing(false);
-              focusText();
-            }}
-          />
-        ) : null}
-        {/* Drawn at the left of the page, reached after the text, as the ruler is. */}
-        <DocOutline
-          editor={liveEditor}
-          personId={viewer.id}
-          room={outlineRoom}
-          pageless={pageless}
-        />
-        {fullScreen ? null : (
-          <PhoneCommentButton editor={liveEditor} ui={ui} mode={mode} canComment={canComment} />
-        )}
-        {findOpen && liveEditor ? (
-          <FindBox
-            key={findRequest}
+                pageless={pageless}
+                ui={ui}
+                control={headers}
+                onNestedEditor={setHeaderEditor}
+              >
+                <DocBody
+                  content={currentContent}
+                  editable={writable}
+                  mode={mode}
+                  busy={deciding}
+                  onReady={onReady}
+                  onChange={onChange}
+                  ui={ui}
+                  textWidth={textWidth}
+                />
+              </PagedSheet>
+              {/* Drawn above the page, reached after the text. */}
+              {pageless || !showRuler ? null : (
+                <DocRuler
+                  editor={liveEditor}
+                  box={box}
+                  scale={scale}
+                  textWidth={textWidth}
+                  // It sets the text's paragraphs, not those of a header or a footnote being edited.
+                  editable={writable && !headerEditor}
+                />
+              )}
+            </DocColumn>
+            {/* Beside the page, reached after the text and the ruler. */}
+            {comments.margin(scale)}
+          </DocCanvas>
+          {reviewing ? (
+            <SuggestionReview
+              suggestions={comments.suggestions}
+              canReview={writable}
+              onAcceptAll={() => {
+                if (liveEditor && acceptAllSuggestions(liveEditor))
+                  notify("Accepted every suggestion.");
+              }}
+              onRejectAll={() => {
+                if (liveEditor && rejectAllSuggestions(liveEditor))
+                  notify("Rejected every suggestion.");
+              }}
+              onGoTo={comments.goToSuggestion}
+              onClose={() => {
+                setReviewing(false);
+                focusText();
+              }}
+            />
+          ) : null}
+          {/* Drawn at the left of the page, reached after the text, as the ruler is. */}
+          <DocOutline
             editor={liveEditor}
-            onClose={closeFind}
-            onOpenReplace={ui.openReplace}
+            personId={viewer.id}
+            room={outlineRoom}
+            pageless={pageless}
           />
-        ) : null}
-        {spellCheckOpen && editable && liveEditor ? (
-          <SpellCheckCard
-            key={spellCheckRequest}
-            editor={liveEditor}
-            spelling={spelling}
-            onClose={closeSpellCheck}
+          {fullScreen ? null : (
+            <PhoneCommentButton editor={liveEditor} ui={ui} mode={mode} canComment={canComment} />
+          )}
+          {findOpen && liveEditor ? (
+            <FindBox
+              key={findRequest}
+              editor={liveEditor}
+              onClose={closeFind}
+              onOpenReplace={ui.openReplace}
+            />
+          ) : null}
+          {spellCheckOpen && editable && liveEditor ? (
+            <SpellCheckCard
+              key={spellCheckRequest}
+              editor={liveEditor}
+              spelling={spelling}
+              onClose={closeSpellCheck}
+            />
+          ) : null}
+          {showCount && liveEditor ? (
+            <WordCountChip editor={liveEditor} onOpen={ui.openWordCount} />
+          ) : null}
+        </div>
+        {/* Beside the page, which takes the room that's left; over it in a narrow window. */}
+        {assistantAsks > 0 ? (
+          <AssistantPanel
+            docId={doc.id}
+            settle={settle}
+            onRead={catchUp}
+            onGoTo={showPassage}
+            asked={assistantAsks}
+            modal={!wide}
+            hidden={!assistantOpen}
+            onClose={closeAssistant}
           />
-        ) : null}
-        {showCount && liveEditor ? (
-          <WordCountChip editor={liveEditor} onOpen={ui.openWordCount} />
         ) : null}
       </div>
       <PageSetupDialog

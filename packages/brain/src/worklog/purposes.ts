@@ -31,11 +31,21 @@ export const WORK_PURPOSES = [
   "matter_fact_check",
   /** Writing a first draft of a document from a matter's own sources. */
   "matter_draft",
+  /** Answering a question about the document open in Docs, from its own text. */
+  "docs_ask",
+  /** Summarizing the document open in Docs. */
+  "docs_summarize",
   /** A call whose caller named no purpose. */
   "unspecified",
 ] as const;
 
 export type WorkPurpose = (typeof WORK_PURPOSES)[number];
+
+/**
+ * How an AI feature inside a product names a purpose: its product, then what it does, in up to three words. The database
+ * takes any name of this shape (supabase/migrations/20261228001028_product_ai_purposes.sql), so adding one here is enough.
+ */
+export const PRODUCT_PURPOSE = /^(docs|clients|meetings|messages|calendar|agreements|review_tables|invoices)(_[a-z]{2,12}){1,3}$/;
 
 /**
  * Who asked for a model call and why. Every field is optional: brain callers set `purpose`; the app adds the

@@ -1382,6 +1382,17 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - **Each other name of a client or party is one more search** when a matter is searched.
 - **Two people who add a party to the same matter in the same instant can deadlock,** and one of them has to add it again. `private.reopen_conflicts` takes the matter `for update` when both hold it `for key share` already; `for no key update` wouldn't wait there.
 
+### From the Docs assistant (M4 Slice 8, 2026-12-28)
+
+- **Off on the live site.** It needs a live eval (21 cases, `pnpm --filter @spector/evals evals:features docs-read`) with the owner's yes, then `docs-read` in `SPECTOR_AI_FEATURES`.
+- It reads the open document only, not the matter's files. The blueprint has it read those when asked to.
+- Headers and footers aren't read, so "The document doesn't say" can miss a term that's only there. Read them, or say they weren't.
+- A small count in words ("three ways to end it") isn't checked against the text unless a unit follows it ("three days"): it's as often the answer's own count.
+- An answer arrives whole, not word by word: its points are checked against the text before any is shown.
+- A question counts toward the person's daily limit for the chat. There's one limit for both.
+- The panel's questions are gone once the document is closed.
+- Ask Spector (⌘J) is in Docs' own list of shortcuts (⌘/), not in the app's (?), which can't tell where a feature is off. Add it there once the switch is on everywhere.
+
 ### From M1, whoever something waits on is told (2026-12-25)
 
 - **A task's reminder still tells no one.** It needs a scheduled job.

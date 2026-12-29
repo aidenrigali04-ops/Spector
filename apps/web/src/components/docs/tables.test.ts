@@ -101,6 +101,7 @@ function testUi(): DocUi {
     author: () => null,
     openVersions: vi.fn(),
     nameVersion: vi.fn(),
+    toggleAssistant: vi.fn(),
   };
 }
 

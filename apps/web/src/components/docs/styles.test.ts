@@ -100,6 +100,7 @@ function testUi(firm: DocStyles | null = null, admin = true) {
     author: () => null,
     openVersions: vi.fn(),
     nameVersion: vi.fn(),
+    toggleAssistant: vi.fn(),
   } satisfies DocUi;
 }
 

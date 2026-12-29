@@ -12,6 +12,7 @@ import {
   loggedModel,
   MemoryWorkLogSink,
   resetWorkLogWarning,
+  PRODUCT_PURPOSE,
   WORK_PURPOSES,
   withCallContext,
   type WorkLogEntry,
@@ -95,6 +96,13 @@ describe("1. call context: the purpose list", () => {
       expect(p).toMatch(/^[a-z_]+$/);
       expect(p).not.toMatch(PROVIDER_TERMS);
     }
+  });
+
+  it("a product's own purposes have the shape the database takes", () => {
+    const products = /^(docs|clients|meetings|messages|calendar|agreements|review_tables|invoices)_/;
+    const theirs = WORK_PURPOSES.filter((p) => products.test(p));
+    expect(theirs).toContain("docs_ask");
+    for (const p of theirs) expect(p).toMatch(PRODUCT_PURPOSE);
   });
 
   it("every model call in packages/brain/src names its purpose from the list (outside the provider files)", () => {

@@ -23,7 +23,7 @@ afterEach(() => {
 
 const FILING = { kind: "client", id: "c1", label: "Bellhaven", text: "Bellhaven" } as const;
 
-function mount(props: { status: SaveStatus; tooLarge?: boolean; lease?: LeaseNote | null }) {
+function mount(props: { status: SaveStatus; tooLarge?: boolean; lease?: LeaseNote | null; assistant?: { open: boolean; onToggle: () => void } }) {
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -57,6 +57,23 @@ describe("the title bar's save state", () => {
     expect(text).toContain("Couldn't save.");
     expect(text).toContain("Retry");
     expect(text).not.toContain("too long");
+  });
+});
+
+describe("the title bar's AI button", () => {
+  const ai = () => document.querySelector<HTMLButtonElement>('button[aria-label^="AI:"]');
+
+  it("is there where Spector answers, and says whether it's open", () => {
+    const onToggle = vi.fn();
+    mount({ status: "saved", assistant: { open: true, onToggle } });
+    expect(ai()!.getAttribute("aria-pressed")).toBe("true");
+    act(() => ai()!.click());
+    expect(onToggle).toHaveBeenCalledOnce();
+  });
+
+  it("isn't drawn where it's off", () => {
+    mount({ status: "saved" });
+    expect(ai()).toBeNull();
   });
 });
 

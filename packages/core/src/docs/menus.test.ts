@@ -232,6 +232,7 @@ describe("the menus", () => {
       { "Spelling and grammar": ["spell_check", "show_spelling", "—", "firm_dictionary"] },
       "word_count",
       "review_suggestions",
+      "ask_spector",
     ]);
     expect(outline(menu("help").items)).toEqual(["shortcuts", "menu_search"]);
   });
