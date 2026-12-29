@@ -62,7 +62,11 @@ describe("who reads and writes them", () => {
     const [c, p] = [await client(), await person()];
     const put = (at: { c?: string; p?: string }, host = "app.hubspot.com", outside = "30") =>
       code(pg.query("insert into public.integration_links (workspace_id, client_id, person_id, tool, account, host, kind, outside_id, made, created_by) values ($1, $2, $3, 'hubspot', '1', $4, 'company', $5, true, $6)", [firm, at.c ?? null, at.p ?? null, host, outside, dana]));
-    expect([await put({}), await put({ c, p }), await put({ c }, "evil.example/x"), await put({ c }, "app.hubspot.com", "30/../../settings")]).toEqual(["23514", "23514", "23514", "23514"]);
+    expect([await put({}), await put({ c, p }), await put({ c }, "app.hubspot.com", "30/../../settings")]).toEqual(["23514", "23514", "23514"]);
+    // The link on a colleague's screen is made from it, so it's HubSpot's own address or nothing.
+    for (const host of ["evil.example", "evil.example/x", "hubspot.com", "app.hubspot.com.evil.example", "app-.hubspot.com", "app.hubspot.com/x", "app.hubspot.com\nevil.example"])
+      expect([host, await put({ c }, host)]).toEqual([host, "23514"]);
+    expect([await put({ c }, "app.hubspot.com", "31"), await put({ c }, "app-na2.hubspot.com", "32"), await put({ c }, "app-eu1.hubspot.com", "33")]).toEqual(["ok", "ok", "ok"]);
     expect(await put({ c })).toBe("ok");
   });
 });

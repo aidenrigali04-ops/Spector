@@ -19,8 +19,9 @@ create table public.integration_links (
   tool text not null check (tool in ('hubspot')),
   -- An id there is only one account's.
   account text not null check (account ~ '^[A-Za-z0-9_-]{1,64}$'),
-  -- Where the account is opened, for "Open in HubSpot": it depends on where HubSpot keeps it.
-  host text not null check (host ~ '^[a-z0-9-]+(\.[a-z0-9-]+){1,4}$'),
+  -- Where the account is opened, for "Open in HubSpot": it depends on where HubSpot keeps it. Only HubSpot's own addresses
+  -- (HUBSPOT_HOST in the app), so nobody can point a colleague's link at another site. Another tool's migration adds its own.
+  host text not null check (host ~ '^app(-[a-z0-9]+)?\.hubspot\.com$'),
   kind text not null check (kind in ('company', 'contact')),
   outside_id text not null check (outside_id ~ '^[A-Za-z0-9_-]{1,64}$'),
   -- The import made the client or person. If not, Spector had them.
