@@ -1020,6 +1020,15 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - A cap, or a flat fee, in an agreement with the client alone is never held against one matter's fees.
 - The link opens the agreement, not the clause in it.
 
+### From M5, Slice 6c (time from your day; 2026-12-29)
+
+- **Something the person won't bill for stays in the list.** There's no way to say "not this one". It's left without hours each time, and it's gone from sight on another day.
+- An entry recorded here has no task or activity code, on a matter that asks for them too. They're added on the entry.
+- A document counts when the person saved it that day. Reading it, or commenting on it, leaves nothing to suggest. Messages and emails aren't read either.
+- A call or a meeting written up in Clients is suggested to whoever wrote it, not to a colleague who was there.
+- One day at a time, and what ran past midnight is on the day it began.
+- **A sheet opened from code doesn't give the keyboard back when it closes.** `Dialog` in `components/ui/overlay.tsx` does and `Sheet` doesn't, unless it's given its `trigger`, as this one now is. About two dozen other places open one from code. `Sheet` can take the same few lines `Dialog` has.
+
 ### From M5, Slice 7a (the firm's letterhead on its bills; 2026-12-29)
 
 - A PDF and an email show the firm's name when the logo is an SVG. Drawing one there needs a step that turns it into a picture.
@@ -1690,3 +1699,8 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - Two people of one last name whose first names look nothing alike ("Bob" and "Robert") are read together only at the same client.
 - Cleanup reads the first 5,000 clients and the first 5,000 people by name.
 - What Cleanup found is kept while the page is open, and is gone on a reload. What was accepted or dismissed stays.
+
+### From Case Review, record reading and the client's AI choice (2026-12-29)
+
+- A scanned page that wasn't read because its client declined AI use stays unread if they allow it later. Removing the record and adding it again reads it, and a page's text can always be typed in.
+- The connector doesn't open a matter whose client declined, so its citations can't be checked together with that matter's facts. The citations alone can be, if the text doesn't name the client.
