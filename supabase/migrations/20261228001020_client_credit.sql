@@ -309,7 +309,7 @@ revoke all on function public.client_credit_refund(uuid, uuid, jsonb) from publi
 grant execute on function public.client_credit_refund(uuid, uuid, jsonb) to authenticated, service_role;
 
 -- ───────────────────────────── the list ─────────────────────────────
--- As 20261228001050's: an invoice the client's credit paid is paid, not credited.
+-- As 20261228001016's: an invoice the client's credit paid is paid, not credited.
 create or replace view public.invoice_index with (security_invoker = true) as
   select i.id, i.workspace_id, i.number, i.status,
          case
@@ -330,7 +330,7 @@ create or replace view public.invoice_index with (security_invoker = true) as
 
 -- ───────────────────────────── what they change ─────────────────────────────
 
--- As 20261228001050's: the client's credit moves on a finalized invoice too.
+-- As 20261228001016's: the client's credit moves on a finalized invoice too.
 create or replace function private.lock_invoice()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
@@ -382,7 +382,7 @@ begin
 end;
 $$;
 
--- As 20261228001150's: nothing goes back of what is kept as the client's credit.
+-- As 20261228001019's: nothing goes back of what is kept as the client's credit.
 create or replace function private.refund_payments(p_invoice uuid, p_key uuid, p_refunds jsonb, p_reason text)
 returns bigint language plpgsql security definer set search_path = '' as $$
 declare
@@ -579,7 +579,7 @@ $$;
 revoke all on function public.invoice_finalize(uuid, uuid, integer, bigint) from public, anon;
 grant execute on function public.invoice_finalize(uuid, uuid, integer, bigint) to authenticated, service_role;
 
--- As 20261228001050's, and the client's credit used on it is theirs again. One that credit paid in full, with no money
+-- As 20261228001016's, and the client's credit used on it is theirs again. One that credit paid in full, with no money
 -- received on it, is voided too: nothing else would let its work be billed again.
 create or replace function public.invoice_void(p_invoice uuid, p_reason text)
 returns public.invoices language plpgsql security definer set search_path = '' as $$
@@ -622,7 +622,7 @@ begin
 end;
 $$;
 
--- As 20261228001150's: what is past the amount owed is refunded, kept as the client's credit (`keeps`), or credit of
+-- As 20261228001019's: what is past the amount owed is refunded, kept as the client's credit (`keeps`), or credit of
 -- theirs given back (`credit_back_cents`).
 create or replace function public.credit_note_issue(p_invoice uuid, p_key uuid, p_fields jsonb)
 returns public.credit_notes language plpgsql security definer set search_path = '' as $$
@@ -779,7 +779,7 @@ begin
 end;
 $$;
 
--- As 20261228001150's, but not one that kept money or gave credit back.
+-- As 20261228001019's, but not one that kept money or gave credit back.
 create or replace function public.credit_note_void(p_credit_note uuid, p_reason text)
 returns public.credit_notes language plpgsql security definer set search_path = '' as $$
 declare
@@ -817,7 +817,7 @@ begin
 end;
 $$;
 
--- As 20261228001150's, with the client's credit.
+-- As 20261228001019's, with the client's credit.
 create or replace function public.pay_page(p_token text, p_viewed boolean default false)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
@@ -900,7 +900,7 @@ begin
 end;
 $$;
 
--- As 20261224010250's and 20261228001150's: an invoice the client's credit paid in full is still sent, to say so.
+-- As 20261224010250's and 20261228001019's: an invoice the client's credit paid in full is still sent, to say so.
 create or replace function public.invoice_send(p_invoice uuid, p_note text default null)
 returns uuid language plpgsql security definer set search_path = '' as $$
 declare
@@ -987,7 +987,7 @@ begin
 end;
 $$;
 
--- As 20261228001150's, with what the new rows mean.
+-- As 20261228001019's, with what the new rows mean.
 create or replace function private.audit_invoice_event()
 returns trigger language plpgsql security definer set search_path = '' as $$
 declare

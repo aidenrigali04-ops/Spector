@@ -539,7 +539,7 @@ Migration `20261228001019_refunds.sql`. Browser spec `apps/web/e2e/local-refunds
 
 ### Slice 4c: built (2026-12-28)
 
-Migration `20261228001250_client_credit.sql`. Browser spec `apps/web/e2e/local-refunds-credit.spec.ts` (4 tests).
+Migration `20261228001020_client_credit.sql`. Browser spec `apps/web/e2e/local-refunds-credit.spec.ts` (4 tests).
 
 - **Keep it as their credit** sits beside *Refund it* on a credit note that takes back money already paid. Money in operating is kept, newest payment first. Money from trust is refunded, and only for what the rest can't cover. The credit note says how much was kept, and can't be voided.
 - **It pays the client's next invoice by itself**, oldest credit first, when that invoice is finalized. The review shows *Client's credit* and what is due after it, read again each time the review opens. If another invoice has used the credit since, finalizing stops and the review shows the new amount. An invoice the credit covers in full is paid; its email says so and asks for nothing.
