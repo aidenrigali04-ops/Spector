@@ -25,7 +25,9 @@ vi.mock("@/lib/member", async (importActual) => {
 });
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 
-const { sendInvoice, setInvoiceReminders } = await import("@/app/(paper)/(app)/invoices/actions");
+const { sendInvoice } = await import("@/app/(paper)/(app)/invoices/actions");
+const { saveBillingSettings } = await import("@/app/(paper)/(app)/settings/invoicing/actions");
+const { readBillingSettingsOn } = await import("./settings");
 const { advanceBillingClock, recordPayment } = await import("@/app/(paper)/(app)/invoices/payments/actions");
 const { deliverDueEmail, emailOn, readLocalEmails, readInvoiceEmailsOn, readReminderSettingsOn } = await import("./email");
 const { payLinkToken } = await import("./pay-link");
@@ -43,6 +45,12 @@ const ok = <T extends { ok: boolean }>(r: T): Extract<T, { ok: true }> => {
   if (!r.ok) throw new Error(JSON.stringify(r));
   return r as Extract<T, { ok: true }>;
 };
+
+/** Sets the firm's reminders as Settings, Invoicing does. */
+async function setReminders(remindersOn: boolean, reminderOffsets: number[]) {
+  const seen = (await db.asMember(dana, (q) => readBillingSettingsOn(q, firmId)))!.settings;
+  return saveBillingSettings({ settings: { ...seen, remindersOn, reminderOffsets }, seen });
+}
 
 /** A new invoice on the contract dispute for `cents`, billed to Marcus Hale; finalized by Dana unless `draft`. */
 async function invoice(cents: number, draft = false): Promise<{ id: string; dueOn: string | null }> {
@@ -159,11 +167,11 @@ describe("sending an invoice", () => {
 describe("reminders and receipts", () => {
   it("an admin turns reminders on; one goes on the due date, and none once the invoice is paid", async () => {
     as("priya");
-    expect(await setInvoiceReminders(true, [0])).toMatchObject({ ok: false });
+    expect(await setReminders(true, [0])).toMatchObject({ ok: false });
     as("dana");
     const inv = await invoice(90000);
     const number = await numberOf(inv.id);
-    ok(await setInvoiceReminders(true, [0, 7]));
+    ok(await setReminders(true, [0, 7]));
     expect(await asViewer((q, v) => readReminderSettingsOn(q, v.firm.id))).toEqual({ on: true, offsets: [0, 7] });
     ok(await advanceBillingClock({ to: inv.dueOn! }));
     const reminders = () => mailFor(number).filter((m) => m.kind === "reminder");
@@ -178,7 +186,7 @@ describe("reminders and receipts", () => {
     ok(await advanceBillingClock({ days: 7 }));
     expect(reminders()).toHaveLength(1);
     expect(await events(inv.id)).toContain("reminder_sent");
-    ok(await setInvoiceReminders(false, [0, 7]));
+    ok(await setReminders(false, [0, 7]));
   }, 120_000);
 
   it("an online payment's receipt says what was received and carries no PDF", async () => {

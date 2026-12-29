@@ -101,7 +101,8 @@ export async function readInvoiceOn(q: Queryable, firmId: string, id: string): P
             i.approval_returned_at as "returnedAt", i.approval_return_note as "returnNote",
             (select p.display_name from public.profiles p where p.id = i.approved_by) as "approvedByName",
             i.approved_at as "approvedAt",
-            w.name as "firmName", w.timezone as "timeZone", s.time_increment_minutes as "timeIncrementMinutes",
+            w.name as "firmName", w.timezone as "timeZone", -- The increment it was billed by, once the database keeps one on each invoice.
+            coalesce((to_jsonb(i) ->> 'time_increment_minutes')::integer, s.time_increment_minutes) as "timeIncrementMinutes",
             s.payment_instructions as "paymentInstructions"
      from public.invoices i
      join public.invoice_index v on v.id = i.id
