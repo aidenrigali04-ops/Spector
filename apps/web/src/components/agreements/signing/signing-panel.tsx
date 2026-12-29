@@ -1,9 +1,12 @@
 "use client";
 
+import { formatMoney } from "@spector/core";
 import { FIELD_INFO, RECIPIENT_COLORS, type AgreementField } from "@spector/core/agreements";
 import { clsx } from "clsx";
 import { CalendarCheck, Check, ChevronRight } from "lucide-react";
 import { useState, type Ref } from "react";
+import { dueAfterSigning, type SigningRetainer } from "@/lib/agreement-retainers";
+import { formatDay } from "@/lib/billing";
 import type { SigningRecipient, SigningView } from "@/server/agreements/signing";
 import { Avatar, Checkbox } from "../../ui";
 
@@ -89,6 +92,33 @@ export function PanelIntro({ view, inSpector, approving }: { view: SigningView; 
         ) : null}
       </div>
     </div>
+  );
+}
+
+/** What the client is asked to pay once everyone has signed: before they sign, that it's coming; after, where it stands. */
+export function RetainerNote({ retainer: r, view, className }: { retainer: SigningRetainer; view: SigningView; className?: string }) {
+  const firm = view.firm.name;
+  const money = formatMoney(r.amountCents);
+  const held = `It goes into ${firm}'s trust account, and stays yours until the firm earns it.`;
+  const { request } = r;
+  const said = !request
+    ? { title: `A ${money} retainer`, text: `Once everyone has signed, ${firm} asks you for it, ${dueAfterSigning(r.dueInDays)}. ${held}` }
+    : request.status === "canceled"
+      ? null
+      : request.status === "paid"
+        ? { title: `Your ${money} retainer is paid`, text: held }
+        : request.leftCents === 0
+          ? { title: `Your ${money} retainer is on its way`, text: "The bank transfer takes a few days to arrive. There's nothing more to do." }
+          : {
+              title: `${request.leftCents < r.amountCents ? `${formatMoney(request.leftCents)} of your ${money} retainer` : `Your ${money} retainer`} is due ${formatDay(request.dueOn)}`,
+              text: view.host ? `${firstName(view.host.name)} can give you the link to pay it. ${held}` : held,
+            };
+  if (!said) return null;
+  return (
+    <section aria-label="Retainer" className={clsx("rounded-md border border-line bg-surface px-3 py-2.5", className)}>
+      <h2 className="text-sm font-semibold text-ink">{said.title}</h2>
+      <p className="mt-0.5 text-xs leading-relaxed text-ink-2">{said.text}</p>
+    </section>
   );
 }
 

@@ -301,7 +301,7 @@ export const AGREEMENT_ACTIONS = {
   send_agreement: {
     title: "Send for signature",
     description:
-      "Send a ready draft for signature: its text and values are frozen, each signer gets a signing link (one at a time, in order, when signing order is on), and the messages wait in the outbox for the firm to pass on (copy the link or open it in their mail app: there is no email service). Ready means: someone signs, every party with fields has a signer, every signer has a field, and no variable is empty. With sign_first, the lawyer sending it (who must be one of its signers) signs first: they go to the front of the signing order, the result's sign_path is their own signing page, and everyone else's link opens once they've signed, so the client receives a copy the firm has already signed. Someone at the firm signs in Spector, never by a link passed on to themselves. A draft someone was asked to approve sends only once approved, and only as it was approved (see request_agreement_approval). The chat never signs for anyone: it hands the lawyer the page.",
+      "Send a ready draft for signature: its text and values are frozen, each signer gets a signing link (one at a time, in order, when signing order is on), and the messages wait in the outbox for the firm to pass on (copy the link or open it in their mail app: there is no email service). Ready means: someone signs, every party with fields has a signer, every signer has a field, and no variable is empty. With sign_first, the lawyer sending it (who must be one of its signers) signs first: they go to the front of the signing order, the result's sign_path is their own signing page, and everyone else's link opens once they've signed, so the client receives a copy the firm has already signed. Someone at the firm signs in Spector, never by a link passed on to themselves. A draft someone was asked to approve sends only once approved, and only as it was approved (see request_agreement_approval). With retainer, the client's signers are asked for that much, into the firm's trust account, once everyone has signed: only on a matter whose billing the lawyer sees, and only when they name the amount themselves. The chat never signs for anyone: it hands the lawyer the page.",
     effect: "send",
     approval: "lawyer",
     input: z.object({
@@ -311,6 +311,11 @@ export const AGREEMENT_ACTIONS = {
       expires_in_days: z.number().int().min(1).max(365).default(DEFAULT_EXPIRES_IN_DAYS),
       remind_every_days: z.number().int().min(1).max(30).nullable().default(DEFAULT_REMIND_EVERY_DAYS),
       sign_first: z.boolean().default(false),
+      /** Money asked of the client once everyone has signed, into trust: cents, and the days after signing it's due. */
+      retainer: z
+        .object({ amount_cents: z.number().int().min(1).max(9_999_999_999), due_in_days: z.number().int().min(0).max(365) })
+        .nullable()
+        .default(null),
     }),
   },
   get_my_signing_link: {

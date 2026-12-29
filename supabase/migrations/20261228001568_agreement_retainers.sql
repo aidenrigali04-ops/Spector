@@ -50,7 +50,9 @@ create table public.agreement_retainers (
   foreign key (agreement_id, workspace_id) references public.agreements (id, workspace_id) on delete cascade,
   foreign key (retainer_id, workspace_id) references public.retainer_requests (id, workspace_id) on delete cascade
 );
-create index agreement_retainers_request on public.agreement_retainers (retainer_id) where retainer_id is not null;
+create index agreement_retainers_agreement on public.agreement_retainers (agreement_id, workspace_id);
+create index agreement_retainers_request on public.agreement_retainers (retainer_id, workspace_id);
+create index agreement_retainers_set_by on public.agreement_retainers (set_by);
 alter table public.agreement_retainers enable row level security;
 revoke all on public.agreement_retainers from anon, authenticated;
 grant select on public.agreement_retainers to authenticated;
@@ -59,7 +61,8 @@ create policy agreement_retainers_read on public.agreement_retainers for select 
   exists (select 1 from public.agreements a where a.id = agreement_id and private.can_see_invoice_on(a.workspace_id, a.matter_id))
 );
 
--- The signers who are asked: those who aren't at the firm.
+-- The signers who are asked: who signs as the client (a second one is 'client_2'), and isn't at the firm. A guarantor or
+-- the other side is never asked for the client's retainer.
 create or replace function private.agreement_client_signers(p_agreement uuid)
 returns setof public.agreement_recipients language plpgsql stable security invoker set search_path = '' as $$
 begin
@@ -68,7 +71,7 @@ begin
   end if;
   return query
     select r.* from public.agreement_recipients r
-    where r.agreement_id = p_agreement and r.role = 'signer'
+    where r.agreement_id = p_agreement and r.role = 'signer' and r.role_key ~ '^client(_[0-9]+)?$'
       and not exists (
         select 1 from public.workspace_members wm join public.profiles p on p.id = wm.user_id
         where wm.workspace_id = r.workspace_id and lower(p.email) = lower(r.email))
@@ -121,7 +124,7 @@ begin
     raise exception 'A retainer is due within a year of signing.' using errcode = '22023';
   end if;
   if not exists (select 1 from private.agreement_client_signers(ag.id)) then
-    raise exception 'Nobody outside the firm signs this, so there''s no one to ask for a retainer.' using errcode = 'P0001', hint = 'agreement_not_ready';
+    raise exception 'Nobody signs this as the client, so there''s no one to ask for a retainer.' using errcode = 'P0001', hint = 'agreement_not_ready';
   end if;
   insert into public.agreement_retainers (agreement_id, workspace_id, amount_cents, due_in_days, by_email, set_by)
   values (ag.id, ag.workspace_id, p_amount_cents, p_due_in_days, coalesce(p_by_email, false), me)
@@ -255,7 +258,7 @@ declare
 begin
   for c in
     select conname, pg_catalog.pg_get_constraintdef(oid) as def from pg_catalog.pg_constraint
-    where conrelid = 'public.notifications'::regclass and conname in ('notifications_kind_check', 'notifications_detail_kind')
+    where conrelid = 'public.notifications'::regclass and conname in ('notifications_kind_check', 'notifications_detail_kind', 'notifications_record_needed')
   loop
     if c.def not like '%ARRAY[%' then
       raise exception 'notifications check % has no list of kinds', c.conname;
@@ -321,10 +324,15 @@ begin
     end;
     update public.agreement_retainers set retainer_id = case when why is null then r.id end, stopped_by = why where agreement_id = new.id;
     if why is not null then
-      perform private.tell_retainer_unasked(ask.set_by, new.matter_id, new.workspace_id, why);
+      -- On its own: a notice that can't be written leaves what stopped it on the agreement's page.
+      begin
+        perform private.tell_retainer_unasked(ask.set_by, new.matter_id, new.workspace_id, why);
+      exception when others then
+        raise warning 'Could not tell of the retainer on agreement %: % (%)', new.id, sqlerrm, sqlstate;
+      end;
     end if;
   exception when others then
-    raise warning 'Could not say that the retainer on agreement % was not asked for: % (%)', new.id, sqlerrm, sqlstate;
+    raise warning 'Could not keep what became of the retainer on agreement %: % (%)', new.id, sqlerrm, sqlstate;
   end;
   return null;
 end;
@@ -379,6 +387,8 @@ begin
   for t in select x #> '{attrs,rows}' from jsonb_array_elements(body) x where x ->> 'type' = 'agreementFeeTable' loop
     continue when jsonb_typeof(t) is distinct from 'array';
     for r in select x from jsonb_array_elements(t) x loop
+      -- A row with nothing in it isn't one.
+      continue when coalesce(btrim(r ->> 'service'), '') = '' and coalesce(btrim(r ->> 'detail'), '') = '' and r ->> 'cents' is null;
       for k in select g[1] from regexp_matches(coalesce(r ->> 'service', '') || ' ' || coalesce(r ->> 'detail', ''),
                                                '\[([A-Za-z][A-Za-z0-9]*\.[A-Za-z][A-Za-z0-9]*)\]', 'g') g loop
         if coalesce(btrim(new.variables ->> k), '') = '' then

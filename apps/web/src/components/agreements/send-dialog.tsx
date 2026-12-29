@@ -1,11 +1,13 @@
 "use client";
 
-import { DEFAULT_EXPIRES_IN_DAYS, isOwnParty, RECIPIENT_COLORS, RECIPIENT_ROLE_LABELS, sendProblems } from "@spector/core/agreements";
-import { CircleCheck, PenLine, TriangleAlert } from "lucide-react";
+import { formatMoney, parseMoney } from "@spector/core";
+import { DEFAULT_EXPIRES_IN_DAYS, isOwnParty, RECIPIENT_COLORS, RECIPIENT_ROLE_LABELS, sendProblems, signsAsClient } from "@spector/core/agreements";
+import { CircleCheck, Landmark, PenLine, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { agreementAction } from "@/app/(paper)/(app)/agreements/actions";
+import { RETAINER_DAYS, type AgreementRetainer } from "@/lib/agreement-retainers";
 import type { AgreementDetail, OutboxMessage, SendResult } from "@/server/agreements/queries";
 import { Badge, Button, Callout, Dialog, Field, Input, Select, Switch, Textarea } from "../ui";
 import { HandledNote, MessageActions, OUTBOX_KIND } from "./outbox";
@@ -14,7 +16,8 @@ import { HandledNote, MessageActions, OUTBOX_KIND } from "./outbox";
  * Send for signature, as PandaDoc's send screen: who gets it and in what order, the message they get, how long it
  * stays open, and anything that stops it going out. Sending freezes the text and opens each signer's link. A lawyer
  * who signs it can sign first: they go to the front, sign straight away, and the client's link opens after, so the
- * client receives a copy the firm has already signed.
+ * client receives a copy the firm has already signed. On a matter they bill on, they can also have the client asked for
+ * a retainer once everyone has signed.
  */
 
 const EXPIRY = [7, 14, 30, 60, 90] as const;
@@ -24,12 +27,18 @@ export const names = (people: { name: string }[]) =>
   people.length <= 1 ? (people[0]?.name ?? "") : `${people.slice(0, -1).map((p) => p.name).join(", ")} and ${people.at(-1)!.name}`;
 const REMIND = [1, 2, 3, 5, 7] as const;
 
+/** The most a retainer is asked for: what Invoicing's own amounts go up to. */
+const MOST_CENTS = 9_999_999_999;
+
 export function SendDialog({
   agreement: a,
+  retainer: asking = null,
   onClose,
   onSent,
 }: {
   agreement: AgreementDetail;
+  /** What it asks the client to pay, when the reader sees its matter's billing. */
+  retainer?: AgreementRetainer | null;
   onClose: () => void;
   /** Sent; `signPath` when the lawyer signs first, the page they're taken to. */
   onSent: (signPath?: string) => void;
@@ -45,6 +54,7 @@ export function SendDialog({
   const remindDays = remind === null || (REMIND as readonly number[]).includes(remind) ? REMIND : [...REMIND, remind].sort((x, y) => x - y);
   const [error, setError] = useState<string | null>(null);
   const [sending, start] = useTransition();
+  const amountInput = useRef<HTMLInputElement>(null);
   const copied = a.recipients.filter((r) => r.role === "cc");
   // The lawyer signs first by default when they're one of the signers: the usual way an engagement goes out.
   const [signFirst, setSignFirst] = useState(a.me !== null);
@@ -52,10 +62,31 @@ export function SendDialog({
   const signers = [...(mine ? [mine] : []), ...a.recipients.filter((r) => r.role !== "cc" && r !== mine)];
   const others = signers.filter((r) => r !== mine);
   const inOrder = a.signing_order || Boolean(mine);
+  // A retainer once everyone has signed. The amount starts as the agreement's text has it, and so does what an earlier
+  // sending asked for; it's asked for only when they turn it on.
+  const clients = a.recipients.filter((r) => r.role === "signer" && signsAsClient(r.role_key) && !r.in_app);
+  const canAsk = asking?.canAsk === true && clients.length > 0;
+  const inText = a.usedVariables.includes("Fee.Retainer") ? parseMoney(a.variables["Fee.Retainer"] ?? "") : null;
+  const [asks, setAsks] = useState(Boolean(asking?.asks));
+  const [amount, setAmount] = useState(() => {
+    const cents = asking?.asks?.amountCents ?? inText;
+    return cents ? formatMoney(cents).slice(1) : "";
+  });
+  const [days, setDays] = useState<number>(asking?.asks?.dueInDays ?? 14);
+  const dayChoices = (RETAINER_DAYS as readonly number[]).includes(days) ? RETAINER_DAYS : [...RETAINER_DAYS, days].sort((x, y) => x - y);
+  const cents = parseMoney(amount);
+  const amountError = !amount.trim() ? "Say how much." : cents === null || cents < 1 || cents > MOST_CENTS ? "Write an amount, as 2,500.00." : null;
+  const [amountLeft, setAmountLeft] = useState(false);
 
   const send = () =>
     start(async () => {
       setError(null);
+      const retainer = canAsk && asks && cents !== null && !amountError ? { amount_cents: cents, due_in_days: days } : null;
+      if (canAsk && asks && !retainer) {
+        setAmountLeft(true);
+        amountInput.current?.focus();
+        return;
+      }
       const r = await agreementAction("send_agreement", {
         agreement_id: a.id,
         // Left as it was, each recipient's subject says sign or approve, as fits them.
@@ -64,6 +95,7 @@ export function SendDialog({
         expires_in_days: expires,
         remind_every_days: remind,
         sign_first: Boolean(mine),
+        retainer,
       });
       if (!r.ok) {
         setError(r.message);
@@ -207,6 +239,64 @@ export function SendDialog({
             )}
           </Field>
         </div>
+        {canAsk ? (
+          <section aria-label="Retainer" className="rounded-md border border-line px-3 py-2.5">
+            <label className="flex items-start justify-between gap-3">
+              <span className="min-w-0">
+                <span className="flex items-center gap-1.5 text-sm font-medium text-ink">
+                  <Landmark aria-hidden className="size-4 text-accent" />
+                  Ask for a retainer once it&apos;s signed
+                </span>
+                <span className="mt-0.5 block text-xs text-muted">
+                  {asks
+                    ? asking.emailOn
+                      ? `${names(clients)} ${clients.length === 1 ? "gets" : "get"} an email with the link to pay, and can pay from the signed page.`
+                      : `${names(clients)} can pay from the signed page. Email isn't set up, so nothing is sent.`
+                    : "The client pays it into your trust account."}
+                </span>
+              </span>
+              <Switch checked={asks} onCheckedChange={setAsks} aria-label="Ask for a retainer once it's signed" disabled={sending} />
+            </label>
+            {asks ? (
+              <div className="mt-3 flex flex-wrap gap-4">
+                <Field
+                  label="Amount"
+                  error={amountLeft && amountError ? amountError : undefined}
+                  hint={inText && cents !== inText ? `The agreement says ${formatMoney(inText)}.` : undefined}
+                >
+                  {({ id, describedBy }) => (
+                    <div className="w-40">
+                      <Input
+                        id={id}
+                        ref={amountInput}
+                        aria-describedby={describedBy}
+                        aria-invalid={amountLeft && amountError ? true : undefined}
+                        inputMode="decimal"
+                        placeholder="2,500.00"
+                        value={amount}
+                        maxLength={20}
+                        onChange={(e) => setAmount(e.target.value)}
+                        onBlur={() => setAmountLeft(amount.trim() !== "")}
+                      />
+                    </div>
+                  )}
+                </Field>
+                <Field label="Due">
+                  {({ id }) => (
+                    <div className="w-52">
+                      <Select
+                        id={id}
+                        value={String(days)}
+                        onValueChange={(v) => setDays(Number(v))}
+                        options={dayChoices.map((d) => ({ value: String(d), label: d === 0 ? "The day it's signed" : `${d} ${d === 1 ? "day" : "days"} after signing` }))}
+                      />
+                    </div>
+                  )}
+                </Field>
+              </div>
+            ) : null}
+          </section>
+        ) : null}
         {error ? (
           <Callout tone="danger" title="Not sent">
             {error}

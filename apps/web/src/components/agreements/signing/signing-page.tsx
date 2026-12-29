@@ -17,6 +17,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { finishSigning, signingPageOpened } from "@/app/(paper)/(sign)/sign/[token]/actions";
+import type { SigningRetainer } from "@/lib/agreement-retainers";
 import { scrollWithin } from "@/lib/scroll-within";
 import type { SigningView } from "@/server/agreements/signing";
 import { Button, Checkbox, Dialog, Menu, MenuContent, MenuItem, MenuTrigger, Skeleton } from "../../ui";
@@ -25,7 +26,7 @@ import { roleName } from "../parties";
 import { DeclineDialog } from "./decline-dialog";
 import { SignatureDialog } from "./signature-dialog";
 import { signatureFont } from "./signature-style";
-import { Consent, fieldName, PANEL_BUTTON, PanelIntro, Signers, stepName, YourPart } from "./signing-panel";
+import { Consent, fieldName, PANEL_BUTTON, PanelIntro, RetainerNote, Signers, stepName, YourPart } from "./signing-panel";
 import { PortalLink, StandingPanel, standingOf } from "./standing";
 
 /*
@@ -56,9 +57,22 @@ const matches = (query: string) => (typeof window !== "undefined" && window.matc
 /**
  * `back` is the agreement's page in Spector, when someone at the firm opened it from there ("Sign now"): a way back
  * in the header, and back there, saying so, once they've signed. `portal` is the firm's client portal, when a client
- * opened it from there: a way back too, for them to take when they're done.
+ * opened it from there: a way back too, for them to take when they're done. `retainer` is what the client is asked to
+ * pay once everyone has signed: said before they sign, and paid from here after.
  */
-export function SigningPage({ token, view, back = null, portal = null }: { token: string; view: SigningView; back?: string | null; portal?: string | null }) {
+export function SigningPage({
+  token,
+  view,
+  retainer = null,
+  back = null,
+  portal = null,
+}: {
+  token: string;
+  view: SigningView;
+  retainer?: SigningRetainer | null;
+  back?: string | null;
+  portal?: string | null;
+}) {
   const router = useRouter();
   const { agreement: a, me, firm } = view;
   const tz = firm.timezone;
@@ -474,11 +488,12 @@ export function SigningPage({ token, view, back = null, portal = null }: { token
             {said}
           </p>
           {standing ? (
-            <StandingPanel view={view} standing={standing} back={back} portal={portal} arrived={started || finishing} />
+            <StandingPanel view={view} standing={standing} retainer={retainer} back={back} portal={portal} arrived={started || finishing} />
           ) : canAct ? (
             <>
               <div className={clsx(started && "max-lg:hidden")}>
                 <PanelIntro view={view} inSpector={back !== null} approving={approving} />
+                {retainer ? <RetainerNote retainer={retainer} view={view} className="mt-3" /> : null}
               </div>
               <div className="max-lg:hidden">
                 <YourPart fields={toFill} places={places} isDone={isDone} nextId={started ? (next?.id ?? null) : null} auto={auto} color={color} onGo={goTo} />

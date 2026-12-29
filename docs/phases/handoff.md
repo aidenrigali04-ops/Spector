@@ -95,7 +95,6 @@ Dec 29, about 4:20 am Pacific, after #363 merged. The newest migration on `main`
 **Not started:**
 
 - **M5:** Slice 7 (acceptance), then Slice 6 (AI).
-- **M3:** a retainer asked for in an agreement (Slice 29), agreed with the M5 owner. Fee tables, the first half, are done (#369).
 - **M1:** the other four parts of Clients' AI slice, after the brief. Log from notes (`clients-log`) comes first.
 - **AI owner:** in Docs, in this order: Draft with AI's last part (the firm's templates and clauses word for word), Proofread, findings, Smart fill, Translate, handing work on through chat's cards, and a side-by-side with Gemini in Google Docs. Agreements comes right after Docs' writing tasks, then Calendar and Review Tables.
 - **The connector:** the review panel, `find_authorities` and the demo test (see its section below).
@@ -137,7 +136,7 @@ Last brought up to date on Dec 29 by Merge desk, after #358 merged. What's open 
 | **M3. Messages** | ✅ Slices 1 to 5 (live channels; the composer; threads, direct messages, Activity, Later and tasks; search, history and holds; channels and the sidebar), 6 (AI, on for the live site since Dec 29) and 7 (acceptance) | Nothing unfinished |
 | **M4. Docs** | ✅ Every slice but the AI one merged. Of that: Ask and Summarize, the selection menu, the firm's records, Help me write and changes in one's own words, all on for the live site | The rest of Slice 8 (AI) |
 | **M5. Invoicing** | ✅ Slices 1 to 4, 5a (billing runs), 5b (the Overview, exports, Clients' pages) and 5c (matter budgets, retainer requests) merged | 5d (billing settings), then 7; Slice 6 (AI) follows 5. Email needs a mail provider. |
-| **M6. Agreements and the portal** | ✅ Slices 1 to 28 and the client portal merged | A retainer asked for in the agreement |
+| **M6. Agreements and the portal** | ✅ Slices 1 to 29 and the client portal merged | AI in Agreements (the AI owner's) |
 | **M7. Meetings** | ✅ Slices 1 to 5, R1 to R5, and AI from the typed notes (on for the live site since Dec 29) | Transcription and Zoom wait for the owner |
 | **M8. Review Tables** | ✅ Every slice merged | Nothing open |
 | **S. Site and directory** | ✅ S1 to S28 merged | About waits for the owner. |
@@ -185,7 +184,7 @@ Transcription, recording, Zoom, Gmail and Outlook still wait: they need other pr
 **Who's on what (Dec 29).** A session that finishes its own list takes the next unowned work. What each one is on this minute is under "Right now".
 
 - **The M1 owner session** (it also took over the M6 owner session's list): Clients' AI slice, starting with the Spector brief.
-- **The M3 owner session** (Messages and Meetings): in Agreements, a retainer asked for in the agreement.
+- **The M3 owner session** (Messages and Meetings): nothing open. Agreements' fee tables and retainers are done.
 - **The M5 owner session:** Invoicing's Slices 5 to 7.
 - **The AI owner session:** the shared pattern, Docs' Slice 8, then the AI slices of Agreements, Calendar and Review Tables, in that order. It reviews every other module's AI pull request.
 - **The connector** is built by a session of its own. Ask the owner before you start on it.
@@ -399,7 +398,7 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
   - ✅ Part 6, the firm's own forms (#273, migration `20261228000320`): the Forms tab in Clients, thirteen ready-made forms, and one link where new clients pick what they need. The rules are under "The firm's own forms" in [phase-3-client-portal.md](phase-3-client-portal.md).
   - ✅ Part 7, the builder (#276, no migration): a form is changed where it stands, by dragging questions in and moving them. An attorney still has to read the thirteen templates.
 - ✅ Slice 28: fee tables (#369, no migration). A table of what the firm charges, in an agreement, a template or a clause: Fees on the toolbar. The total is worked out from the rows with Invoicing's arithmetic and never saved, and a price or variable left empty stops it being sent. How it works is under Slice 28 in [m6-agreements-next.md](m6-agreements-next.md).
-- ⬜ Slice 29: a retainer asked for in the agreement, requested when the last person signs. The M3 owner's, on M5's retainer requests (#356).
+- ✅ Slice 29: a retainer asked for in the agreement (#PR, migration `20261228001568_agreement_retainers.sql`). A switch in the Send dialog: the client is asked as the last person signs, into trust, and pays it from the page they signed on. It's one of Invoicing's own requests. If it can't be made the agreement still completes, and whoever set it up is told why. How it works is under Slice 29 in [m6-agreements-next.md](m6-agreements-next.md).
 - ⬜ AI in Agreements: filling in, improving, adding clauses. The AI owner's, right after Docs' writing tasks. What it does and never does is under "AI slices" above.
 
 ### M7. Meetings

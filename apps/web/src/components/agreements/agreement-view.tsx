@@ -39,6 +39,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { agreementAction } from "@/app/(paper)/(app)/agreements/actions";
+import { retainerLine, type AgreementRetainer } from "@/lib/agreement-retainers";
 import { scrollWithin } from "@/lib/scroll-within";
 import type { AgreementChat } from "@/server/agreements/chat";
 import type { AgreementDetail } from "@/server/agreements/queries";
@@ -110,6 +111,7 @@ export function AgreementView({
   reader,
   viewOnly = null,
   filed = null,
+  retainer = null,
   now,
   timeZone,
   justSigned = false,
@@ -123,6 +125,8 @@ export function AgreementView({
   viewOnly?: ViewOnly | null;
   /** The onboarding of a signed engagement filed on its matter from the intake queue, when the reader may take it off. */
   filed?: string | null;
+  /** What it asks the client to pay once it's signed, when the reader sees its matter's billing. */
+  retainer?: AgreementRetainer | null;
   /** When the server read it, so "2h ago" in its progress reads the same there and here. */
   now: string;
   timeZone: string;
@@ -547,6 +551,7 @@ export function AgreementView({
                 </>
               ) : null}
               <TabPanel value="recipients">
+                {retainer?.asks && !draft ? <RetainerAsked asks={retainer.asks} matterId={retainer.matterId} status={saved.status} /> : null}
                 <Recipients agreement={a} editable={draft} viewOnly={looks} numbers={numbers} timeZone={timeZone} pointed={pointed} />
               </TabPanel>
               <TabPanel value="variables">
@@ -582,6 +587,7 @@ export function AgreementView({
       {sending ? (
         <SendDialog
           agreement={a}
+          retainer={retainer}
           onClose={() => setSending(false)}
           onSent={(signPath) => {
             setSending(false);
@@ -830,6 +836,28 @@ function Warnings({
       ) : null}
       {a.recipients.length === 0 ? <p className="text-xs text-muted">Add who signs before sending.</p> : null}
     </div>
+  );
+}
+
+/** The retainer asked for with it: that it will be, the request once it's made, or why the client wasn't asked. */
+function RetainerAsked({ asks, matterId, status }: { asks: NonNullable<AgreementRetainer["asks"]>; matterId: string; status: AgreementDetail["status"] }) {
+  // Declined, expired or withdrawn before everyone signed: nothing is asked.
+  if (!asks.request && !asks.unasked && status !== "sent" && status !== "viewed") return null;
+  const link = asks.request
+    ? { href: `/invoices/retainers/${asks.request.id}`, label: "Open the request" }
+    : !asks.unasked || asks.unasked === "matter"
+      ? null
+      : // A closed matter takes no request until it's open again.
+        { href: `/matters/${matterId}`, label: asks.unasked === "closed" ? "Open the matter" : "Ask for it on the matter" };
+  return (
+    <section aria-label="Retainer" className={clsx("mb-4 rounded-md border px-3 py-2.5 text-sm", asks.unasked ? "border-warn-line bg-warn-soft" : "border-line")}>
+      <p className={asks.unasked ? "text-warn" : "text-ink-2"}>{retainerLine(asks)}</p>
+      {link ? (
+        <Link href={link.href} className="mt-1 inline-block font-medium text-cta hover:underline">
+          {link.label}
+        </Link>
+      ) : null}
+    </section>
   );
 }
 

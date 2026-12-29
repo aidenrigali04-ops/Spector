@@ -192,8 +192,8 @@ export function feeRowsInMarkup(block: string): FeeRow[] | null {
 
 /**
  * What keeps a table from being sent: a service without a name, or without a price, in the order of the text, each
- * once. With the agreement's `values`, a variable in it that has none as well: the database looks for those in the
- * text around a table, not inside one.
+ * once. With the agreement's `values`, a variable in it that has none as well. The database holds a send to the same
+ * (private.agreement_fees_ready): a change here is a change there.
  */
 export function feeTableGaps(doc: PMDoc, values?: Readonly<Record<string, string>>): string[] {
   const gaps = new Set<string>();
