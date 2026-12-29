@@ -24,7 +24,7 @@ import { counted, IMPORT_NOUN } from "./import-parts";
  */
 
 type OnMatch = HubspotImportRequest["onMatch"];
-type Busy = { what: "reading"; kind: HubspotKind; read: number; total: number } | { what: "checking" } | { what: "bringing"; read: number; total: number; more: boolean } | { what: "undoing" } | null;
+type Busy = { what: "reading"; kind: HubspotKind; read: number; total: number } | { what: "checking" } | { what: "bringing" | "undoing"; read: number; total: number; more: boolean } | null;
 
 const WHY = {
   off: "HubSpot can't be used here any more. Nothing was brought in.",
@@ -240,13 +240,17 @@ export function HubspotImport({ setup: given }: { setup: HubspotSetup }) {
   const undo = () =>
     alone(async () => {
       if (!done) return;
-      setBusy({ what: "undoing" });
-      // The last go first, and people first in each, so no client goes while someone is still at it.
-      for (const part of done.results.flatMap((r) => r.parts).reverse()) {
-        if (!part.run || taken.current.has(part.run)) continue;
-        const answer = await undoImport(part.run);
-        if (!answer.ok) return setError(answer.message);
-        taken.current.set(part.run, { deleted: answer.undone.deleted, kept: answer.undone.kept.length });
+      // The last go first, and people first in each, so no client goes while someone is still at it. Each list goes back
+      // whole or not at all.
+      const lists = done.results.flatMap((r) => r.parts).filter((p) => p.run).reverse();
+      const size = (of: typeof lists) => of.reduce((n, p) => n + p.counts.created + p.counts.updated, 0);
+      const back = () => size(lists.filter((p) => taken.current.has(p.run!)));
+      for (const part of lists) {
+        if (taken.current.has(part.run!)) continue;
+        setBusy({ what: "undoing", read: back(), total: size(lists), more: lists.length > 1 });
+        const answer = await undoImport(part.run!);
+        if (!answer.ok) return setError(back() ? `${answer.message} ${back().toLocaleString("en-US")} of ${counted(size(lists), ["record", "records"])} are taken back so far. Undo goes on with the rest.` : answer.message);
+        taken.current.set(part.run!, { deleted: answer.undone.deleted, kept: answer.undone.kept.length });
       }
       const all = [...taken.current.values()];
       setUndone({ deleted: all.reduce((n, t) => n + t.deleted, 0), kept: all.reduce((n, t) => n + t.kept, 0) });
@@ -377,13 +381,13 @@ export function HubspotImport({ setup: given }: { setup: HubspotSetup }) {
 
 function Progress({ busy }: { busy: NonNullable<Busy> }) {
   if (busy.what === "checking") return "Checking them against what's in Spector…";
-  if (busy.what === "undoing") return "Taking them back…";
+  if (busy.what === "undoing" && !busy.more) return "Taking them back…";
   if (busy.what === "bringing" && !busy.more) return "Bringing them in. Keep this page open until it's done.";
   const { read, total } = busy;
   const far = `${Math.min(read, total).toLocaleString("en-US")} of ${total.toLocaleString("en-US")}`;
   return (
     <span className="flex flex-col gap-1.5">
-      <span className="tabular-nums">{busy.what === "reading" ? `Reading ${busy.kind} from HubSpot: ${far}` : `Bringing them in: ${far}. Keep this page open until it's done.`}</span>
+      <span className="tabular-nums">{busy.what === "reading" ? `Reading ${busy.kind} from HubSpot: ${far}` : `${busy.what === "undoing" ? "Taking them back" : "Bringing them in"}: ${far}. Keep this page open until it's done.`}</span>
       <span aria-hidden className="h-1 w-full max-w-60 overflow-hidden rounded-full bg-surface-strong">
         <span className="block h-full rounded-full bg-cta transition-[width] duration-[var(--dur-slow)]" style={{ width: `${total ? Math.min(100, (read / total) * 100) : 0}%` }} />
       </span>

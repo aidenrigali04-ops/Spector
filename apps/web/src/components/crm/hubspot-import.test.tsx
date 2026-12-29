@@ -235,8 +235,12 @@ describe("bringing in from HubSpot", () => {
       undoImport.mockImplementation(async (run: string) => (run === "run-4" && undoImport.mock.calls.length < 5 ? { ok: false, message: "The import wasn't undone. Try again." } : { ok: true, undone: { deleted: 1, kept: [], reverted: 0, unchanged: 0 } }));
       await press(button("Undo"));
       await settle();
-      expect(text()).toContain("The import wasn't undone. Try again.");
+      expect(text()).toContain("The import wasn't undone. Try again. 3 of 8 records are taken back so far. Undo goes on with the rest.");
+      let answer = () => {};
+      undoImport.mockImplementationOnce(() => new Promise((resolve) => (answer = () => resolve({ ok: true, undone: { deleted: 1, kept: [], reverted: 0, unchanged: 0 } }))));
       await press(button("Undo"));
+      expect(text()).toContain("Taking them back: 3 of 8. Keep this page open until it's done.");
+      answer();
       await settle();
       expect(undoImport.mock.calls.map(([run]) => run)).toEqual(["run-7", "run-6", "run-5", "run-4", "run-4", "run-3", "run-2", "run-1", "run-0"]);
       expect(text()).toContain("8 records went to Recently deleted");

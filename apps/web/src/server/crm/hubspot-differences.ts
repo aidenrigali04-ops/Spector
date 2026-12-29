@@ -47,7 +47,12 @@ export async function hubspotDifferences(q: Queryable, firm: string): Promise<{ 
   );
   const out: HubspotDifference[] = [];
   let limited = false;
+  // Straight after a big import the database takes both tables for nearly empty, and would read every client again for each
+  // link. Without nested loops it reads each of them once.
+  const [{ loops }] = (await rows<{ loops: string }>(q, "select current_setting('enable_nestloop') as loops")) as [{ loops: string }];
+  const nested = (as: string) => q.query("select set_config('enable_nestloop', $1, true)", [as]);
   for (const object of ["client", "person"] as const) {
+    await nested("off");
     const found = await rows<{ id: string; name: string; property: string; ours: PropertyValue; theirs: PropertyValue[] }>(
       q,
       // One client may be two of HubSpot's companies: it differs only when it has neither one's. `offset 0` keeps each record
@@ -64,6 +69,7 @@ export async function hubspotDifferences(q: Queryable, firm: string): Promise<{ 
        limit ${SCAN}`,
       [firm],
     );
+    await nested(loops);
     limited ||= found.length === SCAN;
     const viewed = new Set(object === "client" && found.length ? (await rows<{ id: string }>(q, "select i as id from private.view_only_among('client', $1::uuid[]) i", [[...new Set(found.map((f) => f.id))]])).map((v) => v.id) : []);
     const fields = new Map(importFields(object, await liveProperties(q, firm, object)).map((f) => [f.key, f]));

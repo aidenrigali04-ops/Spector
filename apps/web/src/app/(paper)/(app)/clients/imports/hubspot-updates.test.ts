@@ -64,6 +64,7 @@ process.env.SPECTOR_INTEGRATIONS = "hubspot";
 
 const { importFromHubspot } = await import("@/server/crm/hubspot-import");
 const { checkHubspot, checkHubspotForAll, readUpdates, setUpdates } = await import("@/server/crm/hubspot-updates");
+const { alreadyHere } = await import("@/server/crm/hubspot-setup");
 const { importHistory } = await import("@/server/crm/imports");
 const { inbox } = await import("@/server/notifications");
 const { HubspotError } = await import("@/lib/integrations/hubspot");
@@ -714,4 +715,27 @@ describe("a notice that it has stopped", () => {
     expect(await look()).toBe("failed");
     expect(await told()).toEqual([]);
   });
+});
+
+// Reading every client again for each link, these took over a minute each among 1,200, and longer than the database allows
+// among more. Last here: its clients stay.
+describe("a firm that brought in a thousand", () => {
+  it("is looked at, counted and compared without going through its clients for each of them", async () => {
+    const c = await company();
+    await q(
+      `with made as (
+         insert into public.clients (workspace_id, kind, name, status, phone, created_by)
+         select $1, 'organization', 'Heron ' || i || ' Quay', 'client', '617-900-' || lpad(i::text, 4, '0'), $2 from generate_series(1, 1000) i returning id, name, phone)
+       insert into public.integration_links (workspace_id, client_id, tool, account, host, kind, outside_id, made, seen, created_by)
+       select $1, id, 'hubspot', $3, 'app.hubspot.com', 'company', 'h' || split_part(name, ' ', 2), true, jsonb_build_object('phone', phone), $2 from made`,
+      [SEED.firmId, dana, hubspot.account],
+    );
+    await q("update public.clients set phone = '617-901-0007' where name = 'Heron 7 Quay'");
+    c.there({ phone: tel("0199") });
+    const started = performance.now();
+    expect(await look()).toEqual({ changed: 1 });
+    expect(await db!.asMember(dana, (x) => alreadyHere(x, SEED.firmId, { id: hubspot.account, host: "app.hubspot.com" }))).toEqual({ companies: 1001, contacts: 0 });
+    expect((await readUpdates(who(), { differing: true }))!.differing!.n).toBeGreaterThan(0);
+    expect(performance.now() - started).toBeLessThan(15_000);
+  }, 300_000);
 });

@@ -513,7 +513,7 @@ describe("a go that follows one they checked", () => {
     const started = performance.now();
     const [done] = await bring([companies(...names)], { dry: true });
     expect(done!.counts).toMatchObject({ created: 0, refused: 0 });
-    expect(performance.now() - started).toBeLessThan(40_000);
+    expect(performance.now() - started).toBeLessThan(15_000);
   }, 120_000);
 
   it("finds the client of a contact whose company came in an earlier go", async () => {

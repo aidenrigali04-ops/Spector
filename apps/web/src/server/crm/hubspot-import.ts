@@ -249,6 +249,13 @@ function keepOurs(before: Raw, fileRows: Row[], fields: ReadonlyMap<string, Impo
 export const KIND = { companies: "company", contacts: "contact" } as const;
 
 /**
+ * A link whose client or person is still here, and theirs to see. Who's here is listed once and each link looked up in that:
+ * joined to the links instead, straight after a big import, every client was read again for each of them.
+ */
+export const STILL_HERE = `(l.client_id in (select c.id from public.clients c where c.workspace_id = $1 and c.deleted_at is null)
+  or l.person_id in (select p.id from public.people p where p.workspace_id = $1 and p.deleted_at is null))`;
+
+/**
  * Which client or person each of these is, from the imports before this one. Only one they can open: someone else's import
  * may have made one they can't, and theirs goes on as if it hadn't. The newest, where one that was deleted is back.
  */

@@ -6,7 +6,7 @@ import { withHubspot, type HubspotTrouble } from "@/lib/integrations/hubspot-rea
 import { asViewer, row, rows } from "@/server/sql";
 import { administers, getViewer } from "@/server/viewer";
 import { propertiesIn } from "./custom-properties";
-import { KIND } from "./hubspot-import";
+import { KIND, STILL_HERE } from "./hubspot-import";
 import { HUBSPOT_FILE } from "./imports";
 
 /** What the "Bring in from HubSpot" page starts with. */
@@ -33,9 +33,7 @@ export async function alreadyHere(q: Queryable, firm: string, account: HubspotAc
     q,
     `select l.kind, count(distinct l.outside_id)::int as n
      from public.integration_links l
-     left join public.clients c on c.id = l.client_id and c.deleted_at is null
-     left join public.people p on p.id = l.person_id and p.deleted_at is null
-     where l.workspace_id = $1 and l.tool = 'hubspot' and l.account = $2 and (c.id is not null or p.id is not null)
+     where l.workspace_id = $1 and l.tool = 'hubspot' and l.account = $2 and ${STILL_HERE}
      group by l.kind`,
     [firm, account.id],
   );
