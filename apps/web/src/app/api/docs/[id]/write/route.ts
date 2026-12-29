@@ -66,7 +66,8 @@ export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/w
     // Too much to read: said without using one of their questions for the day. An empty one is where writing starts.
     const given = docGiven({ title: doc.title, passages });
     if (passages.length && "stop" in given) return answer({ writing: { status: "too_long" }, revision: doc.revision });
-    const filed = await recordsFor(doc, member, { words: [ask.request, ...(ask.redo?.earlier ?? []), ask.redo?.change].filter(Boolean).join("\n"), picks: ask.picks });
+    const typed = [ask.request, ...(ask.redo?.earlier ?? []), ask.redo?.change].filter(Boolean).join("\n");
+    const filed = await recordsFor(doc, member, { words: typed, picks: ask.picks });
     // Stopped while the records were read: it uses none of the day's questions.
     if (request.signal.aborted) return answer({ error: "Spector couldn't write this. Try again." }, 499);
     // The nearest passage at or above the caret's block: one with nothing in it has none of its own.
@@ -75,6 +76,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/w
       feature: "docs-write",
       member,
       clientIds: [doc.client.id, ...(filed?.clientIds ?? [])],
+      typed,
       matterId: doc.matter?.id ?? null,
       signal: request.signal,
       recorded: docsFixtureModel,

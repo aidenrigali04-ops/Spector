@@ -44,6 +44,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/messages/[c
       feature: "messages-tasks",
       member,
       clientIds: clientId ? [clientId] : [],
+      typed: null,
       matterId,
       signal: request.signal,
       recorded: messagesFixtureModel,

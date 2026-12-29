@@ -7,7 +7,7 @@ import { memberOf, openLocalDb, SEED, seedLocalFirm, type LocalDb, type MemberRo
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { draftLibrary } from "./draft-library";
 import { misspelledFor } from "./misspelled";
-import { AI_DECLINED_COPY } from "../ai/consent";
+import { AI_DECLINED_COPY, EARLIER_LEFT_OUT, namesDeclinedCopy } from "../ai/consent";
 import { AI_LIMIT_COPY, AI_NO_RECORDING_COPY, AI_SPEND_COPY, runAiFeature } from "../ai/run";
 
 /**
@@ -268,6 +268,60 @@ describe("the firm's records in an answer", () => {
     } finally {
       await declined(SEED.clients.ridgeway, null);
     }
+  });
+});
+
+describe("what the person typed", () => {
+  const RIDGEWAY = "Ridgeway Holdings LLC";
+  const declines = async (run: () => Promise<void>) => {
+    const say = (value: false | null) => db.asServer((q) => q.query("update public.clients set ai_consent = $2 where id = $1", [SEED.clients.ridgeway, value]));
+    await say(false);
+    try {
+      await run();
+    } finally {
+      await say(null);
+    }
+  };
+
+  it("stops at the name of a client who declined AI use, in every box, and uses none of the day's questions", async () => {
+    const id = await newDoc(TERMS);
+    as("dana");
+    const names = `The same as ${RIDGEWAY} has.`;
+    const change = { draft: [{ kind: "paragraph", text: "A bill is late after 30 days." }], change: "Shorter" };
+    const boxes = [
+      () => ask(id, { kind: "question", question: names }),
+      () => write(id, { request: names, after: 1 }),
+      () => write(id, { request: "A late fee clause", after: 1, redo: { ...change, change: names } }),
+      () => write(id, { request: "A late fee clause", after: 1, redo: { ...change, earlier: [names] } }),
+      () => rewrite(id, { words: [names], targets: [whole(1, NOTICE)] }),
+      () => rewrite(id, { style: "plainer", words: [names, "Shorter"], draft: [NOTICE], targets: [whole(1, NOTICE)] }),
+    ];
+    const mine = async () => (await logged()).filter((r) => r.memberId === dana);
+    const before = await mine();
+    await declines(async () => {
+      for (const box of boxes) {
+        const { status, body } = await box();
+        expect([status, body.error]).toEqual([403, namesDeclinedCopy(RIDGEWAY)]);
+      }
+      // Priya can't open that client, so its choice isn't said to them.
+      as("priya");
+      expect((await ask(id, { kind: "question", question: names })).body.error).not.toBe(namesDeclinedCopy(RIDGEWAY));
+    });
+    as("dana");
+    expect(await mine()).toEqual(before);
+  });
+
+  it("goes on without an earlier question that names one, and says so", async () => {
+    const id = await newDoc();
+    as("dana");
+    const earlier = [{ question: `What does ${RIDGEWAY} pay?`, answer: "It isn't in this document." }];
+    const question = { kind: "question", question: "How does it end?", earlier };
+    expect((await ask(id, question)).body.notRead).not.toContain(EARLIER_LEFT_OUT);
+    await declines(async () => {
+      const { status, body } = await ask(id, question);
+      expect([status, body.reading?.status]).toEqual([200, "answered"]);
+      expect(body.notRead).toEqual([EARLIER_LEFT_OUT]);
+    });
   });
 });
 
@@ -1039,7 +1093,7 @@ describe("who may ask", () => {
 
 describe("a feature's run", () => {
   const RECORDED = { NODE_ENV: "development", SPECTOR_FIXTURE_MODE: "true" };
-  const input = (call: () => Promise<string>) => ({ feature: "docs-read" as const, member: people.dana, clientIds: [], recorded: docsFixtureModel, call });
+  const input = (call: () => Promise<string>) => ({ feature: "docs-read" as const, member: people.dana, clientIds: [], typed: null, recorded: docsFixtureModel, call });
 
   it("isn't started past the person's daily limit, or when it can't be counted", async () => {
     const call = vi.fn(async () => "x");
@@ -1048,6 +1102,16 @@ describe("a feature's run", () => {
     expect(await runAiFeature(input(call), RECORDED, counter(null))).toMatchObject({ ok: false, status: 503 });
     expect(call).not.toHaveBeenCalled();
     expect(await runAiFeature(input(call), RECORDED, counter(true))).toEqual({ ok: true, data: "x" });
+  });
+
+  it("isn't started when it can't be told whether what was typed names a client who declined AI use", async () => {
+    const call = vi.fn(async () => "x");
+    const tryStart = vi.fn(async () => true);
+    const down = vi.spyOn(db, "asMember").mockRejectedValueOnce(new Error("down"));
+    await expect(runAiFeature({ ...input(call), typed: "Add a late fee" }, RECORDED, { counter: () => ({ tryStart }) })).rejects.toThrow("down");
+    down.mockRestore();
+    expect(call).not.toHaveBeenCalled();
+    expect(tryStart).not.toHaveBeenCalled();
   });
 
   it("says what a person can do when the firm's cap is reached, and never prints what was asked", async () => {
