@@ -114,6 +114,7 @@ export function LedesDialog({
         {gaps.noTask || gaps.noKeeper ? (
           <Callout tone="warn" title="Some clients' systems may refuse this file">
             {[gaps.noTask ? `${linesHave(gaps.noTask)} no task code.` : null, gaps.noKeeper ? `${linesHave(gaps.noKeeper)} no timekeeper.` : null].filter(Boolean).join(" ")}
+            {gaps.noTask ? " Codes go on the time, or on the draft before it is finalized." : ""}
           </Callout>
         ) : null}
         {keepers.length ? (

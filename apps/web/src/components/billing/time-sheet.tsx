@@ -24,6 +24,7 @@ import type { Timekeeper } from "@/server/billing/invoice";
 import { useShell } from "../shell/shell-context";
 import { Badge, Button, Callout, Dialog, EmptyState, Field, FOCUS_RING, Input, Segmented, Sheet, Textarea } from "../ui";
 import { BillingNav } from "./billing-nav";
+import { ActivityOptions, TaskOptions } from "./code-options";
 import { ExportButton } from "./export-dialog";
 import { NativeSelect } from "./native-select";
 import { TIMER_EVENT } from "./timer-control";
@@ -58,6 +59,7 @@ export function TimeSheet({
   administers,
   everyone,
   exportsOn = false,
+  codeMatters = [],
 }: {
   days: string[];
   today: string;
@@ -72,6 +74,8 @@ export function TimeSheet({
   everyone: boolean;
   /** Whether the database can record an export yet. */
   exportsOn?: boolean;
+  /** The matters whose time is asked for a task and an activity code. */
+  codeMatters?: string[];
 }) {
   const [sheet, setSheet] = useState<SheetState | null>(null);
   const who = everyone ? "&who=all" : "";
@@ -231,6 +235,8 @@ export function TimeSheet({
                     <span className="block truncate text-xs text-muted">
                       {matterLabel({ number: i.matterNumber, name: i.matterName })}
                       {everyone || i.personId !== viewer.id ? ` · ${i.personName}` : ""}
+                      {i.taskCode ? ` · ${i.taskCode}` : ""}
+                      {i.activityCode ? ` · ${i.activityCode}` : ""}
                     </span>
                   </span>
                   {i.billable !== "billable" ? <Badge tone="neutral">{BILLABLE_LABELS[i.billable]}</Badge> : null}
@@ -248,6 +254,7 @@ export function TimeSheet({
           key={sheet.entry?.id ?? `${sheet.matterId}-${sheet.day}`}
           state={sheet}
           matters={matters}
+          codeMatters={codeMatters}
           timekeepers={timekeepers}
           viewer={viewer}
           seesBilling={seesBilling}
@@ -349,6 +356,7 @@ function QuickEntry({ matters, day }: { matters: TimeMatter[]; day: string }) {
 function EntrySheet({
   state,
   matters,
+  codeMatters,
   timekeepers,
   viewer,
   seesBilling,
@@ -357,6 +365,7 @@ function EntrySheet({
 }: {
   state: SheetState;
   matters: TimeMatter[];
+  codeMatters: string[];
   timekeepers: Timekeeper[];
   viewer: { id: string; name: string };
   seesBilling: boolean;
@@ -379,6 +388,16 @@ function EntrySheet({
   const [rate, setRate] = useState(initialRate);
   // Sent only when typed: otherwise a moved entry takes the rate in force on its new matter, person or day.
   const rateTyped = rate.trim() !== "" && rate !== initialRate;
+  const [task, setTask] = useState(e?.taskCode ?? "");
+  const [activity, setActivity] = useState(e?.activityCode ?? "");
+  // Once shown, the codes stay while the sheet is open, so choosing None doesn't take the field away.
+  const [codesShown, setCodesShown] = useState(Boolean(e?.taskCode || e?.activityCode));
+  const [codesAsked, setCodesAsked] = useState(false);
+  const codesOpen = codesShown || codesAsked || codeMatters.includes(matterId);
+  const setCode = (set: (code: string) => void) => (ev: React.ChangeEvent<HTMLSelectElement>) => {
+    set(ev.target.value);
+    setCodesShown(true);
+  };
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -401,6 +420,9 @@ function EntrySheet({
         billable,
         timekeeperId: administers ? keeper : null,
         rateCents: seesBilling && rateTyped ? rateCents : null,
+        // Only what was changed: a code from elsewhere that isn't in the lists stays as it is.
+        ...(task === (e?.taskCode ?? "") ? {} : { taskCode: task || null }),
+        ...(activity === (e?.activityCode ?? "") ? {} : { activityCode: activity || null }),
       });
       if (!r.ok) return setError(r.message);
       notify(e ? "Entry saved" : `Recorded ${formatHours(minutes)} h`);
@@ -446,7 +468,9 @@ function EntrySheet({
           {e === null ? (
             <Button variant="ghost" onClick={startTimer} disabled={pending || !matterId}>
               <Clock aria-hidden className="size-4" />
-              Start timer instead
+              <span>
+                Start timer<span className="max-sm:hidden"> instead</span>
+              </span>
             </Button>
           ) : null}
           <span className="flex-1" />
@@ -516,6 +540,29 @@ function EntrySheet({
           <Field label="Narrative" hint="What was done, as the client will read it on the invoice.">
             {({ id, describedBy }) => <Textarea id={id} rows={3} maxLength={2000} value={narrative} onChange={(ev) => setNarrative(ev.target.value)} aria-describedby={describedBy} />}
           </Field>
+          {codesOpen ? (
+            <div className="grid grid-cols-2 gap-3 max-sm:grid-cols-1">
+              <Field label="Task code" optional>
+                {({ id }) => (
+                  <NativeSelect id={id} value={task} onChange={setCode(setTask)} autoFocus={codesAsked}>
+                    <TaskOptions current={e?.taskCode ?? ""} />
+                  </NativeSelect>
+                )}
+              </Field>
+              <Field label="Activity code" optional>
+                {({ id }) => (
+                  <NativeSelect id={id} value={activity} onChange={setCode(setActivity)}>
+                    <ActivityOptions current={e?.activityCode ?? ""} />
+                  </NativeSelect>
+                )}
+              </Field>
+            </div>
+          ) : locked || !mine ? null : (
+            <Button size="sm" variant="ghost" className="self-start" onClick={() => setCodesAsked(true)}>
+              <Plus aria-hidden />
+              Add task code
+            </Button>
+          )}
           <div className="flex flex-col gap-1.5">
             <span className="text-sm font-medium text-ink">Billing</span>
             <Segmented aria-label="Billing" value={billable} onValueChange={setBillable} options={BILLABLE_KINDS.map((k) => ({ value: k, label: BILLABLE_LABELS[k] }))} fill size="sm" />

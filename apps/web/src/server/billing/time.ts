@@ -13,11 +13,13 @@ const WORK_SELECT = `
   c.name as "clientName", w.person_id::text as "personId", w.person_name as "personName", w.day::text as day,
   w.minutes, w.quantity, w.rate_cents::float8 as "rateCents", w.amount_cents::float8 as "amountCents",
   w.description, w.billable, w.expense_type as "expenseType", (w.receipt_path is not null) as "hasReceipt",
+  te.task_code as "taskCode", te.activity_code as "activityCode",
   w.state, w.invoice_id::text as "invoiceId", w.invoice_number as "invoiceNumber", w.version`;
 const WORK_FROM = `
   from public.work_items w
   join public.matters m on m.id = w.matter_id
-  join public.clients c on c.id = w.client_id`;
+  join public.clients c on c.id = w.client_id
+  left join public.time_entries te on w.kind = 'time' and te.id = w.id`;
 
 /** Work between two days (inclusive), one person's or everyone's the reader can see, newest day first. */
 export function workItemsOn(
@@ -56,6 +58,13 @@ export function timeMattersOn(q: Queryable, firmId: string): Promise<TimeMatter[
      order by c.name, m.number nulls last, m.name`,
     [firmId],
   );
+}
+
+/** Which of these matters ask for task codes on their time: litigation, bankruptcy, and any of a client that is billed by LEDES file. */
+export async function takesCodesOn(q: Queryable, matterIds: string[]): Promise<string[]> {
+  // The live database learns this a few minutes after the code does.
+  if (matterIds.length === 0 || !(await row<{ on: boolean }>(q, `select to_regprocedure('private.matter_takes_codes(uuid)') is not null as "on"`))?.on) return [];
+  return (await rows<{ id: string }>(q, "select x::text as id from unnest($1::uuid[]) x where private.matter_takes_codes(x)", [matterIds])).map((r) => r.id);
 }
 
 /** Whether the reader records time at this firm (everyone but staff). */

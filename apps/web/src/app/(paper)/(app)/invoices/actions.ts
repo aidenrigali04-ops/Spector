@@ -40,6 +40,8 @@ const Line = z.object({
   noCharge: z.boolean().optional(),
   writeDownCents: z.number().int().min(0).max(MAX_CENTS).optional(),
   adjustNote: z.string().max(500).optional(),
+  taskCode: z.string().regex(/^[A-Z]\d{3}$/).nullable().optional(),
+  activityCode: z.string().regex(/^[A-Z]\d{3}$/).nullable().optional(),
 });
 const Draft = z.object({
   terms: z.string().refine((t) => parseTerms(t) !== null),
@@ -142,6 +144,9 @@ export async function saveInvoiceDraft(
     no_charge: l.kind !== "adjustment" && l.noCharge === true,
     write_down_cents: l.kind !== "adjustment" && !l.noCharge ? (l.writeDownCents ?? 0) : 0,
     adjust_note: l.adjustNote?.trim() || null,
+    // Named here, a line has these and not its time entry's, none included. Left out, it has its entry's.
+    task_code: l.kind === "time" ? l.taskCode : null,
+    activity_code: l.kind === "time" ? l.activityCode : null,
   }));
   const { data, error } = await tryAsViewer(async (q) => {
     const saved = await row<{ version: number; matterId: string; subtotalCents: number; discountCents: number; totalCents: number }>(

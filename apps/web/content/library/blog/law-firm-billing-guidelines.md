@@ -101,7 +101,7 @@ Ten minutes a matter, before the invoice leaves.
 7. Read it as the client. Would you pay it?
 
 ```next
-Set rates by client, matter and lawyer in Spector, review time before it's billed, and send a clean PDF. It makes LEDES 1998B files too, but without task codes for now, so a client who requires codes needs an extra tool.
+Set rates by client, matter and lawyer in Spector, review time before it's billed, and send a clean PDF. It makes LEDES 1998B files too, with the task and activity codes you put on your time.
 ```
 
 ## If a line is rejected
