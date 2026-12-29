@@ -261,7 +261,7 @@ describe("a blank that's filled", () => {
     expect(now.body_text).toContain(scope);
     expect(now.missing).not.toContain("Engagement.Scope");
     // Somebody else has it filled in by now: theirs stays, and so does everything that came with it.
-    expect(await set(id, { "Engagement.Scope": "ours", "Fee.Retainer": "$5,000" }, { "Engagement.Scope": "", "Fee.Retainer": "" })).toMatchObject({ ok: false, message: "Scope of work has been changed since. It was left as it is now." });
+    expect(await set(id, { "Engagement.Scope": "ours", "Fee.Retainer": "$5,000" }, { "Engagement.Scope": "", "Fee.Retainer": "" })).toMatchObject({ ok: false, message: "Scope of work has been changed since. It was left as it is now, and nothing else was changed." });
     expect((await detail(id)).variables).toEqual(now.variables);
     expect(await set(id, { "Engagement.Scope": "" }, { "Engagement.Scope": scope })).toMatchObject({ ok: true });
     expect((await detail(id)).missing).toContain("Engagement.Scope");

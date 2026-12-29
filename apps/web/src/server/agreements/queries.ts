@@ -728,7 +728,7 @@ export async function setAgreementVariablesOn(
   );
   if (!a) throw new AgreementNotFound();
   const other = Object.entries(expected).find(([k, v]) => (a.variables[k] ?? "").trim() !== v.trim());
-  if (other) throw new AgreementInvalid(`${variableInfo(other[0]).label} has been changed since. It was left as it is now.`);
+  if (other) throw new AgreementInvalid(`${variableInfo(other[0]).label} has been changed since. It was left as it is now${Object.keys(values).length > 1 ? ", and nothing else was changed" : ""}.`);
   const next: VariableValues = { ...a.variables };
   for (const [k, v] of Object.entries(values)) {
     if (v.trim()) next[k] = v.trim();
