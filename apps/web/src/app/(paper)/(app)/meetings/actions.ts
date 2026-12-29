@@ -25,7 +25,6 @@ import { randomUUID } from "node:crypto";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { createEvent } from "@/app/(paper)/(app)/calendar/actions";
-import { moveUpdate } from "@/app/(paper)/(app)/clients/follow-through-actions";
 import { meetingDetail } from "@/server/meetings/queries";
 import { call, tryAsViewer, type DbError } from "@/server/sql";
 import { getViewer } from "@/server/viewer";
@@ -739,7 +738,26 @@ export async function unshareMeeting(id: string): Promise<{ ok: true } | { ok: f
 
 /** Sends a recap an attorney was asked to read first. The database lets only an attorney, an admin or an owner. */
 export async function sendHeldRecap(updateId: string): Promise<{ ok: true } | { ok: false; message: string }> {
-  const r = await moveUpdate(updateId, "sent");
-  if (r.ok) refresh();
-  return r.ok ? { ok: true } : r;
+  const gone = "This was deleted, or you no longer have access to it.";
+  if (!ID.safeParse(updateId).success) return { ok: false, message: gone };
+  const { data, error } = await tryAsViewer(
+    async (q) =>
+      (
+        await q.query(
+          `update public.client_updates u set status = 'sent'
+            where u.id = $1 and u.deleted_at is null and exists (select 1 from public.meeting_recaps r where r.update_id = u.id)`,
+          [updateId],
+        )
+      ).affectedRows ?? 0,
+  );
+  if (error) {
+    if (error.code === "42501") return { ok: false, message: /attorney/i.test(error.message) ? error.message : gone };
+    // The triggers' own refusals are written for people ("A sent update can't be changed.").
+    if (error.code === "23514" && /^[A-Z].*\.$/.test(error.message)) return { ok: false, message: error.message };
+    console.error("[spector] Couldn't send a held recap", error);
+    return { ok: false, message: "Couldn't send the recap. Try again." };
+  }
+  if (!data) return { ok: false, message: gone };
+  refresh();
+  return { ok: true };
 }
