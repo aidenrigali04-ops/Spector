@@ -752,6 +752,7 @@ git config user.email "<that address>"
 - **Don't run anything that calls a paid AI model without the owner's yes.** That includes `pnpm evals:live`. Building an AI slice on recorded fixtures needs no yes.
 - **Every SQL function must be callable by signed-in people and refuse inside.** `rls.test.ts` checks it.
 - **The product is Spector.** Write "Spector" in copy and code, and `SPECTOR_` in env names.
+- `Sheet` and `Dialog` (`components/ui/overlay.tsx`) give the keyboard back to what had it when they close, opened by a trigger or from code. Pass `onCloseAutoFocus` only to send it somewhere else.
 
 ## Agreements: where the code is
 
