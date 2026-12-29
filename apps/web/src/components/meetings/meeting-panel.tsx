@@ -222,6 +222,12 @@ function FollowUp({ meeting: m }: { meeting: MeetingDetail }) {
               const r = await scheduleFollowUp(m.id, input);
               if (!r.ok) return r;
               setOpen(false);
+              if (r.left.length)
+                notify(
+                  `${new Intl.ListFormat("en").format(r.left)} ${r.left.length === 1 ? "wasn't" : "weren't"} invited: ${
+                    input.matterId ? "they can't open this matter" : input.clientId ? "they can't open this client" : "they've left the firm"
+                  }.`,
+                );
               if (r.id) router.push(`/meetings/${r.id}`);
               else
                 notify(

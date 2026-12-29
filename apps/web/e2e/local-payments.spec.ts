@@ -44,7 +44,11 @@ test.describe("getting paid", () => {
     await expect(payments(page)).toContainText("Card •••• 0002");
     await expect(payments(page)).toContainText("Your card was declined.");
     // Money has been received, so it is corrected, not voided.
-    await expect(page.getByRole("button", { name: "Void" })).toHaveCount(0);
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await expect(page.getByRole("menuitem", { name: "Issue credit note" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Void invoice" })).toHaveCount(0);
+    await expect(page.getByRole("menuitem", { name: "Revise invoice" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
 
     await page.getByRole("button", { name: "Record payment" }).click();
     const sheet = page.getByRole("dialog", { name: "Record payment" });

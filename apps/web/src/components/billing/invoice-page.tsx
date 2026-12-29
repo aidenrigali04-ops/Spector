@@ -1,15 +1,20 @@
 "use client";
 
 import { billableMinutes, formatHours, formatMoney, parseTerms, PAYMENT_METHODS, paymentMethodLabel, termsLabel, type LineKind, type PaymentMethod } from "@spector/core";
+import { ChevronDown } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
+import { reviseInvoice } from "@/app/(paper)/(app)/invoices/correction-actions";
 import { approveInvoice, deleteInvoiceDraft, duplicateInvoice, markInvoiceUncollectible, pauseInvoiceReminders, requestInvoiceApproval, returnInvoice, voidInvoice, type Done } from "@/app/(paper)/(app)/invoices/actions";
-import { adjustmentText, writtenOffCents, formatDay, formatInstant, formatInstantDay, type InvoiceDetail, type InvoiceEvent, type InvoiceLine } from "@/lib/billing";
+import { adjustmentText, writtenOffCents, formatDay, formatInstant, formatInstantDay, type CreditNote, type InvoiceDetail, type InvoiceEvent, type InvoiceLine } from "@/lib/billing";
 import { reminderStepText } from "@/lib/billing-email";
 import type { InvoicePayment } from "@/lib/billing-pay";
 import { PageBody } from "../shell/page-body";
-import { Button, Callout, Dialog, Field, FOCUS_RING, Table, TBody, TD, TH, THead, Textarea, type ButtonVariant } from "../ui";
+import { Button, Callout, Field, FOCUS_RING, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Table, TBody, TD, TH, THead, Textarea } from "../ui";
+import { ActionDialog } from "./action-dialog";
+import { IssueCreditNote } from "./credit-note-sheet";
+import { InvoiceCreditNotes } from "./invoice-credit-notes";
 import { InvoicePayments } from "./invoice-payments";
 import { SendInvoice } from "./send-invoice";
 import { InvoiceStatusBadge } from "./invoices-index";
@@ -23,13 +28,17 @@ const SECTIONS: { kind: LineKind; title: string }[] = [
   { kind: "adjustment", title: "Adjustments" },
 ];
 
+/** What the More menu opens. */
+type Step = "revise" | "credit" | "uncollectible" | "void";
+
 /**
- * One invoice: its amount and status, what can be done to it, who it bills, its lines, its payments and what has
- * happened to it.
+ * One invoice: its amount and status, what can be done to it, who it bills, its lines, its payments, its credit notes
+ * and what has happened to it.
  */
 export function InvoicePage({
   invoice,
   payments = [],
+  creditNotes = [],
   today,
   payPath,
   emailOn = false,
@@ -39,6 +48,7 @@ export function InvoicePage({
 }: {
   invoice: InvoiceDetail;
   payments?: InvoicePayment[];
+  creditNotes?: CreditNote[];
   today: string;
   payPath: string | null;
   /** Whether Spector can send email here. */
@@ -80,26 +90,28 @@ export function InvoicePage({
     });
   };
 
-  const voidDialog = (
-    <ActionDialog
-      label="Void"
-      triggerVariant="danger"
-      title="Void invoice"
-      description="A void invoice keeps its number and is no longer owed. This can't be undone."
-      confirm="Void invoice"
-      confirmVariant="destructive"
-      disabled={reason.trim() === ""}
-      run={async () => {
-        const r = await voidInvoice(invoice.id, reason);
-        if (r.ok) router.refresh();
-        return r;
-      }}
-    >
-      <Field label="Reason" hint="Up to 500 characters. It is kept with the invoice.">
-        {({ id, describedBy }) => <Textarea id={id} aria-describedby={describedBy} value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} />}
-      </Field>
-    </ActionDialog>
-  );
+  // What can still be corrected, and how: nothing received, it is voided or revised; otherwise a credit note.
+  const owing = invoice.status === "open" || invoice.status === "uncollectible";
+  const processingCents = payments.reduce((sum, p) => sum + (p.status === "processing" ? p.amountCents : 0), 0);
+  const canCredit = owing && invoice.canCredit && invoice.amountDueCents - processingCents > 0;
+  const canVoid = owing && invoice.amountPaidCents === 0;
+  const credited = invoice.creditedCents > 0;
+
+  const [step, setStep] = useState<Step | null>(null);
+  const more = useRef<HTMLButtonElement>(null);
+  const stepProps = (name: Step) => ({
+    open: step === name,
+    onOpenChange: (open: boolean) => setStep(open ? name : null),
+    // The menu item that opened it is gone, so the keyboard goes back to the menu's button.
+    onCloseAutoFocus: (e: Event) => {
+      e.preventDefault();
+      more.current?.focus();
+    },
+  });
+  const choose = (name: Step) => () => {
+    setReason("");
+    setStep(name);
+  };
 
   return (
     <PageBody>
@@ -125,6 +137,22 @@ export function InvoicePage({
               </Link>
             </div>
             {invoice.duplicateOfNumber ? <p className="text-sm text-muted">Duplicated from {invoice.duplicateOfNumber}</p> : null}
+            {invoice.revisionOf ? (
+              <p className="text-sm text-muted">
+                Replaces{" "}
+                <Link href={`/invoices/${invoice.revisionOf.id}`} className={`text-ink-2 ${LINK}`}>
+                  {invoice.revisionOf.number}
+                </Link>
+              </p>
+            ) : null}
+            {invoice.revisedAs ? (
+              <p className="text-sm text-muted">
+                Replaced by{" "}
+                <Link href={`/invoices/${invoice.revisedAs.id}`} className={`text-ink-2 ${LINK}`}>
+                  {invoice.revisedAs.number ?? "a draft"}
+                </Link>
+              </p>
+            ) : null}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {draft ? (
@@ -148,40 +176,42 @@ export function InvoicePage({
               </>
             ) : (
               <>
-                {(invoice.status === "open" || invoice.status === "uncollectible") && invoice.amountPaidCents === 0 ? voidDialog : null}
-                {invoice.status === "open" ? (
-                  <ActionDialog
-                    label="Mark uncollectible"
-                    title="Mark as uncollectible?"
-                    description="The invoice stops counting as outstanding. It keeps its number and can still be voided."
-                    confirm="Mark uncollectible"
-                    confirmVariant="primary"
-                    run={async () => {
-                      const r = await markInvoiceUncollectible(invoice.id);
-                      if (r.ok) router.refresh();
-                      return r;
-                    }}
-                  />
-                ) : null}
-                <Button onClick={duplicate} disabled={pending}>
-                  Duplicate
-                </Button>
-                {invoice.status === "open" && remindersOn && !remindersPaused ? (
-                  <Button onClick={() => setPaused(true)} disabled={pending}>
-                    Pause reminders
-                  </Button>
-                ) : null}
-                {invoice.status === "open" ? (
-                  <SendInvoice invoice={invoice} emailOn={emailOn} payPath={payPath} openAtStart={sendNow} sentBefore={invoice.events.some((e) => e.type === "sent")} />
-                ) : null}
+                <Menu>
+                  <MenuTrigger asChild ref={more}>
+                    <Button disabled={pending}>
+                      More
+                      <ChevronDown aria-hidden />
+                    </Button>
+                  </MenuTrigger>
+                  <MenuContent align="end">
+                    {canVoid ? (
+                      <MenuItem disabled={credited} onSelect={choose("revise")}>
+                        <Blocked by={credited}>Revise invoice</Blocked>
+                      </MenuItem>
+                    ) : null}
+                    {canCredit ? <MenuItem onSelect={choose("credit")}>Issue credit note</MenuItem> : null}
+                    <MenuItem onSelect={duplicate}>Duplicate</MenuItem>
+                    <MenuItem asChild>
+                      <a href={`/invoices/${invoice.id}/pdf?download=1`}>Download PDF</a>
+                    </MenuItem>
+                    {invoice.status === "open" && remindersOn && !remindersPaused ? <MenuItem onSelect={() => setPaused(true)}>Pause reminders</MenuItem> : null}
+                    {owing && (canVoid || invoice.status === "open") ? <MenuSeparator /> : null}
+                    {invoice.status === "open" ? <MenuItem onSelect={choose("uncollectible")}>Mark uncollectible</MenuItem> : null}
+                    {canVoid ? (
+                      <MenuItem destructive disabled={credited} onSelect={choose("void")}>
+                        <Blocked by={credited}>Void invoice</Blocked>
+                      </MenuItem>
+                    ) : null}
+                  </MenuContent>
+                </Menu>
                 <Button asChild>
                   <a href={`/invoices/${invoice.id}/pdf`} target="_blank" rel="noopener">
                     View PDF
                   </a>
                 </Button>
-                <Button asChild>
-                  <a href={`/invoices/${invoice.id}/pdf?download=1`}>Download PDF</a>
-                </Button>
+                {invoice.status === "open" ? (
+                  <SendInvoice invoice={invoice} emailOn={emailOn} payPath={payPath} openAtStart={sendNow} sentBefore={invoice.events.some((e) => e.type === "sent")} />
+                ) : null}
               </>
             )}
           </div>
@@ -273,6 +303,7 @@ export function InvoicePage({
           {draft ? null : (
             <>
               <Total label="Amount paid" cents={invoice.amountPaidCents} />
+              {credited ? <Total label="Credit notes" cents={-invoice.creditedCents} /> : null}
               <Total label="Amount due" cents={invoice.amountDueCents} strong />
             </>
           )}
@@ -280,6 +311,8 @@ export function InvoicePage({
       </section>
 
       {draft || !payPath ? null : <InvoicePayments invoice={invoice} payments={payments} today={today} payPath={payPath} />}
+
+      <InvoiceCreditNotes invoice={invoice} notes={creditNotes} emailOn={emailOn} />
 
       <section aria-labelledby="invoice-timeline" className="flex flex-col gap-3">
         <h2 id="invoice-timeline" className="text-base font-semibold text-ink">
@@ -298,7 +331,77 @@ export function InvoicePage({
             ))}
         </ol>
       </section>
+
+      {canVoid && !credited ? (
+        <>
+          <ActionDialog
+            {...stepProps("revise")}
+            title="Revise invoice"
+            description={`${invoice.number} is voided, and a draft with the same lines opens for you to correct. The new invoice gets its own number and says which one it replaces.`}
+            confirm="Void and revise"
+            confirmVariant="primary"
+            disabled={reason.trim() === ""}
+            run={async () => {
+              const r = await reviseInvoice(invoice.id, reason);
+              if (r.ok) router.push(`/invoices/${r.id}/edit`);
+              return r;
+            }}
+          >
+            <Reason value={reason} onChange={setReason} />
+          </ActionDialog>
+          <ActionDialog
+            {...stepProps("void")}
+            title="Void invoice"
+            description="A void invoice keeps its number and is no longer owed. This can't be undone."
+            confirm="Void invoice"
+            confirmVariant="destructive"
+            disabled={reason.trim() === ""}
+            run={async () => {
+              const r = await voidInvoice(invoice.id, reason);
+              if (r.ok) router.refresh();
+              return r;
+            }}
+          >
+            <Reason value={reason} onChange={setReason} />
+          </ActionDialog>
+        </>
+      ) : null}
+      {invoice.status === "open" ? (
+        <ActionDialog
+          {...stepProps("uncollectible")}
+          title="Mark as uncollectible?"
+          description="The invoice stops counting as outstanding. It keeps its number and can still be paid or corrected."
+          confirm="Mark uncollectible"
+          confirmVariant="primary"
+          run={async () => {
+            const r = await markInvoiceUncollectible(invoice.id);
+            if (r.ok) router.refresh();
+            return r;
+          }}
+        />
+      ) : null}
+      {canCredit ? <IssueCreditNote {...stepProps("credit")} invoice={invoice} notes={creditNotes} processingCents={processingCents} emailOn={emailOn} /> : null}
     </PageBody>
+  );
+}
+
+/** Why an invoice is voided or revised. */
+function Reason({ value, onChange }: { value: string; onChange: (reason: string) => void }) {
+  return (
+    <Field label="Reason" hint="Up to 500 characters. It is kept with the invoice.">
+      {({ id, describedBy }) => <Textarea id={id} aria-describedby={describedBy} value={value} maxLength={500} onChange={(e) => onChange(e.target.value)} />}
+    </Field>
+  );
+}
+
+/** A menu item, with what to do first when a credit note stands in its way. */
+function Blocked({ by, children }: { by: boolean; children: React.ReactNode }) {
+  if (!by) return children;
+  return (
+    <span className="py-1.5">
+      <span className="block">{children}</span>
+      <span className="block text-xs text-muted">Void its credit note first</span>
+    </span>
   );
 }
 
@@ -308,6 +411,8 @@ function eventText(event: InvoiceEvent): string {
   const detail = (key: string) => (typeof event.details[key] === "string" ? (event.details[key] as string) : null);
   switch (event.type) {
     case "created": {
+      const replaces = detail("revision_of_number");
+      if (replaces) return `${who} started this draft to replace ${replaces}`;
       const from = detail("duplicate_of_number");
       return from ? `${who} duplicated it from ${from}` : `${who} started this draft`;
     }
@@ -321,6 +426,16 @@ function eventText(event: InvoiceEvent): string {
       const reason = detail("reason");
       return reason ? `${who} voided it: ${reason}` : `${who} voided it`;
     }
+    case "revised":
+      return `${who} opened a draft to replace it`;
+    case "credit_note_issued":
+      return `${who} issued credit note ${detail("number") ?? ""} for ${money(event)}`;
+    case "credit_note_voided": {
+      const reason = detail("reason");
+      return `${who} voided credit note ${detail("number") ?? ""}${reason ? `: ${reason}` : ""}`;
+    }
+    case "credit_note_sent":
+      return `${event.actorName ?? "Spector"} sent credit note ${detail("number") ?? ""} by email${toText(event)}`;
     case "marked_uncollectible":
       return `${who} marked it uncollectible`;
     case "pdf_stored":
@@ -334,7 +449,7 @@ function eventText(event: InvoiceEvent): string {
     case "receipt_sent":
       return `A receipt for ${money(event)} was sent${toText(event)}`;
     case "email_failed":
-      return `${event.details.kind === "reminder" ? "A reminder" : event.details.kind === "receipt" ? "A receipt" : "The invoice"} could not be emailed${toText(event)}, after three tries`;
+      return `${event.details.kind === "reminder" ? "A reminder" : event.details.kind === "receipt" ? "A receipt" : event.details.kind === "credit_note" ? "A credit note" : "The invoice"} could not be emailed${toText(event)}, after three tries`;
     case "reminders_paused":
       return `${event.actorName ?? "Someone"} paused reminders for this invoice`;
     case "reminders_resumed":
@@ -612,68 +727,5 @@ function ApprovalCallout({ invoice, note, setNote }: { invoice: InvoiceDetail; n
     >
       The matter&apos;s lead attorney, an admin or the owner approves this invoice before it is finalized.
     </Callout>
-  );
-}
-
-/** A button that asks before it acts: the dialog shows what the action answered when it was refused. */
-function ActionDialog({
-  label,
-  triggerVariant = "secondary",
-  title,
-  description,
-  confirm,
-  confirmVariant,
-  disabled = false,
-  run,
-  children,
-}: {
-  label: string;
-  triggerVariant?: ButtonVariant;
-  title: string;
-  description: string;
-  confirm: string;
-  confirmVariant: ButtonVariant;
-  disabled?: boolean;
-  run: () => Promise<Done>;
-  children?: React.ReactNode;
-}) {
-  const [open, setOpen] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, start] = useTransition();
-
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    start(async () => {
-      const r = await run();
-      if (!r.ok) return setError(r.message);
-      setOpen(false);
-    });
-  };
-
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(o) => {
-        setOpen(o);
-        if (!o) setError(null);
-      }}
-      trigger={<Button variant={triggerVariant}>{label}</Button>}
-      title={title}
-      description={description}
-    >
-      <form onSubmit={submit} className="flex flex-col gap-4">
-        {children}
-        {error ? <Callout tone="danger">{error}</Callout> : null}
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
-            Cancel
-          </Button>
-          <Button type="submit" variant={confirmVariant} disabled={pending || disabled}>
-            {confirm}
-          </Button>
-        </div>
-      </form>
-    </Dialog>
   );
 }

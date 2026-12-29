@@ -726,7 +726,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Assigning: a deep link to a resolved thread opens the comment list on Open, where the thread isn't. Editing the first comment doesn't retitle its task. Reopening a thread reopens its task even when the assignee completed it in My tasks.
 - A substitute covering a matter without the tasks action can't resolve an assigned thread there (the task's cover check refuses it), and sees "Couldn't save".
 - Mention notices about a document in the trash stay readable until it's deleted for good.
-- Only someone who can open the document can be assigned it ("can't open this document" beside the box). Covers count, as they do for reading; a walled matter's never do.
+- Only someone who can open the document can be assigned it ("can't open this document" beside the box). Covers and shares count, as they do for reading; on a walled matter neither does.
 
 ### From Docs, the phone layout (M4 Slice 4d, 2026-12-22)
 
@@ -946,6 +946,16 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Email wording is fixed: a firm can add a note to an invoice email, not change the template, and reminders carry no note.
 - A reminder goes to the invoice's recipients as they were when it was finalized. An address that bounces is not detected: failed means the mail server refused it.
 - Delivery sends up to twenty emails a run, one at a time. A firm turning reminders on with hundreds of open invoices drains over several runs.
+
+### From M5, Slice 4a (revising and credit notes; 2026-12-28)
+
+- Credit notes only take money off what is still owed. One on a paid invoice, with a refund or a client's credit, is Slice 4b.
+- With approval on, someone who can't issue a credit note doesn't see the action, and there is no "ask for a credit note" request to the approver.
+- The client sees a credit note's number and amount on the payment page but can't download its PDF there. It is attached to the email.
+- A credit note is emailed to the invoice's recipients. Email is off on the hosted site until a mail provider is set (Slice 3b), so until then the firm downloads the PDF and sends it.
+- A credit note, a recorded payment or a void ends a card payment left at the bank's step. With a real processor, its intent must also be cancelled there.
+- "Send again" on an invoice with a bank transfer on its way still asks for the whole amount due in the email. A credit note's email takes the transfer off.
+- Revising an uncollectible invoice opens an ordinary draft: finalized, it is outstanding again.
 
 ### From M5, Slice 3a (getting paid; 2026-12-23)
 
@@ -1271,7 +1281,6 @@ Fixed in the same change: a "case: point" list is checked point by point; a Rese
 
 - **There's no undoing a merge.** Restoring the merged record brings it back with its own values and without what moved, as before.
 - **The sheet counts what the person merging can see.** Someone who can't see billing isn't told that invoices or rates move, though they do.
-- **The inquiries list says a consultation isn't booked** to everyone but the attorney who takes it, when that attorney can't open the client the inquiry was merged into: the event is private to them (`server/intake.ts` reads it as the person looking). It could say one is booked, without the time.
 - **Something saved on a matter at the very moment its client is merged can land under the merged client.** The save waits for the merge, then keeps the client it read before it. A trigger that reads the matter's client again after the wait would close it (`portal_invite` does this).
 
 ### From chat reads the firm's records, slice 1 (2026-12-27)
@@ -1358,3 +1367,7 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 
 - **Nobody is told that they cover a matter, or that one was shared with them without their asking.** Both work from the moment they're given, and show in Settings.
 - **A task's reminder still tells no one.** It needs a scheduled job.
+
+### From M1, somebody else's access (2026-12-25)
+
+- **What someone was given stays in their name when their cover or share ends:** they're still a guest of the matter's events and meetings, and its discovery items are still theirs, though they can't open any of it. Only tasks go back to whoever had them. It's the same for somebody taken off a matter's team. A copy leaves them out: one date of a repeating event that's changed on its own, and a meeting's follow-up. Saving the event itself with them still on its guest list is refused, by name.

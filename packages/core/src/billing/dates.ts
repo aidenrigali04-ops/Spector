@@ -69,7 +69,7 @@ export function daysPastDue(dueOn: string, now: Date, timeZone: string): number 
 
 export const INVOICE_STATUSES = ["draft", "open", "paid", "void", "uncollectible"] as const;
 export type InvoiceStatus = (typeof INVOICE_STATUSES)[number];
-export type DisplayStatus = InvoiceStatus | "past_due" | "partially_paid";
+export type DisplayStatus = InvoiceStatus | "past_due" | "partially_paid" | "credited";
 
 export const DISPLAY_STATUS_LABELS: Record<DisplayStatus, string> = {
   draft: "Draft",
@@ -77,6 +77,7 @@ export const DISPLAY_STATUS_LABELS: Record<DisplayStatus, string> = {
   past_due: "Past due",
   partially_paid: "Partially paid",
   paid: "Paid",
+  credited: "Credited",
   void: "Void",
   uncollectible: "Uncollectible",
 };
@@ -84,12 +85,14 @@ export const DISPLAY_STATUS_LABELS: Record<DisplayStatus, string> = {
 /**
  * The status an invoice shows. Stored: draft, open, paid, void, uncollectible. Derived and never stored: an
  * open invoice after its due date is past due (which comes first), and one with a payment on it is partially paid.
+ * One that credit notes closed with nothing paid is credited: "Paid" would say money came in.
  */
 export function displayStatus(
-  invoice: { status: InvoiceStatus; dueOn: string | null; amountPaidCents: number },
+  invoice: { status: InvoiceStatus; dueOn: string | null; amountPaidCents: number; creditedCents?: number },
   now: Date,
   timeZone: string,
 ): DisplayStatus {
+  if (invoice.status === "paid" && invoice.amountPaidCents === 0 && (invoice.creditedCents ?? 0) > 0) return "credited";
   if (invoice.status !== "open") return invoice.status;
   if (invoice.dueOn && isPastDue(invoice.dueOn, now, timeZone)) return "past_due";
   return invoice.amountPaidCents > 0 ? "partially_paid" : "open";

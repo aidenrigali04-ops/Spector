@@ -126,9 +126,10 @@ test.describe("Dana bills by email", () => {
     // A bill in dispute is left alone: its reminders are paused, and said so on the invoice.
     await page.goto("/invoices?q=ML-2026-0144");
     await page.getByRole("link", { name: "ML-2026-0144", exact: true }).click();
-    const pause = page.getByRole("button", { name: "Pause reminders" });
-    await expectHydrated(pause);
-    await pause.click();
+    const more = page.getByRole("button", { name: "More", exact: true });
+    await expectHydrated(more);
+    await more.click();
+    await page.getByRole("menuitem", { name: "Pause reminders" }).click();
     await expect(page.getByText("Reminders are paused for this invoice")).toBeVisible();
     await expect(page.getByText("Dana Okafor paused reminders for this invoice")).toBeVisible();
     await shot(page, "send-3b-paused");

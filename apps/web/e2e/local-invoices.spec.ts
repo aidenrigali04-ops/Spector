@@ -46,7 +46,8 @@ test.describe("as Dana", () => {
     await tabCard(page, "Past due").click();
     await expect(page).toHaveURL(/tab=past_due/);
     await expect(rows(page)).toHaveCount(2);
-    await expect(rows(page).getByTitle("18 days past due")).toHaveCount(2);
+    // The sample invoices count back from the UTC date, a day ahead of the firm's in its evening.
+    await expect(rows(page).getByTitle(/^1[78] days past due$/)).toHaveCount(2);
     await expect(tabCard(page, "Past due")).toHaveAttribute("aria-current", "page");
 
     await tabCard(page, "All").click();
@@ -180,9 +181,10 @@ test.describe("as Dana", () => {
 
   test("voiding asks for a reason and keeps the number; a duplicate is a new draft that can be deleted", async ({ page }) => {
     await page.goto(invoiceUrl);
-    const voidButton = page.getByRole("button", { name: "Void", exact: true });
-    await expectHydrated(voidButton);
-    await voidButton.click();
+    const more = page.getByRole("button", { name: "More", exact: true });
+    await expectHydrated(more);
+    await more.click();
+    await page.getByRole("menuitem", { name: "Void invoice" }).click();
     const dialog = page.getByRole("dialog", { name: "Void invoice" });
     await expect(dialog.getByRole("button", { name: "Void invoice" })).toBeDisabled();
     await dialog.getByRole("textbox", { name: "Reason" }).fill("Billed the court reporter twice");
@@ -190,16 +192,18 @@ test.describe("as Dana", () => {
     await expect(page.getByText("Void", { exact: true }).first()).toBeVisible();
     await expect(page.getByText("Billed the court reporter twice").first()).toBeVisible();
     await expect(page.getByRole("button", { name: /copy invoice number$/ })).toHaveText(invoiceNumber);
-    await expect(page.getByRole("button", { name: "Void", exact: true })).toHaveCount(0);
+    await more.click();
+    await expect(page.getByRole("menuitem", { name: "Duplicate" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Void invoice" })).toHaveCount(0);
 
     await page.goto("/invoices?tab=outstanding");
     await expect(rows(page)).toHaveCount(4);
     await expect(page.getByRole("link", { name: invoiceNumber })).toHaveCount(0);
 
     await page.goto(invoiceUrl);
-    const duplicate = page.getByRole("button", { name: "Duplicate" });
-    await expectHydrated(duplicate);
-    await duplicate.click();
+    await expectHydrated(more);
+    await more.click();
+    await page.getByRole("menuitem", { name: "Duplicate" }).click();
     await expect(page).toHaveURL(/\/invoices\/[0-9a-f-]{36}\/edit$/);
     expect(page.url()).not.toContain(invoiceUrl);
     await expect(page.getByRole("textbox", { name: "Line 1 description" })).toHaveValue(NARRATIVE);

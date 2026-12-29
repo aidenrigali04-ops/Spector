@@ -564,13 +564,15 @@ export async function openMemoInDocs(
 /**
  * The follow-up, from the panel: an event on Calendar, made by Calendar's own action so its rules hold (the firm's
  * people are invited, behind the matter's wall), and its meeting with the same people, guests from outside the firm
- * and their roles included. If the people can't be copied, the event still stands, and the answer says so.
+ * and their roles included. Somebody of the firm who can't open what it's for any more, as when their cover of the matter
+ * has ended, is left out, and `left` names them. If the people can't be copied, the event still stands, and the answer
+ * says so.
  */
 export async function scheduleFollowUp(
   id: string,
   raw: unknown,
 ): Promise<
-  { ok: true; id: string | null } | { ok: false; message: string; field?: MeetingInputField }
+  { ok: true; id: string | null; left: string[] } | { ok: false; message: string; field?: MeetingInputField }
 > {
   if (!ID.safeParse(id).success) return { ok: false, message: NO_MEETING };
   const parsed = parseMeetingInput(raw);
@@ -582,6 +584,16 @@ export async function scheduleFollowUp(
   const members = m.participants.flatMap((p) =>
     p.userId && p.userId !== viewer.id ? [p.userId] : [],
   );
+  const able = await tryAsViewer(async (q, viewer) => {
+    const r = await q.query<{ id: string }>(
+      "select u.id from unnest($1::uuid[]) as u (id) where private.linked_visible_to(u.id, $2, $3, $4)",
+      [members, viewer.firm.id, v.matterId ? null : v.clientId, v.matterId],
+    );
+    return new Set(r.rows.map((x) => x.id));
+  });
+  if (able.error) return said(able.error, "Couldn't schedule the follow-up. Try again.");
+  const people = m.participants.filter((p) => !p.userId || p.userId === viewer.id || able.data.has(p.userId));
+  const left = m.participants.filter((p) => !people.includes(p)).map((p) => p.name);
   const made = await createEvent({
     kind: "meeting",
     title: v.title,
@@ -592,7 +604,7 @@ export async function scheduleFollowUp(
     matterId: v.matterId,
     clientId: v.matterId ? null : v.clientId,
     description: `Follows up on ${m.title}, ${calendarDate(new Date(m.startsAt), m.timeZone)}.`,
-    guestIds: members,
+    guestIds: members.filter((id) => able.data.has(id)),
   });
   if (!made.ok) {
     const field =
@@ -609,7 +621,7 @@ export async function scheduleFollowUp(
     ]);
     // A phone call's follow-up is a phone call, until someone says otherwise.
     if (m.medium) await q.query("update public.meeting_sessions set medium = $2 where id = $1", [session, m.medium]);
-    for (const p of m.participants) {
+    for (const p of people) {
       await q.query(
         `insert into public.meeting_participants (session_id, workspace_id, user_id, guest_name, guest_email, role)
          values ($1, $2, $3, $4, $5, $6) on conflict do nothing`,
@@ -627,8 +639,8 @@ export async function scheduleFollowUp(
   });
   if (error) {
     console.error("[spector] The follow-up's meeting couldn't take its people", error);
-    return { ok: true, id: null };
+    return { ok: true, id: null, left };
   }
   refresh();
-  return { ok: true, id: data };
+  return { ok: true, id: data, left };
 }
