@@ -1,15 +1,22 @@
 [
   {
-    "when": "end this agreement at any time",
+    "when": "our invoices by email",
     "fixes": [
       {
-        "was": "You may ends",
-        "now": "You may end"
+        "was": "to recieve our",
+        "now": "to receive our"
       },
       {
-        "was": "in the the lease",
-        "now": "in the lease"
+        "was": "invoice are due",
+        "now": "invoice is due"
+      },
+      {
+        "was": "the principle contact",
+        "now": "the principal contact"
       }
     ]
+  },
+  {
+    "when": "This letter confirms the terms"
   }
 ]

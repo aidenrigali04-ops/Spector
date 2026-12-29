@@ -331,4 +331,20 @@ describe("Spector beside an agreement", () => {
     expect(box().getAttribute("aria-label")).toBe(ASK_LABEL);
     expect(document.getElementById(document.querySelector("aside")!.getAttribute("aria-labelledby")!)!.textContent).toBe("Spector on this agreement");
   });
+
+  it("proofreads a draft when that's what is asked, in place of the chat, and New chat takes the list away", async () => {
+    const fetched = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({ proof: { status: "checked", fixes: [], next: null, skipped: [] } }));
+    vi.stubGlobal("fetch", fetched);
+    const proof = { editor: null, why: null, onShow: vi.fn() };
+    show({ agreement: agreement({ status: "draft" }), proof });
+    type("Fix the typos");
+    await press(box(), { key: "Enter" });
+    await act(async () => void (await new Promise((done) => setTimeout(done, 5))));
+    expect(fetched.mock.calls.map(([url]) => url)).toEqual(["/api/agreements/a1/proofread"]);
+    expect(box().value).toBe("");
+    expect(document.querySelector("[aria-label='Check the text']")!.textContent).toContain("Spector found nothing to fix.");
+    // Where Spector doesn't proofread, there's nothing to press.
+    show({ agreement: agreement({ status: "draft" }), proof: null });
+    expect(document.querySelector("[aria-label='Check the text']")).toBeNull();
+  });
 });

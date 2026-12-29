@@ -20,10 +20,11 @@ export interface TextCheck {
   /** Null until it's first asked for. */
   check: Check | null;
   run: (from?: number) => void;
-  stop: () => void;
+  /** Stops it, or takes away what it found. */
+  clear: () => void;
 }
 
-/** The check itself, kept while the panel is put away or its chat begins again. `asks` counts the times it was asked for elsewhere on the page. */
+/** The check itself, kept while the panel is put away. `asks` counts the times it was asked for elsewhere on the page. */
 export function useTextCheck(agreementId: string, asks: number, settle: () => Promise<boolean>): TextCheck {
   const [check, setCheck] = useState<Check | null>(null);
   const running = useRef<AbortController | null>(null);
@@ -54,7 +55,7 @@ export function useTextCheck(agreementId: string, asks: number, settle: () => Pr
     },
     [agreementId, settle],
   );
-  const stop = useCallback(() => {
+  const clear = useCallback(() => {
     running.current?.abort();
     running.current = null;
     setCheck(null);
@@ -72,7 +73,7 @@ export function useTextCheck(agreementId: string, asks: number, settle: () => Pr
   }, [asks, run]);
   useEffect(() => () => running.current?.abort(), []);
 
-  return { check, run: (from) => void run(from), stop };
+  return { check, run: (from) => void run(from), clear };
 }
 
 const SAYS: Record<Exclude<DocProof["status"], "checked">, string> = {
@@ -81,7 +82,7 @@ const SAYS: Record<Exclude<DocProof["status"], "checked">, string> = {
 };
 
 /** Asks for the check, and shows what it found. */
-export function CheckText({ checking: { check, run, stop }, host }: { checking: TextCheck; host: ProofHost }) {
+export function CheckText({ checking: { check, run, clear }, host }: { checking: TextCheck; host: ProofHost }) {
   const asking = check?.status === "asking";
   const found = check?.status === "done" && check.proof.status === "checked" ? check.proof : null;
   const root = useRef<HTMLElement>(null);
@@ -95,7 +96,7 @@ export function CheckText({ checking: { check, run, stop }, host }: { checking: 
   return (
     <section ref={root} aria-label="Check the text" aria-busy={asking || undefined} className="flex flex-col gap-3 border-t border-line pt-4">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <Button size="sm" onClick={asking ? stop : () => run()}>
+        <Button size="sm" onClick={asking ? clear : () => run()}>
           {asking ? <Square aria-hidden className="fill-current" /> : <SpellCheck aria-hidden />}
           {asking ? "Stop" : check ? "Proofread it again" : PROOFREAD_IT}
         </Button>

@@ -102,7 +102,7 @@ export default function AiPanel({
 }) {
   const latest = kept ? use(kept) : null;
   const checking = useTextCheck(props.agreement.id, proofAsks, settle);
-  // New chat starts the panel over, but for what's typed and not sent yet.
+  // New chat starts the panel over, its list of slips too, but for what's typed and not sent yet.
   const [begun, setBegun] = useState(0);
   const [text, setText] = useState("");
   return (
@@ -115,7 +115,10 @@ export default function AiPanel({
       fresh={begun > 0}
       text={text}
       setText={setText}
-      onNew={() => setBegun((n) => n + 1)}
+      onNew={() => {
+        checking.clear();
+        setBegun((n) => n + 1);
+      }}
     />
   );
 }
