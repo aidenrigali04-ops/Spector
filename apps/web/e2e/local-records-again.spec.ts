@@ -225,7 +225,8 @@ test("a page nobody could read is typed in, found by search, and opened from a s
   // The citation opens the page with the passage marked, and says why the photo has no mark on it.
   await page.keyboard.press("Escape");
   await source.click();
-  await expect(page).toHaveURL(new RegExp(`\\?p=1&s=${start}-${start + PASSAGE.length}&r=2#passage$`));
+  // Its third reading: left unread, then tried and not readable, then typed in.
+  await expect(page).toHaveURL(new RegExp(`\\?p=1&s=${start}-${start + PASSAGE.length}&r=3#passage$`));
   await expect(page.locator("mark#passage")).toHaveText(PASSAGE);
   await expect(page.getByText("A person typed in its text, so the passage is marked only in the text.")).toBeVisible();
   await expectAccessible(page);

@@ -331,13 +331,13 @@ describe("its documents and records", () => {
     if (!review.ok) throw new Error(review.message);
     const going = review.view.review.id;
     expect(await as(ALEX, () => reviews.continueMatterReview(going))).toEqual(no);
-    expect(await reviews.continueMatterReview(going)).toMatchObject({ ok: true, view: { review: { counts: { analyzed: 1 } } } });
+    expect(await reviews.continueMatterReview(going)).toMatchObject({ ok: true, view: { review: { counts: { analyzed: 1, excluded: 1 } } } });
     const again = await reviews.startMatterReview(matter);
     if (!again.ok) throw new Error(again.message);
     const failed = again.view.review.id;
-    await q("update public.record_review_pages set outcome = 'failed', failure = 'Not read', decided_at = now() where review_id = $1", [failed]);
+    await q("update public.record_review_pages set outcome = 'failed', failure = 'Not read', decided_at = now() where review_id = $1 and outcome <> 'excluded'", [failed]);
     expect(await as(ALEX, () => reviews.retryMatterReview(failed))).toEqual(no);
-    expect(await reviews.retryMatterReview(failed)).toMatchObject({ ok: true, view: { review: { counts: { failed: 0 } } } });
+    expect(await reviews.retryMatterReview(failed)).toMatchObject({ ok: true, view: { review: { counts: { pending: 1, failed: 0, excluded: 1 } } } });
     expect(await tables.addReviewQuestion(table.id, { question: "When is rent due?", answerType: "text", choices: null })).toMatchObject({ ok: true });
     // Somebody who works on the matter may type it in, once.
     expect(await records.typeInPage({ pageId: faint, revision: 1, text: "Received by the clerk." })).toEqual({ ok: true });

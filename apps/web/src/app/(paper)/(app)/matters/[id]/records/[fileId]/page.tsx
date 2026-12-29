@@ -396,10 +396,12 @@ function PageView({
           {canType && (page.quality === "unreadable" || page.quality === "typed") ? (
             <TypeInPage key={`t${page.id}`} pageId={page.id} pageNo={page.pageNo} revision={page.textRevision} unread={page.quality === "unreadable"} against={word ? "original" : "image"} />
           ) : null}
-          <p className="text-xs text-muted">
-            The text Spector uses for this page{corrections.some((c) => c.text) ? `, as corrected (version ${page.textRevision})` : ""}.
-            {word ? " Page numbers can differ from the ones Word shows." : null}
-          </p>
+          {page.text || word ? (
+            <p className="text-xs text-muted">
+              {page.text ? `The text Spector uses for this page${corrections.some((c) => c.text) ? `, as corrected (version ${page.textRevision})` : ""}. ` : null}
+              {word ? "Page numbers can differ from the ones Word shows." : null}
+            </p>
+          ) : null}
           {page.unshown ? <UnshownText text={page.unshown} /> : null}
           {places.length > 1 ? <PassageChoice key={`c${page.id}`} pageId={page.id} revision={page.textRevision} places={places} picked={picked} timeZone={timeZone} readOnly={readOnly} /> : null}
           {isCitablePage(page.quality) ? (
