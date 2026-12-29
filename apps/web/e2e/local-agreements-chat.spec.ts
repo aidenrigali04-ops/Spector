@@ -121,7 +121,7 @@ test("an answer that rests on the agreement shows its words on the page, and a c
   await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe(words);
   await expect(panel(page)).toBeVisible();
 
-  const source = panel(page).getByTestId("source-line").getByRole("button", { name: /Clifford/ });
+  const source = panel(page).getByTestId("source-line").getByRole("button", { name: "Helvering, 309 U.S. 331" });
   await source.click();
   const sources = panel(page).getByRole("region", { name: "Sources" });
   await expect(sources.getByRole("heading", { name: "Helvering v. Clifford" })).toBeFocused();
