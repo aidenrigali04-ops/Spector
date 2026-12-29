@@ -165,6 +165,12 @@ export function putIn(editor: Editor, clause: PMNode[], spot: number, title: str
 /** The caret hasn't been put anywhere: it's still at the very start, before the title. */
 export const untouched = (state: EditorState) => state.selection.empty && state.selection.from <= 1 && state.doc.firstChild?.type.name === "heading";
 
+/** The block a place is in. A block with no text of its own (a fee table) is selected whole, and the place at its end is just past it. */
+function blockOf(doc: PMModelNode, place: number): number {
+  const $place = doc.resolve(Math.min(place, doc.content.size));
+  return Math.min(Math.max($place.index(0) - ($place.depth ? 0 : 1), 0), doc.childCount - 1);
+}
+
 /**
  * Where something new goes when it's picked from a list: the empty line the caret is on, or after the paragraph it's
  * in (after the section, for a clause with a heading of its own). With the caret nowhere yet it's after the
@@ -173,7 +179,7 @@ export const untouched = (state: EditorState) => state.selection.empty && state.
 export function newSpot(editor: Editor, nodes: PMNode[] = [], place?: number): number {
   const { state } = editor;
   const doc = docOf(editor);
-  const at = place === undefined ? caretBlock(state) : Math.min(state.doc.resolve(Math.min(place, state.doc.content.size)).index(0), state.doc.childCount - 1);
+  const at = place === undefined ? caretBlock(state) : blockOf(state.doc, place);
   if (place === undefined ? untouched(state) : place <= 1 && state.doc.firstChild?.type.name === "heading") return textEnd(doc);
   if (isBlank(state.doc.child(at))) return at;
   return signingFrom(doc, at) ?? spotAfter(doc, nodes, at);

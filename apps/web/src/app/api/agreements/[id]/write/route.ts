@@ -5,7 +5,7 @@ import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { aiFeatureOn } from "@/lib/ai-features";
 import { currentMember } from "@/lib/member";
-import { clausesToOffer, type ClauseToOffer } from "@/server/agreements/clauses-to-offer";
+import { clausesToOffer, clauseStartedFrom, type ClauseToOffer } from "@/server/agreements/clauses-to-offer";
 import type { AgreementDetail } from "@/server/agreements/queries";
 import { draftToRead } from "@/server/agreements/reading";
 import { recordsToWriteFrom } from "@/server/agreements/records";
@@ -39,6 +39,8 @@ const Ask = z
           .refine((all) => all.reduce((n, b) => n + b.text.length, 0) <= WRITE_DRAFT_MAX),
         earlier: z.array(words).max(WRITE_CHANGES_MAX).default([]),
         change: words,
+        /** The clause of the library it was, or was written from. */
+        clause: z.uuid().optional(),
       })
       .strict()
       .optional(),
@@ -61,7 +63,7 @@ function asWriting(got: AgreementWriting, offered: readonly ClauseToOffer[], agr
     records: [],
     needed: missingVariables(clause.content, agreement.variables).map((key) => variableInfo(key).label),
     unsure: got.lacks,
-    kept: { title: clause.title, starter: clause.by === "starter", content: clause.content as DocJSON },
+    kept: { id: clause.id, title: clause.title, starter: clause.by === "starter", content: clause.content as DocJSON },
   };
 }
 
@@ -83,10 +85,14 @@ export async function POST(request: Request, ctx: RouteContext<"/api/agreements/
     const read = await draftToRead((await ctx.params).id);
     if (!read) return answer({ error: NOT_FOUND }, 404);
     if ("bar" in read) return answer({ error: HELD[read.bar] }, read.bar === "sent" ? 409 : 403);
-    const { agreement, passages, fees } = read;
+    const { agreement, passages, fees, stands } = read;
     const ask = body.data;
     const said = [ask.request, ...(ask.redo?.earlier ?? []), ask.redo?.change].filter(Boolean).join("\n");
-    const [filed, offered] = await Promise.all([recordsToWriteFrom(agreement, member, { words: said, picks: ask.picks }), ask.fresh || ask.redo ? [] : clausesToOffer(agreement, ask.request)]);
+    const [filed, offered, startedFrom] = await Promise.all([
+      recordsToWriteFrom(agreement, member, { words: said, picks: ask.picks }),
+      ask.fresh || ask.redo ? [] : clausesToOffer(agreement, ask.request),
+      ask.redo?.clause ? clauseStartedFrom(agreement, ask.redo.clause) : undefined,
+    ]);
     // Stopped while the records were read: it uses none of the day's questions.
     if (request.signal.aborted) return answer({ error: FAILED }, 499);
     // The nearest passage at or above the block: one with nothing in it has none of its own, and a fee table's lines aren't a place.
@@ -99,7 +105,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/agreements/
       signal: request.signal,
       recorded: agreementsFixtureModel,
       call: (model, context) =>
-        writeInAgreement({ title: agreement.title, passages, client: agreement.client_name, clauses: offered, request: ask.request, after, redo: ask.redo, records: filed, context, signal: request.signal }, model),
+        writeInAgreement({ title: agreement.title, passages, stands, client: agreement.client_name, clauses: offered, request: ask.request, after, redo: ask.redo, startedFrom, records: filed, context, signal: request.signal }, model),
     });
     return run.ok ? answer({ writing: asWriting(run.data, offered, agreement), notRead: filed?.notRead }) : answer({ error: run.message }, run.status);
   } catch (err) {

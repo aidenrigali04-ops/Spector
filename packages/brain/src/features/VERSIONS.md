@@ -42,6 +42,10 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 
 - `2026-12-29.1`: first version. One call on the quick profile's composer, and none when the client's and the matter's own pages answer every blank. The blanks with the words around each, and the records of the document's client and matter in; out, which record answers which blank, with the value copied from it. The document itself isn't sent. Code finds each value whole in the record it names, puts the ones that say the same together, and gives them all when records differ. Not run live yet.
 
+## Docs: translating (`docs/translate.ts`, `DOC_TRANSLATE_PROMPT_VERSION`)
+
+- `2026-12-29.1`: first version. One call on the quick profile's composer for each part of a document, up to 8,000 characters or 60 passages. The part's passages, with what isn't words and what looks different in tags, and how earlier parts put their terms; out, each passage once and the terms new in it. Code puts back everything that isn't words. It leaves a passage in its own language when something it holds is gone, and lists each figure, month and citation that isn't the original's, and words that lost their look. The eval cases don't judge how well it reads. Not run live yet.
+
 ## Messages: reading a conversation (`messages/read.ts`, `CONVERSATION_PROMPT_VERSION`)
 
 - `2026-12-28.1`: first version. Two calls on the quick profile's composer: a question answered from the conversation it was asked in, and a thread summed up as what was decided, what is open and what else was said. The messages go in numbered, with who said each and when, and each point names the messages it rests on. What holds up is decided as for a document. Not run live yet.
@@ -74,6 +78,7 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 
 ## Agreements: rewording a selection (`agreements/reword.ts`, `AGREEMENT_REWORD_PROMPT_VERSION`)
 
+- `2026-12-29.2`: "More protective" and "Fuller" ask for a marked blank (`[NEEDED: …]`), as a lawyer's own words already did. They asked for plain brackets ("[number of days]"), which didn't stop a send. Not run live yet.
 - `2026-12-29.1`: first version. One call on the quick profile's composer, for the menu's ways and for a lawyer's own words, on an agreement that's still a draft. It uses Docs' rewrite for the stretches, the ways and the checks (`docs/rewrite.ts`, `docs/change.ts`), and says what an agreement is: the client is bound by it, so nothing a signer fills in, nothing of the firm's own notes or strategy, and no word on whether it's valid. Not run live yet.
 
 ## Agreements: writing a clause (`agreements/write.ts`, `AGREEMENT_WRITE_PROMPT_VERSION`)

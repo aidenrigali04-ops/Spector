@@ -1,5 +1,5 @@
 import "server-only";
-import { agreementPassages, partyNames } from "@spector/core/agreements";
+import { agreementPassages, partyNames, standInsOf, type StandIns } from "@spector/core/agreements";
 import type { DocJSON, DocPassage } from "@spector/core/docs";
 import { viewOnly } from "@/server/crm/view-only";
 import { asViewer } from "@/server/sql";
@@ -18,6 +18,8 @@ export interface DraftRead {
   passages: DocPassage[];
   /** Where in `passages` the fee tables' lines start: they're no place in the text. */
   fees: number;
+  /** What its variables and fields read as in them. */
+  stands: StandIns;
 }
 
 /** Null when it isn't there for them, or is in the trash. `bar`: they may read it and not change it, or it has been sent. */
@@ -26,6 +28,7 @@ export async function draftToRead(id: string): Promise<DraftRead | { bar: "sent"
   if (!agreement || agreement.deleted_at) return null;
   if (agreement.status !== "draft") return { bar: "sent" };
   if (await (agreement.matter_id ? viewOnly("matter", agreement.matter_id) : viewOnly("client", agreement.client_id))) return { bar: "view" };
-  const { content, passages, fees } = agreementPassages(agreement.content, agreement.variables, partyNames(agreement.recipients));
-  return { agreement, content, passages, fees };
+  const roles = partyNames(agreement.recipients);
+  const { content, passages, fees } = agreementPassages(agreement.content, agreement.variables, roles);
+  return { agreement, content, passages, fees, stands: standInsOf(agreement.content, agreement.variables, roles) };
 }

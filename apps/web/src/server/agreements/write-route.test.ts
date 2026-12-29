@@ -175,6 +175,36 @@ describe("a clause for a draft agreement", () => {
     expect((await write(id, ask("Add a signature block for Jordan"))).body.writing).toMatchObject({ status: "declined" });
   });
 
+  it("goes on from the clause a draft came from, only while it's one they can read", async () => {
+    const id = await copy();
+    const clause = written((await write(id, ask(DISPUTES))).body.writing).kept!.id;
+    const redo = { draft: [{ kind: "paragraph", text: "A bill is late after 30 days." }], change: "Make it after 15 days" };
+    const again = async (c?: string) => (await write(id, ask(LATE, { redo: { ...redo, clause: c } }))).body;
+    expect(written((await again(clause)).writing)).toMatchObject({ basedOn: { id: clause, title: "Fee disputes go to arbitration", starter: true } });
+    // Another firm's, one that isn't there, and none: the draft is only itself.
+    const other = (await server("insert into public.workspaces (kind, name, created_by) values ('org', 'Elsewhere LLP', $1) returning id", [SEED.people.dana])).rows[0]!.id;
+    const theirs = (await server("insert into public.agreement_clauses (workspace_id, title, category, source, body, content) values ($1, 'Theirs', 'general', 'firm', 'Their secret term.', $2) returning id", [other, markupToDoc("Their secret term.")])).rows[0]!.id;
+    for (const c of [theirs, "0badc0de-0000-4000-8000-000000000000", undefined]) {
+      const got = await again(c);
+      expect(written(got.writing)).not.toHaveProperty("basedOn");
+      expect(JSON.stringify(got)).not.toContain("Their");
+    }
+    expect(asked.join()).not.toContain("secret term");
+    expect((await write(id, ask(LATE, { redo: { ...redo, clause: "not-an-id" } }))).status).toBe(400);
+  });
+
+  it("finds a clause however many the firm has", async () => {
+    await server("insert into public.agreement_clauses (workspace_id, title, category, source, body, content) select $1, 'Boilerplate ' || lpad(n::text, 3, '0'), 'general', 'firm', 'General words.', $2 from generate_series(1, 230) n", [SEED.firmId, markupToDoc("General words.")]);
+    try {
+      const id = await copy();
+      expect(await saveClause({ title: "Withdrawal from representation", category: "general", contentJson: JSON.stringify(markupToDoc("We may withdraw on notice.")) })).toMatchObject({ ok: true });
+      await write(id, ask("Add our withdrawal from representation clause"));
+      expect(asked[0]).toContain('<clause n=\\"1\\" title=\\"Withdrawal from representation\\" by=\\"firm\\">');
+    } finally {
+      await server("delete from public.agreement_clauses where title like 'Boilerplate %'");
+    }
+  });
+
   it("reads the client's own records, and none of the firm's or another client's", async () => {
     const id = await copy();
     const { matter_id, client_id } = await detail(id);
@@ -244,7 +274,7 @@ describe("a clause that's used", () => {
     // The library's own, after it: its field is one of its own, with nothing in it.
     const { editor, endOf, json } = editorOf(now.content);
     const doc = markupToDoc("Initials: [[initials:client]] for {{Client.Name}}");
-    for (let i = 0; i < 2; i++) IN_AN_AGREEMENT.putIn(editor, { status: "written", blocks: [{ kind: "paragraph", text: "Initials" }], from: [], records: [], needed: [], unsure: [], kept: { title: "Initialed", starter: false, content: doc as never } }, endOf("for ten years"));
+    for (let i = 0; i < 2; i++) IN_AN_AGREEMENT.putIn(editor, { status: "written", blocks: [{ kind: "paragraph", text: "Initials" }], from: [], records: [], needed: [], unsure: [], kept: { id: "c1", title: "Initialed", starter: false, content: doc as never } }, endOf("for ten years"));
     const fields = fieldsIn(JSON.parse(json()) as PMDoc).filter((f) => f.kind === "initials");
     expect(new Set(fields.map((f) => f.id)).size).toBe(fields.length);
     expect(fields.length).toBeGreaterThanOrEqual(2);

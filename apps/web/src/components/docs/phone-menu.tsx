@@ -8,6 +8,7 @@ import {
   EllipsisVertical,
   FilePen,
   Hash,
+  Languages,
   ListChecks,
   MessageSquarePlus,
   Redo2,
@@ -50,6 +51,7 @@ const ITEMS: readonly ({ id: ShortcutId; label: string; icon: React.ReactNode } 
   { id: "draft_with_ai", label: "Draft with AI", icon: <FilePen aria-hidden className="size-4" /> },
   { id: "proofread", label: "Proofread with AI", icon: <SpellCheck aria-hidden className="size-4" /> },
   { id: "fill_blanks", label: "Fill in the blanks with AI", icon: <TextCursorInput aria-hidden className="size-4" /> },
+  { id: "translate_document", label: "Translate document", icon: <Languages aria-hidden className="size-4" /> },
 ];
 
 export function PhoneMenu({

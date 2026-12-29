@@ -10,6 +10,7 @@ const stages = [
 ];
 const tier = prop("tier", "Tier", { own: true });
 const setup = (o: Partial<HubspotSetup> = {}, counts = stages): HubspotSetup => ({
+  account: null,
   looks: {
     companies: {
       total: 3,
@@ -59,7 +60,7 @@ describe("the records that come in", () => {
     const some = { ...plan, companies: { ...plan.companies, stages: { customer: "former", subscriber: "out" } as const } };
     const view = viewPlan(s, some).companies;
     expect(view.count).toBe(2);
-    const { part, names } = readyPart(s, some.companies, view, COMPANIES, true)!;
+    const { part, names } = readyPart(s, some.companies, view, COMPANIES)!;
     expect(part).toMatchObject({ from: "companies", object: "client", headers: ["Company name", "Phone Number", "Lifecycle Stage", "Tier"], ids: ["71", "73"], companies: null });
     expect(part.rows.map((r) => r.cells)).toEqual([
       ["Harbor", "", "Former", "Gold"],
@@ -74,14 +75,13 @@ describe("the records that come in", () => {
     expect(viewPlan(s, startPlan(s)).companies.problem).toMatch(/^That's 12,000 companies, and 10,000 come in at a time/);
   });
 
-  it("carry each contact's company, unless no companies come in", () => {
+  it("carry each contact's company, which may have come in before", () => {
     const s = setup();
     const plan = startPlan(s);
     const records = [{ id: "1", values: { firstname: "Lena", associatedcompanyid: "71", lifecyclestage: "customer" } }];
     const view = viewPlan(s, plan).contacts;
-    expect(readyPart(s, plan.contacts, view, records, true)!.part.companies).toEqual(["71"]);
-    expect(readyPart(s, plan.contacts, view, records, false)!.part.companies).toBeNull();
-    expect(readyPart(s, plan.contacts, view, [], true)).toBeNull();
+    expect(readyPart(s, plan.contacts, view, records)!.part.companies).toEqual(["71"]);
+    expect(readyPart(s, plan.contacts, view, [])).toBeNull();
   });
 });
 

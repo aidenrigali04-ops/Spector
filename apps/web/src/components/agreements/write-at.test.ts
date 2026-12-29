@@ -56,12 +56,32 @@ describe("a clause put into a draft", () => {
 
   it("is the library's own content when it's that, with its values as values and its fields its own each time", () => {
     open(markupToDoc(LETTER));
-    const kept = { title: "Costs", starter: false, content: markupToDoc("## Costs\n\n{{Client.Name}} pays costs. [[initials:client]]") as DocJSON };
+    const kept = { id: "c1", title: "Costs", starter: false, content: markupToDoc("## Costs\n\n{{Client.Name}} pays costs. [[initials:client]]") as DocJSON };
     // The lines are what the card shows. They aren't what goes in.
     for (let i = 0; i < 2; i++) expect(IN_AN_AGREEMENT.putIn(editor, writing(COSTS, kept), at("We act"))).toBe(true);
     expect(lines().filter((l) => l.startsWith("{{Client.Name}} pays costs."))).toHaveLength(2);
     const initials = fieldsIn(docOf(editor)).filter((f) => f.kind === "initials");
     expect(new Set(initials.map((f) => f.id)).size).toBe(2);
+  });
+
+  it("has an agreement's variable where its words stand for one", () => {
+    open(markupToDoc(LETTER));
+    const live = [{ reads: "[Hourly rate]", key: "Fee.HourlyRate" }];
+    IN_AN_AGREEMENT.putIn(editor, { ...writing([{ kind: "paragraph", text: "The rate is [Hourly rate] an hour." }]), live }, at("We act"));
+    expect(lines()).toContain("The rate is {{Fee.HourlyRate}} an hour.");
+  });
+
+  it("goes right after a fee table that's selected, as one picked from the library does", () => {
+    const doc = markupToDoc(LETTER);
+    const table = { type: FEE_TABLE, attrs: { rows: [{ service: "Filing", detail: null, charge: "flat", cents: 90_000, quantity: 1 }] } };
+    open({ ...doc, content: [...doc.content.slice(0, 4), table, ...doc.content.slice(4)] });
+    let pos = -1;
+    editor.state.doc.forEach((n, offset) => void (n.type.name === FEE_TABLE && (pos = offset)));
+    editor.commands.setNodeSelection(pos);
+    const place = editor.state.selection.to;
+    expect(IN_AN_AGREEMENT.after(editor, place)).toBe(3);
+    IN_AN_AGREEMENT.putIn(editor, writing([{ kind: "paragraph", text: "Costs are extra." }]), place);
+    expect(docOf(editor).content.slice(4, 7).map((n) => n.content?.[0]?.text ?? n.type)).toEqual([FEE_TABLE, "Costs are extra.", "Nothing else."]);
   });
 
   it("changes nothing when the text can't be changed now", () => {

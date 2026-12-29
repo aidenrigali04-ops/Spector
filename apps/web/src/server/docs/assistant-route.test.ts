@@ -621,6 +621,16 @@ describe("proofreading", () => {
     expect(await logged()).toHaveLength(before);
   });
 
+  it("has a respelled word looked at in a translated document: the dictionary is an English one", async () => {
+    as("dana");
+    const respelled = async (attrs?: DocJSON["attrs"]) => {
+      const { body } = await proofread(await newDoc({ type: "doc", ...(attrs ? { attrs } : {}), content: [...SLIPS.content!, p("Pay within 30 days of reciept.")] }));
+      return (body.proof as Extract<DocProof, { status: "checked" }>).fixes.find((f) => f.was === "reciept");
+    };
+    expect(await respelled()).not.toHaveProperty("look");
+    expect(await respelled({ language: "es" })).toMatchObject({ now: "receipt", look: "meaning" });
+  });
+
   it("goes by the dictionary the page underlines by, and the firm's own words", async () => {
     as("dana");
     const wrong = async () => (await misspelledFor(people.dana))!;

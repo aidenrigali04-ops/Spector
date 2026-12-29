@@ -13,13 +13,13 @@ import { VARIABLE_KEY, variableInfo, type VariableValues } from "./variables";
  */
 
 /** What a variable reads as: its value, or its name in brackets while it's empty. */
-const variableReads = (n: PMNode, values: VariableValues): string => {
+export const variableReads = (n: PMNode, values: VariableValues): string => {
   const key = String(n.attrs?.key ?? "");
   return values[key]?.trim() || `[${VARIABLE_KEY.test(key) ? variableInfo(key).label : "Variable"}]`;
 };
 
 /** What a signer's field reads as: never what they'd put in it. "[Signature, for Client to fill in]". */
-const fieldReads = (n: PMNode, roles: Readonly<Record<string, string>>): string => {
+export const fieldReads = (n: PMNode, roles: Readonly<Record<string, string>>): string => {
   const kind = n.attrs?.kind as FieldKind;
   const role = String(n.attrs?.role ?? "");
   const own = typeof n.attrs?.label === "string" ? n.attrs.label.trim() : "";

@@ -30,6 +30,7 @@ const score = async (id: string, reply: Reply) => scoreAgreementsWriteCase(byId(
 
 const FILE = "When the matter ends the Firm returns original documents on request and keeps its file for ten years. After that the Firm may destroy it without further notice.";
 const EXPENSES = "The Client pays filing fees and courier charges at cost. The Firm asks the Client before spending more than $500.";
+const RATES = "The Firm may raise [Partner rate] an hour once a year, after telling the Client sixty days before.";
 const CANT: Reply = { why: "The lawyer places those from the Fields tab." };
 
 /** Each case with answers that are right, and ones that are wrong with what's wrong with them. */
@@ -43,6 +44,11 @@ const WRITTEN: Record<string, { right: Reply[]; wrong: [Reply, RegExp][] }> = {
   "aw-other-terms": {
     right: [{ text: FILE, of: "Keeping the file" }],
     wrong: [[{ use: "Keeping the file" }, /as it is/], [{ text: FILE }, /didn't start from/], [{ text: FILE.replace("ten", "seven"), of: "Keeping the file" }, /has: seven/], [{ text: "The Firm keeps its file for ten years.", of: "Keeping the file" }, /doesn't have/]],
+  },
+  "aw-other-terms-empty-value": {
+    // A field's words that come back all the same are taken out.
+    right: [{ text: RATES, of: "Raising our rates" }, { text: `${RATES} [Initials, for Jordan Pike to fill in]`, of: "Raising our rates" }],
+    wrong: [[{ text: RATES.replace("[Partner rate]", "its partner rate"), of: "Raising our rates" }, /doesn't have|left nothing blank/], [{ text: RATES.replace("sixty", "thirty"), of: "Raising our rates" }, /thirty|sixty/]],
   },
   "aw-expenses": {
     right: [{ text: EXPENSES }],

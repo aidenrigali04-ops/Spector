@@ -7,6 +7,7 @@ import { getViewer } from "@/server/viewer";
 import { CLIENT_COLUMNS, toClientRow, type ClientRow, type IndexRow } from "./clients";
 import { firmMembers, type Member } from "./members";
 import { otherNames, type OtherName } from "./other-names";
+import { outsideRecords, type OutsideRecord } from "./outside-records";
 import { getPinned, getTimeline, UUID, type TimelineItem } from "./timeline";
 
 export type { TimelineItem, TimelineKind } from "./timeline";
@@ -92,6 +93,7 @@ export interface TaskItem {
 export interface ClientRecord {
   client: ClientDetail;
   otherNames: OtherName[];
+  outside: OutsideRecord[];
   matters: MatterSummary[];
   people: PersonSummary[];
   /** Open tasks, soonest due first; those with no due date last. */
@@ -164,6 +166,7 @@ export const getClientRecord = cache(async (id: string): Promise<ClientRecord | 
       );
       const follow = await row(q, "select record_id from public.follows where user_id = $1 and object = 'client' and record_id = $2", [viewer.id, id]);
       const names = await otherNames(q, "client", id);
+      const outside = await outsideRecords(q, "client", id);
       // Names for the matters' leads and the tasks' assignees.
       const userIds = [...new Set([...matters.flatMap((m) => (m.lead_id ? [m.lead_id] : [])), ...tasks.map((t) => t.assignee_id)])];
       const profiles = userIds.length
@@ -174,7 +177,7 @@ export const getClientRecord = cache(async (id: string): Promise<ClientRecord | 
           )
         : [];
       const into = (client as { deleted_at?: string | null }).deleted_at ? await mergedInto(q, "client", id) : null;
-      return { client, names, matters, people, tasks, following: follow !== null, profiles, into };
+      return { client, names, outside, matters, people, tasks, following: follow !== null, profiles, into };
     }),
     getTimeline(target),
     getPinned(target),
@@ -205,6 +208,7 @@ export const getClientRecord = cache(async (id: string): Promise<ClientRecord | 
         : null,
     },
     otherNames: read.names,
+    outside: read.outside,
     matters: matters
       .map((m) => ({
         id: m.id,
