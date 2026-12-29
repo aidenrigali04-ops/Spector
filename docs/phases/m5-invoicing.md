@@ -735,7 +735,7 @@ Two PRs: **budgets**, then **retainer requests**.
 
 ### 5d tasks: billing settings
 
-Three PRs: the **settings page**, the **firm's lists** (expense types, flat-fee items, task and activity codes), then **sales tax**.
+Four PRs: the **settings page**, the **firm's lists** (expense types and flat fees), **task and activity codes**, then **sales tax**.
 
 **The settings page: calls made**
 
@@ -768,10 +768,37 @@ Three PRs: the **settings page**, the **firm's lists** (expense types, flat-fee 
 - Until the migration is applied, the page says it opens in a few minutes, and invoices read the firm's increment as before.
 - **Tests.** `packages/db/test/billing-settings.test.ts` (15), `apps/web/src/lib/billing-settings.test.ts` (4), `apps/web/src/server/billing/settings.test.ts` (5) and `apps/web/src/components/billing/billing-settings.test.tsx` (8). Browser: `local-run-settings` (8).
 
+**The firm's lists: calls made**
+
+- **Tabs in Settings, Invoicing:** General, Expense types, Flat fees. Owners and admins change the lists; the rest read them as they read the settings.
+- **An expense type** is a name and the LEDES code it goes out as. Every firm starts with the seven there are today, under the same keys, so nothing recorded changes. Other can be renamed but not removed: it is what an expense gets when it says nothing.
+- **Removing a type** deletes it when no expense has it, and otherwise keeps it on those expenses and out of the choices. Adding a type with a removed one's name brings that one back.
+- **A flat fee** is a name, a price and what the invoice says. Picking one in the editor fills the line in, and the line is then its own: changing the flat fee later changes no invoice, so removing one deletes it.
+- **Not in it:** prices for expense types (a rate per copy or per mile), and flat fees that apply to a matter by themselves.
+
 **The firm's lists: tasks**
 
-- [ ] **Expense types:** the firm's own list, starting from today's seven. One in use is archived, not deleted.
-- [ ] **Flat-fee items:** a name, a price and what the invoice says, picked in the editor.
+- [x] **Database:** `expense_types` and `billing_items` with row-level security, seeded for every firm and for each new one; `expenses.expense_type` a key into the first; saving and removing for owners and admins, with audit lines. Tests: who may change and read them, a type in use, a type brought back, two types with one name, a new expense with a removed type, a firm that is deleted, and a new firm's list.
+- [x] **Settings:** the tabs and the two lists, with a sheet to add or change one.
+- [x] **Expenses** choose from the firm's list. Exports use its names, and the LEDES file its codes.
+- [x] **The editor's Add item** offers the firm's flat fees.
+- [x] **Browser spec:** add a type and record an expense with it; remove it; add a flat fee and bill it.
+
+**The firm's lists: built** (`20261228001567_billing_lists.sql`)
+
+- `expense_types` holds each firm's types by a key that never changes, which is what `expenses.expense_type` holds. The seven every firm starts with keep the keys they had, so no recorded expense changed. Any member reads them: a paralegal records expenses too.
+- `billing_items` holds the flat fees. Whoever sees billing reads them.
+- `expense_type_save`, `expense_type_remove`, `billing_item_save` and `billing_item_remove` are owners' and admins'. Each change is an audit line (`billing.expense_type_*`, `billing.flat_fee_*`).
+- An expense that is new, or whose type changes, takes a type the firm has now (`expenses_type_offered`). One recorded with a type that was removed later keeps it, and its sheet shows it as removed.
+- Settings, Invoicing has three tabs, each its own page. Removing a type or a flat fee has Undo, which adds it again by its name.
+- The expense export uses the firm's names. The LEDES file uses its codes, and `invoice_lines.expense_code` keeps the one each expense was issued with (`invoices_expense_codes`), so changing a type's code later doesn't change the file of an invoice already sent. An expense line typed into an invoice has no type, so it goes out as E124, Other.
+- Add item in the editor lists the flat fees under "Your flat fees", with their prices.
+- Until the migration is applied, expenses choose from the seven, there are no flat fees, and the two pages say they open in a few minutes.
+- The local firm starts with three flat fees.
+- **Tests.** `packages/db/test/billing-lists.test.ts` (10), `apps/web/src/server/billing/lists.test.ts` (5) and `apps/web/src/components/billing/billing-lists.test.tsx` (8). Browser: `local-run-lists` (7).
+
+**Task and activity codes: tasks**
+
 - [ ] **Task and activity codes** on time entries and an invoice's lines (UTBMS), offered on litigation matters and on any matter with a LEDES client code. Then the public pages that say Spector doesn't have them.
 
 **Sales tax: tasks**

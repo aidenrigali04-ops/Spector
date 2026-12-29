@@ -1,0 +1,61 @@
+[
+  {
+    "when": "wants to settle but not under",
+    "note": [
+      {
+        "text": "Marcus called back about the hearing on the motion to compel. He wants to settle, but not under $125,000.",
+        "from": [
+          "called back re the hearing",
+          "wants to settle but not under"
+        ]
+      },
+      {
+        "text": "He asked whether he has to be there in person. I said probably, and that I would confirm.",
+        "from": [
+          "does he have to be there"
+        ]
+      },
+      {
+        "text": "His cell is now (206) 555-0177.",
+        "from": [
+          "new cell"
+        ]
+      },
+      {
+        "text": "He will send the September delivery receipts by Friday.",
+        "from": [
+          "delivery receipts"
+        ]
+      }
+    ],
+    "tasks": [
+      {
+        "text": "Confirm whether Marcus has to attend the hearing in person",
+        "from": [
+          "does he have to be there"
+        ],
+        "words": "told him prob yes, I'll confirm",
+        "who": "I",
+        "due": null,
+        "whose": "firm"
+      },
+      {
+        "text": "Send the September delivery receipts",
+        "from": [
+          "delivery receipts"
+        ],
+        "who": "Marcus",
+        "due": "by Friday",
+        "whose": "client"
+      }
+    ],
+    "fields": [
+      {
+        "of": "Marcus Hale",
+        "label": "Phone",
+        "from": "new cell",
+        "words": "(206) 555-0177"
+      }
+    ]
+  }
+]

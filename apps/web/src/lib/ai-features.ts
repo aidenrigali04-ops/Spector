@@ -33,6 +33,8 @@ export const AI_FEATURES = [
   "meetings-recap",
   /** Clients: the brief at the top of a client's or a matter's page. */
   "clients-brief",
+  /** Clients: rough notes of a call or a meeting, written out as it's logged, with tasks and changes to accept. */
+  "clients-log",
 ] as const;
 export type AiFeature = (typeof AI_FEATURES)[number];
 

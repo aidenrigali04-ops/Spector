@@ -25,8 +25,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, useSyncExternalStore, type Dispatch } from "react";
 import { draftCredit, finalizeInvoice, moveInvoiceLine, repriceInvoice, requestInvoiceApproval, saveInvoiceDraft, splitInvoiceLine, type Done } from "@/app/(paper)/(app)/invoices/actions";
-import { Button, Callout, Dialog, Field, FOCUS_RING, IconButton, Input, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Segmented, Select, Sheet, Textarea } from "@/components/ui";
+import { Button, Callout, Dialog, Field, FOCUS_RING, IconButton, Input, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Segmented, Select, Sheet, Textarea } from "@/components/ui";
 import { formatDay, formatInstantDay, type DraftInput, type InvoiceDetail, type InvoiceDocData, type InvoiceLine, type InvoiceRecipient } from "@/lib/billing";
+import type { FlatFee } from "@/lib/billing-lists";
 import type { WorkItem } from "@/lib/billing-time";
 import type { MatterBudget } from "@/server/billing/budget";
 import type { Timekeeper } from "@/server/billing/invoice";
@@ -122,7 +123,7 @@ type Action =
   | { type: "addRecipient" }
   | { type: "removeRecipient"; index: number }
   | { type: "line"; index: number; patch: Partial<Omit<LineState, "key" | "kind">> }
-  | { type: "addLine"; kind: LineKind; today: string; timekeeper: Timekeeper | null }
+  | { type: "addLine"; kind: LineKind; today: string; timekeeper: Timekeeper | null; fee?: FlatFee }
   | { type: "addWork"; items: WorkItem[] }
   | { type: "removeLine"; index: number }
   | { type: "terms"; kind: string; today: string }
@@ -199,10 +200,11 @@ function reducer(state: State, action: Action): State {
             // A time line starts as the work of whoever is typing it, when they keep time; they can change it.
             timekeeperId: action.kind === "time" ? (action.timekeeper?.id ?? null) : null,
             timekeeperName: action.kind === "time" ? (action.timekeeper?.name ?? null) : null,
-            description: "",
+            // One of the firm's flat fees fills the line in. From then on it is the line's own.
+            description: action.fee?.description ?? "",
             hours: "",
             quantity: "1",
-            rate: "",
+            rate: action.fee ? moneyText(action.fee.priceCents) : "",
             timeEntryId: null,
             expenseId: null,
             adjust: "none",
@@ -694,6 +696,7 @@ export function InvoiceEditor({
   matters = [],
   creditCents: creditAtLoad = 0,
   budget: budgetAtLoad = null,
+  flatFees = [],
   emailOn = false,
 }: {
   /** Whether Spector can send email here, so the review can offer "Finalize and send". */
@@ -711,6 +714,8 @@ export function InvoiceEditor({
   creditCents?: number;
   /** The matter's fee budget, as the page loaded. */
   budget?: MatterBudget | null;
+  /** The firm's flat fees, to add a line from. */
+  flatFees?: FlatFee[];
 }) {
   // Read again with each save: this draft is part of what is used.
   const [budget, setBudget] = useState(budgetAtLoad);
@@ -1161,6 +1166,18 @@ export function InvoiceEditor({
                       {KIND_LABELS[kind]}
                     </MenuItem>
                   ))}
+                  {flatFees.length > 0 ? (
+                    <>
+                      <MenuSeparator />
+                      <MenuLabel>Your flat fees</MenuLabel>
+                      {flatFees.map((fee) => (
+                        <MenuItem key={fee.id} onSelect={() => dispatch({ type: "addLine", kind: "flat_fee", today, timekeeper: null, fee })}>
+                          <span className="min-w-0 flex-1 truncate">{fee.name}</span>
+                          <span className="text-muted tabular-nums">{formatMoney(fee.priceCents)}</span>
+                        </MenuItem>
+                      ))}
+                    </>
+                  ) : null}
                 </MenuContent>
               </Menu>
               <UnbilledWork

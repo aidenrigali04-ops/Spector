@@ -124,7 +124,7 @@ export interface MatterParty {
 
 export interface MatterRecord {
   matter: MatterDetail;
-  client: { id: string; name: string; status: ClientStatus; phone: string | null };
+  client: { id: string; name: string; status: ClientStatus; phone: string | null; aiConsent: boolean | null };
   intake: Pipeline;
   /** The practice area's pipeline the matter is in while open; null in intake, once closed, or for an area with none. */
   work: Pipeline | null;
@@ -290,9 +290,9 @@ export const getMatterRecord = cache(async (id: string): Promise<MatterRecord | 
       );
       const follow = await oneRow(q, "select record_id from public.follows where user_id = $1 and object = 'matter' and record_id = $2", [viewer.id, id]);
       // Its client, who's at the client (for a call's With), and the names of the matter's people.
-      const client = await oneRow<{ id: string; name: string; status: ClientStatus; phone: string | null }>(
+      const client = await oneRow<{ id: string; name: string; status: ClientStatus; phone: string | null; ai_consent: boolean | null }>(
         q,
-        "select id, name, status, phone from public.clients where workspace_id = $1 and id = $2",
+        "select id, name, status, phone, ai_consent from public.clients where workspace_id = $1 and id = $2",
         [firm, row.client_id],
       );
       const contacts = await rows<{ id: string; first_name: string; last_name: string | null; phone: string | null }>(
@@ -379,7 +379,7 @@ export const getMatterRecord = cache(async (id: string): Promise<MatterRecord | 
           ? { at: row.deleted_at, byName: (row.deleted_by && names.get(row.deleted_by)) || null, restoreBy: new Date(restoreBy).toISOString() }
           : null,
     },
-    client: { id: client.id, name: client.name, status: client.status, phone: client.phone },
+    client: { id: client.id, name: client.name, status: client.status, phone: client.phone, aiConsent: client.ai_consent },
     intake,
     work,
     parties: partyList,
