@@ -39,6 +39,8 @@ export const AI_FEATURES = [
   "docs-findings",
   /** Docs: a document's blanks filled in from the firm's records, each beside where it's from (Smart fill). */
   "docs-fill",
+  /** Docs: a document translated into a new one, from Tools > Translate document. */
+  "docs-translate",
   /** Clients: rough notes of a call or a meeting, written out as it's logged, with tasks and changes to accept. */
   "clients-log",
 ] as const;

@@ -75,6 +75,8 @@ export const WORK_PURPOSES = [
   "docs_records",
   /** Finding what the firm's records have for the blanks of a document (Smart fill). */
   "docs_fill",
+  /** Translating a document into a new one, a part at a time. */
+  "docs_translate",
   /** Rough notes of a call or a meeting, written out as it's logged, with what they leave to be done and what has changed. */
   "clients_log",
   /** A call whose caller named no purpose. */
