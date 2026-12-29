@@ -1,6 +1,6 @@
 "use client";
 
-import { ago, agreementBrief, stepNow, variableInfo, type SendTodo, type SigningStep } from "@spector/core/agreements";
+import { ago, agreementBrief, asksToImprove, stepNow, variableInfo, type SendTodo, type SigningStep } from "@spector/core/agreements";
 import { DEFAULT_RUN_MODE } from "@spector/core";
 import { asksToProofread } from "@spector/core/docs";
 import { clsx } from "clsx";
@@ -15,6 +15,7 @@ import type { AgreementChat } from "@/server/agreements/chat";
 import type { AgreementDetail } from "@/server/agreements/queries";
 import { approvalHold } from "./approval";
 import { CheckText, useTextCheck, type DraftHost, type TextCheck } from "./check-text";
+import { ImproveDraft, useLooseEnds, type ImproveHost, type LooseEnds } from "./improve-draft";
 import { SpectorMark } from "../brand/logos";
 import { ChatTurn, startCheckFrom } from "../chat/chat-thread";
 import { NextPrompts } from "../chat/next-prompts";
@@ -79,6 +80,8 @@ interface PanelProps {
   toPassOn: number;
   /** What a proofread's fixes are made in; null where Spector doesn't proofread ("agreements-proofread"), or it isn't a draft of theirs to change. */
   proof?: DraftHost | null;
+  /** What its loose ends are put right in; null likewise ("agreements-improve"). */
+  improve?: ImproveHost | null;
   onFix: (todo: SendTodo) => void;
   onPass: () => void;
   /** Shows words an answer quotes from the agreement where they are in its text. */
@@ -90,18 +93,22 @@ interface PanelProps {
 export default function AiPanel({
   kept,
   proofAsks = 0,
+  improveAsks = 0,
   settle,
   ...props
 }: PanelProps & {
   kept?: Promise<AgreementChat | null>;
   /** Counts the times a proofread was asked for from the toolbar. */
   proofAsks?: number;
+  /** The same for its loose ends. */
+  improveAsks?: number;
   /** Saves what's typed: false when it couldn't be. */
   settle: () => Promise<boolean>;
 }) {
   const latest = kept ? use(kept) : null;
   const checking = useTextCheck(props.agreement.id, proofAsks, settle);
-  // New chat starts the panel over, its list of slips too, but for what's typed and not sent yet.
+  const improving = useLooseEnds(props.agreement.id, improveAsks, settle);
+  // New chat starts the panel over, what the checks found too, but for what's typed and not sent yet.
   const [begun, setBegun] = useState(0);
   const [text, setText] = useState("");
   return (
@@ -111,11 +118,13 @@ export default function AiPanel({
       asked={props.asked + begun}
       kept={latest}
       checking={checking}
+      improving={improving}
       fresh={begun > 0}
       text={text}
       setText={setText}
       onNew={() => {
         checking.clear();
+        improving.clear();
         setBegun((n) => n + 1);
       }}
     />
@@ -140,7 +149,9 @@ function Panel({
   className,
   toPassOn,
   proof = null,
+  improve = null,
   checking,
+  improving,
   onFix,
   onPass,
   onShowWords,
@@ -148,6 +159,7 @@ function Panel({
 }: PanelProps & {
   kept: AgreementChat | null;
   checking: TextCheck;
+  improving: LooseEnds;
   /** After New chat: nothing kept is opened. */
   fresh: boolean;
   text: string;
@@ -187,7 +199,7 @@ function Panel({
   const reading = preview.open && cases.citations.length > 0;
   // A check is asked for here or on the toolbar: a source open over the chat makes way for what it finds.
   const { close: closeSource } = preview;
-  const checks = checking.now?.status === "asking";
+  const checks = checking.now?.status === "asking" || improving.now?.status === "asking";
   useEffect(() => {
     if (checks) closeSource();
   }, [checks, closeSource]);
@@ -217,11 +229,12 @@ function Panel({
   async function ask(question: string) {
     const asking = question.trim();
     if (!asking || chat.busy) return;
-    // It has its own list, whose fixes are made in the text.
-    if (proof && asksToProofread(asking)) {
+    // Each has its own list, whose fixes are made in the text.
+    const check = proof && asksToProofread(asking) ? checking : improve && asksToImprove(asking) ? improving : null;
+    if (check) {
       setNotice(null);
       setText((now) => (now.trim() === asking ? "" : now));
-      return checking.run();
+      return check.run();
     }
     setNotice(null);
     preview.close();
@@ -375,6 +388,7 @@ function Panel({
           ) : null}
         </section>
 
+        {improve ? <ImproveDraft checking={improving} host={improve} /> : null}
         {proof ? <CheckText checking={checking} host={proof} /> : null}
 
         <RecordPagesProvider value={same?.pages}>

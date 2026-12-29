@@ -1,5 +1,5 @@
 import { findPassage, readsAs, rewriteParts, type DocJSON, type Kept, type PassageLink, type RewrittenPiece } from "@spector/core/docs";
-import { agreementPassages, FEE_TABLE, feeLinesIn, readableBody, type PMDoc, type PMNode, type VariableValues } from "@spector/core/agreements";
+import { agreementPassages, FEE_TABLE, feeLinesIn, numberedSections, readableBody, stillSays, type GapWay, type PMDoc, type PMNode, type VariableValues } from "@spector/core/agreements";
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
@@ -78,6 +78,33 @@ export function putInReword(editor: Editor, pieces: readonly RewrittenPiece[], s
   // One undo takes it back, and nothing typed just before.
   editor.view.dispatch(closeHistory(tr));
   return true;
+}
+
+/** Where the paragraph of each passage Spector read starts in the text now. One whose words have changed, or that a fee table says, has none. */
+export function startsOfRead(editor: Editor, links: readonly PassageLink[], { values, roles }: Reads): Map<PassageLink, number> {
+  const { passages, fees } = agreementPassages(editor.getJSON() as PMDoc, values, roles);
+  const { blocks } = textIndex(editor.state.doc);
+  return new Map(
+    links.flatMap((link) => {
+      const found = findPassage(passages.slice(0, fees), link);
+      const block = found && blocks[found.index];
+      return block ? [[link, block.pos] as const] : [];
+    }),
+  );
+}
+
+/**
+ * Whether what a change is copied from is still there: the words, in the paragraph or the fee table that had them, or the
+ * section under its number. `start`: where the paragraph starts now; `reads`: what the variables and fields read as now.
+ */
+export function stillThere(editor: Editor, rests: NonNullable<GapWay["rests"]>, place: PassageLink | undefined, start: number | undefined, { values, roles }: Reads): boolean {
+  const { doc } = editor.state;
+  if ("section" in rests) return numberedSections(doc.toJSON() as PMDoc, values).some(({ number, title }) => number === rests.section.number && title === rests.section.title);
+  if (!place) return true;
+  const says = (text: string) => stillSays(text, place.text, rests.words);
+  if (start === undefined) return feeLinesIn(doc.toJSON() as PMDoc, values).some(says);
+  const { parent } = doc.resolve(start);
+  return parent.isTextblock && agreementPassages(docOf(parent), values, roles).passages.some((p) => says(p.text));
 }
 
 /** Shows a passage a reword rests on: its words selected, or the fee table that says it. False when it isn't there any more. */

@@ -127,6 +127,7 @@ export function AgreementView({
   canReword = false,
   canWrite = false,
   canProofread = false,
+  canImprove = false,
   openAi = false,
   keptChat,
 }: {
@@ -151,6 +152,8 @@ export function AgreementView({
   canWrite?: boolean;
   /** Spector can proofread a draft, in its panel (its switch). */
   canProofread?: boolean;
+  /** And find its loose ends there (its switch). */
+  canImprove?: boolean;
   /** Opened with Spector beside it (?ai=1). */
   openAi?: boolean;
   /** The reader's latest chat on it, still being read as the page opens: only Spector's panel waits for it. */
@@ -217,6 +220,7 @@ export function AgreementView({
   const [aiAsks, setAiAsks] = useState(0);
   // Counts the toolbar's asks for a proofread: each starts one in Spector's panel.
   const [proofAsks, setProofAsks] = useState(0);
+  const [improveAsks, setImproveAsks] = useState(0);
   const aiButton = useRef<HTMLButtonElement>(null);
   const before = useRef<HTMLElement | null>(null);
   const wide = useIsWide();
@@ -280,13 +284,14 @@ export function AgreementView({
   };
   /** Why a fix can't go into the text now; null when it can. */
   const cantFix = editing ? null : saves.status === "stale" || saves.status === "locked" ? SAVE_LABEL[saves.status] : "Go back to Edit to make these.";
-  /** To a slip in the text. On a narrow screen Spector steps aside for it. */
-  const showSpot = (spot: Spot) => {
+  /** Shows a place in the text. On a narrow screen Spector steps aside for it. */
+  const toText = (show: () => void) => {
     setMode("edit");
     if (!wide) setAi(false);
     // Once the page is off its preview, which hides the editor.
-    requestAnimationFrame(() => editor && goToSpot(editor, spot));
+    requestAnimationFrame(show);
   };
+  const showSpot = (spot: Spot) => toText(() => editor && goToSpot(editor, spot));
   const { notify } = useShell();
   const router = useRouter();
   const page = useRef<HTMLElement>(null);
@@ -493,6 +498,14 @@ export function AgreementView({
                         }
                       : undefined
                   }
+                  onImprove={
+                    canImprove
+                      ? () => {
+                          openSpector();
+                          setImproveAsks((n) => n + 1);
+                        }
+                      : undefined
+                  }
                 />
               ) : (
                 <p className="px-1 text-sm text-ink-2">What the signers see: values filled in, fields to complete.</p>
@@ -645,6 +658,8 @@ export function AgreementView({
             toPassOn={waiting.length}
             proof={canProofread && draft ? { editor, why: cantFix, onShow: showSpot } : null}
             proofAsks={proofAsks}
+            improve={canImprove && draft ? { editor, why: cantFix, onShow: showSpot, toText, onWrite: canWrite ? askForClause : null, values: a.variables } : null}
+            improveAsks={improveAsks}
             settle={settle}
             className={PANEL_WIDTH}
             onFix={fix}

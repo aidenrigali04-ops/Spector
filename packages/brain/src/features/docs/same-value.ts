@@ -40,12 +40,15 @@ const NUMBER_BEFORE = new RegExp(`(?<!\\p{L})(?:${NUMBER_WORDS})(?:-|\\s+|\\s+an
 const NUMBER_FIRST = new RegExp(`^(?:${NUMBER_WORDS})(?!\\p{L})`, "iu");
 
 /** Each value `words` are in `text`, whole, in its order: "$5,000.00 per month" and "$5,000.00" where it says both. */
-export function wholesIn(text: string, words: string, kind: RecordValue): string[] {
-  const out: string[] = [];
+export const wholesIn = (text: string, words: string, kind: RecordValue): string[] => wholesAt(text, words, kind).map((found) => found.whole);
+
+/** The same, with where `words` start in each. */
+export function wholesAt(text: string, words: string, kind: RecordValue): { whole: string; at: number }[] {
+  const out: { whole: string; at: number }[] = [];
   for (let at = 0; ; ) {
     const found = wholeFrom(text, words, kind, at);
     if (!found) return out;
-    out.push(found.whole);
+    out.push(found);
     at = found.at + 1;
   }
 }
@@ -290,6 +293,13 @@ function sameTime(words: string, says: string): boolean | null {
   return at > span.start && at <= span.end ? null : false;
 }
 
+/** Whether `words` say something of a day or a time that `says` doesn't: its year, when it ends, its zone. */
+export function saysMore(kind: "date" | "time", words: string, says: string): boolean {
+  if (kind === "date") return writtenDays(withCentury(words)).length > 0 && !writtenDays(withCentury(says)).length;
+  const [a, b] = [clockOf(words), clockOf(says)];
+  return !a || !b || (a.start !== a.end && b.start === b.end) || (a.zone !== null && b.zone === null);
+}
+
 /* ───────────────────────────── names ───────────────────────────── */
 
 const TITLES = new Set("mr mrs ms mx dr prof hon honorable judge justice esq the".split(" "));
@@ -345,6 +355,9 @@ function nameParts(name: string): NameParts | null {
   const suffix = person && all.length > 1 && AFTER_NAME.has(all.at(-1)!) ? all.at(-1)! : null;
   return { base: suffix ? all.slice(0, -1) : all, form, person, suffix };
 }
+
+/** Whether a name is a person's, and not a company's or an office's. */
+export const isPerson = (name: string): boolean => nameParts(name)?.person ?? false;
 
 /** Whether two of a person's names go together: the same, or one its initial. */
 const goesWith = (a: string, b: string) => a === b || ((a.length === 1 || b.length === 1) && a[0] === b[0]);

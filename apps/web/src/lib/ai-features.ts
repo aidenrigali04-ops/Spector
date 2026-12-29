@@ -51,6 +51,8 @@ export const AI_FEATURES = [
   "agreements-write",
   /** Agreements: a draft's spelling, grammar and slips, each to fix or leave. */
   "agreements-proofread",
+  /** Agreements: a draft's loose ends, each with a change to make or leave: terms, values and references, and what its template has. */
+  "agreements-improve",
   /** Invoicing: a draft beside the billing terms of the agreement the client signed. */
   "invoices-prebill",
   /** Invoicing: descriptions for a person's time, from what they did that day. */

@@ -99,7 +99,7 @@ const ask = async (day: string, matterId: string) => post({ day, matterId, thing
 const written = async (day: string, matterId: string = dispute): Promise<Omit<DayWritten, "key">[]> => {
   const { status, body } = await ask(day, matterId);
   expect([status, body.error]).toEqual([200, undefined]);
-  return body.written!.map(({ key: _, ...w }) => w);
+  return body.written!.map(({ words, kept, less }) => ({ words, ...(kept ? { kept } : {}), ...(less ? { less } : {}) }));
 };
 const logged = () => server<{ memberId: string; matterId: string | null; outcome: string }>(`select member_id as "memberId", matter_id as "matterId", outcome from public.ai_work_log where purpose = 'invoices_time' order by id`);
 

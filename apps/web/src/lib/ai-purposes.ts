@@ -38,6 +38,7 @@ const PURPOSES: Record<string, string> = {
   agreements_reword: "Rewording part of an agreement",
   agreements_write: "Writing a clause for an agreement",
   agreements_proofread: "Proofreading an agreement",
+  agreements_improve: "Finding what to put right in an agreement",
   invoices_prebill: "Checking a draft invoice against the agreement",
   invoices_time: "Writing descriptions for time entries",
   clients_log: "Tidying notes of a call or a meeting",
