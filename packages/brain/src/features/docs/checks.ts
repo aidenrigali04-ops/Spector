@@ -1,4 +1,5 @@
-import type { DocPassage, DocPassageRun } from "@spector/core/docs";
+import { reporterCitations } from "@spector/core";
+import { NEEDED, type DocPassage, type DocPassageRun } from "@spector/core/docs";
 import { quoteAppearsIn } from "../../guards";
 import { writtenNumbers, type WrittenNumber } from "./numbers";
 
@@ -85,6 +86,21 @@ export function notInPassages(point: string, passages: readonly DocPassage[], al
     missing.push(`“${quote}”`);
   }
   return [...new Set(missing)];
+}
+
+/** Where new text names a term it defines ("a late charge (the “Late Charge”)", "“Goods” means"): its own words, quoted from nowhere. */
+const TERM = "[\"“]\\p{Lu}[^\"”]{0,60}[\"”]";
+const DEFINES = new RegExp(`\\((?:[\\p{L},]+\\s+){0,4}${TERM}(?:,?\\s+(?:and|or)\\s+(?:the\\s+)?${TERM})*\\)|${TERM}(?=,?\\s+(?:means?|shall mean|has the meaning|refers to|includes)(?!\\p{L}))`, "gu");
+
+/**
+ * What new text for a document says that none of its `sources` do: days, numbers, places, quoted words and citations.
+ * A blank says what's missing in its own words, and a term it defines is its own. `all` is everything that was given.
+ */
+export function unbacked(words: string, sources: readonly DocPassage[], all: readonly DocPassage[]): string[] {
+  const said = words.replace(NEEDED, " ").replace(DEFINES, (term) => term.replace(/["“”]/g, " "));
+  const cited = sources.flatMap((p) => reporterCitations([...p.runs, ...p.notes.flat()].map((r) => r.text).join("")));
+  // What's only suggested was read too, and is often what this same person had written a moment ago.
+  return [...new Set([...notInPassages(said, sources, all, { suggested: true }), ...reporterCitations(said).filter((c) => !cited.includes(c))])];
 }
 
 /** The numbers, days and quoted words of `a` that `b` doesn't have, as they're written: what a rewrite lost, or the other way round added. */

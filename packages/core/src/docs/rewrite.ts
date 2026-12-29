@@ -1,8 +1,9 @@
+import type { RecordLink } from "../ai-records";
 import type { DocJSON } from "./build";
 import { diffTexts, type DiffPart } from "./diff";
 import { STAND_IN } from "./find";
 import { FOOTNOTE } from "./footnotes";
-import { changeOf, type DocPassageRun } from "./passages";
+import { changeOf, type DocPassageRun, type PassageLink } from "./passages";
 import { inlineText, TEXT_BLOCK_TYPES } from "./text";
 
 /*
@@ -10,7 +11,8 @@ import { inlineText, TEXT_BLOCK_TYPES } from "./text";
  * says which stretches, the server reads them from the saved document, and what comes back is each stretch's new words.
  * They go in as a suggestion, only the words that change, so formatting stays on the rest. What isn't text in a line (a
  * chip, a merge field, a footnote, a line break) is kept: it stands in the text as one character of its own, in its
- * order, and a rewrite that loses one isn't used.
+ * order, and a rewrite that loses one isn't used. It's asked for by one of the ways below or in the person's own words
+ * (Task 39), and what comes back can be changed again before it goes in.
  */
 
 export const REWRITE_STYLES = ["protective", "plainer", "shorter", "formal", "tighten", "expand"] as const;
@@ -59,14 +61,21 @@ export type DocRewrite =
   | {
       status: "rewritten";
       pieces: RewrittenPiece[];
-      /** Numbers and quoted words the new text has and the old didn't, and the other way round. */
+      /**
+       * Numbers and quoted words the new text has and the old didn't, and the other way round. Asked for in their own
+       * words, those that aren't in what they said or in what it's from either, and those nothing took the place of.
+       */
       added: string[];
       dropped: string[];
+      /** Asked for in their own words: the passages and the records its facts came from, and what it left blank. */
+      from?: PassageLink[];
+      records?: RecordLink[];
+      needed?: string[];
     }
   /** It already reads as asked. */
   | { status: "unchanged" }
-  /** It couldn't do it, in its own words ("The passage doesn't say which party is the client."). */
-  | { status: "declined"; why: string }
+  /** It couldn't do it, in its own words ("The passage doesn't say which party is the client."). `write`: it's new text that was asked for. */
+  | { status: "declined"; why: string; write?: true }
   /** What came back lost a merge field, a chip or a footnote, or wasn't for these paragraphs. */
   | { status: "unusable" }
   | { status: "refused" };

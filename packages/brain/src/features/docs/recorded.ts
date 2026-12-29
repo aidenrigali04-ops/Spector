@@ -2,6 +2,7 @@ import { WRITTEN_KINDS } from "@spector/core/docs";
 import { z } from "zod";
 import { FixtureFeatureModel, readRecording, type RecordedReply } from "../fixture";
 import type { RawReading } from "../reading";
+import type { RawChange } from "./change";
 import type { RawRewrite } from "./rewrite";
 import type { RawWriting } from "./write";
 
@@ -105,23 +106,49 @@ export function recordedRewrites(recordings: readonly RecordedRewrite[]): Record
   return (user): RawRewrite | null => {
     const at = user.lastIndexOf("<rewrite how=");
     const how = /^<rewrite how="(\w+)">/.exec(user.slice(at))?.[1];
-    const given = [...user.slice(at).matchAll(/^<passage n="(\d+)">([\s\S]*?)<\/passage>$/gm)].map((m) => ({
-      n: Number(m[1]),
-      text: m[2]!.replace(/<keep n="(\d+)">[^<]*<\/keep>/g, '<keep n="$1"/>'),
-    }));
+    const given = stretchesIn(user.slice(at));
     if (!how || !given.length) return null;
     const recorded = recordings.find((r) => r.how === how && given.some((g) => plain(g.text).includes(plain(r.when))));
     if (!recorded) return { can: true, why: "", passages: given.map((g) => ({ n: g.n, text: SWAPS.reduce((words, [from, to]) => words.replace(from, to), g.text) })) };
     if (!recorded.can) return { can: false, why: recorded.why, passages: [] };
-    return {
-      can: true,
-      why: "",
-      passages: given.map((g, i) => {
-        const keeps = g.text.match(/<keep n="\d+"\/>/g) ?? [];
-        let k = 0;
-        return { n: g.n, text: (recorded.passages[i] ?? g.text).replace(/<keep\/>/g, () => keeps[k++] ?? "") };
-      }),
-    };
+    return { can: true, why: "", passages: withKeeps(given, recorded.passages) };
+  };
+}
+
+/**
+ * A recorded change to a selection, asked for in one's own words (`packages/evals/fixtures/features/docs-change.json`):
+ * for a request that has the words in `when`, on a selection, or a draft of it, that has those in `on`.
+ */
+const RecordedChange = RecordedRewrite.omit({ how: true }).extend({
+  on: z.string(),
+  newText: z.boolean().default(false),
+  /** The passages and records its facts are from, by words they hold. */
+  from: z.array(z.string()).default([]),
+});
+export type RecordedChange = z.infer<typeof RecordedChange>;
+
+/** Each stretch's recorded words, with what the stretch keeps where `<keep/>` stands. */
+const withKeeps = (given: readonly { n: number; text: string }[], passages: readonly string[]) =>
+  given.map((g, i) => {
+    const keeps = g.text.match(/<keep n="\d+"\/>/g) ?? [];
+    let k = 0;
+    return { n: g.n, text: (passages[i] ?? g.text).replace(/<keep\/>/g, () => keeps[k++] ?? "") };
+  });
+
+/** The stretches in `within`, each with its kept things as the reply writes them. */
+const stretchesIn = (within: string) =>
+  [...within.matchAll(/^<passage n="(\d+)">([\s\S]*?)<\/passage>$/gm)].map((m) => ({ n: Number(m[1]), text: m[2]!.replace(/<keep n="(\d+)">[^<]*<\/keep>/g, '<keep n="$1"/>') }));
+
+export function recordedChanges(recordings: readonly RecordedChange[]): RecordedReply {
+  return (user): RawChange | null => {
+    const last = (tag: string) => user.slice(user.lastIndexOf(`<${tag}>`) + tag.length + 2, user.lastIndexOf(`</${tag}>`));
+    const ask = plain(last("ask"));
+    const given = stretchesIn(user.includes("\n<draft>\n") ? last("draft") : last("selection"));
+    const recorded = recordings.find((r) => ask.includes(plain(r.when)) && given.some((g) => plain(g.text).includes(plain(r.on))));
+    if (!recorded) return null;
+    const all = [...passagesIn(user), ...recordsIn(user)];
+    const from = recorded.from.flatMap((words) => all.filter((x) => plain(x.text).includes(plain(words))).slice(0, 1).map((x) => x.n));
+    return { can: recorded.can, why: recorded.why, newText: recorded.newText, passages: recorded.can ? withKeeps(given, recorded.passages) : [], from };
   };
 }
 
@@ -153,18 +180,21 @@ export function recordedWritings(recordings: readonly RecordedWriting[]): Record
 
 export const loadRecordedReadings = (): RecordedReading[] => z.array(RecordedReading).parse(readRecording("docs-read"));
 export const loadRecordedRewrites = (): RecordedRewrite[] => z.array(RecordedRewrite).parse(readRecording("docs-rewrite"));
+export const loadRecordedChanges = (): RecordedChange[] => z.array(RecordedChange).parse(readRecording("docs-change"));
 export const loadRecordedWritings = (): RecordedWriting[] => z.array(RecordedWriting).parse(readRecording("docs-write"));
 
 /** What answers the Docs features on a local copy. Reads the recordings on first use. */
 export function docsFixtureModel(): FixtureFeatureModel {
   let readings: ReturnType<typeof recordedReadings> | undefined;
   let rewrites: RecordedReply | undefined;
+  let changes: RecordedReply | undefined;
   let writings: RecordedReply | undefined;
   const read = () => (readings ??= recordedReadings(loadRecordedReadings()));
   return new FixtureFeatureModel({
     docs_ask: (user) => read().docs_ask(user),
     docs_summarize: (user) => read().docs_summarize(user),
-    docs_rewrite: (user) => (rewrites ??= recordedRewrites(loadRecordedRewrites()))(user),
+    // One of the menu's ways, or their own words.
+    docs_rewrite: (user) => (user.includes("\n<ask>") ? (changes ??= recordedChanges(loadRecordedChanges())) : (rewrites ??= recordedRewrites(loadRecordedRewrites())))(user),
     docs_write: (user) => (writings ??= recordedWritings(loadRecordedWritings()))(user),
   });
 }

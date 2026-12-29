@@ -1,7 +1,8 @@
-import { DOC_REWRITE_PROMPT_VERSION, rewriteSelection, type StructuredModel } from "@spector/brain";
+import { DOC_CHANGE_PROMPT_VERSION, DOC_REWRITE_PROMPT_VERSION, rewriteSelection, type StructuredModel } from "@spector/brain";
 import { passagesOf, REWRITE_STYLES, rewritePieces, type DocJSON, type DocRewrite, type RewrittenPiece } from "@spector/core/docs";
 import { z } from "zod";
 import { loadJsonl } from "../datasets";
+import { docsChangeCases } from "./docs-change";
 import { caseMeta, type FeatureEval, type FeatureScore } from "./types";
 
 /**
@@ -82,6 +83,7 @@ export function scoreDocsRewriteCase(c: DocsRewriteCase, got: DocRewrite): Featu
 
 export const docsRewrite: FeatureEval = {
   name: "docs-rewrite",
-  promptVersion: DOC_REWRITE_PROMPT_VERSION,
-  cases: () => loadDocsRewriteCases().map((c) => ({ id: c.id, group: c.style, run: async (model) => scoreDocsRewriteCase(c, await runDocsRewriteCase(c, model)) })),
+  // Two prompts behind one switch: the menu's ways, and one's own words.
+  promptVersion: `${DOC_REWRITE_PROMPT_VERSION} and ${DOC_CHANGE_PROMPT_VERSION}`,
+  cases: () => [...loadDocsRewriteCases().map((c) => ({ id: c.id, group: c.style, run: async (model: StructuredModel) => scoreDocsRewriteCase(c, await runDocsRewriteCase(c, model)) })), ...docsChangeCases()],
 };

@@ -169,6 +169,7 @@ const TABLE = [
   // The assistant (Slice 8): opens beside the page, and closes. The same keys as on an agreement.
   { id: "ask_spector", label: "Ask Spector", keys: k("⌘J", "Ctrl+J"), group: "Common actions" },
   // On what's selected (Slice 8): Tools > Rewrite, Explain and Ask about this, and the button beside a selection.
+  { id: "rewrite.words", label: "In your own words", keys: null, group: "Common actions" },
   { id: "rewrite.protective", label: "More protective", keys: null, group: "Common actions" },
   { id: "rewrite.plainer", label: "Plainer", keys: null, group: "Common actions" },
   { id: "rewrite.shorter", label: "Shorter", keys: null, group: "Common actions" },

@@ -80,7 +80,7 @@ describe("the cases for rewriting a selection", () => {
     }
     expect(new Set(cases.map((c) => c.style)).size).toBe(6);
     expect(Object.keys(REWRITES).sort()).toEqual(cases.map((c) => c.id).sort());
-    expect(FEATURE_EVALS["docs-rewrite"]!.cases()).toHaveLength(cases.length);
+    expect(FEATURE_EVALS["docs-rewrite"]!.cases().slice(0, cases.length).map((c) => c.id)).toEqual(cases.map((c) => c.id));
   });
 
   it.each(Object.entries(REWRITES))("%s: passes what's right and fails what's wrong", async (id, { right, wrong }) => {

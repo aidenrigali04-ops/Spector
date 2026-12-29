@@ -50,6 +50,7 @@ import { dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { buildDocsReadCases } from "./features/docs-read";
+import { buildDocsChangeCases } from "./features/docs-change";
 import { buildDocsRewriteCases } from "./features/docs-rewrite";
 import { buildDocsWriteCases } from "./features/docs-write";
 
@@ -2284,7 +2285,7 @@ export function writeChangesSet(): void {
 
 /** Writes each AI feature's cases, `features/<name>.jsonl` (no network). */
 export function writeFeatureSets(): void {
-  const sets = { "docs-read": buildDocsReadCases(), "docs-rewrite": buildDocsRewriteCases(), "docs-write": buildDocsWriteCases() };
+  const sets = { "docs-read": buildDocsReadCases(), "docs-rewrite": buildDocsRewriteCases(), "docs-change": buildDocsChangeCases(), "docs-write": buildDocsWriteCases() };
   for (const [name, cases] of Object.entries(sets)) {
     write(`${DATASETS}features/${name}.jsonl`, cases.map((c) => JSON.stringify(c)).join("\n") + "\n");
     console.log(`Feature ${name}: ${cases.length} constructed cases written.`);
