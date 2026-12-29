@@ -205,6 +205,7 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Slice 6b: the clause library in Docs, on Agreements' `agreement_clauses`: one library for both. Insert > Clause and Insert > Save as clause ([m4-docs.md](m4-docs.md), Task 27) (#294, migration `20261228000540_docs_clauses.sql`).
 - ✅ Slice 7: Word, PDF and print (#160, no migration). Its open items are in OPEN-ITEMS under "From Docs Word, PDF and print".
 - ✅ Slice 9: acceptance, and what the side-by-side with Google Docs found missing (no migration). Its open items are in OPEN-ITEMS under "From Docs acceptance".
+- ✅ Two fixes the browser tests on Linux found: Ctrl+Shift+Z redoes on Windows and Linux, as Ctrl+Y does, and a menu opened just after another closed stays open (no migration).
 - ⬜ Slice 8: AI in Docs. The AI owner's, next.
 - The owner has a short private list of other Docs follow-ups. Ask for it.
 
