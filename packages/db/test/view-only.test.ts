@@ -255,6 +255,7 @@ describe("a matter somebody can view", () => {
       await put("mail_threads", "(workspace_id, mailbox_id, subject, client_id, matter_id, last_message_at) values ($1, $2, 'The lease', $3, $4, now())", [firm, mailbox, c, m]);
       await put("portal_requests", "(workspace_id, matter_id, part_id, access_id, wants, what, open_until) values ($1, $2, gen_random_uuid(), gen_random_uuid(), 'file', 'The lease', now() + interval '7 days')", [firm, m]);
       await put("invoices", "(workspace_id, client_id, matter_id, created_by) values ($1, $2, $3, $4)", [firm, c, m, dana]);
+      await put("retainer_requests", "(workspace_id, matter_id, amount_cents, asked_on, due_on, idempotency_key) values ($1, $2, 5000, current_date, current_date, gen_random_uuid())", [firm, m]);
       await put("payments", "(workspace_id, invoice_id, method, status, amount_cents, received_on, idempotency_key) values ($1, $2, 'check', 'succeeded', 5000, current_date, gen_random_uuid())", [firm, parent.invoices]);
       await put("payment_disputes", "(workspace_id, invoice_id, payment_id, provider_id, reason, amount_cents, opened_on, respond_by) values ($1, $2, $3, 'dp_view', 'duplicate', 5000, current_date, current_date + 7)", [firm, parent.invoices, parent.payments]);
       await put("credit_notes", "(workspace_id, invoice_id, sequence, number, reason, total_cents, issued_on, issued_at, idempotency_key) values ($1, $2, 1, 'CN-1', 'courtesy', 5000, current_date, now(), gen_random_uuid())", [firm, parent.invoices]);
@@ -264,7 +265,7 @@ describe("a matter somebody can view", () => {
 
   it("takes no write to any guarded table, even inside the database's own functions", async () => {
     const guarded = (await pg.query<{ t: string; how: string }>(
-      `select g.tgrelid::regclass::text as t, encode(g.tgargs, 'escape') as how from pg_trigger g where g.tgfoid = 'private.refuse_viewer()'::regprocedure and g.tgname = 'a_view_only' order by 1`)).rows;
+      `select g.tgrelid::regclass::text as t, encode(g.tgargs, 'escape') as how from pg_trigger g where g.tgfoid = 'private.refuse_viewer()'::regprocedure and g.tgtype & 2 = 2 order by 1`)).rows;
     expect(guarded.length).toBeGreaterThan(20);
     const ofClient = new Set((await pg.query<{ t: string }>(
       `select a.attrelid::regclass::text as t from pg_attribute a join pg_class k on k.oid = a.attrelid where k.relnamespace = 'public'::regnamespace and a.attname = 'client_id'

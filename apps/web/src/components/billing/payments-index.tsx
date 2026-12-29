@@ -100,7 +100,7 @@ export function PaymentsIndex({
       </div>
       {shown.length === 0 ? (
         <EmptyState title={rows.length === 0 ? "No payments yet" : "No payments here"}>
-          {rows.length === 0 ? "Payments recorded on invoices, and those clients make from a payment link, appear here." : "Try another filter."}
+          {rows.length === 0 ? "Payments recorded on invoices and retainer requests, and those clients make from a payment link, appear here." : "Try another filter."}
         </EmptyState>
       ) : (
         <Table label="Payments">
@@ -109,7 +109,7 @@ export function PaymentsIndex({
               <TH align="right">Amount</TH>
               <TH>Status</TH>
               <TH>Method</TH>
-              <TH>Invoice</TH>
+              <TH>For</TH>
               <TH>Client</TH>
               <TH>Account</TH>
               <TH align="right">Fee</TH>
@@ -135,8 +135,8 @@ export function PaymentsIndex({
                   {p.status === "processing" && p.settlesOn ? <p className="text-xs text-muted">Arrives by {formatDay(p.settlesOn)}</p> : null}
                 </TD>
                 <TD className="whitespace-nowrap">
-                  <Link href={`/invoices/${p.invoiceId}`} className={`text-ink tabular-nums ${LINK}`}>
-                    {p.invoiceNumber ?? "Draft"}
+                  <Link href={p.retainerId ? `/invoices/retainers/${p.retainerId}` : `/invoices/${p.invoiceId}`} className={`text-ink tabular-nums ${LINK}`}>
+                    {p.retainerId ? "Retainer request" : (p.invoiceNumber ?? "Draft")}
                   </Link>
                 </TD>
                 <TD className="max-w-56 truncate text-ink-2" title={`${p.clientName} · ${p.matterName}`}>

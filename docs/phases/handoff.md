@@ -42,7 +42,7 @@ The product is built as modules, each modeled on a product people already know. 
 
 ## Right now
 
-Dec 29, about 3:30 am Pacific, after #358 merged. The newest migration on `main`, and on the live database, was then `20261228001562_viewer_level_on.sql`. Merge desk keeps this section, and E1's updates are at its end. Where it disagrees with a module's own lines below, this one is newer, and `gh pr list` is newer still.
+Dec 29, about 3:30 am Pacific, after #358 merged. The newest migration on `main`, and on the live database, was then `20261228001563_retainer_requests.sql`. Merge desk keeps this section, and E1's updates are at its end. Where it disagrees with a module's own lines below, this one is newer, and `gh pr list` is newer still.
 
 **What's finished goes on (owner, Dec 29).** The owner wants everything that works on for the live site, in every product. Leave something off only if it isn't finished, or needs an account, a key or a decision from the owner. Merging puts it in front of firms: there's no later step that catches a mistake.
 
@@ -62,7 +62,7 @@ Dec 29, about 3:30 am Pacific, after #358 merged. The newest migration on `main`
 - **Docs AI:** Help me write at the cursor (#340), and a change in one's own words (#349).
 - **Meetings AI,** from the typed notes: ask, summary, tasks and the client's recap (#345).
 - **Messages AI:** an answer from the messages alone can be shared, and Spector can be asked where you can't post (#354).
-- **Invoicing:** billing on Clients' pages (#344), matter budgets (#350, `20261228001561`).
+- **Invoicing:** billing on Clients' pages (#344), matter budgets (#350, `20261228001561`), and retainer requests, paid into trust (#356, `20261228001563`). A payment can now be on a request instead of an invoice, so anything that reads payments has to allow for an empty `invoice_id`.
 - **Integrations:** connecting your own HubSpot, off on the live site (#348, #355).
 - **Site:** what Spector's LEDES files do and don't have (#351).
 
@@ -73,11 +73,10 @@ Dec 29, about 3:30 am Pacific, after #358 merged. The newest migration on `main`
 | PR | What it brings | Migration | Waits on |
 | --- | --- | --- | --- |
 | #353 | Draft with AI: an outline, then the document (`docs-draft`) | None | Its browser tests, then Ready |
-| #356 | Invoicing 5c, last part: retainer requests, paid into trust | `20261228001563` | Its browser tests, then Ready |
 | #357 | Post a meeting to its matter's channel | None | Its tests, then Ready |
 | #278 | Our own copy of the court opinions | At its turn | The owner: it needs a second database. It conflicts with `main`; leave it alone until then |
 
-**Migration numbers already given out:** `20261228001563` to Invoicing's retainer requests (#356) and `001564` to its billing settings. Take a later one, or ask Merge desk to swap.
+**Migration numbers already given out:** `20261228001564` to Invoicing's billing settings. Take a later one, or ask Merge desk to swap.
 
 **Being built, with no pull request yet.** "Local" means it's only on the owner's computer.
 
@@ -129,7 +128,7 @@ Last brought up to date on Dec 29 by Merge desk, after #358 merged. What's open 
 | **M2. Calendar** | ✅ Every slice merged | Nothing open |
 | **M3. Messages** | ✅ Every slice merged, AI included (on for the live site) | Nothing unfinished. Meetings' post to a matter's channel comes next (M7) |
 | **M4. Docs** | ✅ Every slice but the AI one merged. Of that: Ask and Summarize, the selection menu, the firm's records, Help me write and changes in one's own words, all on for the live site | The rest of Slice 8 (AI) |
-| **M5. Invoicing** | ✅ Slices 1 to 4, 5a (billing runs), 5b (the Overview, exports, Clients' pages) and matter budgets merged | Retainer requests (#356), billing settings, then 7; Slice 6 (AI) follows 5. Email needs a mail provider. |
+| **M5. Invoicing** | ✅ Slices 1 to 4, 5a (billing runs), 5b (the Overview, exports, Clients' pages) and 5c (matter budgets, retainer requests) merged | 5d (billing settings), then 7; Slice 6 (AI) follows 5. Email needs a mail provider. |
 | **M6. Agreements and the portal** | ✅ Slices 1 to 27 and the client portal merged | Fee tables and payments |
 | **M7. Meetings** | ✅ Slices 1 to 5, R1 to R5, and AI from the typed notes (on for the live site) | Post to the matter's channel (#357). Transcription and Zoom wait for the owner |
 | **M8. Review Tables** | ✅ Every slice merged | Nothing open |
@@ -364,8 +363,9 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Slice 5b, first part: the billing Overview (#334, no migration). What is owed by age and by client, what was collected each month, what isn't billed yet, and realization and collection by lead attorney or practice area. Built: [m5-invoicing.md](m5-invoicing.md), "Slice 5b: the Overview, built"; open items: OPEN-ITEMS, "From M5, Slice 5b".
 - ✅ Slice 5b, second part: exports (#341, migrations `20261228001557_billing_exports.sql` and `20261228001558_client_due.sql`). Invoices, time, expenses and payments to CSV or Excel, and one issued invoice as a LEDES 1998B file. Built: [m5-invoicing.md](m5-invoicing.md), "Slice 5b: exports, built"; open items: OPEN-ITEMS, "From M5, Slice 5b (exports)".
 - ✅ Slice 5b, last part: billing on Clients' pages (#344, no migration). A Billing section on a client's and a matter's record, Amount due as a column of the clients list, and overdue invoices under Needs attention. Built: [m5-invoicing.md](m5-invoicing.md), "Slice 5b: billing on Clients' pages, built".
-- ✅ Slice 5c, first part: matter budgets (migration `20261228001561_matter_budgets.sql`). A fee budget on a matter, how much of it is used, a line on its drafts from 80%, and a notice to whoever leads the matter at 80% and when it is all used. Built: [m5-invoicing.md](m5-invoicing.md), "5c tasks".
-- ⬜ The rest of Slice 5 (5c's retainer requests, 5d billing settings) and 7 (acceptance). The owner released the hold on Dec 28. Slice 5's tasks are written in the plan before it is built. When Slice 5 merges, tell the AI owner: Slice 6 waits on it.
+- ✅ Slice 5c, first part: matter budgets (#350, migration `20261228001561_matter_budgets.sql`). A fee budget on a matter, how much of it is used, a line on its drafts from 80%, and a notice to whoever leads the matter at 80% and when it is all used. Built: [m5-invoicing.md](m5-invoicing.md), "5c tasks".
+- ✅ Slice 5c, second part: retainer requests (#356, migration `20261228001563_retainer_requests.sql`). Ask a client for money into trust on a matter, by email or with a link; they pay by card or bank transfer on the same payment page, or the firm records a check, wire or cash. Card fees come from operating. A payment now belongs to an invoice or to a request (`payments.invoice_id` can be empty), so anything that reads payments has to allow for that. Built: [m5-invoicing.md](m5-invoicing.md), "Retainer requests: built"; open items: OPEN-ITEMS, "From M5, Slice 5c (retainer requests)".
+- ⬜ The rest of Slice 5 (5d billing settings) and 7 (acceptance). The owner released the hold on Dec 28. Slice 5's tasks are written in the plan before it is built. When Slice 5 merges, tell the AI owner: Slice 6 waits on it.
 - ⬜ Slice 6 (AI): the AI owner's, after Slice 5.
 - Money held for a client goes to the trust account and never pays card fees. The plan has the rules.
 

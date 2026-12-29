@@ -972,6 +972,16 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - The Overview reads the firm's invoices when it is opened. A firm with tens of thousands of them may want its yearly figures kept instead of added up each time.
 - An empty task or activity code on a draft's line is filled from its time entry when the draft is saved (Slice 5a). No screen edits codes today; a field for them needs a way to say "none".
 
+### From M5, Slice 5c (retainer requests; 2026-12-29)
+
+- **A refund or a dispute on a retainer payment isn't handled.** The simulated processor never makes one. Before Stripe keys go in, both need a screen and their events.
+- **Closing a matter doesn't mention an open request.** The closing checklist (`private.closing_items`) doesn't list it.
+- **Nobody at the firm is told when a client pays,** a request or an invoice. It shows on the page and in its history.
+- **A client who pays a retainer by check or wire has to ask the firm how.** The firm's payment instructions are for invoices, so they aren't shown there. Instructions for the trust account come with billing settings (5d).
+- No reminders for a request. Send again is on its page.
+- The Retainers tab shows the newest 500 requests, and its search looks through those.
+- Agreements don't ask for the retainer they set. That comes with fee tables and payments there.
+
 ### From M5, Slice 5c (budgets; 2026-12-29)
 
 - **The matters list doesn't show budgets.** A column with how much is used, and a filter for matters near or over, would find them without opening each one.

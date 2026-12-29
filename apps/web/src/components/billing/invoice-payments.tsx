@@ -5,6 +5,7 @@ import { ExternalLink, Link2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Fragment, useState, useTransition } from "react";
+import type { Done } from "@/app/(paper)/(app)/invoices/actions";
 import { advanceBillingClock, invoicePayLink, recordPayment, type RecordPaymentInput } from "@/app/(paper)/(app)/invoices/payments/actions";
 import { useShell } from "@/components/shell/shell-context";
 import { formatDay, type InvoiceDetail } from "@/lib/billing";
@@ -72,8 +73,15 @@ export function InvoicePayments({
         <h2 id="invoice-payments" className="mr-auto text-base font-semibold text-ink">
           Payments
         </h2>
-        {payable ? <PayLinkButtons invoiceId={invoice.id} path={payPath} /> : null}
-        {payable && invoice.amountDueCents > 0 ? <RecordPayment invoice={invoice} today={today} /> : null}
+        {payable ? <PayLinkButtons path={payPath} makeLink={() => invoicePayLink(invoice.id)} /> : null}
+        {payable && invoice.amountDueCents > 0 ? (
+          <RecordPayment
+            dueCents={invoice.amountDueCents}
+            description={`${invoice.number ?? "Invoice"} · ${invoice.clientName} · ${formatMoney(invoice.amountDueCents)} due`}
+            today={today}
+            onRecord={(key, input) => recordPayment(invoice.id, key, input)}
+          />
+        ) : null}
       </div>
       {failed.map((r) => (
         <Callout key={r.id} tone="danger" title={`A refund of ${formatMoney(r.amountCents)} didn't go through`} action={invoice.canCredit && !readOnly ? <RecordRefundSent refund={r} today={today} /> : null}>
@@ -159,8 +167,8 @@ function RefundRow({ refund: r, payment, actions }: { refund: InvoiceRefund; pay
   );
 }
 
-/** Copy the link, or open the page as the client sees it. Each registers the link (and stores the PDF) first. */
-function PayLinkButtons({ invoiceId, path }: { invoiceId: string; path: string }) {
+/** Copy the link, or open the page as the client sees it. Each makes the link work first (and stores an invoice's PDF). */
+export function PayLinkButtons({ path, makeLink }: { path: string; makeLink: () => Promise<Done<{ path: string }>> }) {
   const { notify } = useShell();
   const [pending, start] = useTransition();
   const fail = (message: string) => notify(`Couldn't make the payment link. ${message}`, { tone: "danger" });
@@ -172,7 +180,7 @@ function PayLinkButtons({ invoiceId, path }: { invoiceId: string; path: string }
       () => undefined,
     );
     start(async () => {
-      const r = await invoicePayLink(invoiceId);
+      const r = await makeLink();
       if (!r.ok) return fail(r.message);
       notify("Payment link copied");
     });
@@ -182,7 +190,7 @@ function PayLinkButtons({ invoiceId, path }: { invoiceId: string; path: string }
     // Opened inside the press (a popup opened after waiting is blocked), pointed at the page once it is registered.
     const tab = window.open("about:blank", "_blank");
     start(async () => {
-      const r = await invoicePayLink(invoiceId);
+      const r = await makeLink();
       if (!r.ok) {
         tab?.close();
         return fail(r.message);
@@ -222,13 +230,28 @@ const REFERENCE_LABEL: Record<Method, string> = {
   trust_transfer: "Reference",
 };
 
-/** QuickBooks' Receive payment: in full or in part, by check, wire, cash or a transfer from trust. */
-function RecordPayment({ invoice, today }: { invoice: InvoiceDetail; today: string }) {
+/**
+ * QuickBooks' Receive payment: in full or in part, by check, wire or cash. An invoice's can also be a transfer from trust,
+ * and says which account it goes to; one on a retainer request (`intoTrust`) always goes into trust.
+ */
+export function RecordPayment({
+  dueCents,
+  description,
+  today,
+  intoTrust = false,
+  onRecord,
+}: {
+  dueCents: number;
+  description: string;
+  today: string;
+  intoTrust?: boolean;
+  onRecord: (key: string, input: RecordPaymentInput) => Promise<Done>;
+}) {
   const router = useRouter();
   const { notify } = useShell();
   const [open, setOpen] = useState(false);
   const [key, setKey] = useState(() => crypto.randomUUID());
-  const [amount, setAmount] = useState(() => formatMoney(invoice.amountDueCents).replace(/^\$/, ""));
+  const [amount, setAmount] = useState(() => formatMoney(dueCents).replace(/^\$/, ""));
   const [method, setMethod] = useState<Method>("check");
   const [receivedOn, setReceivedOn] = useState(today);
   const [reference, setReference] = useState("");
@@ -238,7 +261,7 @@ function RecordPayment({ invoice, today }: { invoice: InvoiceDetail; today: stri
 
   const reset = () => {
     setKey(crypto.randomUUID());
-    setAmount(formatMoney(invoice.amountDueCents).replace(/^\$/, ""));
+    setAmount(formatMoney(dueCents).replace(/^\$/, ""));
     setMethod("check");
     setReceivedOn(today);
     setReference("");
@@ -252,11 +275,11 @@ function RecordPayment({ invoice, today }: { invoice: InvoiceDetail; today: stri
     e.preventDefault();
     if (pending) return;
     if (cents === null || cents <= 0) return setError("Enter an amount.");
-    if (cents > invoice.amountDueCents) return setError(`The amount is more than the ${formatMoney(invoice.amountDueCents)} due.`);
+    if (cents > dueCents) return setError(`The amount is more than the ${formatMoney(dueCents)} ${intoTrust ? "left to pay" : "due"}.`);
     if (!receivedOn || receivedOn > today) return setError("The date received can't be after today.");
     setError(null);
     start(async () => {
-      const r = await recordPayment(invoice.id, key, { method, amountCents: cents, receivedOn, reference: reference.trim(), destination: fromTrust ? "operating" : destination });
+      const r = await onRecord(key, { method, amountCents: cents, receivedOn, reference: reference.trim(), destination: intoTrust ? "trust" : fromTrust ? "operating" : destination });
       if (!r.ok) return setError(r.message);
       setOpen(false);
       notify(`Recorded ${formatMoney(cents)}`);
@@ -277,25 +300,29 @@ function RecordPayment({ invoice, today }: { invoice: InvoiceDetail; today: stri
         </Button>
       }
       title="Record payment"
-      description={`${invoice.number ?? "Invoice"} · ${invoice.clientName} · ${formatMoney(invoice.amountDueCents)} due`}
+      description={description}
     >
       <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
-        <Field label="Amount" hint={`Up to ${formatMoney(invoice.amountDueCents)}. Less records a partial payment.`}>
+        <Field label="Amount" hint={`Up to ${formatMoney(dueCents)}. Less records a partial payment.`}>
           {({ id, describedBy }) => <Input id={id} aria-describedby={describedBy} inputMode="decimal" leading="$" value={amount} onChange={(e) => setAmount(e.target.value)} />}
         </Field>
         <div className="flex flex-col gap-1.5">
           <span className="text-sm font-medium text-ink" id="record-method">
             Method
           </span>
-          <Segmented aria-label="Method" fill value={method} onValueChange={setMethod} options={METHODS} />
+          <Segmented aria-label="Method" fill value={method} onValueChange={setMethod} options={intoTrust ? METHODS.filter((m) => m.value !== "trust_transfer") : METHODS} />
         </div>
         <Field label="Date received">
           {({ id, describedBy }) => <Input id={id} aria-describedby={describedBy} type="date" max={today} value={receivedOn} onChange={(e) => setReceivedOn(e.target.value)} />}
         </Field>
-        <Field label={REFERENCE_LABEL[method]} hint="Optional. Shown on the invoice's payments and the firm's records.">
+        <Field label={REFERENCE_LABEL[method]} hint={`Optional. Shown on the ${intoTrust ? "request" : "invoice"}'s payments and the firm's records.`}>
           {({ id, describedBy }) => <Input id={id} aria-describedby={describedBy} maxLength={200} value={reference} onChange={(e) => setReference(e.target.value)} />}
         </Field>
-        {fromTrust ? (
+        {intoTrust ? (
+          <Callout tone="info" title="Into trust">
+            A retainer is the client&apos;s money until the firm earns it, so it is recorded as deposited to the trust account.
+          </Callout>
+        ) : fromTrust ? (
           <Callout tone="info" title="Into operating">
             A transfer from trust pays this earned invoice from money the firm already holds for the client, so it goes into the operating account.
           </Callout>
