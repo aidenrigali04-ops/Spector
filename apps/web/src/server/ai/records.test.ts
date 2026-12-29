@@ -61,7 +61,14 @@ describe("what a document is checked against", () => {
       expect(records.find((r) => r.title.startsWith("Engagement letter"))).not.toHaveProperty("mark");
       expect(records.filter((r) => r.kind === "invoice").every((r) => !/^Status: (?:draft|void)/.test(r.text))).toBe(true);
       // A question about the matter is still answered from all of them.
-      expect((await read(dana)).records.map((r) => r.title)).toContain("Now draft");
+      const all = (await read(dana)).records;
+      expect(Object.fromEntries(all.filter((r) => r.title.startsWith("Now")).map((r) => [r.title, r.mark]))).toEqual({
+        "Now draft": "Draft",
+        "Now voided": "Voided",
+        "Now expired": "Expired",
+        "Now declined": "Declined",
+        "Now sent": "Not signed by everyone yet",
+      });
     } finally {
       await server("delete from public.agreements where title like 'Now %'");
     }
@@ -184,6 +191,8 @@ describe("what a record says", () => {
         ["Harbor log.pdf, page 1", undefined],
         ["Harbor log.pdf, page 2", "Needs review"],
       ]);
+      // The viewer opens on that page.
+      expect(one(got, "Harbor log.pdf, page 2")!.href).toBe(`/matters/${contractDispute}/records/${file!.id}?p=2`);
     } finally {
       await server("delete from public.evidence_pages where file_id = $1", [file!.id]);
       await server("delete from public.evidence_files where id = $1", [file!.id]);

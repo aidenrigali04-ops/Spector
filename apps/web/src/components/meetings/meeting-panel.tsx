@@ -75,8 +75,9 @@ export function MeetingPanel({
 
 const HEADING = "px-2.5 pb-1 text-xs font-semibold tracking-wide text-muted uppercase";
 const ACTION =
-  "flex w-full items-start gap-2.5 rounded-md px-2.5 py-2 text-left text-ink hover:bg-surface-strong focus-visible:outline-2 focus-visible:outline-cta disabled:cursor-not-allowed disabled:hover:bg-transparent";
-const SUB = "mt-0.5 block text-xs leading-4 font-normal text-muted";
+  "group flex w-full items-start gap-2.5 rounded-md px-2.5 py-2 text-left text-ink hover:bg-surface-strong focus-visible:outline-2 focus-visible:outline-cta disabled:cursor-not-allowed disabled:hover:bg-transparent";
+// Darker with the row, whose hover colour is too close to the muted one to read by.
+const SUB = "mt-0.5 block text-xs leading-4 font-normal text-muted group-hover:text-ink-2 group-disabled:text-muted";
 
 /** Where the meeting is filed, and, for its organizer, a way to file or move it. */
 function Filed({

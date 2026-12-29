@@ -145,7 +145,35 @@ describe("a hearing's prep brief", () => {
     const { status } = await ask({ id, at: second!.at });
     expect(status).toBe(200);
     expect(prompts[0]).toMatch(/<record n="0" kind="event" title="Bellhaven: week in review"/);
+    // The one that was pressed, by its own date.
+    const day = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "America/New_York" }).format(new Date(second!.at));
+    expect(prompts[0]).toContain(`Date: ${day}.`);
     expect((await ask({ id, at: "2020-01-01T00:00:00.000Z" })).status).toBe(404);
+  });
+
+  it("says when the client was last spoken to, and gives the model what was said", async () => {
+    as("dana");
+    const [call] = await server<{ id: string }>(
+      `insert into public.activities (workspace_id, client_id, matter_id, kind, outcome, body, occurred_at, created_by)
+       values ($1, $2, $3, 'call', 'connected', 'Marcus asked who will testify.', now() - interval '1 hour', $4) returning id`,
+      [SEED.firmId, bellhaven, contractDispute, dana],
+    );
+    try {
+      const { body } = await prep(HEARING);
+      expect(body.lastContact).toMatchObject({ how: "a call", day: expect.stringMatching(/^\w+ \d{1,2}, \d{4}$/) });
+      expect(prompts[0]).toContain("<last_contact");
+      expect(prompts[0]).toContain("Marcus asked who will testify.");
+    } finally {
+      await server("delete from public.activities where id = $1", [call!.id]);
+    }
+  });
+
+  it("reads its notes to the end, however long they are", async () => {
+    as("dana");
+    await change(HEARING, "description", `${"Go through the shipping records again. ".repeat(240)}Bring the signed delivery log.`, async () => {
+      await prep(HEARING);
+    });
+    expect(prompts[0]).toContain("Bring the signed delivery log.");
   });
 
   it("reads a client's own records when it's on no matter", async () => {
@@ -209,6 +237,10 @@ describe("what it doesn't do", () => {
     await change(HEARING, "description", "Ask about the Ridgeway Holdings LLC purchase too.", async () => {
       const { status, body } = await prep(HEARING);
       expect([status, body.error]).toEqual([403, expect.stringContaining("Ridgeway Holdings LLC, a client who declined AI use")]);
+    });
+    // By the name people say, too.
+    await change(HEARING, "description", "Call with Ridgeway about the lease first.", async () => {
+      expect((await prep(HEARING)).status).toBe(403);
     });
     expect(prompts).toEqual([]);
     expect(await calls()).toBe(before);

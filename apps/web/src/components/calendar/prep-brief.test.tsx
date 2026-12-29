@@ -85,7 +85,7 @@ describe("the prep brief", () => {
     expect(sheet().textContent).toContain("Whether Coastline turns over its emails.");
     expect(sheet().querySelector("a[href='/docs/bring']")).not.toBeNull();
     expect(sheet().querySelector("a[href='/matters/m1#activity-1']")!.textContent).toContain("A call on December 10, 2026");
-    expect(sheet().textContent).toContain("Only you can see this, and it isn't saved.");
+    expect(sheet().textContent).toMatch(/Written \w+ \d+, \d{4}, \d+:\d\d [AP]M\. Only you can see this, and it isn't saved\./);
     // Closed and opened, it's still there: nothing is asked again until they say so.
     act(() => root!.unmount());
     await open();
@@ -94,8 +94,21 @@ describe("the prep brief", () => {
     expect(fetched).toHaveBeenCalledTimes(2);
   });
 
+  it("is written afresh for an event that has changed since: it never shows what was said of another matter", async () => {
+    await open();
+    for (const [n, change] of [{ matter: { id: "m2", name: "Lease renewal" } }, { startsAt: "2026-12-17T14:30:00.000Z" }, { description: "Bring the ledger." }].entries()) {
+      act(() => root!.unmount());
+      let answer: (r: Response) => void = () => {};
+      fetched.mockImplementation(() => new Promise((r) => (answer = r)));
+      await open({ ...EVENT, ...change } as WeekEvent);
+      expect(fetched).toHaveBeenCalledTimes(n + 2);
+      expect(sheet().textContent).not.toContain("Whether Coastline turns over its emails.");
+      await act(async () => answer(Response.json(ANSWER)));
+    }
+  });
+
   it("says beside a record what to know before relying on it", async () => {
-    const page = { kind: "page" as const, title: "Harbor log.pdf, page 2", of: "Matter 2026-0001", href: "/matters/m1/records/f1?page=2", mark: "Needs review" };
+    const page = { kind: "page" as const, title: "Harbor log.pdf, page 2", of: "Matter 2026-0001", href: "/matters/m1/records/f1?p=2", mark: "Needs review" };
     fetched.mockImplementation(async () => Response.json({ ...ANSWER, prep: { status: "answered", dropped: 0, points: [{ part: "issues", text: "The log puts the barge at berth 2.", unsure: ["berth 2"], records: [page] }, POINT("bring", "The demand letter.", "Demand letter")] } }));
     await open();
     const [first, second] = [...sheet().querySelectorAll("li")];

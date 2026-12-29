@@ -59,7 +59,7 @@ import { PrepBrief } from "./prep-brief";
 import { CalendarSettingsDialog } from "./settings-dialog";
 import { MiniMonth } from "./mini-month";
 import { MonthGrid } from "./month-grid";
-import { blockAfter, blockOf, duplicateHref, editHref, eventKey } from "./occurrence";
+import { blockAfter, blockOf, duplicateHref, editHref, eventKey, landing } from "./occurrence";
 import { QuickCreate, type Draft, type QuickFields } from "./quick-create";
 import { scopeWarnings, scopesFor, useRecurringChoice, type ScopeQuestion } from "./recurring-choice";
 import { ScheduleView } from "./schedule-view";
@@ -542,7 +542,7 @@ function GridFrom({
   const { notify } = useShell();
   const [card, setCard] = useState<CardTarget | null>(null);
   // The event whose prep brief is open: the card gives way to it.
-  const [preparing, setPreparing] = useState<WeekEvent | null>(null);
+  const [preparing, setPreparing] = useState<{ event: WeekEvent; from: HTMLElement | null } | null>(null);
   // The event being made on the grid, and how many have been, so each draft opens a fresh quick create.
   const [draft, setDraft] = useState<{ n: number; draft: Draft } | null>(null);
   const draftBlock = useRef<HTMLDivElement>(null);
@@ -554,6 +554,7 @@ function GridFrom({
     setOpenedAt(place);
     setCard(null);
     setDraft(null);
+    setPreparing(null);
   }
   const [edits, patchEvent] = useOptimistic<EventPatch[], EventPatch>([], (all, p) => [...all, p]);
   const [editing, startEdit] = useTransition();
@@ -800,14 +801,29 @@ function GridFrom({
           prep
             ? (event) => {
                 setCard(null);
-                setPreparing(event);
+                setPreparing({ event, from: open?.from ?? null });
               }
             : undefined
         }
         recap={recap}
         now={now}
       />
-      {preparing ? <PrepBrief key={eventKey(preparing)} event={preparing} viewerId={viewerId} timeZone={timeZone} onClose={() => setPreparing(null)} /> : null}
+      {preparing ? (
+        <PrepBrief
+          key={eventKey(preparing.event)}
+          event={preparing.event}
+          viewerId={viewerId}
+          timeZone={timeZone}
+          onClose={() => setPreparing(null)}
+          // The button it was opened from went with the card.
+          onCloseAutoFocus={(e) => {
+            const back = landing(blockOf(eventKey(preparing.event)) ?? preparing.from);
+            if (!back) return;
+            e.preventDefault();
+            back.focus({ preventScroll: true });
+          }}
+        />
+      ) : null}
       {question}
       <QuickCreate
         key={draft?.n ?? 0}
