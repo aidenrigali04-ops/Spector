@@ -1,5 +1,5 @@
 import { FEE_TABLE, feeLinesIn, markupToDoc, readableBody } from "@spector/core/agreements";
-import { keptMark, passagesOf, plainPassage, rewritePieces, type DocJSON } from "@spector/core/docs";
+import { keptMark, passagesOf, plainPassage, REWRITE_STYLES, rewritePieces, type DocJSON } from "@spector/core/docs";
 import { describe, expect, it } from "vitest";
 import { userText, type StructuredModel, type StructuredRequest } from "../../providers/types";
 import { AGREEMENT_REWORD_PROMPT_VERSION, agreementRewordSystemLayers, agreementsFixtureModel, rewordAgreement, type AgreementRewordInput, type RawChange } from "../index";
@@ -54,6 +54,13 @@ describe("rewording part of an agreement", () => {
     expect(await back(1, 'The Firm will bill <keep n="0"/> each month, at $450 an hour. Each bill is due in 15 days.', { words })).toMatchObject({ status: "rewritten", added: [] });
     const made = await back(1, 'The Firm will bill <keep n="0"/> each month, at $450 an hour. Each bill is due in 15 days, with 9% interest after that.', { words });
     expect(made.status === "rewritten" && made.added.join(" ")).toContain("9");
+  });
+
+  it("asks for a blank that stops a send, in every one of the menu's ways", async () => {
+    for (const style of REWRITE_STYLES) await back(1, "x", { style });
+    const asks = asked.slice(-REWRITE_STYLES.length).map((r) => userText(r.user));
+    expect(asks.filter((a) => a.includes("[NEEDED: what is missing]"))).toHaveLength(2);
+    expect(asks.join("\n")).not.toContain("square brackets");
   });
 
   it("is made again from the draft, with what was asked before it", async () => {

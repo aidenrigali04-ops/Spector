@@ -18,7 +18,7 @@ import { firstRecord, RECORD_TAGS, recordsBlock, theRecords } from "../records";
  */
 
 /** Bump on any change to the text below, and add a line to ../VERSIONS.md. */
-export const AGREEMENT_REWORD_PROMPT_VERSION = "2026-12-29.1";
+export const AGREEMENT_REWORD_PROMPT_VERSION = "2026-12-29.2";
 
 const TAGS = [...RECORD_TAGS, "document", "p", "ins", "del", "note", "client", "selection", "draft", "passage", "keep", "asked", "ask"] as const;
 
@@ -55,11 +55,15 @@ ${theRecords("agreement")}
 - newText is true only when can is false because new text beside the selection is what was asked for.
 - Do not name or describe any AI system.`;
 
-/** The menu's ways, as Docs has them, but for whose side "more protective" is on: often the agreement is with the client. */
+/**
+ * The menu's ways, as Docs has them, but for whose side "more protective" is on: often the agreement is with the client.
+ * A blank is always a marked one, which stops a send.
+ */
 const WAYS: Record<RewriteStyle, string> = {
   ...HOW,
   protective:
-    "More protective of the side the firm drafts for. Where the agreement is between the firm and its own client (an engagement letter, a fee agreement, a waiver), that is the firm: say plainly what the passage leaves open (what the work covers, who decides, when payment is due, what happens when it is not paid), and never take a right away from the client or limit what the firm answers to them for. Where the agreement is with someone else, it is the client named in <client>: narrow what that party must do, widen or firm up what it is owed, close gaps the other side could use, add the qualifiers a careful drafter would (written notice, reasonableness, no waiver). Do not invent amounts, dates, periods or facts: where a new number is needed, write a blank in square brackets, like [number of days]. If the passage and the agreement do not show whose side that is, do not guess: set can to false and say so in why.",
+    `More protective of the side the firm drafts for. Where the agreement is between the firm and its own client (an engagement letter, a fee agreement, a waiver), that is the firm: say plainly what the passage leaves open (what the work covers, who decides, when payment is due, what happens when it is not paid), and never take a right away from the client or limit what the firm answers to them for. Where the agreement is with someone else, it is the client named in <client>: narrow what that party must do, widen or firm up what it is owed, close gaps the other side could use, add the qualifiers a careful drafter would (written notice, reasonableness, no waiver). Do not invent amounts, dates, periods or facts: where a new number is needed, write ${NEEDED_MARK} what is missing], like ${NEEDED_MARK} number of days]. If the passage and the agreement do not show whose side that is, do not guess: set can to false and say so in why.`,
+  expand: `Fuller. Say outright what the passage leaves implied, and set out its steps and conditions. Use only what the passage and the agreement support. Do not invent amounts, dates, periods or facts: where one is needed, write ${NEEDED_MARK} what is missing].`,
 };
 
 export const agreementRewordSystemLayers = (): SystemLayer[] =>
