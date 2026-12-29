@@ -1,6 +1,6 @@
 import type { Queryable, SpectorDb } from "../types";
 import { isUuid } from "./clients";
-import type { Actor } from "./errors";
+import { isViewOnly, type Actor } from "./errors";
 
 /**
  * Checks as `verification_runs` rows (F6). A row is keyed by its workflow run id (`run_ref`); its state maps
@@ -219,11 +219,12 @@ export async function checkRunExists(db: SpectorDb, runRef: string): Promise<boo
  * Files the member's check to a matter, or moves it to another (a database trigger writes `check_filed`, and
  * `check_unfiled` on the old matter's trail). `not_found`: no check by that id the member can read, or no
  * matter by that id they can read (a walled matter answers exactly like a missing one). `not_allowed`: a
- * check they can read but didn't run. Filing to the matter it is already on changes nothing.
+ * check they can read but didn't run. `view_only`: either matter was shared with them to look at. Filing to
+ * the matter it is already on changes nothing.
  */
-export async function fileCheck(db: SpectorDb, m: Actor, runRef: string, matterId: string): Promise<"ok" | "not_found" | "not_allowed"> {
+export async function fileCheck(db: SpectorDb, m: Actor, runRef: string, matterId: string): Promise<"ok" | "not_found" | "not_allowed" | "view_only"> {
   if (!isUuid(matterId)) return "not_found";
-  return db.asMember(m.userId, async (q) => {
+  const filing = db.asMember(m.userId, async (q) => {
     const run = (
       await q.query<{ id: string; mine: boolean; matterId: string | null }>(
         `select id::text as id, created_by = $3 as mine, matter_id::text as "matterId" from public.verification_runs
@@ -231,13 +232,17 @@ export async function fileCheck(db: SpectorDb, m: Actor, runRef: string, matterI
         [runRef, m.firmId, m.userId],
       )
     ).rows[0];
-    if (!run) return "not_found";
+    if (!run) return "not_found" as const;
     const matter = await q.query(`select 1 from public.matters where id = $1 and workspace_id = $2`, [matterId, m.firmId]);
-    if (matter.rows.length === 0) return "not_found";
-    if (!run.mine) return "not_allowed";
-    if (run.matterId === matterId) return "ok";
+    if (matter.rows.length === 0) return "not_found" as const;
+    if (!run.mine) return "not_allowed" as const;
+    if (run.matterId === matterId) return "ok" as const;
     await q.query(`update public.verification_runs set matter_id = $1 where id = $2`, [matterId, run.id]);
-    return "ok";
+    return "ok" as const;
+  });
+  return filing.catch((err: unknown) => {
+    if (isViewOnly(err)) return "view_only" as const;
+    throw err;
   });
 }
 

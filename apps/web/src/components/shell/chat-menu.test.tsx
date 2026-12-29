@@ -198,4 +198,33 @@ describe("the chat's header menu", () => {
     await settle();
     expect(fetchMock).toHaveBeenLastCalledWith("/api/chats/c1/shares", expect.objectContaining({ method: "PUT", body: JSON.stringify({ firm: false, members: ["p1"] }) }));
   });
+
+  it("says why a chat about a matter they can only look at isn't shared, and ends the shares it had", async () => {
+    let members: string[] = [];
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/shares") && !init?.method)
+        return Response.json({ firm: false, members, people: [{ id: "p1", name: "Priya Natarajan", email: "priya@example.com" }], viewOnly: true });
+      return new Response(null, { status: 204 });
+    });
+    const open = async () => {
+      const share = [...document.querySelectorAll<HTMLButtonElement>(`#${TOP_BAR_ACTIONS} button`)].find((b) => b.textContent?.includes("Share"))!;
+      act(() => share.click());
+      await settle();
+      await settle();
+      return document.querySelector<HTMLElement>("[role=dialog]")!;
+    };
+    const named = (dialog: HTMLElement, name: string) => [...dialog.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === name);
+    await mount(OWN);
+    let dialog = await open();
+    expect(dialog.textContent).toContain("You can view this matter, not work on it, so you can't share chats about it.");
+    expect(dialog.querySelector("[role=checkbox]")).toBeNull();
+    expect([named(dialog, "Save"), named(dialog, "Stop sharing")]).toEqual([undefined, undefined]);
+    act(() => named(dialog, "Close")!.click());
+    await settle();
+    members = ["p1"];
+    dialog = await open();
+    act(() => named(dialog, "Stop sharing")!.click());
+    await settle();
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/chats/c1/shares", expect.objectContaining({ method: "PUT", body: JSON.stringify({ firm: false, members: [] }) }));
+  });
 });

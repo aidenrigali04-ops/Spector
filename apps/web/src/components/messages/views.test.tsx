@@ -161,7 +161,7 @@ describe("Threads", () => {
     where,
     kind: "matter",
     memberCount: 3,
-    canPost: true,
+    canPost: true, onlyView: null,
     onHold: false,
     matterId: null,
     lastReplyAt,

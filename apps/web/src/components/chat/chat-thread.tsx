@@ -81,6 +81,8 @@ export interface ChatThreadProps {
   client?: { id: string; name: string } | null;
   /** The chat is on its client alone, with no matter (D1): the client shows as its chip, and it isn't filed or shared yet. */
   clientChat?: boolean;
+  /** Its matter is the member's to look at only: they ask about it, and nothing said here is offered to be kept on it. */
+  viewOnly?: boolean;
   /** The agreement it was started beside: the way back to it. */
   agreement?: { id: string; title: string } | null;
   /** The chat's stored document (its name only), still attached after a reload until its chip is removed. */
@@ -157,6 +159,7 @@ export function ChatThread({
   matter,
   client = null,
   clientChat = false,
+  viewOnly = false,
   agreement: beside = null,
   storedDocument = null,
   pages,
@@ -271,7 +274,7 @@ export function ChatThread({
 
   return (
     <RecordPagesProvider value={pages}>
-    <ClientContextProvider matter={matter}>
+    <ClientContextProvider matter={viewOnly ? null : matter}>
       <AppFrame
         preview={preview}
         nav={nav}
@@ -374,10 +377,10 @@ export function ChatThread({
               onSwap={turn === last && !chat.busy && menu?.owned !== false ? (picked) => chat.swap(turn.id, picked) : undefined}
               onCheck={startCheck}
               onOpenQuote={document ? openQuote : undefined}
-              matterId={matter?.id ?? null}
+              matterId={viewOnly ? null : (matter?.id ?? null)}
               chatId={chatId}
               source={chatSource}
-              client={client}
+              client={viewOnly ? null : client}
             />
           ))}
         </ChatColumn>
@@ -456,7 +459,7 @@ export function ChatTurn({
   source: SelectionSource;
   /** The matter's client, the default for "Add to client". */
   client: { id: string; name: string } | null;
-  /** The chat's matter: its answers may propose facts for the matter's fact sheet. */
+  /** The chat's matter, when they work on it: its answers may propose facts for the matter's fact sheet. */
   matterId: string | null;
   onOpenQuote?: (quote: string) => void;
   turn: Turn;
