@@ -286,7 +286,7 @@ export function Thread({
       <SpectorCard spector={spector} channelId={channel.id} thread={rootId} canPost={channel.canPost} rows={rows} onShared={(m) => learn([m], [])} onDone={() => box.current?.focus()} />
       <ActionItemsCard todo={todo} thread={rootId} onDone={() => box.current?.focus()} />
       {channel.canPost ? (
-        <Composer ref={box} channel={channel} thread={rootId} data={{ ...data, draft }} timeZone={timeZone} autoFocus={autoFocus} onSend={send} onAsk={data.spector ? (question) => void spector.ask(question) : undefined} onEditLast={list.editLast} onFocus={onFocus} />
+        <Composer ref={box} channel={channel} thread={rootId} data={{ ...data, draft }} timeZone={timeZone} autoFocus={autoFocus} onSend={send} onAsk={data.spector ? (question, namesRecord) => void spector.ask(question, namesRecord) : undefined} onEditLast={list.editLast} onFocus={onFocus} />
       ) : (
         <p className="m-4 mt-0 rounded-md border border-line bg-surface px-4 py-3 text-sm text-muted" role="status">
           {channel.archivedAt ? "This channel is archived, and no one can reply in it." : "You can't reply in this conversation."}

@@ -4,6 +4,7 @@ import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { aiFeatureOn } from "@/lib/ai-features";
 import { currentMember } from "@/lib/member";
+import { AI_DECLINED_COPY } from "@/server/ai/consent";
 import { runAiFeature } from "@/server/ai/run";
 import { PRIVATE } from "@/server/crm/route-guard";
 import { fromThisSite } from "@/server/docs/from-this-site";
@@ -35,10 +36,10 @@ export async function POST(request: Request, ctx: RouteContext<"/api/messages/[c
     const { thread } = body.data;
     const conversation = await conversationFor((await ctx.params).channel, thread);
     if (!conversation) return answer({ error: CLOSED }, 404);
-    const { clientId, matterId, named, from, asOf, ...given } = conversation;
+    const { clientId, matterId, named, leftOut, from, asOf, ...given } = conversation;
     const read = { from, to: asOf };
     // Nothing said yet: that takes none of their questions for the day.
-    if ("stop" in conversationGiven(given, thread !== null)) return answer({ status: "empty", read });
+    if ("stop" in conversationGiven(given, thread !== null)) return leftOut ? answer({ error: AI_DECLINED_COPY }, 403) : answer({ status: "empty", read, leftOut });
     const run = await runAiFeature({
       feature: "messages-tasks",
       member,
@@ -49,7 +50,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/messages/[c
       call: (model, context) => findTasks({ ...given, context, signal: request.signal }, model, thread !== null),
     });
     if (!run.ok) return answer({ error: run.message }, run.status);
-    return answer(run.data.status === "found" ? { ...run.data, ...(await asActionItems(run.data.items, named)), read } : { ...run.data, read });
+    return answer(run.data.status === "found" ? { ...run.data, ...(await asActionItems(run.data.items, named)), read, leftOut } : { ...run.data, read, leftOut });
   } catch (err) {
     unstable_rethrow(err);
     console.error("[spector] Couldn't find action items", err);

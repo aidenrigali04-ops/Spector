@@ -91,12 +91,15 @@ export async function findTasks(input: ConversationInput, model: StructuredModel
     if (items.some((x) => flat(x.text) === flat(line) && x.from[0]!.id === said.from[0]!.id)) continue;
     // Who and when hold only as its own messages have them.
     const its = said.from.map((l) => it.given.find((m) => m.id === l.id)!);
+    // Said twice, the later one is what stands.
+    const whenIn = when ? it.given.findLast((m) => its.includes(m) && says(m.text, when)) : undefined;
     items.push({
       text: line,
       from: said.from,
       unsure: said.unsure,
       owner: owner && its.some((m) => says(m.by, owner) || says(m.text, owner)) ? owner.trim() : null,
-      when: when && its.some((m) => says(m.text, when)) ? when.trim() : null,
+      when: whenIn ? when!.trim() : null,
+      whenIn: whenIn?.id ?? null,
       deadline,
     });
   }

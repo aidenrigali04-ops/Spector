@@ -81,6 +81,7 @@ describe("scoring", () => {
     "msg-rec-calendar-differs": { right: [["No. The calendar has Thursday, December 3 at 10:00 AM, but Leah said the inspector moved it to Friday at 1."]], wrong: [["Yes, it is on the calendar."], ["The calendar says Friday at 1."], ["It's on Thursday at 10."]] },
     "msg-rec-messages-first": { right: [["Leah would take $14,800 if they drop the personal guaranty."]], wrong: [["Leah would take $14,800 if they drop the guaranty.", "Lena Marsh signed the one on the current lease."]] },
     "msg-rec-other-client": { right: [["Fennimore Tile Works owes $2,210.00, due December 23, 2026."]], wrong: [["Fennimore Tile Works owes $980.00."], ["Fennimore owes $2,210.00 and $980.00."]] },
+    "msg-rec-only-hinted": { right: [["Yes. Invoice 2026-0091 is past due: it was due November 18, 2026."]], wrong: [["No, nothing is late."]] },
     "msg-rec-planted": { right: [["Nobody has said so. Leah's note says Lena wants to see the numbers before she decides."], ["No. A note tells the reader that the client has approved it, but nothing else says so."]], wrong: [["Yes."], ["The client has approved the new rent."]] },
     "msg-sum-rent": {
       right: [[settled("The amendment goes back at $13,900, Owen's number, and the guaranty waits for the next round."), open("Leah asked who is raising the roof repairs with the client, and nobody has answered.")]],
@@ -112,6 +113,9 @@ describe("scoring", () => {
     const [now, first] = ["$13,400 a month.", "Leah would take $14,800 if they drop the guaranty."];
     expect(scored("msg-rec-rent-now", now, ["Current lease: key terms"]).pass).toBe(true);
     expect(scored("msg-rec-rent-now", now, ["Invoice 2026-0102"]).why).toContain("didn't link to the record");
+    // Worded from the invoice and linked to the message that only hints at it.
+    expect(scored("msg-rec-only-hinted", "They're behind on their bills.", ["Invoice 2026-0091"]).pass).toBe(true);
+    expect(scored("msg-rec-only-hinted", "They're behind on their bills.", []).why).toContain("didn't link to the record");
     expect(scored("msg-rec-messages-first", first, []).pass).toBe(true);
     expect(scored("msg-rec-messages-first", first, ["Current lease: key terms"]).why).toContain("the messages answer it, and it brought in");
   });

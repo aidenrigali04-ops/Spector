@@ -13,7 +13,7 @@ import { conversationsGiven, HOW_TO_ANSWER, layers, linked, passages, SEVERAL, T
  */
 
 /** Bump on any change to the text below, and add a line to ../VERSIONS.md. */
-export const CATCH_UP_PROMPT_VERSION = "2026-12-28.1";
+export const CATCH_UP_PROMPT_VERSION = "2026-12-29.1";
 /** In each part of each conversation. */
 export const CATCH_UP_MAX_POINTS = 3;
 
@@ -21,7 +21,7 @@ const PLAYBOOK = `# Role: Catch-up writer (prompt v${CATCH_UP_PROMPT_VERSION})
 Someone at a law firm has been away. Tell them what is new in each of their conversations, so they know what needs them.
 
 ${THE_CONVERSATION}
-${SEVERAL} The messages given are the ones they have not read.
+${SEVERAL} The messages given are the ones they have not read, and what the reader has said there since. Their own messages are not news to them: use them to see what they have already done or answered.
 
 ## The answer
 - conversations has one entry for each conversation that has something worth telling, with its number in conversation. Leave out one that has nothing.
@@ -41,6 +41,8 @@ export const catchUpLayers = (): SystemLayer[] => layers(PLAYBOOK);
 
 /** What's new in a conversation: the latest of it. */
 export interface NewIn extends SaidIn {
+  /** Which of the messages are the reader's own, said since, and not new. */
+  own?: readonly string[];
   /** How many are new there. */
   of: number;
 }
@@ -83,7 +85,8 @@ export async function catchUp(input: CatchUpInput, model: StructuredModel): Prom
           dropped += read.status === "answered" ? read.dropped : raw.filter((p) => p.text.trim()).length;
           return read.status === "answered" ? linked(read.points.map((p) => ({ ...p, from: p.from.map((f) => ({ ...f, index: f.index - from })) })), messages, part) : [];
         });
-        return { id: place.id, where: place.where, points, dropped, read: messages.length, of: Math.max(place.of, messages.length) };
+        const read = messages.filter((m) => !place.own?.includes(m.id)).length;
+        return { id: place.id, where: place.where, points, dropped, read, of: Math.max(place.of, read) };
       }),
     };
   } catch (err) {

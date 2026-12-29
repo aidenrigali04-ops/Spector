@@ -19,6 +19,7 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 
 ## Messages: what's new (`messages/catch-up.ts`, `CATCH_UP_PROMPT_VERSION`)
 
+- `2026-12-29.1`: the reader's own later messages, in the channel and in the threads of what's new, are given too, so that something they've already answered isn't told as asked of them. Not run live yet.
 - `2026-12-28.1`: first version. One call on the quick profile's composer for all of a person's conversations with something new, each in a block of its own with its messages numbered on from the one before. What was asked of the reader, what was decided and what changed, by conversation. Code drops a point that names no message of its own conversation. Not run live yet.
 
 ## Messages: an answer from a search (`messages/search.ts`, `FOUND_PROMPT_VERSION`)

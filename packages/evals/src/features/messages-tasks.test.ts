@@ -17,6 +17,7 @@ const found = (c: MessagesTasksCase, items: Item[]): FoundTasks => ({
   items: items.map(([text, from, owner = null, when = null, deadline = false]): ToDo => ({
     text,
     unsure: [],
+    whenIn: null,
     owner,
     when,
     deadline,

@@ -13,7 +13,7 @@ import { TooltipProvider } from "@/components/ui";
 vi.mock("next/link", () => ({ default: (p: React.ComponentProps<"a">) => <a {...p} /> }));
 const { CatchUpCard, useCatchUp } = await import("./catch-up");
 
-const NONE = { direct: 0, declined: 0, further: false };
+const NONE = { direct: 0, declined: 0, messages: 0, further: false };
 const place = (over: Partial<CaughtUp> = {}): CaughtUp => ({
   id: "lease",
   where: "#lease-renewal",
@@ -90,7 +90,7 @@ describe("everywhere", () => {
   });
 
   it("says what was left out, and how much of a long one was read", async () => {
-    answering(news([place({ read: 100, of: 1_240, dropped: 1 }), place({ ...QUIET, read: 100, of: 300 })], { direct: 2, declined: 1, further: true }));
+    answering(news([place({ read: 100, of: 1_240, dropped: 1 }), place({ ...QUIET, read: 100, of: 300 })], { direct: 2, declined: 1, further: true, messages: 2 }));
     show();
     await ask();
     expect(said()).toContain("Spector read the latest 100 of 1,240 new messages.");

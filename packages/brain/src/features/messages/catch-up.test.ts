@@ -46,6 +46,14 @@ describe("what the model is given", () => {
     expect(got!.places[1]).toMatchObject({ id: "court", read: 2, of: 40 });
   });
 
+  it("has what the reader said there since, which isn't counted as new", async () => {
+    const model = answering([]);
+    const messages = [...LEASE.messages, said("mine", "Priya Shah", "Sent.", { threadId: LEASE.messages[0]!.id })];
+    const got = await catchUp({ ...INPUT, places: [{ ...LEASE, of: 2, messages, own: ["mine"] }] }, model);
+    expect(userText(model.asked[0]!.user)).toContain('by="Priya Shah" at="Thu, Dec 3, 2:14 PM" thread="1">Sent.</m>');
+    expect(got!.places[0]).toMatchObject({ read: 2, of: 2 });
+  });
+
   it("leaves a conversation out whole when there's no room for any of it, and says so", async () => {
     const huge = said("h", "Sam Ortiz", "x".repeat(CONVERSATION_READ_MAX + 1));
     expect(await catchUp({ ...INPUT, places: [{ id: "huge", where: "#huge", of: 1, messages: [huge] }, LEASE] }, answering([]))).toMatchObject({ cut: 1, places: [{ id: "lease" }] });

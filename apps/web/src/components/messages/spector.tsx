@@ -37,6 +37,8 @@ const notSaid = ({ filed, notRead }: Pick<SpectorAnswer, "filed" | "notRead">) =
 interface Question {
   /** Null for a thread's summary. */
   question: string | null;
+  /** A record was picked in it with @. */
+  namesRecord: boolean;
   /** What was asked here before and answered, for "and by when?" to follow. */
   earlier: EarlierAsked[];
 }
@@ -44,31 +46,38 @@ interface Question {
 /** Those before it, with this one when it was answered. */
 const andBefore = ({ question, reply, earlier }: Question & { reply: Reply<SpectorAnswer> }): EarlierAsked[] =>
   reply.status === "read" && reply.reading.status === "answered" && question !== null
-    ? [...earlier, { question, answer: reply.reading.points.map((p) => p.text).join(" ").slice(0, EARLIER_ANSWER_MAX) }].slice(-EARLIER_ASKED)
+    ? [...earlier, { question, answer: reply.reading.points.map((p) => p.text).join(" ").slice(0, EARLIER_ANSWER_MAX), ...(reply.share ? {} : { kept: true as const }) }].slice(-EARLIER_ASKED)
     : earlier;
 
 /** Asks, for one person in one conversation or thread. What was asked there before gives way. */
 export function useSpector(me: string, channelId: string, thread: string | null) {
   const { asked, now, send, stop, dismiss } = useAsking<Question, SpectorAnswer>(`${me}:${channelId}:${thread ?? ""}`, (body) => (body.reading ? (body as unknown as SpectorAnswer) : null), `${me}:${channelId}:${thread ?? ""}`);
-  const ask = (question: string | null) => {
+  const put = (it: Question) =>
+    send(it, `/api/messages/${channelId}/spector`, it.question === null ? { kind: "summary", thread } : { kind: "question", thread, ...it });
+  const ask = (question: string | null, namesRecord = false) => {
     const was = now();
-    const earlier = was ? andBefore(was) : [];
-    return send({ question, earlier }, `/api/messages/${channelId}/spector`, question === null ? { kind: "summary", thread } : { kind: "question", thread, question, earlier });
+    return put({ question, namesRecord, earlier: was ? andBefore(was) : [] });
   };
-  return { asked, ask, stop, dismiss };
+  /** The same question, and not with the answer it had: what that rests on may have changed. */
+  const again = () => {
+    const was = now();
+    return was ? put({ question: was.question, namesRecord: was.namesRecord, earlier: was.earlier }) : undefined;
+  };
+  return { asked, ask, again, stop, dismiss };
 }
 
 export type SpectorApi = ReturnType<typeof useSpector>;
 
 /** What was asked, and the answer, over the composer. `onDone` puts the keyboard back in it. */
 export function SpectorCard({
-  spector: { asked, ask, stop, dismiss },
+  spector: { asked, again: askAgain, stop, dismiss },
   channelId,
   thread,
   canPost,
   rows,
   onShared,
   onDone,
+  className,
 }: {
   spector: SpectorApi;
   channelId: string;
@@ -78,6 +87,7 @@ export function SpectorCard({
   rows: readonly MessageRow[];
   onShared: (m: MessageRow) => void;
   onDone: () => void;
+  className?: string;
 }) {
   const [sharing, setSharing] = useState(false);
   /** What came of sharing or copying it. `stale`: it can't be shared as it is. */
@@ -88,7 +98,7 @@ export function SpectorCard({
   const said = note?.about === reply ? note : null;
   const answered = reply.status === "read" && reply.reading.status === "answered" ? { ...reply, points: reply.reading.points } : null;
   const again = () => {
-    void ask(asked.question);
+    void askAgain();
     onDone();
   };
 
@@ -126,7 +136,7 @@ export function SpectorCard({
       onStop={stop}
       onDismiss={dismiss}
       onDone={onDone}
-      className="mx-4 mb-2 max-h-[min(24rem,50%)]"
+      className={cn("mx-4 mb-2 max-h-[min(24rem,50%)]", className)}
       footer={
         <>
           {reply.status === "asking" ? null : answered ? (
@@ -151,7 +161,7 @@ export function SpectorCard({
             </Button>
           ) : null}
           <p role="status" className={cn("min-w-0 flex-1 text-xs", said?.stale ? "text-danger" : "text-muted")}>
-            {said?.text ?? (answered && canPost && !answered.share ? "It rests on a record that not everyone here may be able to open, so it can't be shared." : null)}
+            {said?.text ?? (answered && canPost && !answered.share ? "It names or rests on a record that not everyone here may be able to open, so it can't be shared." : null)}
           </p>
         </>
       }

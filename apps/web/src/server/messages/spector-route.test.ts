@@ -41,7 +41,7 @@ vi.mock("@spector/brain", async (importActual) => {
 
 const { POST } = await import("@/app/api/messages/[channel]/spector/route");
 const { shareAnswer } = await import("./spector-actions");
-const { mayShare } = await import("./for-spector");
+const { conversationFor, mayShare } = await import("./for-spector");
 
 const ORIGIN = "http://localhost:3000";
 const { dana, sam, priya } = SEED.people;
@@ -183,6 +183,27 @@ describe("asking in a conversation", () => {
     expect((await ask(channels.dispute)).status).toBe(200);
   });
 
+  it("reads no message that names a client who declined AI use, or a reply to one, in a channel that's about nobody", async () => {
+    const chip = (kind: string, id: string) => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "They'll take $90,000 on " }, { type: "record", attrs: { kind, id } }] }] });
+    const said = [await say(sam, channels.general, chip("client", SEED.clients.bellhaven), "They'll take $90,000 on [client]"), await say(sam, channels.general, chip("matter", SEED.matters.contractDispute), "They'll take $90,000 on [matter]")];
+    said.push(await say(dana, channels.general, words("Offer $70,000 first."), "Offer $70,000 first.", said[0]!));
+    const question = { kind: "question", question: "What did we decide this week?" };
+    as("dana");
+    try {
+      await ask(channels.general, question);
+      expect(prompts[0]).toContain("$70,000");
+      await server("update public.clients set ai_consent = false where id = $1", [SEED.clients.bellhaven]);
+      await ask(channels.general, question);
+      expect(prompts[1]).not.toMatch(/\$[79]0,000/);
+      // What's left is read, and the answer says what wasn't.
+      expect((await conversationFor(channels.general))!).toMatchObject({ leftOut: 3 });
+      expect(await ask(channels.general, { kind: "summary", thread: said[0] })).toMatchObject({ status: 403, body: { error: AI_DECLINED_COPY } });
+    } finally {
+      await server("update public.clients set ai_consent = null where id = $1", [SEED.clients.bellhaven]);
+      await server("delete from public.channel_messages where id = any ($1::uuid[])", [said]);
+    }
+  });
+
   it("says when nothing has been said, without a call, unless the firm's records may answer", async () => {
     const [{ id }] = await server<{ id: string }>("insert into public.channels (workspace_id, kind, name, created_by) values ($1, 'open', 'quiet-room', $2) returning id", [SEED.firmId, dana]) as [{ id: string }];
     await server("insert into public.channel_members (channel_id, user_id, workspace_id) values ($1, $2, $3) on conflict do nothing", [id, dana, SEED.firmId]);
@@ -261,8 +282,12 @@ describe("answering from the firm's records", () => {
 describe("what may be shared", () => {
   const link = { kind: "agreement" as const, title: "Fee agreement", of: "Matter 2026-0001 Coastline dispute", href: "/agreements/1" };
   const message = { id: "1", by: "Priya", at: "Monday", text: "Redlines by Thursday.", threadId: null };
-  const may = (over: object, records = [link], text = message.text) =>
-    mayShare({ status: "answered", points: [{ text: "Priya has the redlines.", from: [message], unsure: [], ...over }], dropped: 0, since: null }, { named: new Map(), messages: [{ ...message, text }] }, records);
+  const may = (over: object, records = [link], text = message.text, more: Partial<Parameters<typeof mayShare>[2]> = {}) =>
+    mayShare(
+      { status: "answered", points: [{ text: "Priya has the redlines.", from: [message], unsure: [], ...over }], dropped: 0, since: null },
+      { named: new Map(), messages: [{ ...message, text }], about: null, clientId: "c1" },
+      { question: "Who has them?", records, clientIds: ["c1"], ...more },
+    );
 
   it("is an answer that rests on messages, and says nothing only a record does", () => {
     expect(may({})).toBe(true);
@@ -273,6 +298,17 @@ describe("what may be shared", () => {
     // A figure its messages don't have may be a record's.
     expect(may({ unsure: ["$450"] })).toBe(false);
     expect(may({ unsure: ["$450"] }, [])).toBe(true);
+    // A matter's name, without its number.
+    expect(may({ text: "Priya has the redlines for the Coastline dispute." })).toBe(false);
+  });
+
+  it("isn't one whose question names a record, or that follows an answer that wasn't", () => {
+    expect(may({}, [link], message.text, { question: "Who has the fee agreement?" })).toBe(false);
+    expect(may({}, [], message.text, { question: "Who has @Falcon?", namesRecord: true })).toBe(false);
+    // It took another client's records to answer: the question, or one before it, named that client.
+    expect(may({}, [link], message.text, { clientIds: ["c1", "c2"] })).toBe(false);
+    expect(may({}, [], message.text, { earlier: [{}, { kept: true }] })).toBe(false);
+    expect(may({}, [], message.text, { earlier: [{}] })).toBe(true);
   });
 });
 

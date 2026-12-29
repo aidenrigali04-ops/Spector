@@ -66,7 +66,7 @@ function Said({ found: { reading, to, read, of, leftOut } }: { found: FoundAnswe
   const about = [
     read && read < of ? `Spector read ${many(read)} of the ${many(of)} messages found, the closest matches first.` : null,
     direct ? `${direct === 1 ? "One is" : `${many(direct)} are`} in direct messages, which Spector reads only when it's asked in them.` : null,
-    declined ? `${declined === 1 ? "One was" : `${many(declined)} were`} left out, because the client declined AI use.` : null,
+    declined ? `${declined === 1 ? "One was left out, because it's" : `${many(declined)} were left out, because they're`} about a client who declined AI use.` : null,
   ].filter((x) => x !== null);
   return (
     <div className="flex flex-col gap-2.5">

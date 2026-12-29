@@ -102,7 +102,7 @@ export function Composer({
   /** Does what a command asks for. Resolves to why it couldn't, or null. Without it, a command is a message like any other. */
   onCommand?: (asked: Ask) => Promise<string | null>;
   /** Asks Spector, for a message that begins with its name: nothing is posted. Without it, that's a message like any other. */
-  onAsk?: (question: string) => void;
+  onAsk?: (question: string, namesRecord: boolean) => void;
   onEditLast: () => void;
   /** Someone is typing here now, of the composers on the screen. */
   onFocus?: () => void;
@@ -199,7 +199,7 @@ export function Composer({
       if (!question) return setNotice("What would you like to ask?");
       if (question.length > ASK_MAX) return setNotice(`A question can be up to ${ASK_MAX.toLocaleString("en-US")} characters.`);
       update(NOTHING);
-      return onAsk(question);
+      return onAsk(question, typed.mentions.some((m) => m.kind && question.includes(`@${m.label}`)));
     }
     const asked = onCommand || thread ? readCommand(typed, direct, new Date(), timeZone) : null;
     if (asked) {

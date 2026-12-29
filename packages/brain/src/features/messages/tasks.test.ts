@@ -60,6 +60,13 @@ describe("what isn't in an item's own messages", () => {
     expect((await found(item({ owner: " ", when: "" }))).items[0]).toMatchObject({ owner: null, when: null });
   });
 
+  it("counts from the latest message that says when, however it's typed", async () => {
+    const messages = [said("a", "Nora Field", "Priya, send it by Friday."), said("b", "Priya Shah", "Will do."), said("c", "Sam Ortiz", "Let’s say by  Friday instead, the week after.")];
+    const got = await findTasks({ ...INPUT, messages }, answering(item({ passages: [1, 3], when: "by Friday" })));
+    expect(got).toMatchObject({ items: [{ when: "by Friday", whenIn: "c", from: [{ id: "a" }, { id: "c" }] }] });
+    expect((await found(item({ when: "by Friday" }))).items[0]).toMatchObject({ when: null, whenIn: null });
+  });
+
   it("is marked when it's a figure, and drops the item when it's the message", async () => {
     const got = await found(item({ text: "Send $14,200 back", passages: [2] }), item({ passages: [] }), item({ passages: [9] }));
     expect(got.items).toHaveLength(1);

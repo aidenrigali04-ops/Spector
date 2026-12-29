@@ -72,6 +72,11 @@ describe("daySaid", () => {
     expect(day("today", "2026-12-23T00:30:00Z")).toBe("2026-12-22");
     expect(day("tonight", "2026-12-23T02:30:00Z")).toBe("2026-12-22");
   });
+  it("is the date just gone, and not next year's, for one without its year", () => {
+    expect(["December 22", "due December 10", "by 12/21", "Nov 2"].map((w) => day(w))).toEqual(["2026-12-22", "2026-12-10", "2026-12-21", "2026-11-02"]);
+    // Longer ago than that, it's the next one that's meant. One with its year is that one.
+    expect(["March 3", "October 1", "December 10, 2027", "12/10/27", "in 51 weeks"].map((w) => day(w))).toEqual(["2027-03-03", "2027-10-01", "2027-12-10", "2027-12-10", "2027-12-14"]);
+  });
   it("is empty for words that aren't one day", () => {
     expect(["soon", "before the hearing", "before Friday", "every Monday", "ASAP", "when Sam is back", "Monday or Tuesday"].map((w) => day(w))).toEqual(Array(7).fill(null));
   });

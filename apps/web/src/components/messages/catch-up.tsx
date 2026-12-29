@@ -1,6 +1,6 @@
 "use client";
 
-import { messageTime, type CatchUp, type CaughtUp, type MessageRow } from "@spector/core/messages";
+import { messageTime, namesDeclined, type CatchUp, type CaughtUp, type MessageRow } from "@spector/core/messages";
 import Link from "next/link";
 import { Button, FOCUS_RING } from "@/components/ui";
 import { cn } from "@/lib/cn";
@@ -76,10 +76,11 @@ export function CatchUpCard({
 const names = new Intl.ListFormat("en-US");
 
 function News({ news, inChannel, rows }: { news: CatchUp; inChannel: boolean; rows: readonly MessageRow[] }) {
-  const { direct, declined, further } = news.leftOut;
+  const { direct, declined, further, messages } = news.leftOut;
   const left = [
     direct ? `${direct === 1 ? "A direct message has" : `${direct} direct messages have`} something new too. Spector reads those only when it's asked in them.` : null,
     declined ? `${declined === 1 ? "One conversation was" : `${declined} conversations were`} left out, because the client declined AI use.` : null,
+    namesDeclined(messages),
     further ? "There's more in other conversations. Mark some of these as read, and ask again." : null,
   ].filter((x) => x !== null);
   const told = news.status === "read" ? news.places.filter((p) => p.points.length || p.dropped) : [];

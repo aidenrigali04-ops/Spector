@@ -373,8 +373,8 @@ export function Conversation({ channel, initial, unread, start, reading, announc
           onCommand={commands.run}
           onAsk={
             data.spector
-              ? (question) => {
-                  void spector.ask(question);
+              ? (question, namesRecord) => {
+                  void spector.ask(question, namesRecord);
                 }
               : undefined
           }

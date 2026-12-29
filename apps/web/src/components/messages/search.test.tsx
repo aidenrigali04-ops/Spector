@@ -409,7 +409,7 @@ describe("an answer from the messages found", () => {
     expect(to.textContent).toBe("Go to the message from Sam Reyes in #lease-renewal, Tue, Dec 22, 10:00 AM");
     expect(card().textContent).toContain("Spector read 48 of the 1,240 messages found, the closest matches first.");
     expect(card().textContent).toContain("One is in direct messages, which Spector reads only when it's asked in them.");
-    expect(card().textContent).toContain("2 were left out, because the client declined AI use.");
+    expect(card().textContent).toContain("2 were left out, because they're about a client who declined AI use.");
     expect(card().textContent).toContain("One point was left out");
     expect([...card().querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Dismiss"]);
     await click(named("button", "Dismiss"));

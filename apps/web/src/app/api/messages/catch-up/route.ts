@@ -43,7 +43,7 @@ export async function POST(request: Request) {
     const db = at ? null : await firmDbFromEnv(process.env);
     const declined = db ? await clientsWhoDeclinedAi(db, member.firmId, clientsOf(found.places)) : new Set<string>();
     const places = found.places.filter((p) => !p.clientId || !declined.has(p.clientId));
-    const leftOut = { direct: found.direct, declined: found.places.length - places.length, further: found.further };
+    const leftOut = { direct: found.direct, declined: found.places.length - places.length, further: found.further, messages: found.leftOut };
     if (!places.length) return answer({ status: "nothing", leftOut });
     const run = await runAiFeature({
       feature: "messages-catch-up",

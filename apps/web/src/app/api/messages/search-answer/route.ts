@@ -44,7 +44,7 @@ export async function POST(request: Request) {
     const declined = db ? await clientsWhoDeclinedAi(db, member.firmId, clientsOf(found.places)) : new Set<string>();
     const places = found.places.filter((p) => !p.clientId || !declined.has(p.clientId));
     const count = (some: typeof places) => some.reduce((n, p) => n + p.messages.length, 0);
-    const about = { to: found.asOf, of: found.of, leftOut: { direct: found.direct, declined: count(found.places) - count(places) } };
+    const about = { to: found.asOf, of: found.of, leftOut: { direct: found.direct, declined: found.leftOut + count(found.places) - count(places) } };
     if (!places.length) return answer({ reading: { status: "empty" }, read: 0, ...about });
     const run = await runAiFeature({
       feature: "messages-search",

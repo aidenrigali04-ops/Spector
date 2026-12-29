@@ -72,7 +72,7 @@ describe("Spector's answer", () => {
     await ask("Who has the redlines?");
     expect(fetched).toHaveBeenCalledOnce();
     expect(fetched.mock.calls[0]![0]).toBe(`/api/messages/${channel}/spector`);
-    expect(sent()).toEqual({ kind: "question", thread: null, question: "Who has the redlines?", earlier: [] });
+    expect(sent()).toEqual({ kind: "question", thread: null, question: "Who has the redlines?", namesRecord: false, earlier: [] });
     expect(card()!.textContent).toContain("Only you can see this");
     expect(card()!.textContent).toContain("Priya has the redlines.");
     const link = card()!.querySelector("a")!;
@@ -213,8 +213,20 @@ describe("sharing it", () => {
     expect(button("Share here")).toBeUndefined();
     await click("Ask again");
     expect(fetched).toHaveBeenCalledTimes(2);
+    // Without the answer it had: a message that rests on has changed.
+    expect(sent(1)).toEqual(sent(0));
     expect(button("Share here")).toBeTruthy();
     expect(card()!.textContent).not.toContain("edited or deleted");
+  });
+
+  it("says of an answer that wasn't to share that it wasn't, when the next one follows it", async () => {
+    show();
+    fetched.mockImplementationOnce(async () => says(ANSWERED, { share: false }));
+    await ask("What do they owe?");
+    await ask("And by when?");
+    await ask("Who told them?");
+    expect((sent(1).earlier as { kept?: true }[]).map((e) => e.kept)).toEqual([true]);
+    expect((sent(2).earlier as { kept?: true }[]).map((e) => e.kept)).toEqual([true, undefined]);
   });
 
   it("isn't offered when it rests on a record others may not open, or where you can't post", async () => {

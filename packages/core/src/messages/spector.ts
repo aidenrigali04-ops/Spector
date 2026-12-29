@@ -74,6 +74,8 @@ export type ConversationReading =
 export interface EarlierAsked {
   question: string;
   answer: string;
+  /** It wasn't to share, and nor is an answer that follows it. */
+  kept?: true;
 }
 
 /** What was read for an answer, by when: a message changed after `to` isn't what Spector read. */
@@ -160,12 +162,18 @@ export interface LeftOut {
   direct: number;
   /** Conversations about a client who declined AI use. */
   declined: number;
+  /** In the others, messages that name one, with the replies to them. */
+  messages: number;
   /** There are more conversations than one reading takes. */
   further: boolean;
 }
 
 /** `to`: the time it was read. A message changed after it isn't what Spector read. */
 export type CatchUp = ({ status: "read"; places: CaughtUp[]; to: string } | { status: "nothing" } | { status: "refused" }) & { leftOut: LeftOut };
+
+/** That messages naming a client who said no to AI use weren't read. Null when there were none. */
+export const namesDeclined = (n: number): string | null =>
+  n ? `${n === 1 ? "One message was" : `${n.toLocaleString("en-US")} messages were`} left out, because ${n === 1 ? "it names" : "they name"} a client who declined AI use.` : null;
 
 /** Fewer new messages than this are quicker read than summed up. */
 export const CATCH_UP_FROM = 6;
@@ -193,12 +201,14 @@ export interface ToDo {
   owner: string | null;
   /** The words that say when, as they were said: "by Thursday". */
   when: string | null;
+  /** The message that says them, the latest that does: they count from when it was said. */
+  whenIn: string | null;
   /** A court, an agency or a rule sets its date: it's for the calendar, and a lawyer sets it. */
   deadline: boolean;
 }
 
 /** One of them as it's offered. It's a task only when a person makes it one. */
-export interface ActionItem extends Omit<ToDo, "owner" | "when"> {
+export interface ActionItem extends Omit<ToDo, "owner" | "when" | "whenIn"> {
   /** What a task's title starts as. Null when a message it rests on names a record that not everyone may open. */
   title: string | null;
   /** The one member of the firm by that name. */
@@ -207,7 +217,11 @@ export interface ActionItem extends Omit<ToDo, "owner" | "when"> {
   due: { words: string; day: string | null } | null;
 }
 
-export type ActionItems = { read: ConversationSpan } & (
+export type ActionItems = {
+  read: ConversationSpan;
+  /** Messages that weren't read, since they name a client who declined AI use. */
+  leftOut: number;
+} & (
   | {
       status: "found";
       /** None when there's nothing left to do. */
@@ -223,11 +237,19 @@ export type ActionItems = { read: ConversationSpan } & (
   | { status: "refused" }
 );
 
+/** A date without its year is the one gone by when it's no longer ago than this, in days. */
+const JUST_GONE = 60;
+
 /** The day that words said at `at` come to, on the firm's clocks: "by Thursday". Null when they don't say one. */
 export function daySaid(words: string, at: string, timeZone: string): string | null {
   const said = new Date(at);
   const when = findWhen(words, said, timeZone);
   // Said after hours, "today" has passed and is still that day.
   if (when === "past") return /\b(today|tonight)\b/i.test(words) ? zonedParts(said, timeZone).date : null;
-  return when && when !== "unclear" ? zonedParts(new Date(when.at), timeZone).date : null;
+  if (!when || when === "unclear") return null;
+  const day = zonedParts(new Date(when.at), timeZone).date;
+  // "December 10" said on December 29, or that morning, is the one just gone and not next year's.
+  const before = `${Number(day.slice(0, 4)) - 1}${day.slice(4)}`;
+  const gone = (said.getTime() - Date.parse(`${before}T00:00:00Z`)) / 86_400_000;
+  return gone < JUST_GONE && !/\bin\s|\d{4}|\/\d+\//i.test(words) ? before : day;
 }

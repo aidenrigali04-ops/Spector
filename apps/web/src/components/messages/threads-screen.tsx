@@ -15,6 +15,7 @@ import { heldDraft } from "./drafts";
 import { useLeftAt } from "./left";
 import { Message } from "./message";
 import { MessagesProvider } from "./messages-provider";
+import { SpectorCard, useSpector } from "./spector";
 import { Replies, useThread, type ThreadApi } from "./thread";
 import { hasFiles } from "./uploads";
 import { offline, useMessages, type Place } from "./use-messages";
@@ -163,10 +164,11 @@ function ThreadCard({ thread: t, scroller }: { thread: FollowedThread; scroller:
 
 /** A thread's reply field: a line until it's used, or open when something was left in it. */
 function Reply({ thread: t, api, box }: { thread: FollowedThread; api: ThreadApi; box: RefObject<ComposerHandle | null> }) {
-  const { timeZone } = useMessages();
+  const { timeZone, me, learn } = useMessages();
+  const spector = useSpector(me.id, t.channelId, t.rootId);
   const [open, setOpen] = useState<"used" | "left" | null>(() => (t.draft?.text || heldDraft(t.rootId).text || hasFiles(t.rootId) ? "left" : null));
   // Typing starts at once; whom @ offers arrives a moment later.
-  const [data, setData] = useState<ComposerData>({ people: [], draft: t.draft });
+  const [loaded, setData] = useState<ComposerData | null>(null);
   useEffect(() => {
     if (!open) return;
     let here = true;
@@ -191,15 +193,29 @@ function Reply({ thread: t, api, box }: { thread: FollowedThread; api: ThreadApi
       </div>
     );
   return (
-    <Composer
-      ref={box}
-      channel={{ id: t.channelId, kind: t.kind, title: t.where, memberCount: t.memberCount }}
-      thread={t.rootId}
-      data={data}
-      timeZone={timeZone}
-      autoFocus={open === "used"}
-      onSend={api.send}
-      onEditLast={api.list.editLast}
-    />
+    <>
+      <SpectorCard
+        spector={spector}
+        channelId={t.channelId}
+        thread={t.rootId}
+        canPost={t.canPost}
+        rows={[...(api.root ? [api.root] : []), ...api.replies]}
+        onShared={(m) => learn([m], [])}
+        onDone={() => box.current?.focus()}
+        className="max-h-96"
+      />
+      <Composer
+        ref={box}
+        channel={{ id: t.channelId, kind: t.kind, title: t.where, memberCount: t.memberCount }}
+        thread={t.rootId}
+        data={loaded ?? { people: [], draft: t.draft }}
+        timeZone={timeZone}
+        autoFocus={open === "used"}
+        onSend={api.send}
+        // Until it's known whether Spector can be asked, a message to it is a question: never a reply that everyone sees.
+        onAsk={!loaded || loaded.spector ? (question, namesRecord) => void spector.ask(question, namesRecord) : undefined}
+        onEditLast={api.list.editLast}
+      />
+    </>
   );
 }

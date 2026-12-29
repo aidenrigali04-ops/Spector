@@ -28,7 +28,7 @@ const COURT = row("m2", "The reply brief is due January 22.");
 const link = (m: MessageRow) => ({ id: m.id, by: "Sam Reyes", at: "Mon, Dec 28, 10:00 AM", text: m.bodyText });
 const REDLINE: ActionItem = { text: "Redline section 5.1", title: "Redline section 5.1", from: [link(ASKED)], unsure: [], owner: { id: "priya", name: "Priya Nair" }, due: { words: "by Thursday", day: "2026-12-31" }, deadline: false };
 const BRIEF: ActionItem = { text: "File the reply brief", title: "File the reply brief", from: [link(COURT)], unsure: [], owner: null, due: { words: "January 22", day: "2027-01-22" }, deadline: true };
-const found = (items: ActionItem[], over: object = {}): ActionItems => ({ status: "found", items, dropped: 0, since: null, messages: [ASKED, COURT], read: { from: null, to: "2026-12-28T20:00:00Z" }, ...over });
+const found = (items: ActionItem[], over: object = {}): ActionItems => ({ status: "found", items, dropped: 0, since: null, messages: [ASKED, COURT], leftOut: 0, read: { from: null, to: "2026-12-28T20:00:00Z" }, ...over });
 
 const fetched = vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
 const answering = (body: ActionItems | { error: string }, status = 200) => fetched.mockImplementation(async () => Response.json(body, { status }));
@@ -161,7 +161,7 @@ describe("the card", () => {
     answering({ error: "Spector isn't available right now." }, 503);
     await find();
     expect(button("Try again")).toBeTruthy();
-    answering({ status: "refused", read: { from: null, to: "2026-12-28T20:00:00Z" } });
+    answering({ status: "refused", leftOut: 0, read: { from: null, to: "2026-12-28T20:00:00Z" } });
     await find();
     expect(card()!.textContent).toContain("Spector couldn't look for action items here.");
   });

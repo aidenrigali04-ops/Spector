@@ -1,10 +1,11 @@
 import { askConversation, conversationGiven, messagesFixtureModel, summarizeThread } from "@spector/brain";
-import { ASK_MAX, EARLIER_ANSWER_MAX, EARLIER_ASKED, type SpectorAnswer } from "@spector/core/messages";
+import { ASK_MAX, EARLIER_ANSWER_MAX, EARLIER_ASKED, namesDeclined, type SpectorAnswer } from "@spector/core/messages";
 import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { aiFeatureOn } from "@/lib/ai-features";
 import { firmDbFromEnv } from "@/lib/db";
 import { currentMember } from "@/lib/member";
+import { AI_DECLINED_COPY } from "@/server/ai/consent";
 import { firmRecords } from "@/server/ai/records";
 import { runAiFeature } from "@/server/ai/run";
 import { PRIVATE } from "@/server/crm/route-guard";
@@ -25,8 +26,10 @@ const Ask = z.discriminatedUnion("kind", [
       /** Asked in a thread, only the thread is read. */
       thread: z.uuid().nullable().default(null),
       question: z.string().trim().min(1).max(ASK_MAX),
+      /** A record was picked in it with @: a chip hides its name from whoever may not open it, and these words don't. */
+      namesRecord: z.boolean().default(false),
       earlier: z
-        .array(z.object({ question: z.string().max(ASK_MAX), answer: z.string().max(EARLIER_ANSWER_MAX) }).strict())
+        .array(z.object({ question: z.string().max(ASK_MAX), answer: z.string().max(EARLIER_ANSWER_MAX), kept: z.literal(true).optional() }).strict())
         .max(EARLIER_ASKED)
         .default([]),
     })
@@ -54,7 +57,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/messages/[c
     const ask = body.data;
     const conversation = await conversationFor((await ctx.params).channel, ask.thread);
     if (!conversation) return answer({ error: CLOSED }, 404);
-    const { clientId, matterId, named, from, asOf, ...given } = conversation;
+    const { clientId, matterId, named, about: ofRecord, leftOut, from, asOf, ...given } = conversation;
     const read = { from, to: asOf };
     // A thread's summary is what was said in it, and nothing else.
     const db = ask.kind === "question" ? await firmDbFromEnv(process.env) : null;
@@ -69,9 +72,9 @@ export async function POST(request: Request, ctx: RouteContext<"/api/messages/[c
     // Stopped while the records were read: that takes none of their questions for the day, and nor does having nothing
     // to answer from.
     if (request.signal.aborted) return answer({ error: FAILED }, 499);
-    const about = { read, filed: Boolean(filed?.records.length), notRead: filed?.notRead ?? [] };
+    const about = { read, filed: Boolean(filed?.records.length), notRead: [...(filed?.notRead ?? []), ...[namesDeclined(leftOut)].filter((x) => x !== null)] };
     const it = conversationGiven(given, ask.thread !== null, about.filed);
-    if ("stop" in it) return answer({ ...about, reading: it.stop, share: false });
+    if ("stop" in it) return leftOut ? answer({ error: AI_DECLINED_COPY }, 403) : answer({ ...about, reading: it.stop, share: false });
     const run = await runAiFeature({
       feature: "messages-read",
       member,
@@ -84,7 +87,9 @@ export async function POST(request: Request, ctx: RouteContext<"/api/messages/[c
         return ask.kind === "summary" ? summarizeThread(input, model) : askConversation({ ...input, question: ask.question, earlier: ask.earlier, records: filed }, model, ask.thread !== null);
       },
     });
-    return run.ok ? answer({ ...about, reading: run.data, share: mayShare(run.data, { named, messages: given.messages }, filed?.records) }) : answer({ error: run.message }, run.status);
+    if (!run.ok) return answer({ error: run.message }, run.status);
+    const asked = ask.kind === "question" ? ask : { question: null };
+    return answer({ ...about, reading: run.data, share: mayShare(run.data, { named, messages: given.messages, about: ofRecord, clientId }, { ...asked, records: filed?.records, clientIds: filed?.clientIds }) });
   } catch (err) {
     unstable_rethrow(err);
     console.error("[spector] Couldn't answer from a conversation", err);

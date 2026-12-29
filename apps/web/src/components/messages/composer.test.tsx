@@ -90,7 +90,7 @@ let n = 0;
 let root: Root;
 const onSend = vi.fn();
 const onSchedule = vi.fn<(m: unknown, at: string) => Promise<string | null>>();
-const onAsk = vi.fn<(question: string) => void>();
+const onAsk = vi.fn<(question: string, namesRecord: boolean) => void>();
 const onCommand = vi.fn<(asked: Ask) => Promise<string | null>>();
 
 const handle = createRef<ComposerHandle>();
@@ -920,7 +920,7 @@ describe("asking Spector", () => {
     expect(status()).toBe("Only you will see the answer.");
     expect(button("Schedule for later")).toBeUndefined();
     act(() => button("Ask").click());
-    expect(onAsk).toHaveBeenCalledExactlyOnceWith("what did @channel decide?");
+    expect(onAsk).toHaveBeenCalledExactlyOnceWith("what did @channel decide?", false);
     expect(dialog()).toBeNull();
     expect(onSend).not.toHaveBeenCalled();
     expect(server.setTyping).not.toHaveBeenCalledWith(channelId, true);
@@ -940,7 +940,7 @@ describe("asking Spector", () => {
     expect(onAsk).not.toHaveBeenCalled();
     type("@Spector where does this stand?");
     press("Enter");
-    expect(onAsk).toHaveBeenCalledExactlyOnceWith("where does this stand?");
+    expect(onAsk).toHaveBeenCalledExactlyOnceWith("where does this stand?", false);
   });
 
   it("is a message like any other where Spector is switched off", () => {

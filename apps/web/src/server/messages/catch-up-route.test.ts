@@ -57,14 +57,15 @@ const ask = async (at: unknown = null, headers: Record<string, string> = { origi
   return { status: res.status, cache: res.headers.get("cache-control"), body: (await res.json()) as Partial<Extract<CatchUp, { status: "read" }>> & { error?: string } };
 };
 const calls = async () => Number((await server<{ n: string }>("select count(*) as n from public.ai_work_log where purpose = 'messages_catch_up'"))[0]!.n);
-const say = async (who: string, channel: string, text: string) =>
+const say = async (who: string, channel: string, text: string, thread: string | null = null, chip: object | null = null) =>
   (
-    await server<{ id: string }>("insert into public.channel_messages (workspace_id, channel_id, author_id, body, body_text) values ($1, $2, $3, $4::jsonb, $5) returning id", [
+    await server<{ id: string }>("insert into public.channel_messages (workspace_id, channel_id, author_id, body, body_text, thread_parent_id) values ($1, $2, $3, $4::jsonb, $5, $6) returning id", [
       SEED.firmId,
       channel,
       who,
-      JSON.stringify({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] }),
+      JSON.stringify({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }, ...(chip ? [chip] : [])] }] }),
       text,
+      thread,
     ])
   )[0]!.id;
 const consent = (client: string, value: boolean | null) => server("update public.clients set ai_consent = $2 where id = $1", [client, value]);
@@ -134,6 +135,37 @@ it("reads the conversations All unreads has, and nothing behind a wall", async (
   }
 });
 
+it("reads what the person has answered since, in its thread too, and counts it as nothing new", async () => {
+  const asked = await say(sam, channels.general, "Dana, can you send the holiday notice today?");
+  const said = [asked, await say(dana, channels.general, "Sent, an hour ago.", asked)];
+  as("dana");
+  try {
+    for (const at of [null, { channel: channels.general, since: asked }]) {
+      const { body } = await ask(at);
+      expect(prompts.at(-1)).toMatch(/n="(\d+)"[^>]*>Dana, can you send the holiday notice today\?<\/m>\n<m [^>]*thread="\1">Sent, an hour ago\./);
+      expect(body.places!.find((p) => p.id === channels.general)).toMatchObject({ read: 1, of: 1 });
+    }
+  } finally {
+    await server("delete from public.channel_messages where id = any ($1::uuid[])", [said.toReversed()]);
+  }
+});
+
+it("leaves out messages that name a client who declined AI use, in a channel that's about nobody", async () => {
+  const chip = { type: "record", attrs: { kind: "matter", id: SEED.matters.contractDispute } };
+  const said = [await say(sam, channels.general, "They'll take $90,000 on ", null, chip), await say(sam, channels.general, "The office closes at 3 today.")];
+  as("dana");
+  try {
+    await consent(SEED.clients.bellhaven, false);
+    const { body } = await ask();
+    expect(body).toMatchObject({ places: [{ id: channels.general, read: 1, of: 1 }], leftOut: { messages: 1 } });
+    expect(prompts[0]).toContain("closes at 3");
+    expect(prompts[0]).not.toContain("$90,000");
+  } finally {
+    await consent(SEED.clients.bellhaven, null);
+    await server("delete from public.channel_messages where id = any ($1::uuid[])", [said]);
+  }
+});
+
 it("leaves out a client who declined AI use and says so, and reads nothing when there's nothing else", async () => {
   const card = await say(sam, channels.general, "The office closes at 3 today.");
   as("dana");
@@ -144,7 +176,7 @@ it("leaves out a client who declined AI use and says so, and reads nothing when 
     expect(prompts[0]).not.toContain("5.1");
     await server("delete from public.channel_messages where id = $1", [card]);
     const before = await calls();
-    expect((await ask()).body).toEqual({ status: "nothing", leftOut: { direct: 1, declined: 1, further: false } });
+    expect((await ask()).body).toEqual({ status: "nothing", leftOut: { direct: 1, declined: 1, messages: 0, further: false } });
     // In the channel itself, the answer is why.
     expect(await ask({ channel: channels.dispute, since: await idOf("can you take 5.1") })).toMatchObject({ status: 403, body: { error: AI_DECLINED_COPY } });
     expect(await calls()).toBe(before);

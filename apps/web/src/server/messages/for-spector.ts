@@ -1,6 +1,7 @@
 import "server-only";
 import type { RecordLink } from "@spector/core";
-import { CONVERSATION_MESSAGES, daySaid, named as whoIs, saidAt, type ActionItem, type ConversationReading, type MessageRecord, type MessageRow, type SaidMessage, type ToDo } from "@spector/core/messages";
+import { CONVERSATION_MESSAGES, daySaid, named as whoIs, saidAt, type ActionItem, type ConversationReading, type EarlierAsked, type MessageRecord, type MessageRow, type SaidMessage, type ToDo } from "@spector/core/messages";
+import { firmDbFromEnv } from "@/lib/db";
 import { asViewer, row, rows } from "@/server/sql";
 import { chipsIn, withNames, type Chips } from "./chips";
 import { clock } from "./history";
@@ -28,6 +29,10 @@ export interface ForSpector {
   messages: SaidMessage[];
   /** Whether there are older ones than these. */
   hasOlder: boolean;
+  /** How many weren't read, since they name a client who declined AI use. */
+  leftOut: number;
+  /** The client's or matter's name, when the channel is filed to one: everyone in it may open that. */
+  about: string | null;
   /** The records its chips name, by message, but the one the channel is filed to: not everyone in it may open these. */
   named: ReadonlyMap<string, readonly string[]>;
   /** When the oldest of them was said, and the database's time just before they were read. */
@@ -46,14 +51,45 @@ const said = (m: SaidRow, now: Date, timeZone: string): SaidMessage => {
 /** SQL: the client that channel `c` is about, its matter's included. */
 const CLIENT_OF = "coalesce(c.client_id, (select mt.client_id from public.matters mt where mt.id = c.matter_id))";
 
+/**
+ * Those of `messages` that name a client who said no to AI use, or something of theirs, with the replies to them.
+ * Looked up with the server's own rights, as consent is (server/ai/consent.ts): a no counts even when the person asking
+ * can't open that client.
+ */
+async function namingDeclined(firmId: string, messages: readonly Pick<SaidMessage, "id" | "threadId">[]): Promise<Set<string>> {
+  if (!messages.length) return new Set();
+  const ids = [...new Set(messages.flatMap((m) => [m.id, ...(m.threadId ? [m.threadId] : [])]))];
+  const its = (table: string) => `(select coalesce(x.client_id, (select mt.client_id from public.matters mt where mt.id = x.matter_id)) from public.${table} x where x.id = r.record_id)`;
+  const db = await firmDbFromEnv(process.env);
+  if (!db) return new Set();
+  const found = await db.asServer((q) =>
+    rows<{ id: string }>(
+      q,
+      `select distinct r.message_id as id
+       from public.message_records r
+       join public.clients c on c.workspace_id = r.workspace_id and c.ai_consent is false and c.id = case r.kind
+         when 'client' then r.record_id
+         when 'matter' then (select mt.client_id from public.matters mt where mt.id = r.record_id)
+         when 'document' then ${its("documents")}
+         when 'event' then ${its("events")}
+       end
+       where r.workspace_id = $1 and r.message_id = any ($2::uuid[])`,
+      [firmId, ids],
+    ),
+  );
+  const naming = new Set(found.map((m) => m.id));
+  return new Set(messages.filter((m) => naming.has(m.id) || (m.threadId && naming.has(m.threadId))).map((m) => m.id));
+}
+
 /** Null when it isn't theirs to read, or the thread isn't there or isn't in it. */
 export async function conversationFor(channelId: string, threadId: string | null = null): Promise<ForSpector | null> {
   if (!isId(channelId) || (threadId !== null && !isId(threadId))) return null;
-  return asViewer(async (q, viewer) => {
+  const found = await asViewer(async (q, viewer) => {
     const asOf = await clock(q);
-    const channel = await row<Pick<ForSpector, "where" | "clientId" | "matterId">>(
+    const channel = await row<Pick<ForSpector, "where" | "clientId" | "matterId" | "about">>(
       q,
-      `select ${whereOf("$1")} as where, ${CLIENT_OF} as "clientId", c.matter_id as "matterId"
+      `select ${whereOf("$1")} as where, ${CLIENT_OF} as "clientId", c.matter_id as "matterId",
+              coalesce((select mt.name from public.matters mt where mt.id = c.matter_id), (select cl.name from public.clients cl where cl.id = c.client_id)) as about
        from public.channels c
        where c.id = $2 and c.workspace_id = $3
          and ($4::uuid is null or exists (select 1 from public.channel_messages t where t.id = $4 and t.channel_id = c.id and t.thread_parent_id is null))`,
@@ -83,23 +119,44 @@ export async function conversationFor(channelId: string, threadId: string | null
       named: new Map(read.map((m) => [m.id, (m.chips?.records ?? []).filter((r) => !itsOwn(r)).map((r) => r.title)] as const).filter(([, names]) => names.length)),
       from: read[0]?.at ?? null,
       asOf,
+      firmId: viewer.firm.id,
     };
   });
+  if (!found) return null;
+  const { firmId, messages, ...conversation } = found;
+  const unread = await namingDeclined(firmId, messages);
+  return { ...conversation, messages: messages.filter((m) => !unread.has(m.id)), leftOut: unread.size };
 }
+
+/** "Falcon acquisition" of "Matter 2026-0003 Falcon acquisition". */
+const bare = (name: string) => name.replace(/^(Matter \S+|Client|People at) /, "");
 
 /**
  * Whether an answer may be posted to the conversation it was read from. The people there could read every message it
  * rests on, but not each record those name: a chip hides its name from whoever may not open it, and an answer's plain
  * words wouldn't. Nor every one of the firm's `records` it was given: an answer that rests on one stays with the person
- * who asked, and so does one that has a record's name, or a figure or quotation, that its messages don't.
+ * who asked, and so does one that has a record's name, or a figure or quotation, that its messages don't. The question is
+ * posted with it, so the same goes for what that names, and an answer that follows one that wasn't to share isn't either.
  */
-export function mayShare(reading: ConversationReading, { named, messages }: Pick<ForSpector, "named" | "messages">, records: readonly RecordLink[] = []): boolean {
-  if (reading.status !== "answered") return false;
+export function mayShare(
+  reading: ConversationReading,
+  { named, messages, about, clientId }: Pick<ForSpector, "named" | "messages" | "about" | "clientId">,
+  { question, namesRecord = false, earlier = [], records = [], clientIds = [] }: {
+    question: string | null;
+    /** A record was picked in it with @. */
+    namesRecord?: boolean;
+    earlier?: readonly Pick<EarlierAsked, "kept">[];
+    records?: readonly RecordLink[];
+    /** Whose records those are. */
+    clientIds?: readonly string[];
+  },
+): boolean {
+  if (reading.status !== "answered" || namesRecord || earlier.some((e) => e.kept) || clientIds.some((id) => id !== clientId)) return false;
   const { points } = reading;
   if (points.some((p) => p.records?.length || (records.length && p.unsure.length) || p.from.some((m) => named.has(m.id)))) return false;
-  const words = points.map((p) => p.text.toLowerCase()).join("\n");
-  const heard = messages.map((m) => m.text.toLowerCase()).join("\n");
-  const unheard = records.flatMap((r) => [r.title, r.of]).filter((name) => !heard.includes(name.toLowerCase()));
+  const words = [question ?? "", ...points.map((p) => p.text)].join("\n").toLowerCase();
+  const heard = [about ?? "", ...messages.map((m) => m.text)].join("\n").toLowerCase();
+  const unheard = records.flatMap((r) => [bare(r.title), bare(r.of)]).filter((name) => !heard.includes(name.toLowerCase()));
   return ![...[...named.values()].flat(), ...unheard].some((name) => words.includes(name.toLowerCase()));
 }
 
@@ -118,10 +175,9 @@ export async function asActionItems(found: readonly ToDo[], names: ForSpector["n
       `select wm.user_id as id, ${NAME} as name from public.workspace_members wm left join public.profiles p on p.id = wm.user_id where wm.workspace_id = $1`,
       [viewer.firm.id],
     );
-    const items = found.map(({ owner, when, ...item }): ActionItem => {
+    const items = found.map(({ owner, when, whenIn, ...item }): ActionItem => {
       const who = owner ? whoIs(owner, people, (p) => p.name) : [];
-      const saidIn = when ? item.from.find((m) => m.text.toLowerCase().includes(when.toLowerCase())) : undefined;
-      const at = messages.find((m) => m.id === (saidIn ?? item.from[0]!).id)?.createdAt;
+      const at = messages.find((m) => m.id === whenIn)?.createdAt;
       return {
         ...item,
         title: item.from.some((m) => names.has(m.id)) ? null : item.text,
@@ -142,19 +198,25 @@ export interface NewForSpector {
     matterId: string | null;
     /** How many messages are new there. */
     of: number;
-    /** The latest of them, oldest first. */
+    /** The latest of them, oldest first, and among them what the person has said since: they may have answered already. */
     messages: SaidMessage[];
+    /** Which of the messages are theirs, and not new. */
+    own: string[];
   }[];
   /** Direct messages with something new, which aren't read. */
   direct: number;
   /** There are more conversations with something new than these. */
   further: boolean;
+  /** How many weren't read, since they name a client who declined AI use. */
+  leftOut: number;
   asOf: string;
 }
 
 /** At once: this many conversations, and the latest of what's new in each. */
 const PLACES = 20;
 const EACH = 100;
+/** Of what they have said there since. */
+const OWN = 200;
 
 /**
  * What's new to the person asking: in their conversations as All unreads has them (muted ones for a mention alone), or in
@@ -163,10 +225,10 @@ const EACH = 100;
  */
 export async function newForSpector(at: { channel: string; since: string } | null): Promise<NewForSpector | null> {
   if (at && !(isId(at.channel) && isId(at.since))) return null;
-  return asViewer(async (q, viewer) => {
+  const news = await asViewer(async (q, viewer) => {
     const asOf = await clock(q);
     const place = `c.id, ${whereOf("$1")} as where, ${CLIENT_OF} as "clientId", c.matter_id as "matterId"`;
-    const found = await rows<Omit<NewForSpector["places"][number], "messages">>(
+    const found = await rows<Omit<NewForSpector["places"][number], "messages" | "own">>(
       q,
       at
         ? `select ${place}, 0 as of from public.channels c where c.id = $3 and c.workspace_id = $2 and c.kind not in ('dm', 'group_dm')`
@@ -187,19 +249,46 @@ export async function newForSpector(at: { channel: string; since: string } | nul
         )
       : null;
     const ids = from?.map((m) => m.id) ?? (await newIn(q, viewer, places.map((p) => p.id), EACH, "latest"));
-    const read = ids.length ? await rows<SaidRow>(q, `${SAID} where m.id = any ($1::uuid[]) order by m.created_at, m.id`, [ids]) : [];
+    // "Sent" in the thread of what they were asked, or in the channel after it, isn't among what's new.
+    const theirs = ids.length
+      ? await rows<{ id: string; channel: string }>(
+          q,
+          `select m.id, m.channel_id as channel from public.channel_messages m
+           where m.workspace_id = $1 and m.author_id = $2 and m.kind = 'message' and m.deleted_at is null and m.channel_id = any ($3::uuid[]) and m.id <> all ($4::uuid[])
+             and m.created_at > (select min(n.created_at) from public.channel_messages n where n.id = any ($4::uuid[]) and n.channel_id = m.channel_id)
+             and (m.thread_parent_id is null or m.thread_parent_id in (select coalesce(n.thread_parent_id, n.id) from public.channel_messages n where n.id = any ($4::uuid[])))
+           order by m.created_at desc, m.id desc limit ${OWN}`,
+          [viewer.firm.id, viewer.id, places.map((p) => p.id), ids],
+        )
+      : [];
+    const read = ids.length ? await rows<SaidRow>(q, `${SAID} where m.id = any ($1::uuid[]) order by m.created_at, m.id`, [[...ids, ...theirs.map((m) => m.id)]]) : [];
     const direct = at ? 0 : (await row<{ n: number }>(q, `select count(*)::int as n from ${WITH_NEWS} and c.kind in ('dm', 'group_dm') and $1::uuid is not null`, [viewer.id, viewer.firm.id]))!.n;
     const now = new Date();
     return {
       reader: viewer.name,
       places: places
-        .map((p) => ({ ...p, of: from?.[0]?.of ?? p.of, messages: read.filter((m) => m.channel === p.id).map((m) => said(m, now, viewer.firm.timezone)) }))
-        .filter((p) => p.messages.length),
+        .map((p) => ({
+          ...p,
+          of: from?.[0]?.of ?? p.of,
+          messages: read.filter((m) => m.channel === p.id).map((m) => said(m, now, viewer.firm.timezone)),
+          own: theirs.filter((m) => m.channel === p.id).map((m) => m.id),
+        })),
       direct,
       further: found.length > PLACES,
       asOf,
+      firmId: viewer.firm.id,
     };
   });
+  if (!news) return null;
+  const { firmId, places, ...rest } = news;
+  const unread = await namingDeclined(firmId, places.flatMap((p) => p.messages));
+  let leftOut = 0;
+  const readable = places.map((p) => {
+    const its = p.messages.filter((m) => unread.has(m.id) && !p.own.includes(m.id)).length;
+    leftOut += its;
+    return { ...p, of: p.of - its, messages: p.messages.filter((m) => !unread.has(m.id)) };
+  });
+  return { ...rest, leftOut, places: readable.filter((p) => p.messages.some((m) => !p.own.includes(m.id))) };
 }
 
 export interface FoundForSpector {
@@ -208,6 +297,8 @@ export interface FoundForSpector {
   places: { id: string; where: string; clientId: string | null; messages: SaidMessage[] }[];
   /** Of the closest matches: those in direct messages, which aren't read. */
   direct: number;
+  /** And those that weren't read since they name a client who declined AI use. */
+  leftOut: number;
   /** How many messages the search finds. */
   of: number;
   asOf: string;
@@ -218,7 +309,7 @@ const FOUND_READ = 100;
 
 /** What a search in Messages finds for the person asking, as its page has it: the closest matches first. */
 export async function foundForSpector(typed: string): Promise<FoundForSpector> {
-  return asViewer(async (q, viewer) => {
+  const { firmId, places, ...rest } = await asViewer(async (q, viewer) => {
     const asOf = await clock(q);
     const { ids, of } = await closestTo(q, viewer, typed, FOUND_READ);
     const found = ids.length ? await rows<SaidRow>(q, `${SAID} where m.id = any ($1::uuid[]) and m.deleted_at is null order by m.created_at, m.id`, [ids]) : [];
@@ -239,6 +330,9 @@ export async function foundForSpector(typed: string): Promise<FoundForSpector> {
       direct: found.filter((m) => isDirect.has(m.channel)).length,
       of,
       asOf,
+      firmId: viewer.firm.id,
     };
   });
+  const unread = await namingDeclined(firmId, places.flatMap((p) => p.messages));
+  return { ...rest, leftOut: unread.size, places: places.map((p) => ({ ...p, messages: p.messages.filter((m) => !unread.has(m.id)) })).filter((p) => p.messages.length) };
 }

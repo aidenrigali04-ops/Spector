@@ -1,7 +1,7 @@
 "use client";
 
 import { fold, shortDay } from "@spector/core";
-import type { ActionItem, ActionItems, MessageRow, MessageTask } from "@spector/core/messages";
+import { namesDeclined, type ActionItem, type ActionItems, type MessageRow, type MessageTask } from "@spector/core/messages";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui";
@@ -70,7 +70,7 @@ function Items({ found, onDone }: { found: Extract<ActionItems, { status: "found
   /** The task each was made into here, by its place in the list: its title may have been changed on the way. */
   const [made, setMade] = useState<Readonly<Record<number, string>>>({});
   // From further back than the page may have. The screen keeps them now, so a task made of one shows here too.
-  const { items, messages, since, dropped, read } = found;
+  const { items, messages, since, dropped, read, leftOut } = found;
   useEffect(() => learn(messages, []), [learn, messages]);
   const row = (id: string) => rows.find((r) => r.id === id) ?? messages.find((r) => r.id === id);
   return (
@@ -94,6 +94,7 @@ function Items({ found, onDone }: { found: Extract<ActionItems, { status: "found
       )}
       <Dropped count={dropped} of="item" />
       {since ? <p className="text-xs text-muted">Spector read back to {since}, and nothing before it.</p> : null}
+      {leftOut ? <p className="text-xs text-muted">{namesDeclined(leftOut)}</p> : null}
     </div>
   );
 }
