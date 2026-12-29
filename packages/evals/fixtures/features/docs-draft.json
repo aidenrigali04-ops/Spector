@@ -172,7 +172,8 @@
       "Term": [
         {
           "kind": "numbered",
-          "text": "The duties in this Agreement last for two years after the last disclosure."
+          "text": "The duties in this Agreement last for two years after the last disclosure.",
+          "from": ["last for two years after the last disclosure"]
         },
         {
           "kind": "numbered",

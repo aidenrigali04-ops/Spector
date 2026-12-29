@@ -94,6 +94,7 @@ describe("the document schema", () => {
           "footnote": [],
           "hardBreak": [],
           "heading": [
+            "draftId",
             "drafted",
             "indentFirstLine",
             "indentLeft",
@@ -127,6 +128,7 @@ describe("the document schema", () => {
           ],
           "pageBreak": [],
           "paragraph": [
+            "draftId",
             "drafted",
             "indentFirstLine",
             "indentLeft",

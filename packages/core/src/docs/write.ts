@@ -46,6 +46,8 @@ export type DocWriting =
       needed: string[];
       /** Days, numbers, quoted words and citations that aren't in what was asked for or in what it names: to check before using. */
       unsure: string[];
+      /** Of a drafted section: the same, in the document's title and in the section's name, which are the plan's words. */
+      named?: { title: string[]; section: string[] };
       /** There was more than `WRITE_BLOCKS_MAX` blocks, and this is the first of them. */
       cut?: true;
     }

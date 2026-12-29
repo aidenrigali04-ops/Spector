@@ -58,18 +58,27 @@ export function draftedOf(value: unknown): string[] | null {
   return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : null;
 }
 
-/** Sets or takes off the mark on every text block of `blocks`: `unsure` says what to check in the block's own words. */
-const marked = (node: DocJSON, unsure: (text: string) => string[]): DocJSON =>
+/** The paragraph attribute beside it that says which draft it's from, so that one can be taken out without another. */
+export const DRAFT_ID = "draftId";
+
+/** What's said of a drafted paragraph: which draft it's from, and what to check in its own words. */
+export interface DraftMark {
+  id: string;
+  unsure?: (text: string) => string[];
+}
+
+/** Marks every text block of `node`. */
+const marked = (node: DocJSON, mark: DraftMark): DocJSON =>
   TEXT_BLOCK_TYPES.has(node.type ?? "")
-    ? { ...node, attrs: { ...node.attrs, [DRAFTED]: unsure((node.content ?? []).map((c) => c.text ?? "").join("")) } }
-    : { ...node, ...(node.content ? { content: node.content.map((c) => marked(c, unsure)) } : {}) };
+    ? { ...node, attrs: { ...node.attrs, [DRAFTED]: mark.unsure?.((node.content ?? []).map((c) => c.text ?? "").join("")) ?? [], [DRAFT_ID]: mark.id } }
+    : { ...node, ...(node.content ? { content: node.content.map((c) => marked(c, mark)) } : {}) };
 
 /** Takes the marks off: what's saved for other documents (a clause) is nobody's draft. */
 export function withoutDrafted(node: DocJSON): DocJSON {
-  const { [DRAFTED]: gone, ...attrs } = node.attrs ?? {};
+  const { [DRAFTED]: checks, [DRAFT_ID]: id, ...attrs } = node.attrs ?? {};
   return {
     ...node,
-    ...(gone === undefined ? {} : { attrs }),
+    ...(checks === undefined && id === undefined ? {} : { attrs }),
     ...(node.content ? { content: node.content.map(withoutDrafted) } : {}),
   };
 }
@@ -77,19 +86,19 @@ export function withoutDrafted(node: DocJSON): DocJSON {
 /** How the parts of a drafted document look: numbered sections count 1., and their clauses 1.1, as a contract's do. */
 export const DRAFT_SCHEME = "legal";
 
-/** The first lines of a drafted document: its title. */
-export const draftTitle = (title: string): DocJSON[] => [
-  { type: "paragraph", attrs: { namedStyle: "title", [DRAFTED]: [] }, content: [{ type: "text", text: title }] },
+/** The first lines of a drafted document: its title. `unsure` is what in it nothing gives. */
+export const draftTitle = (title: string, id: string, unsure: readonly string[] = []): DocJSON[] => [
+  marked({ type: "paragraph", attrs: { namedStyle: "title" }, content: [{ type: "text", text: title }] }, { id, unsure: () => [...unsure] }),
 ];
 
 /** A section as the document's own blocks: its heading, then what was written, every paragraph marked. */
-export function draftedSection({ name, titled }: DraftSection, blocks: readonly WrittenBlock[], numbered: boolean): DocJSON[] {
+export function draftedSection({ name, titled }: DraftSection, blocks: readonly WrittenBlock[], { numbered, id, unsure = [] }: { numbered: boolean; id: string; unsure?: readonly string[] }): DocJSON[] {
   const level = numbered ? 1 : 2;
   const checks = new Map<string, string[]>();
   for (const b of blocks) if (b.unsure?.length) checks.set(b.text, [...new Set([...(checks.get(b.text) ?? []), ...b.unsure])]);
   const body = writtenContent(blocks, { level: titled ? Math.min(level + 1, 3) : level, scheme: numbered ? DRAFT_SCHEME : null });
   const heading: DocJSON[] = titled && name.trim() ? [{ type: "heading", attrs: { level }, content: [{ type: "text", text: name.trim() }] }] : [];
-  return [...heading, ...body].map((b) => marked(b, (text) => checks.get(text) ?? []));
+  return [...heading.map((h) => marked(h, { id, unsure: () => [...unsure] })), ...body.map((b) => marked(b, { id, unsure: (text) => checks.get(text) ?? [] }))];
 }
 
 export interface DraftedLeft {

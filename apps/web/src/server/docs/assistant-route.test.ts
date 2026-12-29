@@ -487,12 +487,13 @@ describe("a whole document, drafted", () => {
     as("dana");
     const { outline } = await outlined(await newDoc());
     const term = (await draft(await newDoc(), { step: "section", request: NDA, outline, at: 3 })).body.writing as Extract<DocWriting, { status: "written" }>;
-    const content = draftedSection(outline.sections[3]!, term.blocks, true);
+    const content = draftedSection(outline.sections[3]!, term.blocks, { numbered: true, id: "d1" });
     const kept = JSON.parse(JSON.stringify(content).replaceAll('"drafted":["two"]', '"drafted":null')) as DocJSON[];
     expect(kept).not.toEqual(content);
     const again = async (body: DocJSON[]) => ((await draft(await newDoc({ type: "doc", content: body }), { step: "section", request: NDA, outline, at: 3 })).body.writing as Extract<DocWriting, { status: "written" }>).unsure;
+    // The recorded section names the paragraph that has it, once there is one: it's a source when somebody has kept it.
     expect(await again(content)).toEqual(["two"]);
-    expect(await again(kept)).toEqual(["two"]);
+    expect(await again(kept)).toEqual([]);
   });
 
   it("is for someone who may edit the document, from Spector, with a plan it can read, where the switch is on", async () => {

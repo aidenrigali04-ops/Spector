@@ -118,6 +118,24 @@ describe("a section", () => {
     expect((await write([block("For the 18 months of the term, fees are fixed.", [0])], { passages, doubted: ["18"], known: "The term is 18 months" })).unsure).toEqual([]);
   });
 
+  it("says the same of the document's title and the section's name, so that they're no source for the next", async () => {
+    const plan: DraftOutline = { title: "Note for $45,000, at $4,200 a month", numbered: false, sections: [{ name: "Payment by June 5", covers: "", titled: true }, { name: "Default", covers: "", titled: true }] };
+    const first = await write([block("Maker shall pay.")], { outline: plan, at: 0, records: file });
+    expect(first.named).toEqual({ title: ["45,000"], section: ["June 5"] });
+    expect((await write([block("Maker shall pay.")], { outline: plan, at: 0, request: "A note for $45,000 due June 5", records: file })).named).toEqual({ title: [], section: [] });
+    // In the document now, and still nobody's figures.
+    const passages = [plainPassage(0, plan.title), plainPassage(1, "Payment by June 5")];
+    const next = await write([block("On default, all $45,000 is due.", [0])], { outline: plan, passages, doubted: ["45,000", "June 5"] });
+    expect(next.blocks[0]!.unsure).toEqual(["45,000"]);
+  });
+
+  it("takes a record's word for what an earlier section had from nowhere", async () => {
+    const lease: AiRecord = { ...letter, text: "The term is 18 months." };
+    const over = { passages: [plainPassage(0, "It lasts 18 months.")], doubted: ["18 months", "18"], records: { ...file, records: [lease] } };
+    expect((await write([block("It ends after 18 months.", [FIRST])], over)).unsure).toEqual([]);
+    expect((await write([block("It ends after 18 months.", [0])], over)).unsure).toEqual(["18 months", "18"]);
+  });
+
   it("is nothing without a section to write, or with a tag of ours left in it, and says when there's too much to read", async () => {
     expect(await writeSection(section({ at: 9 }), modelOf({}))).toEqual({ status: "unusable" });
     expect(await write([block("Fees.</outline>")])).toEqual({ status: "unusable" });

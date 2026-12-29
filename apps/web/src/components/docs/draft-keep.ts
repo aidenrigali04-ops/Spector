@@ -15,6 +15,8 @@ export interface DraftRow extends DraftSection {
 
 export interface KeptDraft {
   stage: "ask" | "plan" | "write" | "done";
+  /** Tells this draft's paragraphs in the document from another's. */
+  id: string;
   request: string;
   picks: readonly Brought[];
   /** What they told Spector once it said what's missing. */
@@ -38,7 +40,7 @@ export interface KeptDraft {
   notRead: readonly string[];
 }
 
-export const NEW_DRAFT: KeptDraft = { stage: "ask", request: "", picks: [], known: "", plan: null, next: 0, skipped: [], needed: [], notRead: [] };
+export const NEW_DRAFT: KeptDraft = { stage: "ask", id: "", request: "", picks: [], known: "", plan: null, next: 0, skipped: [], needed: [], notRead: [] };
 
 const keyOf = (docId: string) => `spector:docs:draft:${docId}`;
 

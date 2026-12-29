@@ -94,6 +94,11 @@ test.describe("Draft with AI", () => {
     const term = body(page).locator(`[data-drafted='["two"]']`);
     await term.click();
     await expect(band(page)).toContainText("Check two.");
+    // Its line isn't the color of one that's only unread.
+    const line = (of: ReturnType<Page["locator"]>) => of.evaluate((el) => getComputedStyle(el).boxShadow);
+    const plain = await line(body(page).locator("[data-drafted='[]']").first());
+    expect(plain).not.toBe("none");
+    expect(await line(term)).not.toBe(plain);
     await expectAccessible(page);
     await shot(page, "docs-draft-check");
     await term.getByText("two years").dblclick();
@@ -149,6 +154,13 @@ test.describe("Draft with AI", () => {
     await expect(band(page)).toBeHidden();
     await writeAndStop();
     await page.unroute("**/api/docs/*/draft");
+    // With the panel closed, the band says it isn't finished, and opens it again.
+    await panel(page).getByRole("button", { name: "Close the draft" }).click();
+    await expect(band(page)).toContainText("This draft isn't finished: 2 of its 4 sections are done.");
+    await expectAccessible(page);
+    await shot(page, "docs-draft-closed");
+    await band(page).getByRole("button", { name: "Open the draft" }).click();
+    await expect(panel(page).getByRole("button", { name: "Go on with What comes next" })).toBeVisible();
 
     await page.reload();
     const goOn = panel(page).getByRole("button", { name: "Go on with What comes next" });

@@ -2,12 +2,15 @@
 import { draftedLeft, type DocJSON, type DraftOutline, type WrittenBlock } from "@spector/core/docs";
 import { Editor } from "@tiptap/core";
 import { afterEach, describe, expect, it } from "vitest";
+import { setStyle } from "./commands";
 import { DOC_EXTENSIONS } from "./doc-body";
-import { draftedHere, keepDrafted, nextDrafted, putSection, removeDrafted } from "./drafted";
+import { draftedHere, keepDrafted, nextDrafted, putSection, removeDrafted, type Written } from "./drafted";
 import { replaceDocument } from "./extensions/document";
 import { draftedIn } from "./extensions/drafted";
+import { setFind } from "./extensions/find-highlight";
 import { labelsOf } from "./extensions/numbering";
-import { setSuggesting, Suggesting } from "./extensions/suggestions";
+import { acceptAllSuggestions, rejectAllSuggestions, setSuggesting, Suggesting } from "./extensions/suggestions";
+import { replaceAll } from "./find-replace";
 
 /** What Spector drafted, in a real editor: put in marked, and marked until it's changed or kept. */
 
@@ -39,9 +42,10 @@ function edit(content: DocJSON[] = [para("")]): Editor {
   open.push(editor);
   return editor;
 }
-const drafted = () => {
-  const e = edit();
-  [parties, fees, term].forEach((blocks, at) => expect(putSection(e, outline, at, blocks)).toBe(true));
+/** Puts a section in as the panel does: the title with the first. */
+const put = (e: Editor, at: number, blocks: WrittenBlock[], { plan = outline, id = "d1", first = at === 0, named = undefined as Written["named"] } = {}) => putSection(e, plan, at, { blocks, named }, { id, first });
+const drafted = (e = edit(), id = "d1") => {
+  [parties, fees, term].forEach((blocks, at) => expect(put(e, at, blocks, { id })).toBe(true));
   return e;
 };
 /** Each paragraph's words. The editor keeps an empty line under a list the document ends on: it isn't one. */
@@ -78,16 +82,42 @@ describe("a drafted section", () => {
     e.commands.command(({ tr }) => Boolean(tr.setDocAttribute("headingNumbering", "outline")));
     setSuggesting(e, true);
     e.commands.setTextSelection(3);
-    expect(putSection(e, { ...outline, title: "" }, 0, parties)).toBe(true);
+    expect(put(e, 0, parties, { plan: { ...outline, title: "" } })).toBe(true);
     expect(words(e)).toEqual(["Ours.", "This is between A and B."]);
     expect(e.state.selection.head).toBe(3);
     expect(JSON.stringify(e.getJSON())).not.toContain("insertion");
-    putSection(e, outline, 1, fees);
+    put(e, 1, fees);
     expect(e.state.doc.attrs.headingNumbering).toBe("outline");
     // Nothing for a section that isn't in the plan, or where nobody may write.
-    expect(putSection(e, outline, 9, fees)).toBe(false);
+    expect(put(e, 9, fees)).toBe(false);
     e.setEditable(false);
-    expect(putSection(e, outline, 2, term)).toBe(false);
+    expect(put(e, 2, term)).toBe(false);
+  });
+});
+
+describe("where it goes", () => {
+  it("has its title over the first section that's written, with what to check in it and in a section's name", () => {
+    const e = edit();
+    put(e, 1, fees, { first: true, named: { title: ["7"], section: ["8"] } });
+    expect(words(e)).toEqual(["Services Agreement", "Fees", "Fees are due monthly.", "A late amount bears 5%."]);
+    expect(draftedIn(e.state).map((b) => b.checks)).toEqual([["7"], ["8"], [], ["5"]]);
+  });
+
+  it("numbers its sections only where that numbers nobody else's headings", () => {
+    const heading = (text: string): DocJSON => ({ type: "heading", attrs: { level: 1 }, content: [{ type: "text", text }] });
+    const e = drafted(edit([heading("Background"), para("Ours.")]));
+    expect(e.state.doc.attrs.headingNumbering).toBeNull();
+    expect(labelsOf(e.state.doc).map((l) => l.label)).toEqual(["1.", "2.", "1."]);
+  });
+
+  it("goes above the empty last line when someone is about to type there, and in its place when nobody is", () => {
+    const e = edit([para("Ours."), para("")]);
+    e.commands.setTextSelection(e.state.doc.content.size - 1);
+    Object.defineProperty(e, "isFocused", { value: true });
+    put(e, 0, parties);
+    e.commands.insertContent("Mine.");
+    expect(words(e)).toEqual(["Ours.", "Services Agreement", "This is between A and B.", "Mine."]);
+    expect(unread(e)).toEqual(["Services Agreement", "This is between A and B."]);
   });
 });
 
@@ -125,14 +155,67 @@ describe("the mark", () => {
     expect(unread(e)).toEqual(ALL.slice(0, -1));
   });
 
-  it("goes while suggesting too, and comes in with a newer save of the text", () => {
+  it("stays through a new style, on each of several, and with what to check", () => {
+    const e = drafted();
+    const was = draftedIn(e.state).map((b) => [b.checks, b.id]);
+    e.commands.selectAll();
+    setStyle(e, "normal");
+    expect(unread(e)).toEqual(ALL);
+    expect(draftedIn(e.state).map((b) => [b.checks, b.id])).toEqual(was);
+    setStyle(e, "heading2");
+    expect(unread(e)).toEqual(ALL);
+    e.chain().toggleBulletList().run();
+    expect(unread(e)).toEqual(ALL);
+  });
+
+  it("is on both halves of one that's split, what to check with the half that has it, and on two put together", () => {
+    const e = edit();
+    put(e, 0, [{ kind: "paragraph", text: "Rent is $5,000. It is due monthly.", unsure: ["5,000"] }], { plan: { ...outline, title: "" } });
+    const checks = () => draftedIn(e.state).map((b) => b.checks);
+    e.chain().setTextSelection(at(e, "It is due")).splitBlock().run();
+    expect(unread(e)).toEqual(["Rent is $5,000. ", "It is due monthly."]);
+    expect(checks()).toEqual([["5,000"], []]);
+    e.commands.joinBackward();
+    expect(unread(e)).toEqual(["Rent is $5,000. It is due monthly."]);
+    expect(checks()).toEqual([["5,000"]]);
+    // In a list too, and a line put in above it is a person's.
+    const list = drafted();
+    list.chain().setTextSelection(at(list, "bears")).splitListItem("listItem").run();
+    expect(unread(list)).toEqual([...ALL.slice(0, 4), "A late amount ", "bears 5%.", ...ALL.slice(5)]);
+    expect(draftedIn(list.state).map((b) => b.checks)).toEqual([[], [], [], [], [], ["5"], [], []]);
+    e.chain().setTextSelection(1).splitBlock().setTextSelection(1).insertContent("Mine.").run();
+    expect(words(e)).toEqual(["Mine.", "Rent is $5,000. It is due monthly."]);
+    expect(unread(e)).toEqual(["Rent is $5,000. It is due monthly."]);
+    // Joined to a person's own, it's theirs.
+    e.chain().setTextSelection(at(e, "Rent is")).joinBackward().run();
+    expect(unread(e)).toEqual([]);
+  });
+
+  it("stays while a change is only suggested, and goes when that's accepted", () => {
     const e = drafted();
     setSuggesting(e, true);
     e.chain().setTextSelection(at(e, "monthly")).insertContent("each ").run();
-    expect(unread(e)).not.toContain(expect.stringContaining("monthly"));
-    expect(unread(e)).toHaveLength(6);
-    const other = drafted();
-    replaceDocument(e, other.getJSON() as DocJSON, { emitUpdate: false });
+    e.commands.deleteRange({ from: at(e, "a year"), to: at(e, "a year") + 6 });
+    expect(draftedIn(e.state)).toHaveLength(7);
+    rejectAllSuggestions(e);
+    expect(unread(e)).toEqual(ALL);
+    e.chain().setTextSelection(at(e, "monthly")).insertContent("each ").run();
+    acceptAllSuggestions(e);
+    expect(words(e)).toContain("Fees are due each monthly.");
+    expect(unread(e)).toEqual(ALL.filter((w) => !w.startsWith("Fees are")));
+  });
+
+  it("stays through Replace all, which reads nothing", () => {
+    const e = drafted();
+    setFind(e, "late amount", { matchCase: false, regex: false });
+    expect(replaceAll(e, "late sum")).toMatchObject({ replaced: 1 });
+    expect(unread(e)).toEqual(ALL.map((w) => w.replace("amount", "sum")));
+  });
+
+  it("comes in with a newer save of the text", () => {
+    const e = drafted();
+    e.commands.insertContentAt(at(e, "monthly"), "each ");
+    replaceDocument(e, drafted().getJSON() as DocJSON, { emitUpdate: false });
     expect(unread(e)).toEqual(ALL);
   });
 
@@ -172,15 +255,27 @@ describe("reading what's left", () => {
     const e = drafted();
     e.commands.insertContentAt(at(e, "monthly") + 7, " in advance");
     keepDrafted(e, [draftedIn(e.state)[0]!]);
-    expect(removeDrafted(e)).toBe(true);
+    expect(removeDrafted(e, "d1")).toBe(true);
     expect(words(e)).toEqual(["Services Agreement", "Fees are due monthly in advance."]);
     e.commands.undo();
     expect(words(e)).toHaveLength(7);
-    // All of it: a line to type on is left.
+    // All of it: a line to type on is left, and nothing of how it was numbered.
     const whole = drafted();
-    expect(removeDrafted(whole)).toBe(true);
+    expect(removeDrafted(whole, "d1")).toBe(true);
     expect(words(whole)).toEqual([""]);
     expect(unread(whole)).toEqual([]);
-    expect(removeDrafted(whole)).toBe(false);
+    expect(whole.state.doc.attrs.headingNumbering).toBeNull();
+    expect(removeDrafted(whole, "d1")).toBe(false);
+  });
+
+  it("leaves another draft nobody has read, and what someone suggested a change to", () => {
+    const e = drafted(drafted(), "d2");
+    expect(unread(e)).toEqual([...ALL, ...ALL]);
+    setSuggesting(e, true);
+    e.chain().setTextSelection(e.state.doc.content.size - 4).insertContent("full ").run();
+    expect(removeDrafted(e, "d2")).toBe(true);
+    expect(words(e)).toHaveLength(ALL.length + 1);
+    expect(words(e).slice(0, ALL.length)).toEqual(ALL);
+    expect(e.state.doc.attrs.headingNumbering).toBe("legal");
   });
 });

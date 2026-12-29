@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 import type { DocOutlining, DocWriting, WrittenBlock } from "@spector/core/docs";
 import { Editor } from "@tiptap/core";
-import { act, type ComponentProps } from "react";
+import { act, useState, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "../ui";
 import { DOC_EXTENSIONS } from "./doc-body";
 import { keepDraft, keptDraft, NEW_DRAFT, outlineOf } from "./draft-keep";
-import { DRAFT_LABEL, DraftPanel, KNOWN_LABEL } from "./draft-panel";
+import { DRAFT_LABEL, DraftPanel, KNOWN_LABEL, type DraftProgress } from "./draft-panel";
 import { DraftReview } from "./draft-review";
 import { draftedIn } from "./extensions/drafted";
 
@@ -19,7 +19,8 @@ let editor: Editor;
 const fetched = vi.fn<typeof fetch>();
 const settle = vi.fn<Props["settle"]>();
 const onNamed = vi.fn();
-const onWriting = vi.fn();
+const onProgress = vi.fn();
+const onOpenDraft = vi.fn();
 const onClose = vi.fn();
 const onFinish = vi.fn();
 const onRead = vi.fn();
@@ -73,15 +74,21 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const show = (over: Partial<Props> = {}) =>
-  act(async () =>
-    root.render(
-      <TooltipProvider>
-        <DraftReview editor={editor} canWrite={over.canWrite ?? true} onGoTo={({ from }) => editor.commands.setTextSelection(from)} />
-        <DraftPanel editor={editor} docId="d1" canWrite settle={settle} onRead={onRead} onNamed={onNamed} onWriting={onWriting} asked={1} modal={false} hidden={false} onClose={onClose} onFinish={onFinish} {...over} />
-      </TooltipProvider>,
-    ),
+/** The band and the panel as the editor has them. */
+function Host(over: Partial<Props>) {
+  const [progress, setProgress] = useState<DraftProgress | null>(null);
+  const [report] = useState(() => (now: DraftProgress | null) => (onProgress(now), setProgress(now)));
+  const { hidden = false, canWrite = true } = over;
+  return (
+    <TooltipProvider>
+      {!hidden && progress?.name ? null : (
+        <DraftReview editor={editor} canWrite={canWrite} onGoTo={({ from }) => editor.commands.setTextSelection(from)} progress={hidden ? progress : null} onOpenDraft={onOpenDraft} />
+      )}
+      <DraftPanel editor={editor} docId="d1" canWrite settle={settle} onRead={onRead} onNamed={onNamed} onProgress={report} asked={1} modal={false} hidden={false} onClose={onClose} onFinish={onFinish} {...over} />
+    </TooltipProvider>
   );
+}
+const show = (over: Partial<Props> = {}) => act(async () => root.render(<Host {...over} />));
 const named = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === name || b.getAttribute("aria-label") === name);
 const click = (name: string) => act(async () => (named(name) ?? expect.fail(`no button “${name}”`)).click());
 const field = (label: string) => document.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[aria-label="${label}"]`) ?? expect.fail(`no field “${label}”`);
@@ -116,6 +123,30 @@ describe("the outline", () => {
     for (const said of ["the closing date", "Engagement letter", "Invoices couldn't be read right now."]) expect(text()).toContain(said);
     // Nothing is in the document yet.
     expect(words()).toBe("");
+  });
+
+  it("gives its name to the document as it is once the plan is there, not as it was when it was asked for", async () => {
+    let answer: (response: Response) => void = () => {};
+    fetched.mockImplementationOnce(() => new Promise((done) => (answer = done)));
+    await show();
+    await type(field(DRAFT_LABEL), "A services agreement for Marlow");
+    await enter(field(DRAFT_LABEL));
+    const later = vi.fn();
+    await show({ onNamed: later });
+    await act(async () => answer(Response.json({ outlining: PLAN })));
+    expect(onNamed).not.toHaveBeenCalled();
+    expect(later).toHaveBeenCalledWith("Marlow services agreement");
+  });
+
+  it("opens by itself after a reload when something was asked for, and not when nothing was", async () => {
+    keepDraft("d1", NEW_DRAFT);
+    await show();
+    await click("Close the draft");
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(keptDraft("d1")).toBeNull();
+    await type(field(DRAFT_LABEL), "A note");
+    await click("Close the draft");
+    expect(keptDraft("d1")).toMatchObject({ request: "A note" });
   });
 
   it("is changed by hand: named, added to above the signatures, moved and taken out, the keyboard staying with it", async () => {
@@ -190,7 +221,8 @@ describe("the sections", () => {
     // Once before each, and once for the last.
     expect(settle).toHaveBeenCalledTimes(4);
     expect(onRead.mock.calls.flat()).toEqual([2, 3, 4]);
-    expect(onWriting.mock.calls.flat()).toEqual([false, true, false]);
+    expect(onProgress).toHaveBeenCalledWith({ at: 0, of: 3, name: "Parties" });
+    expect(onProgress).toHaveBeenLastCalledWith(null);
     for (const said of ["Nobody has read it yet", "the day it's due", "who signs"]) expect(text()).toContain(said);
     expect(draftedIn(editor.state)).toHaveLength(5);
     // Finished, there's nothing kept, and the next one starts afresh.
@@ -216,6 +248,35 @@ describe("the sections", () => {
     expect(sent()).toMatchObject({ at: 2 });
     expect(words()).toBe("Services Agreement|This is between A and B.|By: ____");
     expect(text()).toContain("Nobody has read it yet");
+  });
+
+  it("have the title over the first that's written, with what to check in it and in a section's name", async () => {
+    await plan();
+    reply({ error: "Spector couldn't draft this. Try again." }, 500);
+    await click("Write the draft");
+    const fees = wrote("The client pays 5%.") as Extract<DocWriting, { status: "written" }>;
+    reply({ writing: { ...fees, named: { title: ["2026"], section: ["Fees"] } } });
+    reply({ writing: wrote("By: ____") });
+    await click("Leave it out");
+    expect(words()).toBe("Services Agreement|Fees|The client pays 5%.|By: ____");
+    expect(draftedIn(editor.state).map((b) => b.checks)).toEqual([["2026"], ["Fees"], [], []]);
+  });
+
+  it("go on with the panel closed, and the band says how far, and when it isn't finished", async () => {
+    await plan();
+    reply({ writing: wrote("This is between A and B.") });
+    let answer: (response: Response) => void = () => {};
+    fetched.mockImplementationOnce(() => new Promise((done) => (answer = done)));
+    await click("Write the draft");
+    const band = () => document.querySelector('section[aria-label="Spector\'s draft"]');
+    expect(band()).toBeNull();
+    await show({ hidden: true });
+    expect(band()!.textContent).toContain("Spector is writing Fees, 2 of 3.");
+    await act(async () => answer(new Response("no", { status: 502 })));
+    expect(band()!.textContent).toContain("This draft isn't finished: 1 of its 3 sections are done.");
+    expect(named("Keep all")).toBeUndefined();
+    await click("Open the draft");
+    expect(onOpenDraft).toHaveBeenCalledOnce();
   });
 
   it("stop when they say so, go on from there after a reload, and can be taken out for another outline", async () => {

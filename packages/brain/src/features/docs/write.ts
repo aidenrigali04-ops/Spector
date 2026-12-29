@@ -1,5 +1,5 @@
 import type { AiRecord } from "@spector/core";
-import { neededIn, plainPassage, WRITE_BLOCKS_MAX, WRITE_CHANGES_MAX, WRITE_DRAFT_MAX, WRITE_REQUEST_MAX, WRITTEN_KINDS, writtenText, type DocWriting, type WrittenBlock } from "@spector/core/docs";
+import { neededIn, plainPassage, WRITE_BLOCKS_MAX, WRITE_CHANGES_MAX, WRITE_DRAFT_MAX, WRITE_REQUEST_MAX, WRITTEN_KINDS, writtenText, type DocPassage, type DocWriting, type WrittenBlock } from "@spector/core/docs";
 import { z } from "zod";
 import { escapeText } from "../../citecheck/prompts/escape";
 import { AUTHORITY_MARK, NEEDED_MARK } from "../../conversation/matter-draft";
@@ -106,8 +106,11 @@ function wordsOf(kind: WrittenBlock["kind"], raw: string, tags: readonly string[
   return scrubIdentityLeaks(words.replace(new RegExp(`&lt;(?=/?(?:${own})\\b)`, "gi"), "<"), "auto");
 }
 
-/** Of what was written before from nowhere, what's in these words too, unless the person has said it themselves. */
-const stillThere = (doubted: readonly string[], words: string, theirs: string) => doubted.filter((d) => !notIn(d, words).length && notIn(d, theirs).length);
+/** Of what was written before from nowhere, what's in these words too, unless the person has said it themselves or a record says it. */
+export const stillThere = (doubted: readonly string[], words: string, saying: readonly DocPassage[]): string[] => {
+  const said = saying.flatMap((p) => p.runs.map((r) => r.text)).join("\n");
+  return doubted.filter((d) => !notIn(d, words).length && notIn(d, said).length);
+};
 
 export interface CheckWritingBy {
   /** Every tag the prompt uses. */
@@ -143,7 +146,7 @@ export function checkWriting(
     if ((cut = blocks.length === WRITE_BLOCKS_MAX)) break;
     const from = [...new Set(block.from)].flatMap((n) => byIndex.get(n) ?? []);
     for (const p of from) named.add(p.index);
-    const check = [...new Set([...unbacked(words, [theirs, ...from], given, { today: input.records?.today }), ...stillThere(doubted, words, theirs.text)])];
+    const check = [...new Set([...unbacked(words, [theirs, ...from], given, { today: input.records?.today }), ...stillThere(doubted, words, [theirs, ...from.filter((p) => p.index >= first)])])];
     for (const what of check) unsure.add(what);
     blocks.push({ kind: block.kind, text: words, ...(each ? { unsure: check } : {}) });
   }

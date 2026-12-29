@@ -5,6 +5,7 @@ import {
   DRAFT_NAME_MAX,
   DRAFT_SECTIONS_MAX,
   DRAFT_TITLE_MAX,
+  plainPassage,
   WRITE_REQUEST_MAX,
   type DocOutlining,
   type DocPassage,
@@ -18,10 +19,11 @@ import { scrubIdentityLeaks } from "../../identity";
 import { BRAIN_PROFILES } from "../../profiles";
 import { buildSystemLayers, type SystemLayer } from "../../prompt";
 import { BrainError, type StructuredModel, type UserBlock } from "../../providers/types";
-import { RECORD_TAGS, recordLink, recordsBlock, theRecords } from "../records";
+import { RECORD_TAGS, recordLink, recordPassages, recordsBlock, theRecords } from "../records";
+import { unbacked } from "./checks";
 import { docGiven, THE_DOCUMENT, type DocReadInput } from "./read";
 import { whyNot } from "./rewrite";
-import { checkWriting, NOT_FOR_OTHERS, ON_FILE, RawWriting } from "./write";
+import { checkWriting, NOT_FOR_OTHERS, ON_FILE, RawWriting, stillThere } from "./write";
 
 /**
  * Draft with AI (Docs Slice 8, Task 40): a whole document, from a person's own words and the firm's records. First an
@@ -217,7 +219,14 @@ export async function writeSection(input: DocSectionInput, model: StructuredMode
       context: { ...input.context, purpose: "docs_section" },
     });
     // The plan is the person's to approve and not a source: a figure that's only there is one to check.
-    return checkWriting(data, { passages, request: `${asked(request)}\n${asked(known)}`, records }, { tags: TAGS, first: RECORDS_FROM, doubted, each: true });
+    const said = `${asked(request)}\n${asked(known)}`;
+    const written = checkWriting(data, { passages, request: said, records }, { tags: TAGS, first: RECORDS_FROM, doubted, each: true });
+    if (written.status !== "written") return written;
+    // Its title and the section's name go in the document too, where the sections after this one read them.
+    const theirs = [plainPassage(-1, said), ...recordPassages(records?.records ?? [], RECORDS_FROM)];
+    const given = [...theirs, ...passages];
+    const nowhere = (words: string) => [...new Set([...unbacked(words, given, given, { today: records?.today }), ...stillThere(doubted ?? [], words, theirs)])];
+    return { ...written, named: { title: nowhere(outline.title), section: nowhere(outline.sections[at].name) } };
   } catch (err) {
     if (err instanceof BrainError && err.code === "refusal") return { status: "refused" };
     throw err;

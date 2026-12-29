@@ -51,6 +51,7 @@ import { DocDialogs, type DocDialogsHandle } from "./doc-dialogs";
 import { useDocFileActions } from "./doc-file-actions";
 import { DocMenubar } from "./doc-menubar";
 import { keptDraft } from "./draft-keep";
+import type { DraftProgress } from "./draft-panel";
 import { DraftReview } from "./draft-review";
 import { draftedIn } from "./extensions/drafted";
 import { focusNext, focusText as focusEditor } from "./focus-next";
@@ -128,8 +129,9 @@ const UNSAVED_COPY = "Your latest changes aren't saved yet. Try again in a momen
 const CANT_SAVE_COPY = "Your latest changes can't be saved, so Spector can't read them. Copy what you need, then reload the page.";
 const AssistantPanel = dynamic(() => import("./assistant-panel").then((m) => m.AssistantPanel), { ssr: false });
 const SelectionSpector = dynamic(() => import("./selection-spector").then((m) => m.SelectionSpector), { ssr: false });
-/** Help me write, at the caret. */
+/** Draft with AI, beside the page. */
 const DraftPanel = dynamic(() => import("./draft-panel").then((m) => m.DraftPanel), { ssr: false });
+/** Help me write, at the caret. */
 const HelpMeWrite = dynamic(() => import("./help-me-write").then((m) => m.HelpMeWrite), { ssr: false });
 
 const UNTITLED = "Untitled document";
@@ -160,6 +162,7 @@ const TEMPLATE_PROBLEMS: Record<TemplateError, string> = {
   has_images: "Templates can't hold images yet. Take them out, then save it as a template.",
   has_suggestions: "Accept or reject the suggestions first: a template holds the firm's text.",
   missing: "This document isn't there any more.",
+  unread: "Spector wrote part of this and nobody has read it yet. Read it first, then save it as a template.",
   invalid: "Check the name, category and description.",
   failed: "Couldn't save the template. Try again.",
 };
@@ -362,7 +365,7 @@ export function DocEditor({
   // Draft with AI, in the same place: one of the two is open at a time. Closed, it goes on with what it's writing.
   const [draftOpen, setDraftOpen] = useState(false);
   const [draftAsks, setDraftAsks] = useState(0);
-  const [drafting, setDrafting] = useState(false);
+  const [draftProgress, setDraftProgress] = useState<DraftProgress | null>(null);
   // Spector on what's selected: the words a question is about, and the rewrite's card.
   const [subject, setSubject] = useState<AssistantSubject | null>(null);
   const selectionSpector = useRef<SelectionControl>(null);
@@ -1360,7 +1363,10 @@ export function DocEditor({
           onDiscard={discardKept}
         />
       ) : null}
-      {liveEditor && !drafting && !versionsOpen ? <DraftReview editor={liveEditor} canWrite={writable} onGoTo={(spot) => goToSpot(liveEditor, spot)} /> : null}
+      {/* While sections go in, the panel says how far it is; with the panel closed, this does. */}
+      {liveEditor && !versionsOpen && !(draftOpen && draftProgress?.name) ? (
+        <DraftReview editor={liveEditor} canWrite={writable} onGoTo={(spot) => goToSpot(liveEditor, spot)} progress={draftOpen ? null : draftProgress} onOpenDraft={openDraft} />
+      ) : null}
       <div className="flex min-h-0 flex-1">
         <div ref={area} className="relative flex min-h-0 min-w-0 flex-1">
           <DocCanvas ref={canvas} pageless={pageless}>
@@ -1462,7 +1468,7 @@ export function DocEditor({
             onNamed={(name) => {
               if (title === UNTITLED && name) void rename(name);
             }}
-            onWriting={setDrafting}
+            onProgress={setDraftProgress}
             asked={draftAsks}
             modal={!wide}
             hidden={!draftOpen}

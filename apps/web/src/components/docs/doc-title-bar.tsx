@@ -330,8 +330,9 @@ function DocTitle({
     input.current?.select();
   }, [editing]);
 
-  // Room to read a word of it and to click it, however little there is beside the preview: what it's filed under gives way first.
-  const heading = "min-w-16 text-lg font-normal text-ink";
+  // Room to read a word of it and to click it, however little there is beside the preview: what it's filed under gives way
+  // first. A phone has no more to give.
+  const heading = "min-w-0 text-lg font-normal text-ink sm:min-w-16";
   if (!onRename) return <h1 className={clsx(heading, "truncate px-1.5")}>{title}</h1>;
 
   const start = () => {

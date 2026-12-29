@@ -34,6 +34,13 @@ const SECTION_SAYS: Record<Exclude<DocWriting["status"], "written" | "declined">
   refused: "Spector couldn't write this section. Try it again, or leave it out.",
 };
 
+/** A draft that isn't finished: `at` of its `of` sections are done, and `name` is the one being written, when one is. */
+export interface DraftProgress {
+  at: number;
+  of: number;
+  name: string | null;
+}
+
 export interface DraftPanelProps {
   editor: Editor | null;
   docId: string;
@@ -44,8 +51,8 @@ export interface DraftPanelProps {
   onRead: (revision: number) => void;
   /** What to call the file, once it's planned. */
   onNamed: (name: string) => void;
-  /** Whether sections are going in now. */
-  onWriting: (writing: boolean) => void;
+  /** How far the writing is, for whoever has closed the panel; null when nothing's being written. */
+  onProgress: (progress: DraftProgress | null) => void;
   /** Counts the times it was opened: each puts the keyboard in it. */
   asked: number;
   modal: boolean;
@@ -59,7 +66,7 @@ export interface DraftPanelProps {
 type Busy = "plan" | number | null;
 type Got = { outlining?: DocOutlining; writing?: DocWriting; revision?: number; notRead?: string[]; error?: string };
 
-export function DraftPanel({ editor, docId, canWrite, settle, onRead, onNamed, onWriting, asked, modal, hidden, onClose, onFinish }: DraftPanelProps) {
+export function DraftPanel({ editor, docId, canWrite, settle, onRead, onNamed, onProgress, asked, modal, hidden, onClose, onFinish }: DraftPanelProps) {
   const [draft, setDraft] = useState<KeptDraft>(() => keptDraft(docId) ?? NEW_DRAFT);
   const [busy, setBusy] = useState<Busy>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -73,8 +80,8 @@ export function DraftPanel({ editor, docId, canWrite, settle, onRead, onNamed, o
   const made = useRef(0);
   const ids = useId();
   /** As they are when an answer comes, not as they were when it was asked for. */
-  const now = useRef({ editor, canWrite, settle, onRead });
-  useEffect(() => void (now.current = { editor, canWrite, settle, onRead }));
+  const now = useRef({ editor, canWrite, settle, onRead, onNamed });
+  useEffect(() => void (now.current = { editor, canWrite, settle, onRead, onNamed }));
 
   const { stage, plan } = draft;
   const outline = plan ? outlineOf(plan) : null;
@@ -87,10 +94,17 @@ export function DraftPanel({ editor, docId, canWrite, settle, onRead, onNamed, o
     if (stage === "done") forgetDraft(docId);
     else if (draft !== NEW_DRAFT) keepDraft(docId, draft);
   }, [docId, draft, stage]);
-  const writing = typeof busy === "number";
-  useEffect(() => onWriting(writing), [onWriting, writing]);
+  const [at, of, name] = [typeof busy === "number" ? busy : draft.next, sections.length, typeof busy === "number" ? (sections[busy]?.name ?? null) : null];
+  const unfinished = stage === "write";
+  useEffect(() => onProgress(unfinished ? { at, of, name } : null), [onProgress, unfinished, at, of, name]);
   // Leaving the document stops what's on its way.
-  useEffect(() => () => running.current?.abort(), []);
+  useEffect(
+    () => () => {
+      running.current?.abort();
+      onProgress(null);
+    },
+    [onProgress],
+  );
 
   // Each step begins at its top. What was pressed to get there is gone, and the keyboard stays in the panel.
   useEffect(() => {
@@ -167,14 +181,15 @@ export function DraftPanel({ editor, docId, canWrite, settle, onRead, onNamed, o
         changes: redo ? [...changes, wanted!].slice(-WRITE_CHANGES_MAX) : [],
       },
     });
-    onNamed(read.called);
+    now.current.onNamed(read.called);
   }
 
   async function writeFrom(from: number, skipped = draft.skipped) {
     if (busy !== null || !outline) return;
     let needed = draft.needed;
+    const id = from === 0 || !draft.id ? crypto.randomUUID().slice(0, 8) : draft.id;
     const signal = begin(from);
-    patch({ stage: "write", next: from, skipped });
+    patch({ stage: "write", id, next: from, skipped });
     for (let at = from; at < outline.sections.length; at++) {
       setBusy(at);
       const got = await call({ step: "section", outline, at }, signal);
@@ -187,7 +202,7 @@ export function DraftPanel({ editor, docId, canWrite, settle, onRead, onNamed, o
       const read = got.writing;
       if (read?.status !== "written") return failed(!read ? OFFLINE : read.status === "declined" ? read.why : SECTION_SAYS[read.status]);
       const { editor: live, canWrite: may } = now.current;
-      if (!live || !may || !putSection(live, outline, at, read.blocks)) return failed(CANT_WRITE);
+      if (!live || !may || !putSection(live, outline, at, read, { id, first: outline.sections.slice(0, at).every((_, i) => skipped.includes(i)) })) return failed(CANT_WRITE);
       needed = [...new Set([...needed, ...read.needed])];
       patch({ next: at + 1, needed, notRead: got.notRead ?? [] });
     }
@@ -198,9 +213,14 @@ export function DraftPanel({ editor, docId, canWrite, settle, onRead, onNamed, o
   }
 
   const startOver = () => {
-    if (editor) removeDrafted(editor);
+    if (editor) removeDrafted(editor, draft.id);
     setMessage(null);
     patch({ stage: "plan", next: 0, skipped: [], needed: [] });
+  };
+  const close = () => {
+    // Nothing was asked for: it doesn't open by itself the next time.
+    if (stage === "ask" && !plan && !draft.request.trim()) forgetDraft(docId);
+    onClose();
   };
   const finish = () => {
     setDraft(NEW_DRAFT);
@@ -234,7 +254,7 @@ export function DraftPanel({ editor, docId, canWrite, settle, onRead, onNamed, o
   const planning = busy === "plan";
 
   return (
-    <SpectorPanel panel={panel} title={DRAFT_WITH_AI} modal={modal} hidden={hidden} closeLabel="Close the draft" onClose={onClose}>
+    <SpectorPanel panel={panel} title={DRAFT_WITH_AI} modal={modal} hidden={hidden} closeLabel="Close the draft" onClose={close}>
       <div ref={body} className="scroll-quiet flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4 text-sm leading-[1.6] text-ink">
         {stage === "ask" ? (
           <>
@@ -425,7 +445,7 @@ export function DraftPanel({ editor, docId, canWrite, settle, onRead, onNamed, o
             >
               <Input
                 aria-label="What to change in the outline"
-                placeholder="Say what to change, like “add a section on insurance”"
+                placeholder="“Add a section on insurance”"
                 value={change}
                 maxLength={WRITE_REQUEST_MAX}
                 onChange={(e) => setChange(e.target.value)}

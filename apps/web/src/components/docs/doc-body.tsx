@@ -163,7 +163,7 @@ export const TEXT = clsx(
   "[&_[data-comment=open]]:bg-[#fff3c4] [&_[data-comment=open]]:shadow-[inset_0_-2px_0_#f4c430] [&_[data-comment=active]]:bg-[#fcd663]",
   // What Spector wrote that nobody has read yet: a rule in the right margin beside each paragraph, amber where there's
   // something in it to check. Shadows, so nothing in the text moves and nothing is a layer of its own.
-  "[&_[data-drafted]]:shadow-[10px_0_0_var(--paper),12px_0_0_var(--warn-mark)] [&_[data-drafted='[]']]:shadow-[10px_0_0_var(--paper),12px_0_0_var(--cta)]",
+  "[&_[data-drafted]]:shadow-[10px_0_0_var(--paper),12px_0_0_var(--cta)] [&_[data-drafted]:not([data-drafted='[]'])]:shadow-[10px_0_0_var(--paper),12px_0_0_var(--warn-mark)]",
   // Suggestions in their author's color: what's added underlined, what's taken out struck through.
   "[&_ins[data-suggestion]]:text-(--suggestion) [&_ins[data-suggestion]]:underline [&_ins[data-suggestion]]:decoration-(--suggestion)",
   "[&_del[data-suggestion]]:text-(--suggestion) [&_del[data-suggestion]]:line-through [&_del[data-suggestion]]:decoration-(--suggestion)",

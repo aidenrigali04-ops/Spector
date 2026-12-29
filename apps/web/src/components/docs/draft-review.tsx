@@ -3,18 +3,28 @@
 import type { Editor } from "@tiptap/core";
 import { useEditorState } from "@tiptap/react";
 import { Button } from "../ui";
+import type { DraftProgress } from "./draft-panel";
 import { draftedHere, keepDrafted, nextDrafted } from "./drafted";
 import { draftedIn } from "./extensions/drafted";
 
 /*
  * The band over a document that has something Spector wrote and nobody has read yet (Slice 8, Task 40): how much is
  * left, for everyone who opens it, and for whoever is editing, the way from one paragraph to the next and Keep. In one
- * with something to check, it says what.
+ * with something to check, it says what. While a draft is on its way with its panel closed, it says how far that is.
  */
 
 const count = (n: number) => `${n} ${n === 1 ? "paragraph" : "paragraphs"}`;
 
-export function DraftReview({ editor, canWrite, onGoTo }: { editor: Editor; canWrite: boolean; onGoTo: (spot: { from: number; to: number }) => void }) {
+export interface DraftReviewProps {
+  editor: Editor;
+  canWrite: boolean;
+  onGoTo: (spot: { from: number; to: number }) => void;
+  /** This person's own draft, when it isn't finished and its panel is closed. */
+  progress: DraftProgress | null;
+  onOpenDraft: () => void;
+}
+
+export function DraftReview({ editor, canWrite, onGoTo, progress, onOpenDraft }: DraftReviewProps) {
   const { left, toCheck, here } = useEditorState({
     editor,
     selector: ({ editor: now }) => {
@@ -23,7 +33,7 @@ export function DraftReview({ editor, canWrite, onGoTo }: { editor: Editor; canW
       return { left: all.length, toCheck: all.filter((b) => b.checks.length).length, here: at ? at.checks : null };
     },
   });
-  if (!left) return null;
+  if (!left && !progress) return null;
   const next = () => {
     const block = nextDrafted(editor);
     if (block) onGoTo({ from: block.pos + 1, to: block.pos + 1 });
@@ -35,7 +45,11 @@ export function DraftReview({ editor, canWrite, onGoTo }: { editor: Editor; canW
   return (
     <section aria-label="Spector's draft" className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-cta-line bg-cta-soft px-4 py-2 text-sm md:px-6">
       <p role="status" className="min-w-0 flex-1 text-ink">
-        {here?.length ? (
+        {progress?.name ? (
+          `Spector is writing ${progress.name}, ${progress.at + 1} of ${progress.of}.`
+        ) : progress ? (
+          `This draft isn't finished: ${progress.at} of its ${progress.of} sections are done.`
+        ) : here?.length ? (
           <>
             Check <span className="font-medium">{here.join(", ")}</span>. Spector wrote it, and nothing it was given says so.
           </>
@@ -46,7 +60,11 @@ export function DraftReview({ editor, canWrite, onGoTo }: { editor: Editor; canW
           </>
         )}
       </p>
-      {canWrite ? (
+      {progress ? (
+        <Button size="sm" variant="primary" onClick={onOpenDraft}>
+          Open the draft
+        </Button>
+      ) : canWrite ? (
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant={here ? "secondary" : "primary"} onClick={next}>
             Next
