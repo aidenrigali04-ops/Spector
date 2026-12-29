@@ -29,7 +29,7 @@ function right({ expect: e, templates, use }: AgreementsDraftCase): RawAgreement
   return {
     ...NOTHING,
     template: template ? shown.indexOf(template) + 1 : 0,
-    called: template ? "" : "Agreement",
+    called: template ? "" : "Consulting agreement",
     parts: [
       ...e.parts.map(({ has, how, section }) => ({ name: has.split(" ").slice(0, 3).join(" "), words: [has], covers: "", how, section: template && section !== undefined ? template.parts.findIndex((p) => p.title === section) + 1 : 0 })),
       ...(template ? [] : [{ name: "Ending the agreement", words: [], covers: "How either side may end it.", how: "add" as const, section: 0 }]),

@@ -162,6 +162,20 @@ describe("a new agreement in the lawyer's words", () => {
     expect(push).toHaveBeenCalledWith("/agreements/a-9?ai=1");
   });
 
+  it("says a template is the one they picked, once they did", async () => {
+    await open();
+    plans({ status: "planned", plan: PLAN });
+    await describeIt();
+    expect(says()).toContain("The closest of your templates. It goes in word for word.");
+    plans({ status: "planned", plan: { ...PLAN, template: { id: "t-flat", name: "Flat fee agreement" } } });
+    await act(async () => void button("Use another")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    await settle();
+    await press("Flat fee agreement");
+    expect(askedWith().at(-1)).toMatchObject({ template_id: "t-flat" });
+    expect(says()).toContain("The one you picked. It goes in word for word.");
+    expect(says()).not.toContain("The closest of your templates");
+  });
+
   it("is planned again for no template, and starts from a blank page then", async () => {
     await open();
     plans({ status: "planned", plan: PLAN });

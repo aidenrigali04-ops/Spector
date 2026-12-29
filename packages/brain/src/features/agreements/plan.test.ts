@@ -92,6 +92,69 @@ describe("a plan that came back", () => {
     expect(kind("disputes with Dana Whitfield Law go to Marin County", { known: ["Dana Whitfield Law"] })).toBe("there");
   });
 
+  it("takes of the kind of agreement only that, and lists the rest as not placed", () => {
+    const kind = (request: string, templates = [LETTER, NDA]) => planned(raw({ kind: [request], parts: [], values: [], signing: [] }), input({ request, templates }));
+    expect(kind("An engagement letter for Marcus Hale with a 10% late fee and no arbitration")).toMatchObject({ parts: [], unplaced: ["a 10% late fee", "no arbitration"] });
+    expect(kind("A flat fee engagement letter for Marcus Hale governed by Oregon law", [{ ...LETTER, name: "Flat fee engagement letter" }])).toMatchObject({ parts: [], unplaced: ["governed by Oregon law"] });
+    expect(kind("An engagement letter for Marcus Hale").unplaced).toEqual([]);
+  });
+
+  it("checks the figures of a section that's said to have it, whatever else they don't want", () => {
+    const got = planned(raw({ values: [], signing: [], parts: [part({ words: ["Invoices due within 15 days, no extensions"], how: "there", section: 3 })] }), input({ request: "An engagement letter. Invoices due within 15 days, no extensions" }));
+    expect(got.parts).toMatchObject([{ kind: "change", section: "Invoices" }]);
+  });
+
+  it("looks in all of the template for what they want left out", () => {
+    const DISPUTES = template("t-adr", "Engagement letter", "# Engagement letter\n\n## Fees\n\nWe bill by the hour.\n\n## Disputes\n\nAny dispute goes to binding arbitration.");
+    const COURT = template("t-court", "Engagement letter", "# Engagement letter\n\n## Fees\n\nWe bill by the hour.\n\n## Disputes\n\nDisputes go to court, and are not subject to arbitration.");
+    const row = (how: "there" | "change" | "add", section: number, of: OfferedTemplate, words = "No arbitration") =>
+      planned(raw({ kind: ["Engagement letter"], values: [], signing: [], parts: [part({ name: "Arbitration", words: [words], how, section })] }), input({ request: `Engagement letter. ${words}`, templates: [of] })).parts[0]!;
+    for (const [how, section] of [["there", 0], ["there", 2], ["there", 1], ["add", 0]] as const) expect(row(how, section, DISPUTES)).toMatchObject({ kind: "change", section: "Disputes" });
+    // One that says there's none says it already, and one that says nothing of it has none.
+    expect(row("there", 0, COURT)).toMatchObject({ kind: "there", section: "Disputes" });
+    expect(row("there", 1, LETTER)).toMatchObject({ kind: "there", section: null });
+    const COSTS = template("t-costs", "Engagement letter", "# Engagement letter\n\n## Costs\n\nThe client pays filing fees, travel and experts.");
+    expect(row("there", 0, COSTS, "No travel costs")).toMatchObject({ kind: "change", section: "Costs" });
+    expect(row("there", 0, DISPUTES, "No late fees")).toMatchObject({ kind: "there", section: null });
+  });
+
+  it("tells a figure by what it counts", () => {
+    const kind = (words: string) => planned(raw({ values: [], signing: [], parts: [part({ words: [words], how: "there", section: 3 })] }), input({ request: `An engagement letter, ${words}` })).parts[0]!.kind;
+    expect(kind("a late fee of 30%")).toBe("change");
+    expect(kind("a late fee of $30")).toBe("change");
+    expect(kind("invoices due in 30 business days")).toBe("change");
+    expect(kind("invoices due in thirty (30) days")).toBe("there");
+    expect(kind("invoices due net 30")).toBe("there");
+  });
+
+  it("suggests no law or place that the lawyer didn't give", () => {
+    const got = planned(
+      raw({
+        template: 0,
+        called: "California consulting agreement",
+        kind: ["A consulting agreement"],
+        values: [],
+        signing: [],
+        parts: [
+          part({ name: "Governing law", covers: "The laws of New York govern the agreement, and disputes go to the courts of Manhattan." }),
+          part({ name: "Venue", covers: "Disputes go to the courts of Manhattan." }),
+          part({ name: "Texas law", covers: "Which law governs." }),
+          part({ name: "Services", covers: "What the Consultant does for the Client, and when." }),
+        ],
+      }),
+      input({ request: "A consulting agreement" }),
+    );
+    expect(got.called).toBe("");
+    expect(got.parts.map((p) => [p.name, p.covers])).toEqual([["Governing law", ""], ["Venue", ""], ["Services", "What the Consultant does for the Client, and when."]]);
+  });
+
+  it("takes of who signs only that, and lists a term said with it", () => {
+    const got = planned(raw({ kind: ["Engagement letter"], parts: [], values: [], signing: ["Both sign, and the late fee is 5%"] }), input({ request: "Engagement letter. Both sign, and the late fee is 5%" }));
+    expect(got).toMatchObject({ signing: ["Both sign"], unplaced: ["the late fee is 5%"] });
+    const within = planned(raw({ kind: ["Engagement letter"], parts: [], values: [], signing: ["Both sign within 5 days"] }), input({ request: "Engagement letter. Both sign within 5 days" }));
+    expect(within).toMatchObject({ signing: ["Both sign within 5 days"], unplaced: ["Both sign within 5 days"] });
+  });
+
   it("takes a limit for what they want, and not for something to leave out", () => {
     const of = (request: string, words: string, section: number) => planned(raw({ parts: [part({ words: [words], how: "there", section })], values: [], signing: [] }), input({ request })).parts[0]!.kind;
     expect(of("Invoices are due no later than 15 days", "Invoices are due no later than 15 days", 3)).toBe("change");

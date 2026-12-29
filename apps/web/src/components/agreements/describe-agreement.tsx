@@ -30,6 +30,8 @@ const SAYS = {
 
 interface Planned {
   plan: AgreementPlan;
+  /** The lawyer picked its template. Otherwise it's the closest that Spector found. */
+  picked: boolean;
   /** What it's the plan of: the same words for the same client are planned once. */
   of: string;
   /** Tells one plan from the next. */
@@ -79,7 +81,7 @@ export function DescribeAgreement({ templates, onBack, ...from }: StartedFrom & 
       if (!planning) return done(body?.error ?? OFFLINE_COPY);
       if (planning.status !== "planned") return done(planning.status === "declined" ? planning.why : SAYS[planning.status]);
       if (asked.signal.aborted) return;
-      setPlanned((was) => ({ plan: planning.plan, of, n: (was?.n ?? 0) + 1 }));
+      setPlanned((was) => ({ plan: planning.plan, picked: typeof use === "string", of, n: (was?.n ?? 0) + 1 }));
       setReading(true);
       done(null);
     } catch {
@@ -102,6 +104,7 @@ export function DescribeAgreement({ templates, onBack, ...from }: StartedFrom & 
       <Plan
         key={planned.n}
         plan={planned.plan}
+        picked={planned.picked}
         templates={templates}
         filed={filed}
         busy={busy}
@@ -234,6 +237,7 @@ function standing({ kind, words, section }: PlanPart, { template, partly }: Agre
 
 function Plan({
   plan,
+  picked,
   templates,
   filed,
   busy,
@@ -243,6 +247,7 @@ function Plan({
   onBack,
 }: {
   plan: AgreementPlan;
+  picked: boolean;
   templates: readonly AgreementTemplate[];
   filed: FiledFor;
   busy: boolean;
@@ -310,7 +315,7 @@ function Plan({
             <FileText aria-hidden className="mt-0.5 size-4 shrink-0 text-cta" />
             <span className="min-w-0">
               <span className="block font-medium text-ink">{template?.name ?? "Blank page"}</span>
-              <span className="block text-muted">{template ? `The closest of your templates. It goes in word for word.${plan.partly ? " It’s too long for Spector to read whole: only its first part was compared with what you asked for." : ""}` : "None of your templates is used. It starts with a line each for the client and the firm to sign."}</span>
+              <span className="block text-muted">{template ? `${picked ? "The one you picked." : "The closest of your templates."} It goes in word for word.${plan.partly ? " It’s too long for Spector to read whole: only its first part was compared with what you asked for." : ""}` : "None of your templates is used. It starts with a line each for the client and the firm to sign."}</span>
             </span>
           </p>
           <div className="flex flex-wrap gap-2">

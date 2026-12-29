@@ -422,6 +422,7 @@ test("a new agreement is made from the lawyer's words: the template named first 
   await expect(asked.nth(0)).toContainText("Spector suggests it. To add.");
   await template.getByRole("button", { name: "Use a template" }).click();
   await page.getByRole("menuitem", { name: "Engagement letter", exact: true }).first().click();
+  await expect(template).toContainText("The one you picked. It goes in word for word.");
   await expect(asked).toHaveCount(3);
   await dialog.getByRole("textbox", { name: "Name" }).fill("Engagement letter · Bellhaven described");
   await dialog.getByRole("button", { name: "Create agreement" }).click();

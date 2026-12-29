@@ -1,4 +1,5 @@
 export * from "./actions";
+export { kindPlaces, leftOut, saysOf, signingPlaces } from "./asked";
 export * from "./blanks";
 export * from "./body";
 export * from "./brief";

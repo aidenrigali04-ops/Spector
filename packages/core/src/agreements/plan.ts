@@ -197,7 +197,7 @@ const BREAKS = /[;:!?\n]+|[.,](?!\d)|(?<![\p{L}\p{N}])(?:and|but|plus|also|with|
 const TURNS = /^(?:without|except)$/i;
 
 /** The stretches of the request, each one thing said. */
-function clausesOf(request: string): Span[] {
+export function clausesOf(request: string): Span[] {
   const out: Span[] = [];
   let from = 0;
   for (const m of request.matchAll(BREAKS)) {
@@ -208,6 +208,11 @@ function clausesOf(request: string): Span[] {
 }
 
 const WORDS = /[\p{L}\p{N}][\p{L}\p{N}'’]*/gu;
+/** Whether a word says nothing of what the agreement is to say. */
+export const isFiller = (word: string): boolean => FILLER.has(word);
+/** The words of a text, each in lower case without a possessive, and where it is. */
+export const wordPlaces = (text: string): (Said & Span)[] =>
+  [...text.matchAll(WORDS)].map((m) => ({ word: plainWord(m[0]), capital: /^\p{Lu}/u.test(m[0]), from: m.index, to: m.index + m[0].length }));
 interface Said {
   /** Lower case, and without a possessive. */
   word: string;
@@ -278,7 +283,7 @@ const STATE =
   /(?<![\p{L}\p{N}])(?:alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|district of columbia|florida|georgia|hawaii|idaho|illinois|indiana|iowa|kansas|kentucky|louisiana|maine|maryland|massachusetts|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|new hampshire|new jersey|new mexico|new york|north carolina|north dakota|ohio|oklahoma|oregon|pennsylvania|puerto rico|rhode island|south carolina|south dakota|tennessee|texas|utah|vermont|virginia|washington|west virginia|wisconsin|wyoming)(?![\p{L}\p{N}])/giu;
 /** Written with a capital in many agreements, and no one's name. Months are part of a date, which is compared as one. */
 const TERMS = new Set(
-  "attorney attorneys lawyer lawyers counsel company customer contractor consultant employee employer landlord tenant buyer seller vendor owner recipient discloser services work fee fees cost costs expenses retainer invoice invoices payment payments term terms section exhibit schedule effective date confidential information january february march april may june july august september october november december".split(" "),
+  "attorney attorneys lawyer lawyers counsel company customer contractor consultant employee employer landlord tenant buyer seller vendor owner recipient discloser services work product products deliverables project party parties notice notices nda llc inc ip hr ceo fee fees cost costs expenses retainer invoice invoices payment payments term terms section exhibit schedule effective date confidential information january february march april may june july august september october november december".split(" "),
 );
 const plainWord = (w: string) => w.toLowerCase().replace(/['’]s?$/, "");
 const singular = (w: string) => (w.length > 3 ? w.replace(/s$/, "") : w);
@@ -308,4 +313,13 @@ export function namesNotIn(request: string, { from, to }: Span, text: string, kn
     return opens && !named ? [] : [w];
   });
   return [...new Set([...states, ...names])];
+}
+
+/** A place by what it's called: "Multnomah County", "King's Court". */
+const PLACE = /\p{Lu}[\p{L}'’]+(?=\s+(?:County|Parish|Borough|City|Court)(?!\p{L}))/gu;
+/** As `namesNotIn`, of a title, where any word may have a capital: only a state, a county or a court, and a name in capitals. */
+export function placesInTitle(title: string, text: string, known: readonly string[] = []): string[] {
+  const has = new Set([text, ...known].flatMap((t) => saidIn(t).map((w) => w.word)));
+  const names = [...[...title.matchAll(STATE)].map((m) => m[0]), ...(title.match(PLACE) ?? []), ...(title.match(/(?<!\p{L})\p{Lu}{2,}(?!\p{L})/gu) ?? [])];
+  return names.filter((name) => name.split(/\s+/).some((w) => !has.has(plainWord(w)) && !TERMS.has(plainWord(w))));
 }
