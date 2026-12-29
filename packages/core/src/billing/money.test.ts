@@ -9,7 +9,10 @@ interface MoneyCase {
   lines: LineAmountInput[];
   discount: Discount | null;
   increment: number;
-  expected: { lineAmounts: number[]; subtotalCents: number; discountCents: number; taxCents: number; totalCents: number };
+  /** A tax rate, and the lines it isn't on. */
+  taxPpm?: number;
+  untaxed?: number[];
+  expected: { lineAmounts: number[]; subtotalCents: number; discountCents: number; taxableCents?: number; taxCents: number; totalCents: number };
 }
 // The same table the database's test reads: if the two ways of adding up ever part, one of them fails.
 const CASES = JSON.parse(readFileSync(fileURLToPath(new URL("./money-cases.json", import.meta.url)), "utf8")) as MoneyCase[];
@@ -20,15 +23,16 @@ describe("invoice money", () => {
     for (const c of CASES) {
       const amounts = c.lines.map((l) => lineAmountCents(l, c.increment));
       expect(amounts, c.name).toEqual(c.expected.lineAmounts);
-      const totals = invoiceTotals(amounts.map((amountCents) => ({ amountCents })), c.discount);
+      const totals = invoiceTotals(amounts.map((amountCents, i) => ({ amountCents, taxed: !c.untaxed?.includes(i) })), c.discount, c.taxPpm);
       expect(totals, c.name).toEqual({
         subtotalCents: c.expected.subtotalCents,
         discountCents: c.expected.discountCents,
+        taxableCents: c.expected.taxableCents ?? 0,
         taxCents: c.expected.taxCents,
         totalCents: c.expected.totalCents,
       });
-      // The total is always the lines shown, less the discount shown.
-      expect(totals.totalCents, c.name).toBe(amounts.reduce((a, b) => a + b, 0) - totals.discountCents);
+      // The total is always the lines shown, less the discount shown, and the tax.
+      expect(totals.totalCents, c.name).toBe(amounts.reduce((a, b) => a + b, 0) - totals.discountCents + totals.taxCents);
       for (const n of [...amounts, ...Object.values(totals)]) expect(Number.isSafeInteger(n), c.name).toBe(true);
     }
   });
@@ -57,7 +61,7 @@ describe("invoice money", () => {
 
   it("a one-third discount rounds once, and the total equals the rounded lines less the rounded discount", () => {
     const lines = [3_333, 3_333, 3_333].map((amountCents) => ({ amountCents }));
-    expect(invoiceTotals(lines, { kind: "percent", basisPoints: 3_333 })).toEqual({ subtotalCents: 9_999, discountCents: 3_333, taxCents: 0, totalCents: 6_666 });
+    expect(invoiceTotals(lines, { kind: "percent", basisPoints: 3_333 })).toEqual({ subtotalCents: 9_999, discountCents: 3_333, taxableCents: 0, taxCents: 0, totalCents: 6_666 });
     expect(invoiceTotals([{ amountCents: 10_000 }], { kind: "percent", basisPoints: 3_333 }).discountCents).toBe(3_333);
   });
 
@@ -67,6 +71,7 @@ describe("invoice money", () => {
     expect(invoiceTotals([{ amountCents: MAX_CENTS }], { kind: "percent", basisPoints: 10_000 })).toEqual({
       subtotalCents: MAX_CENTS,
       discountCents: MAX_CENTS,
+      taxableCents: 0,
       taxCents: 0,
       totalCents: 0,
     });

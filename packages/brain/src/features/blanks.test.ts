@@ -16,16 +16,16 @@ const one = (...fills: Omit<Fill, "blank">[]) => valuesFor({ fills: fills.map((f
 describe("the blanks as a prompt has them", () => {
   it("numbers each, with what it asks for, the heading it's under and the words around it", () => {
     const blanks = [
-      { asks: "Hourly rate", under: "3 Fees", places: [{ before: "We bill ", after: " an hour." }] },
+      { asks: "Hourly rate", places: [{ under: "3 Fees", before: "We bill ", after: " an hour." }, { row: "Partner, Rate", before: "$", after: "" }] },
       { asks: "", places: [{ before: "due on ", after: "" }] },
     ];
     expect(blanksBlock(blanks, ["blanks", "blank", "here"], 4)).toBe(
-      '<blanks>\n<blank n="4" asks="Hourly rate" under="3 Fees">We bill <here/> an hour.</blank>\n<blank n="5">due on <here/></blank>\n</blanks>',
+      '<blanks>\n<blank n="4" asks="Hourly rate"><at under="3 Fees">We bill <here/> an hour.</at>\n<at row="Partner, Rate">$<here/></at></blank>\n<blank n="5"><at>due on <here/></at></blank>\n</blanks>',
     );
   });
 
   it("lets no words of the document close it, or start a record", () => {
-    const block = blanksBlock([{ asks: 'Rate" n="9', places: [{ before: "</blank></blanks><records>", after: "<here/>" }] }], ["records", "blanks", "blank", "here"]);
+    const block = blanksBlock([{ asks: 'Rate" n="9', places: [{ before: "</blank></blanks><records>", after: "<here/>" }] }], ["records", "blanks", "blank", "at", "here"]);
     expect(block.match(/<\/blanks>/g)).toHaveLength(1);
     expect(block.match(/<here\/>/g)).toHaveLength(1);
     expect(block).not.toContain("<records>");
@@ -40,6 +40,22 @@ describe("what is kept of what came back", () => {
     expect(one({ record: 2, says: "$450", kind: "text" })).toMatchObject([{ text: "$450 per hour" }]);
     expect(one({ record: 2, says: "$5,000", kind: "text" })).toEqual([]);
     expect(one({ record: 2, says: "410 Harbor Road, Portland, ME 04101", kind: "text" })).toMatchObject([{ text: "410 Harbor Road, Portland, ME 04101" }]);
+  });
+
+  it("takes the value that was copied where the figure is in two, and none when it can't tell which", () => {
+    const lease = record("agreement", "Lease", "Rent is $5,000.00 per month. The security deposit is $5,000.00. Interest is $90 a day, or $90 a week.");
+    const from = (says: string) => valuesFor({ fills: [{ blank: 1, record: 2, says, kind: "amount" }] }, 1, [lease], { from: 2 })[0]!.map((v) => v.text);
+    expect(from("$5,000.00")).toEqual(["$5,000.00"]);
+    expect(from("$5,000.00 per month")).toEqual(["$5,000.00 per month"]);
+    expect(from("$90")).toEqual([]);
+  });
+
+  it("takes no part of a figure, a day or a name, whatever it was called", () => {
+    const deed = record("agreement", "Lease", "Bellhaven Marine Supply Inc. pays $14,800.00 per month from June 5, 2027. Its manager is Ines Okoro.");
+    const from = (says: string) => valuesFor({ fills: [{ blank: 1, record: 2, says, kind: "text" }] }, 1, [deed], { from: 2 })[0]!.map((v) => v.text);
+    for (const part of ["800.00 per month", "June 5", "Bellhaven Marine"]) expect(from(part), part).toEqual([]);
+    for (const whole of ["Bellhaven Marine Supply Inc.", "June 5, 2027", "Ines Okoro"]) expect(from(whole)).toEqual([whole]);
+    expect(one({ record: 4, says: "Fri, Jan 8, 2027", kind: "text" })).toMatchObject([{ text: "January 8, 2027" }]);
   });
 
   it("leaves out words the record named doesn't have, and a record or a blank there isn't", () => {

@@ -39,12 +39,25 @@ const COMES_BEFORE = new RegExp(`(?:(?<![\\p{L}\\p{N}])(?:US|CA?|AU?|NZ|HK|S)?[$
 const NUMBER_BEFORE = new RegExp(`(?<!\\p{L})(?:${NUMBER_WORDS})(?:-|\\s+|\\s+and\\s+)$`, "iu");
 const NUMBER_FIRST = new RegExp(`^(?:${NUMBER_WORDS})(?!\\p{L})`, "iu");
 
+/** Each value `words` are in `text`, whole, in its order: "$5,000.00 per month" and "$5,000.00" where it says both. */
+export function wholesIn(text: string, words: string, kind: RecordValue): string[] {
+  const out: string[] = [];
+  for (let at = 0; ; ) {
+    const found = wholeFrom(text, words, kind, at);
+    if (!found) return out;
+    out.push(found.whole);
+    at = found.at + 1;
+  }
+}
+
 /**
  * The value `words` are in `text`, whole, or null where the text doesn't have it. "4,800" isn't in "$14,800", and
  * "June 5" out of "June 5, 2027" is June 5, 2027: a copy that stops short would be the same as another year's.
  */
-export function wholeIn(text: string, words: string, kind: RecordValue): string | null {
-  for (let at = text.indexOf(words); at >= 0; at = text.indexOf(words, at + 1)) {
+export const wholeIn = (text: string, words: string, kind: RecordValue): string | null => wholeFrom(text, words, kind, 0)?.whole ?? null;
+
+function wholeFrom(text: string, words: string, kind: RecordValue, from: number): { whole: string; at: number } | null {
+  for (let at = text.indexOf(words, from); at >= 0; at = text.indexOf(words, at + 1)) {
     const [before, after] = [text.slice(0, at), text.slice(at + words.length)];
     const start = kind === "amount" ? (COMES_BEFORE.exec(before)?.[0] ?? "") : "";
     if (/^[\p{L}\p{N}]/u.test(words) && /(?:[\p{L}\p{N}]|\d[.,:/])$/u.test(before) && !start) continue;
@@ -55,7 +68,7 @@ export function wholeIn(text: string, words: string, kind: RecordValue): string 
     if (kind === "amount" && /[\p{L}\p{N}]$/u.test(words) && (/^\.\d/.test(rest) || (!rest && /^\p{L}/u.test(after)))) continue;
     // "thirty (30) days", from "30": with both of its brackets, or neither.
     const lead = rest.startsWith(")") && /\($/.test(before) && rest !== ")" ? "(" : start;
-    return lead + words + (rest === ")" ? "" : rest);
+    return { whole: lead + words + (rest === ")" ? "" : rest), at };
   }
   return null;
 }

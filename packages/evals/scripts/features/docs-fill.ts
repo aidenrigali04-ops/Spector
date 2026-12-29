@@ -11,7 +11,8 @@ const SOURCE = "Constructed for Smart fill in Docs (2026-12-29): invented partie
 const TODAY = "Monday, March 15, 2027";
 
 const p = (text: string): DocJSON => ({ type: "paragraph", content: [{ type: "text", text }] });
-const doc = (...content: string[]): DocJSON => ({ type: "doc", content: content.map(p) });
+const doc = (...content: (string | DocJSON)[]): DocJSON => ({ type: "doc", content: content.map((c) => (typeof c === "string" ? p(c) : c)) });
+const table = (...rows: string[][]): DocJSON => ({ type: "table", content: rows.map((row) => ({ type: "tableRow", content: row.map((cell) => ({ type: "tableCell", content: [p(cell)] })) })) });
 
 const MATTER = "Matter 2027-0014 Tessel office lease";
 const record = (kind: AiRecord["kind"], title: string, text: string, { of = MATTER, mark }: { of?: string; mark?: string } = {}): AiRecord => ({
@@ -166,6 +167,16 @@ export function buildDocsFillCases(): Array<Record<string, unknown>> {
     [...BASE, INTENT],
     [["Landlord", { text: "Harrow Point LLC", in: INTENT }], ["Chief operating officer", { text: "Ines Okoro", in: PEOPLE }], ["Landlord's manager"]],
   );
+  add("fill-rows", "each-row-of-a-table-is-somebody-s", "Fee schedule", doc(table(["Who", "Hourly rate"], ["Associate", "$____"], ["Dana Whitlock", "$____"], ["Paralegal", "$____"])), [...BASE, ENGAGED], [
+    ["", { text: "$310 per hour", in: ENGAGED }],
+    ["", { text: "$465 per hour", in: ENGAGED }],
+    [""],
+  ]);
+  const SAME = record("agreement", "Lease summary", "Status: completed. Signed by everyone: March 9, 2027.\nRent is $5,000.00 per month. The security deposit is $5,000.00.");
+  add("fill-one-figure-twice", "a-deposit-as-large-as-the-rent", "Office Lease", doc("Tenant shall pay rent of [Monthly rent].", "Tenant shall give Landlord a security deposit of [Security deposit]."), [...BASE, SAME], [
+    ["Monthly rent", { text: "$5,000.00 per month", in: SAME }],
+    ["Security deposit", { text: "$5,000.00", in: SAME }],
+  ]);
   add("fill-settlement", "an-offer-is-not-what-was-agreed", "Settlement Agreement", doc("Coldwell Freight shall pay [Settlement amount] in full settlement, on or before [Payment deadline]."), [FILE, CLIENT, OFFER, SETTLED], [
     ["Settlement amount", { text: "$55,000", in: SETTLED }],
     ["Payment deadline", { text: "May 28, 2027", in: SETTLED }],

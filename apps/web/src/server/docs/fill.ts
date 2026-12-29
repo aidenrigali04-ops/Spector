@@ -27,5 +27,10 @@ export async function fromPagesOn(q: Queryable, reader: MergeReader, doc: Pick<E
   const keys = blanks.map(recordFieldOf);
   if (!keys.some(Boolean)) return blanks.map(() => null);
   const values = await mergeValuesOn(q, reader, doc.client.id, doc.matter?.id ?? null);
-  return keys.map((key) => (key && values[key] ? { text: values[key], from: linkOf(key, doc), also: [] } : null));
+  return keys.map((key, i) => {
+    if (!key || !values[key]) return null;
+    // Not one to fill unread: which day it's to say, and whose firm "[Firm name]" is, only the document tells.
+    const look = key === "Agreement.Date" ? "Today's date" : !blanks[i]!.key && /^(?:Firm|Lawyer)\./.test(key) ? "Your own firm's" : undefined;
+    return { text: values[key], from: linkOf(key, doc), also: [], ...(look ? { look } : {}) };
+  });
 }

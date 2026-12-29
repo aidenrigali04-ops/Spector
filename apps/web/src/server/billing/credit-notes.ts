@@ -19,6 +19,7 @@ export async function readCreditNotesOn(q: Queryable, invoiceId: string): Promis
   const found = await rows<CreditNote>(
     q,
     `select n.id::text as id, n.number, n.status, n.reason, n.note, n.total_cents::float8 as "totalCents",
+            coalesce((to_jsonb(n) ->> 'tax_cents')::float8, 0) as "taxCents",
             coalesce((to_jsonb(n) ->> 'refunded_cents')::float8, 0) as "refundedCents",
             coalesce((to_jsonb(n) ->> 'kept_cents')::float8, 0) as "keptCents",
             coalesce((to_jsonb(n) ->> 'credit_back_cents')::float8, 0) as "creditBackCents", n.issued_on::text as "issuedOn",

@@ -44,7 +44,7 @@ test.describe("Smart fill", () => {
     await page.getByRole("menuitem", { name: "Fill in the blanks with AI" }).click();
     await expect(panel(page)).toContainText("6 blanks found, and the records have something for 5.");
     await expect(panel(page)).toContainText("One blank is left for whoever signs.");
-    await expect(panel(page).getByRole("region", { name: "Nothing on file" })).toContainText("Opposing counsel");
+    await expect(panel(page).getByRole("region", { name: "No clear answer on file" })).toContainText("Opposing counsel");
     await expectAccessible(page);
     await shot(page, "docs-smart-fill");
 
@@ -52,7 +52,7 @@ test.describe("Smart fill", () => {
     for (const filled of ["Bellhaven Marine Supply Inc.", "410 Harbor Road, Portland, ME 04101", "Dear Marcus Hale:", "Our time is billed at $450 per hour, and"]) await expect(body(page)).toContainText(filled);
     await expect(body(page)).toContainText("Signature: ____________________");
     const pick = panel(page).getByRole("region", { name: "Look at these first" });
-    await expect(pick).toContainText("The records don't agree. Pick one.");
+    await expect(pick).toContainText("There's more than one answer on file. Pick one.");
     await pick.getByRole("button", { name: "Use this: $8,635.00, for Amount still owed" }).click();
     await expect(body(page)).toContainText("and $8,635.00 is still owed.");
     await expect(panel(page)).toContainText("5 filled.");

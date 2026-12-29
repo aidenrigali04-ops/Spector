@@ -10,7 +10,7 @@ const BLANKS = [
   { asks: "Opposing counsel", places: [{ before: "cc: ", after: "" }] },
 ];
 const context = { firmId: "f", memberId: "m", matterId: null };
-const input = { title: 'Fee "letter"', blanks: BLANKS, records: [LETTER], today: "Tuesday, December 29, 2026", context };
+const input = { title: 'Fee "letter" in $\'', blanks: BLANKS, records: [LETTER], today: "Tuesday, December 29, 2026", context };
 
 function answering(reply: RawFills | Error) {
   const asked: Parameters<StructuredModel["generate"]>[0][] = [];
@@ -25,7 +25,7 @@ describe("filling a document's blanks from the records", () => {
     const [{ user, context: logged, system }] = asked as [(typeof asked)[number]];
     const text = (user as { text: string }[]).map((b) => b.text).join("\n");
     expect(text).toContain('<record n="3" kind="agreement" title="Engagement letter"');
-    expect(text).toContain('<blanks of="Fee &quot;letter&quot;">\n<blank n="1" asks="Hourly rate">We bill <here/> an hour.</blank>');
+    expect(text).toContain('<blanks of="Fee &quot;letter&quot; in $\'">\n<blank n="1" asks="Hourly rate"><at>We bill <here/> an hour.</at></blank>');
     expect(logged).toEqual({ ...context, purpose: "docs_fill" });
     expect(JSON.stringify(system)).toContain(`(prompt v${DOC_FILL_PROMPT_VERSION})`);
   });

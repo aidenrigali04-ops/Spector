@@ -1558,3 +1558,12 @@ The owner's plan has eight features. Each follows [ai-slices.md](ai-slices.md), 
 - **A client who declined AI use** has no button, and the route stops too, also when the person on the call is a contact of another client who declined.
 - **Shared with other products:** `features/noted-tasks.ts` (Meetings' own rules, moved and not changed) and the filled-in fields, which Smart fill uses next.
 - **Tests:** the values (`core/src/ai-fields.test.ts`), the call and the fields (`packages/brain`), the route and the save (`server/crm/log-notes.test.ts`, 10), the sheet (`components/crm/log-tidy.test.tsx`, 20), the eval's cases (11) and their scoring, and `e2e/local-log-notes.spec.ts`.
+
+## Large imports and the conflict search (2026-12-29)
+
+- **What was slow:** Postgres runs a comparison like `like` or `lower()` only after row-level security has said who can open each record. So a new client's conflict search asked that of every name in the firm, and so did the check that its name isn't taken. An import does both for each new client.
+- **The search** (`20261228001572_quick_conflict_search.sql`) compares the names first and puts what matches in order. It then asks who may open each record, from the top, until it has the fifty it shows. Those are read under the reader's own rules, as before. The function that compares names past the walls refuses a member who calls it.
+- **A taken name** goes by the stored folded name first, which an index answers. A name with an "å" or a Turkish "İ" is compared the old way, since each can be written in two ways that fold differently.
+- **Too much at once:** when an import runs out of time, nothing is saved and the import says to split it.
+- **Times** on CI's Postgres, for new clients into a firm of 4,000 names: 250 took 129.7 s before and 4.4 s now, 500 took 246.9 s and 8.6 s. Now 1,000 take 19.1 s and 5,000 take 113.6 s.
+- **Tests:** `packages/db/test/quick-conflict-search.test.ts` runs the old search and the new one side by side for five kinds of reader, and `server/crm/imports.test.ts` covers the message.

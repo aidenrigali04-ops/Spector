@@ -1,6 +1,6 @@
 # Hand-off: module owners
 
-Dec 21, 2026; last brought up to date Dec 29, 2026, about 5:45 am Pacific, by Merge desk. Replaces the Dec 15 hand-off.
+Dec 21, 2026; last brought up to date Dec 29, 2026, about 7:15 am Pacific, by Merge desk. Replaces the Dec 15 hand-off.
 
 This is for the engineers building Spector on their own computers. Each engineer owns one or more **modules** (M0 to M8). An owner finishes every slice on the module's list, one pull request per slice, and coordinates with the other owners through GitHub. This file covers:
 
@@ -44,11 +44,11 @@ The product is built as modules, each modeled on a product people already know. 
 
 ## Right now
 
-Dec 29, about 5:45 am Pacific, after #367 merged. The newest migration on `main`, and on the live database, was then `20261228001566_billing_settings.sql`. Merge desk keeps this section, and E1's updates are at its end. Where it disagrees with a module's own lines below, this one is newer, and `gh pr list` is newer still.
+Dec 29, about 7:15 am Pacific, after #378 merged. The newest migration on `main`, and on the live database, was then `20261228001572_quick_conflict_search.sql`. A new one takes `20261228001574` or later: ask Merge desk. Merge desk keeps this section, and E1's updates are at its end. Where it disagrees with a module's own lines below, this one is newer, and `gh pr list` is newer still.
 
 **What's finished goes on (owner, Dec 29).** The owner wants everything that works on for the live site, in every product. Leave something off only if it isn't finished, or needs an account, a key or a decision from the owner. Merging puts it in front of firms: there's no later step that catches a mistake.
 
-**AI is on for the live site.** These twelve are on since Dec 29: `docs-read`, `docs-rewrite`, `docs-write`, `docs-draft`, `messages-read`, `messages-catch-up`, `messages-search`, `messages-tasks`, `meetings-read`, `meetings-tasks`, `meetings-recap`, `clients-brief`. Chat, and Spector beside an agreement, were on already.
+**AI is on for the live site.** These fifteen are on since Dec 29: `docs-read`, `docs-rewrite`, `docs-write`, `docs-draft`, `docs-proofread`, `docs-findings`, `messages-read`, `messages-catch-up`, `messages-search`, `messages-tasks`, `meetings-read`, `meetings-tasks`, `meetings-recap`, `clients-brief`, `clients-log`. Chat, and Spector beside an agreement, were on already.
 
 - A change to one of them reaches firms as soon as it merges.
 - A new one still gets a name of its own in `lib/ai-features.ts`, so it can be turned off alone. Say its name in the pull request, and say when it's ready to go on. Merge desk adds the name to `SPECTOR_AI_FEATURES` in Vercel just before the merge, so the merge's own deploy turns it on.
@@ -59,17 +59,26 @@ Dec 29, about 5:45 am Pacific, after #367 merged. The newest migration on `main`
 
 **Two green pull requests can still break `main`.** #352 and #356 each passed their checks, and together they didn't build, so the live site couldn't be updated until #360. Checks run against `main` as it was when they started. So once `main` has moved, merge it into your branch and run `pnpm typecheck` before you mark the pull request Ready. Merge desk checks the two together before merging as well.
 
-**Merged since the last update (after #363).** All of it is live.
+**Merged since the last update (after #367).** All of it is live.
+
+- **Docs AI:** Proofread reads a whole document for spelling and grammar (#373). Ask Spector's panel also lists a document's defined terms, its dates, and what changed since an earlier version (#379), and checks its amounts, dates, times and names against the firm's records (#382). Code does the comparing, not the model.
+- **Clients AI:** Log from notes, which writes a call or a meeting out of rough notes, with tasks and changes to accept (#371).
+- **Agreements:** a retainer can be asked for in an agreement, and the request goes out when everyone has signed (#374, `20261228001568`).
+- **Invoicing:** the firm's expense types and flat fees (#375, `20261228001567`), and task and activity codes on time (#380, `20261228001570`).
+- **Clients:** the conflict search and large imports are much faster (#378, `20261228001572`): 250 new clients into a firm with 4,000 names took 130 seconds and now take 4. About 5,000 at once is the most that fits in the time limit. Past that nothing is saved, and it says to split the file.
+- **Tests:** two that failed at random no longer do. The facts test waits for the clock to tick (#381), and the scheduled jobs stand still while database tests run (#377).
+
+**Merged earlier on Dec 29 (after #363).** All of it is live.
 
 - **Docs AI:** Draft with AI writes a whole document from an outline the person edits (#353), and puts in the firm's own clauses and templates word for word (#370). Download, Print and Share say so before a draft nobody has read goes out.
 - **Clients AI:** the Spector brief on a client and a matter (#361).
 - **Agreements:** a fee table in an agreement, a template or a clause, with its total worked out from its rows (#369).
 - **Invoicing:** the firm's settings page (#364, `20261228001566`): numbering, terms, rounding of time, reminders, and what an invoice says.
-- **Imports:** two people who share a phone number stay two people, and a large file is much faster (#362, `20261228001565`). A file with more than about 800 new clients can still run out of time and save nothing, until M1's `20261228001569`.
+- **Imports:** two people who share a phone number stay two people, and a large file is much faster (#362, `20261228001565`).
 - **Verify:** a word-for-word quote that holds square brackets, like an agreement's unfilled blank, is no longer marked Mismatch (#365). Answers saved before keep their old mark.
 - **Integrations:** HubSpot's companies and contacts can come into Clients (#367), off on the live site. A leaving member's connections end (#366).
 
-**Merged earlier on Dec 29 (after #343).** All of it is live.
+**Merged before that on Dec 29 (after #343).** All of it is live.
 
 - **Agreements:** the AI panel no longer crashes on an answer that quotes the agreement. A quote selects its words on the page, and a case opens its check in the panel (#358).
 - **The Viewer level is on:** what leaves the firm and money (#342, `20261228001559`), messages and chat (#347, `20261228001560`), and sharing a matter or a client to view (#352, `20261228001562`). When somebody can now only view a matter, their open tasks on it are offered to a colleague who works on it. A viewer can ask to work on it.
@@ -87,12 +96,12 @@ Dec 29, about 5:45 am Pacific, after #367 merged. The newest migration on `main`
 
 | PR | What it brings | Migration | Waits on |
 | --- | --- | --- | --- |
-| #371 | Clients: log a call or a meeting from rough notes (`clients-log`, goes on as it merges) | None | The AI owner's review and its browser tests |
-| #382 | Docs: a document checked against the firm's records (the same switch, `docs-findings`) | None | Its checks, then Merge desk |
-| #374 | Agreements: a retainer asked for when everyone has signed | `20261228001568` | `main` merged in, and its browser tests |
+| #383 | Clients: Create client, Create person and Import start from a pasted signature, letter or list (`clients-paste`, goes on as it merges) | None | Its checks and browser tests, and the AI owner's review. Merge desk has read it |
+| #384 | Invoicing: sales tax, off until a firm adds a rate | `20261228001573` | Its checks and browser tests. Merge desk has read it |
+| #389 | Docs AI: Smart fill. A document's blanks filled from the client's page and the firm's records (`docs-fill`, goes on as it merges) | None | Its checks and browser tests |
 | #278 | Our own copy of the court opinions | At its turn | The owner: it needs a second database. It conflicts with `main`; leave it alone until then |
 
-**Migration numbers already given out:** `20261228001567` to Invoicing's lists (expense types and flat fees), `001568` to #374, `001569` to M1's faster conflict search, `001570` to Invoicing's task and activity codes, and `001571` to its sales tax. The live database takes them in number order, so when a later one is ready first, ask Merge desk to swap.
+**Migration numbers already given out:** `20261228001567` to Invoicing's lists (expense types and flat fees), `001568` to #374, `001569` to M1's faster conflict search, `001570` to Invoicing's task and activity codes, and `001573` to its sales tax. The live database takes them in number order, so when a later one is ready first, ask Merge desk to swap.
 
 **A test whose rows need an order gives each row its own time.** PGlite's clock ticks in milliseconds, so rows saved one after another can share one, and then which comes first is chance. Some tables set `created_at` themselves and ignore the one they're given (`matter_facts` does): there, wait for the clock to tick between rows.
 
@@ -100,15 +109,15 @@ Dec 29, about 5:45 am Pacific, after #367 merged. The newest migration on `main`
 
 | Module | What | Where | State |
 | --- | --- | --- | --- |
-| M4 | Docs AI: Smart fill, a document's blanks filled from the records | `docs/ai-smart-fill` | Built and in review; its pull request follows #382 |
-| M5 | The firm's lists: expense types and flat fees | `invoices/slice5d-lists` | Nearly done; task and activity codes and sales tax follow it |
+| M6 | AI in Agreements: reword what's selected, first | #386 | In review with the AI owner |
 | Integrations | The rest of Slice 2 (HubSpot) | Local | A real run needs the owner's approval of a HubSpot test account |
 
 **Not started:**
 
 - **M5:** Slice 7 (acceptance), then Slice 6 (AI).
-- **M1:** after #371, the faster conflict search, then the last three parts of Clients' AI, Smart fill first.
-- **AI owner:** in Docs, in this order: Translate, handing work on through chat's cards, and a side-by-side with Gemini in Google Docs. Then Calendar and Review Tables. AI in Agreements is M3's since 2026-12-29.
+- **M1:** after #383, the last two parts of Clients' AI: Draft a follow-up with Next step, then Filters in words with Cleanup.
+- **Agreements' AI (the M3 owner session),** one pull request each: reword what's selected, write or add a clause, proofread, improve (undefined terms, dates and amounts that disagree, broken cross-references, missing clauses), and fill the blanks once Docs' Smart fill is on `main`. Asking about an agreement is already there, behind ⌘J.
+- **AI owner:** in Docs, in this order: Translate, handing work on through chat's cards, and a side-by-side with Gemini in Google Docs. Then Calendar and Review Tables.
 - **The connector:** the review panel, `find_authorities` and the demo test (see its section below).
 - **Nobody yet:** Case Review.
 
@@ -123,7 +132,7 @@ Dec 29, about 5:45 am Pacific, after #367 merged. The newest migration on `main`
 | `docs-proofread` | 16 | $0.20 |
 | `docs-findings` | 18 | $0.30 |
 | `docs-records` | 14 | $0.30 |
-| `docs-fill` | 13 | $0.25 |
+| `docs-fill` | 15 | $0.30 |
 | `messages-read`, `messages-catch-up`, `messages-search`, `messages-tasks` | 51 | $0.85 |
 | `meetings-read`, `meetings-tasks`, `meetings-recap` | 35 | $0.56 |
 
@@ -139,19 +148,19 @@ None yet. The one from Dec 23 was out of date and has been replaced by the secti
 
 ## Where each module stands
 
-Last brought up to date on Dec 29 by Merge desk, after #367 merged. What's open and what's next is under "Right now" above; this part says what each module holds and what the next person needs to know. Unfinished work is on the 🌿 branches and 🔄 pull requests below, each with what's left to do. The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
+Last brought up to date on Dec 29 by Merge desk, after #378 merged. What's open and what's next is under "Right now" above; this part says what each module holds and what the next person needs to know. Unfinished work is on the 🌿 branches and 🔄 pull requests below, each with what's left to do. The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
 
 **At a glance (Dec 29):**
 
 | Module | Status | Next |
 | --- | --- | --- |
 | **M0. Chat and Verify** | ✅ D1 to D8, F1 to F3, the chat box, Research's case search, the case index, the new look, and chat reading the firm's records and offering changes on a card | Nothing open. Our own copy of the opinions (#278) waits for the owner |
-| **M1. Clients and matters** | ✅ Every slice but the AI one merged, with O1 to O7 and Firm setup 1 to 5, the Viewer level included | The rest of Slice 6 (AI): Log from notes is open (#371) |
+| **M1. Clients and matters** | ✅ Every slice but the AI one merged, with O1 to O7 and Firm setup 1 to 5, the Viewer level included | The rest of Slice 6 (AI): filling in from pasted text is open (#383) |
 | **M2. Calendar** | ✅ Every slice merged | Nothing open |
 | **M3. Messages** | ✅ Slices 1 to 5 (live channels; the composer; threads, direct messages, Activity, Later and tasks; search, history and holds; channels and the sidebar), 6 (AI, on for the live site since Dec 29) and 7 (acceptance) | Nothing unfinished |
-| **M4. Docs** | ✅ Every slice but the AI one merged. Of that: Ask and Summarize, the selection menu, the firm's records, Help me write, changes in one's own words, and Draft with AI, all on for the live site | The rest of Slice 8 (AI) |
-| **M5. Invoicing** | ✅ Slices 1 to 4, 5a (billing runs), 5b (the Overview, exports, Clients' pages), 5c (matter budgets, retainer requests) and 5d's settings page merged | The rest of 5d (lists, codes, sales tax), then 7; Slice 6 (AI) follows 5. Email needs a mail provider. |
-| **M6. Agreements and the portal** | ✅ Slices 1 to 29 and the client portal merged | AI in Agreements (the AI owner's) |
+| **M4. Docs** | ✅ Every slice but the AI one merged. Of that: Ask and Summarize, the selection menu, the firm's records, Help me write, changes in one's own words, Draft with AI, Proofread, findings, and the check against the records, all on for the live site | The rest of Slice 8 (AI) |
+| **M5. Invoicing** | ✅ Slices 1 to 4, 5a (billing runs), 5b (the Overview, exports, Clients' pages), 5c (matter budgets, retainer requests) and 5d's settings page, lists and codes merged | Sales tax is open (#384), then 7; Slice 6 (AI) follows 5. Email needs a mail provider. |
+| **M6. Agreements and the portal** | ✅ Slices 1 to 29 and the client portal merged | AI in Agreements (the M3 owner session's) |
 | **M7. Meetings** | ✅ Slices 1 to 5, R1 to R5, and AI from the typed notes (on for the live site since Dec 29) | Transcription and Zoom wait for the owner |
 | **M8. Review Tables** | ✅ Every slice merged | Nothing open |
 | **S. Site and directory** | ✅ S1 to S28 merged | About waits for the owner. |
@@ -159,7 +168,7 @@ Last brought up to date on Dec 29 by Merge desk, after #367 merged. What's open 
 
 Open issues: #221, #184, #151, #145.
 
-**AI slices (owner, Dec 28: open).** The live site already has its model key, live chat and a spend cap. The AI owner writes the shared pattern in Docs' Slice 8 and reviews every other one. To go faster, each module's owner builds its own: the AI owner 1, 5, 6 and 7, the M1 owner 2, the M3 owner 3 and 4, the M5 owner 8. One or more pull requests each:
+**AI slices (owner, Dec 28: open).** The live site already has its model key, live chat and a spend cap. The AI owner writes the shared pattern in Docs' Slice 8 and reviews every other one. To go faster, each module's owner builds its own: the AI owner 1, 5 and 7, the M1 owner 2, the M3 owner 3, 4 and 6, the M5 owner 8. One or more pull requests each:
 
 1. Docs, Slice 8: AI in Docs ([m4-docs.md](m4-docs.md))
 2. Clients, Slice 6: AI in Clients ([m1-clients-and-matters.md](m1-clients-and-matters.md)), after M1's stack
@@ -198,10 +207,10 @@ Transcription, recording, Zoom, Gmail and Outlook still wait: they need other pr
 
 **Who's on what (Dec 29).** A session that finishes its own list takes the next unowned work. What each one is on this minute is under "Right now".
 
-- **The M1 owner session** (it also took over the M6 owner session's list): Clients' AI slice, starting with the Spector brief.
-- **The M3 owner session** (Messages and Meetings): nothing open. Agreements' fee tables and retainers are done.
+- **The M1 owner session** (it also took over the M6 owner session's list): the rest of Clients' AI slice.
+- **The M3 owner session** (Messages and Meetings, both finished): AI in Agreements. Agreements' fee tables and retainers are done.
 - **The M5 owner session:** Invoicing's Slices 5 to 7.
-- **The AI owner session:** the shared pattern, Docs' Slice 8, then the AI slices of Agreements, Calendar and Review Tables, in that order. It reviews every other module's AI pull request.
+- **The AI owner session:** the shared pattern, Docs' Slice 8, then the AI slices of Calendar and Review Tables, in that order. It reviews every other module's AI pull request.
 - **The connector** is built by a session of its own. Ask the owner before you start on it.
 - **Merge desk:** merges ready pull requests, pushes their migrations, checks the live site after each, and keeps this file.
 - **Finished:** the client onboarding session (all seven parts of the portal redesign), the S owner (S1 to S28), and M2, M6 and M8 apart from their AI slices.
@@ -268,6 +277,7 @@ Transcription, recording, Zoom, Gmail and Outlook still wait: they need other pr
 - ✅ A conflict search stays quick after an import (`clients/steady-access-checks`, migration `20261228001038_steady_access_checks.sql`): `private.can_read_client` and `private.can_read_matter`, the search, the names it asks about and what it found no longer depend on when Postgres last counted the tables. Answers are the same.
 - ✅ Slice 6a, the Spector brief (`clients/ai-brief`, no migration, switch `clients-brief`): three to five sentences at the top of a client's or a matter's Overview, on what's next, what's waiting and what changed since the last contact, each linked to its record. **The records reader every product's AI uses now also reads what the firm is waiting for, its promises and its client updates**, and an `AiRecord` can say when it happened (`at`). Not run live: its cases are `packages/evals/datasets/features/clients-brief.jsonl`.
 - ✅ Slice 6b, Log from notes (`clients/ai-log`, no migration, switch `clients-log`): in Log call and Log meeting, "Tidy with Spector" writes rough notes out and finds tasks and changes to what's on file. Each is ticked or not, and all of it is saved with the call, or none. **What it may change is a list in code** (`FACTS` in `server/crm/log-notes.ts`): a new built-in property isn't on it until it's added. **`packages/brain/src/features/fields.ts` fills in properties from written words for any product,** and `noted-tasks.ts` is Meetings' rule for tasks, moved so both use it. Not run live: its cases are `packages/evals/datasets/features/clients-log.jsonl`.
+- ✅ Large imports finish (`clients/search-speed`, migration `20261228001572_quick_conflict_search.sql`): adding a client, by hand or in a file, no longer asks who can open every record in the firm. What a search finds is the same, for the same reader. **A rule that looks a name up in the firm should compare the stored folded name for equality first:** Postgres can use an index for that, and runs any other comparison only after the access rules. 5,000 new clients come in just inside the live database's two minutes. A file that needs longer saves nothing and says to split it.
 - 🌿 Left of Slice 6: Smart fill, Draft a follow-up with Next step, and Filters in words with Cleanup ([m1-clients-and-matters.md](m1-clients-and-matters.md), "Slice 6: AI in Clients").
 
 ### M2. Calendar
@@ -399,8 +409,9 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Slice 5c, second part: retainer requests (#356, migration `20261228001563_retainer_requests.sql`). Ask a client for money into trust on a matter, by email or with a link; they pay by card or bank transfer on the same payment page, or the firm records a check, wire or cash. Card fees come from operating. A payment now belongs to an invoice or to a request (`payments.invoice_id` can be empty), so anything that reads payments has to allow for that. Built: [m5-invoicing.md](m5-invoicing.md), "Retainer requests: built"; open items: OPEN-ITEMS, "From M5, Slice 5c (retainer requests)".
 - ✅ Slice 5d, first part: Settings, Invoicing (#364, migration `20261228001566_billing_settings.sql`). The number prefix and first number, terms, memo and footer, payment instructions for invoices and for trust, rounding (6, 15 or 30 minutes), approval, reminders and the tax ID. Each invoice keeps the increment it was billed by: read `invoices.time_increment_minutes`, never the firm's, for an invoice's hours. Built: [m5-invoicing.md](m5-invoicing.md), "The settings page: built"; open items: OPEN-ITEMS, "From M5, Slice 5d (billing settings)".
 - ✅ Slice 5d, second part: the firm's lists (#375, migration `20261228001567_billing_lists.sql`). Expense types with their LEDES codes, and flat fees the editor's Add item offers, each a tab in Settings, Invoicing. `expenses.expense_type` is now a key into `expense_types`: read a type's name from there (`readExpenseTypesOn`), not from core's list. Built: [m5-invoicing.md](m5-invoicing.md), "The firm's lists: built"; open items: OPEN-ITEMS, "From M5, Slice 5d (the firm's lists)".
-- 🔄 Slice 5d, third part: task and activity codes (migration `20261228001570_time_codes.sql`). UTBMS codes on a time entry and on a draft's time line, open from the start on litigation and for clients who take LEDES files, and behind Add task code elsewhere. `time_entry_save` also takes `meeting_id`, for time logged from a meeting. Built: [m5-invoicing.md](m5-invoicing.md), "Task and activity codes: built"; open items: OPEN-ITEMS, "From M5, Slice 5d (task and activity codes)".
-- ⬜ The rest of Slice 5d (sales tax) and 7 (acceptance). The owner released the hold on Dec 28. Slice 5's tasks are written in the plan before it is built. When Slice 5 merges, tell the AI owner: Slice 6 waits on it.
+- ✅ Slice 5d, third part: task and activity codes (#380, migration `20261228001570_time_codes.sql`). UTBMS codes on a time entry and on a draft's time line, open from the start on litigation and for clients who take LEDES files, and behind Add task code elsewhere. `time_entry_save` also takes `meeting_id`, for time logged from a meeting. Built: [m5-invoicing.md](m5-invoicing.md), "Task and activity codes: built"; open items: OPEN-ITEMS, "From M5, Slice 5d (task and activity codes)".
+- 🔄 Slice 5d, last part: sales tax (migration `20261228001573_sales_tax.sql`). Off until a firm adds a rate in Settings, Invoicing, Sales tax. An invoice has one rate or none and keeps its own copy, a line can be marked Not taxed, and a credit note says how much of it is tax. Fees leave tax out. Built: [m5-invoicing.md](m5-invoicing.md), "Sales tax: built"; open items: OPEN-ITEMS, "From M5, Slice 5d (sales tax)".
+- ⬜ Slice 7 (acceptance). The owner released the hold on Dec 28. Slice 5's tasks are written in the plan before it is built. When Slice 5 merges, tell the AI owner: Slice 6 waits on it.
 - ⬜ Slice 6 (AI): the AI owner's, after Slice 5.
 - Money held for a client goes to the trust account and never pays card fees. The plan has the rules.
 

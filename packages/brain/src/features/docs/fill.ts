@@ -54,7 +54,7 @@ export async function fillBlanks({ title, blanks, records, today, context, signa
     const { data } = await model.generate({
       binding: BRAIN_PROFILES.lyxe.composer,
       system: docFillLayers(),
-      user: [{ type: "text", text: `${recordsBlock(records, from, today, TAGS)}\n\n${blanksBlock(blanks, TAGS).replace("<blanks>", `<blanks of="${escapeAttr(title)}">`)}\n\nGive the blanks the records answer.` }],
+      user: [{ type: "text", text: `${recordsBlock(records, from, today, TAGS)}\n\n${blanksBlock(blanks, TAGS).replace("<blanks>", () => `<blanks of="${escapeAttr(title)}">`)}\n\nGive the blanks the records answer.` }],
       schema: RawFills,
       maxTokens: BRAIN_PROFILES.lyxe.composerMaxTokens,
       ...(signal ? { signal } : {}),

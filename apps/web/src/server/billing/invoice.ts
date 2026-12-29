@@ -2,6 +2,7 @@ import "server-only";
 import type { Discount, DisplayStatus, InvoiceStatus } from "@spector/core";
 import type { Queryable } from "@spector/db";
 import type { InvoiceDetail, InvoiceEvent, InvoiceLine, InvoiceRecipient, InvoiceReview } from "@/lib/billing";
+import type { InvoiceTax } from "@/lib/billing-tax";
 import { row, rows } from "@/server/sql";
 
 /*
@@ -34,6 +35,8 @@ interface Head {
   discountValue: number | null;
   subtotalCents: number;
   discountCents: number;
+  tax: InvoiceTax | null;
+  taxableCents: number;
   taxCents: number;
   totalCents: number;
   amountPaidCents: number;
@@ -80,6 +83,9 @@ export async function readInvoiceOn(q: Queryable, firmId: string, id: string): P
             i.terms, i.issued_on::text as "issuedOn", i.due_on::text as "dueOn", i.memo, i.footer,
             i.discount_kind as "discountKind", i.discount_value as "discountValue",
             i.subtotal_cents as "subtotalCents", i.discount_cents as "discountCents", i.tax_cents as "taxCents",
+            -- Both read this way for the same minutes.
+            case when to_jsonb(i) ->> 'tax_rate_id' is not null then jsonb_build_object('rateId', to_jsonb(i) ->> 'tax_rate_id', 'name', to_jsonb(i) ->> 'tax_name', 'ppm', (to_jsonb(i) ->> 'tax_ppm')::integer) end as tax,
+            coalesce((to_jsonb(i) ->> 'taxable_cents')::bigint, 0) as "taxableCents",
             i.total_cents as "totalCents", i.amount_paid_cents as "amountPaidCents", i.amount_due_cents as "amountDueCents",
             -- Read this way so the page still opens in the minutes before a deploy's migration is on.
             coalesce((to_jsonb(i) ->> 'credited_cents')::bigint, 0) as "creditedCents",
@@ -121,7 +127,8 @@ export async function readInvoiceOn(q: Queryable, firmId: string, id: string): P
               l.timekeeper_name as "timekeeperName", l.description, l.minutes, l.quantity, l.rate_cents as "rateCents",
               l.amount_cents as "amountCents", l.time_entry_id::text as "timeEntryId", l.expense_id::text as "expenseId",
               l.list_cents as "listCents", l.write_down_cents as "writeDownCents", l.no_charge as "noCharge", l.adjust_note as "adjustNote",
-              l.task_code as "taskCode", l.activity_code as "activityCode"
+              l.task_code as "taskCode", l.activity_code as "activityCode",
+              coalesce((to_jsonb(l) ->> 'taxed')::boolean, true) as taxed
        from public.invoice_lines l where l.invoice_id = $1 order by l.position`,
       [id],
     ),
@@ -175,6 +182,8 @@ export async function readInvoiceOn(q: Queryable, firmId: string, id: string): P
     discount,
     subtotalCents: Number(h.subtotalCents),
     discountCents: Number(h.discountCents),
+    tax: h.tax,
+    taxableCents: Number(h.taxableCents),
     taxCents: Number(h.taxCents),
     totalCents: Number(h.totalCents),
     amountPaidCents: Number(h.amountPaidCents),

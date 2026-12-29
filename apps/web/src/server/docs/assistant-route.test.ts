@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { docsFixtureModel } from "@spector/brain";
-import { bodyText, draftedSection, type DocAnswer, type DocFill, type DocFindings, type DocJSON, type DocOutlining, type DocProof, type DocReading, type DocRecordCheck, type DocRewrite, type DocWriting, type DraftOutline } from "@spector/core/docs";
+import { BLANKS_MAX, bodyText, draftedSection, type DocAnswer, type DocFill, type DocFindings, type DocJSON, type DocOutlining, type DocProof, type DocReading, type DocRecordCheck, type DocRewrite, type DocWriting, type DraftOutline } from "@spector/core/docs";
 import { memberOf, openLocalDb, SEED, seedLocalFirm, type LocalDb, type MemberRow } from "@spector/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { misspelledFor } from "./misspelled";
@@ -669,8 +669,8 @@ describe("filling in a document's blanks", () => {
       p("By: ______________"),
     ],
   };
-  const fill = async (id: string, headers: Record<string, string> = { origin: ORIGIN }) => {
-    const res = await FILL(new Request(`${ORIGIN}/api/docs/${id}/fill`, { method: "POST", headers: { host: "localhost:3000", ...headers } }), { params: Promise.resolve({ id }) } as never);
+  const fill = async (id: string, headers: Record<string, string> = { origin: ORIGIN }, ask: object = {}) => {
+    const res = await FILL(new Request(`${ORIGIN}/api/docs/${id}/fill`, { method: "POST", headers: { host: "localhost:3000", ...headers }, body: JSON.stringify(ask) }), { params: Promise.resolve({ id }) } as never);
     return { status: res.status, cache: res.headers.get("cache-control"), body: (await res.json()) as { fill?: DocFill; revision?: number; notRead?: string[]; error?: string } };
   };
   const values = (body: { fill?: DocFill }) => (body.fill?.status === "filled" ? body.fill.blanks.map((b) => [b.asks, b.values.map((v) => [v.text, v.from?.kind ?? null])]) : body.fill);
@@ -704,6 +704,26 @@ describe("filling in a document's blanks", () => {
     expect((await fill(await newDoc({ type: "doc", content: [p("Dear Marcus:"), p("Signature: ________")] }))).body.fill).toEqual({ status: "no_blanks", signing: 1, skipped: [] });
     expect(values((await fill(await newDoc({ type: "doc", content: [p("Dear [Contact name]:")] }))).body)).toEqual([["Contact name", [["Marcus Hale", "contacts"]]]]);
     expect(await logged()).toHaveLength(before);
+  });
+
+  it("takes so many to the records at once, whatever the client's page answers, and goes on from there when asked", async () => {
+    as("dana");
+    const lines = Array.from({ length: BLANKS_MAX + 2 }, (_, i) => p(`Item ${i + 1} costs $____ to replace.`));
+    const id = await newDoc({ type: "doc", content: [...lines, p("Dear [Contact name]:")] });
+    const { body } = await fill(id);
+    expect(body.fill).toMatchObject({ status: "filled", more: 2, next: BLANKS_MAX });
+    expect(values(body)).toHaveLength(BLANKS_MAX + 1);
+    expect((values(body) as unknown[]).at(-1)).toEqual(["Contact name", [["Marcus Hale", "contacts"]]]);
+    const rest = await fill(id, undefined, { from: BLANKS_MAX });
+    expect(rest.body.fill).toMatchObject({ more: 0 });
+    expect(values(rest.body)).toHaveLength(3);
+    for (const ask of [{ from: -1 }, { from: "2" }, { text: "Fill this instead" }]) expect((await fill(id, undefined, ask)).status).toBe(400);
+  });
+
+  it("has the person look first at today's date, and at their own firm's name where only brackets ask for one", async () => {
+    as("dana");
+    const { body } = await fill(await newDoc({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "We wrote to you on " }, { type: "mergeField", attrs: { key: "Agreement.Date" } }, { type: "text", text: " and copied [Firm name] on it." }] }] }));
+    expect(body.fill?.status === "filled" && body.fill.blanks.map((b) => b.values.map((v) => v.look))).toEqual([["Today's date"], ["Your own firm's"]]);
   });
 
   it("still gives what the client's page has when the client declined AI use, and says why the rest is left", async () => {

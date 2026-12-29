@@ -7,11 +7,13 @@ import {
   dueDate,
   formatHours,
   formatMoney,
+  formatTaxRate,
   invoiceTotals,
   isDay,
   lineAmountCents,
   parseMoney,
   parseTerms,
+  taxLabel,
   termsLabel,
   termsToText,
   type Discount,
@@ -28,6 +30,7 @@ import { draftCredit, finalizeInvoice, moveInvoiceLine, repriceInvoice, requestI
 import { Button, Callout, Dialog, Field, FOCUS_RING, IconButton, Input, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Segmented, Select, Sheet, Textarea } from "@/components/ui";
 import { formatDay, formatInstantDay, type DraftInput, type InvoiceDetail, type InvoiceDocData, type InvoiceLine, type InvoiceRecipient } from "@/lib/billing";
 import type { FlatFee } from "@/lib/billing-lists";
+import { taxNotice, type InvoiceTax, type TaxRate } from "@/lib/billing-tax";
 import type { WorkItem } from "@/lib/billing-time";
 import type { MatterBudget } from "@/server/billing/budget";
 import type { Timekeeper } from "@/server/billing/invoice";
@@ -53,6 +56,10 @@ const MAX_TEXT = 2000;
 const MAX_COUNT = 100_000;
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const NO_TIMEKEEPER = "none";
+const NO_TAX = "none";
+const NO_RATES: TaxRate[] = [];
+/** A rate at a percentage: the draft may have one the firm has since changed. */
+const keyOf = (rateId: string, ppm: number) => `${rateId}:${ppm}`;
 const FAILED = "Something went wrong. Try again.";
 
 const KIND_LABELS: Record<LineKind, string> = { time: "Time", flat_fee: "Flat fee", expense: "Expense", adjustment: "Adjustment" };
@@ -95,6 +102,8 @@ interface LineState {
   /** A time line's UTBMS codes; empty is none. */
   taskCode: string;
   activityCode: string;
+  /** Marked Not taxed. Kept while the draft has no rate, and only matters with one. */
+  untaxed: boolean;
 }
 
 type Adjust = "none" | "write_down" | "no_charge";
@@ -116,6 +125,8 @@ interface State {
   discountKind: DiscountKind;
   discountPercent: string;
   discountAmount: string;
+  /** The rate as the draft has it, which may not be what the firm charges by now. */
+  tax: InvoiceTax | null;
   /** "on_receipt", "net_30" or "date". */
   termsKind: string;
   dueOn: string;
@@ -132,7 +143,7 @@ type Action =
   | { type: "addWork"; items: WorkItem[] }
   | { type: "removeLine"; index: number }
   | { type: "terms"; kind: string; today: string }
-  | { type: "set"; patch: Partial<Pick<State, "discountKind" | "discountPercent" | "discountAmount" | "dueOn" | "memo" | "footer">> };
+  | { type: "set"; patch: Partial<Pick<State, "discountKind" | "discountPercent" | "discountAmount" | "tax" | "dueOn" | "memo" | "footer">> };
 
 /** Cents as the text in a money field: "1,980.50". */
 function moneyText(cents: number): string {
@@ -164,6 +175,7 @@ function initialState(invoice: InvoiceDetail): State {
       adjustNote: l.adjustNote ?? "",
       taskCode: l.taskCode ?? "",
       activityCode: l.activityCode ?? "",
+      untaxed: l.taxed === false,
     }),
   );
   const recipients = invoice.recipients.map((r, i): RecipientState => ({ key: lines.length + i, ...r }));
@@ -175,6 +187,7 @@ function initialState(invoice: InvoiceDetail): State {
     discountKind: d ? d.kind : "none",
     discountPercent: d?.kind === "percent" ? String(d.basisPoints / 100) : "",
     discountAmount: d?.kind === "amount" ? moneyText(d.cents) : "",
+    tax: invoice.tax,
     termsKind: terms.kind === "date" ? "date" : termsToText(terms),
     dueOn: terms.kind === "date" ? terms.date : "",
     memo: invoice.memo ?? "",
@@ -219,6 +232,7 @@ function reducer(state: State, action: Action): State {
             adjustNote: "",
             taskCode: "",
             activityCode: "",
+            untaxed: false,
           },
         ],
       };
@@ -244,6 +258,7 @@ function reducer(state: State, action: Action): State {
           adjustNote: "",
           taskCode: w.taskCode ?? "",
           activityCode: w.activityCode ?? "",
+          untaxed: false,
         }),
       );
       return { ...state, nextKey: state.nextKey + added.length, lines: [...state.lines, ...added] };
@@ -402,6 +417,7 @@ function draftOf(state: State, increment: number): DraftInput | null {
       adjustNote: read.noCharge || read.writeDownCents > 0 ? line.adjustNote.trim() : "",
       taskCode: line.taskCode || null,
       activityCode: line.activityCode || null,
+      taxed: !line.untaxed,
     });
   }
   return {
@@ -409,6 +425,7 @@ function draftOf(state: State, increment: number): DraftInput | null {
     memo: state.memo,
     footer: state.footer,
     discount,
+    tax: state.tax && { rateId: state.tax.rateId, ppm: state.tax.ppm },
     recipients: state.recipients.map((r) => ({ kind: r.kind, name: r.name.trim(), email: r.email.trim() })),
     lines,
   };
@@ -535,6 +552,7 @@ const LineRow = memo(function LineRow({
   increment,
   timekeeperOptions,
   takesCodes,
+  hasTax,
   dispatch,
   onOp,
 }: {
@@ -543,6 +561,8 @@ const LineRow = memo(function LineRow({
   increment: number;
   /** The matter's time is asked for a task and an activity code. */
   takesCodes: boolean;
+  /** The draft has a tax rate, so a line can be left out of it. */
+  hasTax: boolean;
   timekeeperOptions: { value: string; label: string }[];
   dispatch: Dispatch<Action>;
   onOp: (op: LineOp, index: number) => void;
@@ -567,9 +587,12 @@ const LineRow = memo(function LineRow({
   return (
     <li className="flex flex-col gap-3 rounded-md border border-line bg-paper p-3">
       <div className="flex items-center justify-between gap-2">
-        <span className="rounded-sm bg-surface px-1.5 py-0.5 text-xs font-medium text-ink-2">{KIND_LABELS[line.kind]}</span>
+        <span className="flex items-center gap-2">
+          <span className="rounded-sm bg-surface px-1.5 py-0.5 text-xs font-medium text-ink-2">{KIND_LABELS[line.kind]}</span>
+          {hasTax && line.untaxed ? <span className={CAPTION}>Not taxed</span> : null}
+        </span>
         <div className="flex items-center gap-1">
-          {line.kind === "adjustment" ? null : (
+          {line.kind === "adjustment" && !hasTax ? null : (
             <Menu>
               <MenuTrigger asChild>
                 <IconButton label={`Line ${n} actions`} size="sm">
@@ -577,10 +600,11 @@ const LineRow = memo(function LineRow({
                 </IconButton>
               </MenuTrigger>
               <MenuContent align="end">
-                {adjust === "write_down" ? null : <MenuItem onSelect={() => patch({ adjust: "write_down" })}>Write down</MenuItem>}
-                {adjust === "no_charge" ? null : <MenuItem onSelect={() => patch({ adjust: "no_charge", writeDown: "" })}>No charge</MenuItem>}
+                {line.kind === "adjustment" || adjust === "write_down" ? null : <MenuItem onSelect={() => patch({ adjust: "write_down" })}>Write down</MenuItem>}
+                {line.kind === "adjustment" || adjust === "no_charge" ? null : <MenuItem onSelect={() => patch({ adjust: "no_charge", writeDown: "" })}>No charge</MenuItem>}
                 {adjust === "none" ? null : <MenuItem onSelect={() => patch({ adjust: "none", writeDown: "", adjustNote: "" })}>Bill in full</MenuItem>}
                 {time && !codesOpen ? <MenuItem onSelect={() => setCodesShown(true)}>Add task code</MenuItem> : null}
+                {hasTax ? <MenuItem onSelect={() => patch({ untaxed: !line.untaxed })}>{line.untaxed ? "Tax this line" : "Don't tax this line"}</MenuItem> : null}
                 {(time && adjust === "none") || linked ? <MenuSeparator /> : null}
                 {time && adjust === "none" ? <MenuItem onSelect={() => onOp("split", index)}>Split in two…</MenuItem> : null}
                 {linked ? <MenuItem onSelect={() => onOp("move", index)}>Move to another matter…</MenuItem> : null}
@@ -731,6 +755,7 @@ export function InvoiceEditor({
   creditCents: creditAtLoad = 0,
   budget: budgetAtLoad = null,
   flatFees = [],
+  taxRates = NO_RATES,
   takesCodes = false,
   emailOn = false,
 }: {
@@ -751,6 +776,8 @@ export function InvoiceEditor({
   budget?: MatterBudget | null;
   /** The firm's flat fees, to add a line from. */
   flatFees?: FlatFee[];
+  /** The firm's sales tax rates now. A firm with none is never asked about tax. */
+  taxRates?: TaxRate[];
   /** This matter's time is asked for a task and an activity code. */
   takesCodes?: boolean;
 }) {
@@ -788,13 +815,29 @@ export function InvoiceEditor({
         listCents: read.noCharge || read.writeDownCents > 0 ? read.listCents : null,
         writeDownCents: read.writeDownCents,
         noCharge: read.noCharge,
+        taxed: !line.untaxed,
       };
     });
   }, [state.lines, timekeepers, increment]);
 
   const { discountKind, discountPercent, discountAmount } = state;
   const discount = useMemo(() => discountOf({ discountKind, discountPercent, discountAmount }), [discountKind, discountPercent, discountAmount]);
-  const totals = useMemo(() => invoiceTotals(docLines, discount.discount), [docLines, discount]);
+  // A rate that was only renamed is by its new name, as the database has it once the draft is saved or finalized.
+  const tax = useMemo(() => state.tax && { ...state.tax, name: taxRates.find((r) => keyOf(r.id, r.ppm) === keyOf(state.tax!.rateId, state.tax!.ppm))?.name ?? state.tax.name }, [state.tax, taxRates]);
+  const totals = useMemo(() => invoiceTotals(docLines, discount.discount, tax?.ppm ?? null), [docLines, discount, tax]);
+  const [asksTax] = useState(taxRates.length > 0 || invoice.tax !== null);
+  const taxOptions = useMemo(() => {
+    const now = taxRates.map((r) => ({ value: keyOf(r.id, r.ppm), label: taxLabel(r.name, r.ppm) }));
+    const has = tax ? keyOf(tax.rateId, tax.ppm) : NO_TAX;
+    // What the draft has, while it has it: a rate since changed or removed can be left, not chosen.
+    return [{ value: NO_TAX, label: "None" }, ...now, ...(tax && !now.some((o) => o.value === has) ? [{ value: has, label: taxLabel(tax.name, tax.ppm) }] : [])];
+  }, [taxRates, tax]);
+  const chooseTax = (key: string) => {
+    const rate = taxRates.find((r) => keyOf(r.id, r.ppm) === key);
+    if (rate) dispatch({ type: "set", patch: { tax: { rateId: rate.id, name: rate.name, ppm: rate.ppm } } });
+    else if (key === NO_TAX) dispatch({ type: "set", patch: { tax: null } });
+  };
+  const changedTax = taxNotice(tax, taxRates);
   const terms = useMemo(() => termsOf(state.termsKind, state.dueOn), [state.termsKind, state.dueOn]);
   const docRecipients = useMemo(() => state.recipients.map((r): InvoiceRecipient => ({ kind: r.kind, name: r.name.trim(), email: r.email.trim() })), [state.recipients]);
 
@@ -816,13 +859,14 @@ export function InvoiceEditor({
       discount: discount.discount,
       subtotalCents: totals.subtotalCents,
       discountCents: totals.discountCents,
-      taxCents: 0,
+      tax,
+      taxCents: totals.taxCents,
       totalCents: totals.totalCents,
       memo: state.memo.trim() || null,
       footer: state.footer.trim() || null,
       firm: invoice.firm,
     }),
-    [replacesNumber, terms, invoice.terms, invoice.clientName, invoice.clientAddress, invoice.matterName, invoice.matterNumber, invoice.firm, docRecipients, docLines, discount, totals, state.memo, state.footer],
+    [replacesNumber, terms, invoice.terms, invoice.clientName, invoice.clientAddress, invoice.matterName, invoice.matterNumber, invoice.firm, docRecipients, docLines, discount, tax, totals, state.memo, state.footer],
   );
 
   /* Saving. The refs are the truth a save reads; the state beside them is what the header shows. */
@@ -1094,6 +1138,7 @@ export function InvoiceEditor({
     noWords ? count(noWords, "1 line has no description.", "N lines have no description.") : null,
     noAmount ? count(noAmount, "1 line is for $0.00.", "N lines are for $0.00.") : null,
     toAndCc.length === 0 ? "Nobody is named under Bill to." : null,
+    changedTax?.message ?? null,
   ].filter((n): n is string => n !== null);
 
   return (
@@ -1183,7 +1228,7 @@ export function InvoiceEditor({
             {state.lines.length ? (
               <ol className="flex flex-col gap-3">
                 {state.lines.map((line, i) => (
-                  <LineRow key={line.key} line={line} index={i} increment={increment} timekeeperOptions={timekeeperOptions} takesCodes={takesCodes} dispatch={dispatch} onOp={openOp} />
+                  <LineRow key={line.key} line={line} index={i} increment={increment} timekeeperOptions={timekeeperOptions} takesCodes={takesCodes} hasTax={tax !== null} dispatch={dispatch} onOp={openOp} />
                 ))}
               </ol>
             ) : (
@@ -1272,11 +1317,33 @@ export function InvoiceEditor({
             )}
           </Section>
 
+          {asksTax ? (
+            <Section title="Tax">
+              <div className="max-w-sm">
+                <Select aria-label="Tax" value={tax ? keyOf(tax.rateId, tax.ppm) : NO_TAX} onValueChange={chooseTax} options={taxOptions} />
+              </div>
+              {changedTax ? (
+                <Callout
+                  tone="warn"
+                  action={
+                    changedTax.now ? (
+                      <Button size="sm" onClick={() => chooseTax(keyOf(changedTax.now!.id, changedTax.now!.ppm))}>
+                        Use {formatTaxRate(changedTax.now.ppm)}
+                      </Button>
+                    ) : undefined
+                  }
+                >
+                  {changedTax.message}
+                </Callout>
+              ) : null}
+            </Section>
+          ) : null}
+
           <Section title="Totals">
             <dl className="flex max-w-sm flex-col gap-1.5">
               <Row label="Subtotal">{formatMoney(totals.subtotalCents)}</Row>
               {totals.discountCents > 0 ? <Row label="Discount">{formatMoney(-totals.discountCents)}</Row> : null}
-              <Row label="Tax">None</Row>
+              {tax ? <Row label={taxLabel(tax.name, tax.ppm)}>{formatMoney(totals.taxCents)}</Row> : <Row label="Tax">None</Row>}
               <div className="flex items-baseline justify-between gap-4 border-t border-line pt-2 text-base font-semibold text-ink">
                 <dt>Total due</dt>
                 <dd data-testid="invoice-total" className="tabular-nums">
@@ -1391,6 +1458,7 @@ export function InvoiceEditor({
               )}
             </Row>
             <Row label="Lines">{state.lines.length}</Row>
+            {tax ? <Row label={taxLabel(tax.name, tax.ppm)}>{formatMoney(totals.taxCents)}</Row> : null}
             {creditUsed > 0 ? (
               <>
                 <Row label="Total">{formatMoney(totals.totalCents)}</Row>
