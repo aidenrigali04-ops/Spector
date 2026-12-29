@@ -52,5 +52,7 @@
       { "text": "There is a hearing on the motion to compel in Room 412.", "from": ["hearing: Hearing: motion to compel"] }
     ]
   },
-  { "question": "Who pays for parking?", "when": "FIRST AMENDMENT TO LEASE", "found": false, "points": [] }
+  { "question": "Who pays for parking?", "when": "FIRST AMENDMENT TO LEASE", "found": false, "points": [] },
+  { "question": "Add a late fee clause after the rent", "when": "FIRST AMENDMENT TO LEASE", "todo": "write", "at": ["Base Rent is $14,800"] },
+  { "question": "Make the tenant's notice at least 30 days", "when": "FIRST AMENDMENT TO LEASE", "todo": "change", "at": ["Tenant shall give"] }
 ]

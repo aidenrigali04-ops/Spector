@@ -32,7 +32,9 @@ The product is built as modules, each modeled on a product people already know. 
 
 **Not now:**
 - **Paid AI test runs.** The AI slices themselves are open (owner, Dec 28): the AI owner writes the pattern they all follow, and reviews each one (see "AI slices" below). No paid run for now (owner, Dec 29): pull requests merge without one, and every AI feature stays off on the live site. `pnpm evals:live` still needs the owner's yes.
-- **Integrations.** Gmail, Zoom, Word and Outlook wait too.
+- **The Word and Outlook add-ins.** Other integrations are open (owner, Dec 29), in the order of [integrations.md](integrations.md). Members connect their own tools through WorkOS Pipes, which is never used for signing in to Spector. Nothing in a module mentions a tool until someone has connected it.
+  - Slice 1 (`integrations/hubspot-connect`, no migration): Connect, the account that's connected, and Disconnect, on HubSpot's page in Integrations. Code: `lib/integrations/` and `api/integrations/callback`. It's off, and HubSpot says "Coming soon", until `WORKOS_API_KEY` and `SPECTOR_INTEGRATIONS=hubspot` are set. Leave it off on the live site until Slice 2, because nothing reads HubSpot yet.
+  - Next, Slice 2: HubSpot into Clients, with the properties the firm chooses, and a member's connections end when they leave the firm.
 
 **Case Review** ([cr-case-review.md](cr-case-review.md)). Open since Dec 28, when the owner asked for every unfinished slice to be finished; nobody has it yet. Slices 1 and 2 overlap M0's D4 to D6, so start by writing down what's really left. Slices 3 to 5 hold the parts that only suit personal injury (chronology, providers, records tracker and bill lines), and other practice areas come later.
 
@@ -54,7 +56,7 @@ Dec 29, about 1:45 am Pacific, after #343 merged, and #342 since. The newest mig
 
 | PR | What it brings | Migration | Waits on |
 | --- | --- | --- | --- |
-| #340 | Docs AI: Help me write at the cursor (Task 39, first part), off on the live site | None | Its browser tests, then Ready |
+| #349 | Docs AI: a change in one's own words, on what's selected or from the panel (Task 39, second part), off on the live site | None | Its browser tests, then Ready |
 | #278 | Our own copy of the court opinions | At its turn | The owner: it needs a second database. It conflicts with `main`; leave it alone until then |
 | #344 | Invoicing 5b, last part: billing on Clients' pages | None | Its browser tests, then Ready |
 | #345 | AI in Meetings, from the typed notes, off on the live site | None | #340 first, then `main` merged in and Ready |
@@ -82,8 +84,8 @@ Dec 29, about 1:45 am Pacific, after #343 merged, and #342 since. The newest mig
 
 | Test | Cases | About | When to ask |
 | --- | --- | --- | --- |
-| `docs-read`: ask about a document, with the firm's records | 35 | $0.55 | Once the records are in, so it's paid for once |
-| `docs-rewrite`: rewriting what's selected | 17 | $0.25 | Once Task 37 is merged |
+| `docs-read`: ask about a document, with the firm's records, or ask for new text or a change | 44 | $0.70 | Once Task 39's second part is merged, so it's paid for once |
+| `docs-rewrite`: rewriting what's selected, from the menu and in one's own words | 29 | $0.45 | Once Task 39's second part is merged |
 | `docs-write`: Help me write | 18 | $0.25 | Once Help me write is merged |
 | `docs-findings` | 16 | $0.25 | Once Task 38 is merged |
 | `messages-read`: a question in a conversation, with the firm's records, and a thread's summary | 24 | $0.40 | When the owner wants it, all four together: 51 cases, about $0.85 |
@@ -333,7 +335,8 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
   - ✅ Task 37: Spector on what's selected: rewrites that go in as suggestions, Explain and Ask (no migration).
   - ✅ Task 42: a question is answered from the firm's records too, read as the person asking (no migration). Every product's AI reads them through `server/ai/records.ts`; how is in [ai-slices.md](ai-slices.md).
   - ✅ Task 39, first part: Help me write at the cursor, with @ to bring in a client, matter or document (no migration).
-  - ⬜ Next, in order: changes in your own words on what's selected and in the panel (39, second part), Draft with AI (40), Proofread (43), findings and checks against the records (38), Smart fill, Translate (41), handing work on (44), a side-by-side with Gemini (45).
+  - ✅ Task 39, second part: a change in one's own words to what's selected, and new text or a change asked for in the panel, which opens in the document to read first. @ in the panel too (no migration).
+  - ⬜ Next, in order: Draft with AI (40), Proofread (43), findings and checks against the records (38), Smart fill, Translate (41), handing work on (44), a side-by-side with Gemini (45).
 - The owner has a short private list of other Docs follow-ups. Ask for it.
 
 ### M5. Invoicing

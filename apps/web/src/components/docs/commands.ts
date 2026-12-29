@@ -198,8 +198,8 @@ export interface DocUi {
   toggleAssistant: (() => void) | null;
   /** Insert > Help me write: a card at the caret that takes a request; null where that's off. */
   helpMeWrite: (() => void) | null;
-  /** Rewrites what's selected, as a suggestion to look at first; null where that's off. */
-  rewriteSelection: ((style: RewriteStyle) => void) | null;
+  /** Rewrites what's selected, as a suggestion to look at first: one of the menu's ways, or with null in their own words. Null where that's off. */
+  rewriteSelection: ((style: RewriteStyle | null) => void) | null;
   /** Explains what's selected, or takes a question about it, beside the page; null where Ask Spector is off. */
   askSelection: ((how: "explain" | "ask") => void) | null;
   /** Tools > Review suggested edits: the count, Accept all, Reject all, and each in turn. */
@@ -617,7 +617,7 @@ const fileAction = (ask: (ui: DocUi) => void, inTrashToo = false): DocCommand =>
 });
 
 /** Tools > Rewrite what's selected: it comes back to look at first, and goes in as a suggestion. */
-const rewrite = (style: RewriteStyle): DocCommand => ({
+const rewrite = (style: RewriteStyle | null): DocCommand => ({
   run: (editor, ui) => {
     if (!ui.rewriteSelection || !holdWords(editor.state.doc, spotsOf(editor.state))) return false;
     ui.rewriteSelection(style);
@@ -1125,6 +1125,7 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
     isEnabled: (_, ui) => !ui?.inTrash(),
     isShown: (ui) => ui.toggleAssistant !== null,
   },
+  "rewrite.words": rewrite(null),
   "rewrite.protective": rewrite("protective"),
   "rewrite.plainer": rewrite("plainer"),
   "rewrite.shorter": rewrite("shorter"),

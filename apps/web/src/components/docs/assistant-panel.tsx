@@ -1,21 +1,25 @@
 "use client";
 
-import { DOC_ABOUT_MAX, DOC_EARLIER_ANSWER_MAX, DOC_EARLIER_MAX, DOC_QUESTION_MAX, firstPart, keysFor, matchShortcut, type DocEarlier, type DocPoint, type DocReading, type PassageLink, type RewriteTarget } from "@spector/core/docs";
+import { DOC_ABOUT_MAX, DOC_EARLIER_ANSWER_MAX, DOC_EARLIER_MAX, DOC_EARLIER_UNSURE_MAX, DOC_QUESTION_MAX, DOC_UNSURE_CHARS, firstPart, keysFor, matchShortcut, type DocAnswer, type DocEarlier, type DocPoint, type DocReading, type DocToDo, type PassageLink, type RewriteTarget } from "@spector/core/docs";
 import { clsx } from "clsx";
 import { ArrowUp, Square, SquarePen, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { scrollWithin } from "@/lib/scroll-within";
-import { SpectorMark } from "../brand/logos";
+import { BroughtIn, type Brought } from "../ai/bring-in";
 import { NotRead, RecordLinks } from "../ai/record-links";
+import { SpectorMark } from "../brand/logos";
 import { NextPrompts } from "../chat/next-prompts";
 import { Button, IconButton } from "../ui";
+import { useBringIn } from "./ask-fields";
 import { PassageButton } from "./passage-button";
 import { detectPlatform } from "./platform";
 
 /*
- * Spector beside a document (Slice 8): its summary, and questions answered from its own text and from what the firm has
- * on file for its client and matter. Each point of an answer links to the passages and the records it rests on. It reads the document as last saved, so the editor saves first, and it never
- * changes it. The conversation is this visit's: it isn't kept.
+ * Spector beside a document (Slice 8): its summary, and questions answered from its own text, from what the firm has on
+ * file for its client and matter, and from what's brought in with @. Each point of an answer links to the passages and
+ * the records it rests on. Asked for new text or a change, it opens that in the document, in the cards that write there
+ * (Task 39). It reads the document as last saved, so the editor saves first, and it never changes it. The conversation
+ * is this visit's: it isn't kept.
  */
 
 export const ASSISTANT_WIDTH = 380;
@@ -36,13 +40,33 @@ const SAYS: Record<Exclude<DocReading["status"], "answered">, string> = {
   refused: "Spector couldn't answer that. Try asking it another way.",
 };
 
+/** What it says in place of doing what was asked for. */
+const NOWHERE = "Spector couldn't tell which words to change. Select them in the text and ask again, or name the clause.";
+const TO_DO: Record<DocToDo["todo"], { opened: string; waits: string; at: string; open: string }> = {
+  write: {
+    opened: "Spector is writing it in the document. Read it there first: it only goes in if you say so.",
+    waits: "That's new text for the document. Open it there to read it before it goes in.",
+    at: "After",
+    open: "Write it",
+  },
+  change: {
+    opened: "Spector is making the change in the document. Read it there first: it only goes in if you say so.",
+    waits: "That's a change to the document. Open it there to read it before it goes in.",
+    at: "To",
+    open: "Make the change",
+  },
+};
+
+/** Something to be done in the document: whether it was opened there, or why it couldn't be. */
+type ToDo = DocToDo & { opened: boolean; cant: string | null };
 /** `notRead`: what of the firm's records the answer went without. */
-type Reply = { status: "asking" } | { status: "stopped" } | { status: "failed"; message: string } | (DocReading & { notRead?: readonly string[] });
+type Reply = { status: "asking" } | { status: "stopped" } | { status: "failed"; message: string } | (DocReading & { notRead?: readonly string[] }) | ToDo;
 interface Turn {
   id: number;
   question: string;
   /** What was selected, when it was about that and not the document. */
   about: Selected | null;
+  picks: readonly Brought[];
   reply: Reply;
 }
 
@@ -66,6 +90,10 @@ export interface AssistantPanelProps {
   onRead: (revision: number) => void;
   /** Shows a passage in the text; false when its words are gone. */
   onGoTo: (link: PassageLink) => boolean;
+  /** Whether new text and changes may be asked for here. */
+  writes?: boolean;
+  /** Opens what was asked for in the document, on what was selected when it was about that. What to say when it can't be, else null. */
+  onToDo?: (todo: DocToDo, on: readonly RewriteTarget[] | null, picks: readonly Brought[], pressed: boolean) => string | null;
   /** Counts the times it was opened: each puts the keyboard in it. */
   asked: number;
   /** The selected words the next question is about; an explanation is asked for at once. */
@@ -85,17 +113,27 @@ const askedAs = ({ question, about }: Turn) => {
   return (about && room > 0 ? `About "${about.words.slice(0, room)}": ${question}` : question).slice(0, DOC_QUESTION_MAX);
 };
 
+/** What a later question is told of one that was opened in the document. */
+const openedAs = ({ todo, request, at }: DocToDo) =>
+  `Opened in the document, to be ${todo === "write" ? "written" : "changed"} there${at.length ? ` ${todo === "write" ? "after" : "in"} ${at.map((p) => p.label || `"${p.text.slice(0, 60)}"`).join(", ")}` : ""}: ${request}`;
+
 /** The last questions that got an answer, for "and the second?" to follow. */
 const earlierOf = (turns: readonly Turn[]): DocEarlier[] =>
   turns
-    .flatMap((t) => (t.reply.status === "answered" ? [{ question: askedAs(t), answer: answerText(t.reply.points).slice(0, DOC_EARLIER_ANSWER_MAX) }] : []))
+    .flatMap((t) => {
+      const said = t.reply.status === "answered" ? answerText(t.reply.points) : t.reply.status === "to_do" ? openedAs(t.reply) : null;
+      const unsure = t.reply.status === "answered" ? t.reply.points.flatMap((p) => p.unsure.map((u) => u.slice(0, DOC_UNSURE_CHARS))).slice(0, DOC_EARLIER_UNSURE_MAX) : [];
+      return said === null ? [] : [{ question: askedAs(t), answer: said.slice(0, DOC_EARLIER_ANSWER_MAX), ...(unsure.length ? { unsure } : {}) }];
+    })
     .slice(-DOC_EARLIER_MAX);
 
-export function AssistantPanel({ docId, settle, onRead, onGoTo, asked, subject = null, modal, hidden, onClose }: AssistantPanelProps) {
+export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, onToDo, asked, subject = null, modal, hidden, onClose }: AssistantPanelProps) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [text, setText] = useState("");
   /** What the next question is about, until it's sent or taken off. */
   const [about, setAbout] = useState<Selected | null>(null);
+  /** What's brought in with @: for every question, until it's taken out. */
+  const [picks, setPicks] = useState<readonly Brought[]>([]);
   const [moved, setMoved] = useState(false);
   const running = useRef<AbortController | null>(null);
   const made = useRef(0);
@@ -103,9 +141,13 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, asked, subject =
   const input = useRef<HTMLTextAreaElement>(null);
   const last = useRef<HTMLElement>(null);
   const stopper = useRef<HTMLButtonElement>(null);
+  /** As they are when an answer arrives, not as they were when it was asked for. */
+  const now = useRef({ about, writes, onToDo });
+  useEffect(() => void (now.current = { about, writes, onToDo }));
   const heading = useId();
   const latest = turns.at(-1);
   const busy = latest?.reply.status === "asking";
+  const { onChange: onType, button: bringIn } = useBringIn({ field: input, text, onText: setText, limit: DOC_QUESTION_MAX, picks, onPicks: setPicks, disabled: busy });
 
   // Leaving the document stops what's on its way. The page is kept for the browser's Back, so it says so there.
   useEffect(() => () => running.current?.abort(), []);
@@ -116,7 +158,13 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, asked, subject =
     setTurns((all) => all.map((t) => (t.id === id ? { ...t, reply: next } : t)));
   };
 
-  async function ask(question: string, on = about) {
+  /** Opens what was asked for in the document. The keyboard goes with it. `pressed`: by its button, and not by itself. */
+  const toDo = (todo: DocToDo, on: Selected | null, brought: readonly Brought[], pressed: boolean): ToDo => {
+    const cant = todo.todo === "change" && !on && !todo.at.length ? NOWHERE : (now.current.onToDo?.(todo, on?.targets ?? null, brought, pressed) ?? null);
+    return { ...todo, opened: cant === null, cant };
+  };
+
+  async function ask(question: string, on = about, brought = picks) {
     const wanted = question.trim();
     if (!wanted || busy) return;
     const id = ++made.current;
@@ -124,7 +172,7 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, asked, subject =
     running.current = controller;
     const earlier = earlierOf(turns);
     setMoved(false);
-    setTurns((all) => [...all, { id, question: wanted, about: on, reply: { status: "asking" } }]);
+    setTurns((all) => [...all, { id, question: wanted, about: on, picks: brought, reply: { status: "asking" } }]);
     // Something else picked since stays, for the next question.
     setAbout((now) => (now === on ? null : now));
     // What was pressed (a suggestion, Send, Try again) is gone now.
@@ -138,13 +186,22 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, asked, subject =
       const response = await fetch(`/api/docs/${docId}/assistant`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(wanted === SUMMARIZE && !on ? { kind: "summary" } : { kind: "question", question: wanted, earlier, ...(on ? { about: firstPart(on.targets, DOC_ABOUT_MAX) } : {}) }),
+        body: JSON.stringify(
+          wanted === SUMMARIZE && !on
+            ? { kind: "summary" }
+            : { kind: "question", question: wanted, earlier, ...(on ? { about: firstPart(on.targets, DOC_ABOUT_MAX) } : {}), ...(brought.length ? { picks: brought.map(({ kind, id: of }) => ({ kind, id: of })) } : {}) },
+        ),
         signal: controller.signal,
       });
-      const body = (await response.json().catch(() => null)) as { reading?: DocReading; revision?: number; notRead?: string[]; error?: string } | null;
+      const body = (await response.json().catch(() => null)) as { reading?: DocAnswer; revision?: number; notRead?: string[]; error?: string } | null;
       if (controller.signal.aborted) return reply(id, { status: "stopped" });
       if (response.ok && body?.revision) onRead(body.revision);
-      reply(id, response.ok && body?.reading ? { ...body.reading, notRead: body.notRead } : { status: "failed", message: body?.error ?? OFFLINE_COPY });
+      const reading = response.ok ? body?.reading : undefined;
+      if (reading?.status !== "to_do") return reply(id, reading ? { ...reading, notRead: body?.notRead } : { status: "failed", message: body?.error ?? OFFLINE_COPY });
+      // Only while they wait for it: someone who went on in the text, or began on the next question, isn't taken from it.
+      const waits = panel.current?.contains(document.activeElement) && !input.current?.value && !now.current.about;
+      // Where nothing can write, that's said at once: it takes nobody anywhere.
+      reply(id, waits || !now.current.writes ? toDo(reading, on, brought, false) : { ...reading, opened: false, cant: null });
     } catch {
       reply(id, controller.signal.aborted ? { status: "stopped" } : { status: "failed", message: OFFLINE_COPY });
     }
@@ -158,7 +215,14 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, asked, subject =
   const again = () => {
     if (!latest || busy) return;
     setTurns((all) => all.slice(0, -1));
-    void ask(latest.question, latest.about);
+    void ask(latest.question, latest.about, latest.picks);
+  };
+
+  const openNow = (turn: Turn, todo: DocToDo) => {
+    const next = toDo(todo, turn.about, turn.picks, true);
+    // The button pressed goes when there's nowhere to do it.
+    if (next.cant === NOWHERE) takeFocus();
+    reply(turn.id, next);
   };
 
   /** Over the page, where a phone's keyboard would cover what it says, the panel itself has the focus. */
@@ -237,6 +301,7 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, asked, subject =
             onClick={() => {
               setTurns([]);
               setAbout(null);
+              setPicks([]);
               setMoved(false);
               takeFocus();
             }}
@@ -253,6 +318,7 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, asked, subject =
         {latest ? null : (
           <>
             <p className="text-ink-2">Answers come from this document and from the records you can open on its client and matter, with a link to each source.</p>
+            {writes ? <p className="text-ink-2">Ask for new text or a change too. It opens in the document, for you to read before it goes in.</p> : null}
             <NextPrompts suggestions={about ? SELECTION_PROMPTS : DOC_PROMPTS} onPick={(picked) => void ask(picked)} />
           </>
         )}
@@ -263,7 +329,12 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, asked, subject =
               <p className="whitespace-pre-wrap text-ink">{turn.question}</p>
             </div>
             <div aria-live="polite" aria-busy={turn.reply.status === "asking"}>
-              <Answer reply={turn.reply} onGoTo={goTo} onAgain={turn === latest ? again : undefined} />
+              <Answer
+                reply={turn.reply}
+                onGoTo={goTo}
+                onAgain={turn === latest ? again : undefined}
+                onOpen={writes ? (todo) => openNow(turn, todo) : undefined}
+              />
             </div>
           </section>
         ))}
@@ -293,21 +364,27 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, asked, subject =
             </IconButton>
           </div>
         ) : null}
+        {picks.length ? (
+          <div className="mb-1.5">
+            <BroughtIn picked={picks} onRemove={busy ? undefined : (id) => setPicks((all) => all.filter((p) => p.id !== id))} />
+          </div>
+        ) : null}
         <form
-          className="flex items-end gap-2 rounded-[16px] border border-line-strong bg-paper py-2 pr-2 pl-4 shadow-[0_2px_8px_rgb(14_20_34/0.06)] focus-within:border-cta"
+          className="flex items-end gap-2 rounded-[16px] border border-line-strong bg-paper py-2 pr-2 pl-2 shadow-[0_2px_8px_rgb(14_20_34/0.06)] focus-within:border-cta"
           onSubmit={(e) => {
             e.preventDefault();
             void ask(text);
           }}
         >
+          {bringIn}
           <textarea
             ref={input}
             aria-label={ASK_DOC_LABEL}
-            placeholder={about ? "Ask about what's selected" : "Ask about this document"}
+            placeholder={about ? "Ask about what's selected" : writes ? "Ask, or say what to write or change" : "Ask about this document"}
             value={text}
             rows={1}
             maxLength={DOC_QUESTION_MAX}
-            onChange={(e) => setText(e.target.value)}
+            onChange={onType}
             onKeyDown={(e) => {
               // Enter sends, ⇧Enter is a new line; one that picks a word while writing in another script does neither.
               if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
@@ -331,8 +408,29 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, asked, subject =
   );
 }
 
-function Answer({ reply, onGoTo, onAgain }: { reply: Reply; onGoTo: (link: PassageLink) => void; onAgain?: () => void }) {
+function Answer({ reply, onGoTo, onAgain, onOpen }: { reply: Reply; onGoTo: (link: PassageLink) => void; onAgain?: () => void; onOpen?: (todo: DocToDo) => void }) {
   if (reply.status === "asking") return <p className="text-muted">Reading the document…</p>;
+  if (reply.status === "to_do") {
+    const { opened, waits, at, open } = TO_DO[reply.todo];
+    return (
+      <div className="flex flex-col items-start gap-2">
+        <p className="text-ink-2">{reply.cant ?? (reply.opened ? opened : waits)}</p>
+        {reply.at.length ? (
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+            {at}
+            {reply.at.map((link) => (
+              <PassageButton key={link.index} link={link} onGoTo={onGoTo} />
+            ))}
+          </p>
+        ) : null}
+        {reply.cant === NOWHERE || !onOpen ? null : (
+          <Button size="sm" onClick={() => onOpen(reply)}>
+            {reply.opened ? "Open it again" : open}
+          </Button>
+        )}
+      </div>
+    );
+  }
   if (reply.status === "answered")
     return (
       <div className="flex flex-col gap-2">

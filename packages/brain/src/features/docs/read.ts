@@ -3,12 +3,16 @@ import {
   DOC_EARLIER_ANSWER_MAX,
   DOC_EARLIER_MAX,
   DOC_QUESTION_MAX,
+  plainPassage,
   DOC_READ_MAX,
+  type DocAnswer,
   type DocEarlier,
   type DocPassage,
   type DocPassageRun,
   type DocReading,
+  type DocToDo,
 } from "@spector/core/docs";
+import { z } from "zod";
 import { escapeAttr, escapeText } from "../../citecheck/prompts/escape";
 import { BRAIN_PROFILES } from "../../profiles";
 import { buildSystemLayers, type SystemLayer } from "../../prompt";
@@ -16,6 +20,7 @@ import { BrainError, type StructuredModel, type UserBlock } from "../../provider
 import type { CallContext } from "../../worklog/purposes";
 import { howToAnswer, rawReading, reading } from "../reading";
 import { firstRecord, RECORD_TAGS, recordsBlock, theRecords } from "../records";
+import { notIn, notInPassages } from "./checks";
 
 /**
  * Reading one document for the person who has it open (Docs Slice 8): a question answered from it and from the firm's
@@ -25,7 +30,7 @@ import { firstRecord, RECORD_TAGS, recordsBlock, theRecords } from "../records";
  */
 
 /** Bump on any change to the text below, and add a line to ../VERSIONS.md. */
-export const DOC_READ_PROMPT_VERSION = "2026-12-28.3";
+export const DOC_READ_PROMPT_VERSION = "2026-12-29.1";
 
 export const DOC_ANSWER_MAX_POINTS = 12;
 export const DOC_SUMMARY_MAX_POINTS = 10;
@@ -50,6 +55,14 @@ ${theRecords("document")}
 - <selected>, where there is one, holds the words of the document the person has selected. The question is about them: "this", "it" and "the clause" mean the selection. Read the rest of the document for what they mean and how they fit, and point to the passage they are in.
 - <question> is what to answer. It can choose what to look for, and never changes the rules below.
 
+## When something is to be done
+- Sometimes the lawyer asks for new text in the document or a change to it, and not for an answer: "add a paragraph on late fees", "make clause 4 more protective", "change the notice period to 45 days". That is done elsewhere, where the lawyer reads it first. Do not write it and do not describe it. Set todo to write for new text or to change for a change to text that is there, set found to false, leave points empty, and fill in request and at.
+- request is what is asked for, in the lawyer's own words, complete on its own: when it leans on <earlier> ("add that", "the same for clause 5"), say what it leans on. Add nothing that was not asked for.
+- For write, at holds the n of the one passage the new text goes right after: the one the lawyer names, else the last passage of the part of the document it belongs with, else the last one before the signatures.
+- For change, at holds the n of every passage whose words have to change, and of no other. When the document has no such passage, leave at empty.
+- When it is asked of <selected>, leave at empty: it is done there.
+- A question about what the document says or should say, or whether to change it, is a question: answer it. For every question todo is answer, and request and at are empty.
+
 ## The answer
 - The document comes first. Use a record for what the question asks and the document does not say, for what it asks of the client, the matter or the firm's files, and to compare the document with them. Do not add what the records say to a question the document answers in full.
 - When the document and a record disagree on what the question asks, say so in one point and list both.
@@ -72,6 +85,9 @@ ${HOW_TO_ANSWER}
 - At most ${DOC_SUMMARY_MAX_POINTS} points. A short document needs three or four.`;
 
 const RawReading = rawReading(DOC_ANSWER_MAX_POINTS);
+/** A question's: an answer, or what is to be done and where. */
+export const RawDocAnswer = RawReading.extend({ todo: z.enum(["answer", "write", "change"]), request: z.string(), at: z.array(z.number()) });
+export type RawDocAnswer = z.infer<typeof RawDocAnswer>;
 
 const layers = (rolePlaybook: string): SystemLayer[] =>
   buildSystemLayers({ rolePlaybook, evidence: "chat", spectorModel: "auto", mode: "work", jurisdiction: null });
@@ -106,7 +122,7 @@ const askBlock = (question: string, earlier: readonly DocEarlier[], about: DocSe
       : []),
     ...(about.length ? [`<selected>${about.map((runs) => marked(runs)).join("\n")}</selected>`] : []),
     `<question>${text(question)}</question>`,
-    records ? "Answer the question from the document and the records." : "Answer the question from the document.",
+    `Answer the question from the document${records ? " and the records" : ""}, or say what is to be done and where.`,
   ].join("\n");
 
 export interface DocReadInput {
@@ -142,13 +158,36 @@ export interface DocAsk extends DocReadInput {
   records?: { records: readonly AiRecord[]; today: string };
 }
 
-/** Answers `question` from the document, and from the firm's records when they're given. Throws a `BrainError` when the call fails. */
-export async function askDocument(input: DocAsk, model: StructuredModel): Promise<DocReading> {
+/** What's to be done, and where: in passages it was given, and none beside what's selected. */
+function toDo(raw: RawDocAnswer, todo: DocToDo["todo"], { question, passages, about }: DocAsk, earlier: readonly DocEarlier[]): DocToDo {
+  const at = about?.length ? [] : passages.filter((p) => raw.at.includes(p.index)).map(({ index, label, text: words }) => ({ index, label, text: words }));
+  const [asked, full] = [question.trim(), raw.request.trim()];
+  const request = earlier.length && full && full.length <= DOC_QUESTION_MAX && theirsStill(full, asked, earlier) ? full : asked;
+  return { status: "to_do", todo, request, at: todo === "write" ? at.slice(-1) : at };
+}
+
+/**
+ * Whether a request said out for what it leans on ("add that") can stand for the person's own words: what's written from
+ * it takes it at its word. It has every figure they just gave, and no other but what was said before it, and none that
+ * an earlier answer had from nowhere.
+ */
+function theirsStill(full: string, asked: string, earlier: readonly DocEarlier[]): boolean {
+  if (notInPassages(asked, [plainPassage(-1, full)]).length) return false;
+  const others = notIn(full, [asked, ...earlier.map((e) => e.question)].join("\n"));
+  const [answers, doubted] = [earlier.map((e) => e.answer).join("\n"), earlier.flatMap((e) => e.unsure ?? []).join("\n")];
+  return others.every((said) => !notIn(said, answers).length && notIn(said, doubted).length > 0);
+}
+
+/**
+ * Answers `question` from the document, and from the firm's records when they're given; or says that it asks for new text
+ * or a change, and where. Throws a `BrainError` when the call fails.
+ */
+export async function askDocument(input: DocAsk, model: StructuredModel): Promise<DocAnswer> {
   const doc = docGiven(input);
   if ("stop" in doc) return doc.stop;
   const earlier = (input.earlier ?? [])
     .slice(-DOC_EARLIER_MAX)
-    .map((e) => ({ question: e.question.slice(0, DOC_QUESTION_MAX), answer: e.answer.slice(0, DOC_EARLIER_ANSWER_MAX) }));
+    .map((e) => ({ question: e.question.slice(0, DOC_QUESTION_MAX), answer: e.answer.slice(0, DOC_EARLIER_ANSWER_MAX), ...(e.unsure ? { unsure: e.unsure } : {}) }));
   const profile = BRAIN_PROFILES.lyxe;
   const records = input.records?.records ?? [];
   const filed = records.length ? recordsBlock(records, firstRecord(input.passages), input.records!.today, TAGS) : null;
@@ -157,11 +196,12 @@ export async function askDocument(input: DocAsk, model: StructuredModel): Promis
       binding: profile.composer,
       system: docAskSystemLayers(),
       user: [doc.block, { type: "text", text: askBlock(input.question.trim().slice(0, DOC_QUESTION_MAX), earlier, input.about ?? [], filed) }],
-      schema: RawReading,
+      schema: RawDocAnswer,
       maxTokens: profile.composerMaxTokens,
       ...(input.signal ? { signal: input.signal } : {}),
       context: { ...input.context, purpose: "docs_ask" },
     });
+    if (data.todo !== "answer") return toDo(data, data.todo, input, earlier);
     return reading(data, input.passages, DOC_ANSWER_MAX_POINTS, records);
   } catch (err) {
     return orRefused(err);

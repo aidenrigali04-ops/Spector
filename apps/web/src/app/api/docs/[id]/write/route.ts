@@ -1,14 +1,12 @@
 import { docGiven, docsFixtureModel, writeInDocument } from "@spector/brain";
-import type { ReadScope } from "@spector/core";
-import { passagesOf, WRITE_BLOCKS_MAX, WRITE_CHANGES_MAX, WRITE_DRAFT_MAX, WRITE_PICKS_MAX, WRITE_REQUEST_MAX, WRITTEN_KINDS, type DocWriting } from "@spector/core/docs";
+import { passagesOf, WRITE_BLOCKS_MAX, WRITE_CHANGES_MAX, WRITE_DRAFT_MAX, WRITE_REQUEST_MAX, WRITTEN_KINDS, type DocWriting } from "@spector/core/docs";
 import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { aiFeatureOn } from "@/lib/ai-features";
-import { firmDbFromEnv } from "@/lib/db";
 import { currentMember } from "@/lib/member";
-import { firmRecords } from "@/server/ai/records";
 import { runAiFeature } from "@/server/ai/run";
 import { fromThisSite } from "@/server/docs/from-this-site";
+import { Picks, recordsFor } from "@/server/docs/picks";
 import { getDocument } from "@/server/docs/queries";
 
 /** A few sections take a while, and are waited for whole. */
@@ -24,11 +22,7 @@ const Ask = z
     request: words,
     /** The text block the caret is in, by its place among them: the new text goes after it. */
     after: z.number().int().min(0).nullable(),
-    /** Clients, matters and documents they brought in with @. */
-    picks: z
-      .array(z.object({ kind: z.enum(["client", "matter", "document"]), id: z.uuid() }).strict())
-      .max(WRITE_PICKS_MAX)
-      .default([]),
+    picks: Picks,
     /** What was written before, and what to change in it. */
     redo: z
       .object({
@@ -72,16 +66,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/w
     // Too much to read: said without using one of their questions for the day. An empty one is where writing starts.
     const given = docGiven({ title: doc.title, passages });
     if (passages.length && "stop" in given) return answer({ writing: { status: "too_long" }, revision: doc.revision });
-    const db = await firmDbFromEnv(process.env);
-    const filed = db
-      ? await firmRecords(db, member, {
-          scopes: [doc.matter ? { matterId: doc.matter.id } : { clientId: doc.client.id }],
-          picks: ask.picks.filter((p) => p.kind !== "document").map((p): ReadScope => (p.kind === "client" ? { clientId: p.id } : { matterId: p.id })),
-          documents: ask.picks.flatMap((p) => (p.kind === "document" ? [p.id] : [])),
-          words: [ask.request, ...(ask.redo?.earlier ?? []), ask.redo?.change].filter(Boolean).join("\n"),
-          except: id,
-        })
-      : undefined;
+    const filed = await recordsFor(doc, member, { words: [ask.request, ...(ask.redo?.earlier ?? []), ask.redo?.change].filter(Boolean).join("\n"), picks: ask.picks });
     // Stopped while the records were read: it uses none of the day's questions.
     if (request.signal.aborted) return answer({ error: "Spector couldn't write this. Try again." }, 499);
     // The nearest passage at or above the caret's block: one with nothing in it has none of its own.

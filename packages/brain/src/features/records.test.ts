@@ -27,7 +27,7 @@ describe("the records in the prompt", () => {
     const model: StructuredModel = {
       generate: async (req) => {
         asked = req as StructuredRequest<unknown>;
-        return { data: req.schema.parse({ found: false, points: [] }), usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }, servedByFallback: false };
+        return { data: req.schema.parse({ found: false, points: [], todo: "answer", request: "", at: [] }), usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }, servedByFallback: false };
       },
     };
     await askDocument({ title: "Lease", passages: LEASE, question: "What do we bill?", records: { records, today } }, model);
@@ -36,7 +36,7 @@ describe("the records in the prompt", () => {
     expect(user.match(/<record /g)).toHaveLength(2);
     expect(user.match(/<\/records>/g)).toHaveLength(1);
     expect(user.match(/<question>/g)).toHaveLength(1);
-    expect(user).toContain("Answer the question from the document and the records.");
+    expect(user).toContain("Answer the question from the document and the records, or say what is to be done and where.");
     // With none to give, nothing is said of them.
     await askDocument({ title: "Lease", passages: LEASE, question: "What do we bill?", records: { records: [], today } }, model);
     expect(userText(asked!.user)).not.toContain("records");

@@ -247,7 +247,7 @@ export const MENUS: readonly Menu[] = [
       c("review_suggestions"),
       SEPARATOR,
       c("ask_spector"),
-      sub("Rewrite what's selected", ...REWRITE_STYLES.map((style) => c(`rewrite.${style}`))),
+      sub("Rewrite what's selected", c("rewrite.words"), ...REWRITE_STYLES.map((style) => c(`rewrite.${style}`))),
       c("explain_selection"),
       c("ask_selection"),
     ],

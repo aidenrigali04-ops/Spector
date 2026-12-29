@@ -1,4 +1,4 @@
-import { KEPT, keepsAll, withSpacesOf, type DocPassage, type DocRewrite, type RewritePiece, type RewriteStyle } from "@spector/core/docs";
+import { KEPT, keepsAll, withSpacesOf, type DocPassage, type DocRewrite, type RewritePiece, type RewriteStyle, type RewrittenPiece } from "@spector/core/docs";
 import { z } from "zod";
 import { escapeAttr, escapeText } from "../../citecheck/prompts/escape";
 import { scrubIdentityLeaks } from "../../identity";
@@ -21,7 +21,8 @@ export const DOC_REWRITE_PROMPT_VERSION = "2026-12-28.1";
 
 const TAGS = ["document", "p", "rewrite", "passage", "keep", "client"] as const;
 
-const HOW: Record<RewriteStyle, string> = {
+/** Each way in the menu, as it's asked for. */
+export const HOW: Record<RewriteStyle, string> = {
   protective:
     "More protective of the client named in <client>. Strengthen that party's position with what the passage already deals with: narrow what it must do, widen or firm up what it is owed, close gaps the other side could use, add the qualifiers a careful drafter would (written notice, reasonableness, no waiver). Do not invent amounts, dates, periods or facts: where a new number is needed, write a blank in square brackets, like [number of days]. If the passage and the document do not show which party the client is, do not guess: set can to false and say so in why.",
   plainer:
@@ -65,8 +66,6 @@ export type RawRewrite = z.infer<typeof RawRewrite>;
 export const docRewriteSystemLayers = (): SystemLayer[] =>
   buildSystemLayers({ rolePlaybook: PLAYBOOK, evidence: "chat", spectorModel: "auto", mode: "work", jurisdiction: null });
 
-const text = (s: string) => escapeText(s, TAGS);
-
 /** How many passages either side of the selection go with it, and the most characters of the document in all. */
 const AROUND = 8;
 const CONTEXT_MAX = 40_000;
@@ -95,35 +94,41 @@ export function contextOf(passages: readonly DocPassage[], pieces: readonly Rewr
 
 const markNumber = (mark: string) => mark.charCodeAt(0) - 0xe000;
 
+/** A stretch in a prompt that uses `tags`, or `words` for it, with what it keeps in tags of its own. */
+export function pieceBlock(piece: RewritePiece, tags: readonly string[], words = piece.text): string {
+  const text = (s: string) => escapeText(s, tags);
+  const reads = new Map(piece.kept.map((k) => [k.mark, k.reads]));
+  // Escaped between what's kept, so the tags written here are the only ones.
+  const parts = words.split(/([\uE000-\uE3FF])/).map((part) => (reads.has(part) ? `<keep n="${markNumber(part)}">${text(reads.get(part)!)}</keep>` : text(part)));
+  return `<passage n="${piece.index}">${parts.join("")}</passage>`;
+}
+
 function rewriteTurn(input: DocRewriteInput): string {
+  const text = (s: string) => escapeText(s, TAGS);
   const line = (p: DocPassage) => `<p n="${p.index}"${p.label ? ` label="${escapeAttr(p.label)}"` : ""}>${text(p.text)}</p>`;
-  const passage = (p: RewritePiece) => {
-    const reads = new Map(p.kept.map((k) => [k.mark, k.reads]));
-    // Escaped between what's kept, so the tags written here are the only ones.
-    const parts = p.text.split(/([\uE000-\uE3FF])/).map((part) => (reads.has(part) ? `<keep n="${markNumber(part)}">${text(reads.get(part)!)}</keep>` : text(part)));
-    return `<passage n="${p.index}">${parts.join("")}</passage>`;
-  };
   return [
     `<document title="${escapeAttr(input.title)}">`,
     ...contextOf(input.passages, input.pieces).map(line),
     "</document>",
     ...(input.client ? [`<client>${text(input.client)}</client>`] : []),
     `<rewrite how="${input.style}">`,
-    ...input.pieces.map(passage),
+    ...input.pieces.map((p) => pieceBlock(p, TAGS)),
     "</rewrite>",
     `Rewrite the selection. ${HOW[input.style]}`,
   ].join("\n");
 }
 
 const KEEP_TAG = /<keep n="(\d+)"\s*(?:\/>|>[^<]*<\/keep>)/g;
-/** What `text` escaped in the words given, when they come back as they were given. */
-const ESCAPED = new RegExp(`&lt;(?=/?(?:${TAGS.join("|")})\\b)`, "gi");
-/** The new words with their kept characters, on one line as the old ones were; null when a tag of ours is left in it. */
-function newWords(raw: string): string | null {
+/** The new words with their kept characters, on one line as the old ones were; null when a tag of ours is left in it that `before` didn't have. */
+function newWords(raw: string, before: string, tags: readonly string[]): string | null {
   // Its own spaces only: a no-break space in "§ 4" is the document's.
   const flat = raw.replace(KEPT, "").replace(/[ \t\r\n]+/g, " ").trim();
   const words = flat.replace(KEEP_TAG, (_, n: string) => String.fromCharCode(0xe000 + Number(n)));
-  return /<\/?(?:keep|passage|rewrite)\b/i.test(words) ? null : words.replace(ESCAPED, "<");
+  const own = `/?(?:${tags.join("|")})\\b`;
+  // What was escaped in the words given may come back as it was given.
+  const had = before.toLowerCase();
+  if ([...words.matchAll(new RegExp(`<${own}[^>]*>`, "gi"))].some(([tag]) => !had.includes(tag.toLowerCase()))) return null;
+  return /<\/?(?:keep|passage|rewrite|selection|draft)\b/i.test(words) ? null : words.replace(new RegExp(`&lt;(?=${own})`, "gi"), "<");
 }
 
 /** A stretch's own spaces at its ends, which the new words don't carry: a word selected with the space after it. */
@@ -140,17 +145,27 @@ export interface DocRewriteInput {
   signal?: AbortSignal;
 }
 
-/** What holds up of what came back. */
-export function checkRewrite(raw: RawRewrite, pieces: readonly RewritePiece[]): DocRewrite {
-  if (!raw.can) return { status: "declined", why: scrubIdentityLeaks(raw.why.replace(/\s+/g, " ").trim(), "auto").slice(0, 300) || "It couldn't be rewritten that way." };
-  const byN = new Map(raw.passages.map((p) => [p.n, p.text]));
-  if (raw.passages.length !== pieces.length || byN.size !== pieces.length) return { status: "unusable" };
-  const out = [];
+/** Why it couldn't, on one line. */
+export const whyNot = (why: string): string => scrubIdentityLeaks(why.replace(/\s+/g, " ").trim(), "auto").slice(0, 300) || "It couldn't be rewritten that way.";
+
+/** Every stretch with its new words; null when one didn't come back, came back twice, or lost something it keeps. */
+export function newPieces(passages: RawRewrite["passages"], pieces: readonly RewritePiece[], tags: readonly string[]): RewrittenPiece[] | null {
+  const byN = new Map(passages.map((p) => [p.n, p.text]));
+  if (passages.length !== pieces.length || byN.size !== pieces.length) return null;
+  const out: RewrittenPiece[] = [];
   for (const piece of pieces) {
-    const words = newWords(byN.get(piece.index) ?? "");
-    if (!words || !keepsAll(piece.text, words)) return { status: "unusable" };
+    const words = newWords(byN.get(piece.index) ?? "", piece.text, tags);
+    if (!words || !keepsAll(piece.text, words)) return null;
     out.push({ index: piece.index, start: piece.start, end: piece.end, before: piece.text, after: withSpacesOf(piece.text, fitted(piece.text, words)), kept: piece.kept });
   }
+  return out;
+}
+
+/** What holds up of what came back. */
+export function checkRewrite(raw: RawRewrite, pieces: readonly RewritePiece[]): DocRewrite {
+  if (!raw.can) return { status: "declined", why: whyNot(raw.why) };
+  const out = newPieces(raw.passages, pieces, TAGS);
+  if (!out) return { status: "unusable" };
   if (out.every((p) => p.before === p.after)) return { status: "unchanged" };
   const before = out.map((p) => p.before).join("\n");
   const after = out.map((p) => p.after).join("\n");

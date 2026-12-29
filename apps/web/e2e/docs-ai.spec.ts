@@ -199,6 +199,63 @@ test.describe("Spector on what's selected", () => {
     await expect(body(page).locator("ins, del")).toHaveCount(0);
   });
 
+  test("a change asked for in one's own words is changed again, and goes in as one suggestion", async ({ page }) => {
+    await openDocument(page, "own words");
+    const own = page.getByRole("dialog", { name: "Change what's selected" });
+    const change = own.getByRole("textbox", { name: "What to change" });
+    await selectNotice(page);
+    await spector(page).click();
+    await page.getByRole("menuitem", { name: "In your own words" }).click();
+    await expect(change).toBeFocused();
+    await expectAccessible(page);
+    await shot(page, "docs-ai-own-ask");
+    await page.keyboard.type("Make it 30 days");
+    await page.keyboard.press("Enter");
+    await expect(own.locator("ins")).toHaveText(["at least 30 days'"]);
+    await expect(own).toBeFocused();
+    await expectAccessible(page);
+    await shot(page, "docs-ai-own-draft");
+    await own.getByRole("button", { name: "Shorter" }).click();
+    await expect(own).toContainText("2 of 2");
+    await expect(own).toContainText("before");
+    await own.getByRole("button", { name: "The draft before" }).click();
+    await expect(own.locator("ins")).toHaveText(["at least 30 days'"]);
+    await own.getByRole("button", { name: "Suggest it" }).click();
+    await expect(own).toBeHidden();
+    await expect(body(page)).toBeFocused();
+    await expect(body(page).locator("ins")).toHaveText(["at least 30 days'"]);
+    await expect(page.getByRole("button", { name: "Accept suggestion" })).toHaveCount(1);
+  });
+
+  test("a change can come from a record, and a request for new text goes on to Help me write", async ({ page }) => {
+    await openDocument(page, "own words from a record");
+    const own = page.getByRole("dialog", { name: "Change what's selected" });
+    const tools = page.getByRole("menubar", { name: "Menus" }).getByRole("menuitem", { name: "Tools", exact: true });
+    await expectHydrated(tools);
+    await selectNotice(page);
+    await tools.click();
+    await page.getByRole("menuitem", { name: "Rewrite what's selected" }).press("ArrowRight");
+    await page.getByRole("menuitem", { name: "In your own words" }).press("Enter");
+    await expect(own.getByRole("textbox", { name: "What to change" })).toBeFocused();
+    await page.keyboard.type("Say what our time costs");
+    await page.keyboard.press("Enter");
+    await expect(own.locator("ins")).toContainText("billed at $450 per hour");
+    await expect(own.getByRole("link", { name: /^Open Engagement letter/ })).toHaveAttribute("href", /^\/agreements\//);
+    await shot(page, "docs-ai-own-record");
+    await own.getByRole("button", { name: "Change the request" }).click();
+    await own.getByRole("textbox", { name: "What to change" }).fill("Add a late fee clause");
+    await page.keyboard.press("Enter");
+    await expect(own).toContainText("That's a new clause after this one");
+    await shot(page, "docs-ai-own-new-text");
+    await own.getByRole("button", { name: "Write it after this" }).click();
+    const write = page.getByRole("dialog", { name: "Help me write" });
+    await expect(write.locator("[data-written]")).toContainText("Late charge.");
+    await expect(own).toBeHidden();
+    await expect(write).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(body(page).locator("ins, del")).toHaveCount(0);
+  });
+
   test("Explain answers beside the page about those words, and Ask waits for the question", async ({ page }) => {
     await openDocument(page, "explain");
     await selectNotice(page);
@@ -319,8 +376,71 @@ test.describe("on a phone", () => {
     await expect(over).toContainText("on nine months' written notice");
     await expectAccessible(page);
     await shot(page, "docs-ai-phone");
+    // Asked for there, new text isn't written: the cards that write aren't on a phone.
+    await question(page).fill("Add a late fee clause after the rent");
+    await question(page).press("Enter");
+    await expect(over).toContainText("On a phone, Spector answers questions here.");
     await over.getByRole("button", { name: /^Go to 3\.? Tenant may end the Lease/ }).first().tap();
     await expect(over).toBeHidden();
     await expect(body(page).getByText(EXIT)).toBeInViewport();
+  });
+});
+
+test.describe("Asking beside the document for new text or a change", () => {
+  test.use({ storageState: AUTH_STATE.dana, viewport: { width: 1440, height: 900 } });
+  const write = (page: Page) => page.getByRole("dialog", { name: "Help me write" });
+  const change = (page: Page) => page.getByRole("dialog", { name: "Change the document" });
+
+  test("opens it in the text, to read before it goes in", async ({ page }) => {
+    await openDocument(page, "asked beside it");
+    await body(page).click();
+    await page.keyboard.press("ControlOrMeta+j");
+    await expect(question(page)).toBeFocused();
+    await page.keyboard.type("Add a late fee clause after the rent");
+    await page.keyboard.press("Enter");
+    // After the rent, wherever the caret was, and its own number there.
+    await expect(write(page).locator("[data-written]")).toContainText("Late charge.");
+    await expect(write(page).locator("[data-written]")).toContainText("3.");
+    await expect(write(page)).toBeFocused();
+    await expect(panel(page)).toContainText("Spector is writing it in the document.");
+    await expect(body(page).locator("ins, del")).toHaveCount(0);
+    await expectAccessible(page);
+    await shot(page, "docs-ai-panel-write");
+    await write(page).getByRole("button", { name: "Suggest it" }).click();
+    await expect(body(page).locator("ins").last()).toContainText("Late charge.");
+
+    await question(page).fill("Make the tenant's notice at least 30 days");
+    await question(page).press("Enter");
+    await expect(change(page).locator("ins")).toHaveText(["at least 30 days' "]);
+    await expect(panel(page)).toContainText("Spector is making the change in the document.");
+    // A suggested clause stands in its list inside an <ins>, which the list rule doesn't take (docs/OPEN-ITEMS.md).
+    await expectAccessible(page, "ol:has(> ins)");
+    await shot(page, "docs-ai-panel-change");
+    await change(page).getByRole("button", { name: "Suggest it" }).click();
+    await expect(body(page).getByText("at least 30 days'")).toBeVisible();
+    await expect(change(page)).toBeHidden();
+  });
+
+  test("gives way to it in a narrow window, and brings in a file with @", async ({ page }) => {
+    await page.setViewportSize({ width: 820, height: 900 });
+    await openDocument(page, "asked over it");
+    await body(page).click();
+    await page.keyboard.press("ControlOrMeta+j");
+    const over = page.getByRole("dialog", { name: /^Spector/ });
+    await expect(over).toBeVisible();
+    await question(page).fill("Add a late fee clause after the rent");
+    await over.getByRole("button", { name: "Bring in a client, matter or document (@)" }).click();
+    await page.getByRole("combobox", { name: "Clients, matters and documents" }).fill("Demand letter");
+    await expect(page.getByRole("option").first()).toContainText("Demand letter to Coastline");
+    await page.keyboard.press("Enter");
+    await expect(over.getByRole("list", { name: "Brought in" })).toContainText("Demand letter to Coastline");
+    await expect(question(page)).toBeFocused();
+    await expectAccessible(page);
+    await shot(page, "docs-ai-panel-bring-in");
+    await page.keyboard.press("Enter");
+    await expect(over).toBeHidden();
+    await expect(write(page).locator("[data-written]")).toContainText("Late charge.");
+    await expect(write(page)).toBeFocused();
+    await shot(page, "docs-ai-panel-narrow");
   });
 });
