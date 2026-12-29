@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 import type { LogChoices } from "@/server/crm/client-record";
 import type { Member } from "@/server/crm/members";
+import type { OtherName } from "@/server/crm/other-names";
 import type { RecordCustom } from "@/server/crm/record-custom";
 import type { PersonDetail, PersonRecord } from "@/server/crm/person-record";
 import type { RecordRef } from "@/server/crm/timeline";
@@ -16,6 +17,7 @@ import { Avatar, Monogram, TabPanel, Tabs } from "../ui";
 import { DateCell } from "./cells";
 import { useListHref } from "./list-memory";
 import { ActivityProvider, useActivityActions } from "./log-sheets";
+import { OtherNames } from "./other-names";
 import { EditableProperty, propertyDef, ReadOnlyProperty, RecordAnnouncer, type PropertyChoices } from "./properties";
 import { ContactLines, OPPOSED, PARTY_ROLE, Prop, STATUS_WORD, UpcomingTasks, WorkLine } from "./record-parts";
 import { DeletedBanner, RecordActionsMenu } from "./record-actions";
@@ -70,7 +72,7 @@ export function PersonRecordView({
         identity={<Identity record={record} taskContext={taskContext} timeZone={timeZone} readOnly={readOnly} onSaved={reread} />}
         details={
           <Section title="About this person">
-            <About person={person} hasClient={record.client !== null} custom={custom} members={members} timeZone={timeZone} readOnly={readOnly} onSaved={reread} />
+            <About person={person} names={record.otherNames} hasClient={record.client !== null} custom={custom} members={members} timeZone={timeZone} readOnly={readOnly} onSaved={reread} />
           </Section>
         }
         connected={<Connected record={record} />}
@@ -179,6 +181,7 @@ function Identity({
 
 function About({
   person,
+  names,
   hasClient,
   custom,
   members,
@@ -187,6 +190,7 @@ function About({
   onSaved,
 }: {
   person: PersonDetail;
+  names: OtherName[];
   /** Contact roles are roles at a client: someone at none has none to set. */
   hasClient: boolean;
   custom: RecordCustom;
@@ -215,6 +219,7 @@ function About({
     <>
       <dl className="flex flex-col gap-3">
         {shown.map(([key, value]) => property(key, value))}
+        <OtherNames of={{ kind: "person", id: person.id, name: person.name }} names={names} readOnly={readOnly} />
         <CustomAbout {...shared} />
         <Prop label="Created">
           <DateCell at={person.createdAt} timeZone={timeZone} />

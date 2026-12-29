@@ -7,7 +7,7 @@ import { useRef, useState } from "react";
 import { changePartyRole, removeParty, restoreParty, type PartyDone } from "@/app/(paper)/(app)/matters/actions";
 import type { PartyRole } from "@/server/crm/conflicts";
 import type { MatterParty } from "@/server/crm/matter-record";
-import { PartyAliases } from "./party-aliases";
+import { OtherNamesDialog, type Named } from "./other-names";
 import { useShell } from "../shell/shell-context";
 import { floating, menuItem, menuItemDanger, menuLabel, menuSeparator, Tip } from "../ui";
 import { ON_CARD_HOVER } from "./log-sheets";
@@ -111,6 +111,9 @@ export function PartyMenu({ party, role, changes }: { party: MatterParty; role: 
   /** The row is going: the menu doesn't hand focus back to its button. */
   const leaving = useRef(false);
   const [naming, setNaming] = useState(false);
+  // An organization named only here keeps its other names on this matter; a client's or a person's go with them.
+  const named: Named | null =
+    party.kind === "organization" ? { kind: "party", id: party.id, name: party.name } : party.recordId ? { kind: party.kind, id: party.recordId, name: party.name } : null;
   return (
     <>
     {/* Not modal, as a contact's: the card behind it stays readable to a screen reader. */}
@@ -170,7 +173,7 @@ export function PartyMenu({ party, role, changes }: { party: MatterParty; role: 
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
-    <PartyAliases party={party} open={naming} onOpenChange={setNaming} />
+    {named ? <OtherNamesDialog of={named} names={party.aliases} open={naming} onOpenChange={setNaming} /> : null}
     </>
   );
 }

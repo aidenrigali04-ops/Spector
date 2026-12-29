@@ -44,9 +44,10 @@ export function useAccessStep() {
   return { busy, run };
 }
 
+/** The last day it holds. A share ends with that day's last second, a cover as the next day starts: a second before either is that day. */
 export function untilWords(iso: string | null, timeZone: string): string {
   if (!iso) return "Until ended";
-  return `Until ${new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone }).format(new Date(iso))}`;
+  return `Until ${new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone }).format(new Date(Date.parse(iso) - 1000))}`;
 }
 
 /** A share on the list: who, until when, who granted it, and End share for those who may. */

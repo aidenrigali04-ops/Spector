@@ -111,7 +111,11 @@ export async function expectHydrated(element: Locator): Promise<void> {
  * animations end first: a dialog read mid-fade is partly transparent, and its text fails contrast. One that
  * follows scrolling (the chat box's edges) runs on no clock and never ends, so it isn't waited for.
  */
-export async function expectAccessible(page: Page): Promise<void> {
+export async function expectAccessible(
+  page: Page,
+  /** What something open on the page half covers: axe takes what still shows for a control that's too small. */
+  halfCovered?: string,
+): Promise<void> {
   await page.evaluate(() =>
     Promise.all(
       document
@@ -120,10 +124,11 @@ export async function expectAccessible(page: Page): Promise<void> {
         .map((a) => a.finished.catch(() => undefined)),
     ),
   );
-  const { violations } = await new AxeBuilder({ page })
+  const axe = new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
-    .exclude("nextjs-portal")
-    .analyze();
+    .exclude("nextjs-portal");
+  if (halfCovered) axe.exclude(halfCovered);
+  const { violations } = await axe.analyze();
   const found = violations.flatMap((v) =>
     v.nodes.map((n) => `${v.id}: ${v.help}\n    ${n.html.slice(0, 240)}`),
   );

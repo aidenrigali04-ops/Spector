@@ -132,8 +132,8 @@ describe("parseBrandKit", () => {
   });
 
   it("refuses a colour too light to read on white", () => {
-    expect(errorsOf({ ...KIT, color: "#ffd400" }).color).toBe("This colour is too light to read on white");
-    expect(errorsOf({ ...KIT, color: "blue" }).color).toBe("Enter a colour as # and six hex digits");
+    expect(errorsOf({ ...KIT, color: "#ffd400" }).color).toBe("This color is too light to read on white");
+    expect(errorsOf({ ...KIT, color: "blue" }).color).toBe("Enter a color as # and six hex digits");
   });
 
   it("reports every field's error at once", () => {
@@ -149,7 +149,7 @@ describe("parseBrandKit", () => {
       logoDark: 7,
     });
     expect(errors).toEqual({
-      color: "This colour is too light to read on white",
+      color: "This color is too light to read on white",
       font: "Choose a font from the list",
       portalAddress: "Use lowercase letters, numbers and hyphens",
       senderName: "Add a sender name",

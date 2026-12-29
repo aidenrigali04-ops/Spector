@@ -220,7 +220,7 @@ describe("bulk work behind a wall", () => {
     const walled = await run([falconClient, falcon]);
     expect(walled).toEqual(await run([MISSING, randomUUID()]));
     expect(walled.update).toEqual({ changed: [], unchanged: 2 });
-    expect(walled.revert).toEqual({ reverted: 0, skipped: 2 });
+    expect(walled.revert).toEqual({ reverted: 0, skipped: 2, kept: 0 });
     expect(walled.deleted).toEqual({ deleted: [], refused: [] });
     expect(walled.restored).toEqual({ restored: [], refused: [] });
     expect(await one<{ status: string }>("select status::text as status from public.clients where id = $1", [falconClient])).toEqual({ status: "client" });

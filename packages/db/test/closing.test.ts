@@ -480,6 +480,40 @@ describe("the checklist", () => {
     expect((await check("tasks", DANA, team)).items).toMatchObject([{ label: "Ask Pat" }]);
   });
 
+  it("lists the client's credit left on the matter until it is used or refunded", async () => {
+    // Paid by check, and $400.00 of it kept as the client's credit, as credit_note_issue leaves it.
+    await db.query("insert into public.billing_settings (workspace_id) values ($1) on conflict do nothing", [firm]);
+    const lead = async <T,>(sql: string, params: unknown[]) => as(DANA, (tx) => one<T>(sql, params, tx));
+    const draft = await lead<{ id: string; version: number }>("select id::text, version from public.invoice_create_draft($1)", [matter]);
+    const saved = await lead<{ version: number }>("select version from public.invoice_save_draft($1, $2, $3::jsonb, $4::jsonb)", [
+      draft.id, draft.version, JSON.stringify({ terms: "net_30", recipients: [] }), JSON.stringify([{ kind: "flat_fee", quantity: 1, rate_cents: 100000, description: "Agreed fee" }]),
+    ]);
+    const issued = await lead<{ number: string }>("select number from public.invoice_finalize($1, gen_random_uuid(), $2)", [draft.id, saved.version]);
+    const paid = await lead<{ id: string }>("select id::text from public.payment_record($1, gen_random_uuid(), $2::jsonb)", [draft.id, JSON.stringify({ method: "check", amount_cents: 100000, destination: "operating" })]);
+    expect(await check("billing")).toMatchObject({ state: "clear", open: 0 });
+    await lead("select public.credit_note_issue($1, gen_random_uuid(), $2::jsonb)", [
+      draft.id, JSON.stringify({ reason: "billing_error", lines: [{ description: "Too much", amount_cents: 40000 }], keeps: [{ payment_id: paid.id, amount_cents: 40000 }] }),
+    ]);
+    const credit = await one<{ id: string }>("select id::text from public.client_credits where invoice_id = $1", [draft.id]);
+    expect(await check("billing")).toMatchObject({
+      state: "open", open: 1, hidden: 0,
+      groups: [{ state: "client_credit", n: 1, cents: 40000, covered: false }],
+      items: [{ id: credit.id, label: `Credit from ${issued.number}`, state: "client_credit", cents: 40000 }],
+    });
+    // Whoever doesn't see the firm's money learns that something is there, and not what or how much.
+    const seen = await check("billing", PRIYA);
+    expect(seen).toMatchObject({ state: "open", open: null, hidden: null, items: [], groups: [] });
+    expect(JSON.stringify(await view(PRIYA))).not.toMatch(/client_credit|40000/);
+    // A reason covers it as it stood: with some of it refunded, the check is open again. With none left, it is clear.
+    expect(await except("billing", "They have a new matter coming")).toEqual({ saved: true });
+    expect(await check("billing")).toMatchObject({ state: "excepted" });
+    const refund = (cents: number) => lead("select public.client_credit_refund($1, gen_random_uuid(), $2::jsonb)", [credit.id, JSON.stringify({ amount_cents: cents, reason: "They asked for it" })]);
+    await refund(10000);
+    expect(await check("billing")).toMatchObject({ state: "open", new: 1, groups: [{ cents: 30000 }] });
+    await refund(30000);
+    expect(await check("billing")).toMatchObject({ state: "clear", open: 0, items: [] });
+  });
+
   it("tells a paralegal nothing about money but that it isn't settled", async () => {
     await db.query("insert into public.time_entries (workspace_id, matter_id, client_id, timekeeper_id, work_date, minutes, rate_cents, created_by) values ($1, $2, $3, $4, current_date, 60, 30000, $4)", [firm, matter, client, SAM]);
     expect(await except("billing", "Written off by agreement")).toEqual({ saved: true });

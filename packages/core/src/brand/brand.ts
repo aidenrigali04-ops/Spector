@@ -214,8 +214,8 @@ export function parseBrandKit(
   const errors: Partial<Record<BrandKitField, string>> = {};
 
   const color = text(r.color)?.toLowerCase() ?? "";
-  if (!HEX.test(color)) errors.color = "Enter a colour as # and six hex digits";
-  else if (contrast(color, WHITE) < MIN_CONTRAST) errors.color = "This colour is too light to read on white";
+  if (!HEX.test(color)) errors.color = "Enter a color as # and six hex digits";
+  else if (contrast(color, WHITE) < MIN_CONTRAST) errors.color = "This color is too light to read on white";
 
   const font = r.font as BrandFontId;
   if (!BRAND_FONTS.some((f) => f.id === font)) errors.font = "Choose a font from the list";

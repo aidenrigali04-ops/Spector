@@ -181,6 +181,8 @@ describe("marking everything read", () => {
     await post(DEV, ch, "One before");
     await reply(DEV, root, "A reply before");
     const [{ looked }] = (await read<{ looked: string }>(DANIEL, "select clock_timestamp()::text as looked")) as [{ looked: string }];
+    // PGlite's clock moves a millisecond at a time: what follows comes in a later one.
+    await new Promise((done) => setTimeout(done, 5));
     const after = await post(DEV, ch, "One after");
     await reply(DEV, root, "A reply after");
     const unread = async () => (await side(DANIEL, ch))!.unread_count;

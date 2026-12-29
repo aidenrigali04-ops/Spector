@@ -465,7 +465,7 @@ Migration `20261224010150_prebill_review.sql`. Screens in `invoicing-acceptance/
 
 ## Slice 4: corrections
 
-Three PRs, each something a person can try: **4a** revising a sent invoice, and credit notes against what is still owed; **4b** refunds, credit notes on paid invoices, and a client's credit; **4c** simulated disputes.
+Four PRs, each something a person can try: **4a** revising a sent invoice, and credit notes against what is still owed; **4b** refunds, and credit notes on paid invoices; **4c** a client's credit; **4d** simulated disputes. (4b and 4c were one PR in the first plan; two are easier to review.)
 
 ### Calls made for this slice
 
@@ -499,15 +499,60 @@ Migration `20261228001016_credit_notes.sql`. Browser spec `apps/web/e2e/local-re
 - **Review (one round).** Fixed: a client could be charged a different amount from the one on the button, now that what is due can go up as well as down (the page sends the amount it showed, and any other is refused); a credit note and a card payment at the same moment could block each other (both now lock the invoice first); voiding an older credit note could reopen an invoice the firm had written off (it goes back to uncollectible); a transfer arriving ended a card payment that was still for the right amount; the payment page kept the old amount after a failed try; a credit note's email asked for money a transfer already covered; and closing an old part-paid invoice by credit counted its old payments as recent.
 - **Tests.** `packages/core/src/billing/corrections.test.ts`, `packages/db/test/credit-notes.test.ts` (21), `apps/web/src/server/billing/corrections.test.ts` (8), `apps/web/src/lib/billing-email.test.ts`.
 
+### 4b: how refunds work
+
+- **What a refund is.** Money going back from one payment, up to what is left of it (`payments.refunded_cents`). An invoice's amount paid is what it received less what went back, so every cent stays paid, credited or due.
+- **Two ways in.** *Refund* on a payment, for the client who still owes it (the invoice reopens) or no longer does (a credit note goes with it). *Issue credit note* on a paid invoice, where whatever passes the amount owed is refunded, newest payment first.
+- **Which account.** The one the payment went into. A transfer from trust goes back to trust. The card fee on a refunded card isn't returned; it stays the firm's, from operating.
+- **How it's sent.** A card or bank payment is refunded through the processor: a card at once, a bank transfer in three business days. A check, wire or cash is sent by the firm, which records its number. A refund that fails stays counted as owed to the client, and the invoice asks the firm to send it another way and record how.
+- **A refund is written before it is sent.** The database keeps it as pending under the invoice's lock; then the processor is asked. One left unsent is picked up by the next billing run.
+- **A credit note that refunded money can't be voided.** The money has gone.
+
 ### 4b tasks
 
-- [ ] **Core:** `allocateRefund` (which payments a refund comes from, newest first), refund statuses. Tests first.
-- [ ] **Database** (`refunds`, `client_credits`, `invoices.client_credit_cents`): `refund_create`, `refund_apply_event`, `credit_note_issue` for paid invoices (refund, or keep as credit), a client's credit applied when their next invoice is finalized and returned when it's voided, `client_credit_refund`. `client_credits` joins `private.move_client_rows`. Tests first: never more than was paid, never twice, trust to trust, two people at once, the same key twice.
-- [ ] **Server:** `refund` on `PaymentProvider`, the simulated processor's refund events, the refund email.
-- [ ] **Web:** Refund on a payment; refund or keep as credit on a credit note; the client's credit on the draft, the invoice and the Payments tab.
-- [ ] **E2E** and docs.
+- [x] **Core:** `allocateRefund` (newest payment first, or not enough), refund statuses and labels, the test card whose refund fails (4000 0000 0000 5126). Tests first.
+- [x] **Database** (`refunds`, `payments.refunded_cents`, `credit_notes.refunded_cents`): `refund_create`, `refund_apply_event`, `refund_record_sent`, `refunds_to_work`; `credit_note_issue` on a paid invoice; `credit_note_void` refuses one that refunded; the pay page, outbox and audit log learn refunds. RLS; tests first: never more than was paid, never twice, trust to trust, the same key twice, who may, walls, a failed refund, reopening a written-off invoice.
+- [x] **Server:** `refund` and `settleRefund` on `PaymentProvider`, the refund events, the billing run, the refund email.
+- [x] **Web:** Refund on a payment; the refund on a credit note; refunds under their payment on the invoice, the pay page and the Payments tab; what to do when one fails.
+- [x] **E2E:** `local-refunds.spec.ts`, with axe. Hand-off and OPEN-ITEMS.
 
-### 4c tasks
+### Slice 4b: built (2026-12-28)
+
+Migration `20261228001019_refunds.sql`. Browser spec `apps/web/e2e/local-refunds.spec.ts` (4 tests).
+
+- **Refund** is a button on each payment that has something left to give back, for whoever may issue a credit note. Its sheet asks how much, then "Does the client still owe this amount?". *No, credit it* sends a credit note with the refund, so the invoice stays settled. *Yes, they still owe it* takes a reason and opens the invoice again. It says how the money goes back, that a payment into trust is refunded out of trust, and that the card fee isn't returned.
+- **Issue credit note** is now offered on a paid invoice. What it takes past the amount owed is listed under "Goes back to the client", payment by payment, newest first, with a field for the number of any check or wire the firm sends.
+- **Where refunds show.** Under their payment on the invoice, with their status (On its way, Refunded, Not sent); as a Refunded row in the invoice's totals; on the client's payment page; and on the Payments tab, which has a Refunded filter and the month's refunds under its figures. A payment reads "Partly refunded" or "Refunded". The money bar's "Received, last 30 days" is less what went back.
+- **When a refund fails**, the invoice says the client is still owed the money, with *Record how you sent it* (check, wire or cash, its number and day). The client's page keeps saying it is on its way. The Payments tab flags it too.
+- **The client is told** by email of a refund the processor makes: how much, where to, the credit note if there is one, and what is now due. The firm's reason is never in it. A check, wire or cash refund emails nobody.
+- **The billing run** (`/api/cron/billing`, and the test clock) sends any refund left unsent and settles bank refunds whose day has come.
+- **Differs from the outline:** the test card whose refund fails is Stripe's 4000 0000 0000 5126, on the payment page's own list.
+- **Review (one round).** Fixed: a refund with a credit note could end a card payment the client was partway through, because the amount due passed through a figure nobody owed (the refund and the credit now change the invoice in one step); a refund's email could ask for money on an invoice voided since; pressing Refund again with the other answer, after a lost reply, reported the first one as done (it is refused, and says to reload); and the client could be told of a refund the processor never took (the email waits for it).
+- **Tests.** `packages/core/src/billing/corrections.test.ts`, `packages/db/test/refunds.test.ts` (15), `apps/web/src/server/billing/refunds.test.ts` (8).
+
+### 4c tasks: a client's credit
+
+- [x] **Core:** `allocateReturn` (what of a payment is refunded, kept, or given back as credit). Tests first.
+- [x] **Database** (`client_credits`, `client_credit_uses`, `invoices.client_credit_cents`, `payments.kept_cents`): keep a credit note's excess as the client's credit (operating money only), apply it when their next invoice is finalized, return it when that invoice is voided, refund it. Tests first: never spent twice, two people at once, nothing from trust.
+- [x] **Server and web:** refund or keep on a credit note; the credit on the draft's review, the invoice, the PDF, the pay page and the Payments tab.
+- [x] **E2E** and docs.
+
+### Slice 4c: built (2026-12-28)
+
+Migration `20261228001020_client_credit.sql`. Browser spec `apps/web/e2e/local-refunds-credit.spec.ts` (4 tests).
+
+- **Keep it as their credit** sits beside *Refund it* on a credit note that takes back money already paid. Money in operating is kept, newest payment first. Money from trust is refunded, and only for what the rest can't cover. The credit note says how much was kept, and can't be voided.
+- **It pays the client's next invoice by itself**, oldest credit first, when that invoice is finalized. The review shows *Client's credit* and what is due after it, read again each time the review opens. If another invoice has used the credit since, finalizing stops and the review shows the new amount. An invoice the credit covers in full is paid; its email says so and asks for nothing.
+- **Which invoices.** The same client's. Credit from a matter whose access is limited is used on that matter only, so another matter's invoice never shows that it exists. New matters start with limited access, so this is the usual case. What the client reads says "toward a later invoice", which is true either way.
+- **Voiding or revising** an invoice gives back the credit it used. An invoice that credit paid in full can be voided too, as long as no money was received on it.
+- **Client credit** on the Payments tab lists what is left, by client, with where it came from and where it can be used. *Refund* sends it back the way it was paid, with a reason.
+- **Two clients merged** share their credit: it belongs to whoever the invoice's client is, so nothing has to move.
+- **Closing a matter** lists credit left on it under billing, until it is used, refunded, or left with a reason.
+- **Differs from the outline:** the credit is kept as pieces of real payments, not as one balance per client, so each cent can be refunded the way it came and nothing from trust can become credit.
+- **Review (one round).** Fixed: an invoice paid entirely by credit couldn't be voided or revised; the client was told the credit comes off their next invoice when it might not; *Keep* could refund a newer trust payment while an older check could be kept; the Payments tab's total left out credit past the first 200; a $0.00 invoice said the client's credit paid it; the review could show credit another invoice had used; and closing a matter didn't mention credit left on it.
+- **Tests.** `packages/core/src/billing/corrections.test.ts`, `packages/db/test/client-credit.test.ts` (17), `packages/db/test/closing.test.ts`, `apps/web/src/server/billing/client-credit.test.ts` (3).
+
+### 4d tasks: disputes
 
 - [ ] **Core:** the dispute test card (4000 0000 0000 0259), dispute reasons and statuses.
 - [ ] **Database** (`payment_disputes`, evidence files): opened, evidence sent, won or lost on the billing clock; a lost dispute takes the payment back and the invoice reopens; its fee is the firm's, from operating.

@@ -20,6 +20,7 @@ const TEST_CARDS = [
   { number: "4242 4242 4242 4242", outcome: "Succeeds" },
   { number: "4000 0000 0000 0002", outcome: "Declined" },
   { number: "4000 0000 0000 3220", outcome: "Asks to authenticate" },
+  { number: "4000 0000 0000 5126", outcome: "Succeeds; a refund to it fails" },
 ] as const;
 
 const newKey = () => crypto.randomUUID();
@@ -51,6 +52,7 @@ export function PayPage({ token, view, online }: { token: string; view: PayView;
               </p>
             </Card>
           )}
+          <Refunds view={view} />
           {view.paymentInstructions && view.status !== "paid" ? (
             <section aria-labelledby="other-ways" className="flex flex-col gap-1 px-1 text-sm">
               <h2 id="other-ways" className="font-medium text-ink">
@@ -81,6 +83,7 @@ function TestModeBanner() {
 function InvoiceSide({ token, view }: { token: string; view: PayView }) {
   const address = view.billTo?.client_address ?? null;
   const credited = view.creditedCents > 0;
+  const refunded = view.refunds.reduce((sum, r) => sum + r.amountCents, 0);
   return (
     <section aria-labelledby="pay-invoice" className="flex min-w-0 flex-col gap-6">
       <div className="flex flex-col gap-1">
@@ -137,7 +140,10 @@ function InvoiceSide({ token, view }: { token: string; view: PayView }) {
           {view.creditNotes.map((n) => (
             <Sum key={n.number} label={`Credit note ${n.number}`} cents={-n.totalCents} />
           ))}
-          {view.amountPaidCents > 0 ? <Sum label="Paid" cents={-view.amountPaidCents} /> : null}
+          {view.clientCreditCents > 0 ? <Sum label="Paid by your credit" cents={-view.clientCreditCents} /> : null}
+          {view.amountPaidCents + refunded + view.keptCents > 0 ? <Sum label="Paid" cents={-(view.amountPaidCents + refunded + view.keptCents)} /> : null}
+          {refunded > 0 ? <Sum label="Refunded" cents={refunded} /> : null}
+          {view.keptCents > 0 ? <Sum label="Kept as your credit" cents={view.keptCents} /> : null}
           <Sum label="Amount due" cents={view.amountDueCents} strong />
         </dl>
       </Card>
@@ -361,8 +367,10 @@ function PaidPanel({ view }: { view: PayView }) {
         <h2 className="text-base font-semibold text-ink">{view.creditedCents > 0 ? "Nothing is due" : "Paid in full"}</h2>
         <p className="text-sm text-ink-2">
           {view.creditedCents > 0
-            ? `${view.firmName} credited ${formatMoney(view.creditedCents)} on this invoice.${received.length > 0 ? " Thank you for your payment." : ""}`
-            : `${view.paidAt ? `Paid ${formatInstant(view.paidAt, view.timeZone)}. ` : ""}Thank you.`}
+            ? `${view.firmName} credited ${formatMoney(view.creditedCents)} on this invoice.${view.keptCents > 0 ? ` ${formatMoney(view.keptCents)} was kept as your credit, toward a later invoice.` : ""}${received.length > 0 ? " Thank you for your payment." : ""}`
+            : view.clientCreditCents > 0 && view.clientCreditCents >= view.totalCents
+              ? "Your credit with the firm paid it. Nothing is due."
+              : `${view.paidAt ? `Paid ${formatInstant(view.paidAt, view.timeZone)}. ` : ""}Thank you.`}
         </p>
       </div>
       {received.length > 0 ? (
@@ -378,6 +386,29 @@ function PaidPanel({ view }: { view: PayView }) {
         </ul>
       ) : null}
     </Card>
+  );
+}
+
+/** What the firm has given back, and how: a refund still on its way says so. */
+function Refunds({ view }: { view: PayView }) {
+  if (view.refunds.length === 0) return null;
+  return (
+    <section aria-labelledby="pay-refunds" className="flex flex-col gap-1 px-1 text-sm">
+      <h2 id="pay-refunds" className="font-medium text-ink">
+        {view.refunds.length === 1 ? "Refund" : "Refunds"}
+      </h2>
+      <ul className="flex flex-col divide-y divide-line">
+        {view.refunds.map((r, i) => (
+          <li key={i} className="flex justify-between gap-4 py-2">
+            <span className="text-ink-2">
+              {formatDay(r.refundedOn)} · {r.toTrust ? "Back to trust" : paymentLabel({ method: r.method, reference: null, cardLast4: r.cardLast4 }, paymentMethodLabel)}
+              {r.status === "pending" ? " · On its way" : ""}
+            </span>
+            <span className="text-ink tabular-nums">{formatMoney(r.amountCents)}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

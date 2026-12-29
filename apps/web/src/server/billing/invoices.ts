@@ -48,7 +48,7 @@ export interface InvoiceList {
 export interface MoneyBar {
   overdue: { count: number; cents: number };
   notDue: { count: number; cents: number };
-  /** Money received, by the day it was, and how many invoices it was on. */
+  /** Money received, by the day it was, less what has gone back of it; and how many invoices it was on. */
   received30: { count: number; cents: number };
 }
 
@@ -127,7 +127,8 @@ export async function readInvoicesOn(q: Queryable, firmId: string, timeZone: str
        count(*) filter (where ${TAB_SQL.past_due})::int as past_due_n,
        coalesce(sum(v.amount_due_cents) filter (where ${TAB_SQL.past_due}), 0)::bigint as past_due_c,
        count(*) filter (where ${TAB_SQL.paid})::int as paid_n,
-       coalesce(sum(v.amount_paid_cents) filter (where ${TAB_SQL.paid}), 0)::bigint as paid_c
+       -- What the client's credit paid was received on an earlier invoice, and left that one's amount paid.
+       coalesce(sum(v.amount_paid_cents + coalesce((to_jsonb(v) ->> 'client_credit_cents')::bigint, 0)) filter (where ${TAB_SQL.paid}), 0)::bigint as paid_c
      from public.invoice_index v where ${f.where}`,
     f.params,
   ))!;
@@ -160,7 +161,7 @@ export async function readInvoicesOn(q: Queryable, firmId: string, timeZone: str
             coalesce(sum(r.cents), 0) as received_c
      from public.invoices i
      cross join (select private.billing_today($1) as today) t
-     left join lateral (select sum(p.amount_cents) as cents from public.payments p
+     left join lateral (select sum(p.amount_cents - coalesce((to_jsonb(p) ->> 'refunded_cents')::bigint, 0)) as cents from public.payments p
                         where p.invoice_id = i.id and p.status = 'succeeded' and p.received_on > t.today - 30) r on true
      where i.workspace_id = $1`,
     [firmId],

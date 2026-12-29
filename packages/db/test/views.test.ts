@@ -698,7 +698,7 @@ describe("bulk work", () => {
     expect(seen.r.changed.map((c) => c.id).sort()).toEqual([acme, quiet].sort());
     expect(seen.r.changed.every((c) => c.before === null)).toBe(true);
     expect(seen.history).toEqual([acme, quiet].sort().map((record_id) => ({ record_id, old_value: null, new_value: DEV, changed_by: PRIYA })));
-    expect(seen.undone).toEqual({ reverted: 1, skipped: 1 });
+    expect(seen.undone).toEqual({ reverted: 1, skipped: 1, kept: 0 });
     expect(Object.fromEntries(seen.after.map((a) => [a.id, a.responsible_id]))).toEqual({ [acme]: null, [quiet]: MARCUS, [maria]: DEV });
     expect(seen.bad).toEqual(Array(9).fill("22023"));
   });

@@ -16,7 +16,7 @@ const saveProperty = vi.hoisted(() => vi.fn());
 vi.mock("@/app/(paper)/(app)/clients/property-actions", () => ({ saveProperty }));
 
 const { AllProperties, CustomAbout } = await import("./record-custom");
-const { propertyDef } = await import("./properties");
+const { EditableProperty, propertyDef } = await import("./properties");
 
 const CLIENT = "00000000-0000-4000-8000-0000000000c1";
 const def = (p: Partial<CustomProperty> & Pick<CustomProperty, "key" | "label" | "type">): CustomProperty => ({
@@ -180,5 +180,45 @@ describe("the firm's own properties on a record", () => {
     expect(groups()).toEqual([["Custom properties", "Tier"]]);
     type(byLabel("Search properties") as HTMLInputElement, "fax");
     expect(sheet.textContent).toContain("No property is called that.");
+  });
+});
+
+describe("a note under a property", () => {
+  const property = (value: string) => (
+    <dl>
+      <EditableProperty object="matter" id={CLIENT} def={propertyDef("matter", "number")} value={value} choices={{ attorneys: [], practices: [] }} timeZone="America/New_York" note={<p>Used on the old file too.</p>} />
+    </dl>
+  );
+  const notes = (host: ParentNode) => [...host.querySelectorAll("dd")].slice(1).map((d) => d.textContent);
+
+  it("is about the value the page read: it goes while that's edited, and once another is saved", async () => {
+    saveProperty.mockResolvedValue({ ok: true, value: "2026-0009" });
+    const host = render(property("2026-0004"));
+    expect(notes(host)).toEqual(["Used on the old file too."]);
+
+    const label = propertyDef("matter", "number").label;
+    await click(byLabel(`Edit ${label}`));
+    expect(notes(host)).toEqual([]);
+    const field = byLabel(label) as HTMLInputElement;
+    type(field, "2026-0009");
+    await enter(field);
+    expect(host.textContent).toContain("2026-0009");
+    expect(notes(host)).toEqual([]);
+
+    // The page has read the new value, and still says so of it.
+    act(() => root!.render(<TooltipProvider>{property("2026-0009")}</TooltipProvider>));
+    expect(notes(host)).toEqual(["Used on the old file too."]);
+  });
+
+  it("gives way to what went wrong with the property", async () => {
+    saveProperty.mockResolvedValue({ ok: false, reason: "invalid", message: "Matter 2026-0009 already exists. Use another number." });
+    const host = render(property("2026-0004"));
+    const label = propertyDef("matter", "number").label;
+    await click(byLabel(`Edit ${label}`));
+    const field = byLabel(label) as HTMLInputElement;
+    type(field, "2026-0009");
+    await enter(field);
+    expect(host.textContent).toContain("Matter 2026-0009 already exists.");
+    expect(host.textContent).not.toContain("Used on the old file too.");
   });
 });

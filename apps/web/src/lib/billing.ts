@@ -90,7 +90,14 @@ export type InvoiceEventType =
   | "revised"
   | "credit_note_issued"
   | "credit_note_voided"
-  | "credit_note_sent";
+  | "credit_note_sent"
+  | "refunded"
+  | "refund_succeeded"
+  | "refund_failed"
+  | "refund_recorded"
+  | "refund_sent"
+  | "client_credit_applied"
+  | "client_credit_returned";
 
 export interface InvoiceEvent {
   type: InvoiceEventType;
@@ -131,6 +138,12 @@ export interface InvoiceDetail {
   amountPaidCents: number;
   /** What credit notes took off what was owed. The total and the lines stay as issued. */
   creditedCents: number;
+  /** What the client's own credit, from an earlier invoice, paid of this one. */
+  clientCreditCents: number;
+  /** Whether the database keeps clients' credit yet. */
+  keepsCredit: boolean;
+  /** Credit kept from this invoice is used on its matter only, because not everyone at the firm sees that matter. */
+  creditMatterOnly: boolean;
   amountDueCents: number;
   hasPdf: boolean;
   voidReason: string | null;
@@ -165,6 +178,13 @@ export interface CreditNote {
   /** What the client reads. */
   note: string | null;
   totalCents: number;
+  /**
+   * What it gave back of money already received: refunded, kept as the client's credit for their next invoice, or credit
+   * of theirs this invoice had used. One that did any of these can't be voided.
+   */
+  refundedCents: number;
+  keptCents: number;
+  creditBackCents: number;
   issuedOn: string;
   issuedByName: string | null;
   voidReason: string | null;
@@ -201,6 +221,8 @@ export interface InvoiceDocData {
   discountCents: number;
   taxCents: number;
   totalCents: number;
+  /** What the client's credit paid as it was issued. Credit given back later is on its credit note, not here. */
+  clientCreditCents?: number;
   memo: string | null;
   footer: string | null;
   firm: InvoiceFirm;
@@ -225,6 +247,7 @@ export function docDataOf(inv: InvoiceDetail): InvoiceDocData {
     discountCents: inv.discountCents,
     taxCents: inv.taxCents,
     totalCents: inv.totalCents,
+    clientCreditCents: Number(inv.events.find((e) => e.type === "client_credit_applied")?.details.amount_cents ?? 0),
     memo: inv.memo,
     footer: inv.footer,
     firm: inv.firm,

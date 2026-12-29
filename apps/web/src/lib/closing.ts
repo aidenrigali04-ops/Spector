@@ -123,9 +123,10 @@ function billingTitle(check: Pick<ClosingCheck, "open" | "groups">): string {
   const parts = [
     has("unbilled_time", "unbilled_expense", "draft") ? `${formatMoney(sum("unbilled_time", "unbilled_expense", "draft"))} to bill` : null,
     has("unpaid") ? `${formatMoney(sum("unpaid"))} to collect` : null,
-  ].filter(Boolean);
+    has("client_credit") ? `${formatMoney(sum("client_credit"))} of the client's credit left` : null,
+  ].filter((p): p is string => p !== null);
   // A colleague's timer is counted, never shown.
-  return parts.length ? parts.join(" and ") : "A timer is on";
+  return parts.length ? [parts.slice(0, -1).join(", "), parts.at(-1)].filter(Boolean).join(" and ") : "A timer is on";
 }
 
 /** A check in a few words, as it stands. */
@@ -217,7 +218,9 @@ export function checkLines(check: ClosingCheck, matterId: string, { timeZone, no
         const late = i.state === "unpaid" && i.day !== null && i.day < today;
         return line(i, `/invoices/${i.id}`, [i.state === "unpaid" ? "Not paid" : "Not sent", formatMoney(i.cents ?? 0), i.day && i.state === "unpaid" ? `${late ? "was due" : "due"} ${say(i.day)}` : null], late);
       });
-    return [...work, ...invoices];
+    // Used on a later invoice, or refunded where it's listed.
+    const credit = check.items.filter((i) => i.state === "client_credit").map((i) => line(i, "/invoices/payments", [`${formatMoney(i.cents ?? 0)} left`]));
+    return [...work, ...invoices, ...credit];
   }
 
   return check.items.map((i) => {

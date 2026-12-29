@@ -1,6 +1,6 @@
 "use client";
 
-import { US_STATES, clockLabel, exactTime, relativeTime, shortDay, zonedParts } from "@spector/core";
+import { US_STATES, clockLabel, exactTime, fullDate, relativeTime, shortDay, zonedParts } from "@spector/core";
 import { clsx } from "clsx";
 import { BadgeCheck, Bell, Circle, CircleCheck, Flag, Hourglass, LockKeyhole, LockKeyholeOpen, Settings } from "lucide-react";
 import Link from "next/link";
@@ -25,7 +25,7 @@ import { useShell } from "./shell-context";
  * names who signed last or who declined, quoting why; one that expired, which no one did, reads as a deadline does. What
  * a client sent for something they were asked for (client portal, Slice 4) is from them, with its matter under it. An
  * intake form is from whoever sent it, with what they wrote, and opens the lead it made. Someone asking for access to a
- * matter says why; the answer, declined, names neither the matter nor who said no.
+ * matter says why; the answer, declined, names neither the matter nor who said no. A share and a cover say until when.
  */
 
 type Tab = "unread" | "all";
@@ -46,6 +46,9 @@ const idOf = (k: NoticeKey) => `${k.kind}|${k.object ?? ""}|${k.actor ?? ""}|${k
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const RECORDS = { client: ["client", "clients"], person: ["person", "people"], matter: ["matter", "matters"] } as const;
 const isRecord = (object: Notice["object"]): object is keyof typeof RECORDS => object !== null && object in RECORDS;
+
+/** The last day of what somebody was given: nothing when it lasts until it's ended, or when an older server didn't say. */
+const lasting = (day: string | null | undefined) => (day ? ` until ${fullDate(day)}` : "");
 
 /** What a notice is about: its record by name, or how many when one change touched several. */
 function about(n: Notice): string {
@@ -154,7 +157,7 @@ function words(n: Notice): string | null {
       return `asked for access to ${about(n)}`;
     case "access_answer":
       if (n.access?.answer === "declined") return "Your request for access was declined";
-      return n.key.actor ? `gave you access to ${about(n)}` : "You can open the matter you asked for now";
+      return n.key.actor ? `gave you access to ${about(n)}${lasting(n.access?.until)}` : "You can open the matter you asked for now";
     case "release": {
       const title = n.release?.title ?? "a package";
       if (n.release?.outcome === "approved") return `approved ${title}: it can go out`;
@@ -163,6 +166,17 @@ function words(n: Notice): string | null {
     }
     case "closing_check":
       return `asked you to see to ${(n.closing && CHECK_NAMES[n.closing.check]) ?? "a check"} so ${about(n)} can close`;
+    case "share": {
+      const what = n.object === "client" ? `the matters of ${about(n)}` : about(n);
+      return `shared ${what} with you${lasting(n.share?.until)}`;
+    }
+    case "cover": {
+      const { covering = true, colleague = null, from = null, until = null } = n.cover ?? {};
+      const when = `${from ? ` from ${fullDate(from)}` : ""}${lasting(until)}`;
+      if (covering) return `asked you to cover for ${colleague ?? "them"}${when}`;
+      if (colleague) return `arranged for ${colleague} to cover for you${when}`;
+      return `arranged to cover for you${when}`;
+    }
     case "agreement_expired":
       return n.count > 1 ? `${n.count} agreements expired before they were finished` : `Expired before it was finished: ${n.ending?.title ?? "an agreement"}`;
     default:
@@ -475,6 +489,11 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
                             “{n.release.note}”
                           </span>
                         ) : null}
+                        {n.cover?.note ? (
+                          <span data-notice-note className="line-clamp-2 text-xs text-muted">
+                            “{n.cover.note}”
+                          </span>
+                        ) : null}
                         {n.activity?.excerpt && (n.kind === "mention" || n.kind === "activity") ? (
                           <span className="line-clamp-2 text-xs text-muted">“{n.activity.excerpt}”</span>
                         ) : null}
@@ -523,11 +542,11 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
               </ul>
             ) : tab === "unread" ? (
               <EmptyState title="You're all caught up." className="py-10">
-                New mentions, assignments, approvals, invitations, deadline reminders, signed agreements, new leads, clients&apos; replies, requests for access and changes to records you follow show up here.
+                New mentions, assignments, approvals, invitations, deadline reminders, signed agreements, new leads, clients&apos; replies, requests for access, matters shared with you, covers and changes to records you follow show up here.
               </EmptyState>
             ) : (
               <EmptyState title="No notifications yet." className="py-10">
-                You&apos;ll hear here when someone mentions you, assigns you something, needs your approval, invites you, signs your agreement, sends what you asked for, asks for access to your matter or changes a record you follow, and as your deadlines come due.
+                You&apos;ll hear here when someone mentions you, assigns you something, needs your approval, invites you, signs your agreement, sends what you asked for, asks for access to your matter, shares one with you, asks you to cover for them or changes a record you follow, and as your deadlines come due.
               </EmptyState>
             )}
           </div>
