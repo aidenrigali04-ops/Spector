@@ -16,11 +16,12 @@ import { ReminderSettings } from "./reminder-settings";
  * card processor kept (always from operating) and what went into trust, then every payment and attempt.
  */
 
-type Filter = "all" | "succeeded" | "processing" | "failed";
+type Filter = "all" | "succeeded" | "processing" | "refunded" | "failed";
 const FILTERS: { value: Filter; label: string }[] = [
   { value: "all", label: "All" },
   { value: "succeeded", label: "Succeeded" },
   { value: "processing", label: "Processing" },
+  { value: "refunded", label: "Refunded" },
   { value: "failed", label: "Failed" },
 ];
 
@@ -43,17 +44,17 @@ export function PaymentsIndex({
   emailOn?: boolean;
 }) {
   const [filter, setFilter] = useState<Filter>("all");
-  const shown = filter === "all" ? rows : rows.filter((p) => p.status === filter);
+  const shown = filter === "all" ? rows : rows.filter((p) => (filter === "refunded" ? p.refundedCents > 0 : p.status === filter));
   return (
     <PageBody>
       <BillingNav current="payments" seesBilling />
       {canMoveClock ? <ClockControls today={today} /> : null}
       {reminders ? <ReminderSettings key={`${reminders.on}:${reminders.offsets.join(",")}`} on={reminders.on} offsets={reminders.offsets} emailOn={emailOn} /> : null}
       <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-md border border-line bg-line md:grid-cols-4" aria-label="This month">
-        <Figure label="Received this month" cents={summary.receivedThisMonthCents} />
+        <Figure label="Received this month" cents={summary.receivedThisMonthCents} note={summary.refundedThisMonthCents > 0 ? `${formatMoney(summary.refundedThisMonthCents)} refunded` : undefined} />
         <Figure label="Processing" cents={summary.processingCents} />
         <Figure label="Card fees this month" cents={summary.feesThisMonthCents} note="From operating" />
-        <Figure label="Into trust this month" cents={summary.intoTrustThisMonthCents} note="Advances and retainers" />
+        <Figure label="Into trust this month" cents={summary.intoTrustThisMonthCents} note={summary.refundedFromTrustThisMonthCents > 0 ? `${formatMoney(summary.refundedFromTrustThisMonthCents)} refunded out of trust` : "Advances and retainers"} />
       </dl>
       <Segmented aria-label="Show payments" value={filter} onValueChange={setFilter} options={FILTERS} className="self-start" />
       {shown.length === 0 ? (
@@ -81,11 +82,13 @@ export function PaymentsIndex({
                   {formatMoney(p.amountCents)}
                 </TD>
                 <TD>
-                  <PaymentStatusBadge status={p.status} />
+                  <PaymentStatusBadge payment={p} />
                 </TD>
                 <TD className="py-2">
                   <p className="text-ink">{paymentLabel(p, paymentMethodLabel)}</p>
                   {p.status === "failed" && p.failureMessage ? <p className="text-xs text-danger">{p.failureMessage}</p> : null}
+                  {p.refundedCents > 0 && p.refundedCents < p.amountCents ? <p className="text-xs text-muted">{formatMoney(p.refundedCents)} refunded</p> : null}
+                  {p.refundNotSentCents > 0 ? <p className="text-xs text-danger">A refund of {formatMoney(p.refundNotSentCents)} didn&apos;t go through</p> : null}
                   {p.status === "processing" && p.settlesOn ? <p className="text-xs text-muted">Arrives by {formatDay(p.settlesOn)}</p> : null}
                 </TD>
                 <TD className="whitespace-nowrap">

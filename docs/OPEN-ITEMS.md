@@ -947,13 +947,22 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 ### From M5, Slice 4a (revising and credit notes; 2026-12-28)
 
-- Credit notes only take money off what is still owed. One on a paid invoice, with a refund or a client's credit, is Slice 4b.
+- ~~Credit notes only take money off what is still owed.~~ Slice 4b issues one on a paid invoice, with a refund. Keeping it as the client's credit is Slice 4c.
 - With approval on, someone who can't issue a credit note doesn't see the action, and there is no "ask for a credit note" request to the approver.
 - The client sees a credit note's number and amount on the payment page but can't download its PDF there. It is attached to the email.
 - A credit note is emailed to the invoice's recipients. Email is off on the hosted site until a mail provider is set (Slice 3b), so until then the firm downloads the PDF and sends it.
 - A credit note, a recorded payment or a void ends a card payment left at the bank's step. With a real processor, its intent must also be cancelled there.
 - "Send again" on an invoice with a bank transfer on its way still asks for the whole amount due in the email. A credit note's email takes the transfer off.
 - Revising an uncollectible invoice opens an ordinary draft: finalized, it is outstanding again.
+
+### From M5, Slice 4b (refunds; 2026-12-28)
+
+- Refunds are simulated, as payments are. With a real processor, `refund` calls `stripe.refunds.create` with Spector's refund id as the idempotency key, and the processor's own id has to be kept beside it.
+- A refund out of trust is recorded, not checked against what the client has in trust: Spector keeps no trust balance (the plan leaves that ledger out).
+- A refund can't be cancelled once made, even while a bank transfer is on its way.
+- A failed refund shows on the invoice and the Payments tab. Nobody gets a notification of it.
+- Nothing calls `/api/cron/billing` on a schedule yet (Slice 3b), so on the hosted site a bank refund wouldn't settle. The hosted site takes no online payments, so today it only records refunds the firm sends itself.
+- The credit note's PDF says what was credited, not what was refunded. The refund email names the credit note.
 
 ### From M5, Slice 3a (getting paid; 2026-12-23)
 
@@ -966,7 +975,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - A card payment left unfinished is ended in Spector when the next one starts. With a real processor the intent must also be cancelled there.
 - The Payments tab sums its month figures from the newest 500 payments. Past that the figures are short; sum them in SQL.
 - **For the owner:** an attorney who can read a matter can record a payment on its invoices, into trust included. Say if that should be owners, admins and billing staff only.
-- Refunds and chargebacks are not modelled. A wrong payment is corrected by the firm outside Spector for now.
+- ~~Refunds are not modelled.~~ Added in Slice 4b. Chargebacks (disputes) are Slice 4d.
 
 ### From Docs templates (M4 Slice 6a, 2026-12-22)
 

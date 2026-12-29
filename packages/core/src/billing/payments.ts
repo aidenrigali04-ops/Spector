@@ -8,7 +8,12 @@ export const TEST_CARDS = {
   "4242424242424242": "succeeds",
   "4000000000000002": "declined",
   "4000000000003220": "authenticate",
+  // Pays; a refund to it fails later, as Stripe's does.
+  "4000000000005126": "succeeds",
 } as const;
+
+/** The last four of the test card whose refunds fail. */
+export const REFUND_FAILS_LAST4 = "5126";
 
 export type TestCardOutcome = (typeof TEST_CARDS)[keyof typeof TEST_CARDS] | "not_a_test_card";
 

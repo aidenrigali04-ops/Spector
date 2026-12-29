@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CREDIT_REASONS, CREDIT_REASON_LABELS, creditableByLine, creditNoteNumber } from "./corrections";
+import { allocateRefund, CREDIT_REASONS, CREDIT_REASON_LABELS, creditableByLine, creditNoteNumber } from "./corrections";
 import { displayStatus } from "./dates";
 import { invoiceTotals } from "./totals";
 
@@ -51,5 +51,26 @@ describe("an invoice closed by credit", () => {
     expect(displayStatus({ status: "paid", dueOn: "2026-12-01", amountPaidCents: 0, creditedCents: 5000 }, at, "America/New_York")).toBe("credited");
     expect(displayStatus({ status: "paid", dueOn: "2026-12-01", amountPaidCents: 100, creditedCents: 5000 }, at, "America/New_York")).toBe("paid");
     expect(displayStatus({ status: "paid", dueOn: "2026-12-01", amountPaidCents: 0 }, at, "America/New_York")).toBe("paid");
+  });
+});
+
+describe("which payments a refund comes from", () => {
+  const paid = [
+    { id: "new", amountCents: 30000, refundedCents: 10000 },
+    { id: "spent", amountCents: 5000, refundedCents: 5000 },
+    { id: "old", amountCents: 50000, refundedCents: 0 },
+  ];
+  it("takes from the newest first, up to what is left of each", () => {
+    expect(allocateRefund(paid, 15000)).toEqual([{ paymentId: "new", amountCents: 15000 }]);
+    expect(allocateRefund(paid, 45000)).toEqual([
+      { paymentId: "new", amountCents: 20000 },
+      { paymentId: "old", amountCents: 25000 },
+    ]);
+    expect(allocateRefund(paid, 70000)).toHaveLength(2);
+  });
+  it("is null when there isn't enough left to give back, and nothing for nothing", () => {
+    expect(allocateRefund(paid, 70001)).toBeNull();
+    expect(allocateRefund([], 1)).toBeNull();
+    expect(allocateRefund(paid, 0)).toEqual([]);
   });
 });

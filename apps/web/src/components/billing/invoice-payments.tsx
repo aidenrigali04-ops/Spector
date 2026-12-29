@@ -1,18 +1,19 @@
 "use client";
 
-import { DESTINATION_LABELS, formatMoney, parseMoney, paymentMethodLabel, PAYMENT_STATUS_LABELS, type PaymentStatus } from "@spector/core";
+import { DESTINATION_LABELS, formatMoney, parseMoney, paymentMethodLabel, PAYMENT_STATUS_LABELS, REFUND_STATUS_LABELS, refundableCents, type PaymentStatus, type RefundStatus } from "@spector/core";
 import { ExternalLink, Link2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { Fragment, useState, useTransition } from "react";
 import { advanceBillingClock, invoicePayLink, recordPayment, type RecordPaymentInput } from "@/app/(paper)/(app)/invoices/payments/actions";
 import { useShell } from "@/components/shell/shell-context";
 import { formatDay, type InvoiceDetail } from "@/lib/billing";
-import { paymentLabel, type InvoicePayment } from "@/lib/billing-pay";
+import { paymentLabel, type InvoicePayment, type InvoiceRefund } from "@/lib/billing-pay";
 import { Badge, Button, Callout, FOCUS_RING, Field, Input, Segmented, Sheet, Table, TBody, TD, TH, THead, type BadgeTone } from "../ui";
+import { RecordRefundSent, RefundPayment } from "./refund-sheet";
 
 /*
- * An invoice's payments (M5, slice 3a): every payment and attempt, Record payment for money received outside
+ * An invoice's payments (M5, slice 3a): every payment and attempt with what went back of it (slice 4b), Record payment for money received outside
  * Spector (QuickBooks' Receive payment), and the payment link the client pays from. Lawyers' rules on the form:
  * money for an advance can go into trust; a transfer from trust pays an earned invoice into operating.
  */
@@ -25,13 +26,33 @@ const STATUS_TONE: Record<PaymentStatus, BadgeTone> = {
   failed: "danger",
 };
 
-export function PaymentStatusBadge({ status }: { status: PaymentStatus }) {
-  return <Badge tone={STATUS_TONE[status]}>{PAYMENT_STATUS_LABELS[status]}</Badge>;
+/** A payment's status, as Stripe says it: one that went back, in full or in part, says so. */
+export function PaymentStatusBadge({ payment: p }: { payment: Pick<InvoicePayment, "status" | "amountCents" | "refundedCents"> }) {
+  if (p.refundedCents > 0) return <Badge tone="neutral">{p.refundedCents < p.amountCents ? "Partly refunded" : "Refunded"}</Badge>;
+  return <Badge tone={STATUS_TONE[p.status]}>{PAYMENT_STATUS_LABELS[p.status]}</Badge>;
 }
 
-export function InvoicePayments({ invoice, payments, today, payPath }: { invoice: InvoiceDetail; payments: InvoicePayment[]; today: string; payPath: string }) {
+const REFUND_TONE: Record<RefundStatus, BadgeTone> = { pending: "warn", succeeded: "ok", failed: "danger" };
+
+export function InvoicePayments({
+  invoice,
+  payments,
+  refunds,
+  today,
+  payPath,
+}: {
+  invoice: InvoiceDetail;
+  payments: InvoicePayment[];
+  /** Null where the database has no refunds yet. */
+  refunds: InvoiceRefund[] | null;
+  today: string;
+  payPath: string;
+}) {
   const payable = invoice.status === "open" || invoice.status === "uncollectible";
   const shown = payments.filter((p) => p.status !== "requires_payment_method");
+  const failed = (refunds ?? []).filter((r) => r.status === "failed");
+  const canRefund = (p: InvoicePayment) => refunds !== null && invoice.canCredit && invoice.status !== "void" && p.status === "succeeded" && refundableCents(p) > 0;
+  const actions = shown.some(canRefund);
   return (
     <section aria-labelledby="invoice-payments" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -41,6 +62,11 @@ export function InvoicePayments({ invoice, payments, today, payPath }: { invoice
         {payable ? <PayLinkButtons invoiceId={invoice.id} path={payPath} /> : null}
         {payable && invoice.amountDueCents > 0 ? <RecordPayment invoice={invoice} today={today} /> : null}
       </div>
+      {failed.map((r) => (
+        <Callout key={r.id} tone="danger" title={`A refund of ${formatMoney(r.amountCents)} didn't go through`} action={invoice.canCredit ? <RecordRefundSent refund={r} today={today} /> : null}>
+          {r.failureMessage} The client is still owed this money: send it another way, then record it here.
+        </Callout>
+      ))}
       {shown.length === 0 ? (
         <p className="text-sm text-muted">No payments yet.</p>
       ) : (
@@ -52,24 +78,37 @@ export function InvoicePayments({ invoice, payments, today, payPath }: { invoice
               <TH>Account</TH>
               <TH>Status</TH>
               <TH align="right">Amount</TH>
+              {actions ? (
+                <TH>
+                  <span className="sr-only">Actions</span>
+                </TH>
+              ) : null}
             </tr>
           </THead>
           <TBody>
             {shown.map((p) => (
-              <tr key={p.id}>
-                <TD className="whitespace-nowrap text-ink-2">{formatDay(p.receivedOn)}</TD>
-                <TD className="py-2">
-                  <p className="text-ink">{paymentLabel(p, paymentMethodLabel)}</p>
-                  {p.feeCents > 0 ? <p className="text-xs text-muted">Card fee {formatMoney(p.feeCents)}, from operating</p> : null}
-                  {p.status === "failed" && p.failureMessage ? <p className="text-xs text-danger">{p.failureMessage}</p> : null}
-                  {p.status === "processing" && p.settlesOn ? <p className="text-xs text-muted">Arrives by {formatDay(p.settlesOn)}</p> : null}
-                </TD>
-                <TD className="whitespace-nowrap text-ink-2">{p.destination === "trust" ? <Badge tone="blue">Trust</Badge> : "Operating"}</TD>
-                <TD>
-                  <PaymentStatusBadge status={p.status} />
-                </TD>
-                <TD numeric>{formatMoney(p.amountCents)}</TD>
-              </tr>
+              <Fragment key={p.id}>
+                <tr>
+                  <TD className="whitespace-nowrap text-ink-2">{formatDay(p.receivedOn)}</TD>
+                  <TD className="py-2">
+                    <p className="text-ink">{paymentLabel(p, paymentMethodLabel)}</p>
+                    {p.feeCents > 0 ? <p className="text-xs text-muted">Card fee {formatMoney(p.feeCents)}, from operating</p> : null}
+                    {p.status === "failed" && p.failureMessage ? <p className="text-xs text-danger">{p.failureMessage}</p> : null}
+                    {p.status === "processing" && p.settlesOn ? <p className="text-xs text-muted">Arrives by {formatDay(p.settlesOn)}</p> : null}
+                  </TD>
+                  <TD className="whitespace-nowrap text-ink-2">{p.destination === "trust" ? <Badge tone="blue">Trust</Badge> : "Operating"}</TD>
+                  <TD>
+                    <PaymentStatusBadge payment={p} />
+                  </TD>
+                  <TD numeric>{formatMoney(p.amountCents)}</TD>
+                  {actions ? <TD className="w-20 py-1.5 text-right">{canRefund(p) ? <RefundPayment invoice={invoice} payment={p} /> : null}</TD> : null}
+                </tr>
+                {(refunds ?? [])
+                  .filter((r) => r.paymentId === p.id)
+                  .map((r) => (
+                    <RefundRow key={r.id} refund={r} payment={p} actions={actions} />
+                  ))}
+              </Fragment>
             ))}
           </TBody>
         </Table>
@@ -78,6 +117,29 @@ export function InvoicePayments({ invoice, payments, today, payPath }: { invoice
         All payments
       </Link>
     </section>
+  );
+}
+
+/** Money that went back, under the payment it came from. */
+function RefundRow({ refund: r, payment, actions }: { refund: InvoiceRefund; payment: InvoicePayment; actions: boolean }) {
+  // One sent another way after it was refused went back by that; the rest, the way the payment came.
+  const by = r.method === "card" ? paymentLabel(payment, paymentMethodLabel) : paymentLabel({ method: r.method, reference: r.reference, cardLast4: null }, paymentMethodLabel);
+  return (
+    <tr>
+      <TD className="whitespace-nowrap text-ink-2">{formatDay(r.refundedOn)}</TD>
+      <TD className="py-2 pl-6">
+        <p className="text-ink">Refund · {by}</p>
+        {r.reason ? <p className="text-xs text-muted">{r.reason}</p> : null}
+        {r.status === "failed" && r.failureMessage ? <p className="text-xs text-danger">{r.failureMessage}</p> : null}
+        {r.status === "pending" && r.settlesOn ? <p className="text-xs text-muted">Arrives by {formatDay(r.settlesOn)}</p> : null}
+      </TD>
+      <TD className="whitespace-nowrap text-ink-2">{r.toTrust ? "Back to trust" : r.fromAccount === "trust" ? <Badge tone="blue">Trust</Badge> : "Operating"}</TD>
+      <TD>
+        <Badge tone={REFUND_TONE[r.status]}>{REFUND_STATUS_LABELS[r.status]}</Badge>
+      </TD>
+      <TD numeric>{formatMoney(-r.amountCents)}</TD>
+      {actions ? <TD /> : null}
+    </tr>
   );
 }
 
