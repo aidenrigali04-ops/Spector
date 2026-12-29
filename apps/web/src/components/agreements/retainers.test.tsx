@@ -139,7 +139,7 @@ describe("the agreement's page", () => {
 
   it("says what will be asked, then the request, with the way to it", () => {
     show("sent", asks);
-    expect(section()!.textContent).toBe("The client is asked for a $2,500.00 retainer once everyone has signed, due within 7 days of everyone signing.");
+    expect(section()!.textContent).toBe("The client is asked for a $2,500.00 retainer once everyone has signed, due within 7 days.");
     show("completed", { ...asks, request: { id: "r1", status: "open", dueOn: "2026-12-26", receivedCents: 100_000 } });
     expect(section()!.textContent).toContain("The client was asked for a $2,500.00 retainer, due Dec 26, 2026. $1,000.00 has come in.");
     expect(section()!.querySelector("a")!.getAttribute("href")).toBe("/invoices/retainers/r1");
@@ -208,7 +208,7 @@ describe("the page the client signs on", () => {
   it("says before they sign that they'll be asked, how much and when, with nothing to pay yet", () => {
     open(VIEW, { amountCents: 250_000, dueInDays: 7, request: null });
     expect(note()!.textContent).toContain("A $2,500.00 retainer");
-    expect(note()!.textContent).toContain("Once everyone has signed, Hale & Ortiz LLP asks you for it, due within 7 days of everyone signing.");
+    expect(note()!.textContent).toContain("Once everyone has signed, Hale & Ortiz LLP asks you for it, due within 7 days. It goes into");
     expect(pay()).toBeUndefined();
   });
 

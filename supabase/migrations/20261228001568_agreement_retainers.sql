@@ -20,7 +20,7 @@ begin
       create policy first on private.first_policy using (true);
       drop table private.first_policy;
       lock table public.notifications in access exclusive mode;
-      lock table public.agreements, public.retainer_requests in share row exclusive mode;
+      lock table public.agreements, public.retainer_requests, public.workspaces in share row exclusive mode;
       perform set_config('lock_timeout', usual, true);
       return;
     exception when lock_not_available then
@@ -34,7 +34,7 @@ $$;
 -- ───────────────────────────── what is asked ─────────────────────────────
 create table public.agreement_retainers (
   agreement_id uuid primary key,
-  workspace_id uuid not null,
+  workspace_id uuid not null references public.workspaces (id) on delete cascade,
   amount_cents bigint not null check (amount_cents between 1 and 9999999999),
   -- From the day everyone has signed, which nobody knows when it's sent.
   due_in_days integer not null check (due_in_days between 0 and 365),
@@ -53,6 +53,7 @@ create table public.agreement_retainers (
 create index agreement_retainers_agreement on public.agreement_retainers (agreement_id, workspace_id);
 create index agreement_retainers_request on public.agreement_retainers (retainer_id, workspace_id);
 create index agreement_retainers_set_by on public.agreement_retainers (set_by);
+create index agreement_retainers_firm on public.agreement_retainers (workspace_id);
 alter table public.agreement_retainers enable row level security;
 revoke all on public.agreement_retainers from anon, authenticated;
 grant select on public.agreement_retainers to authenticated;

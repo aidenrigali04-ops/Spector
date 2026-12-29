@@ -58,8 +58,8 @@ export interface SigningRetainer {
 /** The days to pay offered in the Send dialog, counted from the day everyone has signed. */
 export const RETAINER_DAYS = [0, 7, 14, 30] as const;
 
-/** "due the day it's signed", "due within 14 days of signing". */
-export const dueAfterSigning = (days: number): string => (days === 0 ? "due the day everyone has signed" : `due within ${days === 1 ? "a day" : `${days} days`} of everyone signing`);
+/** After "once everyone has signed": "due that day", "due within 14 days". */
+export const dueAfterSigning = (days: number): string => (days === 0 ? "due that day" : `due within ${days === 1 ? "a day" : `${days} days`}`);
 
 /** What the firm reads on the agreement's page. */
 export function retainerLine(asks: NonNullable<AgreementRetainer["asks"]>): string {
