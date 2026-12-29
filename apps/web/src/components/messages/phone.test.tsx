@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, createRef, useState } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import { createRoot, hydrateRoot, type Root } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui";
 import type { ChannelView } from "@/server/messages/channel";
@@ -267,6 +268,21 @@ describe("what folds away when the keyboard leaves", () => {
       document.body.dispatchEvent(new Event("pointerup", { bubbles: true }));
       expect(shown()).toBe("true");
     });
+    await later();
+    expect(shown()).toBe("false");
+  });
+
+  it("stays for that press when the keyboard was there before React was", async () => {
+    const host = document.body.appendChild(document.createElement("div"));
+    host.innerHTML = renderToString(<Tools />);
+    host.querySelector("textarea")!.focus();
+    act(() => root.unmount());
+    await act(async () => void (root = hydrateRoot(host, <Tools />)));
+    await point("pointerdown");
+    await focus("div + button");
+    await later();
+    expect(shown()).toBe("true");
+    await point("pointerup");
     await later();
     expect(shown()).toBe("false");
   });
