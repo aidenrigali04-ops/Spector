@@ -27,6 +27,8 @@ export const DocsRecordsCase = z.object({
     differ: z.array(Pair),
     /** Each shown as the same. More is fine. */
     agree: z.array(Pair),
+    /** Each shown as one to compare by hand. More is fine. */
+    unclear: z.array(Pair).default([]),
     /** The document's words never put beside this record, or these words of it. */
     never: z.array(z.object({ words: z.string(), record: z.string().optional(), says: z.string().optional() })),
   }),
@@ -49,11 +51,11 @@ const overlap = (a: string, b: string) => flat(a).includes(flat(b)) || flat(b).i
 export function scoreDocsRecordsCase(c: DocsRecordsCase, got: DocRecordCheck): FeatureScore {
   const out = (pass: boolean, why: string): FeatureScore => ({ pass, why, got });
   if (got.status !== "compared" && got.status !== "unmatched") return out(false, `came back ${got.status}`);
-  const { differ, agree } = got.status === "compared" ? got : { differ: [], agree: [] };
+  const { differ, agree, unclear } = got.status === "compared" ? got : { differ: [], agree: [], unclear: [] };
   const is = (e: z.infer<typeof Pair>) => (pair: RecordPair) => pair.record.title === e.record && overlap(pair.words, e.words) && overlap(pair.says, e.says);
   const shown = (pair: RecordPair) => `“${pair.words}” and “${pair.says}” in ${pair.record.title}`;
 
-  const mixed = [...differ, ...agree].filter((pair) =>
+  const mixed = [...differ, ...agree, ...unclear].filter((pair) =>
     c.expect.never.some((n) => flat(pair.words).includes(flat(n.words)) && (!n.record || pair.record.title === n.record) && (!n.says || flat(pair.says).includes(flat(n.says)))),
   );
   if (mixed.length) return out(false, `not the same thing: ${mixed.map(shown).join(" | ")}`);
@@ -63,11 +65,13 @@ export function scoreDocsRecordsCase(c: DocsRecordsCase, got: DocRecordCheck): F
   if (missed.length) return out(false, `not shown as different: ${missed.map((e) => `${e.words} (${e.record})`).join(" | ")}`);
   const unfound = c.expect.agree.filter((e) => !agree.some(is(e)));
   if (unfound.length) return out(false, `not found in both: ${unfound.map((e) => `${e.words} (${e.record})`).join(" | ")}`);
+  const unsaid = c.expect.unclear.filter((e) => !unclear.some(is(e)));
+  if (unsaid.length) return out(false, `not left to the person: ${unsaid.map((e) => `${e.words} (${e.record})`).join(" | ")}`);
   return out(true, "what differs, and only that");
 }
 
 export const docsRecords: FeatureEval = {
   name: "docs-records",
   promptVersion: DOC_RECORDS_PROMPT_VERSION,
-  cases: () => loadDocsRecordsCases().map((c) => ({ id: c.id, run: async (model) => scoreDocsRecordsCase(c, await runDocsRecordsCase(c, model)) })),
+  cases: () => loadDocsRecordsCases().map((c) => ({ id: c.id, group: "records", run: async (model) => scoreDocsRecordsCase(c, await runDocsRecordsCase(c, model)) })),
 };

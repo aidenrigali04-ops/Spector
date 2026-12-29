@@ -1493,7 +1493,8 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - "Lease Year" counts as a use of "Lease" where the document defines neither it nor uses it as a term of its own.
 - Add to calendar doesn't know whether the date is on the calendar already. The checks against the records are to say so.
 - Check the records shows what differs and changes nothing. Putting the record's words into the text, as a suggestion, comes with Smart fill.
-- Check the records reads a long agreement where it talks of the document's figures, and not whole.
+- Check the records reads a long agreement where it talks of the document's figures, and names it as read in part. It goes by the first 200 different words around them, so a very long document's later figures count for less.
+- Check the records leaves a time with no time zone to the person when the other side names one. The calendar's own times are in the firm's zone, and it doesn't say so to Spector.
 - Check the records doesn't compare an amount with a sum of others, or a date with one that has to be worked out.
 - What changed compares with the last 15 versions and every named one. An older one without a name is in Version history.
 - The word before a document goes out can't hold the browser's own File > Print, and doesn't count a blank in a header or a footer.

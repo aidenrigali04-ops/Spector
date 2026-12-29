@@ -45,6 +45,52 @@ describe("what a document is checked against", () => {
     expect(kinds(await checked({ kinds: ["unbilled"] }))).toEqual(new Set(["unbilled"]));
   });
 
+  it("is what's so now: no draft, nothing void or expired, and what to know of the rest", async () => {
+    const seen = async (ask: Partial<RecordsAsk> = {}) => (await checked(ask)).records;
+    const add = (title: string, status: string) =>
+      server(
+        `insert into public.agreements (workspace_id, client_id, matter_id, title, status, body_text, owner_id, created_by, sent_at, voided_at)
+         values ($1, $2, $3, $4, $5, 'The hourly rate is $450.', $6, $6, case when $5 <> 'draft' then now() end, case when $5 = 'voided' then now() end) returning id`,
+        [SEED.firmId, bellhaven, contractDispute, title, status, dana],
+      );
+    for (const status of ["draft", "voided", "expired", "declined"]) await add(`Now ${status}`, status);
+    await add("Now sent", "sent");
+    try {
+      const records = await seen();
+      expect(records.filter((r) => r.title.startsWith("Now")).map((r) => [r.title, r.mark])).toEqual([["Now sent", "Not signed by everyone yet"]]);
+      expect(records.find((r) => r.title.startsWith("Engagement letter"))).not.toHaveProperty("mark");
+      expect(records.filter((r) => r.kind === "invoice").every((r) => !/^Status: (?:draft|void)/.test(r.text))).toBe(true);
+      // A question about the matter is still answered from all of them.
+      expect((await read(dana)).records.map((r) => r.title)).toContain("Now draft");
+    } finally {
+      await server("delete from public.agreements where title like 'Now %'");
+    }
+  });
+
+  it("reads the calendar two months back and a year ahead, and says when an agreement was read in part", async () => {
+    const days = [-10, 30, 90, 300];
+    for (const n of days)
+      await server(
+        `insert into public.events (workspace_id, title, client_id, matter_id, organizer_id, created_by, starts_at, ends_at, time_zone)
+         values ($1, $2, $3, $4, $5, $5, now() + make_interval(days => $6), now() + make_interval(days => $6, hours => 1), 'America/New_York') returning id`,
+        [SEED.firmId, `Hearing ${n} days on`, bellhaven, contractDispute, dana, n],
+      );
+    await server(
+      `insert into public.agreements (workspace_id, client_id, matter_id, title, status, body_text, owner_id, created_by, sent_at) values ($1, $2, $3, 'Long lease', 'sent', $4, $5, $5, now()) returning id`,
+      [SEED.firmId, bellhaven, contractDispute, Array.from({ length: 300 }, (_, i) => `Section ${i}. The parties shall keep records of the work in part ${i}.`).join("\n"), dana],
+    );
+    try {
+      const got = await checked({ kinds: ["event", "agreement"] });
+      expect(got.records.filter((r) => r.title.startsWith("Hearing ")).map((r) => r.title).toSorted()).toEqual(days.map((n) => `Hearing ${n} days on`).toSorted());
+      expect(got.notRead).toEqual([expect.stringMatching(/^Only the parts of .*“Long lease”.* closest to the document were read/)]);
+      const asked = await read(dana, { kinds: ["event"] });
+      expect(asked.records.filter((r) => r.title.startsWith("Hearing ")).map((r) => r.title)).toEqual(["Hearing 30 days on"]);
+    } finally {
+      await server("delete from public.events where title like 'Hearing %'");
+      await server("delete from public.agreements where title = 'Long lease'");
+    }
+  });
+
   it("looks up nobody the document's figures come with", async () => {
     const got = await checked({ bearOn: "Ridgeway 2026-0003 pays 450" });
     expect(all(got)).not.toMatch(/ridgeway/i);

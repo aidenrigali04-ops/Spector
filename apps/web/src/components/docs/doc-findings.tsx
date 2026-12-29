@@ -35,7 +35,7 @@ export const NONE_FOUND: Record<FindingAsk["kind"], string> = {
   terms: "Spector found no defined terms in the document.",
   dates: "Spector found no dates or deadlines to act on in the document.",
   changes: "The text is the same as it was then.",
-  records: "Spector found no amount, date or name in the document that the records you can open state too.",
+  records: "Spector found nothing in the document to compare with the records you can open.",
 };
 
 /** The things to look for, above the question box. */
@@ -154,7 +154,7 @@ export function Findings({ findings, onGoTo, doc }: FindingsProps) {
 }
 
 /** The document against the firm's records: what differs, with both places, and what's the same behind a line. */
-export function RecordCheck({ check: { differ, agree }, notRead, onGoTo }: { check: Extract<DocRecordCheck, { status: "compared" }>; notRead: readonly string[]; onGoTo: (link: PassageLink) => void }) {
+export function RecordCheck({ check: { differ, agree, unclear, dropped }, notRead, onGoTo }: { check: Extract<DocRecordCheck, { status: "compared" }>; notRead: readonly string[]; onGoTo: (link: PassageLink) => void }) {
   return (
     <div className="flex flex-col gap-3">
       {differ.length ? (
@@ -162,58 +162,70 @@ export function RecordCheck({ check: { differ, agree }, notRead, onGoTo }: { che
           <h3 className="text-xs font-semibold text-ink">Different in the records</h3>
           <ul className="flex flex-col gap-3">
             {differ.map((pair, i) => (
-              <li key={i} className="flex flex-col gap-1">
-                <p className="font-semibold">{pair.about}</p>
-                <Side says={`Here: “${pair.words}”`}>
-                  <PassageButton link={pair.from} onGoTo={onGoTo} />
-                  {pair.suggested ? <OnlySuggested /> : null}
-                </Side>
-                <Side says={`On file: “${pair.says}”`}>
-                  <RecordLinks records={[pair.record]} />
-                </Side>
+              <Pair key={i} pair={pair} onGoTo={onGoTo}>
                 {pair.same.length ? (
-                  <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+                  <p className="flex min-h-6 flex-wrap items-center gap-x-3 gap-y-2 text-xs text-muted">
                     The same as here in
                     <RecordLinks records={pair.same} />
                   </p>
                 ) : null}
-              </li>
+              </Pair>
             ))}
           </ul>
         </section>
-      ) : (
-        <p>Everything Spector could compare is the same in the records.</p>
-      )}
+      ) : agree.length ? (
+        <p>{unclear.length ? "Nothing Spector could compare is different in the records." : "Everything Spector compared is the same in the records."}</p>
+      ) : null}
+      {unclear.length ? (
+        <section className="flex flex-col gap-2">
+          <h3 className="text-xs font-semibold text-ink">Compare these yourself</h3>
+          <p className="text-xs text-muted">Spector can&apos;t tell whether these are the same.</p>
+          <ul className="flex flex-col gap-3">
+            {unclear.map((pair, i) => (
+              <Pair key={i} pair={pair} onGoTo={onGoTo} />
+            ))}
+          </ul>
+        </section>
+      ) : null}
       {agree.length ? (
         <details>
           <summary className={clsx("cursor-pointer rounded-sm text-xs font-semibold text-ink", FOCUS_RING)}>{agree.length} the same</summary>
           <ul className="mt-2 flex flex-col gap-3">
-            {agree.map((pair: RecordPair, i) => (
-              <li key={i} className="flex flex-col gap-1">
-                <p>
-                  {pair.about}: “{pair.words}”
-                </p>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <PassageButton link={pair.from} onGoTo={onGoTo} />
-                  {pair.suggested ? <OnlySuggested /> : null}
-                  <RecordLinks records={[pair.record]} />
-                </div>
-              </li>
+            {agree.map((pair, i) => (
+              <Pair key={i} pair={pair} onGoTo={onGoTo} />
             ))}
           </ul>
         </details>
       ) : null}
-      <p className="text-xs text-muted">Only what Spector found in both was compared. What&apos;s in one and not the other isn&apos;t listed.</p>
+      <LeftOut n={dropped} />
+      <p className="text-xs text-muted">Only what Spector found in both is here. Drafts, and what&apos;s void, declined or expired, weren&apos;t read.</p>
       <NotRead notRead={notRead} />
     </div>
   );
 }
 
+/** One thing the document and a record both state, in the words of each, with where they are. */
+const Pair = ({ pair, onGoTo, children }: { pair: RecordPair; onGoTo: (link: PassageLink) => void; children?: ReactNode }) => (
+  <li className="flex flex-col gap-1">
+    <p className="font-semibold">{pair.about}</p>
+    <Side says={`Here: “${pair.words}”`}>
+      <PassageButton link={pair.from} onGoTo={onGoTo} />
+      {pair.suggested ? <OnlySuggested /> : null}
+    </Side>
+    <Side says={`On file: “${pair.says}”`}>
+      <RecordLinks records={[pair.record]} />
+      {pair.mark ? <span className="text-xs text-chip-warn-ink">{pair.mark}</span> : null}
+    </Side>
+    {children}
+  </li>
+);
+
 /** The document doesn't say it yet. */
 const OnlySuggested = () => <span className="text-xs text-muted">Only suggested</span>;
 
 const Side = ({ says, children }: { says: string; children: ReactNode }) => (
-  <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+  // Tall enough that the link in it is no nearer than a fingertip to the next one's.
+  <div className="flex min-h-6 flex-wrap items-center gap-x-3 gap-y-2">
     <span>{says}</span>
     {children}
   </div>
@@ -280,7 +292,7 @@ function Terms({ terms, loose, dropped, onGoTo }: Extract<DocFindings, { status:
 
 /** What an answer named that isn't listed. */
 const LeftOut = ({ n }: { n: number }) =>
-  n ? <p className="text-xs text-muted">{n === 1 ? "One more was" : `${n} more were`} left out: Spector couldn&apos;t find {n === 1 ? "it" : "them"} in the text, or the list was full.</p> : null;
+  n ? <p className="text-xs text-muted">{n === 1 ? "One more was" : `${n} more were`} left out: Spector couldn&apos;t find {n === 1 ? "it" : "them"} where it said, or the list was full.</p> : null;
 
 function Links({ links, onGoTo, children }: { links: readonly PassageLink[]; onGoTo: (link: PassageLink) => void; children?: ReactNode }) {
   return (

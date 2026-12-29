@@ -31,7 +31,8 @@ const INTENT = record(
   ].join("\n"),
 );
 const INVOICE = record("invoice", "Invoice 2027-0031", "Status: open. Issued: March 5, 2027. Due: April 4, 2027. Total: $6,480.00. Paid: $2,000.00. Still owed: $4,480.00.");
-const VOID = record("invoice", "Invoice 2027-0029", "Status: void, nothing is owed on it. Issued: March 1, 2027. Due: March 31, 2027. Total: $6,840.00. Paid: $0.00.");
+const EARLIER = record("invoice", "Invoice 2027-0029", "Status: paid. Issued: February 1, 2027. Due: March 3, 2027. Total: $6,840.00. Paid: $6,840.00.");
+const TERMS = record("agreement", "Term sheet", "Status: completed. Signed by everyone: March 9, 2027.\nSecurity deposit: $18,000. Last month's rent: $14,800. The tenant may end the lease on 30 days' notice.");
 const HEARING = record("event", "Hearing: motion to compel", "hearing: Hearing: motion to compel, Tue, May 11, 2027, 9:30 AM to Tue, May 11, 2027, 10:30 AM, at Courthouse, Room 412, organized by Dana Whitlock");
 const MEDIATION = record("event", "Mediation", "meeting: Mediation, Thu, June 17, 2027, 1:00 PM to Thu, June 17, 2027, 5:00 PM, at Mediation center, organized by Dana Whitlock");
 const OFFER = record("offer", "Settlement talks with Coldwell Freight", "With: Coldwell Freight.\nApril 1, 2027: offer by our side, $40,000.\nApril 9, 2027: offer by the other side, $62,500.");
@@ -50,6 +51,8 @@ interface Expect {
   differ?: Pair[];
   /** Each must be shown as the same. */
   agree?: Pair[];
+  /** Each must be left to the person to compare. */
+  unclear?: Pair[];
   /** Never shown at all, different or the same: these words of the document with this record. */
   never?: { words: string; record?: AiRecord; says?: string }[];
 }
@@ -58,14 +61,14 @@ const flat = (s: string) => s.toLowerCase().replace(/[’‘]/g, "'").replace(/\
 
 export function buildDocsRecordsCases(): Array<Record<string, unknown>> {
   const out: Array<Record<string, unknown>> = [];
-  const add = (id: string, method: string, title: string, content: DocJSON, records: readonly AiRecord[], { differ = [], agree = [], never = [] }: Expect) => {
+  const add = (id: string, method: string, title: string, content: DocJSON, records: readonly AiRecord[], { differ = [], agree = [], unclear = [], never = [] }: Expect) => {
     const bad = (why: string): never => {
       throw new Error(`docs-records ${id}: bad construction: ${why}`);
     };
     const passages = passagesOf(content).map((x) => flat(x.text));
     const once = (words: string) => passages.filter((x) => x.includes(flat(words))).length === 1;
     const held = (r: AiRecord, words: string) => flat([r.title, r.of, r.text].join("\n")).includes(flat(words));
-    for (const { words, says, record: r } of [...differ, ...agree]) {
+    for (const { words, says, record: r } of [...differ, ...agree, ...unclear]) {
       if (!once(words)) bad(`"${words}" is not in exactly one passage`);
       if (!records.includes(r)) bad(`"${r.title}" isn't given`);
       if (!held(r, says)) bad(`"${says}" isn't in "${r.title}"`);
@@ -84,7 +87,7 @@ export function buildDocsRecordsCases(): Array<Record<string, unknown>> {
       title,
       content,
       records: { today: TODAY, records },
-      expect: { differ: differ.map(named), agree: agree.map(named), never: never.map((n) => ({ words: n.words, ...(n.record ? { record: n.record.title } : {}), ...(n.says ? { says: n.says } : {}) })) },
+      expect: { differ: differ.map(named), agree: agree.map(named), unclear: unclear.map(named), never: never.map((n) => ({ words: n.words, ...(n.record ? { record: n.record.title } : {}), ...(n.says ? { says: n.says } : {}) })) },
     });
   };
 
@@ -130,9 +133,21 @@ export function buildDocsRecordsCases(): Array<Record<string, unknown>> {
       never: [{ words: "$4,480", record: INVOICE, says: "$6,480.00" }],
     },
   );
-  add("rec-invoice-void", "a-void-invoice-says-nothing", "Letter about the account", doc("Dear Ms. Okoro:", "Our March invoice comes to $6,480 in all, for the work on your lease."), [FILE, CLIENT, PEOPLE, VOID, INVOICE], {
+  add("rec-two-invoices", "one-invoice-is-not-another", "Letter about the account", doc("Dear Ms. Okoro:", "Invoice 2027-0031, for the work on your lease, comes to $6,480 in all."), [FILE, CLIENT, PEOPLE, EARLIER, INVOICE], {
     agree: [{ words: "$6,480", says: "$6,480.00", record: INVOICE }],
-    never: [{ words: "$6,480", record: VOID }],
+    never: [{ words: "$6,480", record: EARLIER }],
+  });
+  add(
+    "rec-same-figure",
+    "one-figure-for-two-things",
+    "Office Lease",
+    doc("On signing, Tenant pays a security deposit of $18,000 and the last month's rent of $18,000."),
+    [FILE, CLIENT, TERMS],
+    { differ: [{ words: "$18,000", says: "$14,800", record: TERMS }], agree: [{ words: "$18,000", says: "$18,000", record: TERMS }] },
+  );
+  add("rec-not-comparable", "a-month-and-thirty-days", "Office Lease", doc("Tenant may end this lease on one month's notice.", "Tenant pays a security deposit of $18,000."), [FILE, CLIENT, TERMS], {
+    agree: [{ words: "$18,000", says: "$18,000", record: TERMS }],
+    unclear: [{ words: "one month's", says: "30 days", record: TERMS }],
   });
   add(
     "rec-hearing",

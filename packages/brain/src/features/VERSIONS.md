@@ -36,7 +36,7 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 
 ## Docs: against the records (`docs/record-check.ts`, `DOC_RECORDS_PROMPT_VERSION`)
 
-- `2026-12-29.1`: first version. One call on the quick profile's composer. The document and the records of its client and matter in; pairs out, each an amount, a date, a time or a name copied from the document beside the same thing copied from a record. The model doesn't say whether they match. Code finds each copy where it's said to be, compares the two however they're written, and drops a pair it can't compare. Not run live yet.
+- `2026-12-29.1`: first version. One call on the quick profile's composer. The document and the records of its client and matter in; pairs out, each an amount, a date, a time or a name copied from the document beside the same thing copied from a record. The model doesn't say whether they match. Code finds each copy where it's said to be and compares the two however they're written. A pair it can't compare is given to the person as one to look at. Not run live yet.
 
 ## Messages: reading a conversation (`messages/read.ts`, `CONVERSATION_PROMPT_VERSION`)
 

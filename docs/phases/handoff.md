@@ -123,7 +123,7 @@ Dec 29, about 5:45 am Pacific, after #367 merged. The newest migration on `main`
 | `docs-draft` | 22 | $0.35 |
 | `docs-proofread` | 16 | $0.20 |
 | `docs-findings` | 18 | $0.30 |
-| `docs-records` | 12 | $0.25 |
+| `docs-records` | 14 | $0.30 |
 | `messages-read`, `messages-catch-up`, `messages-search`, `messages-tasks` | 51 | $0.85 |
 | `meetings-read`, `meetings-tasks`, `meetings-recap` | 35 | $0.56 |
 
