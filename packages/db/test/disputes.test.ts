@@ -197,7 +197,7 @@ describe("answering", () => {
     expect(await said(respond(d.id, "Hello", [file(1, { content_type: "text/html" })]))).toMatch(/^23514/);
     expect(await said(respond(d.id, "Hello", [file(1, { size_bytes: "lots" })]))).toMatch(/^23514/);
     expect(await said(respond(d.id, "Hello", [file(1, { name: undefined })]))).toMatch(/^23514/);
-    expect(await said(respond(d.id, "Hello", [file(1, { size_bytes: 3_000_000 }), file(2, { size_bytes: 3_000_000 })]))).toMatch(/^23514 the bank takes up to 4.5/);
+    expect(await said(respond(d.id, "Hello", [file(1, { size_bytes: 3_000_000 }), file(2, { size_bytes: 3_000_000 })]))).toMatch(/^23514 the bank takes up to 4 MB/);
     expect(await said(respond(d.id, "Hello", [1, 2, 3, 4, 5, 6].map((n) => file(n))))).toMatch(/^23514 the bank takes up to 5/);
     expect((await dispute(d.provider.slice(3))).answer).toBeNull();
   });
@@ -268,6 +268,7 @@ describe("credit kept from a disputed payment", () => {
 
   it("waits for the bank, and is the client's again when the firm wins", async () => {
     const { p, d } = await disputed(100000, (id, p) => credit(id, 30000, { keeps: [{ payment_id: p, amount_cents: 30000 }] }));
+    expect((await pg.query<{ kept: number }>("select credit_cents::int as kept from public.payment_disputes where id = $1", [d.id])).rows).toEqual([{ kept: 30000 }]);
     expect(d.amount).toBe(100000);
     expect(await payment(p)).toEqual({ refunded: 0, kept: 30000, disputed: 70000 });
     const held = await lot(p);

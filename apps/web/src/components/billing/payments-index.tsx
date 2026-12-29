@@ -62,7 +62,7 @@ export function PaymentsIndex({
       {waiting.length > 0 ? (
         <Callout
           tone="danger"
-          title={waiting.length === 1 ? `A client's bank disputed a ${formatMoney(waiting[0]!.amountCents)} payment` : `${waiting.length} disputed payments need an answer`}
+          title={waiting.length === 1 ? `A client's bank disputed ${formatMoney(waiting[0]!.disputeAmountCents ?? waiting[0]!.amountCents)}` : `${waiting.length} disputed payments need an answer`}
           action={
             <Button asChild size="sm">
               <Link href={`/invoices/${waiting[0]!.invoiceId}`}>Open {waiting.length === 1 ? "" : "the first, "}{waiting[0]!.invoiceNumber}</Link>

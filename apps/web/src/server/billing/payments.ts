@@ -24,6 +24,7 @@ const paymentColumns = (disputes: boolean) => `p.id::text as id, p.method::text 
   coalesce((to_jsonb(p) ->> 'refunded_cents')::float8, 0) as "refundedCents",
   coalesce((to_jsonb(p) ->> 'kept_cents')::float8, 0) as "keptCents",
   coalesce((to_jsonb(p) ->> 'disputed_cents')::float8, 0) as "disputedCents",
+  ${disputes ? "(select d.amount_cents::float8 from public.payment_disputes d where d.payment_id = p.id)" : "null"} as "disputeAmountCents",
   ${disputes ? "(select d.status from public.payment_disputes d where d.payment_id = p.id)" : "null"} as "disputeStatus",
   ${disputes ? "coalesce((select d.fee_cents::float8 from public.payment_disputes d where d.payment_id = p.id), 0)" : "0"} as "disputeFeeCents",
   ${disputes ? "(select d.respond_by::text from public.payment_disputes d where d.payment_id = p.id and d.status = 'needs_response' and d.responded_at is null)" : "null"} as "disputeRespondBy",
@@ -51,21 +52,23 @@ export async function readInvoiceRefundsOn(q: Queryable, invoiceId: string): Pro
   return rows<InvoiceRefund>(q, `select ${REFUND_COLUMNS} from public.refunds r where r.invoice_id = $1 order by r.created_at, r.id`, [invoiceId]);
 }
 
-/** Every payment the member can see, newest first, with the month's figures on the firm's clock. */
+/** The newest 500 payments the member can see, and any older one a bank is deciding on, with the month's figures on the firm's clock. */
 export async function readPaymentsOn(q: Queryable, firmId: string): Promise<{ rows: PaymentListRow[]; summary: PaymentsSummary; today: string }> {
   const [refunds, disputes] = [await hasRefunds(q), await hasDisputes(q)];
   const list = await rows<PaymentListRow>(
     q,
-    `select ${paymentColumns(disputes)},
+    `with newest as (
+       select x.id from public.payments x where x.workspace_id = $1 and x.status <> 'requires_payment_method' order by x.created_at desc, x.id limit 500)
+     select ${paymentColumns(disputes)},
             ${refunds ? "(select coalesce(sum(r.amount_cents), 0)::float8 from public.refunds r where r.payment_id = p.id and r.status = 'failed')" : "0"} as "refundNotSentCents",
             i.id::text as "invoiceId", i.number as "invoiceNumber", c.name as "clientName", m.name as "matterName"
        from public.payments p
        join public.invoices i on i.id = p.invoice_id
        join public.clients c on c.id = i.client_id
        join public.matters m on m.id = i.matter_id
-      where p.workspace_id = $1 and p.status <> 'requires_payment_method'
-      order by p.created_at desc, p.id
-      limit 500`,
+      where p.id in (select n.id from newest n)
+         ${disputes ? "or p.id in (select d.payment_id from public.payment_disputes d where d.workspace_id = $1 and d.status in ('needs_response', 'under_review'))" : ""}
+      order by p.created_at desc, p.id`,
     [firmId],
   );
   const today = (await row<{ today: string }>(q, "select private.billing_today($1)::text as today", [firmId]))!.today;

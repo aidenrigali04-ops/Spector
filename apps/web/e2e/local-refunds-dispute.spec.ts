@@ -83,7 +83,7 @@ test.describe("Dana answers a client's bank", () => {
     await shot(page, "dispute-1-invoice");
 
     await page.goto("/invoices/payments");
-    const waiting = page.getByRole("alert").filter({ hasText: "A client's bank disputed a $1,000.00 payment" });
+    const waiting = page.getByRole("alert").filter({ hasText: "A client's bank disputed $1,000.00" });
     await expect(waiting.getByRole("link", { name: `Open ${won.number}` })).toBeVisible();
     const filter = page.getByRole("radio", { name: "Disputed" });
     await expectHydrated(filter);

@@ -1,5 +1,5 @@
 import "server-only";
-import { checkDisputeFile, DISPUTE_ANSWER_MAX, DISPUTE_FILES_BYTES } from "@spector/core";
+import { checkDisputeFile, DISPUTE_ANSWER_MAX, DISPUTE_FILES_BYTES, DISPUTE_FILES_TOO_BIG } from "@spector/core";
 import type { Queryable } from "@spector/db";
 import type { InvoiceDispute } from "@/lib/billing-pay";
 import { firmDbFromEnv } from "@/lib/db";
@@ -27,7 +27,7 @@ export async function readInvoiceDisputesOn(q: Queryable, invoiceId: string): Pr
   if (!(await hasDisputes(q))) return [];
   return rows<InvoiceDispute>(
     q,
-    `select d.id::text as id, d.payment_id::text as "paymentId", d.status, d.reason, d.amount_cents::float8 as "amountCents", d.fee_cents::float8 as "feeCents",
+    `select d.id::text as id, d.payment_id::text as "paymentId", d.status, d.reason, d.amount_cents::float8 as "amountCents", d.credit_cents::float8 as "creditCents", d.fee_cents::float8 as "feeCents",
             d.opened_on::text as "openedOn", d.respond_by::text as "respondBy", d.decides_on::text as "decidesOn", d.closed_on::text as "closedOn", d.answer,
             (d.responded_at at time zone coalesce(w.timezone, 'UTC'))::date::text as "respondedOn",
             (select coalesce(nullif(pr.display_name, ''), pr.email) from public.profiles pr where pr.id = d.responded_by) as "respondedByName",
@@ -68,7 +68,7 @@ export function disputeRefusal(error: DbError, what: string): { ok: false; messa
   if (error.code === "SP403") return { ok: false, message: "Only the matter's lead attorney, an admin or the owner can answer a dispute." };
   if (error.code === "SP409") return { ok: false, message: "This dispute has already been answered. Reload to see it." };
   if (error.code === "23514" && /time to answer/.test(said)) return { ok: false, message: "The bank's time for an answer has passed. Reload to see the dispute as it stands." };
-  if (error.code === "23514" && /4\.5 MB/.test(said)) return { ok: false, message: "The bank takes up to 4.5 MB in all." };
+  if (error.code === "23514" && /4 MB/.test(said)) return { ok: false, message: DISPUTE_FILES_TOO_BIG };
   if (error.code === "23514" && /up to 5 files/.test(said)) return { ok: false, message: "The bank takes up to 5 files." };
   console.error(`[spector] Could not ${what}`, error.code, said);
   return { ok: false, message: "Something went wrong. Try again." };
@@ -80,7 +80,8 @@ export function disputeRefusal(error: DbError, what: string): { ok: false; messa
  * next billing run hands it over.
  */
 export async function answerDispute(disputeId: string, answer: DisputeAnswer, env: Env = process.env): Promise<DisputeAnswered> {
-  const text = answer.text.trim();
+  // A form sends each line break as two characters, and the box counted one.
+  const text = answer.text.replace(/\r\n?/g, "\n").trim();
   if (text === "" || text.length > DISPUTE_ANSWER_MAX) return { ok: false, message: "Write what the bank should know, in up to 5,000 characters." };
   for (const [i, f] of answer.files.entries()) {
     const problem = checkDisputeFile({ type: f.type, size: f.bytes.length }, answer.files.slice(0, i).map((o) => ({ size: o.bytes.length })));

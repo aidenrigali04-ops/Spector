@@ -39,10 +39,9 @@ describe("the answer Spector starts", () => {
   const facts = { firmName: "Hale & Ortiz", number: "HO-2026-0412", totalCents: 125000, issuedOn: "2026-12-02", paidCents: 125000, paidOn: "2026-12-10", last4: "0259" };
 
   it("gives the dates and amounts, and nothing about the work", () => {
-    expect(disputeAnswer({ ...facts, sentOn: "2026-12-02", viewedOn: "2026-12-05" })).toBe(
+    expect(disputeAnswer({ ...facts, sentOn: "2026-12-02" })).toBe(
       "Hale & Ortiz issued invoice HO-2026-0412 for $1,250.00 on Dec 2, 2026 for legal services.\n" +
         "It was emailed to the client on Dec 2, 2026.\n" +
-        "The client opened it on Dec 5, 2026.\n" +
         "The client paid $1,250.00 on Dec 10, 2026 on the invoice's payment page, with the card ending 0259.",
     );
   });
@@ -64,7 +63,7 @@ describe("files for the bank", () => {
   });
 
   it("holds the bank's limit for all of them together", () => {
-    expect(checkDisputeFile({ type: "image/png", size: 2_000_000 }, [{ size: 3_000_000 }])).toMatch(/4\.5 MB/);
+    expect(checkDisputeFile({ type: "image/png", size: 2_000_000 }, [{ size: 3_000_000 }])).toMatch(/4 MB/);
     expect(checkDisputeFile({ type: "image/png", size: 10 }, Array.from({ length: 5 }, () => ({ size: 10 })))).toMatch(/5 files/);
   });
 });

@@ -1,3 +1,4 @@
+import { DISPUTE_FILES_TOO_BIG } from "@spector/core";
 import { unstable_rethrow } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -18,7 +19,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/billing/dis
   if (!foundationOn(process.env)) return answer({ ok: false, message: FAILED }, 404);
   if (!fromThisSite(request)) return answer({ ok: false, message: FAILED }, 403);
   if (!request.headers.get("content-type")?.toLowerCase().startsWith("multipart/form-data")) return answer({ ok: false, message: FAILED }, 415);
-  if (Number(request.headers.get("content-length") ?? 0) > MAX_ANSWER_BYTES) return answer({ ok: false, message: "The bank takes up to 4.5 MB in all." }, 413);
+  if (Number(request.headers.get("content-length") ?? 0) > MAX_ANSWER_BYTES) return answer({ ok: false, message: DISPUTE_FILES_TOO_BIG }, 413);
   try {
     if (!(await currentMember())) return answer({ ok: false, message: FAILED }, 404);
     const { id } = await ctx.params;

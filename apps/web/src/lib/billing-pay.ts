@@ -26,6 +26,8 @@ export interface InvoicePayment {
   keptCents: number;
   /** What the client's bank holds of it while it decides a dispute, or took back when the firm lost one. */
   disputedCents: number;
+  /** How much its dispute is for: what hadn't been refunded. */
+  disputeAmountCents: number | null;
   /** Where its dispute stands, and the last day to answer it. Null when it was never disputed. */
   disputeStatus: DisputeStatus | null;
   /** What the processor charged for the dispute, from operating. */
@@ -40,6 +42,8 @@ export interface InvoiceDispute {
   status: DisputeStatus;
   reason: DisputeReason;
   amountCents: number;
+  /** How much of it had been kept as the client's credit: the rest is what the payment paid on this invoice. */
+  creditCents: number;
   /** The processor's fee, always from operating. */
   feeCents: number;
   openedOn: string;

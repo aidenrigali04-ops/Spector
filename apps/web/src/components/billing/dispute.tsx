@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  checkDisputeFile, DISPUTE_ANSWER_MAX, DISPUTE_FILE_TYPES, DISPUTE_REASON_HELP, DISPUTE_REASON_LABELS, disputeAnswer, firmDate, formatMoney,
+  checkDisputeFile, DISPUTE_ANSWER_MAX, DISPUTE_FILE_TYPES, DISPUTE_REASON_HELP, DISPUTE_REASON_LABELS, DISPUTE_FILES_TOO_BIG, disputeAnswer, firmDate, formatMoney,
 } from "@spector/core";
 import { X } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -34,6 +34,8 @@ export function DisputeNotice({
   remindersOn: boolean;
 }) {
   const amount = formatMoney(d.amountCents);
+  // What the payment still pays on this invoice; the rest was kept as the client's credit.
+  const paidHere = d.amountCents - d.creditCents;
   if (d.status === "won") return null;
   if (d.status === "lost") {
     // Said until the invoice is settled some other way.
@@ -41,7 +43,7 @@ export function DisputeNotice({
     return (
       <Callout tone="warn" title={`The client's bank took back ${amount}`}>
         {d.accepted ? "The firm accepted the dispute" : d.answer === null ? "No answer reached the bank in time" : "The bank decided for the client"}
-        {d.closedOn ? ` on ${formatDay(d.closedOn)}` : ""}, so this invoice is owed again.
+        {d.closedOn ? ` on ${formatDay(d.closedOn)}` : ""}, so {d.creditCents > 0 ? `${formatMoney(paidHere)} is owed again here, and the ${formatMoney(d.creditCents)} kept as their credit is gone` : "this invoice is owed again"}.
         {d.answer === null ? null : (
           <div className="mt-2">
             <SeeAnswer dispute={d} />
@@ -73,7 +75,7 @@ export function DisputeNotice({
           <ActionDialog
             label="Accept dispute"
             title="Accept the dispute?"
-            description={`The client keeps the ${amount} and this invoice is owed again. The ${formatMoney(d.feeCents)} dispute fee isn't returned. This can't be undone.`}
+            description={`The client keeps the ${amount}${afterAccepting(paidHere, d.creditCents)} The ${formatMoney(d.feeCents)} dispute fee isn't returned. This can't be undone.`}
             confirm="Accept dispute"
             confirmVariant="destructive"
             run={() => acceptDispute(d.id)}
@@ -84,6 +86,13 @@ export function DisputeNotice({
       )}
     </Callout>
   );
+}
+
+/** What accepting does to the books. Credit used on other invoices is owed again there. */
+function afterAccepting(paidHere: number, creditCents: number): string {
+  if (creditCents === 0) return " and this invoice is owed again.";
+  const credit = `the ${formatMoney(creditCents)} kept as their credit is taken back, from any invoice that used it`;
+  return paidHere > 0 ? `. ${formatMoney(paidHere)} is owed again on this invoice, and ${credit}.` : `, and ${credit}. Nothing more is owed on this one.`;
 }
 
 const size = (bytes: number) => (bytes >= 100_000 ? `${(bytes / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1000))} KB`);
@@ -138,17 +147,13 @@ function RespondForm({ invoice, dispute: d, payment, close }: { invoice: Invoice
   const { notify } = useShell();
   const pdf = useId();
   const [text, setText] = useState(() => {
-    const first = (type: "sent" | "viewed") => {
-      const at = invoice.events.filter((e) => e.type === type).map((e) => e.at).sort()[0];
-      return at ? firmDate(new Date(at), invoice.firm.timeZone) : null;
-    };
+    const sentAt = invoice.events.filter((e) => e.type === "sent").map((e) => e.at).sort()[0];
     return disputeAnswer({
       firmName: invoice.firm.name,
       number: invoice.number ?? "",
       totalCents: invoice.totalCents,
       issuedOn: invoice.issuedOn ?? d.openedOn,
-      sentOn: first("sent"),
-      viewedOn: first("viewed"),
+      sentOn: sentAt ? firmDate(new Date(sentAt), invoice.firm.timeZone) : null,
       paidCents: payment?.amountCents ?? d.amountCents,
       paidOn: payment?.receivedOn ?? d.openedOn,
       last4: payment?.cardLast4 ?? null,
@@ -184,7 +189,10 @@ function RespondForm({ invoice, dispute: d, payment, close }: { invoice: Invoice
       if (withInvoice) body.set("withInvoice", "1");
       for (const f of files) body.append("file", f);
       const r = await fetch(`/api/billing/disputes/${d.id}/answer`, { method: "POST", body })
-        .then((res) => res.json() as Promise<{ ok: boolean; message?: string }>)
+        .then((res) =>
+          // Refused by the host before Spector saw it, a 413 isn't ours to read.
+          res.status === 413 ? { ok: false, message: DISPUTE_FILES_TOO_BIG } : (res.json() as Promise<{ ok: boolean; message?: string }>),
+        )
         .catch(() => ({ ok: false, message: "Couldn't reach Spector. Check your connection, then try again." }));
       if (!r.ok) return setError(r.message ?? "Something went wrong. Try again.");
       close();
@@ -215,7 +223,7 @@ function RespondForm({ invoice, dispute: d, payment, close }: { invoice: Invoice
         )}
       </Field>
       <div className="flex flex-col gap-2">
-        <Field label="Files" hint="PDF, JPEG or PNG. Up to 5 files, 4.5 MB in all." optional>
+        <Field label="Files" hint="PDF, JPEG or PNG. Up to 5 files, 4 MB in all." optional>
           {({ id, describedBy }) => (
             <input
               id={id}

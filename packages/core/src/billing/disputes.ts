@@ -27,8 +27,8 @@ export const DISPUTE_REASON_LABELS: Record<DisputeReason, string> = {
 };
 /** What helps an answer to each. */
 export const DISPUTE_REASON_HELP: Record<DisputeReason, string> = {
-  fraudulent: "Show that the client was sent the invoice and paid it: when it went, when they opened it, and any message where they mention it.",
-  unrecognized: "Show that the client was sent the invoice and paid it: when it went, when they opened it, and any message where they mention it.",
+  fraudulent: "Show that the client was sent the invoice and paid it: when it went, how it was paid, and any message where they mention it.",
+  unrecognized: "Show that the client was sent the invoice and paid it: when it went, how it was paid, and any message where they mention it.",
   duplicate: "Show that each payment was for a different invoice.",
   product_not_received: "Show that the services were agreed and given: the signed fee agreement and the dates of the work.",
   credit_not_processed: "Show that no refund was owed, or the refund you sent.",
@@ -48,15 +48,16 @@ export const disputeIsOpen = (s: DisputeStatus) => s === "needs_response" || s =
 export const DISPUTE_ANSWER_MAX = 5000;
 export const DISPUTE_FILE_TYPES = ["application/pdf", "image/jpeg", "image/png"] as const;
 export const DISPUTE_FILES_MAX = 5;
-/** What the bank reads, all files together. */
-export const DISPUTE_FILES_BYTES = 4_500_000;
+/** What can be sent, all files together: Stripe takes 4.5 MB, and the host a request of about as much, answer included. */
+export const DISPUTE_FILES_BYTES = 4_000_000;
+export const DISPUTE_FILES_TOO_BIG = "Files can be up to 4 MB in all.";
 
 /** Why a file can't go to the bank with the ones already picked, or null. */
 export function checkDisputeFile(file: { type: string; size: number }, others: readonly { size: number }[]): string | null {
   if (!(DISPUTE_FILE_TYPES as readonly string[]).includes(file.type)) return "The bank takes a PDF, JPEG or PNG.";
   if (file.size < 1) return "That file is empty.";
   if (others.length >= DISPUTE_FILES_MAX) return `The bank takes up to ${DISPUTE_FILES_MAX} files.`;
-  if (others.reduce((sum, f) => sum + f.size, file.size) > DISPUTE_FILES_BYTES) return "The bank takes up to 4.5 MB in all.";
+  if (others.reduce((sum, f) => sum + f.size, file.size) > DISPUTE_FILES_BYTES) return DISPUTE_FILES_TOO_BIG;
   return null;
 }
 
@@ -66,7 +67,6 @@ export interface DisputeFacts {
   totalCents: number;
   issuedOn: string;
   sentOn?: string | null;
-  viewedOn?: string | null;
   paidCents: number;
   paidOn: string;
   last4: string | null;
@@ -77,13 +77,13 @@ const day = (iso: string) =>
 
 /**
  * The answer a person starts from: dates and amounts only. What the work was stays out, because a bank reads this and
- * the client's confidences aren't the firm's to give away.
+ * the client's confidences aren't the firm's to give away. Nor does it say the client opened the invoice: Spector records
+ * that the page was opened, by whoever had the link, someone at the firm included.
  */
 export function disputeAnswer(f: DisputeFacts): string {
   return [
     `${f.firmName} issued invoice ${f.number} for ${formatMoney(f.totalCents)} on ${day(f.issuedOn)} for legal services.`,
     f.sentOn ? `It was emailed to the client on ${day(f.sentOn)}.` : null,
-    f.viewedOn ? `The client opened it on ${day(f.viewedOn)}.` : null,
     `The client paid ${formatMoney(f.paidCents)} on ${day(f.paidOn)} on the invoice's payment page${f.last4 ? `, with the card ending ${f.last4}` : ""}.`,
   ]
     .filter(Boolean)

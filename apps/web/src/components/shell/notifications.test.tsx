@@ -346,7 +346,7 @@ describe("Notifications in the rail", () => {
     expect(opened!.textContent).toMatch(/^A client's bank disputes \$1,000\.00 on HO-2026-0412\. Answer by Tue, Dec 22Bellhaven contract dispute/);
     expect(opened!.getAttribute("href")).toBe("/invoices/i1");
     expect(won!.textContent).toMatch(/^You won the dispute on HO-2026-0412: the firm keeps \$1,000\.00/);
-    expect(lost!.textContent).toMatch(/^You lost the dispute on HO-2026-0412: \$1,000\.00 is owed again/);
+    expect(lost!.textContent).toMatch(/^You lost the dispute on HO-2026-0412: the client's bank took back \$1,000\.00/);
     for (const item of [opened, won, lost]) expect(item!.textContent).not.toContain("Former member");
     // Somebody who doesn't see billing any more is told no amount.
     expect(noticeText({ ...reminders[0]!, dispute: { state: "opened", invoice: null, cents: null, respondBy: null } })).toBe("A client's bank disputes a payment");

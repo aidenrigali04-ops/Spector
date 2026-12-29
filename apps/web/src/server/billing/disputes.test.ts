@@ -140,7 +140,10 @@ describe("a disputed payment", () => {
     expect(await about()).toEqual([
       expect.objectContaining({ kind: "dispute", recordName: "Bellhaven contract dispute", dispute: { state: "opened", invoice: number, cents: 100000, respondBy: d.respondBy } }),
     ]);
-    expect(await send(d.id, "Here is the invoice.")).toMatchObject({ status: 200, ok: true });
+    // 4,999 characters in the box, though the form sends 5,048.
+    const written = Array.from({ length: 50 }, () => "a".repeat(99)).join("\n");
+    expect(await send(d.id, written.replaceAll("\n", "\r\n"))).toMatchObject({ status: 200, ok: true });
+    expect((await disputeOn(id)).answer).toBe(written);
     expect(await about()).toEqual([]);
   });
 
@@ -229,7 +232,10 @@ describe("what the answer route refuses", () => {
     expect(await send("not-an-id", "Hello")).toMatchObject({ status: 404, ok: false });
     expect(await send(d.id, "  ")).toMatchObject({ ok: false, message: expect.stringContaining("what the bank should know") });
     expect(await send(d.id, "Hello", [file("Notes.txt", "text/plain", 10)])).toMatchObject({ ok: false, message: "Notes.txt: The bank takes a PDF, JPEG or PNG." });
-    expect(await send(d.id, "Hello", [file("A.pdf", "application/pdf", 3_000_000), file("B.pdf", "application/pdf", 1_600_000)])).toMatchObject({ ok: false, message: "B.pdf: The bank takes up to 4.5 MB in all." });
+    expect(await send(d.id, "Hello", [file("A.pdf", "application/pdf", 3_000_000), file("B.pdf", "application/pdf", 1_600_000)])).toMatchObject({ ok: false, message: "B.pdf: Files can be up to 4 MB in all." });
+    // A form sends each line break as two characters; the box, and the limit, count one.
+    const long = `${"a".repeat(98)}\r\n`.repeat(51);
+    expect(await send(d.id, long)).toMatchObject({ ok: false, message: expect.stringContaining("up to 5,000 characters") });
     as("priya");
     expect(await send(d.id, "Hello")).toMatchObject({ ok: false, message: expect.stringContaining("no longer have access") });
     member = null;

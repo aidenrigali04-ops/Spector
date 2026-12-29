@@ -182,7 +182,7 @@ function words(n: Notice): string | null {
       const on = n.dispute?.invoice ? ` on ${n.dispute.invoice}` : "";
       const money = n.dispute?.cents ? formatMoney(n.dispute.cents) : "the payment";
       if (n.dispute?.state === "won") return `You won the dispute${on}: the firm keeps ${money}`;
-      if (n.dispute?.state === "lost") return `You lost the dispute${on}: ${money} is owed again`;
+      if (n.dispute?.state === "lost") return `You lost the dispute${on}: the client's bank took back ${money}`;
       return `A client's bank disputes ${n.dispute?.cents ? money : "a payment"}${on}${n.dispute?.respondBy ? `. Answer by ${shortDay(n.dispute.respondBy)}` : ""}`;
     }
     case "agreement_expired":

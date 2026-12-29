@@ -68,6 +68,8 @@ create table public.payment_disputes (
   -- What the client's bank says, in the processor's words.
   reason text not null check (reason in ('fraudulent', 'unrecognized', 'duplicate', 'product_not_received', 'credit_not_processed', 'general')),
   amount_cents bigint not null check (amount_cents between 1 and 999999999999),
+  -- How much of it had been kept as the client's credit. The rest is what the payment still paid on its invoice.
+  credit_cents bigint not null default 0,
   fee_cents bigint not null default 1500 check (fee_cents >= 0),
   fee_account public.payment_destination not null default 'operating',
   status text not null default 'needs_response' check (status in ('needs_response', 'under_review', 'won', 'lost')),
@@ -86,6 +88,7 @@ create table public.payment_disputes (
   unique (id, workspace_id),
   foreign key (invoice_id, workspace_id) references public.invoices (id, workspace_id) on delete cascade,
   foreign key (payment_id, workspace_id) references public.payments (id, workspace_id) on delete cascade,
+  constraint payment_disputes_credit check (credit_cents between 0 and amount_cents),
   constraint payment_disputes_fee_from_operating check (fee_account = 'operating'),
   constraint payment_disputes_steps check (
     (status in ('won', 'lost')) = (closed_on is not null)
@@ -111,7 +114,7 @@ create table public.payment_dispute_files (
   path text not null unique check (length(path) <= 300),
   name text not null check (length(btrim(name)) between 1 and 200),
   content_type text not null check (content_type in ('application/pdf', 'image/jpeg', 'image/png')),
-  size_bytes integer not null check (size_bytes between 1 and 4500000),
+  size_bytes integer not null check (size_bytes between 1 and 4000000),
   created_at timestamptz not null default now(),
   unique (dispute_id, position),
   foreign key (dispute_id, workspace_id) references public.payment_disputes (id, workspace_id) on delete cascade
@@ -154,7 +157,7 @@ begin
     and exists (select 1 from pg_catalog.pg_tables where schemaname = 'storage' and tablename = 'buckets')
   then
     insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-    values ('dispute-evidence', 'dispute-evidence', false, 4500000, array['application/pdf', 'image/png', 'image/jpeg'])
+    values ('dispute-evidence', 'dispute-evidence', false, 4000000, array['application/pdf', 'image/png', 'image/jpeg'])
     on conflict (id) do nothing;
   end if;
 end;
@@ -260,11 +263,11 @@ begin
       update public.payments x set disputed_cents = x.amount_cents - x.refunded_cents - x.kept_cents where x.id = p.id;
       perform 1 from public.client_credits c where c.payment_id = p.id order by c.created_at, c.id for update;
       update public.client_credits c set held = true where c.payment_id = p.id;
-      insert into public.payment_disputes (workspace_id, invoice_id, payment_id, provider_id, reason, amount_cents, opened_on, respond_by)
+      insert into public.payment_disputes (workspace_id, invoice_id, payment_id, provider_id, reason, amount_cents, credit_cents, opened_on, respond_by)
       values (p.workspace_id, p.invoice_id, p.id, p_provider_id,
               case when v_payload ->> 'reason' in ('fraudulent', 'unrecognized', 'duplicate', 'product_not_received', 'credit_not_processed')
                    then v_payload ->> 'reason' else 'general' end,
-              p.amount_cents - p.refunded_cents, v_today, v_today + 14)
+              p.amount_cents - p.refunded_cents, p.kept_cents, v_today, v_today + 14)
       returning * into d;
       v_event := 'dispute_opened';
     end if;
@@ -375,8 +378,8 @@ begin
   if exists (select 1 from public.payment_dispute_files f where f.dispute_id = d.id and not starts_with(f.path, d.workspace_id || '/' || d.id || '/')) then
     raise exception 'a file sent with an answer is that dispute''s' using errcode = 'check_violation';
   end if;
-  if (select coalesce(sum(f.size_bytes), 0) from public.payment_dispute_files f where f.dispute_id = d.id) > 4500000 then
-    raise exception 'the bank takes up to 4.5 MB in all' using errcode = 'check_violation';
+  if (select coalesce(sum(f.size_bytes), 0) from public.payment_dispute_files f where f.dispute_id = d.id) > 4000000 then
+    raise exception 'the bank takes up to 4 MB in all' using errcode = 'check_violation';
   end if;
   update public.payment_disputes x set answer = btrim(p_answer), responded_at = private.billing_now(d.workspace_id), responded_by = (select auth.uid())
   where x.id = d.id returning * into d;
@@ -501,6 +504,33 @@ returns table (credit_id uuid) language sql stable security definer set search_p
   join public.client_credits c on c.invoice_id = src.id
   where inv.id = p_invoice and private.can_see_invoice_on(inv.workspace_id, inv.matter_id)
     and c.left_cents > 0 and not c.held and (src.matter_id = inv.matter_id or m.access = 'open');
+$$;
+
+-- As 20261228001020's. A dispute that opened while this waited for the credit has put it on hold.
+create or replace function private.use_client_credit(p_invoice uuid, p_cents bigint)
+returns bigint language plpgsql security definer set search_path = '' as $$
+declare
+  inv public.invoices;
+  c public.client_credits;
+  take bigint;
+  used bigint := 0;
+begin
+  if not private.invoice_change_allowed() then
+    raise exception 'invoice_finalize uses a client''s credit' using errcode = 'insufficient_privilege';
+  end if;
+  select * into inv from public.invoices i where i.id = p_invoice;
+  for c in select x.* from public.client_credits x
+           where x.id in (select u.credit_id from private.usable_client_credit(p_invoice) u) and x.left_cents > 0 and not x.held
+           order by x.created_at, x.id for update of x loop
+    exit when used >= p_cents;
+    take := least(c.left_cents, p_cents - used);
+    update public.client_credits x set left_cents = x.left_cents - take where x.id = c.id;
+    insert into public.client_credit_uses (workspace_id, credit_id, kind, amount_cents, invoice_id, used_on, created_by)
+    values (inv.workspace_id, c.id, 'applied', take, inv.id, private.billing_today(inv.workspace_id), (select auth.uid()));
+    used := used + take;
+  end loop;
+  return used;
+end;
 $$;
 
 -- As 20261228001020's: nothing is kept of what the client's bank holds.
