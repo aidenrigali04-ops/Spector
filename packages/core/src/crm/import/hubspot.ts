@@ -94,7 +94,7 @@ const STAGE = "lifecyclestage";
 /** A contact's company, by HubSpot's id for it: how a person finds their client. */
 export const HUBSPOT_COMPANY = "associatedcompanyid";
 
-/** The names one go may search: about 35 seconds on CI's Postgres, where the hosted database stops at 2 minutes. */
+/** The names one go may search: about 35 seconds on CI's Postgres. Supabase stops a statement at 2 minutes by default. */
 const NAMES_SEARCHED = 1_000_000;
 
 /**
