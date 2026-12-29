@@ -19,7 +19,7 @@ export const maxDuration = 300;
 const Ask = z.object({ object: z.enum(["client", "person"]), id: z.uuid() }).strict();
 
 /** What a long file is read for: they name nobody, and what a client is told of next holds one of them. */
-const WORDS = "hearing meeting deadline waiting received promise send sign due";
+const WORDS = "sign signed send sent due owed paid deadline meeting";
 
 const FAILED = "Spector couldn't draft the email. Try again.";
 const ABSENT = "That client or person can't be found.";
@@ -50,7 +50,8 @@ export async function POST(request: Request): Promise<Response> {
     const kept = newerMarked ? ["Something newer is marked as an offer, medical or strategy, so Spector didn't write from it."] : [];
     if (!latest) return answer<FollowUpAnswer>({ draft: { status: "empty" }, from: null, notRead: kept });
     const [records, updates] = await Promise.all([
-      firmRecords(db, member, { scopes: [latest.matterId ? { matterId: latest.matterId } : { clientId: page.clientId }], words: WORDS, kinds: ["event", "waiting", "promise"] }),
+      // A client reads the email, so it's written from what they may see of their own file and nothing else of it.
+      firmRecords(db, member, { clientReads: page.clientId, scopes: [latest.matterId ? { matterId: latest.matterId } : { clientId: page.clientId }], words: WORDS, kinds: ["matter", "agreement", "invoice"] }),
       earlierUpdates(db, member, page),
     ]);
     const about = { from: latest.said, notRead: [...kept, ...records.notRead] };

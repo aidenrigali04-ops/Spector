@@ -13,12 +13,12 @@ export type FollowUpDraft =
       subject: string;
       /** With its greeting and its sign-off. */
       text: string;
-      /** Figures and quotations in it that aren't in what it rests on. */
-      unsure: string[];
       /** Lines of the note kept out of it because they read as the firm's own. */
       leftOut: string[];
-      /** Paragraphs taken out: they named nothing they rest on, or rested on a line kept out. */
+      /** Paragraphs taken out: they named nothing they rest on, rested on a line kept out, or had a figure that isn't there. */
       dropped: number;
+      /** The dates, amounts and quotations some of those were taken out for: what they rested on doesn't say them. */
+      notThere: string[];
       /** The records it used beside the note. */
       records: RecordLink[];
     }

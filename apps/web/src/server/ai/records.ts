@@ -47,7 +47,19 @@ export interface RecordsAsk {
    * before it's relied on (`mark`); the calendar further back and ahead; and it's said when a text was read in part.
    */
   bearOn?: string;
+  /**
+   * The client who will read what's written from these (an agreement, an invoice): their own records alone, and of those
+   * only what they may see. Never another client's, nor the firm's notes, tasks, meetings, offers, unbilled work, record
+   * pages or documents, its view of a fact or the position it takes, or an agreement or invoice they haven't been given. A
+   * document someone brings in with @ is read, if it's that client's, and it's said that it was.
+   */
+  clientReads?: string;
 }
+
+/** What a client who reads the words may be told of their own file. */
+const CLIENT_READS: ReadonlySet<AiRecordKind> = new Set(["client", "contacts", "matter", "fact", "agreement", "invoice"]);
+/** Not a fact that's the firm's own view, what it doesn't know yet, or the position it takes. */
+const tellsThem = (f: { kind: string; classification: string }) => f.kind !== "position" && f.classification !== "attorney_interpretation" && f.classification !== "unresolved";
 
 /** The dates a repeating event has from now on, as many as are given; none for one that doesn't repeat, null when it's over. */
 function nextDates(r: ReadRow, zone: string, days = DAYS_AHEAD): Occurrence[] | null {
@@ -399,14 +411,19 @@ async function followedUp(q: Queryable, ids: unknown[], day: (at: string | null)
 
 /** The firm's records that `ask` is about. A read that fails is named in `notRead`, and the rest still answer. */
 export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk): Promise<FirmRecords> {
-  const { scopes: found, notes, zone } = await scopesOf(db, member, ask);
+  const { scopes: every, notes, zone } = await scopesOf(db, member, ask);
+  const theirs = (s: { clientId: string }) => !ask.clientReads || s.clientId === ask.clientReads;
+  const found = every.filter(theirs);
   const day = dayIn(zone);
   const today = new Intl.DateTimeFormat("en-US", { dateStyle: "full", timeZone: zone }).format(new Date());
   const notRead = new Set<string>(notes);
   // A document they brought in is read whoever's it is; the rest of that client's file isn't, for that.
   const wanted = [...new Set(ask.documents ?? [])].filter((id) => id !== ask.except);
-  const picked = await pickedDocuments(db, member, wanted);
-  if (picked.length < wanted.length) notRead.add("A document you brought in isn't available any more, so it wasn't read.");
+  const asked = await pickedDocuments(db, member, wanted);
+  if (asked.length < wanted.length) notRead.add("A document you brought in isn't available any more, so it wasn't read.");
+  const picked = asked.filter(theirs);
+  // For the person alone: whoever writes from these isn't given it.
+  for (const s of [...every, ...asked]) if (!theirs(s)) notRead.add(`${s.client} is another client, so their records weren't read for this.`);
   const declined = await clientsWhoDeclinedAi(db, member.firmId, [...found, ...picked].map((s) => s.clientId));
   for (const s of [...found, ...picked]) if (declined.has(s.clientId)) notRead.add(`${s.client} declined AI use, so Spector didn't read their records.`);
   const scopes = found.filter((s) => !declined.has(s.clientId));
@@ -422,14 +439,20 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
 
   const about = ask.bearOn ?? ask.words;
   const values = ask.bearOn !== undefined;
-  const reads = (...kinds: AiRecordKind[]) => !ask.kinds || kinds.some((kind) => ask.kinds!.includes(kind));
+  /** Only agreements and invoices the client has been given: values are compared with what's so, and a client isn't told of a draft. */
+  const given = values || ask.clientReads !== undefined;
+  const wants = (kind: AiRecordKind) => !ask.kinds || ask.kinds.includes(kind);
+  const reads = (...kinds: AiRecordKind[]) => kinds.some((kind) => wants(kind) && (!ask.clientReads || CLIENT_READS.has(kind)));
 
   const records: AiRecord[] = [];
-  const add = (kind: AiRecordKind, scope: Pick<Scope, "label"> | undefined, title: string, href: string, text: string, at?: string | null, mark?: string | null) => {
-    if (!scope || !text || !reads(kind)) return;
+  const put = (kind: AiRecordKind, scope: Pick<Scope, "label"> | undefined, title: string, href: string, text: string, at?: string | null, mark?: string | null) => {
+    if (!scope || !text) return;
     const record: AiRecord = { kind, title: flat(title), of: scope.label, href, text, ...(at ? { at } : {}), ...(mark ? { mark } : {}) };
     // A client's pinned note is on each of its matters too.
     if (!records.some((r) => r.kind === kind && r.title === record.title && r.text === text)) records.push(record);
+  };
+  const add = (...[kind, ...rest]: Parameters<typeof put>) => {
+    if (reads(kind)) put(kind, ...rest);
   };
   const tried = async (what: string, read: () => Promise<void>) => {
     try {
@@ -454,7 +477,8 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
   const broughtTexts = bearing(brought, ask.words, PICKED_MAX).map((text, i) => text || bearing([brought[i]!], "", PICKED_START)[0]!);
   const partly = brought.filter((d, i) => !d.long && broughtTexts[i]!.includes("[…]") && !d.text.includes("[…]")).map((d) => `“${flat(d.title)}”`);
   if (partly.length) notRead.add(`Only the parts of ${partly.join(", ")} that bear on your words were read: together, what you brought in is too long to read whole.`);
-  brought.forEach((d, i) => add("document", { label: d.of }, d.title, `/docs/${d.id}`, [facts({ "Last changed": day(d.updated), "Suggested changes": SUGGESTED(d) }), broughtTexts[i]].filter(Boolean).join("\n"), d.updated));
+  if (wants("document")) brought.forEach((d, i) => put("document", { label: d.of }, d.title, `/docs/${d.id}`, [facts({ "Last changed": day(d.updated), "Suggested changes": SUGGESTED(d) }), broughtTexts[i]].filter(Boolean).join("\n"), d.updated));
+  if (ask.clientReads && wants("document")) for (const d of brought) notRead.add(`“${flat(d.title)}” was read because you brought it in. Check that nothing here comes from it that the client shouldn't see.`);
   const always = new Set(records);
   await tried("The client and matter", async () => {
     await asMember(async (q) => {
@@ -520,8 +544,8 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
   if (reads("fact")) await tried("The fact sheet", async () => {
     for (const s of matters)
       // Listed oldest first.
-      for (const f of latest("The fact sheet", (await listFacts(db, member, s.id)).toReversed(), FACTS))
-        add("fact", s, f.label, s.href, `${f.label}: ${f.value}${f.classification === "verified" ? "" : ` [${FACT_LABEL_WORDS[f.classification]}]`}${f.sourceQuote ? ` (from “${cut(flat(f.sourceQuote), 240)}”)` : ""}`, null, f.classification === "verified" ? null : FACT_LABEL_WORDS[f.classification]);
+      for (const f of latest("The fact sheet", (await listFacts(db, member, s.id)).filter((x) => !ask.clientReads || tellsThem(x)).toReversed(), FACTS))
+        add("fact", s, f.label, s.href, `${f.label}: ${f.value}${f.classification === "verified" ? "" : ` [${FACT_LABEL_WORDS[f.classification]}]`}${f.sourceQuote && !ask.clientReads ? ` (from “${cut(flat(f.sourceQuote), 240)}”)` : ""}`, null, f.classification === "verified" ? null : FACT_LABEL_WORDS[f.classification]);
   });
 
   if (reads("agreement")) await tried("Agreements", async () => {
@@ -531,7 +555,7 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
         `select a.id::text as id, a.client_id::text as "clientId", a.matter_id::text as "matterId", a.title, a.status, a.sent_at::text as sent, a.completed_at::text as completed,
                 a.expires_at::text as expires, a.value_cents::float8 as cents, a.currency, left(a.body_text, ${TEXT_READ}) as text, length(a.body_text) > ${TEXT_READ} as long,
                 (select string_agg(r.name || ' (' || replace(r.status, '_', ' ') || ')', ', ' order by r.signing_order, r.name) from public.agreement_recipients r where r.agreement_id = a.id) as signers
-         from public.agreements a where ${filed("a")} and a.deleted_at is null and a.id::text is distinct from $4${values ? " and a.status in ('sent', 'viewed', 'completed')" : ""}
+         from public.agreements a where ${filed("a")} and a.deleted_at is null and a.id::text is distinct from $4${given ? " and a.status in ('sent', 'viewed', 'completed')" : ""}
          order by a.completed_at desc nulls last, a.updated_at desc, a.id limit ${ROWS + 1}`,
         [...ids, ask.except ?? null],
       ),
@@ -570,7 +594,7 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
                 i.total_cents::float8 as total, i.amount_paid_cents::float8 as paid, i.credited_cents::float8 as credited, i.client_credit_cents::float8 as "clientCredit",
                 i.amount_due_cents::float8 as owed, i.memo
          from public.invoices i join public.matters m on m.id = i.matter_id
-         where i.workspace_id = $1 and (i.matter_id = any($2::uuid[]) or i.client_id = any($3::uuid[]))${values ? " and i.status not in ('draft', 'void')" : ""}
+         where i.workspace_id = $1 and (i.matter_id = any($2::uuid[]) or i.client_id = any($3::uuid[]))${given ? " and i.status not in ('draft', 'void')" : ""}
          order by i.status = 'open' desc, i.issued_on desc nulls first, i.created_at desc, i.id limit ${ROWS + 1}`,
         [member.firmId, matters.map((s) => s.id), clients.filter((s) => s.asked).map((s) => s.id)],
       );

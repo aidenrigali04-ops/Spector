@@ -79,6 +79,8 @@ export const WORK_PURPOSES = [
   "clients_follow_up",
   /** What to do next on a matter that has sat in its stage too long, with the reason. */
   "clients_next_step",
+  /** Rewording what's selected in a draft agreement, for the lawyer to use or not. */
+  "agreements_reword",
   /** A call whose caller named no purpose. */
   "unspecified",
 ] as const;

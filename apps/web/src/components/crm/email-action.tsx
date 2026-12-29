@@ -277,7 +277,6 @@ const lower = (from: string | null) => (from ? from.charAt(0).toLowerCase() + fr
 function Checks({ drafted: { draft, notRead } }: { drafted: Drafted }) {
   return (
     <>
-      {draft.unsure.length ? <p className="text-xs text-chip-warn-ink">Check these, which aren&apos;t in what it was written from: {draft.unsure.join(", ")}</p> : null}
       {draft.records.length ? (
         <p className="flex flex-wrap items-baseline gap-x-3 text-xs leading-6 text-muted">
           It also uses
@@ -286,6 +285,7 @@ function Checks({ drafted: { draft, notRead } }: { drafted: Drafted }) {
       ) : null}
       <LeftOut lines={draft.leftOut} />
       <Dropped count={draft.dropped} />
+      {draft.notThere.length ? <p className="text-xs text-chip-warn-ink">Taken out with them, because the note and the records don&apos;t say it: {draft.notThere.join(", ")}</p> : null}
       <NotRead notRead={notRead} />
     </>
   );

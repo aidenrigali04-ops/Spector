@@ -47,6 +47,7 @@ import type { AgreementDetail } from "@/server/agreements/queries";
 import type { ViewOnly } from "@/server/crm/view-only";
 import { ViewOnlyBanner } from "../crm/view-only-banner";
 import { goToSpot } from "../docs/go-to-passage";
+import type { SelectionControl } from "../docs/selection-spector";
 import { useIsWide } from "../shell/use-layout";
 import { useShell } from "../shell/shell-context";
 import { Badge, Button, Callout, Field, IconButton, Input, Segmented, Select, Skeleton, Switch, TabPanel, Tabs, Tip } from "../ui";
@@ -94,6 +95,8 @@ function goToFees(editor: Editor, problem: string) {
   scrollWithin(drawn, { block: "center" });
 }
 
+const RewordCard = dynamic(() => import("./reword-card").then((m) => m.RewordCard), { ssr: false });
+
 const loadAiPanel = () => import("./ai-panel");
 const AiPanel = dynamic(loadAiPanel, {
   ssr: false,
@@ -117,6 +120,7 @@ export function AgreementView({
   timeZone,
   justSigned = false,
   chatOn = false,
+  canReword = false,
   openAi = false,
   keptChat,
 }: {
@@ -135,6 +139,8 @@ export function AgreementView({
   justSigned?: boolean;
   /** The firm's chat answers here. */
   chatOn?: boolean;
+  /** Spector can reword what's selected in a draft (its switch). */
+  canReword?: boolean;
   /** Opened with Spector beside it (?ai=1). */
   openAi?: boolean;
   /** The reader's latest chat on it, still being read as the page opens: only Spector's panel waits for it. */
@@ -249,6 +255,7 @@ export function AgreementView({
     });
   };
   const { change, flush, settle } = saves;
+  const reword = useRef<SelectionControl>(null);
   const { notify } = useShell();
   const router = useRouter();
   const page = useRef<HTMLElement>(null);
@@ -421,7 +428,13 @@ export function AgreementView({
         <main
           inert={covered}
           tabIndex={0}
-          className="@container/desk scroll-quiet min-h-0 flex-1 overflow-y-auto bg-desk px-3 py-6 focus-visible:-outline-offset-2 md:px-8"
+          // Where Docs' tools for a text in an editor look for the page they're over.
+          data-doc-desk={draft ? "" : undefined}
+          className={clsx(
+            "@container/desk scroll-quiet min-h-0 flex-1 overflow-y-auto bg-desk px-3 py-6 focus-visible:-outline-offset-2 md:px-8",
+            // What's brought into view stops under the toolbar, which stays over the top.
+            draft && "scroll-pt-14",
+          )}
         >
           {draft ? (
             <div className="@container/tools sticky top-0 z-20 mx-auto mb-3 flex max-w-[816px] items-center gap-2 rounded-md border border-line bg-paper/95 px-2 py-1.5 shadow-[0_1px_2px_rgb(14_20_34/0.06)] backdrop-blur">
@@ -432,6 +445,7 @@ export function AgreementView({
                     show("clauses");
                     setClauseAsks((n) => n + 1);
                   }}
+                  onReword={canReword ? (style) => reword.current?.rewrite(style) : undefined}
                 />
               ) : (
                 <p className="px-1 text-sm text-ink-2">What the signers see: values filled in, fields to complete.</p>
@@ -586,6 +600,17 @@ export function AgreementView({
           />
         ) : null}
       </div>
+      {canReword && draft && !covered ? (
+        <RewordCard
+          agreement={saved}
+          values={saved.variables}
+          editor={editor}
+          control={reword}
+          editing={mode === "edit" && saves.status !== "stale" && saves.status !== "locked"}
+          readerId={reader.id}
+          settle={settle}
+        />
+      ) : null}
       {sending ? (
         <SendDialog
           agreement={a}

@@ -566,6 +566,64 @@ describe("what is never read", () => {
   });
 });
 
+describe("what's read to write something the client will read", () => {
+  const forThem = (ask: Partial<RecordsAsk> = {}) => read(dana, { clientReads: bellhaven, ...ask });
+
+  it("is the client's own file, without what's the firm's: its notes, meetings, offers, documents and unbilled work", async () => {
+    const [everything, got] = [await read(dana), await forThem()];
+    // The seeded matter has these to leave out.
+    expect([...kinds(everything)]).toEqual(expect.arrayContaining(["event", "document", "unbilled", "offer", "note", "task", "waiting"].filter((kind) => kinds(everything).has(kind as never))));
+    expect(kinds(everything).size).toBeGreaterThan(kinds(got).size);
+    expect([...kinds(got)].filter((kind) => !["client", "contacts", "matter", "fact", "agreement", "invoice"].includes(kind))).toEqual([]);
+    expect([...kinds(got)]).toEqual(expect.arrayContaining(["client", "contacts", "matter", "agreement", "invoice"]));
+    // Nothing is said to be missing: what's left out isn't something to go and look for.
+    expect(got.notRead).toEqual([]);
+  });
+
+  it("has no agreement or invoice they haven't been given", async () => {
+    const ask = { scopes: [{ clientId: bellhaven }], words: "What do we charge?" };
+    const status = (got: FirmRecords, kind: string) => new Set(got.records.filter((r) => r.kind === kind).map((r) => /^Status: ([^.,]+)/.exec(r.text)?.[1]));
+    const [everything, got] = [await read(dana, ask), await forThem(ask)];
+    expect(status(everything, "agreement").has("draft")).toBe(true);
+    expect(status(everything, "invoice").has("draft")).toBe(true);
+    expect([...status(got, "agreement")].filter((s) => !["sent", "viewed", "completed"].includes(s!))).toEqual([]);
+    expect([...status(got, "invoice")].some((s) => s === "draft" || s === "void")).toBe(false);
+    expect(status(got, "agreement").size).toBeGreaterThan(0);
+  });
+
+  it("has the facts the client told the firm, and not its own view, its position or what's still open", async () => {
+    const add = (kind: string, classification: string, value: string) =>
+      server("insert into public.matter_facts (matter_id, workspace_id, kind, label, value, classification, source_quote, approved_by) values ($1, $2, $3, $4, $5, $6, 'as the call notes say', $7) returning id", [contractDispute, SEED.firmId, kind, `Told ${kind} ${classification}`, value, classification, dana]);
+    const facts = { client_reported: "The dock floods in spring", attorney_interpretation: "They would settle for $90,000", unresolved: "Who signed the first lease" };
+    for (const [classification, value] of Object.entries(facts)) await add("other", classification, value);
+    await add("position", "client_reported", "Coastline breached first");
+    const got = await forThem();
+    const said = all(got);
+    expect(said).toContain(`${facts.client_reported} [Client-reported]`);
+    for (const left of [facts.attorney_interpretation, facts.unresolved, "as the call notes say", "Coastline breached first"]) expect(said).not.toContain(left);
+    expect(all(await read(dana))).toContain(facts.attorney_interpretation);
+  });
+
+  it("is never another client's, named or brought in; the person is told so, apart from what's read", async () => {
+    const theirs = (await server("insert into public.documents (workspace_id, client_id, matter_id, title, content, body_text, owner_id, created_by) values ($1, $2, $3, 'Ridgeway terms', $4::jsonb, 'They pay $900 an hour.', $5, $5) returning id", [
+      SEED.firmId, ridgeway, ridgewayAcquisition, JSON.stringify({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "They pay $900 an hour." }] }] }), dana,
+    ])).rows[0]!.id;
+    for (const ask of [{ words: "Use Ridgeway's rate" }, { picks: [{ clientId: ridgeway }] }, { picks: [{ matterId: ridgewayAcquisition }] }, { documents: [theirs] }]) {
+      const got = await forThem(ask);
+      expect(JSON.stringify(got.records)).not.toMatch(/ridgeway|\$900/i);
+      expect(got.clientIds).toEqual([bellhaven]);
+      expect(got.notRead).toEqual([expect.stringMatching(/^Ridgeway.* is another client, so their records weren't read for this\.$/)]);
+    }
+  });
+
+  it("has a document of theirs that was brought in, and says that it was read", async () => {
+    const demand = one(await read(dana), "Demand letter to Coastline")!;
+    const got = await forThem({ documents: [demand.href.split("/").at(-1)!] });
+    expect(got.records.filter((r) => r.kind === "document").map((r) => r.title)).toEqual([demand.title]);
+    expect(got.notRead).toEqual([`“${demand.title}” was read because you brought it in. Check that nothing here comes from it that the client shouldn't see.`]);
+  });
+});
+
 describe("a read that fails", () => {
   it("is named, and the rest still answer", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});

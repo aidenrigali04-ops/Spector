@@ -78,8 +78,12 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 
 ## Clients: a follow-up email (`clients/follow-up.ts`, `CLIENT_FOLLOW_UP_PROMPT_VERSION`)
 
-- `2026-12-29.1`: first version. One call on the quick profile's composer: the email that follows the latest call, meeting or note, for the person asking to change and send. The note goes in as numbered lines, beside what's on the calendar, what the firm is waiting for, its promises, and the last two updates that went to the client, for their tone. The model lists the lines it kept out as the firm's own, and code drops a paragraph that rests on one of them or on nothing. The greeting and the sign-off are code's. Not run live yet.
+- `2026-12-29.1`: first version. One call on the quick profile's composer: the email that follows the latest call, meeting or note, for the person asking to change and send. The note goes in as numbered lines, beside what the client may see of their own file (the matter, agreements and invoices they've been given) and the last two updates that went to them, for their tone. The model lists the lines it kept out as the firm's own. Code drops a paragraph that rests on one of them or on nothing, or that has a date, an amount or a quotation what it rests on doesn't have. The greeting and the sign-off are code's. Not run live yet.
 
 ## Clients: the next step (`clients/next-step.ts`, `CLIENT_NEXT_STEP_PROMPT_VERSION`)
 
 - `2026-12-29.1`: first version. One call on the quick profile's composer: one task for a matter that has stalled, and the reason, from the firm's records and where the matter stands, worked out in code. Code drops one whose reason names no record, and keeps an open task it names as the same step only when that record is an open task. Not run live yet.
+
+## Agreements: rewording a selection (`agreements/reword.ts`, `AGREEMENT_REWORD_PROMPT_VERSION`)
+
+- `2026-12-29.1`: first version. One call on the quick profile's composer, for the menu's ways and for a lawyer's own words, on an agreement that's still a draft. It uses Docs' rewrite for the stretches, the ways and the checks (`docs/rewrite.ts`, `docs/change.ts`), and says what an agreement is: the client is bound by it, so nothing a signer fills in, nothing of the firm's own notes or strategy, and no word on whether it's valid. Not run live yet.

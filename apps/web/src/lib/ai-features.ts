@@ -43,6 +43,8 @@ export const AI_FEATURES = [
   "clients-follow-up",
   /** Clients: what to do next on a stalled matter, with the reason, to make a task of. */
   "clients-next-step",
+  /** Agreements: what's selected in a draft reworded, to use or not. */
+  "agreements-reword",
 ] as const;
 export type AiFeature = (typeof AI_FEATURES)[number];
 
