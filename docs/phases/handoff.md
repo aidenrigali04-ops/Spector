@@ -72,8 +72,8 @@ Dec 29, just after midnight Pacific, after #331 merged. The newest migration on 
 
 | Test | Cases | About | When to ask |
 | --- | --- | --- | --- |
-| `docs-read`: ask about a document, with the firm's records | 35 | $0.55 | Once the records are in, so it's paid for once |
-| `docs-rewrite`: rewriting what's selected | 17 | $0.25 | Once Task 37 is merged |
+| `docs-read`: ask about a document, with the firm's records, or ask for new text or a change | 44 | $0.70 | Once Task 39's second part is merged, so it's paid for once |
+| `docs-rewrite`: rewriting what's selected, from the menu and in one's own words | 29 | $0.45 | Once Task 39's second part is merged |
 | `docs-write`: Help me write | 18 | $0.25 | Once Help me write is merged |
 | `docs-findings` | 16 | $0.25 | Once Task 38 is merged |
 | `messages-read`: a question in a conversation, with the firm's records, and a thread's summary | 24 | $0.40 | Once Messages Slice 6 is merged, all four together: 51 cases, about $0.85 |
@@ -309,7 +309,8 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
   - ✅ Task 37: Spector on what's selected: rewrites that go in as suggestions, Explain and Ask (no migration).
   - ✅ Task 42: a question is answered from the firm's records too, read as the person asking (no migration). Every product's AI reads them through `server/ai/records.ts`; how is in [ai-slices.md](ai-slices.md).
   - ✅ Task 39, first part: Help me write at the cursor, with @ to bring in a client, matter or document (no migration).
-  - ⬜ Next, in order: changes in your own words on what's selected and in the panel (39, second part), Draft with AI (40), Proofread (43), findings and checks against the records (38), Smart fill, Translate (41), handing work on (44), a side-by-side with Gemini (45).
+  - ✅ Task 39, second part: a change in one's own words to what's selected, and new text or a change asked for in the panel, which opens in the document to read first. @ in the panel too (no migration).
+  - ⬜ Next, in order: Draft with AI (40), Proofread (43), findings and checks against the records (38), Smart fill, Translate (41), handing work on (44), a side-by-side with Gemini (45).
 - The owner has a short private list of other Docs follow-ups. Ask for it.
 
 ### M5. Invoicing

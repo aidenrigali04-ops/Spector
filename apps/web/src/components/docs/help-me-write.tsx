@@ -21,6 +21,11 @@ import { blanksIn, blockAt, carried, labelsAt, suggestWriting } from "./write-at
 
 export const HELP_ME_WRITE = "Help me write";
 export const REQUEST_LABEL = "What to write";
+/** The line a place is in, as far as the place: the card opens under it, from the line's start. */
+const lineTo = (editor: Editor, to: number) => {
+  const $to = editor.state.doc.resolve(to);
+  return { from: $to.parent.isTextblock ? $to.start() : to, to };
+};
 const OFFLINE = "Spector couldn't be reached. Check your connection and try again.";
 const NO_PLACE = "This can't go in there. Click where it should go, then open Help me write again.";
 const PLACE_GONE = "The document changed, and the place this was for isn't there any more. Click where it should go, then open Help me write again.";
@@ -199,7 +204,7 @@ export function HelpMeWrite({ editor, docId, control, canWrite, quiet, settle, o
       working={busy}
       closeLabel="Close"
       aside={asking || drafts.length < 2 ? null : <Which shown={shown} of={drafts.length} disabled={busy} onShow={setShown} />}
-      anchor={() => (at.current === null ? null : boxOf(editor, [{ from: at.current, to: at.current }]))}
+      anchor={() => (at.current === null ? null : boxOf(editor, [lineTo(editor, at.current)]))}
       focus={field}
       onClose={close}
       footer={

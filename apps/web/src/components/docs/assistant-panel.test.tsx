@@ -390,6 +390,15 @@ describe("asking for new text or a change", () => {
     expect(text()).toContain("Spector is making the change in the document.");
   });
 
+  it("says so and offers no way in where nothing here can write, a phone for one", async () => {
+    fetched.mockImplementation(async () => says({ status: "to_do", todo: "write", request: "Add a late fee clause", at: [RENT] }));
+    onToDo.mockReturnValue("On a phone, Spector answers questions here.");
+    show({ writes: false, onToDo });
+    await ask("Add a late fee clause");
+    expect(text()).toContain("On a phone, Spector answers questions here.");
+    expect(text()).not.toContain("Write it");
+  });
+
   it("is done to what's selected, and to nothing when no words were found for it", async () => {
     const change: DocAnswer = { status: "to_do", todo: "change", request: "Make it 45 days", at: [] };
     fetched.mockImplementation(async () => says(change));

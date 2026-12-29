@@ -7,10 +7,15 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 - `2026-12-28.1`: first version. Two calls on the quick profile's composer: a question answered from the document open in Docs, and a summary of it. The document goes in as numbered passages, suggested words marked and table cells with their row and column, and each point names the passages it rests on. Code drops a point that names none, and marks the numbers and quotations that aren't in the passages named. Not run live yet.
 - `2026-12-28.2`: a question can be about the words selected in the document (`<selected>`), for Explain and Ask about this in the selection menu. The summary's text is unchanged but for the version. Not run live yet.
 - `2026-12-28.3`: a question is answered from the firm's records too (`<records>`, `features/records.ts`), numbered on from the passages. The document comes first; a record is used for what it doesn't say, and to compare the two. The summary's text is unchanged but for the version. Not run live yet.
+- `2026-12-29.1`: what's asked for may be new text or a change, not an answer: then it's handed on (`todo`), with the request said in full and the passages it's for, and nothing is written here. Code keeps the person's own words when the full request has a figure nobody said. The summary's text is unchanged but for the version. Not run live yet.
 
 ## Docs: rewriting a selection (`docs/rewrite.ts`, `DOC_REWRITE_PROMPT_VERSION`)
 
 - `2026-12-28.1`: first version. One call on the quick profile's composer. The selection goes in as numbered passages, with chips, merge fields, footnotes and line breaks as `<keep>` tags, beside the passages around it and those that define its terms. Six ways: more protective of our client, plainer, shorter, more formal, tighter, fuller. Code uses a rewrite only when every passage came back once with everything it kept, in order, and lists the numbers and quotations it added or lost. Not run live yet.
+
+## Docs: a change in one's own words (`docs/change.ts`, `DOC_CHANGE_PROMPT_VERSION`)
+
+- `2026-12-29.1`: first version. One call on the quick profile's composer, under the `docs-rewrite` switch. The selection goes in as it does for a rewrite, with the request and any changes asked for after it, the last draft, the whole document (or what's near, when it's too long) and the firm's records. The model names what the change came from, and says when it was asked for new text, or a question, and not a change. Code holds it to a rewrite's rules on what's kept, and lists the blanks and every day, figure, quotation and citation that's in none of what it was given. Not run live yet.
 
 ## Docs: writing something new (`docs/write.ts`, `DOC_WRITE_PROMPT_VERSION`)
 

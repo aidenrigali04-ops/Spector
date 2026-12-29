@@ -781,6 +781,7 @@ export function DocEditor({
     const writing = todo.todo === "write";
     if (!(writing ? write : rewrite)) return "Spector answers questions here. It can't write in the document yet.";
     if (!now || !writable) return "You can't edit this document right now, so nothing can be put in it.";
+    if (phone) return "On a phone, Spector answers questions here. For new text or a change, open the document on a computer.";
     const spots = on ? spotsOfTargets(now.state.doc, on) : spotsOfPassages(now.state.doc, todo.at);
     if (!spots) return "The words this is for have changed since Spector read them. Ask again for the document as it is now.";
     headers.current?.close();
@@ -1423,7 +1424,7 @@ export function DocEditor({
             settle={settle}
             onRead={catchUp}
             onGoTo={showPassage}
-            writes={(write || rewrite) && !readOnly}
+            writes={(write || rewrite) && !readOnly && !phone}
             onToDo={openToDo}
             asked={assistantAsks}
             subject={subject}

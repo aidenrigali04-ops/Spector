@@ -1422,8 +1422,8 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 
 ### From the Docs assistant (M4 Slice 8, 2026-12-28)
 
-- **Off on the live site.** Each needs a live eval with the owner's yes, then its name in `SPECTOR_AI_FEATURES`: `docs-read` (35 cases), `docs-rewrite` (17) and `docs-write` (18), with `pnpm --filter @spector/evals evals:features <name>`.
-- A client or matter is found by its name only when it's written with capitals ("What does Ridgeway owe?"). In small letters it isn't, and the answer is about the document's own client. In Help me write, choosing one with @ settles it; the panel gets @ next.
+- **Off on the live site.** Each needs a live eval with the owner's yes, then its name in `SPECTOR_AI_FEATURES`: `docs-read` (44 cases), `docs-rewrite` (29) and `docs-write` (18), with `pnpm --filter @spector/evals evals:features <name>`.
+- A client or matter is found by its name only when it's written with capitals ("What does Ridgeway owe?"). In small letters it isn't, and the answer is about the document's own client. Choosing one with @ settles it.
 - The records are up to 28,000 characters: the latest of each kind, and the parts of long texts that bear on the question. What was left out is said. A search over all of a matter's documents is the chat's.
 - What's read of the calendar runs to about two months ahead.
 - The chat has its own reader (`server/chat/firm-context.ts`): it gives a repeating event by its first date and says so, where `server/ai/records.ts` gives the next ones. Moving the chat onto the shared reader is a slice of its own.
@@ -1434,7 +1434,11 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - The panel's questions are gone once the document is closed.
 - Help me write puts in paragraphs, headings and list items. It doesn't write a table, and what it writes has no bold or italic of its own.
 - A blank Help me write leaves is plain text in the document. Nothing lists the ones still there before a document is shared or sent.
-- On a phone, Help me write isn't offered: editing there is text only.
+- On a phone, Help me write and changes asked for in the panel aren't offered: editing there is text only.
+- What's asked for in the panel is read twice: once to see what it is and where it goes, once to write it. That's about a cent each time.
+- A change to more than 20 paragraphs ("give notice in writing, throughout") is refused with the most it takes. It could be made in parts.
+- A new list item that's still a suggestion (typed while suggesting, or from Help me write) stands in its list inside an `<ins>`, which axe's list rule reports: a screen reader may not count it as part of the list until it's accepted. It has been so since Slice 7. The mark would have to go inside the item.
+- **Open it again** in the panel asks for the text again. It doesn't bring back the draft that was closed.
 - Ask Spector (⌘J) is in Docs' own list of shortcuts (⌘/), not in the app's (?), which can't tell where a feature is off. Add it there once the switch is on everywhere.
 
 ### From M1, whoever something waits on is told (2026-12-25)

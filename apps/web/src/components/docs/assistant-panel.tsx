@@ -321,7 +321,7 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
                 reply={turn.reply}
                 onGoTo={goTo}
                 onAgain={turn === latest ? again : undefined}
-                onOpen={(todo) => reply(turn.id, toDo(todo, turn.about, turn.picks))}
+                onOpen={writes ? (todo) => reply(turn.id, toDo(todo, turn.about, turn.picks)) : undefined}
               />
             </div>
           </section>
@@ -396,7 +396,7 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
   );
 }
 
-function Answer({ reply, onGoTo, onAgain, onOpen }: { reply: Reply; onGoTo: (link: PassageLink) => void; onAgain?: () => void; onOpen: (todo: DocToDo) => void }) {
+function Answer({ reply, onGoTo, onAgain, onOpen }: { reply: Reply; onGoTo: (link: PassageLink) => void; onAgain?: () => void; onOpen?: (todo: DocToDo) => void }) {
   if (reply.status === "asking") return <p className="text-muted">Reading the document…</p>;
   if (reply.status === "to_do") {
     const { opened, waits, at, open } = TO_DO[reply.todo];
@@ -411,7 +411,7 @@ function Answer({ reply, onGoTo, onAgain, onOpen }: { reply: Reply; onGoTo: (lin
             ))}
           </p>
         ) : null}
-        {reply.cant === NOWHERE ? null : (
+        {reply.cant === NOWHERE || !onOpen ? null : (
           <Button size="sm" onClick={() => onOpen(reply)}>
             {reply.opened ? "Open it again" : open}
           </Button>
