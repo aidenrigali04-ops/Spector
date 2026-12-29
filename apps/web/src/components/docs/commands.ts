@@ -11,6 +11,7 @@ import {
   type NamedStyle,
   type NumberingScheme,
   type PageNumberPlacement,
+  type RewriteStyle,
   type ShortcutId,
   type SpecialCharacterId,
 } from "@spector/core/docs";
@@ -65,6 +66,7 @@ import {
 } from "./extensions/table";
 
 import { setLetterCase } from "./letter-case";
+import { holdWords, spotsOf } from "./rewrite-selection";
 
 export { pointsOf };
 
@@ -194,6 +196,10 @@ export interface DocUi {
   setMode: (mode: DocMode) => void;
   /** Tools > Ask Spector (⌘J): opens the assistant beside the page, or puts it away. Null where it's off. */
   toggleAssistant: (() => void) | null;
+  /** Rewrites what's selected, as a suggestion to look at first; null where that's off. */
+  rewriteSelection: ((style: RewriteStyle) => void) | null;
+  /** Explains what's selected, or takes a question about it, beside the page; null where Ask Spector is off. */
+  askSelection: ((how: "explain" | "ask") => void) | null;
   /** Tools > Review suggested edits: the count, Accept all, Reject all, and each in turn. */
   reviewSuggestions: () => void;
   /** Who's editing, as a suggestion they make is signed. Read once. */
@@ -247,10 +253,12 @@ export interface DocCommand {
   /**
    * While a header or footer is being edited: what it does there, on that editor, whether it's on
    * there and whether it can run; "document" when it runs as ever (its change is the document's: undo,
-   * page numbers). Unset, a command that changes text is off there.
+   * page numbers); "off" when it's about the text, which isn't what's being worked on. Unset, a command that
+   * changes text is off there.
    */
   inHeader?:
     | "document"
+    | "off"
     | {
         run: (header: Editor, ui: DocUi) => boolean;
         isActive?: (header: Editor) => boolean;
@@ -605,6 +613,33 @@ const fileAction = (ask: (ui: DocUi) => void, inTrashToo = false): DocCommand =>
   },
   isEnabled: (_editor, ui) => inTrashToo || !ui?.inTrash(),
 });
+
+/** Tools > Rewrite what's selected: it comes back to look at first, and goes in as a suggestion. */
+const rewrite = (style: RewriteStyle): DocCommand => ({
+  run: (editor, ui) => {
+    if (!ui.rewriteSelection || !holdWords(editor.state.doc, spotsOf(editor.state))) return false;
+    ui.rewriteSelection(style);
+    return true;
+  },
+  isEnabled: (editor) => holdWords(editor.state.doc, spotsOf(editor.state)),
+  whyDisabled: () => SELECT_FIRST,
+  isShown: (ui) => ui.rewriteSelection !== null,
+});
+
+/** Explain and Ask about what's selected, answered beside the page. */
+const aboutSelection = (how: "explain" | "ask"): DocCommand => ({
+  edits: false,
+  run: (editor, ui) => {
+    if (!ui.askSelection || !holdWords(editor.state.doc, spotsOf(editor.state))) return false;
+    ui.askSelection(how);
+    return true;
+  },
+  isEnabled: (editor, ui) => !ui?.inTrash() && holdWords(editor.state.doc, spotsOf(editor.state)),
+  whyDisabled: () => SELECT_FIRST,
+  isShown: (ui) => ui.askSelection !== null,
+  inHeader: "off",
+});
+const SELECT_FIRST = "Select some text first";
 
 /** View > Mode's items: a check on the one this person is in. They work while the document can't be edited. */
 const mode = (to: DocMode): DocCommand => ({
@@ -1088,6 +1123,14 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
     isEnabled: (_, ui) => !ui?.inTrash(),
     isShown: (ui) => ui.toggleAssistant !== null,
   },
+  "rewrite.protective": rewrite("protective"),
+  "rewrite.plainer": rewrite("plainer"),
+  "rewrite.shorter": rewrite("shorter"),
+  "rewrite.formal": rewrite("formal"),
+  "rewrite.tighten": rewrite("tighten"),
+  "rewrite.expand": rewrite("expand"),
+  explain_selection: aboutSelection("explain"),
+  ask_selection: aboutSelection("ask"),
   // After the caret or what's selected, never over it, the caret into the new note to type it.
   footnote: {
     run: (editor, ui) => {
@@ -1188,13 +1231,14 @@ function headerMode(
 ): { kind: "document" } | { kind: "off" } | { kind: "header"; header: Editor } {
   const header = ui?.nestedEditor() ?? null;
   if (!header || header.isDestroyed || command.inHeader === "document") return { kind: "document" };
-  if (command.inHeader) return { kind: "header", header };
-  return { kind: command.edits === false ? "document" : "off" };
+  if (command.inHeader && command.inHeader !== "off") return { kind: "header", header };
+  return { kind: command.edits === false && !command.inHeader ? "document" : "off" };
 }
 
 /** Whether a command works in a header or footer too, or the same from one: the toolbar's controls that stay on. */
 export function worksInHeader(id: string): boolean {
-  return Boolean(COMMANDS[id as ShortcutId]?.inHeader);
+  const { inHeader } = COMMANDS[id as ShortcutId] ?? {};
+  return Boolean(inHeader) && inHeader !== "off";
 }
 
 /**

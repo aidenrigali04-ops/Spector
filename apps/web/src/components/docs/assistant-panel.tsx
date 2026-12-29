@@ -1,6 +1,6 @@
 "use client";
 
-import { DOC_EARLIER_ANSWER_MAX, DOC_EARLIER_MAX, DOC_QUESTION_MAX, keysFor, matchShortcut, type DocEarlier, type DocPoint, type DocReading, type PassageLink } from "@spector/core/docs";
+import { DOC_ABOUT_MAX, DOC_EARLIER_ANSWER_MAX, DOC_EARLIER_MAX, DOC_QUESTION_MAX, firstPart, keysFor, matchShortcut, type DocEarlier, type DocPoint, type DocReading, type PassageLink, type RewriteTarget } from "@spector/core/docs";
 import { clsx } from "clsx";
 import { ArrowUp, Square, SquarePen, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
@@ -20,6 +20,9 @@ export const ASSISTANT_WIDTH = 380;
 export const ASK_DOC_LABEL = "Ask Spector about this document";
 export const SUMMARIZE = "Summarize this document";
 export const DOC_PROMPTS = [SUMMARIZE, "What does each side have to do, and by when?", "How does it end?"];
+/** What's asked of a selection when it's Explain that was picked. */
+export const EXPLAIN = "Explain this in plain words.";
+export const SELECTION_PROMPTS = [EXPLAIN, "Who does this favor, and how?", "What else in the document affects this?"];
 const OFFLINE_COPY = "Spector couldn't be reached. Check your connection and try again.";
 const MOVED_COPY = "Those words aren't on this page any more. They may have been edited since Spector read them.";
 
@@ -35,7 +38,21 @@ type Reply = { status: "asking" } | { status: "stopped" } | { status: "failed"; 
 interface Turn {
   id: number;
   question: string;
+  /** What was selected, when it was about that and not the document. */
+  about: Selected | null;
   reply: Reply;
+}
+
+/** What's selected: its words, as they're shown here, and where they are, which is what's sent. */
+interface Selected {
+  words: string;
+  targets: readonly RewriteTarget[];
+}
+
+/** What was selected when Explain or Ask about this was picked. `n` counts them: the same words can be asked about twice. */
+export interface AssistantSubject extends Selected {
+  how: "explain" | "ask";
+  n: number;
 }
 
 export interface AssistantPanelProps {
@@ -48,6 +65,8 @@ export interface AssistantPanelProps {
   onGoTo: (link: PassageLink) => boolean;
   /** Counts the times it was opened: each puts the keyboard in it. */
   asked: number;
+  /** The selected words the next question is about; an explanation is asked for at once. */
+  subject?: AssistantSubject | null;
   /** On a narrow screen it covers the page, as a dialog. */
   modal: boolean;
   /** Closed, and kept as it was: a question on its way is still answered. */
@@ -57,15 +76,23 @@ export interface AssistantPanelProps {
 
 const answerText = (points: readonly DocPoint[]) => points.map((p) => p.text).join(" ");
 
+/** A question as a later one looks back on it: with the words it was about, or "this" would be about nothing. */
+const askedAs = ({ question, about }: Turn) => {
+  const room = DOC_QUESTION_MAX - question.length - 12;
+  return (about && room > 0 ? `About "${about.words.slice(0, room)}": ${question}` : question).slice(0, DOC_QUESTION_MAX);
+};
+
 /** The last questions that got an answer, for "and the second?" to follow. */
 const earlierOf = (turns: readonly Turn[]): DocEarlier[] =>
   turns
-    .flatMap((t) => (t.reply.status === "answered" ? [{ question: t.question.slice(0, DOC_QUESTION_MAX), answer: answerText(t.reply.points).slice(0, DOC_EARLIER_ANSWER_MAX) }] : []))
+    .flatMap((t) => (t.reply.status === "answered" ? [{ question: askedAs(t), answer: answerText(t.reply.points).slice(0, DOC_EARLIER_ANSWER_MAX) }] : []))
     .slice(-DOC_EARLIER_MAX);
 
-export function AssistantPanel({ docId, settle, onRead, onGoTo, asked, modal, hidden, onClose }: AssistantPanelProps) {
+export function AssistantPanel({ docId, settle, onRead, onGoTo, asked, subject = null, modal, hidden, onClose }: AssistantPanelProps) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [text, setText] = useState("");
+  /** What the next question is about, until it's sent or taken off. */
+  const [about, setAbout] = useState<Selected | null>(null);
   const [moved, setMoved] = useState(false);
   const running = useRef<AbortController | null>(null);
   const made = useRef(0);
@@ -86,7 +113,7 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, asked, modal, hi
     setTurns((all) => all.map((t) => (t.id === id ? { ...t, reply: next } : t)));
   };
 
-  async function ask(question: string) {
+  async function ask(question: string, on = about) {
     const wanted = question.trim();
     if (!wanted || busy) return;
     const id = ++made.current;
@@ -94,7 +121,9 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, asked, modal, hi
     running.current = controller;
     const earlier = earlierOf(turns);
     setMoved(false);
-    setTurns((all) => [...all, { id, question: wanted, reply: { status: "asking" } }]);
+    setTurns((all) => [...all, { id, question: wanted, about: on, reply: { status: "asking" } }]);
+    // Something else picked since stays, for the next question.
+    setAbout((now) => (now === on ? null : now));
     // What was pressed (a suggestion, Send, Try again) is gone now.
     if (document.activeElement !== input.current) takeFocus();
     // A suggestion picked leaves what they were typing.
@@ -106,7 +135,7 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, asked, modal, hi
       const response = await fetch(`/api/docs/${docId}/assistant`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(wanted === SUMMARIZE ? { kind: "summary" } : { kind: "question", question: wanted, earlier }),
+        body: JSON.stringify(wanted === SUMMARIZE && !on ? { kind: "summary" } : { kind: "question", question: wanted, earlier, ...(on ? { about: firstPart(on.targets, DOC_ABOUT_MAX) } : {}) }),
         signal: controller.signal,
       });
       const body = (await response.json().catch(() => null)) as { reading?: DocReading; revision?: number; error?: string } | null;
@@ -126,7 +155,7 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, asked, modal, hi
   const again = () => {
     if (!latest || busy) return;
     setTurns((all) => all.slice(0, -1));
-    void ask(latest.question);
+    void ask(latest.question, latest.about);
   };
 
   /** Over the page, where a phone's keyboard would cover what it says, the panel itself has the focus. */
@@ -136,6 +165,22 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, asked, modal, hi
     // As it opens, or comes to cover the page: not on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [asked, hidden, modal]);
+
+  // Words selected in the text and picked to ask about. While an answer is on its way, Explain waits in the box.
+  const taken = useRef(0);
+  useEffect(() => {
+    if (!subject || taken.current === subject.n) return;
+    const timer = setTimeout(() => {
+      taken.current = subject.n;
+      const picked = { words: subject.words.slice(0, DOC_ABOUT_MAX), targets: subject.targets };
+      if (subject.how === "explain" && !busy) return void ask(EXPLAIN, picked);
+      setAbout(picked);
+      if (subject.how === "explain") setText((typed) => typed || EXPLAIN);
+    });
+    return () => clearTimeout(timer);
+    // Once for each pick, not for each render between.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [subject]);
 
   // Each question, and then its answer, at the top of the panel.
   useEffect(() => {
@@ -188,6 +233,7 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, asked, modal, hi
             disabled={busy}
             onClick={() => {
               setTurns([]);
+              setAbout(null);
               setMoved(false);
               takeFocus();
             }}
@@ -204,12 +250,15 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, asked, modal, hi
         {latest ? null : (
           <>
             <p className="text-ink-2">Answers come from this document only, with a link to where it says so.</p>
-            <NextPrompts suggestions={DOC_PROMPTS} onPick={(picked) => void ask(picked)} />
+            <NextPrompts suggestions={about ? SELECTION_PROMPTS : DOC_PROMPTS} onPick={(picked) => void ask(picked)} />
           </>
         )}
         {turns.map((turn) => (
           <section key={turn.id} ref={turn === latest ? last : undefined} aria-label={turn.question} className="flex flex-col gap-3">
-            <p className="self-end rounded-lg bg-surface px-3 py-2 whitespace-pre-wrap text-ink">{turn.question}</p>
+            <div className="flex max-w-full flex-col gap-1 self-end rounded-lg bg-surface px-3 py-2">
+              {turn.about ? <blockquote className="line-clamp-3 border-l-2 border-line-strong pl-2 text-xs text-muted">{turn.about.words}</blockquote> : null}
+              <p className="whitespace-pre-wrap text-ink">{turn.question}</p>
+            </div>
             <div aria-live="polite" aria-busy={turn.reply.status === "asking"}>
               <Answer reply={turn.reply} onGoTo={goTo} onAgain={turn === latest ? again : undefined} />
             </div>
@@ -223,6 +272,24 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, asked, modal, hi
       </div>
 
       <footer className="shrink-0 px-3.5 pt-1 pb-3.5">
+        {about ? (
+          <div data-assistant-about="" className="mb-1.5 flex items-start gap-1 rounded-lg bg-surface py-1.5 pr-1 pl-3 text-xs text-ink-2">
+            <p className="line-clamp-2 min-w-0 flex-1 py-0.5">
+              <span className="text-muted">{about.targets.reduce((n, t) => n + t.text.length, 0) > DOC_ABOUT_MAX ? "About the first part of" : "About"}</span> “{about.words}”
+            </p>
+            <IconButton
+              label="Ask about the whole document instead"
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setAbout(null);
+                takeFocus();
+              }}
+            >
+              <X aria-hidden />
+            </IconButton>
+          </div>
+        ) : null}
         <form
           className="flex items-end gap-2 rounded-[16px] border border-line-strong bg-paper py-2 pr-2 pl-4 shadow-[0_2px_8px_rgb(14_20_34/0.06)] focus-within:border-cta"
           onSubmit={(e) => {
@@ -233,7 +300,7 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, asked, modal, hi
           <textarea
             ref={input}
             aria-label={ASK_DOC_LABEL}
-            placeholder="Ask about this document"
+            placeholder={about ? "Ask about what's selected" : "Ask about this document"}
             value={text}
             rows={1}
             maxLength={DOC_QUESTION_MAX}

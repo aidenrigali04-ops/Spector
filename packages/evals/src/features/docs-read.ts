@@ -1,5 +1,5 @@
 import { askDocument, DOC_READ_PROMPT_VERSION, summarizeDocument, type StructuredModel } from "@spector/brain";
-import { passagesOf, type DocJSON, type DocReading } from "@spector/core/docs";
+import { passagesOf, selectedRuns, type DocJSON, type DocReading } from "@spector/core/docs";
 import { z } from "zod";
 import { loadJsonl } from "../datasets";
 import { caseMeta, type FeatureEval, type FeatureScore } from "./types";
@@ -20,6 +20,8 @@ export const DocsReadCase = z.object({
   content: z.custom<DocJSON>((v) => typeof v === "object" && v !== null && (v as DocJSON).type === "doc"),
   /** Null for a summary. */
   question: z.string().nullable(),
+  /** The words selected, when the question is about them. */
+  about: z.string().optional(),
   earlier: z.array(z.object({ question: z.string(), answer: z.string() })).default([]),
   expect: z.object({
     /** "answer", "none" (the document doesn't say), or "either" where both are right. */
@@ -42,7 +44,11 @@ export function loadDocsReadCases(): DocsReadCase[] {
 
 export function runDocsReadCase(c: DocsReadCase, model: StructuredModel): Promise<DocReading> {
   const input = { title: c.title, passages: passagesOf(c.content) };
-  return c.question === null ? summarizeDocument(input, model) : askDocument({ ...input, question: c.question, earlier: c.earlier }, model);
+  if (c.question === null) return summarizeDocument(input, model);
+  // As the server reads it: found in the document, with what's only suggested told apart.
+  const about = c.about ? selectedRuns(c.content, [{ index: 0, start: 0, end: c.about.length, text: c.about }]) : undefined;
+  if (about === null) throw new Error(`${c.id}: the words selected aren't in the document`);
+  return askDocument({ ...input, question: c.question, earlier: c.earlier, about }, model);
 }
 
 const flat = (s: string) => s.toLowerCase().replace(/[‐-―]/g, "-").replace(/[’‘]/g, "'").replace(/\s+/g, " ");

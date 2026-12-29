@@ -746,7 +746,14 @@ Built on the pattern in [ai-slices.md](ai-slices.md), in six pull requests:
   - The page gives the panel room, as it does the record preview: in a window with too little left for whole pages, the text takes the width there is. Below 1024px the panel covers the page.
   - 21 eval cases (`packages/evals/datasets/features/docs-read.jsonl`) on three invented documents: what an answer must say and link to, a suggested change, a whole paragraph that's only suggested, a table with empty cells, two clauses that disagree, a footnote, a blank, questions the document can't answer, and a planted instruction. `evals:features docs-read` runs them live.
   - Tests: core (passages in order, the way back from a passage to its paragraph), brain (what's kept, dropped and marked, and text that tries to give orders), the switch and the run, the route (walls, another site, a document too long), the panel, the cases and their scoring, `docs-ai.spec.ts` with axe, by keyboard and on a phone.
-- **Task 37: the selection menu.** Rewrite (more protective, plainer, shorter, more formal), tighten, expand, explain, ask. A rewrite goes in as a suggestion.
+- **Task 37: the selection menu. Built (2026-12-28), off on the live site** until its live eval passes (`docs-rewrite`; Explain and Ask are `docs-read`'s). No migration. A Spector button by the end of what's selected, with More protective, Plainer, Shorter, More formal, Tighten, Expand, Explain and Ask about this. The rewrites are in the Tools menu too.
+  - A rewrite comes back in a card that shows what would change, the old words beside the new. **Suggest it** puts it in the text as the person's own suggestion, only the words that change, and one undo takes it out. Nothing changes before that.
+  - The browser says which stretches are selected, and the server reads them from the last save. If the text there differs, it says to select it again. If it changed while the card was open, the rewrite can't go in.
+  - Code, and words with a suggestion on them already (new text, taken out or in another format), can't be rewritten: a second suggestion would take the first one's place. It says so.
+  - Chips, merge fields, footnotes and line breaks are kept: a rewrite that loses one isn't shown. Numbers and quoted words it added or dropped are named on the card.
+  - Up to 20 paragraphs or 8,000 characters. Only someone who can edit the document gets the rewrites; a viewer has Explain and Ask.
+  - Explain and Ask about this are answered in the panel, about the words selected, each point linked. The server reads those words from the document too, with what's only suggested marked.
+  - 17 eval cases (`docs-rewrite.jsonl`): each number, party and "not" must be in the clause it belongs to. Three more for `docs-read`, about a selection.
 - **Task 38: findings.** Defined terms, dates (Add to calendar, confirmed) and Compare versions, each linked.
 - **Task 39: Help me write** on an empty line, and **Smart fill** for merge fields.
 - **Task 40: Draft with AI.** The outline, sections one at a time, each AI paragraph marked until edited or accepted.

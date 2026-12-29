@@ -6,6 +6,7 @@ import StarterKit from "@tiptap/starter-kit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { dayIn, ownTimeZone } from "./chips";
 import {
+  disabledReason,
   hasCommand,
   isActive,
   isEnabled,
@@ -116,6 +117,8 @@ function fakeUi(shown: Partial<Record<DocView, boolean>> = {}, inTrash = false) 
     openVersions: vi.fn(),
     nameVersion: vi.fn(),
     toggleAssistant: vi.fn(),
+    rewriteSelection: null,
+    askSelection: null,
   } satisfies DocUi;
 }
 
@@ -324,6 +327,25 @@ describe("Insert", () => {
       "special_characters.em_dash",
     ] as const)
       expect(isEnabled(id, e, fakeUi())).toBe(false);
+  });
+});
+
+describe("Spector on what's selected", () => {
+  it("is about the text, so it's off while a header or a footnote is being edited", () => {
+    const nested = open(doc("In the header"));
+    const text = open(doc("Client shall pay."));
+    select(text, 1, 7);
+    const ui = { ...fakeUi(), rewriteSelection: vi.fn(), askSelection: vi.fn() };
+    for (const id of ["explain_selection", "ask_selection", "rewrite.plainer"] as ShortcutId[]) {
+      expect(isEnabled(id, text, ui), id).toBe(true);
+      const inHeader = { ...ui, nestedEditor: () => nested };
+      expect(isEnabled(id, text, inHeader), id).toBe(false);
+      expect(disabledReason(id, text, inHeader), id).toBe("Not in a header or footer");
+      expect(runCommand(id, text, inHeader), id).toBe(false);
+    }
+    expect(ui.askSelection).not.toHaveBeenCalled();
+    expect(runCommand("explain_selection", text, ui)).toBe(true);
+    nested.destroy();
   });
 });
 

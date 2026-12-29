@@ -4,7 +4,7 @@ import { act, Activity, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "../ui";
-import { ASK_DOC_LABEL, AssistantPanel, SUMMARIZE } from "./assistant-panel";
+import { ASK_DOC_LABEL, AssistantPanel, EXPLAIN, SELECTION_PROMPTS, SUMMARIZE } from "./assistant-panel";
 
 /*
  * Spector beside a document: what it asks the server, what it says of each kind of answer, where a point's links go,
@@ -210,6 +210,81 @@ describe("the keyboard", () => {
     show();
     await press(box(), { key: "Escape", isComposing: true });
     expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe("asking about what's selected", () => {
+  const WORDS = "Tenant may end the Lease on nine months' notice.";
+  const picked = (words: string, how: "explain" | "ask", n: number) => ({ subject: { words, targets: at(words), how, n } });
+  const at = (text: string, index = 2) => [{ index, start: 0, end: text.length, text }];
+  const settled = () => act(async () => void (await new Promise((done) => setTimeout(done))));
+  const about = () => document.querySelector("[data-assistant-about]");
+
+  it("explains it at once, and a later question looks back on it with its words", async () => {
+    show(picked(WORDS, "explain", 1));
+    await settled();
+    expect(sent()).toEqual({ kind: "question", question: EXPLAIN, earlier: [], about: at(WORDS) });
+    expect(document.querySelector("blockquote")!.textContent).toBe(WORDS);
+    // Shown again, by going back to the page: not asked again.
+    show({ ...picked(WORDS, "explain", 1), away: true });
+    show(picked(WORDS, "explain", 1));
+    await settled();
+    expect(fetched).toHaveBeenCalledOnce();
+    await ask("Is that usual here?");
+    expect(sent()).toEqual({ kind: "question", question: "Is that usual here?", earlier: [{ question: `About "${WORDS}": ${EXPLAIN}`, answer: "The rent is $14,800 a month." }] });
+  });
+
+  it("waits for the question when that's what was picked, with suggestions about the selection", async () => {
+    show(picked(WORDS, "ask", 1));
+    await settled();
+    expect(fetched).not.toHaveBeenCalled();
+    expect(about()!.textContent).toContain(WORDS);
+    expect(button(SUMMARIZE)).toBeUndefined();
+    expect(button(SELECTION_PROMPTS[1]!)).toBeDefined();
+    await ask("Who can do this?");
+    expect(sent()).toMatchObject({ question: "Who can do this?", about: at(WORDS) });
+    expect(about()).toBeNull();
+    // Taken off, the next is about the document.
+    show(picked(WORDS, "ask", 2));
+    await settled();
+    await click("Ask about the whole document instead");
+    await ask("Who are the parties?");
+    expect(sent()).not.toHaveProperty("about");
+  });
+
+  it("keeps an answer that's on its way, and says when only the first part of a long selection goes", async () => {
+    let answer!: (r: Response) => void;
+    fetched.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    show();
+    await ask("What is the rent?");
+    show(picked("word ".repeat(1_000), "explain", 1));
+    await settled();
+    expect(fetched).toHaveBeenCalledOnce();
+    expect(box().value).toBe(EXPLAIN);
+    expect(about()!.textContent).toContain("About the first part of");
+    await act(async () => answer(says(answered)));
+    await press(box(), { key: "Enter" });
+    expect((sent() as { about: { text: string }[] }).about.map((t) => t.text.length)).toEqual([4_000]);
+  });
+
+  it("tries again about the same words", async () => {
+    fetched.mockResolvedValueOnce(Response.json({ error: "Try again." }, { status: 502 }));
+    show(picked(WORDS, "explain", 1));
+    await settled();
+    await click("Try again");
+    expect(fetched).toHaveBeenCalledTimes(2);
+    expect(sent()).toMatchObject({ question: EXPLAIN, about: at(WORDS) });
+  });
+
+  it("keeps what's picked for the next question when an earlier one is tried again", async () => {
+    fetched.mockResolvedValueOnce(Response.json({ error: "Try again." }, { status: 502 }));
+    show(picked(WORDS, "explain", 1));
+    await settled();
+    show(picked("The rent is $14,800 a month.", "ask", 2));
+    await settled();
+    await click("Try again");
+    expect(sent()).toMatchObject({ about: at(WORDS) });
+    expect(about()!.textContent).toContain("The rent is $14,800 a month.");
   });
 });
 

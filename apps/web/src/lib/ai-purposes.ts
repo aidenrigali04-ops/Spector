@@ -12,6 +12,7 @@ const PURPOSES: Record<string, string> = {
   treatment_classify: "Checking later treatment",
   docs_ask: "Answering from a document",
   docs_summarize: "Summarizing a document",
+  docs_rewrite: "Rewriting part of a document",
   unspecified: "Other",
 };
 

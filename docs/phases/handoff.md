@@ -295,7 +295,8 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Two fixes the browser tests on Linux found: Ctrl+Shift+Z redoes on Windows and Linux, as Ctrl+Y does, and a menu opened just after another closed stays open (no migration).
 - 🔄 Slice 8: AI in Docs. The AI owner's, in six pull requests ([m4-docs.md](m4-docs.md), Tasks 36 to 41), each off on the live site until its live eval passes. The pattern every AI slice follows is [ai-slices.md](ai-slices.md).
   - ✅ Task 36: ask about the document and its summary (migration `20261228001028_product_ai_purposes.sql`). Its open items are in OPEN-ITEMS under "From the Docs assistant".
-  - ⬜ Tasks 37 to 41: the selection menu, findings, Help me write and Smart fill, Draft with AI, Translate.
+  - ✅ Task 37: Spector on what's selected: rewrites that go in as suggestions, Explain and Ask (no migration).
+  - ⬜ Tasks 38 to 41: findings, Help me write and Smart fill, Draft with AI, Translate.
 - The owner has a short private list of other Docs follow-ups. Ask for it.
 
 ### M5. Invoicing

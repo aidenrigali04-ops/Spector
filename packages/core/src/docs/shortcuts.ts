@@ -166,6 +166,15 @@ const TABLE = [
   { id: "review_suggestions", label: "Review suggested edits", keys: null, group: "Common actions" },
   // The assistant (Slice 8): opens beside the page, and closes. The same keys as on an agreement.
   { id: "ask_spector", label: "Ask Spector", keys: k("⌘J", "Ctrl+J"), group: "Common actions" },
+  // On what's selected (Slice 8): Tools > Rewrite, Explain and Ask about this, and the button beside a selection.
+  { id: "rewrite.protective", label: "More protective", keys: null, group: "Common actions" },
+  { id: "rewrite.plainer", label: "Plainer", keys: null, group: "Common actions" },
+  { id: "rewrite.shorter", label: "Shorter", keys: null, group: "Common actions" },
+  { id: "rewrite.formal", label: "More formal", keys: null, group: "Common actions" },
+  { id: "rewrite.tighten", label: "Tighten", keys: null, group: "Common actions" },
+  { id: "rewrite.expand", label: "Expand", keys: null, group: "Common actions" },
+  { id: "explain_selection", label: "Explain what's selected", keys: null, group: "Common actions" },
+  { id: "ask_selection", label: "Ask about what's selected", keys: null, group: "Common actions" },
   // Insert > Headers & footers, and Insert > Page numbers: Google Docs' four placements and Page count.
   { id: "headers_footers", label: "Headers & footers", keys: null, group: "Common actions" },
   { id: "header", label: "Header", keys: null, group: "Common actions" },

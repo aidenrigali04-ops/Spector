@@ -60,6 +60,8 @@ function open(content: DocJSON) {
     openVersions: () => {},
     nameVersion: () => {},
     toggleAssistant: null,
+    rewriteSelection: null,
+    askSelection: null,
     clipboardRefused: () => undefined,
   } as unknown as DocUi;
   desk.configure({ ui, zoom: 1 });

@@ -102,6 +102,8 @@ function testUi(): DocUi {
     openVersions: vi.fn(),
     nameVersion: vi.fn(),
     toggleAssistant: vi.fn(),
+    rewriteSelection: null,
+    askSelection: null,
   };
 }
 

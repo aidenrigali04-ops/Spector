@@ -2,15 +2,16 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { docsFixtureModel } from "@spector/brain";
-import type { DocJSON, DocReading } from "@spector/core/docs";
+import type { DocJSON, DocReading, DocRewrite } from "@spector/core/docs";
 import { memberOf, openLocalDb, SEED, seedLocalFirm, type LocalDb, type MemberRow } from "@spector/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AI_DECLINED_COPY } from "../ai/consent";
 import { AI_LIMIT_COPY, AI_NO_RECORDING_COPY, AI_SPEND_COPY, runAiFeature } from "../ai/run";
 
 /**
- * Ask Spector about a document through its route (/api/docs/[id]/assistant), against a local Postgres with the real
- * migrations and the seeded firm, answering from recordings: never a paid call. Priya is walled off Ridgeway.
+ * Ask Spector about a document, and have it rewrite a part, through their routes (/api/docs/[id]/assistant and
+ * /rewrite), against a local Postgres with the real migrations and the seeded firm, answering from recordings: never a
+ * paid call. Priya is walled off Ridgeway.
  */
 
 let db: LocalDb;
@@ -22,6 +23,7 @@ vi.mock("@/lib/member", async (importActual) => {
 });
 
 const { POST } = await import("@/app/api/docs/[id]/assistant/route");
+const { POST: REWRITE } = await import("@/app/api/docs/[id]/rewrite/route");
 
 const { dana } = SEED.people;
 const ORIGIN = "http://localhost:3000";
@@ -59,6 +61,17 @@ const ask = async (id: string, body: unknown = { kind: "question", question: "Ho
     { params: Promise.resolve({ id }) } as never,
   );
   return { status: res.status, cache: res.headers.get("cache-control"), body: (await res.json()) as { reading?: DocReading; error?: string } };
+};
+const RENT = AMENDMENT.content![1]!.content![0]!.text!;
+const NOTICE = "Tenant shall give notice prior to the end of the Term.";
+const TERMS: DocJSON = { type: "doc", content: [p(RENT), p(NOTICE)] };
+const whole = (index: number, text: string) => ({ index, start: 0, end: text.length, text });
+const rewrite = async (id: string, body: unknown = { style: "plainer", targets: [whole(1, NOTICE)] }, headers: Record<string, string> = { origin: ORIGIN }) => {
+  const res = await REWRITE(
+    new Request(`${ORIGIN}/api/docs/${id}/rewrite`, { method: "POST", headers: { host: "localhost:3000", ...headers }, body: JSON.stringify(body) }),
+    { params: Promise.resolve({ id }) } as never,
+  );
+  return { status: res.status, cache: res.headers.get("cache-control"), body: (await res.json()) as { rewrite?: DocRewrite; revision?: number; error?: string } };
 };
 /** Every call logged for these features, whoever's, the newest first. */
 const logged = async () =>
@@ -130,6 +143,97 @@ describe("asking about a document", () => {
   });
 });
 
+describe("asking about what's selected", () => {
+  it("answers about those words, in the document they're in", async () => {
+    as("dana");
+    const { body } = await ask(await newDoc(TERMS), { kind: "question", question: "Explain this in plain words.", about: [whole(1, NOTICE)] });
+    expect(body.reading).toMatchObject({ status: "answered", points: [{ from: [{ index: 1, text: NOTICE }] }] });
+    for (const about of [[whole(0, "x".repeat(4001))], [whole(0, "x".repeat(2001)), whole(1, "x".repeat(2000))], [], NOTICE])
+      expect((await ask(await newDoc(TERMS), { kind: "question", question: "And this?", about })).status).toBe(400);
+  });
+
+  it("reads those words from the document, where they are now, and says when they're gone", async () => {
+    as("dana");
+    const before = (await logged()).length;
+    // A paragraph went in above it since it was picked.
+    const { body } = await ask(await newDoc({ type: "doc", content: [p("New first line."), ...TERMS.content!] }), { kind: "question", question: "Explain this in plain words.", about: [whole(1, NOTICE)] });
+    expect(body.reading).toMatchObject({ status: "answered", points: [{ from: [{ index: 2, text: NOTICE }] }] });
+    // Words the document doesn't have aren't taken as its own, and cost none of the day's questions.
+    expect(await ask(await newDoc(TERMS), { kind: "question", question: "Explain this.", about: [whole(1, "Tenant may stay for free.")] })).toMatchObject({
+      status: 409,
+      body: { error: "The text changed before Spector could read it. Select it again." },
+    });
+    expect(await logged()).toHaveLength(before + 1);
+  });
+});
+
+describe("rewriting what's selected", () => {
+  it("gives the new words beside the old ones, logs the call as the person's, and changes nothing", async () => {
+    const id = await newDoc(TERMS);
+    const read = async () => (await db.asServer((q) => q.query("select content, revision, updated_at from public.documents where id = $1", [id]))).rows[0];
+    const was = await read();
+    as("dana");
+    const before = (await logged()).length;
+    const { status, cache, body } = await rewrite(id);
+    expect([status, cache]).toEqual([200, "private, no-store"]);
+    expect(body.rewrite).toEqual({
+      status: "rewritten",
+      pieces: [{ index: 1, start: 0, end: NOTICE.length, before: NOTICE, after: "Tenant must give notice before the end of the Term.", kept: [] }],
+      added: [],
+      dropped: [],
+    });
+    expect(await read()).toEqual(was);
+    const rows = await logged();
+    expect(rows).toHaveLength(before + 1);
+    expect(rows[0]).toMatchObject({ purpose: "docs_rewrite", memberId: dana, matterId: SEED.matters.contractDispute, outcome: "ok" });
+  });
+
+  it("won't read words that aren't the saved ones, are only suggested, or are too many", async () => {
+    const suggested: DocJSON = { type: "paragraph", content: [{ type: "text", text: "Tenant shall pay ", marks: [] }, { type: "text", text: "twice", marks: [{ type: "insertion", attrs: { id: "s1" } }] }] };
+    const id = await newDoc({ type: "doc", content: [p(RENT), suggested] });
+    as("dana");
+    const before = (await logged()).length;
+    const why = async (targets: unknown[]) => {
+      const { status, body } = await rewrite(id, { style: "plainer", targets });
+      return [status, body.error];
+    };
+    expect(await why([whole(0, "Base Rent is $15,000.")])).toEqual([409, "The text changed before Spector could read it. Select it again."]);
+    expect(await why([whole(1, "Tenant shall pay twice")])).toEqual([409, "Part of this is only suggested. Accept or reject those suggestions, then try again."]);
+    const code = await newDoc({ type: "doc", content: [{ type: "codeBlock", content: [{ type: "text", text: "npm start" }] }] });
+    expect((await rewrite(code, { style: "plainer", targets: [whole(0, "npm start")] })).body.error).toBe("Part of this is code, which Spector leaves as it is. Select the text around it.");
+    expect(await why([whole(0, "x".repeat(8001))])).toEqual([409, expect.stringContaining("too much to rewrite at once")]);
+    expect(await logged()).toHaveLength(before);
+  });
+
+  it("is for someone who may edit the document: not a commenter, and one behind a wall or in the trash isn't there", async () => {
+    const shared = await newDoc(TERMS);
+    await db.asServer((q) => q.query("update public.documents set general_role = 'commenter' where id = $1", [shared]));
+    const walled = await newDoc(TERMS, { matter: SEED.matters.ridgewayAcquisition, client: SEED.clients.ridgeway });
+    const trashed = await newDoc(TERMS, { trashed: true });
+    as("sam");
+    const before = (await logged()).length;
+    expect(await rewrite(shared)).toMatchObject({ status: 403, body: { error: "Only someone who can edit this document can rewrite it." } });
+    // A commenter may still ask what it means.
+    expect((await ask(shared, { kind: "question", question: "Explain this in plain words.", about: [whole(1, NOTICE)] })).status).toBe(200);
+    as("priya");
+    for (const a of [await rewrite(walled), await rewrite(trashed), await rewrite("0badc0de-0000-4000-8000-000000000000")])
+      expect(a).toEqual({ status: 404, cache: "private, no-store", body: { error: "This document isn't available." } });
+    // Only the commenter's question.
+    expect(await logged()).toHaveLength(before + 1);
+  });
+
+  it("answers someone signed out, another site, a body it can't read and a switch that's off with no rewrite", async () => {
+    const id = await newDoc(TERMS);
+    expect((await rewrite(id)).status).toBe(401);
+    as("dana");
+    expect((await rewrite(id, undefined, { origin: "https://elsewhere.example" })).status).toBe(403);
+    for (const body of [null, {}, { style: "pirate", targets: [whole(1, NOTICE)] }, { style: "plainer", targets: [] }, { style: "plainer", targets: [{ ...whole(1, NOTICE), start: -1 }] }])
+      expect((await rewrite(id, body)).status).toBe(400);
+    vi.stubEnv("SPECTOR_FIXTURE_MODE", "false");
+    expect(await rewrite(id)).toMatchObject({ status: 404, body: { error: "This document isn't available." } });
+  });
+});
+
 describe("who may ask", () => {
   it("answers one behind a wall, in the trash or missing alike: not there, and nothing read", async () => {
     const walled = await newDoc(AMENDMENT, { matter: SEED.matters.ridgewayAcquisition, client: SEED.clients.ridgeway });
@@ -152,6 +256,7 @@ describe("who may ask", () => {
       await consent(false);
       expect(await ask(id)).toEqual({ status: 403, cache: "private, no-store", body: { error: AI_DECLINED_COPY } });
       expect((await ask(id, { kind: "summary" })).status).toBe(403);
+      expect(await rewrite(id, { style: "plainer", targets: [whole(1, RENT)] })).toMatchObject({ status: 403, body: { error: AI_DECLINED_COPY } });
       expect(await logged()).toHaveLength(before);
     } finally {
       await consent(null);
