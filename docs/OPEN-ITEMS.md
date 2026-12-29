@@ -538,6 +538,8 @@ The shell's screens (Clients, Matters, the pipeline board, settings, the record 
 
 ## Not started
 
+**What isn't built yet, who has it and what waits on the owner is in [phases/handoff.md](phases/handoff.md), under "Right now" and "Questions for the owner".** The lists below are from Dec 6 and most of them has been built since; they stay until someone has gone through them line by line.
+
 Left from the plans in progress:
 
 - Usable basics (`docs/superpowers/plans/2026-12-06-phase-a2-usable-basics.md`): delete a check and 30-day retention, a real stop ("Stop check"), report and copy summary, settings, "What Spector checks" with "Where your text goes", the browser pass.
@@ -556,7 +558,6 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 ## Owed by the owner
 
-- Apply the merge's new migrations to the hosted database (`supabase db push`): `20261209000000` through `20261209001800`, nineteen files.
 - Set the hosted Supabase Magic Link and Invite email templates to show the 8-digit code only, with no link.
 - Accept Docker's terms on first launch, when the groundwork phase installs Docker Desktop (chosen 2026-12-06).
 - A go-ahead right before each paid run starts (approved 2026-12-06 at a $35 total cap: live checks on real briefs and the accuracy sample, run after the Vercel deployment; chat stays on recorded samples).
