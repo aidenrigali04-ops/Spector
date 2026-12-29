@@ -15,3 +15,4 @@ export * from "./ics";
 export * from "./confirmation";
 export * from "./in-words";
 export * from "./prep";
+export * from "./my-week";
