@@ -1,0 +1,191 @@
+# Integrations
+
+**Goal:** a firm that already works in Google, Zoom, HubSpot or QuickBooks connects one of them, and Spector fills itself in. A firm that connects nothing never notices that integrations exist.
+
+**Status (Dec 29):** Slice 1 is built (`integrations/hubspot-connect`), off by default. Everything else here is planned. The owner asked for this plan on Dec 29.
+
+## Rules
+
+1. **Only what they chose to connect.** Until someone connects a tool, no module mentions it: no banner, no empty state asking for it, no setup step, no greyed-out button. Tools are found in three places only: the Integrations screen (its button stays on the chat box), Settings, and the chat box when a person types a tool's name. Every module works in full with nothing connected.
+2. **A tool gets in only if a product is better with it.** Each one below has a home in a module. A tool with no home isn't listed.
+3. **Connecting copies nothing.** After Connect, Spector shows what it found and the person picks. Nothing is saved to the firm's records until they press the button that says how much will come in.
+4. **Spector never writes over a person.** A value someone typed in Spector stays. If the tool has a different one, both are shown and the person picks.
+5. **Everything that came in says where from, and can be taken back.** "From HubSpot, today", and Undo for a whole import.
+6. **AI suggests, a person accepts** ([ai-slices.md](ai-slices.md)). It never sends, files, deletes or invites. Mail, files and transcripts are read as material, never as instructions to follow.
+7. **The least access that works.** Read-only unless the feature writes. Ask for more only when the person turns on the thing that needs it.
+8. **WorkOS Pipes connects tools. It never signs anyone in to Spector.** Sign-in is Supabase's.
+
+## The one way it works
+
+Every tool uses the same steps and the same screens, so the second one a firm connects needs no learning.
+
+| Step | What the person sees | Details that matter |
+| --- | --- | --- |
+| Connect | The tool's page: what Spector will read, what it will write, who can see it. One button | The tool's own consent screen. Cancel brings them back with nothing shared |
+| Found | "HubSpot: 412 companies, 1,960 contacts" | Counts arrive as they're read, and they can leave the page |
+| Choose | What to bring in, with the likely choices already ticked | Search, tick all, and why something isn't ticked ("empty on every record") |
+| Check | "388 new, 24 already here, 3 need a look" | Only the ones that need a look ask for anything |
+| Bring in | One button that says the number | It runs in the background and says so when it's done, once |
+| Keep up to date | A switch, off until they turn it on | What it does, in one sentence beside it |
+
+**Yours or the firm's.** Mail, calendar, Zoom and Drive belong to one person, and nobody else in the firm can use them. HubSpot, Clio, QuickBooks and Stripe hold the firm's records: an owner or admin connects them for the firm, and others see "Connected by Dana".
+
+**When a connection stops.** The place that uses it says so in one line, with Connect again. Nothing else on the page changes, what already came in stays, and the person gets one notification, not one a day.
+
+**Disconnect** asks one question: keep what came in (the default) or remove it. Records that people have since changed, or that a matter uses, are kept and listed. Someone leaving the firm ends their own connections at once.
+
+## Tools and where each one lives
+
+### HubSpot, in Clients
+
+**The moment it's for:** a firm's first day, when its clients are all somewhere else.
+
+- **Companies and contacts** become clients and people through the import that exists (`server/crm/imports.ts`): the same duplicate check, the same history, the same Undo. HubSpot replaces the file.
+- **Properties are chosen on one screen, in three groups:**
+  - *Goes to a property you have.* HubSpot's Phone number goes to Phone. Change it from a menu.
+  - *New in Spector.* Spector creates these, with HubSpot's name, type and choices. Each row shows three real values and how many records have one. Rename it or change its type before it's made.
+  - *Left out.* Empty properties, HubSpot's own bookkeeping, and calculated ones. Any can be ticked.
+- **What starts ticked:** properties the firm made itself, and standard ones filled in on at least one record in ten. A firm with 300 properties should start near 20.
+- **Types.** Text, number, date and single choice carry over. A currency becomes money. Yes or no becomes a choice. An owner becomes a person, matched by email to a member. Spector has no multiple choice, so those arrive as text, and the row says so.
+- **A property that has been archived in Spector** is offered back, not made twice. Only people who can manage properties can create them; anyone else can use the ones that exist.
+- **Who comes in:** everyone, one HubSpot list, or one stage. HubSpot's stages map to Lead, Client and Former, and the mapping is shown.
+- **Before anything is saved,** the names are run through the firm's conflict search. A new contact who is the other side on a matter is one of the ones that "need a look".
+- **More than 10,000 records** come in as several runs, because a run holds 10,000. The person sees one.
+- **AI's part:** suggests matches that names alone miss (HubSpot's "Referred by" and our Source), and says why. It reads property names and types first, and sample values only if AI is on for the firm.
+- **Up to date (off at first):** changes in HubSpot update values nobody has changed here. Spector never writes to HubSpot in this version.
+
+### Zoom, in Calendar and Meetings
+
+**The moment it's for:** nobody pastes a link, and nobody types notes while a client is talking.
+
+- **In the event editor,** the video row gains Zoom. Choosing it makes the link when the event is saved. Moving the event moves the Zoom meeting, and deleting it cancels it. The row stays "Paste a link" for anyone who hasn't connected.
+- **It remembers.** If the last client meeting used Zoom, the next one starts that way. Court dates and deadlines never get a link.
+- **Bookings from the website** and "Schedule the follow-up" get a link the same way.
+- **After the call,** if it was recorded with a transcript, the meeting says "Transcript ready" with one button. Bringing them in without asking is a switch.
+- **Consent comes first.** Spector already records consent for each person and purpose (`meeting_consents`). If someone hasn't agreed to transcription, the transcript waits, and the organizer is asked before it's opened or read by AI. State recording rules need a lawyer's reading before this ships.
+- **In the meeting,** the transcript sits beside the notes with each speaker matched to a person. Press a line of notes to hear where it was said.
+- **AI's part:** a summary in the firm's template, action items with an owner and a date, and a client recap. Each points to its place in the transcript, and each is a suggestion. It skips a client who has declined AI.
+- **Never:** a bot that joins the call, or a transcript shown in the client's portal.
+- **Later:** live transcripts while the call is on (Zoom charges for these), then Google Meet and Teams transcripts into the same place.
+
+### Google Calendar and Outlook calendar, in Calendar
+
+**The moment it's for:** one calendar to look at, on a phone too.
+
+- **Both ways.** Events made in Spector appear in Google, and Google events appear in Spector.
+- **Personal stays personal.** An event from Google is seen only by its owner. Colleagues see Busy. AI and client records don't see it until the owner puts it on a matter.
+- **What Google sees.** Google calendars are often shared at home, so the person chooses once: full title, or just "Client meeting". Notes, matter names and the other side never go.
+- **Deadlines go out and don't come back.** Moving one in Google doesn't move it here; Spector puts it back and says why.
+- **One invitation.** When an event is in Google, only Google sends the invitations, so a client never gets two.
+- **AI's part:** a Google event with a client's address on it gets a quiet "Acme v. Lisle?" chip. One press files it.
+- **Watch for:** an event bouncing between the two, one changed date in a repeating event, all-day events across time zones, and a guest list too long to copy.
+
+### Gmail and Outlook mail, across Spector
+
+Two steps, because reading mail needs a much heavier approval than sending it.
+
+- **First, sending from your own address.** Invoices, agreements, recaps and letters go out as the lawyer, land in their Sent folder, and replies reach them. Without it, sending works as it does today.
+- **Then, reading and filing.**
+  - Beside a client: the threads with the people on that record, for the mailbox's owner only. Nothing is copied until it's filed.
+  - *File to matter* takes the thread and its attachments. "Always file mail with Jordan here" is offered after the second time, not the first.
+  - Filed mail follows the matter's team and its walls. Unfiled mail stays the owner's alone, as the mailbox rule already says.
+  - **AI's part:** suggests the matter, finds dates and promises in a thread and offers them as tasks, and drafts a reply into Drafts.
+  - Before a draft leaves, Spector points out a recipient who is on the other side of the matter.
+
+### Google Drive, in Docs and on a matter
+
+- **Pick, don't sync.** Google's own file picker opens, and Spector can open only what was picked. This also avoids Google's heaviest review.
+- **Bring in a copy** (it becomes a Spector document, with comments and history) or **link it** (it opens in Drive). A copy is the default for documents, a link for everything else.
+- **A Google Sheet** can fill Clients through the same import, or become a review table. That is why Sheets isn't a tool of its own.
+- **When the Drive file changes** after it was copied, the document says so and offers a comparison. It never replaces your version.
+- **Save to Drive** sends a finished document or signed agreement to a folder chosen once for each matter.
+- **Shared too widely?** If a file filed to a matter is open to anyone with its link, Spector says so.
+- **AI's part:** suggests the matter from the file's name and first page.
+
+### QuickBooks, in Invoices
+
+**The moment it's for:** the bookkeeper stops typing invoices twice.
+
+- **Out only.** Spector is where invoices are made. Finalized invoices, payments, credit notes and refunds go to QuickBooks. Drafts never do.
+- **Set up once:** clients matched to customers (the same "need a look" list), then which QuickBooks account holds fees, expenses, operating and trust.
+- **Trust money is separate or nothing is sent.** Sending can't be turned on until trust and operating are matched to different accounts.
+- **Voided here is voided there.** Nothing is ever deleted in QuickBooks. If the books are closed for that month, the invoice says so and waits.
+- **Each invoice shows** "In QuickBooks" with a link, or the reason it isn't.
+- **Later:** expenses from QuickBooks, offered as costs on a matter.
+
+### Stripe, in Invoices
+
+Stripe is how clients pay, not a place to read data from. It becomes the real processor behind `PaymentProvider`, which is simulated today, and the firm uses its own Stripe account. The Invoicing owner builds it (M5), directly with Stripe and not through Pipes, because it needs Stripe's own payment events.
+
+- The pay page looks the same. "Test mode" goes away.
+- **Trust payments stay off at first.** Card fees must not come out of client money, and a lawyer should confirm how we handle that. Payments for earned fees come first.
+
+### Clio, in Clients and Matters
+
+For firms moving to Spector. It uses HubSpot's screens and adds matters, custom fields, and unbilled time. A firm can run both side by side for a while; Spector only reads. It isn't in WorkOS's list, so it goes in as a custom provider.
+
+### Left out, and why
+
+| Tool | Why |
+| --- | --- |
+| Slack | Messages does this inside Spector, with the matter's walls |
+| DocuSign | Agreements signs documents. Signed files can be uploaded |
+| Google Sheets | Part of Google Drive |
+
+These three come off the Integrations screen in Slice 2, and Drive takes Sheets' place on the chat box's button. They can return if firms ask.
+
+## What gets built once
+
+- **`integration_connections`:** the member or firm, the tool, what they chose, its state. No keys: WorkOS keeps those, and Spector asks for one when it needs it and never stores or logs it.
+- **`integration_links`:** which outside record is which Spector record, and the version last seen. This is what prevents duplicates, stops events bouncing, and makes "From HubSpot" and Undo possible.
+- **Background work** uses the workflow jobs that exist (retries, limits, the recovery list).
+- **One set of screens** for Choose, Check and Keep up to date, which each tool fills in.
+- **Every table** has row-level security and a test, and every import, filing and disconnect is in the audit log.
+
+## Slices
+
+Each is one pull request (or two), off until its tool is named in `SPECTOR_INTEGRATIONS`.
+
+| # | Slice | At the end, someone can |
+| --- | --- | --- |
+| 1 | Connect HubSpot | Connect, see the account, disconnect. **Built** |
+| 2 | HubSpot into Clients | Choose properties, have new ones made, check, bring clients in, undo it |
+| 3 | Zoom links | Make, move and cancel a Zoom meeting from a Spector event |
+| 4 | Google Calendar | See one calendar in both places, without exposing either |
+| 5 | Zoom transcripts | Open last week's call with its transcript, once everyone has agreed |
+| 6 | Google Drive | Bring a file onto a matter, and save a finished one back |
+| 7 | Send from your address | Send an invoice as yourself and find it in Sent |
+| 8 | QuickBooks | Finalize an invoice and see it in the books |
+| 9 | Clio | Move a firm's clients and matters across |
+| 10 | Read and file mail | File a thread to a matter with its attachments |
+| 11 | Outlook | Do slices 4, 7 and 10 with Microsoft |
+| M5 | Stripe | Take a real card payment |
+
+HubSpot goes first because it's half built and fills an empty Spector. Zoom links are next because they need the least and are used every day. AI parts follow each slice, after the plain version works.
+
+**AI stays off on the live site** until the owner turns it on, as everywhere else. No paid run without a yes.
+
+## Approvals to start early
+
+These take outside companies time, so they shouldn't wait for the code.
+
+| Tool | What it needs | Known from |
+| --- | --- | --- |
+| Gmail, reading | Google's review, plus a security assessment every 12 months | Google's documentation |
+| Google Calendar | Google's review for sensitive access. No yearly assessment that we know of | Partly confirmed |
+| Google Drive | The picked-files access is non-sensitive. All-of-Drive access would need the assessment, so we don't ask for it | Google's documentation |
+| Zoom | Its review before other firms can install a published app. Transcripts need the host on a paid plan with cloud recording | Zoom's documentation |
+| Outlook | Publisher verification, free. Some firms' admins must approve apps themselves | Microsoft's documentation |
+| HubSpot | Its marketplace listing, or a list of allowed accounts | HubSpot's documentation |
+| QuickBooks, Clio | Not confirmed. Check before Slices 8 and 9 | |
+
+**Also check at the start of its slice:** Zoom's calls for making meetings and fetching transcripts, whether picking a Drive folder opens the files in it, whether WorkOS accepts the made-up address Slice 1 gives each member, and what Pipes costs.
+
+**Before real client data:** a contract and security review of WorkOS, because it will hold the keys to firms' tools.
+
+## Done when
+
+- A firm that connects nothing sees no trace of any tool outside the three places in rule 1. A browser test checks this for every module.
+- A firm with 400 HubSpot companies goes from Connect to a filled Clients page without reading help, and Undo returns it to where it was.
+- Turning off a connection in the tool itself never breaks a page in Spector.
+- One firm, or one member, can never use or see another's connection. Database tests check this for each table.
