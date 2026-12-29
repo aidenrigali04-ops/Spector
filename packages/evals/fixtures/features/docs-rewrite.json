@@ -1,0 +1,14 @@
+[
+  {
+    "how": "protective",
+    "when": "fewer than five business days before it began",
+    "can": false,
+    "why": "The passage doesn't show which party our client is.",
+    "passages": []
+  },
+  {
+    "how": "shorter",
+    "when": "each and every one of the invoices",
+    "passages": ["The client must pay every invoice within thirty days of receiving it."]
+  }
+]

@@ -1365,7 +1365,7 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 
 ### From the Docs assistant (M4 Slice 8, 2026-12-28)
 
-- **Off on the live site.** It needs a live eval (21 cases, `pnpm --filter @spector/evals evals:features docs-read`) with the owner's yes, then `docs-read` in `SPECTOR_AI_FEATURES`.
+- **Off on the live site.** Each needs a live eval with the owner's yes, then its name in `SPECTOR_AI_FEATURES`: `docs-read` (24 cases) and `docs-rewrite` (17), with `pnpm --filter @spector/evals evals:features <name>`.
 - It reads the open document only, not the matter's files. The blueprint has it read those when asked to.
 - Headers and footers aren't read, so "The document doesn't say" can miss a term that's only there. Read them, or say they weren't.
 - A small count in words ("three ways to end it") isn't checked against the text unless a unit follows it ("three days"): it's as often the answer's own count.

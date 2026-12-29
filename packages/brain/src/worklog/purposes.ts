@@ -35,6 +35,8 @@ export const WORK_PURPOSES = [
   "docs_ask",
   /** Summarizing the document open in Docs. */
   "docs_summarize",
+  /** Rewriting what's selected in a document, for the person to put in as a suggestion. */
+  "docs_rewrite",
   /** A call whose caller named no purpose. */
   "unspecified",
 ] as const;

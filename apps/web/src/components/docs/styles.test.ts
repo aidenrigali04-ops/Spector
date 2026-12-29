@@ -101,6 +101,8 @@ function testUi(firm: DocStyles | null = null, admin = true) {
     openVersions: vi.fn(),
     nameVersion: vi.fn(),
     toggleAssistant: vi.fn(),
+    rewriteSelection: null,
+    askSelection: null,
   } satisfies DocUi;
 }
 

@@ -1,4 +1,5 @@
 import { fold } from "../crm/search";
+import { REWRITE_STYLES } from "./rewrite";
 import { shortcut, type KeyLike, type Platform, type ShortcutId } from "./shortcuts";
 import { STYLE_IDS } from "./styles";
 
@@ -243,7 +244,11 @@ export const MENUS: readonly Menu[] = [
       ),
       c("word_count"),
       c("review_suggestions"),
+      SEPARATOR,
       c("ask_spector"),
+      sub("Rewrite what's selected", ...REWRITE_STYLES.map((style) => c(`rewrite.${style}`))),
+      c("explain_selection"),
+      c("ask_selection"),
     ],
   },
   { id: "help", label: "Help", letter: "H", items: [c("shortcuts"), c("menu_search")] },

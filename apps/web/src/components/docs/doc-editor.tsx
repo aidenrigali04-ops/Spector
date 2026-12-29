@@ -57,6 +57,9 @@ import { acceptAllSuggestions, rejectAllSuggestions } from "./extensions/suggest
 import { ModeMenu } from "./mode-menu";
 import { PhoneCommentButton, PhoneMenu } from "./phone-menu";
 import { goToPassage } from "./go-to-passage";
+import { spotsOf, targetsAt, wordsAt } from "./rewrite-selection";
+import type { AssistantSubject } from "./assistant-panel";
+import type { SelectionControl } from "./selection-spector";
 import { usePhone } from "./use-phone";
 import { SuggestionReview } from "./suggestion-review";
 import { DocOutline, OUTLINE_WIDTH, type OutlineRoom } from "./doc-outline";
@@ -117,6 +120,7 @@ const DocToolbar = dynamic(() => import("./doc-toolbar"), {
 const UNSAVED_COPY = "Your latest changes aren't saved yet. Try again in a moment.";
 const CANT_SAVE_COPY = "Your latest changes can't be saved, so Spector can't read them. Copy what you need, then reload the page.";
 const AssistantPanel = dynamic(() => import("./assistant-panel").then((m) => m.AssistantPanel), { ssr: false });
+const SelectionSpector = dynamic(() => import("./selection-spector").then((m) => m.SelectionSpector), { ssr: false });
 
 const UNTITLED = "Untitled document";
 
@@ -153,10 +157,13 @@ const TEMPLATE_PROBLEMS: Record<TemplateError, string> = {
 export function DocEditor({
   doc,
   assistant = false,
+  rewrite = false,
 }: {
   doc: EditorDoc;
   /** Whether Spector answers about a document here (lib/ai-features.ts "docs-read"). */
   assistant?: boolean;
+  /** Whether Spector rewrites what's selected here ("docs-rewrite"). */
+  rewrite?: boolean;
 }) {
   const { openRecord, notify } = useShell();
   const viewer = useViewer();
@@ -336,6 +343,9 @@ export function DocEditor({
   const [assistantAsks, setAssistantAsks] = useState(0);
   const beforeAssistant = useRef<HTMLElement | null>(null);
   const toggleAssistant = useRef(() => {});
+  // Spector on what's selected: the words a question is about, and the rewrite's card.
+  const [subject, setSubject] = useState<AssistantSubject | null>(null);
+  const selectionSpector = useRef<SelectionControl>(null);
   const wide = useIsWide();
   // View > Mode (Editing, Suggesting, Viewing), and Tools > Review suggested edits.
   const [pickedMode, changeMode] = useState<DocMode>("editing");
@@ -422,6 +432,18 @@ export function DocEditor({
     void saves.flush();
     notify("Docs saves every change as you type.", { tone: "info" });
   }, [saves, notify]);
+  /** Beside the page: what's selected explained, or a question about it. Closed, the keyboard goes back to the text. */
+  const askSelection = useCallback((how: AssistantSubject["how"]) => {
+    const state = editor.current?.state;
+    const picked = state ? targetsAt(state.doc, spotsOf(state)) : [];
+    if (!state || !picked.length) return;
+    const words = wordsAt(state.doc, picked.map((p) => p.spot));
+    const targets = picked.map((p) => p.target);
+    beforeAssistant.current = null;
+    setSubject((was) => ({ words, targets, how, n: (was?.n ?? 0) + 1 }));
+    setAssistantOpen(true);
+    setAssistantAsks((n) => n + 1);
+  }, []);
   const ui = useMemo<DocUi>(
     () => ({
       saveNow,
@@ -557,6 +579,8 @@ export function DocEditor({
       setMode: changeMode,
       reviewSuggestions: () => setReviewing(true),
       toggleAssistant: assistant ? () => toggleAssistant.current() : null,
+      rewriteSelection: rewrite ? (style) => selectionSpector.current?.rewrite(style) : null,
+      askSelection: assistant ? askSelection : null,
       author: () => ({ id: viewer.id, name: viewer.name }),
       phone: () => phoneNow.current,
       openVersions: () => {
@@ -576,6 +600,8 @@ export function DocEditor({
       saveStyles,
       notify,
       assistant,
+      rewrite,
+      askSelection,
       viewer.id,
       viewer.name,
       saves,
@@ -1358,12 +1384,27 @@ export function DocEditor({
             onRead={catchUp}
             onGoTo={showPassage}
             asked={assistantAsks}
+            subject={subject}
             modal={!wide}
             hidden={!assistantOpen}
             onClose={closeAssistant}
           />
         ) : null}
       </div>
+      {(assistant || rewrite) && !readOnly ? (
+        <SelectionSpector
+          editor={liveEditor}
+          docId={doc.id}
+          control={selectionSpector}
+          canRewrite={rewrite && writable}
+          onAsk={ui.askSelection}
+          quiet={phone || headerEditor !== null}
+          author={viewer}
+          settle={settle}
+          onRead={catchUp}
+          onReturn={focusText}
+        />
+      ) : null}
       <PageSetupDialog
         open={setupOpen}
         onOpenChange={setSetupOpen}

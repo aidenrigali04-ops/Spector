@@ -1,10 +1,14 @@
 import { docsRead } from "./docs-read";
+import { docsRewrite } from "./docs-rewrite";
 import type { FeatureEval, FeatureScore } from "./types";
 
 export * from "./types";
 
 /** Every AI feature with an eval, by the name of its switch. A new feature adds its own here. */
-export const FEATURE_EVALS: Readonly<Record<string, FeatureEval>> = { [docsRead.name]: docsRead };
+export const FEATURE_EVALS: Readonly<Record<string, FeatureEval>> = {
+  [docsRead.name]: docsRead,
+  [docsRewrite.name]: docsRewrite,
+};
 
 export interface FeatureOutcome extends FeatureScore {
   caseId: string;

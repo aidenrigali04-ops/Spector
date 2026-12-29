@@ -27,6 +27,7 @@ export * from "./outline";
 export * from "./page";
 export * from "./paginate";
 export * from "./passages";
+export * from "./rewrite";
 export * from "./recents";
 export * from "./schema";
 export * from "./shortcuts";

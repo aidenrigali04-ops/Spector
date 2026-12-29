@@ -14,9 +14,9 @@ import {
 
 /*
  * Spector beside a document (Slice 8): Dana opens it with its keys, asks for the summary, follows a point to the text
- * it rests on, and asks again; what was just typed is saved before it's read; and on a phone it covers the page. The
- * answers are recordings (packages/evals/fixtures/features/docs-read.json), so this is the panel and its links, not
- * what a model would say.
+ * it rests on, and asks again; what was just typed is saved before it's read; and on a phone it covers the page. What's
+ * selected is rewritten, as a suggestion once it's accepted, or explained beside the page. The answers are recordings
+ * (packages/evals/fixtures/features), so this is the screens, not what a model would say.
  */
 
 const PREFIX = "Assistant spec:";
@@ -29,12 +29,14 @@ const legal = (...texts: string[]): TestDocContent => ({
 });
 const EXIT = "Tenant may end the Lease after the thirty-sixth month of the Extension Term on nine months' notice.";
 const RENT = "Base Rent is $14,800 a month, increasing by three percent on each anniversary.";
+const NOTICE = "Tenant shall give written notice prior to the end of the Extension Term.";
 const AMENDMENT: TestDocContent = {
   type: "doc",
   content: [
     p("FIRST AMENDMENT TO LEASE"),
     p("This First Amendment to Lease is between Pier Four Holdings and Bellhaven Marine Supply."),
     legal("The Term is extended for five years.", RENT, EXIT),
+    p(NOTICE),
     // Enough below it that the page has to move.
     ...Array.from({ length: 40 }, (_, i) => p(`Schedule line ${i + 1}.`)),
     p("Except as amended here, the Lease is unchanged and remains in full force."),
@@ -120,6 +122,79 @@ test.describe("Spector beside a document", () => {
     await page.goto(`/docs/${trashed}`);
     await expect(page.getByRole("region", { name: "In the trash" })).toBeVisible();
     await expect(page.getByRole("button", { name: "AI: ask Spector about this document" })).toHaveCount(0);
+  });
+});
+
+test.describe("Spector on what's selected", () => {
+  test.use({ storageState: AUTH_STATE.dana });
+  const spector = (page: Page) => page.getByRole("button", { name: "Spector, on what's selected" });
+  const card = (page: Page) => page.getByRole("dialog", { name: "Plainer" });
+  const selectNotice = async (page: Page) => {
+    await body(page).getByText(NOTICE).click({ clickCount: 3 });
+    await expect(spector(page)).toBeVisible();
+  };
+
+  test("a rewrite is shown first, goes in as one suggestion, and one undo takes it back", async ({ page }) => {
+    const id = await openDocument(page, "rewrite");
+    await expect(spector(page)).toHaveCount(0);
+    await selectNotice(page);
+    await shot(page, "docs-ai-selected");
+    await spector(page).click();
+    await expect(page.getByRole("menuitem", { name: "Explain" })).toBeVisible();
+    await expectAccessible(page);
+    await shot(page, "docs-ai-selection-menu");
+    await page.getByRole("menuitem", { name: "Plainer" }).click();
+    await expect(card(page).locator("del")).toHaveText(["shall", "prior to"]);
+    await expect(card(page).locator("ins")).toHaveText(["must", "before"]);
+    await expect(card(page)).toBeFocused();
+    await expect(body(page).locator("ins, del")).toHaveCount(0);
+    await expectAccessible(page);
+    await shot(page, "docs-ai-rewrite");
+
+    await card(page).getByRole("button", { name: "Suggest it" }).click();
+    await expect(card(page)).toBeHidden();
+    await expect(body(page)).toBeFocused();
+    await expect(body(page).locator("ins")).toHaveText(["must", "before"]);
+    await expect(page.getByRole("button", { name: "Accept suggestion" })).toHaveCount(1);
+    await shot(page, "docs-ai-suggested");
+    await expect.poll(async () => JSON.stringify(await documentContent(id))).toContain('"insertion"');
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(body(page).locator("ins, del")).toHaveCount(0);
+    await expect(body(page).getByText(NOTICE)).toBeVisible();
+  });
+
+  test("from the Tools menu, and Escape goes back to the text with nothing changed", async ({ page }) => {
+    await openDocument(page, "rewrite from the menu");
+    const tools = page.getByRole("menubar", { name: "Menus" }).getByRole("menuitem", { name: "Tools", exact: true });
+    await expectHydrated(tools);
+    await selectNotice(page);
+    await tools.click();
+    await page.getByRole("menuitem", { name: "Rewrite what's selected" }).press("ArrowRight");
+    await page.getByRole("menuitem", { name: "Plainer" }).press("Enter");
+    await expect(card(page).locator("ins")).toHaveText(["must", "before"]);
+    await expect(card(page)).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(card(page)).toBeHidden();
+    await expect(body(page)).toBeFocused();
+    expect((await selection(page)).trim()).toBe(NOTICE);
+    await expect(body(page).locator("ins, del")).toHaveCount(0);
+  });
+
+  test("Explain answers beside the page about those words, and Ask waits for the question", async ({ page }) => {
+    await openDocument(page, "explain");
+    await selectNotice(page);
+    await spector(page).click();
+    await page.getByRole("menuitem", { name: "Explain" }).click();
+    await expect(panel(page).getByRole("blockquote")).toHaveText(NOTICE);
+    await expect(panel(page).getByRole("button", { name: /^Go to Tenant shall give written notice/ })).toBeVisible();
+    await expectAccessible(page);
+    await shot(page, "docs-ai-explain");
+    await selectNotice(page);
+    await spector(page).click();
+    await page.getByRole("menuitem", { name: "Ask about this" }).click();
+    await expect(question(page)).toBeFocused();
+    await expect(panel(page).locator("[data-assistant-about]")).toContainText(NOTICE);
+    await shot(page, "docs-ai-ask-about");
   });
 });
 
