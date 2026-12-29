@@ -1,5 +1,5 @@
 import type { AiRecord } from "@spector/core";
-import { asItStands, asSuggested, RECORD_PAIRS_MAX, RECORD_VALUES, type DocPassage, type DocRecordCheck, type RecordPair } from "@spector/core/docs";
+import { asItStands, asSuggested, RECORD_PAIRS_MAX, RECORD_VALUES, type DocPassage, type DocRecordCheck, type RecordPair, type RecordValue } from "@spector/core/docs";
 import { z } from "zod";
 import { scrubIdentityLeaks } from "../../identity";
 import { BRAIN_PROFILES } from "../../profiles";
@@ -52,6 +52,11 @@ const flat = (s: string) => s.replace(/\s+/g, " ").trim();
 const CALLED = { amount: "An amount", date: "A date", time: "A time", name: "A name" } as const;
 /** "The monthly rent", "When the answer is due": what it is, in a few words, with nobody named and nothing said of it. */
 const ABOUT = /^(?:The|An?|When|Where|Who|What|How)(?: [\p{Ll}'’-]+){1,8}$/u;
+/** What two copies of one thing are, in the model's words where those say no more than that. `suggested`: one is only suggested. */
+export function whatIsPaired(about: string, kind: RecordValue, copied: readonly DocPassage[], all: readonly DocPassage[], suggested = false): string {
+  const given = scrubIdentityLeaks(flat(about), "auto").replace(/[.:]$/, "");
+  return ABOUT.test(given) && !notInPassages(given, copied, all, { suggested }).length ? given : CALLED[kind];
+}
 
 /** What holds up of the pairs: copies that are where they're said to be, compared here. */
 export function comparePairs(raw: RawPairs, passages: readonly DocPassage[], records: readonly AiRecord[]): DocRecordCheck {
@@ -73,8 +78,7 @@ export function comparePairs(raw: RawPairs, passages: readonly DocPassage[], rec
       dropped++;
       continue;
     }
-    const given = scrubIdentityLeaks(flat(pair.about), "auto").replace(/[.:]$/, "");
-    const about = ABOUT.test(given) && !notInPassages(given, [found.from, found.by], passages, { suggested: stands === null }).length ? given : CALLED[pair.kind];
+    const about = whatIsPaired(pair.about, pair.kind, [found.from, found.by], passages, stands === null);
     // The deposit and the last month's rent may be the same figure in one sentence, and in one record.
     const key = [found.from.index, words, pair.record, says, about.toLowerCase()].join("\n");
     if (seen.has(key)) continue;

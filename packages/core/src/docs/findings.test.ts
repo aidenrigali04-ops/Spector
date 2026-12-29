@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { doc, footnote, heading, para } from "./build";
-import { CHANGES_MAX, changesBetween, dayNamed, definersOf, definesTerm, definitionIn, placesOf, usesOf, writtenDays, type ReadChange } from "./findings";
+import { CHANGES_MAX, changesBetween, dayNamed, definersOf, definesTerm, definitionIn, insteadOf, placesOf, usesOf, writtenDays, type ReadChange } from "./findings";
 import { passagesOf, type DocPassage, type DocPassageRun } from "./passages";
 
 const passages = (...lines: string[]) => passagesOf(doc(...lines.map((l) => para(l))));
@@ -198,5 +198,19 @@ describe("what changed between two versions", () => {
     expect(performance.now() - from).toBeLessThan(2_000);
     expect(changesBetween([], many("Tenant", CHANGES_MAX))).toHaveLength(CHANGES_MAX);
     expect(changesBetween([], many("Tenant", CHANGES_MAX + 1))).toBeNull();
+  });
+});
+
+describe("one word in place of another", () => {
+  it("keeps the form each is in, and the article before it", () => {
+    const text = "The Lessee pays. LESSEE'S goods, Lessees' goods, a Lessee, and Lessee Parties.";
+    const now = (instead: string) => insteadOf("Lessee", instead, text, ["Lessee Parties"])!.map((p) => `${text.slice(p.from, p.to)}→${p.now}`);
+    expect(now("Tenant")).toEqual(["Lessee→Tenant", "LESSEE'S→TENANT'S", "Lessees'→Tenants'", "Lessee→Tenant"]);
+    expect(now("Owner").at(-1)).toBe("a Lessee→an Owner");
+    // A line in capitals keeps to them.
+    expect(insteadOf("Lessee", "Owner", "A LESSEE'S DUTIES")!.map((p) => p.now)).toEqual(["AN OWNER'S"]);
+    expect(insteadOf("Lessee", "Owner", "A Lessee pays.")!.map((p) => p.now)).toEqual(["An Owner"]);
+    expect(insteadOf("Services", "Work", "One Service.")).toBeNull();
+    expect(insteadOf("Lessee", "Tenant", "Nothing here.")).toEqual([]);
   });
 });

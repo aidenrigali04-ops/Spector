@@ -1,11 +1,10 @@
 import { agreementsFixtureModel, proofreadAgreement } from "@spector/brain";
-import { partyNames, type VariableValues } from "@spector/core/agreements";
 import { bodyText, proofPart, type DocProof } from "@spector/core/docs";
 import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { aiFeatureOn } from "@/lib/ai-features";
 import { currentMember } from "@/lib/member";
-import { draftToRead, namesOnFile } from "@/server/agreements/reading";
+import { draftToRead, namesOnFile, type DraftRead } from "@/server/agreements/reading";
 import { runAiFeature } from "@/server/ai/run";
 import { fromThisSite } from "@/server/docs/from-this-site";
 import { misspelledFor } from "@/server/docs/misspelled";
@@ -14,9 +13,7 @@ import { misspelledFor } from "@/server/docs/misspelled";
 export const maxDuration = 300;
 
 const PRIVATE = { "Cache-Control": "private, no-store" };
-/** `reads`: what the variables and fields read as in the words given with each slip, which the page may have older ones of. */
-type Answer = { proof: DocProof; reads: { values: VariableValues; roles: Record<string, string> } };
-const answer = (body: Answer | { error: string }, status = 200) => Response.json(body, { status, headers: PRIVATE });
+const answer = (body: { proof: DocProof; reads: DraftRead["reads"] } | { error: string }, status = 200) => Response.json(body, { status, headers: PRIVATE });
 
 /** The paragraph it goes on from: one part of a long agreement is read at a time. */
 const Ask = z.object({ from: z.number().int().min(0).max(1_000_000).default(0) }).strict();
@@ -42,8 +39,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/agreements/
     const read = await draftToRead((await ctx.params).id);
     if (!read) return answer({ error: NOT_FOUND }, 404);
     if ("bar" in read) return answer({ error: HELD[read.bar] }, read.bar === "sent" ? 409 : 403);
-    const { agreement, content, passages, fees } = read;
-    const reads = { values: agreement.variables, roles: partyNames(agreement.recipients) };
+    const { agreement, content, passages, fees, reads } = read;
     const part = proofPart(content, body.data.from);
     if (passages.length > fees) part.skipped.push("fees");
     // Nothing to read uses none of the day's questions.

@@ -241,7 +241,8 @@ function renumbered(blocks: PMNode[], order: number[]): { changed: Map<number, {
   return { changed, uncounted };
 }
 
-const MENTION = /(?:\b(?:(?:sub-?)?sections?|(?:sub-?)?paragraphs?|articles?|(?:sub-?)?clauses?|secs?\.|paras?\.|arts?\.)\s*|§§?\s*)\d{1,2}(?:\.\d{1,2})*(?:(?:\s*,\s*(?:and\s+|or\s+)?|\s+(?:and|or|to|through)\s+|\s*[-–]\s*)\d{1,2}(?:\.\d{1,2})*)*(?![\d.]*\d)/gi;
+/** What the text says of a number: "Section 3", "§ 4.2", "paragraphs 5 through 7". */
+export const MENTION = /(?:\b(?:(?:sub-?)?sections?|(?:sub-?)?paragraphs?|articles?|(?:sub-?)?clauses?|secs?\.|paras?\.|arts?\.)\s*|§§?\s*)\d{1,2}(?:\.\d{1,2})*(?:(?:\s*,\s*(?:and\s+|or\s+)?|\s+(?:and|or|to|through)\s+|\s*[-–]\s*)\d{1,2}(?:\.\d{1,2})*)*(?![\d.]*\d)/gi;
 
 /** A line of text per block and list item, so nothing reads across two of them. */
 function* linesOf(block: PMNode): Generator<string> {
