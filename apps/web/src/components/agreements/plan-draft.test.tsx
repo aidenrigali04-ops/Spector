@@ -139,7 +139,7 @@ describe("what was asked for and the template lacks", () => {
     const text = () => editor.state.doc.textBetween(0, editor.state.doc.content.size, "|");
     expect(text().indexOf("Late payment")).toBeGreaterThan(text().indexOf("within 30 days"));
     expect(text().indexOf("Late payment")).toBeLessThan(text().indexOf("Ending"));
-    expect(row("Late fees").textContent).toContain("Added");
+    expect(row("Late fees").textContent).toContain("Added, in Spector's words");
     expect(has("Write it: Late fees")).toBe(false);
     expect(list()!.textContent).toContain("3 to add or change");
 
@@ -149,6 +149,11 @@ describe("what was asked for and the template lacks", () => {
     await goesIn(written("Disputes", "The parties mediate first."), second.at);
     expect(text().indexOf("Disputes")).toBeGreaterThan(text().indexOf("Either side may end this."));
     expect(text().indexOf("Disputes")).toBeLessThan(text().indexOf("Client"));
+
+    // The library's own is told from what Spector wrote.
+    await press("Write it: in blue ink");
+    act(() => kept.wentIn("library", "The parties mediate first."));
+    expect(row("in blue ink").textContent).toContain("Added, word for word from the clause library");
 
     // It says so once its words are gone again, and can be written anew.
     await act(async () => void editor.commands.undo());

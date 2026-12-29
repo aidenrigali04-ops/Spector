@@ -118,7 +118,7 @@ describe("a new agreement in the lawyer's words", () => {
       "The template says it under “Ending”.",
       "Not placed",
       "“in blue ink”",
-      "“Jordan signs”: who signs, and where, is yours to set on the draft",
+      "“Jordan signs”: that's yours to set. Pick who signs for the client here",
     ])
       expect(says()).toContain(words);
     expect(field("Retainer").value).toBe("$5,000");

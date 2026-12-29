@@ -734,7 +734,7 @@ export function AgreementView({
           control={writer}
           editing={editing}
           settle={settle}
-          onPut={(writing) => plan.wentIn("written", wordsOfWriting(writing))}
+          onPut={(writing) => plan.wentIn(writing.kept ? "library" : "written", wordsOfWriting(writing))}
           onAway={() => plan.opened(null)}
         />
       ) : null}

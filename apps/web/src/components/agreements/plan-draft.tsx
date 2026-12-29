@@ -122,7 +122,7 @@ export function PlanDraft({ kept: { plan, opened, set, forget }, host }: { kept:
               {row.state === "in" ? (
                 <p className="flex items-center gap-1.5 text-xs text-ink-2">
                   {gone ? null : <Check aria-hidden className="size-3.5 text-ok-mark" />}
-                  {gone ? "It went in, and its words aren't in the text any more." : row.kind === "change" ? "Changed" : "Added"}
+                  {gone ? "It went in, and its words aren't in the text any more." : `${row.kind === "change" ? "Changed" : "Added"}${row.by === "library" ? ", word for word from the clause library" : ", in Spector's words"}`}
                 </p>
               ) : null}
               {row.state === "left" ? <p className="text-xs text-muted">Left out</p> : null}

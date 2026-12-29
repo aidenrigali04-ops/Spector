@@ -17,6 +17,8 @@ export interface PlanRow extends Omit<PlanPart, "kind"> {
   state: "open" | "in" | "left";
   /** Words of what went in for it, to tell whether they're still in the text. */
   put: string;
+  /** Whose words went in: the clause library's, word for word, or Spector's, which the lawyer read first. */
+  by: "library" | "spector" | null;
 }
 
 export interface KeptPlan {
@@ -33,8 +35,8 @@ const short = (words: string) => (words.length > NAME ? `${words.slice(0, NAME).
 /** What's still to do once the template is in; null when it says all that was asked for. */
 export function planToKeep({ template, parts, unplaced, signing }: AgreementPlan): KeptPlan | null {
   const rows: PlanRow[] = [
-    ...parts.flatMap(({ kind, ...part }): PlanRow[] => (kind === "there" ? [] : [{ ...part, kind, state: "open", put: "" }])),
-    ...unplaced.map((words): PlanRow => ({ kind: "add", name: short(words), words: [words], covers: "", section: null, state: "open", put: "" })),
+    ...parts.flatMap(({ kind, ...part }): PlanRow[] => (kind === "there" ? [] : [{ ...part, kind, state: "open", put: "", by: null }])),
+    ...unplaced.map((words): PlanRow => ({ kind: "add", name: short(words), words: [words], covers: "", section: null, state: "open", put: "", by: null })),
   ];
   return rows.length || signing.length ? { template: template?.name ?? null, rows, signing } : null;
 }
@@ -64,7 +66,7 @@ export interface PlanKept {
   /** A card was opened for this row, or, with null, for something else. What goes in from it is the row's. */
   opened: (row: number | null) => void;
   /** What a card put in the text, by its words: a reworded place is only a changed row's. */
-  wentIn: (how: "written" | "reworded", words: string) => void;
+  wentIn: (how: "library" | "written" | "reworded", words: string) => void;
   set: (row: number, state: PlanRow["state"]) => void;
   forget: () => void;
 }
@@ -83,9 +85,9 @@ export function useKeptPlan(agreementId: string): PlanKept {
       const row = open.current;
       if (row === null || (how === "reworded" && plan?.rows[row]?.kind !== "change")) return;
       open.current = null;
-      change(row, { state: "in", put });
+      change(row, { state: "in", put, by: how === "library" ? how : "spector" });
     },
-    set: (row, state) => change(row, { state, put: "" }),
+    set: (row, state) => change(row, { state, put: "", by: null }),
     forget: () => setKept(""),
   };
 }

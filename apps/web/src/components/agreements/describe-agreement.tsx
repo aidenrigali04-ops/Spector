@@ -258,6 +258,7 @@ function Plan({
   const called = template?.name ?? (plan.called || "Agreement");
   const suggested = whose ? `${called} · ${whose}` : called;
   const roles = template ? templates.find((t) => t.id === template.id)?.roles : BLANK_ROLES;
+  const asksWho = !roles || signsForClient(roles);
   const toDo = parts.some((p) => p.kind !== "there") || unplaced.length > 0;
 
   const create = () => {
@@ -312,7 +313,7 @@ function Plan({
                     <ChevronDown aria-hidden />
                   </Button>
                 </MenuTrigger>
-                <MenuContent align="start" className="max-h-[50vh] w-72 overflow-y-auto">
+                <MenuContent align="start" className="z-[calc(var(--z-modal)+1)] max-h-[50vh] w-72">
                   {others.map((t) => (
                     <MenuItem key={t.id} onSelect={() => onUse(t.id)}>
                       {t.name}
@@ -367,11 +368,14 @@ function Plan({
             ))}
           </fieldset>
         ) : null}
-
-        {signing.length ? <p className="text-sm text-ink-2 [overflow-wrap:anywhere]">{quoted(signing)}: who signs, and where, is yours to set on the draft, in Recipients and Fields.</p> : null}
       </div>
 
-      {data && (!roles || signsForClient(roles)) ? <SignsForClient filed={filed} /> : null}
+      {signing.length ? (
+        <p className="text-sm text-ink-2 [overflow-wrap:anywhere]">
+          {quoted(signing)}: that&apos;s yours to set. {asksWho ? "Pick who signs for the client here, and set the rest on the draft, in Recipients and Fields." : "Set it on the draft, in Recipients and Fields."}
+        </p>
+      ) : null}
+      {data && asksWho ? <SignsForClient filed={filed} /> : null}
       <Field label="Name">{({ id }) => <Input id={id} value={title} placeholder={suggested} onChange={(e) => setTitle(e.target.value)} maxLength={200} />}</Field>
 
       {error ? <Callout tone="danger">{error}</Callout> : null}

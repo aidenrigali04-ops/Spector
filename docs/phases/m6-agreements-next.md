@@ -134,6 +134,7 @@ What it does and never does is the owner's list under "AI slices" in [handoff.md
 3. ✅ **Spelling and grammar,** as in Docs (switch `agreements-proofread`): below.
 4. ✅ **Improve it:** undefined terms, dates and amounts that disagree, broken cross-references, and clauses the template has that this one lacks, each with a change to make or undo (switch `agreements-improve`): below.
 5. ✅ **Fill it in** from the client, the matter and their records, after Docs' Smart fill (switch `agreements-fill`): below.
+6. ✅ **A whole agreement from words,** from the firm's template first (switch `agreements-draft`): below.
 
 **The rules every part keeps:**
 
@@ -212,3 +213,19 @@ What it does and never does is the owner's list under "AI slices" in [handoff.md
 **Where the code is:** `packages/core/src/agreements/blanks.ts` (`draftBlanks`), `packages/brain/src/features/agreements/fill.ts`, `app/api/agreements/[id]/fill/route.ts`, `server/agreements/fill.ts` (what takes no model), `components/agreements/fill-draft.tsx`, and Docs' `components/docs/blank-fills.tsx` and `blank-spots.ts`, which take a host's own variables.
 
 **Tests:** `fill-route.test.ts` in `apps/web/src/server/agreements`, `fill-draft.test.tsx` in `apps/web/src/components/agreements`, `blanks.test.ts` in core, `fill.test.ts` in the brain, thirteen constructed cases (`features/agreements-fill.jsonl`), and `e2e/local-spector-agreement.spec.ts`.
+
+### Part 6: Make one from words
+
+- **Where:** "Describe it", over the templates in New agreement, wherever that's opened from. The lawyer says what they need and whose it is.
+- **The template is the lawyer's pick.** Spector names the closest, and says no more of it than that, never that it fits. "Use another" and "None of these" are beside it. Nothing is made until Create, which makes the draft from that template word for word, by the action a template picked by hand goes by (`create_agreement`).
+- **One call, for the plan.** It sorts what was asked for: the template says it, says otherwise, or doesn't have it. Nothing is written then. What's to add or change is listed beside the draft, in Spector's panel, and each is written when it's pressed, by part 2's card or part 1's, and read before it goes in. The list says which came word for word from the clause library and which is in Spector's words.
+- **Nothing asked for is dropped quietly.** Code compares the request with the plan, and what's in neither is listed as not placed, and on the draft's list.
+- **Figures, dates and names go in as they were typed,** in the template's own blanks and shown first, or as part of what a clause is written from. A figure of the model's own is dropped. What's still blank is for part 5.
+- **Who signs is the lawyer's to set.** What they said of it is shown, and nothing is done with it.
+- **What it reads:** the firm's templates, its own first, and the request. No record, note or earlier agreement. A template that names a client who declined AI use is left out, and a request that names one isn't read (`clientInDraftWhoDeclinedAi`).
+- **With no template,** it starts from a blank page. What was asked for stands among the sections that kind of agreement needs, each marked as one Spector suggests.
+- **The list is kept in the browser's tab,** until it's put away, the tab is closed or they sign out. The agreement has only what the lawyer put in it.
+
+**Where the code is:** `packages/core/src/agreements/plan.ts`, `packages/brain/src/features/agreements/plan.ts`, `app/api/agreements/draft/route.ts`, `server/agreements/plan.ts`, and in `components/agreements`: `describe-agreement.tsx` (the dialog's step), `plan-draft.tsx` and `plan-rows.ts` (the list beside the draft).
+
+**Tests:** `plan-route.test.ts` in `apps/web/src/server/agreements`, `describe-agreement.test.tsx` and `plan-draft.test.tsx` in `apps/web/src/components/agreements`, `plan.test.ts` in core and in the brain, twelve constructed cases (`features/agreements-draft.jsonl`), and `e2e/local-spector-agreement.spec.ts`.
