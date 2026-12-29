@@ -1578,3 +1578,9 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - Notes are read as they're logged. A call that's on the record already can't be tidied, and neither can a plain note.
 - The notes that aren't showing when the call is logged aren't kept: the record has the tidied ones or the typed ones, not both.
 - A change to one of the firm's own properties whose old value is an archived option shows that option's key, not its name.
+
+### From M1, Smart fill (2026-12-29)
+
+- Only text can be pasted. A letterhead that's a picture, a PDF or a Word file can't be read in the form.
+- Import from pasted text brings in 50 clients or people at once, and doesn't put a person at a client. A client's page does.
+- A client who declined AI use is found in a text by name, website or email. One mentioned only by a nickname, or by a contact's name alone, isn't.

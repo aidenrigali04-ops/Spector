@@ -2,6 +2,7 @@
 
 import { refresh } from "next/cache";
 import { z } from "zod";
+import { checkExtras, Extras, saveExtras } from "@/server/crm/paste";
 import { asViewer, call, pgCode } from "@/server/sql";
 
 /** A plain check that catches typos; the address is the client's to get right. */
@@ -25,6 +26,8 @@ const CreateClient = z.object({
   status: z.enum(["lead", "client"]),
   responsibleId: z.uuid().nullable(),
   practiceArea: optional(80, "Keep the practice area under 80 characters."),
+  /** What was filled in from something pasted, and has no box in the form (Smart fill). */
+  extras: Extras.optional(),
 });
 
 export type CreateClientInput = z.input<typeof CreateClient>;
@@ -45,16 +48,20 @@ export async function createClient(input: CreateClientInput): Promise<CreateClie
     return FIELDS.has(field) ? { error: issue.message, field: field as CreateClientField } : { error: "Couldn't create the client. Try again." };
   }
   const v = parsed.data;
+  const extras = await checkExtras("client", v.extras ?? [], ["kind", "name", "email", "phone"]);
+  if (!extras.ok) return { error: extras.message };
   let id: string;
   try {
-    id = await asViewer((q, viewer) =>
-      call<string>(
+    id = await asViewer(async (q, viewer) => {
+      const made = await call<string>(
         q,
         `public.create_client(p_id => $1, p_firm => $2, p_kind => $3::public.client_kind, p_name => $4, p_status => $5::public.client_status,
                               p_email => $6, p_phone => $7, p_responsible => $8::uuid, p_practice_area => $9)`,
         [v.id, viewer.firm.id, v.kind, v.name, v.status, v.email ?? null, v.phone ?? null, v.responsibleId ?? null, v.practiceArea ?? null],
-      ),
-    );
+      );
+      await saveExtras(q, "client", made, extras.values);
+      return made;
+    });
   } catch (err) {
     // The firm's client names are unique among the clients you can read (a walled one is never confirmed).
     if (pgCode(err) === "23505") return { error: "A client with this name already exists.", field: "name" };

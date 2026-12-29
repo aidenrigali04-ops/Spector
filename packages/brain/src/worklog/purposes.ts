@@ -73,6 +73,8 @@ export const WORK_PURPOSES = [
   "docs_changes",
   /** Rough notes of a call or a meeting, written out as it's logged, with what they leave to be done and what has changed. */
   "clients_log",
+  /** Something pasted (a signature, a letterhead, an engagement letter), read for the client or the people it's about. */
+  "clients_paste",
   /** A call whose caller named no purpose. */
   "unspecified",
 ] as const;

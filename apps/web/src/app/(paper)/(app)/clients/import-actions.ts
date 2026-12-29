@@ -10,7 +10,7 @@ import { call, tryAsViewer } from "@/server/sql";
  * Import's small calls. The file itself goes to /api/crm/imports, since a server action's body is capped at 1 MB.
  */
 
-export type ImportSetup = { ok: true; defs: CustomProperty[]; remembered: Record<string, string> | null } | { ok: false; message: string };
+export type ImportSetup = { ok: true; defs: CustomProperty[]; remembered: Record<string, string> | null; /** Whether it can start from something pasted. */ paste: boolean } | { ok: false; message: string };
 
 /** What the Import sheet maps columns to: the firm's live properties of a kind, and the person's own last mapping. */
 export async function loadImportSetup(object: "client" | "person"): Promise<ImportSetup> {

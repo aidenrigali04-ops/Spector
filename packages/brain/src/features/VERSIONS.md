@@ -71,3 +71,7 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 ## Clients: log from notes (`clients/log.ts`, `CLIENT_LOG_PROMPT_VERSION`)
 
 - `2026-12-29.1`: first version. One call on the quick profile's composer: rough notes of a call or a meeting, written out as a note, with what they leave to be done and what they say has changed on file. Tasks are kept by the same code as Meetings' (`noted-tasks.ts`), and changes by the code any filled-in property goes through (`fields.ts`). Code drops a sentence that rests on no line of the notes, and says which figures weren't typed and which lines were left out. Not run live yet.
+
+## Clients: Smart fill (`clients/paste.ts`, `CLIENT_PASTE_PROMPT_VERSION`)
+
+- `2026-12-29.1`: first version. One call on the quick profile's composer: a pasted email signature, letterhead, engagement letter or list of contacts, read for the clients or the people in it. The model says who they are and which words give each detail. Code reads each value out of those words (`fields.ts`), joins an address that runs over lines, and leaves out the firm itself and its people. Not run live yet.

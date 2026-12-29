@@ -10,6 +10,7 @@ import { formReady, type FormReady } from "@/server/intake-links";
 import { getViewer, type Viewer } from "@/server/viewer";
 import { customOrderSql, shownCustomSql } from "./custom-properties";
 import { filterSql, type IndexRead } from "./filters";
+import { canPaste } from "./paste";
 import { countOf, indexOrder, pageOf, Where } from "./query";
 
 /** One client as the index shows it: a row of `client_index`, the firm's live clients. */
@@ -289,6 +290,8 @@ export interface CreateClientOptions {
   form: FormReady;
   /** What there is to send; empty for a firm with only Spector's own form. */
   forms: FormChoice[];
+  /** Whether the form can be filled in from something pasted. */
+  paste?: boolean;
 }
 
 /**
@@ -298,7 +301,7 @@ export interface CreateClientOptions {
 export async function createClientOptions(): Promise<CreateClientOptions> {
   try {
     const [{ attorneys, practices }, viewer, form, forms] = await Promise.all([clientFacets(), getViewer(), formReady(), formChoices()]);
-    return { attorneys, practices: await withProfileAreas(practices), viewerId: viewer.id, form, forms };
+    return { attorneys, practices: await withProfileAreas(practices), viewerId: viewer.id, form, forms, paste: canPaste() };
   } catch (err) {
     unstable_rethrow(err);
     console.error("[spector] Couldn't read Create client's choices", err);

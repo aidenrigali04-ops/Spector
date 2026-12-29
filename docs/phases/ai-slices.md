@@ -43,7 +43,7 @@ The lists in steps 1, 3, 5 and 8 are shared. Add your product's lines together, 
 
 ## Filling in properties
 
-A feature that reads values for a record's properties out of something written (a call's notes, a letterhead, an agreement) uses `packages/brain/src/features/fields.ts`, and `ai-fields.ts` in core. Log from notes in Clients is the worked example.
+A feature that reads values for a record's properties out of something written (a call's notes, a letterhead, an agreement) uses `packages/brain/src/features/fields.ts`, and `ai-fields.ts` in core. Log from notes in Clients is the worked example, and Smart fill the one for a record that isn't made yet.
 
 - **The feature lists the fields** (`FillField`): its own key, whose it is, its label and type, a choice's options and what it holds now. Build the list from the properties that may be filled in, not from all of them with some taken out.
 - **The model answers with a field, a passage and the words copied from it.** `filledFrom` keeps it only when the words are there, reads the value out of them by its type (`valueIn`), and checks it with the rules for a value typed by hand. The value is never the model's own.

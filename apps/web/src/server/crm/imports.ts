@@ -1,8 +1,9 @@
 import "server-only";
-import { buildRows, IMPORT_LIMITS, importFields, mappingProblem, type CustomProperty, type ImportMember, type ImportObject } from "@spector/core";
+import { buildRows, IMPORT_LIMITS, importFields, mappingProblem, PASTED_FILE, type CustomProperty, type ImportMember, type ImportObject } from "@spector/core";
 import type { Queryable } from "@spector/db";
 import { z } from "zod";
 import { asViewer, call, row, rows, tryAsMember, type DbError } from "@/server/sql";
+import { canPaste } from "./paste";
 
 /*
  * Import (Tasks 30 to 32): a file's rows read as the firm's properties and sent to import_records, as the person
@@ -144,7 +145,7 @@ export async function importFile(input: unknown, member: { userId: string; firmI
 }
 
 /** The Import sheet's setup: the firm's live properties of a kind, and the person's own last mapping for it. */
-export async function importSetup(object: ImportObject): Promise<{ defs: CustomProperty[]; remembered: Record<string, string> | null }> {
+export async function importSetup(object: ImportObject): Promise<{ defs: CustomProperty[]; remembered: Record<string, string> | null; paste: boolean }> {
   return asViewer(async (q, viewer) => {
     const [defs, last] = await Promise.all([
       liveProperties(q, viewer.firm.id, object),
@@ -153,10 +154,10 @@ export async function importSetup(object: ImportObject): Promise<{ defs: CustomP
         `select r.mapping from public.import_runs r
          where r.workspace_id = $1 and r.object = $2 and r.created_by = $3 and r.file_name <> all ($4::text[])
          order by r.created_at desc limit 1`,
-        [viewer.firm.id, object, viewer.id, Object.values(HUBSPOT_FILE)],
+        [viewer.firm.id, object, viewer.id, [...Object.values(HUBSPOT_FILE), PASTED_FILE]],
       ),
     ]);
-    return { defs, remembered: last?.mapping ?? null };
+    return { defs, remembered: last?.mapping ?? null, paste: canPaste() };
   });
 }
 

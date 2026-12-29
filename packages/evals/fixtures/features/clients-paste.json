@@ -1,0 +1,49 @@
+[
+  {
+    "kind": "client",
+    "when": "Northlake Cold Storage, Inc.",
+    "records": [
+      [
+        { "label": "Type", "from": "Northlake Cold Storage, Inc.", "words": "Inc.", "option": "Organization" },
+        { "label": "Name", "from": "Northlake Cold Storage, Inc.", "words": "Northlake Cold Storage, Inc." },
+        { "label": "Email", "from": "Ines Calloway", "words": "ines@northlakecold.example" },
+        { "label": "Phone", "from": "Ines Calloway", "words": "(206) 555-0150" },
+        { "label": "Phone", "from": "Ines Calloway", "words": "(206) 555-0163" },
+        { "label": "Address", "from": "Northlake Cold Storage, Inc.", "words": "2210 Harbor Avenue SW\nSeattle, WA 98126" },
+        { "label": "Website", "from": "Northlake Cold Storage, Inc.", "words": "www.northlakecold.example" }
+      ]
+    ]
+  },
+  {
+    "kind": "person",
+    "when": "Northlake Cold Storage, Inc.",
+    "records": [
+      [
+        { "label": "First name", "from": "Ines Calloway", "words": "Ines" },
+        { "label": "Last name", "from": "Ines Calloway", "words": "Calloway" },
+        { "label": "Email", "from": "Ines Calloway", "words": "ines@northlakecold.example" },
+        { "label": "Phone", "from": "Ines Calloway", "words": "(206) 555-0163" },
+        { "label": "Job title", "from": "Ines Calloway", "words": "Director of Operations" },
+        { "label": "Company", "from": "Northlake Cold Storage, Inc.", "words": "Northlake Cold Storage, Inc." }
+      ]
+    ]
+  },
+  {
+    "kind": "person",
+    "when": "Contacts for the harbor permits",
+    "records": [
+      [
+        { "label": "First name", "from": "Tomas Reyes", "words": "Tomas" },
+        { "label": "Last name", "from": "Tomas Reyes", "words": "Reyes" },
+        { "label": "Job title", "from": "Tomas Reyes", "words": "Port engineer" },
+        { "label": "Email", "from": "Tomas Reyes", "words": "tomas@quayside.example" },
+        { "label": "Company", "from": "Tomas Reyes", "words": "Quayside Survey" }
+      ],
+      [
+        { "label": "First name", "from": "Wren Adair", "words": "Wren" },
+        { "label": "Last name", "from": "Wren Adair", "words": "Adair" },
+        { "label": "Phone", "from": "Wren Adair", "words": "(206) 555-0188" }
+      ]
+    ]
+  }
+]
