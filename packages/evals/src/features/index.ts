@@ -28,6 +28,7 @@ export const FEATURE_EVALS: Readonly<Record<string, FeatureEval>> = {
   [docsWrite.name]: docsWrite,
   [docsDraft.name]: docsDraft,
   [docsProofread.name]: docsProofread,
+  [docsTranslate.name]: docsTranslate,
   [messagesRead.name]: messagesRead,
   [messagesCatchUp.name]: messagesCatchUp,
   [messagesSearch.name]: messagesSearch,
@@ -39,7 +40,6 @@ export const FEATURE_EVALS: Readonly<Record<string, FeatureEval>> = {
   [docsFindings.name]: docsFindings,
   [docsRecords.name]: docsRecords,
   [docsFill.name]: docsFill,
-  [docsTranslate.name]: docsTranslate,
   [clientsLog.name]: clientsLog,
   [clientsPaste.name]: clientsPaste,
 };

@@ -19,6 +19,8 @@ export const AI_FEATURES = [
   "docs-draft",
   /** Docs: Proofread, which lists a document's slips to fix. */
   "docs-proofread",
+  /** Docs: a document translated into a new one, from Tools > Translate document. */
+  "docs-translate",
   /** Messages: a question about the open conversation, and a thread's summary. */
   "messages-read",
   /** Messages: what's new since someone was last there, in one channel or all of them. */
@@ -39,8 +41,6 @@ export const AI_FEATURES = [
   "docs-findings",
   /** Docs: a document's blanks filled in from the firm's records, each beside where it's from (Smart fill). */
   "docs-fill",
-  /** Docs: a document translated into a new one, from Tools > Translate document. */
-  "docs-translate",
   /** Clients: rough notes of a call or a meeting, written out as it's logged, with tasks and changes to accept. */
   "clients-log",
   /** Clients: a pasted signature, letterhead or engagement letter, read into Create client, Create person and Import. */
