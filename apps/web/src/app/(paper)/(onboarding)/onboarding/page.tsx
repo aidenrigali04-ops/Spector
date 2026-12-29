@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { signOut } from "@/app/(paper)/(auth)/sign-in/actions";
 import { OnboardingFlow } from "@/components/onboarding/onboarding-flow";
+import { KeepsEarly } from "@/components/shell/keeps-early";
 import { memberPath, signUpIntent } from "@/lib/sign-up";
 import { onboardingState } from "@/lib/onboarding";
 import { OnboardingTop } from "@/components/onboarding/onboarding-top";
@@ -17,7 +18,9 @@ export const metadata: Metadata = { title: "Set up Spector", robots: { index: fa
 export default function OnboardingPage({ searchParams }: PageProps<"/onboarding">) {
   return (
     <Suspense fallback={null}>
-      <OnboardingGate searchParams={searchParams} />
+      <KeepsEarly page>
+        <OnboardingGate searchParams={searchParams} />
+      </KeepsEarly>
     </Suspense>
   );
 }

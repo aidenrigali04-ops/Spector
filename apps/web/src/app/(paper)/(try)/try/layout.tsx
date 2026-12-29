@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { KeepsEarly } from "@/components/shell/keeps-early";
 import { DemoShell } from "@/components/try/shell";
 
 export const metadata: Metadata = {
@@ -12,5 +13,9 @@ export const metadata: Metadata = {
  * tab, so these pages read nothing from the server and send nothing to it.
  */
 export default function TryLayout({ children }: LayoutProps<"/try">) {
-  return <DemoShell>{children}</DemoShell>;
+  return (
+    <KeepsEarly>
+      <DemoShell>{children}</DemoShell>
+    </KeepsEarly>
+  );
 }

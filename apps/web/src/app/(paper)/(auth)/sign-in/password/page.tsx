@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { AuthPage, PasswordGate } from "../screens";
+import { KeepsEarly } from "@/components/shell/keeps-early";
 
 export const metadata: Metadata = { title: "Set or reset password" };
 
@@ -9,7 +10,9 @@ export default function PasswordPage() {
   return (
     <AuthPage>
       <Suspense fallback={null}>
-        <PasswordGate />
+        <KeepsEarly>
+          <PasswordGate />
+        </KeepsEarly>
       </Suspense>
     </AuthPage>
   );

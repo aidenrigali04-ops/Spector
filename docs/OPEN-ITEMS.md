@@ -1130,7 +1130,8 @@ What Google Docs has and Docs leaves out, and why. None of it is on the blueprin
 
 - **Retake the pictures when the chat box, an answer or a sample document changes its look:** `node scripts/build-library-shots.mjs <site> [name…]` in `apps/web` takes the article library's five and Pricing's two (`try-ask`, `try-ask-m`). Their captions say what the screen shows, so read those too.
 - **Recorded answers go stale by themselves.** When the real chat learns to read something more (the calendar, invoices), or its writing changes, the sample's 51 answers don't. `data/answers.ts` and `data/texts.ts` are read again then.
-- **A button on the workspace's own pages, pressed before the page works, still does nothing.** Only Send in the chat box and the sample firm's first page keep it. `KeepsPress` (`components/try/early.tsx`) can go around another page the server draws whole.
+- **A button on the workspace's own pages, pressed before the page works, still does nothing.** Only Send in the chat box keeps it. The public pages, sign-in, onboarding, `/try` and a firm's intake, signing and payment pages have `KeepsEarly` (S28, `components/shell/keeps-early.tsx`), and it can go around a workspace page too, inside the `<Suspense>` that holds it.
+- **The client portal's pages don't have it.** Their forms are sent without the page's scripts, words and all, so nothing typed is lost. Only Show password and the switch between signing in and joining do nothing when pressed early.
 
 ### From S, Slice 7 (advertising rules; 2026-12-24)
 

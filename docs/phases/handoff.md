@@ -53,7 +53,7 @@ Last brought up to date on Dec 28 by Merge desk, after #291 merged, when the new
 | **M6. Agreements and the portal** | ✅ Slices 1 to 27 and the client portal merged | Fee tables and payments |
 | **M7. Meetings** | Slices 1 to 5 and R1 to R3 merged | R5, then R4 |
 | **M8. Review Tables** | ✅ Every slice merged | Nothing open |
-| **S. Site and directory** | ✅ S1 to S27 merged. 🌿 S28 | Finish S28. About waits for the owner. |
+| **S. Site and directory** | ✅ S1 to S28 merged | About waits for the owner. |
 
 Open issues: #221, #184, #151, #145.
 
@@ -272,10 +272,7 @@ The public site: the landing page, sign-up, lawyer and intern profiles, the dire
 - ✅ **The sample firm's chat is the real one** (S27, #216, no migration): `/try` has the product's own chat box, and its answers claim only what the real chat can do. It's on the screen in less than half the time.
   - While gating it, the "Book a call…" example lost a click made as the page loaded. The server draws the sample from its own day, so that sentence named another weekday there, and the examples were keyed by their text. They're now keyed by what each one does (`function-tiles.tsx`).
   - Still open from its notes: `docs-comments.spec.ts:81` failed once on a production build (a comment 40 px from its words; the test allows 24). It passed in the full dev-server run, and nobody has checked a production build of `main`.
-- 🌿 **Nothing typed or pressed early is lost** (S28, `site/keeps-early`, `wip`, no migration, no PR). The M3 owner session took it up again on Dec 25. On a slow connection a page can be typed in before its scripts are here, and then the words are wiped: on the live site, everything typed in the Contact letter and the billable-hours calculator. `components/shell/keeps-early.tsx` keeps words, choices, presses and sent forms, and does them again once the page is awake. It's around the public pages, sign-in, onboarding and `/try`.
-  - Passed: its unit tests, and three of its four browser tests (`local-early.spec.ts`).
-  - Left: the fourth. A question sent early on `/help` opens the wrong answer, because the press is made again before the list has caught up with the words (`useDeferredValue` in `help/lookup.tsx`). Let the press wait until it has. The citation checker's part of that test hasn't run yet.
-  - Then: its row in the plan, the full checks, and a try on the intake, signing and payment pages, which clients open on their phones.
+- ✅ **Nothing typed or pressed early is lost** (S28, `site/keeps-early-main`, no migration): on a slow connection, what someone types, chooses or presses before a page's scripts are here is kept and done once they are. It's on the public pages, sign-in, onboarding, `/try`, and the intake, signing and payment pages. **A new page with something to type in needs its own `<KeepsEarly>`: the site's frames bring it, the layout around a page can't stand in for it, and a part inside a `<Suspense>` needs one inside that `<Suspense>`.** The workspace's own pages don't have it yet (OPEN-ITEMS).
 - ✅ **A consultation request sent before the page's scripts load is answered** (#223, `fix/consultation-form`, no migration). `form-without-scripts.test.ts` keeps every form in the app to the same rule: a component that keeps an action's answer binds nothing as it's drawn. What the action needs goes in the form.
 - ⬜ **About**: waits for the owner's story and names.
 - ✅ **Advertising rules** (S7, #212, `site/ad-rules`, migration `20261224012090_advertising_rules.sql`): notes under a lawyer's words, and a firm's, while they write, a look before publishing, the sentences some states ask for, and every published version of a lawyer's page kept to print.

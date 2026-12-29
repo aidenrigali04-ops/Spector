@@ -75,6 +75,8 @@ export function Workbench({
 }) {
   const doc = useMemo(() => sheet(title, kind, fields, words), [title, kind, fields, words]);
   const [values, setValues] = useState<Values>({});
+  /** The answers as last set, drawn or not: what was typed early is put back in the same moment as what was kept. */
+  const latest = useRef(values);
   const [active, setActive] = useState<string | null>(null);
   const [said, say] = useState("");
   const paper = useRef<HTMLDivElement>(null);
@@ -110,10 +112,16 @@ export function Workbench({
       // Nothing kept, or storage refused: the page starts blank.
     }
     const found = { ...kept, ...typed };
-    if (Object.keys(found).length) queueMicrotask(() => setValues((v) => ({ ...found, ...v })));
+    if (Object.keys(found).length)
+      queueMicrotask(() => {
+        latest.current = { ...found, ...latest.current };
+        setValues(latest.current);
+      });
   }, [slug]);
 
-  const change = (next: Values) => {
+  const change = (edit: (v: Values) => Values) => {
+    const next = edit(latest.current);
+    latest.current = next;
     setValues(next);
     say("");
     try {
@@ -204,7 +212,7 @@ export function Workbench({
                     key={f.id}
                     field={f}
                     value={f.kind === "choice" ? values[f.id] || f.standard : (values[f.id] ?? "")}
-                    onChange={(v) => change({ ...values, [f.id]: v })}
+                    onChange={(v) => change((all) => ({ ...all, [f.id]: v }))}
                     onFocus={() => setActive(f.id)}
                   />
                 ))}
@@ -212,11 +220,11 @@ export function Workbench({
             ))}
             <p className="tpl-example">
               {filled ? (
-                <button type="button" onClick={() => change(Object.fromEntries(Object.entries(values).filter(([id]) => doc.fields.some((f) => f.id === id && f.kind === "choice"))))}>
+                <button type="button" onClick={() => change((all) => Object.fromEntries(Object.entries(all).filter(([id]) => doc.fields.some((f) => f.id === id && f.kind === "choice"))))}>
                   Clear the blanks
                 </button>
               ) : (
-                <button type="button" onClick={() => change({ ...values, ...Object.fromEntries(blanks.map((f) => [f.id, f.example])) })}>
+                <button type="button" onClick={() => change((all) => ({ ...all, ...Object.fromEntries(blanks.map((f) => [f.id, f.example])) }))}>
                   Fill it with an example
                 </button>
               )}
