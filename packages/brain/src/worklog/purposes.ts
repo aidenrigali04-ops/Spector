@@ -65,6 +65,12 @@ export const WORK_PURPOSES = [
   "meetings_recap",
   /** The Spector brief on a client's or a matter's page: what's next, what's waiting, what changed. */
   "clients_brief",
+  /** Listing the terms an open document defines, and the ones it uses without defining. */
+  "docs_terms",
+  /** Listing the dates and deadlines in an open document. */
+  "docs_dates",
+  /** Saying what changed in an open document since an earlier version. */
+  "docs_changes",
   /** Rough notes of a call or a meeting, written out as it's logged, with what they leave to be done and what has changed. */
   "clients_log",
   /** A call whose caller named no purpose. */

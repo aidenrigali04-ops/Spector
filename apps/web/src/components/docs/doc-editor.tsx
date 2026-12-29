@@ -175,6 +175,7 @@ export function DocEditor({
   write = false,
   draft = false,
   proofread = false,
+  findings = false,
 }: {
   doc: EditorDoc;
   /** Whether Spector answers about a document here (lib/ai-features.ts "docs-read"). */
@@ -187,6 +188,8 @@ export function DocEditor({
   draft?: boolean;
   /** Whether Spector proofreads here ("docs-proofread"), in Ask Spector's panel. */
   proofread?: boolean;
+  /** Whether Ask Spector's panel lists terms, dates and changes ("docs-findings"). */
+  findings?: boolean;
 }) {
   const { openRecord, notify } = useShell();
   const viewer = useViewer();
@@ -1530,6 +1533,7 @@ export function DocEditor({
                 : null
             }
             proofAsks={proofAsks}
+            findIn={findings ? { title, matterId: doc.matter?.id ?? null, timeZone: firm.timezone } : null}
             modal={!wide}
             hidden={!assistantOpen}
             onClose={closeAssistant}

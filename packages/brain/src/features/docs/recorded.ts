@@ -3,6 +3,7 @@ import { z } from "zod";
 import { FixtureFeatureModel, readRecording, type RecordedReply } from "../fixture";
 import type { RawChange } from "./change";
 import type { RawOutline } from "./draft";
+import type { RawChanges, RawDates, RawTerms } from "./findings";
 import type { RawProof } from "./proofread";
 import type { RawDocAnswer } from "./read";
 import type { RawRewrite } from "./rewrite";
@@ -27,6 +28,7 @@ const RecordedReading = z.object({
 export type RecordedReading = z.infer<typeof RecordedReading>;
 type Recorded = z.input<typeof RecordedReading>;
 
+const WRITTEN_DATE = /\b(?:January|February|March|April|May|June|July|August|September|October|November|December) \d{1,2}, \d{4}\b/g;
 const plain = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
 
 /** Words without the tags that mark what's only suggested. */
@@ -254,6 +256,50 @@ export const recordedProofs =
     return { fixes: wanted.flatMap((r) => r.fixes).flatMap((f) => passages.filter((p) => p.text.includes(f.was)).slice(0, 1).map((p) => ({ n: p.n, ...f }))) };
   };
 
+/**
+ * Recorded findings (`packages/evals/fixtures/features/docs-findings.json`), for a document, or a comparison, that has
+ * the words in `when`. Others get stand-ins made of the document's own words: a shape to look at, not findings.
+ */
+const RecordedFindings = z.object({
+  kind: z.enum(["terms", "dates", "changes"]),
+  when: z.string(),
+  terms: z.array(z.object({ term: z.string(), meaning: z.string() })).default([]),
+  loose: z.array(z.object({ term: z.string(), meant: z.string() })).default([]),
+  /** Each in the first passage that has its words. */
+  dates: z.array(z.object({ words: z.string(), what: z.string() })).default([]),
+  /** Each about the changes that have the words in `from`. */
+  points: z.array(z.object({ text: z.string(), from: z.array(z.string()) })).default([]),
+});
+export type RecordedFindings = z.infer<typeof RecordedFindings>;
+
+const DEFINITION = /\([^()]*?["“]([^"”,]{2,60}),?["”][^()]*\)|["“]([^"”,]{2,60}),?["”]\s+(?:shall\s+)?means?\b/gu;
+const STAND_IN_CHANGES = 5;
+
+export function recordedFindings(recordings: readonly RecordedFindings[]): Record<"docs_terms" | "docs_dates" | "docs_changes", RecordedReply> {
+  const recorded = (kind: RecordedFindings["kind"], user: string) => recordings.find((r) => r.kind === kind && plain(user).includes(plain(r.when)));
+  return {
+    docs_terms: (user): RawTerms => {
+      const r = recorded("terms", user);
+      if (r) return { terms: r.terms.map((t) => ({ ...t, passages: [] })), loose: r.loose.map((t) => ({ ...t, passages: [] })) };
+      return { terms: passagesIn(user).flatMap((p) => [...p.text.matchAll(DEFINITION)].map((m) => ({ term: (m[1] ?? m[2])!, meaning: "What the document says it is", passages: [p.n] }))), loose: [] };
+    },
+    docs_dates: (user): RawDates => {
+      const passages = passagesIn(user);
+      const r = recorded("dates", user);
+      if (r) return { dates: r.dates.flatMap((d) => passages.filter((p) => plain(p.text).includes(plain(d.words))).slice(0, 1).map((p) => ({ ...d, passage: p.n }))) };
+      return { dates: passages.flatMap((p) => (p.text.match(WRITTEN_DATE) ?? []).map((words) => ({ words, what: (FIRST_SENTENCE.exec(p.text)?.[0] ?? p.text).slice(0, 200), passage: p.n }))) };
+    },
+    docs_changes: (user): RawChanges => {
+      const changes = [...user.matchAll(/^<change n="(\d+)"([^>]*)>(.*)<\/change>$/gm)].map((m) => ({ n: Number(m[1]), moved: m[2]!.includes("moved="), text: untagged(m[3]!) }));
+      const r = recorded("changes", user);
+      if (r) return { found: true, points: r.points.map((p) => ({ text: p.text, passages: p.from.flatMap((words) => changes.filter((c) => plain(c.text).includes(plain(words))).map((c) => c.n)) })) };
+      const how = ({ text, moved }: (typeof changes)[number]) => (moved ? "A paragraph was moved." : !text.startsWith("<before>") ? "A paragraph was added." : text.includes("<after>") ? "A paragraph was reworded." : "A paragraph was taken out.");
+      return { found: true, points: changes.slice(0, STAND_IN_CHANGES).map((c) => ({ text: how(c), passages: [c.n] })) };
+    },
+  };
+}
+
+export const loadRecordedFindings = (): RecordedFindings[] => z.array(RecordedFindings).parse(readRecording("docs-findings"));
 export const loadRecordedReadings = (): RecordedReading[] => z.array(RecordedReading).parse(readRecording("docs-read"));
 export const loadRecordedRewrites = (): RecordedRewrite[] => z.array(RecordedRewrite).parse(readRecording("docs-rewrite"));
 export const loadRecordedChanges = (): RecordedChange[] => z.array(RecordedChange).parse(readRecording("docs-change"));
@@ -269,6 +315,8 @@ export function docsFixtureModel(): FixtureFeatureModel {
   let writings: RecordedReply | undefined;
   let drafts: ReturnType<typeof recordedDrafts> | undefined;
   let proofs: RecordedReply | undefined;
+  let findings: ReturnType<typeof recordedFindings> | undefined;
+  const find = () => (findings ??= recordedFindings(loadRecordedFindings()));
   const draft = () => (drafts ??= recordedDrafts(loadRecordedDrafts()));
   const read = () => (readings ??= recordedReadings(loadRecordedReadings()));
   return new FixtureFeatureModel({
@@ -279,6 +327,9 @@ export function docsFixtureModel(): FixtureFeatureModel {
     docs_write: (user) => (writings ??= recordedWritings(loadRecordedWritings()))(user),
     docs_outline: (user) => draft().docs_outline(user),
     docs_section: (user) => draft().docs_section(user),
+    docs_terms: (user) => find().docs_terms(user),
+    docs_dates: (user) => find().docs_dates(user),
+    docs_changes: (user) => find().docs_changes(user),
     docs_proofread: (user) => (proofs ??= recordedProofs(loadRecordedProofs()))(user),
   });
 }

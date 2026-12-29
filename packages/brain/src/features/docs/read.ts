@@ -35,7 +35,9 @@ export const DOC_READ_PROMPT_VERSION = "2026-12-29.1";
 export const DOC_ANSWER_MAX_POINTS = 12;
 export const DOC_SUMMARY_MAX_POINTS = 10;
 
-const TAGS = [...RECORD_TAGS, "document", "p", "ins", "del", "note", "earlier", "asked", "answered", "selected", "question"] as const;
+/** The tags a document is given in, for what else reads one. */
+export const DOCUMENT_TAGS = ["document", "p", "ins", "del", "note"] as const;
+const TAGS = [...RECORD_TAGS, ...DOCUMENT_TAGS, "earlier", "asked", "answered", "selected", "question"] as const;
 
 /** What the model is told of the document it reads, for every feature that gives it one with `documentBlock`. */
 export const THE_DOCUMENT = `## The document
@@ -97,7 +99,8 @@ export const docSummarySystemLayers = (): SystemLayer[] => layers(SUMMARY_PLAYBO
 const text = (s: string) => escapeText(s, TAGS);
 
 const TAG_OF = { added: "ins", removed: "del" } as const;
-const marked = (runs: readonly DocPassageRun[], tags: readonly string[] = TAGS) =>
+/** Words with what's only suggested in its tags. */
+export const marked = (runs: readonly DocPassageRun[], tags: readonly string[] = TAGS) =>
   runs.map((r) => (r.change ? `<${TAG_OF[r.change]}>${escapeText(r.text, tags)}</${TAG_OF[r.change]}>` : escapeText(r.text, tags))).join("");
 
 /**
@@ -141,7 +144,7 @@ export function docGiven(input: Pick<DocReadInput, "title" | "passages">, tags: 
 }
 
 /** A refusal is an answer the panel can say; every other failure is the caller's to report. */
-const orRefused = (err: unknown): DocReading => {
+export const orRefused = (err: unknown): { status: "refused" } => {
   if (err instanceof BrainError && err.code === "refusal") return { status: "refused" };
   throw err;
 };

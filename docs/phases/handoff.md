@@ -88,7 +88,7 @@ Dec 29, about 5:45 am Pacific, after #367 merged. The newest migration on `main`
 | PR | What it brings | Migration | Waits on |
 | --- | --- | --- | --- |
 | #371 | Clients: log a call or a meeting from rough notes (`clients-log`, goes on as it merges) | None | The AI owner's review and its browser tests |
-| #373 | Docs: Proofread a whole document (`docs-proofread`, goes on as it merges) | None | Its checks after `main` was merged in, then Merge desk |
+| #379 | Docs: defined terms, dates and what changed, found by Spector (`docs-findings`, goes on as it merges) | None | Its checks, then Merge desk |
 | #374 | Agreements: a retainer asked for when everyone has signed | `20261228001568` | `main` merged in, and its browser tests |
 | #278 | Our own copy of the court opinions | At its turn | The owner: it needs a second database. It conflicts with `main`; leave it alone until then |
 
@@ -100,8 +100,7 @@ Dec 29, about 5:45 am Pacific, after #367 merged. The newest migration on `main`
 
 | Module | What | Where | State |
 | --- | --- | --- | --- |
-| M4 | Docs AI: findings (Task 38), terms, dates and what changed | `docs/ai-findings` | Reviewed; fixing what the review found |
-| M4 | Docs AI: a document checked against the records (Task 38) | Local, `docs/ai-records-check` | Built; its review follows findings |
+| M4 | Docs AI: a document checked against the records (Task 38) | `docs/ai-records-check` | Built and in review; its pull request follows #379 |
 | M5 | The firm's lists: expense types and flat fees | `invoices/slice5d-lists` | Nearly done; task and activity codes and sales tax follow it |
 | Integrations | The rest of Slice 2 (HubSpot) | Local | A real run needs the owner's approval of a HubSpot test account |
 
@@ -109,7 +108,7 @@ Dec 29, about 5:45 am Pacific, after #367 merged. The newest migration on `main`
 
 - **M5:** Slice 7 (acceptance), then Slice 6 (AI).
 - **M1:** after #371, the faster conflict search, then the last three parts of Clients' AI, Smart fill first.
-- **AI owner:** in Docs, in this order: findings, Smart fill, Translate, handing work on through chat's cards, and a side-by-side with Gemini in Google Docs. Agreements comes right after Docs' writing tasks, then Calendar and Review Tables.
+- **AI owner:** in Docs, in this order: checks against the records, Smart fill, Translate, handing work on through chat's cards, and a side-by-side with Gemini in Google Docs. Agreements comes right after Docs' writing tasks, then Calendar and Review Tables.
 - **The connector:** the review panel, `find_authorities` and the demo test (see its section below).
 - **Nobody yet:** Case Review.
 
@@ -122,7 +121,7 @@ Dec 29, about 5:45 am Pacific, after #367 merged. The newest migration on `main`
 | `docs-write` | 18 | $0.25 |
 | `docs-draft` | 22 | $0.35 |
 | `docs-proofread` | 16 | $0.20 |
-| `docs-findings` (not merged) | 16 | $0.25 |
+| `docs-findings` | 18 | $0.30 |
 | `messages-read`, `messages-catch-up`, `messages-search`, `messages-tasks` | 51 | $0.85 |
 | `meetings-read`, `meetings-tasks`, `meetings-recap` | 35 | $0.56 |
 
@@ -371,7 +370,8 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
   - ✅ Task 40, second part: a word before a document with unread paragraphs or unfilled blanks is downloaded, printed or shared (no migration, no switch).
   - ✅ Task 40, last part: the firm's clauses put in word for word where one says what a section should, and its template offered for the same document (no migration).
   - ✅ Task 43: Proofread. Spelling, grammar and slips listed beside the page, fixed one at a time or together, with what could change the meaning kept apart (no migration, switch `docs-proofread`).
-  - ⬜ Next, in order: findings and checks against the records (38), Smart fill, Translate (41), handing work on (44), a side-by-side with Gemini (45).
+  - ✅ Task 38, first part: what Spector finds in a document. Its defined terms with what's wrong with them, its dates with Add to calendar, and what changed since a version (no migration, switch `docs-findings`).
+  - ⬜ Next, in order: checks against the records (38's second part), Smart fill, Translate (41), handing work on (44), a side-by-side with Gemini (45).
 - The owner has a short private list of other Docs follow-ups. Ask for it.
 
 ### M5. Invoicing

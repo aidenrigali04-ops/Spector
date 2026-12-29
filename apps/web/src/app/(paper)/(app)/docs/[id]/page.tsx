@@ -3,7 +3,7 @@ import { notFound, unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
 import { DocEditor, DocLoadError } from "@/components/docs/doc-editor";
 import { DocSkeleton } from "@/components/docs/doc-page";
-import { aiFeatureOn } from "@/lib/ai-features";
+import { aiFeatureOn, type AiFeature } from "@/lib/ai-features";
 import { getDocument, type EditorDoc } from "@/server/docs/queries";
 
 /*
@@ -42,5 +42,6 @@ async function DocumentLoader({ params }: Pick<PageProps<"/docs/[id]">, "params"
   }
   if (!doc) notFound();
   // One editor per document: its saves are the document's own (components/docs/doc-saves.ts).
-  return <DocEditor key={doc.id} doc={doc} assistant={aiFeatureOn(process.env, "docs-read")} rewrite={aiFeatureOn(process.env, "docs-rewrite")} write={aiFeatureOn(process.env, "docs-write")} draft={aiFeatureOn(process.env, "docs-draft")} proofread={aiFeatureOn(process.env, "docs-proofread")} />;
+  const on = (feature: AiFeature) => aiFeatureOn(process.env, feature);
+  return <DocEditor key={doc.id} doc={doc} assistant={on("docs-read")} rewrite={on("docs-rewrite")} write={on("docs-write")} draft={on("docs-draft")} proofread={on("docs-proofread")} findings={on("docs-findings")} />;
 }

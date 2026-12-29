@@ -6,6 +6,7 @@ export * from "./records";
 export * from "./docs/change";
 export * from "./docs/checks";
 export * from "./docs/numbers";
+export * from "./docs/findings";
 export * from "./docs/read";
 export * from "./docs/recorded";
 export * from "./docs/draft";
