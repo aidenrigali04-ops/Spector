@@ -80,6 +80,19 @@ export function putInReword(editor: Editor, pieces: readonly RewrittenPiece[], s
   return true;
 }
 
+/** Where the paragraph of each passage Spector read starts in the text now. One whose words have changed, or that a fee table says, has none. */
+export function startsOfRead(editor: Editor, links: readonly PassageLink[], { values, roles }: Reads): Map<PassageLink, number> {
+  const { passages, fees } = agreementPassages(editor.getJSON() as PMDoc, values, roles);
+  const { blocks } = textIndex(editor.state.doc);
+  return new Map(
+    links.flatMap((link) => {
+      const found = findPassage(passages.slice(0, fees), link);
+      const block = found && blocks[found.index];
+      return block ? [[link, block.pos] as const] : [];
+    }),
+  );
+}
+
 /** Shows a passage a reword rests on: its words selected, or the fee table that says it. False when it isn't there any more. */
 export function goToRead(editor: Editor, link: PassageLink, { values, roles }: Reads): boolean {
   if (editor.isDestroyed) return false;
