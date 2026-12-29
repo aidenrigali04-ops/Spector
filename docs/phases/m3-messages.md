@@ -483,7 +483,7 @@ The app and its e2e tests run on the built-in local database (PGlite, Marrow & L
 
 ## Slice 6: AI in Messages
 
-Built on the pattern in [ai-slices.md](ai-slices.md), on recordings, with every switch off on the live site until its live eval passes.
+Built on the pattern in [ai-slices.md](ai-slices.md), on recordings. Every switch is on for the live site since 2026-12-29, on the owner's word and with no live eval run.
 
 ### Calls made for this slice
 
