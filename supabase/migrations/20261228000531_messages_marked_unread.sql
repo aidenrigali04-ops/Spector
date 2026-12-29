@@ -3,8 +3,9 @@
 -- ───────────────────────────── marked unread ─────────────────────────────
 -- What you wrote isn't new to you, so a conversation marked unread from a message of your own (a note to yourself, say)
 -- would still count as read. The message it was marked from keeps it unread, until you've read past it.
--- Messages first, as someone posting takes them.
-lock table public.channel_messages in share row exclusive mode;
+-- Messages first, as someone posting takes them. In a block, because the hosted database refuses a file's first lock on
+-- its own. It waits its turn: until the next files have run, one read of a large firm's sidebar can take half a minute.
+do $$ begin lock table public.channel_messages in share row exclusive mode; end; $$;
 alter table public.channel_prefs add column unread_from uuid references public.channel_messages (id) on delete set null;
 create index channel_prefs_unread_from_idx on public.channel_prefs (unread_from) where unread_from is not null;
 
