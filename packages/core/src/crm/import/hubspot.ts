@@ -92,12 +92,19 @@ const LIKELY = 0.1;
 
 const STAGE = "lifecyclestage";
 /** A contact's company, by HubSpot's id for it: how a person finds their client. */
-/**
- * How many new clients come in at once. Each one's name is searched for conflicts among everyone the firm has, so the time
- * grows with the firm's size times this. The rest wait for the next go, with the people at them.
- */
-export const HUBSPOT_CLIENTS_AT_ONCE = 1000;
 export const HUBSPOT_COMPANY = "associatedcompanyid";
+
+/** The names one go may search: about 35 seconds on CI's Postgres, where the hosted database stops at 2 minutes. */
+const NAMES_SEARCHED = 1_000_000;
+
+/**
+ * How many new clients come in at once, for a firm that has this many names on record. Each new client's is searched for
+ * conflicts among all of them, and those before it. The rest wait for the next go, with the people at them.
+ */
+export function hubspotClientsAtOnce(names: number): number {
+  const fits = Math.sqrt(names * names + 2 * NAMES_SEARCHED) - names;
+  return Math.min(1000, Math.max(20, Math.floor(fits / 10) * 10));
+}
 
 /** HubSpot properties that are one of Spector's own, whatever they're labelled. */
 const KNOWN: Record<ImportObject, Record<string, string>> = {

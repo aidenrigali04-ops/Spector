@@ -3,7 +3,7 @@ import {
   buildRows,
   customName,
   customValueText,
-  HUBSPOT_CLIENTS_AT_ONCE,
+  hubspotClientsAtOnce,
   importFields,
   IMPORT_LIMITS,
   mappingProblem,
@@ -97,6 +97,8 @@ export interface HubspotPartResult {
 }
 export interface HubspotResult {
   parts: HubspotPartResult[];
+  /** How many new clients come in at once. */
+  atOnce: number;
 }
 
 /** Said to the person as it is. */
@@ -290,6 +292,16 @@ interface Before {
   room: number;
 }
 
+/** How many new clients come in at once: fewer the more names the firm has, deleted ones too, as the conflict search reads. */
+async function clientsAtOnce(q: Queryable, firm: string): Promise<number> {
+  const { rows } = await q.query<{ n: number }>(
+    `select ((select count(*) from public.clients where workspace_id = $1) + (select count(*) from public.people where workspace_id = $1)
+       + (select count(*) from public.matter_parties where workspace_id = $1) + (select count(*) from public.name_aliases where workspace_id = $1))::int as n`,
+    [firm],
+  );
+  return hubspotClientsAtOnce(rows[0]!.n);
+}
+
 /** Brings in one part, for real. */
 async function bringIn(q: Queryable, firm: string, whole: HubspotImportPart, req: HubspotImportRequest, before: Before): Promise<{ result: HubspotPartResult; raw: Raw; part: HubspotImportPart; waiting: string[]; room: number }> {
   let part = whole;
@@ -392,18 +404,20 @@ export async function importFromHubspot(
   let checked: HubspotResult | null = null;
   const done = await tryAsMember(member.userId, async (q) => {
     const parts: HubspotPartResult[] = [];
-    let before: Before = { clients: new Map(), waiting: new Set(), room: HUBSPOT_CLIENTS_AT_ONCE };
+    const atOnce = await clientsAtOnce(q, member.firmId);
+    // What was checked comes in, though the firm may have grown since.
+    let before: Before = { clients: new Map(), waiting: new Set(), room: req.dry ? atOnce : atOnce * 2 };
     for (const whole of req.parts) {
       const { result, raw, part, waiting, room } = await bringIn(q, member.firmId, whole, req, before);
       before = part.from === "companies" ? { clients: await clientNames(q, member.firmId, part, raw), waiting: new Set(waiting), room } : { ...before, room };
       parts.push(result);
     }
     if (req.dry) {
-      checked = { parts };
+      checked = { parts, atOnce };
       // Leaving the transaction this way takes everything back.
       throw new Refused("checked");
     }
-    return { parts };
+    return { parts, atOnce };
   });
   if (checked) return { ok: true, result: checked };
   if (!done.error) return { ok: true, result: done.data };

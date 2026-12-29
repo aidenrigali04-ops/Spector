@@ -19,7 +19,8 @@ const ROLES: Record<string, string> = { [dana]: "owner", [sam]: "attorney", [pri
 let signedIn: string = dana;
 
 // A few at a time, so the test of what waits needs only a few.
-vi.mock("@spector/core", async (original) => ({ ...(await original<typeof import("@spector/core")>()), HUBSPOT_CLIENTS_AT_ONCE: 4 }));
+const { atOnce } = vi.hoisted(() => ({ atOnce: vi.fn((_names: number) => 4) }));
+vi.mock("@spector/core", async (original) => ({ ...(await original<typeof import("@spector/core")>()), hubspotClientsAtOnce: atOnce }));
 vi.mock("@/lib/db", () => ({ firmDbOn: () => true, firmDbFromEnv: async () => db }));
 vi.mock("@/server/viewer", () => ({
   administers: (role: string) => role === "owner" || role === "admin",
@@ -395,6 +396,9 @@ it("brings in new clients some at a time, each with their people, and makes a pr
     [4, 1, [6, 7]],
     [2, 0, [3]],
   ]);
+  // By everyone a conflict search reads, deleted ones too.
+  const held = (t: string) => one<number>(`select count(*)::int as v from public.${t} where workspace_id = '${SEED.firmId}'`);
+  expect(atOnce).toHaveBeenLastCalledWith((await held("clients")) + (await held("people")) + (await held("matter_parties")) + (await held("name_aliases")));
   const only = (p: HubspotImportPart, waiting: number[], wait: boolean): HubspotImportPart => {
     const at = p.rows.flatMap((r, i) => (waiting.includes(r.n) === wait ? [i] : []));
     return { ...p, rows: at.map((i) => p.rows[i]!), ids: at.map((i) => p.ids[i]!), companies: p.companies && at.map((i) => p.companies![i]!) };

@@ -3,6 +3,7 @@ import type { CustomProperty } from "../custom-properties";
 import {
   choiceProblem,
   hubspotCell,
+  hubspotClientsAtOnce,
   hubspotColumns,
   hubspotFile,
   newPropertyFor,
@@ -256,4 +257,8 @@ it("reads HubSpot's stages as Lead, Client and Former", () => {
   const of = (value: string, label: string) => stageStatus({ value, label });
   expect(["subscriber", "opportunity", "customer", "evangelist"].map((v) => of(v, v))).toEqual(["lead", "lead", "client", "client"]);
   expect([of("81", "Past client"), of("82", "Active client"), of("83", "Consult booked")]).toEqual(["former", "client", "lead"]);
+});
+
+it("brings in fewer new clients at once the more names a firm has", () => {
+  expect([0, 1_000, 4_000, 10_000, 500_000].map(hubspotClientsAtOnce)).toEqual([1000, 730, 240, 90, 20]);
 });

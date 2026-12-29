@@ -2,7 +2,7 @@ import { connectableTool } from "@/lib/integrations/settings";
 import { importFromHubspot } from "@/server/crm/hubspot-import";
 import { importRoute } from "@/server/crm/import-route";
 
-/** As a file's. One go is up to 1,000 new clients (HUBSPOT_CLIENTS_AT_ONCE) and 10,000 people. */
+/** As a file's. One go is as many new clients as hubspotClientsAtOnce says, and up to 10,000 people. */
 export const maxDuration = 300;
 
 /** Check (everything the import does, taken back) and Bring in: the records the browser read from HubSpot, as rows. */

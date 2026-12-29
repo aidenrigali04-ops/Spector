@@ -75,7 +75,7 @@ beforeEach(() => {
     const body = JSON.parse(init.body as string) as HubspotImportRequest;
     sent.push(body);
     const parts = answers.filter((a) => body.parts.some((p) => p.from === a.from)).map((a, i) => ({ ...a, run: body.dry ? null : `run-${i}` }));
-    return new Response(JSON.stringify({ result: { parts } }), { status: 200 });
+    return new Response(JSON.stringify({ result: { parts, atOnce: 240 } }), { status: 200 });
   }));
   container = document.createElement("div");
   document.body.append(container);
@@ -168,6 +168,7 @@ describe("bringing in from HubSpot", () => {
     answers = [part("companies", { counts: { created: 1, updated: 0, skipped: 0, refused: 0 }, waiting: [3] }), part("contacts")];
     show();
     await press(button("Check 2 companies and 1 contact"));
+    expect(text()).toContain("240 new clients at a time");
     expect(text()).toContain("1 client is left for the next go");
     await press(button("Bring in 1 client and 1 person"));
     expect(sent.at(-1)!.parts.map((p) => p.ids)).toEqual([["71"], ["1"]]);

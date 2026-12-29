@@ -1,6 +1,5 @@
 "use client";
 
-import { HUBSPOT_CLIENTS_AT_ONCE } from "@spector/core";
 import { clsx } from "clsx";
 import { ChevronRight } from "lucide-react";
 import { useId, useState } from "react";
@@ -30,7 +29,7 @@ export function HubspotCheck({ checked, waiting, onMatch, leaveOut, onLeaveOut }
   return (
     <>
       {waiting ? (
-        <Callout tone="info" title={`${HUBSPOT_CLIENTS_AT_ONCE.toLocaleString("en-US")} new clients at a time`}>
+        <Callout tone="info" title={`${checked.result.atOnce.toLocaleString("en-US")} new clients at a time`}>
           Each comes in with the people at them. {waiting} left for the next go, which you can start as soon as these are in.
         </Callout>
       ) : null}
