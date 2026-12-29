@@ -41,7 +41,7 @@ export interface DocFillInput {
   blanks: readonly AskedBlank[];
   records: readonly AiRecord[];
   today: string;
-  context: Omit<CallContext, "purpose">;
+  context?: Omit<CallContext, "purpose">;
   signal?: AbortSignal;
 }
 

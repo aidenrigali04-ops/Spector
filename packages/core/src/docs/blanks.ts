@@ -172,11 +172,15 @@ export function blanksIn(content: DocJSON): DocBlanks {
 export function valueAt(value: string, { before, after }: Pick<BlankPlace, "before" | "after">): string {
   let text = flat(value);
   if (/\$\s*$/.test(before)) text = text.replace(/^\$\s*/, "");
-  const unit = /^\s*(%|percent|dollars?|(?:per|an?|each) (?:hour|day|week|month|quarter|year)|(?:business\s+|calendar\s+)?(?:hours?|days?|weeks?|months?|years?))(?!\p{L})/iu.exec(after)?.[1];
-  if (unit) {
-    const said = new RegExp(`\\s*${unit.replace(/s$/i, "").replace(/\s+/g, "\\s+")}s?$`, "i");
-    if (said.test(text) && text.replace(said, "")) text = text.replace(said, "");
-  }
+  // "$14,200 a month" in "$____ per month": however each says it.
+  const per = /^\s*(?:per|an?|each|every|\/)\s*(hour|day|week|month|quarter|year)(?!\p{L})/iu.exec(after)?.[1];
+  const unit = /^\s*(%|percent|dollars?|(?:business\s+|calendar\s+)?(?:hours?|days?|weeks?|months?|years?))(?!\p{L})/iu.exec(after)?.[1];
+  const said = per
+    ? new RegExp(`(?:[\\s,]*(?:per|an?|each|every|/)\\s*${per}|\\s+${per === "day" ? "dai" : per}ly)$`, "i")
+    : unit
+      ? new RegExp(`\\s*${unit.replace(/s$/i, "").replace(/\s+/g, "\\s+")}s?$`, "i")
+      : null;
+  if (said?.test(text) && text.replace(said, "")) text = text.replace(said, "");
   // A full stop that's there already.
   return /^\s*\./.test(after) && !/\b(?:inc|ltd|co|corp|jr|sr|[ap]\.m)\.$/i.test(text) ? text.replace(/\.$/, "") : text;
 }

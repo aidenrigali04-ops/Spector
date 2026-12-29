@@ -78,7 +78,7 @@ export function valuesFor(raw: RawFills, count: number, records: readonly AiReco
     // The title and whose it is are the record's own words too: a client's name, a matter's.
     const found = [record.text, record.title, record.of].map(flat).map((t) => (kind === "text" ? asWritten(t, words) : wholeIn(t, words, kind))).find((t) => t !== null);
     if (!found || found.length > BLANK_VALUE_CHARS) continue;
-    const text = kind === "date" ? written(found) : found;
+    const text = kind === "date" ? written(found.trim()) : found.trim();
     const link = recordLink(record);
     const same = values.find((v) => v.text === text || (kind !== "text" && v.kind === kind && sameValue(kind, v.text, text) === true));
     if (same) {

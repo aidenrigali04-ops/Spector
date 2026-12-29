@@ -67,6 +67,10 @@ describe("what is kept of what came back", () => {
     for (const says of ["Fri, Jan 8, 2027", "Jan 8, 2027"]) expect(one({ record: 4, says, kind: "date" })).toMatchObject([{ text: "January 8, 2027" }]);
   });
 
+  it("takes a time by itself", () => {
+    expect(one({ record: 4, says: "10:00 AM", kind: "time" })).toMatchObject([{ text: "10:00 AM" }]);
+  });
+
   it("takes a client's or a matter's name from what the record is filed to", () => {
     expect(one({ record: 4, says: "Mediation center", kind: "text" })).toMatchObject([{ text: "Mediation center", from: { kind: "event" } }]);
     expect(one({ record: 4, says: "2026-0001", kind: "name" })).toMatchObject([{ text: "2026-0001" }]);

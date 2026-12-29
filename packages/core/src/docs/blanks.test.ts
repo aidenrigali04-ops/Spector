@@ -75,6 +75,10 @@ describe("a value where it goes in", () => {
     ["Bellhaven Marine Supply Inc.", "with ", ".", "Bellhaven Marine Supply Inc."],
     ["June 5, 2027.", "on ", ".", "June 5, 2027"],
     ["88  Harbor\nStreet", "at ", "", "88 Harbor Street"],
+    ["$14,200 a month", "rent of $", " per month during", "14,200"],
+    ["$14,200 per month", "rent of ", "/month", "$14,200"],
+    ["$450 hourly", "at ", " an hour", "$450"],
+    ["$14,200 a month", "the rent, ", ", is due", "$14,200 a month"],
   ])("%s after “%s” and before “%s”", (value, before, after, goes) => expect(valueAt(value, { before, after })).toBe(goes));
 });
 
