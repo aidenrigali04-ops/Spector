@@ -98,7 +98,7 @@ Dec 29, about 7:15 am Pacific, after #378 merged. The newest migration on `main`
 | --- | --- | --- | --- |
 | #383 | Clients: Create client, Create person and Import start from a pasted signature, letter or list (`clients-paste`, goes on as it merges) | None | Its checks and browser tests, and the AI owner's review. Merge desk has read it |
 | #384 | Invoicing: sales tax, off until a firm adds a rate | `20261228001573` | Its checks and browser tests. Merge desk has read it |
-| #0000 | Docs AI: Smart fill. A document's blanks filled from the client's page and the firm's records (`docs-fill`, goes on as it merges) | None | Its checks and browser tests |
+| #389 | Docs AI: Smart fill. A document's blanks filled from the client's page and the firm's records (`docs-fill`, goes on as it merges) | None | Its checks and browser tests |
 | #278 | Our own copy of the court opinions | At its turn | The owner: it needs a second database. It conflicts with `main`; leave it alone until then |
 
 **Migration numbers already given out:** `20261228001567` to Invoicing's lists (expense types and flat fees), `001568` to #374, `001569` to M1's faster conflict search, `001570` to Invoicing's task and activity codes, and `001573` to its sales tax. The live database takes them in number order, so when a later one is ready first, ask Merge desk to swap.
