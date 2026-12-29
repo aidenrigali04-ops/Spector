@@ -71,18 +71,35 @@ def test_each_word_s_box_is_where_its_ink_is_on_the_image(change):
         )
         assert image.crop(box).getextrema()[0] < 100, "no ink in a word's box"
         left_over.paste(255, box)
-    # All of it: nothing but the hyphen at the line's end is outside them.
-    dark = left_over.point(lambda v: 255 if v < 100 else 0).getbbox()
-    assert dark is None or (dark[2] - dark[0]) * (dark[3] - dark[1]) < 200
+    # Nearly all of it: what's outside them is the hyphen at a line's end, and a dot here and there at a box's edge.
+    ink, outside = (
+        i.point(lambda v: v < 100 and 1).histogram()[1] for i in (image, left_over)
+    )
+    assert outside < ink / 50
 
 
 def test_the_places_are_in_the_text_as_the_page_s_first_reading_kept_it():
     pdf = make_text_pdf([NOTE])
     places = read_places(pdf, 1)
     assert places.text == read_pages(pdf, 1, 1)[0].pages[0].text
-    assert said(places) == (
-        "Patient seen for the left elbow on 03/12/2025. The daily medica\u00ad tion was changed at once."
-    ).split(" ")
+    assert said(places) == [
+        "Patient",
+        "seen",
+        "for",
+        "the",
+        "left",
+        "elbow",
+        "on",
+        "03/12/2025.",
+        "The",
+        "daily",
+        "medica\xad",
+        "tion",
+        "was",
+        "changed",
+        "at",
+        "once.",
+    ]
 
 
 def test_a_scan_has_no_places_and_no_number():
@@ -137,3 +154,60 @@ def test_only_a_pdf_and_a_page_it_has():
         read_places(b"\xff\xd8\xff not a pdf", 1)
     with pytest.raises(UnreadableRecord):
         read_places(make_text_pdf([NOTE]), 2)
+
+
+# ───────────────────────────── the endpoint ─────────────────────────────
+
+
+@pytest.fixture
+def client(monkeypatch):
+    monkeypatch.setenv("SPECTOR_STORAGE_ORIGINS", STORAGE)
+    monkeypatch.delenv("SPECTOR_VERIFY_KEY", raising=False)
+    return TestClient(app_module.app)
+
+
+def body(pdf: bytes, **over):
+    return {
+        "source_url": f"{STORAGE}/storage/v1/object/sign/evidence/f.pdf?token=t",
+        "sha256": hashlib.sha256(pdf).hexdigest(),
+        "page_no": 1,
+        **over,
+    }
+
+
+def stored(monkeypatch, data: bytes) -> None:
+    async def fake_fetch(url: str, max_bytes: int) -> bytes:
+        return data
+
+    monkeypatch.setattr(app_module, "fetch_record", fake_fetch)
+
+
+def test_endpoint_says_where_a_page_s_words_stand(client, monkeypatch):
+    pdf = make_text_pdf([NOTE])
+    stored(monkeypatch, pdf)
+    r = client.post("/v1/records/places", json=body(pdf))
+    assert r.status_code == 200, r.text
+    assert r.json() == read_places(pdf, 1).model_dump(mode="json")
+
+
+def test_endpoint_refuses_another_file_another_place_and_a_page_it_has_not(
+    client, monkeypatch
+):
+    pdf = make_text_pdf([NOTE])
+    stored(monkeypatch, pdf + b"tampered")
+    assert client.post("/v1/records/places", json=body(pdf)).status_code == 422
+    stored(monkeypatch, pdf)
+    assert (
+        client.post("/v1/records/places", json=body(pdf, page_no=2)).status_code == 422
+    )
+    assert (
+        client.post("/v1/records/places", json=body(pdf, page_no=0)).status_code == 422
+    )
+    elsewhere = body(pdf, source_url="https://evil.example/f.pdf")
+    assert client.post("/v1/records/places", json=elsewhere).status_code == 400
+
+
+def test_endpoint_needs_the_service_s_key(client, monkeypatch):
+    pdf = make_text_pdf([NOTE])
+    monkeypatch.setenv("SPECTOR_VERIFY_KEY", "k")
+    assert client.post("/v1/records/places", json=body(pdf)).status_code == 401

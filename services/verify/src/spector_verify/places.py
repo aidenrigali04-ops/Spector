@@ -145,7 +145,8 @@ def _words(
 # ───────────────────────────── the number printed on it ─────────────────────────────
 
 _SAID = re.compile(
-    r"\b(?:page|pg\.?|p\.)\s*(\d{1,4})(?:\s*(?:of|/)\s*\d{1,4})?\b(?![/.:]\d)", re.I
+    r"\b(?:page|pg\.?|p\.)\s*(\d{1,4})(?:\s*(?:of|/)\s*\d{1,4})?\b(?![/.:]\d)",
+    re.IGNORECASE,
 )
 _ALONE = re.compile(r"[-–—\s]*(\d{1,4})[-–—\s]*")
 _STAMP = re.compile(r"\b([A-Z][A-Z0-9_.&-]*[ _-]?)(\d{4,10})\b")
