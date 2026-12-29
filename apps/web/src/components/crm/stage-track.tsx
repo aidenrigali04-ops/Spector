@@ -3,8 +3,11 @@
 import { changedAgo, daysInStage, isStalled, REQUIRABLE_PROPERTIES, type RequirableProperty } from "@spector/core";
 import { clsx } from "clsx";
 import { Check, X } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useOptimistic, useRef, useState, useTransition } from "react";
 import { moveMatter, type MoveResult } from "@/app/(paper)/(app)/matters/actions";
+import { closesOrReopens, closingHref } from "@/lib/closing";
 import type { MatterDetail, Pipeline, Stage } from "@/server/crm/matter-record";
 import { Badge, Button, IconButton, Spinner, Tip } from "../ui";
 import { useAnnounce, type PropertyChoices } from "./properties";
@@ -14,8 +17,8 @@ import { RequiredDialog, type Refused, type RequiredAsk } from "./required-dialo
  * Where a matter stands, as a path of its stages: intake from New lead to Closed, and once it's open,
  * its practice area's own stages beneath. A stage is a button: the matter moves there at once when
  * nothing stands in the way, and otherwise the track says what does (Open waits for cleared conflicts
- * and a signed engagement) or asks for what the stage needs. The database has the last word on every
- * move. Each track is one stop for the keyboard; the arrows walk its stages.
+ * and a signed engagement) or asks for what the stage needs. Closing an open matter, and opening a
+ * closed one again, happen on its closing page. The database has the last word on every move. Each track is one stop for the keyboard; the arrows walk its stages.
  */
 
 type Track = "intake" | "work";
@@ -26,7 +29,7 @@ export type Refusal =
   | { reason: "not_ready"; blockers: Blocker[] }
   | { reason: "changed"; stage: string | null; by: string | null; at: string | null; seen: string }
   | { reason: "taken"; property: RequirableProperty; by: string | null; at: string | null; seen: string }
-  | { reason: "stale" | "missing" | "failed" };
+  | { reason: "stale" | "missing" | "failed" | "closing" | "reopening" };
 
 const LABEL = Object.fromEntries(REQUIRABLE_PROPERTIES.map((p) => [p.value, p.label.toLowerCase()])) as Record<RequirableProperty, string>;
 
@@ -80,6 +83,7 @@ export function StageTrack({
   onGoTo: (blocker: Blocker) => void;
 }) {
   const announce = useAnnounce();
+  const router = useRouter();
   const [pending, startTransition] = useTransition();
   // A move the matter will likely make shows at once; the record read again is the truth.
   const [placed, place] = useOptimistic(
@@ -113,7 +117,8 @@ export function StageTrack({
     if (target.id === seen) return;
     pressed.current = button;
     // Only a move that will likely go through shows before the answer: a refusal shouldn't flicker.
-    const likely = !(target.kind === "open" && blockers.length) && target.required.every((p) => filled[p]);
+    const likely =
+      !(track === "intake" && closesOrReopens(matter, target.kind)) && !(target.kind === "open" && blockers.length) && target.required.every((p) => filled[p]);
     // Outside the transition, so it shows now: what's set inside one waits for the whole move.
     if (!likely) setAsking(target.id);
     startTransition(async () => {
@@ -131,6 +136,10 @@ export function StageTrack({
       } else if (result.reason === "required") {
         setRefusal(null);
         setAsk({ key: ++opened.current, track, stage: { id: target.id, name: target.name }, missing: result.missing, expected: seen });
+      } else if (result.reason === "closing" || result.reason === "reopening") {
+        // It has a page of its own.
+        setRefusal(null);
+        router.push(closingHref(matter.id));
       } else {
         refuse(track, toRefusal(result));
       }
@@ -153,6 +162,7 @@ export function StageTrack({
         key={refusal.n}
         what={refusal.what}
         matterName={matter.name}
+        closing={closingHref(matter.id)}
         blockers={blockers}
         timeZone={timeZone}
         onGoTo={onGoTo}
@@ -328,6 +338,7 @@ function StageBar({
 function RefusalNote({
   what,
   matterName,
+  closing,
   blockers,
   timeZone,
   onGoTo,
@@ -335,6 +346,8 @@ function RefusalNote({
 }: {
   what: Refusal;
   matterName: string;
+  /** Where it closes and opens again. */
+  closing: string;
   blockers: Blocker[];
   timeZone: string;
   onGoTo: (blocker: Blocker) => void;
@@ -393,6 +406,17 @@ function RefusalNote({
       break;
     case "stale":
       body = <p className="text-ink">That stage changed while you were here. The stages are up to date now.</p>;
+      break;
+    case "closing":
+    case "reopening":
+      body = (
+        <p className="text-ink">
+          {what.reason === "closing" ? "An open matter closes through its checklist." : "A closed matter opens again with a reason."}{" "}
+          <Link href={closing} className="rounded-sm text-cta-ink underline-offset-[3px] hover:underline">
+            {what.reason === "closing" ? "Go to the checklist" : "Go to its closing"}
+          </Link>
+        </p>
+      );
       break;
     case "missing":
       tone = "danger";

@@ -66,7 +66,7 @@ test.describe("opening the exact passage, as Dana", () => {
     const tab = page.getByRole("tab", { name: "Records" });
     await expectHydrated(tab);
     await tab.click();
-    await page.getByLabel("Choose PDF records to add").setInputFiles({ name: NAME, mimeType: "application/pdf", buffer: pagePdf(LINES) });
+    await page.getByLabel("Choose records to add").setInputFiles({ name: NAME, mimeType: "application/pdf", buffer: pagePdf(LINES) });
     const row = page.getByRole("row").filter({ has: page.getByRole("link", { name: NAME }) });
     await expect(row).toBeVisible();
     test.skip(!(await verifyRunning()), "The verify service isn't running, so no page is read.");

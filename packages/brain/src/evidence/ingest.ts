@@ -134,12 +134,46 @@ const pageLevel = (err: unknown) => err instanceof PageUnreadableError || (err i
 /** Page images read at once in a batch: enough to keep a batch quick, few enough not to trip rate limits. */
 export const OCR_CONCURRENCY = 4;
 
+/** Once one fails, the others finish what they're doing and take nothing more. */
 async function eachLimited<T>(items: readonly T[], limit: number, fn: (item: T) => Promise<void>): Promise<void> {
   let next = 0;
   const worker = async () => {
-    while (next < items.length) await fn(items[next++]!);
+    while (next < items.length) {
+      try {
+        await fn(items[next++]!);
+      } catch (err) {
+        next = items.length;
+        throw err;
+      }
+    }
   };
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+}
+
+/** A page reader that was busy or down, which it says without reading anything; not one that won't take the page. */
+export function readerIsBusy(err: unknown): boolean {
+  if (!(err instanceof BrainError) || err.code !== "provider") return false;
+  const status = (err.cause as { status?: unknown } | undefined)?.status;
+  return typeof status !== "number" || status >= 500 || [408, 409, 429].includes(status);
+}
+
+/** Seconds before a busy page reader is asked for the same page again. */
+const READER_PAUSES = [3, 10];
+
+/**
+ * A page's reading, asked for again when the reader was busy: pages are stored a batch at a time, so a batch that
+ * fails over one of them has all its others read, and paid for, again.
+ */
+async function patiently<T>(read: () => Promise<T>): Promise<T> {
+  for (const seconds of READER_PAUSES) {
+    try {
+      return await read();
+    } catch (err) {
+      if (!readerIsBusy(err)) throw err;
+      await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+    }
+  }
+  return read();
 }
 
 /** Fewer transcribed characters than this on an inked page is not a reading. */
@@ -168,13 +202,14 @@ export function classifyPage(page: VerifyRecordPage, reading: PageImageReading |
       quality: "unreadable",
       qualityReason: ocr.reason?.trim() || "Image only; too little of it could be read",
     };
-  } else if (ocr.legibility === "partial" || ILLEGIBLE.test(ocr.text)) {
+  } else if (ocr.legibility === "partial" || ILLEGIBLE.test(ocr.text) || p.hard_to_read) {
+    const missing = ocr.legibility === "partial" || ILLEGIBLE.test(ocr.text);
     stored = {
       ...base,
       text: ocr.text,
       textSource: "ocr",
       quality: "low_confidence",
-      qualityReason: ocr.reason?.trim() || "Some words are illegible",
+      qualityReason: ocr.reason?.trim() || (missing ? "Some words are illegible" : "The page is blurred, dark or faint"),
     };
   } else {
     stored = { ...base, text: ocr.text, textSource: "ocr", quality: "ok" };
@@ -247,10 +282,11 @@ const normalized = (t: string) => t.replace(/\s+/g, " ").trim().toLowerCase();
 /** A page repeats another only when the images match and the text is the same, and there is enough text to tell. */
 const MIN_DUPLICATE_CHARS = 40;
 
+/** Beside the original, whatever kind of file that is. */
 export const pageImagePath = (claim: Pick<RecordClaim, "storagePath">, pageNo: number) =>
-  `${claim.storagePath.replace(/\.pdf$/, "")}/p${pageNo}.png`;
+  `${claim.storagePath.replace(/\.\w+$/, "")}/p${pageNo}.png`;
 
-/** A refusal about the file itself (it doesn't match, it isn't a PDF): fail the record rather than retry. */
+/** A refusal about the file itself (it doesn't match, it doesn't open): fail the record rather than retry. */
 const isRejection = (err: unknown) =>
   err instanceof VerifyRejectedError || (typeof err === "object" && err !== null && (err as { rejected?: unknown }).rejected === true);
 
@@ -274,7 +310,7 @@ export async function ingestBatch(deps: IngestDeps, claim: RecordClaim, first: n
     async (p) => {
       const png = p.image_uploaded ? await deps.pageImage(pageImagePath(claim, p.page_no)) : null;
       try {
-        ocr.set(p.page_no, png ? await deps.readImage(png, claim, p.page_no) : null);
+        ocr.set(p.page_no, png ? await patiently(() => deps.readImage(png, claim, p.page_no)) : null);
       } catch (err) {
         if (!pageLevel(err)) throw err; // a passing fault: the batch is retried
         ocr.set(p.page_no, null); // an unread page is unreadable, never a guess

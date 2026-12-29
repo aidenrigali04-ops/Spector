@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { SpectorWordmark } from "@/components/brand/logos";
 import { AccessPrompt } from "@/components/agreements/signing/access-prompt";
 import { SigningPage, SigningPageSkeleton } from "@/components/agreements/signing/signing-page";
+import { KeepsEarly } from "@/components/shell/keeps-early";
 import { readAccessKey } from "@/server/agreements/access-cookie";
 import { signingHost, signingLock, signingView } from "@/server/agreements/signing";
 import { portalOfLink } from "@/server/portal/client";
@@ -22,7 +23,9 @@ export const metadata: Metadata = {
 export default function SignPage({ params, searchParams }: PageProps<"/sign/[token]">) {
   return (
     <Suspense fallback={<SigningPageSkeleton />}>
-      <Loader params={params} searchParams={searchParams} />
+      <KeepsEarly>
+        <Loader params={params} searchParams={searchParams} />
+      </KeepsEarly>
     </Suspense>
   );
 }

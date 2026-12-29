@@ -88,12 +88,12 @@ export const e2eOp = z.discriminatedUnion("op", [
   z.object({ op: z.literal("personId"), person }),
   /** A client of the firm's, deleted or not. */
   z.object({ op: z.literal("addClient"), name: z.string(), deleted: z.boolean().optional() }),
-  /** A matter on a client by name: in intake (the default) or closed. */
+  /** A matter on a client by name: in intake (the default), open with nothing in its way, or closed. */
   z.object({
     op: z.literal("addMatter"),
     client: z.string(),
     name: z.string(),
-    status: z.enum(["intake", "closed"]).optional(),
+    status: z.enum(["intake", "open", "closed"]).optional(),
   }),
   /** Deletes for good: these documents, or those whose title starts with a prefix. */
   z.object({
@@ -348,10 +348,18 @@ export async function runE2eOp(q: Queryable, op: E2eOp): Promise<unknown> {
           q,
           `insert into public.matters (workspace_id, client_id, name, status, closed_on, created_by)
            values ($1, $2, $3, $4::public.matter_status, case when $4 = 'closed' then current_date end, $5) returning id, number`,
-          [firm, c.id, op.name, op.status ?? "intake", SEED.people.dana],
+          [firm, c.id, op.name, op.status === "closed" ? "closed" : "intake", SEED.people.dana],
         ),
         "matter",
       );
+      if (op.status === "open") {
+        await q.query(
+          `update public.matters set status = 'open', access = 'open', lead_id = $2, conflicts_status = 'cleared', conflicts_checked_at = now(), engagement_status = 'signed',
+             practice_area = 'Transportation', fee_terms = 'hourly'
+           where id = $1`,
+          [made.id, SEED.people.dana],
+        );
+      }
       return made;
     }
     case "deleteDocuments":

@@ -7,6 +7,7 @@ import { CountVisit } from "@/components/directory/count-visit";
 import { ProfileSkeleton, ProfileView } from "@/components/directory/profile-view";
 import { InviteForm } from "@/components/directory/request-forms";
 import { SitePage } from "@/components/directory/site-page";
+import { KeepsEarly } from "@/components/shell/keeps-early";
 import { siteButton } from "@/components/site/buttons";
 import { Shell } from "@/components/site/heading";
 import { SITE_LINKS } from "@/components/site/links";
@@ -32,7 +33,9 @@ export default function InternPage({ params }: Props) {
         </Link>
       </Shell>
       <Suspense fallback={<ProfileSkeleton />}>
-        <Intern params={params} />
+        <KeepsEarly>
+          <Intern params={params} />
+        </KeepsEarly>
       </Suspense>
     </SitePage>
   );

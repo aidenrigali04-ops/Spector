@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { PayPage, PayPageNotice, PayPageSkeleton } from "@/components/billing/pay/pay-page";
+import { KeepsEarly } from "@/components/shell/keeps-early";
 import { clientIp } from "@/lib/auth-limits";
 import { countPayView, onlinePaymentsOn, readPayPage } from "@/server/billing/payments";
 
@@ -19,7 +20,9 @@ export const metadata: Metadata = {
 export default function PayRoute({ params }: PageProps<"/pay/[token]">) {
   return (
     <Suspense fallback={<PayPageSkeleton />}>
-      <Loader params={params} />
+      <KeepsEarly>
+        <Loader params={params} />
+      </KeepsEarly>
     </Suspense>
   );
 }

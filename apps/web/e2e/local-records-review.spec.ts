@@ -56,7 +56,7 @@ test.describe("reviewing all of a matter's records, as Dana", () => {
     const tab = page.getByRole("tab", { name: "Records" });
     await expectHydrated(tab);
     await tab.click();
-    await page.getByLabel("Choose PDF records to add").setInputFiles({ name: NAME, mimeType: "application/pdf", buffer: pdf(PAGES) });
+    await page.getByLabel("Choose records to add").setInputFiles({ name: NAME, mimeType: "application/pdf", buffer: pdf(PAGES) });
     const row = page.getByRole("row").filter({ has: page.getByRole("link", { name: NAME }) });
     await expect(row).toBeVisible();
     if (!(await verifyRunning())) return;

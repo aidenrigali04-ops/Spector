@@ -49,6 +49,7 @@ const notice = ({ actor, ...n }: Partial<Omit<Notice, "key">> & Pick<Notice, "ki
     comment: null,
     reply: null,
     inquiry: null,
+    access: null,
     at: "2026-12-08T14:55:00.123456+00:00",
     read: false,
     href: "/matters/m1",
@@ -237,6 +238,45 @@ describe("Notifications in the rail", () => {
     expect(first!.textContent).toContain("“March is still to come.”");
     expect(first!.textContent).not.toContain("Former member");
     expect(first!.getAttribute("href")).toBe("/matters/m1#waiting-w1");
+  });
+
+  it("a request for access says who asks, for which matter and why; the answer names the matter only when it's yes", async () => {
+    const at = (minute: number) => `2026-12-08T14:${minute}:00+00:00`;
+    reminders = [
+      notice({ actor: "u-sam", kind: "access_request", href: "/settings/access", at: at(59), access: { answer: null, why: "Covering the Pier 4 closing" } }),
+      notice({ actor: "u-dana", kind: "access_answer", actorName: "Dana Okafor", href: "/matters/m1", at: at(58), access: { answer: "approved", why: "Covering the Pier 4 closing" } }),
+      notice({
+        actor: "", kind: "access_answer", actorName: "Former member", object: null, recordId: null, recordName: null, href: "/settings/access", at: at(57),
+        access: { answer: "declined", why: "Diligence binder index" },
+      }),
+    ];
+    await render();
+    await click(row());
+    const [asked, approved, declined] = items();
+    expect(asked!.textContent).toContain("Sam Reyes asked for access to Bellhaven contract dispute");
+    expect(asked!.querySelector("[data-notice-note]")?.textContent).toBe("“Covering the Pier 4 closing”");
+    expect(asked!.getAttribute("href")).toBe("/settings/access");
+    expect(approved!.textContent).toContain("Dana Okafor gave you access to Bellhaven contract dispute");
+    expect(approved!.querySelector("[data-notice-note]")).toBeNull();
+    expect(approved!.getAttribute("href")).toBe("/matters/m1");
+    // Not who said no, nor what about; their own words tell them which it was, and aren't taken for the reason.
+    expect(declined!.textContent).toMatch(/^Your request for access was declined/);
+    expect(declined!.querySelector("[data-notice-note]")?.textContent).toBe("You wrote: “Diligence binder index”");
+    expect(declined!.textContent).not.toMatch(/Former member|Dana|Bellhaven/);
+  });
+
+  it("an answer that comes with no name, and a kind the page doesn't know, say so without one", async () => {
+    reminders = [
+      notice({ actor: "", kind: "access_answer", actorName: "Former member", href: "/matters/m1", at: "2026-12-08T14:59:00+00:00", access: { answer: "approved", why: "Covering the Pier 4 closing" } }),
+      notice({ actor: "", kind: "from_a_newer_page" as Notice["kind"], actorName: "Former member", href: "/matters/m1", at: "2026-12-08T14:58:00+00:00" }),
+    ];
+    await render();
+    await click(row());
+    const [open, newer] = items();
+    expect(open!.textContent).toMatch(/^You can open the matter you asked for nowBellhaven contract dispute/);
+    expect(open!.getAttribute("href")).toBe("/matters/m1");
+    expect(newer!.textContent).toMatch(/^There's something new here\. Reload the page to see what it is\.Bellhaven contract dispute/);
+    for (const item of [open, newer]) expect(item!.textContent).not.toContain("Former member");
   });
 
   it("a deadline's reminder says how far off it is and on which matter, and opens its week with its card", async () => {

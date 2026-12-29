@@ -33,7 +33,7 @@ const DEFAULT_TITLE = "Checked draft";
 export type CheckedWordAnswer = WordAnswer | { kind: "checked-word"; id: string; url: string; title: string; version: string; changes: number; unplaced: number; flagged: number };
 
 export interface CheckedWordDeps {
-  runs: Pick<RunsDeps, "settings" | "counter" | "store" | "cancel" | "runs" | "now" | "sleep" | "reportUrl" | "maxBytes">;
+  runs: Pick<RunsDeps, "settings" | "counter" | "store" | "cancel" | "runs" | "now" | "sleep" | "reportUrl" | "maxBytes" | "isCheck">;
   /** Whether the run is a Word export's. */
   isExport(runId: string): Promise<boolean>;
   start(input: CheckedWordInput): Promise<string>;
@@ -64,17 +64,77 @@ const escaped = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const finder = (quote: string) => new RegExp(quote.trim().split(/\s+/).map(escaped).join("\\s+"), "g");
 const words = (s: string) => s.split(/(\s+)/).filter((w) => w !== "");
 
-/** Only the words that differ are struck and put in: the words a misquote shares with its source stay as they are. */
-function difference(old: string, next: string): { before: string; gone: string; put: string; after: string } {
+/** Past this many words a side, the comparison keeps to the ends: a quote is never this long. */
+const DIFF_WORDS = 1500;
+
+/**
+ * The text's words against the source's, as what stays, what goes and what comes in. Only the words that differ
+ * are struck and put in: the words a misquote shares with its source stay as they are. What stays and what goes,
+ * read together, is the text exactly as it was.
+ */
+export function difference(old: string, next: string): Segment[] {
   const a = words(old);
   const b = words(next);
+  const space = (x: string) => !x.trim();
   // White space is white space: a line's end in the text where the source has a space is no difference.
-  const same = (x: string, y: string) => x === y || (!x.trim() && !y.trim());
+  const same = (x: string, y: string) => x === y || (space(x) && space(y));
+  type Op = { kind: "keep" | "gone" | "put"; text: string };
+  const ops: Op[] = [];
   let head = 0;
   while (head < a.length && head < b.length && same(a[head]!, b[head]!)) head++;
   let tail = 0;
   while (tail < a.length - head && tail < b.length - head && same(a[a.length - 1 - tail]!, b[b.length - 1 - tail]!)) tail++;
-  return { before: a.slice(0, head).join(""), gone: a.slice(head, a.length - tail).join(""), put: b.slice(head, b.length - tail).join(""), after: a.slice(a.length - tail).join("") };
+  for (const w of a.slice(0, head)) ops.push({ kind: "keep", text: w });
+  const x = a.slice(head, a.length - tail);
+  const y = b.slice(head, b.length - tail);
+  if (x.length > DIFF_WORDS || y.length > DIFF_WORDS) {
+    for (const w of x) ops.push({ kind: "gone", text: w });
+    for (const w of y) ops.push({ kind: "put", text: w });
+  } else {
+    // The longest run of words the two share, in order; the rest is what changed.
+    const lcs = Array.from({ length: x.length + 1 }, () => new Uint16Array(y.length + 1));
+    for (let m = x.length - 1; m >= 0; m--) for (let n = y.length - 1; n >= 0; n--) lcs[m]![n] = same(x[m]!, y[n]!) ? lcs[m + 1]![n + 1]! + 1 : Math.max(lcs[m + 1]![n]!, lcs[m]![n + 1]!);
+    let m = 0;
+    let n = 0;
+    while (m < x.length || n < y.length) {
+      if (m < x.length && n < y.length && same(x[m]!, y[n]!)) {
+        ops.push({ kind: "keep", text: x[m]! });
+        m++;
+        n++;
+      } else if (m < x.length && (n >= y.length || lcs[m + 1]![n]! >= lcs[m]![n + 1]!)) ops.push({ kind: "gone", text: x[m++]! });
+      else ops.push({ kind: "put", text: y[n++]! });
+    }
+  }
+  for (const w of a.slice(a.length - tail)) ops.push({ kind: "keep", text: w });
+  // A space kept between two changed words is part of one change, so "a b" becomes "x y" in one stroke. A line's
+  // end is left alone: a tracked change keeps to one line.
+  for (let k = 1; k < ops.length - 1; k++) {
+    const o = ops[k]!;
+    if (o.kind === "keep" && space(o.text) && !/[\r\n]/.test(o.text) && ops[k - 1]!.kind !== "keep" && ops[k + 1]!.kind !== "keep") {
+      ops.splice(k, 1, { kind: "gone", text: o.text }, { kind: "put", text: " " });
+      k++;
+    }
+  }
+  // Each run of changes: what goes, then what comes in.
+  const out: Segment[] = [];
+  for (let k = 0; k < ops.length; ) {
+    if (ops[k]!.kind === "keep") {
+      const last = out[out.length - 1];
+      if (last && !last.change) last.text += ops[k]!.text;
+      else out.push({ text: ops[k]!.text });
+      k++;
+      continue;
+    }
+    let gone = "";
+    let put = "";
+    for (; k < ops.length && ops[k]!.kind !== "keep"; k++) {
+      if (ops[k]!.kind === "gone") gone += ops[k]!.text;
+      else put += ops[k]!.text;
+    }
+    if (gone) out.push({ text: gone, change: "deletion" });
+    if (put) out.push({ text: put, change: "insertion" });
+  }
+  return out;
 }
 
 export interface Placed {
@@ -103,13 +163,13 @@ export function placeChanges(text: string, changes: readonly CheckedWordChange[]
       continue;
     }
     // The source's words on one line: its own line ends are not the text's.
-    const d = difference(hit.found, change.replaceWith.trim().replace(/\s+/g, " "));
+    const put = difference(hit.found, change.replaceWith.trim().replace(/\s+/g, " "));
+    const changed = put.filter((x) => x.change);
     // Already as the source has it (white space aside): nothing to change, and nothing for the lawyer to do.
-    if (!d.gone.trim() && !d.put.trim()) continue;
-    const put: Segment[] = [{ text: d.before }, { text: d.gone, change: "deletion" as const }, { text: d.put, change: "insertion" as const }, { text: d.after }].filter((s) => s.text);
+    if (!changed.some((x) => x.text.trim())) continue;
     // The same correction from a second finding is already made.
     if (spots.some((s) => s.p === hit.p && s.at === hit.at && s.end === hit.end && JSON.stringify(s.put) === JSON.stringify(put))) continue;
-    if (/[\r\n]/.test(d.gone) || spots.some((s) => s.p === hit.p && s.at < hit.end && hit.at < s.end)) {
+    if (changed.some((x) => /[\r\n]/.test(x.text)) || spots.some((s) => s.p === hit.p && s.at < hit.end && hit.at < s.end)) {
       unplaced.push(change);
       continue;
     }

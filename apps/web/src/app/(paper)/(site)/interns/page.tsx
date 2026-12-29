@@ -5,6 +5,7 @@ import { connection } from "next/server";
 import { Suspense, type ReactNode } from "react";
 import { DirectoryResults, DirectorySearch, DirectorySkeleton } from "@/components/directory/directory-list";
 import { SitePage } from "@/components/directory/site-page";
+import { KeepsEarly } from "@/components/shell/keeps-early";
 import { siteButton } from "@/components/site/buttons";
 import { H2, LEDE, Shell, Soft } from "@/components/site/heading";
 import { SITE_LINKS, START_TRIAL } from "@/components/site/links";
@@ -26,7 +27,9 @@ export default function InternsPage({ searchParams }: PageProps<"/interns">) {
         </h1>
         <p className={`${LEDE} mt-4 mb-8 max-w-[52ch]`}>Law students by interest, place and the season they&rsquo;re free. Open a page and invite them to interview.</p>
         <Suspense fallback={<DirectorySkeleton />}>
-          <Results searchParams={searchParams} />
+          <KeepsEarly>
+            <Results searchParams={searchParams} />
+          </KeepsEarly>
         </Suspense>
       </Shell>
     </SitePage>

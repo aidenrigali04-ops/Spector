@@ -21,6 +21,8 @@ import { saveProperty, type SaveResult } from "../clients/property-actions";
 export type MoveResult =
   | { ok: true }
   | { ok: false; reason: "missing" | "stale" | "failed" }
+  /** It closes through its checklist, and opens again with a reason: both on its closing page. */
+  | { ok: false; reason: "closing" | "reopening" }
   /** It isn't where the person saw it: where it is now, who moved it there and when. */
   | { ok: false; reason: "changed"; stage: { id: string; name: string } | null; by: string | null; at: string | null }
   /** Open waits for cleared conflicts and a signed engagement. */
@@ -32,7 +34,7 @@ const Move = z.object({ id: z.uuid(), stageId: z.uuid(), expectedStageId: z.uuid
 
 type MoveAnswer =
   | { moved: true }
-  | { moved: false; reason: "missing" | "stale" }
+  | { moved: false; reason: "missing" | "stale" | "closing" | "reopening" }
   | { moved: false; reason: "changed"; stage: { id: string; name: string } | null; by: string | null; at: string | null }
   | { moved: false; reason: "not_ready"; blockers: ("conflicts" | "engagement")[] }
   | { moved: false; reason: "required"; missing: RequirableProperty[] };

@@ -16,8 +16,9 @@ let db: SpectorDb | null = null;
 const DANA = { userId: SEED.people.dana, firmId: SEED.firmId, firmName: SEED.firmName, role: "owner", name: "Dana Whitfield", email: "dana@example.com" };
 
 vi.mock("server-only", () => ({}));
+vi.mock("next/cache", async (original) => ({ ...(await original<typeof import("next/cache")>()), refresh: () => {} }));
 vi.mock("@/lib/db", () => ({ firmDbOn: () => true, firmDbFromEnv: async () => db }));
-vi.mock("@/lib/member", () => ({ currentMember: async () => DANA, requireMember: async () => DANA }));
+vi.mock("@/lib/member", () => ({ currentMember: async () => DANA, requireMember: async () => DANA, foundationOn: () => true }));
 
 const { getViewerOrNull } = await import("./viewer");
 const { inquiriesForClient } = await import("./intake");
@@ -26,6 +27,10 @@ const { answerIntakeLink, clientIntake, openIntakeLink, sendIntakeForm } = await
 const { matterFollowThrough, waitingList } = await import("./crm/follow-through");
 const { inbox, unreadCount } = await import("./notifications");
 const { reviewPart } = await import("@/app/(paper)/(app)/clients/follow-through-actions");
+const { matterClosing } = await import("./crm/closing");
+const { closeMatter } = await import("@/app/(paper)/(app)/matters/[id]/closing/actions");
+const { moveMatter } = await import("@/app/(paper)/(app)/matters/actions");
+const { findOnPages, findRecords } = await import("./crm/records");
 
 const MIGRATIONS = fileURLToPath(new URL("../../../../supabase/migrations/", import.meta.url));
 const INQUIRY = "00000000-0000-4000-8000-0000000be401";
@@ -156,6 +161,37 @@ describe("a matter on either side of the client portal's requests", () => {
       db = older;
       expect((await server("select to_regclass('public.portal_requests') as requests")).rows).toEqual([{ requests: null }]);
       expect(await throughReview()).toEqual(after);
+    } finally {
+      db = now;
+      await older.close();
+    }
+  }, 120_000);
+});
+
+describe("a matter's closing, and the search of its records, before their migrations", () => {
+  it("their pages say they're on their way, and its stage closes it as before", async () => {
+    const now = db!;
+    const older = await before("closing_a_matter");
+    try {
+      db = older;
+      await server(
+        `update public.matters set status = 'open', conflicts_status = 'cleared', conflicts_checked_at = now(), engagement_status = 'signed',
+           practice_area = 'Litigation', fee_terms = 'hourly', lead_id = $2 where id = $1`,
+        [SEED.matters.contractDispute, SEED.people.dana],
+      );
+      expect(await matterClosing(SEED.matters.contractDispute)).toBe("not_yet");
+      expect(await matterClosing("00000000-0000-4000-8000-0000000be4ff")).toBeNull();
+      expect(await closeMatter(SEED.matters.contractDispute)).toEqual({ ok: false, message: "The matter didn't close. Try again." });
+      // Its stage still closes it and opens it again, as it does until the migration is there.
+      const stage = (kind: string) =>
+        older
+          .asServer((q) => q.query<{ id: string }>("select s.id from public.pipeline_stages s join public.pipelines p on p.id = s.pipeline_id where p.workspace_id = $1 and p.kind = 'intake' and s.kind::text = $2", [SEED.firmId, kind]))
+          .then((r) => r.rows[0]!.id);
+      const [open, closed] = [await stage("open"), await stage("closed")];
+      expect(await moveMatter({ id: SEED.matters.contractDispute, stageId: closed, expectedStageId: open })).toEqual({ ok: true });
+      expect(await moveMatter({ id: SEED.matters.contractDispute, stageId: open, expectedStageId: closed })).toEqual({ ok: true });
+      expect(await findRecords("lumbar", {})).toBe("not_yet");
+      expect(await findOnPages("00000000-0000-4000-8000-0000000be4ff", "lumbar", 1)).toBe("not_yet");
     } finally {
       db = now;
       await older.close();

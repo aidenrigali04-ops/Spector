@@ -20,10 +20,10 @@ export function comparedWhat(c: Pick<PageComparison, "start" | "end">, textLengt
 }
 
 /**
- * Checking a page's text against its image (track D, slice 3). A member says whether the highlighted passage (or,
- * with none, the whole page) matches the image, and may correct the text. A comparison belongs to the reading it
- * was made of: a correction starts the page with none, and the answers that quoted the earlier text go back to
- * Needs review.
+ * Checking a page's text against its image (track D, slice 3), or against the file where there is none: a Word file has
+ * no page images. A member says whether the highlighted passage (or, with none, the whole page) matches, and may correct
+ * the text. A comparison belongs to the reading it was made of: a correction starts the page with none, and the answers
+ * that quoted the earlier text go back to Needs review.
  */
 export function PageReading({
   pageId,
@@ -31,6 +31,7 @@ export function PageReading({
   revision,
   text,
   span,
+  against = "image",
   comparisons,
   corrections,
   timeZone,
@@ -40,6 +41,7 @@ export function PageReading({
   revision: number;
   text: string;
   span: { start: number; end: number } | null;
+  against?: "image" | "original";
   comparisons: PageComparison[];
   corrections: PageCorrection[];
   /** The firm's time zone: a comparison's date is the firm's day, not the server's. */
@@ -50,7 +52,9 @@ export function PageReading({
   const [pending, start] = useTransition();
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const [editing, setEditing] = useState(false);
+  // The draft and the reading it was begun on: the page's text can change under somebody who is typing.
   const [draft, setDraft] = useState(text);
+  const [begunOn, setBegunOn] = useState(revision);
   const [reason, setReason] = useState("");
   // Closing the editor (saved or canceled) puts focus back on the button that opened it.
   const opener = useRef<HTMLButtonElement>(null);
@@ -67,7 +71,7 @@ export function PageReading({
     start(async () => {
       const done = await comparePageWithImage({ pageId, revision, start: scope.start, end: scope.end, outcome });
       if (!done.ok) return setMessage({ tone: "error", text: done.message });
-      setMessage({ tone: "ok", text: outcome === "matches" ? "Saved: the text matches the image." : "Saved: the text differs from the image." });
+      setMessage({ tone: "ok", text: outcome === "matches" ? `Saved: the text matches the ${against}.` : `Saved: the text differs from the ${against}.` });
       router.refresh();
     });
   }
@@ -75,7 +79,7 @@ export function PageReading({
   function save() {
     setMessage(null);
     start(async () => {
-      const done = await correctPageText({ pageId, revision, text: draft, reason });
+      const done = await correctPageText({ pageId, revision: begunOn, text: draft, reason });
       if (!done.ok) return setMessage({ tone: "error", text: done.message });
       setEditing(false);
       setReason("");
@@ -87,10 +91,10 @@ export function PageReading({
   return (
     <section aria-labelledby="reading-heading" className="flex flex-col gap-3 rounded-sm border border-line p-3">
       <h3 id="reading-heading" className="text-sm font-semibold text-ink">
-        Check the text against the image
+        Check the text against the {against}
       </h3>
       <p className="text-sm text-ink-2">
-        Does {what} match the page image? Your answer is kept with your name for this version of the text.
+        Does {what} match the {against === "image" ? "page image" : "original"}? Your answer is kept with your name for this version of the text.
       </p>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" disabled={pending} onClick={() => compare("matches")}>
@@ -107,6 +111,7 @@ export function PageReading({
             disabled={pending}
             onClick={() => {
               setDraft(text);
+              setBegunOn(revision);
               setEditing(true);
             }}
           >
@@ -120,7 +125,7 @@ export function PageReading({
 
       {editing ? (
         <div className="flex flex-col gap-3">
-          <Field label={`The text of page ${pageNo}`} hint="Type what the page image says. The earlier text is kept, and answers that quoted it go back to Needs review.">
+          <Field label={`The text of page ${pageNo}`} hint={`Type what the ${against === "image" ? "page image" : "original"} says. The earlier text is kept, and answers that quoted it go back to Needs review.`}>
             {({ id, describedBy }) => (
               <Textarea id={id} aria-describedby={describedBy} rows={10} value={draft} onChange={(e) => setDraft(e.target.value)} />
             )}
@@ -140,10 +145,10 @@ export function PageReading({
       ) : null}
 
       {comparisons.length > 0 ? (
-        <ul aria-label="Comparisons with the image" className="flex flex-col gap-1 text-sm text-ink-2">
+        <ul aria-label={`Comparisons with the ${against}`} className="flex flex-col gap-1 text-sm text-ink-2">
           {comparisons.map((c, i) => (
             <li key={`${c.at}-${i}`}>
-              {c.byName || "A member"} found {comparedWhat(c, text.length, span)} {c.outcome === "matches" ? "matches" : "differs from"} the image · {day(c.at)}
+              {c.byName || "A member"} found {comparedWhat(c, text.length, span)} {c.outcome === "matches" ? "matches" : "differs from"} the {against} · {day(c.at)}
             </li>
           ))}
         </ul>

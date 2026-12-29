@@ -22,6 +22,7 @@ import { z } from "zod";
 import { errorSummary } from "@/lib/error-summary";
 import { evidenceStore } from "@/lib/evidence-storage";
 import { firmContext } from "@/lib/firm";
+import { RECORD_FILE_TYPES, RECORD_MAX_BYTES, type RecordFileType } from "@/lib/record-files";
 import { ingestRecordWorkflow } from "@/workflows/ingest-record";
 
 /*
@@ -33,7 +34,7 @@ import { ingestRecordWorkflow } from "@/workflows/ingest-record";
 /** What the Records tab shows for a record. */
 export type RecordSummary = Pick<
   RecordRow,
-  "id" | "name" | "bytes" | "status" | "failure" | "pageCount" | "pagesText" | "pagesOcr" | "pagesFlagged" | "createdAt" | "uploadedByName" | "removedAt"
+  "id" | "name" | "bytes" | "type" | "status" | "failure" | "pageCount" | "pagesText" | "pagesOcr" | "pagesFlagged" | "createdAt" | "uploadedByName" | "removedAt"
 >;
 
 export type FileResult =
@@ -45,11 +46,14 @@ const Id = z.uuid();
 const Filing = z.object({
   name: z.string().trim().min(1).max(300),
   sha256: z.string().regex(/^[0-9a-f]{64}$/),
-  bytes: z.number().int().min(1).max(200 * 1024 * 1024),
+  bytes: z.number().int().min(1).max(RECORD_MAX_BYTES),
+  type: z.enum(RECORD_FILE_TYPES),
 });
 
 const NOT_AVAILABLE = "This matter was deleted, or you no longer have access to it.";
 const RECORD_GONE = "This record was removed, or you no longer have access to it.";
+const NOT_A_RECORD = "Only a PDF, a Word file or a photo up to 200 MB with a name can be added.";
+const NOT_YET = "Only PDFs can be added right now. Try this file again in a few minutes.";
 const NOT_SET_UP = "Records aren't set up yet on this server.";
 const FAILED = "Something went wrong. Try again.";
 
@@ -57,6 +61,7 @@ const summary = (r: RecordRow): RecordSummary => ({
   id: r.id,
   name: r.name,
   bytes: r.bytes,
+  type: r.type,
   status: r.status,
   failure: r.failure,
   pageCount: r.pageCount,
@@ -81,14 +86,17 @@ export async function listMatterRecords(matterId: string): Promise<RecordSummary
 }
 
 /**
- * Files a PDF on the matter (name, SHA-256 the browser computed, size) and returns a signed link to PUT its
- * bytes to. The same file already on the matter is refused with its id, so the page can point to it.
+ * Files a record on the matter (name, SHA-256 the browser computed, size, what kind of file it is) and returns a signed
+ * link to PUT its bytes to. The same file already on the matter is refused with its id, so the page can point to it.
  */
-export async function fileMatterRecord(matterId: string, input: { name: string; sha256: string; bytes: number }): Promise<FileResult> {
+export async function fileMatterRecord(
+  matterId: string,
+  input: { name: string; sha256: string; bytes: number; type: RecordFileType },
+): Promise<FileResult> {
   const { db, member } = await firmContext();
   const parsed = Filing.safeParse(input);
   if (!Id.safeParse(matterId).success) return { ok: false, message: NOT_AVAILABLE };
-  if (!parsed.success) return { ok: false, message: "Only a PDF up to 200 MB with a name can be added." };
+  if (!parsed.success) return { ok: false, message: NOT_A_RECORD };
   const store = evidenceStore();
   if (!store) return { ok: false, message: NOT_SET_UP };
   try {
@@ -104,7 +112,8 @@ export async function fileMatterRecord(matterId: string, input: { name: string; 
           : "This file is already on the matter.";
       return { ok: false, message, existingId: filed.existingId };
     }
-    if (filed.outcome === "invalid") return { ok: false, message: "Only a PDF up to 200 MB with a name can be added." };
+    if (filed.outcome === "invalid") return { ok: false, message: NOT_A_RECORD };
+    if (filed.outcome === "not_yet") return { ok: false, message: NOT_YET };
     if (filed.outcome === "not_allowed") return { ok: false, message: NOT_AVAILABLE };
     return { ok: true, id: filed.id, uploadUrl: await store.signUpload(filed.storagePath) };
   } catch (err) {

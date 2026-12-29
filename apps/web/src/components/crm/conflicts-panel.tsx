@@ -73,6 +73,8 @@ export function ConflictsPanel({
   // A search by someone who can't see every hit would drop the ones they can't see, so the database
   // refuses it: only someone who can see them searches again.
   const behindWall = walled || matter.conflictsHidden > 0;
+  // A cleared matter stays cleared until somebody searches again, so there's no clearing to hold back.
+  const before = current === "cleared" ? "" : " before conflicts can be cleared";
   const canClear = searched && !stale && !walled && matter.conflictsHidden === 0 && (current === "in_review" || current === "conflict");
 
   const search = () => {
@@ -142,21 +144,21 @@ export function ConflictsPanel({
         <p className={clsx("flex items-start gap-1.5 text-sm", stale ? "font-medium text-warn" : "text-ink-2")}>
           <Lock aria-hidden className="mt-0.5 size-4 shrink-0" />
           {stale
-            ? "Parties changed after the last search, and one is behind a wall you're not on. Someone who can see every party searches again before conflicts can be cleared."
+            ? `Parties or their names changed after the last search, and one is behind a wall you're not on. Someone who can see every party searches again${before}.`
             : "A party on this matter is behind a wall you're not on. Someone who can see every party runs its conflict search and clears it."}
         </p>
       ) : stale ? (
         <p className="flex items-start gap-1.5 text-sm font-medium text-warn">
           <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
           {behindWall
-            ? "Parties changed after the last search. Someone who can see everything it found searches again before conflicts can be cleared."
-            : "Parties changed after the last search. Search again before clearing."}
+            ? `Parties or their names changed after the last search. Someone who can see everything it found searches again${before}.`
+            : `Parties or their names changed after the last search. Search again${current === "cleared" ? "" : " before clearing"}.`}
         </p>
       ) : null}
       {searched ? (
         <Results matterId={matter.id} hits={matter.conflictsHits} hidden={matter.conflictsHidden} clearedBySomeoneElse={!walled} />
       ) : (
-        <p className="text-xs text-muted">Searches the client&apos;s name and each party&apos;s across the firm&apos;s records.</p>
+        <p className="text-xs text-muted">Searches every name of the client and each party across the firm&apos;s records.</p>
       )}
 
       {/* The reviewer's call comes first, neither one favored; searching again is the quieter way. Each

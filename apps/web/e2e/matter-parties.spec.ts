@@ -185,12 +185,12 @@ test.describe("a matter's parties, as Rachel Lee", () => {
     await asked.getByRole("button", { name: "Reopen the check" }).click();
     await expect(field(conflicts, "Status")).toHaveText("In review");
     await expect(conflicts.getByText(/^On hold/)).toHaveCount(0);
-    await expect(conflicts.getByText("Parties changed after the last search. Search again before clearing.")).toBeVisible();
+    await expect(conflicts.getByText("Parties or their names changed after the last search. Search again before clearing.")).toBeVisible();
     expect(await matterRow(id)).toMatchObject({ conflicts_status: "in_review", conflicts_stale: true, conflicts_on_hold: false });
 
     // A search that includes the new name lets the matter be cleared again.
     await conflicts.getByRole("button", { name: "Search again" }).click();
-    await expect(conflicts.getByText(/Parties changed after the last search/)).toHaveCount(0);
+    await expect(conflicts.getByText(/Parties or their names changed after the last search/)).toHaveCount(0);
     await conflicts.getByRole("button", { name: "Mark cleared" }).click();
     await expect(field(conflicts, "Status")).toHaveText("Cleared");
     expect(await matterRow(id)).toMatchObject({ conflicts_status: "cleared", conflicts_stale: false });

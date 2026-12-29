@@ -31,6 +31,7 @@ vi.mock("@/server/crm/export", () => ({
   exportRecords: read("export", []),
 }));
 vi.mock("@/server/crm/matters", () => ({ getMatterSummary: read("matter"), findMatters: read("matters", []) }));
+vi.mock("@/server/crm/records", () => ({ findRecords: read("records", {}), findOnPages: read("pages", {}) }));
 
 const ID = "5eed0000-0000-4000-8000-0000000c0001";
 const ctx = { params: Promise.resolve({ id: ID }) } as never;
@@ -46,6 +47,8 @@ const calls: [string, () => Promise<Response>][] = [
   ["clients/search", async () => (await import("@/app/api/crm/clients/search/route")).POST(post("/api/crm/clients/search", { q: "bell" }))],
   ["clients/[id]", async () => (await import("@/app/api/crm/clients/[id]/route")).GET(get(`/api/crm/clients/${ID}`), ctx)],
   ["matters/search", async () => (await import("@/app/api/crm/matters/search/route")).POST(post("/api/crm/matters/search", { q: "bell" }))],
+  ["records/search", async () => (await import("@/app/api/crm/records/search/route")).POST(post("/api/crm/records/search", { q: "lumbar" }))],
+  ["records/find", async () => (await import("@/app/api/crm/records/find/route")).POST(post("/api/crm/records/find", { record: ID, q: "lumbar", page: 1 }))],
   ["export", async () => (await import("@/app/api/crm/export/route")).POST(post("/api/crm/export", { object: "client", params: "", format: "csv" }))],
   ["matters/[id]", async () => (await import("@/app/api/crm/matters/[id]/route")).GET(get(`/api/crm/matters/${ID}`), ctx)],
 ];

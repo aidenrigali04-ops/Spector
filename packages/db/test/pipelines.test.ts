@@ -50,6 +50,8 @@ const stageId = (ws: string, pipeline: string, name: string) =>
 const pipelineId = (ws: string, name: string) => id("select id from public.pipelines where workspace_id = $1 and name = $2", [ws, name]);
 
 /** What a matter needs before it may open: its conflicts cleared after a search, and its engagement signed. */
+/** An open matter closes through its checklist, and opens again with a reason: this says so, as public.close_matter does. */
+const DECLARE_CLOSING = "select set_config('spector.closing_matter', $1, true)";
 const READY = { conflicts_status: "cleared", conflicts_checked_at: "2026-12-01T15:00:00Z", engagement_status: "signed" };
 
 let numbered = 0;
@@ -281,6 +283,7 @@ describe("a matter's place", () => {
     const closed = await stageId(firm, "Intake", "Closed");
 
     const steps = await asUser(db, RACHEL, async (tx) => {
+      await tx.query(DECLARE_CLOSING, [matter]);
       const move = async (to: string) => {
         await tx.query("update public.matters set intake_stage_id = $1 where id = $2", [to, matter]);
         return placement(tx, matter);
@@ -314,6 +317,7 @@ describe("a matter's place", () => {
     // Reopening keeps the day it first opened.
     const filed = await newMatter({ status: "closed", opened_on: "2026-01-15", closed_on: "2026-03-01", ...READY });
     const reopened = await asUser(db, RACHEL, async (tx) => {
+      await tx.query(DECLARE_CLOSING, [filed]);
       await tx.query("update public.matters set intake_stage_id = $1 where id = $2", [open, filed]);
       return placement(tx, filed);
     });
@@ -362,6 +366,7 @@ describe("a matter's place", () => {
     const diligence = await stageId(firm, "Corporate", "Diligence");
 
     const got = await asUser(db, RACHEL, async (tx) => {
+      await tx.query(DECLARE_CLOSING, [matter]);
       const set = async (assignments: string, ...params: unknown[]) => {
         await tx.query(`update public.matters set ${assignments} where id = $1`, [matter, ...params]);
         return placement(tx, matter);

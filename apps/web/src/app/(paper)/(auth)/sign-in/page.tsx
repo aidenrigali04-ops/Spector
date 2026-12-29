@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { AuthPage, SignInGate } from "./screens";
+import { KeepsEarly } from "@/components/shell/keeps-early";
 
 export const metadata: Metadata = { title: "Sign in" };
 
@@ -9,7 +10,9 @@ export default function SignInPage({ searchParams }: PageProps<"/sign-in">) {
   return (
     <AuthPage>
       <Suspense fallback={null}>
-        <SignInGate searchParams={searchParams} />
+        <KeepsEarly>
+          <SignInGate searchParams={searchParams} />
+        </KeepsEarly>
       </Suspense>
     </AuthPage>
   );
