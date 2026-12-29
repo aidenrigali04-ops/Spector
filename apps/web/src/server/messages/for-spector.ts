@@ -238,13 +238,14 @@ export async function newForSpector(at: { channel: string; since: string } | nul
         )
       : null;
     const ids = from?.map((m) => m.id) ?? (await newIn(q, viewer, places.map((p) => p.id), EACH, "latest"));
-    // "Sent" in the thread of what they were asked, or in the channel after it, isn't among what's new.
+    // "Sent" in the thread of what they were asked, or in the channel after it, isn't among what's new. Said at the very
+    // moment of the first one counts: two messages can have one time.
     const theirs = ids.length
       ? await rows<{ id: string; channel: string }>(
           q,
           `select m.id, m.channel_id as channel from public.channel_messages m
            where m.workspace_id = $1 and m.author_id = $2 and m.kind = 'message' and m.deleted_at is null and m.channel_id = any ($3::uuid[]) and m.id <> all ($4::uuid[])
-             and m.created_at > (select min(n.created_at) from public.channel_messages n where n.id = any ($4::uuid[]) and n.channel_id = m.channel_id)
+             and m.created_at >= (select min(n.created_at) from public.channel_messages n where n.id = any ($4::uuid[]) and n.channel_id = m.channel_id)
              and (m.thread_parent_id is null or m.thread_parent_id in (select coalesce(n.thread_parent_id, n.id) from public.channel_messages n where n.id = any ($4::uuid[])))
            order by m.created_at desc, m.id desc limit ${OWN}`,
           [viewer.firm.id, viewer.id, places.map((p) => p.id), ids],

@@ -1,5 +1,7 @@
 import {
   cleanChoices,
+  FEE_TABLE,
+  feeRowsOf,
   FIELD_INFO,
   RECIPIENT_COLORS,
   type FieldKind,
@@ -12,6 +14,7 @@ import {
 import { clsx } from "clsx";
 import { Check, ChevronDown } from "lucide-react";
 import { Fragment } from "react";
+import { FeeTable } from "./fee-table";
 import { signatureFont } from "./signing/signature-style";
 
 /*
@@ -169,6 +172,8 @@ export function AgreementBody({
             ))}
           </ol>
         );
+      case FEE_TABLE:
+        return <FeeTable key={key} rows={feeRowsOf(n)} variables={variables} className="mb-4" />;
       case "paragraph":
         return (
           <p key={key} className="mb-3 min-h-[1.6em]">

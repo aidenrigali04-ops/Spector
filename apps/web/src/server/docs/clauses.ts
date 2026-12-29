@@ -50,11 +50,11 @@ export const ClauseQuery = z.object({
 });
 export type ClauseQuery = z.infer<typeof ClauseQuery>;
 
-/** The library as this document reads it; null when the document isn't there for this person. */
-export async function docClausesOn(q: Queryable, reader: MergeReader, docId: string, query: ClauseQuery): Promise<DocClauses | null> {
+/** The library as this document reads it, or only the clause with this id; null when the document isn't there for this person. */
+export async function docClausesOn(q: Queryable, reader: MergeReader, docId: string, query: ClauseQuery & { id?: string }): Promise<DocClauses | null> {
   const doc = await row<{ client_id: string; matter_id: string | null }>(q, "select client_id, matter_id from public.documents where id = $1", [docId]);
   if (!doc) return null;
-  const found = await listClausesOn(q, reader, { q: query.q || undefined, category: query.category ?? undefined, limit: LIMIT });
+  const found = await listClausesOn(q, reader, { q: query.q || undefined, category: query.category ?? undefined, id: query.id, limit: LIMIT });
   const written = await clauseDocsTextsOn(q, found.filter((c) => c.from_docs).map((c) => c.id));
   return {
     clauses: found.map(({ id, title, category, source, content }) => {

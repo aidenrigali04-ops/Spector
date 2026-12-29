@@ -1,6 +1,6 @@
 "use client";
 
-import { DRAFT_COVERS_MAX, DRAFT_NAME_MAX, DRAFT_SECTIONS_MAX, DRAFT_TITLE_MAX, WRITE_CHANGES_MAX, WRITE_REQUEST_MAX, type DocOutlining, type DocWriting } from "@spector/core/docs";
+import { DRAFT_COVERS_MAX, DRAFT_NAME_MAX, DRAFT_SECTIONS_MAX, DRAFT_TITLE_MAX, WRITE_CHANGES_MAX, WRITE_REQUEST_MAX, type DocJSON, type DocOutlining, type DocWriting, type DraftClause, type DraftSection } from "@spector/core/docs";
 import type { Editor } from "@tiptap/core";
 import { clsx } from "clsx";
 import { ArrowDown, ArrowUp, Check, Circle, Minus, Plus, X } from "lucide-react";
@@ -10,7 +10,7 @@ import { WorkingMark } from "../brand/logos";
 import { Button, Checkbox, IconButton, Input, Textarea } from "../ui";
 import { Asked, RequestField } from "./ask-fields";
 import { forgetDraft, keepDraft, keptDraft, NEW_DRAFT, outlineOf, type DraftRow, type KeptDraft } from "./draft-keep";
-import { putSection, removeDrafted } from "./drafted";
+import { isBlank, putSection, putTemplate, removeDrafted } from "./drafted";
 import { SpectorPanel } from "./spector-panel";
 
 /*
@@ -24,6 +24,7 @@ export const DRAFT_LABEL = "What to draft";
 export const KNOWN_LABEL = "What Spector should know";
 const OFFLINE = "Spector couldn't be reached. Check your connection and try again.";
 const CANT_WRITE = "You can't edit this document right now, so nothing can be put in it.";
+const CANT_HOLD = "This tab can't show it. Reload the page and try again.";
 const PLAN_SAYS: Record<Exclude<DocOutlining["status"], "outlined" | "declined">, string> = {
   unusable: "Nothing came back that can be used. Try again, or say it another way.",
   refused: "Spector couldn't plan this. Try asking for it another way.",
@@ -63,8 +64,8 @@ export interface DraftPanelProps {
 }
 
 /** What's under way: the outline, or a section by its place. */
-type Busy = "plan" | number | null;
-type Got = { outlining?: DocOutlining; writing?: DocWriting; revision?: number; notRead?: string[]; error?: string };
+type Busy = "plan" | "template" | number | null;
+type Got = { outlining?: DocOutlining; writing?: DocWriting; kept?: { content: DocJSON; missing: string[]; named?: { title: string[]; section: string[] } }; revision?: number; notRead?: string[]; error?: string };
 
 export function DraftPanel({ editor, docId, canWrite, settle, onRead, onNamed, onProgress, asked, modal, hidden, onClose, onFinish }: DraftPanelProps) {
   const [draft, setDraft] = useState<KeptDraft>(() => keptDraft(docId) ?? NEW_DRAFT);
@@ -169,22 +170,43 @@ export function DraftPanel({ editor, docId, canWrite, settle, onRead, onNamed, o
     if (read?.status !== "outlined") return setMessage(!read ? OFFLINE : read.status === "declined" ? read.why : PLAN_SAYS[read.status]);
     if (redo) setChange("");
     const { title, numbered } = read.outline;
+    // A section they said Spector writes stays so, with its clause still there to go back to.
+    const theirs = redo ? (plan?.rows ?? []).filter((r) => r.written && r.clause) : [];
+    const chosen = ({ name, clause }: DraftSection) => theirs.find((r) => (clause ? r.clause!.id === clause.id : r.name === name));
     patch({
       stage: "plan",
       notRead: got.notRead ?? [],
       plan: {
         title,
         numbered,
-        rows: read.outline.sections.map((s) => ({ ...s, key: ++made.current })),
+        rows: read.outline.sections.map((s) => ({ ...s, ...(chosen(s) ? { clause: chosen(s)!.clause, written: true } : {}), key: ++made.current })),
         missing: read.missing,
         records: read.records,
+        template: read.template,
         changes: redo ? [...changes, wanted!].slice(-WRITE_CHANGES_MAX) : [],
       },
     });
     now.current.onNamed(read.called);
   }
 
-  async function writeFrom(from: number, skipped = draft.skipped) {
+  /** The document as the template has it, for this client and matter, in place of an outline. */
+  async function startFrom({ id, name }: { id: string; name: string }) {
+    if (busy !== null) return;
+    const signal = begin("template");
+    const got = await call({ step: "template", template: id }, signal);
+    if (signal.aborted) return;
+    setBusy(null);
+    if (typeof got === "string" || !got?.kept) return setMessage(typeof got === "string" ? got : OFFLINE);
+    const { editor: live, canWrite: may } = now.current;
+    if (!live?.isEditable || !may) return setMessage(CANT_WRITE);
+    if (!putTemplate(live, got.kept.content)) return setMessage(isBlank(live) ? CANT_HOLD : "There's text in the document now, so the template can't go in.");
+    void now.current.settle();
+    patch({ stage: "done", from: name, needed: got.kept.missing, notRead: [] });
+  }
+
+  /** From this section on, in the outline as it's shown or as it's just been changed. */
+  async function writeFrom(from: number, skipped = draft.skipped, wanted = plan) {
+    const outline = wanted && outlineOf(wanted);
     if (busy !== null || !outline) return;
     let needed = draft.needed;
     const id = from === 0 || !draft.id ? crypto.randomUUID().slice(0, 8) : draft.id;
@@ -199,11 +221,13 @@ export function DraftPanel({ editor, docId, canWrite, settle, onRead, onNamed, o
         setMessage(say);
       };
       if (typeof got === "string" || !got) return failed(got ?? OFFLINE);
-      const read = got.writing;
-      if (read?.status !== "written") return failed(!read ? OFFLINE : read.status === "declined" ? read.why : SECTION_SAYS[read.status]);
+      const { kept, writing } = got;
+      if (!kept && writing?.status !== "written") return failed(!writing ? OFFLINE : writing.status === "declined" ? writing.why : SECTION_SAYS[writing.status]);
       const { editor: live, canWrite: may } = now.current;
-      if (!live || !may || !putSection(live, outline, at, read, { id, first: outline.sections.slice(0, at).every((_, i) => skipped.includes(i)) })) return failed(CANT_WRITE);
-      needed = [...new Set([...needed, ...read.needed])];
+      if (!live?.isEditable || !may) return failed(CANT_WRITE);
+      const [written, blanks] = kept ? [{ clause: kept.content.content ?? [], named: kept.named }, kept.missing] : writing?.status === "written" ? [writing, writing.needed] : [null, []];
+      if (!written || !putSection(live, outline, at, written, { id, first: outline.sections.slice(0, at).every((_, i) => skipped.includes(i)) })) return failed(CANT_HOLD);
+      needed = [...new Set([...needed, ...blanks])];
       patch({ next: at + 1, needed, notRead: got.notRead ?? [] });
     }
     setBusy(null);
@@ -212,6 +236,13 @@ export function DraftPanel({ editor, docId, canWrite, settle, onRead, onNamed, o
     patch(skipped.length < outline.sections.length ? { stage: "done" } : { stage: "plan", next: 0, skipped: [] });
   }
 
+  /** A clause that can't go in after all: Spector writes the section, and goes on from there. */
+  const writeInstead = (clause: DraftClause) => {
+    if (!plan) return;
+    const next = { ...plan, rows: plan.rows.map((r) => (r.clause?.id === clause.id ? { ...r, written: true } : r)) };
+    patch({ plan: next });
+    void writeFrom(draft.next, draft.skipped, next);
+  };
   const startOver = () => {
     if (editor) removeDrafted(editor, draft.id);
     setMessage(null);
@@ -251,7 +282,7 @@ export function DraftPanel({ editor, docId, canWrite, settle, onRead, onNamed, o
     patchPlan({ rows: [...rows.slice(0, at), { key, name: "", covers: "", titled: rows.some((r) => r.titled) }, ...rows.slice(at)] });
   };
   const edit = (key: number, next: Partial<DraftRow>) => patchPlan({ rows: rows.map((r) => (r.key === key ? { ...r, ...next } : r)) });
-  const planning = busy === "plan";
+  const planning = busy === "plan" || busy === "template";
 
   return (
     <SpectorPanel panel={panel} title={DRAFT_WITH_AI} modal={modal} hidden={hidden} closeLabel="Close the draft" onClose={close}>
@@ -279,6 +310,16 @@ export function DraftPanel({ editor, docId, canWrite, settle, onRead, onNamed, o
             <Asked disabled={planning} onChange={() => patch({ stage: "ask" })}>
               {draft.request}
             </Asked>
+            {plan.template && editor && canWrite && isBlank(editor) ? (
+              <div className="flex flex-col items-start gap-2 rounded-md border border-cta-line bg-cta-soft px-3 py-2.5">
+                <p className="text-ink-2">
+                  There&apos;s a template for this: <span className="font-medium text-ink">{plan.template.name}</span>. It goes in as it is, with this client&apos;s details filled in.
+                </p>
+                <Button size="sm" disabled={planning} onClick={() => void startFrom(plan.template!)}>
+                  Use the template
+                </Button>
+              </div>
+            ) : null}
             <label className="flex flex-col gap-1 text-xs text-muted">
               Title
               <Input value={plan.title} maxLength={DRAFT_TITLE_MAX} placeholder="None" readOnly={planning} onChange={(e) => patchPlan({ title: e.target.value })} />
@@ -313,16 +354,33 @@ export function DraftPanel({ editor, docId, canWrite, settle, onRead, onNamed, o
                         <X aria-hidden />
                       </IconButton>
                     </div>
-                    <textarea
-                      aria-label={`What ${called} says`}
-                      placeholder="What it says"
-                      value={row.covers}
-                      rows={1}
-                      maxLength={DRAFT_COVERS_MAX}
-                      readOnly={planning}
-                      onChange={(e) => edit(row.key, { covers: e.target.value })}
-                      className="resize-none rounded-xs bg-transparent px-1 text-base leading-[20px] text-ink-2 outline-none [field-sizing:content] placeholder:text-faint focus-visible:shadow-focus md:text-[13px]"
-                    />
+                    {row.clause && !row.written ? (
+                      <p className="px-1 text-[13px] leading-[20px] text-ink-2">
+                        Your library&apos;s clause, word for word: <span className="font-medium text-ink">{row.clause.title}</span>
+                      </p>
+                    ) : (
+                      <textarea
+                        aria-label={`What ${called} says`}
+                        placeholder="What it says"
+                        value={row.covers}
+                        rows={1}
+                        maxLength={DRAFT_COVERS_MAX}
+                        readOnly={planning}
+                        onChange={(e) => edit(row.key, { covers: e.target.value })}
+                        className="resize-none rounded-xs bg-transparent px-1 text-base leading-[20px] text-ink-2 outline-none [field-sizing:content] placeholder:text-faint focus-visible:shadow-focus md:text-[13px]"
+                      />
+                    )}
+                    {row.clause ? (
+                      <button
+                        type="button"
+                        disabled={planning}
+                        onClick={() => edit(row.key, { written: !row.written })}
+                        aria-label={`${row.written ? `Use the clause: ${row.clause.title}` : "Have Spector write it"}, ${called}`}
+                        className="self-start rounded-xs px-1 text-left text-[13px] text-cta-ink hover:underline focus-visible:shadow-focus disabled:text-faint disabled:no-underline"
+                      >
+                        {row.written ? `Use the clause: ${row.clause.title}` : "Have Spector write it"}
+                      </button>
+                    ) : null}
                   </li>
                 );
               })}
@@ -390,7 +448,11 @@ export function DraftPanel({ editor, docId, canWrite, settle, onRead, onNamed, o
 
         {stage === "done" ? (
           <>
-            <p>The draft is in the document. Nobody has read it yet: each paragraph has a line beside it until you change it or say you&apos;ve read it.</p>
+            <p>
+              {draft.from
+                ? `The document starts from your template, ${draft.from}.`
+                : "The draft is in the document. Nobody has read it yet: each paragraph has a line beside it until you change it or say you've read it."}
+            </p>
             {draft.needed.length ? (
               <div className="flex flex-col gap-1.5">
                 <p className="font-medium">Blanks to fill in</p>
@@ -411,7 +473,7 @@ export function DraftPanel({ editor, docId, canWrite, settle, onRead, onNamed, o
           {planning ? (
             <span className="flex items-center gap-2">
               <WorkingMark size={16} />
-              {stage === "plan" ? "Changing the outline…" : "Planning the document…"}
+              {busy === "template" ? "Getting the template…" : stage === "plan" ? "Changing the outline…" : "Planning the document…"}
             </span>
           ) : typeof busy === "number" ? (
             `Writing ${sections[busy]?.name ?? "the document"}, ${busy + 1} of ${sections.length}`
@@ -465,6 +527,11 @@ export function DraftPanel({ editor, docId, canWrite, settle, onRead, onNamed, o
             <Button variant="primary" size="sm" disabled={!canWrite} onClick={() => void writeFrom(draft.next)}>
               {draft.next < sections.length ? `Go on with ${sections[draft.next]!.name}` : "Go on"}
             </Button>
+            {sections[draft.next]?.clause ? (
+              <Button size="sm" disabled={!canWrite} onClick={() => writeInstead(sections[draft.next]!.clause!)}>
+                Have Spector write it
+              </Button>
+            ) : null}
             {draft.next < sections.length ? (
               <Button size="sm" disabled={!canWrite} onClick={() => void writeFrom(draft.next + 1, [...draft.skipped, draft.next])}>
                 Leave it out
@@ -476,7 +543,7 @@ export function DraftPanel({ editor, docId, canWrite, settle, onRead, onNamed, o
           </div>
         ) : (
           <Button variant="primary" size="sm" className="self-start" onClick={finish}>
-            Start reading
+            {draft.from ? "Start" : "Start reading"}
           </Button>
         )}
       </footer>

@@ -49,6 +49,10 @@ const User = z.object({ id: z.string().min(1) });
 const Account = z.object({ state: z.string(), account_display_name: z.string().nullish(), account_identifier: z.string().nullish() });
 const Started = z.object({ url: z.url({ protocol: /^https$/ }), state: z.string().min(1), completion: z.literal("finish_required") });
 const Finished = z.object({ connected_account: Account });
+const Token = z.discriminatedUnion("active", [
+  z.object({ active: z.literal(true), access_token: z.object({ access_token: z.string().min(1), missing_scopes: z.array(z.string()).nullish() }) }),
+  z.object({ active: z.literal(false), error: z.string().nullish() }),
+]);
 
 async function call(deps: PipesDeps, step: string, method: "GET" | "POST" | "DELETE", path: string, body?: unknown): Promise<unknown> {
   const res = await deps.fetch(`${API}${path}`, {
@@ -132,4 +136,18 @@ export async function finishConnection(deps: PipesDeps, o: { code: string; verif
 export async function endConnection(deps: PipesDeps, member: Member, tool: ConnectableTool): Promise<void> {
   const user = await findUser(deps, member);
   if (user) await call(deps, "disconnect", "DELETE", accountPath(user, tool)).catch(orNull);
+}
+
+/**
+ * The tool's key for the member's connection, to read the tool with now. WorkOS keeps it and renews it; Spector asks
+ * each time, and never stores it, logs it or sends it to the browser. Without one: why.
+ */
+export async function accessToken(deps: PipesDeps, member: Member, tool: ConnectableTool): Promise<{ token: string } | { token: null; why: "not_connected" | "expired" }> {
+  const user_id = await findUser(deps, member);
+  if (!user_id) return { token: null, why: "not_connected" };
+  const found = await call(deps, "key", "POST", `/data-integrations/${PIPES_PROVIDERS[tool]}/token`, { user_id }).catch(orNull);
+  if (found === null) return { token: null, why: "not_connected" };
+  const answer = Token.parse(found);
+  if (answer.active) return answer.access_token.missing_scopes?.length ? { token: null, why: "expired" } : { token: answer.access_token.access_token };
+  return { token: null, why: answer.error === "not_installed" ? "not_connected" : "expired" };
 }

@@ -132,7 +132,8 @@
         "how long the duties last",
         "the state whose law governs"
       ],
-      "from": []
+      "from": [],
+      "template": "Mutual NDA"
     },
     "sections": {
       "Parties": [
@@ -173,7 +174,9 @@
         {
           "kind": "numbered",
           "text": "The duties in this Agreement last for two years after the last disclosure.",
-          "from": ["last for two years after the last disclosure"]
+          "from": [
+            "last for two years after the last disclosure"
+          ]
         },
         {
           "kind": "numbered",
@@ -235,7 +238,8 @@
         "how long the duties last",
         "the insurance limits"
       ],
-      "from": []
+      "from": [],
+      "template": "Mutual NDA"
     },
     "sections": {
       "Insurance": [
@@ -250,5 +254,121 @@
     "when": "what is the filing fee",
     "can": false,
     "why": "That's a question, not a document to draft."
+  },
+  {
+    "when": "engagement letter",
+    "outline": {
+      "title": "Engagement Letter",
+      "called": "Engagement letter",
+      "numbered": false,
+      "sections": [
+        {
+          "name": "Opening",
+          "covers": "Thanks the client and says the firm is ready to start.",
+          "titled": false
+        },
+        {
+          "name": "Scope",
+          "covers": "What the firm will do, and what needs a new agreement.",
+          "titled": true,
+          "clause": "Scope limited to this matter"
+        },
+        {
+          "name": "Fees",
+          "covers": "The hourly rate, and how and when the firm bills.",
+          "titled": true,
+          "clause": "Hourly fees and monthly bills"
+        },
+        {
+          "name": "What we need from you",
+          "covers": "The documents to keep, and prompt answers.",
+          "titled": true
+        },
+        {
+          "name": "Ending the engagement",
+          "covers": "How either side ends it.",
+          "titled": true,
+          "clause": "Ending the engagement"
+        },
+        {
+          "name": "Signatures",
+          "covers": "Where the firm and the client sign.",
+          "titled": false
+        }
+      ],
+      "missing": [
+        "the hourly rate"
+      ],
+      "from": []
+    },
+    "sections": {
+      "Opening": [
+        {
+          "kind": "paragraph",
+          "text": "Thank you for choosing our firm. This letter sets out how we will work together.",
+          "from": []
+        }
+      ],
+      "Scope": [
+        {
+          "kind": "paragraph",
+          "text": "We will represent you in this matter only. Any other work needs a new agreement in writing.",
+          "from": []
+        }
+      ],
+      "Fees": [
+        {
+          "kind": "paragraph",
+          "text": "We bill for our time at [NEEDED: the hourly rate] an hour, and send a bill each month.",
+          "from": []
+        }
+      ],
+      "What we need from you": [
+        {
+          "kind": "paragraph",
+          "text": "Please help us by:",
+          "from": []
+        },
+        {
+          "kind": "bullet",
+          "text": "keeping every document about this matter, on paper and on your devices;",
+          "from": []
+        },
+        {
+          "kind": "bullet",
+          "text": "answering our questions promptly.",
+          "from": []
+        }
+      ],
+      "Ending the engagement": [
+        {
+          "kind": "paragraph",
+          "text": "You may end this engagement at any time by telling us in writing.",
+          "from": []
+        }
+      ],
+      "Signatures": [
+        {
+          "kind": "paragraph",
+          "text": "____________________",
+          "from": []
+        },
+        {
+          "kind": "paragraph",
+          "text": "For the firm",
+          "from": []
+        },
+        {
+          "kind": "paragraph",
+          "text": "____________________",
+          "from": []
+        },
+        {
+          "kind": "paragraph",
+          "text": "Client",
+          "from": []
+        }
+      ]
+    }
   }
 ]

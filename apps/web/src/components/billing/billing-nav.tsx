@@ -1,12 +1,14 @@
 "use client";
 
 import { clsx } from "clsx";
+import { Settings } from "lucide-react";
 import Link from "next/link";
 import { FOCUS_RING } from "../ui";
 
 /*
  * Billing's own tabs, as Stripe's sub-navigation: Invoices, Payments, Retainers, Time, Expenses, Rates and Overview.
- * Someone who doesn't see billing (a paralegal) has only their Time and Expenses.
+ * Someone who doesn't see billing (a paralegal) has only their Time and Expenses. The firm's invoicing settings are at
+ * the end, as QuickBooks' gear.
  */
 
 export type BillingTab = "invoices" | "payments" | "retainers" | "time" | "expenses" | "rates" | "overview";
@@ -51,6 +53,14 @@ export function BillingNav({ current, seesBilling }: { current: BillingTab; sees
             </li>
           );
         })}
+        {seesBilling ? (
+          <li className="ml-auto">
+            <Link href="/settings/invoicing" className={clsx("inline-flex h-10 items-center gap-1.5 text-sm text-ink-2 transition-colors duration-[var(--dur-fast)] hover:text-ink", FOCUS_RING)}>
+              <Settings aria-hidden className="size-4" />
+              Settings
+            </Link>
+          </li>
+        ) : null}
       </ul>
     </nav>
   );

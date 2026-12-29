@@ -73,7 +73,7 @@ all read it, and a trigger refuses to open anyone's link out of turn.
 - Chat pieces that need the live model: agreement chips in answers, approval cards, and the model drafting
   from `/send-for-signature` (today the command opens the New agreement dialog; nothing here calls a model).
   The actions are ready for it.
-- Fee tables and a retainer request on the envelope (waits on M5 Invoicing's payments).
+- A retainer asked for in the agreement: Slice 29 in [m6-agreements-next.md](m6-agreements-next.md). Fee tables are built (Slice 28).
 - Forms (a public link anyone fills and signs).
 - Email delivery: links go through the outbox, Copy link and mailto until an email service is added.
 - Binding an in-app signing link to the signed-in member: today the link is a bearer token, masked from

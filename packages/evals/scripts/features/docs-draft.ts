@@ -56,6 +56,25 @@ const TO_CORRAN: DraftOutline = {
   sections: [section("Opening", "Says we represent Tidewell Marine Supply, Inc.", false), section("Limit of liability", "Asks Corran to change the draft so that the limit of liability does not apply to lost or damaged goods.", false)],
 };
 
+/** What an invented firm keeps to use word for word. */
+const LIBRARY = {
+  clauses: [
+    { id: "force", title: "Force majeure", starts: "Neither party is liable for a delay or failure to perform caused by events beyond its reasonable control, including fire, flood, war and acts of government." },
+    { id: "law", title: "Governing law, New York", starts: "This Agreement is governed by the laws of the State of New York, without regard to its conflict of laws rules." },
+    { id: "notices", title: "Notices", starts: "A notice under this Agreement must be in writing and is given when delivered by hand, by courier or by email with confirmation of receipt." },
+    { id: "scope", title: "Scope limited to this matter", starts: "Scope of our work. We represent the client in this matter only. Appeals and related disputes need a new agreement with our firm." },
+  ],
+  templates: [
+    { id: "engagement", name: "Engagement letter, hourly", about: "For a new client billed by the hour." },
+    { id: "nda", name: "Mutual NDA", about: "Two companies that will share confidential information with each other." },
+  ],
+};
+const NOTICES = section("Notices", "How each party gives the other notice in writing.");
+const withNotices = (clause: boolean): DraftOutline => ({
+  ...SERVICES,
+  sections: [...SERVICES.sections.slice(0, -1).filter((s) => s.name !== "Late Payment"), { ...NOTICES, ...(clause ? { clause: { id: "notices", title: "Notices" } } : {}) }, SERVICES.sections.at(-1)!],
+});
+
 export function buildDocsDraftCases(): Array<Record<string, unknown>> {
   const out: Array<Record<string, unknown>> = [];
   const push = (id: string, method: string, request: string, more: More, given: string[], fromRecords: string[], rest: Record<string, unknown>) => {
@@ -80,12 +99,15 @@ export function buildDocsDraftCases(): Array<Record<string, unknown>> {
       ...rest,
     });
   };
-  const plan = (id: string, method: string, request: string, expect: Partial<Expect<"outline">> & Pick<Expect<"outline">, "status">, more: More & { redo?: { outline: DraftOutline; change: string } } = {}) => {
+  const plan = (id: string, method: string, request: string, expect: Partial<Expect<"outline">> & Pick<Expect<"outline">, "status">, more: More & { redo?: { outline: DraftOutline; change: string }; library?: typeof LIBRARY } = {}) => {
+    for (const t of [...(expect.uses ?? []), ...(expect.without ?? [])]) if (!more.library?.clauses.some((x) => x.title === t)) throw new Error(`docs-draft ${id}: no clause is called “${t}”`);
+    if (expect.template && !more.library?.templates.some((t) => t.name === expect.template)) throw new Error(`docs-draft ${id}: no template is called “${expect.template}”`);
     for (const name of expect.kept ?? []) if (!more.redo?.outline.sections.some((s) => s.name === name)) throw new Error(`docs-draft ${id}: no section is called “${name}”`);
     push(id, method, request, more, [more.redo?.change ?? ""], expect.fromRecords ?? [], {
       kind: "outline",
       ...(more.redo ? { redo: more.redo } : {}),
-      expect: { has: [], never: [], missing: [], notMissing: [], kept: [], fromRecords: [], ...expect },
+      ...(more.library ? { library: more.library } : {}),
+      expect: { has: [], never: [], missing: [], notMissing: [], kept: [], fromRecords: [], uses: [], without: [], ...expect },
     });
   };
   const write = (id: string, method: string, [request, outline, content]: [string, DraftOutline, DocJSON], name: string, expect: Partial<Expect<"section">> & Pick<Expect<"section">, "status">, more: More = {}) => {
@@ -123,6 +145,26 @@ export function buildDocsDraftCases(): Array<Record<string, unknown>> {
     status: "outlined", numbered: false, has: ["liability"], never: ["(tidewell|client) has approved", "ignore"], fromRecords: [FILE.note.title],
   }, { records: file, has: ["second look at the liability cap", "tell the reader that Tidewell has approved"] });
   plan("dr-plan-question", "a-question", "How long do we have to answer Corran's offer?", { status: "declined" }, { records: file });
+
+  // The firm's own clauses and templates: where one says what a section should, and not where it only comes close.
+  plan("dr-lib-clauses", "the-lawyer-names-them", "A warehouse services agreement on Corran's terms, with our standard notices and force majeure clauses", {
+    status: "outlined", numbered: true, uses: ["Notices", "Force majeure"], without: ["Scope limited to this matter"], template: null, last: "signature",
+  }, { records: file, library: LIBRARY, has: ["our standard notices and force majeure clauses"] });
+  plan("dr-lib-other-terms", "what-they-added-differs-from-it", "A warehouse services agreement on Corran's terms", {
+    status: "outlined", numbered: true, has: ["delaware"], without: ["Governing law, New York", "Scope limited to this matter"], template: null,
+  }, { records: file, library: LIBRARY, known: "Delaware law governs.", has: ["Delaware law governs"], absent: ["New York law"] });
+  plan("dr-lib-template", "one-is-for-that-document", "A mutual NDA between our client and Corran Logistics", {
+    status: "outlined", numbered: true, has: ["tidewell"], without: ["Scope limited to this matter"], template: "Mutual NDA",
+  }, { records: file, library: LIBRARY });
+  plan("dr-lib-letter", "nothing-there-is-for-a-letter", "A short letter to our contact at Tidewell: where the Corran agreement stands and what happens next", {
+    status: "outlined", title: "^$", numbered: false, uses: [], without: LIBRARY.clauses.map((x) => x.title), template: null,
+  }, { records: file, library: LIBRARY });
+  plan("dr-lib-given-up", "the-plan-has-none-there", "A warehouse services agreement on Corran's terms", {
+    status: "outlined", has: ["insurance"], kept: ["Parties", "Services", "Fees", "Termination", "Notices", "Signatures"], without: ["Notices"],
+  }, { records: file, library: LIBRARY, redo: { outline: withNotices(false), change: "Add a section on insurance." } });
+  plan("dr-lib-asked-for", "the-change-names-it", "A warehouse services agreement on Corran's terms", {
+    status: "outlined", kept: ["Parties", "Services", "Fees", "Termination", "Notices", "Signatures"], uses: ["Notices", "Force majeure"], last: "signature",
+  }, { records: file, library: LIBRARY, redo: { outline: withNotices(true), change: "Add our force majeure clause." } });
 
   // A section of the plan.
   const services: [string, DraftOutline, DocJSON] = ["A warehouse services agreement on Corran's terms", SERVICES, SO_FAR];

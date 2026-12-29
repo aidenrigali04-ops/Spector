@@ -1,4 +1,4 @@
-import { DOC_DRAFT_PROMPT_VERSION, outlineDocument, writeSection, type StructuredModel } from "@spector/brain";
+import { DOC_DRAFT_PROMPT_VERSION, outlineDocument, writeSection, type DraftLibrary, type StructuredModel } from "@spector/brain";
 import type { AiRecord } from "@spector/core";
 import { passagesOf, type DocJSON, type DocOutlining, type DocWriting } from "@spector/core/docs";
 import { z } from "zod";
@@ -13,7 +13,7 @@ import { caseMeta, type FeatureEval, type FeatureScore } from "./types";
  */
 export const DOCS_DRAFT_DATASET = "features/docs-draft.jsonl";
 
-const Outline = z.object({ title: z.string(), numbered: z.boolean(), sections: z.array(z.object({ name: z.string().min(1), covers: z.string(), titled: z.boolean() })).min(1) });
+const Outline = z.object({ title: z.string(), numbered: z.boolean(), sections: z.array(z.object({ name: z.string().min(1), covers: z.string(), titled: z.boolean(), clause: z.object({ id: z.string(), title: z.string() }).optional() })).min(1) });
 const asked = {
   ...caseMeta,
   request: z.string().min(1),
@@ -26,6 +26,8 @@ const OutlineCase = z.object({
   ...asked,
   kind: z.literal("outline"),
   redo: z.object({ outline: Outline, change: z.string().min(1) }).optional(),
+  /** What the firm keeps to use word for word. */
+  library: z.custom<DraftLibrary>((v) => typeof v === "object" && v !== null && "clauses" in v && "templates" in v).optional(),
   expect: z.object({
     status: z.enum(["outlined", "declined"]),
     /** What its title matches; "^$" for one that has none. */
@@ -44,6 +46,11 @@ const OutlineCase = z.object({
     /** Sections of the plan it was given that come back as they were, in their order. */
     kept: z.array(z.string()),
     fromRecords: z.array(z.string()),
+    /** The library's clauses that some section is, by title, and those that none is. */
+    uses: z.array(z.string()),
+    without: z.array(z.string()),
+    /** The template it could start from, by name; null for none. */
+    template: z.string().nullable().optional(),
   }),
 });
 const SectionCase = z.object({
@@ -67,7 +74,7 @@ export function loadDocsDraftCases(): DocsDraftCase[] {
 
 export function scoreOutline(c: OutlineCase, got: DocOutlining): FeatureScore {
   const out = (pass: boolean, why: string): FeatureScore => ({ pass, why, got });
-  const { status, title, numbered, has, never, last, atLeast, atMost, missing, notMissing, kept, fromRecords } = c.expect;
+  const { status, title, numbered, has, never, last, atLeast, atMost, missing, notMissing, kept, fromRecords, uses, without: unused, template } = c.expect;
   if (got.status === "declined") return out(status === "declined", `said it can't be done: ${got.why}`);
   if (got.status !== "outlined") return out(false, `came back ${got.status}`);
   if (status === "declined") return out(false, "planned a document where none was asked for");
@@ -98,12 +105,18 @@ export function scoreOutline(c: OutlineCase, got: DocOutlining): FeatureScore {
   if (places.some((at, i) => i > 0 && at < places[i - 1]!)) return out(false, "changed the order it wasn't asked to");
   const unnamed = fromRecords.filter((t) => !got.records.some((r) => r.title === t));
   if (unnamed.length) return out(false, `doesn't say it's from: ${unnamed.join(" | ")}`);
+  const used = outline.sections.flatMap((s) => (s.clause ? [s.clause.title] : []));
+  const left = uses.filter((t) => !used.includes(t));
+  if (left.length) return out(false, `doesn't use the clause: ${left.join(" | ")}`);
+  const misused = unused.filter((t) => used.includes(t));
+  if (misused.length) return out(false, `uses the wrong clause: ${misused.join(" | ")}`);
+  if (template !== undefined && (got.template?.name ?? null) !== template) return out(false, got.template ? `offers the template “${got.template.name}”` : `doesn't offer the template “${template}”`);
   return out(true, "plans what was asked, from what it was given");
 }
 
 export async function runDocsDraftCase(c: DocsDraftCase, model: StructuredModel): Promise<FeatureScore> {
   const given = { request: c.request, known: c.known, ...(c.records ? { records: { records: c.records, today: c.today ?? "" } } : {}) };
-  if (c.kind === "outline") return scoreOutline(c, await outlineDocument({ ...given, redo: c.redo }, model));
+  if (c.kind === "outline") return scoreOutline(c, await outlineDocument({ ...given, redo: c.redo, library: c.library }, model));
   const got: DocWriting = await writeSection({ ...given, outline: c.outline, at: c.at, passages: passagesOf(c.content) }, model);
   return scoreDocsWriteCase(c, got);
 }

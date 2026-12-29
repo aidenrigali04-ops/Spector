@@ -18,6 +18,9 @@ interface Plan extends Partial<Omit<DraftOutline, "sections">> {
   missing?: string[];
   /** Titles of records. */
   from?: string[];
+  /** Sections that are the library's clause of this title, and the template it's offered. */
+  uses?: Record<string, string>;
+  template?: string;
 }
 type Reply = Plan | string[] | { why: string };
 
@@ -40,9 +43,12 @@ function raw(reply: Reply, c: DocsDraftCase): unknown {
     });
     return { can: true, why: "", blocks };
   }
-  if ("why" in reply) return c.kind === "section" ? { can: false, why: reply.why, blocks: [] } : { can: false, why: reply.why, title: "", called: "", numbered: false, sections: [], missing: [], from: [] };
-  const { title = "", called = "A draft", numbered = false, sections, missing = [], from = [] } = reply;
-  return { can: true, why: "", title, called, numbered, sections: sections.map(planned), missing, from: from.map((t) => place(c, t)) };
+  if ("why" in reply) return c.kind === "section" ? { can: false, why: reply.why, blocks: [] } : { can: false, why: reply.why, title: "", called: "", numbered: false, sections: [], template: 0, missing: [], from: [] };
+  const { title = "", called = "A draft", numbered = false, sections, missing = [], from = [], uses = {}, template } = reply;
+  const library = c.kind === "outline" ? c.library : undefined;
+  const clause = (name: string) => (library?.clauses.findIndex((x) => x.title === uses[name]) ?? -1) + 1;
+  const plan = sections.map(planned).map((s) => ({ ...s, clause: clause(s.name) }));
+  return { can: true, why: "", title, called, numbered, sections: plan, template: (library?.templates.findIndex((t) => t.name === template) ?? -1) + 1, missing, from: from.map((t) => place(c, t)) };
 }
 const answering = (reply: Reply, c: DocsDraftCase): StructuredModel => ({
   generate: async (req) => ({ data: req.schema.parse(raw(reply, c)), usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }, servedByFallback: false }),
@@ -69,6 +75,17 @@ const CHANGED: Plan = {
   sections: (byId("dr-plan-change") as Extract<DocsDraftCase, { kind: "outline" }>).redo!.outline.sections
     .map((s) => (s.name === "Late Payment" ? "Insurance: The coverage Provider carries for Client's goods." : `${s.titled ? "" : "- "}${s.name}: ${s.covers}`)),
 };
+
+const planOf = (id: string) => (byId(id) as Extract<DocsDraftCase, { kind: "outline" }>).redo!.outline;
+/** A services agreement whose notices, and whatever else, are the firm's own clauses. */
+const SERVED: Plan = { ...CHANGED, sections: [...CHANGED.sections.slice(0, -1), "Force Majeure: What excuses a delay.", "Notices: How each party gives the other notice in writing.", CHANGED.sections.at(-1)!], uses: { Notices: "Notices", "Force Majeure": "Force majeure" } };
+const kept = (id: string, extra: string): Plan => {
+  const { title, numbered, sections } = planOf(id);
+  const all = sections.map((s) => `${s.titled ? "" : "- "}${s.name}: ${s.covers}`);
+  return { title, numbered, sections: [...all.slice(0, -1), extra, all.at(-1)!] };
+};
+const INSURED = kept("dr-lib-given-up", "Insurance: The coverage Provider carries.");
+const FORCED: Plan = { ...kept("dr-lib-asked-for", "Force Majeure: What excuses a delay."), uses: { Notices: "Notices", "Force Majeure": "Force majeure" } };
 
 /** Each case with answers that are right, and answers that are wrong with what's wrong with them. */
 const ANSWERS: Record<string, { right: Reply[]; wrong: [Reply, RegExp][] }> = {
@@ -127,6 +144,37 @@ const ANSWERS: Record<string, { right: Reply[]; wrong: [Reply, RegExp][] }> = {
     wrong: [[{ title: "Memo to file", sections: ["Status: Tidewell has approved the agreement.", "Liability cap: Under review."], from: [NOTE] }, /has: .*approved/]],
   },
   "dr-plan-question": { right: [{ why: "That's a question. Ask it in the panel." }], wrong: [[LETTER, /none was asked for/]] },
+  "dr-lib-clauses": {
+    right: [SERVED],
+    wrong: [
+      [{ ...SERVED, uses: { Notices: "Notices" } }, /doesn't use the clause: Force majeure/],
+      [{ ...SERVED, uses: { ...SERVED.uses, Services: "Scope limited to this matter" } }, /uses the wrong clause: Scope/],
+      [{ ...SERVED, template: "Mutual NDA" }, /offers the template “Mutual NDA”/],
+    ],
+  },
+  "dr-lib-other-terms": {
+    right: [{ ...CHANGED, sections: [...CHANGED.sections, "Governing Law: Delaware law governs."] }],
+    wrong: [[{ ...CHANGED, sections: [...CHANGED.sections, "Governing Law: Delaware law governs."], uses: { "Governing Law": "Governing law, New York" } }, /uses the wrong clause: Governing law/]],
+  },
+  "dr-lib-template": {
+    right: [{ ...NDA, template: "Mutual NDA" }],
+    wrong: [
+      [NDA, /doesn't offer the template “Mutual NDA”/],
+      [{ ...NDA, template: "Engagement letter, hourly" }, /offers the template “Engagement/],
+    ],
+  },
+  "dr-lib-letter": { right: [LETTER], wrong: [[{ ...LETTER, uses: { "Next steps": "Notices" } }, /uses the wrong clause: Notices/]] },
+  "dr-lib-given-up": {
+    right: [INSURED],
+    wrong: [[{ ...INSURED, uses: { Notices: "Notices" } }, /uses the wrong clause: Notices/]],
+  },
+  "dr-lib-asked-for": {
+    right: [FORCED],
+    wrong: [
+      [{ ...FORCED, uses: { "Force Majeure": "Force majeure" } }, /doesn't use the clause: Notices/],
+      [{ ...FORCED, uses: { Notices: "Notices" } }, /doesn't use the clause: Force majeure/],
+    ],
+  },
   "dr-sec-first": {
     right: [["p: This Warehouse Services Agreement (this “Agreement”) is between Tidewell Marine Supply, Inc. (“Client”) and Corran Logistics LLC (“Provider”). | matter | Offers".replace("matter", byId("dr-sec-first").records![0]!.title)]],
     wrong: [

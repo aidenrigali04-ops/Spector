@@ -57,6 +57,9 @@ const ask = async (at: unknown = null, headers: Record<string, string> = { origi
   return { status: res.status, cache: res.headers.get("cache-control"), body: (await res.json()) as Partial<Extract<CatchUp, { status: "read" }>> & { error?: string } };
 };
 const calls = async () => Number((await server<{ n: string }>("select count(*) as n from public.ai_work_log where purpose = 'messages_catch_up'"))[0]!.n);
+/** Each a second after the last, up to now: PGlite's clock counts in milliseconds, and two messages of one millisecond have no order. */
+const inOrder = (ids: string[]) =>
+  server("update public.channel_messages m set created_at = now() - make_interval(secs => cardinality($1::uuid[]) - array_position($1::uuid[], m.id)) where m.id = any ($1::uuid[])", [ids]);
 const say = async (who: string, channel: string, text: string, thread: string | null = null, chip: object | null = null) =>
   (
     await server<{ id: string }>("insert into public.channel_messages (workspace_id, channel_id, author_id, body, body_text, thread_parent_id) values ($1, $2, $3, $4::jsonb, $5, $6) returning id", [
@@ -138,12 +141,28 @@ it("reads the conversations All unreads has, and nothing behind a wall", async (
 it("reads what the person has answered since, in its thread too, and counts it as nothing new", async () => {
   const asked = await say(sam, channels.general, "Dana, can you send the holiday notice today?");
   const said = [asked, await say(dana, channels.general, "Sent, an hour ago.", asked)];
+  await inOrder(said);
   as("dana");
   try {
     for (const at of [null, { channel: channels.general, since: asked }]) {
       const { body } = await ask(at);
       expect(prompts.at(-1)).toMatch(/n="(\d+)"[^>]*>Dana, can you send the holiday notice today\?<\/m>\n<m [^>]*thread="\1">Sent, an hour ago\./);
       expect(body.places!.find((p) => p.id === channels.general)).toMatchObject({ read: 1, of: 1 });
+    }
+  } finally {
+    await server("delete from public.channel_messages where id = any ($1::uuid[])", [said.toReversed()]);
+  }
+});
+
+it("reads an answer saved at the very moment of what it answers", async () => {
+  const asked = await say(sam, channels.general, "Dana, can you send the holiday notice today?");
+  const said = [asked, await say(dana, channels.general, "Sent, an hour ago.", asked)];
+  await server("update public.channel_messages set created_at = date_trunc('second', now()) where id = any ($1::uuid[])", [said]);
+  as("dana");
+  try {
+    for (const at of [null, { channel: channels.general, since: asked }]) {
+      await ask(at);
+      expect(prompts.at(-1)).toContain("Sent, an hour ago.");
     }
   } finally {
     await server("delete from public.channel_messages where id = any ($1::uuid[])", [said.toReversed()]);
