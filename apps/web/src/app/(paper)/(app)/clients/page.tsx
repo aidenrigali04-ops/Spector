@@ -20,6 +20,7 @@ import { SavedViews } from "@/components/crm/view-tabs";
 import { viewerSeesBilling } from "@/server/billing/invoices";
 import { clientCounts, clientFacets, createClientOptions, listClients, type Option } from "@/server/crm/clients";
 import { indexProperties } from "@/server/crm/custom-properties";
+import { canFilterInWords } from "@/server/crm/filter-words";
 import { firmSegments } from "@/server/crm/filters";
 import { checkHubspot, updatesMember } from "@/server/crm/hubspot-updates";
 import { resolveView, tabsFor, viewsFor } from "@/server/crm/views";
@@ -48,7 +49,7 @@ export default function ClientsPage({ searchParams }: PageProps<"/clients">) {
         }
         actions={<ClientActions />}
       >
-        <Suspense fallback={<ClientsIndexFallback />}>
+        <Suspense fallback={<ClientsIndexFallback inWords={canFilterInWords()} />}>
           <ClientsIndex searchParams={searchParams} />
         </Suspense>
       </RecordIndex>
@@ -85,7 +86,7 @@ async function ClientsIndex({
       <IndexStateProvider query={query} noun={["client", "clients"]}>
         <SavedViews object="client" firm={viewer.firm.name} views={views} tabs={tabs} missing={missing}>
           <ClientViewTabs attention={counts.attention} />
-          <ClientToolbar attorneys={facets.attorneys} practices={facets.practices} segments={segments.map((s) => ({ id: s.id, name: s.name, kind: s.kind }))} />
+          <ClientToolbar attorneys={facets.attorneys} practices={facets.practices} segments={segments.map((s) => ({ id: s.id, name: s.name, kind: s.kind }))} inWords={canFilterInWords()} />
           <Suspense fallback={<ClientResultsSkeleton cols={query.cols} view={query.view} seesBilling={seesBilling} />}>
             <ClientResults query={query} firmIsEmpty={counts.total === 0} choices={facets} seesBilling={seesBilling} />
           </Suspense>
