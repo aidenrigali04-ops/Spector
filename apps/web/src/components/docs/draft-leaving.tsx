@@ -27,13 +27,13 @@ const NAMED = 3;
 const LIST = new Intl.ListFormat("en-US");
 const some = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
-/** What's left in it, in words. */
+/** What's left in it, as the band over the page says it. */
 export function leftWords({ paragraphs, toCheck, blanks }: Unfinished): string {
-  const names = [...new Set(blanks.filter(Boolean))];
+  const names = [...new Set(blanks.map((b) => b.replace(/[.\s]+$/, "")).filter(Boolean))];
   const more = names.length - NAMED;
   const named = LIST.format([...names.slice(0, NAMED), ...(more > 0 ? [`${more} more`] : [])]);
   return [
-    ...(paragraphs ? [`Nobody has read ${some(paragraphs, "paragraph")} Spector wrote here.${toCheck ? ` ${toCheck} ${toCheck === 1 ? "has" : "have"} something to check.` : ""}`] : []),
+    ...(paragraphs ? [`Spector wrote ${some(paragraphs, "paragraph")} here that nobody has read yet.${toCheck ? ` ${toCheck === 1 ? "One has" : `${toCheck} have`} something to check.` : ""}`] : []),
     ...(blanks.length ? [`${some(blanks.length, "blank")} ${blanks.length === 1 ? "is" : "are"} still to fill${named ? `: ${named}` : ""}.`] : []),
   ].join(" ");
 }

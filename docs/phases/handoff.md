@@ -56,7 +56,7 @@ Dec 29, about 1:45 am Pacific, after #343 merged, and #342 since. The newest mig
 
 | PR | What it brings | Migration | Waits on |
 | --- | --- | --- | --- |
-| #353 | Docs AI: Draft with AI (Task 40, first part), an outline and then the document section by section, off on the live site | None | Its browser tests, then Ready |
+| #353 | Docs AI: Draft with AI (Task 40, first two parts): an outline, then the document section by section, and a word before an unread draft goes out | None | Its browser tests, then Ready |
 | #278 | Our own copy of the court opinions | At its turn | The owner: it needs a second database. It conflicts with `main`; leave it alone until then |
 | #344 | Invoicing 5b, last part: billing on Clients' pages | None | Its browser tests, then Ready |
 | #345 | AI in Meetings, from the typed notes, off on the live site | None | #340 first, then `main` merged in and Ready |
