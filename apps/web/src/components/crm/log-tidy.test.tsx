@@ -48,6 +48,7 @@ const Opener = () => {
     <>
       <button onClick={() => actions.log("call")}>open call</button>
       <button onClick={() => actions.log("note")}>open note</button>
+      <button onClick={() => actions.log("meeting")}>open meeting</button>
     </>
   );
 };
@@ -255,6 +256,50 @@ describe("what comes back", () => {
     await click(button("Stop"));
     expect(page()).toContain("Stopped.");
     expect(box().value).toBe(TYPED);
+  });
+});
+
+describe("when the notes can't be read", () => {
+  const NAMES = "This names Ridgeway Holdings LLC, a client who declined AI use, so Spector didn't read it. Take it out, then ask again.";
+  const NOTES = `${TYPED}\n\nask Ridgeway Holdings LLC for the same  `;
+  const titleBox = () => [...document.querySelectorAll("label")].find((l) => l.textContent?.startsWith("Title"))!.control as HTMLInputElement;
+  const refuse = async (kind: "call" | "meeting" = "call") => {
+    show();
+    answers({ error: NAMES }, 403);
+    await click(button(`open ${kind}`));
+    if (kind === "meeting") await type(titleBox(), "Ridgeway Holdings LLC");
+    await type(box(), NOTES);
+    await click(button("Tidy with Spector"));
+    expect(document.querySelector('[role="status"]')!.textContent).toBe(NAMES);
+  };
+
+  it("leaves them in the box as they were typed, and logs the call with them", async () => {
+    await refuse();
+    expect(box().value).toBe(NOTES);
+    expect(box().disabled || box().readOnly).toBe(false);
+    await submit();
+    expect(logWithParts).not.toHaveBeenCalled();
+    expect(logActivity).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(logActivity.mock.calls[0])).toContain(JSON.stringify(NOTES).slice(1, -1));
+  });
+
+  it("offers to read them again once they've changed, and not before", async () => {
+    await refuse();
+    expect(button("Tidy with Spector")).toBeUndefined();
+    await type(box(), TYPED);
+    answers(read());
+    await click(button("Tidy with Spector"));
+    expect(JSON.parse(String(fetched.mock.lastCall![1].body))).toMatchObject({ notes: TYPED });
+    expect(box().value).toBe(WRITTEN);
+    expect(page()).not.toContain("declined AI use");
+  });
+
+  it("and once a meeting's title has", async () => {
+    await refuse("meeting");
+    expect(button("Tidy with Spector")).toBeUndefined();
+    await type(titleBox(), "The lease");
+    expect(button("Tidy with Spector")).toBeDefined();
+    expect(box().value).toBe(NOTES);
   });
 });
 

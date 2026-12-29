@@ -1,16 +1,20 @@
 import "server-only";
 import type { CustomProperty, HubspotKind } from "@spector/core";
+import type { Queryable } from "@spector/db";
 import { lookAt, readAccount, type HubspotAccount, type HubspotLook } from "@/lib/integrations/hubspot";
 import { withHubspot, type HubspotTrouble } from "@/lib/integrations/hubspot-reader";
-import { asViewer, row } from "@/server/sql";
+import { asViewer, row, rows } from "@/server/sql";
 import { administers, getViewer } from "@/server/viewer";
 import { propertiesIn } from "./custom-properties";
+import { KIND, STILL_HERE } from "./hubspot-import";
 import { HUBSPOT_FILE } from "./imports";
 
 /** What the "Bring in from HubSpot" page starts with. */
 export interface HubspotSetup {
   account: HubspotAccount | null;
   looks: Record<HubspotKind, HubspotLook>;
+  /** How many of each kind are in Spector already, of those this person can open: where an import left off. */
+  here: Record<HubspotKind, number>;
   /** The firm's properties of each kind, archived ones too. */
   defs: Record<"client" | "person", CustomProperty[]>;
   /** Where this person's last HubSpot import put each column. */
@@ -20,6 +24,21 @@ export interface HubspotSetup {
   timeZone: string;
   /** When this was read, by the database's clock: the records are read after it. */
   at: string;
+}
+
+/** How many of an account's records are a client or a person here now. */
+export async function alreadyHere(q: Queryable, firm: string, account: HubspotAccount | null): Promise<Record<HubspotKind, number>> {
+  if (!account) return { companies: 0, contacts: 0 };
+  const found = await rows<{ kind: string; n: number }>(
+    q,
+    `select l.kind, count(distinct l.outside_id)::int as n
+     from public.integration_links l
+     where l.workspace_id = $1 and l.tool = 'hubspot' and l.account = $2 and ${STILL_HERE}
+     group by l.kind`,
+    [firm, account.id],
+  );
+  const of = (kind: string) => found.find((f) => f.kind === kind)?.n ?? 0;
+  return { companies: of(KIND.companies), contacts: of(KIND.contacts) };
 }
 
 export async function hubspotSetup(): Promise<{ ok: true; setup: HubspotSetup } | { ok: false; why: HubspotTrouble | "not_allowed" }> {
@@ -46,5 +65,6 @@ export async function hubspotSetup(): Promise<{ ok: true; setup: HubspotSetup } 
     }),
   ]);
   if (!read.ok) return read;
-  return { ok: true, setup: { ...read.data, ...firm, canMake: administers(viewer.role), timeZone: viewer.firm.timezone } };
+  const here = await asViewer((q, v) => alreadyHere(q, v.firm.id, read.data.account));
+  return { ok: true, setup: { ...read.data, ...firm, here, canMake: administers(viewer.role), timeZone: viewer.firm.timezone } };
 }

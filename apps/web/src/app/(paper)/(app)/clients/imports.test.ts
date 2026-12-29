@@ -138,7 +138,8 @@ describe("a 200-row CSV with two of the firm's clients", () => {
     expect(await undoImport(run)).toEqual({ ok: true, undone: { deleted: 198, kept: [], reverted: 0, unchanged: 0 } });
     expect(await clientCount()).toBe(before - 198);
     expect((await importRun(run))!.run.undoneBy).toBe("Dana Okafor");
-    expect(await undoImport(run)).toEqual({ ok: false, message: "This import has already been undone." });
+    // Again, and it says what the first time took back: the answer to that may never have come.
+    expect(await undoImport(run)).toEqual({ ok: false, message: "This import has already been undone.", undone: { deleted: 198, kept: [], reverted: 0, unchanged: 0 } });
   }, 120_000);
 
   it("comes in again after Undo, and one of the undone clients can't be restored beside its new self", async () => {
