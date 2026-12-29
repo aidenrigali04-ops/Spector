@@ -1,10 +1,10 @@
 # Hand-off: module owners
 
-Dec 21, 2026. Replaces the Dec 15 hand-off.
+Dec 21, 2026; last brought up to date Dec 28, 2026, late evening Pacific. Replaces the Dec 15 hand-off.
 
 This is for the engineers building Spector on their own computers. Each engineer owns one or more **modules** (M0 to M8). An owner finishes every slice on the module's list, one pull request per slice, and coordinates with the other owners through GitHub. This file covers:
 
-- who owns what, and where each module stopped
+- who owns what, what is open right now, and where each module stopped
 - every branch with work on it
 - how to set up a computer
 - how to ship a slice, with GitHub's checks as the gate
@@ -28,24 +28,75 @@ The product is built as modules, each modeled on a product people already know. 
 | **M7. Meetings** | Granola | [m7-meetings.md](m7-meetings.md) |
 | **M8. Review Tables** | Harvey's review tables | [phase-5-review-tables.md](phase-5-review-tables.md) |
 | **S. Site, lawyer directory and claim onboarding** (takes over track S) | Avvo and LinkedIn profiles, with Rankbox's landing page as the bar | [s-site-and-directory.md](s-site-and-directory.md) |
+| **C. The connector**: Spector inside ChatGPT, Claude and Cursor | Nothing: it's Spector's own checks, inside other assistants | [its design and roadmap](../superpowers/specs/2026-12-27-spector-connector-design.md), [the review panel's plan](../superpowers/plans/2026-12-28-connector-review-panel.md) |
 
 **Not now:**
-- **Paid AI test runs.** The AI slices themselves are open (owner, Dec 28): one AI owner builds them, in the order under "AI slices" below. Each paid run, `pnpm evals:live` included, still needs the owner's yes.
+- **Paid AI test runs.** The AI slices themselves are open (owner, Dec 28): the AI owner writes the pattern they all follow, and reviews each one (see "AI slices" below). Each paid run, `pnpm evals:live` included, still needs the owner's yes.
 - **Integrations.** Gmail, Zoom, Word and Outlook wait too.
-- **Case Review** ([cr-case-review.md](cr-case-review.md)). The owner approved Slices 1 and 2 on Dec 20; they overlap M0's D4 to D6, so ask the owner before starting. Slices 3 to 5 wait for the owner. They hold the parts that only suit personal injury (chronology, providers, records tracker and bill lines), and other practice areas come later.
+
+**Case Review** ([cr-case-review.md](cr-case-review.md)). Open since Dec 28, when the owner asked for every unfinished slice to be finished; nobody has it yet. Slices 1 and 2 overlap M0's D4 to D6, so start by writing down what's really left. Slices 3 to 5 hold the parts that only suit personal injury (chronology, providers, records tracker and bill lines), and other practice areas come later.
 
 [OPEN-ITEMS.md](../OPEN-ITEMS.md) has the smaller things parked along the way. Each slice adds its own section.
 
+## Right now
+
+Dec 28, late evening Pacific, after #320 merged. The newest migration on `main`, and on the live database, is `20261228001019_refunds.sql`. Merge desk keeps this section. Where it disagrees with a module's own lines below, this one is newer, and `gh pr list` is newer still.
+
+**Waiting to merge, in this order.** Merge desk hands out the migration numbers. A PR that isn't in by its turn may get a later one.
+
+| PR | What it brings | Migration | Waits on |
+| --- | --- | --- | --- |
+| #322 | Invoicing 4c: money kept as a client's credit, used on their next invoice | `20261228001020` | Its base moving to `main`, then CI |
+| #299 | Messages Slice 7: acceptance, records named with @, and quick reads at a large firm | `20261228001021` to `001026` | A speed comparison with `main` on a quiet computer. **It merges alone:** nothing else goes in until its six migrations have run |
+| #317 | Docs AI, first part: ask about the open document. Also the pattern every AI slice follows | `20261228001028` | Its turn. It's ready, and goes before #299 if that takes long |
+| #319 | Meetings R5: found and opened from anywhere | At its turn | #299, and four help articles' tests to run again |
+| #321 | Meetings R4: a meeting shared with its client, with a recap | At its turn | #319 |
+| #278 | Our own copy of the court opinions | At its turn | The owner: it needs a second database. It conflicts with `main`; leave it alone until then |
+
+**Being built, with no pull request yet.** "Local" means it's only on the owner's computer.
+
+| Module | What | Where | State |
+| --- | --- | --- | --- |
+| M1 | A conflict search that stays quick after an import | Local | In progress. Takes `20261228001027` |
+| M1 | An update held for review is sent only by an attorney | Local | Built; its test and browser runs are left. Takes `20261228001029` |
+| M1 | Firm setup 4b: the read-only Viewer level, in five parts | Local, `firm-setup/viewer-v3` | Parts 1 and 2 (the matter; documents and records) built. Part 3 (dates and the case) drafted. Parts 4 (agreements, portal, mail, invoices, workflows) and 5 (messages, chat, turning it on) not started. Nobody can be given the level until part 5 |
+| M3 | Messages Slice 6 (AI), three pull requests | `messages/slice6-ai` | Asking in a conversation, a thread's summary and Catch me up built on recordings. Answers from a search started. Left: action items, and Spector opening inside Messages |
+| M4 | Docs AI: Spector on what's selected (Task 37) | `docs/ai-selection` | Reviewed; its pull request is next |
+| M4 | AI reads the firm's records: one shared part, for Docs and Messages first | Local | Started. Everything that writes waits for it |
+| M4 | Docs AI: findings (Task 38) | Local, `docs/ai-findings` | Parked until the writing tasks are in |
+| M5 | Invoicing 4d: simulated disputes | Local, `invoices/slice4d-disputes` | Built; its browser tests have never run, and it needs a review |
+| M5 | An expense receipt over about 1 MB fails to upload, though the page allows 10 MB | Not started | A known bug on the live site. A small fix of its own, after 4d |
+
+**Not started:**
+
+- **M5:** Slice 5 (likely billing runs, then the Overview and exports, then budgets, retainer requests and settings), Slice 6 (AI), Slice 7 (acceptance), then Agreements' fee tables and payments. Another session may take the fee tables, if it tells the M5 owner.
+- **M1:** Clients' AI slice, after the Viewer level.
+- **M3:** Meetings' AI slice, in two pull requests (asking about a meeting and its summary; action items and the client recap), and posting a meeting to its matter's channel.
+- **AI owner:** the rest of Docs' list below, then the AI slices of Agreements, Calendar and Review Tables.
+- **The connector:** the review panel, `find_authorities` and the demo test (see its section below).
+- **Nobody yet:** Case Review.
+
+**Paid AI tests waiting for the owner's yes.** None of these has run. Each one covers a feature that is off on the live site until it passes; then Merge desk adds its name to `SPECTOR_AI_FEATURES` in Vercel. Costs are estimates.
+
+| Test | Cases | About | When to ask |
+| --- | --- | --- | --- |
+| `docs-read`: ask about a document, with the firm's records | 34 | $0.55 | Once the records are in, so it's paid for once |
+| `docs-rewrite`: rewriting what's selected | 17 | $0.25 | Once Task 37 is merged |
+| `docs-findings` | 16 | $0.25 | Once Task 38 is merged |
+| Messages: asking and summaries, and Catch me up | 24 so far, more to come | Not worked out | All together, from the M3 owner |
+
+The writing features (Help me write, Draft with AI, Proofread) and every other module's have no cases yet.
+
 ## Where each module stands
 
-Last brought up to date on Dec 28 by Merge desk, after #291 merged, when the newest migration on `main` was `20261228000401_work_log_matter_draft.sql`. Since the Dec 23 update, these merged: chat and Research work and the app's new look (#232 to #245), the portal redesign's first part (#247), the public site (S1 to S27), the chat box, M3's Slices 1, 2, 3 and 5, M1's Firm setup Slice 4 and merges, M6's Slices 25 and 27, and the client portal's Slices 3 to 5. On Dec 25 the owner gave the unowned work to the sessions that had finished their own: see "Who's on what" below. Unfinished work is on the 🌿 branches and 🔄 pull requests below, each with what's left to do. The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
+Last brought up to date on Dec 28 by Merge desk, after #320 merged. What's open and what's next is under "Right now" above; this part says what each module holds and what the next person needs to know. Unfinished work is on the 🌿 branches and 🔄 pull requests below, each with what's left to do. The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
 
 **At a glance (Dec 28):**
 
 | Module | Status | Next |
 | --- | --- | --- |
-| **M0. Chat and Verify** | ✅ D1 to D8, F1 to F3, the chat box, Research's case search and the new look merged | Chat reads the firm's records (#246) and proposes moving an event (#248). A shared chat now stays behind the walls of what it read (#250). |
-| **M1. Clients and matters** | Mostly merged, with Firm setup Slice 4 (#217) and merges (#229) | 🌿 Ten more, as one stack of pull requests: O5, Firm setup Slice 5 and eight follow-ups |
+| **M0. Chat and Verify** | ✅ D1 to D8, F1 to F3, the chat box, Research's case search, the case index, the new look, and chat reading the firm's records and offering changes on a card | Nothing open. Our own copy of the opinions (#278) waits for the owner |
+| **M1. Clients and matters** | ✅ Every slice but the AI one merged, with O1 to O7 and Firm setup 1 to 5 | Firm setup 4b (the Viewer level), then Slice 6 (AI) |
 | **M2. Calendar** | ✅ Every slice merged | Nothing open |
 | **M3. Messages** | ✅ Slices 1 to 5 (live channels; the composer; threads, direct messages, Activity, Later and tasks; search, history and holds; channels and the sidebar) | Slice 7, then Slice 6 (AI) |
 | **M4. Docs** | ✅ Every slice but the AI one merged | Slice 8 (AI) |
@@ -54,32 +105,58 @@ Last brought up to date on Dec 28 by Merge desk, after #291 merged, when the new
 | **M7. Meetings** | Slices 1 to 5 and R1 to R3 merged | R5, then R4 |
 | **M8. Review Tables** | ✅ Every slice merged | Nothing open |
 | **S. Site and directory** | ✅ S1 to S28 merged | About waits for the owner. |
+| **C. The connector** | ✅ Live: checks, a matter's context, first drafts and Word files, from inside ChatGPT, Claude and Cursor | The review panel, `find_authorities`, the demo test |
 
 Open issues: #221, #184, #151, #145.
 
-**AI slices (owner, Dec 28: open, with one owner).** The live site already has its model key, live chat and a spend cap. In this order, one or more pull requests each:
+**AI slices (owner, Dec 28: open).** The live site already has its model key, live chat and a spend cap. The AI owner writes the shared pattern in Docs' Slice 8 and reviews every other one. To go faster, each module's owner builds its own: the AI owner 1, 5, 6 and 7, the M1 owner 2, the M3 owner 3 and 4, the M5 owner 8. One or more pull requests each:
 
 1. Docs, Slice 8: AI in Docs ([m4-docs.md](m4-docs.md))
 2. Clients, Slice 6: AI in Clients ([m1-clients-and-matters.md](m1-clients-and-matters.md)), after M1's stack
 3. Meetings: a summary, proposed tasks and a follow-up draft from the typed notes, and asking Spector about a meeting ([m7-meetings.md](m7-meetings.md)), after R4
 4. Messages, Slice 6: AI in Messages ([m3-messages.md](m3-messages.md)), after Slice 7
 5. Calendar: the items under "Skipped for now: needs a live AI model" ([m2-calendar.md](m2-calendar.md))
-6. Agreements: AI edits you keep or undo ([m6-agreements-next.md](m6-agreements-next.md))
+6. Agreements: filling in, improving and adding clauses, as edits you keep or undo ([m6-agreements-next.md](m6-agreements-next.md))
 7. Review Tables: AI fills a cell as an unapproved suggestion ([phase-5-review-tables.md](phase-5-review-tables.md))
 8. Invoicing, Slice 6: AI in Invoicing ([m5-invoicing.md](m5-invoicing.md)), after Slice 5
+
+**What AI in a product reads and does (owner, Dec 28).** It isn't limited to the page it's on. To finish what a lawyer asks for, it reads what the job needs from the whole firm: the client and its people, the matter and its facts, agreements and their terms, documents, records, dates, meetings, notes, tasks and invoices. The AI owner writes that reading part once, starting from chat's (`apps/web/src/server/chat/firm-context.ts`), and every product uses it.
+
+- **The rules don't change.** It reads as the person asking, so walls, limited matters and who sees billing all hold. A client's no to AI use holds for every client whose records are read. Each statement links to its record. A fact that isn't on file is a marked blank, and no case or citation is ever made up. It proposes, and a person accepts: nothing is sent, posted or saved elsewhere by itself.
+- **Docs** does what a lawyer would expect of Gemini in Google Docs (whole drafts, new content in place, spelling and grammar, rewriting, summaries, asking in your own words, @ to bring in a file, client or matter), and then more, because the products are connected. It starts from the matter's file, writes with the firm's own clauses and templates, checks a draft against the agreement, invoice and calendar, and hands work on (a date, a task, an agreement, a time entry, a message) on a card to confirm. In order: Task 37, the firm's records, Help me write (39), Draft with AI (40), Proofread, findings (38), Smart fill, Translate (41), then a side-by-side with Gemini.
+- **Messages:** asking in a conversation reads the firm's records too. Such an answer goes only to the person who asked, and can't be shared from there. Summaries and Catch me up stay about the messages.
+- **Agreements** (right after Docs' writing tasks) does the same for an agreement that's still a draft, from the panel beside it:
+  1. Fill it in: the variables and other blanks, from the client, the matter and the rest of the records. Each value shows where it came from. If two records disagree, it asks; if nothing is on file, the blank stays and is listed.
+  2. **It never fills in** signatures, initials, the date someone signs, a signer's own fields, the consent to sign electronically or access codes, and it never approves or sends.
+  3. Improve it: undefined terms, dates and amounts that disagree, broken cross-references, and clauses the firm's template has that this one lacks, each with a fix to keep or undo.
+  4. Add or change a clause, from the firm's clause library first. Spelling and grammar, as in Docs. A whole agreement from words, from the firm's template first.
+
+  Every change goes through the action list, as a button does. A sent agreement stays locked. The client reads this text, so nothing from a private note, another client or the firm's strategy goes into it.
+- **Invoicing** (after Slice 5), in this order:
+  1. The pre-bill check: a draft's lines against the signed agreement and fee terms (rates, caps, flat fees, expense limits), the calendar, the budget and closed matters. Code finds duplicates and wrong rates; the model reads only terms and narratives.
+  2. Time suggestions from the person's own day. Hours come only from something measured (an event, a meeting, a timer), and are left empty otherwise.
+  3. Narrative cleanup, which never changes hours, dates or rates.
+  4. An invoice from words, always as a draft.
+  5. Collections drafts, with no interest or late fee unless the agreement has one.
+  6. Billing answers in chat.
+
+  Every amount comes from the database, never from the model. It never finalizes, sends, records a payment, credits, refunds or touches trust money. It works on one matter at a time, and nothing a client reads carries an internal note.
 
 Transcription, recording, Zoom, Gmail and Outlook still wait: they need other providers.
 
 **Key:** ✅ merged · 🔄 open pull request · 🌿 branch with work, no pull request yet (a few are still only on the owner's computer; those say so) · ⬜ not started · 🔒 waits on something
 
-**Who's on what (owner, Dec 25; Dec 27).** A session that finishes its own list takes the next unowned work; no new session starts for it. The M3 and M6 owner sessions closed on Dec 25 at safe points, and pick up from their notes when restarted.
+**Who's on what (Dec 28).** A session that finishes its own list takes the next unowned work. What each one is on this minute is under "Right now".
 
-- **The M3 owner session:** issue #192, Messages Slice 7, S28, then M7's R5, then R4.
-- **The M1 owner session** (it takes over the M6 owner session's list): M1's stack of ten pull requests: O5, Firm setup Slice 5 and eight follow-ups.
-- **The AI owner session (owner, Dec 28):** every module's AI slice, starting with Docs.
-- **The client onboarding session:** finished on Dec 28. All seven parts of the portal redesign have merged.
-- **The M5 owner session (owner, Dec 28):** Invoicing Slices 4, 5 and 7, then fee tables and payments in Agreements.
-- **Held for the owner, not assigned:** About, Firm setup's read-only Viewer level, Case Review, and opening the articles to Google.
+- **The M1 owner session** (it also took over the M6 owner session's list): the conflict search, held updates, the Viewer level, then Clients' AI slice.
+- **The M3 owner session** (Messages and Meetings): #299, #319, #321, then the AI slices of Messages and Meetings.
+- **The M5 owner session:** Invoicing's Slices 4 to 7, then fee tables and payments in Agreements.
+- **The AI owner session:** the shared pattern, Docs' Slice 8, then the AI slices of Agreements, Calendar and Review Tables, in that order. It reviews every other module's AI pull request.
+- **The connector** is built by a session of its own. Ask the owner before you start on it.
+- **Merge desk:** merges ready pull requests, pushes their migrations, checks the live site after each, and keeps this file.
+- **Finished:** the client onboarding session (all seven parts of the portal redesign), the S owner (S1 to S28), and M2, M6 and M8 apart from their AI slices.
+- **Open, nobody yet:** Case Review.
+- **Waits for the owner:** see "Questions for the owner" at the end.
 
 ### M0. Chat and Verify
 
@@ -103,6 +180,13 @@ Transcription, recording, Zoom, Gmail and Outlook still wait: they need other pr
 - ✅ The plus menu (#245, no migration): one round plus button replaces the Ask, Check, Write, Do slider in the chat box. It adds files, photos, records, matters, dates and apps, and lists what Spector does under the same four headings.
 - ✅ Chat reads the firm's records on the clients and matters a question is about (#246, no migration), and proposes moving an event on a confirm card (#248, no migration).
 - ✅ A shared chat stays behind the walls of what it read (#250, `20261228000001_shared_chat_reads.sql`): each answer records the clients and matters its firm lines were of (`conversation_reads`) before it is given, and a member reads a chat shared with them only while they can read all of them. Lines that can't be recorded are left out of the answer.
+- ✅ Chat offers changes on a card, and nothing changes until someone presses Confirm: moving an event (#248), an edit to a document as a tracked suggestion, a change to an agreement's draft (#260), a field on a client or matter (#274), and an unsent draft in a firm channel (#280). Fixes from trying them on the live site: #272, #277, #282, #283, #285, #290, #292, #296. Cards aren't stored, so a reopened chat only says where one was. Invoices stay with the chat box's shortcut (owner). Open items are in OPEN-ITEMS under "From chat changes with a confirm card".
+- ✅ The case index (#249, #261, #264, migration `20261227000100_case_index.sql`): which case sits at a citation, from CourtListener's bulk files, in our own database. It's loaded on the live site with the files of Sep 30, 2026. A citation it holds costs no request, and a made-up one in an older volume is settled without one. It's refreshed by hand each quarter: [case-index.md](../runbooks/case-index.md).
+- ✅ Research reads opinions from the Caselaw Access Project first, with page numbers (#253). When CourtListener's limit is reached, it falls back to a web search and keeps only cases the index confirms (#266, #267, #269). A cite check asks a busy source again before it leaves a citation unchecked (#263).
+- **CourtListener's free key allows 5 requests a minute and 125 a day, for the whole product.** Research's searches and the treatment check still need it. #278 (our own copy of the opinions) is the way past that, and waits for a second database.
+- ✅ The support check's tie-breaker runs at `high` effort, not `max` (#243): it caught 9 of 9 in its live test, for less.
+- ✅ One blue mark, the same widths and headings on every page, and faster navigation (#257). One icon for each kind of record, `RecordIcon` in `components/brand/record-icon.tsx` (#286): use it wherever a record is drawn.
+- ✅ `/api/health` also says when the database's disk is filling up (#264), and answers 503 at 80%. Nothing watches it yet.
 - Every slice on M0's D and F lists has merged. The three F switches (`SPECTOR_WORKFLOW_READERS`, `SPECTOR_WORKFLOW_REVIEW`, `SPECTOR_WORKFLOW_EVENTS`) are unset on the hosted site.
 
 ### M1. Clients and matters, firm operations, intake and firm setup
@@ -127,7 +211,8 @@ Transcription, recording, Zoom, Gmail and Outlook still wait: they need other pr
 - ✅ Whoever leads a matter can open it (`clients/lead-on-the-team`, migration `20261228001017_lead_on_the_team.sql`): choosing a lead attorney puts them on the matter's team as a lead, when whoever chooses could add them there. When they couldn't, the choice stands only if the lead can open the matter as it is. A walled matter's team is its wall, so they're added to it first, on the matter's page. **A trigger does it wherever `matters.lead_id` is set, so a new place that sets it only has to say why it was refused:** hints `lead_cant_open` and `lead_not_on_team`, as `clients/property-actions.ts` does. **Being named a matter's lead attorney no longer says who can open it:** its team's leads, the owner and admins do (`private.can_decide_access`).
 - ✅ Firm setup Slice 5: documents and search (`firm-setup/slice5-documents`, migrations `20261228000610_record_search.sql` and `20261228000710_record_kinds.sql`): records found by what their pages say on a matter, across the firm and in ⌘K, and Word files, photos and scans as records beside PDFs. **A new kind of record goes in three places that have to agree:** `RECORD_TYPES` in `packages/db`, `lib/record-files.ts`, and the check, storage path and bucket in a migration. **What somebody searches for never goes in an address:** search routes are POSTs. **Whatever quotes a record reads `evidence_pages.text`, never `unshown`,** which holds a Word file's deletions, comments and hidden words. What was decided is under "As built (Slice 5)" in [phase-1-firm-setup.md](phase-1-firm-setup.md).
 - ✅ Conflict searches read other names (`clients/other-names-in-conflicts`, migration `20261228000810_other_names_in_conflicts.sql`): a person, client or organization is found by any name it goes by, and the hit says which. A matter's own search asks about its client's and parties' other names, and a name they get later (added, changed, or a merged record's) asks for another search. **What a search looks for in a name is `private.searched_words`;** only a name with the same words as one it asked about asks for nothing. An organization has a row for each role it's had on a matter, and its names are read from all of them (`private.same_party`).
-- 🌿 Follow-ups on top of it, in the same stack, with migrations up to `20261228001410`. The stack merges from the bottom, one pull request at a time, each migration pushed before the next merges.
+- ✅ Whoever is given a share or asked to cover is told (`firm-setup/slice4b-share-notices`, #316, migration `20261228001018_told_of_shares_and_covers.sql`). With #310, #314, #315 and #323, that is all of the stack but its last pull request.
+- 🌿 Left: that last one (an update held for review is sent only by an attorney), the slow conflict search, and the Viewer level. Their state is under "Right now".
 
 ### M2. Calendar
 
@@ -196,7 +281,7 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Slices 1 and 2: home and the editor
 - ✅ Slice 3: legal numbering, styles, tables, pages, headers and footers, footnotes (#110, #135), the table of contents (#139), spelling with a legal dictionary and the firm's words (#144), and images (#146)
 - ✅ The old-tab guard (#109) and kept text that's never deleted when someone else saves first (#126)
-- ✅ The small issues put off during Slice 3 (no migration; [m4-docs.md](m4-docs.md), Task 35). What's left of them is in OPEN-ITEMS under "From Docs, the small issues of Slice 3".
+- ✅ The small issues put off during Slice 3, and lists pasted from Word (#306, no migration; [m4-docs.md](m4-docs.md), Task 35). What's left of them is in OPEN-ITEMS under "From Docs, the small issues of Slice 3".
 - ✅ Slice 4, comments (Task 20): comments on documents, with their history (#148)
 - ✅ Slice 4, @mentions and Assign to (4b) (#169, migration `20261224005440_document_comment_mentions.sql`). Its open items are in OPEN-ITEMS under "From Docs @mentions and Assign to".
 - ✅ Slice 4, Suggesting and Viewing modes (4c) (#165, no migration). Its open items are in OPEN-ITEMS under "From Docs Suggesting and Viewing".
@@ -242,8 +327,8 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
   - ✅ Part 5, sending the form from Create client (#270, migration `20261228000220`): once an email is typed, a box sends the form: it makes the client and their link, and opens an email with it in the lawyer's mail app. What they answer lands on that client. The rules are in [phase-3-client-portal.md](phase-3-client-portal.md).
   - ✅ Part 6, the firm's own forms (#273, migration `20261228000320`): the Forms tab in Clients, thirteen ready-made forms, and one link where new clients pick what they need. The rules are under "The firm's own forms" in [phase-3-client-portal.md](phase-3-client-portal.md).
   - ✅ Part 7, the builder (#276, no migration): a form is changed where it stands, by dragging questions in and moving them. An attorney still has to read the thirteen templates.
-- 🔒 Fee tables and payments. Wait on M5.
-- 🔒 AI edits you keep or undo. Needs AI tool use, and the owner's yes to paid test runs.
+- ⬜ Fee tables and payments. The M5 owner's, after Invoicing's own slices.
+- ⬜ AI in Agreements: filling in, improving, adding clauses. The AI owner's, right after Docs' writing tasks. What it does and never does is under "AI slices" above.
 
 ### M7. Meetings
 
@@ -337,6 +422,22 @@ The public site: the landing page, sign-up, lawyer and intern profiles, the dire
 - **Don't start your own version of:** a landing or marketing page, public profiles, self-serve sign-up, or new-account onboarding.
 - **Tell the S owner first** if you change any of these: `proxy.ts`, the sign-up and sign-in screens, guided setup's first-visit redirect or the firm profile (M1), Settings → Team (M1), the intake form (M1), or the home page and composer (M0). The full list is in its plan.
 
+### C. The connector: Spector inside ChatGPT, Claude and Cursor
+
+A lawyer adds one personal link to their assistant, and it can use Spector from there. It's live. `/connect` is the public page that sets it up. The design, the roadmap and what each slice built are in [its design](../superpowers/specs/2026-12-27-spector-connector-design.md).
+
+- ✅ Slice 1: `check_draft` and `get_check` (#259, migration `20261228000100_connector_links.sql`), the page (#262) and its place in the site's menu (#288). A free link needs no account and lasts 7 days.
+- ✅ Slice 2: a member's own links, in Settings → Assistants, with their checks saved to their history (#275, migration `20261228000330_connector_member_links.sql`); `get_matter_context`, one read of a matter with where each thing came from (#279); `check_document`, which also compares a draft's facts with the matter's file (#281, migration `20261228000400_work_log_matter_fact_check.sql`).
+- ✅ Slice 3a: `draft_document` and `get_draft`, a first draft from a matter's own file, with a marked blank for whatever the file lacks (#287, #289, migration `20261228000401_work_log_matter_draft.sql`).
+- ✅ Slice 4: `export_word`, a draft or a checked document as a Word file, the checked one with its corrections as tracked changes (#291, #297, #302, #304).
+- 🔄 The review panel, step 0: a test page inside the conversation, only for a link that ends in `?panel=1` (#325). The owner has to open it in their own Claude and ChatGPT before steps 1 to 3 are built.
+- 🔒 `find_authorities`: waits for our own copy of the opinions (#278), or a larger CourtListener allowance.
+- ⬜ The demo test: the whole workflow in Claude and in ChatGPT, on a sample matter with planted mistakes.
+- **Before real client matters go through it at scale:** signing in from inside the assistant, a switch for each firm, and a log of every call.
+- **Two of its answers have no test set,** the fact comparison and the drafts, so publish no numbers for them.
+- **Rules for a new tool:** it reads as the link's owner, answers within the assistant's time limit or gives an id to ask again, never puts the lawyer's text in a log, and never calls a document "verified" as a whole.
+- Its switches are `SPECTOR_CONNECTOR` and the ones beside it in `.env.example`.
+
 **Picking up a 🌿 branch or a 🔄 draft.** Read its commits and its plan's slice first, and finish it rather than starting over. `wip` in a commit's title means the slice is unfinished. A branch that was cut before newer work merged needs `git rebase origin/main` (and the migration rename below) before you continue.
 
 ## Working together across computers
@@ -351,7 +452,7 @@ Each owner runs their own computer and their own Claude Code session, so you coo
 
 ## Shipping a slice
 
-**GitHub's CI is the gate (owner, Dec 28).** It runs on every pull request, drafts included: lint, types, every unit and database test, evals on recorded fixtures, the build, the Python service, and every migration on real Postgres. It takes about 20 minutes, so don't run the full suites on your own computer as well. **CI doesn't run the browser tests:** run your module's own once per pull request. A Claude Code session called **Merge desk** merges a ready pull request once CI is green, then pushes its migrations.
+**GitHub's CI is the gate (owner, Dec 28).** It runs on every pull request, drafts included: lint, types, every unit and database test, evals on recorded fixtures, the build, the Python service, and every migration on real Postgres. Its jobs run side by side, so don't run the full suites on your own computer as well. **CI doesn't run the browser tests:** run your module's own once per pull request, on GitHub (see "Browser tests" below). A Claude Code session called **Merge desk** merges a ready pull request once CI is green, then pushes its migrations.
 
 1. **Branch from the newest `main`:** `git fetch origin && git switch -c <module>/<slice-name> origin/main`. Don't branch from another branch.
 2. **Write the slice's tasks** in its plan file first: the files, the tests, and what's done when.
@@ -365,9 +466,29 @@ Each owner runs their own computer and their own Claude Code session, so you coo
 
 Then start the next slice from the newest `main`. Work on one slice at a time.
 
+**Reading CI.**
+- There are 13 checks, and they take about 7 minutes. GitHub runs about 20 jobs at once for the whole account, so with several pull requests open they queue.
+- **Only three checks, all green, means the pull request conflicts with `main`.** The others don't start until you merge `main` in.
+- To run one failed job again: `gh run rerun --job <id>`. Do it once. If it fails twice, it's real until you've shown otherwise.
+- **A pull request that sits on another one** shows both one's commits. When the lower one merges, point yours at `main` before you mark it Ready, or it merges into the lower branch.
+- **Don't push to a green pull request only to touch up this file:** each push runs CI again.
+
 **Browser tests.**
+- **Run them on GitHub,** not on your computer. Push your branch, then:
+
+  ```bash
+  gh workflow run browser-tests.yml -f branch=<branch or full commit> -f specs="local-invoices local-payments"
+  gh workflow run browser-tests.yml -f branch=<branch> -f project=messages      # the whole project
+  gh workflow run browser-tests.yml -f branch=<branch> -f specs="local-early" -f production=true
+  ```
+
+  Many files are split over several machines. Each has its own server, page reader and seeded database, on Linux and in UTC, as the live site is.
+- **Read a part as soon as it ends:** its notes on the run's page give the counts ("Results") and name every skipped test ("Skipped"). A test that skipped itself proves nothing. The full logs open when the whole run is done, and a failed part keeps its traces for three days.
+- **A failure that `main` has too isn't yours.** Run the same file with `-f branch=main` to find out. The six that failed on `main` on Dec 28 are fixed (#324). In that same fix, the closing statement's table fits its page on Windows.
+- **Every run is listed under `main`,** whatever branch it tests. Note the run's number when you start it: the branch is only in the run's log.
+- Left out, because a shared machine's timings mean nothing: `docs-performance` and `messages-speed`. Run those on a quiet computer.
 - `pnpm e2e` is out of date: its sign-in helper no longer matches the page. CI never ran it.
-- Use the local-mode tests, which run on the app's own small database:
+- On your own computer, for one file while you write it, the local-mode tests run on the app's own small database:
 
   ```bash
   pnpm --filter @spector/web exec playwright install --only-shell chromium   # once
@@ -375,7 +496,6 @@ Then start the next slice from the newest `main`. Work on one slice at a time.
   ```
 
 - Add your module's specs as `e2e/local-*.spec.ts` (Agreements' `local-agreements-sign.spec.ts` is the example).
-- The Docs owner runs all of `pnpm --filter @spector/web e2e:docs`, which takes about 15 minutes.
 
 ## Migrations
 
@@ -388,7 +508,8 @@ Then start the next slice from the newest `main`. Work on one slice at a time.
 
 - Several owners add migrations at once, so the last two digits of a version are your module's code: M0 `00`, M1 `10`, M2 `20`, M3 `30`, M4 `40`, M5 `50`, M6 `60`, M7 `70`, M8 `80`, and work outside M0–M8 (such as S) `90`. For a second file in the same slice, use the next number (`11`, `12`).
 - Take the newest version on `main`, add at least one to the minutes, and end it with your code. If the newest is `20261224003910`, the M2 owner writes `20261224004020_<name>.sql`.
-- If `main` gains a newer file before yours merges, rename yours after it and leave its contents alone. Merge desk does this when it merges, but check before you mark the pull request ready.
+- If `main` gains a newer file before yours merges, rename yours after it and leave its contents alone. When several pull requests with migrations are waiting, Merge desk gives each its number at its turn, so nobody renames twice.
+- **No new number is needed for a new kind of AI use:** once #317 is in, the work log takes any name of the form `<product>_<what it does>`.
 - Never edit a file that has been merged. Every new table needs row-level security and a test in `packages/db/test/`.
 
 **Locks.** A migration that changes tables people are using takes them all at the start, or none of them yet. One after another, it can deadlock with somebody at work, and Postgres stops one of the two.
@@ -407,6 +528,8 @@ Then start the next slice from the newest `main`. Work on one slice at a time.
 3. Preview: `supabase db push --dry-run --linked --workdir ../spector-live`. It must list the new files and nothing else. If it doesn't, stop and ask.
 4. Push: the same command without `--dry-run`. Preview again; it should say the database is up to date. Then delete the folder.
 5. Check: once the merge's deploy has finished, `curl -s https://spector-zeta.vercel.app/api/health` must show `"schema":"current"`. `"behind"` means the live database lacks a migration the live code was built with (the check answers 503 until it's pushed); `"unknown"` means it couldn't read the database's record of migrations. Production runs with `SPECTOR_ENV=production` (owner, Dec 22), so there `/api/health` shows only `status` and `schema` and no longer lists `pendingMigrations`. To see which files are missing, run the dry run in step 3.
+
+If the Supabase tool won't start and complains about Docker, put `DOCKER_CONTEXT=default` in front of the command. Pushing doesn't need Docker, but the tool stops when the computer's Docker setting names something that's gone. Check it with `supabase projects list` before you merge, not after.
 
 Never use `--include-all`, and never apply a change through Supabase's website or Claude's Supabase connection. Either one leaves the live database's record of migrations out of step with the repo. Only the owner, or someone they give access to, does this.
 
@@ -515,6 +638,9 @@ grep -lE "function (public|private)\.agreement_sign\(" supabase/migrations/*.sql
 - **Turbo's test cache doesn't see migrations.** The `test` task's hash leaves out `supabase/migrations`, so after a change to a migration alone, `turbo run test` can replay an old pass as a cache hit. Run the gates with `--force`.
 - **A production build leaves its route types behind.** `e2e:messages` builds into `apps/web/.next-e2e`, and its `types/validator.ts` names that build's routes. `pnpm typecheck` on another branch then fails on routes it doesn't have. Delete `apps/web/.next-e2e` before typechecking a different head in the same folder.
 - **A busy computer fails tests that are fine.** Timing and randomized tests hit their limits under load. Run one gate run at a time, and run a failed file alone before you believe it. To give slow tests more time without changing what they check: `pnpm exec turbo run test --continue -- --testTimeout=60000 --hookTimeout=180000`.
+- **A conflict search is sometimes many times slower** (Dec 28). Postgres picks a bad plan when it last counted a table while it was nearly empty: 11.6 seconds against 0.14 for the same search. A real firm could meet it just after an import. In CI it shows as `other-names.test.ts` timing out at 20 seconds. The M1 owner is fixing the queries; until then, run that one job again.
+- **Two rows written one after the other can carry the same time.** The in-memory database's clock ticks in whole milliseconds, so a test that asks what came after something has to wait a few milliseconds in between.
+- **A test about a limit "in 15 minutes" fails when the clock crosses the quarter hour.** Fix the date in the test: `vi.useFakeTimers({ toFake: ["Date"] })`.
 - **Known flakes that pass when run alone:**
   - the conflict-search speed test in `packages/db/test/crm.test.ts`
   - the access-code audit test in `agreement-access-codes.test.ts` (a random id can contain the letters it looks for)
@@ -549,6 +675,13 @@ grep -lE "function (public|private)\.agreement_sign\(" supabase/migrations/*.sql
 9. **When may Google read the articles?** Not yet (owner, Dec 23). On the owner's word, set `SPECTOR_BLOG_INDEXING=open` in Vercel and deploy again.
 10. **Which lawyer reads the 140 articles that state law, and the templates?** The articles wait for one. The templates don't: we read the law behind each, but no lawyer has. `docs/OPEN-ITEMS.md` (From S, Slice 18) says where to start.
 11. **May Florida lawyers be listed?** Florida's Rule 4-7.22 has requirements for anyone who publishes lawyers' listings together and gains from the referrals. A lawyer should say whether a free directory beside a paid workspace is one, before the first Florida lawyer is listed.
+
+12. **A yes for each paid AI test.** The list and the costs are under "Right now". Nothing runs without one.
+13. **Where does our copy of the court opinions go?** It's about 118 GB, and the live database holds 8. It needs a database of its own (#278). Until then Research and the connector live with CourtListener's 125 requests a day, or the owner asks them for a larger allowance.
+14. **Does the connector's panel show in your Claude and ChatGPT?** About ten minutes with your own accounts: add a link that ends in `?panel=1` and check a document (#325).
+15. **Who gets told when the site is in trouble?** `/api/health` answers 503 when the database is behind or nearly full, but nothing watches it. An outside uptime monitor pointed at it is enough.
+16. **Which services for recording and transcription?** Meetings' recording, transcripts and Zoom wait for them, as Gmail and Outlook wait for theirs.
+17. **What should About say?** It needs your story and names.
 
 ## Your first message to Claude Code
 
