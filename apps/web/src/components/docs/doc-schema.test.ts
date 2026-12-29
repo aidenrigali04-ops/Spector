@@ -162,7 +162,7 @@ describe("the document schema", () => {
           "taskList": [],
           "text": [],
         },
-        "schema": 8,
+        "schema": 9,
         "settings": [
           "differentFirstPage",
           "firstFooter",
@@ -170,6 +170,7 @@ describe("the document schema", () => {
           "footer",
           "header",
           "headingNumbering",
+          "language",
           "styles",
         ],
       }
