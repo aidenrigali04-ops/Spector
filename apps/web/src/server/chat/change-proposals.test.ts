@@ -249,6 +249,8 @@ describe("what the answer is told about a change asked for", () => {
     expect(changeNote(q, false)?.is).toContain("NO card is shown");
     expect(changeNote(q, null)?.is).toContain("when the item was found");
     expect(changeNote("what is on my calendar", true)).toBeNull();
+    // Every field a card can change is named, or the answer says Spector can't change it (seen live: industry).
+    for (const field of ["email", "phone", "address", "website", "industry", "status", "jurisdiction", "fee terms"]) expect(changeNote(q, false)?.is).toContain(field);
   });
 });
 
