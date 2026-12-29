@@ -235,9 +235,9 @@ export async function renameChat(id: string, next: string, before: string, notif
 /**
  * A chat's header (Claude-style): its title with a chevron that opens the chat's menu (ChatMenu), and a Share
  * button at the right for the owner. Rename edits the title in place. A chat started beside an agreement has that
- * agreement before its title: it opens with the chat beside it.
+ * agreement before its title: it opens with the chat beside it. Deleted, it leads to `home`, where a new one starts.
  */
-export function ChatBar({ chat, agreement = null }: { chat: ChatMenuChat; agreement?: { id: string; title: string } | null }) {
+export function ChatBar({ chat, agreement = null, home = HOME_PATH }: { chat: ChatMenuChat; agreement?: { id: string; title: string } | null; home?: string }) {
   const router = useRouter();
   const shell = useContext(ShellContext);
   const [renaming, setRenaming] = useState(false);
@@ -292,7 +292,7 @@ export function ChatBar({ chat, agreement = null }: { chat: ChatMenuChat; agreem
                 if (c.kind === "pinned") setPinned(c.value);
                 else if (c.kind === "archived") setArchived(c.value);
                 else if (c.kind === "matter") router.refresh();
-                else router.push(HOME_PATH);
+                else router.push(home);
               }}
               trigger={
                 <button

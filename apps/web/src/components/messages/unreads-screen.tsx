@@ -5,10 +5,12 @@ import { CheckCheck } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { SpectorMark } from "@/components/brand/logos";
 import { useShell } from "@/components/shell/shell-context";
 import { Button, EmptyState } from "@/components/ui";
 import { readConversation, unreadEverything } from "@/server/messages/sidebar-actions";
 import type { UnreadConversations, UnreadPlace } from "@/server/messages/unreads";
+import { CatchUpCard, useCatchUp } from "./catch-up";
 import { useGo } from "./connection";
 import { useLeftAt } from "./left";
 import { useLive } from "./live";
@@ -23,6 +25,8 @@ export interface UnreadsScreenProps extends UnreadConversations {
   canModerate: boolean;
   timeZone: string;
   now: string;
+  /** Whether Spector can catch them up on it. */
+  catchUp?: boolean;
 }
 
 /** What's new in each of your conversations, on one page, to read and mark as read. A fresh visit starts over. */
@@ -80,7 +84,7 @@ function Screen(props: UnreadsScreenProps) {
   );
 }
 
-function List({ places, messages, authors, asOf, more, shown, onMark }: UnreadsScreenProps & { shown: Shown[]; onMark: (id: string, to: Shown["read"]) => void }) {
+function List({ places, messages, authors, asOf, more, shown, onMark, catchUp }: UnreadsScreenProps & { shown: Shown[]; onMark: (id: string, to: Shown["read"]) => void }) {
   const { rows, learn } = useMessages();
   const { reload } = useLive();
   const readAll = useReadAll();
@@ -108,6 +112,7 @@ function List({ places, messages, authors, asOf, more, shown, onMark }: UnreadsS
       }
     >
       <div {...scroll} className="min-h-0 flex-1 overflow-y-auto">
+        {catchUp ? <CatchMeUp offered={places.length > 0} /> : null}
         {shown.length ? (
           <ul className="mx-auto flex max-w-4xl flex-col gap-5 p-5">
             {shown.map((s) => (
@@ -120,6 +125,26 @@ function List({ places, messages, authors, asOf, more, shown, onMark }: UnreadsS
         {more ? <p className="px-5 pb-6 text-center text-sm text-muted">There’s more in other conversations. It comes here as you mark these as read.</p> : null}
       </div>
     </ViewFrame>
+  );
+}
+
+/** Asks Spector what's in all of it. What it said stays until it's dismissed, read or not. */
+function CatchMeUp({ offered }: { offered: boolean }) {
+  const { me, rows, timeZone } = useMessages();
+  const catchUp = useCatchUp(me.id, null);
+  const ask = useRef<HTMLButtonElement>(null);
+  if (!offered && !catchUp.asked) return null;
+  return (
+    <div className="mx-auto flex max-w-4xl flex-col gap-3 px-5 pt-5">
+      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
+        <Button ref={ask} size="sm" onClick={() => void catchUp.ask(null)}>
+          <SpectorMark size={14} />
+          Catch me up
+        </Button>
+        What was asked of you, decided and changed. Nothing is marked as read.
+      </p>
+      <CatchUpCard catchUp={catchUp} rows={rows} timeZone={timeZone} onDone={() => ask.current?.focus()} />
+    </div>
   );
 }
 

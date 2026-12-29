@@ -1,0 +1,13 @@
+[
+  {
+    "when": "Redlines by Thursday",
+    "items": [
+      { "text": "Read the settlement markup", "from": ["I'll read it tonight"], "owner": "Dana", "due": "tonight", "deadline": false },
+      { "text": "Redline section 5.1", "from": ["can you take 5.1", "Redlines by Thursday"], "owner": "Priya", "due": "by Thursday", "deadline": false }
+    ]
+  },
+  {
+    "when": "Bellhaven's counsel sent their markup on the settlement terms",
+    "items": [{ "text": "Compare the new indemnity language with the last draft", "from": ["I'll compare the two"], "owner": "Priya", "due": null, "deadline": false }]
+  }
+]

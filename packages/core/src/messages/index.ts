@@ -21,3 +21,4 @@ export * from "./quiet";
 export * from "./when";
 export * from "./commands";
 export * from "./notify";
+export * from "./spector";

@@ -1,6 +1,6 @@
 "use client";
 
-import { compareMessages, firstUnreadReply, groupMessages, isAfter, repliesLabel, type MessageRow, type Typed } from "@spector/core/messages";
+import { compareMessages, firstUnreadReply, groupMessages, isAfter, isDirect, repliesLabel, type MessageRow, type Typed } from "@spector/core/messages";
 import { Bell, BellOff, ChevronLeft, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type Ref, type RefObject } from "react";
 import { Button, IconButton } from "@/components/ui";
@@ -10,10 +10,13 @@ import type { ChannelView } from "@/server/messages/channel";
 import type { ComposerData } from "@/server/messages/panels";
 import type { ThreadPage } from "@/server/messages/threads";
 import { earlierReplies, followThread, markUnread, openThread, readThread } from "@/server/messages/thread-actions";
+import { ActionItemsCard, useActionItems } from "./action-items";
 import { Composer, type ComposerHandle, type Outgoing } from "./composer";
 import { useLive } from "./live";
 import { Message, NewLine, useList } from "./message";
 import { BACK } from "./phone";
+import { SpectorCard, useSpector } from "./spector";
+import { SpectorMenu } from "./spector-menu";
 import { offline, useMessages } from "./use-messages";
 
 /** A thread as it was read. */
@@ -182,13 +185,15 @@ export function Thread({
   onFocus: () => void;
   onClose: () => void;
 }) {
-  const { timeZone } = useMessages();
+  const { timeZone, me, learn, rows } = useMessages();
+  const spector = useSpector(me.id, channel.id, rootId);
+  const todo = useActionItems(me.id, channel.id, rootId);
   const scroller = useRef<HTMLDivElement>(null);
   const spot = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState<Typed | null | undefined>(page?.draft);
   const [tries, setTries] = useState(0);
   const thread = useThread(channel.id, rootId, page, box, () => scroller.current?.scrollTo({ top: 0 }));
-  const { root, held, following, problem, setProblem, begin, seen, follow, list, send } = thread;
+  const { root, replies, held, following, problem, setProblem, begin, seen, follow, list, send } = thread;
   const loaded = held !== null;
 
   useEffect(() => {
@@ -237,6 +242,14 @@ export function Thread({
         </button>
         <h2 className="shrink-0 text-[17px] font-semibold text-ink">Thread</h2>
         <p className="min-w-0 flex-1 truncate pl-1 text-sm text-muted">{channel.title}</p>
+        {replies.length ? (
+          <SpectorMenu
+            choices={[
+              ...(data.spector ? [{ name: "Summarize this thread", does: () => void spector.ask(null) }] : []),
+              ...(data.tasks && !isDirect(channel.kind) ? [{ name: "Find action items", does: () => void todo.ask() }] : []),
+            ]}
+          />
+        ) : null}
         {held ? (
           <IconButton label={following ? "Turn off notifications for replies" : "Get notified about new replies"} onClick={() => void follow()}>
             {following ? <Bell /> : <BellOff />}
@@ -270,8 +283,10 @@ export function Thread({
           ) : null}
         </div>
       </div>
+      <SpectorCard spector={spector} channelId={channel.id} thread={rootId} canPost={channel.canPost} rows={rows} onShared={(m) => learn([m], [])} onDone={() => box.current?.focus()} />
+      <ActionItemsCard todo={todo} thread={rootId} onDone={() => box.current?.focus()} />
       {channel.canPost ? (
-        <Composer ref={box} channel={channel} thread={rootId} data={{ ...data, draft }} timeZone={timeZone} autoFocus={autoFocus} onSend={send} onEditLast={list.editLast} onFocus={onFocus} />
+        <Composer ref={box} channel={channel} thread={rootId} data={{ ...data, draft }} timeZone={timeZone} autoFocus={autoFocus} onSend={send} onAsk={data.spector ? (question, namesRecord) => void spector.ask(question, namesRecord) : undefined} onEditLast={list.editLast} onFocus={onFocus} />
       ) : (
         <p className="m-4 mt-0 rounded-md border border-line bg-surface px-4 py-3 text-sm text-muted" role="status">
           {channel.archivedAt ? "This channel is archived, and no one can reply in it." : "You can't reply in this conversation."}

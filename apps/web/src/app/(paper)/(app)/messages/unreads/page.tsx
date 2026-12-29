@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { UnreadsScreen } from "@/components/messages/unreads-screen";
 import { ViewFrame } from "@/components/messages/view-frame";
+import { aiFeatureOn } from "@/lib/ai-features";
 import { unreadConversations } from "@/server/messages/unreads";
 import { administers, getViewer } from "@/server/viewer";
 
@@ -25,6 +26,7 @@ async function Unreads() {
       canModerate={administers(viewer.role)}
       timeZone={viewer.firm.timezone}
       now={new Date().toISOString()}
+      catchUp={aiFeatureOn(process.env, "messages-catch-up")}
     />
   );
 }

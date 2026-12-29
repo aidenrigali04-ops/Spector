@@ -2,6 +2,7 @@
 
 import { fold } from "@spector/core";
 import {
+  askedOf,
   emojiByCode,
   isAddress,
   linkAt,
@@ -12,6 +13,7 @@ import {
   pickLabel,
   prefixLines,
   searchEmoji,
+  SPECTOR_NAME,
   withTone,
   wrapSelection,
   type Command,
@@ -21,6 +23,7 @@ import {
 } from "@spector/core/messages";
 import { Bold, Code, Italic, Link2, List, ListOrdered, SquareCode, Strikethrough, TextQuote } from "lucide-react";
 import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
+import { SpectorMark } from "@/components/brand/logos";
 import { RecordIcon } from "@/components/brand/record-icon";
 import { Avatar, Button, Dialog, Field, IconButton, Input } from "@/components/ui";
 import { cn } from "@/lib/cn";
@@ -101,6 +104,8 @@ function wordsIn(text: string, from: number, to: number): [number, number] {
   return words.trim() ? [to - words.trimStart().length, from + words.trimEnd().length] : [from, to];
 }
 
+const SUGGEST_SPECTOR: Suggestion = { key: "spector", label: SPECTOR_NAME, about: "Answers only you", art: <SpectorMark size={20} />, insert: `@${SPECTOR_NAME}` };
+
 const PAUSE_MS = 150;
 /** @ looks for records from this many letters. */
 const LETTERS = 2;
@@ -158,10 +163,12 @@ export interface TypingOptions {
   wide: boolean;
   /** The commands for what's typed after a / that begins the message, where there are any. */
   commands?: (typed: string) => Command[];
+  /** Spector can be asked: @ offers it first, where the message begins. */
+  spector?: boolean;
 }
 
 /** One field that a message is typed in. The caller draws it, and what's around it. */
-export function useTyping({ typed: { text, mentions: picks }, onTyped, data, wide, commands }: TypingOptions) {
+export function useTyping({ typed: { text, mentions: picks }, onTyped, data, wide, commands, spector = false }: TypingOptions) {
   const field = useRef<HTMLTextAreaElement>(null);
   const select = useRef<[number, number] | null>(null);
   /** The picks that go with what's being put in the field. */
@@ -225,7 +232,8 @@ export function useTyping({ typed: { text, mentions: picks }, onTyped, data, wid
   const word = shut ? null : completing(text, caret, picks);
   /** The pick that stands whole before the caret, while another name could go on from it. */
   const kept = word?.sign === "@" ? pickedAt(text.slice(word.from + 1), picks) : null;
-  const records = !(commands && namesNoRecords(text));
+  const first = spector && word?.sign === "@" && !text.slice(0, word.from).trim();
+  const records = !(commands && namesNoRecords(text)) && !(first && askedOf({ text, mentions: picks }));
   const found = useRecords(word?.sign === "@" && records ? word.query : "");
   const { names, refresh } = useNames();
   const naming = word?.sign === "#";
@@ -237,7 +245,7 @@ export function useTyping({ typed: { text, mentions: picks }, onTyped, data, wid
     : word.sign === "/" ? (commands?.(word.query) ?? []).map(suggestCommand)
     : word.sign === ":" ? suggestEmoji(word.query, tone)
     : word.sign === "#" ? suggestChannels(word.query, names?.channels ?? [])
-    : [...suggestPeople(word.query, data.people, picks), ...(wide ? suggestWide(word.query) : []), ...suggestRecords(found, picks)];
+    : [...(first && fold(SPECTOR_NAME).startsWith(plain(word.query)) ? [SUGGEST_SPECTOR] : []), ...suggestPeople(word.query, data.people, picks), ...(wide ? suggestWide(word.query) : []), ...suggestRecords(found, picks)];
   // What's picked already comes first: going on from here keeps it, and another takes choosing.
   const rest = kept ? others.filter((s) => s.key !== kept.id) : others;
   const suggestions = kept && rest.length ? [suggestKept(kept), ...rest] : rest;

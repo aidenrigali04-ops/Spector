@@ -1,5 +1,5 @@
 import "server-only";
-import { excerpt, matchRanges, named, parseSearch, searchesFor, searchQuery, searchTimes, type ChannelKind, type Excerpt, type MessageFile, type SearchKey, type SearchPart } from "@spector/core/messages";
+import { excerpt, findsWords, matchRanges, named, parseSearch, searchesFor, searchQuery, searchTimes, type ChannelKind, type Excerpt, type MessageFile, type SearchKey, type SearchPart } from "@spector/core/messages";
 import type { Queryable } from "@spector/db";
 import { asViewer, rows } from "@/server/sql";
 import { ROLE_LABELS, type FirmRole, type Viewer } from "@/server/viewer";
@@ -150,35 +150,50 @@ interface Counted<T> {
 /** SQL for one kind of search, and its fifteen parameters. */
 const FIND = "public.message_search($1, $2, $3, $4::uuid[], $5::uuid[], $6::uuid[], $7::uuid[], $8::uuid[], $9::text[], $10::text[], $11::timestamptz, $12::timestamptz, $13, $14, $15) with ordinality s (message_id, file_id, total, n)";
 
+/** What a search asks of message_search: its words, the names in it, and the fifteen parameters for a page of either kind. */
+async function askedFor(q: Queryable, viewer: Viewer, parts: readonly SearchPart[], sort: SearchSort) {
+  const words = searchQuery(parts);
+  const names = await namesIn(q, viewer, parts);
+  const { since, until } = searchTimes(parts, new Date(), viewer.firm.timezone);
+  const said = (key: SearchKey) => {
+    const values = parts.filter((p) => p.key === key).map((p) => p.value.toLowerCase());
+    return values.length ? values : null;
+  };
+  const asks = (files: boolean, take: number, from: number) => [
+    viewer.firm.id,
+    files,
+    words,
+    names.channels,
+    names.notChannels,
+    names.authors,
+    names.notAuthors,
+    names.addressed,
+    said("has"),
+    said("is"),
+    since,
+    until,
+    sort === "newest",
+    take,
+    from,
+  ];
+  return { words, names, asks };
+}
+
+/** The messages a search finds that match it best, closest first, and how many it finds. None when it has no words. */
+export async function closestTo(q: Queryable, viewer: Viewer, text: string, take: number): Promise<{ ids: string[]; of: number }> {
+  const parts = parseSearch(text.slice(0, LONGEST));
+  if (!findsWords(parts)) return { ids: [], of: 0 };
+  const { asks } = await askedFor(q, viewer, parts, "relevant");
+  const found = await rows<{ id: string; of: number }>(q, `select s.message_id as id, s.total::int as of from ${FIND} order by s.n`, asks(false, take, 0));
+  return { ids: found.map((m) => m.id), of: found[0]?.of ?? 0 };
+}
+
 /** `text` as it's typed in the box: what one tab finds, from `skip` on, and how much each of them does. */
 export async function search(text: string, tab: SearchTab, sort: SearchSort, skip = 0): Promise<Search> {
   const parts = parseSearch(text.slice(0, LONGEST));
   if (!searchesFor(parts)) return { state: "empty" };
   return asViewer(async (q, viewer): Promise<Search> => {
-    const words = searchQuery(parts);
-    const names = await namesIn(q, viewer, parts);
-    const { since, until } = searchTimes(parts, new Date(), viewer.firm.timezone);
-    const said = (key: SearchKey) => {
-      const values = parts.filter((p) => p.key === key).map((p) => p.value.toLowerCase());
-      return values.length ? values : null;
-    };
-    const asks = (files: boolean, take: number, from: number) => [
-      viewer.firm.id,
-      files,
-      words,
-      names.channels,
-      names.notChannels,
-      names.authors,
-      names.notAuthors,
-      names.addressed,
-      said("has"),
-      said("is"),
-      since,
-      until,
-      sort === "newest",
-      take,
-      from,
-    ];
+    const { words, names, asks } = await askedFor(q, viewer, parts, sort);
     const count = async (files: boolean) => (await rows<{ total: number }>(q, `select s.total::int as total from ${FIND}`, asks(files, 1, 0)))[0]?.total ?? 0;
 
     const messages =

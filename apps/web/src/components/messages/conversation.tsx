@@ -1,6 +1,6 @@
 "use client";
 
-import { channelLine, compareMessages, groupMessages, inConversation, isAfter, isDirect, isNewsTo, messageFullTime, messageTime, sinceWhen, untilText, type MessageRow } from "@spector/core/messages";
+import { CATCH_UP_FROM, channelLine, compareMessages, groupMessages, inConversation, isAfter, isDirect, isNewsTo, messageFullTime, messageTime, sinceWhen, untilText, type MessageRow } from "@spector/core/messages";
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Button } from "@/components/ui";
 import { scrollWithin } from "@/lib/scroll-within";
@@ -10,6 +10,8 @@ import type { HistoryPage, Unread } from "@/server/messages/history";
 import type { ComposerData } from "@/server/messages/panels";
 import type { Reading } from "@/server/messages/prefs";
 import { markUnread } from "@/server/messages/thread-actions";
+import { ActionItemsCard, useActionItems } from "./action-items";
+import { CatchUpCard, useCatchUp } from "./catch-up";
 import { ChannelIntro } from "./channel-intro";
 import { Composer, type ComposerHandle, type Outgoing } from "./composer";
 import { useGo } from "./connection";
@@ -17,6 +19,7 @@ import { JoinBar } from "./join-bar";
 import { typingLine, useLive } from "./live";
 import { Message, NewLine, useList } from "./message";
 import { usePersonState } from "./presence";
+import { SpectorCard, useSpector } from "./spector";
 import { useCommands } from "./use-commands";
 import { offline, useMessages } from "./use-messages";
 
@@ -72,6 +75,9 @@ interface News {
 export function Conversation({ channel, initial, unread, start, reading, announce, composer: data, target, again, shown, beside, box, autoFocus, onFocus }: ConversationProps) {
   const go = useGo();
   const { me, rows, timeZone, now, learn, say } = useMessages();
+  const spector = useSpector(me.id, channel.id, null);
+  const catchUp = useCatchUp(me.id, channel.id);
+  const todo = useActionItems(me.id, channel.id, null);
   const { typing, reload } = useLive();
   const scroller = useRef<HTMLDivElement>(null);
   const newLineRef = useRef<HTMLDivElement>(null);
@@ -119,6 +125,9 @@ export function Conversation({ channel, initial, unread, start, reading, announc
   /** Whether the line is among what's loaded, and in view. */
   const lineHere = here.some((r) => r.id === first);
   const [lineSeen, setLineSeen] = useState(true);
+  // A few new messages are quicker read. Spector reads a direct message only when it's asked in it.
+  const lineAt = here.find((r) => r.id === first);
+  const catchesUp = Boolean(data.catchUp && lineAt && !isDirect(channel.kind) && here.filter((r) => isNewsTo(me.id)(r) && compareMessages(r, lineAt) >= 0).length >= CATCH_UP_FROM);
 
   // A copied link opens at its message, in the middle of the view; where you left off is at the top. It's there before
   // the first look at what's on screen, so nothing below it is read by that.
@@ -317,7 +326,22 @@ export function Conversation({ channel, initial, unread, start, reading, announc
               </div>
               {day.messages.map(({ message: m, startsGroup, run }) => (
                 <div key={m.id} ref={m.id === target ? targetRef : undefined}>
-                  {m.id === first ? <NewLine ref={newLineRef} /> : null}
+                  {m.id === first ? (
+                    <NewLine ref={newLineRef}>
+                      {catchesUp ? (
+                        <Button
+                          variant="link"
+                          size="sm"
+                          onClick={() => {
+                            // One card at a time over the composer.
+                            void catchUp.ask(m.id);
+                          }}
+                        >
+                          Catch me up
+                        </Button>
+                      ) : null}
+                    </NewLine>
+                  ) : null}
                   {m.kind === "message" ? <Message message={m} startsGroup={startsGroup} item={list.item(m)} highlighted={m.id === target} /> : <ChannelLine rows={run ?? [m]} />}
                 </div>
               ))}
@@ -329,6 +353,9 @@ export function Conversation({ channel, initial, unread, start, reading, announc
         {typingLine(typing.channel === channel.id ? typing.people.filter((t) => t.id !== me.id) : []) ?? paused}
       </p>
       {channel.canPost && !channel.joined && !isDirect(channel.kind) ? <JoinBar channel={channel} onJoined={() => box.current?.focus()} /> : null}
+      <SpectorCard spector={spector} channelId={channel.id} thread={null} canPost={channel.canPost} rows={rows} onShared={(m) => learn([m], [])} onDone={() => box.current?.focus()} />
+      <ActionItemsCard todo={todo} thread={null} onDone={() => box.current?.focus()} />
+      <CatchUpCard catchUp={catchUp} inChannel rows={rows} timeZone={timeZone} onDone={() => box.current?.focus()} className="mx-4 mb-2 max-h-[min(24rem,50%)]" />
       {channel.canPost ? (
         <Composer
           key={channel.id}
@@ -344,6 +371,13 @@ export function Conversation({ channel, initial, unread, start, reading, announc
           }}
           onSchedule={schedule}
           onCommand={commands.run}
+          onAsk={
+            data.spector
+              ? (question, namesRecord) => {
+                  void spector.ask(question, namesRecord);
+                }
+              : undefined
+          }
           onEditLast={list.editLast}
           onFocus={onFocus}
         />

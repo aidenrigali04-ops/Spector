@@ -37,6 +37,16 @@ export const WORK_PURPOSES = [
   "docs_summarize",
   /** Rewriting what's selected in a document, for the person to put in as a suggestion. */
   "docs_rewrite",
+  /** Answering a question about a conversation in Messages, from what was said in it. */
+  "messages_ask",
+  /** Summing up a thread in Messages. */
+  "messages_thread",
+  /** What's new to someone in their conversations in Messages. */
+  "messages_catch_up",
+  /** Answering what was typed in Messages' search, from the messages it found. */
+  "messages_search",
+  /** Finding what someone still has to do in a conversation in Messages. */
+  "messages_tasks",
   /** Answering a question on a meeting's page, from its typed notes and the firm's records. */
   "meetings_ask",
   /** Summing up a meeting's typed notes. */

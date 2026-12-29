@@ -1,15 +1,17 @@
 "use client";
 
-import { listTime, parseSearch, SEARCH_HAS, SEARCH_IS, searchText, type SearchHas, type SearchIs, type SearchKey, type SearchPart } from "@spector/core/messages";
+import { findsWords, listTime, parseSearch, SEARCH_HAS, SEARCH_IS, searchText, type SearchHas, type SearchIs, type SearchKey, type SearchPart } from "@spector/core/messages";
 import { ChevronDown, Hash, Lock, MessageCircle, Search as SearchIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { SpectorMark } from "@/components/brand/logos";
 import { Avatar, Badge, Button, Chip, Kbd, Segmented, TabPanel, Tabs } from "@/components/ui";
 import { openDirect } from "@/server/messages/people-actions";
 import type { Found, FoundChannel, FoundFile, FoundMessage, FoundPerson, Search, SearchSort, SearchTab } from "@/server/messages/search";
 import { moreFound } from "@/server/messages/search-actions";
 import { useGo } from "./connection";
+import { FoundAnswerCard, useFoundAnswer } from "./found-answer";
 import { useLeft, useLeftAt } from "./left";
 import { FileRow, fileSize } from "./message-files";
 import { PresenceDot, usePersonState } from "./presence";
@@ -41,6 +43,8 @@ export interface SearchScreenProps {
   result: Search;
   timeZone: string;
   now: string;
+  /** Whoever is searching, when they can ask Spector to answer from what's found. */
+  asker?: string | null;
 }
 
 /** What a search found, by tab: messages, files, channels and people. Each search starts over. */
@@ -85,7 +89,7 @@ const keyOf = (tab: SearchTab, sort: SearchSort) => (narrows(tab) ? `${tab} ${so
 /** The page that came, after what there was: once each, though a message sent meanwhile moves the rest along. */
 const joined = <T extends { id: string }>(had: readonly T[], more: readonly T[]): T[] => [...had, ...more.filter((x) => !had.some((h) => h.id === x.id))];
 
-function Results({ text, tab: firstTab, sort: firstSort, first, timeZone, now: loadedAt }: SearchScreenProps & { first: Found }) {
+function Results({ text, tab: firstTab, sort: firstSort, first, timeZone, now: loadedAt, asker = null }: SearchScreenProps & { first: Found }) {
   const now = useClock(loadedAt);
   const [{ tab, sort }, setView] = useLeft(`search ${text}`, { tab: firstTab, sort: firstSort });
   const [held, setHeld] = useState<ReadonlyMap<string, Found>>(() => new Map([[keyOf(firstTab, firstSort), first]]));
@@ -162,6 +166,7 @@ function Results({ text, tab: firstTab, sort: firstSort, first, timeZone, now: l
               {u.key === "in" ? "No channel or conversation" : "No one"} here is named “{u.value}”.
             </p>
           ))}
+          {tab === "messages" && asker && counts.messages && findsWords(parts) ? <Answer asker={asker} text={text} timeZone={timeZone} /> : null}
           {!found ? (
             <p role="status" className="px-5 py-6 text-sm text-muted">
               {problem ? null : "Searching…"}
@@ -199,6 +204,21 @@ function Results({ text, tab: firstTab, sort: firstSort, first, timeZone, now: l
         </div>
       </TabPanel>
     </Tabs>
+  );
+}
+
+/** Offers an answer from the messages found, and shows it above them. */
+function Answer({ asker, text, timeZone }: { asker: string; text: string; timeZone: string }) {
+  const answer = useFoundAnswer(asker, text);
+  const ask = useRef<HTMLButtonElement>(null);
+  return (
+    <div className="flex max-w-4xl flex-col gap-3 px-5 pt-3">
+      <Button ref={ask} size="sm" className="self-start" onClick={() => void answer.ask()}>
+        <SpectorMark size={14} />
+        Answer from these messages
+      </Button>
+      <FoundAnswerCard answer={answer} timeZone={timeZone} onDone={() => ask.current?.focus()} />
+    </div>
   );
 }
 

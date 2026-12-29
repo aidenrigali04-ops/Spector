@@ -56,7 +56,6 @@ Dec 29, just after midnight Pacific, after #331 merged. The newest migration on 
 | Module | What | Where | State |
 | --- | --- | --- | --- |
 | M1 | Firm setup 4b: the read-only Viewer level, in five parts | Local, `firm-setup/viewer-v3` | Parts 1 to 3 (the matter; documents and records; dates and the case) built, as `20261228001551` to `001553`. Parts 4 (agreements, portal, mail, invoices, workflows) and 5 (messages, chat, turning it on) not started. Nobody can be given the level until part 5 |
-| M3 | Messages Slice 6 (AI), now one pull request | `messages/slice6-ai` | Asking in a conversation, a thread's summary and Catch me up built on recordings. Next, the firm's records in Ask, through #332's reader. Left after that: action items, and Spector opening inside Messages. A migration, if it needs one, takes `20261228001555` |
 | M4 | Docs AI: findings (Task 38) | Local, `docs/ai-findings` | Parked until the writing tasks are in |
 | M5 | Invoicing 5b: the Overview | Local | In progress, no migration. Then budgets and retainer requests, as `20261228001554` |
 
@@ -76,7 +75,10 @@ Dec 29, just after midnight Pacific, after #331 merged. The newest migration on 
 | `docs-read`: ask about a document, with the firm's records | 35 | $0.55 | Once the records are in, so it's paid for once |
 | `docs-rewrite`: rewriting what's selected | 17 | $0.25 | Once Task 37 is merged |
 | `docs-findings` | 16 | $0.25 | Once Task 38 is merged |
-| Messages: asking and summaries, and Catch me up | 24 so far, more to come | Not worked out | All together, from the M3 owner |
+| `messages-read`: a question in a conversation, with the firm's records, and a thread's summary | 24 | $0.40 | Once Messages Slice 6 is merged, all four together: 51 cases, about $0.85 |
+| `messages-catch-up` | 9 | $0.15 | With `messages-read` |
+| `messages-search`: an answer from the messages a search finds | 8 | $0.15 | With `messages-read` |
+| `messages-tasks`: action items | 10 | $0.15 | With `messages-read` |
 
 The writing features (Help me write, Draft with AI, Proofread) and every other module's have no cases yet.
 
@@ -278,7 +280,11 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
   - The composer's field keeps its own text (`typing.tsx`): given a `value`, React would take ⌘Z's steps from it. Change what's in it through `put` or `insert`, which the browser counts as typed.
   - What's drawn for a closed menu is still built on the server, so nothing in one may read `location` or `window` while it's drawn.
   - A context above a page keeps one value for good: `names.tsx` holds a store that whoever reads the names subscribes to. A context whose value changes before the page below has hydrated makes React throw the server's messages away and draw them all again.
-- 🔄 Slice 6, AI in Messages: in progress on `messages/slice6-ai`.
+- 🔄 Slice 6, AI in Messages (#336, `messages/slice6-ai`, no migration): built, on recordings. @Spector at the start of a message asks it instead of posting; a thread can be summed up; Catch me up is over All unreads and at a channel's New line; a search can be answered from the messages it finds; action items become tasks or deadlines; and the main chat opens inside Messages (`/messages/spector`). Four switches, all off on the live site until their paid test passes: `messages-read`, `messages-catch-up`, `messages-search`, `messages-tasks`. For whoever works on it next:
+  - Nothing here posts, marks read or makes a task by itself. The card shows only to whoever asked, and Share, Make task and the calendar's form are theirs to press.
+  - What may be shared is decided in one place, `mayShare` in `server/messages/for-spector.ts`. An answer that was given any of the firm's records isn't to share, whatever it links to: the people in a conversation can read its messages, and not every record. A new thing that an answer can rest on has to be looked at there first. Next: **Answer from the messages only** on such a card, which asks again without the records and can be shared.
+  - `for-spector.ts` is the only reader of messages for AI, and `firmRecords` (`server/ai/records.ts`) the only reader of records. Both read as the person asking.
+  - Its browser walk is `local-messages-spector.spec.ts`, with the records specs and not the Messages project: a production build refuses recordings. A page that was left stays in the document, hidden, so look for what's visible.
 
 ### M4. Docs
 
@@ -316,6 +322,7 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Slice 4b: refunds, and credit notes on paid invoices (#320, migration `20261228001019_refunds.sql`). Money goes back from the payment it came by and out of the account it went into. A refund the client's bank refuses stays owed to them until the firm records how it sent it. Built: [m5-invoicing.md](m5-invoicing.md), "Slice 4b: built"; open items: OPEN-ITEMS, "From M5, Slice 4b".
 - ✅ Slice 4c: a client's credit (#322, migration `20261228001020_client_credit.sql`). A credit note on a paid invoice can keep the money as the client's credit. It comes off their next invoice when that is finalized, comes back when that one is voided, and can be refunded from the Payments tab. Built: [m5-invoicing.md](m5-invoicing.md), "Slice 4c: built"; open items: OPEN-ITEMS, "From M5, Slice 4c".
 - ✅ Slice 4d: simulated disputes (#327, migration `20261228001037_disputes.sql`). A client's bank holds a card payment, the firm answers once with files or accepts, and the bank decides on the test clock. Losing takes the payment back and the invoice is owed again. The matter's lead and billing are told. Built: [m5-invoicing.md](m5-invoicing.md), "Slice 4d: built"; open items: OPEN-ITEMS, "From M5, Slice 4d".
+- 🔄 Fix: a paralegal's and staff member's own time shows on their Time page (working migration `20261228001554_own_time_shows.sql`). It was saved and never listed, because the list read the firm's billing settings.
 - 🔄 Slice 5a: billing runs (#331, working migration `20261228001550_billing_runs.sql`). Bill clients makes a draft for every matter ticked, with its unbilled work up to a day; the run's page asks for approval, approves, and finalizes and sends them. Built: [m5-invoicing.md](m5-invoicing.md), "Slice 5a: built"; open items: OPEN-ITEMS, "From M5, Slice 5a".
 - ⬜ The rest of Slice 5 (5b the Overview and exports, 5c budgets and retainer requests, 5d billing settings) and 7 (acceptance). The owner released the hold on Dec 28. Slice 5's tasks are written in the plan before it is built. When Slice 5 merges, tell the AI owner: Slice 6 waits on it.
 - ⬜ Slice 6 (AI): the AI owner's, after Slice 5.

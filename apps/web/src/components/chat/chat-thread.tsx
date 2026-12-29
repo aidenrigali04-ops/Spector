@@ -47,7 +47,7 @@ import { RotateCcw } from "lucide-react";
 import Link from "next/link";
 import { cn } from "@/lib/cn";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type Ref } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 
 export const NEW_CHAT_TITLE = "New chat";
 export const CHAT_PROMPT = "Ask about a document, a matter or case law.";
@@ -55,17 +55,18 @@ export { ANSWERING_COPY };
 export const CHECK_NEEDS_DOCUMENT_COPY =
   "Add a file or paste a brief, then send it to check its citations.";
 
-/** A chat started from Home, in place: its first question, and what to do once the chat exists. */
+/** A chat started in place, on Home or in Messages: its first question, and what to do once the chat exists. */
 export interface ChatStart {
-  ask: ChatAsk;
+  /** Left out where the chat's own composer asks it (Messages). */
+  ask?: ChatAsk;
   /** What the chat is made on (the question's client or matter chip, else unfiled). */
   scope: ChatScope;
-  /** The chat was made: Home moves the address to it. */
+  /** The chat was made: the page moves the address to it. */
   onCreated: (id: string) => void;
 }
 
 export interface ChatThreadProps {
-  /** Null for a chat started from Home (`start`): it is made while its first question is on its way. */
+  /** Null for a chat started in place (`start`): it is made while its first question is on its way. */
   chatId: string | null;
   start?: ChatStart;
   title: string | null;
@@ -92,6 +93,10 @@ export interface ChatThreadProps {
   summary?: string | null;
   /** The last summarized message's time (ISO). The summarized messages are the oldest, so the notice sits at the top. */
   summaryThrough?: string | null;
+  /** Under the composer until the first question. */
+  below?: ReactNode;
+  /** Where a new chat starts, and where deleting this one leads: Home unless it's given. */
+  home?: string;
   nav: NavFeatures;
   /**
    * The chat's menu (pin, rename, matter, share, archive, delete) and whose it is. Left out (a chat starting on
@@ -158,6 +163,8 @@ export function ChatThread({
   filedChecks,
   summary = null,
   summaryThrough = null,
+  below,
+  home,
   nav,
   menu,
 }: ChatThreadProps) {
@@ -194,7 +201,7 @@ export function ChatThread({
   const preview = usePreviewState("sources", null);
   const router = useRouter();
   const [attached, setAttached] = useState<{ name: string; text: string } | null>(() =>
-    start?.ask.document && "text" in start.ask.document ? { name: start.ask.document.name, text: start.ask.document.text } : null,
+    start?.ask?.document && "text" in start.ask.document ? { name: start.ask.document.name, text: start.ask.document.text } : null,
   );
   const opened = useReadDocuments(recentReads(chat.turns));
   const document = useMemo(() => joinDocuments([...(attached ? [attached] : []), ...opened]), [attached, opened]);
@@ -291,6 +298,7 @@ export function ChatThread({
         {menu && chatId ? (
           <ChatBar
             agreement={beside}
+            home={home}
             chat={{
               id: chatId,
               title: called,
@@ -303,6 +311,7 @@ export function ChatThread({
         <ChatColumn
           empty={chat.turns.length === 0}
           prompt={CHAT_PROMPT}
+          below={below}
           composer={
             menu && !menu.owned ? (
               <p className="py-3 text-center text-sm text-muted">
@@ -325,12 +334,12 @@ export function ChatThread({
                 client: clientChat && client ? { ...client, locked: true } : null,
                 initialDocument:
                   handed?.document ??
-                  (start?.ask.document && "text" in start.ask.document ? start.ask.document : null) ??
+                  (start?.ask?.document && "text" in start.ask.document ? start.ask.document : null) ??
                   (handed?.ask?.document && "text" in handed.ask.document
                     ? handed.ask.document
                     : null),
                 storedDocument,
-                initialReads: start?.ask.reads ?? handed?.ask?.reads ?? initial.at(-1)?.reads,
+                initialReads: start?.ask?.reads ?? handed?.ask?.reads ?? initial.at(-1)?.reads,
                 onDocumentRemoved: () => {
                   if (chatId) void removeChatDocument(chatId);
                 },
