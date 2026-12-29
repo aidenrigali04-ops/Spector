@@ -35,3 +35,4 @@ export * from "./clients/paste";
 export * from "./clients/recorded";
 export * from "./agreements/recorded";
 export * from "./agreements/reword";
+export * from "./agreements/write";

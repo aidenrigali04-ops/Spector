@@ -81,6 +81,10 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 - `2026-12-29.2`: "More protective" and "Fuller" ask for a marked blank (`[NEEDED: …]`), as a lawyer's own words already did. They asked for plain brackets ("[number of days]"), which didn't stop a send. Not run live yet.
 - `2026-12-29.1`: first version. One call on the quick profile's composer, for the menu's ways and for a lawyer's own words, on an agreement that's still a draft. It uses Docs' rewrite for the stretches, the ways and the checks (`docs/rewrite.ts`, `docs/change.ts`), and says what an agreement is: the client is bound by it, so nothing a signer fills in, nothing of the firm's own notes or strategy, and no word on whether it's valid. Not run live yet.
 
+## Agreements: writing a clause (`agreements/write.ts`, `AGREEMENT_WRITE_PROMPT_VERSION`)
+
+- `2026-12-29.1`: first version. One call on the quick profile's composer, for a clause asked for in a lawyer's own words, on an agreement that's still a draft. It's given the clauses of the firm's library nearest to what was asked, each by a number, and says which one fits as it stands, which one it wrote from, or that it wrote its own. A clause that fits goes in as the library has it: the content is the library's, never the model's copy of it, and a number that wasn't offered is no clause. What it writes itself goes through Docs' checks for writing (`docs/write.ts`), with a line to sign on refused. Not run live yet.
+
 ## Clients: the brief (`clients/brief.ts`, `CLIENT_BRIEF_PROMPT_VERSION`)
 
 - `2026-12-29.1`: first version. One call on the quick profile's composer: three to five sentences on a client or a matter, as what's next, what's waiting and on whom, and what changed since the last contact. It's given the firm's records alone, with the last contact, worked out in code, as the first of them. Code drops a sentence that names no record, and one said to have changed since the contact that rests only on what came before it. Not run live yet.

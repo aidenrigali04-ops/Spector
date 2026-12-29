@@ -62,6 +62,7 @@ import { buildClientsNextStepCases } from "./features/clients-next-step";
 import { buildClientsPasteCases } from "./features/clients-paste";
 import { buildDocsReadCases } from "./features/docs-read";
 import { buildAgreementsRewordCases } from "./features/agreements-reword";
+import { buildAgreementsWriteCases } from "./features/agreements-write";
 import { buildDocsChangeCases } from "./features/docs-change";
 import { buildDocsRewriteCases } from "./features/docs-rewrite";
 import { buildDocsDraftCases } from "./features/docs-draft";
@@ -2326,6 +2327,7 @@ export function writeFeatureSets(): void {
     "meetings-recap": buildMeetingsRecapCases(),
     "clients-brief": buildClientsBriefCases(),
     "agreements-reword": buildAgreementsRewordCases(),
+    "agreements-write": buildAgreementsWriteCases(),
     "clients-log": buildClientsLogCases(),
     "clients-follow-up": buildClientsFollowUpCases(),
     "clients-next-step": buildClientsNextStepCases(),

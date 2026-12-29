@@ -43,6 +43,8 @@ export const AI_FEATURES = [
   "docs-fill",
   /** Agreements: what's selected in a draft reworded, to use or not. */
   "agreements-reword",
+  /** Agreements: a clause for a draft, the library's own word for word where it has one, to use or not. */
+  "agreements-write",
   /** Clients: rough notes of a call or a meeting, written out as it's logged, with tasks and changes to accept. */
   "clients-log",
   /** Clients: a draft of the email that follows a call, a meeting or a note, for a person to change and send themselves. */

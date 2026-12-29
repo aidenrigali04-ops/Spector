@@ -1,3 +1,4 @@
+import { asBlank, withoutStandIns, type StandIns } from "@spector/core/agreements";
 import { WRITE_CHANGES_MAX, WRITE_REQUEST_MAX, type DocRewrite, type RewriteStyle } from "@spector/core/docs";
 import { escapeText } from "../../citecheck/prompts/escape";
 import { AUTHORITY_MARK, NEEDED_MARK } from "../../conversation/matter-draft";
@@ -70,7 +71,10 @@ export const agreementRewordSystemLayers = (): SystemLayer[] =>
   buildSystemLayers({ rolePlaybook: PLAYBOOK, evidence: "chat", spectorModel: "auto", mode: "work", jurisdiction: null });
 
 /** `words` is empty when one of the menu's ways is all that was asked for. */
-export type AgreementRewordInput = DocChangeInput;
+export interface AgreementRewordInput extends DocChangeInput {
+  /** What the agreement's variables and fields read as in its passages. */
+  stands: StandIns;
+}
 
 const text = (s: string) => escapeText(s, TAGS);
 
@@ -109,8 +113,10 @@ export async function rewordAgreement(input: AgreementRewordInput, model: Struct
       ...(input.signal ? { signal: input.signal } : {}),
       context: { ...input.context, purpose: "agreements_reword" },
     });
+    // The selection's own are kept as they are. One copied from elsewhere in the agreement is only its name: a blank, or nothing.
+    const said = { ...data, passages: data.passages.map((p) => ({ ...p, text: withoutStandIns(p.text, [input.stands], asBlank) })) };
     // One of the menu's ways brings nothing in, so any figure that came or went is said.
-    return input.words.length ? checkChange(data, read) : checkRewrite(data, read.pieces);
+    return input.words.length ? checkChange(said, read) : checkRewrite(said, read.pieces);
   } catch (err) {
     return orRefused(err);
   }

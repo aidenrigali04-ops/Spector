@@ -66,7 +66,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/agreements/
     const read = await draftToRead((await ctx.params).id);
     if (!read) return answer({ error: NOT_FOUND }, 404);
     if ("bar" in read) return answer({ error: HELD[read.bar] }, read.bar === "sent" ? 409 : 403);
-    const { agreement, content, passages } = read;
+    const { agreement, content, passages, stands } = read;
     const { style, words, draft, picks, targets } = body.data;
     const selected = rewritePieces(content, targets);
     if ("bar" in selected) return answer({ error: BARRED[selected.bar] }, 409);
@@ -85,7 +85,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/agreements/
       signal: request.signal,
       recorded: agreementsFixtureModel,
       call: (model, context) =>
-        rewordAgreement({ title: agreement.title, passages, pieces, client: agreement.client_name, style, words, draft, records: filed, context, signal: request.signal }, model),
+        rewordAgreement({ title: agreement.title, passages, stands, pieces, client: agreement.client_name, style, words, draft, records: filed, context, signal: request.signal }, model),
     });
     return run.ok ? answer({ rewrite: run.data, notRead: filed?.notRead }) : answer({ error: run.message }, run.status);
   } catch (err) {

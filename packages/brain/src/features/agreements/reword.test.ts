@@ -1,4 +1,4 @@
-import { FEE_TABLE, feeLinesIn, markupToDoc, readableBody } from "@spector/core/agreements";
+import { FEE_TABLE, feeLinesIn, markupToDoc, readableBody, standInsOf } from "@spector/core/agreements";
 import { keptMark, passagesOf, plainPassage, REWRITE_STYLES, rewritePieces, type DocJSON } from "@spector/core/docs";
 import { describe, expect, it } from "vitest";
 import { userText, type StructuredModel, type StructuredRequest } from "../../providers/types";
@@ -7,6 +7,8 @@ import { AGREEMENT_REWORD_PROMPT_VERSION, agreementRewordSystemLayers, agreement
 const DOC = markupToDoc(["# Engagement letter", "The Firm will bill {{Client.Name}} each month, at $450 an hour.", "Agreed: [[signature:client]] and [[signature:firm]]"].join("\n\n"));
 const VALUES = { "Client.Name": "Bellhaven Marine" };
 const content = readableBody(DOC, VALUES, { client: "Jordan Pike", firm: "Dana Okafor" }) as unknown as DocJSON;
+/** Its own, and of a clause it has further on: one value still empty, one field. */
+const STANDS = standInsOf(markupToDoc("{{Client.Name}} pays {{Fee.Retainer}}. [[initials:client]]"), VALUES, { client: "Jordan Pike" });
 const BILLS = "The Firm will bill \uFFFC each month, at $450 an hour.";
 const SIGNED = "Agreed: \uFFFC and \uFFFC";
 const pieces = (index: number, text: string) => {
@@ -21,7 +23,7 @@ const answering = (over: Partial<RawChange>): StructuredModel => ({
     return { data: req.schema.parse({ can: true, why: "", passages: [], from: [], newText: false, ...over }), usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }, servedByFallback: false };
   },
 });
-const input = (over: Partial<AgreementRewordInput> = {}): AgreementRewordInput => ({ title: "Engagement letter", passages: passagesOf(content), pieces: pieces(1, BILLS), words: [], client: "Bellhaven Marine", ...over });
+const input = (over: Partial<AgreementRewordInput> = {}): AgreementRewordInput => ({ title: "Engagement letter", passages: passagesOf(content), pieces: pieces(1, BILLS), words: [], client: "Bellhaven Marine", stands: STANDS, ...over });
 const back = (n: number, text: string, over: Partial<AgreementRewordInput> = {}) => rewordAgreement(input(over), answering({ passages: [{ n, text }] }));
 
 describe("rewording part of an agreement", () => {
@@ -56,6 +58,13 @@ describe("rewording part of an agreement", () => {
     expect(made.status === "rewritten" && made.added.join(" ")).toContain("9");
   });
 
+  it("takes nothing that only stands for something else as words: a value still empty is a blank, and a field isn't there", async () => {
+    const text = '<keep n="0"/> pays [Retainer] first, then $450 an hour each month. [Initials, for Jordan Pike to fill in]';
+    const after = `${keptMark(0)} pays [NEEDED: Retainer] first, then $450 an hour each month.`;
+    expect(await back(1, text, { words: ["Say the retainer comes first"] })).toMatchObject({ status: "rewritten", needed: ["Retainer"], pieces: [{ after }] });
+    expect(await back(1, text, { style: "formal" })).toMatchObject({ status: "rewritten", pieces: [{ after }] });
+  });
+
   it("asks for a blank that stops a send, in every one of the menu's ways", async () => {
     for (const style of REWRITE_STYLES) await back(1, "x", { style });
     const asks = asked.slice(-REWRITE_STYLES.length).map((r) => userText(r.user));
@@ -82,7 +91,7 @@ describe("rewording part of an agreement", () => {
     const line = "The Firm will bill the Client each month for \uFFFC.";
     const got = rewritePieces(letter, [{ index: 0, start: 0, end: line.length, text: line }]);
     if (!("pieces" in got)) throw new Error(got.bar);
-    const on = { title: "Letter", passages: passagesOf(letter), pieces: got.pieces, client: null, words: [] as string[] };
+    const on = { title: "Letter", passages: passagesOf(letter), pieces: got.pieces, client: null, words: [] as string[], stands: STANDS };
     expect(await rewordAgreement({ ...on, style: "shorter" }, agreementsFixtureModel())).toMatchObject({ status: "rewritten", pieces: [{ after: `The Firm bills ${keptMark(0)} monthly for its time.` }] });
     expect(await rewordAgreement({ ...on, words: ["Sign it for Jordan"] }, agreementsFixtureModel())).toMatchObject({ status: "declined", why: "Only the people who sign it can fill that in." });
   });
