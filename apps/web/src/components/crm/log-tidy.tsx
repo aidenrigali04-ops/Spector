@@ -1,6 +1,6 @@
 "use client";
 
-import { zonedParts, type LogChange, type LogDraft, type PropertyValue } from "@spector/core";
+import { sameValue, zonedParts, type LogChange, type LogDraft, type PropertyValue } from "@spector/core";
 import type { ProposedTask } from "@spector/core/meetings";
 import { Sparkles, X } from "lucide-react";
 import { useEffect, useId } from "react";
@@ -79,8 +79,8 @@ export function tidiedFrom(draft: Read, of: string, body: string, viewerId: stri
       showing: draft.note ? "tidied" : "typed",
       other: body,
       tasks: draft.tasks.map((item) => ({ on: true, title: titleOf(item), owner: item.owner?.id ?? viewerId, day: item.due?.day && item.due.day >= today ? item.due.day : "", item })),
-      // Something on file is replaced, and one of two answers chosen, only by a person.
-      changes: draft.changes.map((change) => ({ on: isEmpty(change.was) && !change.others?.length, pick: 0, change })),
+      // Something on file is replaced, one of two answers chosen, and a fee or another amount of money set, only by a person.
+      changes: draft.changes.map((change) => ({ on: isEmpty(change.was) && !change.others?.length && change.type !== "money", pick: 0, change })),
     },
   };
 }
@@ -404,7 +404,7 @@ function ChangeRow({ n, part: { on, pick, change }, error, onChange }: { n: numb
               aria-label={`${change.label} for ${change.of}`}
               value={on ? String(pick) : ""}
               onValueChange={(v) => onChange({ on: true, pick: Number(v) })}
-              options={values.map((v, i) => ({ value: String(i), label: shown(change, v.value), hint: `“${v.words}”` }))}
+              options={values.map((v, i) => ({ value: String(i), label: `${shown(change, v.value)}${sameValue(change.type, v.value, change.was) ? " (on file now)" : ""}`, hint: `“${v.words}”` }))}
             />
           </>
         )}

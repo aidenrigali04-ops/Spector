@@ -181,6 +181,22 @@ describe("what comes back", () => {
     expect(logWithParts.mock.calls[0]![1]).toEqual({ tasks: [], changes: [{ object: "person", id: MARCUS, property: "email", expected: null, value: "marcus@bellhaven.example" }] });
   });
 
+  it("says which of two answers is the one on file, and leaves an amount of money for a person to tick", async () => {
+    show();
+    await tidy(
+      read({
+        tasks: [],
+        changes: [
+          change({ was: "206 555 0100", value: "(206) 555-0100", words: "still on 0100", others: [{ value: "206 555 0177", words: "or 0177", from: 0 }] }),
+          change({ key: "k-rate", property: "properties.hourly_rate", label: "Hourly rate", type: "money", value: 450, words: "450 an hour" }),
+        ],
+      }),
+    );
+    expect([...document.querySelectorAll('[aria-label="Phone for Marcus Hale"] label')].map((l) => l.textContent?.includes("on file now"))).toEqual([true, false]);
+    expect(document.querySelectorAll('[role="checkbox"][aria-checked="true"]')).toHaveLength(0);
+    expect(page()).toContain("$450");
+  });
+
   it("says where the tidied notes and what was typed part ways, until it's put right", async () => {
     show();
     await tidy(read({ note: { text: WRITTEN, unsure: [], lost: ["fri"], leftOut: [] }, unmentioned: ["Sam Reyes"] }));
