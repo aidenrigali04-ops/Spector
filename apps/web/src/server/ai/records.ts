@@ -706,7 +706,7 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
 
   for (const r of records) if (ALWAYS.has(r.kind)) always.add(r);
   const fit = fitting(records, about, always);
-  if (fit.length < records.length) notRead.add(`There was more on file than Spector could read at once. It read what's closest to ${ask.bearOn === undefined ? "your words" : "the document's figures"}.`);
+  if (fit.length < records.length) notRead.add(`There was more on file than Spector could read at once. It read what's closest to ${ask.bearOn === undefined ? "your words" : "what the document is about"}.`);
   return { records: fit, notRead: [...notRead], clientIds: [...new Set([...scopes, ...brought].map((s) => s.clientId))], today };
 }
 

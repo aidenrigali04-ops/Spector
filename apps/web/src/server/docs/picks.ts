@@ -1,6 +1,6 @@
 import "server-only";
 import type { ReadScope } from "@spector/core";
-import { aroundFigures, CHECKED_RECORDS, WRITE_PICKS_MAX, type DocPassage } from "@spector/core/docs";
+import { aroundBlanks, aroundFigures, CHECKED_RECORDS, WRITE_PICKS_MAX, type DocBlank, type DocPassage } from "@spector/core/docs";
 import { z } from "zod";
 import { firmDbFromEnv } from "@/lib/db";
 import type { currentMember } from "@/lib/member";
@@ -21,10 +21,14 @@ const scopeOf = (doc: Filed): ReadScope => (doc.matter ? { matterId: doc.matter.
  * The records a document's own amounts, dates and names are checked against: those of its client and matter alone. A
  * name in the document looks nobody up: the other side may be another client of the firm's.
  */
-export async function recordsToCheck(doc: Filed, member: Member, passages: readonly DocPassage[]): Promise<FirmRecords | undefined> {
+export const recordsToCheck = (doc: Filed, member: Member, passages: readonly DocPassage[]) => recordsBearingOn(doc, member, aroundFigures(passages));
+/** The records a document's blanks are filled from: the same ones, for the same reason. */
+export const recordsToFill = (doc: Filed, member: Member, blanks: readonly DocBlank[]) => recordsBearingOn(doc, member, aroundBlanks(blanks));
+
+async function recordsBearingOn(doc: Filed, member: Member, bearOn: string): Promise<FirmRecords | undefined> {
   const db = await firmDbFromEnv(process.env);
   if (!db) return undefined;
-  return firmRecords(db, member, { scopes: [scopeOf(doc)], words: "", bearOn: aroundFigures(passages), kinds: CHECKED_RECORDS, except: doc.id });
+  return firmRecords(db, member, { scopes: [scopeOf(doc)], words: "", bearOn, kinds: CHECKED_RECORDS, except: doc.id });
 }
 
 /**
