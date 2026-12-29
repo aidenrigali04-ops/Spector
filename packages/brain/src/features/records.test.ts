@@ -64,6 +64,17 @@ describe("a point that rests on a record", () => {
     expect(point("The firm bills $540 an hour.", [2])).toMatchObject({ points: [{ unsure: ["540"] }] });
   });
 
+  it("isn't backed by where something is in the open document: a section's number is its own", () => {
+    const lease = passagesOf(doc(para("9. Notice. Tenant may leave on thirty days' notice."), para("Rent is $14,800 a month.")));
+    const unsure = (text: string, passages: number[]) => {
+      const read = reading({ found: true, points: [{ text, passages }] }, lease, 5, records);
+      return read.status === "answered" ? read.points[0]!.unsure : read.status;
+    };
+    expect(unsure("Section 9 of the engagement letter needs sixty days.", [2])).toEqual(["9"]);
+    expect(unsure("Section 9 lets the tenant leave on thirty days' notice.", [0])).toEqual([]);
+    expect(unsure("Section 9 allows thirty days, and the engagement letter sixty.", [0, 2])).toEqual([]);
+  });
+
   it("is left out when it names a record that wasn't given, and has no record links when it rests on the text", () => {
     expect(point("The firm bills $450 an hour.", [9])).toEqual({ status: "unbacked" });
     const read = point("Rent is $14,800 a month.", [0]);

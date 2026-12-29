@@ -5,9 +5,9 @@ import { FOCUS_RING } from "../ui";
 
 /** The firm's records something said rests on, each opening in a new tab: what's on the page stays as it is. */
 export function RecordLinks({ records }: { records: readonly RecordLink[] }) {
-  return records.map((r) => (
+  return records.map((r, i) => (
     <a
-      key={`${r.href} ${r.title}`}
+      key={`${i} ${r.href}`}
       href={r.href}
       target="_blank"
       rel="noopener"
