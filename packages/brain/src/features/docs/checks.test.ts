@@ -78,6 +78,9 @@ describe("what a point says that its passages don't", () => {
     expect(notInPassages("due June 8, 2027", dates)).toEqual(["June 8"]);
     expect(notInPassages("June 14 and 5", dates)).toEqual([]);
     expect(notInPassages("June 14 or 8", dates)).toEqual(["June 8"]);
+    expect(notInPassages("June 5, 14 and 16", dates)).toEqual([]);
+    // A time, or a count, after a day isn't another day.
+    expect(notInPassages("On Dec 28, 3 motions were filed.", [plainPassage(0, "Three motions, all 3 filed.", null), plainPassage(1, "Sam, Mon, Dec 28, 2:14 PM: done")])).toEqual([]);
     // The verb isn't a month.
     expect(notInPassages("They may 14 days later", [plainPassage(0, "After 14 days they may leave.")])).toEqual([]);
   });

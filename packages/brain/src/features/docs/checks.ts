@@ -18,9 +18,11 @@ const PLACE = /\d+(?:\.\d+)*/g;
 
 const MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
 const MONTH = "(?<!\\p{L})(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)(?!\\p{L})\\.?";
-const DAY = "(?<!\\d)\\d{1,2}(?:st|nd|rd|th)?(?![\\p{L}\\d])(?![.,]\\d)";
+const DAY = "(?<!\\d)\\d{1,2}(?:st|nd|rd|th)?(?![\\p{L}\\d])(?![.,:]\\d)";
+/** More days of the same month: "8, 12 and 14", "14-16". A comma alone starts something else ("Dec 28, 3 motions"). */
+const MORE = `(?:(?:\\s*,\\s*${DAY})*\\s*,?\\s+(?:and|or|to|through)\\s+${DAY}|\\s*[-–]\\s*${DAY})*`;
 const DATE = new RegExp(
-  `${MONTH}\\s+(${DAY}(?:(?:\\s*,\\s*(?:and\\s+|or\\s+)?|\\s+(?:and|or|to|through)\\s+|\\s*[-–]\\s*)${DAY})*)|(${DAY})(?:\\s+day)?(?:\\s+of)?\\s+${MONTH}|(?<![\\d/])(\\d{1,2})/(\\d{1,2})(?=/(?:\\d{4}|\\d{2})(?!\\d))|(?<=(?<!\\d)\\d{4})-(\\d{2})-(\\d{2})(?!\\d)`,
+  `${MONTH}\\s+(${DAY}${MORE})|(${DAY})(?:\\s+day)?(?:\\s+of)?\\s+${MONTH}|(?<![\\d/])(\\d{1,2})/(\\d{1,2})(?=/(?:\\d{4}|\\d{2})(?!\\d))|(?<=(?<!\\d)\\d{4})-(\\d{2})-(\\d{2})(?!\\d)`,
   "giu",
 );
 
