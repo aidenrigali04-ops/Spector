@@ -61,6 +61,7 @@ const PLANT: Record<string, (c: string, m: string) => Promise<unknown>> = {
   intake_inquiries: (c) => pg.query("insert into public.intake_inquiries (id, workspace_id, client_id, kind, name, summary, possible_conflict, matches_client) values (gen_random_uuid(), $1, $2, 'organization', 'Them', 'They need help', true, true)", [firm, c]),
   intake_links: (c) => pg.query("insert into public.intake_links (workspace_id, client_id, token_hash, sent_by) values ($1, $2, gen_random_uuid()::text, $3)", [firm, c, dana]),
   intake_reviews: (c, m) => pg.query("insert into public.intake_reviews (workspace_id, client_id, matter_id, milestone, snapshot) values ($1, $2, $3, 'engagement', '[]')", [firm, c, m]),
+  integration_links: (c) => pg.query("insert into public.integration_links (workspace_id, client_id, tool, account, host, kind, outside_id, made, created_by) values ($1, $2, 'hubspot', '1', 'app.hubspot.com', 'company', $3, true, $4)", [firm, c, `c${++n}`, dana]),
   invoices: (c, m) => pg.query("insert into public.invoices (workspace_id, client_id, matter_id, created_by) values ($1, $2, $3, $4)", [firm, c, m, dana]),
   mail_threads: async (c) => {
     const box = await one<string>("insert into public.mailboxes (workspace_id, owner_id, address) values ($1, $2, $3) returning id as v", [firm, dana, `dana${++n}@example.com`]);
@@ -107,6 +108,7 @@ const PLANT_ON_PERSON: Record<string, (p: string, c: string, m: string) => Promi
     return pg.query("insert into public.agreement_recipients (workspace_id, agreement_id, person_id, name, email, role) values ($1, $2, $3, 'Kay Ross', 'kay@example.com', 'signer')", [firm, a, p]);
   },
   "client_promises.audience_id": (p, c) => as(dana, "insert into public.client_promises (workspace_id, client_id, words, due_on, audience_id) values ($1, $2, 'We will call Kay', current_date + 3, $3) returning id as v", [firm, c, p]),
+  "integration_links.person_id": (p) => pg.query("insert into public.integration_links (workspace_id, person_id, tool, account, host, kind, outside_id, made, created_by) values ($1, $2, 'hubspot', '1', 'app.hubspot.com', 'contact', $3, true, $4)", [firm, p, `p${++n}`, dana]),
   "matter_parties.person_id": (p, _c, m) => party(m, p),
   "name_aliases.person_id": (p) => as(dana, "insert into public.name_aliases (workspace_id, person_id, alias, created_by) values ($1, $2, $3, $4) returning id as v", [firm, p, `Known as ${++n}`, dana]),
   "tasks.person_id": (p) => as(dana, "insert into public.tasks (workspace_id, person_id, title, created_by) values ($1, $2, 'Call Kay', $3) returning id as v", [firm, p, dana]),

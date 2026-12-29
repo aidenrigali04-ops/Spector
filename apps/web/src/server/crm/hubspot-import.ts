@@ -14,6 +14,7 @@ import {
 } from "@spector/core";
 import type { Queryable } from "@spector/db";
 import { z } from "zod";
+import { HUBSPOT_HOST, type HubspotAccount } from "@/lib/integrations/hubspot";
 import { call, rows, tryAsMember } from "@/server/sql";
 import { addProperty } from "./custom-properties";
 import { duplicateNames, firmPeople, HUBSPOT_FILE, importRefusal, liveProperties, MAX_IMPORT_COLUMNS, type ImportCounts, type ImportOutcome, type ImportResult } from "./imports";
@@ -23,6 +24,9 @@ import { duplicateNames, firmPeople, HUBSPOT_FILE, importRefusal, liveProperties
  * Undo. Three things a file can't do: properties are made or restored first, a contact joins the client its company
  * became, and a match can be filled in without changing a value Spector has. It all happens or none of it does. A check
  * is the whole import, taken back, so what it says is what Bring in will do.
+ *
+ * Spector keeps which client or person each of HubSpot's records became (integration_links), so the next import knows
+ * them by that, whatever either side calls them by then.
  */
 
 /** New properties are kept together, so a firm can find and arrange what came from HubSpot. */
@@ -44,18 +48,21 @@ const Part = z
     make: z.array(z.object({ header: z.string().max(200), label: Label, type: z.enum(["text", "number", "money", "date", "choice"]), options: z.array(z.string().max(400)).max(100) })).max(100),
     restore: z.array(z.string().max(60)).max(100),
     /** Each row's id in HubSpot, and for a contact its company's. */
-    ids: z.array(z.string().max(40)),
+    ids: z.array(z.string().regex(/^[\w-]{1,40}$/)),
     companies: z.array(z.string().max(40).nullable()).nullable(),
   })
   .refine(
     (p) =>
       (p.from === "contacts" || p.object === "client") &&
       p.ids.length === p.rows.length &&
+      new Set(p.ids).size === p.ids.length &&
       (p.companies === null || p.companies.length === p.rows.length) &&
       new Set(p.headers.map((h) => h.toLowerCase())).size === p.headers.length &&
       p.rows.every((r) => r.cells.length === p.headers.length),
   );
 const Request = z.object({
+  /** Whose records they are. Without it they come in, and aren't known by their ids next time. */
+  account: z.object({ id: z.string().regex(/^\d{1,20}$/), host: z.string().regex(HUBSPOT_HOST) }).nullable(),
   /** Companies before contacts, so each contact's client is there. */
   parts: z.array(Part).min(1).max(2),
   /** What happens to a record Spector has: fill in what's empty, leave it, or take HubSpot's values. */
@@ -109,6 +116,8 @@ const NOT_ALLOWED = "Only the firm's owners and admins add properties. Untick th
 const AS_SENT = "That can't be brought in as sent. Reload the page and try again.";
 
 type Raw = Omit<ImportResult, "rows"> & { rows: Omit<ImportOutcome, "record_name">[] };
+/** A row, with the client or person it became before. */
+type Row = FileRow & { record?: string };
 
 /**
  * Restores and makes the part's properties; its columns' properties once they're there, and what they're called. One that's
@@ -150,7 +159,7 @@ async function prepare(q: Queryable, firm: string, part: HubspotImportPart): Pro
   return { mapping, made };
 }
 
-const importRecords = (q: Queryable, firm: string, part: HubspotImportPart, match: "skip" | "update", mapping: object, fileRows: FileRow[], dry: boolean) =>
+const importRecords = (q: Queryable, firm: string, part: HubspotImportPart, match: "skip" | "update", mapping: object, fileRows: Row[], dry: boolean) =>
   call<Raw>(q, "public.import_records($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7, $8::jsonb)", [
     part.object,
     firm,
@@ -186,11 +195,11 @@ function said(field: ImportField | undefined, value: unknown): string {
  * The rows with every value Spector already has put back in place of HubSpot's, so that updating fills in only what's
  * empty; and the values that differ. A dry run says which those are.
  */
-function keepOurs(before: Raw, fileRows: FileRow[], fields: ReadonlyMap<string, ImportField>, headerOf: ReadonlyMap<string, string>) {
+function keepOurs(before: Raw, fileRows: Row[], fields: ReadonlyMap<string, ImportField>, headerOf: ReadonlyMap<string, string>) {
   const outcomes = new Map(before.rows.map((r) => [r.n, r]));
   const differing: (Omit<Differing, "record"> & { id: string | null })[] = [];
-  const done = new Map<number, FileRow>();
-  const keep = (row: FileRow): FileRow => {
+  const done = new Map<number, Row>();
+  const keep = (row: Row): Row => {
     const o = outcomes.get(row.n);
     if (!o || "refused" in row) return row;
     // Another of HubSpot's records is this one. It's sent as that one again, so it's skipped as a repeat: with the first
@@ -210,11 +219,52 @@ function keepOurs(before: Raw, fileRows: FileRow[], fields: ReadonlyMap<string, 
   return { kept: [...done.values()], differing };
 }
 
+/** What HubSpot calls each kind, one at a time. */
+const KIND = { companies: "company", contacts: "contact" } as const;
+
 /**
- * The rows that are, or may be, someone Spector has: those import_records matches to a record, by the same keys, and any
- * that repeats one of them. The rest are new, and only a firm's first import is nearly all new, so they aren't run twice.
+ * Which client or person each of these is, from the imports before this one. Only one they can open: someone else's import
+ * may have made one they can't, and theirs goes on as if it hadn't. The newest, where one that was deleted is back.
  */
-async function mayBeOurs(q: Queryable, firm: string, object: "client" | "person", fileRows: FileRow[]): Promise<Set<number>> {
+async function linkedRecords(q: Queryable, firm: string, account: HubspotAccount | null, object: "client" | "person", kind: "company" | "contact", ids: readonly string[]): Promise<Map<string, { record: string; name: string }>> {
+  if (!account || !ids.length) return new Map();
+  const found = await rows<{ outside_id: string; record: string; name: string }>(
+    q,
+    `select distinct on (l.outside_id) l.outside_id, r.id as record, ${object === "client" ? "r.name" : "r.first_name || coalesce(' ' || r.last_name, '')"} as name
+     from public.integration_links l join public.${object === "client" ? "clients" : "people"} r on r.id = l.${object}_id and r.deleted_at is null
+     where l.workspace_id = $1 and l.tool = 'hubspot' and l.account = $2 and l.kind = $3 and l.outside_id = any($4::text[])
+     order by l.outside_id, l.created_at desc, l.id`,
+    [firm, account.id, kind, ids],
+  );
+  return new Map(found.map((f) => [f.outside_id, { record: f.record, name: f.name }]));
+}
+
+/** Keeps which client or person each of the part's records is. One they may only look at isn't written on. */
+async function keepLinks(q: Queryable, firm: string, account: HubspotAccount, part: HubspotImportPart, raw: Raw): Promise<void> {
+  const byRow = new Map(raw.rows.map((r) => [r.n, r]));
+  // Not one that only has the same name, or that couldn't be saved.
+  const itself = (o: Raw["rows"][number] | undefined) => (o && (o.outcome === "created" || o.outcome === "updated" || o.reason === "duplicate" || o.reason === "unchanged") ? o : undefined);
+  const links = part.rows.flatMap((r, i) => {
+    const o = byRow.get(r.n);
+    const is = itself(o) ?? itself(byRow.get(repeats(o) ?? 0));
+    return is?.record_id ? [{ id: part.ids[i]!, record: is.record_id, made: o?.outcome === "created" }] : [];
+  });
+  if (!links.length) return;
+  await q.query(
+    `insert into public.integration_links (workspace_id, ${part.object}_id, tool, account, host, kind, outside_id, made)
+     select $1, x.record, 'hubspot', $2, $3, $4, x.id, x.made
+     from jsonb_to_recordset($5::jsonb) as x (id text, record uuid, made boolean)
+     ${part.object === "client" ? "where x.record not in (select private.view_only_among('client', (select array_agg(y.record) from jsonb_to_recordset($5::jsonb) as y (record uuid))))" : ""}`,
+    [firm, account.id, account.host, KIND[part.from], JSON.stringify(links)],
+  );
+}
+
+/**
+ * The rows that are, or may be, someone Spector has: those import_records matches to a record, by the same keys or because
+ * they're linked, and any that repeats one of them. The rest are new, and only a firm's first import is nearly all new, so they aren't run twice.
+ */
+async function mayBeOurs(q: Queryable, firm: string, object: "client" | "person", fileRows: Row[]): Promise<Set<number>> {
+  const linked = new Set(fileRows.flatMap((r) => (r.record ? [r.n] : [])));
   const sent = fileRows.flatMap((r) => ("refused" in r ? [] : [{ n: r.n, ...r.values }]));
   const ours =
     object === "client"
@@ -232,7 +282,7 @@ async function mayBeOurs(q: Queryable, firm: string, object: "client" | "person"
   const withKey = new Map<string, (typeof keyed)[number][]>();
   for (const r of keyed) for (const k of r.keys) withKey.set(k, [...(withKey.get(k) ?? []), r]);
   const found = new Set<number>();
-  const next = keyed.filter((r) => r.ours);
+  const next = keyed.filter((r) => r.ours || linked.has(r.n));
   for (let r = next.pop(); r; r = next.pop()) {
     if (found.has(r.n)) continue;
     found.add(r.n);
@@ -264,13 +314,8 @@ function onTheOtherSide(q: Queryable, firm: string, named: { n: number; name: st
 
 const nameOf = (values: Record<string, PropertyValue>) => String(values.name ?? [values.first_name, values.last_name].filter(Boolean).join(" "));
 
-/** Which client each HubSpot company is now, by its name: import_records finds a person's client by that. */
-async function clientNames(q: Queryable, firm: string, part: HubspotImportPart, result: Raw): Promise<Map<string, string>> {
-  const byRow = new Map(result.rows.map((r) => [r.n, r]));
-  const recordOf = (n: number): string | null => {
-    const o = byRow.get(n);
-    return o?.record_id ?? byRow.get(repeats(o) ?? 0)?.record_id ?? null;
-  };
+/** Each client's name that no other they can open has: import_records finds a person's client by its name. */
+async function namesOfOne(q: Queryable, firm: string): Promise<Map<string, string>> {
   const named = await rows<{ id: string; name: string }>(
     q,
     `select x.id, x.name from (
@@ -279,7 +324,17 @@ async function clientNames(q: Queryable, firm: string, part: HubspotImportPart, 
      where x.alike = 1`,
     [firm],
   );
-  const names = new Map(named.map((c) => [c.id, c.name]));
+  return new Map(named.map((c) => [c.id, c.name]));
+}
+
+/** Which client each HubSpot company is now, by its name. */
+async function clientNames(q: Queryable, firm: string, part: HubspotImportPart, result: Raw): Promise<Map<string, string>> {
+  const byRow = new Map(result.rows.map((r) => [r.n, r]));
+  const recordOf = (n: number): string | null => {
+    const o = byRow.get(n);
+    return o?.record_id ?? byRow.get(repeats(o) ?? 0)?.record_id ?? null;
+  };
+  const names = await namesOfOne(q, firm);
   return new Map(
     part.rows.flatMap((r, i) => {
       const record = recordOf(r.n);
@@ -287,6 +342,14 @@ async function clientNames(q: Queryable, firm: string, part: HubspotImportPart, 
       return name ? [[part.ids[i]!, name] as const] : [];
     }),
   );
+}
+
+/** The same, for companies that came in before: contacts can be brought in after their company. */
+async function clientsBefore(q: Queryable, firm: string, account: HubspotAccount | null, companies: readonly string[]): Promise<Map<string, string>> {
+  const linked = await linkedRecords(q, firm, account, "client", "company", companies);
+  if (!linked.size) return new Map();
+  const names = await namesOfOne(q, firm);
+  return new Map([...linked].flatMap(([id, { record }]) => (names.has(record) ? [[id, names.get(record)!] as const] : [])));
 }
 
 /** What the parts before this one leave it: the client each company became, those that wait, and how many more come in. */
@@ -318,13 +381,21 @@ async function bringIn(q: Queryable, firm: string, whole: HubspotImportPart, req
   if (problem || new Set(Object.values(mapping)).size !== Object.keys(mapping).length) throw new Refused(AS_SENT);
   const headerOf = new Map(Object.entries(mapping).map(([header, key]) => [key, header]));
 
+  const linked = await linkedRecords(q, firm, req.account, part.object, KIND[part.from], part.ids);
+  const companies = part.object === "person" ? [...new Set((part.companies ?? []).filter((c): c is string => c !== null && !before.clients.has(c)))] : [];
+  const clients = new Map([...(await clientsBefore(q, firm, req.account, companies)), ...before.clients]);
   const withClient = new Set<number>();
-  let fileRows = buildRows({ headers: part.headers, rows: part.rows }, mapping, fields, members).map((row, i): FileRow => {
+  const calledHere = new Map<number, { id: string; name: string }>();
+  let fileRows = buildRows({ headers: part.headers, rows: part.rows }, mapping, fields, members).map((row, i): Row => {
+    if ("refused" in row) return row;
+    const is = linked.get(part.ids[i]!);
+    if (is) calledHere.set(row.n, { id: is.record, name: is.name });
+    const known = is ? { ...row, record: is.record } : row;
     const company = part.object === "person" ? part.companies?.[i] : null;
-    const client = company ? before.clients.get(company) : undefined;
-    if (!client || "refused" in row) return row;
+    const client = company ? clients.get(company) : undefined;
+    if (!client) return known;
     withClient.add(row.n);
-    return { ...row, values: { ...row.values, client } };
+    return { ...known, values: { ...row.values, client } };
   });
   const wait = new Set(part.object === "person" ? part.rows.flatMap((r, i) => (before.waiting.has(part.companies?.[i] ?? "") ? [r.n] : [])) : []);
   const maybe = part.object === "client" || req.onMatch === "fill" ? await mayBeOurs(q, firm, part.object, fileRows) : new Set<number>();
@@ -348,11 +419,19 @@ async function bringIn(q: Queryable, firm: string, whole: HubspotImportPart, req
     if (ours.length) {
       const asUpdate = await importRecords(q, firm, part, "update", mapping, ours, true);
       ({ kept: fileRows, differing } = keepOurs(asUpdate, fileRows, byKey, headerOf));
+      // An import never renames anyone, and only a linked record can be matched under another name.
+      const renamed = ours.flatMap((r) => {
+        const here = calledHere.get(r.n);
+        const there = "values" in r ? nameOf(r.values).trim() : "";
+        return here && there && here.name.trim() !== there ? [{ n: r.n, id: here.id, header: "Name", spector: here.name, hubspot: there }] : [];
+      });
+      differing = [...renamed, ...differing];
     }
   }
   const raw = await importRecords(q, firm, part, req.onMatch === "skip" ? "skip" : "update", mapping, fileRows, false);
   // Filling in never changes what Spector has. If it would, nothing is kept.
   if (req.onMatch === "fill" && raw.rows.some((r) => Object.values(r.changes ?? {}).some(replacesOurs))) throw new Error("Filling in would have changed a value");
+  if (!req.dry && req.account) await keepLinks(q, firm, req.account, part, raw);
 
   const shown = differing.slice(0, LISTED);
   const names = await duplicateNames(q, part.object, [...raw.rows, ...shown.map((d) => ({ reason: "duplicate", record_id: d.id }))]);
@@ -408,6 +487,11 @@ export async function importFromHubspot(
   let checked: HubspotResult | null = null;
   const done = await tryAsMember(member.userId, async (q) => {
     const parts: HubspotPartResult[] = [];
+    // Two at once would each make what the other is making. The database holds to that too (private.one_integration_link).
+    if (!req.dry && req.account) {
+      const [mine] = await rows<{ ok: boolean }>(q, "select pg_try_advisory_xact_lock(private.integration_lock($1, 'hubspot', $2)) as ok", [member.firmId, req.account.id]);
+      if (!mine!.ok) throw new Refused("Someone in the firm is bringing these in from HubSpot right now. Wait a minute, then check again.");
+    }
     const atOnce = await clientsAtOnce(q, member.firmId);
     // What was checked comes in, though the firm may have grown since.
     let before: Before = { clients: new Map(), waiting: new Set(), room: req.dry ? atOnce : atOnce * 2 };

@@ -21,6 +21,7 @@ const { HubspotImport } = await import("./hubspot-import");
 const prop = (name: string, label: string, p: Partial<HubspotProperty> = {}): HubspotProperty => ({ name, label, type: "string", fieldType: "text", options: [], own: false, calculated: false, readOnly: false, money: false, ...p });
 const stages = [{ value: "customer", label: "Customer", count: 2 }];
 const SETUP: HubspotSetup = {
+  account: { id: "248", host: "app-eu1.hubspot.com" },
   looks: {
     companies: {
       total: 2,
@@ -104,7 +105,7 @@ describe("bringing in from HubSpot", () => {
 
     await press(button("Check 2 companies and 1 contact"));
     expect(read.mock.calls.map(([a]) => [a.kind, a.after])).toEqual([["companies", null], ["companies", "a"], ["contacts", null]]);
-    expect(sent[0]).toMatchObject({ dry: true, onMatch: "fill", parts: [{ from: "companies", ids: ["71", "72"], make: [{ header: "Fleet size", label: "Fleet size", type: "number" }] }, { from: "contacts", companies: ["71"] }] });
+    expect(sent[0]).toMatchObject({ account: { id: "248", host: "app-eu1.hubspot.com" }, dry: true, onMatch: "fill", parts: [{ from: "companies", ids: ["71", "72"], make: [{ header: "Fleet size", label: "Fleet size", type: "number" }] }, { from: "contacts", companies: ["71"] }] });
     expect(text()).toContain("2 new clients");
     expect(text()).toContain("1 new person");
     expect(text()).toContain("One new property");
