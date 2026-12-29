@@ -2,7 +2,7 @@
 
 **Goal:** a firm that already works in Google, Zoom, HubSpot or QuickBooks connects one of them, and Spector fills itself in. A firm that connects nothing never notices that integrations exist.
 
-**Status (Dec 29):** Slice 1 is built (#348), off by default, and was tried on localhost with a real WorkOS account and a HubSpot test account. Everything else here is planned. The owner asked for this plan on Dec 29.
+**Status (Dec 29):** Slice 1 is merged (#348, #355) and off on the live site. It was tried on localhost with a real WorkOS account and a HubSpot test account. Slice 2 is half built: HubSpot's companies and contacts come into Clients ("Slice 2, what's built" below). Everything else here is planned. The owner asked for this plan on Dec 29.
 
 ## Rules
 
@@ -53,6 +53,35 @@ Every tool uses the same steps and the same screens, so the second one a firm co
 - **More than 10,000 records** come in as several runs, because a run holds 10,000. The person sees one.
 - **AI's part:** suggests matches that names alone miss (HubSpot's "Referred by" and our Source), and says why. It reads property names and types first, and sample values only if AI is on for the firm.
 - **Up to date (off at first):** changes in HubSpot update values nobody has changed here. Spector never writes to HubSpot in this version.
+
+#### Slice 2, what's built
+
+The page is `/clients/imports/hubspot`. **Bring in clients** on HubSpot's connected page opens it, and so does a row in Import, which only a member who has connected HubSpot sees.
+
+| Where | What it does |
+| --- | --- |
+| `packages/core/src/crm/import/hubspot.ts` | Which HubSpot properties can come in, where each goes, what starts ticked, and each record as cells |
+| `lib/integrations/hubspot.ts` | Reads HubSpot: properties, counts by stage, the newest 100 records for samples, then every record |
+| `components/crm/hubspot-*.tsx` | Choose, Check, Bring in. `hubspot-plan.ts` holds what the person chose |
+| `server/crm/hubspot-import.ts` | Makes or restores the properties, then runs `import_records` for clients and then people |
+
+- **The browser reads HubSpot once** and sends the same rows to the check and the import. The access token stays on the server and is asked for each time.
+- **The check is the whole import, rolled back.** So the counts it shows are the counts the import gives.
+- **"Fill in what's empty" is the default.** `import_records` can only skip or update, so the values Spector has are put back into the rows first. The check lists each value HubSpot has differently.
+- **A contact joins the client its company became,** by HubSpot's company id. With no company, or a client the person can't see, they come in with no client.
+- **Contacts can be clients instead,** for a firm whose clients are individuals. That's one choice for all contacts.
+- **A value that doesn't fit is left out, not the record.** The check lists them. Long text is cut to what the property holds.
+- **Undo** on the last screen takes back both imports, people first. New properties stay.
+- **An exact name match with an adverse party** is shown in the check, with "Leave it out". The firm's full conflict search still runs on each new client as it's saved, as in every import.
+
+**Not built yet, in this order:**
+
+1. `integration_links`, "From HubSpot" on a record, and Keep up to date.
+2. Background runs, and more records than one import holds.
+3. One HubSpot list, and owners as people. Both need more access from HubSpot, so everyone who has connected would have to approve it again.
+4. Showing the full conflict search in the check, not only exact names.
+5. A connection for the whole firm.
+6. AI suggesting matches that names miss.
 
 ### Zoom, in Calendar and Meetings
 

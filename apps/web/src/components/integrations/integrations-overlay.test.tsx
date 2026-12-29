@@ -112,6 +112,7 @@ describe("connecting a tool that is turned on", () => {
     server.statuses.mockResolvedValueOnce({ hubspot: { on: true, connection: { account: "Hale & Co", expired: false } } });
     await openTool("hubspot");
     expect(dialog()!.textContent).toContain("Connected to Hale & Co. Only you can use this connection.");
+    expect(dialog()!.querySelector('a[href="/clients/imports/hubspot"]')!.textContent).toBe("Bring in clients");
     await press("Disconnect");
     expect(dialog()!.textContent).toContain("HubSpot is disconnected.");
     expect(named("Connect")).toBeTruthy();

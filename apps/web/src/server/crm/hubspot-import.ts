@@ -1,0 +1,357 @@
+import "server-only";
+import {
+  buildRows,
+  customName,
+  customValueText,
+  importFields,
+  IMPORT_LIMITS,
+  mappingProblem,
+  propertyOptions,
+  type FileRow,
+  type ImportField,
+  type PropertyValue,
+} from "@spector/core";
+import type { Queryable } from "@spector/db";
+import { z } from "zod";
+import { call, rows, tryAsMember } from "@/server/sql";
+import { addProperty } from "./custom-properties";
+import { duplicateNames, firmPeople, HUBSPOT_FILE, importRefusal, liveProperties, MAX_IMPORT_COLUMNS, type ImportCounts, type ImportOutcome, type ImportResult } from "./imports";
+
+/*
+ * HubSpot's companies and contacts through the import a file takes (./imports): the same duplicate check, history and
+ * Undo. Three things a file can't do: properties are made or restored first, a contact joins the client its company
+ * became, and a match can be filled in without changing a value Spector has. It all happens or none of it does. A check
+ * is the whole import, taken back, so what it says is what Bring in will do.
+ */
+
+/** New properties are kept together, so a firm can find and arrange what came from HubSpot. */
+const GROUP = "From HubSpot";
+/** How many of each kind of note an answer carries. The counts are of all of them. */
+const LISTED = 200;
+
+const Label = z.string().trim().min(1).max(80);
+const Part = z
+  .object({
+    from: z.enum(["companies", "contacts"]),
+    object: z.enum(["client", "person"]),
+    headers: z.array(z.string().min(1).max(200)).min(1).max(MAX_IMPORT_COLUMNS),
+    rows: z
+      .array(z.object({ n: z.number().int().min(2).max(999_999), cells: z.array(z.string()) }))
+      .min(1)
+      .max(IMPORT_LIMITS.rows),
+    mapping: z.record(z.string().max(200), z.string().max(60).nullable()),
+    make: z.array(z.object({ header: z.string().max(200), label: Label, type: z.enum(["text", "number", "money", "date", "choice"]), options: z.array(z.string().max(400)).max(100) })).max(100),
+    restore: z.array(z.string().max(60)).max(100),
+    /** Each row's id in HubSpot, and for a contact its company's. */
+    ids: z.array(z.string().max(40)),
+    companies: z.array(z.string().max(40).nullable()).nullable(),
+  })
+  .refine(
+    (p) =>
+      (p.from === "contacts" || p.object === "client") &&
+      p.ids.length === p.rows.length &&
+      (p.companies === null || p.companies.length === p.rows.length) &&
+      new Set(p.headers.map((h) => h.toLowerCase())).size === p.headers.length &&
+      p.rows.every((r) => r.cells.length === p.headers.length),
+  );
+const Request = z.object({
+  /** Companies before contacts, so each contact's client is there. */
+  parts: z.array(Part).min(1).max(2),
+  /** What happens to a record Spector has: fill in what's empty, leave it, or take HubSpot's values. */
+  onMatch: z.enum(["fill", "skip", "update"]),
+  dry: z.boolean(),
+});
+export type HubspotImportPart = z.infer<typeof Part>;
+export type HubspotImportRequest = z.infer<typeof Request>;
+
+/** A value Spector has that HubSpot has differently. */
+export interface Differing {
+  n: number;
+  record: string | null;
+  header: string;
+  spector: string;
+  hubspot: string;
+}
+
+export interface HubspotPartResult {
+  from: "companies" | "contacts";
+  object: "client" | "person";
+  run: string | null;
+  counts: ImportCounts;
+  /** Why rows weren't imported, at most 200 of each kind. */
+  notes: Pick<ImportOutcome, "n" | "outcome" | "reason" | "column" | "detail" | "record_name">[];
+  /** New records with the name of someone on the other side of a matter. Only in a check. */
+  adverse: { n: number; matter: string }[];
+  differing: Differing[];
+  differingCount: number;
+  /** How many contacts joined a client. */
+  joined: number;
+  /** The names of the properties it made or restored. */
+  properties: string[];
+}
+export interface HubspotResult {
+  parts: HubspotPartResult[];
+}
+
+/** Said to the person as it is. */
+class Refused extends Error {
+  readonly code = "SPREF";
+}
+const NOT_ALLOWED = "Only the firm's owners and admins add properties. Untick the new ones, or ask one of them to bring these in.";
+const AS_SENT = "That can't be brought in as sent. Reload the page and try again.";
+
+type Raw = Omit<ImportResult, "rows"> & { rows: Omit<ImportOutcome, "record_name">[] };
+
+/** Restores and makes the part's properties; its columns' properties once they're there, and what they're called. */
+async function prepare(q: Queryable, firm: string, part: HubspotImportPart): Promise<{ mapping: Record<string, string | null>; made: string[] }> {
+  const mapping = Object.fromEntries(part.headers.map((h) => [h, part.mapping[h] ?? null]));
+  const made: string[] = [];
+  if (part.restore.length) {
+    const back = await rows<{ label: string }>(
+      q,
+      `update public.property_definitions set archived_at = null
+       where workspace_id = $1 and object = $2 and key = any($3::text[]) and archived_at is not null returning label`,
+      [firm, part.object, part.restore],
+    );
+    if (back.length !== new Set(part.restore).size) throw new Refused(NOT_ALLOWED);
+    made.push(...back.map((b) => b.label));
+  }
+  for (const m of part.make) {
+    if (!(m.header in mapping)) throw new Refused(AS_SENT);
+    const options = m.type === "choice" ? propertyOptions(m.options.map((label) => ({ label }))) : { ok: true as const, options: [] };
+    if (!options.ok) throw new Refused(`${m.label}: ${options.message}`);
+    const property = await addProperty(q, firm, { object: part.object, label: m.label, type: m.type, options: options.options, group: GROUP, description: null });
+    if (!property) throw new Refused(NOT_ALLOWED);
+    mapping[m.header] = customName(property.key);
+    made.push(m.label);
+  }
+  return { mapping, made };
+}
+
+const importRecords = (q: Queryable, firm: string, part: HubspotImportPart, match: "skip" | "update", mapping: object, fileRows: FileRow[], dry: boolean) =>
+  call<Raw>(q, "public.import_records($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7, $8::jsonb)", [
+    part.object,
+    firm,
+    HUBSPOT_FILE[part.from],
+    match,
+    JSON.stringify(mapping),
+    JSON.stringify(fileRows),
+    dry,
+    JSON.stringify(part.headers),
+  ]);
+
+/** The row a repeat repeats, from what import_records says of it ("Repeats row 14"). */
+const repeats = (o: Pick<ImportOutcome, "reason" | "detail"> | undefined): number | null =>
+  o?.reason === "duplicate_in_file" ? Number(/^Repeats row (\d+)$/.exec(o.detail ?? "")?.[1]) || null : null;
+
+const isBlank = (v: unknown) => v === null || v === undefined || v === "";
+
+/** A saved value as a person reads it. */
+function said(field: ImportField | undefined, value: unknown): string {
+  if (field?.custom) return customValueText(field.custom, value) ?? "";
+  return field?.options?.find((o) => o.value === value)?.label ?? String(value);
+}
+
+/**
+ * The rows with every value Spector already has put back in place of HubSpot's, so that updating fills in only what's
+ * empty; and the values that differ. A dry run says which those are.
+ */
+function keepOurs(before: Raw, fileRows: FileRow[], fields: ReadonlyMap<string, ImportField>, headerOf: ReadonlyMap<string, string>) {
+  const outcomes = new Map(before.rows.map((r) => [r.n, r]));
+  const differing: (Omit<Differing, "record"> & { id: string | null })[] = [];
+  const done = new Map<number, FileRow>();
+  const keep = (row: FileRow): FileRow => {
+    const o = outcomes.get(row.n);
+    if (!o || "refused" in row) return row;
+    // Another of HubSpot's records is this one. It's sent as that one again, so it's skipped as a repeat: with the first
+    // changing nothing, its own values would be taken for an update.
+    const first = done.get(repeats(o) ?? 0);
+    if (first && "values" in first) return { ...row, values: first.values };
+    const values = { ...row.values };
+    for (const [key, change] of Object.entries(o.changes ?? {})) {
+      if (isBlank(change.before)) continue;
+      differing.push({ n: row.n, id: o.record_id, header: headerOf.get(key) ?? key, spector: said(fields.get(key), change.before), hubspot: said(fields.get(key), change.after) });
+      values[key] = change.before as PropertyValue;
+    }
+    return { ...row, values };
+  };
+  for (const row of fileRows) done.set(row.n, keep(row));
+  return { kept: [...done.values()], differing };
+}
+
+/**
+ * The rows that are, or may be, someone Spector has: those import_records matches to a record, by the same keys, and any
+ * that repeats one of them. The rest are new, and only a firm's first import is nearly all new, so they aren't run twice.
+ */
+async function mayBeOurs(q: Queryable, firm: string, object: "client" | "person", fileRows: FileRow[]): Promise<Set<number>> {
+  const sent = fileRows.flatMap((r) => ("refused" in r ? [] : [{ n: r.n, ...r.values }]));
+  const ours =
+    object === "client"
+      ? "select private.import_keys(c.name, c.domain, c.email, c.phone) as keys from public.clients c where c.workspace_id = $1 and c.deleted_at is null"
+      : "select private.import_keys(p.first_name || coalesce(' ' || p.last_name, ''), null, p.email, p.phone) as keys from public.people p where p.workspace_id = $1 and p.deleted_at is null";
+  const theirs =
+    object === "client"
+      ? "private.import_keys(btrim(x.name), lower(btrim(x.domain)), btrim(x.email), btrim(x.phone))"
+      : "private.import_keys(concat_ws(' ', btrim(x.first_name), btrim(x.last_name)), null, btrim(x.email), btrim(x.phone))";
+  const keyed = await rows<{ n: number; keys: string[]; ours: boolean }>(
+    q,
+    `with ours as materialized (select distinct k from (${ours}) o, unnest(o.keys) k)
+     select r.n, r.keys, exists (select 1 from ours where ours.k = any(r.keys)) as ours
+     from (select x.n, ${theirs} as keys
+           from jsonb_to_recordset($2::jsonb) as x (n int, name text, domain text, first_name text, last_name text, email text, phone text)) r`,
+    [firm, JSON.stringify(sent)],
+  );
+  const withKey = new Map<string, (typeof keyed)[number][]>();
+  for (const r of keyed) for (const k of r.keys) withKey.set(k, [...(withKey.get(k) ?? []), r]);
+  const found = new Set<number>();
+  const next = keyed.filter((r) => r.ours);
+  for (let r = next.pop(); r; r = next.pop()) {
+    if (found.has(r.n)) continue;
+    found.add(r.n);
+    for (const k of r.keys) next.push(...(withKey.get(k) ?? []).filter((o) => !found.has(o.n)));
+  }
+  return found;
+}
+
+/** New records with the name of an adverse party on a matter the person can see, read before anything is saved. */
+function onTheOtherSide(q: Queryable, firm: string, named: { n: number; name: string }[]) {
+  return rows<{ n: number; matter: string }>(
+    q,
+    `select i.n, min(s.matter) as matter
+     from unnest($2::int[], $3::text[]) as i (n, name)
+     join (
+       select private.import_folded(coalesce(c.name, p.first_name || coalesce(' ' || p.last_name, ''), mp.organization)) as folded, m.name as matter
+       from public.matter_parties mp
+       join public.matters m on m.id = mp.matter_id and m.deleted_at is null
+       left join public.clients c on c.id = mp.client_id
+       left join public.people p on p.id = mp.person_id
+       where mp.workspace_id = $1 and mp.role = 'adverse_party' and mp.removed_at is null
+     ) s on s.folded = private.import_folded(i.name)
+     group by i.n`,
+    [firm, named.map((x) => x.n), named.map((x) => x.name)],
+  );
+}
+
+const nameOf = (values: Record<string, PropertyValue>) => String(values.name ?? [values.first_name, values.last_name].filter(Boolean).join(" "));
+
+/** Which client each HubSpot company is now, by its name: import_records finds a person's client by that. */
+async function clientNames(q: Queryable, firm: string, part: HubspotImportPart, result: Raw): Promise<Map<string, string>> {
+  const byRow = new Map(result.rows.map((r) => [r.n, r]));
+  const recordOf = (n: number): string | null => {
+    const o = byRow.get(n);
+    return o?.record_id ?? byRow.get(repeats(o) ?? 0)?.record_id ?? null;
+  };
+  const named = await rows<{ id: string; name: string }>(
+    q,
+    `select x.id, x.name from (
+       select c.id, c.name, count(*) over (partition by private.import_folded(c.name)) as alike
+       from public.clients c where c.workspace_id = $1 and c.deleted_at is null) x
+     where x.alike = 1`,
+    [firm],
+  );
+  const names = new Map(named.map((c) => [c.id, c.name]));
+  return new Map(
+    part.rows.flatMap((r, i) => {
+      const record = recordOf(r.n);
+      const name = record ? names.get(record) : undefined;
+      return name ? [[part.ids[i]!, name] as const] : [];
+    }),
+  );
+}
+
+/** Brings in one part, for real. */
+async function bringIn(q: Queryable, firm: string, part: HubspotImportPart, req: HubspotImportRequest, clients: ReadonlyMap<string, string>): Promise<{ result: HubspotPartResult; raw: Raw }> {
+  const { mapping: wanted, made } = await prepare(q, firm, part);
+  const [defs, members] = [await liveProperties(q, firm, part.object), await firmPeople(q, firm)];
+  const fields = importFields(part.object, defs);
+  const byKey = new Map(fields.map((f) => [f.key, f]));
+  const mapping = Object.fromEntries(Object.entries(wanted).filter((e): e is [string, string] => e[1] !== null && byKey.has(e[1])));
+  const problem = mappingProblem(part.object, mapping);
+  if (problem || new Set(Object.values(mapping)).size !== Object.keys(mapping).length) throw new Refused(AS_SENT);
+  const headerOf = new Map(Object.entries(mapping).map(([header, key]) => [key, header]));
+
+  const withClient = new Set<number>();
+  let fileRows = buildRows({ headers: part.headers, rows: part.rows }, mapping, fields, members).map((row, i): FileRow => {
+    const company = part.object === "person" ? part.companies?.[i] : null;
+    const client = company ? clients.get(company) : undefined;
+    if (!client || "refused" in row) return row;
+    withClient.add(row.n);
+    return { ...row, values: { ...row.values, client } };
+  });
+  const adverse = req.dry ? await onTheOtherSide(q, firm, fileRows.flatMap((r) => ("refused" in r ? [] : [{ n: r.n, name: nameOf(r.values) }]))) : [];
+
+  let differing: ReturnType<typeof keepOurs>["differing"] = [];
+  if (req.onMatch === "fill") {
+    const maybe = await mayBeOurs(q, firm, part.object, fileRows);
+    if (maybe.size) {
+      const before = await importRecords(q, firm, part, "update", mapping, fileRows.filter((r) => maybe.has(r.n)), true);
+      ({ kept: fileRows, differing } = keepOurs(before, fileRows, byKey, headerOf));
+    }
+  }
+  const raw = await importRecords(q, firm, part, req.onMatch === "skip" ? "skip" : "update", mapping, fileRows, false);
+  // Filling in never changes what Spector has. If it would, nothing is kept.
+  if (req.onMatch === "fill" && raw.rows.some((r) => Object.values(r.changes ?? {}).some((c) => !isBlank(c.before)))) throw new Error("Filling in would have changed a value");
+
+  const shown = differing.slice(0, LISTED);
+  const names = await duplicateNames(q, part.object, [...raw.rows, ...shown.map((d) => ({ reason: "duplicate", record_id: d.id }))]);
+  const created = new Set(raw.rows.flatMap((r) => (r.outcome === "created" ? [r.n] : [])));
+  const listed = (outcome: "skipped" | "refused") => raw.rows.filter((r) => r.outcome === outcome).slice(0, LISTED);
+  return {
+    raw,
+    result: {
+      from: part.from,
+      object: part.object,
+      run: req.dry ? null : raw.run,
+      counts: raw.counts,
+      notes: [...listed("refused"), ...listed("skipped")].map((r) => ({
+        n: r.n,
+        outcome: r.outcome,
+        reason: r.reason,
+        column: r.column || null,
+        detail: r.detail,
+        record_name: (r.reason === "duplicate" && r.record_id && names.get(r.record_id)) || null,
+      })),
+      adverse: adverse.filter((a) => created.has(a.n)),
+      differing: shown.map(({ id, ...d }) => ({ ...d, record: (id && names.get(id)) || null })),
+      differingCount: differing.length,
+      joined: [...created].filter((n) => withClient.has(n)).length,
+      properties: made,
+    },
+  };
+}
+
+/** Checks or brings in what the person chose from HubSpot, as this member, in one transaction. */
+export async function importFromHubspot(
+  input: unknown,
+  member: { userId: string; firmId: string },
+): Promise<{ ok: true; result: HubspotResult } | { ok: false; status: number; message: string }> {
+  const parsed = Request.safeParse(input);
+  if (!parsed.success) return { ok: false, status: 400, message: AS_SENT };
+  const req = parsed.data;
+  if (req.parts.length === 2 && (req.parts[0]!.from !== "companies" || req.parts[1]!.from !== "contacts")) return { ok: false, status: 400, message: AS_SENT };
+
+  let checked: HubspotResult | null = null;
+  const done = await tryAsMember(member.userId, async (q) => {
+    const parts: HubspotPartResult[] = [];
+    let clients: ReadonlyMap<string, string> = new Map();
+    for (const part of req.parts) {
+      const { result, raw } = await bringIn(q, member.firmId, part, req, clients);
+      if (part.from === "companies") clients = await clientNames(q, member.firmId, part, raw);
+      parts.push(result);
+    }
+    if (req.dry) {
+      checked = { parts };
+      // Leaving the transaction this way takes everything back.
+      throw new Refused("checked");
+    }
+    return { parts };
+  });
+  if (checked) return { ok: true, result: checked };
+  if (!done.error) return { ok: true, result: done.data };
+  if (done.error.code === "SPREF") return { ok: false, status: 400, message: done.error.message };
+  if (done.error.code === "42501" && /property_definitions/.test(done.error.message)) return { ok: false, status: 403, message: NOT_ALLOWED };
+  // The database's own words: the firm's 100 properties.
+  if (done.error.code === "23514" && !done.error.constraint) return { ok: false, status: 400, message: done.error.message };
+  if (done.error.code === "23505" || done.error.code === "23514") return { ok: false, status: 400, message: "Someone changed the firm's properties just now. Reload the page and try again." };
+  return importRefusal(done.error);
+}
