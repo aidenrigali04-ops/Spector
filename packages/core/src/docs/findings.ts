@@ -236,6 +236,34 @@ export const placesOf = (term: string, passages: readonly DocPassage[], others: 
   return passages.filter((p) => may(asItStands(p)) && alone(asItStands(p)).search(pattern) >= 0).map(link);
 };
 
+/** One word for another in the form it's in, "Lessees'" as "Tenants'". Null for a form that can't be told. */
+function inItsForm(found: string, term: string, instead: string): string | null {
+  const own = /['’][sS]?$/.exec(found)?.[0] ?? "";
+  const base = flat(own ? found.slice(0, -own.length) : found);
+  const [one, many] = [flat(term), (word: string) => [...word.split(" ").slice(0, -1), numbers(word.split(" ").at(-1)!)[1]!].join(" ")];
+  const now = [[one, instead], [many(one), many(instead)]].flatMap(([was, is]) => (base === was ? [is!] : base === was!.toUpperCase() ? [is!.toUpperCase()] : []))[0];
+  return now === undefined ? null : now + own;
+}
+/** "An Owner", and "a User". */
+const AN = /^(?:[aeio]|u(?!ni|s[aeiu]|ti))/i;
+
+/**
+ * Each place a text has `term`, and what stands there with `instead` in its place, in the same form, with the "a" or
+ * "an" before it. Null when one of them can't be changed so.
+ */
+export function insteadOf(term: string, instead: string, text: string, others: readonly string[] = []): { from: number; to: number; now: string }[] | null {
+  if (!mayHave(term)(text)) return [];
+  const out: { from: number; to: number; now: string }[] = [];
+  for (const m of withoutLonger(term, others)(text).matchAll(termPattern(term))) {
+    const now = inItsForm(m[0], term, instead);
+    if (now === null) return null;
+    const article = AN.test(term) === AN.test(instead) ? null : /(?<![\p{L}\p{N}])(an?)(\s+)$/iu.exec(text.slice(0, m.index));
+    const said = article && (AN.test(instead) ? `${article[1]![0]}n` : article[1]![0]!);
+    out.push({ from: m.index - (article?.[0].length ?? 0), to: m.index + m[0].length, now: article ? said + article[2]! + now : now });
+  }
+  return out;
+}
+
 /* ───────────────────────────── dates ───────────────────────────── */
 
 const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
