@@ -54,5 +54,14 @@
   },
   { "question": "Who pays for parking?", "when": "FIRST AMENDMENT TO LEASE", "found": false, "points": [] },
   { "question": "Add a late fee clause after the rent", "when": "FIRST AMENDMENT TO LEASE", "todo": "write", "at": ["Base Rent is $14,800"] },
-  { "question": "Make the tenant's notice at least 30 days", "when": "FIRST AMENDMENT TO LEASE", "todo": "change", "at": ["Tenant shall give"] }
+  { "question": "Make the tenant's notice at least 30 days", "when": "FIRST AMENDMENT TO LEASE", "todo": "change", "at": ["Tenant shall give"] },
+  {
+    "question": "What's still open in the comments?",
+    "when": "Coastline shall pay Bellhaven $18,500",
+    "found": true,
+    "points": [
+      { "text": "Which payment the paragraph means hasn't been answered.", "from": ["Which payment is this?"] },
+      { "text": "A comment asks for the day to be February 26.", "from": ["Make it February 26"] }
+    ]
+  }
 ]

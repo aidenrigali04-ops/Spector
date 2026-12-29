@@ -1145,6 +1145,25 @@ What Google Docs has and Docs leaves out, and why. None of it is on the blueprin
 - A day the document counts from something else ("within ten days after the payment") is left open, even where the document gives the day it counts from.
 - Home's chat doesn't offer these cards yet: it changes what's there, and drafts messages. The cards and what confirms them are shared, so it needs only its own prompt to.
 
+### From Docs AI, beside Gemini in Google Docs (2026-12-29)
+
+Gemini has these and Docs doesn't. Most useful to a lawyer first:
+
+- Write in the style of another document ("like our last demand letter"). Draft with AI takes the firm's template and clauses, and @ brings in a document's words, not its manner.
+- A selection made into a list or a table, two paragraphs made one, or a paragraph split, on request. A change keeps the paragraphs it was given.
+- Prompts a person or the firm saves and picks again.
+- A thumbs up or down on an answer. Without it nobody hears of a bad one.
+- Reading aloud, and dictation. The computer's own both work in the page.
+- Questions about Docs itself ("how do I add a header?"). Search the menus finds the command.
+- Pictures and diagrams.
+
+Comments:
+
+- Spector doesn't write comments of its own ("read this and comment on what's unusual"). What it finds is in the panel, with Proofread and the check against the records.
+- A reply rests on the thread's own document. Someone who wants the firm's records asks in the panel.
+- Make this change isn't on a phone, like every other change by Spector.
+- None of it has been run on the real model.
+
 ### From S, Slice 18 (legal templates; 2026-12-23)
 
 **For the lawyer who reads the library.** Every template is at `/legal-templates/<slug>`. All 683 law links were opened in December 2026 except Delaware's code site and one USCIS policy page, which refuse automatic checks. The Texas, Florida, California, New York and federal figures on the linked pages were read against the law's own text.
