@@ -97,7 +97,7 @@ Dec 29, about 4:20 am Pacific, after #363 merged. The newest migration on `main`
 - **M5:** Slice 7 (acceptance), then Slice 6 (AI).
 - **M3:** Agreements' fee tables and payments, agreed with the M5 owner first: a fee table in an agreement or a template, then a retainer asked for in the agreement.
 - **M1:** the other four parts of Clients' AI slice, after the brief. Log from notes (`clients-log`) comes first.
-- **AI owner:** in Docs, in this order: checks against the records, Smart fill, Translate, handing work on through chat's cards, and a side-by-side with Gemini in Google Docs. Agreements comes right after Docs' writing tasks, then Calendar and Review Tables.
+- **AI owner:** in Docs, in this order: Smart fill, Translate, handing work on through chat's cards, and a side-by-side with Gemini in Google Docs. Agreements comes right after Docs' writing tasks, then Calendar and Review Tables.
 - **The connector:** the review panel, `find_authorities` and the demo test (see its section below).
 - **Nobody yet:** Case Review.
 
@@ -111,6 +111,7 @@ Dec 29, about 4:20 am Pacific, after #363 merged. The newest migration on `main`
 | `docs-draft` | 22 | $0.35 |
 | `docs-proofread` | 16 | $0.20 |
 | `docs-findings` | 16 | $0.25 |
+| `docs-records` | 12 | $0.25 |
 | `messages-read`, `messages-catch-up`, `messages-search`, `messages-tasks` | 51 | $0.85 |
 | `meetings-read`, `meetings-tasks`, `meetings-recap` | 35 | $0.56 |
 
@@ -359,7 +360,8 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
   - ✅ Task 40, last part: the firm's clauses put in word for word where one says what a section should, and its template offered for the same document (no migration).
   - ✅ Task 43: Proofread. Spelling, grammar and slips listed beside the page, fixed one at a time or together, with what could change the meaning kept apart (no migration, switch `docs-proofread`).
   - ✅ Task 38, first part: what Spector finds in a document. Its defined terms with what's wrong with them, its dates with Add to calendar, and what changed since a version (no migration, switch `docs-findings`).
-  - ⬜ Next, in order: checks against the records (38's second part), Smart fill, Translate (41), handing work on (44), a side-by-side with Gemini (45).
+  - ✅ Task 38, second part: the document checked against the firm's records. Amounts, dates, times and names that differ, each linked to its place and to the record (no migration, the same switch).
+  - ⬜ Next, in order: Smart fill, Translate (41), handing work on (44), a side-by-side with Gemini (45).
 - The owner has a short private list of other Docs follow-ups. Ask for it.
 
 ### M5. Invoicing
