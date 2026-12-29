@@ -93,7 +93,8 @@ export function BlankFills({ fill: { blanks, signing, skipped, more, next, unrea
   const [used, setUsed] = useState<ReadonlyMap<number, string>>(new Map());
   /** What the page was given for those it holds. */
   const [given, setGiven] = useState<ReadonlyMap<number, string>>(new Map());
-  const setting = useRef(false);
+  /** Those being set now: pressed again, one isn't set twice. */
+  const setting = useRef(new Set<number>());
   const root = useRef<HTMLDivElement>(null);
   const status = useRef<HTMLParagraphElement>(null);
 
@@ -141,27 +142,24 @@ export function BlankFills({ fill: { blanks, signing, skipped, more, next, unrea
     if (putInBlanks(editor, now.placed, values)) return setUsed((was) => new Map([...was, ...values]));
     [now.placed, pressed.current] = [before, null];
   };
-  /** Gives the page these values for the blanks it holds, or takes back what it was given, one time at a time. */
-  const setHeld = async (values: ReadonlyMap<number, { was: string; now: string }>) => {
-    if (!held || !values.size || setting.current) return false;
-    setting.current = true;
-    pressed.current = Math.max(...values.keys());
-    const before = given;
-    const after = new Map([...given, ...[...values].map(([i, { now }]) => [i, now] as const)]);
+  /** Gives the page these values for the blanks it holds, or takes back what it was given. Another may be on its way. */
+  const setHeld = async (changes: ReadonlyMap<number, { was: string; now: string }>, back = false) => {
+    const values = new Map([...changes].filter(([i]) => !setting.current.has(i)));
+    if (!held || !values.size) return false;
+    for (const i of values.keys()) setting.current.add(i);
+    [pressed.current, undone.current] = [Math.max(...values.keys()), back ? [...values.keys()][0]! : null];
+    const give = (which: "was" | "now") => setGiven((all) => new Map([...all, ...[...values].map(([i, value]) => [i, value[which]] as const)]));
     // One taken back reads as filled until it's empty again, not as changed by somebody else.
-    if (undone.current === null) setGiven(after);
+    if (!back) give("now");
     const done = await held.set(new Map([...values].map(([i, value]) => [blanks[i]!.key!, value]))).catch(() => false);
-    setting.current = false;
-    setGiven(done ? after : before);
+    for (const i of values.keys()) setting.current.delete(i);
+    // One that couldn't be set was never given, and one taken back isn't any more.
+    if (done === back) give(done ? "now" : "was");
     if (!done) pressed.current = undone.current = null;
     return done;
   };
   /** It was empty when it was filled, or it wouldn't have been. */
-  const takeBack = (i: number) => {
-    if (setting.current) return;
-    undone.current = i;
-    void setHeld(new Map([[i, { was: given.get(i)!, now: "" }]]));
-  };
+  const takeBack = (i: number) => void setHeld(new Map([[i, { was: given.get(i)!, now: "" }]]), true);
   const put = (values: ReadonlyMap<number, string>) => {
     const inText = new Map([...values].filter(([i]) => !isHeld(i)));
     const others = new Map([...values].filter(([i]) => isHeld(i)));

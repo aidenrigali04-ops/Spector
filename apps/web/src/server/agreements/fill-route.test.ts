@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { StructuredModel } from "@spector/brain";
 import { partyNames, readableBody, type PMDoc } from "@spector/core/agreements";
-import type { DocFill, DocJSON, FilledBlank } from "@spector/core/docs";
+import { BLANKS_MAX, type DocFill, type DocJSON, type FilledBlank } from "@spector/core/docs";
 import { memberOf, openLocalDb, SEED, SEED_AGREEMENTS, seedLocalFirm, type LocalDb, type MemberRow } from "@spector/db";
 import { getSchema, type Editor } from "@tiptap/core";
 import { EditorState, type Transaction } from "@tiptap/pm/state";
@@ -54,6 +54,7 @@ type Detail = import("./queries").AgreementDetail;
 
 const ORIGIN = "http://localhost:3000";
 const ENGAGEMENT_LETTER = "a9ee0000-0000-4000-8000-000000000001";
+const MUTUAL_NDA = "a9ee0000-0000-4000-8000-000000000005";
 const { bellhaven } = SEED.clients;
 const DISPUTE = "5eed0000-0000-4000-8000-00000000a771";
 let dir: string;
@@ -76,9 +77,9 @@ function editorOf(content: PMDoc) {
   return editor as unknown as Editor;
 }
 
-const fill = async (id: string, headers: Record<string, string> = { origin: ORIGIN }) => {
+const fill = async (id: string, headers: Record<string, string> = { origin: ORIGIN }, from = 0) => {
   const res = await POST(
-    new Request(`${ORIGIN}/api/agreements/${id}/fill`, { method: "POST", headers: { host: "localhost:3000", ...headers }, body: "{}" }),
+    new Request(`${ORIGIN}/api/agreements/${id}/fill`, { method: "POST", headers: { host: "localhost:3000", ...headers }, body: JSON.stringify({ from }) }),
     { params: Promise.resolve({ id }) } as never,
   );
   return { status: res.status, cache: res.headers.get("cache-control"), body: (await res.json()) as { fill?: DocFill; reads?: unknown; notRead?: string[]; error?: string } };
@@ -162,6 +163,36 @@ describe("a draft agreement's blanks", () => {
     expect(blanks.find((b) => b.key === "Agreement.Date")).toMatchObject({ byHand: true });
     expect(asked).toEqual([]);
     expect(await logged()).toHaveLength(before);
+  });
+
+  it("have the client's signer as the contact on a mutual NDA too, where the client is a party like the other", async () => {
+    const made = (await runAgreementAction("create_agreement", { template_id: MUTUAL_NDA, client_id: bellhaven })) as { ok: boolean; data: { agreement_id: string } };
+    expect(made.ok).toBe(true);
+    const id = made.data.agreement_id;
+    expect(await runAgreementAction("write_agreement_body", { agreement_id: id, markup: "Notices go to [Contact name].\n\n[[signature:party_a]]\n\n[[signature:party_b]]" })).toMatchObject({ ok: true });
+    await server("update public.agreement_recipients set name = 'Robin Vale' where agreement_id = $1 and role_key = 'party_a'", [id]);
+    expect((await blanksOf(id))[0]!.values).toMatchObject([{ text: "Robin Vale", look: "They sign for the client here" }, { from: { href: `/clients/${bellhaven}` } }]);
+  });
+
+  it("are gone through a part at a time in a long draft, each once, and always further", async () => {
+    const things = (n: number, between: string) => Array.from({ length: n }, (_, i) => `[NEEDED: thing ${i + 1}]`).join(between);
+    const parts = async (id: string) => {
+      const seen: string[][] = [];
+      for (let from: number | undefined = 0; from !== undefined && seen.length < 5; ) {
+        const got = (await fill(id, undefined, from)).body.fill as Extract<DocFill, { status: "filled" }>;
+        seen.push(got.blanks.map((b) => b.key ?? b.asks));
+        expect(got.more > 0).toBe(got.next !== undefined);
+        from = got.next;
+      }
+      return seen;
+    };
+    const long = await draft(`${things(BLANKS_MAX + 5, "\n\n")}\n\n[[signature:client]]\n\nDate: {{Agreement.Date}}`);
+    await set(long, { "Agreement.Date": "" });
+    const seen = await parts(long);
+    expect(seen.map((s) => s.length)).toEqual([BLANKS_MAX, 6]);
+    expect(new Set(seen.flat()).size).toBe(BLANKS_MAX + 6);
+    // More than that in one paragraph are taken together.
+    expect((await parts(await draft(`${things(BLANKS_MAX + 2, " ")}\n\n[NEEDED: the last]`))).map((s) => s.length)).toEqual([BLANKS_MAX + 2, 1]);
   });
 
   it("are answered from what the client may be told alone, and never sent with a signer's field", async () => {

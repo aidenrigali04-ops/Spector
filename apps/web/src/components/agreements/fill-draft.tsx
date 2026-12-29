@@ -8,6 +8,7 @@ import { useMemo, useState } from "react";
 import { agreementAction } from "@/app/(paper)/(app)/agreements/actions";
 import type { AgreementDetail } from "@/server/agreements/queries";
 import { BlankFills, NoBlanks, type HeldBlanks } from "../docs/blank-fills";
+import { OFFLINE_COPY } from "../ai/asking";
 import { useShell } from "../shell/shell-context";
 import { FILL_IT_IN } from "./card-words";
 import { CheckSection, useReadsAs, type CheckWords, type DraftHost } from "./check-text";
@@ -48,7 +49,11 @@ export function FillDraft({ checking, host, agreement: a }: { checking: DraftFil
     valueOf: (key) => (a.usedVariables.includes(key) ? (values[key] ?? "").trim() : null),
     set: async (changes) => {
       const each = (value: "was" | "now") => Object.fromEntries([...changes].map(([key, change]) => [key, change[value]]));
-      const result = await agreementAction("set_agreement_variables", { agreement_id: a.id, values: each("now"), expected: each("was") });
+      const result = await agreementAction("set_agreement_variables", { agreement_id: a.id, values: each("now"), expected: each("was") }).catch(() => null);
+      if (!result) {
+        notify(OFFLINE_COPY);
+        return false;
+      }
       if (result.ok) setLatest({ after: a.variables, values: (result.data as { variables: AgreementDetail["variables"] }).variables });
       else notify(result.message);
       router.refresh();

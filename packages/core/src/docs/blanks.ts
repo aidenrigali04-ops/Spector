@@ -203,8 +203,8 @@ const saysWhich = (asks: string) => (asks.toLowerCase().match(/[\p{L}\p{N}]+/gu)
 /** The most places one answer goes in: each is shown to whoever gives it. */
 const PLACES_MAX = 6;
 
-/** A field that's signed, initialed or dated as they sign: the lines around it are where people sign. */
-const isSigned = (n: DocJSON) => n.type === SIGNERS_FIELD && /^(?:signature|initials|date)$/.test(String(n.attrs?.kind));
+/** A field that's signed: the lines around it are where people sign. Initials may stand by any clause, and say nothing of the next one. */
+const isSigned = (n: DocJSON) => n.type === SIGNERS_FIELD && n.attrs?.kind === "signature";
 /** What a node with a value of its own reads as; null for anything else. */
 const says = (n: DocJSON): string | null => (n.type === MERGE_FIELD ? mergeFieldText(String(n.attrs?.key ?? "")) : n.type === VARIABLE || n.type === SIGNERS_FIELD ? inlineText(n) : null);
 

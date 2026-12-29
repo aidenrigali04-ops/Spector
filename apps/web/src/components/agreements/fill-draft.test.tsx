@@ -181,6 +181,31 @@ describe("a draft's blanks", () => {
     expect(said()).toContain("Go back to Edit to make these.");
   });
 
+  it("are each set when two are pressed one after the other, a second press sets none twice, and it says so when it can't be reached", async () => {
+    comes(found());
+    await show();
+    const save = agreementAction.getMockImplementation()!;
+    const waiting: (() => void)[] = [];
+    agreementAction.mockImplementation(async (...asked: Parameters<typeof save>) => (await new Promise<void>((go) => waiting.push(go)), save(...asked)));
+    await press("Fill: Hourly rate");
+    await press("Fill: Hourly rate");
+    await press("Fill: Scope of work");
+    expect(agreementAction).toHaveBeenCalledTimes(2);
+    for (const go of waiting) await act(async () => go());
+    expect(vars).toMatchObject({ "Fee.HourlyRate": "$450", "Engagement.Scope": "the lease renewal" });
+    expect(notify).not.toHaveBeenCalled();
+    await show();
+    for (const name of ["Undo: Hourly rate", "Undo: Scope of work"]) expect(button(name), name).toBeDefined();
+
+    agreementAction.mockRejectedValue(new TypeError("Failed to fetch"));
+    await press("Undo: Hourly rate");
+    expect(notify).toHaveBeenLastCalledWith("Spector couldn't be reached. Check your connection and try again.");
+    expect(button("Undo: Hourly rate")).toBeDefined();
+    await press("Use this: $5,000, for Retainer");
+    expect(notify).toHaveBeenCalledTimes(2);
+    expect(button("Use this: $5,000, for Retainer")).toBeDefined();
+  });
+
   it("show where one is, and are followed when the text around them changes", async () => {
     comes(found());
     await show();

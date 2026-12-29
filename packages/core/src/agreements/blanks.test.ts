@@ -31,6 +31,11 @@ describe("the blanks a draft has left", () => {
     expect(got.signing).toBe(9);
   });
 
+  it("are still the firm's after a clause somebody initials, and a signer's where they sign", () => {
+    const got = of("[[initials:client]] The Client has read the rates above.\n\nThe mediator is ____________.\n\n[[signature:client]]\n\n____________");
+    expect(got).toMatchObject({ signing: 3, blanks: [{ asks: "", places: [{ block: 1, before: "The mediator is " }] }] });
+  });
+
   it("have a name printed where people sign, and mark the day they sign as the firm's to fill by hand", () => {
     const got = of("[[signature:client]]\n\nName: {{Contact.Name}}\n\nDate: {{Agreement.Date}}\n\nSigned on {{Lease.SignatureDate}}, by {{Design.Name}}.").blanks;
     expect(got.map((b) => [b.key, b.byHand ?? false])).toEqual([["Contact.Name", false], ["Agreement.Date", true], ["Lease.SignatureDate", true], ["Design.Name", false]]);
@@ -42,7 +47,8 @@ describe("the blanks a draft has left", () => {
     const table: PMNode = { type: FEE_TABLE, attrs: { rows: [{ service: "Work on {{Matter.Name}} for {{Client.Name}}", detail: null, charge: "flat", cents: 100, quantity: 1 }] } };
     const doc: PMDoc = { type: "doc", content: [...markupToDoc("For {{Client.Name}}.").content, table] };
     expect(draftBlanks(doc, { "Client.Name": "Bellhaven" }).blanks).toEqual([{ asks: "Matter name", key: "Matter.Name", places: [{ block: 1, start: 0, size: 0, shows: "[Matter name]", before: "Work on ", after: " for Bellhaven", under: "Fee table" }] }]);
-    expect(draftBlanks(doc, {}).blanks.map((b) => [b.key, b.places.length])).toEqual([["Client.Name", 1], ["Matter.Name", 1]]);
+    // One in the text too has its place in the table with it: a value is to read right in both.
+    expect(draftBlanks(doc, {}).blanks.map((b) => [b.key, b.places.map((at) => at.under)])).toEqual([["Client.Name", [undefined, "Fee table"]], ["Matter.Name", ["Fee table"]]]);
   });
 
   it("aren't the agreement's own brackets, and a value that's there reads as itself", () => {

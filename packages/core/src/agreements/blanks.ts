@@ -81,7 +81,8 @@ export function draftBlanks(doc: PMDoc, values: VariableValues, roles: Readonly<
   return {
     ...rest,
     blanks: [
-      ...blanks,
+      // A value has to read right in a fee table's row too.
+      ...blanks.map((b) => (b.key ? { ...b, places: [...b.places, ...inFeeTables(doc, b.key, values, block)] } : b)),
       ...others.map((key) => {
         const places = inFeeTables(doc, key, values, block);
         const shows = variableReads({ type: "agreementVariable", attrs: { key } }, values);

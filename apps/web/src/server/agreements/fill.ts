@@ -43,7 +43,8 @@ export async function onPagesOn(q: Queryable, reader: AgreementReader, agreement
   const looked = blanks.map((b) => (b.byHand ? { ...b, key: undefined, asks: "" } : b));
   const pages = await fromPagesOn(q, reader, { client: { id: client_id, name: client_name }, matter: matter_id ? { id: matter_id, number: matter_number ?? "", title: matter_title ?? "" } : null }, looked);
   const rate = looked.some(asksRate) ? await leadRateOn(q, reader, agreement) : null;
-  const signer = recipients.find((r) => r.role_key === "client");
+  // The client is a template's "client", or the first party where both sides are one, as when it was made (createAgreementOn).
+  const signer = recipients.find((r) => r.role_key === "client" || r.role_key === "party_a");
   return looked.map((b, i) => {
     if (asksRate(b)) return rate ? [rate] : [];
     const page = pages[i];

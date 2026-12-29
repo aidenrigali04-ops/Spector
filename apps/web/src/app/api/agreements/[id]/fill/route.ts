@@ -48,11 +48,13 @@ export async function POST(request: Request, ctx: RouteContext<"/api/agreements/
     const { blanks: found, signing, skipped } = draftBlanks(agreement.content, reads.values, reads.roles);
     const all = found.filter((b) => b.places[0]!.block >= body.data.from);
     if (!all.length) return answer({ fill: { status: "no_blanks", signing, skipped }, reads, notRead: [] });
-    // The pages answer as many as there are; the records are asked for a list no longer than this.
+    // The pages answer as many as there are; the records are asked for about this many at once.
     const onPages = await asViewer((q, viewer) => onPagesOn(q, viewer, agreement, all));
-    const later = new Set(all.filter((b, i) => !b.byHand && !onPages[i]!.length).slice(BLANKS_MAX));
-    const taken = all.flatMap((blank, i) => (later.has(blank) ? [] : [{ blank, onPage: onPages[i]! }]));
-    const [next] = later;
+    // It stops between two paragraphs, so what's listed once isn't again when it goes on, and each time gets further.
+    const at = (b: DocBlank) => b.places[0]!.block;
+    const over = all.filter((b, i) => !b.byHand && !onPages[i]!.length)[BLANKS_MAX];
+    const next = over && (at(over) > at(all[0]!) ? at(over) : all.map(at).find((block) => block > at(over)));
+    const taken = all.flatMap((blank, i) => (next !== undefined && at(blank) >= next ? [] : [{ blank, onPage: onPages[i]! }]));
     const filled = (onFile: ReadonlyMap<DocBlank, BlankValue[]>, { unread, notRead = [] }: { unread?: string; notRead?: string[] } = {}) =>
       answer({
         fill: {
@@ -60,8 +62,8 @@ export async function POST(request: Request, ctx: RouteContext<"/api/agreements/
           blanks: taken.map(({ blank, onPage }) => ({ ...blank, values: onFile.get(blank) ?? onPage })),
           signing,
           skipped,
-          more: later.size,
-          ...(next ? { next: next.places[0]!.block } : {}),
+          more: all.length - taken.length,
+          ...(next === undefined ? {} : { next }),
           ...(unread ? { unread } : {}),
         },
         reads,
