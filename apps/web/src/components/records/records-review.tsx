@@ -43,7 +43,7 @@ export function outcomeNote(p: Page): string {
     return EXCLUDED[p.excludedReason];
   }
   if (p.outcome === "failed") return p.failure ?? "";
-  return "";
+  return p.typed ? "Typed by a person" : "";
 }
 
 /**
@@ -153,7 +153,7 @@ export function RecordsReview({ matterId, readOnly, timeZone }: { matterId: stri
           <Button size="sm" variant="primary" onClick={() => void run(view!)}>
             Resume
           </Button>
-        ) : r.newRecords > 0 || r.removedRecords > 0 ? (
+        ) : r.newRecords > 0 || r.removedRecords > 0 || r.changedPages > 0 ? (
           // Before "Try failed pages again": a removed record's pages stay failed, and only a refresh gets past them.
           <Button size="sm" variant="primary" onClick={() => void begin(r.id)}>
             Refresh
@@ -199,6 +199,11 @@ export function RecordsReview({ matterId, readOnly, timeZone }: { matterId: stri
       {r && r.removedRecords > 0 ? (
         <Callout tone="warn" title={`${r.removedRecords === 1 ? "A record was" : `${r.removedRecords} records were`} removed since this review.`}>
           Refresh to review the records as they are now.
+        </Callout>
+      ) : null}
+      {r && r.changedPages > 0 ? (
+        <Callout tone="warn" title={`The text of ${r.changedPages === 1 ? "a page" : `${r.changedPages} pages`} has changed since this review.`}>
+          Refresh to read {r.changedPages === 1 ? "it" : "them"} as {r.changedPages === 1 ? "it is" : "they are"} now; what was already read is kept.
         </Callout>
       ) : null}
       {r && r.recordsNotReady > 0 ? (

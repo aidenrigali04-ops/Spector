@@ -11,6 +11,7 @@ export * from "./diff";
 export * from "./run-summary";
 export * from "./connector-findings";
 export * from "./answer";
+export * from "./record-page";
 export * from "./citation";
 export * from "./suggestions";
 export * from "./roles";

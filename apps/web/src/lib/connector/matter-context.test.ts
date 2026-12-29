@@ -127,6 +127,10 @@ describe("the answer in words", () => {
     expect(text).not.toContain("Parties:");
     expect(text).not.toContain("Not read:");
   });
+  it("says beside a page that a person typed in its text", () => {
+    const text = matterText({ kind: "context", context: { ...CONTEXT, passages: [{ file: "Fax.pdf", page: 2, typed: true, text: "Filed under seal." }] } });
+    expect(text).toContain('- Fax.pdf, page 2, typed by a person: "Filed under seal."');
+  });
   it("a pick list names the matters and says to call again", () => {
     const text = matterText({ kind: "choose", why: "several", asked: "coastline", matters: [ALL[0]!, ALL[2]!] });
     expect(text).toBe(

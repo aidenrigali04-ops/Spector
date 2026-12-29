@@ -766,7 +766,6 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 ### From D, Slice 3 (doubtful scans; 2026-12-21)
 
-- A page that was never read (unreadable or blank) can't be typed in by hand yet: corrections are only for pages that have text.
 - A page a member marked "It differs" still shows its first badge in the page list, and doesn't count in the record's "pages to check".
 - An answer still on screen from its own stream doesn't notice a page corrected after it; it does after a reload, and the Defense Report always does.
 - A chat whose answers quote more than 200 different record pages looks up only the first 200; the rest keep what their spans say.
@@ -793,7 +792,6 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - The review panel lists every page in one table; a matter with thousands of pages has no paging there.
 - Chat's scope line counts readable pages on ready records; a record still being read is left out without saying so in the line (the review panel does say it).
 - When the count of a matter's readable pages fails, or the matter has none, an answer carries no scope, so nothing is held back on it. The failure is logged.
-- A page corrected after a review finished doesn't make that review read as stale; a refresh does read the page again.
 - The database refuses to finish a review with a page pending or failed, but doesn't itself stop pages being added to or removed from a running review; only the server writes them.
 - If the Records tab is switched to another matter while a review is running, the old run's last result can briefly show.
 
@@ -1534,7 +1532,7 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - **An iPhone's HEIC photo is refused,** with how to save it as a JPEG. The file chooser asks for JPEGs, so an iPhone should make them by itself; nobody has tried it on one. `pi-heif` in `services/verify` would read HEIC.
 - **Several photos of one document are several records.** Nothing joins them into one.
 - **A very wide picture is shrunk to 2,576 dots across,** the most the page reader takes as it is, so the small print of a wide spreadsheet's picture may be lost. A long one is cut into pages instead; a wide one isn't.
-- **A scan that shows fewer than 20 letters counts as a page nobody could read** (`MIN_OCR_CHARS` in `packages/brain/src/evidence/ingest.ts`): a photo of an exhibit sticker, a sheet with only a stamped number. Its page is flagged, and a search counts it among the pages it couldn't look at.
+- **A scan that shows fewer than 20 letters counts as a page nobody could read** (`MIN_OCR_CHARS` in `packages/brain/src/evidence/ingest.ts`): a photo of an exhibit sticker, a sheet with only a stamped number. Its page is flagged, and a search counts it among the pages it couldn't look at, until somebody types in what it says.
 - **The Word reader was checked against the file format's rules, not against Word.** Numbers of lists, page breaks and which page has which header haven't been compared with Word's own printout. A number only Word can work out is marked "[Number]" and flags its page.
 - **A shape drawn over words doesn't take them out of a Word page's text.** Where a shape lies isn't worked out, so the words under a black box are read, with "[Drawing]" next to them. Words in the color of their highlight, their shading or the paper are told beside the page. White words stay in the text when something wide and colored is drawn behind their page, since they may stand on it.
 - **A Word page has no picture beside its text.** Whoever has to see the layout opens the original.
@@ -1730,11 +1728,20 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 ### From Case Review, what's kept and a second reading (2026-12-29)
 
 - The Records tab's notice says removing a record and closing the matter delete nothing, because that's what the code does. Its wording changes with the slice that deletes a closed matter's records for good (part 3 in cr-case-review.md §3), and has to change in the same PR.
-- A page nobody could read keeps saying so: a person can't type its text in (`correct_record_page_text` only corrects a page that has some). Only pages left unread because the client declined AI use are offered a second reading.
+- Only pages left unread because the client declined AI use are offered a second reading. A page Spector tried and couldn't read can be typed in.
 - Whether a failed record offers "Try again" is decided by its stored reason (`apps/web/src/lib/record-reasons.ts`). A new reason that may pass has to be added to that list, or the button isn't there.
 - A second reading asks before it starts because scanned pages are a paid reading, but it can't say how many a failed record has left: that's only known once the file is opened.
 - While a ready record's unread pages are being read, its status is "processing", so search, chat and the reviews leave the whole record out until it's done. The dialog says so. Keeping its other pages in use meanwhile needs a state of its own.
 - The database tests for two second readings at once run on one connection, so they check the outcome and not the lock.
+
+### From Case Review, typing in a page (2026-12-29)
+
+- A page Spector took for blank can't be typed in, only one it couldn't read. A faint page may have been taken for blank.
+- A page can be typed in once its record is ready. While the record is being read again, the page doesn't offer it.
+- A typed page needs review wherever it's quoted, until somebody compares it with the page's image. The person who typed it can be the one who says it matches.
+- The model is told that a typed page needs review, and not that a person typed it. The mark beside the citation comes from code.
+- A review of the records that had begun before a page was typed in leaves that page out, and then says that the text of a page has changed. "Refresh" reads it.
+- The list of records counts a typed page among its flagged pages, as it did before the page was typed in.
 
 ### From M6, Improve it and Fill in the blanks (2026-12-29)
 
