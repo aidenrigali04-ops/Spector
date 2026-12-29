@@ -98,7 +98,7 @@ The owner said yes to the parts that need no AI, transcription or Zoom. Those th
 | R2. The notepad | Take notes on a meeting page built on the Docs editor: a big title, a row of chips, a private-note block, lines that become tasks, templates, and attendee roles |
 | R3. The right panel | File the meeting, open it in Docs as a memo to file, and schedule the follow-up. Post to the matter's channel and log time only once Messages and time entries exist |
 | R4. The client portal | Share a recap the lawyer picks, the client's to-dos and the next meeting to the portal. Never internal or private notes |
-| R5. Across products | A meeting chip in Chat opens the meeting in the preview. The meeting shows on the client record as well as the matter timeline. ⌘K finds meetings by title and notes |
+| R5. Across products | A meeting's link in Messages opens the meeting in the preview (from a chip in Chat, once Chat can read meetings). The meeting shows on the client record as well as the matter timeline. ⌘K finds meetings by title and notes |
 
 ### R1: Home and the shell
 
@@ -144,13 +144,26 @@ The owner said yes to the parts that need no AI, transcription or Zoom. Those th
 - **Schedule the follow-up:** the meeting form, filled with "Follow-up: title", a week later at the same time, and the same matter. It makes the event with Calendar's own `createEvent`, so Calendar's rules hold: the firm's people are invited, behind the matter's wall. It then makes the event's meeting (`meeting_for_event`) and copies everyone onto it: guests from outside the firm, their roles, and the medium. It opens on the new meeting.
 - **Not offered yet:**
   - Share a recap with the client comes with R4.
-  - Post to the matter's channel waits for Messages channels (M3).
+  - Post to the matter's channel waited for Messages. Channels are there now, so it can be built: it posts the meeting's link, never its notes.
   - Log time waits for time entries (M5).
   - The canvas's Ask Spector chips need Chat to read a meeting, which is live AI.
 
 **Done when:** an unfiled meeting is filed from the panel and the panel says where it shows. The follow-up opens with the same matter, people and medium, and with its event. The memo opens in Docs with the notes and the privilege line.
 
 **Built** (no migration; core test `packages/core/src/meetings/panel.test.ts`; browser test `e2e/local-meetings-panel.spec.ts`).
+
+### R5: Across products
+
+- **The preview:** a meeting beside whatever led to it, as clients, matters and documents have. It says when and how it happened, what it's filed under (which opens in the preview too), who ran it and who was there, the notes the reader may read, and its action items. Open meeting goes to its page. Times are on the reader's own clock, as on the meeting's card. A colleague's private note is never in it.
+- **From Messages:** a meeting's address in a message unfolds into a card for the people who can open the meeting, and stays a plain link for everyone else. The message holds only the address.
+- **From Chat:** waits. Chat can't read meetings yet (that's live AI), so nothing in an answer can name one. The preview is ready for the chip.
+- **The client's record** lists its meetings and its matters' under Activities. Slice 3 built it; R5 checks it in the browser.
+- **⌘K** finds up to five meetings. The ones with the words in their title come after the matters. The ones with them only in notes the person may read come after the actions, beside the documents, so typing "draft a document" and pressing Enter still starts one. Each says its day and matter.
+- **Search and the folders are quick at a large firm.** They used to check every meeting's access one by one: at 20,000 meetings a search took 22 seconds and the sidebar's folders 7. They now look for the words first, and ask who can open what once per client and matter. A search takes about 0.1 seconds there. A search matches words from their start ("depo" finds "Deposition", "position" doesn't), and "words in quotes" together.
+
+**Done when:** ⌘K finds a meeting by a word only its note has. The meeting's link in the matter's channel opens it beside the conversation, note and all. A colleague who opens the same card sees the meeting without the private note, and can't find it by that note's words. The client's record lists the meeting.
+
+**Built** (migration `20261228001040_meetings_found.sql`: two word indexes and three functions, no table; database test `packages/db/test/meetings-found.test.ts`, which holds the functions to the row policies for five people; browser test `e2e/local-meetings-across.spec.ts`).
 
 ### Later
 

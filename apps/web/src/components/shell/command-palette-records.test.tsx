@@ -30,6 +30,11 @@ afterEach(() => {
 const CLIENT = "5eed0000-0000-4000-8000-0000000c0001";
 const MATTER = "5eed0000-0000-4000-8000-0000000a0001";
 const CHAT = "5eed0000-0000-4000-8000-00000000c4a7";
+const MEETING = "5eed0000-0000-4000-8000-0000000ee001";
+const TITLED = { id: MEETING, title: "Bellhaven deposition prep", detail: "Dec 18 · Contract dispute", byTitle: true };
+const NOTED = { id: "5eed0000-0000-4000-8000-0000000ee002", title: "Morning check-in", detail: "Dec 19 · in the notes", byTitle: false };
+/** What a slow meeting search answers, once it does. */
+let meetings: Promise<Response> | null = null;
 
 const FOUND = {
   id: "5eed0000-0000-4000-8000-0000000e0001",
@@ -63,6 +68,8 @@ function stubRoutes(records: { total: number; pages: number; records: unknown[];
       if (url === "/api/crm/matters/search")
         return Response.json({ matters: [{ id: MATTER, number: "2026-0007", name: "Contract dispute", clientName: "Bellhaven Holdings" }] });
       if (url === "/api/crm/records/search") return typeof records === "function" ? records() : Response.json({ unread: { pages: 0, waiting: 0, failed: 0 }, ...records });
+      if (url === "/api/meetings/search")
+        return (await meetings) ?? Response.json({ meetings: /^bell/.test(body.q) ? [TITLED, NOTED] : [] });
       return Response.json({ error: "not_found" }, { status: 404 });
     }),
   );
@@ -73,7 +80,8 @@ async function mount(nav: ShellNav, member = true) {
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  const shell = { startChat: vi.fn(), nav } as unknown as ShellApi;
+  const startChat = vi.fn();
+  const shell = { startChat, nav } as unknown as ShellApi;
   await act(async () =>
     root!.render(
       <ShellContext.Provider value={shell}>
@@ -83,6 +91,7 @@ async function mount(nav: ShellNav, member = true) {
       </ShellContext.Provider>,
     ),
   );
+  return startChat;
 }
 
 const input = () => document.querySelector<HTMLInputElement>("input[role=combobox]")!;
@@ -212,6 +221,63 @@ describe("Command palette search", () => {
     await mount(FIRM);
     await type("zebra");
     expect(list()).toBe(`Records${missing}Nothing matches. Press Enter to ask Spector in a new chat.`);
+  });
+
+  it("finds meetings after the matters, and opens the one picked at its page", async () => {
+    const calls = stubRoutes();
+    await mount({ checksOn: true, history: true, chatOn: true, foundation: true });
+    await type("bell");
+    expect(calls).toContainEqual({ url: "/api/meetings/search", body: { q: "bell" } });
+    const shown = options();
+    const [matter, meeting] = ["Contract dispute2026-0007", "Bellhaven deposition prep"].map((t) => shown.findIndex((o) => o.includes(t)));
+    expect(meeting).toBe(matter! + 1);
+    expect(shown[meeting!]).toContain("Dec 18 · Contract dispute");
+    act(() => option("Bellhaven deposition prep").click());
+    expect(push).toHaveBeenLastCalledWith(`/meetings/${MEETING}`);
+    // Signs alone look for nothing.
+    calls.length = 0;
+    act(() => root?.unmount());
+    document.body.innerHTML = "";
+    await mount({ checksOn: true, history: true, chatOn: true, foundation: true });
+    await type("?!");
+    expect(calls.map((c) => c.url)).not.toContain("/api/meetings/search");
+  });
+
+  it("lists a meeting only its notes name after the actions, so typing one and pressing Enter does it", async () => {
+    stubRoutes();
+    const startChat = await mount({ checksOn: true, history: true, chatOn: true, foundation: true });
+    meetings = Promise.resolve(Response.json({ meetings: [NOTED] }));
+    await type("draft a document");
+    meetings = null;
+    const shown = options();
+    const [action, noted] = ["Draft a document", "Morning check-in"].map((t) => shown.findIndex((o) => o.includes(t)));
+    expect(noted).toBeGreaterThan(action!);
+    act(() => input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
+    // The stub's client and matter answer anything; the first row that isn't theirs is the action.
+    expect(push).not.toHaveBeenCalledWith(`/meetings/${NOTED.id}`);
+    expect(startChat.mock.calls.length + push.mock.calls.length).toBe(1);
+  });
+
+  it("keeps the row the arrows chose when meetings come in above it", async () => {
+    stubRoutes();
+    await mount({ checksOn: true, history: true, chatOn: true, foundation: true });
+    let answer!: (r: Response) => void;
+    meetings = new Promise((r) => (answer = r));
+    await type("draft");
+    const chosen = () => document.querySelector('[role=option][aria-selected="true"]')!.textContent;
+    for (let i = 0; i < 9 && !chosen()!.includes("Draft a document"); i++) act(() => input().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })));
+    expect(chosen()).toContain("Draft a document");
+    const before = options().length;
+    await act(async () => {
+      answer(Response.json({ meetings: [TITLED, NOTED] }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    meetings = null;
+    expect(options()).toHaveLength(before + 2);
+    expect(chosen()).toContain("Draft a document");
+    // Typing starts over at the first.
+    await type("bell");
+    expect(document.querySelectorAll("[role=option]")[0]!.getAttribute("aria-selected")).toBe("true");
   });
 
   it("asks nothing of the server for a visitor, or with chat and the firm database off", async () => {

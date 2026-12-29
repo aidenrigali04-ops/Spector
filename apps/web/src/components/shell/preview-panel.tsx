@@ -18,6 +18,7 @@ const RECORD_ICON: Record<RefKind, ComponentType> = {
   matter: () => <RecordIcon kind="matter" size={14} />,
   document: () => <RecordIcon kind="document" size={14} />,
   member: () => <RecordIcon kind="member" size={14} />,
+  meeting: () => <RecordIcon kind="meeting" size={14} />,
 };
 
 const MIN = 380;
