@@ -1,6 +1,6 @@
 # Hand-off: module owners
 
-Dec 21, 2026; last brought up to date Dec 29, 2026, just after midnight Pacific. Replaces the Dec 15 hand-off.
+Dec 21, 2026; last brought up to date Dec 29, 2026, about 1:45 am Pacific, by Merge desk. Replaces the Dec 15 hand-off.
 
 This is for the engineers building Spector on their own computers. Each engineer owns one or more **modules** (M0 to M8). An owner finishes every slice on the module's list, one pull request per slice, and coordinates with the other owners through GitHub. This file covers:
 
@@ -31,7 +31,7 @@ The product is built as modules, each modeled on a product people already know. 
 | **C. The connector**: Spector inside ChatGPT, Claude and Cursor | Nothing: it's Spector's own checks, inside other assistants | [its design and roadmap](../superpowers/specs/2026-12-27-spector-connector-design.md), [the review panel's plan](../superpowers/plans/2026-12-28-connector-review-panel.md) |
 
 **Not now:**
-- **Paid AI test runs.** The AI slices themselves are open (owner, Dec 28): the AI owner writes the pattern they all follow, and reviews each one (see "AI slices" below). Each paid run, `pnpm evals:live` included, still needs the owner's yes.
+- **Paid AI test runs.** The AI slices themselves are open (owner, Dec 28): the AI owner writes the pattern they all follow, and reviews each one (see "AI slices" below). No paid run for now (owner, Dec 29): pull requests merge without one, and every AI feature stays off on the live site. `pnpm evals:live` still needs the owner's yes.
 - **Integrations.** Gmail, Zoom, Word and Outlook wait too.
 
 **Case Review** ([cr-case-review.md](cr-case-review.md)). Open since Dec 28, when the owner asked for every unfinished slice to be finished; nobody has it yet. Slices 1 and 2 overlap M0's D4 to D6, so start by writing down what's really left. Slices 3 to 5 hold the parts that only suit personal injury (chronology, providers, records tracker and bill lines), and other practice areas come later.
@@ -40,9 +40,15 @@ The product is built as modules, each modeled on a product people already know. 
 
 ## Right now
 
-Dec 29, just after midnight Pacific, after #331 merged. The newest migration on `main`, and on the live database, is `20261228001550_billing_runs.sql`. Merge desk keeps this section. Where it disagrees with a module's own lines below, this one is newer, and `gh pr list` is newer still.
+Dec 29, about 1:45 am Pacific, after #343 merged, and #342 since. The newest migration on `main`, and on the live database, was then `20261228001559_view_only_out_and_money.sql`. Merge desk keeps this section, and E1's updates are at its end. Where it disagrees with a module's own lines below, this one is newer, and `gh pr list` is newer still.
 
-**Merged since the last update:** Docs AI's first two parts (#317, #326), a client's credit (#322), disputes (#327), receipts over 1 MB (#328), Messages' acceptance (#299), quick conflict searches (#329), held updates (#330), Meetings found from anywhere (#319), meetings shared with a client (#321) and billing runs (#331). All of it is live, except that Docs AI is switched off there.
+**Merged since the last update (after #331).** All of it is live, except that the AI features are switched off there and nobody can be given the Viewer level yet.
+
+- **Docs AI:** Ask Spector in a document answers from the firm's records (#332). It's the one records reader every product's AI uses.
+- **Messages AI,** Slice 6 (#336): ask in a conversation, sum up a thread, Catch me up, an answer from a search, and action items.
+- **Invoicing:** the Overview (#334), people see the time they recorded (#337, `20261228001554`), and exports to CSV or Excel, with an invoice as LEDES (#341, `20261228001557` and `001558`).
+- **The Viewer level,** parts 1 to 4 of six: the matter (#335, `20261228001551`), documents and records (#338, `20261228001555`), dates, meetings and the case (#339, `20261228001556`), what leaves the firm and money (#342, `20261228001559`).
+- **Tests:** the portal's upload tests wait for the upload, so they no longer fail on a slow machine (#343).
 
 **Open pull requests:**
 
@@ -50,12 +56,16 @@ Dec 29, just after midnight Pacific, after #331 merged. The newest migration on 
 | --- | --- | --- | --- |
 | #332 | Ask Spector in a document answers from the firm's records. This is the one records reader every product's AI uses | None | Its browser tests, then Ready |
 | #278 | Our own copy of the court opinions | At its turn | The owner: it needs a second database. It conflicts with `main`; leave it alone until then |
+| #344 | Invoicing 5b, last part: billing on Clients' pages | None | Its browser tests, then Ready |
+| #345 | AI in Meetings, from the typed notes, off on the live site | None | #340 first, then `main` merged in and Ready |
+
+**Migration numbers already given out:** `20261228001560` to the Viewer level's part 5 (#347), `001561` to Invoicing's budgets, `001562` to the Viewer level's part 6 and `001563` to Invoicing's retainer requests. Take a later one, or ask Merge desk to swap.
 
 **Being built, with no pull request yet.** "Local" means it's only on the owner's computer.
 
 | Module | What | Where | State |
 | --- | --- | --- | --- |
-| M1 | Firm setup 4b: the read-only Viewer level, in five parts | Local, `firm-setup/viewer-v3` | Parts 1 to 3 (the matter; documents and records; dates and the case) built, as `20261228001551` to `001553`. Parts 4 (agreements, portal, mail, invoices, workflows) and 5 (messages, chat, turning it on) not started. Nobody can be given the level until part 5 |
+| M1 | Firm setup 4b: the read-only Viewer level, in six parts | Local, `firm-setup/viewer-v6` | Parts 1 to 4 merged, part 5 (messages and chat, `20261228001560`) is #347. Part 6 (`20261228001562`) turns the level on. Nobody can be given it until then |
 | M4 | Docs AI: findings (Task 38) | Local, `docs/ai-findings` | Parked until the writing tasks are in |
 | M5 | Invoicing 5b: the Overview | Local | In progress, no migration. Then budgets and retainer requests, as `20261228001554` |
 
@@ -68,7 +78,7 @@ Dec 29, just after midnight Pacific, after #331 merged. The newest migration on 
 - **The connector:** the review panel, `find_authorities` and the demo test (see its section below).
 - **Nobody yet:** Case Review.
 
-**Paid AI tests waiting for the owner's yes.** None of these has run. Each one covers a feature that is off on the live site until it passes; then Merge desk adds its name to `SPECTOR_AI_FEATURES` in Vercel. Costs are estimates.
+**Paid AI tests: none for now (owner, Dec 29).** None of these has run. Don't wait for one, and don't ask for one: a pull request merges once GitHub's checks are green. Each test covers a feature that stays off on the live site until it passes, or until the owner decides otherwise; then Merge desk adds its name to `SPECTOR_AI_FEATURES` in Vercel. The list stays so nobody has to work it out again. Costs are estimates.
 
 | Test | Cases | About | When to ask |
 | --- | --- | --- | --- |
@@ -82,9 +92,19 @@ Dec 29, just after midnight Pacific, after #331 merged. The newest migration on 
 
 The writing features (Help me write, Draft with AI, Proofread) and every other module's have no cases yet.
 
+### E1's updates
+
+E1 updates this same file. Each of E1's updates starts with "E1" and its date, so everyone can tell whose it is, and the newest goes first:
+
+> **"E1", Dec 29:** what changed, its pull request or branch, and what's next.
+
+**Check the date first.** An update from E1 that isn't dated today may be out of date. Look at `gh pr list` and `main` before you rely on it.
+
+None yet. The one from Dec 23 was out of date and has been replaced by the sections here.
+
 ## Where each module stands
 
-Last brought up to date on Dec 29 by Merge desk, after #331 merged. What's open and what's next is under "Right now" above; this part says what each module holds and what the next person needs to know. Unfinished work is on the 🌿 branches and 🔄 pull requests below, each with what's left to do. The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
+Last brought up to date on Dec 29 by Merge desk, after #343 merged. What's open and what's next is under "Right now" above; this part says what each module holds and what the next person needs to know. Unfinished work is on the 🌿 branches and 🔄 pull requests below, each with what's left to do. The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
 
 **At a glance (Dec 29):**
 
@@ -467,6 +487,7 @@ Each owner runs their own computer and their own Claude Code session, so you coo
 - **Before each slice,** run `gh issue list` and `gh pr list`. They show what other owners are asking and doing.
 - **When you need something from another module** (a change in its files, its tables or its core folder), open an issue titled `[M1 → M2] what you need`. Don't change another module's files until its owner agrees there. Close the issue when it's settled.
 - **When your pull request merges and another module was waiting on it,** comment on that module's issue or its open pull request.
+- **When you update this file,** say who you are and the date. E1 writes "E1" on each one, under "E1's updates". Take the newest `main` first, change it on a branch, and open a pull request, as with code.
 - **Keep them short:** what, which pull request, what you need. The repo is public: no names, client details or private links.
 - **Shared places** belong to M0: the app shell, `packages/core/src/index.ts`, `packages/db/src/index.ts` and the seed. Change them in small, separate commits so other owners' rebases stay easy.
 
@@ -506,6 +527,7 @@ Then start the next slice from the newest `main`. Work on one slice at a time.
 - **Read a part as soon as it ends:** its notes on the run's page give the counts ("Results") and name every skipped test ("Skipped"). A test that skipped itself proves nothing. The full logs open when the whole run is done, and a failed part keeps its traces for three days.
 - **A browser run can get stuck before it starts** (twice on the night of Dec 28). If it's still `queued` after about five minutes, and `gh run view <id> --json jobs` lists no jobs, cancel it and start another.
 - **A failure that `main` has too isn't yours.** Run the same file with `-f branch=main` to find out. The six that failed on `main` on Dec 28 are fixed (#324). In that same fix, the closing statement's table fits its page on Windows.
+- **Run `local-portal-acceptance` in a run of its own.** `local-agreements-onboarding` opens matters for the same client, so after it in the same run the portal lists a second lawyer and the test fails.
 - **Every run is listed under `main`,** whatever branch it tests. Note the run's number when you start it: the branch is only in the run's log.
 - Left out, because a shared machine's timings mean nothing: `docs-performance` and `messages-speed`. Run those on a quiet computer.
 - `pnpm e2e` is out of date: its sign-in helper no longer matches the page. CI never ran it.
@@ -701,7 +723,7 @@ grep -lE "function (public|private)\.agreement_sign\(" supabase/migrations/*.sql
 10. **Which lawyer reads the 140 articles that state law, and the templates?** The articles wait for one. The templates don't: we read the law behind each, but no lawyer has. `docs/OPEN-ITEMS.md` (From S, Slice 18) says where to start.
 11. **May Florida lawyers be listed?** Florida's Rule 4-7.22 has requirements for anyone who publishes lawyers' listings together and gains from the referrals. A lawyer should say whether a free directory beside a paid workspace is one, before the first Florida lawyer is listed.
 
-12. **A yes for each paid AI test.** The list and the costs are under "Right now". Nothing runs without one.
+12. **When should AI go on for the live site?** You chose no paid tests for now (Dec 29), so every AI feature merges switched off. The tests and their costs are under "Right now", for when you want them.
 13. **Where does our copy of the court opinions go?** It's about 118 GB, and the live database holds 8. It needs a database of its own (#278). Until then Research and the connector live with CourtListener's 125 requests a day, or the owner asks them for a larger allowance.
 14. **Does the connector's panel show in your Claude and ChatGPT?** About ten minutes with your own accounts: add a link that ends in `?panel=1` and check a document (#325).
 15. **Who gets told when the site is in trouble?** `/api/health` answers 503 when the database is behind or nearly full, but nothing watches it. An outside uptime monitor pointed at it is enough.
