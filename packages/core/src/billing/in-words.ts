@@ -432,7 +432,7 @@ export function invoiceInWords(found: InvoiceWordsFound, { work, given, billsTim
   const room = LINES - lines.length;
   if (on.length > room) notes.push(`An invoice holds ${LINES} lines, so ${count(on.length - room, "piece of work is", "pieces of work are")} left for another.`);
   // The hours behind a flat fee aren't billed beside it without a word.
-  const hourly = on.slice(0, room).filter((w) => w.kind === "time" && w.cents > 0 && !free.includes(w.id)).length;
+  const hourly = on.slice(0, room).filter((w) => w.kind === "time" && !w.noCharge && !free.includes(w.id)).length;
   if (hourly && lines.some((l) => l.kind === "flat_fee")) notes.push(`The flat fee goes on beside ${count(hourly, "time entry billed", "time entries billed")} by the hour.`);
 
   const terms = found.due === null ? null : dueInWords(found.due, today);
