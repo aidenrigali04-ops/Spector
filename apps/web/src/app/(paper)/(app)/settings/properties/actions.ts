@@ -1,12 +1,12 @@
 "use server";
 
-import { groupProblem, propertyKey, propertyOptions, removedOption, type CustomPropertyType, type OptionInput, type PropertyOption } from "@spector/core";
+import { groupProblem, propertyOptions, removedOption, type CustomPropertyType, type OptionInput, type PropertyOption } from "@spector/core";
 import type { Queryable } from "@spector/db";
 import { refresh } from "next/cache";
 import { z } from "zod";
-import { propertyIn, type PropertyDefinition } from "@/server/crm/custom-properties";
+import { addProperty, propertyIn, type PropertyDefinition } from "@/server/crm/custom-properties";
 import type { RecordObject } from "@/server/crm/filters";
-import { row, rows, tryAsViewer, type DbError } from "@/server/sql";
+import { row, tryAsViewer, type DbError } from "@/server/sql";
 
 /*
  * Settings, Properties: a firm's own properties of clients, people and matters. The database decides
@@ -73,18 +73,7 @@ export async function createProperty(input: {
   if (named) return invalid(named);
 
   const { data, error } = await tryAsViewer(async (q, viewer) => {
-    // A kind's keys are unique, archived ones included.
-    const taken = (await rows<{ key: string }>(q, "select key from public.property_definitions where workspace_id = $1 and object = $2", [viewer.firm.id, v.object])).map(
-      (r) => r.key,
-    );
-    const made = await row<{ id: string }>(
-      q,
-      `insert into public.property_definitions (workspace_id, object, key, label, type, options, group_name, description, position)
-       values ($1, $2, $3, $4, $5, $6::jsonb, $7, $8,
-         (select coalesce(max(position), -1) + 1 from public.property_definitions where workspace_id = $1 and object = $2 and group_name = $7))
-       returning id`,
-      [viewer.firm.id, v.object, propertyKey(v.label, taken), v.label, v.type, JSON.stringify(options.options), group, v.description || null],
-    );
+    const made = await addProperty(q, viewer.firm.id, { object: v.object, label: v.label, type: v.type, options: options.options, group, description: v.description || null });
     return made ? propertyIn(q, made.id) : null;
   });
   if (error) return failure(error, v.object, v.label, "make a property");

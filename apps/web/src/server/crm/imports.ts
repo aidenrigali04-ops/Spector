@@ -14,6 +14,9 @@ import { asViewer, call, row, rows, tryAsMember, type DbError } from "@/server/s
 /** A file wider than this is refused before it's read: no one maps 200 columns. */
 export const MAX_IMPORT_COLUMNS = 200;
 
+/** What a HubSpot import is called in Import history. */
+export const HUBSPOT_FILE = { companies: "HubSpot companies", contacts: "HubSpot contacts" } as const;
+
 const Mapping = z.record(z.string().max(200), z.string().max(60).nullable());
 
 const ImportRequest = z.object({
@@ -74,7 +77,7 @@ export function liveProperties(q: Queryable, firm: string, object: ImportObject)
 }
 
 /** The names of the records a file's duplicate rows match, as the importer may read them (a walled one stays unnamed). */
-async function duplicateNames(q: Queryable, object: ImportObject, outcomes: { reason: string | null; record_id: string | null }[]): Promise<Map<string, string>> {
+export async function duplicateNames(q: Queryable, object: ImportObject, outcomes: { reason: string | null; record_id: string | null }[]): Promise<Map<string, string>> {
   const ids = [...new Set(outcomes.flatMap((r) => (r.reason === "duplicate" && r.record_id ? [r.record_id] : [])))];
   if (ids.length === 0) return new Map();
   const found = await rows<{ id: string; name: string }>(
@@ -88,7 +91,7 @@ async function duplicateNames(q: Queryable, object: ImportObject, outcomes: { re
 }
 
 /** The firm's people, whom a cell names by their name or email. */
-function people(q: Queryable, firm: string): Promise<ImportMember[]> {
+export function firmPeople(q: Queryable, firm: string): Promise<ImportMember[]> {
   return rows<ImportMember>(
     q,
     `select m.user_id as id, coalesce(nullif(p.display_name, ''), p.email, '') as name, p.email
@@ -98,7 +101,7 @@ function people(q: Queryable, firm: string): Promise<ImportMember[]> {
   );
 }
 
-function refusal(error: DbError): ImportAnswer {
+export function importRefusal(error: DbError): Extract<ImportAnswer, { ok: false }> {
   if (error.code === "42501") return { ok: false, status: 403, message: "Only the firm's owners, admins and attorneys import clients and people." };
   if (error.code === "22023") return { ok: false, status: 400, message: error.message };
   console.error("[spector] An import failed", error);
@@ -124,7 +127,7 @@ export async function importFile(input: unknown, member: { userId: string; firmI
   if (problem) return { ok: false, status: 400, message: problem };
 
   const done = await tryAsMember(member.userId, async (q) => {
-    const [defs, members] = await Promise.all([liveProperties(q, member.firmId, req.object), people(q, member.firmId)]);
+    const [defs, members] = await Promise.all([liveProperties(q, member.firmId, req.object), firmPeople(q, member.firmId)]);
     const fields = importFields(req.object, defs);
     const known = new Set(fields.map((f) => f.key));
     const kept = Object.fromEntries(Object.entries(mapping).filter((e): e is [string, string] => e[1] !== null && known.has(e[1])));
@@ -137,7 +140,7 @@ export async function importFile(input: unknown, member: { userId: string; firmI
     const names = await duplicateNames(q, req.object, result.rows);
     return { ...result, rows: result.rows.map((r) => ({ ...r, record_name: (r.reason === "duplicate" && r.record_id && names.get(r.record_id)) || null })) };
   });
-  return done.error ? refusal(done.error) : { ok: true, result: done.data };
+  return done.error ? importRefusal(done.error) : { ok: true, result: done.data };
 }
 
 /** The Import sheet's setup: the firm's live properties of a kind, and the person's own last mapping for it. */
@@ -148,9 +151,9 @@ export async function importSetup(object: ImportObject): Promise<{ defs: CustomP
       row<{ mapping: Record<string, string> }>(
         q,
         `select r.mapping from public.import_runs r
-         where r.workspace_id = $1 and r.object = $2 and r.created_by = $3
+         where r.workspace_id = $1 and r.object = $2 and r.created_by = $3 and r.file_name <> all ($4::text[])
          order by r.created_at desc limit 1`,
-        [viewer.firm.id, object, viewer.id],
+        [viewer.firm.id, object, viewer.id, Object.values(HUBSPOT_FILE)],
       ),
     ]);
     return { defs, remembered: last?.mapping ?? null };

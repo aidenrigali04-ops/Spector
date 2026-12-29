@@ -1,5 +1,5 @@
 import "server-only";
-import { customColumns, customKey, customName, type ColumnSpec, type CustomProperty } from "@spector/core";
+import { customColumns, customKey, customName, propertyKey, type ColumnSpec, type CustomProperty, type CustomPropertyType, type PropertyOption } from "@spector/core";
 import type { Queryable } from "@spector/db";
 import { cache } from "react";
 import { asViewer, row, rows } from "@/server/sql";
@@ -28,6 +28,24 @@ export function propertiesIn(q: Queryable, viewer: Viewer, object: RecordObject)
 /** One property, as its reader may see it. */
 export function propertyIn(q: Queryable, id: string): Promise<PropertyDefinition | null> {
   return row<PropertyDefinition>(q, `select ${COLUMNS} from ${FROM} where d.id = $1`, [id]);
+}
+
+/** Makes a property, keyed from its label and last in its group; its id, or null when the database didn't take it. The database decides who may. */
+export async function addProperty(
+  q: Queryable,
+  firm: string,
+  v: { object: RecordObject; label: string; type: CustomPropertyType; options: readonly PropertyOption[]; group: string; description: string | null },
+): Promise<{ id: string; key: string } | null> {
+  // A kind's keys are unique, archived ones included.
+  const taken = (await rows<{ key: string }>(q, "select key from public.property_definitions where workspace_id = $1 and object = $2", [firm, v.object])).map((r) => r.key);
+  return row<{ id: string; key: string }>(
+    q,
+    `insert into public.property_definitions (workspace_id, object, key, label, type, options, group_name, description, position)
+     values ($1, $2, $3, $4, $5, $6::jsonb, $7, $8,
+       (select coalesce(max(position), -1) + 1 from public.property_definitions where workspace_id = $1 and object = $2 and group_name = $7))
+     returning id, key`,
+    [firm, v.object, propertyKey(v.label, taken), v.label, v.type, JSON.stringify(v.options), v.group, v.description],
+  );
 }
 
 /** The same for a page: Settings, the records and the index read a kind's properties once a request. */
