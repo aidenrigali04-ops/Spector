@@ -591,6 +591,29 @@ describe("what's read to write something the client will read", () => {
     expect(status(got, "agreement").size).toBeGreaterThan(0);
   });
 
+  it("has no agreement sent only to someone else, or still waiting for its turn with them, and no invoice the firm wrote off", async () => {
+    const agreement = async (title: string, to: { email: string; role_key: string | null; status: string }[]) => {
+      const { rows } = await server("insert into public.agreements (workspace_id, client_id, title, content, body_text, status, sent_at, owner_id, created_by) values ($1, $2, $3, $4::jsonb, $3, 'draft', null, $5, $5) returning id", [SEED.firmId, bellhaven, title, JSON.stringify({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: title }] }] }), dana]);
+      for (const [i, r] of to.entries()) await server("insert into public.agreement_recipients (agreement_id, workspace_id, name, email, role, role_key, signing_order, status) values ($1, $2, 'Someone', $3, 'signer', $4, $5, $6)", [rows[0]!.id, SEED.firmId, r.email, r.role_key, i + 1, r.status]);
+      await server("update public.agreements set status = 'sent', sent_at = now() where id = $1", [rows[0]!.id]);
+    };
+    await agreement("Expert retention terms", [{ email: "expert@example.com", role_key: "expert", status: "sent" }]);
+    await agreement("Joint defense terms", [{ email: "counsel@example.com", role_key: "co_counsel", status: "sent" }, { email: "client@example.com", role_key: "client", status: "pending" }]);
+    await agreement("Fee change terms", [{ email: "client@example.com", role_key: "client", status: "sent" }]);
+    const ask = { scopes: [{ clientId: bellhaven }], words: "What do we charge?" };
+    const titles = (got: FirmRecords) => got.records.filter((r) => r.kind === "agreement").map((r) => r.title);
+    const mine = ["Expert retention terms", "Joint defense terms", "Fee change terms"];
+    expect(titles(await read(dana, ask))).toEqual(expect.arrayContaining(mine));
+    expect(titles(await forThem(ask)).filter((t) => mine.includes(t))).toEqual(["Fee change terms"]);
+
+    const open = (got: FirmRecords) => got.records.filter((r) => r.kind === "invoice").map((r) => r.title);
+    const off = (await server("select id, number from public.invoices where client_id = $1 and status = 'open' and number is not null order by id limit 1", [bellhaven])).rows as { id: string; number?: string }[];
+    expect(open(await forThem(ask))).toContain(`Invoice ${off[0]!.number}`);
+    await db.asMember(dana, (q) => q.query("select public.invoice_mark_uncollectible($1)", [off[0]!.id]));
+    expect(all(await read(dana, ask))).toContain("written off");
+    expect(open(await forThem(ask))).not.toContain(`Invoice ${off[0]!.number}`);
+  });
+
   it("has the facts the client told the firm, and not its own view, its position or what's still open", async () => {
     const add = (kind: string, classification: string, value: string) =>
       server("insert into public.matter_facts (matter_id, workspace_id, kind, label, value, classification, source_quote, approved_by) values ($1, $2, $3, $4, $5, $6, 'as the call notes say', $7) returning id", [contractDispute, SEED.firmId, kind, `Told ${kind} ${classification}`, value, classification, dana]);

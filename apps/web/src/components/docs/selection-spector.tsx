@@ -69,6 +69,8 @@ export interface SelectionSpectorProps {
   putIn?: (editor: Editor, pieces: readonly RewrittenPiece[], spots: readonly Spot[]) => boolean;
   /** What the button that puts it in says; "Suggest it" on its own. */
   acceptLabel?: string;
+  /** What the button does, said under it, when it isn't a suggestion to accept or reject. */
+  goesIn?: string;
   /** What's being written, and what Spector reads for a change in their own words, said under the box. */
   what?: string;
   hint?: string;
@@ -110,7 +112,7 @@ interface Note {
 /** What it began with: what a draft was made from has changed, so what was asked of the draft can't be. */
 const begun = ({ style, words, picks }: Ask): Ask => ({ style, picks, words: style ? [] : words.slice(0, 1) });
 
-export function SelectionSpector({ editor, docId, url = `/api/docs/${docId}/rewrite`, putIn, acceptLabel, what = "document", hint = READS_THE_FILE, control, canRewrite, onAsk, onWrite, quiet, author, settle, onRead, onGoTo, onReturn }: SelectionSpectorProps) {
+export function SelectionSpector({ editor, docId, url = `/api/docs/${docId}/rewrite`, putIn, acceptLabel, goesIn, what = "document", hint = READS_THE_FILE, control, canRewrite, onAsk, onWrite, quiet, author, settle, onRead, onGoTo, onReturn }: SelectionSpectorProps) {
   /** The open card: the way it rewrites, or null for their own words. `n` counts them. */
   const [card, setCard] = useState<{ style: RewriteStyle | null; found: boolean; n: number } | null>(null);
   const [request, setRequest] = useState("");
@@ -289,6 +291,8 @@ export function SelectionSpector({ editor, docId, url = `/api/docs/${docId}/rewr
             busy={busy}
             canWrite={canRewrite}
             label={acceptLabel}
+            goesIn={goesIn}
+            what={what}
             onSuggest={accept}
             onStop={stop}
             onChange={(change) => {

@@ -103,6 +103,9 @@ describe("rewording what's selected in a draft", () => {
     expect(card()!.textContent).toContain("Harbor Point is another client");
     expect([line(), changed.mock.calls.length]).toEqual(["We will bill <Client.Name> each month.", 0]);
     expect(named("Suggest it")).toBeUndefined();
+    // It says what the button does here, not what Docs' does.
+    expect(card()!.textContent).toContain("Goes into the text as your own edit. Undo takes it back.");
+    expect(card()!.textContent).not.toContain("suggestion");
 
     await click("Use it");
     // The editor's own change, which its save sends: nothing of it is a suggestion.

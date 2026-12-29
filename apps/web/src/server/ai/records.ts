@@ -133,6 +133,17 @@ const flat = (s: string) => s.replace(/\s+/g, " ").trim();
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
 /** A draft or a void invoice asks nobody for money, whatever its total. */
 const INVOICE_IS: Record<string, string> = { draft: "draft, not issued yet", void: "void, nothing is owed on it", uncollectible: "written off" };
+/**
+ * An agreement (`a`) its client has in their hands, as their page on the portal has it: someone signing as the client, or
+ * someone at the client, whose turn has come or who was sent the signed copy. One filed under the client and sent only to
+ * an expert or the other side isn't, nor is one that waits for somebody else to sign first.
+ */
+const CLIENT_HAS_IT = `exists (
+           select 1 from public.agreement_recipients r where r.agreement_id = a.id
+             and (r.status in ('sent', 'viewed', 'signed', 'approved') or (a.status = 'completed' and r.copy_token_hash is not null))
+             and (r.role_key ~ '^client(_[0-9]+)?$'
+                  or exists (select 1 from public.clients c where c.id = a.client_id and lower(c.email) = lower(r.email))
+                  or exists (select 1 from public.people p where p.client_id = a.client_id and p.deleted_at is null and lower(p.email) = lower(r.email))))`;
 /** Sentences of what there is: "Status: open. Court: Maine Superior." */
 const facts = (all: Record<string, string | null | undefined>) =>
   Object.entries(all)
@@ -555,7 +566,7 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
         `select a.id::text as id, a.client_id::text as "clientId", a.matter_id::text as "matterId", a.title, a.status, a.sent_at::text as sent, a.completed_at::text as completed,
                 a.expires_at::text as expires, a.value_cents::float8 as cents, a.currency, left(a.body_text, ${TEXT_READ}) as text, length(a.body_text) > ${TEXT_READ} as long,
                 (select string_agg(r.name || ' (' || replace(r.status, '_', ' ') || ')', ', ' order by r.signing_order, r.name) from public.agreement_recipients r where r.agreement_id = a.id) as signers
-         from public.agreements a where ${filed("a")} and a.deleted_at is null and a.id::text is distinct from $4${given ? " and a.status in ('sent', 'viewed', 'completed')" : ""}
+         from public.agreements a where ${filed("a")} and a.deleted_at is null and a.id::text is distinct from $4${given ? " and a.status in ('sent', 'viewed', 'completed')" : ""}${ask.clientReads ? ` and ${CLIENT_HAS_IT}` : ""}
          order by a.completed_at desc nulls last, a.updated_at desc, a.id limit ${ROWS + 1}`,
         [...ids, ask.except ?? null],
       ),
@@ -594,7 +605,7 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
                 i.total_cents::float8 as total, i.amount_paid_cents::float8 as paid, i.credited_cents::float8 as credited, i.client_credit_cents::float8 as "clientCredit",
                 i.amount_due_cents::float8 as owed, i.memo
          from public.invoices i join public.matters m on m.id = i.matter_id
-         where i.workspace_id = $1 and (i.matter_id = any($2::uuid[]) or i.client_id = any($3::uuid[]))${given ? " and i.status not in ('draft', 'void')" : ""}
+         where i.workspace_id = $1 and (i.matter_id = any($2::uuid[]) or i.client_id = any($3::uuid[]))${given ? " and i.status not in ('draft', 'void')" : ""}${ask.clientReads ? " and i.status <> 'uncollectible'" : ""}
          order by i.status = 'open' desc, i.issued_on desc nulls first, i.created_at desc, i.id limit ${ROWS + 1}`,
         [member.firmId, matters.map((s) => s.id), clients.filter((s) => s.asked).map((s) => s.id)],
       );

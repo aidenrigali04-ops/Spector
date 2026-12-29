@@ -147,7 +147,8 @@ What it does and never does is the owner's list under "AI slices" in [handoff.md
 - **Where:** select words in a draft, then the button beside them, or Reword on the toolbar (the keyboard's way, and a phone's). In one of six ways, or in one's own words, and changed again until it's right.
 - **"Use it" is an edit,** not a suggestion: an agreement has no suggestions. Only the words that change are touched, and one undo takes it back. When the text changed meanwhile, nothing goes in, and the words stay in the card to copy.
 - **What it reads:** the agreement as last saved, each value where the text has its variable, and what its fee tables say. For one's own words, the client's records too. A document brought in with @ is read if it's that client's, and the card says that it was.
-- **Values and fields are kept.** A reword that loses one, or moves it, isn't shown (`checkRewrite`). Figures it added or dropped are listed, and what nothing on file gives is a marked blank.
+- **Values and fields are kept.** A reword that loses one, or moves it, isn't shown (`checkRewrite`). Figures it added or dropped are listed, and what nothing on file gives is a marked blank ("[NEEDED: the retainer]").
+- **A marked blank stops a send,** from the page, in bulk or from chat (`blanksLeft` in `packages/core/src/agreements/send.ts`). What's left to do names it, and its button selects it in the text.
 - **"More protective"** is of the side the firm drafts for: the firm itself in an engagement letter, never by taking a right from the client or limiting what the firm answers to them for.
 
 **Where the code is:** `packages/core/src/agreements/readable.ts` (an agreement as Docs' readers read it), `packages/brain/src/features/agreements/reword.ts`, `server/agreements/reading.ts` and `records.ts`, `components/agreements/reword-at.ts` and `reword-card.tsx`. The card is Docs' own (`components/docs/selection-spector.tsx`).

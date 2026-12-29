@@ -55,6 +55,7 @@ import { AgreementBody, type BodyValue } from "./agreement-body";
 import { AgreementMenu } from "./agreement-menu";
 import { SAVE_LABEL, useBodySaves, type BodySaveStatus } from "./body-saves";
 import { AccessCode, canRemoveAccessCode, canSetAccessCode } from "./access-code";
+import { goToBlank } from "./go-to-blank";
 import { ApprovalBanner, approvalHold, AskApproval, canAskApproval, useApprovalAfterSaves } from "./approval";
 import { canChangeRecipient, ChangeRecipient } from "./change-recipient";
 import { canSignInPerson, SignInPerson } from "./in-person";
@@ -236,13 +237,13 @@ export function AgreementView({
   const tools = useRef<HTMLElement>(null);
   const focusTab = () => tools.current?.querySelector<HTMLElement>("[role=tab][aria-selected=true]")?.focus({ preventScroll: true });
   /** Where something Spector says is left gets done: its panel, with the keyboard on the value to fill in or on its tab. */
-  const fix = ({ fix: where, problem, variable, party: whose }: SendTodo) => {
+  const fix = ({ fix: where, problem, blank, variable, party: whose }: SendTodo) => {
     if (where === "text" || where === "fees") {
       setMode("edit");
       if (!wide) setAi(false);
-      if (where === "text") editor?.commands.focus("start");
+      if (where === "text" && !blank) editor?.commands.focus("start");
       // Once the page is off its preview, which hides the editor.
-      else requestAnimationFrame(() => editor && goToFees(editor, problem));
+      else requestAnimationFrame(() => editor && (blank ? goToBlank(editor, blank) : goToFees(editor, problem)));
       return;
     }
     show(where);
