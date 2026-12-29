@@ -226,13 +226,13 @@ export async function invoiceFilterChoicesOn(q: Queryable, firmId: string): Prom
   return { clients, matters };
 }
 
-/** The matters an invoice can be started on: the ones the reader can read that aren't closed, with their client. */
+/** The matters an invoice can be started on: the ones the reader can work on that aren't closed, with their client. */
 export async function billableMattersOn(q: Queryable, firmId: string): Promise<Choice[]> {
   return rows<Choice>(
     q,
     `select m.id::text as id, c.name || ' · ' || m.name as label
      from public.matters m join public.clients c on c.id = m.client_id
-     where m.workspace_id = $1 and m.status <> 'closed' and c.deleted_at is null
+     where m.workspace_id = $1 and m.status <> 'closed' and c.deleted_at is null and not private.views_matter_only(m.id)
      order by c.name, m.name`,
     [firmId],
   );

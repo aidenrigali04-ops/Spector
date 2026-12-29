@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound, unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
 import { CaseOutbox, CaseOutboxSkeleton } from "@/components/releases/case-outbox";
+import { viewOnly } from "@/server/crm/view-only";
 import { listReleasesOn, outboxContextOn } from "@/server/releases";
 import { asViewer } from "@/server/sql";
 
@@ -23,17 +24,18 @@ export default function MatterOutboxPage({ params }: PageProps<"/matters/[id]/ou
 async function Loader({ params }: Pick<PageProps<"/matters/[id]/outbox">, "params">) {
   const { id } = await params;
   let loaded;
+  let looks;
   try {
-    loaded = await asViewer(async (q, v) => {
+    [loaded, looks] = await Promise.all([asViewer(async (q, v) => {
       const context = await outboxContextOn(q, id);
       if (!context) return null;
       return { ...context, releases: await listReleasesOn(q, id), viewerId: v.id, timeZone: v.firm.timezone };
-    });
+    }), viewOnly("matter", id)]);
   } catch (error) {
     unstable_rethrow(error);
     console.error("Couldn't load a matter's outbox:", error);
     throw error;
   }
   if (!loaded) notFound();
-  return <CaseOutbox {...loaded} />;
+  return <CaseOutbox {...loaded} viewOnly={looks} />;
 }

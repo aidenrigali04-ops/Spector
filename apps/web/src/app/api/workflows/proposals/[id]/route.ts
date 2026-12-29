@@ -9,6 +9,7 @@ import {
   REVIEW_RETRY_COPY,
   REVIEW_SIGN_IN_COPY,
   REVIEW_STALE_COPY,
+  REVIEW_VIEW_ONLY_COPY,
   reviewError,
   reviewJson,
   workflowReviewOn,
@@ -40,6 +41,7 @@ export async function PATCH(request: Request, { params }: RouteContext<"/api/wor
     const edited = await editWorkflowProposal(db, member, id, body.data.revision, payload.payload);
     if (edited.status === "not_found") return reviewError(404, REVIEW_NOT_FOUND_COPY);
     if (edited.status === "stale") return reviewError(409, REVIEW_STALE_COPY);
+    if (edited.status === "view_only") return reviewError(403, REVIEW_VIEW_ONLY_COPY);
     if (edited.status === "invalid") return reviewError(400, REVIEW_BAD_REQUEST_COPY);
     return reviewJson({ revision: edited.revision });
   } catch {

@@ -10,6 +10,7 @@ import {
   REVIEW_ROLE_COPY,
   REVIEW_SIGN_IN_COPY,
   REVIEW_STALE_COPY,
+  REVIEW_VIEW_ONLY_COPY,
   reviewError,
   reviewJson,
   workflowReviewOn,
@@ -41,6 +42,7 @@ export async function POST(request: Request, { params }: RouteContext<"/api/work
     if (decided.status === "not_found") return reviewError(404, REVIEW_NOT_FOUND_COPY);
     if (decided.status === "stale") return reviewError(409, REVIEW_STALE_COPY);
     if (decided.status === "forbidden") return reviewError(403, REVIEW_ROLE_COPY);
+    if (decided.status === "view_only") return reviewError(403, REVIEW_VIEW_ONLY_COPY);
     if (decided.status === "invalid") return reviewError(400, REVIEW_BAD_REQUEST_COPY);
     return reviewJson(decided.result);
   } catch {

@@ -1487,3 +1487,9 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 
 - **The calendar still offers a viewer an event's controls when it's theirs to run** (they organized it, or were made responsible, before their share was narrowed), and an attorney who views a matter is offered Confirm on its deadlines. Pressing one says they can view the matter, and changes nothing.
 - **An event with no meeting page yet has none for a viewer.** Opening it says to ask somebody who works on the matter to open it first.
+
+### From M1, the Viewer level, what leaves the firm and money (2026-12-29)
+
+- **Somebody's own time and expenses from before their share was narrowed still show Edit and Delete** on the Time and Expenses pages. Pressing one says they can view the matter, and changes nothing. The entry can still be billed by somebody who works on the matter.
+- **New agreement still lists a client's matters that its maker can only view.** Choosing one is refused, and says why.
+- **A run of Spector's proposed steps still shows Approve and Skip to somebody who can only view its matter.** Pressing one says so. `canApprove` in `packages/db/src/repo/workflows.ts` goes by role only.

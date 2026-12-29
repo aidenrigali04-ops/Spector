@@ -7,6 +7,7 @@ import type { TimerState, WorkItem } from "@/lib/billing-time";
 import { receiptProblem } from "@/lib/receipts";
 import { receiptPath, removeReceipt, storeReceipt } from "@/server/billing/receipts";
 import { timerOn, unbilledOn } from "@/server/billing/time";
+import { onlyViews, viewOnly, viewOnlyWords } from "@/server/crm/view-only";
 import { row, tryAsViewer, type DbError } from "@/server/sql";
 
 /*
@@ -22,6 +23,8 @@ const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
 function refusal(error: DbError, what: string): { ok: false; message: string; stale?: true } {
   const said = error.message ?? "";
+  const looks = viewOnlyWords(error);
+  if (looks) return { ok: false, message: looks };
   if (error.code === "SP409") return { ok: false, message: "This changed in another tab. Reload to see the latest.", stale: true };
   if (error.code === "23503") return { ok: false, message: "That matter or person wasn't found, or you can't record on it." };
   if (error.code === "42501") {
@@ -165,9 +168,17 @@ export async function timerAction(
     else savedMinutes = (await row<{ minutes: number | null }>(q, "select minutes from public.timer_stop($1)", [args.narrative ?? null]))?.minutes ?? undefined;
     return { timer: await timerOn(q), savedMinutes };
   });
+  // Starting one saves the one that's running first, whichever matter that's on.
+  if (error && onlyViews(error) && (action === "start" || action === "stop")) return { ok: false, message: await timerInTheWay(args.matterId) };
   if (error) return refusal(error, `${action} the timer`);
   if (action === "stop" || action === "start") paths();
   return { ok: true, ...data! };
+}
+
+/** Why no time was saved: the matter they chose is one they can only view, or the timer they left running is on one. */
+async function timerInTheWay(chosen?: string): Promise<string> {
+  if (chosen && (await viewOnly("matter", chosen))) return "You can view this matter, not log time on it.";
+  return "Your timer is on a matter you can only view now, so its time can't be saved. Ask an admin to log it, then discard the timer.";
 }
 
 /** Sets a rate (admins and the owner): a timekeeper's default, or for a client or a matter, from a day. */

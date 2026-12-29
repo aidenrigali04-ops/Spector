@@ -95,18 +95,11 @@ const NOT_GUARDED: Record<string, string> = {
   member_memories: "each person's own",
   channel_prefs: "each person's own",
   record_exports: "the log of who exported what. A viewer may export what they can read",
+  people: "the firm's. Which client they're a contact of, and as what, is guarded by those columns: tried below",
+  profile_requests: "a lawyer's own: somebody wrote to them in the directory. It names the client they became",
 };
 /** Whose turn comes with a later pull request (docs/phases/phase-1-firm-setup.md, slice 4b). The last one leaves this empty. */
 const STILL_TO_DO: Record<string, string[]> = {
-  "V4, what leaves the firm, and money": [
-    "agreements", "agreement_access_codes", "agreement_access_grants", "agreement_approvals", "agreement_events", "agreement_field_values",
-    "agreement_host_sessions", "agreement_outbox", "agreement_recipients",
-    "portal_requests", "portal_request_notes", "portal_uploads", "release_requests", "release_attachments", "release_events", "release_facts", "release_handoffs", "release_recipients",
-    "mail_threads", "mail_messages", "email_outbox",
-    "credit_notes", "credit_note_lines", "refunds", "client_credits", "client_credit_uses", "payment_disputes", "payment_dispute_files",
-    "invoices", "invoice_events", "invoice_lines", "invoice_pay_links", "invoice_recipients", "payments", "payment_provider_events", "billing_rates", "time_entries", "expenses", "timers",
-    "workflow_events", "workflow_jobs", "workflow_proposals", "workflow_runs", "workflow_decisions", "workflow_outbox", "workflow_proposal_revisions", "workflow_receipts",
-  ],
   "V5, messages and chat": [
     "channels", "channel_members", "channel_messages", "message_edits", "channel_redirects", "channel_typing", "message_drafts", "message_files", "message_mentions", "message_pins", "message_records",
     "message_reactions", "message_tasks", "saved_messages", "scheduled_messages", "thread_follows",
@@ -114,14 +107,14 @@ const STILL_TO_DO: Record<string, string[]> = {
   ],
 };
 
-describe("every table that hangs on a matter", () => {
+describe("every table that hangs on a matter, or on a client", () => {
   // tgtype: for each row (1), before (2), on insert (4), delete (8) and update (16).
   const ON_EVERY_WRITE = 1 + 2 + 4 + 8 + 16;
   const linked = async () =>
     (await pg.query<{ t: string; guarded: boolean }>(
       `with recursive tabs as (
          select c.oid, c.relname::text as t,
-           c.relname = 'matters' or exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'matter_id' and not a.attisdropped) as m
+           c.relname in ('matters', 'clients') or exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname in ('matter_id', 'client_id') and not a.attisdropped) as m
          from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p')),
        -- All the way down: a reaction hangs on a comment, which hangs on a document, which has a matter.
        hangs as (
@@ -246,19 +239,42 @@ describe("a matter somebody can view", () => {
     parent.discovery_sets = await one("insert into public.discovery_sets (workspace_id, matter_id, direction, kind, title) values ($1, $2, 'received', 'interrogatories', 'First set') returning id as v", [firm, m]);
     parent.discovery_items = await one("insert into public.discovery_items (set_id, number, body) values ($1, 1, 'State the notice given.') returning id as v", [parent.discovery_sets]);
     parent.discovery_response_versions = await one("insert into public.discovery_response_versions (item_id, body, version, recorded_by) values ($1, 'None.', 1, $2) returning id as v", [parent.discovery_items, dana]);
+    parent.agreements = await one("insert into public.agreements (workspace_id, client_id, matter_id, title, owner_id, created_by) values ($1, $2, $3, 'Engagement letter', $4, $4) returning id as v", [firm, c, m, dana]);
+    parent.release_requests = await one(
+      "insert into public.release_requests (workspace_id, client_id, matter_id, kind, title, purpose, document_id, created_by) values ($1, $2, $3, 'advice', 'Advice letter', 'Advise on the lease', $4, $5) returning id as v", [firm, c, m, parent.documents, dana]);
+    parent.portal_access = await one("insert into public.portal_access (workspace_id, client_id, email, name) values ($1, $2, 'ada@acme.example', 'Ada Moss') returning id as v", [firm, c]);
+    parent.workflow_runs = await one("insert into public.workflow_runs (workspace_id, client_id, matter_id, title, created_by) values ($1, $2, $3, 'After the call', $4) returning id as v", [firm, c, m, dana]);
+    parent.workflow_proposals = await one("insert into public.workflow_proposals (workspace_id, run_id, position, kind, client_id, matter_id, created_by) values ($1, $2, 0, 'task.create', $3, $4, $5) returning id as v", [firm, parent.workflow_runs, c, m, dana]);
+    // An invoice's own functions write what's under it, and a client's account asks for what's in the portal. Only that
+    // each hangs on this matter counts here, so they're put in without them.
+    await pg.transaction(async (tx) => {
+      await tx.query("set local session_replication_role = 'replica'");
+      const put = async (t: string, sql: string, params: unknown[]) => { parent[t] = (await tx.query<{ id: string }>(`insert into public.${t} ${sql} returning id`, params)).rows[0]!.id; };
+      const mailbox = (await tx.query<{ id: string }>("insert into public.mailboxes (workspace_id, owner_id, address) values ($1, $2, 'dana@view-only.example') returning id", [firm, dana])).rows[0]!.id;
+      await put("mail_threads", "(workspace_id, mailbox_id, subject, client_id, matter_id, last_message_at) values ($1, $2, 'The lease', $3, $4, now())", [firm, mailbox, c, m]);
+      await put("portal_requests", "(workspace_id, matter_id, part_id, access_id, wants, what, open_until) values ($1, $2, gen_random_uuid(), gen_random_uuid(), 'file', 'The lease', now() + interval '7 days')", [firm, m]);
+      await put("invoices", "(workspace_id, client_id, matter_id, created_by) values ($1, $2, $3, $4)", [firm, c, m, dana]);
+      await put("payments", "(workspace_id, invoice_id, method, status, amount_cents, received_on, idempotency_key) values ($1, $2, 'check', 'succeeded', 5000, current_date, gen_random_uuid())", [firm, parent.invoices]);
+      await put("payment_disputes", "(workspace_id, invoice_id, payment_id, provider_id, reason, amount_cents, opened_on, respond_by) values ($1, $2, $3, 'dp_view', 'duplicate', 5000, current_date, current_date + 7)", [firm, parent.invoices, parent.payments]);
+      await put("credit_notes", "(workspace_id, invoice_id, sequence, number, reason, total_cents, issued_on, issued_at, idempotency_key) values ($1, $2, 1, 'CN-1', 'courtesy', 5000, current_date, now(), gen_random_uuid())", [firm, parent.invoices]);
+      await put("client_credits", "(workspace_id, invoice_id, payment_id, credit_note_id, amount_cents, left_cents, kept_on) values ($1, $2, $3, $4, 5000, 5000, current_date)", [firm, parent.invoices, parent.payments, parent.credit_notes]);
+    });
   });
 
   it("takes no write to any guarded table, even inside the database's own functions", async () => {
     const guarded = (await pg.query<{ t: string; how: string }>(
       `select g.tgrelid::regclass::text as t, encode(g.tgargs, 'escape') as how from pg_trigger g where g.tgfoid = 'private.refuse_viewer()'::regprocedure and g.tgname = 'a_view_only' order by 1`)).rows;
     expect(guarded.length).toBeGreaterThan(20);
+    const ofClient = new Set((await pg.query<{ t: string }>(
+      `select a.attrelid::regclass::text as t from pg_attribute a join pg_class k on k.oid = a.attrelid where k.relnamespace = 'public'::regnamespace and a.attname = 'client_id'
+         and not exists (select 1 from pg_attribute m where m.attrelid = a.attrelid and m.attname = 'matter_id' and not m.attisdropped)`)).rows.map((r) => r.t));
     const said: Record<string, string> = {};
     for (const { t, how } of guarded) {
       const [kind, table, column] = how.split("\\000");
       if (kind === "matter" || kind === "client" || kind === "record" || t === "name_aliases" || t === "people" || t === "meeting_notes") continue; // Below, each its own way.
       if (t === "matter_onboarding_steps") continue; // A signed engagement's: private.onboarding_member_reads' tests make one.
       if (kind === "parent" && !parent[table!]) throw new Error(`${t} is guarded through ${table}: make one above, to try it`);
-      const [col, value] = kind === "parent" ? [column!, parent[table!]!] : t === "intake_inquiries" ? ["client_id", c] : ["matter_id", m];
+      const [col, value] = kind === "parent" ? [column!, parent[table!]!] : ofClient.has(t) ? ["client_id", c] : ["matter_id", m];
       for (const [who, name] of [[ALEX, "viewer"], [sam, "worker"]] as const) {
         const got = await inside(who, (tx) => tx.query(`insert into public.${t} (${col}) values ($1)`, [value]));
         if ((got === "view_only") !== (name === "viewer")) said[`${t}, ${name}`] = got;
@@ -508,8 +524,150 @@ describe("dates and meetings on a matter somebody can view", () => {
   it("what they say for themself is said on nothing but these", async () => {
     // Every table it answers for has the guard, or the answer would never be asked for.
     const listed = [...(await one<string>("select prosrc as v from pg_proc where oid = 'private.says_for_themself(text, text, uuid, jsonb, jsonb)'::regprocedure")).matchAll(/when '(\w+)' then/g)].map((x) => x[1]!);
-    expect(listed.sort()).toEqual(["event_guests", "event_occurrence_answers", "meeting_consents", "meeting_notes", "meeting_participants"]);
+    expect(listed.sort()).toEqual(["event_guests", "event_occurrence_answers", "meeting_consents", "meeting_notes", "meeting_participants", "timers"]);
     expect(await one("select private.says_for_themself('events', 'UPDATE', $1, '{}', '{}') as v", [ALEX])).toBe(false);
+  });
+});
+
+describe("what leaves the firm, and money, on a matter somebody can view", () => {
+  let c: string, m: string, doc: string;
+  beforeAll(async () => {
+    c = await client();
+    m = await matter(c);
+    doc = await document({ matter: m });
+    await share(ALEX, { matter: m });
+    await share(sam, { matter: m }, "member");
+  });
+  const save = (at: string, more: object = {}): [string, unknown[]] => ["select id as v from public.time_entry_save(null, null, $1::jsonb)", [JSON.stringify({ matter_id: at, minutes: 30, narrative: "Read the lease", ...more })]];
+
+  it("is worked on by whoever shares the work, and refused to them by the same functions", async () => {
+    const tries: [string, string, unknown[]][] = [
+      ["an agreement", "insert into public.agreements (workspace_id, client_id, matter_id, title) values ($1, $2, $3, 'Engagement letter') returning id as v", [firm, c, m]],
+      ["a package to send", "select public.create_release($1, 'advice', 'Advice letter', 'Advise on the lease', $2) as v", [m, doc]],
+      ["time", ...save(m)],
+      ["a timer", "select user_id as v from public.timer_start($1, 'Reading the lease')", [m]],
+      ["an expense", "select id as v from public.expense_save(null, null, $1::jsonb)", [JSON.stringify({ matter_id: m, description: "Courier", quantity: 1, unit_cents: 4500 })]],
+      ["an invoice", "select id as v from public.invoice_create_draft($1)", [m]],
+    ];
+    for (const [what, sql, params] of tries) {
+      expect([what, await inside(ALEX, (tx) => tx.query("set local role authenticated").then(() => tx.query(sql, params)))]).toEqual([what, "view_only"]);
+      expect([what, await inside(sam, (tx) => tx.query("set local role authenticated").then(() => tx.query(sql, params)))]).toEqual([what, "ok"]);
+    }
+  });
+
+  it("their own email isn't filed on it, or on its client", async () => {
+    const box = await one<string>("insert into public.mailboxes (workspace_id, owner_id, address) values ($1, $2, 'alex@view-only.example') returning id as v", [firm, ALEX]);
+    const thread = await one<string>("insert into public.mail_threads (workspace_id, mailbox_id, subject, last_message_at) values ($1, $2, 'The lease', now()) returning id as v", [firm, box]);
+    const file = (col: string, id: string) =>
+      asUser(pg, ALEX, (tx) => tx.query<{ v: string }>(`update public.mail_threads set ${col} = $2 where id = $1 returning ${col} as v`, [thread, id])).then((r) => r.rows[0]?.v, (e) => outcome(Promise.reject(e)));
+    expect([await file("matter_id", m), await file("client_id", c)]).toEqual(["view_only", "view_only"]);
+    const theirs = await matter(await client());
+    await onTeam(ALEX, theirs);
+    expect(await file("matter_id", theirs)).toBe(theirs);
+  });
+
+  it("a timer they left running is theirs to pause, note and throw away, and its time isn't logged", async () => {
+    const was = await matter(c);
+    await onTeam(ALEX, was);
+    await as(ALEX, "select user_id as v from public.timer_start($1, 'Drafting')", [was]);
+    await pg.query("delete from public.matter_team where matter_id = $1 and user_id = $2", [was, ALEX]);
+    await share(ALEX, { matter: was });
+    const now = () => one<string>("select narrative || ', ' || case when run_started_at is null then 'paused' else 'running' end as v from public.timers where user_id = $1", [ALEX]);
+    await as(ALEX, "select user_id as v from public.timer_pause()");
+    await as(ALEX, "select user_id as v from public.timer_note('Drafting the reply')");
+    expect(await now()).toBe("Drafting the reply, paused");
+    await as(ALEX, "select user_id as v from public.timer_resume()");
+    expect(await outcome(as(ALEX, "select id as v from public.timer_stop()"))).toBe("view_only");
+    expect(await now()).toBe("Drafting the reply, running");
+    // Nor is it moved to another matter they view.
+    expect(await inside(ALEX, (tx) => tx.query("update public.timers set matter_id = $2 where user_id = $1", [ALEX, m]))).toBe("view_only");
+    expect(await outcome(as(ALEX, "select public.timer_discard()::text as v"))).toBe("ok");
+    expect((await pg.query("select 1 from public.timers where user_id = $1", [ALEX])).rows).toEqual([]);
+    expect((await pg.query("select 1 from public.time_entries where matter_id = $1", [was])).rows).toEqual([]);
+  });
+
+  it("a billing run passes over it, and bills the rest", async () => {
+    const theirs = await matter(c);
+    await onTeam(ALEX, theirs);
+    for (const at of [m, theirs]) await as(dana, ...save(at, { rate_cents: 40000 }));
+    const offered = async (who: string) => (await asUser(pg, who, (tx) => tx.query<{ v: string }>("select matter_id as v from public.billing_run_candidates($1, current_date + 1)", [firm]).catch(() => tx.query<{ v: string }>("select 1")))).rows.map((r) => r.v).filter((id) => id === m || id === theirs);
+    expect(await offered(ALEX)).toEqual([theirs]);
+    expect((await offered(dana)).sort()).toEqual([m, theirs].sort());
+    const run = (at: string[]) => as<string>(ALEX, "select public.billing_run_create($1, gen_random_uuid(), private.billing_today($1), $2::uuid[]) as v", [firm, at]);
+    const made = await run([m, theirs]);
+    expect((await pg.query<{ v: string }>("select matter_id as v from public.invoices where billing_run_id = $1", [made])).rows.map((r) => r.v)).toEqual([theirs]);
+    expect(await outcome(run([m]))).toContain("nothing is left to bill");
+  });
+
+  it("an agreement that's past its day still expires from their page: that's nobody's doing", async () => {
+    const id = await one<string>(
+      `insert into public.agreements (workspace_id, client_id, matter_id, title, owner_id, created_by) values ($1, $2, $3, 'Fee agreement', $4, $4) returning id as v`, [firm, c, m, dana]);
+    await pg.transaction(async (tx) => {
+      await tx.query("set local session_replication_role = 'replica'");
+      await tx.query("update public.agreements set status = 'sent', sent_at = now() - interval '9 days', expires_at = now() - interval '1 day' where id = $1", [id]);
+    });
+    expect(await as(ALEX, "select (public.agreement_sweep() ->> 'expired')::int as v")).toBe(1);
+    expect(await one("select status as v from public.agreements where id = $1", [id])).toBe("expired");
+  });
+
+  it("a signer's link isn't theirs to see or pass on, unless they're the signer", async () => {
+    const sent = async (client: string, matter: string) => {
+      const id = await one<string>(
+        `insert into public.agreements (workspace_id, client_id, matter_id, title, owner_id, created_by) values ($1, $2, $3, 'Fee agreement', $4, $4) returning id as v`, [firm, client, matter, dana]);
+      const signer = (name: string, email: string, n: number) =>
+        one<string>("insert into public.agreement_recipients (agreement_id, workspace_id, name, email, role, role_key, signing_order) values ($1, $2, $3, $4, 'signer', $3, $5) returning id as v", [id, firm, name, email, n]);
+      const clients = await signer("client", "client@example.test", 1);
+      const own = await signer("firm", (await one<string>("select upper(email) as v from public.profiles where id = $1", [ALEX]))!, 2);
+      for (const [r, digit] of [[clients, "a"], [own, "b"]] as const) {
+        await pg.query(
+          `insert into public.agreement_outbox (agreement_id, workspace_id, recipient_id, kind, to_name, to_email, subject, body, link_path)
+           select r.agreement_id, r.workspace_id, r.id, 'request', r.name, r.email, 'Please sign', 'It is ready.', '/sign/' || repeat($2, 64) from public.agreement_recipients r where r.id = $1`,
+          [r, digit]);
+      }
+      // One to nobody in particular, as when its signer was taken off.
+      await pg.query("insert into public.agreement_outbox (agreement_id, workspace_id, kind, to_name, to_email, subject, body) values ($1, $2, 'voided', 'client', 'client@example.test', 'Withdrawn', 'It was withdrawn.')", [id, firm]);
+      return { id, own };
+    };
+    const seen = async (who: string, id: string) =>
+      (await asUser(pg, who, (tx) => tx.query<{ r: string | null }>("select recipient_id as r from public.agreement_outbox where agreement_id = $1", [id]))).rows.map((x) => x.r);
+    const viewed = await sent(c, m);
+    expect(await seen(ALEX, viewed.id)).toEqual([viewed.own]);
+    expect(await seen(dana, viewed.id)).toHaveLength(3);
+    // On a matter they work on, all of them, as ever.
+    const other = await client();
+    const worked = await matter(other);
+    await onTeam(ALEX, worked);
+    expect(await seen(ALEX, (await sent(other, worked)).id)).toHaveLength(3);
+  });
+
+  it("they approve nothing on it: they aren't offered, asked, or able to answer what they were asked before", async () => {
+    const hint = (p: Promise<unknown>) => p.then(() => "ok", (e: { hint?: string }) => e.hint);
+    // An agreement is approved by one of its own people at the firm.
+    const letter = await one<string>("insert into public.agreements (workspace_id, client_id, matter_id, title, owner_id, created_by) values ($1, $2, $3, 'Engagement letter', $4, $4) returning id as v", [firm, c, m, dana]);
+    for (const [n, who] of [ALEX, sam].entries()) await pg.query("insert into public.agreement_recipients (agreement_id, workspace_id, name, email, role, role_key, signing_order) select $1, $2, 'The firm', p.email, 'signer', $4, 1 from public.profiles p where p.id = $3", [letter, firm, who, `firm${n}`]);
+    const approve = (who: string) => hint(as(dana, "select public.request_agreement_approval($1, $2) as v", [letter, who]));
+    expect(await approve(ALEX)).toBe("approval_approver");
+    const pack = async (by: string) => {
+      const id = await as<string>(by, "select public.create_release($1, 'advice', 'Advice letter', 'Advise on the lease', $2) as v", [m, doc]);
+      await pg.query("insert into public.release_recipients (release_id, workspace_id, position, name, address) values ($1, $2, 0, 'Ada Moss', 'ada@acme.example')", [id, firm]);
+      return id;
+    };
+    const id = await pack(sam);
+    const send = (who: string) => hint(as(sam, "select public.request_release_approval($1, $2) as v", [id, who]));
+    expect(await send(ALEX)).toBe("release_approver");
+    // Asked and answered while they worked on it.
+    await onTeam(ALEX, m);
+    expect([await approve(ALEX), await send(ALEX)]).toEqual(["ok", "ok"]);
+    const other = await pack(sam);
+    expect(await hint(as(sam, "select public.request_release_approval($1, $2) as v", [other, ALEX]))).toBe("ok");
+    const seen = (which: string) => one<string>("select private.release_fingerprint(private.release_snapshot($1)) as v", [which]);
+    const decide = async (which: string) => hint(as(ALEX, "select public.decide_release($1, true, $2) as v", [which, await seen(which)]));
+    expect(await decide(other)).toBe("ok");
+    await pg.query("delete from public.matter_team where matter_id = $1 and user_id = $2", [m, ALEX]);
+    expect(await decide(id)).toBe("release_approver");
+    expect(await hint(as(ALEX, "select public.decide_agreement_approval($1, true) as v", [letter]))).toBe("approval_approver");
+    // What they approved is asked of somebody else before it goes.
+    expect(await hint(as(sam, "select public.hand_off_release($1, $2, 'marked') as v", [other, await seen(other)]))).toBe("release_approver_gone");
   });
 });
 
