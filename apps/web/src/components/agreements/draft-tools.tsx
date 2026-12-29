@@ -405,6 +405,8 @@ export function DraftToolbar({
         : null,
   });
   const off = !editor || !state;
+  // Spector's button takes the room of two words. The two that go have a tab of their own beside the page.
+  const named = clsx("hidden", !onReword && !onWrite && "@min-[700px]/tools:inline");
   const setStyle = (s: Style) => {
     if (!editor) return;
     const c = editor.chain().focus();
@@ -424,7 +426,7 @@ export function DraftToolbar({
         <Redo2 aria-hidden />
       </Toggle>
       <Sep />
-      <div className="w-[104px] shrink-0 max-md:w-[118px] @min-[760px]/tools:w-32">
+      <div className={clsx("w-[104px] shrink-0 max-md:w-[118px]", !onReword && !onWrite && "@min-[760px]/tools:w-32")}>
         <Select
           aria-label="Text style"
           value={state?.style ?? "p"}
@@ -455,7 +457,7 @@ export function DraftToolbar({
         <MenuTrigger asChild>
           <Button variant="ghost" size="sm" disabled={off} aria-label="Variable" title="Put in a variable: a name, a fee, a date" className="shrink-0">
             <Braces aria-hidden />
-            <span className="hidden @min-[700px]/tools:inline">Variable</span>
+            <span className={named}>Variable</span>
           </Button>
         </MenuTrigger>
         <MenuContent align="start" className="max-h-[60vh] w-64 overflow-y-auto">
@@ -495,7 +497,7 @@ export function DraftToolbar({
         <>
           <Button variant="ghost" size="sm" disabled={off} aria-label="Clause" title="Add a clause from the library" className="shrink-0" onClick={onClauses}>
             <Library aria-hidden />
-            <span className="hidden @min-[700px]/tools:inline">Clause</span>
+            <span className={named}>Clause</span>
           </Button>
           {/* Kept mounted with no selection: its dialog lives here, and focus moving into it mustn't close it. */}
           <SaveAsClause editor={editor} disabled={off || !state?.selection} />

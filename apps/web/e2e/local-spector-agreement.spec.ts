@@ -126,6 +126,8 @@ test("a clause is the library's own where it has one, and written where it doesn
   const request = card.getByRole("textbox", { name: "What to write" });
   const draft = card.locator("[data-written]");
 
+  // Every button of the toolbar is in view beside the tools.
+  expect(await page.getByRole("toolbar", { name: "Formatting" }).evaluate((bar) => bar.scrollWidth - bar.clientWidth)).toBeLessThanOrEqual(0);
   // From the toolbar, with the keyboard alone: the library has this one.
   await toolbar(page).focus();
   await page.keyboard.press("Enter");
