@@ -1699,6 +1699,12 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - Cleanup reads the first 5,000 clients and the first 5,000 people by name.
 - What Cleanup found is kept while the page is open, and is gone on a reload. What was accepted or dismissed stays.
 
+### From M6, Improve it and Fill in the blanks (2026-12-29)
+
+- Improve it takes away a change once what it was copied from has changed. A variable somebody else changes is known here only once the page has refreshed: until then the old value is still offered, for a person to press, and undo takes it back.
+- Fill in the blanks takes the lead lawyer's hourly rate, and leaves a partner's, an associate's and a paralegal's to the records: the firm's rates don't say who is which.
+- A blank typed in the text is undone with the editor's undo, and a variable from its own row.
+
 ### From Case Review, record reading and the client's AI choice (2026-12-29)
 
 - A scanned page that wasn't read because its client declined AI use stays unread if they allow it later. Removing the record and adding it again reads it, and a page's text can always be typed in.

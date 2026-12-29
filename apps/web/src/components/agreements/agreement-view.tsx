@@ -128,6 +128,7 @@ export function AgreementView({
   canWrite = false,
   canProofread = false,
   canImprove = false,
+  canFill = false,
   openAi = false,
   keptChat,
 }: {
@@ -154,6 +155,8 @@ export function AgreementView({
   canProofread?: boolean;
   /** And find its loose ends there (its switch). */
   canImprove?: boolean;
+  /** And look up what goes in its blanks (its switch). */
+  canFill?: boolean;
   /** Opened with Spector beside it (?ai=1). */
   openAi?: boolean;
   /** The reader's latest chat on it, still being read as the page opens: only Spector's panel waits for it. */
@@ -221,6 +224,7 @@ export function AgreementView({
   // Counts the toolbar's asks for a proofread: each starts one in Spector's panel.
   const [proofAsks, setProofAsks] = useState(0);
   const [improveAsks, setImproveAsks] = useState(0);
+  const [fillAsks, setFillAsks] = useState(0);
   const aiButton = useRef<HTMLButtonElement>(null);
   const before = useRef<HTMLElement | null>(null);
   const wide = useIsWide();
@@ -506,6 +510,14 @@ export function AgreementView({
                         }
                       : undefined
                   }
+                  onFill={
+                    canFill
+                      ? () => {
+                          openSpector();
+                          setFillAsks((n) => n + 1);
+                        }
+                      : undefined
+                  }
                 />
               ) : (
                 <p className="px-1 text-sm text-ink-2">What the signers see: values filled in, fields to complete.</p>
@@ -660,6 +672,8 @@ export function AgreementView({
             proofAsks={proofAsks}
             improve={canImprove && draft ? { editor, why: cantFix, onShow: showSpot, toText, onWrite: canWrite ? askForClause : null, values: a.variables } : null}
             improveAsks={improveAsks}
+            fill={canFill && draft ? { editor, why: cantFix, onShow: showSpot } : null}
+            fillAsks={fillAsks}
             settle={settle}
             className={PANEL_WIDTH}
             onFix={fix}

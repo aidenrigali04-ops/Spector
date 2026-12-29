@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { escapeAttr } from "../../citecheck/prompts/escape";
-import { recordedChanges, RecordedChange, RecordedProof, recordedProofs, recordedWritings, RecordedWriting } from "../docs/recorded";
+import { recordedChanges, RecordedChange, RecordedFill, recordedFills, RecordedProof, recordedProofs, recordedWritings, RecordedWriting } from "../docs/recorded";
 import type { RawWriting } from "../docs/write";
 import { FixtureFeatureModel, readRecording, type RecordedReply } from "../fixture";
 import type { RawImprovement } from "./improve";
@@ -65,16 +65,21 @@ export const recordedImprovements =
     };
   };
 
+/** Recorded fills (`packages/evals/fixtures/features/agreements-fill.json`), found as Docs finds a document's. */
+export const loadRecordedAgreementFills = (): RecordedFill[] => z.array(RecordedFill).parse(readRecording("agreements-fill"));
+
 /** What answers in Agreements on a local copy. Reads the recordings on first use. */
 export function agreementsFixtureModel(): FixtureFeatureModel {
   let rewordings: RecordedReply | undefined;
   let clauses: RecordedReply | undefined;
   let proofs: RecordedReply | undefined;
   let improvements: RecordedReply | undefined;
+  let fills: RecordedReply | undefined;
   return new FixtureFeatureModel({
     agreements_reword: (user) => (rewordings ??= recordedChanges(loadRecordedRewordings()))(user),
     agreements_write: (user) => (clauses ??= recordedClauses(loadRecordedClauses()))(user),
     agreements_proofread: (user) => (proofs ??= recordedProofs(loadRecordedAgreementProofs()))(user),
     agreements_improve: (user) => (improvements ??= recordedImprovements(loadRecordedImprovements()))(user),
+    agreements_fill: (user) => (fills ??= recordedFills(loadRecordedAgreementFills()))(user),
   });
 }

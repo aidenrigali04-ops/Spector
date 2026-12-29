@@ -716,17 +716,33 @@ describe("filling in a document's blanks", () => {
     expect(await logged()).toHaveLength(before);
   });
 
-  it("takes so many to the records at once, whatever the client's page answers, and goes on from there when asked", async () => {
+  it("takes so many to the records at once, and goes on from there when asked, with each blank listed once", async () => {
     as("dana");
     const lines = Array.from({ length: BLANKS_MAX + 2 }, (_, i) => p(`Item ${i + 1} costs $____ to replace.`));
-    const id = await newDoc({ type: "doc", content: [...lines, p("Dear [Contact name]:")] });
+    const id = await newDoc({ type: "doc", content: [p("Dear [Contact name]:"), ...lines, p("Copy to [Client address].")] });
     const { body } = await fill(id);
-    expect(body.fill).toMatchObject({ status: "filled", more: 2, next: BLANKS_MAX });
+    // What the client's page answers isn't counted, and is listed where it stands.
+    expect(body.fill).toMatchObject({ status: "filled", more: 3, next: BLANKS_MAX + 1 });
     expect(values(body)).toHaveLength(BLANKS_MAX + 1);
-    expect((values(body) as unknown[]).at(-1)).toEqual(["Contact name", [["Marcus Hale", "contacts"]]]);
-    const rest = await fill(id, undefined, { from: BLANKS_MAX });
+    expect((values(body) as unknown[])[0]).toEqual(["Contact name", [["Marcus Hale", "contacts"]]]);
+    const rest = await fill(id, undefined, { from: BLANKS_MAX + 1 });
     expect(rest.body.fill).toMatchObject({ more: 0 });
+    expect(rest.body.fill).not.toHaveProperty("next");
     expect(values(rest.body)).toHaveLength(3);
+    const places = [body, rest.body].flatMap((r) => (r.fill?.status === "filled" ? r.fill.blanks.map((b) => `${b.places[0]!.block}:${b.places[0]!.start}`) : []));
+    expect(new Set(places).size).toBe(BLANKS_MAX + 4);
+  });
+
+  it("takes a paragraph with more blanks than that whole, and gets past it", async () => {
+    as("dana");
+    const crowded = p(Array.from({ length: BLANKS_MAX + 5 }, (_, i) => `item ${i + 1} costs $____`).join(", "));
+    const id = await newDoc({ type: "doc", content: [crowded, p("The deposit is $____ in all.")] });
+    const { body } = await fill(id);
+    expect(body.fill).toMatchObject({ more: 1, next: 1 });
+    expect(values(body)).toHaveLength(BLANKS_MAX + 5);
+    const rest = await fill(id, undefined, { from: 1 });
+    expect(rest.body.fill).toMatchObject({ more: 0 });
+    expect(values(rest.body)).toHaveLength(1);
     for (const ask of [{ from: -1 }, { from: "2" }, { text: "Fill this instead" }]) expect((await fill(id, undefined, ask)).status).toBe(400);
   });
 
