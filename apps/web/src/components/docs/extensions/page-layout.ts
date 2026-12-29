@@ -13,6 +13,7 @@ import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/p
 import { TableMap } from "@tiptap/pm/tables";
 import { DocAttrStep, ReplaceStep, type Mapping, type Step } from "@tiptap/pm/transform";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
+import { deskTop } from "../desk";
 import { HEADER_FOOTER_SETTINGS } from "./document";
 import { footnoteAt, footnotesOf, FROM_NOTE, markSteps, type NoteAt } from "./footnote";
 import { lineBottoms, linesOf, type Line } from "./lines";
@@ -951,7 +952,8 @@ export function layOut(
               stop = { match: j };
               return true;
             }
-            matched = j;
+            // A page inside a block taller than one says nothing of how far down it the block is now.
+            matched = mark.kind === "within" ? -1 : j;
           } else matched = -1;
           // A turn out of time stops once it has laid out a page past where the last one stopped.
           if ((first && index >= FIRST_PAGES) || (until() && mark.pos > todo.from)) {
@@ -1340,9 +1342,10 @@ class PageLayoutView {
     const desk = view.dom.closest<HTMLElement>("[data-doc-desk]");
     if (!desk) return;
     const caret = view.coordsAtPos(view.state.selection.head);
-    const box = desk.getBoundingClientRect();
-    if (caret.top < box.top) desk.scrollTop -= box.top - caret.top + FOLLOW_MARGIN;
-    else if (caret.bottom > box.bottom) desk.scrollTop += caret.bottom - box.bottom + FOLLOW_MARGIN;
+    const top = deskTop(desk);
+    const { bottom } = desk.getBoundingClientRect();
+    if (caret.top < top) desk.scrollTop -= top - caret.top + FOLLOW_MARGIN;
+    else if (caret.bottom > bottom) desk.scrollTop += caret.bottom - bottom + FOLLOW_MARGIN;
   }
 
   private stop() {

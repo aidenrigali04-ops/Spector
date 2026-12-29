@@ -1,5 +1,6 @@
 import {
   FONTS,
+  PAGE_FONT_FAMILY,
   SPECTOR_STYLES,
   STYLE_IDS,
   parseStyles,
@@ -189,7 +190,7 @@ function clearMatchingMarks(doc: ProseMirrorNode, id: NamedStyle, style: DocStyl
         } else if (mark.type === textStyle && textStyle) {
           const attrs: Record<string, unknown> = { ...mark.attrs };
           let changed = false;
-          if (attrs.fontFamily != null && attrs.fontFamily === style.font) {
+          if (attrs.fontFamily != null && attrs.fontFamily === (style.font ?? PAGE_FONT_FAMILY)) {
             attrs.fontFamily = null;
             changed = true;
           }

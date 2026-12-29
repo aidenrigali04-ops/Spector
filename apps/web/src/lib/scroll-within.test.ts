@@ -46,6 +46,29 @@ describe("scrollWithin", () => {
     expect(thread.scrollTo).toHaveBeenLastCalledWith({ top: 400 - 50 - (600 - 300) / 2, behavior: "auto" });
   });
 
+  it("stops under what covers the scroller's top, by its scroll padding", () => {
+    const desk = box("auto", 1500, 600);
+    desk.style.scrollPaddingTop = "48px";
+    desk.getBoundingClientRect = () => ({ top: 50, bottom: 650, height: 600 }) as DOMRect;
+    const line = document.createElement("div");
+    const at = (top: number) => {
+      line.getBoundingClientRect = () => ({ top, bottom: top + 24, height: 24 }) as DOMRect;
+    };
+    desk.append(line);
+    document.body.append(desk);
+    at(400);
+    scrollWithin(line, { block: "start" });
+    expect(desk.scrollTo).toHaveBeenLastCalledWith({ top: 400 - 50 - 48, behavior: "auto" });
+    // Inside the scroller, under what covers it.
+    Object.defineProperty(desk, "scrollTop", { value: 200 });
+    at(60);
+    scrollWithin(line, { block: "nearest" });
+    expect(desk.scrollTo).toHaveBeenLastCalledWith({ top: 200 + 60 - 50 - 48, behavior: "auto" });
+    at(98);
+    scrollWithin(line, { block: "nearest" });
+    expect(desk.scrollTo).toHaveBeenCalledTimes(2);
+  });
+
   it("goes up in a list laid out from its foot, where the bottom is 0 and up is negative", () => {
     const thread = box("auto", 1500, 600);
     thread.style.display = "flex";

@@ -171,6 +171,17 @@ describe("paginate", () => {
     expect(pages[2]!.gap).toBe(160);
   });
 
+  it("ends a page that's full with a page break, and leaves no page for the break alone", () => {
+    // The space after the last paragraph runs past the page's foot, with the break after it.
+    const pages = layout([
+      box(95),
+      box(0, { space: 12 }),
+      para(2, { breakBefore: true, space: 0 }),
+    ]);
+    expect(starts(pages)).toEqual([{ block: 0 }, { block: 2 }]);
+    expect(pages[1]!.gap).toBe(160 - 95 - 12);
+  });
+
   it("splits a table between rows, its header row drawn again on the next page", () => {
     // A header row and six rows of 20: from 30 down, the header and two rows fit (to 90).
     const pages = layout([box(30), table([20, 20, 20, 20, 20, 20, 20])]);

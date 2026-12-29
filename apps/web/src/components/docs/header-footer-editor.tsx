@@ -21,6 +21,7 @@ import { HEADER_FOOTER_TEXT, pageNumberStyle } from "./doc-page";
 import { setDocAttribute } from "./extensions/document";
 import {
   FROM_DOCUMENT,
+  HEADER_FOOTER_NAMES,
   headersOf,
   receiveHeaderFooter,
   sendHeaderFooter,
@@ -57,18 +58,12 @@ export interface HeaderFooterEditorProps {
   frame: PageTextFrame;
   /** Which of the document's headers and footers that page draws. */
   attr: HeaderFooterAttr;
+  /** It's longer than its page has room for, so its end isn't drawn. */
+  cut: boolean;
   onReady: (editor: Editor | null) => void;
   /** Back to the text. */
   onLeave: () => void;
 }
-
-/** What each is called, on its bar. */
-const NAME: Record<HeaderFooterAttr, string> = {
-  header: "Header",
-  footer: "Footer",
-  firstHeader: "First page header",
-  firstFooter: "First page footer",
-};
 
 /** The position nearest a point, which may be beside the header's text or under it. */
 function positionAt(view: EditorView, at: { left: number; top: number }): number | null {
@@ -90,10 +85,11 @@ export default function HeaderFooterEditor({
   box,
   frame,
   attr,
+  cut,
   onReady,
   onLeave,
 }: HeaderFooterEditorProps) {
-  const label = `${NAME[attr]}, page ${page + 1}`;
+  const label = `${HEADER_FOOTER_NAMES[attr]}, page ${page + 1}`;
   const labelNow = useRef(label);
   const zone = useRef<HTMLDivElement>(null);
   const sending = useRef(false);
@@ -120,7 +116,7 @@ export default function HeaderFooterEditor({
     onUpdate: ({ editor, transaction }) => {
       if (transaction.getMeta(FROM_DOCUMENT)) return;
       sending.current = true;
-      sendHeaderFooter(main, editor, attr);
+      sendHeaderFooter(main, editor, attr, transaction.getMeta("composition"));
       sending.current = false;
     },
   });
@@ -171,6 +167,26 @@ export default function HeaderFooterEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [header, id]);
 
+  // Whether the caret is in a link: an address becomes one as it's typed, and here is where it's undone.
+  const [onLink, setOnLink] = useState(false);
+  useEffect(() => {
+    if (header.isDestroyed) return;
+    const read = () => setOnLink(header.isActive("link"));
+    read();
+    header.on("transaction", read);
+    return () => void header.off("transaction", read);
+  }, [header]);
+
+  /** Back to typing, after a control of the bar was pressed with the pointer; by key, the keyboard stays on it. */
+  const pressed = useRef(false);
+  const backToTyping = () => {
+    if (!pressed.current) return;
+    pressed.current = false;
+    requestAnimationFrame(() => {
+      if (!header.isDestroyed) header.view.focus();
+    });
+  };
+
   const { differentFirstPage } = headersOf(main.state.doc.attrs);
   const checkbox = useId();
   const atTop = kind === "header";
@@ -178,7 +194,7 @@ export default function HeaderFooterEditor({
     <div
       data-header-editor=""
       role="group"
-      aria-label={NAME[attr]}
+      aria-label={HEADER_FOOTER_NAMES[attr]}
       className="pointer-events-none absolute inset-x-0 z-10 print:hidden"
       style={{ top: page * (box.heightPx + PAGE_GAP_PX), height: box.heightPx }}
       onKeyDown={(event) => {
@@ -222,13 +238,35 @@ export default function HeaderFooterEditor({
             paddingLeft: box.margins.left,
             paddingRight: box.margins.right,
           }}
+          onPointerDownCapture={() => (pressed.current = true)}
+          onKeyDownCapture={() => (pressed.current = false)}
         >
-          <span className="font-medium text-ink-2">{NAME[attr]}</span>
-          <span className="ml-auto flex items-center gap-1.5">
+          <span className="shrink-0 font-medium text-ink-2">{HEADER_FOOTER_NAMES[attr]}</span>
+          <span role="status" className="min-w-0 truncate">
+            {cut ? `Too long for the page: the end of this ${kind} isn’t shown.` : null}
+          </span>
+          {onLink ? (
+            <Button
+              variant="ghost"
+              size="xs"
+              className="ml-auto shrink-0"
+              onClick={() => {
+                header.chain().extendMarkRange("link").unsetLink().run();
+                pressed.current = true;
+                backToTyping();
+              }}
+            >
+              Remove link
+            </Button>
+          ) : null}
+          <span className={clsx("flex shrink-0 items-center gap-1.5", !onLink && "ml-auto")}>
             <Checkbox
               id={checkbox}
               checked={differentFirstPage}
-              onCheckedChange={(on) => setDocAttribute(main, "differentFirstPage", on === true)}
+              onCheckedChange={(on) => {
+                setDocAttribute(main, "differentFirstPage", on === true);
+                backToTyping();
+              }}
             />
             <label htmlFor={checkbox} className="select-none">
               Different first page
@@ -237,7 +275,7 @@ export default function HeaderFooterEditor({
           <Button
             variant="ghost"
             size="xs"
-            className="-mr-2"
+            className="-mr-2 shrink-0"
             onClick={() => {
               if (main.state.doc.attrs[attr] !== null) setDocAttribute(main, attr, null);
               onLeave();

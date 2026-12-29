@@ -14,6 +14,8 @@ export interface DocFont {
 }
 
 export const PAGE_FONT_LABEL = "Source Serif 4";
+/** The page's own font, set on text whose paragraph style has another; elsewhere no font on the text says it. */
+export const PAGE_FONT_FAMILY = "var(--font-serif)";
 
 export const FONTS: readonly DocFont[] = [
   { label: "Arial", value: "Arial", css: "Arial, sans-serif" },
@@ -27,7 +29,7 @@ export const FONTS: readonly DocFont[] = [
 
 /** The name to show for a stored font-family: its label, or the first family it names. */
 export function fontLabel(value: string | null): string {
-  if (!value) return PAGE_FONT_LABEL;
+  if (!value || value === PAGE_FONT_FAMILY) return PAGE_FONT_LABEL;
   const known = FONTS.find((f) => f.value === value);
   if (known) return known.label;
   return (

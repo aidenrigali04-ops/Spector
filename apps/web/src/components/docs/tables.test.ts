@@ -442,6 +442,16 @@ describe("a table's columns as drawn", () => {
     expect(drawnColumns(e)).toEqual(["", "", ""]);
   });
 
+  it("has each column at its share of the text once all are set, so new margins need no change", () => {
+    const e = open(THREE);
+    for (const [column, width] of [300, 150, 150].entries()) setColumnWidth(e, column, width);
+    expect(drawnColumns(e)).toEqual(["50%", "25%", "25%"]);
+    e.commands.undo();
+    e.commands.undo();
+    e.commands.undo();
+    expect(drawnColumns(e)).toEqual(["", "", ""]);
+  });
+
   it("follows a width, its undo, and the column it was on going", () => {
     const e = open(THREE);
     setColumnWidth(e, 0, 300);

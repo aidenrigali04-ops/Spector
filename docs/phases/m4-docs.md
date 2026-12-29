@@ -746,6 +746,16 @@ A new image fits the text's width and 90% of a page's height. A corner drag is o
   - `e2e/docs-acceptance.spec.ts` walks the list below: one engagement letter from its template to a restored version, the new commands by keyboard, and what a screen reader hears on the home and in the editor (names, headings, landmarks, and axe's own advice besides its WCAG rules). Every menu item and toolbar control by keyboard, and axe with each menu open, are in `docs-menus.spec.ts` and `docs-toolbar.spec.ts`; the phone layout in `docs-phone.spec.ts`.
   - **A call where the blueprint is silent:** what Google Docs has beyond the Small list is left out, with the reasons in OPEN-ITEMS.
 
+- **Task 35: The small issues put off in Slice 3. Built (2026-12-25).** No migration, and nothing new in the schema.
+  - **Lists pasted from Word** are lists: their kinds of numbers, nesting, start and continued numbering (`word-lists.ts`, read from Word's own HTML). A numbering Docs has no scheme for ("Article I", "1.01", a list that starts at "(a)") stays as typed, and "1)" becomes "1.". Pasted into a line that has text, a list goes in beside it, and headings that are numbered keep their own numbers. Word isn't on the computer this was built on: the tests are on HTML written after Word's own format.
+  - **Headers and footers:** Remove link; a web address turns into a link only as it's typed, never on opening; a screen reader hears each header and footer once, after the text, as the region "Headers and footers"; keys typed while a header opens don't land in the text; the ruler is off while a header is edited; Different first page gives the keyboard back; the bar says when a header is cut to its page; typing with an input method is one undo step; a double-click on text that runs over a margin selects the word.
+  - **Pages:** a page break after a full page leaves no blank page; the layout no longer stops early after a row or an image taller than a page; Word count says "Counting…" until every page is laid out, then follows.
+  - **The ruler covers nothing:** the desk's scroll padding is the ruler's height, and everything that scrolls it stops there: the caret, a heading jumped to from the outline or a table of contents (which used to end up behind the ruler), find, footnotes. `scrollWithin` (`src/lib`) now minds a scroller's padding, as the browser does.
+  - **Styles and tables:** the font menu sets text back to the page's own font where the paragraph's style has another; Use and Reset say when there was nothing to change; a table's columns keep their shares when the margins or the page change, and the neighbor moves while a border is dragged. For color, the palette's Reset goes to the style's own and black is in it, as in Google Docs.
+  - **Accept all and Reject all** no longer join two paragraphs when one ends and the next begins with suggestions of their own.
+  - **Help > Search the menus** finds a submenu's commands by the submenu's name ("Numbered list").
+  - Measured and left alone: numbering 300 pages again takes 1.7 ms a change. `"sideEffects": false` was already in `packages/core`.
+
 ## Acceptance list (demo)
 
 - [x] A document made from the engagement letter template has its merge fields filled from the client and matter.
