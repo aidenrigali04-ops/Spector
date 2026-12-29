@@ -1,5 +1,5 @@
 import { docsFixtureModel, fillBlanks } from "@spector/brain";
-import { BLANKS_MAX, blanksIn, type DocFill, type FilledBlank } from "@spector/core/docs";
+import { BLANKS_MAX, blanksIn, type DocBlank, type DocFill, type FilledBlank } from "@spector/core/docs";
 import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { aiFeatureOn } from "@/lib/ai-features";
@@ -45,15 +45,25 @@ export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/f
     const { blanks: found, signing, skipped } = blanksIn(doc.content);
     const all = found.filter((b) => b.places[0]!.block >= body.data.from);
     if (!all.length) return answer({ fill: { status: "no_blanks", signing, skipped }, revision: doc.revision });
-    // The client's and the matter's pages answer as many as there are; the records are asked for a list no longer than this.
-    const onPages = await asViewer((q, viewer) => fromPagesOn(q, viewer, doc, all));
-    const later = new Set(all.filter((_, i) => !onPages[i]).slice(BLANKS_MAX));
-    const blanks = all.filter((b) => !later.has(b));
-    const pages = onPages.filter((_, i) => !later.has(all[i]!));
-    const [next] = later;
+    // The client's and the matter's pages answer as many as there are; the records are asked for about this many at once.
+    const answered = await asViewer((q, viewer) => fromPagesOn(q, viewer, doc, all));
+    // It stops between two paragraphs, so what's listed once isn't again when it goes on, and each time gets further.
+    const at = (b: DocBlank) => b.places[0]!.block;
+    const over = all.filter((_, i) => !answered[i])[BLANKS_MAX];
+    const next = over && (at(over) > at(all[0]!) ? at(over) : all.map(at).find((block) => block > at(over)));
+    const taken = all.flatMap((b, i) => (next !== undefined && at(b) >= next ? [] : [{ b, page: answered[i] }]));
+    const [blanks, pages] = [taken.map(({ b }) => b), taken.map(({ page }) => page)];
     const filled = (values: (i: number) => FilledBlank["values"], unread?: string, notRead?: string[]) =>
       answer({
-        fill: { status: "filled", blanks: blanks.map((b, i) => ({ ...b, values: values(i) })), signing, skipped, more: later.size, ...(next ? { next: next.places[0]!.block } : {}), ...(unread ? { unread } : {}) },
+        fill: {
+          status: "filled",
+          blanks: blanks.map((b, i) => ({ ...b, values: values(i) })),
+          signing,
+          skipped,
+          more: all.length - blanks.length,
+          ...(next === undefined ? {} : { next }),
+          ...(unread ? { unread } : {}),
+        },
         revision: doc.revision,
         ...(notRead ? { notRead } : {}),
       });

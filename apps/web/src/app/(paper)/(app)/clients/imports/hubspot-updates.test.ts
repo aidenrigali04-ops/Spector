@@ -323,8 +323,12 @@ describe("when it looks", () => {
     expect(await look()).toBe("stopped");
     expect(await readUpdates(who())).toMatchObject({ stopped: "other_account" });
     hubspot.account = mine;
-    expect(await look()).toEqual({ changed: 1 });
+    // Connected again a moment later: it carries on at once when they're there, and by itself within the hour.
+    expect(await checkHubspot(who())).toBe("not_now");
+    expect(await checkHubspot(who(), true)).toEqual({ changed: 1 });
     expect(await readUpdates(who())).toMatchObject({ on: true, stopped: null });
+    // Going again, it leaves HubSpot alone for half a minute as before.
+    expect(await checkHubspot(who(), true)).toBe("not_now");
   });
 
   it("turns itself off for somebody who may no longer import", async () => {

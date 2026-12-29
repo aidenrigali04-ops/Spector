@@ -106,6 +106,11 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 
 - `2026-12-29.1`: first version. One call on the quick profile's composer, on an agreement that's still a draft. It's given the blanks and empty variables that the client's page, the matter's, the draft's recipients and the firm's rates didn't answer, with the words around each, and the client's records as the client may be told them. How to answer, and what code keeps of it, are Docs' Smart fill's (`blanks.ts`): the model names the record and code copies the value out of it, and two records that differ are both given. One rule is its own: what another agreement or an invoice charged for other work isn't what this one charges. A signer's field is never a blank, and isn't sent. Not run live yet.
 
+## Invoicing: descriptions for time (`invoices/day-words.ts`, `INVOICE_DAY_WORDS_PROMPT_VERSION`)
+
+- `2026-12-29.2`: what someone else did is theirs, and what's still to do isn't done. Code keeps "filed", "served", "sent" or "signed", said as the person's own act, only when a finished task's name asked for it, the entry's first words say it, or the person's own note of a call opens with it. A description that gives a conclusion ("found that") is dropped. Not run live yet.
+- `2026-12-29.1`: first version. One call on the quick profile's composer: what a person did on one matter in a day, each thing with what it holds, in; a description of each, as the client will read it, out. Code drops one that names a length of time, money, or a figure, day, name or quotation its own thing doesn't have, or that says something was filed, served, sent or signed when the thing doesn't. Not run live yet.
+
 ## Invoicing: the agreement's terms (`invoices/terms.ts`, `INVOICE_TERMS_PROMPT_VERSION`)
 
 - `2026-12-29.2`: a limit on one kind of expense (travel, experts, copies) isn't a limit on any expense, so `whole` is false for it. Not run live yet.
