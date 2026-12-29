@@ -171,7 +171,10 @@ function withoutRows(part: HubspotImportPart, rows: ReadonlySet<number>): Hubspo
   return { ...part, rows: kept(part.rows), ids: kept(part.ids), companies: part.companies && kept(part.companies) };
 }
 
-const isBlank = (v: unknown) => v === null || v === undefined || v === "";
+/** The import trims what it saves, so a value here may have been saved with spaces around it, and have only those to lose. */
+const trimmed = (v: unknown) => (typeof v === "string" ? v.trim() : v);
+const isBlank = (v: unknown) => v === null || v === undefined || trimmed(v) === "";
+const replacesOurs = (c: { before: unknown; after: unknown }) => !isBlank(c.before) && !(typeof c.before === "string" && trimmed(c.before) === trimmed(c.after));
 
 /** A saved value as a person reads it. */
 function said(field: ImportField | undefined, value: unknown): string {
@@ -196,9 +199,10 @@ function keepOurs(before: Raw, fileRows: FileRow[], fields: ReadonlyMap<string, 
     if (first && "values" in first) return { ...row, values: first.values };
     const values = { ...row.values };
     for (const [key, change] of Object.entries(o.changes ?? {})) {
-      if (isBlank(change.before)) continue;
-      differing.push({ n: row.n, id: o.record_id, header: fields.get(key)?.label ?? headerOf.get(key) ?? key, spector: said(fields.get(key), change.before), hubspot: said(fields.get(key), change.after) });
-      values[key] = change.before as PropertyValue;
+      if (!replacesOurs(change)) continue;
+      const ours = trimmed(change.before);
+      differing.push({ n: row.n, id: o.record_id, header: fields.get(key)?.label ?? headerOf.get(key) ?? key, spector: said(fields.get(key), ours), hubspot: said(fields.get(key), change.after) });
+      values[key] = ours as PropertyValue;
     }
     return { ...row, values };
   };
@@ -348,7 +352,7 @@ async function bringIn(q: Queryable, firm: string, whole: HubspotImportPart, req
   }
   const raw = await importRecords(q, firm, part, req.onMatch === "skip" ? "skip" : "update", mapping, fileRows, false);
   // Filling in never changes what Spector has. If it would, nothing is kept.
-  if (req.onMatch === "fill" && raw.rows.some((r) => Object.values(r.changes ?? {}).some((c) => !isBlank(c.before)))) throw new Error("Filling in would have changed a value");
+  if (req.onMatch === "fill" && raw.rows.some((r) => Object.values(r.changes ?? {}).some(replacesOurs))) throw new Error("Filling in would have changed a value");
 
   const shown = differing.slice(0, LISTED);
   const names = await duplicateNames(q, part.object, [...raw.rows, ...shown.map((d) => ({ reason: "duplicate", record_id: d.id }))]);

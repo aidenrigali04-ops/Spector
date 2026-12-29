@@ -19,7 +19,7 @@ const ROLES: Record<string, string> = { [dana]: "owner", [sam]: "attorney", [pri
 let signedIn: string = dana;
 
 // A few at a time, so the test of what waits needs only a few.
-const { atOnce } = vi.hoisted(() => ({ atOnce: vi.fn((_names: number) => 4) }));
+const { atOnce } = vi.hoisted(() => ({ atOnce: vi.fn<(names: number) => number>(() => 4) }));
 vi.mock("@spector/core", async (original) => ({ ...(await original<typeof import("@spector/core")>()), hubspotClientsAtOnce: atOnce }));
 vi.mock("@/lib/db", () => ({ firmDbOn: () => true, firmDbFromEnv: async () => db }));
 vi.mock("@/server/viewer", () => ({
@@ -294,6 +294,23 @@ it("says when a new name is on the other side of a matter, in the check", async 
   await q("insert into public.matter_parties (workspace_id, matter_id, role, organization, created_by) values ($1, $2, 'adverse_party', 'Calder Stevedoring', $3)", [SEED.firmId, SEED.matters.contractDispute, dana]);
   const [done] = await bring([part({ cells: [["Someone Else"], ["CALDER  stevedoring"]] })], { dry: true });
   expect(done!.adverse).toEqual([{ n: 3, matter: await one("select name as v from public.matters where id = $1", [SEED.matters.contractDispute]) }]);
+}, 60_000);
+
+it("fills in someone saved with stray spaces, and calls only a real difference one", async () => {
+  await q("insert into public.people (workspace_id, first_name, last_name, email, phone, title, company, created_by) values ($1, 'Tess', 'Alder', 'tess@alder.example', '555-0144 ', ' Owner', '  ', $2)", [SEED.firmId, dana]);
+  const contact = part({
+    from: "contacts",
+    headers: ["First name", "Last name", "Email", "Phone", "Title", "Company"],
+    mapping: { "First name": "first_name", "Last name": "last_name", Email: "email", Phone: "phone", Title: "title", Company: "company" },
+    cells: [["Tess", "Alder", "tess@alder.example", "555-0144", "Partner", "Alder Mills"]],
+    companies: [null],
+  });
+  const [checked] = await bring([contact], { dry: true });
+  expect(checked).toMatchObject({ counts: { updated: 1 }, differingCount: 1, differing: [{ spector: "Owner", hubspot: "Partner" }] });
+  await bring([contact]);
+  expect(await q("select email, phone, title, company from public.people where first_name = 'Tess'")).toEqual([
+    { email: "tess@alder.example", phone: "555-0144", title: "Owner", company: "Alder Mills" },
+  ]);
 }, 60_000);
 
 it("brings contacts in as clients, for a firm whose clients are individuals", async () => {
