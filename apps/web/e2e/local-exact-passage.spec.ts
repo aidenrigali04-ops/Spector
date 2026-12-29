@@ -54,7 +54,8 @@ const LINES = [
   SENTENCE,
   `Signed for the landlord by ${SIGNER}.`,
   "Section 9. Renewal term.",
-  "The tenant shall pay rent on the",
+  "The ten-",
+  "ant shall pay rent on the",
   "first day of each month.",
 ];
 
@@ -97,13 +98,14 @@ test.describe("opening the exact passage, as Dana", () => {
     await expect(onImage).toHaveCount(1);
     await expect(page.getByText("The number printed on it is 3. The passage is marked on it.")).toBeVisible();
 
-    // The sentence stands twice, the second time broken over a line: both places are numbered and the page asks.
+    // The sentence stands twice, the second time over three lines and with a word broken at the end of one: both places
+    // are numbered and the page asks.
     const sentence = linkTo(SENTENCE);
     await page.goto(`${sentence}#passage`);
     const choice = page.getByRole("region", { name: "These words appear 2 times on this page" });
     await expect(choice).toBeVisible();
     await expect(pageText.locator("mark")).toHaveCount(2);
-    await expect(onImage).toHaveCount(3);
+    await expect(onImage).toHaveCount(4);
     await expect(onImage.filter({ hasText: "2" })).toHaveCount(1);
     await expect(choice.getByRole("listitem")).toHaveCount(2);
     await expect(choice.getByRole("listitem").nth(1)).toContainText("Renewal term");
@@ -135,15 +137,15 @@ test.describe("opening the exact passage, as Dana", () => {
     await page.getByRole("navigation", { name: "Show" }).getByRole("link", { name: "Image", exact: true }).click();
     await expect(pageText).toBeHidden();
     await expect(page.getByRole("img", { name: "Image of page 1" }).or(page.getByText("The page image isn't available."))).toBeVisible();
-    // The chosen place's two lines, the sixth and the seventh on the page: 162 and 180 points down of its 792.
-    await expect(onImage).toHaveCount(2);
+    // The chosen place's three lines, the sixth to the eighth on the page: 162, 180 and 198 points down of its 792.
+    await expect(onImage).toHaveCount(3);
     const down = await onImage.evaluateAll((marks) =>
       marks.map((m) => {
         const [box, image] = [m.getBoundingClientRect(), m.closest("figure")!.querySelector("img")!.getBoundingClientRect()];
         return { top: ((box.top - image.top) / image.height) * 792, bottom: ((box.bottom - image.top) / image.height) * 792 };
       }),
     );
-    [162, 180].forEach((baseline, i) => {
+    [162, 180, 198].forEach((baseline, i) => {
       expect(down[i]!.top).toBeGreaterThan(baseline - 14);
       expect(down[i]!.top).toBeLessThan(baseline - 6);
       expect(down[i]!.bottom).toBeGreaterThan(baseline - 1);

@@ -189,7 +189,7 @@
 
 | Task | Where | Test |
 |---|---|---|
-| 1. One locator finds every place a quote stands on a page: line breaks and runs of spaces match, a composed and a decomposed accent match, and the offsets are in the page's own text | `packages/core/src/review/passage.ts` (chat's ledger uses it too) | `passage.test.ts` |
+| 1. One locator finds every place a quote stands on a page: line breaks and runs of spaces match, a composed and a decomposed accent match, a word broken over two lines matches the whole word (2026-12-29), and the offsets are in the page's own text | `packages/core/src/review/passage.ts` (chat's ledger uses it too) | `passage.test.ts` |
 | 2. A quote whose words stand more than once on its page is Needs review until a member says which place is meant | `packages/core/src/review/support.ts` (`passage_ambiguous`) | `support.test.ts`, `defense-report.test.ts` |
 | 3. `evidence_spans` keeps a member's choice: page, reading, start, end and the exact quote, behind the matter's wall, never changed, with an audit line that leaves the words out | `supabase/migrations/20261224004800_evidence_spans.sql`, `packages/db/src/repo/evidence.ts` (`pickRecordPassage`, `passageRepeats`) | `evidence-spans.test.ts` |
 | 4. The page viewer numbers every place, asks which one, shows who chose and when, and opens the chosen place from then on; a Text / Image switch keeps the passage | `matters/[id]/records/[fileId]/page.tsx`, `components/records/passage-choice.tsx`, `records/actions.ts` | `passage-choice.test.tsx`, `e2e/local-exact-passage.spec.ts` |
