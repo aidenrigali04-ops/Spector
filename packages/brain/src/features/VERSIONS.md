@@ -89,6 +89,11 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 
 - `2026-12-29.1`: first version. One call on the quick profile's composer, for a clause asked for in a lawyer's own words, on an agreement that's still a draft. It's given the clauses of the firm's library nearest to what was asked, each by a number, and says which one fits as it stands, which one it wrote from, or that it wrote its own. A clause that fits goes in as the library has it: the content is the library's, never the model's copy of it, and a number that wasn't offered is no clause. What it writes itself goes through Docs' checks for writing (`docs/write.ts`), with a line to sign on refused. Not run live yet.
 
+## Invoicing: the agreement's terms (`invoices/terms.ts`, `INVOICE_TERMS_PROMPT_VERSION`)
+
+- `2026-12-29.2`: a limit on one kind of expense (travel, experts, copies) isn't a limit on any expense, so `whole` is false for it. Not run live yet.
+- `2026-12-29.1`: first version. One call on the quick profile's composer: the terms in a client's signed agreements that decide what may be billed (rates, caps, flat fees, expense limits, what isn't billed, what needs a yes, the increment, how often), each copied from its passage, with the lines of a draft invoice it may bear on. It doesn't say whether the draft follows them. Code drops a term whose words aren't in the passage named, reads the figure out of the agreement, and compares. Not run live yet.
+
 ## Clients: the brief (`clients/brief.ts`, `CLIENT_BRIEF_PROMPT_VERSION`)
 
 - `2026-12-29.1`: first version. One call on the quick profile's composer: three to five sentences on a client or a matter, as what's next, what's waiting and on whom, and what changed since the last contact. It's given the firm's records alone, with the last contact, worked out in code, as the first of them. Code drops a sentence that names no record, and one said to have changed since the contact that rests only on what came before it. Not run live yet.

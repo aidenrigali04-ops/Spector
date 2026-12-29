@@ -12,6 +12,7 @@ import { docsFill } from "./docs-fill";
 import { docsTranslate } from "./docs-translate";
 import { docsHandOn } from "./docs-hand-on";
 import { docsRecords } from "./docs-records";
+import { invoicesPrebill } from "./invoices-prebill";
 import { docsRead } from "./docs-read";
 import { docsRewrite } from "./docs-rewrite";
 import { docsWrite } from "./docs-write";
@@ -52,6 +53,7 @@ export const FEATURE_EVALS: Readonly<Record<string, FeatureEval>> = {
   [clientsFollowUp.name]: clientsFollowUp,
   [clientsNextStep.name]: clientsNextStep,
   [clientsPaste.name]: clientsPaste,
+  [invoicesPrebill.name]: invoicesPrebill,
 };
 
 export interface FeatureOutcome extends FeatureScore {

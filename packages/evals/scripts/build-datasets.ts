@@ -55,6 +55,7 @@ import { buildDocsFillCases } from "./features/docs-fill";
 import { buildDocsTranslateCases } from "./features/docs-translate";
 import { buildDocsHandOnCases } from "./features/docs-hand-on";
 import { buildDocsRecordsCases } from "./features/docs-records";
+import { buildInvoicesPrebillCases } from "./features/invoices-prebill";
 import { buildClientsLogCases } from "./features/clients-log";
 import { buildClientsFollowUpCases } from "./features/clients-follow-up";
 import { buildClientsNextStepCases } from "./features/clients-next-step";
@@ -2332,6 +2333,7 @@ export function writeFeatureSets(): void {
     "clients-follow-up": buildClientsFollowUpCases(),
     "clients-next-step": buildClientsNextStepCases(),
     "clients-paste": buildClientsPasteCases(),
+    "invoices-prebill": buildInvoicesPrebillCases(),
   };
   for (const [name, cases] of Object.entries(sets)) {
     write(`${DATASETS}features/${name}.jsonl`, cases.map((c) => JSON.stringify(c)).join("\n") + "\n");
