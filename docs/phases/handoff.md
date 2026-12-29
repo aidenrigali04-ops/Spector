@@ -76,7 +76,7 @@ Dec 29, about 1:45 am Pacific, after #343 merged, and #342 since. The newest mig
 - **M5:** the rest of Slice 5 (budgets and retainer requests; billing settings), Slice 7 (acceptance), Slice 6 (AI), then Agreements' fee tables and payments. Another session may take the fee tables, if it tells the M5 owner.
 - **M1:** Clients' AI slice, after the Viewer level.
 - **M3:** logging time from a meeting, on Invoicing's time entries.
-- **AI owner:** in Docs, in this order: Proofread, findings, Smart fill, Translate, handing work on through chat's cards, and a side-by-side with Gemini in Google Docs. Agreements comes right after Docs' writing tasks, then Calendar and Review Tables.
+- **AI owner:** in Docs, in this order: findings, Smart fill, Translate, handing work on through chat's cards, and a side-by-side with Gemini in Google Docs. Agreements comes right after Docs' writing tasks, then Calendar and Review Tables.
 - **The connector:** the review panel, `find_authorities` and the demo test (see its section below).
 - **Nobody yet:** Case Review.
 
@@ -97,7 +97,7 @@ Dec 29, about 1:45 am Pacific, after #343 merged, and #342 since. The newest mig
 | `meetings-tasks`: what the notes leave to be done | 8 | $0.13 | With `meetings-read` |
 | `meetings-recap`: a draft of the client's recap | 7 | $0.11 | With `meetings-read` |
 
-Proofread and every other module's have no cases yet.
+`docs-proofread` has 16 cases, about $0.20. Every other module's have none yet.
 
 ### E1's updates
 
@@ -340,7 +340,8 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
   - ✅ Task 40, first part: Draft with AI, from the Docs home or the Insert menu. An outline to change, then the document a section at a time, each paragraph marked until somebody has read it (no migration).
   - ✅ Task 40, second part: a word before a document with unread paragraphs or unfilled blanks is downloaded, printed or shared (no migration, no switch).
   - ✅ Task 40, last part: the firm's clauses put in word for word where one says what a section should, and its template offered for the same document (no migration).
-  - ⬜ Next, in order: Proofread (43), findings and checks against the records (38), Smart fill, Translate (41), handing work on (44), a side-by-side with Gemini (45).
+  - ✅ Task 43: Proofread. Spelling, grammar and slips listed beside the page, fixed one at a time or together, with what could change the meaning kept apart (no migration, switch `docs-proofread`).
+  - ⬜ Next, in order: findings and checks against the records (38), Smart fill, Translate (41), handing work on (44), a side-by-side with Gemini (45).
 - The owner has a short private list of other Docs follow-ups. Ask for it.
 
 ### M5. Invoicing

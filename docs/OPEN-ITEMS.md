@@ -1473,6 +1473,10 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - That a draft isn't finished is known in the tab it was started in. Somebody else sees which paragraphs nobody has read, and not that more were to come.
 - Draft with AI chooses from up to 40 clauses and 30 templates, the firm's own first and then by name. A firm that keeps more than that has some it can't choose.
 - The outline shows a clause's title and not its words. They're read in the document, or in Insert > Clause.
+- Proofread doesn't read footnotes, headers and footers, or block quotations. It says so for footnotes and quotations when the document has them.
+- "too" typed for "two", and "to" for "two", aren't offered: code won't let a fix put a number in.
+- A document proofread again finds the slips that were left as they are. Nothing remembers them, as Ignore does for the spelling check.
+- Proofread's list is this visit's, as the panel's answers are.
 - The word before a document goes out can't hold the browser's own File > Print, and doesn't count a blank in a header or a footer.
 - Ask Spector (⌘J) is in Docs' own list of shortcuts (⌘/), not in the app's (?), which can't tell where a feature is off. Add it there once the switch is on everywhere.
 

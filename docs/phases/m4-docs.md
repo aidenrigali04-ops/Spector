@@ -805,6 +805,15 @@ Built on the pattern in [ai-slices.md](ai-slices.md), one pull request a task. O
     - The model chooses from the title and the first 180 characters of each, so an outline's call stays small. 6 more eval cases, 22 in all.
   - Writing one section again is Task 39's: select it, then In your own words.
 - **Task 43: Proofread.** Spelling, grammar and slips, each a suggestion to take one at a time or all at once. It leaves names, citations, defined terms and quoted words alone. The free dictionary check of Slice 3 stays.
+  - **Built (2026-12-29).** No migration. Its switch is `docs-proofread`, and it's in Ask Spector's panel, so `docs-read` has to be on too.
+    - **Asked for** from Tools > Spelling and grammar > Proofread with AI, from the panel's suggestions, or in the person's own words ("fix the typos"). Words like those are recognised by code, so they cost one call and not two. A request about part of the document, or for anything besides, is a question as before.
+    - **The list** shows each slip in its line, the old words beside the new, with Fix and Leave. A press on the words goes to the place. **Fix all** makes the plain ones as one step to undo. It keeps up with the text: undo a fix and it's there to make again, put one right by hand and it says Fixed.
+    - **Look at these first** holds what could change the meaning ("may" for "shall", "lessor" for "lessee", a "not" put in) and what may be a name or a defined term. Those are only made one by one.
+    - **A fix goes in the way the person is editing:** as their edit, or in Suggesting as their suggestion. They've already seen the old words and the new, so it isn't a suggestion to accept a second time. The spelling card does the same.
+    - **Code decides what a fix may touch,** whatever the model says: never a number, a date, a citation, quoted words, an address, a blank, the client's or the matter's name, or a word of a defined term. More than six changed words is a rewrite, and is dropped.
+    - Up to 30,000 characters are read at a time. A longer document says so, with Proofread the rest.
+    - What Spector drafted and nobody has read stays marked: a fixed slip isn't a reading.
+    - 16 eval cases (`docs-proofread.jsonl`): slips planted in letters, contracts and briefs, two documents with nothing wrong, and things that only look wrong (names, Latin, British spelling, quoted messages, odd figures, an instruction inside the text).
 - **Task 38: findings.** Defined terms, dates (Add to calendar, confirmed) and Compare versions, each linked. Then the document against the records: an amount, a date or a name that differs from the agreement, the invoice, the calendar or the client's own page, linked to both. The first part is built and parked on a branch.
 - **Smart fill** for merge fields: the value copied from the record by code, with where it's from.
 - **Task 41: Translate,** into a new document.

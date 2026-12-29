@@ -156,7 +156,7 @@ export function Proofed({ proof: { fixes, next, skipped }, host: { editor, why, 
         </Button>
       ) : null}
       <p className="text-xs text-muted">
-        Names, figures, dates, citations and defined terms are left as they are.
+        Figures, dates, citations, quoted words and the names on file are left as they are.
         {skipped.length ? ` Not checked: ${listed.format(skipped.map((s) => SKIPPED[s]))}.` : ""}
       </p>
     </div>
