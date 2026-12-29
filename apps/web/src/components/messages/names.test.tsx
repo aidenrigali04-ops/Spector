@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import { act, Suspense, use } from "react";
+import { createRoot, hydrateRoot, type Root } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SearchNames } from "@/server/messages/search";
 import { NamesProvider, useNames } from "./names";
@@ -76,5 +77,34 @@ describe("the firm's names", () => {
     answers.mockResolvedValueOnce(Response.json({ error: "unavailable" }, { status: 500 }));
     await again();
     expect(called()).toEqual(["firm-general"]);
+  });
+
+  it("leave what the server drew where it is, when they come before the page has taken it over", async () => {
+    answers.mockResolvedValueOnce(Response.json(firm("firm-general")));
+    let ready = (): void => {};
+    const code = new Promise<void>((r) => (ready = r));
+    const Page = ({ here }: { here: boolean }) => {
+      if (!here) use(code);
+      return <p>{useNames().names?.channels[0]?.name ?? "no names yet"}</p>;
+    };
+    const app = (here: boolean) => (
+      <NamesProvider>
+        <Suspense fallback="loading">
+          <Page here={here} />
+        </Suspense>
+      </NamesProvider>
+    );
+    const host = document.body.appendChild(document.createElement("div"));
+    host.innerHTML = renderToString(app(true));
+    const drawn = host.querySelector("p")!;
+    expect(drawn.textContent).toBe("no names yet");
+    const page = await act(async () => hydrateRoot(host, app(false)));
+    await settled();
+    expect(host.querySelector("p")).toBe(drawn);
+    ready();
+    await settled();
+    expect(host.querySelector("p")).toBe(drawn);
+    expect(drawn.textContent).toBe("firm-general");
+    act(() => page.unmount());
   });
 });

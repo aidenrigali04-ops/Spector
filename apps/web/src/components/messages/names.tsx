@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import type { SearchNames } from "@/server/messages/search";
 
 /*
@@ -19,25 +19,48 @@ interface NamesApi {
 /** Read less than this ago, they're as good as new. */
 const FRESH_MS = 10_000;
 
-const NamesContext = createContext<NamesApi>({ names: null, refresh: () => {} });
+/** The names, and who is to hear of new ones. */
+function namesStore() {
+  let names: SearchNames | null = null;
+  let read = -Infinity;
+  const listeners = new Set<() => void>();
+  const set = (next: SearchNames) => {
+    names = next;
+    for (const fn of listeners) fn();
+  };
+  return {
+    now: () => names,
+    subscribe: (fn: () => void) => {
+      listeners.add(fn);
+      return () => void listeners.delete(fn);
+    },
+    refresh: () => {
+      if (performance.now() - read < FRESH_MS) return;
+      read = performance.now();
+      void fetch("/api/messages/names")
+        .then((res) => (res.ok ? (res.json() as Promise<SearchNames>) : Promise.reject(new Error(String(res.status)))))
+        .then(set)
+        .catch(() => {
+          read = -Infinity;
+          set(names ?? { channels: [], people: [] });
+        });
+    },
+  };
+}
 
-export const useNames = () => useContext(NamesContext);
+const NamesContext = createContext<ReturnType<typeof namesStore>>({ now: () => null, subscribe: () => () => {}, refresh: () => {} });
 
+export function useNames(): NamesApi {
+  const { now, subscribe, refresh } = useContext(NamesContext);
+  return { names: useSyncExternalStore(subscribe, now, () => null), refresh };
+}
+
+/**
+ * The context's value never changes. The names can come before the page below has been taken over from the server, and a
+ * context that changed then would have React throw the server's messages away and draw them all again.
+ */
 export function NamesProvider({ children }: { children: React.ReactNode }) {
-  const [names, setNames] = useState<SearchNames | null>(null);
-  const read = useRef(-Infinity);
-  const refresh = useCallback(() => {
-    if (performance.now() - read.current < FRESH_MS) return;
-    read.current = performance.now();
-    void fetch("/api/messages/names")
-      .then((res) => (res.ok ? (res.json() as Promise<SearchNames>) : Promise.reject(new Error(String(res.status)))))
-      .then(setNames)
-      .catch(() => {
-        read.current = -Infinity;
-        setNames((n) => n ?? { channels: [], people: [] });
-      });
-  }, []);
-  useEffect(refresh, [refresh]);
-  const api = useMemo(() => ({ names, refresh }), [names, refresh]);
-  return <NamesContext.Provider value={api}>{children}</NamesContext.Provider>;
+  const [store] = useState(namesStore);
+  useEffect(() => store.refresh(), [store]);
+  return <NamesContext.Provider value={store}>{children}</NamesContext.Provider>;
 }
