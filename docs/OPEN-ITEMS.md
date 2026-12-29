@@ -1601,3 +1601,9 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 ### From M1, large imports (2026-12-29)
 
 - An import takes up to 10,000 rows, but about 5,000 new clients is what fits in the database's two minutes, and fewer in a firm with many more than 4,000 names. Past that nothing is saved and the import says to split the file. What's left is spread evenly over comparing the names, checking who may open what matches, reading it and saving the client. An index on parts of names (`pg_trgm`) would take the first of those away.
+
+### From M1, Smart fill (2026-12-29)
+
+- Only text can be pasted. A letterhead that's a picture, a PDF or a Word file can't be read in the form.
+- Import from pasted text brings in 50 clients or people at once, and doesn't put a person at a client. A client's page does.
+- A client who declined AI use is found in a text by name, website or email. A name of one word without its ending ("Northwind" for Northwind LLC) counts only on a line of its own. One mentioned only by a nickname, or by a contact's name alone, isn't found.
