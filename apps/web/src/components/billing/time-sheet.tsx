@@ -25,6 +25,7 @@ import { useShell } from "../shell/shell-context";
 import { Badge, Button, Callout, Dialog, EmptyState, Field, FOCUS_RING, Input, Segmented, Sheet, Textarea } from "../ui";
 import { BillingNav } from "./billing-nav";
 import { ActivityOptions, TaskOptions } from "./code-options";
+import { DaySheet } from "./day-sheet";
 import { ExportButton } from "./export-dialog";
 import { NativeSelect } from "./native-select";
 import { TIMER_EVENT } from "./timer-control";
@@ -59,6 +60,7 @@ export function TimeSheet({
   administers,
   everyone,
   exportsOn = false,
+  dayOn = false,
   codeMatters = [],
 }: {
   days: string[];
@@ -74,6 +76,8 @@ export function TimeSheet({
   everyone: boolean;
   /** Whether the database can record an export yet. */
   exportsOn?: boolean;
+  /** Whether the database can say what an entry was logged from yet. */
+  dayOn?: boolean;
   /** The matters whose time is asked for a task and an activity code. */
   codeMatters?: string[];
 }) {
@@ -144,6 +148,7 @@ export function TimeSheet({
             </span>
           ) : null}
           {exportsOn ? <ExportButton size="sm" of={{ list: "time", today, everyone, from: days[0]!, to: days.at(-1)! }} /> : null}
+          {dayOn && matters.length > 0 ? <DaySheet key={defaultDay} me={viewer.id} day={defaultDay} week={days} /> : null}
           <Button variant="primary" size="sm" onClick={() => setSheet({ entry: null, matterId: matters[0]?.id ?? "", day: defaultDay })} disabled={matters.length === 0}>
             <Plus aria-hidden className="size-4" />
             New entry

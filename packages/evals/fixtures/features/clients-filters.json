@@ -1,0 +1,7 @@
+[
+  {"of": "clients", "when": "litigation in intake", "groups": [[{"label": "Matters", "op": "has", "values": ["Intake", "Litigation"], "words": "litigation in intake"}, {"label": "Last activity", "op": "over_days", "values": ["30"], "words": "quiet for a month"}]], "left": ["who pay late"]},
+  {"of": "clients", "when": "my clients or leads", "groups": [[{"label": "Responsible attorney", "op": "any", "values": ["Me"], "words": "my clients"}], [{"label": "Status", "op": "any", "values": ["Lead"], "words": "leads from a referral"}, {"label": "Source", "op": "contains", "values": ["referral"], "words": "leads from a referral"}]], "left": []},
+  {"of": "people", "when": "billing contacts", "groups": [[{"label": "Roles at a client", "op": "any", "values": ["Billing contact"], "words": "billing contacts"}, {"label": "Email", "op": "unknown", "values": [], "words": "with no email"}]], "left": []},
+  {"of": "matters", "when": "stalled matters", "groups": [[{"label": "Stalled", "op": "is", "values": ["yes"], "words": "stalled"}, {"label": "Lead attorney", "op": "any", "values": ["Dana Okafor"], "words": "Dana leads"}]], "left": []},
+  {"of": "clients", "when": "with a matter in intake", "groups": [[{"label": "Matters", "op": "has", "values": ["Intake"], "words": "with a matter in intake"}, {"label": "Name", "op": "contains", "values": ["bellhaven"], "words": "called bellhaven"}]], "left": ["who pay late"]}
+]

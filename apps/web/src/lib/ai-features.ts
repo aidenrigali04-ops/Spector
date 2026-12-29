@@ -23,6 +23,8 @@ export const AI_FEATURES = [
   "docs-translate",
   /** Docs: a task, an event, a time entry, a message or an agreement from a document, on cards to confirm, in Ask Spector's panel ("docs-read"). */
   "docs-hand-on",
+  /** Docs: questions about a document's comments in Ask Spector's panel ("docs-read"), a reply drafted, and the change a comment asks for ("docs-rewrite"). */
+  "docs-comments",
   /** Messages: a question about the open conversation, and a thread's summary. */
   "messages-read",
   /** Messages: what's new since someone was last there, in one channel or all of them. */
@@ -47,6 +49,10 @@ export const AI_FEATURES = [
   "agreements-reword",
   /** Agreements: a clause for a draft, the library's own word for word where it has one, to use or not. */
   "agreements-write",
+  /** Agreements: a draft's spelling, grammar and slips, each to fix or leave. */
+  "agreements-proofread",
+  /** Invoicing: a draft beside the billing terms of the agreement the client signed. */
+  "invoices-prebill",
   /** Clients: rough notes of a call or a meeting, written out as it's logged, with tasks and changes to accept. */
   "clients-log",
   /** Clients: a draft of the email that follows a call, a meeting or a note, for a person to change and send themselves. */
@@ -55,6 +61,10 @@ export const AI_FEATURES = [
   "clients-next-step",
   /** Clients: a pasted signature, letterhead or engagement letter, read into Create client, Create person and Import. */
   "clients-paste",
+  /** Clients: what a list should show, said in its search box, as the list's own filters. */
+  "clients-filters",
+  /** Clients: Look for more on the Data quality page, which proposes duplicates, names and roles to accept one by one. */
+  "clients-cleanup",
   /** Calendar: an event typed in words in quick create, read into the form for the person to check and save. */
   "calendar-create",
 ] as const;

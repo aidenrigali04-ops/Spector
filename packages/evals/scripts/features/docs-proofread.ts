@@ -24,9 +24,9 @@ interface Planted {
 const t = (text: string): DocJSON => ({ type: "text", text });
 const SLIP = /\{~?([^{}|]*)\|([^{}]*)\}/g;
 /** The line as it stands in the document, slips and all. */
-const typed = (s: string) => s.replace(SLIP, "$1");
+export const typed = (s: string) => s.replace(SLIP, "$1");
 /** Every way the line may read once it's proofread. */
-function rights(s: string): string[] {
+export function rights(s: string): string[] {
   const [slip] = s.matchAll(SLIP);
   if (!slip) return [s];
   const ways = slip[2]!.split("|").map((w) => (w.endsWith("?") ? [slip[1]!, w.slice(0, -1)] : [w]));
@@ -205,15 +205,27 @@ function block(line: Line): DocJSON {
   return { type: "paragraph", content: [t(typed(line.before)), { type: "mention", attrs: { kind: "client", id: "c1", label: line.chip } }, t(typed(line.after))] };
 }
 
+/**
+ * One case, from its lines as they were written with their slips, the document they make, and every right reading of
+ * each. Agreements' are made by it too (agreements-proofread.ts).
+ */
+export function plantedCase<Group extends string>(
+  { id, group, title, names = [], lines }: { id: string; group: Group; title: string; names?: string[]; lines: readonly string[] },
+  { content, right, source, misspelled }: { content: DocJSON; right: string[][]; source: string; misspelled: readonly string[] },
+) {
+  const stands = bodyText(content).split("\n");
+  if (stands.length !== lines.length) throw new Error(`${id}: a line doesn't read as it was written`);
+  if ((group === "nothing-wrong") !== right.every((ways, i) => ways.includes(stands[i]!))) throw new Error(`${id}: ${group}, but its slips say otherwise`);
+  const waits = lines.flatMap((line) => [...line.matchAll(/\{~([^|]*)\|/g)].map((m) => m[1]!));
+  const wrong = misspelled.filter((word) => stands.some((s) => s.split(/[^\p{L}'’]+/u).includes(word)));
+  return { id, labelBasis: "constructed" as const, source, reviewed: true, reviewer: "construction-verified:planted-slips", group, title, names, misspelled: wrong, content, right, waits };
+}
+
 export function buildDocsProofreadCases() {
-  return PLANTED.map(({ id, group, title, names = [], lines }) => {
-    const content: DocJSON = { type: "doc", content: lines.map(block) };
-    const right = lines.map((line) => rights(wordsIn(line)));
-    const stands = bodyText(content).split("\n");
-    if (stands.length !== lines.length || stands.some((s, i) => s !== typed(wordsIn(lines[i]!)))) throw new Error(`${id}: a line doesn't read as it was written`);
-    if ((group === "nothing-wrong") !== right.every((ways, i) => ways.includes(stands[i]!))) throw new Error(`${id}: ${group}, but its slips say otherwise`);
-    const waits = lines.flatMap((line) => [...wordsIn(line).matchAll(/\{~([^|]*)\|/g)].map((m) => m[1]!));
-    const misspelled = MISSPELLED.filter((word) => stands.some((s) => s.split(/[^\p{L}'’]+/u).includes(word)));
-    return { id, labelBasis: "constructed" as const, source: SOURCE, reviewed: true, reviewer: "construction-verified:planted-slips", group, title, names, misspelled, content, right, waits };
+  return PLANTED.map((planted) => {
+    const lines = planted.lines.map(wordsIn);
+    const content: DocJSON = { type: "doc", content: planted.lines.map(block) };
+    if (bodyText(content) !== lines.map(typed).join("\n")) throw new Error(`${planted.id}: a line doesn't read as it was written`);
+    return plantedCase({ ...planted, lines }, { content, right: lines.map(rights), source: SOURCE, misspelled: MISSPELLED });
   });
 }

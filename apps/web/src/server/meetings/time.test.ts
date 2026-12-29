@@ -126,6 +126,17 @@ describe("logging one's time on a meeting", () => {
     expect(await entries("2026-03-11")).toEqual([]);
   });
 
+  it("says which meeting it was from, on the matter the meeting is on by then", async () => {
+    const id = await meeting(contractDispute, "2026-03-05T15:00:00Z", "2026-03-05T16:00:00Z");
+    const from = () => server<{ matter: string; meeting: string }>("select matter_id::text as matter, meeting_id::text as meeting from public.time_entries where work_date = '2026-03-05' and workspace_id = $1", [SEED.firmId]);
+    // It went to another matter while the dialog was open: nothing is saved, and they see where it is now.
+    await server("update public.meeting_sessions set matter_id = $2, client_id = (select client_id from public.matters where id = $2) where id = $1", [id, leaseRenewal]);
+    expect(await log(id, { matter: contractDispute })).toMatchObject({ ok: false, time: { matter: { id: leaseRenewal } } });
+    expect(await from()).toEqual([]);
+    expect(await log(id)).toEqual({ ok: true });
+    expect(await from()).toEqual([{ matter: leaseRenewal, meeting: id }]);
+  });
+
   it("isn't for a meeting on no matter, or one they can't open", async () => {
     const unfiled = await meeting(null, "2026-03-12T15:00:00Z", "2026-03-12T16:00:00Z");
     expect([await meetingTime(unfiled), await log(unfiled), await meetingTime("x"), await meetingTime(randomUUID())]).toEqual([NONE, NONE, NONE, NONE]);

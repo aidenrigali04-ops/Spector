@@ -2,13 +2,14 @@
 
 import { US_STATES, clockLabel, exactTime, formatMoney, fullDate, relativeTime, shortDay, zonedParts } from "@spector/core";
 import { clsx } from "clsx";
-import { BadgeCheck, Bell, Circle, CircleCheck, Flag, Gauge, Hourglass, Landmark, LockKeyhole, LockKeyholeOpen, Settings } from "lucide-react";
+import { BadgeCheck, Bell, Circle, CircleCheck, Flag, Gauge, Hourglass, Landmark, LockKeyhole, LockKeyholeOpen, Settings, Unplug } from "lucide-react";
 import Link from "next/link";
 import { Popover as RadixPopover } from "radix-ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { markAllRead, markRead, markUnread } from "@/app/(paper)/(app)/notification-actions";
 import { UNASKED_BECAUSE } from "@/lib/agreement-retainers";
 import { CHECK_NAMES } from "@/lib/closing-names";
+import { openHere } from "@/lib/integrations/return";
 import type { Notice, NoticeKey } from "@/server/notifications";
 import { Avatar, Button, EmptyState, IconButton, Segmented, Skeleton, Tip, floating } from "../ui";
 import { useViewerOrNull } from "../viewer";
@@ -28,7 +29,7 @@ import { useShell } from "./shell-context";
  * intake form is from whoever sent it, with what they wrote, and opens the lead it made. Someone asking for access to a
  * matter says why; the answer, declined, names neither the matter nor who said no. A share and a cover say until when.
  * A dispute is from no one: the client's bank opens it and decides, and it opens the invoice. Nor is a fee budget, which
- * opens the matter.
+ * opens the matter, or a connected tool that has stopped, which opens the tool's page where they are if it can.
  */
 
 type Tab = "unread" | "all";
@@ -71,7 +72,7 @@ export function noticeBy(n: Notice): string {
 }
 
 /** A notice no one sent, or that doesn't say who did: a deadline's reminder, an agreement that expired, a request that was declined. It reads on its own, with its record under it. */
-const fromNoOne = (n: Notice) => n.kind === "deadline" || n.kind === "agreement_expired" || n.kind === "bar_check" || n.kind === "dispute" || n.kind === "budget" || n.kind === "retainer_unasked" || (n.kind === "access_answer" && !n.key.actor) || words(n) === null;
+const fromNoOne = (n: Notice) => n.kind === "deadline" || n.kind === "agreement_expired" || n.kind === "bar_check" || n.kind === "dispute" || n.kind === "budget" || n.kind === "retainer_unasked" || n.kind === "tool_stopped" || (n.kind === "access_answer" && !n.key.actor) || words(n) === null;
 
 /** The notice in words, after the name noticeBy gives; one that no one sent, in words of its own. */
 export const noticeText = (n: Notice): string => words(n) ?? "There's something new here. Reload the page to see what it is.";
@@ -198,6 +199,8 @@ function words(n: Notice): string | null {
       return n.count > 1
         ? `${n.count} signed agreements didn't ask for their retainers. Ask for them yourself`
         : `The retainer in a signed agreement wasn't asked for: ${UNASKED_BECAUSE[n.unasked ?? "other"]}`;
+    case "tool_stopped":
+      return `Changes from ${n.tool?.name ?? "a connected tool"} have stopped coming in. Connect it again to carry on`;
     case "agreement_expired":
       return n.count > 1 ? `${n.count} agreements expired before they were finished` : `Expired before it was finished: ${n.ending?.title ?? "an agreement"}`;
     default:
@@ -449,9 +452,11 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
                     <Link
                       href={n.href}
                       data-notice
-                      onClick={() => {
+                      onClick={(e) => {
                         setOpen(false);
                         void setRead(n, true);
+                        const newTab = e.metaKey || e.ctrlKey || e.shiftKey || e.altKey;
+                        if (n.tool && !newTab && openHere(n.tool.id)) e.preventDefault();
                       }}
                       className="flex gap-2.5 py-2.5 pr-9 pl-3 outline-none hover:bg-surface focus-visible:bg-surface focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-cta"
                     >
@@ -473,6 +478,10 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
                       ) : n.kind === "retainer_unasked" ? (
                         <span aria-hidden className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-warn-soft text-warn">
                           <Landmark className="size-3.5" />
+                        </span>
+                      ) : n.kind === "tool_stopped" ? (
+                        <span aria-hidden className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-warn-soft text-warn">
+                          <Unplug className="size-3.5" />
                         </span>
                       ) : n.kind === "budget" ? (
                         <span aria-hidden className={clsx("mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full", n.budget?.mark === 100 ? "bg-danger-soft text-danger" : "bg-warn-soft text-warn")}>

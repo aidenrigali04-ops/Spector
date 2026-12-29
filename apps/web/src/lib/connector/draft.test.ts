@@ -14,7 +14,7 @@ vi.mock("@/lib/shared-stores", () => ({ chooseAppSpendStore: () => undefined, pr
 const { DEMO_CAP_COPY, LINK_CAP_COPY } = await import("./runs");
 const { DAILY_CAP_COPY } = await import("@/lib/checks-server");
 const { getRun } = await import("workflow/api");
-const { draftDepsFromEnv, DRAFT_FAILED_COPY, DRAFT_NOT_FOUND_COPY, DRAFT_NOT_VERIFIED, DRAFT_UNAVAILABLE_COPY, draftText, NO_KIND_COPY, NO_MATTER_FILE_COPY, readDraft, startDraft } = await import("./draft");
+const { DECLINED_DRAFT_COPY, draftDepsFromEnv, DRAFT_FAILED_COPY, DRAFT_NOT_FOUND_COPY, DRAFT_NOT_VERIFIED, DRAFT_UNAVAILABLE_COPY, draftText, NO_KIND_COPY, NO_MATTER_FILE_COPY, readDraft, startDraft } = await import("./draft");
 
 const CONTEXT: MatterContext = {
   sample: false,
@@ -46,13 +46,14 @@ const DRAFTED = {
 };
 const OUTPUT: DraftDocumentOutput = { kind: "draft", matter: CONTEXT.matter.name, sample: false, result: DRAFTED };
 
-function setup(over: { statuses?: (string | null)[]; output?: DraftDocumentOutput | null; available?: boolean; list?: MatterSource["list"]; context?: MatterContext; cap?: boolean; demoCap?: boolean; siteCap?: boolean; owns?: boolean; isDraft?: boolean } = {}) {
+function setup(over: { statuses?: (string | null)[]; output?: DraftDocumentOutput | null; available?: boolean; list?: MatterSource["list"]; context?: MatterContext; cap?: boolean; demoCap?: boolean; siteCap?: boolean; owns?: boolean; isDraft?: boolean; declined?: () => Promise<boolean> } = {}) {
   const source: MatterSource = { list: over.list ?? (async () => [CHOICE]), read: vi.fn(async () => over.context ?? CONTEXT) };
   const matters: MatterContextDeps = { member: () => source, sample: () => source };
   const statuses = [...(over.statuses ?? ["completed"])];
   const status = vi.fn(async () => (statuses.length > 1 ? statuses.shift()! : statuses[0]!));
   const counter = vi.fn(() => ({ tryStart: async () => over.cap ?? true }));
   const demoCounter = vi.fn(() => ({ tryStart: async () => over.demoCap ?? true }));
+  const declined = vi.fn(over.declined ?? (async () => false));
   const start = vi.fn(async (input: DraftDocumentInput) => (input ? "wrun_d1" : ""));
   const addRun = vi.fn(async () => undefined);
   const cancel = vi.fn(async () => undefined);
@@ -60,6 +61,7 @@ function setup(over: { statuses?: (string | null)[]; output?: DraftDocumentOutpu
   const deps = {
     runs: {
       settings: { demoDailyRuns: 5, memberDailyRuns: 50, demoTotalDailyRuns: 100, waitSeconds: 3 },
+      declined,
       counter,
       demoCounter,
       store: { addRun, ownsRun: vi.fn(async () => over.owns ?? true) },
@@ -75,7 +77,7 @@ function setup(over: { statuses?: (string | null)[]; output?: DraftDocumentOutpu
     start,
     output: vi.fn(async () => (over.output === undefined ? OUTPUT : over.output)),
   } as unknown as DraftDeps;
-  return { deps, start, addRun, cancel, counter, demoCounter, source, status };
+  return { deps, start, addRun, cancel, counter, demoCounter, declined, source, status };
 }
 
 const ASK = { matter: "Bellhaven", kind: "  Demand   letter ", instructions: "To Coastline's counsel." };
@@ -112,6 +114,24 @@ describe("startDraft", () => {
     const { deps } = setup();
     vi.mocked(deps.output).mockRejectedValueOnce(new Error("gone"));
     expect(await startDraft(deps, MEMBER, ASK)).toEqual({ kind: "message", text: DRAFT_UNAVAILABLE_COPY });
+  });
+
+  it("what a member asks for that names a client who declined AI use opens no matter, starts nothing and spends no slot", async () => {
+    const asked = setup({ declined: async () => true });
+    expect(await startDraft(asked.deps, MEMBER, ASK)).toEqual({ kind: "message", text: DECLINED_DRAFT_COPY });
+    // The kind is the member's own words too.
+    expect(asked.declined).toHaveBeenCalledWith({ userId: "u1", firmId: "f1" }, "Demand letter. To Coastline's counsel.");
+    const down = setup({ declined: async () => Promise.reject(new Error("down")) });
+    expect(await startDraft(down.deps, MEMBER, ASK)).toEqual({ kind: "message", text: DRAFT_UNAVAILABLE_COPY });
+    for (const s of [asked, down]) {
+      expect(s.source.read).not.toHaveBeenCalled();
+      expect(s.counter).not.toHaveBeenCalled();
+      expect(s.start).not.toHaveBeenCalled();
+    }
+    // A demo has no clients to ask about.
+    const demo = setup({ declined: async () => true });
+    expect((await startDraft(demo.deps, DEMO, ASK)).kind).toBe("draft");
+    expect(demo.declined).not.toHaveBeenCalled();
   });
 
   it("does not draft from a matter with nothing on file", async () => {

@@ -8,6 +8,7 @@ import {
   DEFAULT_CLIENT_QUERY,
   PAGE_SIZES,
   parseClientQuery,
+  placeClientFilters,
   shownColumns,
   type ActivityWindow,
   type ClientQuery,
@@ -35,6 +36,7 @@ import { ExportDialog, useCurrentIndexExport, useIndexExport, type IndexExport }
 import { IndexTable, IndexTableSkeleton, type IndexColumn } from "./index-table";
 import { IndexFooter } from "./pagination";
 import { AdvancedFilters, MoreFilters } from "./filter-builder";
+import { useFilterWords, WORDS_PLACEHOLDER } from "./filter-words";
 import { FilterMenu, SearchBox } from "./quick-filters";
 import { rememberClientList } from "./list-memory";
 import { BulkBar, fixedSegmentIn, type SegmentOption } from "./bulk-bar";
@@ -80,6 +82,9 @@ const CLEARED = {
   adv: [],
 } satisfies Partial<ClientQuery>;
 
+const FILTERS = Object.keys(CLEARED) as (keyof typeof CLEARED)[];
+const SEARCH = { label: "Search clients", placeholder: "Name, email, phone or matter number" };
+
 const clientName = (r: ClientRow) => r.name;
 
 const isFiltered = (q: ClientQuery) =>
@@ -106,9 +111,12 @@ export function ClientToolbar({
   attorneys,
   practices,
   segments,
+  inWords = false,
 }: {
   attorneys: Option[];
   practices: string[];
+  /** Whether the search box can turn words into filters (`clients-filters`). */
+  inWords?: boolean;
   /** The firm's client segments, for the Segment filter and Add to segment. */
   segments: SegmentOption[];
 }) {
@@ -121,6 +129,15 @@ export function ClientToolbar({
     const next: ClientQuery = { ...query, ...patch, page: 1 };
     navigate(next, clientQueryToParams(next));
   };
+  const words = useFilterWords<ClientQuery>({
+    object: "client",
+    on: inWords,
+    query,
+    filters: FILTERS,
+    view: query.view === "all" ? null : CLIENT_VIEW_NAMES[query.view],
+    place: placeClientFilters,
+    show: (next) => navigate(next, clientQueryToParams(next)),
+  });
   if (selection.count) {
     return (
       <BulkBar
@@ -141,12 +158,7 @@ export function ClientToolbar({
         aria-label="Filter clients"
         className="flex min-w-0 flex-1 flex-wrap items-center gap-2"
       >
-        <SearchBox
-          label="Search clients"
-          placeholder="Name, email, phone or matter number"
-          value={query.q}
-          onSearch={(q) => update({ q })}
-        />
+        <SearchBox label={SEARCH.label} placeholder={inWords ? WORDS_PLACEHOLDER.client : SEARCH.placeholder} value={query.q} onSearch={(q) => update({ q })} offer={words.offer} />
         <FilterChips>
           <FilterMenu
             label="Attorney"
@@ -186,6 +198,7 @@ export function ClientToolbar({
           ) : null}
           <ViewChanges index={CLIENT_INDEX} />
         </FilterChips>
+        {words.note}
       </div>
     </IndexToolbar>
   );
@@ -488,7 +501,7 @@ export function ClientActions() {
 }
 
 /** The views and filters before the address is read: the same controls, not yet live. */
-export function ClientsIndexFallback() {
+export function ClientsIndexFallback({ inWords = false }: { inWords?: boolean }) {
   return (
     <>
       <TabLinks
@@ -502,13 +515,7 @@ export function ClientsIndexFallback() {
       />
       <IndexToolbar>
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-          <SearchBox
-            label="Search clients"
-            placeholder="Name, email, phone or matter number"
-            value=""
-            onSearch={() => {}}
-            disabled
-          />
+          <SearchBox label={SEARCH.label} placeholder={inWords ? WORDS_PLACEHOLDER.client : SEARCH.placeholder} value="" onSearch={() => {}} disabled />
           <FilterChips>
             {["Attorney", "Status", "Practice area", "Last activity"].map((label) => (
               <FilterMenu

@@ -8,6 +8,7 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 - `2026-12-28.2`: a question can be about the words selected in the document (`<selected>`), for Explain and Ask about this in the selection menu. The summary's text is unchanged but for the version. Not run live yet.
 - `2026-12-28.3`: a question is answered from the firm's records too (`<records>`, `features/records.ts`), numbered on from the passages. The document comes first; a record is used for what it doesn't say, and to compare the two. The summary's text is unchanged but for the version. Not run live yet.
 - `2026-12-29.1`: what's asked for may be new text or a change, not an answer: then it's handed on (`todo`), with the request said in full and the passages it's for, and nothing is written here. Code keeps the person's own words when the full request has a figure nobody said. The summary's text is unchanged but for the version. Not run live yet.
+- `2026-12-29.2`: a record can be a thread of the document's comments, given only for a question about them. It says what colleagues think or ask for, and not what the document says. The summary's text is unchanged but for the version. Not run live yet.
 
 ## Docs: rewriting a selection (`docs/rewrite.ts`, `DOC_REWRITE_PROMPT_VERSION`)
 
@@ -50,6 +51,10 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 
 - `2026-12-29.1`: first version. One call on the quick profile's composer, only for a request that code reads as one for a task, a date on the calendar, time, a message to colleagues or an agreement. The model says what each is and copies out the words for who, when and how long; code finds the colleague, works out the day, the time and the minutes, and leaves open what nobody said. An item that names no place in the document and isn't in the lawyer's own words is dropped. A request that turns out to be for none of these is asked as a question. Not run live yet.
 
+## Docs: a reply to a comment (`docs/comment-reply.ts`, `DOC_COMMENT_REPLY_PROMPT_VERSION`)
+
+- `2026-12-29.1`: first version. One call on the quick profile's composer: the document's passages, the thread, who the reply is from and what they typed; out, one to three sentences for them to post, with the passages it rests on. It keeps a yes, a no or a doubt they typed as it is, and writes nothing where the comment asks for a decision or the document doesn't say. Code takes out any "@" and lists each figure, day and quotation that is in neither the document, the thread nor their words. Not run live yet.
+
 ## Messages: reading a conversation (`messages/read.ts`, `CONVERSATION_PROMPT_VERSION`)
 
 - `2026-12-28.1`: first version. Two calls on the quick profile's composer: a question answered from the conversation it was asked in, and a thread summed up as what was decided, what is open and what else was said. The messages go in numbered, with who said each and when, and each point names the messages it rests on. What holds up is decided as for a document. Not run live yet.
@@ -89,6 +94,15 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 
 - `2026-12-29.1`: first version. One call on the quick profile's composer, for a clause asked for in a lawyer's own words, on an agreement that's still a draft. It's given the clauses of the firm's library nearest to what was asked, each by a number, and says which one fits as it stands, which one it wrote from, or that it wrote its own. A clause that fits goes in as the library has it: the content is the library's, never the model's copy of it, and a number that wasn't offered is no clause. What it writes itself goes through Docs' checks for writing (`docs/write.ts`), with a line to sign on refused. Not run live yet.
 
+## Agreements: proofreading a draft (`docs/proofread.ts`, `DOC_PROOFREAD_PROMPT_VERSION`)
+
+- Docs' proofread and its version, on an agreement that's still a draft: its variables and its signers' fields come as what is kept, and its names on file are the client's, the matter's, the signers' and the draft's own values. It has cases of its own (`agreements-proofread`). Not run live yet.
+
+## Invoicing: the agreement's terms (`invoices/terms.ts`, `INVOICE_TERMS_PROMPT_VERSION`)
+
+- `2026-12-29.2`: a limit on one kind of expense (travel, experts, copies) isn't a limit on any expense, so `whole` is false for it. Not run live yet.
+- `2026-12-29.1`: first version. One call on the quick profile's composer: the terms in a client's signed agreements that decide what may be billed (rates, caps, flat fees, expense limits, what isn't billed, what needs a yes, the increment, how often), each copied from its passage, with the lines of a draft invoice it may bear on. It doesn't say whether the draft follows them. Code drops a term whose words aren't in the passage named, reads the figure out of the agreement, and compares. Not run live yet.
+
 ## Clients: the brief (`clients/brief.ts`, `CLIENT_BRIEF_PROMPT_VERSION`)
 
 - `2026-12-29.1`: first version. One call on the quick profile's composer: three to five sentences on a client or a matter, as what's next, what's waiting and on whom, and what changed since the last contact. It's given the firm's records alone, with the last contact, worked out in code, as the first of them. Code drops a sentence that names no record, and one said to have changed since the contact that rests only on what came before it. Not run live yet.
@@ -108,6 +122,16 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 ## Clients: Smart fill (`clients/paste.ts`, `CLIENT_PASTE_PROMPT_VERSION`)
 
 - `2026-12-29.1`: first version. One call on the quick profile's composer: a pasted email signature, letterhead, engagement letter or list of contacts, read for the clients or the people in it. The model says who they are and which words give each detail. Code reads each value out of those words (`fields.ts`), joins an address that runs over lines, and leaves out the firm itself and its people. Not run live yet.
+
+## Clients: Filters in words (`clients/filters.ts`, `CLIENT_FILTERS_PROMPT_VERSION`)
+
+- `2026-12-29.2`: a condition's words are all of the part it comes from, with any "not" in it. Code finds what was typed that's in no filter and wasn't said to be left out, and says it too. Not run live yet.
+- `2026-12-29.1`: first version. One call on the quick profile's composer: what a list of clients, people or matters should show, in words, as the list's own filters. It's given the words and what the list can be filtered by, and none of the firm's records. The model names a property by its number and an option by its label. Code keeps a condition only if the list would take it from a person and its words were typed, and says which words it couldn't use. Not run live yet.
+
+## Clients: Cleanup (`clients/cleanup.ts`, `CLIENT_CLEANUP_PROMPT_VERSION`)
+
+- `2026-12-29.2`: a reason never says two records have an email, a phone number or a website in common, since a pair that does is in Manage duplicates and isn't read here. One that says so, or says they share an address or a job they don't, gives way to code's own. Not run live yet.
+- `2026-12-29.1`: first version. One call on the quick profile's composer: which look-alike clients and people are one and the same, which companies are a client written another way, and what role a job title points to. Code picks what is read, and the model answers by number. A reason with a figure, a date or a quotation that isn't on file gives way to code's own. Not run live yet.
 
 ## Calendar: an event in words (`calendar/create.ts`, `CALENDAR_CREATE_PROMPT_VERSION`)
 

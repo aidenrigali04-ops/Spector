@@ -13,6 +13,8 @@ export interface HubspotChosen {
   /** Each column's HubSpot property (columnSource), and the property here it goes to. */
   columns: readonly { source: string; key: string }[];
   stages: CellReader["stages"];
+  /** From when one made in HubSpot is new to them: when they last looked through these stages. */
+  at?: string;
 }
 
 /** What says who a record is, and a person's client: an import never changes these on one Spector has. */

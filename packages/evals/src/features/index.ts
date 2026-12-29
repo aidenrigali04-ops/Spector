@@ -1,7 +1,10 @@
 import { agreementsReword } from "./agreements-reword";
+import { agreementsProofread } from "./agreements-proofread";
 import { agreementsWrite } from "./agreements-write";
 import { calendarCreate } from "./calendar-create";
 import { clientsBrief } from "./clients-brief";
+import { clientsCleanup } from "./clients-cleanup";
+import { clientsFilters } from "./clients-filters";
 import { clientsFollowUp } from "./clients-follow-up";
 import { clientsLog } from "./clients-log";
 import { clientsNextStep } from "./clients-next-step";
@@ -12,7 +15,9 @@ import { docsFindings } from "./docs-findings";
 import { docsFill } from "./docs-fill";
 import { docsTranslate } from "./docs-translate";
 import { docsHandOn } from "./docs-hand-on";
+import { docsComments } from "./docs-comments";
 import { docsRecords } from "./docs-records";
+import { invoicesPrebill } from "./invoices-prebill";
 import { docsRead } from "./docs-read";
 import { docsRewrite } from "./docs-rewrite";
 import { docsWrite } from "./docs-write";
@@ -36,6 +41,7 @@ export const FEATURE_EVALS: Readonly<Record<string, FeatureEval>> = {
   [docsProofread.name]: docsProofread,
   [docsTranslate.name]: docsTranslate,
   [docsHandOn.name]: docsHandOn,
+  [docsComments.name]: docsComments,
   [messagesRead.name]: messagesRead,
   [messagesCatchUp.name]: messagesCatchUp,
   [messagesSearch.name]: messagesSearch,
@@ -49,10 +55,14 @@ export const FEATURE_EVALS: Readonly<Record<string, FeatureEval>> = {
   [docsFill.name]: docsFill,
   [agreementsReword.name]: agreementsReword,
   [agreementsWrite.name]: agreementsWrite,
+  [agreementsProofread.name]: agreementsProofread,
   [clientsLog.name]: clientsLog,
   [clientsFollowUp.name]: clientsFollowUp,
   [clientsNextStep.name]: clientsNextStep,
   [clientsPaste.name]: clientsPaste,
+  [clientsFilters.name]: clientsFilters,
+  [clientsCleanup.name]: clientsCleanup,
+  [invoicesPrebill.name]: invoicesPrebill,
   [calendarCreate.name]: calendarCreate,
 };
 

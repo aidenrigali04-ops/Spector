@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui";
 import type { CheckKind } from "@/lib/closing";
+import { onOpenHere, openHere } from "@/lib/integrations/return";
 import type { Notice } from "@/server/notifications";
 
 /*
@@ -384,6 +385,21 @@ describe("Notifications in the rail", () => {
     const n = (more: object = {}) => notice({ actor: "", kind: "retainer_unasked", actorName: "Former member", unasked: "closed", ...more });
     expect(noticeText(n())).toBe("The retainer in a signed agreement wasn't asked for: the matter was closed");
     expect(noticeText(n({ count: 2 }))).toBe("2 signed agreements didn't ask for their retainers. Ask for them yourself");
+  });
+
+  it("a tool that stopped is from no one, and opens the tool's page over this one where there's a chat box", async () => {
+    reminders = [notice({ actor: "", kind: "tool_stopped", actorName: "Former member", object: null, recordId: null, recordName: null, tool: { id: "hubspot", name: "HubSpot" }, href: "/dashboard?integration=hubspot" })];
+    await render();
+    await click(row());
+    expect(items()[0]!.textContent).toContain("Changes from HubSpot have stopped coming in. Connect it again to carry on");
+    expect(items()[0]!.textContent).not.toContain("Former member");
+    expect(items()[0]!.getAttribute("href")).toBe("/dashboard?integration=hubspot");
+    const opened: string[] = [];
+    const stop = onOpenHere((tool) => opened.push(tool));
+    await click(items()[0]!);
+    stop();
+    expect(opened).toEqual(["hubspot"]);
+    expect(openHere("hubspot")).toBe(false);
   });
 
   it("a deadline's reminder says how far off it is and on which matter, and opens its week with its card", async () => {

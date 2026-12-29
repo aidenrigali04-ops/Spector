@@ -13,7 +13,7 @@ import {
   type PropertyValue,
 } from "@spector/core";
 import type { Queryable } from "@spector/db";
-import { readAccount, readChanged, readProperties } from "@/lib/integrations/hubspot";
+import { HubspotError, readAccount, readChanged, readNew, readProperties, type HubspotDeps } from "@/lib/integrations/hubspot";
 import { withHubspotOf } from "@/lib/integrations/hubspot-reader";
 import { connectableTool } from "@/lib/integrations/settings";
 import type { KeepUpToDate } from "@/lib/integrations/tools";
@@ -63,8 +63,28 @@ export async function readUpdates(member: UpdatesMember): Promise<KeepUpToDate |
   if (read.error) throw new Error(`Could not read what's kept up to date (${read.error.code ?? "no code"})`);
   return read.data;
 }
-const standing = async (q: Queryable, firm: string) =>
-  (await rows<KeepUpToDate>(q, `select is_on as "on", stopped, checked_at as "checkedAt", changed from public.integration_updates where ${MINE}`, [firm]))[0] ?? null;
+async function standing(q: Queryable, firm: string): Promise<KeepUpToDate | null> {
+  const [now] = await rows<Omit<KeepUpToDate, "waiting"> & { waiting: Waiting }>(
+    q,
+    `select is_on as "on", stopped, checked_at as "checkedAt", changed, waiting from public.integration_updates where ${MINE}`,
+    [firm],
+  );
+  // Counted by the checks: with none running, what was new then says nothing of now.
+  return now ? { ...now, waiting: now.on && !now.stopped ? waitingText(now.waiting) : null } : null;
+}
+
+/** For each kind, how many are new in HubSpot since they last brought some in; `more` when there are more than were counted. */
+type Waiting = Partial<Record<HubspotKind, { n: number; more: boolean }>>;
+const NOUN = { companies: ["company", "companies"], contacts: ["contact", "contacts"] } as const;
+
+/** "2 companies and 5 contacts"; null when nothing is new. */
+export function waitingText(waiting: Waiting): string | null {
+  const said = HUBSPOT_KINDS.flatMap((kind) => {
+    const { n, more } = waiting[kind] ?? { n: 0, more: false };
+    return n ? [`${more ? "more than " : ""}${n.toLocaleString("en-US")} ${NOUN[kind][n === 1 ? 0 : 1]}`] : [];
+  });
+  return said.join(" and ") || null;
+}
 
 /** Turns it on or off. Whose it is comes back when a colleague keeps this account up to date already. */
 export async function setUpdates(member: UpdatesMember, on: boolean): Promise<{ ok: true; now: KeepUpToDate | null } | { ok: false; keeper: string | null }> {
@@ -101,6 +121,8 @@ interface Theirs {
   chosen: HubspotChosen;
   properties: HubspotProperty[];
   records: HubspotRecord[];
+  /** Those made there since they last brought some in. Null when it couldn't be asked. */
+  made: { ids: string[]; more: boolean } | null;
 }
 
 /** Looks at what has changed in HubSpot, if it's on and hasn't lately, and brings it in. It never throws. */
@@ -137,7 +159,7 @@ export async function checkHubspot(member: UpdatesMember, asked = false): Promis
         if (!chosen || !since) continue;
         const properties = ids[kind].length ? await readProperties(deps, kind) : [];
         const asks = [...new Set(chosenColumns(kind, chosen, properties).flatMap((c) => c.column.from))];
-        all.push({ kind, chosen, properties, records: await readChanged(deps, kind, asks, ids[kind], new Date(since)) });
+        all.push({ kind, chosen, properties, records: await readChanged(deps, kind, asks, ids[kind], new Date(since)), made: await madeSince(deps, kind, chosen) });
       }
       return all;
     });
@@ -155,6 +177,18 @@ export async function checkHubspot(member: UpdatesMember, asked = false): Promis
     return saved.error.code === "SPLVE" ? "not_now" : failed(saved.error.code);
   } catch (err) {
     return failed(err instanceof Error ? err.name : undefined);
+  }
+}
+
+/** Only a count, so what's changed still comes in when HubSpot won't say. */
+async function madeSince(deps: HubspotDeps, kind: HubspotKind, { stages, at }: HubspotChosen): Promise<Theirs["made"]> {
+  if (!at) return null;
+  try {
+    return await readNew(deps, kind, Object.keys(stages), new Date(at));
+  } catch (err) {
+    if (err instanceof HubspotError && err.status === 401) throw err;
+    console.error("[spector] Could not count what's new in HubSpot", err instanceof HubspotError ? err.message : "error");
+    return null;
   }
 }
 
@@ -184,7 +218,7 @@ async function linkedIds(q: Queryable, firm: string, claim: Claimed, kind: Hubsp
 async function save(q: Queryable, member: UpdatesMember, claim: Claimed, ids: Record<HubspotKind, string[]>, theirs: readonly Theirs[]): Promise<number> {
   const [lock] = await rows<{ ok: boolean }>(q, "select pg_try_advisory_xact_lock(private.integration_lock($1, 'hubspot', $2)) as ok", [member.firmId, claim.account]);
   if (!lock!.ok) throw new Leave();
-  const on = await q.query<{ since: Claimed["since"] }>(`select since from public.integration_updates where ${MINE} and account = $2 and is_on for update`, [member.firmId, claim.account]);
+  const on = await q.query<Pick<Claimed, "since" | "chosen">>(`select since, chosen from public.integration_updates where ${MINE} and account = $2 and is_on for update`, [member.firmId, claim.account]);
   if (!on.rows.length) throw new Leave();
   // An import saved since this began may have brought in records it didn't ask about, read before it: the next look starts
   // where this one did.
@@ -195,11 +229,22 @@ async function save(q: Queryable, member: UpdatesMember, claim: Claimed, ids: Re
   }
   let changed = 0;
   for (const kind of theirs) if (kind.records.length) changed += await saveKind(q, member, claim.account, kind);
+  const waiting: Waiting = {};
+  for (const { kind, chosen, made } of theirs) {
+    // They've brought some in since this began: what's new is counted from there, by the next look.
+    if (!made || on.rows[0]!.chosen[kind]?.at !== chosen.at) continue;
+    const [here] = await rows<{ n: number }>(
+      q,
+      "select count(distinct outside_id)::int as n from public.integration_links where workspace_id = $1 and tool = 'hubspot' and account = $2 and kind = $3 and outside_id = any($4::text[])",
+      [member.firmId, claim.account, KIND[kind], made.ids],
+    );
+    waiting[kind] = { n: made.ids.length - here!.n, more: made.more };
+  }
   await q.query(
-    `update public.integration_updates set checked_at = now(), changed = $3, stopped = null,
+    `update public.integration_updates set checked_at = now(), changed = $3, stopped = null, waiting = waiting || $6::jsonb,
        since = since || coalesce((select jsonb_object_agg(k, $5::timestamptz - interval '5 minutes') from unnest($4::text[]) k), '{}'::jsonb)
      where ${MINE} and account = $2`,
-    [member.firmId, claim.account, changed, looked, claim.at],
+    [member.firmId, claim.account, changed, looked, claim.at, JSON.stringify(waiting)],
   );
   return changed;
 }

@@ -4,6 +4,7 @@ import { fixtureModeEnabled } from "@/lib/checks-server";
 import { firmDbFromEnv } from "@/lib/db";
 import { chooseAppSpendStore, productionLiveRefusal } from "@/lib/shared-stores";
 import { flushWorkLog, workLogged } from "@/lib/work-log";
+import { matterClientDeclinedAi } from "@/server/ai/consent";
 
 type Env = Record<string, string | undefined>;
 
@@ -20,7 +21,7 @@ export async function liveModelAvailable(env: Env): Promise<boolean> {
 
 /**
  * The model a connector tool's own call runs on, logged as the member where there is one; null where no live call
- * can run. A demo link has no member, so its calls are metered but not in a firm's work log.
+ * can run, or where the matter's client declined AI use: a draft can start some time after its matter was read. A demo link has no member, so its calls are metered but not in a firm's work log.
  */
 export function liveModelFromEnv(env: Env): (member: { userId: string; firmId: string } | null, matterId: string) => Promise<LiveModel | null> {
   return async (member, matterId) => {
@@ -28,6 +29,7 @@ export function liveModelFromEnv(env: Env): (member: { userId: string; firmId: s
     chooseAppSpendStore(env);
     const db = member ? await firmDbFromEnv(env) : null;
     if (member && db) {
+      if (await matterClientDeclinedAi(db, member.firmId, matterId)) return null;
       const logged = workLogged(new ModelRouter(), db, { firmId: member.firmId, memberId: member.userId, matterId });
       // Bounded: a stalled log write never holds the answer.
       return { model: logged, done: () => flushWorkLog(logged) };

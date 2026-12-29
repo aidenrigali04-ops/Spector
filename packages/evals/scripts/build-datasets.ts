@@ -54,7 +54,11 @@ import { buildDocsFindingsCases } from "./features/docs-findings";
 import { buildDocsFillCases } from "./features/docs-fill";
 import { buildDocsTranslateCases } from "./features/docs-translate";
 import { buildDocsHandOnCases } from "./features/docs-hand-on";
+import { buildDocsCommentsCases } from "./features/docs-comments";
 import { buildDocsRecordsCases } from "./features/docs-records";
+import { buildClientsCleanupCases } from "./features/clients-cleanup";
+import { buildClientsFiltersCases } from "./features/clients-filters";
+import { buildInvoicesPrebillCases } from "./features/invoices-prebill";
 import { buildClientsLogCases } from "./features/clients-log";
 import { buildClientsFollowUpCases } from "./features/clients-follow-up";
 import { buildClientsNextStepCases } from "./features/clients-next-step";
@@ -63,6 +67,7 @@ import { buildCalendarCreateCases } from "./features/calendar-create";
 import { buildDocsReadCases } from "./features/docs-read";
 import { buildAgreementsRewordCases } from "./features/agreements-reword";
 import { buildAgreementsWriteCases } from "./features/agreements-write";
+import { buildAgreementsProofreadCases } from "./features/agreements-proofread";
 import { buildDocsChangeCases } from "./features/docs-change";
 import { buildDocsRewriteCases } from "./features/docs-rewrite";
 import { buildDocsDraftCases } from "./features/docs-draft";
@@ -2319,6 +2324,7 @@ export function writeFeatureSets(): void {
     "docs-fill": buildDocsFillCases(),
     "docs-translate": buildDocsTranslateCases(),
     "docs-hand-on": buildDocsHandOnCases(),
+    "docs-comments": buildDocsCommentsCases(),
     "messages-read": buildMessagesReadCases(),
     "messages-catch-up": buildMessagesCatchUpCases(),
     "messages-search": buildMessagesSearchCases(),
@@ -2329,10 +2335,14 @@ export function writeFeatureSets(): void {
     "clients-brief": buildClientsBriefCases(),
     "agreements-reword": buildAgreementsRewordCases(),
     "agreements-write": buildAgreementsWriteCases(),
+    "agreements-proofread": buildAgreementsProofreadCases(),
     "clients-log": buildClientsLogCases(),
     "clients-follow-up": buildClientsFollowUpCases(),
     "clients-next-step": buildClientsNextStepCases(),
     "clients-paste": buildClientsPasteCases(),
+    "clients-filters": buildClientsFiltersCases(),
+    "clients-cleanup": buildClientsCleanupCases(),
+    "invoices-prebill": buildInvoicesPrebillCases(),
     "calendar-create": buildCalendarCreateCases(),
   };
   for (const [name, cases] of Object.entries(sets)) {

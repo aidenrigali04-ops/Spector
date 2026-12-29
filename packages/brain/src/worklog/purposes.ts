@@ -49,6 +49,8 @@ export const WORK_PURPOSES = [
   "docs_translate",
   /** Finding what of a document is to be a task, an event, a time entry, a message or an agreement, as it was asked. */
   "docs_hand_on",
+  /** Docs: a reply to a comment, drafted for the person to post. */
+  "docs_comment_reply",
   /** Answering a question about a conversation in Messages, from what was said in it. */
   "messages_ask",
   /** Summing up a thread in Messages. */
@@ -83,6 +85,10 @@ export const WORK_PURPOSES = [
   "agreements_reword",
   /** Finding the firm's clause for a draft agreement, or writing one, for the lawyer to use or not. */
   "agreements_write",
+  /** Proofreading a draft agreement. */
+  "agreements_proofread",
+  /** Finding a signed agreement's billing terms, to compare a draft invoice with. */
+  "invoices_prebill",
   /** Rough notes of a call or a meeting, written out as it's logged, with what they leave to be done and what has changed. */
   "clients_log",
   /** Drafting the email that follows a call, a meeting or a note, for a person to change and send themselves. */
@@ -91,6 +97,10 @@ export const WORK_PURPOSES = [
   "clients_next_step",
   /** Something pasted (a signature, a letterhead, an engagement letter), read for the client or the people it's about. */
   "clients_paste",
+  /** Turning what someone typed into the filters of a list of clients, people or matters. */
+  "clients_filters",
+  /** Judging which of the firm's clients and people may be the same one, written two ways, or missing a role. */
+  "clients_cleanup",
   /** One line typed in Calendar, split into the parts of an event for the person to check and save. */
   "calendar_create",
   /** A call whose caller named no purpose. */

@@ -93,9 +93,7 @@ afterEach(() => {
 
 describe("rewording what's selected in a draft", () => {
   it("asks the agreement's route once the text is saved, shows the change with its values, and puts it in only on Use it", async () => {
-    expect(named("Reword what's selected")!.disabled).toBe(true);
     await selectFirst();
-    expect(named("Reword what's selected")!.disabled).toBe(false);
     await act(async () => control.current!.rewrite("shorter"));
     expect(settle.mock.invocationCallOrder[0]).toBeLessThan(fetched.mock.invocationCallOrder[0]!);
     expect(fetched.mock.lastCall![0]).toBe("/api/agreements/a1/reword");

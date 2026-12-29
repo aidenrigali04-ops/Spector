@@ -38,6 +38,7 @@ The product is built as modules, each modeled on a product people already know. 
   - Slice 2, part 1 (`integrations/hubspot-into-clients`, no migration): companies and contacts come into Clients at `/clients/imports/hubspot`, with the properties the firm chooses, through the import that exists. How it works and what isn't built yet: integrations.md, "Slice 2, what's built". Still off on the live site.
   - Slice 2, part 2 (`integrations/from-hubspot`, migration `20261228001574_integration_links.sql`, Dec 29): Spector keeps each client's and person's HubSpot id, so the next import finds them after a rename, and their page says "From HubSpot". A table that points at clients or people from another tool belongs in `integration_links`. Still off on the live site, and tried only with made-up data.
   - Slice 2, part 3 (`integrations/keep-up-to-date`, migration `20261228001576_keep_up_to_date.sql`, Dec 29): a switch that brings later changes in HubSpot to the clients and people that came from it, unless someone changed them in Spector. It runs after the Clients page is sent (`after()` in `clients/page.tsx`), and what it changes is an import with Undo. Any new way to import from a tool has to save `integration_links.seen` in the same transaction as the values. Still off on the live site, and tried only with made-up data.
+  - Slice 2, part 4 (`integrations/stops-and-waiting`, migration `20261228001578_updates_say_when_they_stop.sql`, Dec 29): one notice when a member's HubSpot connection stops (kind `tool_stopped`), and how many new companies and contacts HubSpot has. A link to a tool's page in Integrations is `toolPath` in `lib/integrations/return.ts`. Still off on the live site.
   - Next: what's left of Slice 2, in the order integrations.md gives ("Not built yet").
 
 **Case Review** ([cr-case-review.md](cr-case-review.md)). Open since Dec 28, when the owner asked for every unfinished slice to be finished; nobody has it yet. Slices 1 and 2 overlap M0's D4 to D6, so start by writing down what's really left. Slices 3 to 5 hold the parts that only suit personal injury (chronology, providers, records tracker and bill lines), and other practice areas come later.
@@ -46,22 +47,34 @@ The product is built as modules, each modeled on a product people already know. 
 
 ## Right now
 
-Dec 29, about 8:45 am Pacific, after #395 merged. The newest migration on `main`, and on the live database, was then `20261228001575_undo_gives_names_back.sql`. A new one takes `20261228001577` or later: ask Merge desk. **Only Merge desk edits this section,** except E1's updates at its end. In a pull request, change your module's own lines under "Where each module stands" and leave this part alone: its tables were making every open pull request conflict with the next. Where it disagrees with a module's own lines below, this one is newer, and `gh pr list` is newer still.
+Dec 29, about 9:45 am Pacific, after #402 merged. The newest migration on `main`, and on the live database, was then `20261228001576_keep_up_to_date.sql`. A new one takes `20261228001579` or later: ask Merge desk. **Only Merge desk edits this section,** except E1's updates at its end. In a pull request, change your module's own lines under "Where each module stands" and leave this part alone: its tables were making every open pull request conflict with the next. Where it disagrees with a module's own lines below, this one is newer, and `gh pr list` is newer still.
 
 **What's finished goes on (owner, Dec 29).** The owner wants everything that works on for the live site, in every product. Leave something off only if it isn't finished, or needs an account, a key or a decision from the owner. Merging puts it in front of firms: there's no later step that catches a mistake.
 
-**AI is on for the live site.** These nineteen are on since Dec 29: `docs-read`, `docs-rewrite`, `docs-write`, `docs-draft`, `docs-proofread`, `docs-findings`, `messages-read`, `messages-catch-up`, `messages-search`, `messages-tasks`, `meetings-read`, `meetings-tasks`, `meetings-recap`, `clients-brief`, `clients-log`, `clients-paste`, `docs-fill`, `docs-translate`, `agreements-reword`. Chat, and Spector beside an agreement, were on already.
+**AI is on for the live site.** These twenty-three are on since Dec 29: `docs-read`, `docs-rewrite`, `docs-write`, `docs-draft`, `docs-proofread`, `docs-findings`, `messages-read`, `messages-catch-up`, `messages-search`, `messages-tasks`, `meetings-read`, `meetings-tasks`, `meetings-recap`, `clients-brief`, `clients-log`, `clients-paste`, `clients-follow-up`, `clients-next-step`, `docs-fill`, `docs-translate`, `docs-hand-on`, `agreements-reword`, `agreements-write`. Chat, and Spector beside an agreement, were on already.
 
 - A change to one of them reaches firms as soon as it merges.
 - A new one still gets a name of its own in `lib/ai-features.ts`, so it can be turned off alone. Say its name in the pull request, and say when it's ready to go on. Merge desk adds the name to `SPECTOR_AI_FEATURES` in Vercel just before the merge, so the merge's own deploy turns it on.
-- **AI use on a client:** Declined stops every AI feature for that client. "Not on file" doesn't: Spector may read their files until somebody chooses Declined (#368 made the page say so). Every check goes through `server/ai/consent.ts`.
+- **AI use on a client:** Declined stops every AI feature for that client. "Not on file" doesn't: Spector may read their files until somebody chooses Declined (#368 made the page say so). Every check goes through `server/ai/consent.ts`. It's asked before each scanned page of a record is read, and in the connector, before a matter is opened or named, a draft is written or a text is checked. `server/ai/model-callers.test.ts` lists every file that gets a model and how it follows the choice: a new one fails until it's listed.
 - They haven't been tried on the real model as features: their tests run on recorded replies. So the slow, empty, failed and out-of-budget states have to be right.
 - All AI on the live site shares one spend cap, chat included, and stops when it's used up. Raising it is the owner's decision. Keep each call as small as the job allows.
 - **Test a panel with the real cards.** The panel beside an agreement crashed on the live site because its tests put a stand-in where the chat's answer cards go (#358). Outside `AppFrame`, those cards need a `PreviewContext`.
 
 **Two green pull requests can still break `main`.** #352 and #356 each passed their checks, and together they didn't build, so the live site couldn't be updated until #360. Checks run against `main` as it was when they started. So once `main` has moved, merge it into your branch and run `pnpm typecheck` before you mark the pull request Ready. Merge desk checks the two together before merging as well.
 
-**Merged since the last update (after #382).** All of it is live.
+**A blank an AI feature leaves has to stop a send.** In Agreements that's `[NEEDED: …]`, and nothing else. Rewording once left "[number of days]", which the send check didn't count, and a clause taken from the library brought a variable's name as plain words (#400, #396). When you build or review a feature that writes, look at what its blanks look like against what stops a send (`packages/core/src/agreements/stand-ins.ts`).
+
+**Every AI pull request adds to the same five lists:** `lib/ai-features.ts`, `lib/ai-purposes.ts`, and in `packages/brain`, `features/index.ts`, `features/VERSIONS.md` and `worklog/purposes.ts`. Two that are open together will conflict there. Keep both sides, and merge `main` in once, just before your last browser run.
+
+**Merged since the last update (after #395).** All of it is live.
+
+- **Docs AI:** hand work on from a document (#399). Tasks, dates, time, a message or an agreement come back as cards, eight at most, and nothing is made until one is confirmed.
+- **Agreements AI:** Spector finds the firm's own clause for a draft, or writes one (#396). A blank left as plain words now stops a send (#400).
+- **Clients AI:** a follow-up email, which opens in the person's own mail app, and the next step on a stalled matter (#392). Spector sends nothing.
+- **Invoicing:** a draft is checked against the rest of the file before it goes out (#397). It's all code, so it also runs for a client who declined AI. The acceptance list is done, each row with its test (#394), which finishes Slice 7 but for a VoiceOver pass by a person.
+- **Integrations:** what came in from HubSpot can be kept up to date (#402, `20261228001576`). Off on the live site, and tried only with made-up data.
+
+**Merged earlier on Dec 29 (after #382).** All of it is live.
 
 - **Docs AI:** Smart fill, which fills a document's blanks from the firm's records (#389), and Translate document, into a new document in one of 18 languages (#393).
 - **Agreements AI:** what's selected in a draft is reworded (#386). An agreement that still has a "[NEEDED: …]" blank can't be sent, whoever wrote it.
@@ -109,13 +122,12 @@ Dec 29, about 8:45 am Pacific, after #395 merged. The newest migration on `main`
 
 | PR | What it brings | Migration | Waits on |
 | --- | --- | --- | --- |
-| #392 | Clients AI: a follow-up email, and the next step on a stalled matter (`clients-follow-up` and `clients-next-step`, go on as it merges) | None | `main` merged in, its checks and browser tests. The AI owner and Merge desk have read it |
-| #396 | Agreements AI: Spector finds the firm's own clause, or writes one (`agreements-write`, goes on as it merges) | None | `main` merged in, its checks and browser tests, and the AI owner's review. Merge desk has read it |
-| #397 | Invoicing: a draft is checked against the rest of the file before it goes out. All code, no model | None | `main` merged in, its checks and browser tests. Merge desk has read it |
-| #394 | Invoicing's acceptance list, each row with its test (Slice 7) | None | The rest of its rows |
+| #403 | Agreements AI: proofread a draft before it goes out (`agreements-proofread`) | None | One failing test, `main` merged in, the AI owner's review and a browser run |
+| #404 | Clients AI, the last of it: filters from words, and Cleanup in Data quality (`clients-filters`, `clients-cleanup`) | None | The AI owner's review and a browser run |
+| #401 | Invoicing AI: a draft beside its signed agreement's written terms (Slice 6b) | None | Four fixes from the AI owner's review, and `main` merged in |
 | #278 | Our own copy of the court opinions | At its turn | The owner: it needs a second database. It conflicts with `main`; leave it alone until then |
 
-**Migration numbers already given out:** `20261228001576` to HubSpot's Keep up to date. The next free one is `20261228001577`. The live database takes them in number order, so when a later one is ready first, ask Merge desk to swap.
+**Migration numbers already given out:** `20261228001580` to Invoicing's time suggestions, and `20261228001578` to the notice when a connected tool stops. The next free one is `20261228001579`. The live database takes them in number order, so when a later one is ready first, ask Merge desk to swap.
 
 **A test whose rows need an order gives each row its own time.** PGlite's clock ticks in milliseconds, so rows saved one after another can share one, and then which comes first is chance. Some tables set `created_at` themselves and ignore the one they're given (`matter_facts` does): there, wait for the clock to tick between rows.
 
@@ -123,17 +135,15 @@ Dec 29, about 8:45 am Pacific, after #395 merged. The newest migration on `main`
 
 | Module | What | Where | State |
 | --- | --- | --- | --- |
-| M6 | AI in Agreements: proofread a draft (`agreements-proofread`) | Local | Built. Goes up after #396 |
-| M4 | AI in Docs: hand work on from a document, through chat's cards (Task 44) | Local | Being built. It adds to `ChangeProposal` in `packages/core/src/answer.ts`: ask before you change that too |
-| M5 | The pre-bill check's second part, which reads an agreement's written terms (its own switch) | Local | After #397 |
-| Integrations | HubSpot's Keep up to date (`20261228001576`) | Local | Migration written and read. A real run needs the owner's approval of a HubSpot test account |
+| M5 | Time suggestions from the person's own day (Slice 6c, `20261228001580`) | `invoices/slice6c-day` | Migration written and read. The screen comes next |
+| M4 | Spector in a document's comments (`docs-comments`, Task 45) | Local | Being built |
+| Integrations | HubSpot: the list of values that differ, with "Use HubSpot's", then a browser spec with a made-up HubSpot | Local | Next. The spec comes before HubSpot is switched on. A real HubSpot run needs the owner's approval of a HubSpot test account |
 
 **Not started:**
 
-- **M5:** the rest of Slice 6 after the pre-bill check (time suggestions, narrative cleanup, an invoice from words, collections drafts, billing answers in chat), with the M5 owner session.
-- **M1:** after #392, the last part of Clients' AI: Filters in words with Cleanup.
-- **Agreements' AI (the M3 owner session),** one pull request each, after proofread: improve (undefined terms, dates and amounts that disagree, broken cross-references, missing clauses), then fill the blanks. That one uses Smart fill's `packages/brain/src/features/blanks.ts`. Asking about an agreement is already there, behind ⌘J.
-- **AI owner:** in Docs, after handing work on, a side-by-side with Gemini in Google Docs. Then Calendar and Review Tables.
+- **M5:** the rest of Slice 6 after time suggestions (narrative cleanup, an invoice from words, collections drafts, billing answers in chat), with the M5 owner session.
+- **Agreements' AI (the M3 owner session),** one pull request each, after #403: improve (undefined terms, dates and amounts that disagree, broken cross-references, missing clauses), then fill the blanks. That one uses Smart fill's `packages/brain/src/features/blanks.ts`. Asking about an agreement is already there, behind ⌘J.
+- **AI owner:** in Docs, after comments, a side-by-side with Gemini in Google Docs. Then Calendar and Review Tables.
 - **The connector:** the review panel, `find_authorities` and the demo test (see its section below).
 - **Nobody yet:** Case Review.
 
@@ -150,8 +160,9 @@ Dec 29, about 8:45 am Pacific, after #395 merged. The newest migration on `main`
 | `docs-records` | 14 | $0.30 |
 | `docs-fill` | 15 | $0.30 |
 | `docs-translate` | 14 | $0.20 |
-| `clients-paste` | 12 | Not worked out |
-| `agreements-reword` | 11 | Not worked out |
+| `docs-hand-on` | 21 | $0.35 |
+| `clients-brief`, `clients-log`, `clients-paste`, `clients-follow-up`, `clients-next-step` | 50 | Not worked out |
+| `agreements-reword`, `agreements-write` | 23 | Not worked out |
 | `messages-read`, `messages-catch-up`, `messages-search`, `messages-tasks` | 51 | $0.85 |
 | `meetings-read`, `meetings-tasks`, `meetings-recap` | 35 | $0.56 |
 
@@ -300,7 +311,7 @@ Transcription, recording, Zoom, Gmail and Outlook still wait: they need other pr
 - ✅ Slice 6c, Smart fill (`clients/ai-fill`, no migration, switch `clients-paste`): Create client, Create person and Import can start from a pasted signature, letterhead, engagement letter or list. Each value shows the words it's from and stays marked until someone has looked at it, and Import ticks nobody by itself. **What it may fill in is a list in code** (`FACTS` in `server/crm/paste.ts`), with no amounts of money. A text that names a client who declined AI use isn't read. Not run live: its cases are `packages/evals/datasets/features/clients-paste.jsonl`.
 - ✅ Slice 6d, a follow-up email and the next step (`clients/ai-follow-up`, no migration, switches `clients-follow-up` and `clients-next-step`): Email on a client's or a person's page opens a sheet where Spector can draft what follows the latest call, meeting or note. It goes to the person's own mail app, and Spector never sends it. A stalled matter offers one next step, with the reason, that becomes a task in one press. **The email reads the firm's records through `clientReads`**, and a paragraph with a date or an amount that isn't in what it rests on is taken out. Not run live: the cases are `clients-follow-up.jsonl` and `clients-next-step.jsonl` in `packages/evals/datasets/features/`.
 - ✅ Undoing an import gives its clients' names back (`clients/undo-gives-names-back`, migration `20261228001575_undo_gives_names_back.sql`), so the same file, or the same HubSpot companies, can come in again. A client deleted by hand still holds its name. **A restore can now be refused with `name_taken`,** when a live client has the name: whatever restores clients has to say so.
-- 🌿 Left of Slice 6: Filters in words with Cleanup ([m1-clients-and-matters.md](m1-clients-and-matters.md), "Slice 6: AI in Clients").
+- ✅ Slice 6e, Filters in words and Cleanup (`clients/ai-filters`, no migration, switches `clients-filters` and `clients-cleanup`): the search box of Clients, People and Matters takes what the list should show and turns it into the list's own filters, on screen and with Undo. Data quality has a Cleanup tab where Spector proposes duplicates, companies written two ways and missing roles, and a person accepts each one. **Filters in words is given none of the firm's records.** **What Cleanup reads is picked in code** (`server/crm/cleanup.ts`), and clients who declined AI use are left out with their people and any record that names them. Not run live: the cases are `clients-filters.jsonl` and `clients-cleanup.jsonl` in `packages/evals/datasets/features/`. That's all of Slice 6 ([m1-clients-and-matters.md](m1-clients-and-matters.md), "Slice 6: AI in Clients").
 
 ### M2. Calendar
 
@@ -312,6 +323,8 @@ Transcription, recording, Zoom, Gmail and Outlook still wait: they need other pr
 - ✅ Slice 7b: an amended scheduling order moves many dates as one approved group (#141)
 - ✅ Booking from the website: an inquirer books a consultation in the attorney's open time (#142). It finished `intake/slice2-booking`, which is now superseded.
 - ✅ 5d's records part: events on client and matter records (#152), which settled issue #131. Every M2 slice has merged.
+- 🔄 Calendar's AI, seven parts, listed in [m2-calendar.md](m2-calendar.md) under "Calendar's AI" (the AI owner builds them).
+  - Part 1, Create in words (`calendar/ai-create`, no migration, switch `calendar-create`): a line typed as an event's title fills the form in. The model is given the line and nothing of the firm's. Code works out the day, the hours, the colleagues and the matter (`packages/core/src/calendar/in-words.ts`, `apps/web/src/server/calendar/in-words.ts`), only from what the person can open, and stops for a client who declined AI use. The route is `POST /api/calendar/in-words`; it saves nothing. A later part that reads a day or an hour from words uses `whenInWords`.
 
 ### M3. Messages
 
@@ -409,7 +422,7 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
   - ✅ Smart fill: a document's blanks filled from the client's page and the firm's records, each beside where it's from, and never a signature (no migration, switch `docs-fill`).
   - ✅ Task 41: Translate document. A new document beside this one in one of 18 languages, each paragraph marked until somebody has read it, with the figures that don't match the original's (no migration, switch `docs-translate`).
   - ✅ Task 44: work handed on from a document. Tasks, dates, time, a message to the team or an agreement, asked for in the panel, each on a card that can be changed, confirmed and undone (no migration, switch `docs-hand-on`).
-  - ⬜ Next: a side-by-side with Gemini (45).
+  - ✅ Task 45: side by side with Gemini in Google Docs. What was missing is built or listed ([m4-docs.md](m4-docs.md), "Task 45"). Built: Spector on comments. A reply drafted into the box, the change a comment asks for as a suggestion, and "What's still open in the comments?" in the panel (no migration, switch `docs-comments`).
 - The owner has a short private list of other Docs follow-ups. Ask for it.
 
 ### M5. Invoicing
@@ -439,7 +452,9 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Slice 7, second part: Invoicing on a phone (#390, no migration). The lists, an invoice, its review, a credit note and the payment page at 390 and 320 pixels. **A new list takes its phone classes from `components/billing/phone-row.tsx`.** Built: [m5-invoicing.md](m5-invoicing.md), "7b tasks".
 - ✅ Slice 7, the rest: the acceptance list (#394, no migration). Every row of [m5-invoicing.md](m5-invoicing.md), "Acceptance", names the test that proves it. **A new billing table, view or function fails `packages/db/test/billing-paralegal.test.ts` until it says what a paralegal gets from it.** Left: a VoiceOver pass by a person.
 - ✅ Slice 6a, the pre-bill check by code (#397, no migration, no switch, no model): a draft beside the matter's other invoices, the rates on file, the calendar and the signed agreement's fee table, in the review and on the draft's page. The rules are in `packages/core/src/billing/prebill.ts`. Built: [m5-invoicing.md](m5-invoicing.md), "6a tasks"; open items: OPEN-ITEMS, "From M5, Slice 6a".
-- ⬜ Slice 6 (AI), the rest: the M5 owner session builds it, and the AI owner reviews each pull request. The agreement's written terms come next (6b).
+- ✅ Slice 6b, the agreement's written terms (#401, switch `invoices-prebill`, no migration): in the review, "Check against the agreement" has Spector find the billing terms in what the client signed, and code compares the draft with them. The comparing is in `packages/core/src/billing/terms.ts`, and the reading in `packages/brain/src/features/invoices/terms.ts`. Built: [m5-invoicing.md](m5-invoicing.md), "6b tasks"; open items: OPEN-ITEMS, "From M5, Slice 6b".
+- ✅ Slice 6c, first part: time from your day (#407, migration `20261228001580_time_from_the_day.sql`, no switch, no model): on Time, "From your day" lists the person's meetings, events, calls, documents, agreements and finished tasks on their matters, with hours only where they were measured, and records what has hours. **A time entry says what it was logged from in `from_kind`, `from_id` and `from_day`, once a person and day.** Built: [m5-invoicing.md](m5-invoicing.md), "6c tasks"; open items: OPEN-ITEMS, "From M5, Slice 6c".
+- ⬜ Slice 6 (AI), the rest: the M5 owner session builds it, and the AI owner reviews each pull request. Time suggestions come next (6c).
 - Money held for a client goes to the trust account and never pays card fees. The plan has the rules.
 
 ### M6. Agreements, and the client portal's accounts
@@ -460,7 +475,7 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
   - ✅ Part 7, the builder (#276, no migration): a form is changed where it stands, by dragging questions in and moving them. An attorney still has to read the thirteen templates.
 - ✅ Slice 28: fee tables (#369, no migration). A table of what the firm charges, in an agreement, a template or a clause: Fees on the toolbar. The total is worked out from the rows with Invoicing's arithmetic and never saved, and a price or variable left empty stops it being sent. How it works is under Slice 28 in [m6-agreements-next.md](m6-agreements-next.md).
 - ✅ Slice 29: a retainer asked for in the agreement (#374, migration `20261228001568_agreement_retainers.sql`). A switch in the Send dialog: the client is asked as the last person signs, into trust, and pays it from the page they signed on. It's one of Invoicing's own requests. If it can't be made the agreement still completes, and whoever set it up is told why. How it works is under Slice 29 in [m6-agreements-next.md](m6-agreements-next.md).
-- 🔄 Slice 30: AI in Agreements, in five parts (the M3 owner session's; the AI owner reviews). Part 1 rewords what's selected in a draft, as the lawyer's own edit (switch `agreements-reword`, no migration). Part 2 finds the library's own clause for what's asked, word for word, or writes one (switch `agreements-write`, no migration). Then: spelling and grammar, improving it, and filling it in. How it works is under Slice 30 in [m6-agreements-next.md](m6-agreements-next.md); what it never does is under "AI slices" above.
+- 🔄 Slice 30: AI in Agreements, in five parts (the M3 owner session's; the AI owner reviews). Part 1 rewords what's selected in a draft, as the lawyer's own edit (switch `agreements-reword`, no migration). Part 2 finds the library's own clause for what's asked, word for word, or writes one (switch `agreements-write`, no migration). Part 3 proofreads the draft in Spector's panel (switch `agreements-proofread`, no migration). Then: improving it, and filling it in. How it works is under Slice 30 in [m6-agreements-next.md](m6-agreements-next.md); what it never does is under "AI slices" above.
 
 ### M7. Meetings
 
@@ -572,7 +587,7 @@ A lawyer adds one personal link to their assistant, and it can use Spector from 
 - ⬜ The demo test: the whole workflow in Claude and in ChatGPT, on a sample matter with planted mistakes.
 - **Before real client matters go through it at scale:** signing in from inside the assistant, a switch for each firm, and a log of every call.
 - **Two of its answers have no test set,** the fact comparison and the drafts, so publish no numbers for them.
-- **Rules for a new tool:** it reads as the link's owner, answers within the assistant's time limit or gives an id to ask again, never puts the lawyer's text in a log, and never calls a document "verified" as a whole.
+- **Rules for a new tool:** it follows the client's AI use choice (`server/ai/consent.ts`), reads as the link's owner, answers within the assistant's time limit or gives an id to ask again, never puts the lawyer's text in a log, and never calls a document "verified" as a whole.
 - Its switches are `SPECTOR_CONNECTOR` and the ones beside it in `.env.example`.
 
 **Picking up a 🌿 branch or a 🔄 draft.** Read its commits and its plan's slice first, and finish it rather than starting over. `wip` in a commit's title means the slice is unfinished. A branch that was cut before newer work merged needs `git rebase origin/main` (and the migration rename below) before you continue.
