@@ -6,6 +6,7 @@ import { listFacts, listNegotiations, readScoped, searchRecordPages, type Actor,
 import { seesBillingOn } from "@/server/billing/invoices";
 import { unbilledOn } from "@/server/billing/time";
 import { namesWritten, rowLine, STARTERS } from "@/server/chat/firm-context";
+import { meetingsThatRefusedAi } from "@/server/meetings/ai-consent";
 import { rows } from "@/server/sql";
 import { bearing, stemsOf } from "./bearing";
 import { clientsWhoDeclinedAi } from "./consent";
@@ -17,7 +18,8 @@ import { clientsWhoDeclinedAi } from "./consent";
  * Everything is read as the person asking, under row-level security: a record behind a wall, a limited document or an
  * invoice they may not see is as absent as one that isn't there, and nothing says otherwise. A client who said no to
  * AI use is left out before anything of theirs is read. What couldn't be read is named in `notRead`. Never read:
- * a client's settlement instructions and counsel's notes on an offer, private meeting notes, mail and messages.
+ * a client's settlement instructions and counsel's notes on an offer, private meeting notes, the notes of a meeting where
+ * someone said no to AI use, mail and messages.
  *
  * An answer that uses any of these is for the person who asked: others in a conversation may not be able to open them.
  * Nothing here calls a model, and nothing here changes a record.
@@ -463,11 +465,15 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
         q,
         `select s.id::text as id, s.client_id::text as "clientId", s.matter_id::text as "matterId", s.title, s.starts_at::text as starts,
                 left(coalesce((select string_agg(n.body, E'\\n' order by n.created_at) from public.meeting_notes n where n.session_id = s.id and n.visibility = 'matter'), ''), ${TEXT_READ}) as text
-         from public.meeting_sessions s where ${filed("s")} and s.state <> 'canceled' order by s.starts_at desc, s.id limit ${ROWS + 1}`,
-        ids,
+         from public.meeting_sessions s where ${filed("s")} and s.state <> 'canceled' and s.id::text is distinct from $4 order by s.starts_at desc, s.id limit ${ROWS + 1}`,
+        [...ids, ask.except ?? null],
       ),
     );
-    const kept = latest("Meetings", all);
+    const listed = latest("Meetings", all);
+    const refused = await meetingsThatRefusedAi(db, member.firmId, listed.map((s) => s.id));
+    const unread = listed.filter((s) => refused.has(s.id) && s.text.trim()).map((s) => `“${flat(s.title)}”, ${day(s.starts)}`);
+    if (unread.length) notRead.add(`Notes weren't read where someone in the meeting said no to AI use: ${unread.join("; ")}.`);
+    const kept = listed.map((s) => (refused.has(s.id) ? { ...s, text: "" } : s));
     const texts = bearing(kept, ask.words, MEETINGS_MAX);
     kept.forEach((s, i) => add("meeting", of(s), s.title, `/meetings/${s.id}`, [`Meeting, ${day(s.starts)}.`, texts[i]].filter(Boolean).join("\n")));
   });

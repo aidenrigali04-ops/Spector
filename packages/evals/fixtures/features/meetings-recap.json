@@ -1,0 +1,11 @@
+[
+  {
+    "when": "discovery cutoff for March 12",
+    "points": [
+      { "text": "The judge set March 12 as the last day for discovery.", "from": ["discovery cutoff for March 12"] },
+      { "text": "Please send us the signed delivery receipts by Friday.", "from": ["signed delivery receipts by Friday"] },
+      { "text": "We will serve the amended disclosures by January 15.", "from": ["serve the amended disclosures"] }
+    ],
+    "leftOut": ["delay claim is thin"]
+  }
+]

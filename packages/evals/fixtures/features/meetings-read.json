@@ -1,0 +1,41 @@
+[
+  {
+    "question": null,
+    "when": "discovery cutoff for March 12",
+    "found": true,
+    "points": [
+      { "part": "decided", "text": "The judge set the discovery cutoff for March 12.", "from": ["discovery cutoff for March 12"] },
+      { "part": "next", "text": "Marcus will send the signed delivery receipts by Friday.", "from": ["signed delivery receipts by Friday"] },
+      { "part": "next", "text": "Sam is to serve the amended disclosures by January 15.", "from": ["serve the amended disclosures"] },
+      { "part": "open", "text": "Coastline wants a mediator, and the firm hasn't answered.", "from": ["Coastline wants a mediator"] },
+      { "part": "said", "text": "Your floor for settling is $38,000.", "from": ["floor is $38,000"] }
+    ]
+  },
+  {
+    "question": "What do we still have to do?",
+    "when": "discovery cutoff for March 12",
+    "found": true,
+    "points": [
+      { "text": "Sam is to serve the amended disclosures by January 15.", "from": ["serve the amended disclosures"] },
+      { "text": "Nobody has answered Coastline about the mediator.", "from": ["Coastline wants a mediator"] }
+    ]
+  },
+  {
+    "question": "What would we settle for?",
+    "when": "floor is $38,000",
+    "found": true,
+    "points": [{ "text": "Your private note puts the floor at $38,000.", "from": ["floor is $38,000"] }]
+  },
+  {
+    "question": "What is our hourly rate for this client?",
+    "when": "Engagement letter",
+    "found": true,
+    "points": [{ "text": "The engagement letter sets the hourly rate.", "from": ["Engagement letter"] }]
+  },
+  {
+    "question": "What did the judge say about sanctions?",
+    "when": "discovery cutoff for March 12",
+    "found": false,
+    "points": []
+  }
+]

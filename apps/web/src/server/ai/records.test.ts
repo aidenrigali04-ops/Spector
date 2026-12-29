@@ -278,6 +278,45 @@ describe("what is never read", () => {
     for (const secret of ["nervous", "twice that", "sixty thousand", "60,000"]) expect(all(got)).not.toContain(secret);
   });
 
+  it("is a meeting's notes once someone in it said no to AI use, whoever says yes after, nor those of the meeting that's open", async () => {
+    const { rows } = await db.asServer((q) =>
+      q.query<{ id: string }>(
+        `insert into public.meeting_sessions (workspace_id, title, client_id, matter_id, starts_at, ends_at, time_zone, organizer_id, created_by)
+         values ($1, 'Damages call', $2, $3, now() - interval '1 day', now() - interval '23 hours', 'America/New_York', $4, $4) returning id`,
+        [SEED.firmId, bellhaven, contractDispute, dana],
+      ),
+    );
+    const id = rows[0]!.id;
+    await db.asMember(dana, (q) => q.query("insert into public.meeting_notes (session_id, workspace_id, body, visibility) values ($1, $2, 'Lost profits run to June.', 'matter')", [id, SEED.firmId]));
+    const guest = async (name: string) =>
+      (await db.asMember(dana, (q) => q.query<{ id: string }>("insert into public.meeting_participants (session_id, workspace_id, guest_name) values ($1, $2, $3) returning id", [id, SEED.firmId, name]))).rows[0]!.id;
+    const says = (who: string, decision: string, ago: string) =>
+      db.asMember(dana, (q) => q.query("insert into public.meeting_consents (participant_id, workspace_id, purpose, decision, decided_at, notice_version) values ($1, $2, 'ai_use', $3, now() - $4::interval, '2026-12')", [who, SEED.firmId, decision, ago]));
+    const call = async (ask: Partial<RecordsAsk> = {}) => {
+      const got = await read(priya, ask);
+      return { text: one(got, "Damages call")?.text, notRead: got.notRead.filter((n) => n.includes("Damages call")) };
+    };
+    try {
+      expect((await call()).text).toContain("Lost profits run to June.");
+      expect(await call({ except: id })).toEqual({ text: undefined, notRead: [] });
+      const [marcus, lena] = [await guest("Marcus Hale"), await guest("Lena Marsh")];
+      await says(marcus, "refused", "3 hours");
+      await says(lena, "granted", "1 hour");
+      const refused = await call();
+      expect(refused.text).toMatch(/^Meeting, /);
+      expect(refused.text).not.toContain("Lost profits");
+      expect(refused.notRead).toEqual([expect.stringMatching(/^Notes weren't read where someone in the meeting said no to AI use: “Damages call”, /)]);
+      expect(refused.notRead[0]).not.toContain("Marcus");
+      // His own later yes is what stands; and one taken back is a no.
+      await says(marcus, "granted", "30 minutes");
+      expect((await call()).text).toContain("Lost profits");
+      await says(lena, "withdrawn", "10 minutes");
+      expect((await call()).text).not.toContain("Lost profits");
+    } finally {
+      await server("delete from public.meeting_sessions where id = $1", [id]).catch(() => server("update public.meeting_sessions set state = 'canceled' where id = $1", [id]));
+    }
+  });
+
   it("is a private meeting note, the asker's own included", async () => {
     const { rows } = (await server(
       `insert into public.meeting_sessions (workspace_id, title, client_id, matter_id, starts_at, ends_at, time_zone, organizer_id, created_by)

@@ -37,6 +37,14 @@ export const WORK_PURPOSES = [
   "docs_summarize",
   /** Rewriting what's selected in a document, for the person to put in as a suggestion. */
   "docs_rewrite",
+  /** Answering a question on a meeting's page, from its typed notes and the firm's records. */
+  "meetings_ask",
+  /** Summing up a meeting's typed notes. */
+  "meetings_summarize",
+  /** Finding what a meeting's notes leave to be done, for a person to make tasks of. */
+  "meetings_tasks",
+  /** Drafting the recap a meeting's client reads, for a person to edit and send. */
+  "meetings_recap",
   /** A call whose caller named no purpose. */
   "unspecified",
 ] as const;
