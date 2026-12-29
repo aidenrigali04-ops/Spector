@@ -131,9 +131,17 @@ export async function saveRecalledFrom(db: SpectorDb, m: Actor, messageId: strin
 
 /**
  * Finds the earlier work a turn refers to (`req`), for the member, from the chat `conversationId`. `text` is the
- * member's message, read for a matter or client it names. A chat the member can't open is never found.
+ * member's message, read for a matter or client it names. A chat the member can't open is never found, nor is one of
+ * `without` (chats of a client who declined AI use: web's server/ai/consent.ts says which).
  */
-export async function findRecall(db: SpectorDb, m: Actor, conversationId: string, req: RecallRequest, text: string): Promise<RecallResult> {
+export async function findRecall(
+  db: SpectorDb,
+  m: Actor,
+  conversationId: string,
+  req: RecallRequest,
+  text: string,
+  without: readonly string[] = [],
+): Promise<RecallResult> {
   if (!isUuid(conversationId)) return { kind: "none" };
   const about = req.about.trim();
   return db.asMember(m.userId, async (q): Promise<RecallResult> => {
@@ -149,7 +157,7 @@ export async function findRecall(db: SpectorDb, m: Actor, conversationId: string
     // Picked with @: used as given. The first one the member can open; none of them, nothing.
     if (req.picked.length > 0) {
       for (const id of req.picked) {
-        if (!isUuid(id)) continue;
+        if (!isUuid(id) || without.includes(id)) continue;
         const open = await q.query("select 1 from public.conversations where id = $1 and workspace_id = $2 and client_id is null", [
           id,
           m.firmId,
@@ -169,7 +177,7 @@ export async function findRecall(db: SpectorDb, m: Actor, conversationId: string
 
     // Other chats: the current matter's, chats with no matter, and those of a matter the message names.
     const matters = [...new Set([...(current.matterId ? [current.matterId] : []), ...(await namedMatters(q, m.firmId, text))])];
-    const scope = `c.workspace_id = $1 and c.id <> $2 and c.client_id is null and (c.matter_id is null or c.matter_id = any($3::uuid[]))`;
+    const scope = `c.workspace_id = $1 and c.id <> $2 and c.id <> all($4::uuid[]) and c.client_id is null and (c.matter_id is null or c.matter_id = any($3::uuid[]))`;
 
     if (req.last) {
       const last = (
@@ -180,7 +188,7 @@ export async function findRecall(db: SpectorDb, m: Actor, conversationId: string
            group by c.id
            order by max(m.created_at) desc, c.id
            limit 1`,
-          [m.firmId, conversationId, matters],
+          [m.firmId, conversationId, matters, without],
         )
       ).rows[0];
       if (!last) return { kind: "none" };
@@ -189,7 +197,7 @@ export async function findRecall(db: SpectorDb, m: Actor, conversationId: string
     }
 
     if (about === "") return { kind: "none" };
-    const query = QUERY.replace("$QUERY", "$4");
+    const query = QUERY.replace("$QUERY", "$5");
     // Each chat's best answer, then the chats by that score, newest first on ties.
     const ranked = (
       await q.query<Candidate>(
@@ -201,7 +209,7 @@ export async function findRecall(db: SpectorDb, m: Actor, conversationId: string
          where score > 0
          order by score desc, at desc
          limit ${RANKED_MAX}`,
-        [m.firmId, conversationId, matters, about],
+        [m.firmId, conversationId, matters, without, about],
       )
     ).rows;
     const [top, second] = ranked;

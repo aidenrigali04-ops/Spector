@@ -43,6 +43,12 @@ import { asViewer, rows } from "@/server/sql";
  * calendar's own `moveEvent`, with its checks.
  */
 
+/**
+ * Which of the records found may be given to a model: none of a client who declined AI use (`withoutClientsWhoDeclinedAi`,
+ * server/ai/consent.ts). Asked of everything found here before a model is called; when it can't be told, nothing is proposed.
+ */
+export type Allowed = <T>(found: readonly T[], of: (record: T) => { id: string; says: string }) => Promise<T[]>;
+
 /** The words that ask for an event to move. Without one, nothing is looked up and no model is called. */
 const MOVES = /\b(reschedul\w*|mov(?:e|es|ed|ing)|push(?:ed|ing)?|postpon\w*|shift\w*|delay\w*|bump\w*|bring\s+forward|change\s+the\s+(?:time|date|day))\b/i;
 export const asksToMove = (question: string): boolean => MOVES.test(question);
@@ -95,9 +101,9 @@ export function moveOf(event: Found, move: { date: string; time: string; endTime
 }
 
 /** The moves to confirm under an answer. None unless the question asks for one and an event could be meant. */
-async function proposedMoves(question: string, zone: string | null, model: StructuredModel, now: Date): Promise<ChangeProposal[]> {
+async function proposedMoves(question: string, zone: string | null, model: StructuredModel, allowed: Allowed, now: Date): Promise<ChangeProposal[]> {
   if (!asksToMove(question)) return [];
-  const found = await movableEvents(question);
+  const found = await allowed(await movableEvents(question), ({ event }) => ({ id: event.id, says: event.title }));
   if (found.length === 0) return [];
   // "At 11" is 11 on the clock the member's calendar shows: their own time zone when they set one, else the firm's
   // (seen live, 2026-12-28: a member on Pacific time asked for 11 and was offered 8, the firm being on Eastern).
@@ -162,9 +168,9 @@ export async function editableDocuments(question: string): Promise<EditorDoc[]> 
   });
 }
 
-async function proposedEdits(question: string, model: StructuredModel): Promise<ChangeProposal[]> {
+async function proposedEdits(question: string, model: StructuredModel, allowed: Allowed): Promise<ChangeProposal[]> {
   if (!asksToEditDocument(question)) return [];
-  const found = await editableDocuments(question);
+  const found = await allowed(await editableDocuments(question), (d) => ({ id: d.id, says: `${d.title}\n\n${bodyText(d.content)}` }));
   if (found.length === 0) return [];
   const docs: EditableDocument[] = found.map((d) => ({ id: d.id, title: d.title, text: bodyText(d.content).slice(0, TEXT_MAX) }));
   const byId = new Map(found.map((d) => [d.id, d]));
@@ -193,9 +199,9 @@ export async function changeableAgreements(question: string): Promise<AgreementD
   return out;
 }
 
-async function proposedAgreementChanges(question: string, model: StructuredModel): Promise<ChangeProposal[]> {
+async function proposedAgreementChanges(question: string, model: StructuredModel, allowed: Allowed): Promise<ChangeProposal[]> {
   if (!asksToEditAgreement(question)) return [];
-  const found = await changeableAgreements(question);
+  const found = await allowed(await changeableAgreements(question), (a) => ({ id: a.id, says: [a.title, a.body_text, ...Object.values(a.variables)].join("\n\n") }));
   if (found.length === 0) return [];
   // Every variable the body uses, the unfilled ones as empty: filling one in is the commonest change asked for.
   const variablesOf = (a: AgreementDetail): Record<string, string> => ({ ...Object.fromEntries((a.usedVariables ?? []).map((k) => [k, ""])), ...a.variables });
@@ -242,21 +248,21 @@ const MATTER_FIELDS: readonly { name: string; label: string; of: (r: MatterRow) 
 ];
 
 /** The clients and matters a question's words could mean, as the member sees them: a few of each. */
-async function recordsMeant(question: string, plain: ReadonlySet<string>): Promise<{ clients: Map<string, ClientRow>; matters: Map<string, MatterRow> }> {
+async function recordsMeant(question: string, plain: ReadonlySet<string>, allowed: Allowed): Promise<{ clients: Map<string, ClientRow>; matters: Map<string, MatterRow> }> {
   const words = namingWords(question).filter((w) => !plain.has(w) && !/[@.]/.test(w));
   const clients = new Map<string, ClientRow>();
   const matters = new Map<string, MatterRow>();
   for (const word of words) {
     const [c, m] = await Promise.all([listClients({ ...DEFAULT_CLIENT_QUERY, q: word }), listMatters({ ...DEFAULT_MATTER_QUERY, q: word })]);
-    for (const r of c.rows) if (clients.size < RECORDS_MAX) clients.set(r.id, r);
-    for (const r of m.rows) if (matters.size < RECORDS_MAX) matters.set(r.id, r);
+    for (const r of await allowed(c.rows, (r) => ({ id: r.id, says: r.name }))) if (clients.size < RECORDS_MAX) clients.set(r.id, r);
+    for (const r of await allowed(m.rows, (r) => ({ id: r.id, says: `${r.name}\n${r.clientName}` }))) if (matters.size < RECORDS_MAX) matters.set(r.id, r);
   }
   return { clients, matters };
 }
 
 /** The clients and matters the question could mean, as the member sees them, with the fields chat can change. */
-export async function changeableRecords(question: string): Promise<ChangeableRecord[]> {
-  const { clients, matters } = await recordsMeant(question, FIELD_PLAIN);
+export async function changeableRecords(question: string, allowed: Allowed): Promise<ChangeableRecord[]> {
+  const { clients, matters } = await recordsMeant(question, FIELD_PLAIN, allowed);
   const field = <R,>(r: R) => (f: { name: string; label: string; of: (r: R) => string | null; options?: readonly string[] }) => ({ name: f.name, label: f.label, value: f.of(r), ...(f.options ? { options: f.options } : {}) });
   return [
     ...[...clients.values()].map((r): ChangeableRecord => ({ id: r.id, kind: "client", name: r.name, fields: CLIENT_FIELDS.map(field(r)) })),
@@ -264,9 +270,9 @@ export async function changeableRecords(question: string): Promise<ChangeableRec
   ];
 }
 
-async function proposedFieldChanges(question: string, model: StructuredModel): Promise<ChangeProposal[]> {
+async function proposedFieldChanges(question: string, model: StructuredModel, allowed: Allowed): Promise<ChangeProposal[]> {
   if (!asksToSetField(question)) return [];
-  const records = await changeableRecords(question);
+  const records = await changeableRecords(question, allowed);
   if (records.length === 0) return [];
   const byId = new Map(records.map((r) => [r.id, r]));
   const changes = await proposeFieldChanges(question, records, model);
@@ -296,8 +302,8 @@ const MESSAGE_PLAIN = new Set(
 );
 
 /** The channels the firm keeps for the clients and matters the question could mean, as the member may read them. */
-export async function messageChannels(question: string): Promise<(MessageChannel & { name: string })[]> {
-  const { clients, matters } = await recordsMeant(question, MESSAGE_PLAIN);
+export async function messageChannels(question: string, allowed: Allowed): Promise<(MessageChannel & { name: string })[]> {
+  const { clients, matters } = await recordsMeant(question, MESSAGE_PLAIN, allowed);
   if (clients.size + matters.size === 0) return [];
   const found = await asViewer((q, viewer) =>
     rows<{ id: string; client_id: string | null; matter_id: string | null }>(
@@ -315,9 +321,9 @@ export async function messageChannels(question: string): Promise<(MessageChannel
   });
 }
 
-async function proposedMessages(question: string, model: StructuredModel): Promise<ChangeProposal[]> {
+async function proposedMessages(question: string, model: StructuredModel, allowed: Allowed): Promise<ChangeProposal[]> {
   if (!asksToMessage(question)) return [];
-  const channels = await messageChannels(question);
+  const channels = await messageChannels(question, allowed);
   if (channels.length === 0) return [];
   const drafts = await proposeMessageDrafts(question, channels, model);
   return drafts.flatMap((d): ChangeProposal[] => {
@@ -351,17 +357,17 @@ export function changeNote(question: string, offered: boolean | null = null): { 
  * agreement changed. Each kind is looked for only when the question asks for it, and each failure is logged and
  * proposes nothing: it never costs the answer or the other kinds.
  */
-export async function proposedChanges(question: string, zone: string | null, model: StructuredModel, now: Date = new Date()): Promise<ChangeProposal[]> {
+export async function proposedChanges(question: string, zone: string | null, model: StructuredModel, allowed: Allowed, now: Date = new Date()): Promise<ChangeProposal[]> {
   const quiet = (what: string) => (err: unknown): ChangeProposal[] => {
     console.error(`A chat couldn't propose ${what}`, err instanceof Error ? err.name : "unknown");
     return [];
   };
   const [moves, agreements, edits, fields, messages] = await Promise.all([
-    proposedMoves(question, zone, model, now).catch(quiet("a move")),
-    proposedAgreementChanges(question, model).catch(quiet("an agreement change")),
-    proposedEdits(question, model).catch(quiet("a document edit")),
-    proposedFieldChanges(question, model).catch(quiet("a record change")),
-    proposedMessages(question, model).catch(quiet("a message")),
+    proposedMoves(question, zone, model, allowed, now).catch(quiet("a move")),
+    proposedAgreementChanges(question, model, allowed).catch(quiet("an agreement change")),
+    proposedEdits(question, model, allowed).catch(quiet("a document edit")),
+    proposedFieldChanges(question, model, allowed).catch(quiet("a record change")),
+    proposedMessages(question, model, allowed).catch(quiet("a message")),
   ]);
   return [...moves, ...fields, ...messages, ...agreements, ...edits].slice(0, MAX_CHANGE_PROPOSALS);
 }

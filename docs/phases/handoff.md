@@ -39,6 +39,7 @@ The product is built as modules, each modeled on a product people already know. 
   - Slice 2, part 2 (`integrations/from-hubspot`, migration `20261228001574_integration_links.sql`, Dec 29): Spector keeps each client's and person's HubSpot id, so the next import finds them after a rename, and their page says "From HubSpot". A table that points at clients or people from another tool belongs in `integration_links`. Still off on the live site, and tried only with made-up data.
   - Slice 2, part 3 (`integrations/keep-up-to-date`, migration `20261228001576_keep_up_to_date.sql`, Dec 29): a switch that brings later changes in HubSpot to the clients and people that came from it, unless someone changed them in Spector. It runs after the Clients page is sent (`after()` in `clients/page.tsx`), and what it changes is an import with Undo. Any new way to import from a tool has to save `integration_links.seen` in the same transaction as the values. Still off on the live site, and tried only with made-up data.
   - Slice 2, part 4 (`integrations/stops-and-waiting`, migration `20261228001578_updates_say_when_they_stop.sql`, Dec 29): one notice when a member's HubSpot connection stops (kind `tool_stopped`), and how many new companies and contacts HubSpot has. A link to a tool's page in Integrations is `toolPath` in `lib/integrations/return.ts`. Still off on the live site.
+  - Slice 2, part 5 (`integrations/differences`, migration `20261228001582_dismiss_a_hubspot_difference.sql`, Dec 29): a HubSpot tab in Data quality, for the details that aren't what HubSpot has, with "Use HubSpot's" and "Keep Spector's". It also fixes Keep up to date (#402), which stopped bringing in changes to a detail once its formatting was tidied. A tab whose suggestions are each one edit can use `useEdits` in `components/crm/data-quality-parts.tsx`: taking one or all, with Undo. Still off on the live site.
   - Next: what's left of Slice 2, in the order integrations.md gives ("Not built yet").
 
 **Case Review** ([cr-case-review.md](cr-case-review.md)). The M1 owner has Slices 1 and 2 since Dec 29; what was left of them is three parts, listed at the top of §3 there. Part 1 (the notice of what's kept, and reading a record again) and part 2 (the passage on the page image, printed page numbers) are built, and part 3 (deleting a closed matter's records for good) waits for the owner. Slices 3 to 5 hold the parts that only suit personal injury (chronology, providers, records tracker and bill lines) and wait for the owner; other practice areas come later.
@@ -287,6 +288,7 @@ Transcription, recording, Zoom, Gmail and Outlook still wait: they need other pr
 - ✅ The support check's tie-breaker runs at `high` effort, not `max` (#243): it caught 9 of 9 in its live test, for less.
 - ✅ One blue mark, the same widths and headings on every page, and faster navigation (#257). One icon for each kind of record, `RecordIcon` in `components/brand/record-icon.tsx` (#286): use it wherever a record is drawn.
 - ✅ `/api/health` also says when the database's disk is filling up (#264), and answers 503 at 80%. Nothing watches it yet.
+- ✅ Chat follows AI use on the client's page (no migration), as every other AI feature does. `apps/web/src/server/chat/client-choice.ts` decides on every question, before a model is called, and the box says so before anyone types (`GET /api/chats/choice`). A new way for chat to read something goes through it. A member's citation check follows the choice too, by the names in the draft.
 - Every slice on M0's D and F lists has merged. The three F switches (`SPECTOR_WORKFLOW_READERS`, `SPECTOR_WORKFLOW_REVIEW`, `SPECTOR_WORKFLOW_EVENTS`) are unset on the hosted site.
 
 ### M1. Clients and matters, firm operations, intake and firm setup
@@ -764,6 +766,7 @@ git config user.email "<that address>"
 - **Don't run anything that calls a paid AI model without the owner's yes.** That includes `pnpm evals:live`. Building an AI slice on recorded fixtures needs no yes.
 - **Every SQL function must be callable by signed-in people and refuse inside.** `rls.test.ts` checks it.
 - **The product is Spector.** Write "Spector" in copy and code, and `SPECTOR_` in env names.
+- `Sheet` and `Dialog` (`components/ui/overlay.tsx`) give the keyboard back to what had it when they close, opened by a trigger or from code. Pass `onCloseAutoFocus` only to send it somewhere else.
 
 ## Agreements: where the code is
 

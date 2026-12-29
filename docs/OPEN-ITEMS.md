@@ -1026,7 +1026,6 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - A document counts when the person saved it that day. Reading it, or commenting on it, leaves nothing to suggest. Messages and emails aren't read either.
 - A call or a meeting written up in Clients is suggested to whoever wrote it, not to a colleague who was there.
 - One day at a time, and what ran past midnight is on the day it began.
-- **A sheet opened from code doesn't give the keyboard back when it closes.** `Dialog` in `components/ui/overlay.tsx` does and `Sheet` doesn't, unless it's given its `trigger`, as this one now is. About two dozen other places open one from code. `Sheet` can take the same few lines `Dialog` has.
 
 ### From M5, Slice 7a (the firm's letterhead on its bills; 2026-12-29)
 

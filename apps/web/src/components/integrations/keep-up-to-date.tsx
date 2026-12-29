@@ -29,6 +29,10 @@ export function updatesLine(tool: string, now: KeepUpToDate, clock: Date, timeZo
 /** What's new there, which waits for them: nothing comes in by itself. */
 export const waitingLine = (tool: string, waiting: string) => `New in ${tool} since you last brought some in: ${waiting}.`;
 
+/** Nothing anyone changed here is written over, so the two can differ. */
+export const differingLine = (tool: string, { n, more }: NonNullable<KeepUpToDate["differing"]>) =>
+  `${more ? "At least " : ""}${n.toLocaleString("en-US")} ${n === 1 ? "detail here isn't" : "details here aren't"} what ${tool} has.`;
+
 export function KeepUpToDateSwitch({
   tool,
   updates,
@@ -107,6 +111,14 @@ export function KeepUpToDateSwitch({
         <div role="status" className="flex min-w-0 max-w-prose flex-1 basis-60 flex-col gap-1 text-base text-muted">
           <p>{line}</p>
           {now.waiting && doing !== "looking" ? <p className="text-ink">{waitingLine(tool, now.waiting)}</p> : null}
+          {now.differing && doing !== "looking" ? (
+            <p>
+              {differingLine(tool, now.differing)}{" "}
+              <Link href="/clients/data-quality?show=hubspot" className="text-cta-ink underline-offset-2 hover:underline">
+                Choose which to keep
+              </Link>
+            </p>
+          ) : null}
         </div>
         {now.on && connected ? (
           <div className="flex items-center gap-2">

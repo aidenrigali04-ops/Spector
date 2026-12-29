@@ -3,12 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openLocalDb, seedLocalFirm, SEED, type SpectorDb } from "@spector/db";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * The data quality list (Task 33c) against a local Postgres on disk with the seeded firm (Marrow & Lisle LLP):
  * formatting fixes, people with no role at their client and quiet clients; a dismissal hiding a row until its
- * value changes; an accepted fix leaving the list; and walls. Harbor & Reed, Quarry Lane, Fresh Co and their
+ * value changes; an accepted fix leaving the list; what differs from HubSpot; and walls. Harbor & Reed, Quarry Lane, Fresh Co and their
  * people are synthetic.
  */
 
@@ -138,5 +138,108 @@ describe("the data quality list", () => {
       ok: false,
       message: "This record was deleted, or you can't open it.",
     });
+  });
+});
+
+describe("what differs from HubSpot", () => {
+  const link = (kind: "client" | "person", record: string, outside: string, seen: Record<string, unknown>) =>
+    q(
+      `insert into public.integration_links (workspace_id, ${kind}_id, tool, account, host, kind, outside_id, made, created_by, seen)
+       values ($1, $2, 'hubspot', '4400', 'app.hubspot.com', $3, $4, true, $5, $6::jsonb)`,
+      [SEED.firmId, record, kind === "client" ? "company" : "contact", outside, dana, JSON.stringify(seen)],
+    );
+  const differing = async () => (await dataQuality(NOW)).hubspot?.map((d) => [d.name, d.label, d.ours, d.theirs]) ?? null;
+  let alder: string;
+  let ines: string;
+
+  beforeAll(async () => {
+    await q(
+      `insert into public.property_definitions (workspace_id, object, key, label, type, options, created_by)
+       values ($1, 'client', 'tier', 'Tier', 'choice', '[{"value":"gold","label":"Gold"},{"value":"silver","label":"Silver"}]', $2)`,
+      [SEED.firmId, dana],
+    );
+    alder = await id(
+      `insert into public.clients (workspace_id, kind, name, status, email, phone, industry, client_since, properties, created_by)
+       values ($1, 'organization', 'Alder Mills', 'client', 'hello@alder.example', '(617) 555-0100', 'Timber', '2024-03-05', '{"tier":"gold"}', $2) returning id`,
+      [SEED.firmId, dana],
+    );
+    ines = await id("insert into public.people (workspace_id, first_name, last_name, title, created_by) values ($1, 'Ines', 'Alder', 'Partner', $2) returning id", [SEED.firmId, dana]);
+  });
+  beforeEach(() => {
+    vi.stubEnv("SPECTOR_INTEGRATIONS", "hubspot");
+    vi.stubEnv("WORKOS_API_KEY", "sk_test");
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("says nothing where nothing came from HubSpot, or it's off", async () => {
+    expect(await differing()).toBeNull();
+    await link("client", alder, "1", { email: "Hello@Alder.example", phone: "617.555.0100", industry: "Paper", client_since: "2024-03-06", address: "1 Mill St", "properties.tier": "silver", "properties.gone": "x" });
+    await link("person", ines, "2", { title: "Partner", email: "ines@alder.example" });
+    vi.stubEnv("SPECTOR_INTEGRATIONS", "");
+    expect(await differing()).toBeNull();
+  });
+
+  it("lists each detail that says something else, as it's read, and not one written another way or a property that's gone", async () => {
+    expect(await differing()).toEqual([
+      ["Alder Mills", "Address", null, "1 Mill St"],
+      ["Alder Mills", "Client since", "Mar 5, 2024", "Mar 6, 2024"],
+      ["Alder Mills", "Industry", "Timber", "Paper"],
+      ["Alder Mills", "Tier", "Gold", "Silver"],
+      ["Ines Alder", "Email", null, "ines@alder.example"],
+    ]);
+  });
+
+  it("takes HubSpot's, and keeps Spector's until either one changes", async () => {
+    const tier = (await dataQuality(NOW)).hubspot!.find((d) => d.property === "properties.tier")!;
+    expect(await saveProperty({ object: "client", id: alder, property: tier.property, expected: tier.from, value: tier.to })).toMatchObject({ ok: true, value: "silver" });
+    const since = { object: "client" as const, id: alder, issue: "hubspot:client_since", value: { ours: "2024-03-05", theirs: "2024-03-06" } };
+    expect(await dismissIssue(since)).toEqual({ ok: true });
+    expect(await dismissIssue({ object: "client", id: alder, issue: "hubspot:industry", value: { ours: "Timber", theirs: "Paper" } })).toEqual({ ok: true });
+    expect((await differing())!.map((d) => d[1])).toEqual(["Address", "Email"]);
+    expect(await undoDismissIssue(since)).toEqual({ ok: true });
+    // Written another way it's the one they kept. Another value here is listed again, and so is another in HubSpot.
+    const industry = (value: string) => q("update public.clients set industry = $2 where id = $1", [alder, value]);
+    await industry("Timber ");
+    expect((await differing())!.some((d) => d[1] === "Industry")).toBe(false);
+    await industry("Lumber");
+    expect((await differing())!.find((d) => d[1] === "Industry")).toEqual(["Alder Mills", "Industry", "Lumber", "Paper"]);
+    await industry("Timber");
+    expect((await differing())!.some((d) => d[1] === "Industry")).toBe(false);
+    await q("update public.integration_links set seen = seen || '{\"industry\":\"Pulp\"}' where client_id = $1", [alder]);
+    expect((await differing())!.map((d) => d[1])).toEqual(["Address", "Client since", "Industry", "Email"]);
+    expect(await dismissIssue({ object: "client", id: alder, issue: "hubspot:Anything at all", value: "x" })).toMatchObject({ ok: false });
+  });
+
+  it("doesn't list a client who has either of the two companies' values", async () => {
+    await link("client", alder, "3", { industry: "timber ", address: "2 Mill St" });
+    expect((await differing())!.find((d) => d[1] === "Industry")).toEqual(["Alder Mills", "Industry", "Timber", "Pulp"]);
+    await q("update public.integration_links set seen = seen || '{\"industry\":\"Timber\"}' where client_id = $1 and outside_id = '3'", [alder]);
+    expect((await differing())!.map((d) => [d[1], d[3]])).toEqual([
+      ["Address", "1 Mill St"],
+      ["Client since", "Mar 6, 2024"],
+      ["Email", "ines@alder.example"],
+    ]);
+  });
+
+  it("keeps a walled client's to those inside the wall", async () => {
+    await link("client", SEED.clients.ridgeway, "4", { industry: "Holdings" });
+    expect((await differing())!.some(([name]) => name!.startsWith("Ridgeway"))).toBe(true);
+    signedIn = priya;
+    expect((await differing())!.some(([name]) => name!.startsWith("Ridgeway"))).toBe(false);
+  });
+
+  it("isn't for somebody who can only view the client", async () => {
+    const birch = await id("insert into public.clients (workspace_id, kind, name, status, industry, created_by) values ($1, 'organization', 'Birch Freight', 'client', 'Freight', $2) returning id", [SEED.firmId, dana]);
+    const matter = await id("insert into public.matters (workspace_id, client_id, name, access, practice_area, created_by) values ($1, $2, 'Birch lease', 'team', 'Corporate', $3) returning id", [SEED.firmId, birch, dana]);
+    await link("client", birch, "5", { industry: "Rail" });
+    const listed = async () => (await differing())!.some((d) => d[0] === "Birch Freight");
+    expect(await listed()).toBe(true);
+    await q("insert into public.access_grants (workspace_id, matter_id, grantee_id, level, granted_by) values ($1, $2, $3, 'viewer', $4)", [SEED.firmId, matter, priya, dana]);
+    signedIn = priya;
+    expect((await saveProperty({ object: "client", id: birch, property: "industry", expected: "Freight", value: "Rail" })).ok).toBe(false);
+    expect(await listed()).toBe(false);
+    // Working on the matter, they choose too.
+    await q("insert into public.matter_team (matter_id, user_id, added_by) values ($1, $2, $3)", [matter, priya, dana]);
+    expect(await listed()).toBe(true);
   });
 });
