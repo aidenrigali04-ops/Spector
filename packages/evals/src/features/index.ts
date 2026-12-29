@@ -1,4 +1,5 @@
 import { agreementsReword } from "./agreements-reword";
+import { agreementsWrite } from "./agreements-write";
 import { clientsBrief } from "./clients-brief";
 import { clientsFollowUp } from "./clients-follow-up";
 import { clientsLog } from "./clients-log";
@@ -44,6 +45,7 @@ export const FEATURE_EVALS: Readonly<Record<string, FeatureEval>> = {
   [docsRecords.name]: docsRecords,
   [docsFill.name]: docsFill,
   [agreementsReword.name]: agreementsReword,
+  [agreementsWrite.name]: agreementsWrite,
   [clientsLog.name]: clientsLog,
   [clientsFollowUp.name]: clientsFollowUp,
   [clientsNextStep.name]: clientsNextStep,

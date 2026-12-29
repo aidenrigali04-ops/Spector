@@ -57,6 +57,7 @@ async function Loader({ params, searchParams }: Pick<PageProps<"/agreements/[id]
       justSigned={signed === "1"}
       chatOn={chatOn(process.env)}
       canReword={aiFeatureOn(process.env, "agreements-reword")}
+      canWrite={aiFeatureOn(process.env, "agreements-write")}
       openAi={ai === "1"}
       keptChat={agreementChat(id)}
     />

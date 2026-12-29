@@ -79,6 +79,8 @@ export const WORK_PURPOSES = [
   "docs_fill",
   /** Rewording what's selected in a draft agreement, for the lawyer to use or not. */
   "agreements_reword",
+  /** Finding the firm's clause for a draft agreement, or writing one, for the lawyer to use or not. */
+  "agreements_write",
   /** Rough notes of a call or a meeting, written out as it's logged, with what they leave to be done and what has changed. */
   "clients_log",
   /** Drafting the email that follows a call, a meeting or a note, for a person to change and send themselves. */
