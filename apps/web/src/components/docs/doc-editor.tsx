@@ -783,11 +783,12 @@ export function DocEditor({
     };
   });
   // Started from the Docs home, or left off in this tab: it's open as the document opens.
+  const opensOnDraft = useCallback(() => draft && canEdit && !doc.removed && keptDraft(doc.id) !== null, [draft, canEdit, doc.id, doc.removed]);
   useEffect(() => {
-    if (!draft || !canEdit || doc.removed || !keptDraft(doc.id)) return;
+    if (!opensOnDraft()) return;
     const timer = setTimeout(openDraft);
     return () => clearTimeout(timer);
-  }, [draft, canEdit, doc.id, doc.removed, openDraft]);
+  }, [opensOnDraft, openDraft]);
   const closeDraft = useCallback(() => {
     setDraftOpen(false);
     requestAnimationFrame(focusText);
@@ -1396,6 +1397,7 @@ export function DocEditor({
                   onChange={onChange}
                   ui={ui}
                   textWidth={textWidth}
+                  keyboardElsewhere={opensOnDraft}
                 />
               </PagedSheet>
               {/* Drawn above the page, reached after the text. */}
