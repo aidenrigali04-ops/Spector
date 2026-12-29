@@ -18,6 +18,7 @@ vi.mock("@/lib/member", async (importActual) => {
   const actual = await importActual<typeof import("@/lib/member")>();
   return { ...actual, currentMember: async () => member, requireMember: async () => member };
 });
+const { recordPreviews } = await import("../messages/actions");
 const { meetingChannel, postMeeting } = await import("@/app/(paper)/(app)/meetings/channel-actions");
 
 const { dana, sam, priya } = SEED.people;
@@ -128,6 +129,48 @@ describe("posting a meeting to its channel", () => {
       expect(await said(meetings.private)).toEqual([]);
     } finally {
       await server("update public.channels set archived_at = null where id = $1", [channel.id]);
+    }
+  });
+
+  it("holds nothing of the meeting: a private note, a guest, their consent and its title stay out, and the card opens only for whoever may open it", async () => {
+    const secret = "Mara will take 25,000";
+    const note = (visibility: string, body: string, id: string) =>
+      server("insert into public.meeting_notes (session_id, workspace_id, author_id, body, visibility) values ($1, $2, $3, $4, $5)", [id, SEED.firmId, dana, body, visibility]);
+    await note("private", secret, meetings.private);
+    await note("matter", "Offer stands until Friday", meetings.private);
+    const [guest] = await server<{ id: string }>("insert into public.meeting_participants (session_id, workspace_id, guest_name, guest_email, added_by) values ($1, $2, 'Mara Quinlan', 'mara@corran.example', $3) returning id", [meetings.private, SEED.firmId, dana]);
+    await server("insert into public.meeting_consents (participant_id, workspace_id, purpose, decision, notice_version, recorded_by) values ($1, $2, 'ai_use', 'refused', 'v1', $3)", [guest!.id, SEED.firmId, dana]);
+    expect(await post(meetings.private, "Have a look")).toMatchObject({ ok: true });
+    const [stored] = await server<{ row: object }>("select to_jsonb(m) as row from public.channel_messages m where strpos(m.body_text, $1) > 0", [meetings.private]);
+    const whole = JSON.stringify(stored!.row);
+    for (const kept of [secret, "Offer stands", "Mara", "corran", TITLE, "ai_use", "refused"]) expect(whole).not.toContain(kept);
+    // It's from a private event: Dana's own link has its card, and Sam, who is in the channel, is told nothing by it.
+    const href = link(meetings.private);
+    expect(await recordPreviews([href])).toMatchObject([{ kind: "meeting", title: TITLE }]);
+    as("sam");
+    expect(await recordPreviews([href])).toEqual([]);
+    expect(await meetingChannel(meetings.private)).toMatchObject({ ok: false });
+  });
+
+  it("isn't for somebody who can only view the matter", async () => {
+    const alex = "5eed0000-0000-4000-8000-0000000a1e00";
+    await server("insert into auth.users (id, email) values ($1, 'alex@example.com')", [alex]);
+    await server("insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'attorney')", [SEED.firmId, alex]);
+    // A share to view counts on a matter that's kept to its team.
+    const access = (to: string) => server("update public.matters set access = $2 where id = $1", [SEED.matters.contractDispute, to]);
+    const [{ access: open }] = (await server<{ access: string }>("select access from public.matters where id = $1", [SEED.matters.contractDispute])) as [{ access: string }];
+    await access("team");
+    await server("insert into public.access_grants (workspace_id, grantee_id, matter_id, level, granted_by, created_at) values ($1, $2, $3, 'viewer', $4, now())", [SEED.firmId, alex, SEED.matters.contractDispute, dana]);
+    try {
+      const count = async () => (await said(meetings.dispute)).length;
+      const before = await count();
+      member = await memberOf(db, alex, SEED.firmId);
+      // They read the meeting and its channel, and that's all.
+      expect(await channelOf(meetings.dispute)).toMatchObject({ archived: false, canPost: false });
+      expect(await post(meetings.dispute, "Have a look")).toEqual({ ok: false, message: "You can view this matter, not change it." });
+      expect(await count()).toBe(before);
+    } finally {
+      await access(open);
     }
   });
 });

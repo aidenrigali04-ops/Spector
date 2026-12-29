@@ -142,8 +142,11 @@ The owner said yes to the parts that need no AI, transcription or Zoom. Those th
   - the action items
   Private notes never go in. A meeting that isn't filed can't make one yet, and the panel says so.
 - **Schedule the follow-up:** the meeting form, filled with "Follow-up: title", a week later at the same time, and the same matter. It makes the event with Calendar's own `createEvent`, so Calendar's rules hold: the firm's people are invited, behind the matter's wall. It then makes the event's meeting (`meeting_for_event`) and copies everyone onto it: guests from outside the firm, their roles, and the medium. It opens on the new meeting.
+- **Post to the matter's channel** (added after Messages): a message from the person who posts it, with a few words if they like and the meeting's link. A meeting filed to a client alone goes to the client's channel.
+  - The message never holds the title, a note or a name. The link's card shows the title to whoever may open the meeting, and nothing to anyone else. When the meeting comes from a private event, the dialog says the link opens only for the people on that.
+  - If the link is already there, the dialog says who posted it and when, and Post becomes Post again. "@channel" in the words calls nobody.
+  - Somebody who can only view the matter isn't offered it, and the server refuses it too. Nor can anyone post in an archived channel: the dialog says so.
 - **Not offered yet:**
-  - Post to the matter's channel waited for Messages. Channels are there now, so it can be built: it posts the meeting's link, never its notes.
   - Log time waits for time entries (M5).
   - The canvas's Ask Spector chips need Chat to read a meeting, which is live AI.
 
