@@ -413,3 +413,31 @@ the sources one draft reads go into the run's input; `get_draft` on a check's id
 with only its name, summary and parties is not drafted from. Left for later: `get_check` on a draft's id reads
 as a check that did not finish (the run's kind is not stored in `connector_runs`); the run's input still holds
 the matter's sources for the retention window, where re-reading them in the step would hold only ids.
+
+## Slice 4a as built (2026-12-28)
+
+`export_word`: a finished draft as a Word file. The review panel and tracked changes are not in this slice.
+
+- **What it does.** The assistant gives a finished draft's id and gets back a download link
+  (`/api/connector/drafts/<id>/word`), never the file: a connector cannot hand an assistant a file.
+- **Who can open the link.** The address holds no secret. The file is made only for the browser whose cookie
+  names the link that started the draft (a free link), or the signed-in member who owns that link. Anywhere
+  else it reads as not found. A free link's file is therefore reachable only from the browser that made the
+  link; a member's from any browser they are signed in on.
+- **What is in the file.** The draft's paragraphs as Spector wrote them, each blank highlighted, then a last
+  page of Spector's notes (not verified, the matter, the version, the open items, each paragraph's sources)
+  headed to be deleted before use. It is made on request from the draft's run, with the same Word writer as
+  File > Download, and is stored nowhere.
+- **No model call and no cap.** It reads a draft that was already paid for.
+
+Not done, and known:
+
+- It exports Spector's draft, not text the assistant changed afterwards; the answer says so.
+- No tracked changes: the checked draft with Spector's corrections as revisions is the next part of slice 4.
+- No PDF, and the firm's letterhead or styles are not applied.
+- After the retention purge removes the draft's run, the link reads as not found.
+
+From the review of this slice (2026-12-28), fixed: a member link's secret in the cookie opens nothing (a member's
+drafts open through their sign-in only, which ends with their membership); a store that can't be reached answers
+a failure to try again, not "not found"; a blank holding a bracket of its own, or never closed, is highlighted,
+and the notes count the blanks actually marked.
