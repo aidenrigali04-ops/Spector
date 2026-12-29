@@ -39,6 +39,8 @@ interface Case {
   lines: { kind: string; minutes?: number; quantity?: number; rateCents: number }[];
   discount: { kind: "percent"; basisPoints: number } | { kind: "amount"; cents: number } | null;
   increment: number;
+  taxPpm?: number;
+  untaxed?: number[];
   expected: { lineAmounts: number[]; subtotalCents: number; discountCents: number; taxCents: number; totalCents: number };
 }
 const CASES = JSON.parse(
@@ -263,14 +265,18 @@ describe("the arithmetic matches the editor's", () => {
     expect(CASES.length).toBeGreaterThanOrEqual(30);
     const d = await draft(dana, lease);
     let version = d.version;
+    // A rate for each percentage the cases have.
+    const rates = new Map<number, string>();
+    for (const ppm of new Set(CASES.flatMap((c) => c.taxPpm ?? [])))
+      rates.set(ppm, (await one<{ id: string }>(dana, "select public.tax_rate_save($1, null, $2, null, $3, false)::text as id", [firmId, `Rate ${ppm}`, ppm])).id);
     for (const c of CASES) {
       await pg.query("update public.billing_settings set time_increment_minutes = $2 where workspace_id = $1", [firmId, c.increment]);
       const saved = await save(
         dana,
         d.id,
         version,
-        { discount: c.discount === null ? null : { kind: c.discount.kind, value: c.discount.kind === "percent" ? c.discount.basisPoints : c.discount.cents } },
-        c.lines.map((l) => ({ kind: l.kind, minutes: l.minutes, quantity: l.quantity, rate_cents: l.rateCents })),
+        { discount: c.discount === null ? null : { kind: c.discount.kind, value: c.discount.kind === "percent" ? c.discount.basisPoints : c.discount.cents }, tax: c.taxPpm ? { rate_id: rates.get(c.taxPpm), ppm: c.taxPpm } : null },
+        c.lines.map((l, i) => ({ kind: l.kind, minutes: l.minutes, quantity: l.quantity, rate_cents: l.rateCents, taxed: !c.untaxed?.includes(i) })),
       );
       version = saved.version;
       const lines = await run<{ amount_cents: number }>(dana, "select amount_cents from public.invoice_lines where invoice_id = $1 order by position", [d.id]);
