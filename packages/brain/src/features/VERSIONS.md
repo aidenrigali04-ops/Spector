@@ -106,6 +106,11 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 
 - `2026-12-29.1`: first version. One call on the quick profile's composer, on an agreement that's still a draft. It's given the blanks and empty variables that the client's page, the matter's, the draft's recipients and the firm's rates didn't answer, with the words around each, and the client's records as the client may be told them. How to answer, and what code keeps of it, are Docs' Smart fill's (`blanks.ts`): the model names the record and code copies the value out of it, and two records that differ are both given. One rule is its own: what another agreement or an invoice charged for other work isn't what this one charges. A signer's field is never a blank, and isn't sent. Not run live yet.
 
+## Invoicing: descriptions for time (`invoices/day-words.ts`, `INVOICE_DAY_WORDS_PROMPT_VERSION`)
+
+- `2026-12-29.2`: what someone else did is theirs, and what's still to do isn't done. Code keeps "filed", "served", "sent" or "signed", said as the person's own act, only when a finished task's name asked for it, the entry's first words say it, or the person's own note of a call opens with it. A description that gives a conclusion ("found that") is dropped. Not run live yet.
+- `2026-12-29.1`: first version. One call on the quick profile's composer: what a person did on one matter in a day, each thing with what it holds, in; a description of each, as the client will read it, out. Code drops one that names a length of time, money, or a figure, day, name or quotation its own thing doesn't have, or that says something was filed, served, sent or signed when the thing doesn't. Not run live yet.
+
 ## Invoicing: the agreement's terms (`invoices/terms.ts`, `INVOICE_TERMS_PROMPT_VERSION`)
 
 - `2026-12-29.2`: a limit on one kind of expense (travel, experts, copies) isn't a limit on any expense, so `whole` is false for it. Not run live yet.
@@ -140,3 +145,7 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 
 - `2026-12-29.2`: a reason never says two records have an email, a phone number or a website in common, since a pair that does is in Manage duplicates and isn't read here. One that says so, or says they share an address or a job they don't, gives way to code's own. Not run live yet.
 - `2026-12-29.1`: first version. One call on the quick profile's composer: which look-alike clients and people are one and the same, which companies are a client written another way, and what role a job title points to. Code picks what is read, and the model answers by number. A reason with a figure, a date or a quotation that isn't on file gives way to code's own. Not run live yet.
+
+## Calendar: an event in words (`calendar/create.ts`, `CALENDAR_CREATE_PROMPT_VERSION`)
+
+- `2026-12-29.1`: first version. One call on the quick profile's composer: one typed line in, and nothing of the firm's. Out come its kind, a title, and the words that are the time, the length, the place, the people, the client or matter, a repeat and anything else worth keeping, each copied as typed. Code drops what wasn't typed, works the day and the hours out from the words, and looks the colleagues and the matter up in what the person can open. Not run live yet.

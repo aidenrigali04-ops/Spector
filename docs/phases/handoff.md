@@ -45,7 +45,7 @@ The product is built as modules, each modeled on a product people already know. 
   - Slice 2, part 8 (`integrations/all-of-them`, no migration, Dec 29): any number of companies and contacts come in from one press, one go after another while the page is open. It stops to ask when a name is on the other side of a matter. Still off on the live site.
   - Next: what's left of Slice 2, in the order integrations.md gives ("Not built yet").
 
-**Case Review** ([cr-case-review.md](cr-case-review.md)). Open since Dec 28, when the owner asked for every unfinished slice to be finished; nobody has it yet. Slices 1 and 2 overlap M0's D4 to D6, so start by writing down what's really left. Slices 3 to 5 hold the parts that only suit personal injury (chronology, providers, records tracker and bill lines), and other practice areas come later.
+**Case Review** ([cr-case-review.md](cr-case-review.md)). The M1 owner has Slices 1 and 2 since Dec 29; what was left of them is three parts, listed at the top of §3 there. Part 1 (the notice of what's kept, and reading a record again) and part 2 (the passage on the page image, printed page numbers) are built, and part 3 (deleting a closed matter's records for good) waits for the owner. Slices 3 to 5 hold the parts that only suit personal injury (chronology, providers, records tracker and bill lines) and wait for the owner; other practice areas come later.
 
 [OPEN-ITEMS.md](../OPEN-ITEMS.md) has the smaller things parked along the way. Each slice adds its own section.
 
@@ -339,6 +339,8 @@ Transcription, recording, Zoom, Gmail and Outlook still wait: they need other pr
 - ✅ Slice 7b: an amended scheduling order moves many dates as one approved group (#141)
 - ✅ Booking from the website: an inquirer books a consultation in the attorney's open time (#142). It finished `intake/slice2-booking`, which is now superseded.
 - ✅ 5d's records part: events on client and matter records (#152), which settled issue #131. Every M2 slice has merged.
+- 🔄 Calendar's AI, seven parts, listed in [m2-calendar.md](m2-calendar.md) under "Calendar's AI" (the AI owner builds them).
+  - Part 1, Create in words (`calendar/ai-create`, no migration, switch `calendar-create`): a line typed as an event's title fills the form in. The model is given the line and nothing of the firm's. Code works out the day, the hours, the colleagues and the matter (`packages/core/src/calendar/in-words.ts`, `apps/web/src/server/calendar/in-words.ts`), only from what the person can open, and stops for a client who declined AI use. The route is `POST /api/calendar/in-words`; it saves nothing. A later part that reads a day or an hour from words uses `whenInWords`, which settles AM or PM first (`hours-in-words.ts`): the reader Docs and the chat share takes "tonight 8:30" for the morning. The kind, the matter and the client already on the form stay.
 
 ### M3. Messages
 
@@ -468,6 +470,7 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Slice 6a, the pre-bill check by code (#397, no migration, no switch, no model): a draft beside the matter's other invoices, the rates on file, the calendar and the signed agreement's fee table, in the review and on the draft's page. The rules are in `packages/core/src/billing/prebill.ts`. Built: [m5-invoicing.md](m5-invoicing.md), "6a tasks"; open items: OPEN-ITEMS, "From M5, Slice 6a".
 - ✅ Slice 6b, the agreement's written terms (#401, switch `invoices-prebill`, no migration): in the review, "Check against the agreement" has Spector find the billing terms in what the client signed, and code compares the draft with them. The comparing is in `packages/core/src/billing/terms.ts`, and the reading in `packages/brain/src/features/invoices/terms.ts`. Built: [m5-invoicing.md](m5-invoicing.md), "6b tasks"; open items: OPEN-ITEMS, "From M5, Slice 6b".
 - ✅ Slice 6c, first part: time from your day (#407, migration `20261228001580_time_from_the_day.sql`, no switch, no model): on Time, "From your day" lists the person's meetings, events, calls, documents, agreements and finished tasks on their matters, with hours only where they were measured, and records what has hours. **A time entry says what it was logged from in `from_kind`, `from_id` and `from_day`, once a person and day.** Built: [m5-invoicing.md](m5-invoicing.md), "6c tasks"; open items: OPEN-ITEMS, "From M5, Slice 6c".
+- 🔄 Slice 6c, second part: the words (switch `invoices-time`, no migration): in "From your day", one press has Spector write one matter's descriptions. It never fills in hours, never writes over what was typed, and reads only what everyone on the matter can open. **What a description may say is checked by code** in `packages/brain/src/features/invoices/day-words.ts` (its own source) and `apps/web/src/server/billing/day-words.ts` (other clients' names).
 - ⬜ Slice 6 (AI), the rest: the M5 owner session builds it, and the AI owner reviews each pull request. Narrative cleanup, an invoice from words, collections drafts and billing answers in chat are left.
 - Money held for a client goes to the trust account and never pays card fees. The plan has the rules.
 

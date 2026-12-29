@@ -115,6 +115,10 @@ const MAX_PAGE_TEXT = 200_000;
 /** NUL can't be stored in Postgres text; nothing else is changed. */
 const clean = (t: string) => t.replace(/\u0000/g, "");
 const shorten = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
+/** The database's limit on why a page is as it is. */
+const MAX_REASON = 300;
+/** Which page a page repeats, in words. */
+const sameAs = (d: DuplicateOf) => `Same as page ${d.pageNo}${"pageId" in d && d.fileName ? ` of ${shorten(d.fileName, 200)}` : ""}`;
 
 /**
  * The page reader couldn't read this page: it declined, its answer was cut off or unusable, or there is no live
@@ -220,12 +224,10 @@ export function classifyPage(page: VerifyRecordPage, reading: PageImageReading |
     stored = { ...stored, text: stored.text.slice(0, MAX_PAGE_TEXT), quality: "low_confidence", qualityReason: "The page's text was too long to keep in full" };
   }
   if (duplicate && (stored.quality === "ok" || stored.quality === "low_confidence")) {
-    const of = "pageId" in duplicate && duplicate.fileName ? ` of ${shorten(duplicate.fileName, 200)}` : "";
-    const reason = `Same as page ${duplicate.pageNo}${of}`;
     return {
       ...stored,
       quality: "duplicate",
-      qualityReason: reason,
+      qualityReason: sameAs(duplicate),
       ...("pageId" in duplicate ? { duplicateOfPageId: duplicate.pageId } : { duplicateOfPage: duplicate.pageNo }),
     };
   }
@@ -292,6 +294,31 @@ const isRejection = (err: unknown) =>
 
 /** Reads and stores one batch of pages. Returns the record's page count. */
 export async function ingestBatch(deps: IngestDeps, claim: RecordClaim, first: number, last: number): Promise<number> {
+  const { pageCount, pages } = await readBatch(deps, claim, first, last);
+  await deps.writePages(claim.id, pages);
+  return pageCount;
+}
+
+/**
+ * What these pages of a stored record say now: ones whose image wasn't read before. They're judged as a first reading
+ * is, by the same code. One that turns out to repeat another keeps its own text and says which page it repeats: what a
+ * stored page points at never changes. The pages asked for are at most a batch apart; nothing is stored here.
+ */
+export async function readPagesAgain(deps: IngestDeps, claim: RecordClaim, pageNos: readonly number[]): Promise<PageToStore[]> {
+  if (pageNos.length === 0) return [];
+  const only = new Set(pageNos);
+  const { pages } = await readBatch(deps, claim, Math.min(...pageNos), Math.max(...pageNos), only);
+  return pages.filter((p) => only.has(p.pageNo));
+}
+
+async function readBatch(
+  deps: IngestDeps,
+  claim: RecordClaim,
+  first: number,
+  last: number,
+  /** Read again: no other page's image is read, or paid for, a second time. */
+  only?: ReadonlySet<number>,
+): Promise<{ pageCount: number; pages: PageToStore[] }> {
   const pageNos = Array.from({ length: last - first + 1 }, (_, i) => first + i);
   const paths = pageNos.map((n) => pageImagePath(claim, n));
   const [source, uploads] = await Promise.all([deps.sourceUrl(claim.storagePath), deps.uploadUrls(paths)]);
@@ -305,7 +332,7 @@ export async function ingestBatch(deps: IngestDeps, claim: RecordClaim, first: n
 
   const ocr = new Map<number, PageImageReading | null>();
   await eachLimited(
-    reading.pages.filter((p) => p.needs_ocr && !p.blank),
+    reading.pages.filter((p) => p.needs_ocr && !p.blank && (!only || only.has(p.page_no))),
     OCR_CONCURRENCY,
     async (p) => {
       const png = p.image_uploaded ? await deps.pageImage(pageImagePath(claim, p.page_no)) : null;
@@ -336,12 +363,11 @@ export async function ingestBatch(deps: IngestDeps, claim: RecordClaim, first: n
         if (k) dup = k.fileId === claim.id ? { pageId: k.pageId, pageNo: k.pageNo } : { pageId: k.pageId, pageNo: k.pageNo, fileName: k.fileName };
       }
     }
-    const page = dup ? classifyPage(p, ocr.get(p.page_no) ?? null, dup) : first;
+    const page = !dup ? first : only ? { ...first, qualityReason: shorten([first.qualityReason, sameAs(dup)].filter(Boolean).join(". "), MAX_REASON) } : classifyPage(p, ocr.get(p.page_no) ?? null, dup);
     if (!dup && text.length >= MIN_DUPLICATE_CHARS) inBatch.push({ pageNo: p.page_no, hash: p.image_hash, text });
     stored.push({ ...page, ...(p.image_uploaded ? { imagePath: pageImagePath(claim, p.page_no) } : {}) });
   }
-  await deps.writePages(claim.id, stored);
-  return reading.page_count;
+  return { pageCount: reading.page_count, pages: stored };
 }
 
 /** Reads a whole record, resuming after pages already written, and marks it ready or failed. */

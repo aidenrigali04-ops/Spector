@@ -120,6 +120,40 @@ test.describe("as Dana", () => {
     await expect(theCall(page)).toHaveCount(1);
   });
 
+  test("Spector writes the words of a matter's things, over nothing she typed, and takes them back", async ({ page }) => {
+    await openDay(page, today());
+    const matter = sheet(page).getByRole("region", { name: CONTRACT.label });
+    const said = theCall(page).getByRole("textbox", { name: /^What you did for / });
+    await expect(said).toHaveValue("Phone call with Marcus Hale");
+    const was = await hours(theCall(page)).inputValue();
+    // Another thing on the matter that day, if the seeded calendar has one, has words of her own.
+    const others = matter.getByRole("listitem").filter({ hasNotText: `, ${minutes()} min` }).getByRole("textbox", { name: /^What you did for / });
+    const mine = (await others.count()) ? others.first() : null;
+    await mine?.fill("My own words");
+
+    await matter.getByRole("button", { name: "Write descriptions" }).click();
+    await expect(said).toHaveValue("Phone call with Marcus Hale about the delivery receipts");
+    await expect(theCall(page).getByText("Written by Spector.")).toBeVisible();
+    await expect(matter.getByRole("status")).toHaveText(/^Spector wrote \d+ descriptions?.* before you record\.$/);
+    if (mine) await expect(mine).toHaveValue("My own words");
+    // The hours stay hers to say.
+    await expect(hours(theCall(page))).toHaveValue(was);
+    await expectAccessible(page);
+    await shot(page, "day-sheet-words");
+    await page.setViewportSize({ width: 375, height: 760 });
+    await expectAccessible(page);
+    expect(await sidewaysScroll(page)).toBeLessThanOrEqual(0);
+    expect(await sheet(page).evaluate((el) => Math.max(...[el, ...el.querySelectorAll("*")].map((e) => e.getBoundingClientRect().right)) - window.innerWidth)).toBeLessThanOrEqual(0);
+    await shot(page, "day-sheet-words-phone");
+
+    await matter.getByRole("button", { name: "Undo" }).click();
+    await expect(said).toHaveValue("Phone call with Marcus Hale");
+    if (mine) await expect(mine).toHaveValue("My own words");
+    await expect(matter.getByRole("button", { name: "Write descriptions" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(sheet(page)).toHaveCount(0);
+  });
+
   test("the sheet fits a phone", async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 760 });
     await openDay(page, today());

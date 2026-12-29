@@ -8,6 +8,7 @@ import { TimeClosed, TimeSheet } from "@/components/billing/time-sheet";
 import { BillingScroll } from "@/components/billing/billing-scroll";
 import { PageFrame } from "@/components/shell/page-frame";
 import { WithMember } from "@/components/shell/signed-in";
+import { aiFeatureOn } from "@/lib/ai-features";
 import { navFeatures } from "@/lib/checks-server";
 import { foundationOn } from "@/lib/member";
 import { timekeepersOn } from "@/server/billing/invoice";
@@ -68,6 +69,7 @@ async function Loader({ searchParams }: Pick<PageProps<"/invoices/time">, "searc
         timekeepers,
         exportsOn,
         dayOn,
+        writesDay: aiFeatureOn(process.env, "invoices-time"),
         viewer: { id: v.id, name: v.name },
         seesBilling: sees,
         administers,
