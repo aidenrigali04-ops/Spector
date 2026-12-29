@@ -15,8 +15,6 @@ import {
   isOwnParty,
   missingVariables,
   money,
-  partyNames,
-  readableBody,
   sendTodos,
   signingSteps,
   stepNumbers,
@@ -33,7 +31,6 @@ import {
   type RecipientRole,
   type SendTodo,
 } from "@spector/core/agreements";
-import type { DocJSON } from "@spector/core/docs";
 import type { Editor } from "@tiptap/core";
 import { clsx } from "clsx";
 import { ChevronDown, ChevronLeft, ChevronUp, CloudOff, History as History2, Link2, PenLine, Plus, Send, Sparkles, TriangleAlert, UserPen, X } from "lucide-react";
@@ -287,8 +284,6 @@ export function AgreementView({
   };
   /** Why a fix can't go into the text now; null when it can. */
   const cantFix = editing ? null : saves.status === "stale" || saves.status === "locked" ? SAVE_LABEL[saves.status] : "Go back to Edit to make these.";
-  /** The text as Spector was given it: a variable by its value, a field by whose it is. */
-  const readsAs = useCallback((content: DocJSON) => readableBody(content as PMDoc, saved.variables, partyNames(saved.recipients)) as DocJSON, [saved.variables, saved.recipients]);
   /** Shows a place in the text. On a narrow screen Spector steps aside for it. */
   const toText = (show: () => void) => {
     setMode("edit");
@@ -661,9 +656,9 @@ export function AgreementView({
             modal={!wide}
             hidden={!ai}
             toPassOn={waiting.length}
-            proof={canProofread && draft ? { editor, why: cantFix, reads: readsAs, onShow: showSpot } : null}
+            proof={canProofread && draft ? { editor, why: cantFix, onShow: showSpot } : null}
             proofAsks={proofAsks}
-            improve={canImprove && draft ? { editor, why: cantFix, reads: readsAs, onShow: showSpot, asRead: { values: saved.variables, roles: partyNames(saved.recipients) }, toText, onWrite: canWrite ? askForClause : null } : null}
+            improve={canImprove && draft ? { editor, why: cantFix, onShow: showSpot, toText, onWrite: canWrite ? askForClause : null } : null}
             improveAsks={improveAsks}
             settle={settle}
             className={PANEL_WIDTH}

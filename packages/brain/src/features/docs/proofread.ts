@@ -71,8 +71,6 @@ export interface DocProofreadInput {
   names: readonly string[];
   /** Whether the dictionary doesn't have a word. Without one every word stands as a word, and more fixes wait. */
   misspelled?: (word: string) => boolean;
-  /** Whose it is in the work log: an agreement is proofread by the same rules as any document. */
-  purpose?: "docs_proofread" | "agreements_proofread";
   context?: Omit<CallContext, "purpose">;
   signal?: AbortSignal;
 }
@@ -395,23 +393,33 @@ export function checkProof(raw: RawProof, input: Pick<DocProofreadInput, "part" 
   return { status: "checked", fixes, next: input.part.next, skipped: input.part.skipped };
 }
 
-/** Proofreads one part of a document. Throws a `BrainError` when the call fails. */
-export async function proofread(input: DocProofreadInput, model: StructuredModel): Promise<DocProof> {
-  if (!input.part.pieces.length) return { status: "empty" };
+/** What the model is asked, for a document or an agreement: each names its own purpose where it asks. */
+function asking(input: DocProofreadInput) {
   const profile = BRAIN_PROFILES.lyxe;
+  return {
+    binding: profile.composer,
+    system: docProofreadSystemLayers(),
+    user: [`<document title="${escapeAttr(input.title)}">`, ...input.part.pieces.map((p) => pieceBlock(p, TAGS)), "</document>", "Proofread it."].join("\n"),
+    schema: RawProof,
+    maxTokens: profile.composerMaxTokens,
+    ...(input.signal ? { signal: input.signal } : {}),
+  };
+}
+
+async function checked(input: DocProofreadInput, ask: () => Promise<{ data: RawProof }>): Promise<DocProof> {
+  if (!input.part.pieces.length) return { status: "empty" };
   try {
-    const { data } = await model.generate({
-      binding: profile.composer,
-      system: docProofreadSystemLayers(),
-      user: [`<document title="${escapeAttr(input.title)}">`, ...input.part.pieces.map((p) => pieceBlock(p, TAGS)), "</document>", "Proofread it."].join("\n"),
-      schema: RawProof,
-      maxTokens: profile.composerMaxTokens,
-      ...(input.signal ? { signal: input.signal } : {}),
-      context: { ...input.context, purpose: input.purpose ?? "docs_proofread" },
-    });
-    return checkProof(data, input);
+    return checkProof((await ask()).data, input);
   } catch (err) {
     if (err instanceof BrainError && err.code === "refusal") return { status: "refused" };
     throw err;
   }
 }
+
+/** Proofreads one part of a document. Throws a `BrainError` when the call fails. */
+export const proofread = (input: DocProofreadInput, model: StructuredModel): Promise<DocProof> =>
+  checked(input, () => model.generate({ ...asking(input), context: { ...input.context, purpose: "docs_proofread" } }));
+
+/** The same for an agreement's draft, by the same rules. */
+export const proofreadAgreement = (input: DocProofreadInput, model: StructuredModel): Promise<DocProof> =>
+  checked(input, () => model.generate({ ...asking(input), context: { ...input.context, purpose: "agreements_proofread" } }));

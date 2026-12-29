@@ -5,7 +5,7 @@ import { aiFeatureOn } from "@/lib/ai-features";
 import { currentMember } from "@/lib/member";
 import { getTemplateOn } from "@/server/agreements/library";
 import type { AgreementDetail } from "@/server/agreements/queries";
-import { draftToRead, namesOnFile } from "@/server/agreements/reading";
+import { draftToRead, namesOnFile, type DraftRead } from "@/server/agreements/reading";
 import { runAiFeature } from "@/server/ai/run";
 import { fromThisSite } from "@/server/docs/from-this-site";
 import { asViewer } from "@/server/sql";
@@ -14,7 +14,7 @@ import { asViewer } from "@/server/sql";
 export const maxDuration = 300;
 
 const PRIVATE = { "Cache-Control": "private, no-store" };
-const answer = (body: { found: DraftGaps } | { error: string }, status = 200) => Response.json(body, { status, headers: PRIVATE });
+const answer = (body: { found: DraftGaps; reads: DraftRead["reads"] } | { error: string }, status = 200) => Response.json(body, { status, headers: PRIVATE });
 
 const NOT_FOUND = "This agreement isn't available.";
 const FAILED = "Spector couldn't check this. Try again.";
@@ -29,7 +29,7 @@ async function comparedWith({ template_id, content, variables, recipients }: Agr
 }
 
 /**
- * Finds what to put right in a draft agreement: { found } out (packages/brain/src/features/agreements/improve.ts). It
+ * Finds what to put right in a draft agreement: { found, reads } out (packages/brain/src/features/agreements/improve.ts). It
  * reads the last save, which the editor makes first, and its template, as the person asking: no record of the firm's,
  * since the client reads what it says. It changes nothing: a change is their own edit of the draft, made when they press
  * it and saved as any other (saveAgreementBody). Only for a draft they may edit.
@@ -43,9 +43,9 @@ export async function POST(request: Request, ctx: RouteContext<"/api/agreements/
     const read = await draftToRead((await ctx.params).id);
     if (!read) return answer({ error: NOT_FOUND }, 404);
     if ("bar" in read) return answer({ error: HELD[read.bar] }, read.bar === "sent" ? 409 : 403);
-    const { agreement, content, passages } = read;
+    const { agreement, content, passages, reads } = read;
     // Nothing to read uses none of the day's questions.
-    if (!passages.length) return answer({ found: { status: "empty" } });
+    if (!passages.length) return answer({ found: { status: "empty" }, reads });
     const template = await comparedWith(agreement);
     const run = await runAiFeature({
       feature: "agreements-improve",
@@ -60,7 +60,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/agreements/
           model,
         ),
     });
-    return run.ok ? answer({ found: run.data }) : answer({ error: run.message }, run.status);
+    return run.ok ? answer({ found: run.data, reads }) : answer({ error: run.message }, run.status);
   } catch (err) {
     unstable_rethrow(err);
     console.error("[spector] Couldn't check an agreement for loose ends", (err as Error)?.name);

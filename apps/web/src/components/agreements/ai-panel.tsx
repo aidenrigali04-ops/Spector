@@ -13,9 +13,8 @@ import { turnsFromMessages } from "@/lib/chat-turns";
 import { StartChatError, startChat, useChat } from "@/lib/use-chat";
 import type { AgreementChat } from "@/server/agreements/chat";
 import type { AgreementDetail } from "@/server/agreements/queries";
-import type { ProofHost } from "../docs/proofread";
 import { approvalHold } from "./approval";
-import { CheckText, useTextCheck, type TextCheck } from "./check-text";
+import { CheckText, useTextCheck, type DraftHost, type TextCheck } from "./check-text";
 import { ImproveDraft, useLooseEnds, type ImproveHost, type LooseEnds } from "./improve-draft";
 import { SpectorMark } from "../brand/logos";
 import { ChatTurn, startCheckFrom } from "../chat/chat-thread";
@@ -80,7 +79,7 @@ interface PanelProps {
   /** How many links wait to be passed on. */
   toPassOn: number;
   /** What a proofread's fixes are made in; null where Spector doesn't proofread ("agreements-proofread"), or it isn't a draft of theirs to change. */
-  proof?: ProofHost | null;
+  proof?: DraftHost | null;
   /** What its loose ends are put right in; null likewise ("agreements-improve"). */
   improve?: ImproveHost | null;
   onFix: (todo: SendTodo) => void;
@@ -198,6 +197,12 @@ function Panel({
   const cases = useMemo(() => threadView(chat.turns), [chat.turns]);
   const settled = chat.turns.every((t) => t.reply.kind !== "answer" || t.reply.final);
   const reading = preview.open && cases.citations.length > 0;
+  // A check is asked for here or on the toolbar: a source open over the chat makes way for what it finds.
+  const { close: closeSource } = preview;
+  const checks = checking.now?.status === "asking" || improving.now?.status === "asking";
+  useEffect(() => {
+    if (checks) closeSource();
+  }, [checks, closeSource]);
   /** From a case back to the chat, at the citation it was opened from. */
   const backToChat = () => {
     const opener = preview.takeOpener();
@@ -224,14 +229,12 @@ function Panel({
   async function ask(question: string) {
     const asking = question.trim();
     if (!asking || chat.busy) return;
-    // It has its own list, whose fixes are made in the text.
-    if (proof && asksToProofread(asking)) {
+    // Each has its own list, whose fixes are made in the text.
+    const check = proof && asksToProofread(asking) ? checking : improve && asksToImprove(asking) ? improving : null;
+    if (check) {
+      setNotice(null);
       setText((now) => (now.trim() === asking ? "" : now));
-      return checking.run();
-    }
-    if (improve && asksToImprove(asking)) {
-      setText((now) => (now.trim() === asking ? "" : now));
-      return improving.run();
+      return check.run();
     }
     setNotice(null);
     preview.close();

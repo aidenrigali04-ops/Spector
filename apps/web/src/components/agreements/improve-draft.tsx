@@ -9,11 +9,10 @@ import { ListChecks } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { carryFixes, makeFixes, placeAgain, placeFixes, unmakeFixes, type PlacedFix } from "../docs/proof-fixes";
 import type { WriteControl } from "../docs/help-me-write";
-import type { ProofHost } from "../docs/proofread";
 import { useShell } from "../shell/shell-context";
 import { Button } from "../ui";
 import { GONE, IMPROVE_IT } from "./card-words";
-import { CheckSection, type CheckWords } from "./check-text";
+import { CheckSection, useReadsAs, type CheckWords, type DraftHost } from "./check-text";
 import { useDraftCheck, type DraftCheck } from "./draft-check";
 import { addSection } from "./improve-at";
 import { standsAt, takeBack } from "./rearrange";
@@ -26,13 +25,16 @@ import { goToRead, type Reads } from "./reword-at";
  * saved as any other. Nothing is changed in bulk, and nothing here says that the agreement is sound.
  */
 
-export type LooseEnds = DraftCheck<DraftGaps>;
-export const useLooseEnds = (agreementId: string, asks: number, settle: () => Promise<boolean>): LooseEnds => useDraftCheck<DraftGaps>(`/api/agreements/${agreementId}/improve`, "found", asks, settle);
+/** `reads`: what the variables and fields read as when it was read, as for a proofread. */
+export interface GapsRead {
+  found: DraftGaps;
+  reads: Reads;
+}
+export type LooseEnds = DraftCheck<GapsRead>;
+export const useLooseEnds = (agreementId: string, asks: number, settle: () => Promise<boolean>): LooseEnds => useDraftCheck<GapsRead>(`/api/agreements/${agreementId}/improve`, "found", asks, settle);
 
 /** What the list needs of the page: how a fix is made, and how the rest is gone to and put in. */
-export interface ImproveHost extends ProofHost {
-  /** What the text's variables and fields read as, to find a passage by what Spector was given. */
-  asRead: Reads;
+export interface ImproveHost extends DraftHost {
   /** Brings the text to the front, and then shows a place in it. */
   toText: (show: () => void) => void;
   /** Opens the card that writes a clause. Null where Spector doesn't write them. */
@@ -53,11 +55,9 @@ const SAYS: Record<Exclude<DraftGaps["status"], "checked">, string> = {
 };
 
 export function ImproveDraft({ checking, host }: { checking: LooseEnds; host: ImproveHost }) {
-  const done = checking.check?.status === "done" ? checking.check : null;
   return (
     <CheckSection checking={checking} words={WORDS} icon={ListChecks}>
-      {done?.found.status === "checked" ? <Found key={done.run} found={done.found} host={host} /> : null}
-      {done && done.found.status !== "checked" ? <p className="text-ink-2">{SAYS[done.found.status]}</p> : null}
+      {({ found, reads }) => (found.status === "checked" ? <Found found={found} asRead={reads} host={host} /> : <p className="text-ink-2">{SAYS[found.status]}</p>)}
     </CheckSection>
   );
 }
@@ -71,8 +71,9 @@ const ORDINALS = ["first", "second", "third", "fourth", "fifth", "sixth"];
 /** The most places one way shows before "and 3 more". */
 const SHOWN = 2;
 
-function Found({ found: { gaps, template }, host }: { found: Extract<DraftGaps, { status: "checked" }>; host: ImproveHost }) {
-  const { editor, why, reads, onShow, asRead, toText, onWrite } = host;
+function Found({ found: { gaps, template }, asRead, host }: { found: Extract<DraftGaps, { status: "checked" }>; asRead: Reads; host: ImproveHost }) {
+  const { editor, why, onShow, toText, onWrite } = host;
+  const reads = useReadsAs(asRead);
   const { notify } = useShell();
   const [owners] = useState<Owner[]>(() => gaps.flatMap((g, gap) => g.ways.flatMap((w, way) => w.fixes.map(() => ({ gap, way })))));
   const [first] = useState<readonly PlacedFix[]>(() => {
@@ -149,8 +150,10 @@ function Found({ found: { gaps, template }, host }: { found: Extract<DraftGaps, 
   /** A definition is a clause like any other: asked for after the paragraph that uses the term, and read before it goes in. */
   const define = (term: string, place: PassageLink) => {
     if (!editor || !onWrite) return;
-    if (!goToRead(editor, place, asRead)) return notify(GONE);
-    onWrite({ request: `Define “${term}”, as this agreement uses it.`, picks: [], at: editor.state.selection.to });
+    toText(() => {
+      if (!goToRead(editor, place, asRead)) return notify(GONE);
+      onWrite({ request: `Define “${term}”, as this agreement uses it.`, picks: [], at: editor.state.selection.to });
+    });
   };
 
   const doneIn = (g: Gap, gap: number) => (standing.has(gap) ? "added" : g.ways.some((_, way) => stateOf(gap, way) === "made") ? "made" : null);

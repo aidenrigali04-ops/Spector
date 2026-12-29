@@ -51,6 +51,10 @@ export const AI_FEATURES = [
   "agreements-improve",
   /** Clients: rough notes of a call or a meeting, written out as it's logged, with tasks and changes to accept. */
   "clients-log",
+  /** Clients: a draft of the email that follows a call, a meeting or a note, for a person to change and send themselves. */
+  "clients-follow-up",
+  /** Clients: what to do next on a stalled matter, with the reason, to make a task of. */
+  "clients-next-step",
   /** Clients: a pasted signature, letterhead or engagement letter, read into Create client, Create person and Import. */
   "clients-paste",
 ] as const;

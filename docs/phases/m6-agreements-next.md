@@ -19,7 +19,7 @@
 | **25. A chat that stays with its agreement** | The AI panel's chat comes back on reload, and the chat page links to its agreement. **Built:** branch `agreements/slice25-kept-chat`, migration `20261224012560` | Phase D Slice 1 (both change `conversations`) |
 | 26. Send and sign, end to end (built) | A Playwright test sends an agreement and signs it as the client, on the local database | Nothing |
 | **27. Open the file after an engagement is signed** | Signing an engagement letter opens one onboarding checklist for the intake owner to confirm. **Built:** branch `agreements/onboarding`, migration `20261224012460` | Slice 24 |
-| **30. AI in Agreements** | Spector rewords, writes, checks and fills in a draft, each as a change the lawyer keeps or undoes. In five parts, below. Part 1 is #386, part 2 **built:** branch `agreements/ai-write`, part 3 **built:** branch `agreements/ai-proofread`, no migrations | The shared AI pattern ([ai-slices.md](ai-slices.md)) |
+| **30. AI in Agreements** | Spector rewords, writes, checks and fills in a draft, each as a change the lawyer keeps or undoes. In five parts, below. Part 1 is #386, part 2 **built:** branch `agreements/ai-write`, part 3 is #403, part 4 **built:** branch `agreements/ai-improve`, no migrations | The shared AI pattern ([ai-slices.md](ai-slices.md)) |
 | **28. Fee tables** | A draft or a template has a table of what the firm charges, with a total. **Built:** branch `agreements/fee-table`, no migration | Nothing |
 | **29. A retainer asked for in the agreement** | When the last person signs, the client is asked for the retainer, into trust, and pays it from the page they signed on. **Built:** branch `agreements/retainer-on-signing`, migration `20261228001568` | Slice 28, M5's retainer requests (#356) |
 
@@ -132,7 +132,7 @@ What it does and never does is the owner's list under "AI slices" in [handoff.md
 1. ✅ **Reword what's selected** (#386, switch `agreements-reword`): below.
 2. ✅ **Write or add a clause,** the firm's own word for word where it has one (switch `agreements-write`): below.
 3. ✅ **Spelling and grammar,** as in Docs (switch `agreements-proofread`): below.
-4. ⬜ **Improve it:** undefined terms, dates and amounts that disagree, broken cross-references, and clauses the template has that this one lacks.
+4. ✅ **Improve it:** undefined terms, dates and amounts that disagree, broken cross-references, and clauses the template has that this one lacks, each with a change to make or undo (switch `agreements-improve`): below.
 5. ⬜ **Fill it in** from the client, the matter and their records, after Docs' Smart fill.
 
 **The rules every part keeps:**
@@ -176,8 +176,24 @@ What it does and never does is the owner's list under "AI slices" in [handoff.md
 - **Where:** "Proofread it" on the toolbar's Spector menu, in Spector's panel, or asked there in words ("fix the typos"). The list stands beside the text, in the panel (`check-text.tsx`), which is where part 4's findings go too.
 - **It's Docs' proofread,** with its rules (`packages/brain/src/features/docs/proofread.ts`): code leaves out a fix that touches a figure, a date, a citation, quoted words, a blank or a name on file. "Fix all" makes only the plain ones. One that could change what the agreement says, or is on what may be a name, is listed apart and made by itself.
 - **Values and signers' fields are kept.** The model sees a value where the text has its variable, and can't change either. A fee table isn't checked, and the list says so.
+- **A long draft is read a part at a time.** What was found stays while the rest is read, or when it can't be, and the rest goes on from where it was, whatever was changed above it.
 - **A fix is the lawyer's own edit,** made in the open editor and saved by its save. Undone, it's there to make again. In Preview, and once somebody else has changed the draft, nothing can be fixed, and the panel says why.
 
 **Where the code is:** `app/api/agreements/[id]/proofread/route.ts`, `components/agreements/check-text.tsx`, and Docs' list (`components/docs/proofread.tsx`, `proof-fixes.ts`), which takes how the text reads (`reads`), since an agreement's variables don't carry their values.
 
 **Tests:** `proofread-route.test.ts` in `apps/web/src/server/agreements`, `check-text.test.tsx` and `draft-tools.test.tsx` in `apps/web/src/components/agreements`, eight constructed cases (`features/agreements-proofread.jsonl`), and `e2e/local-spector-agreement.spec.ts`.
+
+### Part 4: Improve it
+
+- **Where:** "Improve it" on the toolbar's Spector menu, in Spector's panel, or asked there in words ("find the loose ends", "check the cross-references"). The list stands in the panel, above the proofread's.
+- **What it finds:** a term with capitals that nobody defined, amounts, dates and times that should match and don't, a reference to a section or an exhibit that isn't there, and sections of its template that it has nothing like.
+- **Code finds what code can.** It lists the references that lead nowhere (not another document's, nor a law's), the template's sections that aren't here, and "thirty (60)". The model says which of those matter, which terms are loose, and which two passages say one thing two ways. Its words are looked up in the draft before anything is listed, and a pair that agrees after all is dropped (`whatIsPaired`, Docs' record check).
+- **Each has a change to make and to undo,** from the same row. Two amounts that disagree have one for either way: which is right is the lawyer's to say. A term meant as another is changed everywhere at once. One with no change of its own can be shown in the text, or, for a term, have its definition written (part 2's card).
+- **A section comes from the template,** as its own content with its variables and fields, after the section it follows there. It's read first, and nothing of it is the model's.
+- **It reads the draft and its template,** and no records. An agreement made without a template says so.
+- **It never says that the agreement is sound:** what was checked is listed under it, and that it isn't a legal review.
+- **A change is the lawyer's own edit,** made in the open editor and saved by its save, as a proofread's is.
+
+**Where the code is:** `packages/core/src/agreements/improve.ts` (what code finds, and the changes), `packages/brain/src/features/agreements/improve.ts`, `app/api/agreements/[id]/improve/route.ts`, `components/agreements/improve-draft.tsx`, `improve-at.ts` and `draft-check.ts` (what this and the proofread share).
+
+**Tests:** `improve-route.test.ts` in `apps/web/src/server/agreements`, `improve-draft.test.tsx` in `apps/web/src/components/agreements`, `improve.test.ts` in core and the brain, twelve constructed cases (`features/agreements-improve.jsonl`), and `e2e/local-spector-agreement.spec.ts`.

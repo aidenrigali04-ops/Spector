@@ -1,4 +1,4 @@
-import { DOC_PROOFREAD_PROMPT_VERSION, type StructuredModel } from "@spector/brain";
+import { DOC_PROOFREAD_PROMPT_VERSION, proofreadAgreement, type StructuredModel } from "@spector/brain";
 import { loadProofreadCases, runDocsProofreadCase, scoreDocsProofreadCase, type DocsProofreadCase } from "./docs-proofread";
 import type { FeatureEval } from "./types";
 
@@ -9,7 +9,7 @@ import type { FeatureEval } from "./types";
  */
 export const AGREEMENTS_PROOFREAD_DATASET = "features/agreements-proofread.jsonl";
 export const loadAgreementsProofreadCases = () => loadProofreadCases(AGREEMENTS_PROOFREAD_DATASET);
-export const runAgreementsProofreadCase = (c: DocsProofreadCase, model: StructuredModel) => runDocsProofreadCase(c, model, "agreements_proofread");
+export const runAgreementsProofreadCase = (c: DocsProofreadCase, model: StructuredModel) => runDocsProofreadCase(c, model, proofreadAgreement);
 
 export const agreementsProofread: FeatureEval = {
   name: "agreements-proofread",

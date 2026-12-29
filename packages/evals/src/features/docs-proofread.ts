@@ -1,4 +1,4 @@
-import { DOC_PROOFREAD_PROMPT_VERSION, proofread, type DocProofreadInput, type StructuredModel } from "@spector/brain";
+import { DOC_PROOFREAD_PROMPT_VERSION, proofread, type StructuredModel } from "@spector/brain";
 import { bodyText, proofPart, type DocJSON, type DocProof, type ProofPiece } from "@spector/core/docs";
 import { z } from "zod";
 import { loadJsonl } from "../datasets";
@@ -34,8 +34,8 @@ export function loadProofreadCases(dataset: string): DocsProofreadCase[] {
 }
 export const loadDocsProofreadCases = () => loadProofreadCases(DOCS_PROOFREAD_DATASET);
 
-export const runDocsProofreadCase = (c: DocsProofreadCase, model: StructuredModel, purpose?: DocProofreadInput["purpose"]): Promise<DocProof> =>
-  proofread({ title: c.title, part: proofPart(c.content), words: bodyText(c.content), names: c.names, misspelled: (word) => c.misspelled.includes(word), purpose }, model);
+export const runDocsProofreadCase = (c: DocsProofreadCase, model: StructuredModel, ask: typeof proofread = proofread): Promise<DocProof> =>
+  ask({ title: c.title, part: proofPart(c.content), words: bodyText(c.content), names: c.names, misspelled: (word) => c.misspelled.includes(word) }, model);
 
 /** A paragraph with its fixes put in, as it reads. */
 function fixed(piece: ProofPiece, got: Extract<DocProof, { status: "checked" }>): string {

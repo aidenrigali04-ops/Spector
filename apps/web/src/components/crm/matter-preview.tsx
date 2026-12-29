@@ -9,6 +9,7 @@ import type { RecordRef } from "@/server/crm/timeline";
 import { useShell } from "../shell/shell-context";
 import { Badge, Button, Tip, type BadgeTone } from "../ui";
 import { DateCell, EmptyCell, TimeCell } from "./cells";
+import { NextStep } from "./next-step";
 import { ActivityProvider, itemKey, useActivityActions } from "./log-sheets";
 import { Block, Empty, more, OpenRecordLink, PreviewLoad } from "./preview-parts";
 import { dateOnly, MATTER_STATUS, OPPOSED, PARTY_ROLE, PersonValue, Prop, UpcomingTasks } from "./record-parts";
@@ -136,6 +137,8 @@ function SummaryBody({ summary }: { summary: MatterSummary }) {
           <TimeCell at={matter.lastActivityAt} now={now} timeZone={timeZone} empty="No activity" />
         </Prop>
       </dl>
+
+      {summary.nextStep ? <NextStep matterId={matter.id} viewerId={summary.choices.viewerId} timeZone={timeZone} context={taskContext} /> : null}
 
       <Block title="Upcoming" count={summary.upcomingCount} more={more(summary.upcomingCount, summary.upcoming.length, "open tasks", record)}>
         <UpcomingTasks tasks={summary.upcoming} now={now} timeZone={timeZone} context={taskContext} empty={<Empty>No open tasks.</Empty>} />

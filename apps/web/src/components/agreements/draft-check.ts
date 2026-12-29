@@ -4,23 +4,25 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { OFFLINE_COPY } from "../ai/asking";
 import { UNSAVED } from "./card-words";
 
-/** One reading of a draft: what it found, or why there's nothing to show. */
-export type Check<T> = { status: "asking" } | { status: "failed"; message: string; from: number } | { status: "done"; found: T; run: number };
 export interface DraftCheck<T> {
-  /** Null until it's first asked for. */
-  check: Check<T> | null;
+  /** What it found, and after it what the rest of a long draft had, as each part was read. It stays until the draft has been read again. */
+  readings: readonly { found: T; run: number }[];
+  /** It's reading now, or couldn't. `rest`: from where the last reading ended. Null when there's nothing to say. */
+  now: ({ status: "asking" } | { status: "failed"; message: string }) & { rest: boolean } | null;
   run: (from?: number) => void;
-  /** Stops it, or takes away what it found. */
+  /** Stops the reading on its way. What was found before stays. */
+  stop: () => void;
+  /** Stops it, and takes away what it found. */
   clear: () => void;
 }
 
 /**
- * A draft read by Spector, and what it found (AI in Agreements, parts 3 and 4), kept while the panel is put away.
- * `route` is what's asked, and its answer has what was found under `as`. `asks` counts the times it was asked for
- * elsewhere on the page.
+ * A draft read by Spector, and what it found (AI in Agreements), kept while the panel is put away. `route` is what's
+ * asked, and its answer has what was found under `holds`. `asks` counts the times it was asked for elsewhere on the page.
  */
-export function useDraftCheck<T>(route: string, as: string, asks: number, settle: () => Promise<boolean>): DraftCheck<T> {
-  const [check, setCheck] = useState<Check<T> | null>(null);
+export function useDraftCheck<T extends object>(route: string, holds: keyof T & string, asks: number, settle: () => Promise<boolean>): DraftCheck<T> {
+  const [readings, setReadings] = useState<DraftCheck<T>["readings"]>([]);
+  const [now, setNow] = useState<DraftCheck<T>["now"]>(null);
   const running = useRef<AbortController | null>(null);
   const runs = useRef(0);
 
@@ -28,32 +30,41 @@ export function useDraftCheck<T>(route: string, as: string, asks: number, settle
     async (from = 0) => {
       if (running.current) return;
       const asked = (running.current = new AbortController());
-      setCheck({ status: "asking" });
-      const end = (next: Check<T> | null) => {
-        if (running.current !== asked) return;
+      const rest = from > 0;
+      setNow({ status: "asking", rest });
+      /** False once it was stopped: what comes of it then isn't shown. */
+      const over = () => {
+        if (running.current !== asked) return false;
         running.current = null;
-        setCheck(next);
+        return true;
       };
-      const failed = (message: string) => end({ status: "failed", message, from });
+      const failed = (message: string) => over() && setNow({ status: "failed", message, rest });
       try {
         // It reads the last save.
         if (!(await settle())) return failed(UNSAVED);
         if (asked.signal.aborted) return;
         const response = await fetch(route, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ from }), signal: asked.signal });
-        const body = (await response.json().catch(() => null)) as ({ error?: string } & Record<string, unknown>) | null;
-        if (response.ok && body?.[as]) end({ status: "done", found: body[as] as T, run: ++runs.current });
-        else failed(body?.error ?? OFFLINE_COPY);
+        const body = (await response.json().catch(() => null)) as (Partial<T> & { error?: string }) | null;
+        if (!response.ok || !body?.[holds]) return failed(body?.error ?? OFFLINE_COPY);
+        if (!over()) return;
+        const reading = { found: body as T, run: ++runs.current };
+        setNow(null);
+        setReadings((was) => (rest ? [...was, reading] : [reading]));
       } catch {
         failed(OFFLINE_COPY);
       }
     },
-    [route, as, settle],
+    [route, holds, settle],
   );
-  const clear = useCallback(() => {
+  const stop = useCallback(() => {
     running.current?.abort();
     running.current = null;
-    setCheck(null);
+    setNow(null);
   }, []);
+  const clear = useCallback(() => {
+    stop();
+    setReadings([]);
+  }, [stop]);
 
   const taken = useRef(0);
   useEffect(() => {
@@ -65,7 +76,8 @@ export function useDraftCheck<T>(route: string, as: string, asks: number, settle
     });
     return () => clearTimeout(timer);
   }, [asks, run]);
-  useEffect(() => () => running.current?.abort(), []);
+  // The page may be shown again as it was left: one that was on its way has stopped, and can be asked for again.
+  useEffect(() => stop, [stop]);
 
-  return { check, run: (from) => void run(from), clear };
+  return { readings, now, run: (from) => void run(from), stop, clear };
 }

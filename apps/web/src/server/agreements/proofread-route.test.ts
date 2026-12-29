@@ -83,7 +83,7 @@ const proofread = async (id: string, body: unknown = {}, headers: Record<string,
     new Request(`${ORIGIN}/api/agreements/${id}/proofread`, { method: "POST", headers: { host: "localhost:3000", ...headers }, body: JSON.stringify(body) }),
     { params: Promise.resolve({ id }) } as never,
   );
-  return { status: res.status, cache: res.headers.get("cache-control"), body: (await res.json()) as { proof?: DocProof; error?: string } };
+  return { status: res.status, cache: res.headers.get("cache-control"), body: (await res.json()) as { proof?: DocProof; reads?: { values: Record<string, string>; roles: Record<string, string> }; error?: string } };
 };
 const logged = async () =>
   (await db.asServer((q) => q.query<{ purpose: string; memberId: string; outcome: string }>(`select purpose, member_id as "memberId", outcome from public.ai_work_log where purpose = 'agreements_proofread' order by id desc`))).rows;
@@ -144,8 +144,9 @@ describe("proofreading a draft agreement", () => {
 
   it("is given the values and the signers' fields as what isn't its to change, and no record of the client's", async () => {
     const id = await copy();
-    const { variables } = await detail(id);
-    expect((await proofread(id)).body.proof).toEqual({ status: "checked", fixes: [], next: null, skipped: [] });
+    const { variables, recipients } = await detail(id);
+    // With what each was given as, so the page finds the words again when its own values are older.
+    expect((await proofread(id)).body).toEqual({ proof: { status: "checked", fixes: [], next: null, skipped: [] }, reads: { values: variables, roles: partyNames(recipients) } });
     expect(asked[0]).toMatch(new RegExp(`<keep n=[^>]+>${variables["Client.Name"]!.replace(".", "\\.")}</keep>`));
     // Where people sign there's nothing to read.
     expect(asked[0]).not.toMatch(/Signature|Date signed/);

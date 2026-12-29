@@ -1,10 +1,10 @@
-import { agreementsFixtureModel, proofread } from "@spector/brain";
+import { agreementsFixtureModel, proofreadAgreement } from "@spector/brain";
 import { bodyText, proofPart, type DocProof } from "@spector/core/docs";
 import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { aiFeatureOn } from "@/lib/ai-features";
 import { currentMember } from "@/lib/member";
-import { draftToRead, namesOnFile } from "@/server/agreements/reading";
+import { draftToRead, namesOnFile, type DraftRead } from "@/server/agreements/reading";
 import { runAiFeature } from "@/server/ai/run";
 import { fromThisSite } from "@/server/docs/from-this-site";
 import { misspelledFor } from "@/server/docs/misspelled";
@@ -13,7 +13,7 @@ import { misspelledFor } from "@/server/docs/misspelled";
 export const maxDuration = 300;
 
 const PRIVATE = { "Cache-Control": "private, no-store" };
-const answer = (body: { proof: DocProof } | { error: string }, status = 200) => Response.json(body, { status, headers: PRIVATE });
+const answer = (body: { proof: DocProof; reads: DraftRead["reads"] } | { error: string }, status = 200) => Response.json(body, { status, headers: PRIVATE });
 
 /** The paragraph it goes on from: one part of a long agreement is read at a time. */
 const Ask = z.object({ from: z.number().int().min(0).max(1_000_000).default(0) }).strict();
@@ -23,7 +23,7 @@ const FAILED = "Spector couldn't proofread this. Try again.";
 const HELD = { sent: "This agreement has been sent, so its text can't change.", view: "Only someone who can edit this agreement can proofread it." };
 
 /**
- * Proofreads a draft agreement: { from } in, { proof } out, by the rules a document is proofread by
+ * Proofreads a draft agreement: { from } in, { proof, reads } out, by the rules a document is proofread by
  * (packages/brain/src/features/docs/proofread.ts). It reads the last save, which the editor makes first, as the person
  * asking. It changes nothing: a fix is their own edit of the draft, made when they press Fix and saved as any other
  * (saveAgreementBody). Its values, its signers' fields and its fee table are never touched. Only for a draft they may edit.
@@ -39,11 +39,11 @@ export async function POST(request: Request, ctx: RouteContext<"/api/agreements/
     const read = await draftToRead((await ctx.params).id);
     if (!read) return answer({ error: NOT_FOUND }, 404);
     if ("bar" in read) return answer({ error: HELD[read.bar] }, read.bar === "sent" ? 409 : 403);
-    const { agreement, content, passages, fees } = read;
+    const { agreement, content, passages, fees, reads } = read;
     const part = proofPart(content, body.data.from);
     if (passages.length > fees) part.skipped.push("fees");
     // Nothing to read uses none of the day's questions.
-    if (!part.pieces.length) return answer({ proof: body.data.from ? { status: "checked", fixes: [], next: null, skipped: part.skipped } : { status: "empty" } });
+    if (!part.pieces.length) return answer({ proof: body.data.from ? { status: "checked", fixes: [], next: null, skipped: part.skipped } : { status: "empty" }, reads });
     const misspelled = await misspelledFor(member);
     const run = await runAiFeature({
       feature: "agreements-proofread",
@@ -53,9 +53,9 @@ export async function POST(request: Request, ctx: RouteContext<"/api/agreements/
       signal: request.signal,
       recorded: agreementsFixtureModel,
       call: (model, context) =>
-        proofread({ title: agreement.title, part, words: bodyText(content), names: namesOnFile(agreement), misspelled, purpose: "agreements_proofread", context, signal: request.signal }, model),
+        proofreadAgreement({ title: agreement.title, part, words: bodyText(content), names: namesOnFile(agreement), misspelled, context, signal: request.signal }, model),
     });
-    return run.ok ? answer({ proof: run.data }) : answer({ error: run.message }, run.status);
+    return run.ok ? answer({ proof: run.data, reads }) : answer({ error: run.message }, run.status);
   } catch (err) {
     unstable_rethrow(err);
     console.error("[spector] Couldn't proofread an agreement", (err as Error)?.name);

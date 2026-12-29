@@ -1,5 +1,5 @@
 import "server-only";
-import { agreementPassages, partyNames, standInsOf, type StandIns } from "@spector/core/agreements";
+import { agreementPassages, partyNames, standInsOf, type StandIns, type VariableValues } from "@spector/core/agreements";
 import type { DocJSON, DocPassage } from "@spector/core/docs";
 import { viewOnly } from "@/server/crm/view-only";
 import { asViewer } from "@/server/sql";
@@ -20,6 +20,8 @@ export interface DraftRead {
   fees: number;
   /** What its variables and fields read as in them. */
   stands: StandIns;
+  /** The values and names those come from, for the page to find the same words again: its own may be older. */
+  reads: { values: VariableValues; roles: Record<string, string> };
 }
 
 /** Null when it isn't there for them, or is in the trash. `bar`: they may read it and not change it, or it has been sent. */
@@ -30,11 +32,11 @@ export async function draftToRead(id: string): Promise<DraftRead | { bar: "sent"
   if (await (agreement.matter_id ? viewOnly("matter", agreement.matter_id) : viewOnly("client", agreement.client_id))) return { bar: "view" };
   const roles = partyNames(agreement.recipients);
   const { content, passages, fees } = agreementPassages(agreement.content, agreement.variables, roles);
-  return { agreement, content, passages, fees, stands: standInsOf(agreement.content, agreement.variables, roles) };
+  return { agreement, content, passages, fees, stands: standInsOf(agreement.content, agreement.variables, roles), reads: { values: agreement.variables, roles } };
 }
 
 /** A value longer than this is a sentence, not a name. */
 const NAME_MAX = 80;
-/** Who and what it's about, as the firm has them on file: no fix touches a word of one, wherever it's typed, and none is a term. */
+/** Who and what it's about, as the firm has them on file, however long: no fix touches a word of one, wherever it's typed, and none is a term. */
 export const namesOnFile = ({ client_name, matter_title, recipients, variables }: AgreementDetail): string[] =>
-  [client_name, matter_title, ...recipients.map((r) => r.name), ...Object.values(variables)].filter((name): name is string => Boolean(name) && name!.length <= NAME_MAX);
+  [client_name, matter_title, ...recipients.map((r) => r.name), ...Object.values(variables).filter((value) => value.length <= NAME_MAX)].filter((name): name is string => Boolean(name));

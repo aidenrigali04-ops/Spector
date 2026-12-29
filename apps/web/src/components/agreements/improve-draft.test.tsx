@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
-import { agreementPassages, allPieces, fixIn, markupToDoc, partyNames, readableBody, sectionsMissing, type DraftGaps, type PMDoc } from "@spector/core/agreements";
-import type { DocJSON } from "@spector/core/docs";
+import { agreementPassages, allPieces, fixIn, markupToDoc, partyNames, sectionsMissing, type DraftGaps } from "@spector/core/agreements";
 import type { Editor } from "@tiptap/core";
 import { act, useCallback, useState, type ContextType } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -23,7 +22,7 @@ const DRAFT = markupToDoc(MARKUP);
 const TEMPLATE = markupToDoc("# Terms\n\n## Payment\n\nX.\n\n## Disputes\n\nThe parties meet to settle a dispute before either one files a claim. [[initials:client]]\n\n## Notices\n\nBy email.");
 const VALUES = { "Client.Name": "Tidewell" };
 const RECIPIENTS = [{ role_key: "client", name: "Jordan Pike" }];
-const reads = (content: DocJSON) => readableBody(content as PMDoc, VALUES, partyNames(RECIPIENTS)) as DocJSON;
+const READS = { values: VALUES, roles: partyNames(RECIPIENTS) };
 const { content, passages } = agreementPassages(DRAFT, VALUES);
 const pieces = allPieces(content);
 const at = (words: string, now: string) => {
@@ -84,7 +83,7 @@ function Page({ asks, why, writes }: { asks: number; why: string | null; writes:
     <ShellContext.Provider value={{ notify } as unknown as ContextType<typeof ShellContext>}>
       <TooltipProvider>
         <AgreementEditor doc={DRAFT} facts={{ variables: VALUES, recipients: [], roleLabels: {} }} onChange={() => {}} onReady={onReady} />
-        <ImproveDraft checking={checking} host={{ editor: ready, why, reads, onShow, asRead: { values: VALUES, roles: {} }, toText: (show) => show(), onWrite: writes ? onWrite : null }} />
+        <ImproveDraft checking={checking} host={{ editor: ready, why, onShow, toText: (show) => show(), onWrite: writes ? onWrite : null }} />
       </TooltipProvider>
     </ShellContext.Provider>
   );
@@ -100,7 +99,7 @@ const body = () => editor.getText({ blockSeparator: "\n" });
 
 beforeEach(() => {
   vi.stubGlobal("fetch", fetched);
-  fetched.mockImplementation(async () => Response.json({ found: FOUND }));
+  fetched.mockImplementation(async () => Response.json({ found: FOUND, reads: READS }));
   document.body.innerHTML = "<div id=r></div>";
   root = createRoot(document.getElementById("r")!);
 });
@@ -119,7 +118,7 @@ describe("a draft's loose ends", () => {
     expect(said).toContain("its sections against “Standard terms”. It isn't a legal review");
     await press("Show it in the text: “Customer”");
     expect(editor.state.selection.empty).toBe(false);
-    fetched.mockImplementation(async () => Response.json({ found: { status: "checked", gaps: [], template: null } }));
+    fetched.mockImplementation(async () => Response.json({ found: { status: "checked", gaps: [], template: null }, reads: READS }));
     await press("Check it again");
     expect(document.body.textContent).toContain("Spector found no loose ends.");
     expect(document.body.textContent).toContain("It has no template to compare it with.");

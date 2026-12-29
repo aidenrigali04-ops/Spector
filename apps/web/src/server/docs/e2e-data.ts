@@ -95,6 +95,8 @@ export const e2eOp = z.discriminatedUnion("op", [
     name: z.string(),
     status: z.enum(["intake", "open", "closed"]).optional(),
   }),
+  /** A matter in intake that has sat `days` in the first of its stages that has a limit. */
+  z.object({ op: z.literal("stallMatter"), id: uuid, days: z.number().int().positive() }),
   /** Deletes for good: these documents, or those whose title starts with a prefix. */
   z.object({
     op: z.literal("deleteDocuments"),
@@ -334,6 +336,15 @@ export async function runE2eOp(q: Queryable, op: E2eOp): Promise<unknown> {
       );
       return made.id;
     }
+    case "stallMatter":
+      await q.query(
+        `update public.matters m set intake_stage_id = (select s.id from public.pipeline_stages s join public.pipelines p on p.id = s.pipeline_id
+           where p.workspace_id = $1 and p.kind = 'intake' and s.stalled_after_days is not null order by s.position limit 1)
+         where m.workspace_id = $1 and m.id = $2`,
+        [firm, op.id],
+      );
+      await q.query("update public.matters set intake_entered_at = now() - make_interval(days => $3) where workspace_id = $1 and id = $2", [firm, op.id, op.days]);
+      return null;
     case "addMatter": {
       const c = await must(
         row<{ id: string }>(
