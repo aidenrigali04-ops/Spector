@@ -153,7 +153,7 @@ function CreditForm({
   };
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-5" noValidate>
+    <form onSubmit={submit} onChange={() => setError(null)} className="flex flex-col gap-5" noValidate>
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-1.5 text-sm font-medium text-ink">What to credit</legend>
         {lines.length > 0 ? (

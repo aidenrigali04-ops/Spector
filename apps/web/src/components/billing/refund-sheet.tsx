@@ -112,7 +112,7 @@ function RefundForm({ invoice, payment, close }: { invoice: InvoiceDetail; payme
   };
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-5" noValidate>
+    <form onSubmit={submit} onChange={() => setError(null)} className="flex flex-col gap-5" noValidate>
       <Field label="Amount" hint={`Up to ${formatMoney(left)}. ${refundWay(payment)}`}>
         {({ id, describedBy }) => <Input id={id} aria-describedby={describedBy} inputMode="decimal" leading="$" value={amount} onChange={(e) => setAmount(e.target.value)} />}
       </Field>
@@ -224,7 +224,7 @@ export function RecordRefundSent({ refund, today }: { refund: InvoiceRefund; tod
       title="Record a refund you sent"
       description={`${formatMoney(refund.amountCents)} owed back to the client${refund.fromAccount === "trust" ? ", out of trust" : ""}`}
     >
-      <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
+      <form onSubmit={submit} onChange={() => setError(null)} className="flex flex-col gap-4" noValidate>
         <div className="flex flex-col gap-1.5">
           <span className="text-sm font-medium text-ink">Method</span>
           <Segmented aria-label="Method" fill value={method} onValueChange={setMethod} options={SENT_METHODS} />
