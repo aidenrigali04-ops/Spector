@@ -24,6 +24,7 @@ import { ChecksEnv } from "./env";
 import { localDataDir } from "./local-db";
 import {
   appCaseIndex,
+  appCaseText,
   chooseAppSpendStore,
   productionLiveRefusal,
   pruneSharedSourceCache,
@@ -264,10 +265,12 @@ export function treatmentMinuteRequests(env: Env = process.env): number {
 export function liveSourceDeps(env: Env = process.env): SourceDeps {
   const token = env.COURTLISTENER_API_TOKEN?.trim();
   const caseIndex = appCaseIndex(env);
+  const caseText = appCaseText(env);
   return {
     fetch,
     cache: liveSourceCache(env),
     ...(caseIndex ? { caseIndex } : {}),
+    ...(caseText ? { caseText } : {}),
     rememberRateLimits: true,
     treatmentHourlyRequests: treatmentHourlyRequests(env),
     treatmentMinuteRequests: treatmentMinuteRequests(env),

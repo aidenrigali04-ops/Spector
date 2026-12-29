@@ -51,7 +51,7 @@ The product is built as modules, each modeled on a product people already know. 
 
 ## Right now
 
-Dec 29, about 1 pm Pacific, after #420 merged. The newest migration on `main`, and on the live database, was then `20261228001583_read_a_page_again.sql`. A new one takes `20261228001585` or later: ask Merge desk. **Only Merge desk edits this section,** except E1's updates at its end. In a pull request, change your module's own lines under "Where each module stands" and leave this part alone: its tables were making every open pull request conflict with the next. Where it disagrees with a module's own lines below, this one is newer, and `gh pr list` is newer still.
+Dec 29, about 1 pm Pacific, after #420 merged. The newest migration on `main`, and on the live database, was then `20261228001583_read_a_page_again.sql`. A new one takes `20261228001588` or later: ask Merge desk. **Only Merge desk edits this section,** except E1's updates at its end. In a pull request, change your module's own lines under "Where each module stands" and leave this part alone: its tables were making every open pull request conflict with the next. Where it disagrees with a module's own lines below, this one is newer, and `gh pr list` is newer still.
 
 **What's finished goes on (owner, Dec 29).** The owner wants everything that works on for the live site, in every product. Leave something off only if it isn't finished, or needs an account, a key or a decision from the owner. Merging puts it in front of firms: there's no later step that catches a mistake.
 
@@ -156,7 +156,7 @@ Dec 29, about 1 pm Pacific, after #420 merged. The newest migration on `main`, a
 | #426 | Records: a quote is found when a line breaks one of its words in two, and the image says when only part of a passage is marked | None | Its checks, its browser run and the AI owner's review. Merge desk has read it |
 | #278 | Our own copy of the court opinions | At its turn | The owner: it needs a second database. It conflicts with `main`; leave it alone until then |
 
-**Migration numbers already given out:** `20261228001584` to M1 (typing in a page nobody could read). The next free one is `20261228001585`. The live database takes them in number order, so when a later one is ready first, ask Merge desk to swap.
+**Migration numbers already given out:** `20261228001584` to M1 (typing in a page nobody could read). The next free one is `20261228001588`. The live database takes them in number order, so when a later one is ready first, ask Merge desk to swap.
 
 **A test whose rows need an order gives each row its own time.** PGlite's clock ticks in milliseconds, so rows saved one after another can share one, and then which comes first is chance. Some tables set `created_at` themselves and ignore the one they're given (`matter_facts` does): there, wait for the clock to tick between rows.
 
