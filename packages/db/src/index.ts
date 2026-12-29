@@ -241,9 +241,13 @@ export {
   RECORD_MAX_PAGES,
   RECORD_NAME_MAX,
   RECORD_TYPES,
+  readUnreadPage,
   removeRecord,
   restoreRecord,
+  retryRecordProcessing,
   startRecordProcessing,
+  unreadPageCounts,
+  unreadRecordPages,
   WORD_TYPE,
   searchRecordPages,
   type RecordPageHit,
@@ -287,6 +291,9 @@ export {
   type RecordStatus,
   type RecordToProcess,
   type RecordType,
+  type SecondReading,
+  type UnreadPage,
+  type UnreadPageResult,
 } from "./repo/evidence";
 export {
   addDiscoveryItem,

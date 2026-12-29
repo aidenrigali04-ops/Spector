@@ -3,6 +3,7 @@ import {
   ingestBatch,
   publicErrorMessage,
   readerIsBusy,
+  readPagesAgain,
   RECORD_BATCH_PAGES,
   VerifyBusyError,
   VerifyRejectedError,
@@ -13,13 +14,17 @@ import {
   failRecordProcessing,
   finishRecordProcessing,
   highestRecordPage,
+  readUnreadPage,
+  unreadRecordPages,
   WORD_TYPE,
   writeRecordPages,
+  type SecondReading,
 } from "@spector/db";
 import { createHash } from "node:crypto";
 import { getStepMetadata, RetryableError } from "workflow";
 import { firmDbFromEnv } from "@/lib/db";
 import { evidenceStore } from "@/lib/evidence-storage";
+import { COULD_NOT_READ, DECLINED_PAGE, PAGES_LEFT, SPENDING_LIMIT } from "@/lib/record-reasons";
 import { ingestDeps, type IngestActor } from "@/lib/records-deps";
 import { readWordPages, WordPagesError } from "@/server/records/word-pages";
 
@@ -30,12 +35,12 @@ import { readWordPages, WordPagesError } from "@/server/records/word-pages";
 
 export interface IngestRecordInput extends IngestActor {
   fileId: string;
+  /** Somebody asked for it to be read a second time, and what for. The actor is whoever asked. */
+  again?: SecondReading;
 }
 
 /** A batch's result: the record's page count and the next page to read, or why the record can't be read. */
 export type BatchResult = { ok: true; pageCount: number; next: number } | { ok: false; reason: string };
-
-const COULD_NOT_READ = "Spector couldn't read this record. Remove it and add it again.";
 
 /** Tries before a fault nobody expects ends the reading. What passes by itself is waited for much longer. */
 const TRIES = 4;
@@ -68,7 +73,8 @@ function refusal(err: unknown, claim: RecordClaim): BatchResult {
       if (!(err instanceof BrainError)) throw err;
     }
   }
-  if (err instanceof BrainError) return { ok: false, reason: publicErrorMessage(err) };
+  if (err instanceof BrainError && err.code === "config") return { ok: false, reason: publicErrorMessage(err) };
+  if (err instanceof BrainError && err.code === "spend_cap") return { ok: false, reason: SPENDING_LIMIT };
   console.error("A record couldn't be processed.", { fileId: claim.id, error: err instanceof Error ? err.name : "unknown" });
   return { ok: false, reason: COULD_NOT_READ };
 }
@@ -126,6 +132,38 @@ export async function readBatchStep(input: IngestRecordInput, claim: RecordClaim
 }
 readBatchStep.maxRetries = WAITS;
 
+/** A second reading's batch: the last page it looked at, null when none is left, or why it stopped. */
+export type UnreadResult = { ok: true; after: number | null } | { ok: false; reason: string };
+
+/**
+ * Reads the next of a record's pages that were left unread because its client had said no to AI use, after page
+ * `after`. Each is stored as it's read, so a retry goes on with the ones that are left. The client is asked about again
+ * before each page, as at first: one who says no meanwhile has the rest left as they are.
+ */
+export async function readUnreadStep(input: IngestRecordInput, claim: RecordClaim, after: number): Promise<UnreadResult> {
+  "use step";
+  let deps: Awaited<ReturnType<typeof ingestDeps>> | undefined;
+  try {
+    const db = await database();
+    const unread = await unreadRecordPages(db, claim.id, DECLINED_PAGE, after, RECORD_BATCH_PAGES);
+    const first = unread[0];
+    if (!first) return { ok: true, after: null };
+    const batch = new Map(unread.filter((p) => p.pageNo < first.pageNo + RECORD_BATCH_PAGES).map((p) => [p.pageNo, p.revision]));
+    deps = await ingestDeps(input);
+    for (const page of await readPagesAgain(deps, claim, [...batch.keys()])) {
+      if (page.qualityReason !== DECLINED_PAGE) await readUnreadPage(db, input.memberId, claim.id, batch.get(page.pageNo)!, page);
+    }
+    return { ok: true, after: Math.max(...batch.keys()) };
+  } catch (err) {
+    if (err instanceof VerifyRejectedError) return { ok: false, reason: PAGES_LEFT };
+    const refused = refusal(err, claim);
+    return { ok: false, reason: refused.ok || refused.reason === COULD_NOT_READ ? PAGES_LEFT : refused.reason };
+  } finally {
+    if (deps) await deps.flush();
+  }
+}
+readUnreadStep.maxRetries = WAITS;
+
 /** What the verify service says of a file it can't fetch, or that isn't the one that was filed. */
 const NOT_STORED = "The record wasn't found in storage. Remove it and add it again.";
 const NOT_THE_SAME = "The uploaded file doesn't match the record that was filed.";
@@ -156,9 +194,10 @@ export async function readWordStep(claim: RecordClaim): Promise<BatchResult> {
   }
 }
 
-export async function finishRecordStep(input: IngestRecordInput): Promise<void> {
+/** Marks the record ready; `note` is what a second reading of it couldn't do. */
+export async function finishRecordStep(input: IngestRecordInput, note: string | null = null): Promise<void> {
   "use step";
-  await onceItAnswers(async () => finishRecordProcessing(await database(), input.fileId));
+  await onceItAnswers(async () => finishRecordProcessing(await database(), input.fileId, note));
 }
 finishRecordStep.maxRetries = DATABASE_WAITS;
 

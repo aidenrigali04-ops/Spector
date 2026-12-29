@@ -6,6 +6,7 @@ import {
   classifyPage,
   ingestRecord,
   readPageImage,
+  readPagesAgain,
   type IngestDeps,
   type PageImageReading,
   type VerifyRecordPage,
@@ -268,6 +269,33 @@ describe("ingestRecord", () => {
     const dup = classifyPage(page, null, { pageId: "p", pageNo: 3, fileName: "n".repeat(300) });
     expect(dup.quality).toBe("duplicate");
     expect(dup.qualityReason!.length).toBeLessThanOrEqual(300);
+  });
+
+  describe("reading some of a record's pages again", () => {
+    const claim = { id: "r1", workspaceId: "f", matterId: "m", sha256: "a".repeat(64), bytes: 10, storagePath: "f/m/r1.pdf" };
+    const scans = (n: number) => Array.from({ length: n }, (_, i) => page({ page_no: i + 1, text: "", chars: 0, needs_ocr: true, image_hash: String(i + 1).padStart(16, "0") }));
+    const from = (pages: VerifyRecordPage[]) => async (req: { first_page: number; last_page: number }) => ({ page_count: pages.length, pages: pages.filter((p) => p.page_no >= req.first_page && p.page_no <= req.last_page) });
+
+    it("reads the images of those pages only, stores nothing, and gives back what each says now", async () => {
+      const readImage = vi.fn(async (_png: string, _claim: unknown, pageNo: number) => ocr({ text: `Page ${pageNo}. ${ocr().text}` }));
+      const { deps, written } = fakeDeps({ readPages: from(scans(6)), readImage });
+      const pages = await readPagesAgain(deps, claim, [5, 2]);
+      expect(pages.map((p) => [p.pageNo, p.quality, p.text.slice(0, 7)])).toEqual([[2, "ok", "Page 2."], [5, "ok", "Page 5."]]);
+      expect(readImage.mock.calls.map((c) => c[2]).sort()).toEqual([2, 5]);
+      expect(written).toEqual([]);
+      expect(await readPagesAgain(deps, claim, [])).toEqual([]);
+    });
+
+    it("one that repeats another keeps its own text and says which: what a stored page points at doesn't change", async () => {
+      const [first, second] = scans(2);
+      const { deps } = fakeDeps({
+        readPages: from([first!, { ...second!, hard_to_read: true }]),
+        knownPages: async () => [{ pageId: "p-9", fileId: "r9", fileName: "ER records.pdf", pageNo: 7, imageHash: second!.image_hash, text: ocr().text }],
+      });
+      const [page] = await readPagesAgain(deps, claim, [2]);
+      expect(page).toMatchObject({ quality: "low_confidence", text: ocr().text, qualityReason: "The page is blurred, dark or faint. Same as page 7 of ER records.pdf" });
+      expect(page).not.toHaveProperty("duplicateOfPageId");
+    });
   });
 
   it("does nothing for a record that isn't queued or processing", async () => {

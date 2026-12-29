@@ -43,7 +43,7 @@ The product is built as modules, each modeled on a product people already know. 
   - Slice 2, part 6 (`integrations/browser-spec`, no migration, Dec 29): HubSpot from beginning to end in a browser, with a made-up WorkOS and HubSpot (`pnpm e2e:integrations`). Only that project's server has a tool turned on. It found that connecting again within 30 seconds of a stop didn't carry on (#408), which is fixed.
   - Next: what's left of Slice 2, in the order integrations.md gives ("Not built yet").
 
-**Case Review** ([cr-case-review.md](cr-case-review.md)). Open since Dec 28, when the owner asked for every unfinished slice to be finished; nobody has it yet. Slices 1 and 2 overlap M0's D4 to D6, so start by writing down what's really left. Slices 3 to 5 hold the parts that only suit personal injury (chronology, providers, records tracker and bill lines), and other practice areas come later.
+**Case Review** ([cr-case-review.md](cr-case-review.md)). The M1 owner has Slices 1 and 2 since Dec 29; what was left of them is three parts, listed at the top of §3 there. Part 1 (the notice of what's kept, and reading a record again) is built, part 2 (the passage on the page image, printed page numbers) is next, and part 3 (deleting a closed matter's records for good) waits for the owner. Slices 3 to 5 hold the parts that only suit personal injury (chronology, providers, records tracker and bill lines) and wait for the owner; other practice areas come later.
 
 [OPEN-ITEMS.md](../OPEN-ITEMS.md) has the smaller things parked along the way. Each slice adds its own section.
 

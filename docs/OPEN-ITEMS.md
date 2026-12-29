@@ -1708,6 +1708,15 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - Cleanup reads the first 5,000 clients and the first 5,000 people by name.
 - What Cleanup found is kept while the page is open, and is gone on a reload. What was accepted or dismissed stays.
 
+### From Case Review, what's kept and a second reading (2026-12-29)
+
+- The Records tab's notice says removing a record and closing the matter delete nothing, because that's what the code does. Its wording changes with the slice that deletes a closed matter's records for good (part 3 in cr-case-review.md §3), and has to change in the same PR.
+- A page nobody could read keeps saying so: a person can't type its text in (`correct_record_page_text` only corrects a page that has some). Only pages left unread because the client declined AI use are offered a second reading.
+- Whether a failed record offers "Try again" is decided by its stored reason (`apps/web/src/lib/record-reasons.ts`). A new reason that may pass has to be added to that list, or the button isn't there.
+- A second reading asks before it starts because scanned pages are a paid reading, but it can't say how many a failed record has left: that's only known once the file is opened.
+- While a ready record's unread pages are being read, its status is "processing", so search, chat and the reviews leave the whole record out until it's done. The dialog says so. Keeping its other pages in use meanwhile needs a state of its own.
+- The database tests for two second readings at once run on one connection, so they check the outcome and not the lock.
+
 ### From M6, Improve it and Fill in the blanks (2026-12-29)
 
 - Improve it takes away a change once what it was copied from has changed. A variable somebody else changes is known here only once the page has refreshed: until then the old value is still offered, for a person to press, and undo takes it back.
@@ -1716,5 +1725,4 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 
 ### From Case Review, record reading and the client's AI choice (2026-12-29)
 
-- A scanned page that wasn't read because its client declined AI use stays unread if they allow it later. Removing the record and adding it again reads it, and a page's text can always be typed in.
 - The connector doesn't open a matter whose client declined, so its citations can't be checked together with that matter's facts. The citations alone can be, if the text doesn't name the client.
