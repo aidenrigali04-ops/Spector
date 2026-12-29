@@ -19,6 +19,7 @@ import { docsTranslate } from "./docs-translate";
 import { docsHandOn } from "./docs-hand-on";
 import { docsComments } from "./docs-comments";
 import { docsRecords } from "./docs-records";
+import { invoicesDraft } from "./invoices-draft";
 import { invoicesPrebill } from "./invoices-prebill";
 import { invoicesTime } from "./invoices-time";
 import { docsRead } from "./docs-read";
@@ -70,6 +71,7 @@ export const FEATURE_EVALS: Readonly<Record<string, FeatureEval>> = {
   [invoicesPrebill.name]: invoicesPrebill,
   [calendarCreate.name]: calendarCreate,
   [invoicesTime.name]: invoicesTime,
+  [invoicesDraft.name]: invoicesDraft,
 };
 
 export interface FeatureOutcome extends FeatureScore {

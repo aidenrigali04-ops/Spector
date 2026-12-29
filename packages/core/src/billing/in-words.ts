@@ -2,7 +2,7 @@ import { matterWords, nearestMatters, type MatterNames } from "../calendar/in-wo
 import { addDays } from "../calendar/week";
 import { fold } from "../crm/search";
 import { isDay, NET_DAYS, termsToText, type Terms } from "./dates";
-import { MAX_CENTS, parseMoney } from "./money";
+import { formatMoney, MAX_CENTS, parseMoney } from "./money";
 
 /*
  * An invoice in words (M5, Slice 6e): "Bill Bellhaven for the contract dispute through December 15, net 15, and leave
@@ -83,10 +83,16 @@ function stretch(words: string, today: string, toward: Toward): Stretch | null {
   if (s === "yesterday") return oneDay(addDays(today, -1));
   if (s === "tomorrow") return oneDay(addDays(today, 1));
 
-  const edge = /^(end|last day|close|start|beginning|first day|first) of (.+)$/.exec(s) ?? /^(month|quarter|year)[- ](end)$/.exec(s)?.toSpliced(0, 3, s, "end", `this ${s.split(/[- ]/)[0]}`);
+  const edge = /^(end|last day|close|start|beginning|first day|first) of (?:the )?(.+)$/.exec(s.replace(/^(month|quarter|year)[- ]end$/, "end of $1"));
   if (edge) {
-    const its = stretch(edge[2]!, today, toward);
-    return its && oneDay(/^(?:end|last|close)/.test(edge[1]!) ? its.to : its.from);
+    const ends = /^(?:end|last|close)/.test(edge[1]!);
+    let its = stretch(edge[2]!, today, toward);
+    if (/^(?:month|quarter|year)$/.test(edge[2]!)) {
+      // "Year end" is this year's and, in January, the last one's.
+      const [last, now] = [stretch(`last ${edge[2]}`, today, toward)!, stretch(`this ${edge[2]}`, today, toward)!];
+      its = ends && toward !== "next" && (toward === "past" ? now.to > today : between(last.to, today) < between(now.to, today)) ? last : now;
+    }
+    return its && oneDay(ends ? its.to : its.from);
   }
 
   const near = /^(this|current|last|past|previous|prior|next) (week|month|quarter|year)$/.exec(s);
@@ -327,9 +333,12 @@ export interface InvoiceInWords {
   work: WorkToBill[];
   /** Of those, the ones that go on at no charge because the words say so. */
   free: string[];
+  /** How many of the matter's unbilled pieces of work stay off it. */
+  stays: number;
   days: WorkDays | null;
   choices: { what: WorkChoice; words: string; work: { id: string; day: string; who: string | null; words: string }[] }[];
-  fees: { id: string | null; words: string; cents: number }[];
+  /** An amount for a cost ("$400 for the filing fee") is an expense, and any other a flat fee. */
+  fees: { id: string | null; kind: "flat_fee" | "expense"; words: string; cents: number }[];
   /** As it's stored. Null for the firm's own. */
   terms: string | null;
   discount: WordsDiscount | null;
@@ -365,6 +374,9 @@ function whoseTime(words: string, work: readonly WorkToBill[], me: string): stri
   return them.length === 1 ? them[0]![0] : null;
 }
 
+const COSTS = /\b(?:(?:filing|recording|court|witness|expert|service|notary) (?:fees?|costs?)|court reporters?|couriers?|postage|copies|copying|airfare|hotels?|mileage|parking|transcripts?|expenses?|costs?)\b/i;
+/** "Send" by itself, as in "send Bellhaven an invoice". */
+const SENDS = /^(?:send|email|finalize|issue)$/i;
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 /** A line for the bill from the lawyer's words for it: "the lease review" is "Lease review". */
 const asALine = (words: string) => {
@@ -389,7 +401,8 @@ export function invoiceInWords(found: InvoiceWordsFound, { work, given, billsTim
   const among = on;
   const choices = (found.work === "none" ? [] : found.choices).map(({ what, words, work: ids }) => {
     const theirs = whoseTime(words, work, me);
-    const its = among.filter((w) => (theirs ? w.who?.id === theirs : ids.includes(w.id)));
+    // "Sam's time" is no expense of Sam's.
+    const its = among.filter((w) => (theirs ? w.who?.id === theirs && (w.kind === "time" || !/\b(?:time|hours?)\b/i.test(words)) : ids.includes(w.id)));
     if (!its.length) notes.push(`None of this work fits “${words}”.`);
     return { what, words, its };
   });
@@ -410,20 +423,27 @@ export function invoiceInWords(found: InvoiceWordsFound, { work, given, billsTim
       continue;
     }
     if (its && its.priceCents !== cents) notes.push(`Your flat fee “${its.name}” has another price. The draft has the one you typed.`);
-    lines.push({ id: its?.id ?? null, words: line, cents });
+    const kind = !its && COSTS.test(line) ? "expense" : "flat_fee";
+    const recorded = kind === "expense" ? on.find((w) => w.kind === "expense" && w.cents === cents) : null;
+    if (recorded) notes.push(`An expense of ${formatMoney(cents)} is already recorded (“${recorded.words}”), so “${line}” may be on the draft twice.`);
+    lines.push({ id: its?.id ?? null, kind, words: line, cents });
   }
 
   const room = LINES - lines.length;
   if (on.length > room) notes.push(`An invoice holds ${LINES} lines, so ${count(on.length - room, "piece of work is", "pieces of work are")} left for another.`);
+  // The hours behind a flat fee aren't billed beside it without a word.
+  const hourly = on.slice(0, room).filter((w) => w.kind === "time" && w.cents > 0 && !free.includes(w.id)).length;
+  if (hourly && lines.some((l) => l.kind === "flat_fee")) notes.push(`The flat fee goes on beside ${count(hourly, "time entry billed", "time entries billed")} by the hour.`);
 
   const terms = found.due === null ? null : dueInWords(found.due, today);
   if (found.due !== null && !terms) notes.push(`“${found.due}” isn't among an invoice's terms (on receipt, Net 15, 30, 45 or 60, or a day to come), so your usual terms stay.`);
   const discount = found.discount === null ? null : discountInWords(found.discount);
   if (found.discount !== null && !discount) notes.push(`Spector can't read a discount in “${found.discount}”, so there's none on the draft.`);
-  for (const words of found.left) notes.push(`Not used: “${words}”.`);
+  for (const words of found.left) notes.push(SENDS.test(words) ? "This only makes a draft. Nothing is sent from here." : `Not used: “${words}”.`);
   return {
     work: on.slice(0, room),
     free,
+    stays: work.length - Math.min(on.length, room),
     days: days && (days.from || days.to) ? days : null,
     choices: choices.filter((c) => c.its.length).map(({ what, words, its }) => ({ what, words, work: its.map((w) => ({ id: w.id, day: w.day, who: w.who?.name ?? null, words: w.words })) })),
     fees: lines,

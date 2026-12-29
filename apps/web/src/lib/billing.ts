@@ -298,6 +298,9 @@ export const STATUS_TONES: Record<DisplayStatus, "neutral" | "blue" | "ok" | "wa
   uncollectible: "neutral",
 };
 
+/** Under an expense on a draft that no recorded expense is behind: it was typed on the invoice. Never printed. */
+export const TYPED_EXPENSE = "Not from a recorded expense";
+
 const DAY = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 
 /** A calendar day (YYYY-MM-DD) as "Mar 25, 2026". */

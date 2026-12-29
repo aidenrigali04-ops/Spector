@@ -29,7 +29,7 @@ import { useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, useSyncExternalStore, type Dispatch } from "react";
 import { checkDraft, draftCredit, finalizeInvoice, moveInvoiceLine, repriceInvoice, requestInvoiceApproval, saveInvoiceDraft, splitInvoiceLine, type Done } from "@/app/(paper)/(app)/invoices/actions";
 import { Button, Callout, Dialog, Field, FOCUS_RING, IconButton, Input, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Segmented, Select, Sheet, Textarea } from "@/components/ui";
-import { formatDay, formatInstantDay, type DraftInput, type InvoiceDetail, type InvoiceDocData, type InvoiceLine, type InvoiceRecipient } from "@/lib/billing";
+import { formatDay, formatInstantDay, TYPED_EXPENSE, type DraftInput, type InvoiceDetail, type InvoiceDocData, type InvoiceLine, type InvoiceRecipient } from "@/lib/billing";
 import type { FlatFee } from "@/lib/billing-lists";
 import { taxNotice, type InvoiceTax, type TaxRate } from "@/lib/billing-tax";
 import type { WorkItem } from "@/lib/billing-time";
@@ -643,6 +643,7 @@ const LineRow = memo(function LineRow({
           value={line.description}
           onChange={(e) => patch({ description: e.target.value })}
         />
+        {line.kind === "expense" && !line.expenseId ? <p className="text-xs text-muted">{TYPED_EXPENSE}</p> : null}
       </Cell>
       <div className="grid grid-cols-2 items-start gap-3 sm:grid-cols-3">
         {time ? (

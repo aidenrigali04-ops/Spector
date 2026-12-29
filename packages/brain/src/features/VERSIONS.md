@@ -106,6 +106,10 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 
 - `2026-12-29.1`: first version. One call on the quick profile's composer, on an agreement that's still a draft. It's given the blanks and empty variables that the client's page, the matter's, the draft's recipients and the firm's rates didn't answer, with the words around each, and the client's records as the client may be told them. How to answer, and what code keeps of it, are Docs' Smart fill's (`blanks.ts`): the model names the record and code copies the value out of it, and two records that differ are both given. One rule is its own: what another agreement or an invoice charged for other work isn't what this one charges. A signer's field is never a blank, and isn't sent. Not run live yet.
 
+## Invoicing: an invoice in words (`invoices/from-words.ts`, `INVOICE_WORDS_PROMPT_VERSION`)
+
+- `2026-12-29.1`: first version. One call on the quick profile's composer: what a lawyer typed to have a matter billed, that matter's unbilled work by number with no hours or amounts, and the names of the firm's flat fees the words may mean, in; which of the typed words are the days, the terms, the discount, the note and the amounts, and which work they mean, out. The matter is found in code before the call. The model writes nothing: code drops a part that wasn't typed and work that wasn't given, works out what the words come to (core's `billing/in-words.ts`), and says which words no part took up. Not run live yet.
+
 ## Invoicing: descriptions for time (`invoices/day-words.ts`, `INVOICE_DAY_WORDS_PROMPT_VERSION`)
 
 - `2026-12-29.2`: what someone else did is theirs, and what's still to do isn't done. Code keeps "filed", "served", "sent" or "signed", said as the person's own act, only when a finished task's name asked for it, the entry's first words say it, or the person's own note of a call opens with it. A description that gives a conclusion ("found that") is dropped. Not run live yet.

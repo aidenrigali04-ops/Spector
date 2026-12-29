@@ -7,6 +7,7 @@ import { InvoicesClosed, InvoicesError, InvoicesIndex } from "@/components/billi
 import { BillingScroll } from "@/components/billing/billing-scroll";
 import { PageFrame } from "@/components/shell/page-frame";
 import { WithMember } from "@/components/shell/signed-in";
+import { aiFeatureOn } from "@/lib/ai-features";
 import { navFeatures } from "@/lib/checks-server";
 import { foundationOn } from "@/lib/member";
 import { toSearchParams } from "@/lib/search-params";
@@ -48,7 +49,7 @@ async function Loader({ searchParams }: Pick<PageProps<"/invoices">, "searchPara
         hasBillingRuns(q),
         hasBillingExports(q),
       ]);
-      return { list, choices, matters, awaiting, runsOn, exportsOn, timeZone: v.firm.timezone };
+      return { list, choices, matters, awaiting, runsOn, exportsOn, timeZone: v.firm.timezone, wordsFor: aiFeatureOn(process.env, "invoices-draft") ? v.id : null };
     });
   } catch (err) {
     unstable_rethrow(err);

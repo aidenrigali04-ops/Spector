@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { reviseInvoice } from "@/app/(paper)/(app)/invoices/correction-actions";
 import { approveInvoice, deleteInvoiceDraft, duplicateInvoice, markInvoiceUncollectible, pauseInvoiceReminders, requestInvoiceApproval, returnInvoice, voidInvoice, type Done } from "@/app/(paper)/(app)/invoices/actions";
-import { lineNote, writtenOffCents, formatDay, formatInstant, formatInstantDay, type CreditNote, type InvoiceDetail, type InvoiceEvent, type InvoiceLine } from "@/lib/billing";
+import { lineNote, TYPED_EXPENSE, writtenOffCents, formatDay, formatInstant, formatInstantDay, type CreditNote, type InvoiceDetail, type InvoiceEvent, type InvoiceLine } from "@/lib/billing";
 import { reminderStepText } from "@/lib/billing-email";
 import type { InvoiceDispute, InvoicePayment, InvoiceRefund } from "@/lib/billing-pay";
 import type { MatterBudget } from "@/server/billing/budget";
@@ -346,7 +346,7 @@ export function InvoicePage({
           return (
             <div key={kind} className="flex flex-col gap-1.5">
               <h3 className="text-sm font-medium text-ink">{title}</h3>
-              {kind === "time" ? <TimeLines lines={lines} increment={invoice.firm.timeIncrementMinutes} hasTax={invoice.tax !== null} /> : <OtherLines lines={lines} label={title} hasTax={invoice.tax !== null} />}
+              {kind === "time" ? <TimeLines lines={lines} increment={invoice.firm.timeIncrementMinutes} hasTax={invoice.tax !== null} /> : <OtherLines lines={lines} label={title} hasTax={invoice.tax !== null} draft={invoice.status === "draft"} />}
             </div>
           );
         })}
@@ -719,7 +719,7 @@ function TimeLines({ lines, increment, hasTax }: { lines: InvoiceLine[]; increme
   );
 }
 
-function OtherLines({ lines, label, hasTax }: { lines: InvoiceLine[]; label: string; hasTax: boolean }) {
+function OtherLines({ lines, label, hasTax, draft }: { lines: InvoiceLine[]; label: string; hasTax: boolean; draft: boolean }) {
   return (
     <Table label={label}>
       <THead>
@@ -740,6 +740,8 @@ function OtherLines({ lines, label, hasTax }: { lines: InvoiceLine[]; label: str
             <TD className="py-2 whitespace-pre-line">
               {l.description}
               {(l.quantity ?? 1) === 1 ? null : <LineFacts of={[`${l.quantity} × ${formatMoney(l.rateCents)}`]} />}
+              {/* For whoever approves it: this cost was typed on the invoice. */}
+              {draft && l.kind === "expense" && !l.expenseId ? <span className="mt-0.5 block text-xs text-muted">{TYPED_EXPENSE}</span> : null}
               <Adjusted line={l} hasTax={hasTax} />
             </TD>
             <TD numeric className={WIDE}>

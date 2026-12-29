@@ -61,6 +61,10 @@ describe("the days", () => {
     expect(daysInWords("in December", "2027-01-04")).toEqual({ from: "2026-12-01", to: "2026-12-31" });
     expect(daysInWords("last month", "2027-01-04")).toEqual({ from: "2026-12-01", to: "2026-12-31" });
     expect(daysInWords("last quarter", "2027-01-04")).toEqual({ from: "2026-10-01", to: "2026-12-31" });
+    expect(daysInWords("through year end", "2027-01-04")).toEqual({ from: null, to: "2026-12-31" });
+    expect(daysInWords("through the end of the month", "2027-01-28")).toEqual({ from: null, to: "2027-01-31" });
+    expect(daysInWords("since the beginning of the year", "2027-01-28")).toEqual({ from: "2027-01-01", to: null });
+    expect(dueInWords("due by month end", "2027-01-04")).toEqual({ kind: "date", date: "2027-01-31" });
     expect(daysInWords("Dec 20 to Jan 3", "2027-01-04")).toEqual({ from: "2026-12-20", to: "2027-01-03" });
     expect(daysInWords("the last month", "2027-03-31")).toEqual({ from: "2027-02-01", to: "2027-02-28" });
     expect(daysInWords("the past 1 month", "2027-03-31")).toEqual({ from: "2027-02-28", to: "2027-03-31" });
@@ -158,7 +162,7 @@ describe("what it comes to", () => {
   const ids = (got: { work: { id: string }[] }) => got.work.map((w) => w.id);
 
   it("takes everything unbilled, and the firm's own terms, when nothing else is said", () => {
-    expect(read({})).toEqual({ work, free: [], days: null, choices: [], fees: [], terms: null, discount: null, memo: null, notes: [] });
+    expect(read({})).toEqual({ work, free: [], stays: 0, days: null, choices: [], fees: [], terms: null, discount: null, memo: null, notes: [] });
   });
 
   it("keeps to the days, and says when it can't work them out", () => {
@@ -183,7 +187,8 @@ describe("what it comes to", () => {
   });
 
   it("works out whose time it is by itself", () => {
-    expect(ids(read({ choices: [{ what: "only", words: "Sam's time", work: ["draft"] }] }))).toEqual(["travel", "call", "copies"]);
+    expect(ids(read({ choices: [{ what: "only", words: "Sam's time", work: ["draft"] }] }))).toEqual(["travel", "call"]);
+    expect(ids(read({ choices: [{ what: "only", words: "Sam", work: [] }] }))).toEqual(["travel", "call", "copies"]);
     expect(ids(read({ choices: [{ what: "leave_out", words: "my hours", work: [] }] }))).toEqual(["travel", "call", "copies"]);
     // More than whose it is: which of them is read, not worked out.
     expect(ids(read({ choices: [{ what: "only", words: "Sam's calls", work: ["call"] }] }))).toEqual(["call"]);
@@ -199,9 +204,19 @@ describe("what it comes to", () => {
 
   it("bills an amount by the words for it, and one of the firm's flat fees as the firm has it", () => {
     const got = read({ work: "none", fees: [{ words: "the lease review", amount: "$2,000", fee: null }, { words: "lease review", amount: null, fee: "review" }] });
-    expect([got.work, got.fees]).toEqual([[], [{ id: null, words: "Lease review", cents: 200_000 }, { id: "review", words: "Review of a commercial lease", cents: 250_000 }]]);
-    const other = read({ fees: [{ words: "lease review", amount: "$2,000", fee: "review" }] });
+    expect([got.work, got.fees]).toEqual([[], [{ id: null, kind: "flat_fee", words: "Lease review", cents: 200_000 }, { id: "review", kind: "flat_fee", words: "Review of a commercial lease", cents: 250_000 }]]);
+    expect(read({ fees: [{ words: "the filing fee", amount: "$400", fee: null }] }).fees).toEqual([{ id: null, kind: "expense", words: "Filing fee", cents: 40_000 }]);
+    // The same cost, recorded and typed, isn't billed twice without a word.
+    const typed = { words: "the copies", amount: "$45", fee: null };
+    expect(read({ fees: [typed] }).notes).toEqual([expect.stringMatching(/^An expense of \$45\.00 is already recorded \(“Copies”\), so “Copies” may be on the draft twice\.$/)]);
+    expect(read({ work: "none", fees: [typed] }).notes).toEqual([]);
+    const other = read({ work: "none", fees: [{ words: "lease review", amount: "$2,000", fee: "review" }] });
     expect([other.fees[0]!.cents, other.notes]).toEqual([200_000, ["Your flat fee “Lease review” has another price. The draft has the one you typed."]]);
+    // Nor are the hours behind a flat fee.
+    const flat = { words: "the lease review", amount: "$2,500", fee: null };
+    expect(read({ fees: [flat] }).notes).toEqual(["The flat fee goes on beside 4 time entries billed by the hour."]);
+    expect(read({ fees: [flat], choices: [{ what: "only", words: "the call", work: ["call"] }] }).notes).toEqual(["The flat fee goes on beside 1 time entry billed by the hour."]);
+    expect(read({ work: "expenses", fees: [flat] }).notes).toEqual([]);
     expect(read({ fees: [{ words: "the closing", amount: null, fee: null }, { words: "the filing", amount: "$200 or $300", fee: null }] })).toMatchObject({
       fees: [],
       notes: ["“the closing” has no amount, so it isn't on the draft.", "Spector can't read one amount in “$200 or $300”, so “the filing” isn't on the draft."],
@@ -210,17 +225,17 @@ describe("what it comes to", () => {
 
   it("has the terms, the discount and the note, and says what it can't use", () => {
     expect(read({ due: "net 15", discount: "10% off", memo: "Thank you" })).toMatchObject({ terms: "net_15", discount: { kind: "percent", basisPoints: 1000 }, memo: "Thank you", notes: [] });
-    expect(read({ due: "net 10", discount: "a little off", left: ["email it Friday"] })).toMatchObject({
+    expect(read({ due: "net 10", discount: "a little off", left: ["email it Friday", "send"] })).toMatchObject({
       terms: null,
       discount: null,
-      notes: ["“net 10” isn't among an invoice's terms (on receipt, Net 15, 30, 45 or 60, or a day to come), so your usual terms stay.", "Spector can't read a discount in “a little off”, so there's none on the draft.", "Not used: “email it Friday”."],
+      notes: ["“net 10” isn't among an invoice's terms (on receipt, Net 15, 30, 45 or 60, or a day to come), so your usual terms stay.", "Spector can't read a discount in “a little off”, so there's none on the draft.", "Not used: “email it Friday”.", "This only makes a draft. Nothing is sent from here."],
     });
   });
 
   it("says when not all of the work was read, or fits", () => {
     const many = Array.from({ length: 510 }, (_, i) => time(`t${i}`, "2026-12-01", dana, `Work ${i}`));
     const got = read({ choices: [{ what: "leave_out", words: "the travel", work: ["t3"] }], fees: [{ words: "the review", amount: "$100", fee: null }] }, { work: many, given: 120 });
-    expect([got.work.length, got.notes]).toEqual([499, ["Spector read the first 120 of 510 pieces of work for this. Check the rest.", "An invoice holds 500 lines, so 10 pieces of work are left for another."]]);
+    expect([got.work.length, got.notes]).toEqual([499, ["Spector read the first 120 of 510 pieces of work for this. Check the rest.", "An invoice holds 500 lines, so 10 pieces of work are left for another.", "The flat fee goes on beside 499 time entries billed by the hour."]]);
     expect(read({}, { work: many, given: 120 }).notes).toEqual(["An invoice holds 500 lines, so 10 pieces of work are left for another."]);
   });
 });

@@ -15,8 +15,7 @@ import { clsx } from "clsx";
 import { ArrowDown, ArrowUp, FileText, Plus, Search, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
-import { createInvoiceDraft } from "@/app/(paper)/(app)/invoices/actions";
+import { useEffect, useState } from "react";
 import { formatDay, formatInstantDay } from "@/lib/billing";
 import type { AwaitingApproval, Choice, InvoiceList, InvoiceRow } from "@/server/billing/invoices";
 import { Pagination } from "../crm/pagination";
@@ -24,6 +23,7 @@ import { BillingNav } from "./billing-nav";
 import { ExportButton } from "./export-dialog";
 import { InvoiceStatusBadge } from "./invoice-status-badge";
 import { MoneyBar } from "./money-bar";
+import { StartInvoice } from "./start-invoice";
 import { Button, Callout, Chip, Dialog, EmptyState, Field, FOCUS_RING, Input, Popover, Select, Table, TBody, TD, TH, THead } from "../ui";
 import { PHONE_CUT, PHONE_LINK, PHONE_LIST, PHONE_NAME, PHONE_ROW, RowFacts, WIDE } from "./phone-row";
 
@@ -46,6 +46,7 @@ export function InvoicesIndex({
   awaiting = [],
   runsOn = false,
   exportsOn = false,
+  wordsFor = null,
   timeZone,
 }: {
   query: InvoiceQuery;
@@ -58,6 +59,8 @@ export function InvoicesIndex({
   runsOn?: boolean;
   /** Whether the database can record an export yet. */
   exportsOn?: boolean;
+  /** The reader, when an invoice may be started in words. */
+  wordsFor?: string | null;
   timeZone: string;
 }) {
   const router = useRouter();
@@ -105,7 +108,7 @@ export function InvoicesIndex({
         <EmptyState art={<FileText aria-hidden className="size-8 text-icon" />} title="No invoices yet" action={
             <span className="flex flex-wrap justify-center gap-2">
               {runsOn ? <BillClientsLink /> : null}
-              <CreateInvoice matters={matters} />
+              <CreateInvoice matters={matters} wordsFor={wordsFor} />
             </span>
           }>
           Start one from a matter. It stays a draft until it is finalized.
@@ -124,7 +127,7 @@ export function InvoicesIndex({
         <p className="mr-auto text-sm text-muted">{DESCRIPTION}</p>
         {exportsOn ? <ExportButton of={{ list: "invoices", params: invoiceQueryToParams(query).toString(), count: list.total }} /> : null}
         {runsOn ? <BillClientsLink /> : null}
-        <CreateInvoice matters={matters} />
+        <CreateInvoice matters={matters} wordsFor={wordsFor} />
       </div>
 
       {awaiting.length ? (
@@ -481,31 +484,13 @@ function BillClientsLink() {
 }
 
 /** Create invoice: choose the matter, and its draft opens in the editor. */
-function CreateInvoice({ matters }: { matters: Choice[] }) {
+function CreateInvoice({ matters, wordsFor }: { matters: Choice[]; wordsFor: string | null }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [matterId, setMatterId] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [pending, start] = useTransition();
-
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    start(async () => {
-      const r = await createInvoiceDraft(matterId);
-      if (!r.ok) return setError(r.message);
-      setOpen(false);
-      router.push("/invoices/" + r.id + "/edit");
-    });
-  };
-
   return (
     <Dialog
       open={open}
-      onOpenChange={(o) => {
-        setOpen(o);
-        if (!o) setError(null);
-      }}
+      onOpenChange={setOpen}
       trigger={
         <Button variant="primary">
           <Plus aria-hidden />
@@ -515,30 +500,20 @@ function CreateInvoice({ matters }: { matters: Choice[] }) {
       title="New invoice"
       description="An invoice bills one matter. It stays a draft until it is finalized."
     >
-      <form onSubmit={submit} className="flex flex-col gap-4">
-        <Field label="Matter">
-          {({ id, describedBy }) => (
-            <Select
-              id={id}
-              aria-describedby={describedBy}
-              value={matterId}
-              onValueChange={setMatterId}
-              placeholder={matters.length ? "Choose a matter" : "No matters you can bill on"}
-              disabled={matters.length === 0}
-              options={matters.map((m) => ({ value: m.id, label: m.label }))}
-            />
-          )}
-        </Field>
-        {error ? <Callout tone="danger">{error}</Callout> : null}
-        <div className="flex justify-end gap-2">
+      <StartInvoice
+        matters={matters}
+        matterId={null}
+        wordsFor={wordsFor}
+        onStarted={(id) => {
+          setOpen(false);
+          router.push("/invoices/" + id + "/edit");
+        }}
+        cancel={
           <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
             Cancel
           </Button>
-          <Button type="submit" variant="primary" disabled={pending || !matterId}>
-            Start draft
-          </Button>
-        </div>
-      </form>
+        }
+      />
     </Dialog>
   );
 }
