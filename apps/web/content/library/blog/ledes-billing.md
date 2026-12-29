@@ -6,7 +6,7 @@ keyword: ledes billing
 pillar: Fees and billing
 standfirst: A corporate client wants your invoice as a text file with codes. Here’s how to read one, and get it accepted.
 date: 2026-12-23
-updated: 2026-12-23
+updated: 2026-12-29
 verified: 2026-12-23
 legal: no
 ---
@@ -110,9 +110,9 @@ Support is common, and often starts at a middle plan. Prices are per user a mont
 | CosmoLex | Core | $99 |
 | MyCase | Pro | $100 |
 | TimeSolv | Its standard plan | See its page |
-| Spector | Not available | |
+| Spector | Its one plan, without task codes | $195 |
 
-Spector prepares invoices as PDFs with time in tenths, and doesn't create LEDES files. If a major client requires them, choose one of the others. Our comparison of [law firm billing software](/blog/law-firm-billing-software) has the full table.
+Spector makes a LEDES 1998B file from any finalized invoice, with time in tenths. There's no place to put UTBMS codes on a time entry yet, so if your client requires codes, choose one of the others. Our comparison of [law firm billing software](/blog/law-firm-billing-software) has the full table.
 
 ```next
 If your clients take ordinary invoices, Spector turns approved time into a draft bill you can check and send as a PDF.

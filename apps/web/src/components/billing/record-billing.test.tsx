@@ -30,6 +30,7 @@ const LOADED: Loaded = {
     { id: "i1", number: "ML-2026-0145", status: "past_due", daysPastDue: 9, totalCents: 315_000, on: "2026-11-17", matterName: "Bellhaven contract dispute" },
   ],
   invoiceCount: 7,
+  budget: null,
 };
 
 let RecordBilling: typeof import("./record-billing").RecordBilling;
