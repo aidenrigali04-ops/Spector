@@ -143,7 +143,10 @@ async function loadSlice(sql: Sql, url: string, slices: { from: number; to: numb
   rmSync(work, { recursive: true, force: true });
   mkdirSync(work, { recursive: true });
   const packed = join(work, "slice.bin");
-  if ((await run("curl", ["-sS", "--fail", "--retry", "5", "-r", `${slice.from}-${slice.to}`, "-o", packed, url])) !== 0) {
+  // A stalled transfer is dropped after a minute under 50 KB/s and tried again, as any other failure is: one
+  // bad minute on the network must not end a load that runs for a day.
+  const patient = ["--retry", "10", "--retry-all-errors", "--retry-delay", "15", "--connect-timeout", "30", "--speed-limit", "50000", "--speed-time", "60"];
+  if ((await run("curl", ["-sS", "--fail", ...patient, "-r", `${slice.from}-${slice.to}`, "-o", packed, url])) !== 0) {
     throw new Error(`Slice ${n} could not be downloaded.`);
   }
   if ((await run("bzip2recover", ["slice.bin"], work)) !== 0) throw new Error(`Slice ${n} could not be split into its bzip2 blocks.`);
