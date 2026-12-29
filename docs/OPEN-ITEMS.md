@@ -955,6 +955,16 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - "Send again" on an invoice with a bank transfer on its way still asks for the whole amount due in the email. A credit note's email takes the transfer off.
 - Revising an uncollectible invoice opens an ordinary draft: finalized, it is outstanding again.
 
+### From M5, Slice 4d (disputes; 2026-12-28)
+
+- Disputes are simulated. With a real processor, `submitEvidence` and `closeDispute` call Stripe's dispute update and close, the files go to Stripe's file upload first, and the bank's decision comes by webhook weeks later.
+- A dispute on a payment into trust takes the money back from trust in Spector's records, and only its fee is from operating. With a real processor the firm has to cover it from operating, or other clients' money pays for it. Slice 5's exports should show such a payment.
+- Nobody is told a second time as the last day to answer comes near. The first notice, the Payments tab and the invoice say the day.
+- An invoice reads *Viewed* when anyone with the link opens its page, someone at the firm included. The drafted answer to a bank leaves it out for that reason.
+- Files can be up to 4 MB in all, because the host may refuse a bigger request. A longer record has to be cut down before it is sent.
+- An expense receipt over 1 MB can't be uploaded, though the page allows 10 MB: it goes through a server action, which takes 1 MB. It needs a route, as a dispute's answer has. (Slice 2a's; found here.)
+- The Payments tab lists the newest 500 payments, and its month figures are added up from those. An older one shows only while a bank is deciding on it.
+
 ### From M5, Slice 4c (a client's credit; 2026-12-28)
 
 - Credit from a matter with limited access is used on that matter only, and new matters start that way. A firm that wants credit to move between a client's matters opens the first matter to the firm, or refunds it.

@@ -554,10 +554,27 @@ Migration `20261228001020_client_credit.sql`. Browser spec `apps/web/e2e/local-r
 
 ### 4d tasks: disputes
 
-- [ ] **Core:** the dispute test card (4000 0000 0000 0259), dispute reasons and statuses.
-- [ ] **Database** (`payment_disputes`, evidence files): opened, evidence sent, won or lost on the billing clock; a lost dispute takes the payment back and the invoice reopens; its fee is the firm's, from operating.
-- [ ] **Server and web:** the dispute on the invoice and the Payments tab, the response with files, reminders held while one is open.
-- [ ] **E2E** and docs.
+- [x] **Core:** the dispute test card (4000 0000 0000 0259), dispute reasons and statuses.
+- [x] **Database** (`payment_disputes`, evidence files): opened, evidence sent, won or lost on the billing clock; a lost dispute takes the payment back and the invoice reopens; its fee is the firm's, from operating.
+- [x] **Server and web:** the dispute on the invoice and the Payments tab, the response with files, reminders held while one is open.
+- [x] **E2E** and docs.
+
+### Slice 4d: built (2026-12-28)
+
+Migration `20261228001450_disputes.sql` (working number). Browser spec `apps/web/e2e/local-refunds-dispute.spec.ts` (4 tests).
+
+- **Paying with 4000 0000 0000 0259** succeeds, and the client's bank then disputes the payment. The invoice stays paid. It says why the client disputed it, how much the bank holds, and the last day to answer, 14 days on.
+- **Respond** opens an answer drafted from dates and amounts. It names no work, because a bank reads it. Files go with it: PDF, JPEG or PNG, up to 5 files and 4 MB in all. The invoice's own PDF goes only if someone ticks it, since its lines describe the work. The firm answers once, and *See the answer* shows what was sent.
+- **Accept dispute** lets the client keep the money, after saying what will be owed again. Whoever may issue a credit note may answer or accept.
+- **The bank decides** 7 days after the answer, on the billing clock. An answer that contains `losing_evidence` loses, as Stripe's test value does. Not answering in time loses too.
+- **Lost:** the payment is taken back, the invoice is owed again and the client's page says their bank returned the money. Credit kept from that payment goes too, from any invoice that used it. **Won:** nothing changed.
+- **The $15.00 fee** is the firm's, from operating, won or lost.
+- **While a dispute is open**, nothing more of the payment is refunded or kept, credit kept from it waits, and no reminder goes out. After a loss, reminders stay off until someone resumes them.
+- **Who hears:** the matter's lead and the firm's billing people, when a dispute opens and when the bank decides. Owners and admins hear when no lead does. An answer marks the first notice read for everyone.
+- **Payments** asks for the answer that is due soonest, has a Disputed filter, and counts dispute fees and money held by banks.
+- **Closing a matter** lists an open dispute under billing.
+- **Review (one round).** Fixed: credit could be used on an invoice finalized at the moment its payment was disputed; the notices gave the whole disputed amount as owed on the invoice when part of it had been kept as credit; an old payment's dispute was missing from the Payments tab in a firm with more than 500 newer payments; that tab showed the payment's amount, not the dispute's; the drafted answer could say the client opened the invoice when only the firm had; files close to 4.5 MB could be refused by the host with a message about the connection; and line breaks counted twice toward the answer's limit.
+- **Tests.** `packages/core/src/billing/disputes.test.ts` (9), `packages/db/test/disputes.test.ts` (20), `apps/web/src/server/billing/disputes.test.ts` (8), and one in each of the notifications and closing tests.
 
 ## Slices 2 to 7, outlined
 
