@@ -101,6 +101,7 @@ describe("a description", () => {
       ["Coldwell filed a motion to compel yesterday.", "Phone call with Mara Quinlan, and filed a motion to compel"],
       ["Coldwell filed a motion to compel yesterday.", "Motion to compel filed"],
       ["Coldwell signed the lease in March", "Signed the lease"],
+      ["Tessel paid the invoice in March", "Paid the invoice"],
       ["Coldwell drafted and filed a motion to compel.", "Drafted and filed a motion to compel"],
       ["Filed by Coldwell on June 5.", "Filed the motion"],
       ["Sent me the receipts.", "Sent the receipts"],

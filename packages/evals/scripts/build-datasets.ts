@@ -58,6 +58,7 @@ import { buildDocsCommentsCases } from "./features/docs-comments";
 import { buildDocsRecordsCases } from "./features/docs-records";
 import { buildClientsCleanupCases } from "./features/clients-cleanup";
 import { buildClientsFiltersCases } from "./features/clients-filters";
+import { buildInvoicesNarrativesCases } from "./features/invoices-narratives";
 import { buildInvoicesPrebillCases } from "./features/invoices-prebill";
 import { buildInvoicesTimeCases } from "./features/invoices-time";
 import { buildClientsLogCases } from "./features/clients-log";
@@ -71,6 +72,7 @@ import { buildAgreementsWriteCases } from "./features/agreements-write";
 import { buildAgreementsProofreadCases } from "./features/agreements-proofread";
 import { buildAgreementsImproveCases } from "./features/agreements-improve";
 import { buildAgreementsFillCases } from "./features/agreements-fill";
+import { buildAgreementsDraftCases } from "./features/agreements-draft";
 import { buildDocsChangeCases } from "./features/docs-change";
 import { buildDocsRewriteCases } from "./features/docs-rewrite";
 import { buildDocsDraftCases } from "./features/docs-draft";
@@ -2341,12 +2343,14 @@ export function writeFeatureSets(): void {
     "agreements-proofread": buildAgreementsProofreadCases(),
     "agreements-improve": buildAgreementsImproveCases(),
     "agreements-fill": buildAgreementsFillCases(),
+    "agreements-draft": buildAgreementsDraftCases(),
     "clients-log": buildClientsLogCases(),
     "clients-follow-up": buildClientsFollowUpCases(),
     "clients-next-step": buildClientsNextStepCases(),
     "clients-paste": buildClientsPasteCases(),
     "clients-filters": buildClientsFiltersCases(),
     "clients-cleanup": buildClientsCleanupCases(),
+    "invoices-narratives": buildInvoicesNarrativesCases(),
     "invoices-prebill": buildInvoicesPrebillCases(),
     "calendar-create": buildCalendarCreateCases(),
     "invoices-time": buildInvoicesTimeCases(),

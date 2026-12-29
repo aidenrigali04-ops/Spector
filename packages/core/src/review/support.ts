@@ -1,6 +1,7 @@
 import type { StatusWord } from "../badge";
 import type { QuoteResult } from "../answer";
 import type { CheckResult } from "../checks";
+import { citedReading, isCitablePage } from "../record-page";
 
 /**
  * How well one statement is supported, decided once and the same way on every surface (D, Slice 2): the chat card,
@@ -33,6 +34,8 @@ export const SUPPORT_REASONS = {
   support_unchecked: "needs_review",
   /** The page's text was hard to read (a low-confidence scan), and no one has compared it with the page image. */
   source_doubtful: "needs_review",
+  /** Nobody could read the page and a person typed in its text, and no one has compared it with the page image. */
+  source_typed: "needs_review",
   /** Nothing shows how well the page was read when the quote was taken. */
   reading_unknown: "needs_review",
   /** A person compared the passage with the page image and found the text differs. */
@@ -169,6 +172,8 @@ export function factVersion(
  */
 export interface RecordReading {
   quality: "ok" | "low_confidence" | null;
+  /** A person typed in the page's text, because nobody could read the page. */
+  typed?: boolean;
   changed?: boolean;
   compared?: "matches" | "differs" | null;
   /** The page is no longer there to open (its record was removed). */
@@ -180,9 +185,9 @@ export interface RecordReading {
 }
 
 /** What a stored span says of its page's reading, before anything newer is looked up. */
-export function spanReading(span: { quality?: "ok" | "low_confidence" | undefined; places?: number | undefined }): RecordReading {
+export function spanReading(span: { quality?: "ok" | "low_confidence" | undefined; typed?: boolean | undefined; places?: number | undefined }): RecordReading {
   // Placed among several places holding the same words: nobody has yet said which is meant.
-  return { quality: span.quality ?? null, ...(span.places && span.places > 1 ? { ambiguous: true } : {}) };
+  return { quality: span.quality ?? null, ...(span.typed ? { typed: true } : {}), ...(span.places && span.places > 1 ? { ambiguous: true } : {}) };
 }
 
 /**
@@ -198,6 +203,7 @@ export function readingReasons(r: RecordReading): SupportReason[] {
   const where: SupportReason[] = r.ambiguous ? ["passage_ambiguous"] : [];
   if (r.compared === "differs") return ["reading_disputed", ...where];
   if (r.compared === "matches") return where;
+  if (r.typed) return ["source_typed", ...where];
   if (r.quality === "low_confidence") return ["source_doubtful", ...where];
   if (r.quality === null) return ["reading_unknown", ...where];
   return where;
@@ -234,12 +240,13 @@ export function pickedPlace(span: { start: number; end: number }, page: PageNow 
  * such page, and "unread" when the lookup failed.
  *
  * A span stored before readings were numbered names no revision. A page still on its first reading has never
- * changed, and a page's quality never changes, so both are proven for that span; on a corrected page nothing proves
+ * changed, and a page's quality changes only when somebody types in a page that had no text to quote, so both are
+ * proven for that span; on a corrected page nothing proves
  * which text the span was taken from, and it reads as changed. A comparison counts only when it is of the current
  * reading: a "matches" when it covers the whole quote, a "differs" when it touches any part of it. The newest decides.
  */
 export function readingNow(
-  span: { start: number; end: number; quality?: "ok" | "low_confidence" | undefined; revision?: number | undefined; places?: number | undefined },
+  span: { start: number; end: number; quality?: "ok" | "low_confidence" | undefined; typed?: boolean | undefined; revision?: number | undefined; places?: number | undefined },
   page: PageNow | null | "unread" | undefined,
 ): RecordReading {
   const stored = spanReading(span);
@@ -250,7 +257,8 @@ export function readingNow(
   if (span.revision !== undefined && span.revision > page.revision) return stored;
   const revision = span.revision ?? (page.revision === 1 ? 1 : null);
   if (revision !== page.revision) return { ...stored, changed: true };
-  const quality = stored.quality ?? (page.quality === "ok" || page.quality === "low_confidence" ? page.quality : null);
+  // Of the same reading, so the page can say what a span stored without it doesn't.
+  const { quality, typed } = stored.quality === null && isCitablePage(page.quality) ? citedReading(page.quality) : stored;
   // Newest first: a "matches" must cover the whole quote to count; a "differs" counts when it touches any of it.
   const deciding = page.comparisons.find((c) =>
     c.outcome === "matches" ? c.start <= span.start && c.end >= span.end : c.start < span.end && c.end > span.start,
@@ -258,7 +266,7 @@ export function readingNow(
   const repeat = page.repeats?.find((r) => r.start === span.start && r.end === span.end);
   // With no repeats looked up for this page, the span's own count still speaks.
   const ambiguous = repeat ? !repeat.picked : page.repeats === undefined && (span.places ?? 0) > 1;
-  return { quality, compared: deciding?.outcome ?? null, ...(ambiguous ? { ambiguous: true } : {}) };
+  return { quality, ...(typed ? { typed } : {}), compared: deciding?.outcome ?? null, ...(ambiguous ? { ambiguous: true } : {}) };
 }
 
 /** The key a page is looked up by, for a span on it. */

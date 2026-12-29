@@ -24,6 +24,7 @@ import type { Timekeeper } from "@/server/billing/invoice";
 import { useShell } from "../shell/shell-context";
 import { Badge, Button, Callout, Dialog, EmptyState, Field, FOCUS_RING, Input, Segmented, Sheet, Textarea } from "../ui";
 import { BillingNav } from "./billing-nav";
+import { CheckNarrative } from "./check-descriptions";
 import { ActivityOptions, TaskOptions } from "./code-options";
 import { DaySheet } from "./day-sheet";
 import { ExportButton } from "./export-dialog";
@@ -62,6 +63,7 @@ export function TimeSheet({
   exportsOn = false,
   dayOn = false,
   writesDay = false,
+  checksWords = false,
   codeMatters = [],
 }: {
   days: string[];
@@ -81,6 +83,8 @@ export function TimeSheet({
   dayOn?: boolean;
   /** And Spector can write its descriptions. */
   writesDay?: boolean;
+  /** And better the words of an entry. */
+  checksWords?: boolean;
   /** The matters whose time is asked for a task and an activity code. */
   codeMatters?: string[];
 }) {
@@ -264,6 +268,7 @@ export function TimeSheet({
           state={sheet}
           matters={matters}
           codeMatters={codeMatters}
+          checksWords={checksWords}
           timekeepers={timekeepers}
           viewer={viewer}
           seesBilling={seesBilling}
@@ -366,6 +371,7 @@ function EntrySheet({
   state,
   matters,
   codeMatters,
+  checksWords,
   timekeepers,
   viewer,
   seesBilling,
@@ -375,6 +381,7 @@ function EntrySheet({
   state: SheetState;
   matters: TimeMatter[];
   codeMatters: string[];
+  checksWords: boolean;
   timekeepers: Timekeeper[];
   viewer: { id: string; name: string };
   seesBilling: boolean;
@@ -549,6 +556,7 @@ function EntrySheet({
           <Field label="Narrative" hint="What was done, as the client will read it on the invoice.">
             {({ id, describedBy }) => <Textarea id={id} rows={3} maxLength={2000} value={narrative} onChange={(ev) => setNarrative(ev.target.value)} aria-describedby={describedBy} />}
           </Field>
+          {checksWords && mine && !locked ? <CheckNarrative me={viewer.id} entryId={e?.id ?? null} matterId={matterId} words={narrative} onWords={setNarrative} onNoMatter={() => setError("Choose a matter.")} /> : null}
           {codesOpen ? (
             <div className="grid grid-cols-2 gap-3 max-sm:grid-cols-1">
               <Field label="Task code" optional>

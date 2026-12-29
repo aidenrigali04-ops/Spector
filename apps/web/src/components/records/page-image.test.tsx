@@ -22,7 +22,7 @@ let host: HTMLElement;
 let answer: () => Response | Promise<Response>;
 const asked = vi.fn();
 beforeEach(() => {
-  answer = () => Response.json({ words: WORDS, printedPage: "SMITH 000123" });
+  answer = () => Response.json({ words: WORDS, unplaced: [], printedPage: "SMITH 000123" });
   vi.stubGlobal("fetch", async (url: string) => {
     asked(url);
     return answer();
@@ -64,11 +64,29 @@ describe("a page's image", () => {
     expect(marks().map((m) => m.textContent)).toEqual(["1", "2"]);
   });
 
+  it("says why nothing is marked on a page a person typed in", async () => {
+    await show({ ownText: false, typed: true });
+    expect(asked).not.toHaveBeenCalled();
+    expect(marks()).toEqual([]);
+    expect(host.textContent).toContain("A person typed in its text, so the passage is marked only in the text.");
+  });
+
+  it("says when only part of the passage could be marked, and not for a word outside it", async () => {
+    answer = () => Response.json({ words: WORDS, unplaced: [[16, 22]], printedPage: null });
+    await show();
+    expect(host.textContent).toContain("The passage is marked on it.");
+    await show({ revision: 3, passages: [{ start: 5, end: 22, n: 0 }] });
+    expect(marks()).toHaveLength(2);
+    expect(host.textContent).toContain("Part of the passage is marked on it. All of it is marked in the text.");
+    await show({ revision: 4, passages: [{ start: 16, end: 22, n: 0 }] });
+    expect(host.textContent).toContain("The passage couldn't be marked on it. It's marked in the text.");
+  });
+
   it("says why a scan or a corrected page has no mark, and asks nothing about a scan", async () => {
     await show({ ownText: false });
     expect(host.textContent).toContain("Its text was read from the image, so the passage is marked only in the text.");
     expect(asked).not.toHaveBeenCalled();
-    answer = () => Response.json({ words: null, printedPage: null });
+    answer = () => Response.json({ words: null, unplaced: [], printedPage: null });
     await show();
     expect(host.textContent).toContain("The page's text was corrected, so the passage is marked only in the text.");
     expect(marks()).toEqual([]);
@@ -85,7 +103,7 @@ describe("a page's image", () => {
   });
 
   it("says nothing of a passage when there's none, or of a number that's the page's place in the file", async () => {
-    answer = () => Response.json({ words: WORDS, printedPage: "4" });
+    answer = () => Response.json({ words: WORDS, unplaced: [], printedPage: "4" });
     await show({ passages: [], lead: null });
     expect(host.querySelector("figcaption")!.textContent).toBe("The page as it is in the record.");
   });

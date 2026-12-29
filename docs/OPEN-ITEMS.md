@@ -766,7 +766,6 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 ### From D, Slice 3 (doubtful scans; 2026-12-21)
 
-- A page that was never read (unreadable or blank) can't be typed in by hand yet: corrections are only for pages that have text.
 - A page a member marked "It differs" still shows its first badge in the page list, and doesn't count in the record's "pages to check".
 - An answer still on screen from its own stream doesn't notice a page corrected after it; it does after a reload, and the Defense Report always does.
 - A chat whose answers quote more than 200 different record pages looks up only the first 200; the rest keep what their spans say.
@@ -793,7 +792,6 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - The review panel lists every page in one table; a matter with thousands of pages has no paging there.
 - Chat's scope line counts readable pages on ready records; a record still being read is left out without saying so in the line (the review panel does say it).
 - When the count of a matter's readable pages fails, or the matter has none, an answer carries no scope, so nothing is held back on it. The failure is logged.
-- A page corrected after a review finished doesn't make that review read as stale; a refresh does read the page again.
 - The database refuses to finish a review with a page pending or failed, but doesn't itself stop pages being added to or removed from a running review; only the server writes them.
 - If the Records tab is switched to another matter while a review is running, the old run's last result can briefly show.
 
@@ -811,7 +809,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 ### From D, Slice 7 (portable citations; 2026-12-21)
 
 - No Docs citation mark: a citation pasted into a draft is plain text with its link. The mark needs a `DOC_SCHEMA` bump and waits for the Docs recovery fix.
-- A citation gives the file's page, not the number printed on the page, and no transcript line numbers: neither is captured when a record is read.
+- A citation gives the file's page, not the number printed on the page, and no transcript line numbers. The printed number is worked out when a page's image is shown (Case Review, slice 2) and isn't kept; line numbers aren't read at all.
 - Only the Defense Report offers the spreadsheet file. Chat copies one citation at a time.
 - Chat builds a citation's link from the address in the browser; the report builds it from `SPECTOR_SITE_URL`. On a preview address the two differ. Where the site address isn't set, the report's text has a relative link and the spreadsheet file isn't offered.
 - A quote that starts with `-`, `+`, `=` or `@` gets a leading apostrophe in the spreadsheet file, which some spreadsheets show. The quote in that cell is then not character for character the page's.
@@ -1026,6 +1024,16 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - A document counts when the person saved it that day. Reading it, or commenting on it, leaves nothing to suggest. Messages and emails aren't read either.
 - A call or a meeting written up in Clients is suggested to whoever wrote it, not to a colleague who was there.
 - One day at a time, and what ran past midnight is on the day it began.
+
+### From M5, Slice 6d (narrative cleanup; 2026-12-29)
+
+- It hasn't been run on the real model. The cases are written (`invoices-narratives`, 19).
+- New words are kept only when every word that says something comes from the line, in its order, and none is lost. A good rewording in other words ("Conferred with" for "Call with") is refused, and the line says that Spector's words aren't shown.
+- An abbreviation is written out by its letters, so code can't tell two readings of one apart ("PSA"). A small slip can stay too: one exhibit or several, "prepared deposition" for "prep for deposition". The person sees both before using one.
+- Which lines are vague, or bill several things under one time, is the model's to say. Code only checks that a line said to have several has a place where one could end.
+- Whether a line says what the firm thinks is the model's to find. The review of a bill doesn't warn about it by itself.
+- A line used here isn't changed on its time entry, so billing that entry on another draft starts from its own words.
+- What was found goes when the sheet is closed. Pressing the button again asks again.
 
 ### From M5, Slice 6c, second part (the words; 2026-12-29)
 
@@ -1524,13 +1532,11 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - **An iPhone's HEIC photo is refused,** with how to save it as a JPEG. The file chooser asks for JPEGs, so an iPhone should make them by itself; nobody has tried it on one. `pi-heif` in `services/verify` would read HEIC.
 - **Several photos of one document are several records.** Nothing joins them into one.
 - **A very wide picture is shrunk to 2,576 dots across,** the most the page reader takes as it is, so the small print of a wide spreadsheet's picture may be lost. A long one is cut into pages instead; a wide one isn't.
-- **A scan that shows fewer than 20 letters counts as a page nobody could read** (`MIN_OCR_CHARS` in `packages/brain/src/evidence/ingest.ts`): a photo of an exhibit sticker, a sheet with only a stamped number. Its page is flagged, and a search counts it among the pages it couldn't look at.
-- **A record that couldn't be read has no "Try again".** It has to be removed and added again.
+- **A scan that shows fewer than 20 letters counts as a page nobody could read** (`MIN_OCR_CHARS` in `packages/brain/src/evidence/ingest.ts`): a photo of an exhibit sticker, a sheet with only a stamped number. Its page is flagged, and a search counts it among the pages it couldn't look at, until somebody types in what it says.
 - **The Word reader was checked against the file format's rules, not against Word.** Numbers of lists, page breaks and which page has which header haven't been compared with Word's own printout. A number only Word can work out is marked "[Number]" and flags its page.
 - **A shape drawn over words doesn't take them out of a Word page's text.** Where a shape lies isn't worked out, so the words under a black box are read, with "[Drawing]" next to them. Words in the color of their highlight, their shading or the paper are told beside the page. White words stay in the text when something wide and colored is drawn behind their page, since they may stand on it.
 - **A Word page has no picture beside its text.** Whoever has to see the layout opens the original.
 - **Chat doesn't read a Word page's deletions and comments,** so it can't answer "what did they take out of the lease?". They're shown beside the page and found by the search.
-- **A quote with a word that a line breaks in two isn't marked on its page.** The search finds the word, but `locateOccurrences` (`packages/core/src/review/passage.ts`) looks for the letters without the break.
 - **Words in a photo or a scan are found only when a model has transcribed them.** Until then its page says it couldn't be read, and every search counts it.
 - **Old Word files (.doc), .rtf, spreadsheets and emails can't be records.** They have to be saved as PDFs first.
 - **Search knows English endings only** ("sprained" finds "sprain"). In another language a word is found as it's written, or by its start.
@@ -1716,15 +1722,26 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - A printed number is given only when it's certain. Roman numerals, a number up the side of a page, and one in a line with other words ("Smith deposition 12") aren't recognized. A production number needs the page before or after to go on counting, so a one-page record's isn't given.
 - A page whose text was corrected has no marks on its image: the places are in the text it had.
 - A mark darkens what's under it, so on white letters in a black box, such as a table's heading, it can't be seen.
+- A word that a line breaks in two keeps a soft hyphen in the page's text, which a screen shows only at a line's end. So a claim number printed "CLM-" and "00123" on two lines reads "CLM00123" in the page's text, and in a quote or a citation taken from it. Beside a digit it was always a printed hyphen and could be shown as one; between two letters nothing says whether the word has a hyphen of its own.
+- A quote without the hyphen isn't found where a line breaks its word after one or two letters, or after a prefix such as "pre" or "under" ("de-" and "fendant" on two lines): the hyphen may be the word's own. Broken after "re", a word isn't found with the hyphen either, since "resigned" isn't "re-signed". The citation is dropped, as before. A list of English words would tell most of them apart.
 
 ### From Case Review, what's kept and a second reading (2026-12-29)
 
 - The Records tab's notice says removing a record and closing the matter delete nothing, because that's what the code does. Its wording changes with the slice that deletes a closed matter's records for good (part 3 in cr-case-review.md §3), and has to change in the same PR.
-- A page nobody could read keeps saying so: a person can't type its text in (`correct_record_page_text` only corrects a page that has some). Only pages left unread because the client declined AI use are offered a second reading.
+- Only pages left unread because the client declined AI use are offered a second reading. A page Spector tried and couldn't read can be typed in.
 - Whether a failed record offers "Try again" is decided by its stored reason (`apps/web/src/lib/record-reasons.ts`). A new reason that may pass has to be added to that list, or the button isn't there.
 - A second reading asks before it starts because scanned pages are a paid reading, but it can't say how many a failed record has left: that's only known once the file is opened.
 - While a ready record's unread pages are being read, its status is "processing", so search, chat and the reviews leave the whole record out until it's done. The dialog says so. Keeping its other pages in use meanwhile needs a state of its own.
 - The database tests for two second readings at once run on one connection, so they check the outcome and not the lock.
+
+### From Case Review, typing in a page (2026-12-29)
+
+- A page Spector took for blank can't be typed in, only one it couldn't read. A faint page may have been taken for blank.
+- A page can be typed in once its record is ready. While the record is being read again, the page doesn't offer it.
+- A typed page needs review wherever it's quoted, until somebody compares it with the page's image. The person who typed it can be the one who says it matches.
+- The model is told that a typed page needs review, and not that a person typed it. The mark beside the citation comes from code.
+- A review of the records that had begun before a page was typed in leaves that page out, and then says that the text of a page has changed. "Refresh" reads it.
+- The list of records counts a typed page among its flagged pages, as it did before the page was typed in.
 
 ### From M6, Improve it and Fill in the blanks (2026-12-29)
 

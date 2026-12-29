@@ -126,9 +126,11 @@ export {
 } from "./repo/conversations";
 export {
   chatDocument,
+  chatFileTakenOut,
   clearChatDocument,
   deleteConversationWithFiles,
   saveChatDocument,
+  TAKEN_OUT,
   type StoredChatDocument,
 } from "./repo/conversation-documents";
 export {
@@ -262,6 +264,7 @@ export {
   type RecordSearch,
   compareRecordPage,
   correctRecordPageText,
+  typeInRecordPage,
   listPageComparisons,
   listPageCorrections,
   pageReadings,
@@ -283,6 +286,7 @@ export {
   writeRecordPages,
   type FileRecordResult,
   type PageQuality,
+  type CitablePageQuality,
   type PageTextSource,
   type PageToWrite,
   type RecordChange,

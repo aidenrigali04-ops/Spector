@@ -49,10 +49,18 @@ describe("correcting a page's text", () => {
 });
 
 describe("a page's history", () => {
+  it("says who typed in a page nobody could read, when, and why it had no text", () => {
+    host = document.body.appendChild(document.createElement("div"));
+    root = createRoot(host);
+    const corrections = [{ pageNo: 4, revision: 1, text: "", typed: true, byName: "Sam Reyes", at: "2026-12-29T15:00:00Z", reason: "Fax too faint" }];
+    act(() => root!.render(<PageReading pageId="p1" pageNo={4} revision={2} text="Filed under seal." span={null} comparisons={[]} corrections={corrections} timeZone="America/New_York" />));
+    expect([...host.querySelectorAll("ul[aria-label='Corrections to the text'] > li")].map((li) => li.textContent)).toEqual(["Sam Reyes typed in this page · Dec 29, 2026 · Before that: Fax too faint"]);
+  });
+
   it("tells a page read some time after the others from a correction", async () => {
     host = document.body.appendChild(document.createElement("div"));
     root = createRoot(host);
-    const by = { pageNo: 4, byName: "Dana Hale", at: "2026-12-29T15:00:00Z" };
+    const by = { pageNo: 4, typed: false, byName: "Dana Hale", at: "2026-12-29T15:00:00Z" };
     const corrections = [
       { ...by, revision: 2, text: "Torn rnuscle.", reason: "Misread letters" },
       { ...by, revision: 1, text: "", reason: "This client declined AI use, so Spector didn't read this page's image." },

@@ -205,6 +205,36 @@ describe("a clause for a draft agreement", () => {
     }
   });
 
+  it("offers no clause that names a client who declined AI use, nor goes on from one", async () => {
+    const id = await copy();
+    const title = "Fees on the Ridgeway terms";
+    const text = "If the client disagrees about our fees, we follow what we agreed with Ridgeway Holdings LLC.";
+    expect(await saveClause({ title, category: "disputes", contentJson: JSON.stringify(markupToDoc(`## Fee talks\n\n${text}`)) })).toMatchObject({ ok: true });
+    const clause = (await server("select id from public.agreement_clauses where title = $1", [title])).rows[0]!.id;
+    const name = (await server("select name as id from public.clients where id = $1", [SEED.clients.ridgeway])).rows[0]!.id;
+    await server("update public.clients set name = 'Ridgeway Holdings LLC' where id = $1", [SEED.clients.ridgeway]);
+    const redo = { draft: [{ kind: "paragraph", text: "A bill is late after 30 days." }], change: "Make it after 15 days", clause };
+    try {
+      await write(id, ask(DISPUTES));
+      expect(asked.at(-1)).toContain(text);
+      expect(written((await write(id, ask(LATE, { redo }))).body.writing)).toMatchObject({ basedOn: { id: clause } });
+      asked.length = 0;
+      await server("update public.clients set ai_consent = false where id = $1", [SEED.clients.ridgeway]);
+      // Priya can't open that client, and theirs is left out for Priya as for anyone.
+      for (const who of ["dana", "priya"] as const) {
+        as(who);
+        // The rest of the library is there, and what it has of it is still what comes back.
+        expect(written((await write(id, ask(DISPUTES))).body.writing)).toMatchObject({ kept: { title: "Fee disputes go to arbitration" } });
+        expect(written((await write(id, ask(LATE, { redo }))).body.writing)).not.toHaveProperty("basedOn");
+      }
+      expect(asked).toHaveLength(4);
+      expect(asked.join()).not.toContain("Ridgeway");
+    } finally {
+      await server("update public.clients set ai_consent = null, name = $2 where id = $1", [SEED.clients.ridgeway, name]);
+      await server("delete from public.agreement_clauses where id = $1", [clause]);
+    }
+  });
+
   it("reads the client's own records, and none of the firm's or another client's", async () => {
     const id = await copy();
     const { matter_id, client_id } = await detail(id);

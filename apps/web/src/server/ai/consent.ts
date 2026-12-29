@@ -2,7 +2,7 @@ import "server-only";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fold, matterWords, nearestMatters } from "@spector/core";
-import type { SpectorDb } from "@spector/db";
+import { TAKEN_OUT, type SpectorDb } from "@spector/db";
 import { aiFeatureOn } from "@/lib/ai-features";
 import type { Member } from "@/lib/member";
 import { rows } from "../sql";
@@ -269,14 +269,40 @@ export async function clientsOnMattersOfWhoDeclinedAi(db: SpectorDb, firmId: str
 }
 
 /**
+ * How long after a client's page says it was changed something may still have been looked through before the change was
+ * there to see: a change is dated from when its saving began, and a chat's question runs for five minutes at most.
+ */
+const SETTLES = "interval '5 minutes'";
+
+/**
  * Whether any client of the firm said no to AI use. With `since`, one whose page was changed from then on: what was
  * looked through for their name before that may have it.
  */
 export async function anyoneDeclinedAi(db: SpectorDb, firmId: string, since: string | null = null): Promise<boolean> {
   const found = await db.asServer((q) =>
-    rows(q, "select 1 from public.clients where workspace_id = $1 and ai_consent is false and ($2::timestamptz is null or updated_at >= $2::timestamptz) limit 1", [firmId, since]),
+    rows(q, `select 1 from public.clients where workspace_id = $1 and ai_consent is false and ($2::timestamptz is null or updated_at + ${SETTLES} >= $2::timestamptz) limit 1`, [firmId, since]),
   );
   return found.length > 0;
+}
+
+/**
+ * The files kept with the firm's chats from before a client who said no to AI use was last changed (`anyoneDeclinedAi`
+ * with `since`), by their references: their text isn't here to look for the client's name in. Any change to the client's
+ * page counts and not only the choice, since a new name, email or website is one more to look for. Read with the server's own
+ * rights, for the server only.
+ */
+export async function chatFilesFromBeforeADecline(db: SpectorDb, firmId: string): Promise<string[]> {
+  const found = await db.asServer((q) =>
+    rows<{ ref: string }>(
+      q,
+      `select d.file_ref as ref from public.conversation_documents d
+       where d.workspace_id = $1 and d.file_ref <> $2
+         and d.created_at <= (select max(c.updated_at) + ${SETTLES} from public.clients c where c.workspace_id = $1 and c.ai_consent is false)
+       order by d.created_at, d.id`,
+      [firmId, TAKEN_OUT],
+    ),
+  );
+  return found.map((r) => r.ref);
 }
 
 /**

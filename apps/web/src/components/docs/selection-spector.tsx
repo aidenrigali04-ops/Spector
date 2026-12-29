@@ -65,8 +65,8 @@ export interface SelectionSpectorProps {
   control: Ref<SelectionControl>;
   /** Where it's asked for, when that isn't this document's own rewrite: an agreement has its own (/api/agreements/[id]/reword). */
   url?: string;
-  /** How it goes into the text, when that isn't as this person's suggestion. False when the text isn't what was read any more. */
-  putIn?: (editor: Editor, pieces: readonly RewrittenPiece[], spots: readonly Spot[]) => boolean;
+  /** How it goes into the text, when that isn't as this person's suggestion. False when the text isn't what was read any more. `request`: what it was first asked for by, in their own words. */
+  putIn?: (editor: Editor, pieces: readonly RewrittenPiece[], spots: readonly Spot[], request: string) => boolean;
   /** What the button that puts it in says; "Suggest it" on its own. */
   acceptLabel?: string;
   /** What the button does, said under it, when it isn't a suggestion to accept or reject. */
@@ -248,7 +248,7 @@ export function SelectionSpector({ editor, docId, url = `/api/docs/${docId}/rewr
   const draft = drafts[shown];
   const accept = () => {
     if (!editor || !draft) return;
-    if (!(putIn ? putIn(editor, draft.pieces, spots.current) : suggestRewrite(editor, draft.pieces, spots.current, author))) return setNote({ text: MOVED, notRead: [] });
+    if (!(putIn ? putIn(editor, draft.pieces, spots.current, draft.ask.words[0]?.trim() ?? "") : suggestRewrite(editor, draft.pieces, spots.current, author))) return setNote({ text: MOVED, notRead: [] });
     setRequest("");
     setPicks([]);
     close();
@@ -275,7 +275,7 @@ export function SelectionSpector({ editor, docId, url = `/api/docs/${docId}/rewr
   return (
     <SpectorCard
       key={card.n}
-      title={card.style ? rewriteLabel(card.style) : card.found ? FOUND_WORDS : OWN_WORDS}
+      title={card.style ? rewriteLabel(card.style) : card.found ? FOUND_WORDS.replace("document", what) : OWN_WORDS}
       stage={`${asking ? "ask" : reading ? `draft ${shown}` : note ? "note" : ""}${busy ? " working" : ""}`}
       working={busy}
       closeLabel={reading ? "Discard" : "Close"}

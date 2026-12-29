@@ -310,6 +310,8 @@ describe("its documents and records", () => {
       "insert into public.evidence_files (workspace_id, matter_id, name, sha256, bytes, content_type, storage_path, status, failure, uploaded_by) values ($1, $2, 'Fax.pdf', repeat('d', 64), 100, 'application/pdf', 'x/fax.pdf', 'failed', 'Spector couldn''t finish reading this record.', $3) returning id", [SEED.firmId, matter, dana]))[0]!.id;
     const page = (await q<{ id: string }>(
       "insert into public.evidence_pages (workspace_id, matter_id, file_id, page_no, text, text_source, quality) values ($1, $2, $3, 1, 'Rent is due. Rent is due.', 'layer', 'ok') returning id", [SEED.firmId, matter, file]))[0]!.id;
+    const faint = (await q<{ id: string }>(
+      "insert into public.evidence_pages (workspace_id, matter_id, file_id, page_no, text, text_source, quality, quality_reason) values ($1, $2, $3, 2, '', 'none', 'unreadable', 'Fax too faint') returning id", [SEED.firmId, matter, file]))[0]!.id;
     const no = { ok: false, message: MATTER };
     await as(ALEX, async () => {
       expect(await tables.createReviewTable({ matterId: matter, name: "Mine" })).toEqual(no);
@@ -319,6 +321,7 @@ describe("its documents and records", () => {
       expect(await records.removeMatterRecord(file)).toEqual(no);
       expect(await records.comparePageWithImage({ pageId: page, revision: 1, start: 0, end: 12, outcome: "matches" })).toEqual(no);
       expect(await records.correctPageText({ pageId: page, revision: 1, text: "Rent was due.", reason: "Misread" })).toEqual(no);
+      expect(await records.typeInPage({ pageId: faint, revision: 1, text: "Received by the clerk." })).toEqual(no);
       expect(await records.choosePassage({ pageId: page, revision: 1, quote: "Rent is due.", start: 0, end: 12 })).toEqual(no);
       expect(await records.startMatterRecord(waiting)).toEqual(no);
       expect(await records.readMatterRecordAgain(broken)).toEqual(no);
@@ -328,14 +331,17 @@ describe("its documents and records", () => {
     if (!review.ok) throw new Error(review.message);
     const going = review.view.review.id;
     expect(await as(ALEX, () => reviews.continueMatterReview(going))).toEqual(no);
-    expect(await reviews.continueMatterReview(going)).toMatchObject({ ok: true, view: { review: { counts: { analyzed: 1 } } } });
+    expect(await reviews.continueMatterReview(going)).toMatchObject({ ok: true, view: { review: { counts: { analyzed: 1, excluded: 1 } } } });
     const again = await reviews.startMatterReview(matter);
     if (!again.ok) throw new Error(again.message);
     const failed = again.view.review.id;
-    await q("update public.record_review_pages set outcome = 'failed', failure = 'Not read', decided_at = now() where review_id = $1", [failed]);
+    await q("update public.record_review_pages set outcome = 'failed', failure = 'Not read', decided_at = now() where review_id = $1 and outcome <> 'excluded'", [failed]);
     expect(await as(ALEX, () => reviews.retryMatterReview(failed))).toEqual(no);
-    expect(await reviews.retryMatterReview(failed)).toMatchObject({ ok: true, view: { review: { counts: { failed: 0 } } } });
+    expect(await reviews.retryMatterReview(failed)).toMatchObject({ ok: true, view: { review: { counts: { pending: 1, failed: 0, excluded: 1 } } } });
     expect(await tables.addReviewQuestion(table.id, { question: "When is rent due?", answerType: "text", choices: null })).toMatchObject({ ok: true });
+    // Somebody who works on the matter may type it in, once.
+    expect(await records.typeInPage({ pageId: faint, revision: 1, text: "Received by the clerk." })).toEqual({ ok: true });
+    expect(await records.typeInPage({ pageId: faint, revision: 1, text: "Received again." })).toMatchObject({ ok: false });
     expect(await records.removeMatterRecord(file)).toEqual({ ok: true });
     expect(await as(ALEX, () => records.restoreMatterRecord(file))).toEqual(no);
   });

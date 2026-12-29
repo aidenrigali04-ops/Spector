@@ -10,7 +10,7 @@ import { locateQuote, recordExcerpts } from "./records";
 import { userText } from "../providers/types";
 
 const PAGE = "Emergency department note 03/03/2026.\nChief complaint:   lumbar strain after a rear-end collision.\nPlan: physical therapy.";
-const page = (over: Partial<{ matterId: string; fileId: string; fileName: string; pageNo: number; quality: "ok" | "low_confidence"; text: string }> = {}) => ({
+const page = (over: Partial<{ matterId: string; fileId: string; fileName: string; pageNo: number; quality: "ok" | "low_confidence" | "typed"; revision: number; text: string }> = {}) => ({
   matterId: "m1",
   fileId: "f1",
   fileName: "ER records.pdf",
@@ -34,6 +34,19 @@ describe("recordExcerpts", () => {
     const long = "We talked about the visit. " + "filler words here. ".repeat(400) + "X-ray confirmed a fracture of the left wrist. " + "more filler text. ".repeat(400);
     const [e] = recordExcerpts([page({ text: long })], "What did the doctor say about the fracture?", 6, 600);
     expect(e!.text).toContain("fracture of the left wrist");
+  });
+
+  it("gives a page that a person typed in as one that needs review, with the mark its citation carries", () => {
+    const records = recordExcerpts([page({ quality: "typed", revision: 2 }), page({ pageNo: 5 })], "collision");
+    expect(records[0]).toMatchObject({ quality: "low_confidence", typed: true, revision: 2 });
+    expect(records[1]).not.toHaveProperty("typed");
+    const cite = (recordRef: string) =>
+      enforceGrounding(
+        { bottomLine: "b", why: [{ point: "p", source: { kind: "record", recordRef, quote: "lumbar strain after a rear-end collision", span: null } }], missing: [], nextStep: "n", notInRecord: false },
+        { ...emptyConversationContext(), records },
+      ).answer.why[0]!.source;
+    expect(cite("r1")).toMatchObject({ kind: "record", span: { page: 4, quality: "low_confidence", typed: true, revision: 2 } });
+    expect((cite("r2") as { span: object }).span).not.toHaveProperty("typed");
   });
 });
 

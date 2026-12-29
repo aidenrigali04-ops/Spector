@@ -6,7 +6,6 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { templatesForNewAgreement } from "@/app/(paper)/(app)/agreements/actions";
 import type { RecordAgreements as Loaded } from "@/server/agreements/record";
-import type { AgreementTemplate } from "@/server/agreements/queries";
 import type { PropertyChoices } from "../crm/properties";
 import { Section } from "../crm/record-frame";
 import { useShell } from "../shell/shell-context";
@@ -65,7 +64,7 @@ export function RecordAgreements({
   const { notify } = useShell();
   const key = `${kind}:${id}`;
   const [state, setState] = useState<State | null>(null);
-  const [templates, setTemplates] = useState<AgreementTemplate[] | null>(null);
+  const [templates, setTemplates] = useState<Awaited<ReturnType<typeof templatesForNewAgreement>>>(null);
   const [opening, setOpening] = useState(false);
   const [open, setOpen] = useState(false);
   const [version, setVersion] = useState(0);
@@ -197,7 +196,8 @@ export function RecordAgreements({
           <NewAgreementDialog
             open={open}
             onOpenChange={setOpen}
-            templates={templates}
+            templates={templates.templates}
+            describes={templates.describes}
             initialTemplate={null}
             initialClient={loaded.client}
             initialMatter={kind === "matter" ? id : null}

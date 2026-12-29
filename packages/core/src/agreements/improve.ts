@@ -40,8 +40,11 @@ export interface Gap {
 }
 
 export type DraftGaps =
-  /** `template`: what it was compared with; null when it wasn't made from one, or that one is gone. */
-  | { status: "checked"; gaps: Gap[]; template: string | null }
+  /**
+   * `template`: what it was compared with; null when it wasn't made from one, or that one is gone. `skipped`: the titles
+   * of its sections that Spector didn't compare, for the person to look at.
+   */
+  | { status: "checked"; gaps: Gap[]; template: string | null; skipped?: string[] }
   | { status: "empty" }
   | { status: "too_long" }
   | { status: "refused" };
