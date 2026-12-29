@@ -8,7 +8,8 @@
 -- keeps that it was unread and why, as a correction keeps the text it replaced. What it is stays as it was: its record,
 -- number, image, hash and rotation, and what it repeats.
 --
--- No new table and no new right for a member: the function is the server's own.
+-- No new table and no new right for a member: they may reach the function, as every other, and its first statement refuses
+-- anyone who isn't the server (why it isn't left to a missing grant: 20261207500000).
 
 -- ───────────────────────────── a page changes by a correction, or by its first reading ─────────────────────────────
 -- As 20261228000610's, with the second case. Each names its page in a setting of its own, which lasts for its own
@@ -70,6 +71,9 @@ returns text language plpgsql security definer set search_path = '' as $$
 declare
   pg record;
 begin
+  if coalesce(current_setting('role', true), 'none') not in ('none', 'service_role') then
+    raise exception 'only the server reads a page' using errcode = 'insufficient_privilege';
+  end if;
   select p.id, p.workspace_id, p.matter_id, p.text, p.text_revision, p.quality, p.quality_reason, f.removed_at into pg
   from public.evidence_pages p
   join public.evidence_files f on f.id = p.file_id
@@ -98,8 +102,8 @@ begin
   return 'saved';
 end;
 $$;
-revoke all on function private.read_unread_page(uuid, integer, uuid, text, text, text, text) from public, anon, authenticated;
-grant execute on function private.read_unread_page(uuid, integer, uuid, text, text, text, text) to service_role;
+revoke all on function private.read_unread_page(uuid, integer, uuid, text, text, text, text) from public;
+grant execute on function private.read_unread_page(uuid, integer, uuid, text, text, text, text) to anon, authenticated, service_role;
 
 -- ───────────────────────────── audit ─────────────────────────────
 -- As 20261224004500's. A reading isn't a correction, and a long scan has hundreds of pages: asking for it is one line,

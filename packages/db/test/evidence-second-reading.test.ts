@@ -21,7 +21,7 @@ import {
   writeRecordPages,
   type SpectorDb,
 } from "../src";
-import { createTestDb, seedTestFirm, testSpectorDb, type TestPg } from "./harness";
+import { asAnon, asUser, createTestDb, seedTestFirm, testSpectorDb, type TestPg } from "./harness";
 
 /**
  * Case Review: a second reading. A record that failed goes on from the last page stored, claimed once. A page left
@@ -201,24 +201,35 @@ describe("reading a page that was left unread", () => {
 describe("nobody signed in can do it", () => {
   const call = "select private.read_unread_page($1::uuid, 1, $2::uuid, 'Made up text.', 'ocr', 'ok', null)";
 
-  it("the function isn't a member's to run, nor the setting enough to write the page", async () => {
+  it("the function itself refuses a member and an anonymous caller, and the setting isn't enough to write the page", async () => {
     const id = await record(contract, [unread(1)]);
     const { id: pageId } = await page(id, 1);
-    await expect(db.asMember(dana, (q) => q.query(call, [pageId, dana]))).rejects.toThrow(/permission denied/);
+    const before = await raw(pageId);
+    // Its own words, not a missing grant's: see 20261207500000_refuse_inside_record_work.sql.
+    const refused = /only the server reads a page/;
+    await expect(db.asMember(dana, (q) => q.query(call, [pageId, dana]))).rejects.toThrow(refused);
+    await expect(asUser(pg, dana, (tx) => tx.query(call, [pageId, dana]))).rejects.toThrow(refused);
+    // Before anything is looked up: a page there isn't gets the same answer.
+    await expect(asUser(pg, dana, (tx) => tx.query(call, [SEED.firmId, dana]))).rejects.toThrow(refused);
+    // An anonymous caller is turned away sooner, at the schema's door.
+    await expect(asAnon(pg, (tx) => tx.query(call, [pageId, dana]))).rejects.toMatchObject({ code: "42501" });
+    // And not by the missing grant that crashed the Supabase image.
+    const grants = await pg.query<{ role: string; may: boolean }>(
+      `select r as role, has_function_privilege(r, 'private.read_unread_page(uuid, integer, uuid, text, text, text, text)', 'execute') as may from unnest(array['anon', 'authenticated', 'service_role']) r`,
+    );
+    expect(grants.rows).toEqual([
+      { role: "anon", may: true },
+      { role: "authenticated", may: true },
+      { role: "service_role", may: true },
+    ]);
     await expect(
       db.asMember(dana, async (q) => {
         await q.query("select set_config('spector.page_reading', $1, true)", [pageId]);
         return q.query("update public.evidence_pages set text = 'x', text_source = 'ocr', quality = 'ok', quality_reason = null, text_revision = text_revision + 1 where id = $1", [pageId]);
       }),
     ).rejects.toThrow(/permission denied/);
-    const grants = await pg.query<{ role: string; may: boolean }>(
-      `select r as role, has_function_privilege(r, 'private.read_unread_page(uuid, integer, uuid, text, text, text, text)', 'execute') as may from unnest(array['anon', 'authenticated', 'service_role']) r`,
-    );
-    expect(grants.rows).toEqual([
-      { role: "anon", may: false },
-      { role: "authenticated", may: false },
-      { role: "service_role", may: true },
-    ]);
+    expect(await raw(pageId)).toEqual(before);
+    expect(await listPageCorrections(db, danaM, id)).toEqual([]);
   });
 
   it("even for the server, a page changes only by its function: each setting opens its own case, for its own page", async () => {
