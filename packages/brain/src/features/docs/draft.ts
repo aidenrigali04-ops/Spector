@@ -181,14 +181,15 @@ const line = (raw: string, max: number): string => (OWN_TAG.test(raw) ? "" : scr
 /** A number typed in front of a section's name: the document draws it. */
 const NUMBER = /^(?:(?:section|article)\s+)?(?:\d{1,2}(?:\.\d{1,2})*|[ivxlc]+)[.):]\s+(?=\S)/i;
 
-/** What holds up of the plan that came back. */
-export function checkOutline(raw: RawOutline, { records, library }: Pick<DocOutlineInput, "records" | "library">): DocOutlining {
+/** What holds up of the plan that came back. A section keeps the clause it had when that one wasn't in the library given. */
+export function checkOutline(raw: RawOutline, { records, library, redo }: Pick<DocOutlineInput, "records" | "library" | "redo">): DocOutlining {
   if (!raw.can) return { status: "declined", why: whyNot(raw.why) };
   const used = new Set<string>();
+  const ungiven = redo?.outline.sections.filter((s) => s.clause && !library?.clauses.some((c) => c.id === s.clause!.id)) ?? [];
   const sections = raw.sections.flatMap(({ name, covers, titled, clause: n }): DraftSection[] => {
     const called = line(name.replace(NUMBER, ""), DRAFT_NAME_MAX);
     if (!called) return [];
-    const kept = library?.clauses[n - 1];
+    const kept = library?.clauses[n - 1] ?? ungiven.find((s) => s.name.toLowerCase() === called.toLowerCase())?.clause;
     const clause = kept && !used.has(kept.id) ? { id: kept.id, title: kept.title } : null;
     if (clause) used.add(clause.id);
     return [{ name: called, covers: line(covers, DRAFT_COVERS_MAX), titled, ...(clause ? { clause } : {}) }];

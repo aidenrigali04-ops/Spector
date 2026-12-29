@@ -5,6 +5,7 @@ import { docsFixtureModel } from "@spector/brain";
 import { BLANKS_MAX, bodyText, draftedSection, type DocAnswer, type DocFill, type DocFindings, type DocJSON, type DocOutlining, type DocProof, type DocReading, type DocRecordCheck, type DocRewrite, type DocWriting, type DraftOutline } from "@spector/core/docs";
 import { memberOf, openLocalDb, SEED, seedLocalFirm, type LocalDb, type MemberRow } from "@spector/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { draftLibrary } from "./draft-library";
 import { misspelledFor } from "./misspelled";
 import { AI_DECLINED_COPY, EARLIER_LEFT_OUT, namesDeclinedCopy } from "../ai/consent";
 import { AI_LIMIT_COPY, AI_NO_RECORDING_COPY, AI_SPEND_COPY, runAiFeature } from "../ai/run";
@@ -610,6 +611,81 @@ describe("a whole document, drafted", () => {
     expect((await draft(id, { step: "template", request: NDA, template: SEED.firmId })).status).toBe(404);
     // The plans are the only calls.
     expect((await logged()).slice(0, -before).map((r) => r.purpose)).toEqual(["docs_outline"]);
+  });
+
+  const declines = async (client: string, run: () => Promise<void>) => {
+    const say = (value: false | null) => db.asServer((q) => q.query("update public.clients set ai_consent = $2 where id = $1", [client, value]));
+    await say(false);
+    try {
+      await run();
+    } finally {
+      await say(null);
+    }
+  };
+
+  it("is given the library as clients chose: a clause or template that names one who declined, anywhere in it, is left out", async () => {
+    as("dana");
+    // Past what an outline is shown of it: the outline could still choose it.
+    const ends = (text: string) => `${"The parties agree to the terms below. ".repeat(12)}${text}`;
+    const doc = (text: string) => JSON.stringify({ type: "doc", content: [p(text)] });
+    const made = await db.asServer(async (q) => {
+      const clause = async (title: string, text: string) =>
+        (await q.query<{ id: string }>("insert into public.agreement_clauses (workspace_id, title, body, content, source, created_by) values ($1, $2, $3, $4::jsonb, 'firm', $5) returning id", [SEED.firmId, title, text, doc(text), dana])).rows[0]!.id;
+      const template = async (name: string, text: string, description: string) =>
+        (await q.query<{ id: string }>("insert into public.document_templates (workspace_id, name, source, content, body_text, description) values ($1, $2, 'firm', $3::jsonb, $4, $5) returning id", [SEED.firmId, name, doc(text), text, description])).rows[0]!.id;
+      return {
+        clauses: [await clause("Storage terms", ends("Ridgeway Holdings LLC pays for storage.")), await clause("Storage terms, any client", ends("The client pays for storage."))],
+        templates: [await template("Storage letter", ends("Dear Ridgeway Holdings LLC,"), "A letter on storage"), await template("Storage letter, any client", ends("Dear client,"), "A letter on storage")],
+      };
+    });
+    const titles = async () => {
+      const library = await draftLibrary(db, SEED.firmId);
+      return library && [...library.clauses.map((c) => c.title), ...library.templates.map((t) => t.name)].filter((t) => t.startsWith("Storage")).toSorted();
+    };
+    const every = ["Storage letter", "Storage letter, any client", "Storage terms", "Storage terms, any client"];
+    try {
+      expect(await titles()).toEqual(every);
+      // Another client's no takes nothing out, and nothing but how each starts goes with it.
+      await declines(SEED.clients.bellhaven, async () => expect(await titles()).toEqual(every));
+      await declines(SEED.clients.ridgeway, async () => {
+        expect(await titles()).toEqual(["Storage letter, any client", "Storage terms, any client"]);
+        // It counts for someone who can't open that client, too, and isn't said.
+        as("priya");
+        expect(await titles()).toEqual(["Storage letter, any client", "Storage terms, any client"]);
+      });
+      for (const kept of (await draftLibrary(db, SEED.firmId))!.clauses) expect(Object.keys(kept)).toEqual(["id", "title", "starts"]);
+      // When it can't be told whose names are in it, no library is given.
+      const said = vi.spyOn(console, "error").mockImplementation(() => {});
+      expect(await draftLibrary({ ...db, asMember: db.asMember.bind(db), asServer: () => Promise.reject(new Error("down")) } as LocalDb, SEED.firmId)).toBeUndefined();
+      said.mockRestore();
+    } finally {
+      await db.asServer(async (q) => {
+        await q.query("delete from public.agreement_clauses where id = any($1::uuid[])", [made.clauses]);
+        await q.query("delete from public.document_templates where id = any($1::uuid[])", [made.templates]);
+      });
+    }
+  });
+
+  it("stops at the name of a client who declined AI use in what the person typed, before anything is read", async () => {
+    const id = await newDoc();
+    as("dana");
+    const { outline } = await outlined(id);
+    const before = (await logged()).length;
+    const name = "The same terms as Ridgeway Holdings LLC has.";
+    await declines(SEED.clients.ridgeway, async () => {
+      for (const body of [
+        { step: "outline", request: name },
+        { step: "outline", request: NDA, known: name },
+        { step: "outline", request: NDA, redo: { outline, change: name } },
+        { step: "outline", request: NDA, redo: { outline, earlier: [name], change: "Shorter" } },
+        { step: "section", request: NDA, known: name, outline, at: 3 },
+      ]) {
+        const { status, body: said } = await draft(id, body);
+        expect([status, said.error]).toEqual([403, "This names Ridgeway Holdings LLC, a client who declined AI use, so Spector didn't read it. Take it out, then ask again."]);
+      }
+      expect((await draft(id, { step: "outline", request: NDA })).status).toBe(200);
+    });
+    expect(await logged()).toHaveLength(before + 1);
   });
 
   it("is for someone who may edit the document, from Spector, with a plan it can read, where the switch is on", async () => {
