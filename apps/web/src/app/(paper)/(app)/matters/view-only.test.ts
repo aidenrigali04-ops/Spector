@@ -306,6 +306,8 @@ describe("its documents and records", () => {
       "insert into public.evidence_files (workspace_id, matter_id, name, sha256, bytes, content_type, storage_path, status, page_count, uploaded_by) values ($1, $2, 'Lease.pdf', repeat('b', 64), 100, 'application/pdf', 'x/lease.pdf', 'ready', 1, $3) returning id", [SEED.firmId, matter, dana]))[0]!.id;
     const waiting = (await q<{ id: string }>(
       "insert into public.evidence_files (workspace_id, matter_id, name, sha256, bytes, content_type, storage_path, status, uploaded_by) values ($1, $2, 'Next.pdf', repeat('c', 64), 100, 'application/pdf', 'x/next.pdf', 'queued', $3) returning id", [SEED.firmId, matter, dana]))[0]!.id;
+    const broken = (await q<{ id: string }>(
+      "insert into public.evidence_files (workspace_id, matter_id, name, sha256, bytes, content_type, storage_path, status, failure, uploaded_by) values ($1, $2, 'Fax.pdf', repeat('d', 64), 100, 'application/pdf', 'x/fax.pdf', 'failed', 'Spector couldn''t finish reading this record.', $3) returning id", [SEED.firmId, matter, dana]))[0]!.id;
     const page = (await q<{ id: string }>(
       "insert into public.evidence_pages (workspace_id, matter_id, file_id, page_no, text, text_source, quality) values ($1, $2, $3, 1, 'Rent is due. Rent is due.', 'layer', 'ok') returning id", [SEED.firmId, matter, file]))[0]!.id;
     const no = { ok: false, message: MATTER };
@@ -319,6 +321,7 @@ describe("its documents and records", () => {
       expect(await records.correctPageText({ pageId: page, revision: 1, text: "Rent was due.", reason: "Misread" })).toEqual(no);
       expect(await records.choosePassage({ pageId: page, revision: 1, quote: "Rent is due.", start: 0, end: 12 })).toEqual(no);
       expect(await records.startMatterRecord(waiting)).toEqual(no);
+      expect(await records.readMatterRecordAgain(broken)).toEqual(no);
       expect(await reviews.startMatterReview(matter)).toEqual(no);
     });
     const review = await reviews.startMatterReview(matter);

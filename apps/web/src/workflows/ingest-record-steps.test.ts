@@ -76,7 +76,7 @@ describe("readBatchStep", () => {
     ingestBatch.mockRejectedValue(new Error("socket hang up"));
     await expect(readBatchStep(input, claim)).rejects.toThrow("socket hang up");
     meta.attempt = 4;
-    expect(await readBatchStep(input, claim)).toEqual({ ok: false, reason: "Spector couldn't read this record. Remove it and add it again." });
+    expect(await readBatchStep(input, claim)).toEqual({ ok: false, reason: "Spector couldn't finish reading this record." });
   });
 
   it("waits its turn while other records are being read, longer each time, and not in step with them", async () => {
@@ -87,7 +87,7 @@ describe("readBatchStep", () => {
     expect(after.slice(0, 3)).toEqual([11, 16, 21]); // 5, 10 and 15 seconds, and 6 more for this record.
     expect(Math.max(...after)).toBeLessThanOrEqual(75);
     expect(after.reduce((a, b) => a + b)).toBeGreaterThan(25 * 60);
-    expect(await again(readBatchStep(input, { ...claim, id: input.fileId.replace(/33$/, "34") }))).toEqual({ ok: false, reason: "Spector couldn't read this record. Remove it and add it again." });
+    expect(await again(readBatchStep(input, { ...claim, id: input.fileId.replace(/33$/, "34") }))).toEqual({ ok: false, reason: "Spector couldn't finish reading this record." });
     meta.attempt = 1;
     expect(await again(readBatchStep(input, { ...claim, id: input.fileId.replace(/33$/, "34") }))).toBe("These pages wait for their turn. 12000");
     // A fault nobody expects ends it within four tries, however long it waited before.
@@ -112,6 +112,16 @@ describe("readBatchStep", () => {
     meta.attempt = 1;
     ingestBatch.mockRejectedValue(new BrainError("Model request failed", "provider", { cause: { status: 400 } }));
     expect(await readBatchStep(input, claim)).toMatchObject({ ok: false });
+  });
+});
+
+describe("what's said of a record it gave up on", () => {
+  it("is about the record: the spending limit is named, and nothing a check or an answer would say", async () => {
+    ingestBatch.mockRejectedValue(new BrainError("The month's limit was reached", "spend_cap"));
+    meta.attempt = 4;
+    expect(await readBatchStep(input, claim)).toEqual({ ok: false, reason: "Spector reached its AI spending limit before it finished reading this record." });
+    ingestBatch.mockRejectedValue(new BrainError("Model request failed", "provider", { cause: { status: 400 } }));
+    expect(await readBatchStep(input, claim)).toEqual({ ok: false, reason: "Spector couldn't finish reading this record." });
   });
 });
 
@@ -177,7 +187,7 @@ describe("readWordStep", () => {
     read.mockRejectedValue(new Error("socket hang up"));
     await expect(readWordStep(word)).rejects.toThrow("socket hang up");
     meta.attempt = 4;
-    expect(await readWordStep(word)).toEqual({ ok: false, reason: "Spector couldn't read this record. Remove it and add it again." });
+    expect(await readWordStep(word)).toEqual({ ok: false, reason: "Spector couldn't finish reading this record." });
     meta.attempt = 1;
     store.mockReturnValueOnce(null);
     const r = await readWordStep(word);

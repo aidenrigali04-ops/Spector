@@ -32,3 +32,26 @@ describe("reading a record's pages", () => {
     expect(new VerifyBusyError("x")).toBeInstanceOf(VerifyUnavailableError);
   });
 });
+
+describe("asking where a page's words stand", () => {
+  const asked: { url: string; body: unknown }[] = [];
+  const places = (respond: () => Response) =>
+    createRecordsClient({
+      url: "https://verify.example/",
+      key: "k",
+      fetch: async (url, init) => {
+        asked.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+        return respond();
+      },
+    }).readPlaces({ sourceUrl: "https://files.example/r.pdf", sha256: "a".repeat(64), pageNo: 4 });
+
+  it("gives each word's place, and the number printed on the page", async () => {
+    const said = { text: "Left elbow", words: [[0, 4, 100, 200, 300, 260]], printed_page: "SMITH 000123" };
+    expect(await places(() => Response.json(said))).toEqual({ text: "Left elbow", words: [[0, 4, 100, 200, 300, 260]], printedPage: "SMITH 000123" });
+    expect(asked).toEqual([{ url: "https://verify.example/v1/records/places", body: { source_url: "https://files.example/r.pdf", sha256: "a".repeat(64), page_no: 4 } }]);
+  });
+
+  it("takes no place that's off the page", async () => {
+    expect(await kind(places(() => Response.json({ text: "x", words: [[0, 1, 0, 0, 10_001, 5]], printed_page: null })))).toBe("VerifyUnavailableError");
+  });
+});

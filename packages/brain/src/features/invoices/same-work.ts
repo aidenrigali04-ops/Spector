@@ -180,8 +180,8 @@ export function without(text: string, copied: string): { quote: string; rest: st
   const wanted = flat(copied);
   const at = wanted.length < 3 ? -1 : plain(text).indexOf(plain(wanted));
   if (at < 0) return null;
-  // Whole words of it.
-  const [before, after] = [text[at - 1] ?? " ", text[at + wanted.length] ?? " "];
-  if (/[\p{L}\p{N}]/u.test(before) || /[\p{L}\p{N}]/u.test(after)) return null;
+  // Whole words of it: a letter of the line's right against one of theirs is the same word going on.
+  const letter = (c: string | undefined) => c !== undefined && /[\p{L}\p{N}]/u.test(c);
+  if ((letter(text[at - 1]) && letter(text[at])) || (letter(text[at + wanted.length]) && letter(text[at + wanted.length - 1]))) return null;
   return { quote: text.slice(at, at + wanted.length), rest: flat(`${text.slice(0, at)} ${text.slice(at + wanted.length)}`) };
 }

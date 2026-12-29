@@ -123,6 +123,7 @@ describe("a line", () => {
     expect(without("Client’s  case", "client's case")).toBeNull();
     expect(without("The client’s case is weak", "case is Weak")).toEqual({ quote: "case is weak", rest: "The client’s" });
     expect(without("Researched weakness", "weak")).toBeNull();
+    expect(without("Reviewed lease, our weak point; call", ", our weak point")).toEqual({ quote: ", our weak point", rest: "Reviewed lease ; call" });
   });
 
   it("is passed over when it's answered twice, and one that wasn't given is nobody's", () => {

@@ -21,6 +21,7 @@ import { matterClientDeclinedAi } from "@/server/ai/consent";
 import { fixtureModeEnabled } from "./checks-server";
 import { firmDbFromEnv } from "./db";
 import { evidenceStore, type EvidenceStore } from "./evidence-storage";
+import { DECLINED_PAGE } from "./record-reasons";
 import { productionLiveRefusal } from "./shared-stores";
 import { flushWorkLog, workLogged } from "./work-log";
 
@@ -47,9 +48,6 @@ export function recordsClientFromEnv(env: Env = process.env): RecordsClient {
   if (!key && env.NODE_ENV === "production") throw notConfigured("the verify service key is missing");
   return createRecordsClient({ url, key });
 }
-
-/** Why a scanned page has no text when its client said no to AI use: said beside the page, like any other reason. */
-export const DECLINED_PAGE = "This client declined AI use, so Spector didn't read this page's image.";
 
 /**
  * The dependencies of a record's processing (brain `ingestBatch`): the firm database as the server, the record

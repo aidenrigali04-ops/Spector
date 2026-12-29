@@ -821,7 +821,6 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 ### From D, Slice 6 (the exact passage; 2026-12-21)
 
-- The page image shows no highlight: nothing records where on the image a passage is. The columns for it (`image_region`, `printed_page`, `line_from`, `line_to`) exist and nothing fills them.
 - A choice of place is shared by every answer that quotes the same words on that page. An answer that meant the other place can't say so for itself.
 - A quote is placed at the first place its words stand. The model isn't asked which place it read, so a repeated sentence always starts as Needs review.
 - Words that repeat with different wording around them still count as repeats when the quote is short ("Yes."). There is no minimum length before the page asks.
@@ -1718,6 +1717,25 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - Cleanup reads the first 5,000 clients and the first 5,000 people by name.
 - What Cleanup found is kept while the page is open, and is gone on a reload. What was accepted or dismissed stays.
 
+### From Case Review, the passage on the page's image (2026-12-29)
+
+- A scan's passage is marked only in its text. Marking it on the image needs a reader that says where each word is, and a measured set of scans to trust it by.
+- Where a page's words stand is read from the original each time a page with its own text is opened, and isn't stored, so it works for records added before this too. The verify service downloads the whole original for it, so on a very large record the marks can come well after the page. It uses the same few places as reading records does; when they're taken, the caption says the passage couldn't be marked.
+- `evidence_spans` still has `image_region`, `printed_page`, `line_from` and `line_to`, and nothing fills them. They'd be needed only to keep a place without its original.
+- The number printed on a page is shown under its image. A copied citation and the Defense Report still give the page's place in the file only.
+- A printed number is given only when it's certain. Roman numerals, a number up the side of a page, and one in a line with other words ("Smith deposition 12") aren't recognized. A production number needs the page before or after to go on counting, so a one-page record's isn't given.
+- A page whose text was corrected has no marks on its image: the places are in the text it had.
+- A mark darkens what's under it, so on white letters in a black box, such as a table's heading, it can't be seen.
+
+### From Case Review, what's kept and a second reading (2026-12-29)
+
+- The Records tab's notice says removing a record and closing the matter delete nothing, because that's what the code does. Its wording changes with the slice that deletes a closed matter's records for good (part 3 in cr-case-review.md §3), and has to change in the same PR.
+- A page nobody could read keeps saying so: a person can't type its text in (`correct_record_page_text` only corrects a page that has some). Only pages left unread because the client declined AI use are offered a second reading.
+- Whether a failed record offers "Try again" is decided by its stored reason (`apps/web/src/lib/record-reasons.ts`). A new reason that may pass has to be added to that list, or the button isn't there.
+- A second reading asks before it starts because scanned pages are a paid reading, but it can't say how many a failed record has left: that's only known once the file is opened.
+- While a ready record's unread pages are being read, its status is "processing", so search, chat and the reviews leave the whole record out until it's done. The dialog says so. Keeping its other pages in use meanwhile needs a state of its own.
+- The database tests for two second readings at once run on one connection, so they check the outcome and not the lock.
+
 ### From M6, Improve it and Fill in the blanks (2026-12-29)
 
 - Improve it takes away a change once what it was copied from has changed. A variable somebody else changes is known here only once the page has refreshed: until then the old value is still offered, for a person to press, and undo takes it back.
@@ -1726,5 +1744,4 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 
 ### From Case Review, record reading and the client's AI choice (2026-12-29)
 
-- A scanned page that wasn't read because its client declined AI use stays unread if they allow it later. Removing the record and adding it again reads it, and a page's text can always be typed in.
 - The connector doesn't open a matter whose client declined, so its citations can't be checked together with that matter's facts. The citations alone can be, if the text doesn't name the client.

@@ -95,7 +95,7 @@ describe("a draft's descriptions", () => {
   });
 
   it("aren't replaced once a line isn't what was read", async () => {
-    await check(reply([finding(4)]));
+    await check(reply([finding(4, { words: "Reviewed the lease" })]));
     expect(items()[0]).toContain("This line has changed since it was read.");
     expect(button("Use on line 4")).toBeUndefined();
   });

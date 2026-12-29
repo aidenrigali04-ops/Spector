@@ -8,7 +8,8 @@ from __future__ import annotations
 import hashlib
 import hmac
 import os
-from typing import Annotated
+from collections.abc import Callable
+from typing import Annotated, Any
 from urllib.parse import urlsplit
 
 import httpx
@@ -33,6 +34,7 @@ from .pages import (
     UnreadableRecord,
     read_pages,
 )
+from .places import PagePlaces, read_places
 from .quotes import Page, QuoteMatch, match_quote, match_quote_in_pages
 
 # Briefs and opinions are long, but a single request above this is almost certainly a mistake.
@@ -241,28 +243,21 @@ class RecordPagesResponse(BaseModel):
     pages: list[RecordPage]
 
 
-@app.post("/v1/records/pages", dependencies=[Depends(require_internal_key)])
-async def records_pages(req: RecordPagesRequest) -> RecordPagesResponse:
-    urls = [req.source_url, *req.image_upload_urls.values()]
-    if not all(_in_storage(u) for u in urls):
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST,
-            "Records are read from and written to storage only.",
-        )
+async def _read_original(
+    source_url: str,
+    sha256: str,
+    reader: Callable[..., Any],
+    *args: object,
+    timeout: float,
+) -> Any:
+    """What ``reader`` says about a record's original, fetched from storage and read in a worker of its own."""
     try:
-        data = await fetch_record(req.source_url, MAX_RECORD_BYTES)
-        if hashlib.sha256(data).hexdigest() != req.sha256:
+        data = await fetch_record(source_url, MAX_RECORD_BYTES)
+        if hashlib.sha256(data).hexdigest() != sha256:
             raise UnreadableRecord(
                 "The uploaded file doesn't match the record that was filed."
             )
-        reading, images = await run_isolated(
-            read_record_pages,
-            data,
-            req.first_page,
-            req.last_page,
-            bool(req.image_upload_urls),
-            timeout=RECORD_TIMEOUT_SECONDS,
-        )
+        return await run_isolated(reader, data, *args, timeout=timeout)
     except UnreadableRecord as e:
         raise HTTPException(422, str(e)) from e
     except IsolatedTimeout as e:
@@ -279,6 +274,28 @@ async def records_pages(req: RecordPagesRequest) -> RecordPagesResponse:
     except IsolatedCrash as e:
         raise HTTPException(422, "These pages could not be read.") from e
 
+
+def _only_from_storage(*urls: str) -> None:
+    if not all(_in_storage(u) for u in urls):
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Records are read from and written to storage only.",
+        )
+
+
+@app.post("/v1/records/pages", dependencies=[Depends(require_internal_key)])
+async def records_pages(req: RecordPagesRequest) -> RecordPagesResponse:
+    _only_from_storage(req.source_url, *req.image_upload_urls.values())
+    reading, images = await _read_original(
+        req.source_url,
+        req.sha256,
+        read_record_pages,
+        req.first_page,
+        req.last_page,
+        bool(req.image_upload_urls),
+        timeout=RECORD_TIMEOUT_SECONDS,
+    )
+
     pages: list[RecordPage] = []
     for p in reading.pages:
         url = req.image_upload_urls.get(p.page_no)
@@ -291,3 +308,26 @@ async def records_pages(req: RecordPagesRequest) -> RecordPagesResponse:
                 uploaded = False
         pages.append(RecordPage(**p.model_dump(), image_uploaded=uploaded))
     return RecordPagesResponse(page_count=reading.page_count, pages=pages)
+
+
+class RecordPlacesRequest(BaseModel):
+    source_url: str = Field(min_length=1, max_length=4000)
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    page_no: int = Field(ge=1, le=MAX_RECORD_PAGES)
+
+
+PLACES_TIMEOUT_SECONDS = 20.0
+"""Hard limit for one page's places: somebody is looking at the page meanwhile."""
+
+
+@app.post("/v1/records/places", dependencies=[Depends(require_internal_key)])
+async def records_places(req: RecordPlacesRequest) -> PagePlaces:
+    """Where one page's words stand on its image, and the number printed on it."""
+    _only_from_storage(req.source_url)
+    return await _read_original(
+        req.source_url,
+        req.sha256,
+        read_places,
+        req.page_no,
+        timeout=PLACES_TIMEOUT_SECONDS,
+    )

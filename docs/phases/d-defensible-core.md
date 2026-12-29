@@ -203,7 +203,7 @@
 - An answer stores how many places its quote had in the excerpt it came from (`span.places`), so a repeated quote is Needs review from the moment it is written, before any page is looked up.
 - The choices are read apart from the pages: if they can't be read, a repeated quote reads as not chosen and the page still reads.
 - A page header that repeats on every page is one place per page, so it opens where it is with nothing asked.
-- The Text / Image switch shows the page image whole. The image has no highlight yet: nothing records where on the image the words are (`image_region`, `printed_page` and the line columns exist and are empty).
+- The Text / Image switch shows the page image whole. Since Case Review's Slice 2 (2026-12-29) the passage is marked on it too, for a page with its own text; a scan says why it isn't.
 - A record quote that wasn't found on its page already has no place and reads Unverified; it is never a verified finding. A separate store for located and unlocated observations belongs to Case Review's findings.
 
 ## Slice 7: Portable citations
