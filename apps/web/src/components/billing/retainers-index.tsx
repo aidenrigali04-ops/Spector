@@ -1,5 +1,6 @@
 "use client";
 
+import { clsx } from "clsx";
 import { formatMoney } from "@spector/core";
 import { Search } from "lucide-react";
 import Link from "next/link";
@@ -11,6 +12,7 @@ import { PageBody } from "../shell/page-body";
 import { Badge, Button, EmptyState, FOCUS_RING, Input, Segmented, Table, TBody, TD, TH, THead } from "../ui";
 import { BillingNav } from "./billing-nav";
 import { RequestRetainer } from "./request-retainer";
+import { PHONE_CUT, PHONE_LINK, PHONE_LIST, PHONE_NAME, PHONE_ROW, RowFacts, WIDE } from "./phone-row";
 
 /*
  * Retainers (M5, Slice 5c): each request, what was asked, what came in and by when. Never a balance: what is left of the
@@ -95,45 +97,48 @@ export function RetainersIndex({ rows, matters, shownAtMost }: { rows: RetainerR
               }
             />
           ) : (
-            <Table label="Retainer requests">
+            <Table label="Retainer requests" className={PHONE_LIST}>
               <THead>
                 <tr>
                   <TH align="right">Asked for</TH>
                   <TH>Status</TH>
-                  <TH align="right">Received</TH>
+                  <TH align="right" className={WIDE}>
+                    Received
+                  </TH>
                   <TH>Client</TH>
-                  <TH>Matter</TH>
-                  <TH>Pay by</TH>
-                  <TH>Asked</TH>
+                  <TH className={WIDE}>Matter</TH>
+                  <TH className={WIDE}>Pay by</TH>
+                  <TH className={WIDE}>Asked</TH>
                 </tr>
               </THead>
               <TBody>
                 {shown.map((r) => (
-                  <tr key={r.id}>
+                  <tr key={r.id} className={PHONE_ROW}>
                     <TD numeric className="font-medium">
-                      <Link href={`/invoices/retainers/${r.id}`} aria-label={`${formatMoney(r.amountCents)} from ${r.clientName}`} className={`text-ink ${LINK}`}>
+                      <Link href={`/invoices/retainers/${r.id}`} aria-label={`${formatMoney(r.amountCents)} from ${r.clientName}`} className={clsx("text-ink", LINK, PHONE_LINK)}>
                         {formatMoney(r.amountCents)}
                       </Link>
                     </TD>
                     <TD>
                       <RetainerBadge state={r.state} />
                     </TD>
-                    <TD numeric className="text-ink-2">
+                    <TD numeric className={clsx("text-ink-2", WIDE)}>
                       {r.receivedCents > 0 ? formatMoney(r.receivedCents) : "—"}
                       {r.processingCents > 0 ? <span className="block text-xs text-muted">{formatMoney(r.processingCents)} on its way</span> : null}
                     </TD>
-                    <TD className="text-ink-2">
-                      <Link href={`/clients/${r.clientId}`} className={LINK}>
+                    <TD className={clsx("text-ink-2", PHONE_NAME)}>
+                      <Link href={`/clients/${r.clientId}`} className={clsx(LINK, PHONE_CUT)}>
                         {r.clientName}
                       </Link>
+                      <RowFacts of={[r.status === "open" && `by ${formatDay(r.dueOn)}`, r.matterName]} />
                     </TD>
-                    <TD className="text-ink-2">
+                    <TD className={clsx("text-ink-2", WIDE)}>
                       <Link href={`/matters/${r.matterId}`} className={LINK}>
                         {r.matterName}
                       </Link>
                     </TD>
-                    <TD className="whitespace-nowrap text-ink-2">{r.status === "open" ? formatDay(r.dueOn) : "—"}</TD>
-                    <TD className="whitespace-nowrap text-ink-2">{formatDay(r.askedOn)}</TD>
+                    <TD className={clsx("whitespace-nowrap text-ink-2", WIDE)}>{r.status === "open" ? formatDay(r.dueOn) : "—"}</TD>
+                    <TD className={clsx("whitespace-nowrap text-ink-2", WIDE)}>{formatDay(r.askedOn)}</TD>
                   </tr>
                 ))}
               </TBody>

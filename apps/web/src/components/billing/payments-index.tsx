@@ -1,5 +1,6 @@
 "use client";
 
+import { clsx } from "clsx";
 import { formatMoney, paymentMethodLabel } from "@spector/core";
 import Link from "next/link";
 import { useState } from "react";
@@ -11,6 +12,7 @@ import { BillingNav } from "./billing-nav";
 import { ExportButton } from "./export-dialog";
 import { ClientCredits } from "./client-credits";
 import { ClockControls, DisputeNote, PaymentStatusBadge } from "./invoice-payments";
+import { PHONE_CUT, PHONE_LINK, PHONE_LIST, PHONE_NAME, PHONE_ROW, RowFacts, WIDE } from "./phone-row";
 
 /*
  * Payments (M5, slice 3a), after Stripe's Payments list: what came in this month, what is on its way, what the
@@ -88,7 +90,10 @@ export function PaymentsIndex({
       </dl>
       {clientCredit ? <ClientCredits list={clientCredit} /> : null}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Segmented aria-label="Show payments" value={filter} onValueChange={setFilter} options={disputed ? FILTERS : FILTERS.filter((f) => f.value !== "disputed")} />
+        {/* On a phone the filters scroll in their own row. */}
+        <div className="max-w-full overflow-x-auto [scrollbar-width:none]">
+          <Segmented aria-label="Show payments" value={filter} onValueChange={setFilter} options={disputed ? FILTERS : FILTERS.filter((f) => f.value !== "disputed")} />
+        </div>
         {exportsOn && rows.length > 0 ? <ExportButton of={{ list: "payments", today, everyone: true }} /> : null}
       </div>
       {shown.length === 0 ? (
@@ -96,29 +101,31 @@ export function PaymentsIndex({
           {rows.length === 0 ? "Payments recorded on invoices and retainer requests, and those clients make from a payment link, appear here." : "Try another filter."}
         </EmptyState>
       ) : (
-        <Table label="Payments">
+        <Table label="Payments" className={PHONE_LIST}>
           <THead>
             <tr>
               <TH align="right">Amount</TH>
               <TH>Status</TH>
-              <TH>Method</TH>
+              <TH className={WIDE}>Method</TH>
               <TH>For</TH>
-              <TH>Client</TH>
-              <TH>Account</TH>
-              <TH align="right">Fee</TH>
-              <TH>Date</TH>
+              <TH className={WIDE}>Client</TH>
+              <TH className={WIDE}>Account</TH>
+              <TH align="right" className={WIDE}>
+                Fee
+              </TH>
+              <TH className={WIDE}>Date</TH>
             </tr>
           </THead>
           <TBody>
             {shown.map((p) => (
-              <tr key={p.id}>
+              <tr key={p.id} className={PHONE_ROW}>
                 <TD numeric className="font-medium text-ink">
                   {formatMoney(p.amountCents)}
                 </TD>
                 <TD>
                   <PaymentStatusBadge payment={p} />
                 </TD>
-                <TD className="py-2">
+                <TD className={clsx("py-2", WIDE)}>
                   <p className="text-ink">{paymentLabel(p, paymentMethodLabel)}</p>
                   {p.status === "failed" && p.failureMessage ? <p className="text-xs text-danger">{p.failureMessage}</p> : null}
                   {p.refundedCents > 0 && p.refundedCents < p.amountCents ? <p className="text-xs text-muted">{formatMoney(p.refundedCents)} refunded</p> : null}
@@ -127,19 +134,20 @@ export function PaymentsIndex({
                   {p.refundNotSentCents > 0 ? <p className="text-xs text-danger">A refund of {formatMoney(p.refundNotSentCents)} didn&apos;t go through</p> : null}
                   {p.status === "processing" && p.settlesOn ? <p className="text-xs text-muted">Arrives by {formatDay(p.settlesOn)}</p> : null}
                 </TD>
-                <TD className="whitespace-nowrap">
-                  <Link href={p.retainerId ? `/invoices/retainers/${p.retainerId}` : `/invoices/${p.invoiceId}`} className={`text-ink tabular-nums ${LINK}`}>
+                <TD className={clsx("whitespace-nowrap", PHONE_NAME)}>
+                  <Link href={p.retainerId ? `/invoices/retainers/${p.retainerId}` : `/invoices/${p.invoiceId}`} className={clsx("text-ink tabular-nums", LINK, PHONE_LINK, PHONE_CUT)}>
                     {p.retainerId ? "Retainer request" : (p.invoiceNumber ?? "Draft")}
                   </Link>
+                  <RowFacts of={[formatDay(p.receivedOn), p.destination === "trust" && "Trust", p.clientName]} />
                 </TD>
-                <TD className="max-w-56 truncate text-ink-2" title={`${p.clientName} · ${p.matterName}`}>
+                <TD className={clsx("max-w-56 truncate text-ink-2", WIDE)} title={`${p.clientName} · ${p.matterName}`}>
                   {p.clientName}
                 </TD>
-                <TD className="whitespace-nowrap text-ink-2">{p.destination === "trust" ? <Badge tone="blue">Trust</Badge> : "Operating"}</TD>
-                <TD numeric className="text-ink-2">
+                <TD className={clsx("whitespace-nowrap text-ink-2", WIDE)}>{p.destination === "trust" ? <Badge tone="blue">Trust</Badge> : "Operating"}</TD>
+                <TD numeric className={clsx("text-ink-2", WIDE)}>
                   {p.feeCents + p.disputeFeeCents > 0 ? formatMoney(p.feeCents + p.disputeFeeCents) : "—"}
                 </TD>
-                <TD className="whitespace-nowrap text-ink-2">{formatDay(p.receivedOn)}</TD>
+                <TD className={clsx("whitespace-nowrap text-ink-2", WIDE)}>{formatDay(p.receivedOn)}</TD>
               </tr>
             ))}
           </TBody>
