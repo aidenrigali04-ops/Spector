@@ -51,11 +51,11 @@ afterEach(() => {
 });
 
 type Note = Parameters<typeof NotesEditor>[0]["shared"];
-function render(shared: Note = null, members: { id: string; name: string }[] = [], personal: Note = null) {
+function render(shared: Note = null, members: { id: string; name: string }[] = [], personal: Note = null, readOnly = false) {
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  act(() => root!.render(<NotesEditor meetingId={MEETING} shared={shared} personal={personal} members={members} viewerId="dana" timeZone="America/New_York" />));
+  act(() => root!.render(<NotesEditor meetingId={MEETING} shared={shared} personal={personal} members={members} viewerId="dana" timeZone="America/New_York" readOnly={readOnly} />));
   return host;
 }
 
@@ -112,6 +112,17 @@ describe("NotesEditor", () => {
     type(privateOf(host), "Floor is $240k, firm");
     await settle();
     expect(saveNote).toHaveBeenCalledWith({ meetingId: MEETING, noteId: NOTE, body: "Floor is $240k, firm", visibility: "private", doc: docOf("Floor is $240k, firm") });
+  });
+
+  it("somebody who can only look at the matter keeps their private notes, and has no notepad or task to make", async () => {
+    vi.useFakeTimers();
+    saveNote.mockResolvedValue({ ok: true, id: NOTE, revision: 1, updatedAt: "2026-12-10T15:00:00Z" });
+    const host = render(null, [{ id: "sam", name: "Sam Reyes" }], null, true);
+    expect(notepadOf(host)).toBeNull();
+    expect(host.textContent).not.toMatch(/marked privileged|Make a task|Select words/);
+    type(privateOf(host), "Ask about the dock");
+    await settle();
+    expect(saveNote.mock.calls.map(([a]) => [a.body, a.visibility])).toEqual([["Ask about the dock", "private"]]);
   });
 
   it("an empty notepad writes nothing, and a failed save offers a retry", async () => {

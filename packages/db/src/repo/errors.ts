@@ -20,6 +20,11 @@ export function isViewOnly(err: unknown): boolean {
   return (err as { hint?: unknown } | null)?.hint === "view_only";
 }
 
+/** It was work given to somebody who can only look (`private.refuse_viewer_owner`). */
+export function isViewOnlyOwner(err: unknown): boolean {
+  return (err as { hint?: unknown } | null)?.hint === "view_only_owner";
+}
+
 /** A row-level security refusal (insufficient_privilege, or a WITH CHECK failure). */
 export function isRlsRefusal(err: unknown): boolean {
   return pgCode(err) === "42501" || /row-level security/.test(pgMessage(err));

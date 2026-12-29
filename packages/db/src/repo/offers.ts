@@ -1,6 +1,6 @@
 import type { SpectorDb } from "../types";
 import { isUuid } from "./clients";
-import { pgCode, pgMessage, type Actor } from "./errors";
+import { isViewOnly, isViewOnlyOwner, pgCode, pgMessage, type Actor } from "./errors";
 
 /**
  * Offers and client instructions (O: firm operations, slice 3): a matter's negotiations, each a versioned timeline.
@@ -116,6 +116,8 @@ const instant = (v: string | null | undefined): string | null | false => {
 };
 
 function refusal(err: unknown): OfferWrite {
+  // They can only look at this matter, or gave work on it to somebody who can: the database's own words say which.
+  if (isViewOnly(err) || isViewOnlyOwner(err)) throw err;
   const code = pgCode(err);
   const message = pgMessage(err);
   if (code === "42501" && /only counsel/.test(message)) return { outcome: "counsel_only" };

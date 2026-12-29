@@ -1467,3 +1467,8 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - **Make a copy stays in a viewer's menus** (the Docs home's and the editor's File menu). A copy is filed where the document is, so on a matter they only view it's refused, and the notice says why. For a document shared with them as a viewer on a matter they work on, it makes the copy.
 - **Somebody can be offered in a comment's Assign list who can only view the matter.** Choosing them says so and saves nothing.
 - **A document's lease isn't taken from somebody at the moment their share is narrowed.** Their next save or heartbeat is refused and the page turns read-only. V5, where the level is given, should drop it then.
+
+### From M1, the Viewer level, dates and the case (2026-12-28)
+
+- **The calendar still offers a viewer an event's controls when it's theirs to run** (they organized it, or were made responsible, before their share was narrowed), and an attorney who views a matter is offered Confirm on its deadlines. Pressing one says they can view the matter, and changes nothing.
+- **An event with no meeting page yet has none for a viewer.** Opening it says to ask somebody who works on the matter to open it first.

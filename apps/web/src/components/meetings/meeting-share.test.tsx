@@ -34,6 +34,7 @@ const MEETING: MeetingDetail = {
   organizer: { id: "d", name: "Dana Okafor" },
   event: null,
   mine: true,
+  viewOnly: null,
   template: null,
   how: "Phone",
   medium: "phone",

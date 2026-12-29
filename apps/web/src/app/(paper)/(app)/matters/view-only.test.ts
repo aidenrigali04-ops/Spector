@@ -47,6 +47,12 @@ const { parseDocsHomeQuery } = await import("@spector/core/docs");
 const tables = await import("../review-tables/actions");
 const records = await import("./[id]/records/actions");
 const reviews = await import("./[id]/records/review-actions");
+const calendar = await import("../calendar/actions");
+const meetings = await import("../meetings/actions");
+const { meetingDetail } = await import("@/server/meetings/queries");
+const discovery = await import("./[id]/discovery/actions");
+const offers = await import("./[id]/negotiations/actions");
+const { theoryAction } = await import("./[id]/theory/actions");
 
 const MIGRATIONS = fileURLToPath(new URL("../../../../../../../supabase/migrations/", import.meta.url));
 const MATTER = "You can view this matter, not change it.";
@@ -303,5 +309,93 @@ describe("its documents and records", () => {
     expect(await tables.addReviewQuestion(table.id, { question: "When is rent due?", answerType: "text", choices: null })).toMatchObject({ ok: true });
     expect(await records.removeMatterRecord(file)).toEqual({ ok: true });
     expect(await as(ALEX, () => records.restoreMatterRecord(file))).toEqual(no);
+  });
+});
+
+describe("its dates, meetings and case work", () => {
+  const no = { ok: false, message: MATTER };
+  const FIRST = "They can view this matter, not work on it. Share it with them to work on first.";
+  const at = { startsAt: "2027-03-02T15:00:00.000Z", endsAt: "2027-03-02T16:00:00.000Z", timeZone: "America/New_York" };
+  const event = (matterId: string, title: string, more: Record<string, unknown> = {}) => ({ kind: "meeting", title, allDay: false, ...at, matterId, ...more });
+  const session = (matterId: string, title: string) => ({ title, date: "2027-03-02", start: "10:00", end: "11:00", timeZone: "America/New_York", matterId, clientId: null });
+  const made = async (r: Promise<{ ok: true; id: string } | { ok: false; message: string }>) => {
+    const x = await r;
+    if (!x.ok) throw new Error(x.message);
+    return x.id;
+  };
+
+  it("an event is answered, not made or changed, and a deadline isn't theirs to be responsible for", async () => {
+    const { matter } = await make();
+    await share({ matter });
+    const walk = await made(calendar.createEvent(event(matter, "Site walk", { guestIds: [ALEX] })));
+    await as(ALEX, async () => {
+      expect(await calendar.createEvent(event(matter, "Mine"))).toEqual(no);
+      expect(await calendar.respond(walk, "yes")).toMatchObject({ ok: true });
+    });
+    expect(await q("select response from public.event_guests where event_id = $1 and user_id = $2", [walk, ALEX])).toEqual([{ response: "yes" }]);
+    expect(await calendar.createEvent(event(matter, "Answer due", { kind: "deadline", responsibleId: ALEX }))).toEqual({ ok: false, message: FIRST });
+    expect((await q<{ title: string }>("select title from public.events where matter_id = $1", [matter])).map((e) => e.title)).toEqual(["Site walk"]);
+  });
+
+  it("a meeting is read, and their private notes stay theirs", async () => {
+    const { client, matter } = await make();
+    await share({ matter });
+    const call = await made(meetings.createMeeting(session(matter, "Strategy call")));
+    const quiet = await made(calendar.createEvent(event(matter, "No page yet", { guestIds: [ALEX] })));
+    await as(ALEX, async () => {
+      expect(await meetings.createMeeting(session(matter, "Mine"))).toMatchObject(no);
+      expect(await meetings.addParticipant(call, { name: "Ines Reyes" })).toMatchObject({ ok: false });
+      expect(await meetings.openMeetingForEvent(quiet, null)).toMatchObject({ ok: false, message: expect.stringContaining("Ask someone who works on the matter") });
+      const note = { meetingId: call, noteId: null, body: "Ask about the dock", doc: null };
+      expect(await meetings.saveNote({ ...note, visibility: "matter" })).toEqual({ ok: false, message: `${MATTER} Your own notes on this meeting stay private.` });
+      expect(await meetings.saveNote({ ...note, visibility: "private" })).toMatchObject({ ok: true });
+      expect(await meetings.openMemoInDocs(call)).toMatchObject(no);
+      expect(await meetings.shareMeeting(call, { title: "Strategy call", withPlace: true, recap: "", hold: false, attempt: crypto.randomUUID(), clientId: client, matterId: matter })).toEqual(no);
+      expect(await meetingDetail(call)).toMatchObject({ mine: false, viewOnly: { ask: "Dana Okafor" }, notes: [{ body: "Ask about the dock" }] });
+    });
+    expect(await meetings.shareMeeting(call, { title: "Strategy call", withPlace: true, recap: "", hold: false, attempt: crypto.randomUUID(), clientId: client, matterId: matter })).toEqual({ ok: true });
+    expect(await as(ALEX, () => meetings.unshareMeeting(call))).toEqual(no);
+    // Whoever runs it reads no private notes, and it's theirs to run.
+    expect(await meetingDetail(call)).toMatchObject({ mine: true, viewOnly: null, notes: [] });
+  });
+
+  it("a meeting they organized before is no longer theirs to run", async () => {
+    const { matter } = await make();
+    await share({ matter }, "member");
+    const theirs = await as(ALEX, () => made(meetings.createMeeting(session(matter, "Weekly call"))));
+    expect(await as(ALEX, () => meetingDetail(theirs))).toMatchObject({ mine: true, viewOnly: null });
+    await q("update public.access_grants set revoked_at = now(), revoked_by = $2 where grantee_id = $1 and matter_id = $3", [ALEX, dana, matter]);
+    await share({ matter });
+    await as(ALEX, async () => {
+      expect(await meetingDetail(theirs)).toMatchObject({ mine: false, viewOnly: { ask: "Dana Okafor" } });
+      expect(await meetings.setMeetingState(theirs, "canceled")).toMatchObject({ ok: false });
+    });
+    expect(await q("select state from public.meeting_sessions where id = $1", [theirs])).toEqual([{ state: "scheduled" }]);
+  });
+
+  it("discovery, offers and the case theory say it in the matter's words", async () => {
+    const { matter } = await make();
+    await share({ matter });
+    const set = { direction: "received" as const, kind: "interrogatories" as const, title: "First set", servedOn: "2027-01-04", responseDueOn: "2027-02-03" };
+    const talks = { title: "Lease buyout", counterparty: "Harbor Point" };
+    const ask = { op: "add_assumption" as const, matter_id: matter, question: "Did they give notice?", state: "unknown" as const };
+    await as(ALEX, async () => {
+      expect(await discovery.newDiscoverySet(matter, set)).toEqual(no);
+      expect(await offers.newNegotiation(matter, talks)).toEqual(no);
+      expect(await theoryAction(matter, ask)).toMatchObject(no);
+    });
+    expect(await discovery.newDiscoverySet(matter, set)).toMatchObject({ ok: true });
+    expect(await offers.newNegotiation(matter, talks)).toMatchObject({ ok: true });
+    expect(await theoryAction(matter, ask)).toMatchObject({ ok: true });
+    // Work inside them, and giving it to somebody who only views.
+    const own = (await q<{ id: string }>("select id from public.discovery_sets where matter_id = $1", [matter]))[0]!.id;
+    const talk = (await q<{ id: string }>("select id from public.negotiations where matter_id = $1", [matter]))[0]!.id;
+    expect(await discovery.newDiscoveryItem(own, { number: 1, body: "State the notice given." })).toMatchObject({ ok: true });
+    const item = (await q<{ id: string }>("select id from public.discovery_items where set_id = $1", [own]))[0]!.id;
+    expect(await discovery.assignItem(item, ALEX)).toEqual({ ok: false, message: FIRST });
+    await as(ALEX, async () => {
+      expect(await discovery.recordResponse(item, { body: "None." })).toEqual(no);
+      expect(await offers.logEntry(talk, { kind: "offer", madeBy: "ours", amountCents: 100_000, source: "Letter" })).toEqual(no);
+    });
   });
 });

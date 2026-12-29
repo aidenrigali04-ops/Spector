@@ -30,6 +30,7 @@ import {
 } from "@spector/core";
 import { refresh } from "next/cache";
 import { z } from "zod";
+import { viewOnlyWords } from "@/server/crm/view-only";
 import { importCalendarFile, type ImportResult } from "@/server/calendar/ics";
 import { calendarPrefsOn } from "@/server/calendar/preferences";
 import { busyOccurrences, instantsOf } from "@/server/calendar/series";
@@ -1133,6 +1134,8 @@ async function change(
 
 /** A refusal from the database, in the person's words. */
 function refused(error: DbError, what: string): EventFailure {
+  const looks = viewOnlyWords(error);
+  if (looks) return { ok: false, message: looks };
   // A guest outside the firm, or one who can't open the event's matter or client: the Guests field says so.
   if (error.code === "23503" && error.constraint === "event_guests_user_id_fkey") return { ok: false, field: "guestIds", message: OUTSIDE_FIRM };
   if (error.code === "23503" && error.constraint === "event_guests_matter") {
