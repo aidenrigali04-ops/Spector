@@ -89,6 +89,9 @@ const AGREE = [["is", "are"], ["was", "were"], ["has", "have"], ["does", "do"], 
 /** Small words that may be missing or typed by mistake without changing what's said. */
 const SMALL = new Set("a an the to of in on for by with that is are be been at from as has have was were it its this".split(" "));
 
+/** A month or a day of the week, spelled right: another one is another date. */
+const CALENDAR = new Set("january february march april may june july august september october november december monday tuesday wednesday thursday friday saturday sunday".split(" "));
+
 /** The most words one slip puts in, takes out or changes. More is a rewrite. */
 const CHANGED_MAX = 6;
 const AROUND = 48;
@@ -173,6 +176,7 @@ function wordMay({ from, to }: { from: string | null; to: string | null }, first
     return !known.terms.has(to) && !known.capitals.has(CAPITAL.test(from) ? from : to);
   }
   const [a, b] = [from?.toLowerCase() ?? null, to?.toLowerCase() ?? null];
+  if (a !== null && CAPITAL.test(from!) && CALENDAR.has(a)) return false;
   if ((a !== null && CARRIES.has(a)) || (b !== null && CARRIES.has(b))) return "meaning";
   if (Boolean(a && NEGATED.test(a)) !== Boolean(b && NEGATED.test(b))) return "meaning";
   if (a === null || b === null) return SMALL.has((a ?? b)!) || "meaning";
@@ -181,7 +185,9 @@ function wordMay({ from, to }: { from: string | null; to: string | null }, first
   if (known.names.has(to!) || known.terms.has(to!)) return "name";
   if (AGREE.some((pair) => pair.has(a) && pair.has(b))) return true;
   if (SIDES.test(a) && SIDES.test(b) && a.slice(-2) !== b.slice(-2)) return "meaning";
-  return apart(a, b) <= Math.max(2, Math.floor(a.length / 4)) || "meaning";
+  // "buyer" for "payer" is two letters away, and another person. A slip keeps its first letter, or swaps the first two.
+  const begins = a[0] === b[0] || (a[0] === b[1] && a[1] === b[0]);
+  return (begins && apart(a, b) <= Math.max(2, Math.floor(a.length / 4))) || "meaning";
 }
 
 /* ───────────────────────────── finding it in the text ───────────────────────────── */
@@ -198,7 +204,12 @@ function placeOf(text: string, was: string): number | null {
   return null;
 }
 
-const LETTER = /[\p{L}\p{N}'’‑-]/u;
+interface Part {
+  text: string;
+  at: number;
+}
+/** What's between the spaces, and where. */
+const partsOf = (s: string): Part[] => [...s.matchAll(/\S+/g)].map((m) => ({ text: m[0], at: m.index }));
 
 /** One slip as it's kept: only the words that change, or null when it isn't one to make. */
 function fixOf(piece: ProofPiece, was: string, now: string, known: Known, curly: boolean): DocFix | null {
@@ -209,24 +220,28 @@ function fixOf(piece: ProofPiece, was: string, now: string, known: Known, curly:
   const old = text.slice(found, found + was.length);
   // Written as the document writes: what it was given plain may have come back plain.
   const is = curly ? now.replace(/(?<=\p{L})'/gu, "’") : now;
-  let [start, end, tail] = [0, old.length, is.length];
-  while (start < Math.min(end, tail) && plainly(old[start]!) === plainly(is[start]!)) start++;
-  while (end > start && tail > start && plainly(old[end - 1]!) === plainly(is[tail - 1]!)) [end, tail] = [end - 1, tail - 1];
-  // Out to the ends of the words it cuts, and never nothing: a word put in is shown with the one before it.
-  const whole = () => {
-    while (start > 0 && (LETTER.test(old[start - 1]!) || start === end) && (LETTER.test(old[start] ?? "") || LETTER.test(is[start] ?? "") || start === end)) start--;
-    while (end < old.length && LETTER.test(old[end]!) && LETTER.test(old[end - 1] ?? is[tail - 1] ?? "")) [end, tail] = [end + 1, tail + 1];
-  };
-  whole();
-  const [from, to] = [found + start, found + end];
-  const [gone, come] = [old.slice(start, end), is.slice(start, tail)];
-  if (!gone || gone === come) return null;
-  if (notIn(gone, come).length || notIn(come, gone).length || /["“”]/.test(gone + come)) return null;
+  // Any number or day in the words it came with, though the slip is beside it.
+  if (notIn(old, is).length || notIn(is, old).length) return null;
+  const [a, b] = [partsOf(old), partsOf(is)];
+  const same = (x: Part | undefined, y: Part | undefined) => x !== undefined && y !== undefined && plainly(x.text) === plainly(y.text);
+  let [start, end, tail] = [0, a.length, b.length];
+  while (start < Math.min(end, tail) && same(a[start], b[start])) start++;
+  while (end > start && tail > start && same(a[end - 1], b[tail - 1])) [end, tail] = [end - 1, tail - 1];
+  // A word put in or taken out is shown with the one before it, or after it: there's always something to point at.
+  if (start === end || start === tail) {
+    if (start > 0) start--;
+    else [end, tail] = [end + 1, tail + 1];
+  }
+  const [first, last] = [a[start], a[end - 1]];
+  if (!first || !last || !b[start] || !b[tail - 1]) return null;
+  const [from, to] = [found + first.at, found + last.at + last.text.length];
+  const [gone, come] = [text.slice(from, to), is.slice(b[start]!.at, b[tail - 1]!.at + b[tail - 1]!.text.length)];
+  if (gone === come || /["“”]/.test(gone + come)) return null;
   if (closed(text).some((c) => from < c.to && c.from < to)) return null;
   const changes = wordChanges(gone, come);
   if (changes.length > CHANGED_MAX) return null;
-  const first = startsSentence(text, from);
-  const may = changes.map((change, i) => wordMay(change, first && i === 0, known));
+  const starts = startsSentence(text, from);
+  const may = changes.map((change, i) => wordMay(change, starts && i === 0, known));
   if (may.includes(false)) return null;
   const look = may.find((m): m is ProofLook => typeof m === "string");
   const reads = (s: string) => s.replace(KEPT, (mark) => piece.kept.find((k) => k.mark === mark)?.reads ?? "");

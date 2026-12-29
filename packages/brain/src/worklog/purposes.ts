@@ -43,6 +43,8 @@ export const WORK_PURPOSES = [
   "docs_outline",
   /** Writing one section of a document from its plan. */
   "docs_section",
+  /** Finding a document's slips: spelling, grammar, a word missing. */
+  "docs_proofread",
   /** Answering a question about a conversation in Messages, from what was said in it. */
   "messages_ask",
   /** Summing up a thread in Messages. */

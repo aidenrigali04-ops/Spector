@@ -17,6 +17,8 @@ export const AI_FEATURES = [
   "docs-write",
   /** Docs: a whole document from an outline the person edits, section by section (Draft with AI). */
   "docs-draft",
+  /** Docs: Proofread, which lists a document's slips to fix. */
+  "docs-proofread",
   /** Messages: a question about the open conversation, and a thread's summary. */
   "messages-read",
   /** Messages: what's new since someone was last there, in one channel or all of them. */
