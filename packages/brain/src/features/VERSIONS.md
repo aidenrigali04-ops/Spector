@@ -38,6 +38,10 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 
 - `2026-12-29.1`: first version. One call on the quick profile's composer. The document and the records of its client and matter in; pairs out, each an amount, a date, a time or a name copied from the document beside the same thing copied from a record. The model doesn't say whether they match. Code finds each copy where it's said to be and compares the two however they're written. A pair it can't compare is given to the person as one to look at. Not run live yet.
 
+## Docs: filling in the blanks (`docs/fill.ts` and `blanks.ts`, `DOC_FILL_PROMPT_VERSION`)
+
+- `2026-12-29.1`: first version. One call on the quick profile's composer, and none when the client's and the matter's own pages answer every blank. The blanks with the words around each, and the records of the document's client and matter in; out, which record answers which blank, with the value copied from it. The document itself isn't sent. Code finds each value whole in the record it names, puts the ones that say the same together, and gives them all when records differ. Not run live yet.
+
 ## Messages: reading a conversation (`messages/read.ts`, `CONVERSATION_PROMPT_VERSION`)
 
 - `2026-12-28.1`: first version. Two calls on the quick profile's composer: a question answered from the conversation it was asked in, and a thread summed up as what was decided, what is open and what else was said. The messages go in numbered, with who said each and when, and each point names the messages it rests on. What holds up is decided as for a document. Not run live yet.
