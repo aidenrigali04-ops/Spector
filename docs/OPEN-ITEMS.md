@@ -1030,8 +1030,9 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 ### From M5, Slice 6c, second part (the words; 2026-12-29)
 
-- It hasn't been run on the real model. The cases are written (`invoices-time`, 17).
-- What a description leaves out (strategy, a view of the judge, a settlement position, a legal conclusion) is asked of the model and tested by the cases. Code can only check lengths of time, money, figures, days, quotations, names, and whether something was filed, served or signed.
+- It hasn't been run on the real model. The cases are written (`invoices-time`, 20).
+- What a description leaves out (strategy, a view of the judge, a settlement position, a legal conclusion) is asked of the model and tested by the cases. Code can only check lengths of time, money, figures, days, quotations, names, a conclusion that says so ("found that"), and whether something was filed, served or signed.
+- Who did something is checked for what's filed, served, sent, signed, submitted, argued, settled or finished, and not for other work ("Coldwell drafted a stipulation"). What it was done to isn't compared either: a task "Send the lease" backs "Sent the answer", if the answer is in its details.
 - A name with no capital, or one that's also an ordinary word, can pass the check for other clients' names or fail it. The person reads every description before it's recorded.
 - What was written isn't kept until it's recorded: closing the page loses it.
 - Only what a person wrote in a document is read, by whole lines. A comment, or a line they deleted, says nothing.

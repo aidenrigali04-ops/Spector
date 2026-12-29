@@ -37,7 +37,7 @@ describe("a description", () => {
   });
 
   it("is dropped when it says how long, or names an amount of money", () => {
-    for (const words of ["Revised the answer for 2 hours", "Revised the answer (1.5 h)", "Spent two hours on the answer", "Half an hour on the answer", "A 45-minute review of the answer", "Reviewed the answer for several hours"]) expect(kept(words)).toBe("dropped");
+    for (const words of ["Revised the answer for 2 hours", "Revised the answer (1.5 h)", "Spent two hours on the answer", "Half an hour on the answer", "A 45-minute review of the answer", "Reviewed the answer for several hours", "Worked all morning on the answer", "A half-day review of the answer", "Spent two days on the answer"]) expect(kept(words)).toBe("dropped");
     const call = work({ kind: "activity", what: "Call", name: "Mara Quinlan", did: "", first: "Phone call with Mara Quinlan", text: "They'd take $125,000, maybe 90k. Spoke 40 minutes." });
     for (const words of ["Phone call with Mara Quinlan on the $125,000 demand", "Phone call with Mara Quinlan about 90k", "Phone call with Mara Quinlan for 40 minutes"]) expect(kept(words, call)).toBe("dropped");
     expect(kept("Phone call with Mara Quinlan about the claim", call)).toBe("Phone call with Mara Quinlan about the claim");
@@ -54,15 +54,69 @@ describe("a description", () => {
     expect(second).toEqual({ key: "activity:a1", words: "Phone call with Mara Quinlan about the receipts" });
   });
 
+  it("is dropped when it says what the work came to", () => {
+    for (const words of ["Researched the notice period and found that the notice was late", "Reviewed the lease and concluded that Coldwell did not cure"]) expect(kept(words)).toBe("dropped");
+    expect(kept("Researched force majeure under the lease")).toBe("Researched force majeure under the lease");
+  });
+
+  const task = (name: string, text = "") => work({ kind: "task", what: "Task", name, did: "finished it", first: "", text });
+  const call = (text: string) => work({ kind: "activity", what: "Call", name: "Mara Quinlan", did: "", first: "Phone call with Mara Quinlan", text });
+
   it("is dropped when it says something was done that its thing doesn't", () => {
-    for (const words of ["Filed the answer", "Finalized and served the answer", "Drafted the answer and sent it to Coldwell", "Argued the answer", "Completed the answer"]) expect(kept(words)).toBe("dropped");
-    expect(kept("Finalized and filed the answer", work({ text: "Finalized. Filed with the clerk June 9." }))).toBe("Finalized and filed the answer");
-    for (const text of ["To be filed Friday.", "Not filed yet.", "Revised it before it is filed.", "It hasn't been filed"]) expect(kept("Filed the answer", work({ text }))).toBe("dropped");
-    // Still to do, unless it was a task and it's finished.
-    const file = { name: "File the answer", first: "", text: "Sign and serve by Friday" };
-    expect(kept("Filed the answer", work({ ...file, did: "" }))).toBe("dropped");
-    expect(kept("Filed the answer", work({ ...file, kind: "task", what: "Task", did: "finished it" }))).toBe("Filed the answer");
-    expect(kept("Prepared the tolling agreement and sent it for signature", work({ kind: "agreement", what: "Agreement", name: "Tolling agreement", did: "", first: "Prepared Tolling agreement and sent it for signature", text: "Terms." }))).toBe("Prepared the tolling agreement and sent it for signature");
+    for (const words of ["Filed the answer", "Finalized and served the answer", "Drafted the answer and sent it to Coldwell", "Drafted the answer, then e-filed it", "Argued the answer", "Completed the answer", "Answer filed"]) expect(kept(words)).toBe("dropped");
+    // A document says what's in it, and not what was done with it that day.
+    for (const text of ["To be filed Friday.", "Not filed yet.", "It hasn't been filed", "Filed with the clerk June 9.", "We filed our answer in March"]) expect(kept("Filed the answer", work({ text }))).toBe("dropped");
+    const sent = work({ kind: "agreement", what: "Agreement", name: "Tolling agreement", did: "", first: "Prepared Tolling agreement and sent it for signature", text: "Terms." });
+    expect(kept("Prepared the tolling agreement and sent it for signature", sent)).toBe("Prepared the tolling agreement and sent it for signature");
+    expect(kept("Prepared and signed the tolling agreement", sent)).toBe("dropped");
+    // Its title isn't what was done with it.
+    const motion = "Motion to compel, filed June 9";
+    expect(kept("Filed the motion to compel", work({ name: motion, first: `Worked on ${motion}`, text: "" }))).toBe("dropped");
+    expect(kept("Reviewed the motion to compel filed June 9", work({ name: motion, first: `Worked on ${motion}`, text: "" }))).toBe("Reviewed the motion to compel filed June 9");
+  });
+
+  it("says a finished task's own name was done, and never what its details ask for", () => {
+    for (const [name, words] of [
+      ["File the answer by Friday", "Filed the answer"],
+      ["Draft the answer and file it", "Drafted and filed the answer"],
+      ["Prepare, sign and send the letter", "Prepared, signed and sent the letter"],
+      ["Email Mara the receipts", "Sent Mara the receipts"],
+    ] as const)
+      expect(kept(words, task(name))).toBe(words);
+    for (const [t, words] of [
+      [task("Draft the answer", "Then file it with the clerk next week."), "Drafted and filed the answer with the clerk"],
+      [task("Draft the answer", "I filed the extension on Monday."), "Drafted the answer and filed the extension"],
+      [task("Review the lease", "Send comments to Ines after."), "Reviewed the lease and sent comments to Ines"],
+      [task("Update the service list"), "Served the answer"],
+      [task("Prepare for the argument on the motion"), "Argued the motion"],
+      [task("Ask Ines to review and sign the lease"), "Reviewed and signed the lease"],
+      [work({ ...task("File the answer"), kind: "document", did: "" }), "Filed the answer"],
+    ] as const)
+      expect(kept(words, t)).toBe("dropped");
+  });
+
+  it("leaves to somebody else what they did", () => {
+    for (const [text, words] of [
+      ["Coldwell filed a motion to compel yesterday.", "Filed a motion to compel"],
+      ["Coldwell filed a motion to compel yesterday.", "Phone call with Mara Quinlan, and filed a motion to compel"],
+      ["Coldwell filed a motion to compel yesterday.", "Motion to compel filed"],
+      ["Coldwell signed the lease in March", "Signed the lease"],
+      ["Coldwell drafted and filed a motion to compel.", "Drafted and filed a motion to compel"],
+      ["Filed by Coldwell on June 5.", "Filed the motion"],
+      ["Sent me the receipts.", "Sent the receipts"],
+      ["Filed: no, waiting for Ines", "Filed the motion"],
+      ["Filed once Ines signs", "Filed the motion"],
+    ] as const)
+      expect(kept(words, call(text))).toBe("dropped");
+    for (const [text, words] of [
+      ["Coldwell filed a motion to compel yesterday.", "Discussed the motion to compel Coldwell filed"],
+      ["Coldwell signed the lease in March", "Phone call with Mara Quinlan about the lease signed in March"],
+      // Their own words on their own call.
+      ["She needs the receipts.\n- Sent her the receipts after.", "Phone call with Mara Quinlan, and sent the receipts"],
+      ["We've filed the answer. She wants a copy.", "Phone call with Mara Quinlan; filed the answer"],
+      ["Finalized and filed the answer with the clerk.", "Finalized and filed the answer"],
+    ] as const)
+      expect(kept(words, call(text))).toBe(words);
   });
 
   it("stays as it was when there's no more to say, and is dropped when it's too long, missing or given twice", () => {
