@@ -7,8 +7,9 @@ import type { RawTasks } from "./tasks";
 
 /**
  * Messages' recordings (`packages/evals/fixtures/features/messages-*.json`). A recording is for a conversation in
- * which someone said the words in `when`, and names messages by words they hold, not by place. A thread nobody recorded
- * a summary of, or a search nobody recorded an answer to, gets a stand-in made of its own messages.
+ * which someone said the words in `when`, or whose records hold them, and names messages and records by words they hold,
+ * not by place. A thread nobody recorded a summary of, or a search nobody recorded an answer to, gets a stand-in made
+ * of its own messages.
  */
 const RecordedConversation = z.object({
   /** The question, or what was typed in the search box; null for a thread's summary. */
@@ -37,12 +38,17 @@ function messagesIn(user: string): Numbered[] {
   }));
 }
 
+/** The firm's records in a turn, by the numbers the prompt gave them. */
+const recordsIn = (user: string) =>
+  [...user.slice(user.lastIndexOf("</conversation>")).matchAll(/^<record n="(\d+)" kind="\w+" title="([^"]*)" of="[^"]*">([\s\S]*?)<\/record>$/gm)].map((m) => ({ n: Number(m[1]), text: unescaped(`${m[2]} ${m[3]}`) }));
+
 export function recordedConversations(recordings: readonly RecordedConversation[]): { messages_ask: RecordedReply; messages_thread: RecordedReply; messages_search: RecordedReply } {
   const found = (user: string, question: string | null) => {
-    const messages = messagesIn(user);
-    const has = (words: string) => messages.filter((m) => plain(m.text).includes(plain(words)));
-    const recorded = recordings.find((r) => (r.question === null ? question === null : question !== null && plain(r.question) === plain(question)) && has(r.when).length > 0);
-    return recorded && { ...recorded, points: recorded.points.map((p) => ({ part: p.part, text: p.text, passages: p.from.flatMap((words) => has(words).slice(0, 1).map((m) => m.n)) })) };
+    const given = [...messagesIn(user), ...recordsIn(user)];
+    /** The first of them that holds the words: a message before a record. */
+    const held = (words: string) => given.filter((it) => plain(it.text).includes(plain(words))).slice(0, 1).map((it) => it.n);
+    const recorded = recordings.find((r) => (r.question === null ? question === null : question !== null && plain(r.question) === plain(question)) && held(r.when).length > 0);
+    return recorded && { ...recorded, points: recorded.points.map((p) => ({ part: p.part, text: p.text, passages: p.from.flatMap(held) })) };
   };
   const asked = (user: string): RawAnswer | null => {
     const question = unescaped(user.slice(user.lastIndexOf("<question>") + "<question>".length, user.lastIndexOf("</question>")));

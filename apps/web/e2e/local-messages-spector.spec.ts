@@ -3,11 +3,12 @@ import { AUTH_STATE, expectAccessible, expectHydrated, shot } from "./docs-suppo
 
 /*
  * Asking Spector in a conversation (M3 Slice 6): Dana asks with @Spector in the seeded contract dispute's channel, follows
- * the answer to the message it rests on, and shares it; Sam, in the same channel, sees nothing until then. A thread is
- * summed up on a phone. What's new to her is told from All unreads, and in a channel from its New line. A search is
- * answered from the messages it finds. What's still to be done in a channel is found, and one of it made a task. And the main chat opens inside Messages. The answers are recordings (packages/evals/fixtures/features/messages-*.json), so
- * this is the page and its links, not what a model would say. It runs with the records specs: Messages' own project
- * serves a production build, which refuses recordings.
+ * the answer to the message it rests on, and shares it; Sam, in the same channel, sees nothing until then. An answer from
+ * the firm's records opens the record, and isn't to share. A thread is summed up on a phone. What's new to her is told
+ * from All unreads, and in a channel from its New line. A search is answered from the messages it finds. What's still to
+ * be done in a channel is found, and one of it made a task. And the main chat opens inside Messages. The answers are
+ * recordings (packages/evals/fixtures/features/messages-*.json), so this is the page and its links, not what a model
+ * would say. It runs with the records specs: Messages' own project serves a production build, which refuses recordings.
  */
 
 const DISPUTE = "/messages/for/matter/5eed0000-0000-4000-8000-00000000a771";
@@ -60,6 +61,24 @@ test("Dana asks in a channel, follows the answer to its message, and shares it w
   await expect(log(sam).getByText(`Spector’s answer to “${QUESTION}”:`)).toBeVisible({ timeout: 30_000 });
   await expect(log(sam).getByRole("link", { name: /^Priya .*(AM|PM)$/ }).first()).toHaveAttribute("href", /\/messages\/[0-9a-f-]+\?m=[0-9a-f-]+$/);
   await sams.close();
+});
+
+test("a question nobody answered in the channel is answered from the firm's records, which open, and isn't to share", async ({ page }) => {
+  await opened(page);
+  await box(page).click();
+  await page.keyboard.type("@Spector What is our hourly rate for Bellhaven?");
+  await page.keyboard.press("Enter");
+  await expect(card(page)).toContainText("at $450 per hour");
+  await expect(card(page)).toContainText("so it can't be shared");
+  await expect(card(page).getByRole("button", { name: "Copy" })).toBeVisible();
+  await expect(card(page).getByRole("button", { name: "Share here" })).toHaveCount(0);
+  await expectAccessible(page);
+  await shot(page, "messages-spector-records");
+  const [record] = await Promise.all([page.waitForEvent("popup"), card(page).getByRole("link", { name: /^Open Engagement letter/ }).click()]);
+  await expect(record).toHaveURL(/\/agreements\/[0-9a-f-]{36}/);
+  await expect(card(page)).toBeVisible();
+  await card(page).getByRole("button", { name: "Dismiss" }).click();
+  await expect(card(page)).toHaveCount(0);
 });
 
 test("a thread is summed up on a phone, by its parts, and dismissed", async ({ page }) => {
@@ -206,7 +225,8 @@ test("the main chat opens inside Messages: a question gets its own address there
   await page.locator("[data-composer-dock] button[type=submit]").click();
   await expect(page).toHaveURL(/\/messages\/spector\/[0-9a-f-]{36}$/, { timeout: 60_000 });
   const chat = page.url();
-  const turn = page.getByTestId("chat-turn");
+  // A page that was left is kept in the document, hidden.
+  const turn = page.getByTestId("chat-turn").filter({ visible: true });
   await expect(turn).toContainText(asks);
   await answered;
   await expect(sidebar).toBeVisible();

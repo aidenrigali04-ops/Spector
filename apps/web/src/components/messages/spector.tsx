@@ -10,6 +10,7 @@ import {
   type SpectorAnswer,
 } from "@spector/core/messages";
 import { useState } from "react";
+import { NotRead } from "@/components/ai/record-links";
 import { Button } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { shareAnswer } from "@/server/messages/spector-actions";
@@ -18,15 +19,20 @@ import { Dropped, SaidPoints, SpectorFrame } from "./spector-frame";
 
 /*
  * Asking Spector in a conversation (Slice 6): @Spector at the start of a message asks it instead of posting, and a
- * thread can be summed up. The answer is over the composer, for whoever asked alone, until they share or dismiss it.
+ * thread can be summed up. It answers from what was said and from the firm's records. The answer is over the
+ * composer, for whoever asked alone, until they share or dismiss it.
  */
 
 const SAYS: Record<Exclude<ConversationReading["status"], "answered">, string> = {
   not_said: "Nobody has said, in the messages Spector read.",
-  unbacked: "Spector had an answer, but couldn't point to who said it, so it isn't shown. Try asking about a part of it.",
+  unbacked: "Spector had an answer, but couldn't point to where it comes from, so it isn't shown. Try asking about a part of it.",
   empty: "Nothing has been said here yet.",
   refused: "Spector couldn't answer that. Try asking it another way.",
 };
+
+/** Nobody said it: whether the records don't either, or how to have them read when none were. */
+const notSaid = ({ filed, notRead }: Pick<SpectorAnswer, "filed" | "notRead">) =>
+  filed ? "The messages and records Spector read don't say." : `${SAYS.not_said}${notRead.length ? "" : " Name a client or matter, and it reads the firm's records on them too."}`;
 
 interface Question {
   /** Null for a thread's summary. */
@@ -159,11 +165,16 @@ function Answer({ reply, channelId, rows }: { reply: Reply<SpectorAnswer>; chann
   if (reply.status === "asking") return <p className="text-muted">Reading the conversation…</p>;
   if (reply.status !== "read") return <p className="text-ink-2">{reply.status === "failed" ? reply.message : "Stopped."}</p>;
   const { reading, read } = reply;
-  const back = "since" in reading && reading.since ? <p className="text-xs text-muted">Spector read back to {reading.since}, and nothing before it.</p> : null;
+  const back = (
+    <>
+      {"since" in reading && reading.since ? <p className="text-xs text-muted">Spector read back to {reading.since}, and nothing before it.</p> : null}
+      <NotRead notRead={reply.notRead} />
+    </>
+  );
   if (reading.status !== "answered")
     return (
       <div className="flex flex-col gap-1.5">
-        <p className="text-ink-2">{SAYS[reading.status]}</p>
+        <p className="text-ink-2">{reading.status === "not_said" ? notSaid(reply) : SAYS[reading.status]}</p>
         {back}
       </div>
     );

@@ -37,6 +37,13 @@ describe("an answer as a message", () => {
     expect(text.split("\n")).toHaveLength(2);
   });
 
+  it("names the records a point rests on beside who said the rest", () => {
+    const records = [{ kind: "agreement" as const, title: "Fee agreement", of: "Matter 2026-0007 Contract dispute", href: "/agreements/7" }];
+    expect(answerMessage([point({ records, unsure: ["500"] }), point({ from: [], records })], "Who has 5.1?")).toBe(
+      "Spector’s answer to “Who has 5.1?”:\n- Sam has 5.1. (Sam Ortiz, Mon, Dec 28, 2:14 PM; Fee agreement) Check against where it comes from: 500.\n- Sam has 5.1. (Fee agreement)",
+    );
+  });
+
   it("keeps what to check, and a summary's parts in order", () => {
     const points = [point({ part: "said" }), point({ part: "decided", text: "The cap is $30,000.", unsure: ["30,000"] })];
     expect(inParts(points).map((x) => x.part)).toEqual(["decided", "said"]);

@@ -1,4 +1,5 @@
 import "server-only";
+import type { RecordLink } from "@spector/core";
 import { CONVERSATION_MESSAGES, daySaid, named as whoIs, saidAt, type ActionItem, type ConversationReading, type MessageRecord, type MessageRow, type SaidMessage, type ToDo } from "@spector/core/messages";
 import { asViewer, row, rows } from "@/server/sql";
 import { chipsIn, withNames, type Chips } from "./chips";
@@ -89,12 +90,17 @@ export async function conversationFor(channelId: string, threadId: string | null
 /**
  * Whether an answer may be posted to the conversation it was read from. The people there could read every message it
  * rests on, but not each record those name: a chip hides its name from whoever may not open it, and an answer's plain
- * words wouldn't.
+ * words wouldn't. Nor every one of the firm's `records` it was given: an answer that rests on one stays with the person
+ * who asked, and so does one that has a record's name, or a figure or quotation, that its messages don't.
  */
-export function mayShare(reading: ConversationReading, named: ForSpector["named"]): boolean {
+export function mayShare(reading: ConversationReading, { named, messages }: Pick<ForSpector, "named" | "messages">, records: readonly RecordLink[] = []): boolean {
   if (reading.status !== "answered") return false;
-  const words = reading.points.map((p) => p.text.toLowerCase()).join("\n");
-  return reading.points.every((p) => p.from.every((m) => !named.has(m.id))) && ![...named.values()].flat().some((name) => words.includes(name.toLowerCase()));
+  const { points } = reading;
+  if (points.some((p) => p.records?.length || (records.length && p.unsure.length) || p.from.some((m) => named.has(m.id)))) return false;
+  const words = points.map((p) => p.text.toLowerCase()).join("\n");
+  const heard = messages.map((m) => m.text.toLowerCase()).join("\n");
+  const unheard = records.flatMap((r) => [r.title, r.of]).filter((name) => !heard.includes(name.toLowerCase()));
+  return ![...[...named.values()].flat(), ...unheard].some((name) => words.includes(name.toLowerCase()));
 }
 
 /**

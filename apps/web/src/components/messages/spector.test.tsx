@@ -18,7 +18,7 @@ const { SpectorCard, useSpector } = await import("./spector");
 const PRIYA = { id: "m9", by: "Priya Shah", at: "Mon, Dec 28, 2:14 PM", text: "On it. Redlines by Thursday." };
 const ANSWERED: ConversationReading = { status: "answered", points: [{ text: "Priya has the redlines.", from: [PRIYA], unsure: [] }], dropped: 0, since: null };
 const read = { from: "2026-12-01T00:00:00Z", to: "2026-12-28T20:00:00Z" };
-const says = (reading: ConversationReading, more: Partial<SpectorAnswer> = {}) => Response.json({ reading, read, share: true, ...more });
+const says = (reading: ConversationReading, more: Partial<SpectorAnswer> = {}) => Response.json({ reading, read, share: true, filed: false, notRead: [], ...more });
 const fetched = vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
 const onShared = vi.fn();
 const onDone = vi.fn();
@@ -127,13 +127,33 @@ describe("Spector's answer", () => {
     expect(card()!.textContent).toContain("Priya has the redlines.");
   });
 
+  it("links the records an answer rests on beside its messages, and keeps it with whoever asked", async () => {
+    show();
+    const fee = { kind: "agreement" as const, title: "Fee agreement", of: "Matter 2026-0007 Contract dispute", href: "/agreements/7" };
+    const points = [{ text: "Priya has the redlines, at $450 per hour.", from: [PRIYA], records: [fee], unsure: ["500"] }, { text: "The rate is $450 per hour.", from: [], records: [fee], unsure: [] }];
+    fetched.mockImplementationOnce(async () => says({ status: "answered", points, dropped: 1, since: null }, { share: false, filed: true, notRead: ["Spector didn't read Tidewell's records: they said no to AI use."] }));
+    await ask("What do we charge?");
+    const links = [...document.querySelectorAll<HTMLAnchorElement>('a[href="/agreements/7"]')];
+    expect(links.map((a) => [a.textContent, a.target])).toEqual([["Fee agreement", "_blank"], ["Fee agreement", "_blank"]]);
+    expect(document.querySelectorAll('a[href*="?m=m9"]')).toHaveLength(1);
+    expect(card()!.textContent).toContain("Check against where it comes from: 500");
+    expect(card()!.textContent).toContain("Spector couldn't show where it comes from.");
+    expect(card()!.textContent).toContain("they said no to AI use");
+    expect(card()!.textContent).toContain("can't be shared");
+    expect(button("Share here")).toBeUndefined();
+    expect(button("Copy")).toBeDefined();
+  });
+
   it("says each kind of no in words, and offers another try only where it could help", async () => {
     show();
     fetched.mockImplementationOnce(async () => says({ status: "not_said", since: "Mon, Dec 7, 9:00 AM" }, { share: false }));
     await ask("What did the court say?");
-    expect(card()!.textContent).toContain("Nobody has said, in the messages Spector read.");
+    expect(card()!.textContent).toContain("Nobody has said, in the messages Spector read. Name a client or matter,");
     expect(card()!.textContent).toContain("read back to Mon, Dec 7, 9:00 AM");
     expect(button("Share here") ?? button("Copy") ?? button("Try again")).toBeUndefined();
+    fetched.mockImplementationOnce(async () => says({ status: "not_said", since: null }, { share: false, filed: true }));
+    await ask("What did the court say?");
+    expect(card()!.textContent).toContain("The messages and records Spector read don't say.");
     fetched.mockImplementationOnce(async () => Response.json({ error: "This client declined AI use." }, { status: 403 }));
     await ask("Who has it?");
     expect(card()!.textContent).toContain("This client declined AI use.");

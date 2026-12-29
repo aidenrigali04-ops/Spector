@@ -3,7 +3,9 @@ import { ASK_MAX, EARLIER_ANSWER_MAX, EARLIER_ASKED, type SpectorAnswer } from "
 import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { aiFeatureOn } from "@/lib/ai-features";
+import { firmDbFromEnv } from "@/lib/db";
 import { currentMember } from "@/lib/member";
+import { firmRecords } from "@/server/ai/records";
 import { runAiFeature } from "@/server/ai/run";
 import { PRIVATE } from "@/server/crm/route-guard";
 import { fromThisSite } from "@/server/docs/from-this-site";
@@ -35,7 +37,9 @@ const FAILED = "Spector couldn't read the conversation. Try again.";
 
 /**
  * Ask Spector in a conversation, or for a thread's summary: { kind, thread, question, earlier } in, { reading, read,
- * share } out (packages/brain/src/features/messages/read.ts). The messages are read here, as the person asking. The
+ * share, filed, notRead } out (packages/brain/src/features/messages/read.ts). The messages are read here, as the person asking.
+ * A question is answered from the firm's records too, on the client or matter the channel is about and those it names
+ * (server/ai/records.ts); `notRead` is what of them wasn't read, and an answer that rests on any isn't to share. The
  * answer goes to them alone: nothing is posted, nobody is told, and nothing is marked read. A conversation that isn't
  * open to them is as absent as one that isn't there.
  */
@@ -52,22 +56,35 @@ export async function POST(request: Request, ctx: RouteContext<"/api/messages/[c
     if (!conversation) return answer({ error: CLOSED }, 404);
     const { clientId, matterId, named, from, asOf, ...given } = conversation;
     const read = { from, to: asOf };
-    // Nothing said yet: that takes none of their questions for the day.
-    const it = conversationGiven(given, ask.thread !== null);
-    if ("stop" in it) return answer({ reading: it.stop, read, share: false });
+    // A thread's summary is what was said in it, and nothing else.
+    const db = ask.kind === "question" ? await firmDbFromEnv(process.env) : null;
+    const filed =
+      db && ask.kind === "question"
+        ? await firmRecords(db, member, {
+            scopes: matterId ? [{ matterId }] : clientId ? [{ clientId }] : [],
+            words: ask.question,
+            earlier: ask.earlier.map((e) => e.question),
+          })
+        : undefined;
+    // Stopped while the records were read: that takes none of their questions for the day, and nor does having nothing
+    // to answer from.
+    if (request.signal.aborted) return answer({ error: FAILED }, 499);
+    const about = { read, filed: Boolean(filed?.records.length), notRead: filed?.notRead ?? [] };
+    const it = conversationGiven(given, ask.thread !== null, about.filed);
+    if ("stop" in it) return answer({ ...about, reading: it.stop, share: false });
     const run = await runAiFeature({
       feature: "messages-read",
       member,
-      clientIds: clientId ? [clientId] : [],
+      clientIds: [...new Set([...(clientId ? [clientId] : []), ...(filed?.clientIds ?? [])])],
       matterId,
       signal: request.signal,
       recorded: messagesFixtureModel,
       call: (model, context) => {
         const input = { ...given, context, signal: request.signal };
-        return ask.kind === "summary" ? summarizeThread(input, model) : askConversation({ ...input, question: ask.question, earlier: ask.earlier }, model, ask.thread !== null);
+        return ask.kind === "summary" ? summarizeThread(input, model) : askConversation({ ...input, question: ask.question, earlier: ask.earlier, records: filed }, model, ask.thread !== null);
       },
     });
-    return run.ok ? answer({ reading: run.data, read, share: mayShare(run.data, named) }) : answer({ error: run.message }, run.status);
+    return run.ok ? answer({ ...about, reading: run.data, share: mayShare(run.data, { named, messages: given.messages }, filed?.records) }) : answer({ error: run.message }, run.status);
   } catch (err) {
     unstable_rethrow(err);
     console.error("[spector] Couldn't answer from a conversation", err);

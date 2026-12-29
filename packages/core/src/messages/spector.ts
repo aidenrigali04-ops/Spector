@@ -1,3 +1,4 @@
+import type { RecordLink } from "../ai-records";
 import { linkMarkup } from "./links";
 import { pickedAt } from "./markup";
 import { zonedParts } from "../crm/time";
@@ -5,8 +6,9 @@ import type { MessageRow, Typed } from "./types";
 import { findWhen } from "./when";
 
 /*
- * What Spector answers with when it's asked in a conversation (Slice 6): points, each resting on messages. The server
- * makes them (packages/brain/src/features/messages/read.ts), and only the person who asked sees them.
+ * What Spector answers with when it's asked in a conversation (Slice 6): points, each resting on messages, or on what
+ * the firm has on file. The server makes them (packages/brain/src/features/messages/read.ts), and only the person who
+ * asked sees them.
  */
 
 /** A message as Spector is given it: who said it, when on the reader's clock, and its words with its records by name. */
@@ -52,17 +54,19 @@ export type PointPart = SummaryPart | CatchUpPart;
 export interface SaidPoint {
   text: string;
   from: SaidLink[];
-  /** Figures and quotations in it that aren't in those messages: to check before relying on it. */
+  /** The firm's records it rests on, when it rests on any. */
+  records?: RecordLink[];
+  /** Figures and quotations in it that aren't in those messages and records: to check before relying on it. */
   unsure: string[];
   part?: PointPart;
 }
 
 export type ConversationReading =
-  /** `dropped`: points left out because they named no message. `since`: when the oldest message read was said, when there are older ones it didn't read. */
+  /** `dropped`: points left out because they named nothing they rest on. `since`: when the oldest message read was said, when there are older ones it didn't read. */
   | { status: "answered"; points: SaidPoint[]; dropped: number; since: string | null }
-  /** Nobody said it, in what was read. */
+  /** Nobody said it, and no record says it, in what was read. */
   | { status: "not_said"; since: string | null }
-  /** An answer came back, and nothing in it pointed to a message. */
+  /** An answer came back, and nothing in it pointed to a message or a record. */
   | { status: "unbacked" }
   | { status: "empty" }
   | { status: "refused" };
@@ -81,8 +85,12 @@ export interface ConversationSpan {
 export interface SpectorAnswer {
   reading: ConversationReading;
   read: ConversationSpan;
-  /** Whether it may be posted to the conversation: not when it names a record that some people there may not open. */
+  /** Whether it may be posted to the conversation: not when it rests on, or names, a record that some people there may not open. */
   share: boolean;
+  /** Whether any of the firm's records were read for it. */
+  filed: boolean;
+  /** What of them it went without, in sentences. */
+  notRead: string[];
 }
 
 /** Its name after an @, which asks it. */
@@ -104,6 +112,9 @@ export const PART_TITLES: Record<PointPart, string> = { asked: "Asked of you", d
 /** Words on one line, that notify no one: "@channel" in an answer is somebody's word for it, and not a call. */
 const quiet = (s: string) => s.replace(/\s+/g, " ").trim().replace(/@(?=(here|channel)\b)/g, "@\u2060");
 
+/** Before the figures and quotations of a point that aren't in what it rests on. */
+export const checkAgainst = (p: Pick<SaidPoint, "records">): string => `Check against ${p.records?.length ? "where it comes from" : "the messages"}`;
+
 /** The points of an answer, a summary's under what they are. */
 export function inParts(points: readonly SaidPoint[]): { part: PointPart | null; points: SaidPoint[] }[] {
   if (!points.some((p) => p.part)) return [{ part: null, points: [...points] }];
@@ -112,7 +123,8 @@ export function inParts(points: readonly SaidPoint[]): { part: PointPart | null;
 
 /**
  * An answer as a message: it says the words are Spector's, and each point leads to the messages it rests on. `question`
- * is null for a thread's summary. Without `address`, for the clipboard, each point says who said it and when.
+ * is null for a thread's summary. Without `address`, for the clipboard, each point says who said it and when. A point
+ * from the firm's records says which: only the clipboard has those, for such an answer isn't posted.
  */
 export function answerMessage(points: readonly SaidPoint[], question: string | null, address?: (messageId: string) => string): string {
   const line = (p: SaidPoint) => {
@@ -120,7 +132,8 @@ export function answerMessage(points: readonly SaidPoint[], question: string | n
       const who = `${m.by}, ${m.at}`;
       return (address && linkMarkup(who, address(m.id))) ?? who;
     });
-    return `- ${quiet(p.text)} (${from.join("; ")})${p.unsure.length ? ` Check against the messages: ${quiet(p.unsure.join(", "))}.` : ""}`;
+    const filed = (p.records ?? []).map((r) => r.title);
+    return `- ${quiet(p.text)} (${[...from, ...filed].join("; ")})${p.unsure.length ? ` ${checkAgainst(p)}: ${quiet(p.unsure.join(", "))}.` : ""}`;
   };
   return [
     question === null ? "Spector\u2019s summary of this thread:" : `Spector\u2019s answer to \u201c${quiet(question)}\u201d:`,

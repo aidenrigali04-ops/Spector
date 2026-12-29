@@ -29,5 +29,11 @@
     "when": "The court moved the status conference",
     "found": true,
     "points": [{ "text": "The court moved the status conference to 2:30, and Sam updated the calendar.", "from": ["The court moved the status conference"] }]
+  },
+  {
+    "question": "What is our hourly rate for Bellhaven?",
+    "when": "currently $450 per hour",
+    "found": true,
+    "points": [{ "text": "The engagement letter sets the firm's rate for Bellhaven at $450 per hour.", "from": ["currently $450 per hour"] }]
   }
 ]

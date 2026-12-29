@@ -1,9 +1,10 @@
 "use client";
 
-import { isAfter, PART_TITLES, inParts, type MessageRow, type SaidLink, type SaidPoint } from "@spector/core/messages";
+import { checkAgainst, isAfter, PART_TITLES, inParts, type MessageRow, type SaidLink, type SaidPoint } from "@spector/core/messages";
 import { Square, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useId, useRef } from "react";
+import { RecordLinks } from "@/components/ai/record-links";
 import { SpectorMark } from "@/components/brand/logos";
 import { Button, FOCUS_RING, IconButton } from "@/components/ui";
 import { cn } from "@/lib/cn";
@@ -110,8 +111,17 @@ export function SaidPoints({
         {its.map((point, i) => (
           <li key={i} className="flex flex-col gap-0.5">
             <p className="break-words">{point.text}</p>
-            <SaidLinks from={point.from} channelId={channelId} rows={rows} to={to} />
-            {point.unsure.length ? <p className="text-xs text-chip-warn-ink">Check against the messages: {point.unsure.join(", ")}</p> : null}
+            {point.from.length ? <SaidLinks from={point.from} channelId={channelId} rows={rows} to={to} /> : null}
+            {point.records?.length ? (
+              <p className="flex flex-wrap gap-x-3 leading-6">
+                <RecordLinks records={point.records} />
+              </p>
+            ) : null}
+            {point.unsure.length ? (
+              <p className="text-xs text-chip-warn-ink">
+                {checkAgainst(point)}: {point.unsure.join(", ")}
+              </p>
+            ) : null}
           </li>
         ))}
       </ul>
@@ -128,11 +138,11 @@ export const SaidLinks = ({ from, channelId, rows, to }: { from: readonly SaidLi
   </p>
 );
 
-/** Points that named no message aren't shown: that there were some is. */
+/** Points that named nothing they rest on aren't shown: that there were some is. */
 export const Dropped = ({ count, of = "point" }: { count: number; of?: "point" | "item" }) =>
   count ? (
     <p className="text-xs text-muted">
-      {count === 1 ? `One ${of} was` : `${count} ${of}s were`} left out: Spector couldn&apos;t show who said {count === 1 ? "it" : "them"}.
+      {count === 1 ? `One ${of} was` : `${count} ${of}s were`} left out: Spector couldn&apos;t show where {count === 1 ? "it comes" : "they come"} from.
     </p>
   ) : null;
 

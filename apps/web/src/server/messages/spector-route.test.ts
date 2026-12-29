@@ -41,10 +41,12 @@ vi.mock("@spector/brain", async (importActual) => {
 
 const { POST } = await import("@/app/api/messages/[channel]/spector/route");
 const { shareAnswer } = await import("./spector-actions");
+const { mayShare } = await import("./for-spector");
 
 const ORIGIN = "http://localhost:3000";
 const { dana, sam, priya } = SEED.people;
 const WHO_REDLINES = "Who is doing the redlines, and by when?";
+const RATE = { kind: "question", question: "What is our hourly rate for Bellhaven?" };
 
 let dir: string;
 let people: Record<"dana" | "priya" | "sam", MemberRow>;
@@ -181,12 +183,13 @@ describe("asking in a conversation", () => {
     expect((await ask(channels.dispute)).status).toBe(200);
   });
 
-  it("says when nothing has been said, without a call", async () => {
+  it("says when nothing has been said, without a call, unless the firm's records may answer", async () => {
     const [{ id }] = await server<{ id: string }>("insert into public.channels (workspace_id, kind, name, created_by) values ($1, 'open', 'quiet-room', $2) returning id", [SEED.firmId, dana]) as [{ id: string }];
     await server("insert into public.channel_members (channel_id, user_id, workspace_id) values ($1, $2, $3) on conflict do nothing", [id, dana, SEED.firmId]);
     as("dana");
     expect((await ask(id)).body).toMatchObject({ reading: { status: "empty" }, share: false });
     expect(prompts).toEqual([]);
+    expect((await ask(id, RATE)).body).toMatchObject({ reading: { status: "answered", points: [{ from: [] }] }, share: false });
   });
 
   it("is refused signed out, from another site, switched off, over the day's limit, and with a question it can't read", async () => {
@@ -200,6 +203,76 @@ describe("asking in a conversation", () => {
     if (limited.status !== 200) expect(limited.body.error).toBe(AI_LIMIT_COPY);
     vi.stubEnv("SPECTOR_FIXTURE_MODE", "false");
     expect((await ask(channels.dispute)).status).toBe(404);
+  });
+});
+
+describe("answering from the firm's records", () => {
+  it("links each record an answer rests on, and isn't to share", async () => {
+    as("dana");
+    // The channel is the matter's, so its records are read whatever the question names.
+    const { body } = await ask(channels.dispute, RATE);
+    if (body.reading?.status !== "answered") throw new Error("no answer");
+    expect(body.reading.points).toMatchObject([{ from: [], unsure: [], records: [{ kind: "agreement", title: expect.stringContaining("Engagement letter"), href: expect.stringMatching(/^\/agreements\//) }] }]);
+    expect(body).toMatchObject({ share: false, filed: true, notRead: [] });
+    // One that rests on messages alone may still be shared, though the records were read for it.
+    expect((await ask(channels.dispute)).body.share).toBe(true);
+    expect(prompts[1]!.includes("<records ")).toBe(true);
+  });
+
+  it("reads the client a question names in a channel that's about nobody, and those of the questions before it", async () => {
+    as("dana");
+    expect((await ask(channels.general, RATE)).body.reading?.status).toBe("answered");
+    await ask(channels.general, { kind: "question", question: "And when does it end?", earlier: [{ question: RATE.question, answer: "$450 per hour." }] });
+    expect(prompts[1]!.includes("currently $450 per hour")).toBe(true);
+  });
+
+  it("gives a thread's summary none of them", async () => {
+    as("dana");
+    await ask(channels.dispute, { kind: "summary", thread: markup });
+    expect(prompts[0]!.includes("<records ")).toBe(false);
+  });
+
+  it("reads nothing of a client who said no to AI use, and says so", async () => {
+    const consent = (value: boolean | null) => server("update public.clients set ai_consent = $2 where id = $1", [SEED.clients.bellhaven, value]);
+    as("dana");
+    try {
+      await consent(false);
+      const [{ id }] = (await server<{ id: string }>("select id from public.channels where name = 'quiet-room'")) as [{ id: string }];
+      const { body } = await ask(id, RATE);
+      expect(body).toMatchObject({ reading: { status: "empty" }, filed: false, notRead: [expect.stringContaining("Bellhaven")] });
+      expect(prompts).toEqual([]);
+    } finally {
+      await consent(null);
+    }
+  });
+
+  it("neither reads nor mentions one behind a wall", async () => {
+    const [{ id }] = (await server<{ id: string }>("select id from public.channels where name = 'quiet-room'")) as [{ id: string }];
+    await server("insert into public.channel_members (channel_id, user_id, workspace_id) values ($1, $2, $3) on conflict do nothing", [id, priya, SEED.firmId]);
+    as("priya");
+    const about = (name: string) => ask(id, { kind: "question", question: `What is our hourly rate for ${name}?` });
+    const [walled, nobody] = [await about("Ridgeway"), await about("Nonesuch")];
+    expect(walled.body.reading).toMatchObject({ status: "empty" });
+    expect({ ...walled.body, read: null }).toEqual({ ...nobody.body, read: null });
+    expect(prompts).toEqual([]);
+  });
+});
+
+describe("what may be shared", () => {
+  const link = { kind: "agreement" as const, title: "Fee agreement", of: "Matter 2026-0001 Coastline dispute", href: "/agreements/1" };
+  const message = { id: "1", by: "Priya", at: "Monday", text: "Redlines by Thursday.", threadId: null };
+  const may = (over: object, records = [link], text = message.text) =>
+    mayShare({ status: "answered", points: [{ text: "Priya has the redlines.", from: [message], unsure: [], ...over }], dropped: 0, since: null }, { named: new Map(), messages: [{ ...message, text }] }, records);
+
+  it("is an answer that rests on messages, and says nothing only a record does", () => {
+    expect(may({})).toBe(true);
+    expect(may({ records: [link] })).toBe(false);
+    expect(may({ text: "Priya has the redlines to the fee agreement." })).toBe(false);
+    // Said in the conversation too: everyone there has heard it.
+    expect(may({ text: "Priya has the redlines to the fee agreement." }, [link], "The fee agreement's redlines by Thursday.")).toBe(true);
+    // A figure its messages don't have may be a record's.
+    expect(may({ unsure: ["$450"] })).toBe(false);
+    expect(may({ unsure: ["$450"] }, [])).toBe(true);
   });
 });
 

@@ -15,6 +15,7 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 ## Messages: reading a conversation (`messages/read.ts`, `CONVERSATION_PROMPT_VERSION`)
 
 - `2026-12-28.1`: first version. Two calls on the quick profile's composer: a question answered from the conversation it was asked in, and a thread summed up as what was decided, what is open and what else was said. The messages go in numbered, with who said each and when, and each point names the messages it rests on. What holds up is decided as for a document. Not run live yet.
+- `2026-12-28.2`: a question is answered from the firm's records too (`<records>`, `features/records.ts`), numbered on from the messages. What was said comes first; a record is used for what nobody said, and to compare the two. A thread's summary is unchanged but for the version. Not run live yet.
 
 ## Messages: what's new (`messages/catch-up.ts`, `CATCH_UP_PROMPT_VERSION`)
 
