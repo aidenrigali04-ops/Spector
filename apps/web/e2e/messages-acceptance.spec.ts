@@ -612,6 +612,12 @@ test.describe("Messages, as it was asked for", () => {
     await key("Enter");
     await expect(status).toHaveCount(0);
     await expect(you).toHaveAccessibleName(/In trial/);
+    // And off again: the tests after this one share Dana.
+    await reach(page, "Shift+Tab", you, 80);
+    await key("Enter");
+    await reach(page, "ArrowDown", item(page, /^Clear status$/));
+    await key("Enter");
+    await expect(you).toHaveAccessibleName("You: active");
 
     // Both are where they wait.
     await reach(page, "Shift+Tab", rail(page).getByRole("link", { name: /^Later/ }), 80);
