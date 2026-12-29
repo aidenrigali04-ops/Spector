@@ -49,7 +49,9 @@ export function PayPage({ token, view, online }: { token: string; view: PayView;
           ) : online ? (
             <PayPanel token={token} firmName={view.firmName} payable={payable} />
           ) : (
-            <OfflinePanel title={`${formatMoney(payable)} due`} firmName={view.firmName} instructions={view.paymentInstructions} />
+            <OfflinePanel title={`${formatMoney(payable)} due`} firmName={view.firmName}>
+                {view.paymentInstructions ? "Pay one of the ways below." : `Ask ${view.firmName} how to pay.`}
+              </OfflinePanel>
           )}
           <Refunds view={view} />
           {view.paymentInstructions && view.status !== "paid" ? <OtherWays online={online}>{view.paymentInstructions}</OtherWays> : null}
@@ -70,12 +72,12 @@ export function PayPageFooter() {
 }
 
 /** Where the page can't take a payment yet. */
-export function OfflinePanel({ title, firmName, instructions }: { title: string; firmName: string; instructions: string | null }) {
+export function OfflinePanel({ title, firmName, children }: { title: string; firmName: string; children: string }) {
   return (
     <Card className="items-start gap-2 p-5" data-testid="pay-offline">
       <h2 className="text-base font-semibold text-ink">{title}</h2>
       <p className="text-sm text-ink-2">
-        {firmName} doesn&apos;t take card or bank payments on this page yet. {instructions ? "Pay one of the ways below." : `Ask ${firmName} how to pay.`}
+        {firmName} doesn&apos;t take card or bank payments on this page yet. {children}
       </p>
     </Card>
   );

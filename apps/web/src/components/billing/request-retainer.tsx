@@ -291,7 +291,7 @@ export function SendRetainer({ retainer: r, emailOn, payPath }: { retainer: Reta
         setError(null);
         setOpen(o);
       }}
-      trigger={<Button size="sm">{before ? "Send again" : "Send by email"}</Button>}
+      trigger={<Button>{before ? "Send again" : "Send by email"}</Button>}
       title={before ? "Send this request again" : "Send this request"}
       description={emailOn ? "It goes by email with a link to pay." : undefined}
       width={600}

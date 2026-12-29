@@ -136,6 +136,15 @@ describe("asking", () => {
     expect(await refusal(record(sam, onLease.id, { amount_cents: 100 }))).toMatch(/^23503/);
   });
 
+  it("a closed matter takes no new request, and one already made is still returned", async () => {
+    const matter = SEED.matters.ridgewayAcquisition;
+    const k = key();
+    const made = await ask(dana, {}, matter, k);
+    await pg.query("update public.matters set status = 'closed' where id = $1", [matter]);
+    expect(await refusal(ask(dana, {}, matter))).toBe("23514: a closed matter takes no request");
+    expect((await ask(dana, {}, matter, k)).id).toBe(made.id);
+  });
+
   it("is written only through its functions", async () => {
     const r = await ask(dana);
     expect(await refusal(run(dana, "update public.retainer_requests set received_cents = 1 where id = $1", [r.id]))).toMatch(/^42501/);
@@ -181,6 +190,9 @@ describe("the pay page", () => {
     });
     await page(r.id, true);
     expect(await events(r.id)).toEqual(["asked", "viewed"]);
+    // The firm's instructions are for invoices, and may name its operating account.
+    await pg.query("update public.billing_settings set payment_instructions = 'Wire to operating' where workspace_id = $1", [firmId]);
+    expect(JSON.stringify(await page(r.id))).not.toContain("operating");
     expect((await server<{ p: unknown }>("select public.retainer_page($1) as p", ["z".repeat(43)])).p).toBeNull();
     // An invoice's page and payment don't open with a request's link.
     expect((await server<{ p: unknown }>("select public.pay_page($1) as p", [tokenFor(r.id)])).p).toBeNull();

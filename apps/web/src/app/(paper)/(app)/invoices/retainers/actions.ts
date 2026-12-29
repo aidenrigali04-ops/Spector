@@ -46,6 +46,7 @@ function refusal(error: DbError, what: string): { ok: false; message: string } {
   if (looks) return { ok: false, message: looks };
   if (error.code === "23503") return { ok: false, message: /matter not found/.test(said) ? "This matter isn't there any more, or you can't see its billing." : GONE };
   if (error.code === "23514") {
+    if (/closed matter/.test(said)) return { ok: false, message: "This matter is closed. Reopen it to ask for a retainer." };
     if (/within a year/.test(said)) return { ok: false, message: "Choose a day from today to a year from now." };
     if (/each with an email address/.test(said)) return { ok: false, message: "Check the email addresses. A request goes to ten people at most." };
     if (/something left to pay/.test(said)) return { ok: false, message: "There is nothing left to pay on this request. Reload to see it." };

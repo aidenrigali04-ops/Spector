@@ -295,9 +295,13 @@ begin
   if (select auth.uid()) is null or p_key is null or p_fields is null or jsonb_typeof(p_fields) <> 'object' then
     raise exception 'asking for a retainer takes a member, a key and its fields' using errcode = 'check_violation';
   end if;
-  select x.id, x.workspace_id into m from public.matters x where x.id = p_matter and x.deleted_at is null;
+  select x.id, x.workspace_id, x.status into m from public.matters x where x.id = p_matter and x.deleted_at is null;
   if m.id is null or not private.can_see_invoice_on(m.workspace_id, m.id) then
     raise exception 'matter not found' using errcode = 'foreign_key_violation';
+  end if;
+  -- One already made is still returned to whoever made it.
+  if m.status = 'closed' and not exists (select 1 from public.retainer_requests x where x.workspace_id = m.workspace_id and x.idempotency_key = p_key) then
+    raise exception 'a closed matter takes no request' using errcode = 'check_violation';
   end if;
   today := private.billing_today(m.workspace_id);
   begin
@@ -501,7 +505,8 @@ revoke all on function private.retainer_for_token(text) from public, anon;
 grant execute on function private.retainer_for_token(text) to authenticated, service_role;
 
 -- The pay page's read of a request: what its client may see of it, or null for a link that isn't one. A canceled request
--- says so and nothing more. With p_viewed, opening it is on the timeline at most once a firm day.
+-- says so and nothing more. The firm's payment instructions are for invoices, whose money goes to operating, so they
+-- aren't here. With p_viewed, opening it is on the timeline at most once a firm day.
 create or replace function public.retainer_page(p_token text, p_viewed boolean default false)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
@@ -541,7 +546,6 @@ begin
     'amount_cents', r.amount_cents,
     'received_cents', r.received_cents,
     'left_cents', private.retainer_left_cents(r.id),
-    'payment_instructions', (select b.payment_instructions from public.billing_settings b where b.workspace_id = r.workspace_id),
     'time_zone', coalesce(firm.timezone, 'UTC'),
     'paid_at', r.paid_at,
     'payments', coalesce((

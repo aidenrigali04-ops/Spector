@@ -119,7 +119,6 @@ export interface RetainerPayView {
   amountCents: number;
   receivedCents: number;
   leftCents: number;
-  paymentInstructions: string | null;
   timeZone: string;
   paidAt: string | null;
   payments: { method: PaymentMethod; status: PaymentStatus; amountCents: number; receivedOn: string; cardLast4: string | null; settlesOn: string | null }[];

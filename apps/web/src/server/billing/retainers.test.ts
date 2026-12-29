@@ -94,6 +94,15 @@ describe("asking", () => {
     expect(await requestRetainer({ matterId: dispute, key: key(), amountCents: 100, dueOn: today, note: "", to: [] })).toEqual({ ok: false, message: "This matter isn't there any more, or you can't see its billing." });
   });
 
+  it("a matter closed since the page was opened takes no request", async () => {
+    as("dana");
+    const matterId = SEED.matters.ridgewayAcquisition;
+    expect(await retainerSetup(matterId)).toMatchObject({ ok: true });
+    await db.asServer((q) => q.query("update public.matters set status = 'closed' where id = $1", [matterId]));
+    expect(await retainerSetup(matterId)).toMatchObject({ ok: false });
+    expect(await requestRetainer({ matterId, key: key(), amountCents: 100, dueOn: today, note: "", to: [] })).toEqual({ ok: false, message: "This matter is closed. Reopen it to ask for a retainer." });
+  });
+
   it("emails the request at once with a link that opens its page; a second press asks once", async () => {
     const k = key();
     const one = await ask(511100, { key: k, note: "For the hearing.", to: [CLIENT] });

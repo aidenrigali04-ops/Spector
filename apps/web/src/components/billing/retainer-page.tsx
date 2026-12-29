@@ -28,15 +28,13 @@ export function RetainerPage({ retainer: r, today, payPath, emailOn, readOnly = 
         <Link href="/invoices/retainers" className={`self-start text-sm text-ink-2 ${LINK}`}>
           ← Retainers
         </Link>
-        <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
-          <div className="mr-auto flex min-w-0 flex-col gap-1.5">
+        <div className="flex flex-wrap items-start gap-x-2 gap-y-3">
+          <div className="mr-auto flex min-w-0 flex-col gap-1.5 pr-4">
             <div className="flex flex-wrap items-center gap-3">
               <p className="text-3xl font-semibold text-ink tabular-nums">{formatMoney(r.amountCents)}</p>
               <RetainerBadge state={r.state} />
             </div>
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-2">
-              <span>Retainer request</span>
-              <span aria-hidden>·</span>
               <Link href={`/clients/${r.clientId}`} className={LINK}>
                 {r.clientName}
               </Link>

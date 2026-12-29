@@ -977,6 +977,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - **A refund or a dispute on a retainer payment isn't handled.** The simulated processor never makes one. Before Stripe keys go in, both need a screen and their events.
 - **Closing a matter doesn't mention an open request.** The closing checklist (`private.closing_items`) doesn't list it.
 - **Nobody at the firm is told when a client pays,** a request or an invoice. It shows on the page and in its history.
+- **A client who pays a retainer by check or wire has to ask the firm how.** The firm's payment instructions are for invoices, so they aren't shown there. Instructions for the trust account come with billing settings (5d).
 - No reminders for a request. Send again is on its page.
 - The Retainers tab shows the newest 500 requests, and its search looks through those.
 - Agreements don't ask for the retainer they set. That comes with fee tables and payments there.

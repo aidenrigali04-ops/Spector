@@ -133,6 +133,7 @@ test.describe("the client pays", () => {
     await transfer.click();
     await page.getByRole("button", { name: "Pay $1,500.00 by bank transfer" }).click();
     await expect(page.getByTestId("pay-processing")).toBeVisible();
+    await expect(page.getByText("Other ways to pay")).toHaveCount(0);
     await shot(page, "retainers-7-phone");
     await expectAccessible(page);
   });

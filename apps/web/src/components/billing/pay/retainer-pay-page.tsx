@@ -8,11 +8,12 @@ import { formatDay, formatInstant } from "@/lib/billing";
 import { paymentLabel } from "@/lib/billing-pay";
 import type { RetainerPayView } from "@/lib/billing-retainers";
 import { Card } from "../../ui";
-import { OfflinePanel, OtherWays, PayPageFooter, PayPanel, ProcessingPanel, Sum, TestModeBanner } from "./pay-page";
+import { OfflinePanel, PayPageFooter, PayPanel, ProcessingPanel, Sum, TestModeBanner } from "./pay-page";
 
 /*
  * The page a client pays a retainer from (M5, Slice 5c): the invoice's page without an invoice. It says whose money it
- * is and where it is kept. The client pays exactly what was asked: a card's fee is the firm's.
+ * is and where it is kept. The client pays exactly what was asked: a card's fee is the firm's. The firm's payment
+ * instructions aren't shown: they are for invoices, and may name its operating account.
  */
 export function RetainerPayPage({ token, view, online }: { token: string; view: RetainerPayView; online: boolean }) {
   useEffect(() => {
@@ -90,9 +91,8 @@ export function RetainerPayPage({ token, view, online }: { token: string; view: 
           ) : online ? (
             <PayPanel token={token} on="retainer" firmName={view.firmName} payable={view.leftCents} />
           ) : (
-            <OfflinePanel title={`${formatMoney(view.leftCents)} to pay`} firmName={view.firmName} instructions={view.paymentInstructions} />
+            <OfflinePanel title={`${formatMoney(view.leftCents)} to pay`} firmName={view.firmName}>{`Ask ${view.firmName} how to pay it into their trust account.`}</OfflinePanel>
           )}
-          {view.paymentInstructions && !paid ? <OtherWays online={online}>{view.paymentInstructions}</OtherWays> : null}
         </div>
       </main>
       <PayPageFooter />

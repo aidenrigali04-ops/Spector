@@ -91,7 +91,7 @@ export async function retainerSetupOn(q: Queryable, firmId: string, matterId: st
   const m = await row<{ matterName: string; clientId: string; firmName: string }>(
     q,
     `select m.name as "matterName", m.client_id::text as "clientId", w.name as "firmName" from public.matters m join public.workspaces w on w.id = m.workspace_id
-     where m.id = $1 and m.workspace_id = $2 and m.deleted_at is null and private.can_see_invoice_on(m.workspace_id, m.id) and not private.views_matter_only(m.id)`,
+     where m.id = $1 and m.workspace_id = $2 and m.deleted_at is null and m.status <> 'closed' and private.can_see_invoice_on(m.workspace_id, m.id) and not private.views_matter_only(m.id)`,
     [matterId, firmId],
   );
   if (!m) return null;
@@ -136,7 +136,6 @@ interface RawRetainerPage {
   amount_cents: number;
   received_cents: number;
   left_cents: number;
-  payment_instructions: string | null;
   time_zone: string;
   paid_at: string | null;
   payments: { method: RetainerPayView["payments"][number]["method"]; status: RetainerPayView["payments"][number]["status"]; amount_cents: number; received_on: string; card_last4: string | null; settles_on: string | null }[];
@@ -163,7 +162,6 @@ export async function readRetainerPage(token: string, viewed: boolean, env: Env 
     amountCents: Number(raw.amount_cents),
     receivedCents: Number(raw.received_cents),
     leftCents: Number(raw.left_cents),
-    paymentInstructions: raw.payment_instructions,
     timeZone: raw.time_zone,
     paidAt: raw.paid_at,
     payments: raw.payments.map((p) => ({ method: p.method, status: p.status, amountCents: Number(p.amount_cents), receivedOn: p.received_on, cardLast4: p.card_last4, settlesOn: p.settles_on })),

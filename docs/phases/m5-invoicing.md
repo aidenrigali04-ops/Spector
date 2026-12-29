@@ -726,15 +726,16 @@ Two PRs: **budgets**, then **retainer requests**.
 - A payment has an invoice or a request, never both, and one on a request must be to trust (a check on the table). An open request holds one unfinished online payment at a time.
 - `payment_apply_event`, `email_outbox_claim` and `email_outbox_finish` handle both kinds. What they did for invoices is unchanged.
 - **Asking** is in a matter's Billing section, where its open requests are listed, and on the Retainers tab. The email is previewed as it is written, and goes to the outbox.
-- **The payment page** is the invoice's, with the request's amount and a line saying the money is held in trust.
+- **The payment page** is the invoice's, with the request's amount and a line saying the money is held in trust. It leaves out the firm's payment instructions, which are for invoices and may name its operating account.
+- A closed matter takes no new request.
 - **The Retainers tab** filters by All, Waiting, Paid and Canceled, and has a search. Each request has its own page with what is left to pay, its payments and its history. Both say that what is left in trust is in the firm's trust accounting.
 - Payments and its export name the request where an invoice's number would be, so that column is now called For.
 - Until the migration is applied, the tab leads back to Invoices and matters don't offer to ask.
-- **Tests.** `packages/db/test/retainer-requests.test.ts` (27), one in `seed-invoices.test.ts`, `apps/web/src/server/billing/retainers.test.ts` (10) and `apps/web/src/components/billing/retainers.test.tsx` (12). Browser: `local-run-retainers` (8).
+- **Tests.** `packages/db/test/retainer-requests.test.ts` (28), one in `seed-invoices.test.ts`, `apps/web/src/server/billing/retainers.test.ts` (11) and `apps/web/src/components/billing/retainers.test.tsx` (13). Browser: `local-run-retainers` (8).
 
 ### 5d tasks: billing settings
 
-- [ ] One page for owners and admins: number prefix and starting number, terms, memo, footer, payment instructions, time increment, approval, reminders (moved from the Payments tab), tax rates, flat-fee items and expense types.
+- [ ] One page for owners and admins: number prefix and starting number, terms, memo, footer, payment instructions, time increment, approval, reminders (moved from the Payments tab), tax rates, flat-fee items and expense types. Payment instructions come in two: for invoices, and for the trust account, shown where a retainer is paid.
 
 ## Slices 2 to 7, outlined
 

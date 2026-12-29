@@ -242,7 +242,6 @@ describe("the page its client pays from", () => {
     amountCents: 750_000,
     receivedCents: 0,
     leftCents: 750_000,
-    paymentInstructions: null,
     timeZone: "America/New_York",
     paidAt: null,
     payments: [],
@@ -256,6 +255,11 @@ describe("the page its client pays from", () => {
     expect(host.textContent).toContain("4242 4242 4242 4242");
     expect(host.textContent).not.toMatch(/5126|0259/);
     expect(payPageOpened).toHaveBeenCalledWith("tok");
+  });
+
+  it("where nothing can be paid online, says to ask how to pay into trust", async () => {
+    await show(<RetainerPayPage token="tok" view={view()} online={false} />);
+    expect(host.querySelector('[data-testid="pay-offline"]')!.textContent).toContain("Ask Marrow & Lisle LLP how to pay it into their trust account.");
   });
 
   it("shows what is left after a part, a transfer on its way, and the receipt", async () => {
