@@ -26,6 +26,8 @@ export interface RecordPair {
   says: string;
   from: PassageLink;
   record: RecordLink;
+  /** The document's words are only suggested: it doesn't say so yet. */
+  suggested?: true;
 }
 
 export type DocRecordCheck =

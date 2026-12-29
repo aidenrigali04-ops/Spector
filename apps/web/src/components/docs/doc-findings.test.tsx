@@ -160,8 +160,11 @@ describe("what Spector finds in a document", () => {
     await click("Go to Rent is $14,800 a month.");
     expect(onGoTo).toHaveBeenCalledWith(pair(1).from);
 
-    comes({ status: "compared", differ: [], agree: [pair(1)] });
+    expect(panel()).not.toContain("Only suggested");
+
+    comes({ status: "compared", differ: [], agree: [pair(1, { suggested: true })] });
     await click("Check the records");
+    expect(panel()).toContain("Only suggested");
     expect(panel()).toContain("Everything Spector could compare is the same in the records.");
     comes({ status: "unmatched" }, ["Agreements couldn't be read right now."]);
     await click("Check the records");

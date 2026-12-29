@@ -1,5 +1,5 @@
 import type { AiRecord } from "@spector/core";
-import { RECORD_PAIRS_MAX, RECORD_VALUES, type DocPassage, type DocRecordCheck, type RecordPair } from "@spector/core/docs";
+import { asItStands, asSuggested, RECORD_PAIRS_MAX, RECORD_VALUES, type DocPassage, type DocRecordCheck, type RecordPair } from "@spector/core/docs";
 import { z } from "zod";
 import { scrubIdentityLeaks } from "../../identity";
 import { BRAIN_PROFILES } from "../../profiles";
@@ -8,7 +8,7 @@ import type { StructuredModel } from "../../providers/types";
 import { firstRecord, RECORD_TAGS, recordLink, recordPassages, recordsBlock } from "../records";
 import { notInPassages } from "./checks";
 import { docGiven, DOCUMENT_TAGS, orRefused, THE_DOCUMENT, type DocReadInput } from "./read";
-import { sameValue } from "./same-value";
+import { sameValue, wholeIn } from "./same-value";
 
 /**
  * The document that's open, checked against the firm's records (Docs Slice 8, Task 38). The model pairs an amount, a
@@ -31,6 +31,7 @@ ${THE_DOCUMENT}
 - A record that is void, expired, withdrawn, declined or superseded no longer says what is so. Do not pair with it.
 - kind is amount for money, a percentage, a quantity or a length of time ("thirty (30) days"); date for a calendar day; time for a time of day; name for a person, a company, a court or a matter's number.
 - words is copied exactly from one passage, letter for letter: the shortest run of words that holds that one value ("$14,800 per month", "June 5, 2027", "Bellhaven Marine Supply Inc."). passage is that passage's n.
+- Where a value is only suggested, the words as they stand and the suggested ones are two pairs, each copied without its tags.
 - says is copied exactly from the record in the same way ("Total: $5,000.00"). record is that record's n. For a name, both are the name alone.
 - about says what both are, in at most eight words, starting with a capital and with no figure, date or name in it: "The monthly rent", "When the answer is due", "The tenant".
 - A name is paired once for each different way the document writes it. A defined term ("Tenant", "the Company") is not a name.
@@ -47,7 +48,6 @@ export const docRecordsLayers = (): SystemLayer[] => buildSystemLayers({ rolePla
 
 const TAGS = [...RECORD_TAGS, ...DOCUMENT_TAGS] as const;
 const flat = (s: string) => s.replace(/\s+/g, " ").trim();
-const textOf = (p: DocPassage) => flat([p.runs, ...p.notes].map((runs) => runs.map((r) => r.text).join("")).join("\n"));
 /** What it's called when the model's own words for it can't be used. */
 const CALLED = { amount: "An amount", date: "A date", time: "A time", name: "A name" } as const;
 const ABOUT_MAX = 80;
@@ -61,9 +61,13 @@ export function comparePairs(raw: RawPairs, passages: readonly DocPassage[], rec
   const seen = new Set<string>();
   for (const pair of raw.pairs) {
     const [from, by, record] = [byIndex.get(pair.passage), byIndex.get(pair.record), records[pair.record - first]];
-    const [words, says] = [flat(pair.words), flat(pair.says)];
-    if (!from || !by || !record || from.index >= first || !words || !says || pairs.length === RECORD_PAIRS_MAX) continue;
-    if (!textOf(from).includes(words) || !textOf(by).includes(says)) continue;
+    const copied = flat(pair.words.replace(/<\/?(?:ins|del|note)>/g, ""));
+    if (!from || !by || !record || from.index >= first || !copied || !flat(pair.says) || pairs.length === RECORD_PAIRS_MAX) continue;
+    // The document as it stands. What's only suggested is compared too, and said to be.
+    const stands = wholeIn(flat(asItStands(from)), copied, pair.kind);
+    const words = stands ?? wholeIn(flat(asSuggested(from)), copied, pair.kind);
+    const says = wholeIn(flat(asItStands(by)), flat(pair.says), pair.kind);
+    if (!words || !says) continue;
     const key = `${from.index} ${words} ${pair.record}`;
     const alike = seen.has(key) ? null : sameValue(pair.kind, words, says);
     if (alike === null) continue;
@@ -71,11 +75,12 @@ export function comparePairs(raw: RawPairs, passages: readonly DocPassage[], rec
     const about = scrubIdentityLeaks(flat(pair.about), "auto").replace(/[.:]$/, "");
     pairs.push({
       kind: pair.kind,
-      about: about && about.length <= ABOUT_MAX && !notInPassages(about, [from, by], passages).length ? about : CALLED[pair.kind],
+      about: about && about.length <= ABOUT_MAX && !notInPassages(about, [from, by], passages, { suggested: stands === null }).length ? about : CALLED[pair.kind],
       words,
       says,
       from: { index: from.index, label: from.label, text: from.text },
       record: recordLink(record),
+      ...(stands === null ? { suggested: true as const } : {}),
       alike,
     });
   }

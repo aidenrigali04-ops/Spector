@@ -120,7 +120,7 @@ export function Findings({ findings, onGoTo, doc }: FindingsProps) {
                 <strong className="font-semibold">{d.words}</strong>: {d.what}
               </p>
               <Links links={[d.from]} onGoTo={onGoTo}>
-                {d.suggested ? <span className="text-xs text-muted">Only suggested</span> : null}
+                {d.suggested ? <OnlySuggested /> : null}
                 <AddToCalendar date={d} doc={doc} />
               </Links>
               <Unsure of={d.unsure} />
@@ -166,6 +166,7 @@ export function RecordCheck({ check: { differ, agree }, notRead, onGoTo }: { che
                 <p className="font-semibold">{pair.about}</p>
                 <Side says={`Here: “${pair.words}”`}>
                   <PassageButton link={pair.from} onGoTo={onGoTo} />
+                  {pair.suggested ? <OnlySuggested /> : null}
                 </Side>
                 <Side says={`On file: “${pair.says}”`}>
                   <RecordLinks records={[pair.record]} />
@@ -194,6 +195,7 @@ export function RecordCheck({ check: { differ, agree }, notRead, onGoTo }: { che
                 </p>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <PassageButton link={pair.from} onGoTo={onGoTo} />
+                  {pair.suggested ? <OnlySuggested /> : null}
                   <RecordLinks records={[pair.record]} />
                 </div>
               </li>
@@ -206,6 +208,9 @@ export function RecordCheck({ check: { differ, agree }, notRead, onGoTo }: { che
     </div>
   );
 }
+
+/** The document doesn't say it yet. */
+const OnlySuggested = () => <span className="text-xs text-muted">Only suggested</span>;
 
 const Side = ({ says, children }: { says: string; children: ReactNode }) => (
   <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">

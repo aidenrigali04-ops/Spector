@@ -47,8 +47,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/f
     if (!doc || doc.removed) return answer({ error: NOT_FOUND }, 404);
     const ask = body.data;
     const read = { title: doc.title, passages: passagesOf(doc.content) };
-    let notRead: string[] | undefined;
-    const found = (findings: Found) => answer({ findings, revision: doc.revision, ...(notRead ? { notRead } : {}) });
+    const found = (findings: Found, notRead?: string[]) => answer({ findings, revision: doc.revision, ...(notRead ? { notRead } : {}) });
     let changes: ReturnType<typeof changesBetween> = [];
     // Nothing to read, or too much: said without using one of their questions for the day.
     if (ask.kind === "changes") {
@@ -62,7 +61,6 @@ export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/f
       if ("stop" in given) return found({ status: given.stop.status === "too_long" ? "too_long" : "empty" });
     }
     const filed = ask.kind === "records" ? await recordsToCheck(doc, member, read.passages) : undefined;
-    notRead = filed?.notRead;
     const run = await runAiFeature<Found>({
       feature: "docs-findings",
       member,
@@ -77,7 +75,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/f
         return ask.kind === "terms" ? findTerms(input, model) : findDates(input, model);
       },
     });
-    return run.ok ? found(run.data) : answer({ error: run.message }, run.status);
+    return run.ok ? found(run.data, filed?.notRead) : answer({ error: run.message }, run.status);
   } catch (err) {
     unstable_rethrow(err);
     console.error("[spector] Couldn't find anything in a document", err);

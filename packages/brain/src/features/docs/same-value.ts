@@ -14,6 +14,29 @@ export function sameValue(kind: RecordValue, words: string, says: string): boole
   return sameName(words, says);
 }
 
+const COMPANY = "(?:inc|incorporated|corp|corporation|co|company|ltd|limited|l\\.?l\\.?c|l\\.?l\\.?p|l\\.?p|p\\.?l\\.?l\\.?c|p\\.?c|plc)";
+/** What a value goes on with, right after words that stop short of it: a year, "million", "business days", "LLC". */
+const GOES_ON: Record<RecordValue, RegExp> = {
+  amount: /^(?:\s+(?:hundred|thousand|million|billion)(?!\p{L}))?(?:\s?%|(?:\s*\(\d+%?\))?[\s-]+(?:(?:business|working|calendar|consecutive|successive|full|additional|further|more)[\s-]+)*(?:hours?|days?|weeks?|months?|years?|percent|dollars?)(?!\p{L}))?/iu,
+  date: /^,?\s+\d{4}(?!\d)/,
+  time: /^(?::\d{2})?\s*(?:[ap]\.?\s?m\b\.?)/iu,
+  name: new RegExp(`^,?\\s+${COMPANY}(?!\\p{L})\\.?`, "iu"),
+};
+
+/**
+ * The value `words` are in `text`, whole, or null where the text doesn't have it. "4,800" isn't in "$14,800", and
+ * "June 5" out of "June 5, 2027" is June 5, 2027: a copy that stops short would be the same as another year's.
+ */
+export function wholeIn(text: string, words: string, kind: RecordValue): string | null {
+  for (let at = text.indexOf(words); at >= 0; at = text.indexOf(words, at + 1)) {
+    const [before, after] = [text.slice(0, at), text.slice(at + words.length)];
+    if (/^[\p{L}\p{N}]/u.test(words) && /(?:[\p{L}\p{N}]|\d[.,:/])$/u.test(before)) continue;
+    if (/[\p{L}\p{N}]$/u.test(words) && /^(?:[\p{L}\p{N}]|[.,/]\d)/u.test(after)) continue;
+    return words + (GOES_ON[kind].exec(after)?.[0] ?? "");
+  }
+  return null;
+}
+
 const only = <T>(all: readonly T[]): T | null => (new Set(all).size === 1 ? all[0]! : null);
 
 /* ───────────────────────────── amounts ───────────────────────────── */

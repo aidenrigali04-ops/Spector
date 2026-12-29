@@ -2,7 +2,7 @@ import type { AiRecord } from "@spector/core";
 import { aroundFigures, passagesOf, type DocJSON, type RecordValue } from "@spector/core/docs";
 import { describe, expect, it } from "vitest";
 import { comparePairs, type RawPairs } from "./record-check";
-import { sameValue } from "./same-value";
+import { sameValue, wholeIn } from "./same-value";
 
 const p = (text: string): DocJSON => ({ type: "paragraph", content: [{ type: "text", text }] });
 const doc = (...content: DocJSON[]) => passagesOf({ type: "doc", content });
@@ -64,6 +64,32 @@ describe("whether a document and a record say the same", () => {
   });
 });
 
+describe("a value copied from a text", () => {
+  const cases: [RecordValue, string, string, string | null][] = [
+    // Part of another value isn't one.
+    ["amount", "Rent is $14,800 a month.", "4,800", null],
+    ["amount", "Rent is $14,800 a month.", "$14", null],
+    ["amount", "Rent is $14,800.50 a month.", "$14,800", null],
+    ["amount", "Rent is $14,800.", "$14,800", "$14,800"],
+    ["date", "It ends June 15, 2027.", "5, 2027", null],
+    ["name", "Marianne Cole signed.", "Mari", null],
+    ["name", "Marianne Cole signed for Ann Cole.", "Ann Cole", "Ann Cole"],
+    // One that stops short is read to its end.
+    ["date", "It ends June 5, 2027.", "June 5", "June 5, 2027"],
+    ["date", "It ends June 5.", "June 5", "June 5"],
+    ["amount", "A price of $5 million.", "$5", "$5 million"],
+    ["amount", "Within ten business days of it.", "ten", "ten business days"],
+    ["amount", "Within thirty (30) days of it.", "thirty", "thirty (30) days"],
+    ["amount", "Interest at 5% a year.", "5", "5%"],
+    ["time", "At 10:00 a.m. sharp.", "10:00", "10:00 a.m."],
+    ["name", "Harbor Point, LLC and others.", "Harbor Point", "Harbor Point, LLC"],
+    ["name", "Harbor Point Company Store.", "Harbor Point", "Harbor Point Company"],
+    ["name", "Harbor Point is a tenant.", "Harbor Point", "Harbor Point"],
+    ["amount", "Rent.", "$5", null],
+  ];
+  it.each(cases)("%s in %s: %s", (kind, text, words, whole) => expect(wholeIn(text, words, kind)).toBe(whole));
+});
+
 const LEASE = doc(
   p("This lease is between Harbor Point LLC and Bellhaven Marine Supply Inc."),
   p("Tenant shall pay rent of $14,800 per month, starting June 5, 2027."),
@@ -116,6 +142,23 @@ describe("a document against the records", () => {
     expect(compared()).toEqual({ status: "unmatched" });
     // The same words against the same record, once.
     expect(compared(pair({}), pair({}))).toMatchObject({ differ: [{}], agree: [] });
+  });
+
+  it("compares what's only suggested apart from what the document says", () => {
+    const run = (text: string, change?: "insertion" | "deletion"): DocJSON => ({ type: "text", text, ...(change ? { marks: [{ type: change, attrs: { id: 1 } }] } : {}) });
+    const passages = doc({ type: "paragraph", content: [run("Rent is "), run("$14,800", "deletion"), run("$15,200", "insertion"), run(" a month.")] });
+    const [stands, would] = ["$14,800", "<ins>$15,200</ins>"].map((words) => pair({ passage: 0, words, record: 1, says: "$15,200 a month" }));
+    expect(comparePairs({ pairs: [stands!, would!] }, passages, RECORDS)).toMatchObject({
+      differ: [{ words: "$14,800", same: [] }],
+      agree: [{ words: "$15,200", suggested: true }],
+    });
+    // The two run together in the text, and are never one value.
+    expect(comparePairs({ pairs: [{ ...stands!, words: "$14,800$15,200" }] }, passages, RECORDS)).toEqual({ status: "unmatched" });
+  });
+
+  it("doesn't call a date the same when a copy left its year out", () => {
+    const passages = doc(p("The lease starts June 5, 2026."));
+    expect(comparePairs({ pairs: [pair({ kind: "date", passage: 0, words: "June 5", record: 1, says: "June 5" })] }, passages, RECORDS)).toMatchObject({ differ: [{ words: "June 5, 2026", says: "June 5, 2027" }] });
   });
 
   it("doesn't repeat a figure or a name the model puts in its own words for it", () => {
