@@ -241,6 +241,7 @@ describe("a chat on nothing yet", () => {
     const id = await newChat();
     await refused(id, `Write ${BELLHAVEN} a letter about the late delivery.`, namesDeclinedCopy(BELLHAVEN));
     await refused(id, "What does this say?", namesDeclinedCopy(BELLHAVEN), { document: { name: "Notes.txt", text: "Call with Bellhaven Marine Supply about the engines." } });
+    await refused(id, "What does this say?", namesDeclinedCopy(BELLHAVEN), { document: { name: "Bellhaven Marine Supply.txt", text: "Call about the engines." } });
     expect(await chatDocument(db, dana, id)).toBeNull();
     // A case with their name in it is a case.
     expect((await ask(id, "Does Bellhaven Marine Supply, Inc. v. Ortiz, 512 F.3d 88 (2d Cir. 2008), still control?")).status).toBe(200);
