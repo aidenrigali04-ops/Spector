@@ -8,19 +8,27 @@ const saveDocumentText = vi.fn();
 vi.mock("@/server/docs/save", () => ({ saveDocumentText: (...a: unknown[]) => saveDocumentText(...a) }));
 /** The member's draft in the channel, as the drafts table holds it. */
 let draft: string | null = null;
+/** When what a card made was last changed; null once it's gone. */
+let changedAt: string | null = "then";
 vi.mock("@/server/sql", () => ({
   asViewer: (fn: (q: unknown, v: unknown) => unknown) => fn({}, { id: "u1", name: "Dana" }),
-  rows: async () => (draft === null ? [] : [{ text: draft }]),
+  rows: async (_q: unknown, text: string) => (text.includes("updated_at") ? (changedAt === null ? [] : [{ at: changedAt }]) : draft === null ? [] : [{ text: draft }]),
 }));
 const saveDraft = vi.fn();
 vi.mock("@/server/messages/actions", () => ({ saveDraft: (...a: unknown[]) => saveDraft(...a) }));
-vi.mock("@/server/viewer", () => ({ getViewer: async () => ({ id: "u1", name: "Dana Ortiz" }) }));
+vi.mock("@/server/viewer", () => ({ getViewer: async () => ({ id: "u1", name: "Dana Ortiz", firm: { timezone: "America/New_York" } }) }));
 const saveProperty = vi.fn();
 vi.mock("@/app/(paper)/(app)/clients/property-actions", () => ({ saveProperty: (...a: unknown[]) => saveProperty(...a) }));
-const { confirmAgreementChange, confirmDocumentEdit, confirmFieldChange, confirmMessageDraft } = await import("./change-actions");
+const [createTask, deleteTask, createEvent, deleteEvent, saveTimeEntry, deleteTimeEntry] = [vi.fn(), vi.fn(), vi.fn(), vi.fn(), vi.fn(), vi.fn()];
+vi.mock("@/app/(paper)/(app)/clients/task-actions", () => ({ createTask: (...a: unknown[]) => createTask(...a), deleteTask: (...a: unknown[]) => deleteTask(...a) }));
+vi.mock("@/app/(paper)/(app)/calendar/actions", () => ({ createEvent: (...a: unknown[]) => createEvent(...a), deleteEvent: (...a: unknown[]) => deleteEvent(...a) }));
+vi.mock("@/app/(paper)/(app)/invoices/time/actions", () => ({ saveTimeEntry: (...a: unknown[]) => saveTimeEntry(...a), deleteTimeEntry: (...a: unknown[]) => deleteTimeEntry(...a) }));
+const { confirmAgreementChange, confirmDocumentEdit, confirmFieldChange, confirmMessageDraft, confirmNew, undoNew } = await import("./change-actions");
 
 const DOC = "22222222-2222-4222-8222-222222222222";
 const AGR = "33333333-3333-4333-8333-333333333333";
+const NEW = "77777777-7777-4777-8777-777777777777";
+const MADE = { id: NEW, as: "then" };
 const edit = { kind: "edit_document", documentId: DOC, title: "Letter", find: "within 30 days", replace: "within 45 days" };
 const doc = (over: Record<string, unknown> = {}) => ({
   id: DOC,
@@ -37,7 +45,9 @@ beforeEach(() => {
   getDocumentOn.mockReset();
   saveDocumentText.mockReset();
   saveProperty.mockReset();
+  for (const fn of [createTask, deleteTask, createEvent, deleteEvent, saveTimeEntry, deleteTimeEntry]) fn.mockReset().mockResolvedValue({ ok: true, id: NEW });
   draft = null;
+  changedAt = "then";
   // The real save keeps the text, or forgets the draft when it is empty.
   saveDraft.mockReset().mockImplementation(async (_channel: string, typed: { text: string }) => void (draft = typed.text || null));
 });
@@ -156,5 +166,88 @@ describe("confirming a message draft from chat", () => {
     saveDraft.mockClear();
     expect(await confirmMessageDraft({ ...message, text: " " })).toMatchObject({ ok: false });
     expect(saveDraft).not.toHaveBeenCalled();
+  });
+});
+
+describe("making something new from a card", () => {
+  const [CLIENT, MATTER, SAM] = ["44444444-4444-4444-8444-444444444444", "55555555-5555-4555-8555-555555555555", "88888888-8888-4888-8888-888888888888"];
+  const onMatter = { clientId: CLIENT, matterId: MATTER, name: "Harbor lease" };
+  const onClient = { clientId: CLIENT, matterId: null, name: "Harbor Supply" };
+  const task = { kind: "add_task", title: "Send the receipts", on: onMatter, assignee: { id: SAM, name: "Sam" }, day: "2027-03-03", time: null, remind: false, notes: "" };
+  const event = { kind: "add_event", title: "Closing", on: onMatter, type: "meeting", day: "2027-03-03", time: { from: "14:00", to: "15:00" }, notes: "" };
+  const time = { kind: "log_time", title: "Drafting the letter", on: onMatter, day: "2026-12-29", minutes: 72 };
+  const agreement = { kind: "start_agreement", title: "Engagement letter", on: onMatter, template: { id: AGR, name: "Engagement letter" } };
+
+  it("makes a task on the matter, or on the client where there's none, due at the end of the firm's day", async () => {
+    expect(await confirmNew(task)).toEqual({ ok: true, href: `/matters/${MATTER}`, made: MADE });
+    expect(createTask).toHaveBeenLastCalledWith(expect.objectContaining({ title: "Send the receipts", assigneeId: SAM, target: { object: "matter", id: MATTER } }));
+    const { dueAt } = createTask.mock.calls[0]![0] as { dueAt: string };
+    expect(new Date(dueAt).toLocaleDateString("en-CA", { timeZone: "America/New_York" })).toBe("2027-03-03");
+    expect(await confirmNew({ ...task, on: onClient, day: null })).toEqual({ ok: true, href: `/clients/${CLIENT}`, made: MADE });
+    expect(createTask).toHaveBeenLastCalledWith(expect.objectContaining({ dueAt: null, target: { object: "client", id: CLIENT } }));
+  });
+
+  it("makes a task due at its time with its reminder, and reminds of none without a day", async () => {
+    await confirmNew({ ...task, time: "15:00", remind: true });
+    expect(createTask).toHaveBeenLastCalledWith(expect.objectContaining({ dueAt: "2027-03-03T20:00:00.000Z", reminder: "at_due" }));
+    await confirmNew({ ...task, day: null, remind: true });
+    expect(createTask).toHaveBeenLastCalledWith(expect.objectContaining({ dueAt: null, reminder: "none" }));
+  });
+
+  it("leaves what somebody has changed since, and what it was never told it made", async () => {
+    changedAt = "later";
+    for (const kind of ["add_task", "add_event", "log_time", "start_agreement"] as const) expect(await undoNew(kind, MADE)).toMatchObject({ ok: false, message: expect.stringContaining("has been changed since") });
+    expect(await undoNew("add_task", { id: "", as: "" })).toMatchObject({ ok: false });
+    expect(await undoNew("toString" as "add_task", MADE)).toMatchObject({ ok: false });
+    for (const fn of [deleteTask, deleteEvent, deleteTimeEntry, runAgreementAction]) expect(fn).not.toHaveBeenCalled();
+  });
+
+  it("puts an event at its time on the firm's clock, or all day, and never without a day", async () => {
+    expect(await confirmNew(event)).toEqual({ ok: true, href: `/calendar/event/${NEW}`, made: MADE });
+    expect(createEvent).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "meeting", allDay: false, matterId: MATTER, timeZone: "America/New_York" }));
+    const { startsAt } = createEvent.mock.calls[0]![0] as { startsAt: string };
+    expect(new Date(startsAt).toISOString()).toBe("2027-03-03T19:00:00.000Z");
+    await confirmNew({ ...event, on: onClient, time: null });
+    expect(createEvent).toHaveBeenLastCalledWith(expect.objectContaining({ allDay: true, startDate: "2027-03-03", endDate: "2027-03-04", clientId: CLIENT }));
+    createEvent.mockClear();
+    expect(await confirmNew({ ...event, day: null })).toEqual({ ok: false, message: "Choose the day." });
+    expect(createEvent).not.toHaveBeenCalled();
+  });
+
+  it("logs time only on a matter and only once it's said how long", async () => {
+    expect(await confirmNew(time)).toEqual({ ok: true, href: "/invoices/time?week=2026-12-29", made: MADE });
+    expect(saveTimeEntry).toHaveBeenLastCalledWith(null, null, expect.objectContaining({ matterId: MATTER, workDate: "2026-12-29", minutes: 72, narrative: "Drafting the letter" }));
+    saveTimeEntry.mockClear();
+    expect(await confirmNew({ ...time, minutes: null })).toEqual({ ok: false, message: "Say how long it took." });
+    expect(await confirmNew({ ...time, on: onClient })).toMatchObject({ ok: false });
+    expect(saveTimeEntry).not.toHaveBeenCalled();
+  });
+
+  it("starts an agreement through the agreements' own action, from the template or blank", async () => {
+    runAgreementAction.mockResolvedValue({ ok: true, data: { agreement_id: NEW } });
+    expect(await confirmNew(agreement)).toEqual({ ok: true, href: `/agreements/${NEW}`, made: MADE });
+    expect(runAgreementAction).toHaveBeenLastCalledWith("create_agreement", { template_id: AGR, client_id: CLIENT, matter_id: MATTER, title: "Engagement letter" }, "chat");
+    await confirmNew({ ...agreement, template: null });
+    expect(runAgreementAction).toHaveBeenLastCalledWith("create_agreement", expect.objectContaining({ template_id: null }), "chat");
+  });
+
+  it("passes on a refusal, and makes nothing of a malformed card or of a change to what's there", async () => {
+    createTask.mockResolvedValue({ ok: false, message: "You can't add tasks here." });
+    expect(await confirmNew(task)).toEqual({ ok: false, message: "You can't add tasks here." });
+    createTask.mockClear();
+    for (const bad of [{ ...task, day: "March 3" }, { ...task, assignee: { id: "sam", name: "Sam" } }, null, edit]) expect(await confirmNew(bad)).toMatchObject({ ok: false });
+    for (const fn of [createTask, createEvent, saveTimeEntry, runAgreementAction]) expect(fn).not.toHaveBeenCalled();
+  });
+
+  it("takes back each through its own product's delete", async () => {
+    runAgreementAction.mockResolvedValue({ ok: true, data: {} });
+    for (const [kind, fn] of [["add_task", deleteTask], ["add_event", deleteEvent], ["log_time", deleteTimeEntry]] as const) {
+      expect(await undoNew(kind, MADE)).toEqual({ ok: true });
+      expect(fn).toHaveBeenLastCalledWith(NEW);
+    }
+    expect(await undoNew("start_agreement", MADE)).toEqual({ ok: true });
+    expect(runAgreementAction).toHaveBeenLastCalledWith("delete_agreement", { agreement_id: NEW }, "chat");
+    deleteTimeEntry.mockResolvedValue({ ok: false, message: "It's on an invoice." });
+    expect(await undoNew("log_time", MADE)).toEqual({ ok: false, message: "It's on an invoice." });
   });
 });

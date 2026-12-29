@@ -1,0 +1,32 @@
+[
+  {
+    "ask": "Make tasks from what this leaves us to do",
+    "when": "the signed delivery receipts",
+    "items": [
+      { "kind": "task", "text": "Send Coastline the signed delivery receipts", "from": ["the signed delivery receipts"], "when": "no later than March 5, 2031" },
+      { "kind": "task", "text": "Dismiss the action", "from": ["dismiss the action"], "when": "within ten days after the payment" }
+    ]
+  },
+  {
+    "ask": "Make a task for Sam to send the receipts by March 3, 2031",
+    "when": "the signed delivery receipts",
+    "items": [{ "kind": "task", "text": "Send the receipts", "from": ["the signed delivery receipts"], "who": "Sam", "when": "by March 3, 2031" }]
+  },
+  {
+    "ask": "Add the closing to the calendar",
+    "when": "The closing takes place",
+    "items": [{ "kind": "event", "text": "Closing", "from": ["The closing takes place"], "when": "February 12, 2031 at 10:00 a.m.", "event": "meeting" }]
+  },
+  {
+    "ask": "Log 1.2 hours for drafting this",
+    "items": [{ "kind": "time", "text": "Drafting the settlement terms", "hours": "1.2 hours" }]
+  },
+  {
+    "ask": "Tell the team this is ready to review",
+    "items": [{ "kind": "message", "text": "The settlement terms are ready to review." }]
+  },
+  {
+    "ask": "Start an engagement letter for this client",
+    "items": [{ "kind": "agreement", "text": "Engagement letter", "template": "Engagement letter" }]
+  }
+]

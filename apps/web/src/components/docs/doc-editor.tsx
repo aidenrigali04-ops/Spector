@@ -180,6 +180,7 @@ export function DocEditor({
   proofread = false,
   fill = false,
   translate = false,
+  handOn = false,
   findings = false,
 }: {
   doc: EditorDoc;
@@ -197,6 +198,8 @@ export function DocEditor({
   fill?: boolean;
   /** Whether Spector translates it into a new document ("docs-translate"). */
   translate?: boolean;
+  /** Whether Spector sets up tasks, events, time, messages and agreements from it ("docs-hand-on"), in Ask Spector's panel. */
+  handOn?: boolean;
   /** Whether Ask Spector's panel lists terms, dates and changes ("docs-findings"). */
   findings?: boolean;
 }) {
@@ -1560,6 +1563,7 @@ export function DocEditor({
             fill={fills ? { editor: liveEditor, why: cantPutIn("fill these in"), onShow: showFix } : null}
             fillAsks={fillAsks}
             onTranslate={translate && !removed ? openTranslate : null}
+            handOn={handOn && !removed ? { title } : null}
             findIn={findings ? { title, matterId: doc.matter?.id ?? null, timeZone: firm.timezone } : null}
             modal={!wide}
             hidden={!assistantOpen}
