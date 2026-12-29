@@ -539,6 +539,7 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Slice 3: versions and export (#166, migration `20261224005180_review_question_versions.sql`). Its open items are in OPEN-ITEMS under "From M8, Slice 3".
 - ✅ Slice 4: acceptance (#168, no migration). Its open items are in OPEN-ITEMS under "From M8, Slice 4". The walk is `apps/web/e2e/local-review-acceptance.spec.ts`.
 - ✅ Documents added together keep the order they were ticked (#188, no migration). Before it, their order was a tie, and `local-review-acceptance` and `local-review-tables` failed now and then on it.
+- 🔨 Slice 5: Fill with Spector, in two parts (the M3 owner session's; the AI owner reviews; switch `tables-fill`). Part 1 asks one question of the documents and suggests an answer beside its passage, to accept, change or dismiss (migration `20261228001585_review_suggestions.sql`). Part 2 is a document's row and every empty cell. What each does is in [phase-5-review-tables.md](phase-5-review-tables.md).
 
 ### S. Site, lawyer directory and claim onboarding
 

@@ -1,6 +1,6 @@
 # Phase 5: Review tables, filled in by hand
 
-**Goal:** Review Tables becomes a working product: ask the same questions across a matter's documents, answer each cell with a link to its source passage, review the answers, and export the table. AI filling comes later and only adds unapproved suggestions to the same cells.
+**Goal:** Review Tables becomes a working product: ask the same questions across a matter's documents, answer each cell with a link to its source passage, review the answers, and export the table. AI filling came after it (Slice 5) and only adds suggestions to the same cells.
 
 **Source:** PLAN.md Phase 5, and the Spector master reference (Dec 2026), edition 3, F09 step 1. Each slice carries what it needs.
 
@@ -8,7 +8,7 @@
 
 ## Global constraints
 
-- No AI. Every cell is filled by a person.
+- An answer is always a person's: typed by them, or a suggestion they accepted. A suggestion is never counted, exported or reviewed as an answer.
 - Access is checked against every underlying document, on screen, in search and on export. A walled document's row doesn't exist for someone outside the wall.
 - Migrations sort after the newest on `origin/main`. Every new table gets RLS and a test in `packages/db/test/`.
 - One PR per slice, from `origin/main`. Run the full gates once per slice.
@@ -21,6 +21,7 @@
 | 2. Sources and review | Link a cell to a page and passage, mark it reviewed or needing review, and record a reason for excluding a row |
 | 3. Versions and export | Changing a question makes a new column version; export to CSV and Excel, with access checked |
 | 4. Acceptance | Walls, keyboard, axe, and the done-when lists as Playwright tests |
+| 5. Fill with Spector | Ask Spector a question of the documents, and accept, change or dismiss what it suggests beside its passage |
 
 ## Slice 1: Tables and cells
 
@@ -105,6 +106,26 @@ The grid, the source picker, the question history, the record's page with its ma
 
 **Not walked:** search. Review tables are not in search, so there is nothing there for Priya to find; when they are added, the wall check belongs in this walk.
 
+## Slice 5: Fill with Spector
+
+The M3 owner session's; the AI owner reviews. Switch `tables-fill`. In two parts.
+
+1. **A question** (2026-12-29, migration `20261228001585_review_suggestions.sql`): below.
+2. **A document, and every empty cell:** a row's menu and the table's own button, up to ten questions a document in one call. Next.
+
+### Part 1: built (2026-12-29)
+
+- **Asking.** "Fill with Spector" in a question's menu reads the documents it has no answer for, twenty a press and two at a time, one request each (`POST /api/review-tables/[id]/fill`). The bar above the table says how far it is, with Stop. What's done is kept when it's stopped or a limit is reached, and the bar says how many weren't read. Each document counts as one of the person's daily questions; one with no text, or that may not be read, doesn't. An empty cell can be asked for on its own.
+- **A suggestion** shows in the empty cell with its passage and page, and what to know of it: the passage says it in other words, the page couldn't be read well, somebody typed the page's text in, another page answers it differently, the page changed since. It's kept in `review_suggestions`, apart from the answers, so nothing that counts, reviews or exports answers sees it.
+- **Accept** makes it the person's own answer, linked to its passage and not yet reviewed. The cell says "Started as Spector's suggestion", with what that was if they changed it. If somebody answered first, theirs stays. A passage that has left the page can't be accepted.
+- **Dismiss** keeps it from being asked again by a press on the question; so does clearing an accepted answer. Undo brings it back, and the cell can be asked for on purpose.
+- **Not found** names the pages that were read out of how many there are, and those that couldn't be read well. It never says the document doesn't say. It's asked again only when a page's text has changed.
+- **Two people at once** don't pay twice: a press claims its questions first (`claim_review_questions`), and a claim that's never finished lapses after ten minutes. `supabase/tests/review-claim-race.sh` checks it on a real Postgres in CI.
+- **What isn't read:** a document, or a question, that names a client who declined AI use. The cell says it wasn't read, and nothing more. For a table on such a client's own matter, nothing is.
+- **Only what was read is there.** Code finds each passage on its page and drops an answer whose passage isn't there (`packages/brain/src/features/tables/fill.ts`).
+
+**Tests:** `packages/db/test/review-suggestions.test.ts`; `fill-route.test.ts` in `apps/web/src/server/review-tables`; `review-fill.test.ts` in `apps/web/src/lib`; `table-fill.test.tsx` in `apps/web/src/components/review-tables`; `fill.test.ts` in the brain's `features/tables`; twelve constructed cases in `packages/evals/datasets/features/tables-fill.jsonl`; and the browser walk, `apps/web/e2e/local-review-fill.spec.ts`. None is a live run.
+
 ### Later
 
-AI cell filling, batch runs with a manifest, budgets and pause and resume (F09 steps 2 and 3), and investigations (W17). The schema keeps room for a cell to hold an unapproved suggestion with its model and prompt version.
+Batch runs with a manifest, budgets and pause and resume (F09 steps 2 and 3), and investigations (W17). 

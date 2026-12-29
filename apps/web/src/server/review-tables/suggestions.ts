@@ -35,7 +35,23 @@ export interface ReviewSuggestion {
   outdated: boolean;
 }
 
-const SUGGESTIONS = `select s.id::text as id, s.row_id::text as "rowId", s.column_id::text as "columnId",
+/** The suggestions beside empty cells, of those that `which` picks. */
+const suggestionsWhere = (which: string) => `with s as materialized (
+       select x.* from public.review_suggestions x
+       join public.review_columns c on c.id = x.column_id and ${CURRENT("c")}
+       where ${which}
+         and not exists (select 1 from public.review_cells a where a.row_id = x.row_id and a.column_id = x.column_id)
+         -- A first reading that nobody finished is nothing.
+         and (x.status <> 'asked' or x.claimed_at > now() - interval '10 minutes')
+     ),
+     -- Each document's pages as they are now, once a document: as claim_review_questions has them.
+     stamps as (
+       select f.file_id, md5(coalesce(string_agg(p.page_no || ':' || p.text_revision, ',' order by p.page_no), '')) as stamp
+       from (select distinct file_id from s where status = 'not_found') f
+       left join public.evidence_pages p on p.file_id = f.file_id
+       group by f.file_id
+     )
+     select s.id::text as id, s.row_id::text as "rowId", s.column_id::text as "columnId",
        case s.status when 'accepted' then 'cleared' else s.status end as status, s.answer,
        case when s.source_quote is not null then json_build_object(
          'pageNo', s.source_page_no, 'start', s.source_start, 'end', s.source_end, 'quote', s.source_quote, 'revision', s.source_revision, 'typed', s.source_quality = 'typed') end as source,
@@ -44,23 +60,18 @@ const SUGGESTIONS = `select s.id::text as id, s.row_id::text as "rowId", s.colum
        s.claim is not null and s.claimed_at > now() - interval '10 minutes' as reading,
        case s.status
          when 'suggested' then not exists (select 1 from public.evidence_pages p where p.id = s.source_page_id and p.text_revision = s.source_revision)
-         when 'not_found' then s.read_stamp is distinct from (
-           select md5(coalesce(string_agg(p.page_no || ':' || p.text_revision, ',' order by p.page_no), '')) from public.evidence_pages p where p.file_id = s.file_id)
+         when 'not_found' then s.read_stamp is distinct from (select n.stamp from stamps n where n.file_id = s.file_id)
          else false
        end as outdated
-     from public.review_suggestions s
-     join public.review_columns c on c.id = s.column_id and ${CURRENT("c")}
-     where not exists (select 1 from public.review_cells x where x.row_id = s.row_id and x.column_id = s.column_id)
-       -- A first reading that nobody finished is nothing.
-       and (s.status <> 'asked' or s.claimed_at > now() - interval '10 minutes')`;
+     from s`;
 
 /** The suggestions beside a table's empty cells. */
 export const suggestionsOn = (q: Queryable, firmId: string, tableId: string): Promise<ReviewSuggestion[]> =>
-  rows<ReviewSuggestion>(q, `${SUGGESTIONS} and s.table_id = $1 and s.workspace_id = $2`, [tableId, firmId]);
+  rows<ReviewSuggestion>(q, suggestionsWhere("x.table_id = $1 and x.workspace_id = $2"), [tableId, firmId]);
 
 /** Those of one document's cells. */
 export const suggestionsForOn = (q: Queryable, firmId: string, rowId: string, columnIds: readonly string[]): Promise<ReviewSuggestion[]> =>
-  rows<ReviewSuggestion>(q, `${SUGGESTIONS} and s.row_id = $1 and s.column_id = any($2::uuid[]) and s.workspace_id = $3`, [rowId, columnIds, firmId]);
+  rows<ReviewSuggestion>(q, suggestionsWhere("x.row_id = $1 and x.column_id = any($2::uuid[]) and x.workspace_id = $3"), [rowId, columnIds, firmId]);
 
 export interface DocumentToFill {
   matterId: string;
