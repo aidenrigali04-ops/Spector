@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { bodyText, isValidBody } from "./body";
 import { RECORD_KINDS, type RecordKind } from "./links";
-import { composeMessage, parseMarkup, pickLabel, prefixLines, toMarkup, wideMention, wrapSelection } from "./markup";
+import { composeMessage, noCall, parseMarkup, pickLabel, prefixLines, toMarkup, wideMention, wrapSelection } from "./markup";
 import type { MentionPick } from "./types";
 
 const SAM = { id: "00000000-0000-4000-8000-000000000002", label: "Sam Reyes" };
@@ -376,5 +376,18 @@ describe("toolbar edits", () => {
     expect(prefixLines("- a\n- b", 0, 7, "bullet").text).toBe("a\nb");
     expect(prefixLines("a\nb", 0, 3, "number").text).toBe("1. a\n2. b");
     expect(prefixLines("x", 0, 1, "codeBlock").text).toBe("```\nx\n```");
+  });
+});
+
+describe("noCall", () => {
+  const calls = (text: string) => wideMention(composeMessage({ text, mentions: [] }).body) !== null;
+
+  it("makes a word of every @channel and @here that would call", () => {
+    const wide = ["@channel", "hi @here.", "*@channel*", "(@here)", "> @channel", "- @here", "1. @channel", "[x](https://a.example).@channel", "https://a.example/x @here", "_so @channel_ and @here", "a\n@channel"];
+    for (const text of wide) expect([text, calls(text), calls(noCall(text))]).toEqual([text, true, false]);
+  });
+
+  it("changes nothing else: an address, a mail address, words that lead somewhere, another name", () => {
+    for (const text of ["https://a.example/@channel/live", "https://a.example/?to=@here", "ops@channel.example", "[our @channel page](https://a.example/@here)", "@channels and @Dana", "me@here"]) expect(noCall(text)).toBe(text);
   });
 });

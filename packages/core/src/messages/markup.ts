@@ -229,6 +229,21 @@ function inlines(s: string, picks: Picked, marks: Marked[] = [], out: Inline[] =
 export const LABEL_AT_MOST = 400;
 const WIDE = /^(here|channel)\b/;
 
+/**
+ * Words that notify no one: each @ that would call a whole conversation is only a word, as the parser reads it. An
+ * address keeps its own. An underscore after it may be the end of italics.
+ */
+export function noCall(s: string): string {
+  let out = "";
+  for (let i = 0; i < s.length; ) {
+    const end = linkedWords(s, i)?.end ?? i + (linkLength(s, i) || 1);
+    out += s.slice(i, end);
+    if (s[i] === "@" && (i === 0 || OPEN_BEFORE.test(s[i - 1]!)) && /^(here|channel)(\b|_)/.test(s.slice(i + 1, i + 9))) out += "\u2060";
+    i = end;
+  }
+  return out;
+}
+
 /** The pick that what follows an @ names, whole. */
 export const pickedAt = (rest: string, picks: readonly MentionPick[]) => picks.find((p) => rest.startsWith(p.label) && !/[\p{L}\p{N}]/u.test(rest[p.label.length] ?? " "));
 const marked = (marks: Marked[]) => (marks.length ? { marks } : {});
