@@ -797,9 +797,24 @@ Four PRs: the **settings page**, the **firm's lists** (expense types and flat fe
 - The local firm starts with three flat fees.
 - **Tests.** `packages/db/test/billing-lists.test.ts` (10), `apps/web/src/server/billing/lists.test.ts` (5) and `apps/web/src/components/billing/billing-lists.test.tsx` (8). Browser: `local-run-lists` (7).
 
+**Task and activity codes: calls made**
+
+- **The codes** are UTBMS's: the litigation, counseling, project and bankruptcy tasks, and activities A101 to A112. A phase that has tasks under it (L100, B200) isn't offered, since a client's system wants the task. A client's own codes and the e-discovery set aren't in it.
+- **Where they are:** on a time entry, and on an invoice's time lines. Both are optional. Expenses and flat fees have none here (a flat fee's line has no place for one in our file yet).
+- **When they show.** The two fields are open on a litigation matter (by its practice area), on any matter of a client that has a LEDES client code, and on an entry that has a code already. Anywhere else, Add task code opens them, so a firm can code its first matter before it has made a LEDES file.
+- **None is an answer.** Today an empty code on a draft's line is filled from its time entry whenever the draft is saved. A line that says what its codes are, none included, now keeps that. A line that says nothing (a billing run's) still takes its entry's.
+- **A line's codes are its own.** Changing them on a draft doesn't change the time entry, as with its words and hours.
+- **They show** beside an entry's words in the Time list and on a draft's line, never on the invoice the client reads. The LEDES file and the time export have them already.
+- **The meeting an entry came from.** `time_entries` also takes an optional `meeting_id`, so Meetings can say which time was logged from a meeting. Moving an entry to another matter clears it.
+
 **Task and activity codes: tasks**
 
-- [ ] **Task and activity codes** on time entries and an invoice's lines (UTBMS), offered on litigation matters and on any matter with a LEDES client code. Then the public pages that say Spector doesn't have them.
+- [ ] **Core:** the code sets with their labels, a lookup by code, and the check on one.
+- [ ] **Database:** a draft's line keeps the codes it names, none included; whether a matter's fields are open; `time_entries.meeting_id`, taken by `time_entry_save`. Tests: a code changed and cleared on a draft, a run's lines, who may ask about a matter, a meeting on another matter or that the person can't open.
+- [ ] **Time entries:** the two fields in the sheet, and the codes in the list.
+- [ ] **The editor:** the two fields on a time line, and Add task code in its menu.
+- [ ] **Public pages:** the seven that say Spector's LEDES files go out without task codes.
+- [ ] **Browser spec:** code an entry, bill it, change one code and clear the other on the draft, and find them in the LEDES file.
 
 **Sales tax: tasks**
 
