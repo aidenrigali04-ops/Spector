@@ -345,18 +345,27 @@ test.describe("every billing page", () => {
     await context.close();
   });
 
-  test("shows a paralegal their own time and expenses and nothing else", async ({ browser }) => {
+  test("shows a paralegal their own time, expenses and rate, and nothing else", async ({ browser }) => {
     const context = await browser.newContext({ storageState: AUTH_STATE.priya, viewport: { width: 1440, height: 900 } });
     const page = await context.newPage();
     const own = ["/invoices/time", "/invoices/expenses"];
     const main = page.locator("main");
-    for (const { pattern, address } of addressed) {
+    for (const { address } of addressed) {
       const res = await page.goto(address);
       expect(res!.status(), address).toBeLessThan(500);
       await expect(main.or(page.getByText(/not found|can't find/i)).first()).toContainText(/\w/);
       await page.waitForLoadState("networkidle");
       const text = await page.locator("body").innerText();
-      if (own.includes(pattern)) continue;
+      // Invoices leads a paralegal to their own time, whose hours and amounts are theirs to see.
+      const at = new URL(page.url()).pathname;
+      if (own.includes(at)) continue;
+      // Their own hourly rate is theirs to see too, and nobody else's.
+      if (at === "/invoices/rates") {
+        expect(text.match(/\$[\d,.]+/g), address).toEqual(["$175.00"]);
+        for (const other of ["Dana Okafor", "Sam Reyes", RIDGEWAY]) expect(text, address).not.toContain(other);
+        await expect(main.getByRole("button", { name: /Set|Save|Add|Delete/ }), address).toHaveCount(0);
+        continue;
+      }
       // No number of an invoice, no amount, and nothing to press but the way back.
       expect(text, address).not.toMatch(/ML-\d{4}-\d{4}/);
       expect(text, address).not.toMatch(/\$\d/);
