@@ -271,7 +271,7 @@ export interface ClientForAgreement {
   people: { id: string; name: string; email: string; title: string | null }[];
 }
 
-/** What New agreement needs once a client is picked: its matters and the people who can sign for it. */
+/** What New agreement needs once a client is picked: its matters the reader works on, and the people who can sign for it. */
 export async function clientForAgreementOn(q: Queryable, reader: AgreementReader, clientId: string): Promise<ClientForAgreement | null> {
   if (!UUID.test(clientId)) return null;
   const client = await row<{ id: string; name: string }>(
@@ -284,7 +284,8 @@ export async function clientForAgreementOn(q: Queryable, reader: AgreementReader
     rows<ClientForAgreement["matters"][number]>(
       q,
       `select id, number, name as title, status = 'closed' as closed from public.matters
-       where workspace_id = $1 and client_id = $2 and deleted_at is null order by status = 'closed', number, id`,
+       where workspace_id = $1 and client_id = $2 and deleted_at is null and not private.views_matter_only(id)
+       order by status = 'closed', number, id`,
       [reader.firm.id, clientId],
     ),
     rows<ClientForAgreement["people"][number]>(

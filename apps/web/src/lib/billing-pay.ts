@@ -80,9 +80,10 @@ export interface InvoiceRefund {
   createdByName: string | null;
 }
 
-/** A row of the Payments list: a payment with the invoice it paid. */
+/** A row of the Payments list: a payment with the invoice it paid, or the retainer request it was for. */
 export interface PaymentListRow extends InvoicePayment {
-  invoiceId: string;
+  invoiceId: string | null;
+  retainerId: string | null;
   invoiceNumber: string | null;
   clientName: string;
   matterName: string;

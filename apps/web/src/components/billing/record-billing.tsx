@@ -9,11 +9,14 @@ import { Section } from "../crm/record-frame";
 import { FOCUS_RING, Skeleton } from "../ui";
 import { InvoiceStatusBadge } from "./invoice-status-badge";
 import { BudgetFigure } from "./matter-budget";
+import { RequestRetainer } from "./request-retainer";
+import { RetainerBadge } from "./retainers-index";
 
 /*
  * The Billing section of a client's or a matter's record (M5, Slice 5b), as QuickBooks shows a customer: what is due and
- * how much of it is late, what isn't billed yet, the client's credit, a matter's fee budget, and the newest invoices. It
- * reads its own data, so the record's loaders don't wait for it. The budget is all it can change. Someone who doesn't see billing has no such section.
+ * how much of it is late, what isn't billed yet, the client's credit, a matter's fee budget, retainer requests still
+ * waiting, and the newest invoices. It reads its own data, so the record's loaders don't wait for it. It can set the
+ * budget and ask for a retainer. Someone who doesn't see billing has no such section.
  */
 
 type State = { key: string; result: Loaded | "failed" | null };
@@ -85,6 +88,31 @@ export function RecordBilling({ kind, id, record }: { kind: "client" | "matter";
             {result.creditCents ? <Figure label="Client's credit" cents={result.creditCents} /> : null}
           </dl>
           {result.budget ? <BudgetFigure matterId={id} budget={result.budget} /> : null}
+          {result.retainers?.length || result.canAskRetainer ? (
+            <div className="flex flex-col items-start gap-1">
+              {result.retainers?.length ? (
+                <ul aria-label="Retainer requests" className="flex w-full flex-col">
+                  {result.retainers.map((r) => (
+                    <li key={r.id} className="py-1">
+                      <span className="flex min-w-0 items-center gap-2 text-sm">
+                        <Link href={`/invoices/retainers/${r.id}`} className={`truncate font-medium text-ink hover:text-cta-ink ${LINK}`}>
+                          Retainer request
+                        </Link>
+                        <RetainerBadge state={r.state} />
+                        <span className="ml-auto shrink-0 text-ink tabular-nums">{formatMoney(r.amountCents)}</span>
+                      </span>
+                      <p className="truncate text-xs text-muted">
+                        Pay by {formatDay(r.dueOn)}
+                        {r.receivedCents > 0 ? ` · ${formatMoney(r.receivedCents)} received` : null}
+                        {kind === "client" ? ` · ${r.matterName}` : null}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              {result.canAskRetainer ? <RequestRetainer matterId={id} size="sm" variant="secondary" /> : null}
+            </div>
+          ) : null}
           {result.invoices.length ? (
             <ul className="flex flex-col">
               {result.invoices.map((i) => (

@@ -84,7 +84,7 @@ export interface ProposalView {
   status: ProposalStatus;
   revision: number;
   requiredRole: RequiredRole;
-  /** This member's role may approve it. */
+  /** This member may approve it: their role does, and they work on the matter. */
   canApprove: boolean;
   /** What is proposed now. */
   payload: Record<string, unknown>;
@@ -108,6 +108,8 @@ export interface WorkflowRunView {
   matterName: string | null;
   createdBy: string | null;
   createdAt: string;
+  /** The reader can only view its matter (its client, with no matter), so nothing here is theirs to decide or edit. */
+  viewOnly: boolean;
   proposals: ProposalView[];
 }
 

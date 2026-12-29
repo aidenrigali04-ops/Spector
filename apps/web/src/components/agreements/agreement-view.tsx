@@ -386,7 +386,7 @@ export function AgreementView({
           <AgreementMenu agreement={a} viewOnly={looks} filed={filed} onReminded={() => setPassing(true)} settle={draft ? settle : undefined} />
         </div>
       </header>
-      {viewOnly ? <ViewOnlyBanner object={a.matter_id ? "matter" : "client"} ask={viewOnly.ask} /> : null}
+      {viewOnly ? <ViewOnlyBanner object={a.matter_id ? "matter" : "client"} {...viewOnly} /> : null}
       {ai && wide ? null : (
         <div inert={covered}>
           <ProgressStrip {...progress} />

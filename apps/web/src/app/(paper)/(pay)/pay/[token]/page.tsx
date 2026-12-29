@@ -3,16 +3,18 @@ import { headers } from "next/headers";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { PayPage, PayPageNotice, PayPageSkeleton } from "@/components/billing/pay/pay-page";
+import { RetainerPayPage } from "@/components/billing/pay/retainer-pay-page";
 import { KeepsEarly } from "@/components/shell/keeps-early";
 import { clientIp } from "@/lib/auth-limits";
 import { countPayView, onlinePaymentsOn, readPayPage } from "@/server/billing/payments";
+import { readRetainerPage } from "@/server/billing/retainers";
 
 /*
- * Where a client pays an invoice, from the link the firm sent: no account, the link is the invoice. Test mode
+ * Where a client pays an invoice or a retainer request, from the link the firm sent: no account, the link is the page. Test mode
  * until a real processor is connected. Kept out of search engines; the link never leaves in a Referer header.
  */
 export const metadata: Metadata = {
-  title: "Pay invoice",
+  title: "Payment",
   robots: { index: false, follow: false },
   referrer: "no-referrer",
 };
@@ -41,6 +43,15 @@ async function Loader({ params }: Pick<PageProps<"/pay/[token]">, "params">) {
   }
   const view = await readPayPage(token, false);
   if (!view) {
+    const request = await readRetainerPage(token, false);
+    if (request?.status === "canceled") {
+      return (
+        <PayPageNotice title="This request was canceled">
+          There is nothing to pay from this link. If you have a question, contact {request.firmName}.
+        </PayPageNotice>
+      );
+    }
+    if (request) return <RetainerPayPage token={token} view={request} online={onlinePaymentsOn(process.env)} />;
     return (
       <PayPageNotice title="This payment link isn't valid">
         Check you opened the whole link from the message you were sent. If it still doesn&apos;t open, ask whoever sent it for a new one.

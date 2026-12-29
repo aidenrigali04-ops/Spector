@@ -2,7 +2,7 @@
 
 **Goal:** a firm that already works in Google, Zoom, HubSpot or QuickBooks connects one of them, and Spector fills itself in. A firm that connects nothing never notices that integrations exist.
 
-**Status (Dec 29):** Slice 1 is built (`integrations/hubspot-connect`), off by default. Everything else here is planned. The owner asked for this plan on Dec 29.
+**Status (Dec 29):** Slice 1 is built (#348), off by default, and was tried on localhost with a real WorkOS account and a HubSpot test account. Everything else here is planned. The owner asked for this plan on Dec 29.
 
 ## Rules
 
@@ -169,7 +169,11 @@ HubSpot goes first because it's half built and fills an empty Spector. Zoom link
 
 Part of Slice 2. Turning it on for the live site is the owner's decision.
 
-- Try Slice 1 with a real WorkOS account and a real HubSpot: connect, cancel, an expired connection, and disconnect. That includes whether WorkOS accepts the made-up `example.com` address it is given for each member.
+- ✅ Slice 1 with a real WorkOS account (its Staging environment) and a HubSpot test account, on localhost: connecting, disconnecting, and leaving HubSpot's screen by the browser's Back. WorkOS accepts the made-up `example.com` address, and shows nothing else about the member.
+- Still to try: a connection HubSpot has stopped accepting, and refusing on HubSpot's own last screen.
+- Name the HubSpot account that is connected. WorkOS doesn't pass on its name, so Slice 2 reads it from HubSpot.
+- HubSpot's app is a marketplace app, read-only (companies, contacts and their fields), made with HubSpot's command line tool. Before HubSpot lists it, up to 25 accounts can connect, and only after the owner accepts HubSpot's app policy. Until then only HubSpot's test accounts can.
+- The live site needs WorkOS's Production environment, with its own HubSpot entry. That entry's address goes in the HubSpot app, and `<site>/api/integrations/callback` goes in WorkOS.
 - End a member's connections when they leave the firm.
 
 ## Approvals to start early
@@ -186,7 +190,7 @@ These take outside companies time, so they shouldn't wait for the code.
 | HubSpot | Its marketplace listing, or a list of allowed accounts | HubSpot's documentation |
 | QuickBooks, Clio | Not confirmed. Check before Slices 8 and 9 | |
 
-**Also check at the start of its slice:** Zoom's calls for making meetings and fetching transcripts, whether picking a Drive folder opens the files in it, whether WorkOS accepts the made-up address Slice 1 gives each member, and what Pipes costs.
+**Also check at the start of its slice:** Zoom's calls for making meetings and fetching transcripts, whether picking a Drive folder opens the files in it, and what Pipes costs.
 
 **Before real client data:** a contract and security review of WorkOS, because it will hold the keys to firms' tools.
 

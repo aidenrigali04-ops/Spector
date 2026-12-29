@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui";
 import type { AgreementDetail, OutboxMessage } from "@/server/agreements/queries";
+import type { ViewOnly } from "@/server/crm/view-only";
 
 /*
  * A sent agreement's page as the firm reads it: what its header says it's filed under, what a step of its progress
@@ -111,7 +112,7 @@ afterEach(() => {
   window.history.replaceState(null, "", "/agreements/a1");
 });
 
-const show = (a: AgreementDetail, openAi = false, filed: string | null = null, viewOnly: { ask: string | null } | null = null) =>
+const show = (a: AgreementDetail, openAi = false, filed: string | null = null, viewOnly: ViewOnly | null = null) =>
   act(() =>
     root.render(
       <ShellContext.Provider value={{ notify: vi.fn() } as never}>
@@ -178,7 +179,7 @@ describe("an agreement's page", () => {
 });
 
 describe("one the reader can only look at", () => {
-  const looks = { ask: "Dana Okafor" };
+  const looks = { ask: "Dana Okafor", request: { matterId: "m1", asked: false } };
   const open = async () => {
     await act(async () => void control("More actions")?.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Enter" })));
     return [...document.querySelectorAll("[role=menuitem]")].map((m) => m.textContent);

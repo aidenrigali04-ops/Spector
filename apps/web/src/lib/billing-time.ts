@@ -30,6 +30,8 @@ export interface WorkItem {
   invoiceId: string | null;
   invoiceNumber: string | null;
   version: number;
+  /** The reader can only view its matter now, so it's no longer theirs to change. */
+  viewOnly?: boolean;
 }
 
 export interface TimeMatter {

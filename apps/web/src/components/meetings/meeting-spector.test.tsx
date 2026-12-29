@@ -281,12 +281,12 @@ describe("what it offers", () => {
 
   it("is reading alone for somebody who can only look at the matter: what they keep is their own", async () => {
     answers(SUMMED);
-    show({ viewOnly: { ask: "Dana Okafor" } });
+    show({ viewOnly: { ask: "Dana Okafor", request: null } });
     expect(button("Find tasks")).toBeUndefined();
     await click("Summarize");
     await click("Add to my private notes");
     expect(notes.add).toHaveBeenCalledWith("private", expect.anything());
-    show({ viewOnly: { ask: null } }, { read: false, tasks: true, recap: true });
+    show({ viewOnly: { ask: null, request: null } }, { read: false, tasks: true, recap: true });
     expect(page()).toBe("");
   });
 
