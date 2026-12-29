@@ -786,8 +786,14 @@ async function citingFromOwn(
 
   const picked: CitingOpinion[] = [];
   const seen = new Set<number>([clusterId]);
+  // CourtListener holds some cases under two ids: the same name, day and court is the same case, read once.
+  const twins = new Set<string>();
   const take = (c: CitingOpinion) => {
     if (picked.length >= MAX_CITING_OPINIONS || seen.has(c.clusterId)) return;
+    const name = c.caseName.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const twin = name && c.dateFiled ? `${name}|${c.dateFiled.slice(0, 10)}|${c.courtId}` : "";
+    if (twin && twins.has(twin)) return;
+    if (twin) twins.add(twin);
     seen.add(c.clusterId);
     picked.push(c);
   };

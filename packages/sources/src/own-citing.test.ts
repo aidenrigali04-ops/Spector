@@ -56,6 +56,13 @@ describe("findCitingOpinions with our own citation map", () => {
     expect(got.ok && got.value.opinions.map((o) => o.clusterId)).toEqual([8, 3, 1, 2]);
   });
 
+  it("reads a case held under two ids once, though one list holds one id and another the other", async () => {
+    const twin: CaseTextCiter = { ...citer(1, 2020), clusterId: 41 };
+    const { deps } = setup({ citing: async () => map({ history: [], binding: [twin], cited: [citer(3, 1990)] }) }, none);
+    const got = await findCitingOpinions(7, deps, { history: false });
+    expect(got.ok && got.value.opinions.map((o) => o.clusterId)).toEqual([41, 3, 2]);
+  });
+
   it("keeps the map's most cited opinion on the list however many were filed since the snapshot", async () => {
     const fresh = Array.from({ length: 20 }, (_, i) => ({ cluster_id: 100 + i, caseName: `Recent ${i}`, citation: [`${i} F.4th 1`], dateFiled: "2026-11-02", court_id: "ca2", absolute_url: `/opinion/${100 + i}/x/`, opinions: [{ snippet: "reversed" }] }));
     const { deps } = setup({ citing: async () => map() }, () => json({ count: 20, results: fresh }));

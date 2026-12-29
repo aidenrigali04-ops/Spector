@@ -94,9 +94,12 @@ with s as (select exists (select 1 from public.case_index_text_snapshots) as loa
 q as (
   select w.phrased, case when numnode(w.phrased) = 0 or w.phrased::text like '%!%' then w.phrased
                          else regexp_replace(w.phrased::text, '<[0-9-]+>', '&', 'g')::tsquery end as words,
-         -- The query's word stems, for the count below; none when a word is ruled out (its stem would count for it).
-         case when w.phrased::text like '%!%' then null
-              else (select array_agg(l) from unnest(tsvector_to_array(to_tsvector('english', $1))) l where length(l) >= 3) end as stems
+         -- The query's word stems, for the count below; none when a word is ruled out (its stem would count for it)
+         -- or the query is an either-or (an opinion holding one side would count as holding nothing). A stem ending
+         -- in "i" stands for a word ending in "y" (duti, duty), so the "i" is dropped to match both.
+         case when w.phrased::text like '%!%' or w.phrased::text like '%|%' then null
+              else (select array_agg(regexp_replace(l, 'i$', '')) from unnest(tsvector_to_array(to_tsvector('english', $1))) l
+                    where length(regexp_replace(l, 'i$', '')) >= 3) end as stems
   from (select websearch_to_tsquery('english', $1) as phrased) w
 ),
 -- The most cited opinions holding every word: small rows only, no text read.
@@ -197,15 +200,16 @@ left join public.case_index_opinions o on s.loaded and o.cluster_id = $1
 order by o.kind, o.opinion_id`;
 
 /**
- * Each case once, the first kept: CourtListener holds some cases under two cluster ids (same name, same day),
+ * Each case once, the first kept: CourtListener holds some cases under two cluster ids (same name, same day, same court),
  * and a list of twelve would otherwise show six.
  */
-function once<T extends { caseName: string; dateFiled: string }>(list: readonly T[]): T[] {
+function once<T extends { caseName: string; dateFiled: string; courtId: string }>(list: readonly T[]): T[] {
   const seen = new Set<string>();
   return list.filter((c) => {
     const name = c.caseName.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-    if (!name) return true;
-    const key = `${name}|${c.dateFiled}`;
+    // Without a date two cases of one name cannot be told to be the same, so both stay.
+    if (!name || !c.dateFiled) return true;
+    const key = `${name}|${c.dateFiled}|${c.courtId}`;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
