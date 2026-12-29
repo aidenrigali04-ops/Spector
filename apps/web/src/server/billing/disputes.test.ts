@@ -39,6 +39,7 @@ const { readInvoicesOn } = await import("./invoices");
 const { billingWebhookSecret, payLinkToken, signEvent } = await import("./pay-link");
 const { readInvoicePaymentsOn, readPaymentsOn, readPayPage } = await import("./payments");
 const { receiveProviderEvent, SimulatedProvider } = await import("./provider");
+const { inbox } = await import("@/server/notifications");
 const { asViewer } = await import("@/server/sql");
 
 const { dana, priya } = SEED.people;
@@ -128,6 +129,19 @@ describe("a disputed payment", () => {
     const payment = await paymentOn(id);
     expect(await refundPayment(id, key(), { paymentId: payment.id, amountCents: 100, reference: "", reason: "Asked" })).toMatchObject({ ok: false });
     expect(await issueCreditNote(id, key(), { reason: "courtesy", note: "", lines: [{ invoiceLineId: null, description: "Less", amountCents: 100 }], keeps: [{ paymentId: payment.id, amountCents: 100 }] })).toMatchObject({ ok: false });
+  });
+
+  it("tells the matter's lead, and says how it ended", async () => {
+    as("dana");
+    const id = await disputed();
+    const about = async () => (await inbox({ unread: true })).filter((n) => n.href === `/invoices/${id}`);
+    const { number } = await read(id);
+    const d = await disputeOn(id);
+    expect(await about()).toEqual([
+      expect.objectContaining({ kind: "dispute", recordName: "Bellhaven contract dispute", dispute: { state: "opened", invoice: number, cents: 100000, respondBy: d.respondBy } }),
+    ]);
+    expect(await send(d.id, "Here is the invoice.")).toMatchObject({ status: 200, ok: true });
+    expect(await about()).toEqual([]);
   });
 
   it("is answered once, with files, and won a week later on the billing clock", async () => {

@@ -55,6 +55,7 @@ const notice = ({ actor, ...n }: Partial<Omit<Notice, "key">> & Pick<Notice, "ki
     closing: null,
     share: null,
     cover: null,
+    dispute: null,
     at: "2026-12-08T14:55:00.123456+00:00",
     read: false,
     href: "/matters/m1",
@@ -331,6 +332,24 @@ describe("Notifications in the rail", () => {
     expect(check("closing_letter")).toBe("asked you to see to the closing letter so Bellhaven contract dispute can close");
     expect(check("waiting")).toBe("asked you to see to what's still asked for or promised so Bellhaven contract dispute can close");
     expect(check("from_a_newer_page" as CheckKind)).toBe("asked you to see to a check so Bellhaven contract dispute can close");
+  });
+
+  it("a dispute says which invoice, how much and by when, and what the bank decided", async () => {
+    const dispute = (state: "opened" | "won" | "lost", minute: number) => {
+      const n = notice({ actor: "u-sam", kind: "dispute", actorName: "Former member", href: "/invoices/i1", at: `2026-12-08T14:${minute}:00+00:00`, dispute: { state, invoice: "HO-2026-0412", cents: 100000, respondBy: "2026-12-22" } });
+      return { ...n, key: { ...n.key, actor: null } };
+    };
+    reminders = [dispute("opened", 59), dispute("won", 58), dispute("lost", 57)];
+    await render();
+    await click(row());
+    const [opened, won, lost] = items();
+    expect(opened!.textContent).toMatch(/^A client's bank disputes \$1,000\.00 on HO-2026-0412\. Answer by Tue, Dec 22Bellhaven contract dispute/);
+    expect(opened!.getAttribute("href")).toBe("/invoices/i1");
+    expect(won!.textContent).toMatch(/^You won the dispute on HO-2026-0412: the firm keeps \$1,000\.00/);
+    expect(lost!.textContent).toMatch(/^You lost the dispute on HO-2026-0412: \$1,000\.00 is owed again/);
+    for (const item of [opened, won, lost]) expect(item!.textContent).not.toContain("Former member");
+    // Somebody who doesn't see billing any more is told no amount.
+    expect(noticeText({ ...reminders[0]!, dispute: { state: "opened", invoice: null, cents: null, respondBy: null } })).toBe("A client's bank disputes a payment");
   });
 
   it("a deadline's reminder says how far off it is and on which matter, and opens its week with its card", async () => {

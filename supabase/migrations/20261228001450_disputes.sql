@@ -12,6 +12,30 @@
 -- 4. The firm answers once, in time: the bank reads one answer. Not answering loses, as accepting does.
 -- 5. No reminder goes out while a dispute is open, or after one is lost until somebody at the firm resumes them.
 -- 6. Who answers: whoever may issue a credit note (private.can_credit).
+-- 7. The matter's lead and the firm's billing people are told when a dispute opens and what the bank decided. An answer
+--    marks the first notice read for everyone.
+
+-- Every table this changes, at once and before anything else, as 20261228001010 does: one after another, they'd deadlock
+-- with a payment being taken.
+do $$
+declare
+  usual text := current_setting('lock_timeout');
+begin
+  perform set_config('lock_timeout', '100ms', true);
+  for attempt in 1..200 loop
+    begin
+      lock table public.payments, public.client_credits, public.client_credit_uses, public.payment_provider_events,
+        public.invoice_events, public.notifications in access exclusive mode;
+      lock table public.invoices in share row exclusive mode;
+      perform set_config('lock_timeout', usual, true);
+      return;
+    exception when lock_not_available then
+      perform pg_sleep(0.05);
+    end;
+  end loop;
+  raise exception 'These tables are in use. Run this migration again.' using errcode = '55P03';
+end;
+$$;
 
 -- ───────────────────────────── tables ─────────────────────────────
 -- What the client's bank holds of a payment while it decides, and keeps when the firm loses.
@@ -392,8 +416,82 @@ returns boolean language sql stable security definer set search_path = '' as $$
                  order by e.at desc, e.id desc limit 1), false);
 $$;
 
+-- ───────────────────────────── telling the firm ─────────────────────────────
+alter table public.notifications add column dispute_id uuid references public.payment_disputes (id) on delete cascade;
+create index notifications_dispute_idx on public.notifications (dispute_id) where dispute_id is not null;
+
+-- The kind joins the checks that list them, whatever other kinds those hold by now. `detail` says what became of it.
+do $$
+declare
+  c record;
+begin
+  for c in
+    select conname, pg_catalog.pg_get_constraintdef(oid) as def from pg_catalog.pg_constraint
+    where conrelid = 'public.notifications'::regclass and conname in ('notifications_kind_check', 'notifications_detail_kind')
+  loop
+    if c.def not like '%ARRAY[%' then
+      raise exception 'notifications check % has no list of kinds', c.conname;
+    end if;
+    execute format('alter table public.notifications drop constraint %I', c.conname);
+    execute format('alter table public.notifications add constraint %I %s', c.conname, replace(c.def, 'ARRAY[', 'ARRAY[''dispute''::text, '));
+  end loop;
+end $$;
+alter table public.notifications
+  add constraint notifications_dispute_pair check ((kind = 'dispute') = (dispute_id is not null)),
+  add constraint notifications_dispute_says check (
+    case kind when 'dispute' then object = 'matter' and detail in ('opened', 'won', 'lost') else true end is true);
+
+-- Who hears of a matter's disputes: whoever leads it, and the firm's billing people; its owners and admins when nobody
+-- who leads it hears. Only those who can open the matter and see billing (private.can_see_billing's roles). Asked of
+-- other members, so only the database asks it: granted, and refusing inside, as private.access_answerers does.
+create or replace function private.dispute_hearers(p_matter uuid)
+returns setof uuid language plpgsql stable security invoker set search_path = '' as $$
+begin
+  if current_user in ('anon', 'authenticated') then
+    raise exception 'only the database asks who hears of a dispute' using errcode = 'insufficient_privilege';
+  end if;
+  return query
+    with can as (
+      select wm.user_id, wm.role::text as role, wm.user_id is not distinct from m.lead_id or exists (
+               select 1 from public.matter_team t where t.matter_id = m.id and t.user_id = wm.user_id and t.role = 'lead') as leads
+      from public.matters m
+      join public.workspace_members wm on wm.workspace_id = m.workspace_id
+      where m.id = p_matter and wm.role in ('owner', 'admin', 'billing', 'attorney')
+        and private.agreement_member_reads_matter(wm.user_id, m.id) and private.hears(m.workspace_id, wm.user_id, 'assignments')
+    )
+    select c.user_id from can c
+    where c.leads or c.role = 'billing' or (c.role in ('owner', 'admin') and not exists (select 1 from can l where l.leads));
+end;
+$$;
+revoke all on function private.dispute_hearers(uuid) from public, anon;
+grant execute on function private.dispute_hearers(uuid) to authenticated, service_role;
+
+create or replace function private.notify_dispute()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  update public.notifications n set read_at = now() where n.dispute_id = new.id and n.read_at is null;
+  -- Accepting is the firm's own decision, so what follows from it is no news.
+  if (tg_op = 'INSERT' and new.status = 'needs_response') or (new.status in ('won', 'lost') and new.accepted_at is null) then
+    insert into public.notifications (workspace_id, user_id, kind, object, record_id, dispute_id, detail)
+    select new.workspace_id, who, 'dispute', 'matter', i.matter_id, new.id, case when tg_op = 'INSERT' then 'opened' else new.status end
+    from public.invoices i cross join lateral private.dispute_hearers(i.matter_id) who
+    where i.id = new.invoice_id;
+  end if;
+  return null;
+end;
+$$;
+revoke all on function private.notify_dispute() from public, anon, authenticated;
+create trigger payment_disputes_notify after insert on public.payment_disputes
+  for each row execute function private.notify_dispute();
+-- Answered or accepted, or decided.
+create trigger payment_disputes_notify_changed after update of status, responded_at, accepted_at on public.payment_disputes
+  for each row when ((new.status is distinct from old.status and new.status in ('won', 'lost'))
+                     or (old.responded_at is null and new.responded_at is not null)
+                     or (old.accepted_at is null and new.accepted_at is not null))
+  execute function private.notify_dispute();
+
 -- ───────────────────────────── money the bank holds ─────────────────────────────
--- As 20261228001250's, without credit kept from a payment in dispute.
+-- As 20261228001020's, without credit kept from a payment in dispute.
 create or replace function private.usable_client_credit(p_invoice uuid)
 returns table (credit_id uuid) language sql stable security definer set search_path = '' as $$
   select c.id
@@ -405,7 +503,7 @@ returns table (credit_id uuid) language sql stable security definer set search_p
     and c.left_cents > 0 and not c.held and (src.matter_id = inv.matter_id or m.access = 'open');
 $$;
 
--- As 20261228001250's: nothing is kept of what the client's bank holds.
+-- As 20261228001020's: nothing is kept of what the client's bank holds.
 create or replace function private.keep_payments(p_invoice uuid, p_keeps jsonb)
 returns bigint language plpgsql security definer set search_path = '' as $$
 declare
@@ -444,7 +542,7 @@ begin
 end;
 $$;
 
--- As 20261228001250's: nor refunded.
+-- As 20261228001020's: nor refunded.
 create or replace function private.refund_payments(p_invoice uuid, p_key uuid, p_refunds jsonb, p_reason text)
 returns bigint language plpgsql security definer set search_path = '' as $$
 declare
@@ -511,7 +609,7 @@ begin
 end;
 $$;
 
--- As 20261228001250's, once the bank has decided.
+-- As 20261228001020's, once the bank has decided.
 create or replace function public.client_credit_refund(p_credit uuid, p_key uuid, p_fields jsonb)
 returns public.refunds language plpgsql security definer set search_path = '' as $$
 declare
@@ -567,7 +665,7 @@ end;
 $$;
 
 -- ───────────────────────────── what the client, the audit log and closing say ─────────────────────────────
--- As 20261228001250's, and what the client's bank took back.
+-- As 20261228001020's, and what the client's bank took back.
 create or replace function public.pay_page(p_token text, p_viewed boolean default false)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
@@ -651,7 +749,7 @@ begin
 end;
 $$;
 
--- As 20261228001250's, with disputes.
+-- As 20261228001020's, with disputes.
 create or replace function private.audit_invoice_event()
 returns trigger language plpgsql security definer set search_path = '' as $$
 declare
@@ -712,7 +810,7 @@ begin
 end;
 $$;
 
--- As 20261228001250's, with open disputes under billing.
+-- As 20261228001020's, with open disputes under billing.
 create or replace function private.closing_items(m uuid)
 returns table (kind text, key text, id uuid, label text, state text, at timestamptz, day date, cents bigint, readable boolean, common boolean)
 language sql stable security invoker set search_path = '' as $$

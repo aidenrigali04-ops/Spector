@@ -1,8 +1,8 @@
 "use client";
 
-import { US_STATES, clockLabel, exactTime, fullDate, relativeTime, shortDay, zonedParts } from "@spector/core";
+import { US_STATES, clockLabel, exactTime, formatMoney, fullDate, relativeTime, shortDay, zonedParts } from "@spector/core";
 import { clsx } from "clsx";
-import { BadgeCheck, Bell, Circle, CircleCheck, Flag, Hourglass, LockKeyhole, LockKeyholeOpen, Settings } from "lucide-react";
+import { BadgeCheck, Bell, Circle, CircleCheck, Flag, Hourglass, Landmark, LockKeyhole, LockKeyholeOpen, Settings } from "lucide-react";
 import Link from "next/link";
 import { Popover as RadixPopover } from "radix-ui";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -26,6 +26,7 @@ import { useShell } from "./shell-context";
  * a client sent for something they were asked for (client portal, Slice 4) is from them, with its matter under it. An
  * intake form is from whoever sent it, with what they wrote, and opens the lead it made. Someone asking for access to a
  * matter says why; the answer, declined, names neither the matter nor who said no. A share and a cover say until when.
+ * A dispute is from no one: the client's bank opens it and decides, and it opens the invoice.
  */
 
 type Tab = "unread" | "all";
@@ -68,7 +69,7 @@ export function noticeBy(n: Notice): string {
 }
 
 /** A notice no one sent, or that doesn't say who did: a deadline's reminder, an agreement that expired, a request that was declined. It reads on its own, with its record under it. */
-const fromNoOne = (n: Notice) => n.kind === "deadline" || n.kind === "agreement_expired" || n.kind === "bar_check" || (n.kind === "access_answer" && !n.key.actor) || words(n) === null;
+const fromNoOne = (n: Notice) => n.kind === "deadline" || n.kind === "agreement_expired" || n.kind === "bar_check" || n.kind === "dispute" || (n.kind === "access_answer" && !n.key.actor) || words(n) === null;
 
 /** The notice in words, after the name noticeBy gives; one that no one sent, in words of its own. */
 export const noticeText = (n: Notice): string => words(n) ?? "There's something new here. Reload the page to see what it is.";
@@ -176,6 +177,13 @@ function words(n: Notice): string | null {
       if (covering) return `asked you to cover for ${colleague ?? "them"}${when}`;
       if (colleague) return `arranged for ${colleague} to cover for you${when}`;
       return `arranged to cover for you${when}`;
+    }
+    case "dispute": {
+      const on = n.dispute?.invoice ? ` on ${n.dispute.invoice}` : "";
+      const money = n.dispute?.cents ? formatMoney(n.dispute.cents) : "the payment";
+      if (n.dispute?.state === "won") return `You won the dispute${on}: the firm keeps ${money}`;
+      if (n.dispute?.state === "lost") return `You lost the dispute${on}: ${money} is owed again`;
+      return `A client's bank disputes ${n.dispute?.cents ? money : "a payment"}${on}${n.dispute?.respondBy ? `. Answer by ${shortDay(n.dispute.respondBy)}` : ""}`;
     }
     case "agreement_expired":
       return n.count > 1 ? `${n.count} agreements expired before they were finished` : `Expired before it was finished: ${n.ending?.title ?? "an agreement"}`;
@@ -441,6 +449,13 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
                       ) : n.kind === "agreement_expired" ? (
                         <span aria-hidden className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-surface text-icon">
                           <Hourglass className="size-3.5" />
+                        </span>
+                      ) : n.kind === "dispute" ? (
+                        <span
+                          aria-hidden
+                          className={clsx("mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full", n.dispute?.state === "opened" ? "bg-danger-soft text-danger" : "bg-surface text-icon")}
+                        >
+                          <Landmark className="size-3.5" />
                         </span>
                       ) : n.kind === "access_answer" && fromNoOne(n) ? (
                         <span aria-hidden className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-surface text-icon">

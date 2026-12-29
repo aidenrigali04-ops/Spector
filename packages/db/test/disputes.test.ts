@@ -329,3 +329,67 @@ describe("who sees it", () => {
     expect(await said(run(dana, "update public.payment_disputes set fee_cents = 0 where payment_id = $1", [p]))).toMatch(/^42501/);
   });
 });
+
+describe("telling the firm of a dispute", () => {
+  const told = async (d: string) =>
+    (
+      await pg.query<{ who: string; detail: string; unread: boolean }>(
+        `select split_part(u.email, '@', 1) as who, n.detail, n.read_at is null as unread
+         from public.notifications n join auth.users u on u.id = n.user_id
+         where n.dispute_id = $1 and n.kind = 'dispute' and n.object = 'matter' and n.record_id = $2 and n.actor_id is null
+         order by n.created_at, who`,
+        [d, matterId],
+      )
+    ).rows;
+  const of = (rows: Awaited<ReturnType<typeof told>>, detail: string) => rows.filter((r) => r.detail === detail);
+  // Its attorney, and whoever leads its team.
+  let leads: string[] = [];
+  beforeAll(async () => {
+    leads = (
+      await pg.query<{ who: string }>(
+        `select split_part(u.email, '@', 1) as who from auth.users u where u.id in (
+           select lead_id from public.matters where id = $1 union select user_id from public.matter_team where matter_id = $1 and role = 'lead') order by 1`,
+        [matterId],
+      )
+    ).rows.map((r) => r.who);
+    expect(leads.length).toBeGreaterThan(0);
+  });
+  const hearing = () => ["bea-disputes", ...leads].sort();
+
+  it("reaches the matter's lead and the firm's billing people, and is read once somebody answers", async () => {
+    const { d } = await disputed();
+    expect(await told(d.id)).toEqual(hearing().map((who) => ({ who, detail: "opened", unread: true })));
+    await respond(d.id);
+    expect((await told(d.id)).filter((r) => r.unread)).toEqual([]);
+  });
+
+  it("says what the bank decided, to the same people", async () => {
+    const { d } = await disputed();
+    await event("closed", d.provider, { status: "lost" });
+    const all = await told(d.id);
+    expect(of(all, "opened").every((r) => !r.unread)).toBe(true);
+    expect(of(all, "lost")).toEqual(hearing().map((who) => ({ who, detail: "lost", unread: true })));
+  });
+
+  it("says nothing more of one the firm accepted", async () => {
+    const { d } = await disputed();
+    await accept(d.id);
+    await event("closed", d.provider, { status: "lost" });
+    expect(await told(d.id)).toEqual(hearing().map((who) => ({ who, detail: "opened", unread: false })));
+  });
+
+  it("reaches nobody who can't open the matter, and nobody who turned assignments off", async () => {
+    await pg.query("update public.matters set access = 'team' where id = $1", [matterId]);
+    const { d } = await disputed();
+    expect((await told(d.id)).map((r) => r.who)).toEqual(leads);
+    await pg.query("update public.matters set access = 'open' where id = $1", [matterId]);
+    await pg.query("insert into public.notification_preferences (workspace_id, user_id, assignments) values ($1, $2, false)", [firmId, bea]);
+    const { d: next } = await disputed();
+    expect((await told(next.id)).map((r) => r.who)).toEqual(leads);
+    await pg.query("delete from public.notification_preferences where user_id = $1", [bea]);
+  });
+
+  it("isn't for a signed-in person to ask", async () => {
+    expect(await said(run(dana, "select private.dispute_hearers($1)", [matterId]))).toMatch(/^42501/);
+  });
+});
