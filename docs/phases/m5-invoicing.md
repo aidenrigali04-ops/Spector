@@ -518,7 +518,7 @@ Migration `20261228001016_credit_notes.sql`. Browser spec `apps/web/e2e/local-re
 
 ### Slice 4b: built (2026-12-28)
 
-Migration `20261228000650_refunds.sql`. Browser spec `apps/web/e2e/local-refunds.spec.ts` (4 tests).
+Migration `20261228001150_refunds.sql`. Browser spec `apps/web/e2e/local-refunds.spec.ts` (4 tests).
 
 - **Refund** is a button on each payment that has something left to give back, for whoever may issue a credit note. Its sheet asks how much, then "Does the client still owe this amount?". *No, credit it* sends a credit note with the refund, so the invoice stays settled. *Yes, they still owe it* takes a reason and opens the invoice again. It says how the money goes back, that a payment into trust is refunded out of trust, and that the card fee isn't returned.
 - **Issue credit note** is now offered on a paid invoice. What it takes past the amount owed is listed under "Goes back to the client", payment by payment, newest first, with a field for the number of any check or wire the firm sends.
