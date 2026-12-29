@@ -30,9 +30,10 @@ The product is built as modules, each modeled on a product people already know. 
 | **S. Site, lawyer directory and claim onboarding** (takes over track S) | Avvo and LinkedIn profiles, with Rankbox's landing page as the bar | [s-site-and-directory.md](s-site-and-directory.md) |
 
 **Not now:**
-- **Paid AI test runs.** The AI slices themselves are open (owner, Dec 28): one AI owner builds them, in the order under "AI slices" below. Each paid run, `pnpm evals:live` included, still needs the owner's yes.
+- **Paid AI test runs.** The AI slices themselves are open (owner, Dec 28): the AI owner writes the pattern they all follow, and reviews each one (see "AI slices" below). Each paid run, `pnpm evals:live` included, still needs the owner's yes.
 - **Integrations.** Gmail, Zoom, Word and Outlook wait too.
-- **Case Review** ([cr-case-review.md](cr-case-review.md)). The owner approved Slices 1 and 2 on Dec 20; they overlap M0's D4 to D6, so ask the owner before starting. Slices 3 to 5 wait for the owner. They hold the parts that only suit personal injury (chronology, providers, records tracker and bill lines), and other practice areas come later.
+
+**Case Review** ([cr-case-review.md](cr-case-review.md)). Open since Dec 28, when the owner asked for every unfinished slice to be finished; nobody has it yet. Slices 1 and 2 overlap M0's D4 to D6, so start by writing down what's really left. Slices 3 to 5 hold the parts that only suit personal injury (chronology, providers, records tracker and bill lines), and other practice areas come later.
 
 [OPEN-ITEMS.md](../OPEN-ITEMS.md) has the smaller things parked along the way. Each slice adds its own section.
 
@@ -57,7 +58,7 @@ Last brought up to date on Dec 28 by Merge desk, after #291 merged, when the new
 
 Open issues: #221, #184, #151, #145.
 
-**AI slices (owner, Dec 28: open, with one owner).** The live site already has its model key, live chat and a spend cap. In this order, one or more pull requests each:
+**AI slices (owner, Dec 28: open).** The live site already has its model key, live chat and a spend cap. The AI owner writes the shared pattern in Docs' Slice 8 and reviews every other one. To go faster, each module's owner builds its own: the AI owner 1, 5, 6 and 7, the M1 owner 2, the M3 owner 3 and 4, the M5 owner 8. One or more pull requests each:
 
 1. Docs, Slice 8: AI in Docs ([m4-docs.md](m4-docs.md))
 2. Clients, Slice 6: AI in Clients ([m1-clients-and-matters.md](m1-clients-and-matters.md)), after M1's stack
@@ -74,11 +75,13 @@ Transcription, recording, Zoom, Gmail and Outlook still wait: they need other pr
 
 **Who's on what (owner, Dec 25; Dec 27).** A session that finishes its own list takes the next unowned work; no new session starts for it. The M3 and M6 owner sessions closed on Dec 25 at safe points, and pick up from their notes when restarted.
 
-- **The M3 owner session:** issue #192, Messages Slice 7, S28, then M7's R5, then R4.
-- **The M1 owner session** (it takes over the M6 owner session's list): M1's stack of ten pull requests: O5, Firm setup Slice 5 and eight follow-ups.
-- **The AI owner session (owner, Dec 28):** Docs' last finished pull request (Slice 3's small issues), then every module's AI slice, starting with Docs.
+- **The M3 owner session:** Messages Slice 7, M7's R5, then R4, then the AI slices of Messages and Meetings.
+- **The M1 owner session** (it takes over the M6 owner session's list): what's left of M1's stack of ten pull requests, then Firm setup's read-only Viewer level, then Clients' AI slice.
+- **The AI owner session (owner, Dec 28):** Docs' last finished pull request (Slice 3's small issues), then Docs' Slice 8 with the shared pattern, then the AI slices of Calendar, Agreements and Review Tables.
 - **The client onboarding session:** finished on Dec 28. All seven parts of the portal redesign have merged.
-- **Held for the owner, not assigned:** M5's Slices 4, 5 and 7, fee tables, About, Firm setup's read-only Viewer level, Case Review, and opening the articles to Google.
+- **The M5 owner session (Dec 28):** Invoicing's Slices 4, 5 and 7, then its AI slice.
+- **Open, nobody yet:** Agreements' fee tables and payments, and Case Review.
+- **Waits for the owner:** About, and opening the articles to Google.
 
 ### M0. Chat and Verify
 
@@ -342,7 +345,7 @@ Each owner runs their own computer and their own Claude Code session, so you coo
 
 ## Shipping a slice
 
-**GitHub's CI is the gate (owner, Dec 28).** It runs on every pull request, drafts included: lint, types, every unit and database test, evals on recorded fixtures, the build, the Python service, and every migration on real Postgres. It takes about 20 minutes, so don't run the full suites on your own computer as well. **CI doesn't run the browser tests:** run your module's own once per pull request. A Claude Code session called **Merge desk** merges a ready pull request once CI is green, then pushes its migrations.
+**GitHub's CI is the gate (owner, Dec 28).** It runs on every pull request, drafts included: lint, types, every unit and database test, evals on recorded fixtures, the build, the Python service, and every migration on real Postgres. Its jobs run side by side, so don't run the full suites on your own computer as well. **CI doesn't run the browser tests:** run your module's own once per pull request, on GitHub (see "Browser tests" below). A Claude Code session called **Merge desk** merges a ready pull request once CI is green, then pushes its migrations.
 
 1. **Branch from the newest `main`:** `git fetch origin && git switch -c <module>/<slice-name> origin/main`. Don't branch from another branch.
 2. **Write the slice's tasks** in its plan file first: the files, the tests, and what's done when.
@@ -357,8 +360,20 @@ Each owner runs their own computer and their own Claude Code session, so you coo
 Then start the next slice from the newest `main`. Work on one slice at a time.
 
 **Browser tests.**
+- **Run them on GitHub,** not on your computer. Push your branch, then:
+
+  ```bash
+  gh workflow run browser-tests.yml -f branch=<branch or full commit> -f specs="local-invoices local-payments"
+  gh workflow run browser-tests.yml -f branch=<branch> -f project=messages      # the whole project
+  gh workflow run browser-tests.yml -f branch=<branch> -f specs="local-early" -f production=true
+  ```
+
+  Many files are split over several machines. Each has its own server, page reader and seeded database, on Linux and in UTC, as the live site is.
+- **Read a part as soon as it ends:** its notes on the run's page give the counts ("Results") and name every skipped test ("Skipped"). A test that skipped itself proves nothing. The full logs open when the whole run is done, and a failed part keeps its traces for three days.
+- **A failure that `main` has too isn't yours.** Run the same file with `-f branch=main` to find out.
+- Left out, because a shared machine's timings mean nothing: `docs-performance` and `messages-speed`. Run those on a quiet computer.
 - `pnpm e2e` is out of date: its sign-in helper no longer matches the page. CI never ran it.
-- Use the local-mode tests, which run on the app's own small database:
+- On your own computer, for one file while you write it, the local-mode tests run on the app's own small database:
 
   ```bash
   pnpm --filter @spector/web exec playwright install --only-shell chromium   # once
@@ -366,7 +381,6 @@ Then start the next slice from the newest `main`. Work on one slice at a time.
   ```
 
 - Add your module's specs as `e2e/local-*.spec.ts` (Agreements' `local-agreements-sign.spec.ts` is the example).
-- The Docs owner runs all of `pnpm --filter @spector/web e2e:docs`, which takes about 15 minutes.
 
 ## Migrations
 
@@ -379,7 +393,7 @@ Then start the next slice from the newest `main`. Work on one slice at a time.
 
 - Several owners add migrations at once, so the last two digits of a version are your module's code: M0 `00`, M1 `10`, M2 `20`, M3 `30`, M4 `40`, M5 `50`, M6 `60`, M7 `70`, M8 `80`, and work outside M0–M8 (such as S) `90`. For a second file in the same slice, use the next number (`11`, `12`).
 - Take the newest version on `main`, add at least one to the minutes, and end it with your code. If the newest is `20261224003910`, the M2 owner writes `20261224004020_<name>.sql`.
-- If `main` gains a newer file before yours merges, rename yours after it and leave its contents alone. Merge desk does this when it merges, but check before you mark the pull request ready.
+- If `main` gains a newer file before yours merges, rename yours after it and leave its contents alone. When several pull requests with migrations are waiting, Merge desk gives each its number at its turn, so nobody renames twice.
 - Never edit a file that has been merged. Every new table needs row-level security and a test in `packages/db/test/`.
 
 **Locks.** A migration that changes tables people are using takes them all at the start, or none of them yet. One after another, it can deadlock with somebody at work, and Postgres stops one of the two.
