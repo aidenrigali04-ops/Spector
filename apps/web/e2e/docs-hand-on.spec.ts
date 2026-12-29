@@ -54,16 +54,16 @@ test.describe("handing work on", () => {
     await panel(page).getByRole("button", { name: "Make tasks from what this leaves us to do" }).click();
     await expect(cards(page)).toHaveCount(2);
     const [receipts, dismissal] = [cards(page).nth(0), cards(page).nth(1)];
-    await expect(receipts.getByLabel("Due")).toHaveValue("2031-03-05");
-    await expect(receipts.getByLabel("For")).toContainText("Dana Okafor (you)");
+    await expect(receipts.getByLabel(/^Due/)).toHaveValue("2031-03-05");
+    await expect(receipts.getByLabel(/^For/)).toContainText("Dana Okafor (you)");
     // A day the document leaves to be counted is left open, and its card says why.
-    await expect(dismissal.getByLabel("Due")).toHaveValue("");
+    await expect(dismissal.getByLabel(/^Due/)).toHaveValue("");
     await expect(dismissal).toContainText("isn't a day Spector can work out");
     await expectAccessible(page);
     await shot(page, "docs-hand-on");
 
     await receipts.getByRole("textbox", { name: "Task", exact: true }).fill("Send the hand-on receipts");
-    await receipts.getByLabel("For").selectOption({ label: "Sam Reyes" });
+    await receipts.getByLabel(/^For/).selectOption({ label: "Sam Reyes" });
     await confirm(receipts).click();
     await expect(receipts).toContainText("Task made.");
     await expect(receipts).toContainText("Sam Reyes");
