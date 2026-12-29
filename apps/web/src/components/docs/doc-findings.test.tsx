@@ -66,11 +66,12 @@ describe("what Spector finds in a document", () => {
         { term: "Storage Area", meaning: "The ground floor", defined: [at(2, "The ground floor")], uses: 0, unsure: [] },
       ],
       loose: [{ term: "Lessee", meant: "Tenant", used: [at(3, "Lessee shall")] }],
+      dropped: 2,
     });
     await click("Defined terms");
     expect(sent()).toEqual([["/api/docs/d1/findings", { kind: "terms" }]]);
     const words = panel();
-    for (const said of ["“Lessee” is used but not defined. It may stand for “Tenant”.", "“Premises” is defined twice.", "“Storage Area” is defined but never used.", "Tenant: Bellhaven Marine", "Used 4 times", "Used once", "Check against the text: 7"]) expect(words).toContain(said);
+    for (const said of ["“Lessee” is used but not defined. It may stand for “Tenant”.", "“Premises” is defined twice.", "“Storage Area” is defined but never used.", "Tenant: Bellhaven Marine", "Used 4 times", "Used once", "Check against the text: 7", "2 more were left out: Spector couldn't find them in the text, or the list was full."]) expect(words).toContain(said);
     expect(words.indexOf("To check")).toBeLessThan(words.indexOf("Defined in the document"));
     await act(async () => [...document.querySelectorAll<HTMLButtonElement>("aside button")].find((b) => b.textContent!.includes("Lessee shall"))!.click());
     expect(onGoTo).toHaveBeenCalledWith(expect.objectContaining({ index: 3 }));
@@ -84,13 +85,25 @@ describe("what Spector finds in a document", () => {
         { words: "March 1, 2020", what: "The term began.", date: "2020-03-01", from: at(0, "The term"), unsure: [] },
         { words: "by October 31, 2095", what: "Tenant must give notice.", date: "2095-10-31", from: at(1, "Lessee shall"), unsure: [] },
         { words: "within thirty days after the term ends", what: "Landlord must return the deposit.", date: null, from: at(2, "Landlord shall"), unsure: [] },
+        { words: "March 10, 2095", what: "Rent starts.", date: null, suggested: true, from: at(3, "Rent starts"), unsure: [] },
       ],
+      dropped: 0,
     });
     await click("Dates");
     const links = [...document.querySelectorAll<HTMLAnchorElement>("aside a")];
     expect(links.map((a) => a.getAttribute("aria-label"))).toEqual(["Add to calendar: by October 31, 2095 (opens a new tab)"]);
     expect(Object.fromEntries(new URL(links[0]!.href).searchParams)).toEqual({ kind: "deadline", allDay: "true", title: "Tenant must give notice", start: "2095-10-31", end: "2095-11-01", description: "From “Dock lease”: by October 31, 2095", matter: "m1" });
     expect(panel()).toContain("within thirty days after the term ends: Landlord must return the deposit.");
+    expect(panel()).toContain("Only suggested");
+    expect(panel()).not.toContain("left out");
+  });
+
+  it("puts a date on the calendar with only the way back to the document, when it's on no matter", async () => {
+    await show({ findIn: { title: "Dock lease", matterId: null, timeZone: "America/New_York" } });
+    comes({ status: "dates", dates: [{ words: "by October 31, 2095", what: "Tenant must give notice.", date: "2095-10-31", from: at(1, "Lessee shall"), unsure: [] }], dropped: 0 });
+    await click("Dates");
+    const { searchParams } = new URL(document.querySelector<HTMLAnchorElement>("aside a")!.href);
+    expect(Object.fromEntries(searchParams)).toEqual({ kind: "deadline", allDay: "true", start: "2095-10-31", end: "2095-11-01", description: `From a document: ${location.origin}/docs/d1` });
   });
 
   it("is what changed since a version picked from the list, with what no point is about after it", async () => {
@@ -110,6 +123,14 @@ describe("what Spector finds in a document", () => {
     expect(words).toContain("What changed since Sent to client?");
     expect(words).toContain("The rent goes from $900 to $950.");
     expect(words.slice(words.indexOf("Also changed"))).toContain("Taken out: Pets are allowed.");
+
+    // With no point about them, they're still there to see. A comparison too large says what to do.
+    comes({ status: "changes", points: [], rest: [change(3, { before: "Rent is $950.", moved: true })] });
+    await click("Dates");
+    expect(panel()).toContain("ChangedMoved: Rent is $950.");
+    comes({ status: "too_many" });
+    await click("Dates");
+    expect(panel()).toContain("More has changed since then than Spector can go through at once. Pick a later version.");
   });
 
   it("is the document against the records: what differs with both places, and what's the same behind a line", async () => {
@@ -154,13 +175,13 @@ describe("what Spector finds in a document", () => {
     await show();
     comes({ status: "none" });
     await click("Dates");
-    expect(panel()).toContain("There are no dates or deadlines in the document.");
+    expect(panel()).toContain("Spector found no dates or deadlines to act on in the document.");
     fetched.mockResolvedValueOnce(Response.json({ error: "Spector couldn't read the document. Try again." }, { status: 500 }));
     await click("Defined terms");
     expect(panel()).toContain("Spector couldn't read the document. Try again.");
     comes({ status: "none" });
     await click("Try again");
     expect(sent().slice(1)).toEqual([["/api/docs/d1/findings", { kind: "terms" }], ["/api/docs/d1/findings", { kind: "terms" }]]);
-    expect(panel()).toContain("The document doesn't define any terms.");
+    expect(panel()).toContain("Spector found no defined terms in the document.");
   });
 });

@@ -348,7 +348,7 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
               {turn.reply.status === "checked" ? (
                 proof ? <Proofed proof={turn.reply} host={{ ...proof, onShow: (spot) => showFix(spot) }} onRest={busy ? null : (from) => proofread(PROOFREAD_REST, from)} /> : null
               ) : turn.reply.status === "terms" || turn.reply.status === "dates" || turn.reply.status === "changes" ? (
-                findIn ? <Findings findings={turn.reply} onGoTo={goTo} doc={findIn} /> : null
+                findIn ? <Findings findings={turn.reply} onGoTo={goTo} doc={{ id: docId, ...findIn }} /> : null
               ) : turn.reply.status === "compared" ? (
                 <RecordCheck check={turn.reply} notRead={turn.reply.notRead ?? []} onGoTo={goTo} />
               ) : (
@@ -485,7 +485,7 @@ function Answer({ reply, proofread, find, onGoTo, onAgain, onOpen }: { reply: Ex
     );
   return (
     <div className="flex flex-col items-start gap-2">
-      <p className="text-ink-2">{reply.status === "failed" ? reply.message : reply.status === "stopped" ? "Stopped." : proofread && reply.status === "refused" ? "Spector couldn't proofread this document. Its spelling is still underlined in the text." : reply.status === "no_records" ? "There's nothing on file that you can open to check it against." : reply.status === "none" || reply.status === "unmatched" ? (find ? NONE_FOUND[find.kind] : "") : SAYS[reply.status]}</p>
+      <p className="text-ink-2">{reply.status === "failed" ? reply.message : reply.status === "stopped" ? "Stopped." : proofread && reply.status === "refused" ? "Spector couldn't proofread this document. Its spelling is still underlined in the text." : reply.status === "too_many" ? "More has changed since then than Spector can go through at once. Pick a later version." : reply.status === "no_records" ? "There's nothing on file that you can open to check it against." : reply.status === "none" || reply.status === "unmatched" ? (find ? NONE_FOUND[find.kind] : "") : SAYS[reply.status]}</p>
       <NotRead notRead={("notRead" in reply && reply.notRead) || []} />
       {onAgain && (reply.status === "failed" || reply.status === "stopped" || reply.status === "unbacked") ? (
         <Button size="sm" onClick={onAgain}>

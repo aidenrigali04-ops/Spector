@@ -32,8 +32,8 @@ export const WHAT_CHANGED = "What changed";
 const VERSIONS_SHOWN = 15;
 
 export const NONE_FOUND: Record<FindingAsk["kind"], string> = {
-  terms: "The document doesn't define any terms.",
-  dates: "There are no dates or deadlines in the document.",
+  terms: "Spector found no defined terms in the document.",
+  dates: "Spector found no dates or deadlines to act on in the document.",
   changes: "The text is the same as it was then.",
   records: "Spector found no amount, date or name in the document that the records you can open state too.",
 };
@@ -105,41 +105,47 @@ function SinceMenu({ docId, timeZone, disabled, onFind }: { docId: string; timeZ
 export interface FindingsProps {
   findings: Extract<DocFindings, { status: "terms" | "dates" | "changes" }>;
   onGoTo: (link: PassageLink) => void;
-  doc: { title: string; matterId: string | null; timeZone: string };
+  doc: { id: string; title: string; matterId: string | null; timeZone: string };
 }
 
 export function Findings({ findings, onGoTo, doc }: FindingsProps) {
   if (findings.status === "terms") return <Terms {...findings} onGoTo={onGoTo} />;
   if (findings.status === "dates")
     return (
-      <ul className="flex flex-col gap-3">
-        {findings.dates.map((d, i) => (
-          <li key={i} className="flex flex-col gap-1">
-            <p>
-              <strong className="font-semibold">{d.words}</strong>: {d.what}
-            </p>
-            <Links links={[d.from]} onGoTo={onGoTo}>
-              <AddToCalendar date={d} doc={doc} />
-            </Links>
-            <Unsure of={d.unsure} />
-          </li>
-        ))}
-      </ul>
+      <div className="flex flex-col gap-3">
+        <ul className="flex flex-col gap-3">
+          {findings.dates.map((d, i) => (
+            <li key={i} className="flex flex-col gap-1">
+              <p>
+                <strong className="font-semibold">{d.words}</strong>: {d.what}
+              </p>
+              <Links links={[d.from]} onGoTo={onGoTo}>
+                {d.suggested ? <span className="text-xs text-muted">Only suggested</span> : null}
+                <AddToCalendar date={d} doc={doc} />
+              </Links>
+              <Unsure of={d.unsure} />
+            </li>
+          ))}
+        </ul>
+        <LeftOut n={findings.dropped} />
+      </div>
     );
   return (
     <div className="flex flex-col gap-4">
-      <ul className="flex flex-col gap-3">
-        {findings.points.map((point, i) => (
-          <li key={i} className="flex flex-col gap-1">
-            <p>{point.what}</p>
-            <Changes changes={point.changes} onGoTo={onGoTo} />
-            <Unsure of={point.unsure} />
-          </li>
-        ))}
-      </ul>
+      {findings.points.length ? (
+        <ul className="flex flex-col gap-3">
+          {findings.points.map((point, i) => (
+            <li key={i} className="flex flex-col gap-1">
+              <p>{point.what}</p>
+              <Changes changes={point.changes} onGoTo={onGoTo} />
+              <Unsure of={point.unsure} />
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {findings.rest.length ? (
         <section className="flex flex-col gap-1">
-          <h3 className="text-xs font-semibold text-ink">Also changed</h3>
+          <h3 className="text-xs font-semibold text-ink">{findings.points.length ? "Also changed" : "Changed"}</h3>
           <Changes changes={findings.rest} onGoTo={onGoTo} />
         </section>
       ) : null}
@@ -210,7 +216,7 @@ const Side = ({ says, children }: { says: string; children: ReactNode }) => (
 
 const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${n} times`);
 
-function Terms({ terms, loose, onGoTo }: Extract<DocFindings, { status: "terms" }> & Pick<FindingsProps, "onGoTo">) {
+function Terms({ terms, loose, dropped, onGoTo }: Extract<DocFindings, { status: "terms" }> & Pick<FindingsProps, "onGoTo">) {
   const twice = terms.filter((t) => t.defined.length > 1);
   const unused = terms.filter((t) => t.uses === 0);
   return (
@@ -262,9 +268,14 @@ function Terms({ terms, loose, onGoTo }: Extract<DocFindings, { status: "terms" 
           </ul>
         </section>
       ) : null}
+      <LeftOut n={dropped} />
     </div>
   );
 }
+
+/** What an answer named that isn't listed. */
+const LeftOut = ({ n }: { n: number }) =>
+  n ? <p className="text-xs text-muted">{n === 1 ? "One more was" : `${n} more were`} left out: Spector couldn&apos;t find {n === 1 ? "it" : "them"} in the text, or the list was full.</p> : null;
 
 function Links({ links, onGoTo, children }: { links: readonly PassageLink[]; onGoTo: (link: PassageLink) => void; children?: ReactNode }) {
   return (
@@ -279,7 +290,7 @@ function Links({ links, onGoTo, children }: { links: readonly PassageLink[]; onG
 
 /** Each change by its words, and where it is now. What was taken out goes to the place it was in. */
 function Changes({ changes, onGoTo }: { changes: ChangeFinding["changes"]; onGoTo: (link: PassageLink) => void }) {
-  const how = (c: DocChange) => (c.before === null ? "Added:" : c.after === null ? "Taken out:" : "Changed:");
+  const how = (c: DocChange) => (c.moved ? "Moved:" : c.before === null ? "Added:" : c.after === null ? "Taken out:" : "Changed:");
   return (
     <ul className="flex flex-col gap-1">
       {changes.map((c) => (
@@ -299,17 +310,21 @@ function Changes({ changes, onGoTo }: { changes: ChangeFinding["changes"]; onGoT
 
 const Unsure = ({ of }: { of: readonly string[] }) => (of.length ? <p className="text-xs text-chip-warn-ink">Check against the text: {of.join(", ")}</p> : null);
 
-/** The new-event page with this date filled in, for the person to look over and save. One that has gone by isn't offered. */
+/**
+ * The new-event page with this date filled in, for the person to look over and save. One that has gone by isn't offered.
+ * Its words go along only for a document on a matter: whoever sees the matter's events can open its documents, and an
+ * event on no matter is the whole firm's to see. Then it has the way back to the document, and the person names it.
+ */
 function AddToCalendar({ date: { date, what, words }, doc }: { date: DateFinding; doc: FindingsProps["doc"] }) {
   if (!date || date < zonedParts(new Date(), doc.timeZone).date) return null;
   const params = new URLSearchParams({
     kind: "deadline",
     allDay: "true",
-    title: what.replace(/\.$/, "").slice(0, 300),
     start: date,
     end: addDays(date, 1),
-    description: `From “${doc.title}”: ${words}`,
-    ...(doc.matterId ? { matter: doc.matterId } : {}),
+    ...(doc.matterId
+      ? { title: what.replace(/\.$/, "").slice(0, 300), description: `From “${doc.title}”: ${words}`, matter: doc.matterId }
+      : { description: `From a document: ${location.origin}/docs/${doc.id}` }),
   });
   return (
     <a

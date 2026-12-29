@@ -144,7 +144,12 @@ describe("what a record says", () => {
   });
 
   it("is the latest facts, each with how sure the firm is of it", async () => {
-    for (let n = 1; n <= 42; n++) await server("insert into public.matter_facts (matter_id, workspace_id, kind, label, value, classification, approved_by) values ($1, $2, 'other', $3, 'Yes', 'client_reported', $4)", [leaseRenewal, SEED.firmId, `Fact no. ${n}`, dana]);
+    // A second apart: PGlite's clock ticks in milliseconds, so two saved together can tie, and "latest" is then a coin toss.
+    for (let n = 1; n <= 42; n++)
+      await server(
+        "insert into public.matter_facts (matter_id, workspace_id, kind, label, value, classification, approved_by, created_at) values ($1, $2, 'other', $3, 'Yes', 'client_reported', $4, now() - $5 * interval '1 second')",
+        [leaseRenewal, SEED.firmId, `Fact no. ${n}`, dana, 42 - n],
+      );
     const got = await read(dana, { scopes: [{ matterId: leaseRenewal }] });
     const facts = got.records.filter((r) => r.kind === "fact");
     expect(facts).toHaveLength(40);

@@ -3,6 +3,7 @@ export * from "./body";
 export * from "./brief";
 export * from "./desk";
 export * from "./exclusions";
+export * from "./fee-table";
 export * from "./fields";
 export * from "./list-query";
 export * from "./markup";

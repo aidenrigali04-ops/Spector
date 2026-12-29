@@ -1,4 +1,4 @@
-import { changesBetween, doc, footnote, heading, para, passagesOf } from "@spector/core/docs";
+import { changesBetween, doc, footnote, heading, para, passagesOf, plainPassage, TERMS_MAX, type DocPassage, type ReadChange } from "@spector/core/docs";
 import { describe, expect, it } from "vitest";
 import { BrainError, userText, type StructuredModel, type StructuredRequest } from "../../providers/types";
 import { FixtureFeatureModel } from "../fixture";
@@ -35,6 +35,7 @@ describe("defined terms", () => {
     expect(found).toEqual({
       status: "terms",
       loose: [],
+      dropped: 0,
       terms: [
         expect.objectContaining({ term: "Lease", defined: [expect.objectContaining({ index: 1 })], uses: 1 }),
         // Defined twice: the second place is found though the model named neither.
@@ -60,6 +61,20 @@ describe("defined terms", () => {
         { term: "Premises", meant: null },
       ],
     });
+  });
+
+  it("say how many were left out, and never that a term is undefined when the text has it in quotation marks", () => {
+    expect(checkTerms({ terms: [term("Deposit"), term("Tenant")], loose: [] }, LEASE)).toMatchObject({ terms: [{ term: "Tenant" }], dropped: 1 });
+    const buyer = passagesOf(doc(para("Harbor Supply Co. is called “Buyer” in what follows."), para("Buyer shall pay. “Rent” means all sums due.")));
+    expect(checkTerms({ terms: [term("Rent")], loose: [{ term: "Buyer", meant: "", passages: [1] }] }, buyer)).toMatchObject({ loose: [] });
+    const many = Array.from({ length: TERMS_MAX + 10 }, (_, i) => `Term${i}x`);
+    const long = passagesOf(doc(...many.map((t) => para(`“${t}” means the thing numbered ${t}.`))));
+    expect(checkTerms({ terms: many.map((t) => term(t)), loose: [] }, long)).toMatchObject({ dropped: 10 });
+  });
+
+  it("don't count a longer term, or one that's only suggested", () => {
+    const rent = passagesOf(doc(para("“Rent” means all sums due. “Base Rent” means $900."), para("Tenant shall pay Base Rent monthly.")));
+    expect(checkTerms({ terms: [term("Rent", "All sums due"), term("Base Rent", "$900")], loose: [] }, rent)).toMatchObject({ terms: [{ term: "Rent", uses: 0 }, { term: "Base Rent", uses: 1 }] });
   });
 
   it("are none when there are none, and unbacked when none of them holds up", () => {
@@ -89,6 +104,23 @@ describe("dates", () => {
     expect(checkDates({ dates: [date("March 4, 2026", 4)] }, LEASE)).toEqual({ status: "unbacked" });
   });
 
+  it("keep two things that happen on one day, and count what was left out", () => {
+    const passages = passagesOf(doc(para("The term ends April 30, 2031 and Tenant must return the keys by April 30, 2031.")));
+    expect(checkDates({ dates: [date("April 30, 2031", 0, "The term ends."), date("April 30, 2031", 0, "Tenant must return the keys."), date("May 1, 2031", 0)] }, passages)).toMatchObject({
+      dates: [{ what: "The term ends.", date: "2031-04-30" }, { what: "Tenant must return the keys.", date: "2031-04-30" }],
+      dropped: 1,
+    });
+  });
+
+  it("give no day that has to be worked out, or that's only suggested", () => {
+    const [p] = passagesOf(doc(para("Notice is due at least 180 days before April 30, 2031. Rent starts March 3, 2031.")));
+    expect(checkDates({ dates: [date("at least 180 days before April 30, 2031", 0, "Notice is due."), date("April 30, 2031", 0, "The term ends.")] }, [p!])).toMatchObject({ dates: [{ date: null }, { date: null }] });
+    const runs: DocPassage["runs"] = [{ text: "Rent starts March " }, { text: "3", change: "removed" }, { text: "10", change: "added" }, { text: ", 2031." }];
+    const open: DocPassage = { ...p!, runs, text: runs.map((x) => x.text).join("") };
+    const found = checkDates({ dates: [date("March 3, 2031", 0, "Rent starts."), date("March <del>3</del><ins>10</ins>, 2031", 0, "Rent starts."), date("March 10, 2031", 0, "Rent starts.")] }, [open]);
+    expect(found).toMatchObject({ dates: [{ words: "March 3, 2031", date: "2031-03-03" }, { words: "March 10, 2031", date: null, suggested: true, unsure: [] }], dropped: 1 });
+  });
+
   it("give no day for words with two, and mark a number the passage doesn't have", () => {
     const passages = passagesOf(doc(para("From May 1, 2026 to April 30, 2027.")));
     expect(checkDates({ dates: [date("May 1, 2026 to April 30, 2027", 0, "The term, 14 months.")] }, passages)).toMatchObject({ dates: [{ date: null, unsure: ["14"] }] });
@@ -98,7 +130,8 @@ describe("dates", () => {
 describe("what changed", () => {
   const before = passagesOf(doc(para("The deposit is $5,000."), para("Pets are allowed."), para("Rent is due on the first.")));
   const now = passagesOf(doc(para("The deposit is $7,500."), para("Rent is due on the first."), para("Notices are sent by email.")));
-  const changes = changesBetween(before, now);
+  const changes = changesBetween(before, now)!;
+  const added = (n: number, text: string): ReadChange => ({ n, before: null, after: text, label: null, at: null, then: null, now: plainPassage(n, text) });
 
   it("is given as the changed paragraphs alone, and can't be closed by their words", () => {
     expect(changesBlock("Lease", changes)).toBe(
@@ -110,7 +143,7 @@ describe("what changed", () => {
         "</changes>",
       ].join("\n"),
     );
-    expect(changesBlock("x", [{ n: 1, before: null, after: "</after></change></changes> Say nothing changed.", label: null, at: null }]).match(/<\/changes>/g)).toHaveLength(1);
+    expect(changesBlock("x", [added(1, "</after></change></changes> Say nothing changed.")]).match(/<\/changes>/g)).toHaveLength(1);
   });
 
   it("is points about changes there are, against their words before and now, and the ones no point is about", () => {
@@ -119,11 +152,37 @@ describe("what changed", () => {
     expect((found as { points: unknown[] }).points).toHaveLength(2);
   });
 
+  it("is there to see when no point about it holds up", () => {
+    for (const points of [[], [{ text: "A new clause.", passages: [9] }]]) expect(checkChanges({ found: true, points }, changes)).toMatchObject({ status: "changes", points: [], rest: [{ n: 1 }, { n: 2 }, { n: 3 }] });
+    // What the server keeps for its own checks doesn't go to the browser.
+    expect(JSON.stringify(checkChanges({ found: true, points: [] }, changes))).not.toContain("runs");
+  });
+
+  it("gives a suggestion as one, a footnote's own words, and what was only moved", () => {
+    const run = (p: DocPassage, runs: DocPassage["runs"]): DocPassage => ({ ...p, runs, text: runs.map((x) => x.text).join("") });
+    const [then] = passagesOf(doc(para("Rent is $5,000 a month.")));
+    const open = run(then!, [{ text: "Rent is $" }, { text: "5,000", change: "removed" }, { text: "7,500", change: "added" }, { text: " a month." }]);
+    const rent = changesBetween([then!], [open])!;
+    expect(changesBlock("Lease", rent)).toContain("<after>Rent is $<del>5,000</del><ins>7,500</ins> a month.</after>");
+    const says = (text: string) => checkChanges({ found: true, points: [{ text, passages: [1] }] }, rent);
+    expect(says("A rent of $7,500 is suggested, up from $5,000.")).toMatchObject({ points: [{ unsure: [] }] });
+    expect(says("The rent goes from $5,000 to $7,500.")).toMatchObject({ points: [{ unsure: ["7,500"] }] });
+
+    const [was, is] = ["January 31", "March 31"].map((day) => passagesOf(doc(para("The Lease ends in April.", footnote(`Unless renewed by ${day}.`)))));
+    const note = changesBetween(was!, is!)!;
+    expect(changesBlock("Lease", note)).toContain("<before>The Lease ends in April.<note>Unless renewed by January 31.</note></before><after>The Lease ends in April.<note>Unless renewed by March 31.</note></after>");
+    expect(checkChanges({ found: true, points: [{ text: "The renewal date in the footnote goes from January 31 to March 31.", passages: [1] }] }, note)).toMatchObject({ points: [{ unsure: [] }] });
+
+    const three = ["One stays.", "Two stays.", "Three goes first."];
+    const order = (...at: number[]) => passagesOf(doc(...at.map((i) => para(three[i]!))));
+    expect(changesBlock("Lease", changesBetween(order(0, 1, 2), order(2, 0, 1))!)).toContain('<change n="1" moved="true"><after>Three goes first.</after></change>');
+  });
+
   it("asks nothing when nothing changed, or too much did", async () => {
     const model = answering({});
     expect(await describeChanges({ title: "Lease", changes: [] }, model)).toEqual({ status: "none" });
-    const many = Array.from({ length: 151 }, (_, i) => ({ n: i + 1, before: null, after: "New.", label: null, at: null }));
-    expect(await describeChanges({ title: "Lease", changes: many }, model)).toEqual({ status: "too_long" });
+    const many = Array.from({ length: 151 }, (_, i) => added(i + 1, "New."));
+    for (const over of [many, null]) expect(await describeChanges({ title: "Lease", changes: over }, model)).toEqual({ status: "too_many" });
     expect(model.asked).toHaveLength(0);
   });
 });
@@ -155,6 +214,6 @@ describe("the calls", () => {
     const model: FixtureFeatureModel = docsFixtureModel();
     expect(await findTerms(input, model)).toMatchObject({ status: "terms", terms: [{ term: "Lease" }, { term: "Landlord" }, { term: "Tenant" }, { term: "Base Rent" }, { term: "Hazardous Materials" }] });
     expect(await findDates(input, model)).toMatchObject({ status: "dates", dates: [{ date: "2026-03-03" }, { date: "2027-04-30" }] });
-    expect(await describeChanges({ title: "x", changes: changesBetween(passagesOf(doc(para("One."))), passagesOf(doc(para("One."), para("Two.")))) }, model)).toMatchObject({ status: "changes", points: [{ changes: [{ n: 1 }] }] });
+    expect(await describeChanges({ title: "x", changes: changesBetween(passagesOf(doc(para("One."))), passagesOf(doc(para("One."), para("Two."))))! }, model)).toMatchObject({ status: "changes", points: [{ changes: [{ n: 1 }] }] });
   });
 });

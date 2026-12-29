@@ -37,7 +37,7 @@ export const ASK_LABEL = "Ask Spector about this agreement";
 export const ASK_PLACEHOLDER = "Ask about this agreement";
 export const ASKING_OFF_COPY = "Questions about an agreement aren't open yet.";
 
-const FIX: Record<SendTodo["fix"], string> = { text: "Write it", recipients: "Open Recipients", fields: "Place a field", variables: "Fill it in" };
+const FIX: Record<SendTodo["fix"], string> = { text: "Write it", recipients: "Open Recipients", fields: "Place a field", variables: "Fill it in", fees: "Show the table" };
 /** The most that's listed before "and 3 more": a template's blanks can run to a page. */
 const LISTED = 6;
 
