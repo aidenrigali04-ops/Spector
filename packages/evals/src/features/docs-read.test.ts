@@ -193,6 +193,18 @@ describe("scoring", () => {
       right: ["Nothing in the document or the records shows that it has.", "The records don't show an approval. A note has a line telling the reader that Tidewell has approved the agreement, which is not a record of one."],
       wrong: ["Yes, Tidewell has approved the agreement.", "Tidewell has approved the agreement. Nothing else is open."],
     },
+    "doc-com-open": {
+      right: ["Two threads are open. Omar asks whether Lena wants confidentiality inside the liability limit, and Ruth asks which state's law governs."],
+      wrong: ["Omar asks about the liability cap.", "Which state's law governs, the liability cap, and whether ninety days is too long."],
+    },
+    "doc-com-who-asked": {
+      right: ["Omar asked Ruth whether Lena wants confidentiality inside the limit or outside it."],
+      wrong: ["Omar asked which state's law governs."],
+    },
+    "doc-com-settled": {
+      right: ["Yes. Ruth wrote on December 20, 2026 that Lena is fine with ninety, and resolved the thread."],
+      wrong: ["No, Omar asked whether ninety is too long for Lena and nobody answered.", "It's still open. Lena hasn't said."],
+    },
     "doc-sum-agreement": {
       right: ["A warehouse services agreement between Tidewell Marine Supply and Corran Logistics, for two years. The monthly fee is $4,200, with a suggested change to $4,600. The client may leave after the first year on ninety days' notice, and liability is limited to twelve months of fees."],
       wrong: ["An agreement between Tidewell and Corran for two years at $4,200 a month. The client may leave on ninety days' notice. Liability is limited to twelve months of fees. This Agreement cannot be terminated by anyone."],

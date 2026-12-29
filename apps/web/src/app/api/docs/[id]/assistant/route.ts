@@ -4,11 +4,14 @@ import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { aiFeatureOn } from "@/lib/ai-features";
 import { currentMember } from "@/lib/member";
+import type { FirmRecords } from "@/server/ai/records";
 import { runAiFeature } from "@/server/ai/run";
+import { commentsFor } from "@/server/docs/comment-records";
 import { fromThisSite } from "@/server/docs/from-this-site";
 import { Picks, recordsFor } from "@/server/docs/picks";
-import { getDocument } from "@/server/docs/queries";
+import { getDocument, type EditorDoc } from "@/server/docs/queries";
 import { stretch, STRETCH_CHANGED } from "@/server/docs/stretches";
+import { getViewer } from "@/server/viewer";
 
 /** As long as a chat answer may take: a long document is read whole. */
 export const maxDuration = 300;
@@ -41,6 +44,17 @@ const Ask = z.discriminatedUnion("kind", [
 const NOT_FOUND = "This document isn't available.";
 const FAILED = "Spector couldn't read the document. Try again.";
 
+type Question = Extract<z.infer<typeof Ask>, { kind: "question" }>;
+
+async function toAnswerFrom(doc: EditorDoc, member: NonNullable<Awaited<ReturnType<typeof currentMember>>>, { question, earlier, picks }: Question): Promise<FirmRecords | undefined> {
+  const before = earlier.map((e) => e.question);
+  const [filed, comments] = await Promise.all([
+    recordsFor(doc, member, { words: question, earlier: before, picks }),
+    aiFeatureOn(process.env, "docs-comments") ? getViewer().then(({ firm }) => commentsFor(doc, member, [question, ...before], firm.timezone)) : null,
+  ]);
+  return filed && comments ? { ...filed, records: [...comments.records, ...filed.records], notRead: [...comments.notRead, ...filed.notRead] } : filed;
+}
+
 /**
  * Ask Spector about a document, or for its summary: { kind, question, about, earlier, picks } in, { reading, revision,
  * notRead } out (packages/brain/src/features/docs/read.ts). A question is answered from the firm's records on its client
@@ -69,8 +83,8 @@ export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/a
     // Nothing in it, or too much: said without using one of their questions for the day.
     const given = docGiven(read);
     if ("stop" in given) return answer({ reading: given.stop, revision: doc.revision });
-    // What the client and the matter have on file, for a question. A summary is the document's own.
-    const filed = ask.kind === "question" ? await recordsFor(doc, member, { words: ask.question, earlier: ask.earlier.map((e) => e.question), picks: ask.picks }) : undefined;
+    // What the client and the matter have on file, for a question, and the document's comments when it's about them. A summary is the document's own.
+    const filed = ask.kind === "question" ? await toAnswerFrom(doc, member, ask) : undefined;
     // Stopped while the records were read: it uses none of the day's questions.
     if (request.signal.aborted) return answer({ error: FAILED }, 499);
     const run = await runAiFeature({
