@@ -39,10 +39,18 @@ export interface RecordsAsk {
   documents?: readonly string[];
   /** What the person already has open: it isn't read as a record too. */
   except?: string;
+  /** The only kinds to read, where not all of them bear on what's asked: the others aren't read, nor said to be missing. */
+  kinds?: readonly AiRecordKind[];
+  /**
+   * For values to compare or to copy (a document's own figures, its blanks): what long texts are read by, in place of
+   * `words`, and it names nobody to look up. Then only records that say what's so now are read, each with what to know
+   * before it's relied on (`mark`); the calendar further back and ahead; and it's said when a text was read in part.
+   */
+  bearOn?: string;
 }
 
 /** The dates a repeating event has from now on, as many as are given; none for one that doesn't repeat, null when it's over. */
-function nextDates(r: ReadRow, zone: string): Occurrence[] | null {
+function nextDates(r: ReadRow, zone: string, days = DAYS_AHEAD): Occurrence[] | null {
   const v = r.value;
   const rule = str(v.recurrence) ? parseRule(str(v.recurrence)!) : null;
   if (!rule) return [];
@@ -53,7 +61,7 @@ function nextDates(r: ReadRow, zone: string): Occurrence[] | null {
       : { allDay: false, startsAt: String(v.startsAt), endsAt: String(v.endsAt), timeZone, rule };
   const now = Date.now();
   const skips = Array.isArray(v.skips) ? new Set(v.skips.map(String)) : undefined;
-  const dates = occurrences(series, { from: new Date(now).toISOString(), to: new Date(now + DAYS_AHEAD * 86_400_000).toISOString(), timeZone: zone }, skips);
+  const dates = occurrences(series, { from: new Date(now).toISOString(), to: new Date(now + days * 86_400_000).toISOString(), timeZone: zone }, skips);
   return dates.length ? dates.slice(0, REPEATS) : null;
 }
 
@@ -93,6 +101,8 @@ const REPEATS = 5;
 const ROWS = 25;
 const PAGES = 5;
 const DAYS_AHEAD = 62;
+/** For values to compare, the calendar is read in as many stretches of that length: one back, and a year ahead. */
+const STRETCHES = [-1, 0, 1, 2, 3, 4, 5];
 
 interface Scope {
   kind: "client" | "matter";
@@ -240,7 +250,7 @@ async function scopesOf(db: SpectorDb, member: Actor, ask: RecordsAsk): Promise<
       if ("matterId" in s) continue;
       const theirs = m.filter((x) => x.clientId === s.clientId && !x.own);
       theirs.filter((x) => x.n <= CLIENT_MATTERS).forEach(matter);
-      if (theirs.length > CLIENT_MATTERS) notes.push(`${theirs[0]!.client} has more matters than were read: only the latest ${CLIENT_MATTERS}. Name one to read it.`);
+      if (theirs.length > CLIENT_MATTERS) notes.push(`${theirs[0]!.client} has more matters than were read: only the latest ${CLIENT_MATTERS}.${ask.bearOn === undefined ? " Name one to read it." : ""}`);
     }
     const all = [...out.values()];
     const over = all.slice(RECORD_SCOPES_MAX).map((s) => s.label);
@@ -410,10 +420,14 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
   const ids = [member.firmId, matters.map((s) => s.id), clients.map((s) => s.id)];
   const filed = (t: string) => `${t}.workspace_id = $1 and (${t}.matter_id = any($2::uuid[]) or (${t}.matter_id is null and ${t}.client_id = any($3::uuid[])))`;
 
+  const about = ask.bearOn ?? ask.words;
+  const values = ask.bearOn !== undefined;
+  const reads = (...kinds: AiRecordKind[]) => !ask.kinds || kinds.some((kind) => ask.kinds!.includes(kind));
+
   const records: AiRecord[] = [];
-  const add = (kind: AiRecordKind, scope: Pick<Scope, "label"> | undefined, title: string, href: string, text: string, at?: string | null) => {
-    if (!scope || !text) return;
-    const record: AiRecord = { kind, title: flat(title), of: scope.label, href, text, ...(at ? { at } : {}) };
+  const add = (kind: AiRecordKind, scope: Pick<Scope, "label"> | undefined, title: string, href: string, text: string, at?: string | null, mark?: string | null) => {
+    if (!scope || !text || !reads(kind)) return;
+    const record: AiRecord = { kind, title: flat(title), of: scope.label, href, text, ...(at ? { at } : {}), ...(mark ? { mark } : {}) };
     // A client's pinned note is on each of its matters too.
     if (!records.some((r) => r.kind === kind && r.title === record.title && r.text === text)) records.push(record);
   };
@@ -442,7 +456,6 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
   if (partly.length) notRead.add(`Only the parts of ${partly.join(", ")} that bear on your words were read: together, what you brought in is too long to read whole.`);
   brought.forEach((d, i) => add("document", { label: d.of }, d.title, `/docs/${d.id}`, [facts({ "Last changed": day(d.updated), "Suggested changes": SUGGESTED(d) }), broughtTexts[i]].filter(Boolean).join("\n"), d.updated));
   const always = new Set(records);
-
   await tried("The client and matter", async () => {
     await asMember(async (q) => {
       const c = await rows<{ id: string; kind: string; status: string; practiceArea: string | null; industry: string | null; address: string | null; email: string | null; phone: string | null; since: string | null; lead: string | null }>(
@@ -504,36 +517,38 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
     });
   });
 
-  await tried("The fact sheet", async () => {
+  if (reads("fact")) await tried("The fact sheet", async () => {
     for (const s of matters)
       // Listed oldest first.
       for (const f of latest("The fact sheet", (await listFacts(db, member, s.id)).toReversed(), FACTS))
-        add("fact", s, f.label, s.href, `${f.label}: ${f.value}${f.classification === "verified" ? "" : ` [${FACT_LABEL_WORDS[f.classification]}]`}${f.sourceQuote ? ` (from “${cut(flat(f.sourceQuote), 240)}”)` : ""}`);
+        add("fact", s, f.label, s.href, `${f.label}: ${f.value}${f.classification === "verified" ? "" : ` [${FACT_LABEL_WORDS[f.classification]}]`}${f.sourceQuote ? ` (from “${cut(flat(f.sourceQuote), 240)}”)` : ""}`, null, f.classification === "verified" ? null : FACT_LABEL_WORDS[f.classification]);
   });
 
-  await tried("Agreements", async () => {
+  if (reads("agreement")) await tried("Agreements", async () => {
     const all = await asMember((q) =>
       rows<{ id: string; clientId: string; matterId: string | null; title: string; status: string; sent: string | null; completed: string | null; expires: string | null; cents: number | null; currency: string; signers: string | null; text: string; long: boolean }>(
         q,
         `select a.id::text as id, a.client_id::text as "clientId", a.matter_id::text as "matterId", a.title, a.status, a.sent_at::text as sent, a.completed_at::text as completed,
                 a.expires_at::text as expires, a.value_cents::float8 as cents, a.currency, left(a.body_text, ${TEXT_READ}) as text, length(a.body_text) > ${TEXT_READ} as long,
                 (select string_agg(r.name || ' (' || replace(r.status, '_', ' ') || ')', ', ' order by r.signing_order, r.name) from public.agreement_recipients r where r.agreement_id = a.id) as signers
-         from public.agreements a where ${filed("a")} and a.deleted_at is null and a.id::text is distinct from $4
+         from public.agreements a where ${filed("a")} and a.deleted_at is null and a.id::text is distinct from $4${values ? " and a.status in ('sent', 'viewed', 'completed')" : ""}
          order by a.completed_at desc nulls last, a.updated_at desc, a.id limit ${ROWS + 1}`,
         [...ids, ask.except ?? null],
       ),
     );
     const kept = latest("Agreements", all);
     long("agreements", kept);
-    const texts = bearing(kept, ask.words, AGREEMENTS_MAX);
+    const texts = bearing(kept, about, AGREEMENTS_MAX);
+    const inPart = values ? kept.filter((a, i) => !a.long && a.text.trim() && (!texts[i] || (texts[i].includes("[…]") && !a.text.includes("[…]")))).map((a) => `“${flat(a.title)}”`) : [];
+    if (inPart.length) notRead.add(`Only the parts of ${inPart.join(", ")} closest to the document were read: together, the agreements are too long to read whole.`);
     for (const [i, a] of kept.entries())
       add("agreement", of(a), a.title, `/agreements/${a.id}`, [
         facts({ Status: said(a.status), Value: a.cents === null ? null : money(a.cents, a.currency), Sent: day(a.sent), "Signed by everyone": day(a.completed), Expires: a.completed ? null : day(a.expires), Signers: a.signers }),
         texts[i],
-      ].filter(Boolean).join("\n"), a.completed);
+      ].filter(Boolean).join("\n"), a.completed, a.completed ? null : "Not signed by everyone yet");
   });
 
-  await tried("Offers", async () => {
+  if (reads("offer")) await tried("Offers", async () => {
     for (const s of matters)
       for (const n of await listNegotiations(db, member, s.id))
         // The terms that went across the table, and no more: instructions and counsel's notes are never read here.
@@ -542,10 +557,10 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
           ...n.events
             .filter((e) => e.correctedByRevision === null)
             .map((e) => `${day(e.loggedAt)}: ${said(e.kind)} by ${e.madeBy === "ours" ? "our side" : "the other side"}${e.amountCents === null ? "" : `, ${money(e.amountCents, e.currency)}`}. ${facts({ Payment: e.paymentTerms, Conditions: e.conditions, "Other terms": e.otherTerms, Expires: day(e.expiresAt) })}`.trim()),
-        ].filter(Boolean).join("\n"), n.events.map((e) => e.loggedAt).toSorted().at(-1));
+        ].filter(Boolean).join("\n"), n.events.map((e) => e.loggedAt).toSorted().at(-1), "An offer");
   });
 
-  await tried("Invoices", async () => {
+  if (reads("invoice", "unbilled")) await tried("Invoices", async () => {
     const read = await asMember(async (q) => {
       // Who may see billing: for anyone else there is nothing here, and nothing says so.
       if (!(await seesBillingOn(q, member.firmId))) return null;
@@ -555,12 +570,12 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
                 i.total_cents::float8 as total, i.amount_paid_cents::float8 as paid, i.credited_cents::float8 as credited, i.client_credit_cents::float8 as "clientCredit",
                 i.amount_due_cents::float8 as owed, i.memo
          from public.invoices i join public.matters m on m.id = i.matter_id
-         where i.workspace_id = $1 and (i.matter_id = any($2::uuid[]) or i.client_id = any($3::uuid[]))
+         where i.workspace_id = $1 and (i.matter_id = any($2::uuid[]) or i.client_id = any($3::uuid[]))${values ? " and i.status not in ('draft', 'void')" : ""}
          order by i.status = 'open' desc, i.issued_on desc nulls first, i.created_at desc, i.id limit ${ROWS + 1}`,
         [member.firmId, matters.map((s) => s.id), clients.filter((s) => s.asked).map((s) => s.id)],
       );
       const work = [];
-      for (const s of matters) work.push({ scope: s, items: await unbilledOn(q, member.firmId, s.id) });
+      if (reads("unbilled")) for (const s of matters) work.push({ scope: s, items: await unbilledOn(q, member.firmId, s.id) });
       return { invoices, work };
     });
     if (!read) return;
@@ -589,11 +604,12 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
       }
   });
 
-  const READERS: Partial<Record<ReaderName, { what: string; add: (row: ReadRow, s: Scope) => void }>> = {
+  const READERS: Partial<Record<ReaderName, { kind: AiRecordKind; what: string; add: (row: ReadRow, s: Scope) => void }>> = {
     calendar: {
+      kind: "event",
       what: "The calendar",
       add: (r, s) => {
-        const next = nextDates(r, zone);
+        const next = nextDates(r, zone, values ? DAYS_AHEAD * (STRETCHES.at(-1)! + 1) : DAYS_AHEAD);
         if (!next) return;
         const line = rowLine("calendar", next[0] ? { ...r, value: { ...r.value, ...next[0], recurrence: null } } : r, zone);
         // When someone is busy with something else says nothing of this matter, however often it repeats.
@@ -602,8 +618,9 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
         add("event", s, str(r.value.title) ?? "Event", `/calendar/event/${r.source.id}`, [line, next[0] && (more.length ? `repeats, next also on ${more.join("; ")}` : "repeats")].filter(Boolean).join(", "));
       },
     },
-    tasks: { what: "Tasks", add: (r, s) => add("task", s, str(r.value.title) ?? "Task", "/clients/tasks", rowLine("tasks", r, zone) ?? "", str(r.value.completedAt)) },
+    tasks: { kind: "task", what: "Tasks", add: (r, s) => add("task", s, str(r.value.title) ?? "Task", "/clients/tasks", rowLine("tasks", r, zone) ?? "", str(r.value.completedAt)) },
     activity: {
+      kind: "note",
       what: "Notes",
       add: (r, s) => {
         const body = str(r.value.body);
@@ -612,10 +629,14 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
       },
     },
   };
-  for (const s of scopes) {
-    const read = await readScoped(db, member, s.kind === "matter" ? { matterId: s.id } : { clientId: s.id }, { readers: Object.keys(READERS) as ReaderName[], limit: ROWS, days: DAYS_AHEAD }).catch(() => null);
+  const readers = (Object.entries(READERS) as [ReaderName, NonNullable<(typeof READERS)[ReaderName]>][]).filter(([, reader]) => reads(reader.kind));
+  const stretch = (n: number) => ({ from: new Date(Date.now() + n * DAYS_AHEAD * 86_400_000).toISOString().slice(0, 10), days: DAYS_AHEAD });
+  const calendar = readers.filter(([name]) => name === "calendar");
+  const turns = [{ of: readers, page: values ? stretch(0) : { days: DAYS_AHEAD } }, ...(values && calendar.length ? STRETCHES.filter((n) => n !== 0).map((n) => ({ of: calendar, page: stretch(n) })) : [])];
+  for (const [s, turn] of readers.length ? scopes.flatMap((s) => turns.map((turn) => [s, turn] as const)) : []) {
+    const read = await readScoped(db, member, s.kind === "matter" ? { matterId: s.id } : { clientId: s.id }, { readers: turn.of.map(([name]) => name), limit: ROWS, ...turn.page }).catch(() => null);
     if (read?.status === "not_found") continue;
-    for (const [name, reader] of Object.entries(READERS) as [ReaderName, NonNullable<(typeof READERS)[ReaderName]>][]) {
+    for (const [name, reader] of turn.of) {
       const section = read?.sections[name];
       if (!section || section.status === "unavailable") notRead.add(`${reader.what} couldn't be read right now.`);
       else if (section.status === "ok") {
@@ -626,7 +647,7 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
     }
   }
 
-  await tried("Meetings", async () => {
+  if (reads("meeting")) await tried("Meetings", async () => {
     const found = await asMember((q) =>
       rows<{ id: string; clientId: string; matterId: string | null; title: string; starts: string; notes: NoteRow[] }>(
         q,
@@ -643,17 +664,17 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
     const unread = listed.filter((s) => refused.has(s.id) && s.text.trim()).map((s) => `“${flat(s.title)}”, ${day(s.starts)}`);
     if (unread.length) notRead.add(`Notes weren't read where someone in the meeting said no to AI use: ${unread.join("; ")}.`);
     const kept = listed.map((s) => (refused.has(s.id) ? { ...s, text: "" } : s));
-    const texts = bearing(kept, ask.words, MEETINGS_MAX);
+    const texts = bearing(kept, about, MEETINGS_MAX);
     kept.forEach((s, i) => add("meeting", of(s), s.title, `/meetings/${s.id}`, [`Meeting, ${day(s.starts)}.`, texts[i]].filter(Boolean).join("\n"), s.starts));
   });
 
-  await tried("The record", async () => {
+  if (reads("page")) await tried("The record", async () => {
     for (const s of matters)
       for (const p of await searchRecordPages(db, member, s.id, ask.words, PAGES))
         add("page", s, `${p.fileName}, page ${p.pageNo}`, `/matters/${s.id}/records/${p.fileId}?page=${p.pageNo}`, bearing([{ text: p.text }], ask.words, PAGE_MAX)[0]!);
   });
 
-  await tried("Documents", async () => {
+  if (reads("document")) await tried("Documents", async () => {
     const all = await asMember((q) =>
       rows<DocumentRow & { clientId: string; matterId: string | null; owner: string | null }>(
         q,
@@ -666,26 +687,26 @@ export async function firmRecords(db: SpectorDb, member: Actor, ask: RecordsAsk)
     );
     const kept = latest("Documents", all).map(standing);
     long("documents", kept);
-    const texts = bearing(kept, ask.words, DOCUMENTS_MAX);
+    const texts = bearing(kept, about, DOCUMENTS_MAX);
     kept.forEach((d, i) => add("document", of(d), d.title, `/docs/${d.id}`, [facts({ "Last changed": day(d.updated), Owner: d.owner, "Suggested changes": SUGGESTED(d) }), texts[i]].filter(Boolean).join("\n"), d.updated));
   });
 
   // Last, so that when nothing in the words is about them they give way to what's above.
-  await tried("What's being followed up", async () => {
+  if (reads("waiting", "promise", "update")) await tried("What's being followed up", async () => {
     const found = await asMember((q) => followedUp(q, ids, day));
     const kept = [
       ...latest("What the firm is waiting for", found.filter((f) => f.kind === "waiting")),
       ...latest("Promises to the client", found.filter((f) => f.kind === "promise")),
       ...latest("Client updates", found.filter((f) => f.kind === "update")),
     ];
-    const texts = bearing(kept, ask.words, FOLLOWING_MAX);
+    const texts = bearing(kept, about, FOLLOWING_MAX);
     // What it says of itself is always there: that an update never went out, that a promise is kept.
     kept.forEach((f, i) => add(f.kind, of(f), f.title, f.href, [f.is, texts[i]].filter(Boolean).join("\n"), f.at));
   });
 
   for (const r of records) if (ALWAYS.has(r.kind)) always.add(r);
-  const fit = fitting(records, ask.words, always);
-  if (fit.length < records.length) notRead.add("There was more on file than Spector could read at once. It read what's closest to your words.");
+  const fit = fitting(records, about, always);
+  if (fit.length < records.length) notRead.add(`There was more on file than Spector could read at once. It read what's closest to ${ask.bearOn === undefined ? "your words" : "the document's figures"}.`);
   return { records: fit, notRead: [...notRead], clientIds: [...new Set([...scopes, ...brought].map((s) => s.clientId))], today };
 }
 
