@@ -5,8 +5,8 @@ import { AUTH_STATE, expectAccessible, expectHydrated } from "./docs-support";
 /*
  * Spector on a draft agreement (AI in Agreements), on local mode's seeded firm with recorded answers. Part 1 rewords
  * what's selected, from the button beside the words and from the toolbar. Part 2 finds or writes a clause, from the
- * toolbar and from the clause library. Part 3 proofreads the draft, in Spector's panel beside it. Each is read first,
- * then goes in as the lawyer's own edit and is saved, on its own copy of the seeded letter: other specs count on the
+ * toolbar and from the clause library. Part 3 proofreads the draft, in Spector's panel beside it, and part 4 finds its
+ * loose ends there. Each is read first, then goes in as the lawyer's own edit and is saved, on its own copy of the seeded letter: other specs count on the
  * letter itself.
  */
 
@@ -246,4 +246,73 @@ test("a draft is proofread beside its text: the plain slips fixed together, the 
   await fitsPhone(page, sheet);
   await expectAccessible(page);
   await shot(page, "proofread-phone");
+});
+
+const LOOSE = "As Section 9 says, each invoice is paid within 45 days, and the Deliverables stay with the Firm until then.";
+const RESPONSIBILITIES = "Your responsibilities";
+const COMPLETE = "You agree to give us complete and accurate information";
+
+test("a draft's loose ends are found beside its text, each with a change to make or undo, and saved as the lawyer's edit", async ({ page }) => {
+  await openCopy(page, "Engagement letter · Bellhaven improved");
+  const url = page.url();
+  const found = page.getByRole("complementary", { name: /^Spector/ }).getByRole("region", { name: "Improve it" });
+  const heading = text(page).getByRole("heading", { name: RESPONSIBILITIES });
+
+  // What its template says of the client is gone, and what's typed there has a loose end of each other kind.
+  await select(page, COMPLETE);
+  await page.keyboard.type(LOOSE);
+  await heading.click({ clickCount: 3 });
+  await page.keyboard.press("Backspace");
+  await expect(heading).toHaveCount(0);
+  await toolbar(page).click();
+  await page.getByRole("menuitem", { name: "Improve it" }).click();
+  await expect(found).toContainText("4 things to look at.");
+  await expect(found).toContainText("It isn't a legal review");
+  await expect(text(page)).toContainText(LOOSE);
+  await expectAccessible(page);
+  await shot(page, "improve");
+
+  // Which of the two is right is the lawyer's to say, and the row that changed it undoes it.
+  await found.getByRole("button", { name: "Use “within 30 days”" }).click();
+  await expect(text(page)).toContainText("each invoice is paid within 30 days, and the Deliverables");
+  await expect(found).toContainText("4 things to look at. 1 done.");
+  await found.getByRole("button", { name: /^Undo/ }).click();
+  await expect(text(page)).toContainText(LOOSE);
+  await found.getByRole("button", { name: "Use “within 30 days”" }).click();
+  await found.getByRole("button", { name: /^Show it in the text: .*Section 9/ }).click();
+  await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toContain("Section 9");
+  // The template's own section, read first, goes in where the template has it.
+  await found.getByText("Read it", { exact: true }).click();
+  await expect(found).toContainText(COMPLETE);
+  await found.getByRole("button", { name: `Add it: “${RESPONSIBILITIES}”` }).click();
+  await expect(heading).toBeVisible();
+  await expect(found).toContainText("4 things to look at. 2 done.");
+  await expectAccessible(page);
+  await shot(page, "improve-changed");
+  await saved(page);
+  await page.goto(url);
+  await expect(heading).toBeVisible();
+  await expect(text(page)).toContainText(COMPLETE);
+  await expect(text(page)).toContainText("each invoice is paid within 30 days, and the Deliverables");
+
+  // On a phone, asked for in words: what was put right isn't found again.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const sheet = page.getByRole("dialog", { name: /^Spector/ });
+  if (!(await sheet.isVisible())) {
+    const ai = page.getByRole("button", { name: "AI: ask Spector about this agreement" });
+    await expectHydrated(ai);
+    await ai.click();
+  }
+  await sheet.getByRole("textbox", { name: "Ask Spector about this agreement" }).fill("Find the loose ends");
+  await page.keyboard.press("Enter");
+  const again = sheet.getByRole("region", { name: "Improve it" });
+  await expect(again).toContainText("2 things to look at.");
+  await fitsPhone(page, sheet);
+  await expectAccessible(page);
+  await shot(page, "improve-phone");
+  // A definition is written like any other clause, after the words that need it.
+  await again.getByRole("button", { name: "Write a definition of “Deliverables”" }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByRole("dialog", { name: "Write a clause" })).toBeVisible();
+  await page.keyboard.press("Escape");
 });

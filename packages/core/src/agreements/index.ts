@@ -6,6 +6,7 @@ export * from "./desk";
 export * from "./exclusions";
 export * from "./fee-table";
 export * from "./fields";
+export * from "./improve";
 export * from "./list-query";
 export * from "./markup";
 export * from "./onboarding";

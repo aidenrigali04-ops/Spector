@@ -98,6 +98,10 @@ One line a version. A new version needs a live eval before it is on ([docs/phase
 
 - Docs' proofread and its version, on an agreement that's still a draft: its variables and its signers' fields come as what is kept, and its names on file are the client's, the matter's, the signers' and the draft's own values. It has cases of its own (`agreements-proofread`). Not run live yet.
 
+## Agreements: a draft's loose ends (`agreements/improve.ts`, `AGREEMENT_IMPROVE_PROMPT_VERSION`)
+
+- `2026-12-29.1`: first version. One call on the quick profile's composer, on an agreement that's still a draft. It's given the draft as numbered passages, the references code found that lead nowhere, and the sections of its template that code found nothing like, each by a number. It says which terms with capitals nobody defined, which two passages give one amount, date or time two ways, and which of the listed references and sections matter. Every word it names is looked up in the passage, a pair that agrees is dropped, and a number that wasn't listed is nothing. What to change is code's, and a section that goes in is the template's own. Not run live yet.
+
 ## Invoicing: the agreement's terms (`invoices/terms.ts`, `INVOICE_TERMS_PROMPT_VERSION`)
 
 - `2026-12-29.2`: a limit on one kind of expense (travel, experts, copies) isn't a limit on any expense, so `whole` is false for it. Not run live yet.
