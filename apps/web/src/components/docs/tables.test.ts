@@ -104,6 +104,7 @@ function testUi(): DocUi {
     toggleAssistant: vi.fn(),
     rewriteSelection: null,
     askSelection: null,
+    helpMeWrite: null,
   };
 }
 

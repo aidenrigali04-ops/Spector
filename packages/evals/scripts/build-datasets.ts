@@ -51,6 +51,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { buildDocsReadCases } from "./features/docs-read";
 import { buildDocsRewriteCases } from "./features/docs-rewrite";
+import { buildDocsWriteCases } from "./features/docs-write";
 
 const EVALS = fileURLToPath(new URL("../", import.meta.url));
 const REPO = fileURLToPath(new URL("../../../", import.meta.url));
@@ -2283,7 +2284,7 @@ export function writeChangesSet(): void {
 
 /** Writes each AI feature's cases, `features/<name>.jsonl` (no network). */
 export function writeFeatureSets(): void {
-  const sets = { "docs-read": buildDocsReadCases(), "docs-rewrite": buildDocsRewriteCases() };
+  const sets = { "docs-read": buildDocsReadCases(), "docs-rewrite": buildDocsRewriteCases(), "docs-write": buildDocsWriteCases() };
   for (const [name, cases] of Object.entries(sets)) {
     write(`${DATASETS}features/${name}.jsonl`, cases.map((c) => JSON.stringify(c)).join("\n") + "\n");
     console.log(`Feature ${name}: ${cases.length} constructed cases written.`);

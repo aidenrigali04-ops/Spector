@@ -249,7 +249,7 @@ function LineButton({ editor, onOpen }: { editor: Editor; onOpen: () => void }) 
 /* ───────────────────────────── asking ───────────────────────────── */
 
 const FIELD =
-  "w-full resize-none rounded-md border border-line-strong bg-paper px-3 py-2 text-base leading-[22px] text-ink outline-none placeholder:text-faint [field-sizing:content] focus:border-cta focus:shadow-[0_0_0_3px_var(--focus-halo)] md:text-sm";
+  "w-full resize-none rounded-md border border-line-strong bg-paper px-3 text-base leading-[22px] text-ink outline-none placeholder:text-faint [field-sizing:content] focus:border-cta focus:shadow-[0_0_0_3px_var(--focus-halo)] md:text-sm";
 /** Enter sends, ⇧Enter is a new line; one that picks a word while writing in another script does neither. */
 const sends = (e: KeyboardEvent, send: () => void) => {
   if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
@@ -298,7 +298,7 @@ function Request({
           onRequest(value);
         }}
         onKeyDown={(e) => sends(e, onWrite)}
-        className={clsx(FIELD, "max-h-48")}
+        className={clsx(FIELD, "max-h-48 min-h-[62px] py-2")}
       />
       <div className="flex items-start gap-2">
         <BringIn
@@ -458,7 +458,7 @@ function DraftFooter({ busy, canWrite, onSuggest, onStop, onChange, onAgain }: {
           onKeyDown={(e) => sends(e, send)}
           className={clsx(FIELD, "max-h-24 flex-1 py-1.5")}
         />
-        <Button type="submit" aria-label="Send" title="Send" size="icon" disabled={!change.trim() || !canWrite}>
+        <Button type="submit" aria-label="Send" title="Send" size="icon" className="mb-0.5" disabled={!change.trim() || !canWrite}>
           <ArrowUp aria-hidden />
         </Button>
       </form>

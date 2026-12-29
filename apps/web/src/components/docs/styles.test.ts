@@ -103,6 +103,7 @@ function testUi(firm: DocStyles | null = null, admin = true) {
     toggleAssistant: vi.fn(),
     rewriteSelection: null,
     askSelection: null,
+    helpMeWrite: null,
   } satisfies DocUi;
 }
 

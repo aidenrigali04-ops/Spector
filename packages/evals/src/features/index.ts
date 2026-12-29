@@ -1,5 +1,6 @@
 import { docsRead } from "./docs-read";
 import { docsRewrite } from "./docs-rewrite";
+import { docsWrite } from "./docs-write";
 import type { FeatureEval, FeatureScore } from "./types";
 
 export * from "./types";
@@ -8,6 +9,7 @@ export * from "./types";
 export const FEATURE_EVALS: Readonly<Record<string, FeatureEval>> = {
   [docsRead.name]: docsRead,
   [docsRewrite.name]: docsRewrite,
+  [docsWrite.name]: docsWrite,
 };
 
 export interface FeatureOutcome extends FeatureScore {
