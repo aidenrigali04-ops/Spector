@@ -156,6 +156,10 @@ describe("client updates", () => {
     const id = u.ok ? u.id! : "";
     expect((await matterFollowThrough(contractDispute))?.status.reviewUpdates).toBeGreaterThanOrEqual(1);
     expect(await as(priya, () => actions.moveUpdate(id, "sent"))).toEqual({ ok: false, message: "Only an attorney can approve a held update." });
+    // Not by way of draft either, where anyone may change it.
+    expect(await as(priya, () => actions.moveUpdate(id, "draft"))).toEqual({ ok: true });
+    expect((await matterFollowThrough(contractDispute))?.updates.find((x) => x.id === id)).toMatchObject({ status: "draft", wasHeld: true });
+    expect(await as(priya, () => actions.moveUpdate(id, "sent"))).toEqual({ ok: false, message: "This update was held for review, so an attorney has to approve it." });
     expect(await as(sam, () => actions.moveUpdate(id, "sent"))).toEqual({ ok: true });
     expect(await actions.moveUpdate(id, "draft")).toEqual({ ok: false, message: "An update can't go from sent to draft." });
     expect(await actions.moveUpdate(id, "failed")).toEqual({ ok: false, message: "Say why it failed." });

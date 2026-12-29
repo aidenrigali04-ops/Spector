@@ -127,6 +127,12 @@ describe("writing an .ics file", () => {
     expect(back[1]).toMatchObject({ allDay: true, startDate: "2026-12-24", endDate: "2026-12-25" });
   });
 
+  it("writes a moment in UTC as one, with no zone for a calendar to know", () => {
+    const text = toIcs([{ ...series, timeZone: "UTC", startsAt: "2026-12-29T15:00:00.000Z", endsAt: "2026-12-29T15:30:00.000Z", recurrence: null, exdates: [] }], { name: "x", now: "2026-12-21T12:00:00.000Z" });
+    expect(text).toContain("DTSTART:20261229T150000Z\r\nDTEND:20261229T153000Z");
+    expect(text).not.toContain("TZID");
+  });
+
   it("folds long lines at 75 octets without cutting a character", () => {
     const text = toIcs([{ ...series, recurrence: null, exdates: [], description: "é".repeat(100) }], { name: "x", now: "2026-12-21T12:00:00.000Z" });
     for (const line of text.split("\r\n")) expect(new TextEncoder().encode(line).length).toBeLessThanOrEqual(75);

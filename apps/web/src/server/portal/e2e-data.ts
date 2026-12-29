@@ -7,8 +7,8 @@ import { call } from "../sql";
 
 /*
  * Test data for the client portal's browser tests, behind Docs' gate: a 404 anywhere but the local test server's
- * database. Each step is taken as someone at the seeded firm, by the same functions their screens use. Only `runOut` is
- * something nobody can do: it puts the last day of a link, or of something asked for, in the past.
+ * database. Each step is taken as someone at the seeded firm, by the same functions their screens use. Only `runOut`
+ * and `noMeetings` are things nobody can do: the first puts the last day of a link, or of something asked for, in the past.
  */
 
 const some = z.string().min(1).max(5000);
@@ -31,6 +31,8 @@ export const portalE2eOp = z.discriminatedUnion("op", [
   z.object({ op: z.literal("runOut"), path: some }),
   /** Everyone's access at a client, turned off. */
   z.object({ op: z.literal("turnOff"), client: some, by }),
+  /** The meetings shared with a client and the recaps they were sent, gone: a sent recap stays, in the product. */
+  z.object({ op: z.literal("noMeetings"), client: some }),
 ]);
 type Op = z.infer<typeof portalE2eOp>;
 
@@ -107,6 +109,12 @@ export async function runPortalE2eOp(db: SpectorDb, op: Op): Promise<unknown> {
       const client = await only("select id from public.clients where workspace_id = $1 and name = $2 and deleted_at is null", [firmId, op.client]);
       const given = await server("select id from public.portal_access where client_id = $1 and revoked_at is null", [client.id]);
       for (const { id } of given.rows) await db.asMember(people[op.by], (q) => q.query("select public.portal_turn_off($1)", [id]));
+      return null;
+    }
+    case "noMeetings": {
+      const client = await only("select id from public.clients where workspace_id = $1 and name = $2 and deleted_at is null", [firmId, op.client]);
+      await server("delete from public.client_updates u using public.meeting_recaps r where r.update_id = u.id and u.client_id = $1", [client.id]);
+      await server("update public.meeting_shares h set ended_at = now() from public.meeting_sessions s where s.id = h.meeting_id and s.client_id = $1 and h.ended_at is null", [client.id]);
       return null;
     }
   }

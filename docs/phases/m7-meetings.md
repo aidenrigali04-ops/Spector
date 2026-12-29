@@ -98,7 +98,7 @@ The owner said yes to the parts that need no AI, transcription or Zoom. Those th
 | R2. The notepad | Take notes on a meeting page built on the Docs editor: a big title, a row of chips, a private-note block, lines that become tasks, templates, and attendee roles |
 | R3. The right panel | File the meeting, open it in Docs as a memo to file, and schedule the follow-up. Post to the matter's channel and log time only once Messages and time entries exist |
 | R4. The client portal | Share a recap the lawyer picks, the client's to-dos and the next meeting to the portal. Never internal or private notes |
-| R5. Across products | A meeting chip in Chat opens the meeting in the preview. The meeting shows on the client record as well as the matter timeline. ⌘K finds meetings by title and notes |
+| R5. Across products | A meeting's link in Messages opens the meeting in the preview (from a chip in Chat, once Chat can read meetings). The meeting shows on the client record as well as the matter timeline. ⌘K finds meetings by title and notes |
 
 ### R1: Home and the shell
 
@@ -143,14 +143,42 @@ The owner said yes to the parts that need no AI, transcription or Zoom. Those th
   Private notes never go in. A meeting that isn't filed can't make one yet, and the panel says so.
 - **Schedule the follow-up:** the meeting form, filled with "Follow-up: title", a week later at the same time, and the same matter. It makes the event with Calendar's own `createEvent`, so Calendar's rules hold: the firm's people are invited, behind the matter's wall. It then makes the event's meeting (`meeting_for_event`) and copies everyone onto it: guests from outside the firm, their roles, and the medium. It opens on the new meeting.
 - **Not offered yet:**
-  - Share a recap with the client comes with R4.
-  - Post to the matter's channel waits for Messages channels (M3).
+  - Post to the matter's channel waited for Messages. Channels are there now, so it can be built: it posts the meeting's link, never its notes.
   - Log time waits for time entries (M5).
   - The canvas's Ask Spector chips need Chat to read a meeting, which is live AI.
 
 **Done when:** an unfiled meeting is filed from the panel and the panel says where it shows. The follow-up opens with the same matter, people and medium, and with its event. The memo opens in Docs with the notes and the privilege line.
 
 **Built** (no migration; core test `packages/core/src/meetings/panel.test.ts`; browser test `e2e/local-meetings-panel.spec.ts`).
+
+### R4: The client portal
+
+- **Share with the client,** in the panel, for anyone who can open the meeting. It waits until the meeting is filed. The dialog asks what the client sees it called. It starts from "Meeting with Dana Okafor", never from the firm's own title, which may say too much. It asks whether the video link or the place shows, when the event has one, and takes a recap.
+- **The recap** is written there. Under it are the lines of the notes shared with the matter, each with Add. A private note is never offered. Have an attorney read it first holds it, and the panel lets an attorney, an admin or an owner send it. A recap half written stays with the client it was written for if the meeting is filed somewhere else, and one that's sent again after a lost connection goes once.
+- **A recap is a client update** (`client_updates`, through Portal), tied to its meeting (`meeting_recaps`). So its review, who it shows to, when it was read and the matter's timeline are what they are for any update. One that's sent can't be changed: write another.
+- **In the panel, once shared:** the name the client sees, who shared it, and where each recap stands (waiting for an attorney, sent, reached them). Change, write another, or take it out.
+- **In the portal:** a Meetings section beside the updates, over who acts for them; with no updates it has their place. The meetings to come are first, with Join and Add to my calendar (one event, as a calendar file with its times in UTC, so it's right in any calendar and zone). Then the last two that were, and any with something new to read; the rest are folded away. A new recap is said at the top of the page. An all-day meeting has its days and no hours, and one that ends on another day has both. If meetings can't be read, the rest of the page is still there. A meeting's page has its time on the firm's clock, its recap, what the firm still needs from them on that matter, and a line asking them not to forward it. A recap is read there and isn't repeated under Updates.
+- **When it is comes from Calendar as it stands** (`private.meeting_on_calendar`, `onCalendar` in `@spector/core/meetings`), because a meeting only takes its event's new time when it's opened from there. An event that moves takes the client's time with it. One that's deleted shows as canceled. One time of a series uses its own changes. If the series no longer has that time, the client isn't shown it, and the panel says so. An event that's on another client or matter now gives nothing: no link, no place, no time. An invitation read from a file has its call's link as the place: it's a way to join all the same (`callLinkIn`).
+- **What it never has:** the meeting's own title, notes, people or tasks.
+- **Who sees it** is decided as for everything in the portal (`private.portal_shows`), on the matter it's filed with now. Filing it somewhere else ends the share. If its client is merged, it stays with the kept client.
+- **Not built:** the canvas's box for asking the legal team a question (messages with clients), and confirming attendance.
+
+**Done when:** a call's recap, made from a shared line, reaches the client on a phone, and the panel says it did. Nothing the server sends them has the firm's title or notes. A meeting to come goes in their calendar. Taken out, it's gone, and its address says so.
+
+**Built** (migration `20261228001042_meeting_shares.sql`: `meeting_shares`, `meeting_recaps` and `public.portal_meetings`; database test `packages/db/test/meeting-shares.test.ts`; `packages/core/src/meetings/on-calendar.test.ts`; `src/server/portal/meetings.test.ts`; browser test `e2e/local-meetings-portal.spec.ts`).
+
+### R5: Across products
+
+- **The preview:** a meeting beside whatever led to it, as clients, matters and documents have. It says when and how it happened, what it's filed under (which opens in the preview too), who ran it and who was there, the notes the reader may read, and its action items. Open meeting goes to its page. Times are on the reader's own clock, as on the meeting's card. A colleague's private note is never in it.
+- **From Messages:** a meeting's address in a message unfolds into a card for the people who can open the meeting, and stays a plain link for everyone else. The message holds only the address.
+- **From Chat:** waits. Chat can't read meetings yet (that's live AI), so nothing in an answer can name one. The preview is ready for the chip.
+- **The client's record** lists its meetings and its matters' under Activities. Slice 3 built it; R5 checks it in the browser.
+- **⌘K** finds up to five meetings. The ones with the words in their title come after the matters. The ones with them only in notes the person may read come after the actions, beside the documents, so typing "draft a document" and pressing Enter still starts one. Each says its day and matter.
+- **Search and the folders are quick at a large firm.** They used to check every meeting's access one by one: at 20,000 meetings a search took 22 seconds and the sidebar's folders 7. They now look for the words first, and ask who can open what once per client and matter. A search takes about 0.1 seconds there. A search matches words from their start ("depo" finds "Deposition", "position" doesn't), and "words in quotes" together.
+
+**Done when:** ⌘K finds a meeting by a word only its note has. The meeting's link in the matter's channel opens it beside the conversation, note and all. A colleague who opens the same card sees the meeting without the private note, and can't find it by that note's words. The client's record lists the meeting.
+
+**Built** (migration `20261228001040_meetings_found.sql`: two word indexes and three functions, no table; database test `packages/db/test/meetings-found.test.ts`, which holds the functions to the row policies for five people; browser test `e2e/local-meetings-across.spec.ts`).
 
 ### Later
 

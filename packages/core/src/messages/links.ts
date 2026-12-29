@@ -117,8 +117,8 @@ export function splitLinks(text: string): TextPart[] {
   return parts;
 }
 
-/** What a chip or a card can name. An invoice only comes as a card, from its link. */
-export const RECORD_KINDS = ["client", "matter", "document", "event", "invoice"] as const;
+/** What a chip or a card can name. An invoice or a meeting only comes as a card, from its link. */
+export const RECORD_KINDS = ["client", "matter", "document", "event", "invoice", "meeting"] as const;
 export type RecordKind = (typeof RECORD_KINDS)[number];
 
 const RECORD_ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
@@ -126,13 +126,13 @@ const isRecordId = new RegExp(`^${RECORD_ID}$`, "i");
 export const isRecord = (kind: unknown, id: unknown) => (RECORD_KINDS as readonly unknown[]).includes(kind) && typeof id === "string" && isRecordId.test(id);
 
 const HOST = "^(?:https?:\\/\\/[^/\\s]+)?";
-const RECORD_PATH = new RegExp(`${HOST}\\/(clients|matters|docs|invoices|calendar\\/event)\\/(${RECORD_ID})(?:[/?#][^\\s]*)?$`, "i");
+const RECORD_PATH = new RegExp(`${HOST}\\/(clients|matters|docs|invoices|meetings|calendar\\/event)\\/(${RECORD_ID})(?:[/?#][^\\s]*)?$`, "i");
 const EVENT_CARD = new RegExp(`${HOST}\\/calendar\\?(?:[^#\\s]*&)?event=(${RECORD_ID})(?:[&#][^\\s]*)?$`, "i");
-const KIND_OF: Record<string, RecordKind> = { clients: "client", matters: "matter", docs: "document", invoices: "invoice", "calendar/event": "event" };
+const KIND_OF: Record<string, RecordKind> = { clients: "client", matters: "matter", docs: "document", invoices: "invoice", meetings: "meeting", "calendar/event": "event" };
 
 /**
  * A link to a record of Spector's, on any host, as copied from the address bar: a client, a matter, a document, an
- * event (its page, or its card on the calendar) or an invoice. Null for any other: only these unfold into a card.
+ * event (its page, or its card on the calendar), an invoice or a meeting. Null for any other: only these unfold into a card.
  */
 export function recordLink(href: string): { href: string; kind: RecordKind; id: string } | null {
   const m = RECORD_PATH.exec(href);

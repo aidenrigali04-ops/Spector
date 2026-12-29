@@ -7,13 +7,13 @@ import { RecordIcon } from "@/components/brand/record-icon";
 import { useShell } from "@/components/shell/shell-context";
 import { recordPreviews, type RecordPreview } from "@/server/messages/actions";
 
-export const RECORD_NAME: Record<RecordKind, string> = { client: "Client", matter: "Matter", document: "Document", event: "Event", invoice: "Invoice" };
+export const RECORD_NAME: Record<RecordKind, string> = { client: "Client", matter: "Matter", document: "Document", event: "Event", invoice: "Invoice", meeting: "Meeting" };
 
 /** Each record's own page. An event's is its card on the calendar, on the day it's next on. */
-const PAGE: Record<RecordKind, string> = { client: "/clients", matter: "/matters", document: "/docs", event: "/messages/event", invoice: "/invoices" };
+const PAGE: Record<RecordKind, string> = { client: "/clients", matter: "/matters", document: "/docs", event: "/messages/event", invoice: "/invoices", meeting: "/meetings" };
 
 /**
- * Leads to a record: a client, a matter or a document opens beside the conversation, an event or an invoice on its own
+ * Leads to a record: a client, a matter, a document or a meeting opens beside the conversation, an event or an invoice on its own
  * page. It's a link, so a new tab (⌘) gets any record's page.
  */
 export function RecordLink({ kind, id, title, ...props }: { kind: RecordKind; id: string; title: string } & Omit<ComponentProps<typeof Link>, "href" | "onClick" | "title">) {

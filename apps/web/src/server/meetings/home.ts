@@ -1,8 +1,9 @@
 import "server-only";
 import { dayIn, howItHappened, type MeetingMedium, type MeetingsFolder, type MeetingState } from "@spector/core/meetings";
 import { calendarWeek, type EventKind } from "@/server/calendar/week";
-import { asViewer, row, rows } from "@/server/sql";
+import { asViewer, row, rows, tryAsViewer } from "@/server/sql";
 import { getViewer } from "@/server/viewer";
+import { meetingsIn } from "./search";
 
 /*
  * M7 Meetings redesign, R1: what Home reads. Coming up is the person's calendar: their meetings, hearings,
@@ -91,30 +92,19 @@ const like = (q: string) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
 export async function meetingsHome(folder: MeetingsFolder, q: string): Promise<MeetingsHomeData> {
   const home = folder.kind === "home" && q === "";
-  const [listed, coming] = await Promise.all([listed_(folder, q, home), home ? comingUp() : Promise.resolve(null)]);
-  return { ...listed, comingUp: coming ?? [] };
+  const [listed, folders, coming] = await Promise.all([listed_(folder, q, home), folderCounts(), home ? comingUp() : Promise.resolve(null)]);
+  return { ...listed, folders, comingUp: coming ?? [] };
 }
 
 async function listed_(folder: MeetingsFolder, q: string, home: boolean) {
+  // Home lists what has happened (Coming up holds what hasn't); a folder or a search lists everything in it.
+  const found = await meetingsIn({ folder: folder.kind === "home" && q ? "all" : folder.kind, matterId: folder.kind === "matter" ? folder.matterId : undefined, q: q || null, take: LIST_LIMIT + 1 });
   return asViewer(async (db, viewer) => {
     const params: unknown[] = [viewer.firm.id];
     /** Adds a parameter and gives its placeholder: Postgres refuses one that's sent and not used. */
     const p = (value: unknown) => `$${params.push(value)}`;
-    const where: string[] = ["s.workspace_id = $1"];
-    // Home lists what has happened (Coming up holds what hasn't); a folder or a search lists everything in it.
-    if (home) where.push("s.starts_at <= now()");
-    if (folder.kind === "shared") where.push(`s.organizer_id <> ${p(viewer.id)}`);
-    if (folder.kind === "mine") {
-      const me = p(viewer.id);
-      where.push(`(s.organizer_id = ${me} or exists (select 1 from public.meeting_notes n where n.session_id = s.id and n.author_id = ${me}))`);
-    }
-    if (folder.kind === "unfiled") where.push("s.matter_id is null and s.state <> 'canceled'");
-    if (folder.kind === "matter") where.push(`s.matter_id = ${p(folder.matterId)}`);
-    if (q) {
-      const text = p(like(q));
-      where.push(`(s.title ilike ${text} or exists (select 1 from public.meeting_notes n where n.session_id = s.id and n.body ilike ${text}))`);
-    }
-    const [list, matters, unfiled, matter] = await Promise.all([
+    const where = found ? [`s.workspace_id = $1 and s.id = any(${p(found.map((m) => m.id))}::uuid[])`] : beforeSearch(folder, q, home, viewer.id, p);
+    const [list, matter] = await Promise.all([
       rows<Omit<HomeMeeting, "how"> & { medium: MeetingMedium | null; videoUrl: string | null; location: string | null }>(
         db,
         `select s.id, s.title, s.starts_at as "startsAt", s.ends_at as "endsAt", s.state, s.medium,
@@ -144,6 +134,28 @@ async function listed_(folder: MeetingsFolder, q: string, home: boolean) {
          limit ${LIST_LIMIT + 1}`,
         params,
       ),
+      folder.kind === "matter"
+        ? row<Named>(db, "select id, name from public.matters where id = $1 and workspace_id = $2", [folder.matterId, viewer.firm.id])
+        : Promise.resolve(null),
+    ]);
+    const meetings: HomeMeeting[] = list.slice(0, LIST_LIMIT).map(({ medium, videoUrl, location, ...m }) => ({ ...m, how: howItHappened({ medium, videoUrl, location }) }));
+    return {
+      timeZone: viewer.firm.timezone,
+      meetings,
+      more: list.length > LIST_LIMIT,
+      matter,
+    };
+  });
+}
+
+/** The sidebar's folders: the matters met on most recently, and how many meetings are filed to none. */
+async function folderCounts(): Promise<MeetingsHomeData["folders"]> {
+  const { data, error } = await tryAsViewer((db, viewer) => rows<{ id: string | null; name: string | null; count: number }>(db, "select matter_id as id, name, meetings as count from private.meeting_folders($1, $2)", [viewer.firm.id, FOLDER_LIMIT]));
+  if (data) return { matters: data.filter((f): f is MatterFolder => f.id !== null), unfiled: data.find((f) => f.id === null)?.count ?? 0 };
+  if (error.code !== "42883") throw new Error(`Couldn't read the meetings' folders: ${error.message}`);
+  // The migration that counts them hasn't run yet.
+  return asViewer(async (db, viewer) => {
+    const [matters, unfiled] = await Promise.all([
       rows<MatterFolder>(
         db,
         `select m.id, m.name, count(*)::int as count
@@ -159,19 +171,27 @@ async function listed_(folder: MeetingsFolder, q: string, home: boolean) {
         "select count(*)::int as count from public.meeting_sessions s where s.workspace_id = $1 and s.matter_id is null and s.state <> 'canceled'",
         [viewer.firm.id],
       ),
-      folder.kind === "matter"
-        ? row<Named>(db, "select id, name from public.matters where id = $1 and workspace_id = $2", [folder.matterId, viewer.firm.id])
-        : Promise.resolve(null),
     ]);
-    const meetings: HomeMeeting[] = list.slice(0, LIST_LIMIT).map(({ medium, videoUrl, location, ...m }) => ({ ...m, how: howItHappened({ medium, videoUrl, location }) }));
-    return {
-      timeZone: viewer.firm.timezone,
-      meetings,
-      more: list.length > LIST_LIMIT,
-      folders: { matters, unfiled: unfiled?.count ?? 0 },
-      matter,
-    };
+    return { matters, unfiled: unfiled?.count ?? 0 };
   });
+}
+
+/** Which meetings a list has, as conditions on them: for a database without `private.meetings_in` yet. */
+function beforeSearch(folder: MeetingsFolder, q: string, home: boolean, me: string, p: (value: unknown) => string): string[] {
+  const where = ["s.workspace_id = $1"];
+  if (home) where.push("s.starts_at <= now()");
+  if (folder.kind === "shared") where.push(`s.organizer_id <> ${p(me)}`);
+  if (folder.kind === "mine") {
+    const id = p(me);
+    where.push(`(s.organizer_id = ${id} or exists (select 1 from public.meeting_notes n where n.session_id = s.id and n.author_id = ${id}))`);
+  }
+  if (folder.kind === "unfiled") where.push("s.matter_id is null and s.state <> 'canceled'");
+  if (folder.kind === "matter") where.push(`s.matter_id = ${p(folder.matterId)}`);
+  if (q) {
+    const text = p(like(q));
+    where.push(`(s.title ilike ${text} or exists (select 1 from public.meeting_notes n where n.session_id = s.id and n.body ilike ${text}))`);
+  }
+  return where;
 }
 
 /**
