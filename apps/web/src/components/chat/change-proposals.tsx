@@ -11,6 +11,7 @@ import {
   CHANGES_HEADING,
   changeLines,
   changeTitle,
+  changeWaits,
   CONFIRM_CHANGE_COPY,
   DISMISS_CHANGE_COPY,
   DRAFT_NOTE,
@@ -20,6 +21,8 @@ import {
   OPEN_CHANNEL_COPY,
   FIELD_CHANGED_COPY,
   FIELD_UNDONE_COPY,
+  MADE_COPY,
+  MADE_FAILED_COPY,
   OPEN_CLIENT_COPY,
   OPEN_MATTER_COPY,
   OPEN_AGREEMENT_COPY,
@@ -27,24 +30,32 @@ import {
   SUGGESTED_COPY,
   UNDO_CHANGE_COPY,
 } from "@/lib/change-copy";
-import { confirmAgreementChange, confirmDocumentEdit, confirmFieldChange, confirmMessageDraft } from "@/server/chat/change-actions";
+import { confirmAgreementChange, confirmDocumentEdit, confirmFieldChange, confirmMessageDraft, confirmNew, undoNew } from "@/server/chat/change-actions";
 import type { ChangeProposal } from "@spector/core";
 import { Check } from "lucide-react";
 import Link from "next/link";
-import { useId, useRef, useState } from "react";
+import { Fragment, useId, useRef, useState, type ReactNode } from "react";
 
 type ItemState =
   | { state: "open" }
   | { state: "working" }
-  | { state: "done"; href?: string }
+  | { state: "done"; href?: string; made?: string }
   | { state: "undone" }
-  | { state: "failed"; error: string; undoing?: boolean }
+  | { state: "failed"; error: string; undoing?: boolean; href?: string; made?: string }
   | { state: "dismissed" };
 
-type Outcome = { ok: true; href?: string } | { ok: false; message: string };
+type Outcome = { ok: true; href?: string; made?: string } | { ok: false; message: string };
 
-/** Makes the change (or, for a move, takes it back) through its section's own action. */
-async function apply(p: ChangeProposal, back: boolean): Promise<Outcome> {
+type NewKind = keyof typeof MADE_COPY;
+/** A card for something new, and not a change to what's there. */
+const isNew = (p: ChangeProposal): p is Extract<ChangeProposal, { kind: NewKind }> => p.kind in MADE_COPY;
+
+/** What a card is called where only its buttons are heard: several may be for one matter. */
+const cardName = (p: ChangeProposal) => (isNew(p) && p.title ? `${changeTitle(p)}, ${p.title}` : changeTitle(p));
+
+/** Makes the change (or, for a move, takes it back) through its section's own action. `made`: what it had made. */
+async function apply(p: ChangeProposal, back: boolean, made?: string): Promise<Outcome> {
+  if (isNew(p)) return back ? undoNew(p.kind, made ?? "") : confirmNew(p);
   if (p.kind === "move_event") {
     const r = await moveEvent(p.eventId, back ? p.from : p.to);
     return r.ok ? { ok: true } : { ok: false, message: r.message };
@@ -59,8 +70,25 @@ async function apply(p: ChangeProposal, back: boolean): Promise<Outcome> {
  * would be, with Confirm and Dismiss. Nothing changes until a person presses Confirm. A move goes through the
  * calendar's own action and can be undone here, as can a client's or matter's field; a document's edit goes into the document as a suggestion, to accept
  * or reject there; an agreement's change is made to the draft. The cards are gone after a reload.
+ *
+ * Work handed on from a document (components/docs/hand-on.tsx) uses the same cards. There a person may change what a
+ * card holds before confirming it (`fields`), and each says where it's from (`under`).
  */
-export function ChangeProposals({ proposals }: { proposals: readonly ChangeProposal[] }) {
+export function ChangeProposals({
+  proposals,
+  heading = CHANGES_HEADING,
+  fields,
+  under,
+  onOpen,
+}: {
+  proposals: readonly ChangeProposal[];
+  heading?: string;
+  /** What of a card can still be changed, drawn in place of its lines until it's confirmed. */
+  fields?: (p: ChangeProposal, i: number, disabled: boolean) => ReactNode;
+  under?: (i: number) => ReactNode;
+  /** A link to what was made opens beside the page: what's on it stays. */
+  onOpen?: "new_tab";
+}) {
   const [items, setItems] = useState<ItemState[]>(() => proposals.map(() => ({ state: "open" })));
   const [announcement, setAnnouncement] = useState("");
   /** Set at once on the first click, before React has re-rendered the button off. */
@@ -69,30 +97,36 @@ export function ChangeProposals({ proposals }: { proposals: readonly ChangePropo
 
   const set = (i: number, next: ItemState) => setItems((all) => all.map((s, j) => (j === i ? next : s)));
   const doneCopy = (p: ChangeProposal) =>
-    p.kind === "move_event" ? CHANGE_DONE_COPY : p.kind === "edit_document" ? SUGGESTED_COPY : p.kind === "set_field" ? FIELD_CHANGED_COPY : p.kind === "draft_message" ? DRAFT_SAVED_COPY : AGREEMENT_CHANGED_COPY;
-  const undoneCopy = (p: ChangeProposal) => (p.kind === "set_field" ? FIELD_UNDONE_COPY : p.kind === "draft_message" ? DRAFT_REMOVED_COPY : CHANGE_UNDONE_COPY);
+    p.kind === "move_event" ? CHANGE_DONE_COPY : isNew(p) ? MADE_COPY[p.kind].done : p.kind === "edit_document" ? SUGGESTED_COPY : p.kind === "set_field" ? FIELD_CHANGED_COPY : p.kind === "draft_message" ? DRAFT_SAVED_COPY : AGREEMENT_CHANGED_COPY;
+  const undoneCopy = (p: ChangeProposal) => (isNew(p) ? MADE_COPY[p.kind].undone : p.kind === "set_field" ? FIELD_UNDONE_COPY : p.kind === "draft_message" ? DRAFT_REMOVED_COPY : CHANGE_UNDONE_COPY);
   /** What Undo can take back: a move and a field, each through the same action with the old value. */
-  const undoable = (p: ChangeProposal) => p.kind === "move_event" || p.kind === "set_field" || p.kind === "draft_message";
+  const undoable = (p: ChangeProposal) => isNew(p) || p.kind === "move_event" || p.kind === "set_field" || p.kind === "draft_message";
   const openCopy = (p: ChangeProposal) =>
-    p.kind === "edit_document" ? OPEN_DOCUMENT_COPY : p.kind === "draft_message" ? OPEN_CHANNEL_COPY : p.kind === "set_field" ? (p.object === "client" ? OPEN_CLIENT_COPY : OPEN_MATTER_COPY) : OPEN_AGREEMENT_COPY;
+    isNew(p) ? MADE_COPY[p.kind].open : p.kind === "edit_document" ? OPEN_DOCUMENT_COPY : p.kind === "draft_message" ? OPEN_CHANNEL_COPY : p.kind === "set_field" ? (p.object === "client" ? OPEN_CLIENT_COPY : OPEN_MATTER_COPY) : OPEN_AGREEMENT_COPY;
+
+  const cards = useRef(new Map<number, HTMLLIElement>());
 
   async function run(i: number, back: boolean) {
     const proposal = proposals[i];
     if (!proposal || inFlight.current.has(i)) return;
+    // The button pressed goes, or is off, while it's made: the keyboard stays on its card.
+    cards.current.get(i)?.focus({ preventScroll: true });
+    const was = items[i];
+    const { href, made } = was?.state === "done" || was?.state === "failed" ? was : {};
     inFlight.current.add(i);
     set(i, { state: "working" });
     let result: Outcome;
     try {
-      result = await apply(proposal, back);
+      result = await apply(proposal, back, made);
     } catch {
-      result = { ok: false, message: CHANGE_FAILED_COPY };
+      result = { ok: false, message: isNew(proposal) ? MADE_FAILED_COPY : CHANGE_FAILED_COPY };
     }
     inFlight.current.delete(i);
     if (result.ok) {
-      set(i, back ? { state: "undone" } : { state: "done", ...(result.href ? { href: result.href } : {}) });
+      set(i, back ? { state: "undone" } : { state: "done", href: result.href, made: result.made });
       setAnnouncement(back ? undoneCopy(proposal) : doneCopy(proposal));
     } else {
-      set(i, { state: "failed", error: result.message, undoing: back });
+      set(i, { state: "failed", error: result.message, undoing: back, href, made });
     }
   }
 
@@ -103,36 +137,51 @@ export function ChangeProposals({ proposals }: { proposals: readonly ChangePropo
       {shown.length > 0 ? (
         <section aria-labelledby={headingId} data-testid="change-proposals" className="flex max-w-prose flex-col gap-2 rounded-lg border border-line p-4">
           <h3 id={headingId} className="text-sm font-medium">
-            {CHANGES_HEADING}
+            {heading}
           </h3>
           <ul className="flex flex-col gap-4">
             {shown.map(({ p, i, s }) => {
               const busy = s.state === "working";
               const undoing = s.state === "failed" && s.undoing === true;
-              const [was, will] = changeLines(p);
+              const settled = s.state === "done" || s.state === "undone";
+              const waits = changeWaits(p);
+              /** What a line says no longer holds: what a change took the place of, or what was taken back. */
+              const struck = (n: number) => (s.state === "undone" ? n > 0 || isNew(p) : s.state === "done" && n === 0 && (p.kind === "move_event" || p.kind === "set_field"));
               return (
-                <li key={i} data-kind={p.kind} className="flex flex-col gap-2">
+                <li
+                  key={i}
+                  ref={(li) => void (li ? cards.current.set(i, li) : cards.current.delete(i))}
+                  tabIndex={-1}
+                  data-kind={p.kind}
+                  className="flex flex-col gap-2 outline-none"
+                >
                   <p className="text-sm font-medium break-words">{changeTitle(p)}</p>
-                  <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
-                    <dt className="text-muted">{was!.label}</dt>
-                    <dd className={`break-words ${s.state === "done" && (p.kind === "move_event" || p.kind === "set_field") ? "line-through" : ""}`}>{was!.text}</dd>
-                    <dt className="text-muted">{will!.label}</dt>
-                    <dd className={`break-words whitespace-pre-wrap ${s.state === "undone" ? "line-through" : ""}`}>{will!.text}</dd>
-                  </dl>
-                  {s.state === "done" || s.state === "undone" ? (
+                  {under?.(i)}
+                  {(settled || undoing ? null : fields?.(p, i, busy)) ?? (
+                    <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+                      {changeLines(p).map((line, n) => (
+                        <Fragment key={line.label}>
+                          <dt className="text-muted">{line.label}</dt>
+                          <dd className={`break-words ${n ? "whitespace-pre-wrap" : ""} ${struck(n) ? "line-through" : ""}`}>{line.text}</dd>
+                        </Fragment>
+                      ))}
+                    </dl>
+                  )}
+                  {settled ? (
                     <div className="flex flex-wrap items-center gap-3">
                       <p className="inline-flex items-center gap-1.5 text-xs text-muted">
                         <Check aria-hidden className="size-3.5" />
                         {s.state === "done" ? doneCopy(p) : undoneCopy(p)}
                       </p>
                       {s.state === "done" && undoable(p) ? (
-                        <Button variant="ghost" size="sm" aria-label={`${UNDO_CHANGE_COPY}: ${changeTitle(p)}`} onClick={() => void run(i, true)}>
+                        <Button variant="ghost" size="sm" aria-label={`${UNDO_CHANGE_COPY}: ${cardName(p)}`} onClick={() => void run(i, true)}>
                           {UNDO_CHANGE_COPY}
                         </Button>
                       ) : null}
                       {s.state === "done" && s.href ? (
-                        <Link href={s.href} className="text-sm underline decoration-current/40 underline-offset-4">
+                        <Link href={s.href} {...(onOpen === "new_tab" ? { target: "_blank", rel: "noopener" } : {})} className="text-sm underline decoration-current/40 underline-offset-4">
                           {openCopy(p)}
+                          {onOpen === "new_tab" ? <span className="sr-only"> (opens in a new tab)</span> : null}
                         </Link>
                       ) : null}
                     </div>
@@ -144,13 +193,13 @@ export function ChangeProposals({ proposals }: { proposals: readonly ChangePropo
                         </Button>
                       ) : (
                         <>
-                          <Button variant="secondary" size="sm" disabled={busy} aria-label={`${CONFIRM_CHANGE_COPY}: ${changeTitle(p)}`} onClick={() => void run(i, false)}>
+                          <Button variant="secondary" size="sm" disabled={busy || waits !== null} aria-label={`${CONFIRM_CHANGE_COPY}: ${cardName(p)}`} onClick={() => void run(i, false)}>
                             {CONFIRM_CHANGE_COPY}
                           </Button>
-                          <Button variant="ghost" size="sm" disabled={busy} aria-label={`${DISMISS_CHANGE_COPY}: ${changeTitle(p)}`} onClick={() => set(i, { state: "dismissed" })}>
+                          <Button variant="ghost" size="sm" disabled={busy} aria-label={`${DISMISS_CHANGE_COPY}: ${cardName(p)}`} onClick={() => set(i, { state: "dismissed" })}>
                             {DISMISS_CHANGE_COPY}
                           </Button>
-                          <span className="text-xs text-muted">{p.kind === "edit_document" ? EDIT_NOTE : p.kind === "draft_message" ? DRAFT_NOTE : CHANGE_NOTE}</span>
+                          <span className="text-xs text-muted">{waits ?? (p.kind === "edit_document" ? EDIT_NOTE : p.kind === "draft_message" ? DRAFT_NOTE : CHANGE_NOTE)}</span>
                         </>
                       )}
                     </div>

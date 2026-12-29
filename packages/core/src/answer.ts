@@ -190,8 +190,14 @@ export type FactProposal = z.infer<typeof FactProposal>;
  * - `move_event`: an event to another time, both as ISO instants.
  * - `edit_document`: words in a document replaced by others, written into it as a suggestion to accept or reject.
  * - `change_agreement`: a draft agreement renamed, given a passage, or a variable filled.
+ * - `add_task`, `add_event`, `log_time`, `start_agreement`: something new on a client or a matter.
  */
 const Span = z.object({ startsAt: z.string().datetime(), endsAt: z.string().datetime() });
+const Title = z.string().trim().min(1).max(300);
+const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const Clock = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
+/** The client it's for, and the matter when it's on one. `name` is the matter's, or the client's without one. */
+const FiledTo = z.object({ clientId: z.string().uuid(), matterId: z.string().uuid().nullable(), name: z.string().max(300) });
 export const AgreementChange = z.discriminatedUnion("action", [
   z.object({ action: z.literal("rename"), title: z.string().trim().min(1).max(200) }),
   z.object({ action: z.literal("add_text"), markup: z.string().trim().min(1).max(8000), after: z.string().trim().min(1).max(200).nullable() }),
@@ -215,6 +221,20 @@ export const ChangeProposal = z.discriminatedUnion("kind", [
     was: z.string().max(300).nullable(),
     value: z.string().trim().min(1).max(300),
   }),
+  // Work handed on from a document (Docs, Slice 8). What isn't known yet is null, for the person to choose on the card.
+  z.object({ kind: z.literal("add_task"), title: Title, on: FiledTo, assignee: z.object({ id: z.string().uuid(), name: z.string().max(300) }), day: Day.nullable(), notes: z.string().max(5000) }),
+  // `from` and `to` are the clock's, in the firm's zone; null for all day.
+  z.object({
+    kind: z.literal("add_event"),
+    title: Title,
+    on: FiledTo,
+    type: z.enum(["deadline", "hearing", "deposition", "meeting", "consultation"]),
+    day: Day.nullable(),
+    time: z.object({ from: Clock, to: Clock }).nullable(),
+    notes: z.string().max(5000),
+  }),
+  z.object({ kind: z.literal("log_time"), title: z.string().trim().max(2000), on: FiledTo, day: Day, minutes: z.number().int().min(1).max(1440).nullable() }),
+  z.object({ kind: z.literal("start_agreement"), title: z.string().trim().min(1).max(200), on: FiledTo, template: z.object({ id: z.string().uuid(), name: z.string().max(300) }).nullable() }),
 ]);
 export type ChangeProposal = z.infer<typeof ChangeProposal>;
 /** The most changes proposed under one answer. */

@@ -1,6 +1,6 @@
 "use client";
 
-import { asksToFill, asksToProofread, asksToTranslate, DOC_ABOUT_MAX, DOC_EARLIER_ANSWER_MAX, DOC_EARLIER_MAX, DOC_EARLIER_UNSURE_MAX, DOC_QUESTION_MAX, DOC_UNSURE_CHARS, firstPart, keysFor, matchShortcut, type DocAnswer, type DocEarlier, type DocFill, type DocFindings, type DocRecordCheck, type DocPoint, type DocProof, type DocReading, type DocToDo, type LanguageId, type PassageLink, type RewriteTarget } from "@spector/core/docs";
+import { asksToFill, asksToHandOn, asksToProofread, asksToTranslate, DOC_ABOUT_MAX, DOC_EARLIER_ANSWER_MAX, DOC_EARLIER_MAX, DOC_EARLIER_UNSURE_MAX, DOC_QUESTION_MAX, DOC_UNSURE_CHARS, firstPart, keysFor, matchShortcut, type DocAnswer, type DocEarlier, type DocFill, type DocFindings, type DocRecordCheck, type DocPoint, type DocProof, type DocReading, type DocToDo, type HandOn, type LanguageId, type PassageLink, type RewriteTarget } from "@spector/core/docs";
 import { ArrowUp, Square, SquarePen, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { scrollWithin } from "@/lib/scroll-within";
@@ -10,6 +10,7 @@ import { NextPrompts } from "../chat/next-prompts";
 import { Button, IconButton } from "../ui";
 import { useBringIn } from "./ask-fields";
 import { FindingButtons, Findings, NONE_FOUND, RecordCheck, type FindingAsk } from "./doc-findings";
+import { HAND_ON, HandOnCards } from "./hand-on";
 import { PassageButton } from "./passage-button";
 import { detectPlatform } from "./platform";
 import { BlankFills, FILL_BLANKS, FILL_REST, NoBlanks, useHasBlanks } from "./blank-fills";
@@ -22,7 +23,8 @@ import { SpectorPanel } from "./spector-panel";
  * file for its client and matter, and from what's brought in with @. Each point of an answer links to the passages and
  * the records it rests on. Asked for new text or a change, it opens that in the document, in the cards that write there
  * (Task 39). It proofreads the document too (Task 43, proofread.tsx), fills in its blanks (Smart fill, blank-fills.tsx), and lists its defined terms, its dates and what
- * changed since a version, and checks it against the records (Task 38, doc-findings.tsx). It reads the document as last saved, so the editor saves first,
+ * changed since a version, and checks it against the records (Task 38, doc-findings.tsx). Asked for a task, a date on
+ * the calendar, time, a message or an agreement, it puts each on a card to confirm (Task 44, hand-on.tsx). It reads the document as last saved, so the editor saves first,
  * and it changes nothing itself. The conversation is this visit's: it isn't kept.
  */
 
@@ -63,7 +65,7 @@ const TO_DO: Record<DocToDo["todo"], { opened: string; waits: string; at: string
 /** Something to be done in the document: whether it was opened there, or why it couldn't be. */
 type ToDo = DocToDo & { opened: boolean; cant: string | null };
 /** `notRead`: what of the firm's records the answer went without. */
-type Reply = { status: "asking" } | { status: "stopped" } | { status: "failed"; message: string } | (DocReading & { notRead?: readonly string[] }) | ToDo | DocProof | (DocFill & { notRead?: readonly string[] }) | DocFindings | (DocRecordCheck & { notRead?: readonly string[] });
+type Reply = { status: "asking" } | { status: "stopped" } | { status: "failed"; message: string } | (DocReading & { notRead?: readonly string[] }) | ToDo | DocProof | (DocFill & { notRead?: readonly string[] }) | DocFindings | (DocRecordCheck & { notRead?: readonly string[] }) | Extract<HandOn, { status: "handed" }>;
 interface Turn {
   id: number;
   question: string;
@@ -76,6 +78,8 @@ interface Turn {
   fillFrom?: number;
   /** Where those blanks are, from when they were asked for. */
   followed?: FollowedBlanks | null;
+  /** Asked as a question though it reads as work to hand on: Spector found none in it. */
+  plain?: true;
   /** What was looked for, when it wasn't a question. */
   find?: FindingAsk;
   reply: Reply;
@@ -119,6 +123,8 @@ export interface AssistantPanelProps {
   fillAsks?: number;
   /** Opens Translate document, in the language they named; null where it's off. */
   onTranslate?: ((language: LanguageId | null) => void) | null;
+  /** The document's name, where Spector hands work on from it ("docs-hand-on"); null where that's off. */
+  handOn?: { title: string } | null;
   /** What a finding needs of the document, where Spector looks for them ("docs-findings"); null where that's off. */
   findIn?: { title: string; matterId: string | null; timeZone: string } | null;
   /** On a narrow screen it covers the page, as a dialog. */
@@ -150,7 +156,7 @@ const earlierOf = (turns: readonly Turn[]): DocEarlier[] =>
     })
     .slice(-DOC_EARLIER_MAX);
 
-export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, onToDo, asked, subject = null, proof = null, proofAsks = 0, fill = null, fillAsks = 0, onTranslate = null, findIn = null, modal, hidden, onClose }: AssistantPanelProps) {
+export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, onToDo, asked, subject = null, proof = null, proofAsks = 0, fill = null, fillAsks = 0, onTranslate = null, handOn = null, findIn = null, modal, hidden, onClose }: AssistantPanelProps) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [text, setText] = useState("");
   /** What the next question is about, until it's sent or taken off. */
@@ -198,9 +204,15 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
     if (fill && !on && asksToFill(wanted)) return fillBlanks(wanted);
     const translation = onTranslate && !on ? asksToTranslate(wanted) : null;
     if (translation) return onTranslate?.(translation.language);
+    if (handOn && asksToHandOn(wanted)) return handsOn(wanted, on, brought);
+    askDocument(wanted, on, brought);
+  }
+
+  /** `plain`: it read as work to hand on, and there was none in it. */
+  function askDocument(wanted: string, on: Selected | null, brought: readonly Brought[], plain?: true) {
     const earlier = earlierOf(turns);
     void send(
-      { question: wanted, about: on, picks: brought },
+      { question: wanted, about: on, picks: brought, ...(plain ? { plain } : {}) },
       "assistant",
       wanted === SUMMARIZE && !on
         ? { kind: "summary" }
@@ -208,13 +220,16 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
     );
   }
 
+  /** Work to hand on, on cards to confirm. What turns out to be a question after all is asked as one. */
+  const handsOn = (ask: string, on: Selected | null, brought: readonly Brought[]) =>
+    void send({ question: ask, about: on, picks: brought }, "hand-on", { ask, ...(on ? { about: firstPart(on.targets, DOC_ABOUT_MAX) } : {}) }, () => askDocument(ask, on, brought, true));
   const proofread = (question: string, from = 0) => void send({ question, about: null, picks: [], proofFrom: from }, "proofread", { from });
   const fillBlanks = (question: string, from = 0) => void send({ question, about: null, picks: [], fillFrom: from }, "fill", { from });
 
   const find = (look: FindingAsk) => void send({ question: look.said, about: null, picks: [], find: look }, "findings", { kind: look.kind, ...(look.version ? { version: look.version } : {}) });
 
   /** Asks one of the document's routes, and shows what comes back as the panel's next turn. */
-  async function send(turn: Omit<Turn, "id" | "reply">, route: "assistant" | "proofread" | "fill" | "findings", asking: unknown) {
+  async function send(turn: Omit<Turn, "id" | "reply">, route: "assistant" | "proofread" | "fill" | "findings" | "hand-on", asking: unknown, otherwise?: () => void) {
     const id = ++made.current;
     const controller = new AbortController();
     running.current = controller;
@@ -232,7 +247,7 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
       const writing = turn.fillFrom === undefined ? null : now.current.fill?.editor;
       if (writing && !writing.isDestroyed) followed = followBlanks(writing);
       const response = await fetch(`/api/docs/${docId}/${route}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(asking), signal: controller.signal });
-      const body = (await response.json().catch(() => null)) as { reading?: DocAnswer; proof?: DocProof; fill?: DocFill; findings?: DocFindings | DocRecordCheck; revision?: number; notRead?: string[]; error?: string } | null;
+      const body = (await response.json().catch(() => null)) as { reading?: DocAnswer; proof?: DocProof; fill?: DocFill; findings?: DocFindings | DocRecordCheck; handOn?: HandOn; revision?: number; notRead?: string[]; error?: string } | null;
       if (controller.signal.aborted) return reply(id, { status: "stopped" });
       if (response.ok && body?.revision) onRead(body.revision);
       if (response.ok && body?.fill?.status === "filled") {
@@ -240,7 +255,11 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
         filled = true;
         setTurns((all) => all.map((t) => (t.id === id ? { ...t, followed } : t)));
       }
-      const got = response.ok ? (body?.reading ?? body?.proof ?? body?.fill ?? body?.findings) : undefined;
+      const got = response.ok ? (body?.reading ?? body?.proof ?? body?.fill ?? body?.findings ?? body?.handOn) : undefined;
+      if (got?.status === "not_handed") {
+        setTurns((all) => all.filter((t) => t.id !== id));
+        return otherwise?.();
+      }
       if (got?.status !== "to_do") return reply(id, got ? (body?.notRead ? { ...(got as DocReading), notRead: body.notRead } : got) : { status: "failed", message: body?.error ?? OFFLINE_COPY });
       // Only while they wait for it: someone who went on in the text, or began on the next question, isn't taken from it.
       const waits = panel.current?.contains(document.activeElement) && !input.current?.value && !now.current.about;
@@ -266,6 +285,7 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
     if (latest.proofFrom !== undefined) proofread(latest.question, latest.proofFrom);
     else if (latest.fillFrom !== undefined) fillBlanks(latest.question, latest.fillFrom);
     else if (latest.find) find(latest.find);
+    else if (latest.plain) askDocument(latest.question, latest.about, latest.picks, true);
     else ask(latest.question, latest.about, latest.picks);
   };
 
@@ -371,7 +391,7 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
           <>
             <p className="text-ink-2">Answers come from this document and from the records you can open on its client and matter, with a link to each source.</p>
             {writes ? <p className="text-ink-2">Ask for new text or a change too. It opens in the document, for you to read before it goes in.</p> : null}
-            <NextPrompts suggestions={about ? SELECTION_PROMPTS : [...DOC_PROMPTS, ...(proof ? [PROOFREAD] : []), ...(hasBlanks ? [FILL_BLANKS] : [])]} onPick={(picked) => ask(picked)} />
+            <NextPrompts suggestions={about ? SELECTION_PROMPTS : [...DOC_PROMPTS, ...(proof ? [PROOFREAD] : []), ...(hasBlanks ? [FILL_BLANKS] : []), ...(handOn ? [HAND_ON] : [])]} onPick={(picked) => ask(picked)} />
           </>
         )}
         {turns.map((turn) => (
@@ -389,6 +409,8 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
                 <NoBlanks fill={turn.reply} />
               ) : turn.reply.status === "terms" || turn.reply.status === "dates" || turn.reply.status === "changes" ? (
                 findIn ? <Findings findings={turn.reply} onGoTo={goTo} doc={{ id: docId, ...findIn }} /> : null
+              ) : turn.reply.status === "handed" ? (
+                handOn ? <HandOnCards work={turn.reply} doc={{ id: docId, title: handOn.title }} onGoTo={goTo} /> : null
               ) : turn.reply.status === "compared" ? (
                 <RecordCheck check={turn.reply} notRead={turn.reply.notRead ?? []} onGoTo={goTo} />
               ) : (
@@ -476,7 +498,7 @@ export function AssistantPanel({ docId, settle, onRead, onGoTo, writes = false, 
   );
 }
 
-function Answer({ reply, proofread, fills, find, onGoTo, onAgain, onOpen }: { reply: Exclude<Reply, { status: "checked" | "filled" | "no_blanks" | "terms" | "dates" | "changes" | "compared" }>; proofread: boolean; fills: boolean; find?: FindingAsk; onGoTo: (link: PassageLink) => void; onAgain?: () => void; onOpen?: (todo: DocToDo) => void }) {
+function Answer({ reply, proofread, fills, find, onGoTo, onAgain, onOpen }: { reply: Exclude<Reply, { status: "checked" | "filled" | "no_blanks" | "terms" | "dates" | "changes" | "compared" | "handed" }>; proofread: boolean; fills: boolean; find?: FindingAsk; onGoTo: (link: PassageLink) => void; onAgain?: () => void; onOpen?: (todo: DocToDo) => void }) {
   if (reply.status === "asking") return <p className="text-muted">{fills ? "Looking through the records…" : "Reading the document…"}</p>;
   if (reply.status === "to_do") {
     const { opened, waits, at, open } = TO_DO[reply.todo];
