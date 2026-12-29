@@ -3,9 +3,11 @@ import { notFound, redirect, unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
 import { PersonRecordView } from "@/components/crm/person-record";
 import { RecordLoadError, RecordSkeleton } from "@/components/crm/record-frame";
+import { canDraftFollowUp } from "@/server/ai/consent";
 import { firmMembers, type Member } from "@/server/crm/members";
 import { recordCustom, type RecordCustom } from "@/server/crm/record-custom";
 import { getPersonRecord, isIndividualClient, toPersonLogChoices, type PersonRecord } from "@/server/crm/person-record";
+import { viewOnly } from "@/server/crm/view-only";
 import { getViewer } from "@/server/viewer";
 
 /*
@@ -51,12 +53,16 @@ async function PersonRecordLoader({ params }: Pick<PageProps<"/clients/people/[i
   if (individual) redirect(`/clients/${id}`);
   const [record, viewer, members, custom] = loaded;
   if (!record) notFound();
+  // Someone at no client, or at one that's deleted, has nothing to write from.
+  const { client } = record;
+  const followUps = client !== null && !client.deleted && canDraftFollowUp(client.aiConsent) && !(await viewOnly("client", client.id));
   return (
     <PersonRecordView
       record={record}
       custom={custom}
       members={members}
       logChoices={toPersonLogChoices(record, members, viewer.id)}
+      followUps={followUps}
       now={new Date().toISOString()}
       timeZone={viewer.firm.timezone}
     />

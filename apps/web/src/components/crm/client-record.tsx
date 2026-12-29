@@ -1,7 +1,7 @@
 "use client";
 
 import type { PropertyValue } from "@spector/core";
-import { CalendarDays, ListTodo, Mail, MessageSquarePlus, NotebookPen, Pencil, Phone, TriangleAlert } from "lucide-react";
+import { CalendarDays, ListTodo, MessageSquarePlus, NotebookPen, Pencil, Phone, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState } from "react";
@@ -24,6 +24,7 @@ import { Avatar, Badge, Button, EmptyState, IconButton, Monogram, TBody, TD, TH,
 import { DateCell, EmptyCell, StatusCell, TimeCell } from "./cells";
 import { ConflictHitItem } from "./conflict-hits";
 import { InquiryPanel } from "./inquiry-panel";
+import { EmailAction } from "./email-action";
 import { SpectorBrief } from "./spector-brief";
 import { FormWaiting, SendFormButton } from "./intake-form-link";
 import { TextEditor, useInlineSave } from "./inline-edit";
@@ -68,6 +69,7 @@ export function ClientRecordView({
   inquiries = [],
   viewOnly = null,
   brief = false,
+  followUps = false,
   members,
   choices,
   logChoices,
@@ -82,6 +84,8 @@ export function ClientRecordView({
   viewOnly?: ViewOnly | null;
   /** Whether Spector writes briefs here (its switch, `clients-brief`). */
   brief?: boolean;
+  /** Whether Email opens a sheet Spector can draft in: its switch is on, and the client hasn't said no to AI use. */
+  followUps?: boolean;
   /** The firm's own properties of clients, and this client's values of them. */
   custom: RecordCustom;
   members: Member[];
@@ -150,6 +154,7 @@ export function ClientRecordView({
           taskContext={taskContext}
           following={record.following}
           matterCount={matters.length}
+          emails={{ viewerId: logChoices.viewerId, drafts: followUps }}
           readOnly={readOnly}
           deleted={client.deleted !== null}
           onChat={chat}
@@ -273,6 +278,7 @@ function Identity({
   taskContext,
   following,
   matterCount,
+  emails,
   readOnly,
   deleted,
   onChat,
@@ -284,6 +290,8 @@ function Identity({
   taskContext: TaskContext;
   following: boolean;
   matterCount: number;
+  /** Who is writing, and whether Spector can draft for them. */
+  emails: { viewerId: string; drafts: boolean };
   /** Deleted, or only theirs to view: the name stays as it is, and there's nothing to log. */
   readOnly: boolean;
   /** A deleted client's: the actions are put away until it's restored. */
@@ -370,14 +378,14 @@ function Identity({
       <ContactLines domain={client.domain} email={client.email} phone={client.phone} className="mt-3" />
 
       {/* As HubSpot's record: log what happened, or reach the client. Call opens Log call, which dials
-          from the sheet; Email stays a mail link until Messages can write one. Six share 268px, so
+          from the sheet; Email opens one to write in, where Spector can draft. Six share 268px, so
           each label is one short word: "New chat" beside "Meeting" read as "MeetingNew chat". */}
       {deleted ? null : (
         <div role="group" aria-label="Quick actions" className="mt-4 grid auto-cols-fr grid-flow-col gap-1">
           {readOnly ? null : (
             <>
               <QuickAction Icon={NotebookPen} label="Note" onClick={(el) => log?.("note", el)} />
-              <QuickAction Icon={Mail} label="Email" href={client.email ? `mailto:${client.email}` : undefined} unavailable="No email on file" />
+              <EmailAction object="client" id={client.id} name={name} email={client.email} {...emails} />
               <QuickAction Icon={Phone} label="Call" onClick={(el) => log?.("call", el)} />
               <QuickAction Icon={ListTodo} label="Task" onClick={(el) => tasks?.create(taskContext, el)} />
               <QuickAction Icon={CalendarDays} label="Meeting" onClick={(el) => log?.("meeting", el)} />

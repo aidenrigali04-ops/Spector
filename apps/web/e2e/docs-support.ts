@@ -259,6 +259,9 @@ export const createTestClient = (name: string, deleted = false) =>
 export const addMatter = (client: string, name: string, status: "intake" | "open" | "closed" = "intake") =>
   ask<{ id: string; number: string }>({ op: "addMatter", client, name, status });
 
+/** Has a matter in intake sit `days` in a stage that has a limit. */
+export const stallMatter = (id: string, days: number) => ask({ op: "stallMatter", id, days }).then(() => undefined);
+
 /** Removes for good the clients a test made with this name, with their matters and documents. Only for names no seed uses. */
 export const deleteClientsWithDocumentsNamed = (name: string) =>
   ask({ op: "deleteClients", name }).then(() => undefined);

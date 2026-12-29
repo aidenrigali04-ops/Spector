@@ -19,3 +19,7 @@ export async function clientsWhoDeclinedAi(db: SpectorDb, firmId: string, client
 
 /** Whether a call's or a meeting's notes can be tidied as they're logged: not for a client who said no. The route checks again. */
 export const canTidyNotes = (aiConsent: boolean | null | undefined): boolean => aiConsent !== false && aiFeatureOn(process.env, "clients-log");
+/** Whether the Email button on a record opens a draft Spector can write: the same. */
+export const canDraftFollowUp = (aiConsent: boolean | null | undefined): boolean => aiConsent !== false && aiFeatureOn(process.env, "clients-follow-up");
+/** Whether a stalled matter offers a next step: the same. */
+export const canSuggestNextStep = (aiConsent: boolean | null | undefined): boolean => aiConsent !== false && aiFeatureOn(process.env, "clients-next-step");
