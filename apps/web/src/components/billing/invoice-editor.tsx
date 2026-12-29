@@ -38,6 +38,7 @@ import type { Timekeeper } from "@/server/billing/invoice";
 import { ActivityOptions, TaskOptions } from "./code-options";
 import { BudgetNotice } from "./matter-budget";
 import { NativeSelect } from "./native-select";
+import { AgreementTerms } from "./agreement-terms";
 import { isFault, PrebillItems, PrebillNote } from "./prebill-findings";
 import { UnbilledWork } from "./unbilled-work";
 
@@ -760,7 +761,10 @@ export function InvoiceEditor({
   taxRates = NO_RATES,
   takesCodes = false,
   emailOn = false,
+  termsOn = false,
 }: {
+  /** The matter has a signed agreement, and Spector may be asked to read its terms. */
+  termsOn?: boolean;
   /** Whether Spector can send email here, so the review can offer "Finalize and send". */
   emailOn?: boolean;
   invoice: InvoiceDetail;
@@ -974,7 +978,7 @@ export function InvoiceEditor({
   const status = saving ? "Saving…" : invalid || stale || (failure && failure.json === built.json) ? "Not saved" : dirty ? "Unsaved changes" : "Draft saved";
 
   /* The review sheet. Its key is made when it opens and kept while it is open. */
-  const [review, setReview] = useState<{ key: string } | null>(null);
+  const [review, setReview] = useState<{ key: string; version: number } | null>(null);
   const [finalizing, setFinalizing] = useState(false);
   const [finalizeError, setFinalizeError] = useState<string | null>(null);
   const reviewBusyRef = useRef(false);
@@ -1004,7 +1008,7 @@ export function InvoiceEditor({
     if (await flush()) {
       await Promise.all([readCredit(), readChecks()]);
       setFinalizeError(null);
-      setReview({ key: crypto.randomUUID() });
+      setReview({ key: crypto.randomUUID(), version: versionRef.current });
     } else {
       reviewBusyRef.current = false;
     }
@@ -1014,6 +1018,11 @@ export function InvoiceEditor({
     if (finalizingRef.current) return;
     reviewBusyRef.current = false;
     setReview(null);
+  };
+
+  const goToLine = (n: number) => {
+    goToRef.current = n;
+    closeReview();
   };
 
   const finalize = async (thenSend = false) => {
@@ -1499,18 +1508,12 @@ export function InvoiceEditor({
                 {reviewNotes.map((n) => (
                   <li key={n}>{n}</li>
                 ))}
-                <PrebillItems
-                  findings={findings ?? []}
-                  lines={state.lines}
-                  onLine={(n) => {
-                    goToRef.current = n;
-                    closeReview();
-                  }}
-                />
+                <PrebillItems findings={findings ?? []} lines={state.lines} onLine={goToLine} />
               </ul>
             </Callout>
           ) : null}
           {state.lines.length ? <PrebillNote findings={findings} /> : null}
+          {termsOn && review && state.lines.length ? <AgreementTerms me={me} invoiceId={id} version={review.version} lines={state.lines} onLine={goToLine} /> : null}
           {finalizeError ? <Callout tone="danger">{finalizeError}</Callout> : null}
           {invoice.canFinalize ? (
             <>

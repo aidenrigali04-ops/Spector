@@ -43,6 +43,8 @@ export const AI_FEATURES = [
   "docs-fill",
   /** Agreements: what's selected in a draft reworded, to use or not. */
   "agreements-reword",
+  /** Invoicing: a draft beside the billing terms of the agreement the client signed. */
+  "invoices-prebill",
   /** Clients: rough notes of a call or a meeting, written out as it's logged, with tasks and changes to accept. */
   "clients-log",
   /** Clients: a pasted signature, letterhead or engagement letter, read into Create client, Create person and Import. */

@@ -888,15 +888,16 @@ No model, no switch and no migration, so it also runs for a client who said no t
 
 ### 6b tasks: the agreement's written terms
 
-- [ ] A button in the review, "Check against the agreement", when a signed agreement is on file. Nothing is read by a model until it's pressed. Switch `invoicing-prebill`, purpose `invoicing_prebill`.
-- [ ] The model gets the agreement's passages and the draft's lines, numbered. It answers with terms: the passage, the words copied from it, what kind of term it is (a rate and whose, a cap, a flat fee and what it covers, an expense limit, work that isn't billed, something that needs the client's yes first, the increment, how often to bill), and the lines it bears on.
-- [ ] Code keeps a term only when its words are in the passage, reads the amount out of those words, and does the comparing. A term it can't compare is shown as one to read, with its lines, and never as a fault.
-- [ ] Each finding links to its clause. Too long to read at once, and a client who declined AI, are said in words.
-- [ ] Recordings for the demo firm, constructed cases, the scorer's test, and the walled-off test.
+- [x] A button in the review, "Check against the agreement", when the matter (or its client, when the matter has none) has a signed agreement. Nothing is read by a model until it's pressed. Switch `invoices-prebill`, purpose `invoices_prebill`, route `/api/billing/invoices/[id]/terms`.
+- [x] The model (`packages/brain/src/features/invoices/terms.ts`) gets up to three signed agreements, the newest first, as numbered passages, and the draft's lines, numbered. It answers with terms: the passage, the words copied from it, the figure copied from it, what kind of term it is, whose rate it is, whether it's for everything or for part of the work, and the lines it may bear on. It never says whether the draft follows one, and nothing it wrote itself is shown.
+- [x] Code keeps a term only when its words are in the passage, reads the figure whole out of the agreement, and does the comparing (`packages/core/src/billing/terms.ts`). A rate is held against all of that person's lines, whichever lines the model named. A newer agreement's term comes before an older one's.
+- [x] What code can't compare is shown as one to compare yourself, with its lines, and never as a fault: a cap on a stage, a rate for some of the work, a client's own agreement's cap, an amount whose words and figure disagree, work that isn't billed, something that needs the client's yes.
+- [x] Each finding shows its clause and links to the agreement. Too long to read at once, no text to read, and a client who declined AI are said in words. The answer stays while the draft is unchanged, and an edit clears it.
+- [x] A recording for the demo firm's signed letter, 14 constructed cases (`invoices-prebill`), the scorer's test, the route's test with the wall, and a browser test (`local-run-terms`).
 
 ### 6c to 6g
 
-- [ ] 6c, time suggestions (`invoicing-time`). 6d, narrative cleanup (`invoicing-narratives`). 6e, an invoice from words (`invoicing-draft`). 6f, collections drafts (`invoicing-collections`). 6g, billing answers in the chat. Each gets its tasks here before it's built.
+- [ ] 6c, time suggestions (`invoices-time`). 6d, narrative cleanup (`invoices-narratives`). 6e, an invoice from words (`invoices-draft`). 6f, collections drafts (`invoices-collections`). 6g, billing answers in the chat. Each gets its tasks here before it's built.
 
 ## Slice 7: acceptance
 
